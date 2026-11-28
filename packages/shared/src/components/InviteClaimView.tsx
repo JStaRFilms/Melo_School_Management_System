@@ -34,6 +34,27 @@ function roleLabel(role: "teacher" | "staff" | "parent") {
   return "teacher";
 }
 
+function extractInviteErrorMessage(err: unknown, fallback: string): string {
+  if (err && typeof err === "object" && "data" in err) {
+    const data = (err as { data?: unknown }).data;
+    if (typeof data === "string" && data.trim()) return data.trim();
+    if (data && typeof data === "object" && "message" in data) {
+      const msg = (data as { message?: unknown }).message;
+      if (typeof msg === "string" && msg.trim()) return msg.trim();
+    }
+  }
+  if (err instanceof Error && err.message.trim()) {
+    const cleaned = err.message
+      .replace(/^\[CONVEX [^\]]+\]\s*/i, "")
+      .replace(/^\[Request ID: [^\]]+\]\s*/i, "")
+      .replace(/^Server Error\s*/i, "")
+      .replace(/^Uncaught ConvexError:\s*/i, "")
+      .trim();
+    if (cleaned) return cleaned;
+  }
+  return fallback;
+}
+
 export function InviteClaimView({
   workspaceLabel,
   invitation,
@@ -155,7 +176,7 @@ export function InviteClaimView({
         setDone(true);
       }
     } catch (err) {
-      const raw = err instanceof Error ? err.message : "Could not accept invitation.";
+      const raw = extractInviteErrorMessage(err, "Could not accept invitation.");
       if (raw.toLowerCase().includes("already exists on melo")) {
         setMode("existing");
         setPassword("");
@@ -204,7 +225,7 @@ export function InviteClaimView({
       setDone(true);
       onComplete();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not accept invitation.");
+      setError(extractInviteErrorMessage(err, "Could not accept invitation."));
     } finally {
       setSubmitting(false);
     }
@@ -218,7 +239,7 @@ export function InviteClaimView({
       setDone(true);
       onComplete();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not accept invitation.");
+      setError(extractInviteErrorMessage(err, "Could not accept invitation."));
     } finally {
       setSubmitting(false);
     }
@@ -260,6 +281,14 @@ export function InviteClaimView({
                 className="w-full rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50 transition"
               >
                 {submitting ? "Linking account…" : `Accept & join ${invitation.schoolName}`}
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => void onSignOut()}
+                className="w-full rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 transition"
+              >
+                Sign out and switch account
               </button>
             </div>
           ) : (
