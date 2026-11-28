@@ -4,6 +4,7 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import { requireGroupOwner } from "./groupSettings";
 import { resolveActiveMembership } from "./auth";
 import { getContextCapabilities } from "./rbac";
+import { isActiveStudentUser, isCurrentEnrollment } from "./studentEnrollmentCounts";
 
 const SOURCE_ROW_LIMIT = 100;
 const TERM_LIMIT = 100;
@@ -121,19 +122,15 @@ async function enrollmentMetric(
   const activeUserIds = new Set<string>();
   let excluded = 0;
   for (const student of students) {
-    if (
-      student.isArchived ||
-      (student.enrollmentStatus && student.enrollmentStatus !== "active")
-    ) {
+    if (!isCurrentEnrollment(student)) {
       excluded += 1;
       continue;
     }
     const user = await ctx.db.get(student.userId);
     if (
+      !isActiveStudentUser(user, schoolId) ||
       !user ||
-      user.schoolId !== schoolId ||
       user.role !== "student" ||
-      user.isArchived ||
       activeUserIds.has(String(user._id))
     ) {
       excluded += 1;

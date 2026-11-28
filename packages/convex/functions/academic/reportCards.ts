@@ -46,7 +46,12 @@ import {
   deriveEffectiveSubjectSelectionIds,
   listStudentAggregationOptOuts,
 } from "./subjectAggregationSelectionHelpers";
-import { isStudentEnrolledInClassForSession } from "./studentClassMembership";
+import { getActiveSession } from "./sessionScope";
+import {
+  classifySessionPhase,
+  getStudentClassForSession,
+  isStudentEnrolledInClassForSession,
+} from "./studentClassMembership";
 import { pickMostRecentDoc } from "./docSelection";
 
 const MAX_COMMENT_LENGTH = 1000;
@@ -350,6 +355,9 @@ async function getStudentsForClassReportCardBatch(
         .collect(),
     ]);
 
+  const activeSession = await getActiveSession(ctx, args.schoolId);
+  const isHistoricalSession =
+    classifySessionPhase(sessionDoc, activeSession) === "historical";
   const studentIds = new Set<string>();
   if (sessionDoc?.isActive) {
     for (const student of currentStudents) {
@@ -359,6 +367,9 @@ async function getStudentsForClassReportCardBatch(
           schoolId: args.schoolId,
           classId: args.classId,
           sessionId: args.sessionId,
+          session: sessionDoc,
+          activeSession,
+          allowGraduatedInSession: true,
         })
       ) {
         studentIds.add(String(student._id));
@@ -374,23 +385,27 @@ async function getStudentsForClassReportCardBatch(
         schoolId: args.schoolId,
         classId: args.classId,
         sessionId: args.sessionId,
+        session: sessionDoc,
+        activeSession,
+        allowGraduatedInSession: true,
+        allowHistoricalNonActive: isHistoricalSession,
       }))
     ) {
       studentIds.add(String(promotion.studentId));
     }
   }
   for (const selection of selectionDocs) {
-    if (!sessionDoc?.isActive || studentIds.has(String(selection.studentId))) {
+    if (isHistoricalSession || studentIds.has(String(selection.studentId))) {
       studentIds.add(String(selection.studentId));
     }
   }
   for (const record of sessionRecords) {
-    if (!sessionDoc?.isActive || studentIds.has(String(record.studentId))) {
+    if (isHistoricalSession || studentIds.has(String(record.studentId))) {
       studentIds.add(String(record.studentId));
     }
   }
 
-  const students = (
+  const candidateStudents = (
     await Promise.all(
       Array.from(studentIds).map(async (studentId) =>
         ctx.db.get(studentId as Id<"students">)
@@ -403,6 +418,28 @@ async function getStudentsForClassReportCardBatch(
       student !== null &&
       student.schoolId === args.schoolId &&
       !student.isArchived
+  );
+
+  // Enforce the same canonical session membership rule used by buildStudentReportCard
+  // so stale historical subject selections never admit a student the builder will reject.
+  const students = (
+    await Promise.all(
+      candidateStudents.map(async (student) => {
+        const enrolled = await isStudentEnrolledInClassForSession(ctx, {
+          student,
+          schoolId: args.schoolId,
+          classId: args.classId,
+          sessionId: args.sessionId,
+          session: sessionDoc,
+          activeSession,
+          allowGraduatedInSession: true,
+          allowHistoricalNonActive: isHistoricalSession,
+        });
+        return enrolled ? student : null;
+      })
+    )
+  ).filter(
+    (student): student is Exclude<typeof student, null> => student !== null
   );
 
   const roster = (
@@ -507,50 +544,8 @@ export async function buildStudentReportCard(
   ];
 
   const preferredClassId = args.preferredClassId;
-  const studentIsInPreferredClass = preferredClassId
-    ? await isStudentEnrolledInClassForSession(ctx, {
-        student,
-        schoolId: args.schoolId,
-        classId: preferredClassId,
-        sessionId: args.sessionId,
-      })
-    : false;
-  const preferredClassPromotions = preferredClassId
-    ? await ctx.db
-        .query("studentPromotions")
-        .withIndex("by_student_and_to_session", (q: any) =>
-          q.eq("studentId", args.studentId).eq("toSessionId", args.sessionId)
-        )
-        .collect()
-    : [];
-  const preferredClassPromotion = preferredClassPromotions
-    .filter((promotion: any) => promotion.schoolId === args.schoolId)
-    .sort(
-      (left: any, right: any) =>
-        right.createdAt - left.createdAt ||
-        right._creationTime - left._creationTime
-    )[0];
-  const preferredClassHasSessionEvidence = session.isActive
-    ? studentIsInPreferredClass
-    : Boolean(
-        preferredClassPromotion?.schoolId === args.schoolId &&
-        preferredClassPromotion.toClassId === preferredClassId
-      );
-  const recordsForPreferredClass = preferredClassId
-    ? termRecords.filter((record: any) => String(record.classId) === String(preferredClassId))
-    : [];
-  const selectionsForPreferredClass = preferredClassId
-    ? sessionSelectionDocs.filter((selection: any) => String(selection.classId) === String(preferredClassId))
-    : [];
-  if (
-    !issued &&
-    preferredClassId &&
-    !preferredClassHasSessionEvidence &&
-    recordsForPreferredClass.length === 0 &&
-    selectionsForPreferredClass.length === 0
-  ) {
-    throw new ConvexError("Student has no report-card history in this class");
-  }
+  const activeSession = await getActiveSession(ctx, args.schoolId);
+  const sessionPhase = classifySessionPhase(session, activeSession);
 
   const latestTermRecord = [...termRecords].sort(
     (a: any, b: any) =>
@@ -559,16 +554,39 @@ export async function buildStudentReportCard(
   const currentClassTermRecord = termRecords.find(
     (record: any) => String(record.classId) === String(student.classId)
   );
-  const reportCardClassId =
-    issued?.classId ??
+  const resolvedUnissuedClassId =
     preferredClassId ??
-    (currentClassTermRecord?.classId ??
-      latestTermRecord?.classId ??
-      (selectionClassIds.length === 1
-        ? (selectionClassIds[0] as Id<"classes">)
-        : undefined) ??
-      student.classId);
-  const records = preferredClassId ? recordsForPreferredClass : termRecords.filter(
+    (sessionPhase === "upcoming"
+      ? await getStudentClassForSession(ctx, {
+          student,
+          schoolId: args.schoolId,
+          sessionId: args.sessionId,
+        })
+      : (currentClassTermRecord?.classId ??
+        latestTermRecord?.classId ??
+        (selectionClassIds.length === 1
+          ? (selectionClassIds[0] as Id<"classes">)
+          : undefined) ??
+        student.classId));
+
+  if (!issued && (preferredClassId || sessionPhase === "upcoming")) {
+    const enrolled = await isStudentEnrolledInClassForSession(ctx, {
+      student,
+      schoolId: args.schoolId,
+      classId: resolvedUnissuedClassId,
+      sessionId: args.sessionId,
+      session,
+      activeSession,
+      allowGraduatedInSession: true,
+      allowHistoricalNonActive: sessionPhase === "historical",
+    });
+    if (!enrolled) {
+      throw new ConvexError("Student has no report-card history in this class");
+    }
+  }
+
+  const reportCardClassId = issued?.classId ?? resolvedUnissuedClassId;
+  const records = termRecords.filter(
     (record: any) => String(record.classId) === String(reportCardClassId)
   );
 

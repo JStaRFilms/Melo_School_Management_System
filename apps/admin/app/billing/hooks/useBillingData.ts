@@ -49,7 +49,12 @@ export function useBillingData(
 
   const invoiceStudents = useQuery(
     "functions/academic/studentEnrollment:listStudentsByClass" as never,
-    toQueryArgs("classId", invoiceDraft.classId)
+    invoiceDraft.classId
+      ? ({
+          classId: invoiceDraft.classId,
+          ...(invoiceDraft.sessionId ? { sessionId: invoiceDraft.sessionId } : {}),
+        } as never)
+      : ("skip" as never)
   ) as StudentOption[] | undefined;
 
   const applicationTerms = useQuery(

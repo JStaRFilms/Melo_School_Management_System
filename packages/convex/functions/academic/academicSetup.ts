@@ -12,6 +12,7 @@ import {
 } from "./auth";
 import { getContextCapabilities } from "./rbac";
 import { getActiveSession } from "./sessionScope";
+import { getClassStudentCountsForSession } from "./studentClassMembership";
 import {
   formatClassDisplayName,
   normalizeClassGradeName,
@@ -2052,9 +2053,17 @@ export const listClasses = query({
       "enrollment.intakes.manage"
     );
 
-    const activeSession = await getActiveSession(ctx, schoolId);
+    const [activeSession, requestedSession] = await Promise.all([
+      getActiveSession(ctx, schoolId),
+      args.sessionId ? ctx.db.get(args.sessionId) : Promise.resolve(null),
+    ]);
 
-    const targetSessionId = args.sessionId ?? activeSession?._id;
+    const targetSession = args.sessionId
+      ? requestedSession && requestedSession.schoolId === schoolId
+        ? requestedSession
+        : null
+      : activeSession;
+    const targetSessionId = targetSession?._id;
 
     const [classes, sessionAssignments] = await Promise.all([
       ctx.db
@@ -2071,20 +2080,31 @@ export const listClasses = query({
         : Promise.resolve([]),
     ]);
 
+    const activeClasses = classes
+      .filter((classDoc) => !classDoc.isArchived)
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    const studentCountsByClass = canViewStudentCount
+      ? await getClassStudentCountsForSession(ctx, {
+          schoolId,
+          allClassIds: classes.map((classDoc) => classDoc._id),
+          activeClassIds: activeClasses.map((classDoc) => classDoc._id),
+          targetSession,
+          activeSession,
+        })
+      : null;
+
     const sessionFormTeacherByClass = new Map<string, Id<"users">>(
       sessionAssignments.map((a) => [String(a.classId), a.formTeacherId])
     );
 
     const results = await Promise.all(
-      classes
-        .filter((classDoc) => !classDoc.isArchived)
-        .sort((a, b) => a.name.localeCompare(b.name))
-        .map(async (classDoc) => {
+      activeClasses.map(async (classDoc) => {
           const effectiveTeacherId =
             sessionFormTeacherByClass.get(String(classDoc._id)) ??
             classDoc.formTeacherId;
 
-          const [teacher, offerings, students] = await Promise.all([
+          const [teacher, offerings] = await Promise.all([
             canViewStaffProjection && effectiveTeacherId
               ? ctx.db.get(effectiveTeacherId)
               : null,
@@ -2092,14 +2112,6 @@ export const listClasses = query({
               .query("classSubjects")
               .withIndex("by_class", (q) => q.eq("classId", classDoc._id))
               .collect(),
-            canViewStudentCount
-              ? ctx.db
-                  .query("students")
-                  .withIndex("by_school_and_class", (q) =>
-                    q.eq("schoolId", schoolId).eq("classId", classDoc._id)
-                  )
-                  .collect()
-              : [],
           ]);
 
           const subjectNames = (
@@ -2113,6 +2125,13 @@ export const listClasses = query({
             )
           ).filter((name): name is string => Boolean(name));
 
+          const hasActiveFormTeacher = Boolean(
+            canViewStaffProjection &&
+              teacher &&
+              teacher.schoolId === schoolId &&
+              !teacher.isArchived
+          );
+
           return {
             _id: classDoc._id,
             name: buildClassName({
@@ -2123,17 +2142,14 @@ export const listClasses = query({
             level: normalizeClassLevel(classDoc.level),
             gradeName: getStoredGradeName(classDoc),
             classLabel: getStoredClassLabel(classDoc),
-            formTeacherId:
-              canViewStaffProjection && !teacher?.isArchived
-                ? effectiveTeacherId
-                : undefined,
+            formTeacherId: hasActiveFormTeacher ? effectiveTeacherId : undefined,
             formTeacherName:
-              canViewStaffProjection && teacher?.name
+              hasActiveFormTeacher && teacher?.name
                 ? normalizePersonName(teacher.name)
                 : undefined,
             subjectNames,
             studentCount: canViewStudentCount
-              ? students.filter((student) => !student.isArchived).length
+              ? (studentCountsByClass?.get(String(classDoc._id)) ?? 0)
               : undefined,
             createdAt: classDoc.createdAt,
           };
