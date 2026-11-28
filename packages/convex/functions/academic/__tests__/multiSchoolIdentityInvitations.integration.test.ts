@@ -673,6 +673,39 @@ describe("Cross-school Invite & Claim, concurrent multi-school teachers, and sam
     expect((init.headers as Record<string, string>)["Idempotency-Key"]).toBe(
       `school-invitation/${invite.invitationId}`,
     );
+    const payload = JSON.parse(String(init.body)) as { html?: string; text?: string };
+    expect(payload.html).toContain("Accept your invitation");
+    expect(payload.html).toContain(invite.inviteUrl);
+    expect(payload.text).toContain(invite.inviteUrl);
+
+    // Platform administrator accounts must not consume school workspace invitations
+    await t.run((ctx) =>
+      ctx.db.insert("platformAdmins", {
+        authId: "platform-super-1",
+        authTokenIdentifier: "https://auth.melo.test|platform-super-1",
+        email: "resend.teacher@gmail.com",
+        name: "Platform Admin",
+        isActive: true,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      }),
+    );
+    const platformIdentity = t.withIdentity({
+      tokenIdentifier: "https://auth.melo.test|platform-super-1",
+      subject: "platform-super-1",
+      email: "resend.teacher@gmail.com",
+    });
+    await expect(
+      platformIdentity.mutation(
+        api.functions.academic.invitations.acceptInvitationAsAuthenticatedUser,
+        { token: extractToken(invite.invitePath) },
+      ),
+    ).rejects.toThrow(/Platform administrator accounts cannot accept school workspace invitations/i);
+    const stillPending = await adminB.query(
+      api.functions.academic.invitations.inspectInvitation,
+      { token: extractToken(invite.invitePath) },
+    );
+    expect(stillPending.state).toBe("pending");
 
     const list = await adminB.query(
       api.functions.academic.invitations.listSchoolInvitations,

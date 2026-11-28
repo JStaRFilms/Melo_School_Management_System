@@ -801,7 +801,7 @@ export const acceptInvitationAsAuthenticatedUser = mutation({
       throw new ConvexError("This invitation has expired. Ask the school for a new invite link.");
     }
 
-    const [school, targetUser, people] = await Promise.all([
+    const [school, targetUser, people, platformTokenMatches] = await Promise.all([
       ctx.db.get(invitation.schoolId),
       ctx.db.get(invitation.targetUserId),
       ctx.db
@@ -810,7 +810,27 @@ export const acceptInvitationAsAuthenticatedUser = mutation({
           q.eq("authTokenIdentifier", identity.tokenIdentifier),
         )
         .take(2),
+      ctx.db
+        .query("platformAdmins")
+        .withIndex("by_auth_token_identifier", (q) =>
+          q.eq("authTokenIdentifier", identity.tokenIdentifier),
+        )
+        .take(1),
     ]);
+
+    let isPlatformAdmin = platformTokenMatches.length > 0;
+    if (!isPlatformAdmin && identity.subject && isTrustedLegacySubjectIssuer(identity.issuer)) {
+      const legacyPlatform = await ctx.db
+        .query("platformAdmins")
+        .withIndex("by_auth", (q) => q.eq("authId", identity.subject))
+        .take(2);
+      isPlatformAdmin = legacyPlatform.some((row) => !row.authTokenIdentifier);
+    }
+    if (isPlatformAdmin) {
+      throw new ConvexError(
+        "Platform administrator accounts cannot accept school workspace invitations. Use a separate email address for school staff or parent access.",
+      );
+    }
 
     if (!school || school.status !== "active") {
       throw new ConvexError("This school workspace is not active");
@@ -1480,6 +1500,59 @@ export const finishInvitationDeliveryInternal = internalMutation({
   },
 });
 
+function escapeEmailHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
+function invitationEmailHtml(args: {
+  schoolName: string;
+  roleLabel: string;
+  inviteUrl: string;
+}): string {
+  const safeSchool = escapeEmailHtml(args.schoolName);
+  const safeRole = escapeEmailHtml(args.roleLabel);
+  const safeRoleLower = escapeEmailHtml(args.roleLabel.toLowerCase());
+  const safeUrl = escapeEmailHtml(args.inviteUrl);
+  return `<!doctype html>
+<html>
+  <head>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+    <title>${safeSchool}: accept your ${safeRole} invitation on Melo</title>
+  </head>
+  <body style="margin:0;background:#f5f1e8;color:#29251f;font-family:Arial,Helvetica,sans-serif;">
+    <div style="display:none;max-height:0;overflow:hidden;opacity:0;">${safeSchool} invited you to join as a ${safeRoleLower} on Melo.</div>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f5f1e8;padding:32px 12px;">
+      <tr><td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:620px;border:1px solid #ded6c8;border-radius:18px;overflow:hidden;background:#fffdf8;">
+          <tr><td style="padding:20px 26px;background:#29251f;color:#fffdf8;">
+            <span style="font-family:Georgia,serif;font-size:25px;font-weight:700;">Melo</span>
+            <span style="float:right;padding-top:8px;color:#d8b15c;font-size:11px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;">${safeRole} invitation</span>
+          </td></tr>
+          <tr><td style="padding:36px 28px 30px;">
+            <p style="margin:0 0 10px;color:#b07b18;font-size:11px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase;">${safeSchool}</p>
+            <h1 style="margin:0 0 16px;color:#29251f;font-family:Georgia,serif;font-size:30px;line-height:1.18;">Accept your invitation</h1>
+            <p style="margin:0 0 14px;color:#675f54;font-size:15px;line-height:1.7;"><strong style="color:#29251f;">${safeSchool}</strong> invited you to join its <strong style="color:#29251f;">${safeRole}</strong> workspace on Melo.</p>
+            <p style="margin:0 0 26px;color:#675f54;font-size:14px;line-height:1.7;">If you already use Melo with another school, sign in with your existing password to link this school to your account. If you are new to Melo, you will choose your own password.</p>
+            <a href="${safeUrl}" style="display:inline-block;border-radius:10px;background:#29251f;color:#fffdf8;padding:14px 24px;text-decoration:none;font-size:14px;font-weight:700;">Accept invitation</a>
+            <p style="margin:24px 0 0;padding:14px 16px;border-radius:10px;background:#f7f3eb;border:1px solid #e7dfd0;color:#675f54;font-size:12px;line-height:1.7;">
+              <strong style="color:#29251f;">Single-use link (expires in 7 days).</strong> If the button does not work, copy and paste this URL:<br />
+              <span style="word-break:break-all;color:#29251f;">${safeUrl}</span>
+            </p>
+          </td></tr>
+          <tr><td style="padding:20px 28px;border-top:1px solid #ebe4d8;color:#82796d;font-size:12px;line-height:1.6;">If you did not expect this invitation, you can ignore this email.<br />Melo by J StaR Films Studios</td></tr>
+        </table>
+      </td></tr>
+    </table>
+  </body>
+</html>`;
+}
+
 export const processInvitationEmail = internalAction({
   args: {
     invitationId: v.id("schoolInvitations"),
@@ -1513,6 +1586,11 @@ export const processInvitationEmail = internalAction({
           ? "Teacher"
           : "Staff";
     const subject = `${delivery.schoolName}: accept your ${roleLabel} invitation on Melo`;
+    const html = invitationEmailHtml({
+      schoolName: delivery.schoolName,
+      roleLabel,
+      inviteUrl: args.inviteUrl,
+    });
     const text = `${delivery.schoolName} invited you to join as a ${roleLabel.toLowerCase()} on Melo.\n\nOpen this single-use link to accept (expires in 7 days):\n${args.inviteUrl}\n\nIf you already use Melo with another school, sign in with your existing password to link this school to your account. If you are new to Melo, you will choose your own password.\n\nIf you did not expect this invitation, you can ignore this email.`;
 
     let providerId: string | undefined;
@@ -1528,6 +1606,7 @@ export const processInvitationEmail = internalAction({
           from: delivery.from,
           to: [delivery.to],
           subject,
+          html,
           text,
         }),
       });
