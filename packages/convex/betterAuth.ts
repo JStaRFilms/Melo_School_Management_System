@@ -78,6 +78,63 @@ function verificationEmailHtml(verificationUrl: string) {
 </html>`;
 }
 
+function passwordResetEmailHtml(resetUrl: string) {
+  const safeUrl = escapeEmailHtml(resetUrl);
+  return `<!doctype html>
+<html>
+  <head>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+    <title>Reset your Melo password</title>
+  </head>
+  <body style="margin:0;background:#f5f1e8;color:#29251f;font-family:Arial,Helvetica,sans-serif;">
+    <div style="display:none;max-height:0;overflow:hidden;opacity:0;">Use this link to choose a new password for your Melo account.</div>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f5f1e8;padding:32px 12px;">
+      <tr><td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:620px;border:1px solid #ded6c8;border-radius:18px;overflow:hidden;background:#fffdf8;">
+          <tr><td style="padding:20px 26px;background:#29251f;color:#fffdf8;"><span style="font-family:Georgia,serif;font-size:25px;font-weight:700;">Melo</span><span style="float:right;padding-top:8px;color:#d8b15c;font-size:11px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;">Password reset</span></td></tr>
+          <tr><td style="padding:36px 28px 30px;">
+            <p style="margin:0 0 10px;color:#b07b18;font-size:11px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase;">Account security</p>
+            <h1 style="margin:0 0 16px;color:#29251f;font-family:Georgia,serif;font-size:30px;line-height:1.18;">Reset your password</h1>
+            <p style="margin:0 0 26px;color:#675f54;font-size:15px;line-height:1.7;">We received a request to reset the password for your Melo account. Click below to choose a new password.</p>
+            <a href="${safeUrl}" style="display:inline-block;border-radius:10px;background:#29251f;color:#fffdf8;padding:14px 24px;text-decoration:none;font-size:14px;font-weight:700;">Reset password</a>
+            <p style="margin:24px 0 0;padding:14px 16px;border-radius:10px;background:#f7f3eb;border:1px solid #e7dfd0;color:#675f54;font-size:12px;line-height:1.7;"><strong style="color:#29251f;">This link expires in 1 hour.</strong> If the button does not work, copy and paste this URL:<br /><span style="word-break:break-all;color:#29251f;">${safeUrl}</span></p>
+          </td></tr>
+          <tr><td style="padding:20px 28px;border-top:1px solid #ebe4d8;color:#82796d;font-size:12px;line-height:1.6;">If you did not request a password reset, you can safely ignore this email.<br />Melo by J StaR Films Studios</td></tr>
+        </table>
+      </td></tr>
+    </table>
+  </body>
+</html>`;
+}
+
+async function sendPasswordResetEmail(email: string, resetUrl: string) {
+  if (email.trim().toLowerCase().endsWith(".local")) {
+    return;
+  }
+  const apiKey = process.env.RESEND_API_KEY?.trim();
+  const from = process.env.MELO_EMAIL_FROM?.trim();
+  if (!apiKey || !from) {
+    throw new Error("Password reset email delivery is not configured. Set RESEND_API_KEY and MELO_EMAIL_FROM.");
+  }
+  const response = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      from,
+      to: [email],
+      subject: "Reset your Melo password",
+      html: passwordResetEmailHtml(resetUrl),
+      text: `Reset your Melo password using this link (expires in 1 hour): ${resetUrl}\n\nIf you did not request a password reset, you can ignore this email.`,
+    }),
+  });
+  if (!response.ok) throw new Error(`Password reset email delivery failed (${response.status}).`);
+  const result: unknown = await response.json();
+  if (!result || typeof result !== "object" || typeof Reflect.get(result, "id") !== "string") {
+    throw new Error("Password reset email provider did not confirm delivery.");
+  }
+}
+
 async function sendVerificationEmail(email: string, verificationUrl: string) {
   const apiKey = process.env.RESEND_API_KEY?.trim();
   const from = process.env.MELO_EMAIL_FROM?.trim();
@@ -125,6 +182,9 @@ export function createAuthOptions(ctx: GenericCtx<DataModel>) {
     emailAndPassword: {
       enabled: true,
       requireEmailVerification: false,
+      revokeSessionsOnPasswordReset: true,
+      resetPasswordTokenExpiresIn: 3600,
+      sendResetPassword: async ({ user, url }) => sendPasswordResetEmail(user.email, url),
     },
     emailVerification: {
       sendOnSignUp: true,

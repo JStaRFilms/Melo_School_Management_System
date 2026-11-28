@@ -582,6 +582,12 @@ describe("Cross-school Invite & Claim, concurrent multi-school teachers, and sam
 
     const staffCtx = await segun.run((ctx) => getAuthenticatedSchoolMembership(ctx));
     expect(staffCtx.role).toBe("teacher");
+    // A promoted teacher-parent with a valid canonical link reports provisioned (not reconciliation_required) in PortalCredentialPanel
+    const portalStateWhileTeacher = await adminA.query(
+      api.functions.academic.studentEnrollment.getPortalAccountState,
+      { userId: parentUserId },
+    );
+    expect(portalStateWhileTeacher.state).toBe("provisioned");
     const portalWhileTeacher = await segun.run(async (ctx) => {
       const auth = await resolvePortalMemberships(ctx);
       return await getPortalStudentAccess(ctx, auth);

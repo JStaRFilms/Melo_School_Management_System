@@ -228,32 +228,89 @@ function buildFamilyName(args: {
 
 const portalAccountStateValidator = v.union(v.literal("not_provisioned"), v.literal("provisioning"), v.literal("resetting"), v.literal("provisioned"), v.literal("reconciliation_required"));
 
-async function portalAccountState(ctx: QueryCtx | MutationCtx, user: Doc<"users">) {
-  const evidence = user.portalAccount;
-  if (evidence?.state === "provisioning" || evidence?.state === "resetting") return evidence.state;
-  if (evidence?.state === "reconciliation_required") return evidence.state;
-  if (!evidence) return user.authTokenIdentifier || user.personId || !/^(student:|parent:|migration:)/.test(user.authId)
-    ? "reconciliation_required" as const : "not_provisioned" as const;
-  if (evidence.authId !== user.authId || evidence.expectedEmail !== user.email || !user.personId || !user.authTokenIdentifier)
-    return "reconciliation_required" as const;
+async function hasValidCanonicalSchoolLink(ctx: QueryCtx | MutationCtx, user: Doc<"users">) {
+  if (!user.personId || !user.authTokenIdentifier) return false;
   const personId = user.personId;
   const person = await ctx.db.get(personId);
   const memberships = await ctx.db.query("branchMemberships")
     .withIndex("by_person_and_school", q => q.eq("personId", personId).eq("schoolId", user.schoolId)).take(2);
-  return person?.status === "active" && person.identityReconciliationState === "resolved" && person.authTokenIdentifier === user.authTokenIdentifier &&
-    memberships.length === 1 && memberships[0].status === "active" && memberships[0].legacyUserId === user._id
-    ? "provisioned" as const : "reconciliation_required" as const;
+  return Boolean(
+    person?.status === "active" &&
+    person.identityReconciliationState === "resolved" &&
+    person.authTokenIdentifier === user.authTokenIdentifier &&
+    memberships.length === 1 &&
+    memberships[0].status === "active" &&
+    memberships[0].legacyUserId === user._id,
+  );
+}
+
+async function isSelfManagedOrSharedPortalUser(ctx: QueryCtx | MutationCtx, user: Doc<"users">) {
+  if (user.personId) {
+    const person = await ctx.db.get(user.personId);
+    if (person) {
+      if (person.selfManagedCredentials === true) return true;
+      const personMemberships = await ctx.db
+        .query("branchMemberships")
+        .withIndex("by_person_and_school", (q) => q.eq("personId", person._id))
+        .take(101);
+      if (
+        personMemberships.length > 100 ||
+        personMemberships.some((row) => row.schoolId !== user.schoolId)
+      ) {
+        return true;
+      }
+    }
+  }
+  const acceptedInvites = await ctx.db
+    .query("schoolInvitations")
+    .withIndex("by_school_target_status", (q) =>
+      q
+        .eq("schoolId", user.schoolId)
+        .eq("targetUserId", user._id)
+        .eq("status", "accepted"),
+    )
+    .take(1);
+  return acceptedInvites.length > 0;
+}
+
+async function portalAccountState(ctx: QueryCtx | MutationCtx, user: Doc<"users">) {
+  const evidence = user.portalAccount;
+  if (evidence?.state === "provisioning" || evidence?.state === "resetting") return evidence.state;
+  if (evidence?.state === "reconciliation_required") return evidence.state;
+  if (!evidence) {
+    // Non-student accounts (e.g., teacher-parents) with a valid canonical school login already have active portal access.
+    if (user.role !== "student" && user.personId && user.authTokenIdentifier) {
+      return (await hasValidCanonicalSchoolLink(ctx, user))
+        ? ("provisioned" as const)
+        : ("reconciliation_required" as const);
+    }
+    return user.authTokenIdentifier || user.personId || !/^(student:|parent:|migration:)/.test(user.authId)
+      ? ("reconciliation_required" as const)
+      : ("not_provisioned" as const);
+  }
+  if (evidence.authId !== user.authId || evidence.expectedEmail !== user.email || !user.personId || !user.authTokenIdentifier)
+    return "reconciliation_required" as const;
+  return (await hasValidCanonicalSchoolLink(ctx, user))
+    ? ("provisioned" as const)
+    : ("reconciliation_required" as const);
 }
 
 export const getPortalAccountState = query({
   args: { userId: v.id("users") },
-  returns: v.object({ userId: v.id("users"), email: v.string(), state: portalAccountStateValidator }),
+  returns: v.object({
+    userId: v.id("users"),
+    email: v.string(),
+    state: portalAccountStateValidator,
+    selfManaged: v.optional(v.boolean()),
+  }),
   handler: async (ctx, args) => {
     const actor = await getAuthenticatedSchoolMembership(ctx, { capability: "enrollment.intakes.manage" });
     await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
     const user = await ctx.db.get(args.userId);
     if (!user || user.schoolId !== actor.schoolId || user.isArchived) throw new ConvexError("User not found");
-    return { userId: user._id, email: user.email, state: await portalAccountState(ctx, user) };
+    const state = await portalAccountState(ctx, user);
+    const selfManaged = state === "provisioned" ? await isSelfManagedOrSharedPortalUser(ctx, user) : false;
+    return { userId: user._id, email: user.email, state, selfManaged };
   },
 });
 

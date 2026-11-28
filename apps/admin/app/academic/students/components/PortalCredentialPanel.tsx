@@ -291,29 +291,35 @@ function PortalCredentialPanelContent({
         </div>
       )}
 
-      <form className="space-y-3" onSubmit={handleSubmit}>
-        <label className="space-y-1.5">
-          <span className="block text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">
-            Temporary Password
-          </span>
-          <input
-            type="text"
-            value={temporaryPassword}
-            onChange={(event) => setTemporaryPassword(event.target.value)}
-            className={fieldInputClassName}
-            placeholder={defaultPassword}
-          />
-        </label>
+      {account?.state === "provisioned" && account.selfManaged ? (
+        <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 text-xs leading-relaxed text-slate-600">
+          This login is self-managed or shared across schools. If the user forgets their password, they can reset it anytime using <span className="font-semibold text-slate-800">Forgot password?</span> on the sign-in page.
+        </div>
+      ) : (
+        <form className="space-y-3" onSubmit={handleSubmit}>
+          <label className="space-y-1.5">
+            <span className="block text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">
+              Temporary Password
+            </span>
+            <input
+              type="text"
+              value={temporaryPassword}
+              onChange={(event) => setTemporaryPassword(event.target.value)}
+              className={fieldInputClassName}
+              placeholder={defaultPassword}
+            />
+          </label>
 
-        <button
-          type="submit"
-          disabled={isSubmitting || !account || !["not_provisioned", "provisioned"].includes(account.state)}
-          className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-indigo-200/80 bg-indigo-50/70 hover:bg-indigo-100/80 px-4 text-xs font-bold text-indigo-900 transition-all disabled:cursor-not-allowed disabled:opacity-50 shadow-xs"
-        >
-          <KeyRound className="h-3.5 w-3.5 text-indigo-600" />
-          <span>{isSubmitting ? "Updating..." : account?.state === "provisioned" ? "Reset password" : "Provision access"}</span>
-        </button>
-      </form>
+          <button
+            type="submit"
+            disabled={isSubmitting || !account || !["not_provisioned", "provisioned"].includes(account.state)}
+            className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-indigo-200/80 bg-indigo-50/70 hover:bg-indigo-100/80 px-4 text-xs font-bold text-indigo-900 transition-all disabled:cursor-not-allowed disabled:opacity-50 shadow-xs"
+          >
+            <KeyRound className="h-3.5 w-3.5 text-indigo-600" />
+            <span>{isSubmitting ? "Updating..." : account?.state === "provisioned" ? "Reset password" : "Provision access"}</span>
+          </button>
+        </form>
+      )}
     </section>
   );
 }

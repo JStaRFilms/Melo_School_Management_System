@@ -64,6 +64,8 @@ export { BranchSwitcher } from "./components/BranchSwitcher";
 export type { BranchSwitcherProps, BranchSummary } from "./components/BranchSwitcher";
 export { InviteClaimView } from "./components/InviteClaimView";
 export type { InviteClaimViewProps, InspectedInvitationState } from "./components/InviteClaimView";
+export { ForgotPasswordView, ResetPasswordView } from "./components/PasswordResetViews";
+export type { ForgotPasswordViewProps, ResetPasswordViewProps } from "./components/PasswordResetViews";
 export { UnsavedBranchSwitchModal } from "./components/UnsavedBranchSwitchModal";
 export type { UnsavedBranchSwitchModalProps } from "./components/UnsavedBranchSwitchModal";
 export { MobileProgressIndicator } from "./components/MobileProgressIndicator";

@@ -288,7 +288,7 @@ export function TeacherEditForm({
           {canResetPassword && !isPendingInvite && !isUnboundLogin && (
             isSharedIdentity ? (
               <p className="text-[11px] leading-relaxed text-slate-500">
-                This login is self-managed or shared across schools. The teacher must reset their password directly.
+                This login is self-managed or shared across schools. The teacher can reset their password anytime via &ldquo;Forgot password?&rdquo; on the sign-in page.
               </p>
             ) : (
               <FormField label="Reset Password">

@@ -2,13 +2,13 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, expect, it, vi } from "vitest";
 import { PortalCredentialPanel } from "../app/academic/students/components/PortalCredentialPanel";
 
-const mocks = vi.hoisted(() => ({ state: "provisioned" as string | undefined, fail: false, action: vi.fn() }));
+const mocks = vi.hoisted(() => ({ state: "provisioned" as string | undefined, selfManaged: false, fail: false, action: vi.fn() }));
 vi.mock("convex/react", () => ({
-  useQuery: () => { if (mocks.fail) throw new Error("query failed"); return mocks.state ? { userId: "user-one", email: "stable@school.local", state: mocks.state } : undefined; },
+  useQuery: () => { if (mocks.fail) throw new Error("query failed"); return mocks.state ? { userId: "user-one", email: "stable@school.local", state: mocks.state, selfManaged: mocks.selfManaged } : undefined; },
   useAction: () => mocks.action,
   useMutation: () => vi.fn(),
 }));
-afterEach(() => { cleanup(); mocks.state = "provisioned"; mocks.fail = false; vi.restoreAllMocks(); mocks.action.mockReset(); });
+afterEach(() => { cleanup(); mocks.state = "provisioned"; mocks.selfManaged = false; mocks.fail = false; vi.restoreAllMocks(); mocks.action.mockReset(); });
 const props = { title: "Portal access", userId: "user-one", userName: "Synthetic Student", email: "stored@school.local", defaultPassword: "", onNotice: vi.fn() };
 
 it("reopens persisted provisioned state and actual login without a password replay or action", () => {
@@ -45,4 +45,12 @@ it("shows only a successful current operation and clears it when the target chan
   view.rerender(<PortalCredentialPanel {...props} userId="user-two" />);
   await waitFor(() => expect(screen.queryByText("CurrentOnly!123")).not.toBeInTheDocument());
   expect(screen.getByLabelText("Temporary Password")).toHaveValue("");
+});
+
+it("shows self-managed forgot-password guidance instead of admin reset form for self-managed provisioned accounts", () => {
+  mocks.state = "provisioned";
+  mocks.selfManaged = true;
+  render(<PortalCredentialPanel {...props} />);
+  expect(screen.getByText(/Forgot password\?/i)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Reset password" })).not.toBeInTheDocument();
 });
