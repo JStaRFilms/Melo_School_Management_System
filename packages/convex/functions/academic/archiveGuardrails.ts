@@ -1,5 +1,7 @@
 import { ConvexError } from "convex/values";
 import { getActiveSession } from "./sessionScope";
+import { listActiveStudentsInClassForSession } from "./studentClassMembership";
+import { isActiveStudentUser, isCurrentEnrollment } from "./studentEnrollmentCounts";
 import type { Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import {
@@ -309,25 +311,96 @@ export async function assertSubjectCanBeArchived(
 }
 
 export async function assertClassCanBeArchived(
-  ctx: any,
+  ctx: ArchiveGuardrailCtx,
   args: {
     schoolId: Id<"schools">;
     classId: Id<"classes">;
     className: string;
   }
 ) {
-  const students = await ctx.db
-    .query("students")
-    .withIndex("by_school_and_class", (q: any) =>
-      q.eq("schoolId", args.schoolId).eq("classId", args.classId)
-    )
-    .collect();
+  const [activeSession, sessions, directStudents] = await Promise.all([
+    getActiveSession(ctx, args.schoolId),
+    ctx.db
+      .query("academicSessions")
+      .withIndex("by_school", (q) => q.eq("schoolId", args.schoolId))
+      .collect(),
+    ctx.db
+      .query("students")
+      .withIndex("by_school_and_class", (q) =>
+        q.eq("schoolId", args.schoolId).eq("classId", args.classId)
+      )
+      .collect(),
+  ]);
 
-  const activeStudents = students.filter((student: any) => !student.isArchived);
+  // Protect stored student.classId assignments for active students so activating a
+  // later session without a new promotion cannot fall back to an archived class.
+  for (const student of directStudents) {
+    if (!isCurrentEnrollment(student)) continue;
+    const studentUser = await ctx.db.get(student.userId);
+    if (isActiveStudentUser(studentUser, args.schoolId)) {
+      throw new ConvexError(
+        `Move all enrolled students out of ${args.className} before archiving it.`
+      );
+    }
+  }
+
+  const activeStudents = await listActiveStudentsInClassForSession(ctx, {
+    schoolId: args.schoolId,
+    classId: args.classId,
+    session: activeSession,
+    activeSession,
+  });
 
   if (activeStudents.length > 0) {
     throw new ConvexError(
       `Move all enrolled students out of ${args.className} before archiving it.`
     );
+  }
+
+  // Also block archiving if active students have staged promotions into this class
+  // (for upcoming sessions when an active session exists, or any non-archived session before first activation).
+  const candidateStagedSessions = activeSession
+    ? sessions.filter(
+        (session) =>
+          !session.isArchived &&
+          !session.isActive &&
+          session.startDate > activeSession.startDate
+      )
+    : sessions.filter((session) => !session.isArchived && !session.isActive);
+
+  for (const stagedSession of candidateStagedSessions) {
+    const incomingPromotions = await ctx.db
+      .query("studentPromotions")
+      .withIndex("by_to_class_and_to_session", (q) =>
+        q.eq("toClassId", args.classId).eq("toSessionId", stagedSession._id)
+      )
+      .collect();
+    for (const promo of incomingPromotions) {
+      if (promo.schoolId !== args.schoolId) continue;
+      const student = await ctx.db.get(promo.studentId);
+      if (!student || student.schoolId !== args.schoolId || !isCurrentEnrollment(student)) {
+        continue;
+      }
+      const studentUser = await ctx.db.get(student.userId);
+      if (!isActiveStudentUser(studentUser, args.schoolId)) continue;
+      const studentPromotions = await ctx.db
+        .query("studentPromotions")
+        .withIndex("by_student_and_to_session", (q) =>
+          q.eq("studentId", student._id).eq("toSessionId", stagedSession._id)
+        )
+        .collect();
+      const latestPromo = studentPromotions
+        .filter((entry) => entry.schoolId === args.schoolId)
+        .sort(
+          (left, right) =>
+            right.createdAt - left.createdAt ||
+            right._creationTime - left._creationTime
+        )[0];
+      if (latestPromo?.toClassId === args.classId) {
+        throw new ConvexError(
+          `Move all enrolled students out of ${args.className} before archiving it.`
+        );
+      }
+    }
   }
 }

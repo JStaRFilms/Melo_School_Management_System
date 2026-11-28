@@ -11,6 +11,29 @@ export function isCurrentEnrollment(
   );
 }
 
+export function isActiveStudentUser(
+  user: Pick<Doc<"users">, "schoolId" | "isArchived"> | null | undefined,
+  schoolId: Id<"schools">,
+): boolean {
+  return Boolean(user && user.schoolId === schoolId && user.isArchived !== true);
+}
+
+export function isActiveEnrolledStudent(
+  student:
+    | Pick<Doc<"students">, "schoolId" | "isArchived" | "enrollmentStatus">
+    | null
+    | undefined,
+  user: Pick<Doc<"users">, "schoolId" | "isArchived"> | null | undefined,
+  schoolId: Id<"schools">,
+): boolean {
+  return Boolean(
+    student &&
+      student.schoolId === schoolId &&
+      isCurrentEnrollment(student) &&
+      isActiveStudentUser(user, schoolId),
+  );
+}
+
 export async function initializeSchoolEnrollmentCount(
   ctx: MutationCtx,
   schoolId: Id<"schools">,

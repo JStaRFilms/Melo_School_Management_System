@@ -23,8 +23,12 @@ import {
   getAssessmentEditingPolicy,
   getAssessmentEditingState,
 } from "./assessmentEditingPolicyHelpers";
+import { getActiveSession } from "./sessionScope";
 import { resolveSessionScoringPolicy } from "./sessionScoring";
-import { isStudentEnrolledInClassForSession } from "./studentClassMembership";
+import {
+  classifySessionPhase,
+  isStudentEnrolledInClassForSession,
+} from "./studentClassMembership";
 import { pickMostRecentDoc } from "./docSelection";
 import { matchesScoreRowBaseline, scoreRowBaseline } from "@school/shared/drafts/scoreRowBaseline";
 import { assertBranchDoc } from "../foundation/tenantScope";
@@ -192,6 +196,9 @@ export const getExamEntrySheet = query({
     const sortedBands = [...gradingBandsResult].sort((a, b) => a.minScore - b.minScore);
 
     // Query students in the class for this session (roster)
+    const activeSession = await getActiveSession(ctx, schoolId);
+    const sessionPhase = classifySessionPhase(sessionDoc, activeSession);
+    const isHistoricalSession = sessionPhase === "historical";
     const studentIdSet = new Set<string>();
 
     if (sessionDoc?.isActive) {
@@ -208,6 +215,9 @@ export const getExamEntrySheet = query({
             schoolId,
             classId: args.classId,
             sessionId: args.sessionId,
+            session: sessionDoc,
+            activeSession,
+            allowGraduatedInSession: true,
           })
         ) {
           studentIdSet.add(String(student._id));
@@ -230,6 +240,10 @@ export const getExamEntrySheet = query({
           schoolId,
           classId: args.classId,
           sessionId: args.sessionId,
+          session: sessionDoc,
+          activeSession,
+          allowGraduatedInSession: true,
+          allowHistoricalNonActive: isHistoricalSession,
         }))
       ) {
         studentIdSet.add(String(promo.studentId));
@@ -243,7 +257,7 @@ export const getExamEntrySheet = query({
       )
       .collect();
     for (const sel of classSelections) {
-      if (!sessionDoc.isActive || studentIdSet.has(String(sel.studentId))) {
+      if (isHistoricalSession || studentIdSet.has(String(sel.studentId))) {
         studentIdSet.add(String(sel.studentId));
       }
     }
@@ -262,18 +276,40 @@ export const getExamEntrySheet = query({
       .collect();
 
     for (const record of existingRecords) {
-      if (!sessionDoc.isActive || studentIdSet.has(String(record.studentId))) {
+      if (isHistoricalSession || studentIdSet.has(String(record.studentId))) {
         studentIdSet.add(String(record.studentId));
       }
     }
 
-    const studentDocs = (
+    const candidateStudents = (
       await Promise.all(
         Array.from(studentIdSet).map((id) => ctx.db.get(id as Id<"students">))
       )
     ).filter(
       (student): student is NonNullable<typeof student> =>
         Boolean(student && student.schoolId === schoolId && !student.isArchived)
+    );
+
+    // Enforce the same session membership check as upsertAssessmentRecordsBulk
+    // so stale historical subject selections never show rows that fail on save.
+    const studentDocs = (
+      await Promise.all(
+        candidateStudents.map(async (student) => {
+          const enrolled = await isStudentEnrolledInClassForSession(ctx, {
+            student,
+            schoolId,
+            classId: args.classId,
+            sessionId: args.sessionId,
+            session: sessionDoc,
+            activeSession,
+            allowGraduatedInSession: true,
+            allowHistoricalNonActive: isHistoricalSession,
+          });
+          return enrolled ? student : null;
+        })
+      )
+    ).filter(
+      (student): student is NonNullable<typeof student> => student !== null
     );
 
     // Create a map of studentId -> assessmentRecord for efficient lookup
@@ -454,6 +490,10 @@ export const upsertAssessmentRecordsBulk = mutation({
       message: string;
     }> = [];
 
+    const activeSession = await getActiveSession(ctx, schoolId);
+    const isHistoricalSession =
+      classifySessionPhase(sessionDoc, activeSession) === "historical";
+
     // Process each record
     for (const record of args.records) {
       const studentDoc = await ctx.db.get(record.studentId);
@@ -464,6 +504,10 @@ export const upsertAssessmentRecordsBulk = mutation({
           schoolId,
           classId: args.classId,
           sessionId: args.sessionId,
+          session: sessionDoc,
+          activeSession,
+          allowGraduatedInSession: true,
+          allowHistoricalNonActive: isHistoricalSession,
         }))
       ) {
         errors.push({
