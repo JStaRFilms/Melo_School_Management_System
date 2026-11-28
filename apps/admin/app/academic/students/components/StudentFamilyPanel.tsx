@@ -123,7 +123,7 @@ export function StudentFamilyPanel({ studentId, studentName, onNotice }: { stude
       <p className="font-bold">{parent.name} · {parent.relationship || "Relationship unspecified"}{parent.isPrimaryContact ? " · Primary contact" : ""}</p>
       <p className="break-words">{parent.email}{parent.phone ? ` · ${parent.phone}` : ""}</p>
       <p>Contact address: {parent.effectiveAddress || "Not recorded"} · {parent.addressSource}</p>
-      <PortalStateLabel state={parent.portalState} />
+      <p><PortalStateLabel state={parent.portalState} /></p>
       {parent.role === "parent" ? <button type="button" onClick={() => setEdit({ parent, structured: Boolean(parent.firstName && parent.lastName), fullName: parent.name, firstName: parent.firstName ?? "", middleName: parent.middleName ?? "", lastName: parent.lastName ?? "", email: parent.email, phone: parent.phone ?? "", relationship: parent.relationship ?? "", isPrimaryContact: parent.isPrimaryContact, confirmPrimaryChange: false, addressMode: parent.addressMode ?? "legacy", addressOverride: parent.addressOverride ?? "" })}>Edit contact</button> : <p>Staff identity is read-only here. Use staff management to edit it.</p>}
       <button type="button" className="ml-3" onClick={() => setRemove(parent)}>Unlink contact</button>
       {edit?.parent._id === parent._id && <form className="space-y-3" onSubmit={event => { event.preventDefault(); void saveEdit(); }}>

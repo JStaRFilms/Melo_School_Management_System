@@ -31,6 +31,7 @@ import {
   assertAdminForSchool,
   resolveActiveMembership,
 } from "./auth";
+import { revokePendingInvitationsForTargetUser } from "./invitations";
 import { recordAuditEventHelper } from "./audit";
 import { insertManualResultExclusion, reviewArchiveResultExclusion, validateExclusionReason } from "./resultPublication";
 import {
@@ -238,32 +239,125 @@ function buildFamilyName(args: {
 
 const portalAccountStateValidator = v.union(v.literal("not_provisioned"), v.literal("provisioning"), v.literal("resetting"), v.literal("provisioned"), v.literal("reconciliation_required"));
 
-async function portalAccountState(ctx: QueryCtx | MutationCtx, user: Doc<"users">) {
-  const evidence = user.portalAccount;
-  if (evidence?.state === "provisioning" || evidence?.state === "resetting") return evidence.state;
-  if (evidence?.state === "reconciliation_required") return evidence.state;
-  if (!evidence) return user.authTokenIdentifier || user.personId || !/^(student:|parent:|migration:)/.test(user.authId)
-    ? "reconciliation_required" as const : "not_provisioned" as const;
-  if (evidence.authId !== user.authId || evidence.expectedEmail !== user.email || !user.personId || !user.authTokenIdentifier)
-    return "reconciliation_required" as const;
+async function hasValidCanonicalSchoolLink(ctx: QueryCtx | MutationCtx, user: Doc<"users">) {
+  if (!user.personId || !user.authTokenIdentifier) return false;
   const personId = user.personId;
   const person = await ctx.db.get(personId);
   const memberships = await ctx.db.query("branchMemberships")
     .withIndex("by_person_and_school", q => q.eq("personId", personId).eq("schoolId", user.schoolId)).take(2);
-  return person?.status === "active" && person.identityReconciliationState === "resolved" && person.authTokenIdentifier === user.authTokenIdentifier &&
-    memberships.length === 1 && memberships[0].status === "active" && memberships[0].legacyUserId === user._id
-    ? "provisioned" as const : "reconciliation_required" as const;
+  return Boolean(
+    person?.status === "active" &&
+    person.identityReconciliationState === "resolved" &&
+    person.authTokenIdentifier === user.authTokenIdentifier &&
+    memberships.length === 1 &&
+    memberships[0].status === "active" &&
+    memberships[0].legacyUserId === user._id,
+  );
+}
+
+async function isSelfManagedOrSharedPortalUser(ctx: QueryCtx | MutationCtx, user: Doc<"users">) {
+  if (user.personId) {
+    const person = await ctx.db.get(user.personId);
+    if (person) {
+      if (person.selfManagedCredentials === true) return true;
+      const personMemberships = await ctx.db
+        .query("branchMemberships")
+        .withIndex("by_person_and_school", (q) => q.eq("personId", person._id))
+        .take(101);
+      if (
+        personMemberships.length > 100 ||
+        personMemberships.some((row) => row.schoolId !== user.schoolId)
+      ) {
+        return true;
+      }
+    }
+  }
+  const acceptedInvites = await ctx.db
+    .query("schoolInvitations")
+    .withIndex("by_school_target_status", (q) =>
+      q
+        .eq("schoolId", user.schoolId)
+        .eq("targetUserId", user._id)
+        .eq("status", "accepted"),
+    )
+    .take(1);
+  return acceptedInvites.length > 0;
+}
+
+async function portalAccountState(ctx: QueryCtx | MutationCtx, user: Doc<"users">) {
+  const evidence = user.portalAccount;
+  if (evidence?.state === "provisioning" || evidence?.state === "resetting") return evidence.state;
+  if (evidence?.state === "reconciliation_required") return evidence.state;
+  if (!evidence) {
+    // Non-student accounts (e.g., teacher-parents) with a valid canonical school login already have active portal access.
+    if (user.role !== "student" && user.personId && user.authTokenIdentifier) {
+      return (await hasValidCanonicalSchoolLink(ctx, user))
+        ? ("provisioned" as const)
+        : ("reconciliation_required" as const);
+    }
+    return user.authTokenIdentifier || user.personId || !/^(student:|parent:|migration:)/.test(user.authId)
+      ? ("reconciliation_required" as const)
+      : ("not_provisioned" as const);
+  }
+  if (evidence.authId !== user.authId || evidence.expectedEmail !== user.email || !user.personId || !user.authTokenIdentifier)
+    return "reconciliation_required" as const;
+  return (await hasValidCanonicalSchoolLink(ctx, user))
+    ? ("provisioned" as const)
+    : ("reconciliation_required" as const);
+}
+
+async function hasActiveSchoolBranchLogin(ctx: QueryCtx | MutationCtx, user: Doc<"users">) {
+  if (!user.personId || !user.authTokenIdentifier) return false;
+  const memberships = await ctx.db
+    .query("branchMemberships")
+    .withIndex("by_person_and_school", (q) =>
+      q.eq("personId", user.personId!).eq("schoolId", user.schoolId),
+    )
+    .take(2);
+  return (
+    memberships.length === 1 &&
+    memberships[0].status === "active" &&
+    memberships[0].legacyUserId === user._id
+  );
+}
+
+async function canInviteParentUser(ctx: QueryCtx | MutationCtx, user: Doc<"users">) {
+  if (user.role !== "parent" || user.isArchived) return false;
+  const normalizedEmail = user.email.trim().toLowerCase();
+  if (
+    !normalizedEmail ||
+    normalizedEmail.length > 240 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) ||
+    normalizedEmail.endsWith(".local")
+  ) {
+    return false;
+  }
+  return !(await hasActiveSchoolBranchLogin(ctx, user));
 }
 
 export const getPortalAccountState = query({
   args: { userId: v.id("users") },
-  returns: v.object({ userId: v.id("users"), email: v.string(), state: portalAccountStateValidator }),
+  returns: v.object({
+    userId: v.id("users"),
+    email: v.string(),
+    state: portalAccountStateValidator,
+    selfManaged: v.optional(v.boolean()),
+    canInvite: v.optional(v.boolean()),
+    hasActiveSchoolLogin: v.optional(v.boolean()),
+  }),
   handler: async (ctx, args) => {
     const actor = await getAuthenticatedSchoolMembership(ctx, { capability: "enrollment.intakes.manage" });
     await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
     const user = await ctx.db.get(args.userId);
     if (!user || user.schoolId !== actor.schoolId || user.isArchived) throw new ConvexError("User not found");
-    return { userId: user._id, email: user.email, state: await portalAccountState(ctx, user) };
+    const state = await portalAccountState(ctx, user);
+    const selfManaged = state === "provisioned" ? await isSelfManagedOrSharedPortalUser(ctx, user) : false;
+    const hasActiveSchoolLogin = await hasValidCanonicalSchoolLink(ctx, user);
+    const canInvite =
+      state === "not_provisioned" || state === "reconciliation_required"
+        ? await canInviteParentUser(ctx, user)
+        : false;
+    return { userId: user._id, email: user.email, state, selfManaged, canInvite, hasActiveSchoolLogin };
   },
 });
 
@@ -285,6 +379,35 @@ export const beginPortalProvisionInternal = internalMutation({
     const authId = user.portalAccount?.authId ?? user.authId;
     const token = `${issuer}|${authId}`;
     const person = user.personId ? await ctx.db.get(user.personId) : null;
+    if (person) {
+      const personMemberships = await ctx.db
+        .query("branchMemberships")
+        .withIndex("by_person_and_school", (q) => q.eq("personId", person._id))
+        .take(101);
+      if (
+        person.selfManagedCredentials === true ||
+        personMemberships.length > 100 ||
+        personMemberships.some((row) => row.schoolId !== user.schoolId)
+      ) {
+        throw new ConvexError(
+          "This account is self-managed or shared across multiple schools. Send a portal invitation or ask the user to reset their password directly.",
+        );
+      }
+    }
+    const acceptedInvites = await ctx.db
+      .query("schoolInvitations")
+      .withIndex("by_school_target_status", (q) =>
+        q
+          .eq("schoolId", user.schoolId)
+          .eq("targetUserId", user._id)
+          .eq("status", "accepted"),
+      )
+      .take(1);
+    if (acceptedInvites.length > 0) {
+      throw new ConvexError(
+        "This account was claimed with a personal password. Ask the user to reset their password directly.",
+      );
+    }
     if ((user.personId && !person) || (person && (person.status !== "active" || (person.authTokenIdentifier && person.authTokenIdentifier !== token))) ||
         (user.authTokenIdentifier && user.authTokenIdentifier !== token))
       throw new ConvexError("Canonical portal identity requires reconciliation before provisioning");
@@ -357,6 +480,12 @@ export const finishPortalProvisionInternal = internalMutation({
     await ctx.db.patch(user._id, { authId: args.authId, authTokenIdentifier: token, personId, updatedAt: now,
       portalAccount: { ...evidence, state: "provisioned", authId: args.authId, updatedAt: now },
       lastCredentialOperation: { operationId: args.operationId, kind: evidence.state === "resetting" ? "reset" : "ready", committedAt: now } });
+    await revokePendingInvitationsForTargetUser(ctx, {
+      schoolId: user.schoolId,
+      targetUserId: user._id,
+      revokedByUserId: actor.userId,
+      reason: "Portal account was provisioned directly by a school administrator",
+    });
     return null;
   },
 });
