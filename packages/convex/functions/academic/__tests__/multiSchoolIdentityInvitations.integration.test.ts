@@ -5,6 +5,7 @@ import schema from "../../../schema";
 import rateLimiterSchema from "../../../node_modules/@convex-dev/rate-limiter/src/component/schema";
 import { getAuthenticatedSchoolMembership, resolveActiveMembership } from "../auth";
 import { getPortalStudentAccess, resolvePortalMemberships } from "../portalIdentity";
+import { buildAppPasswordResetUrl } from "../../../betterAuth";
 
 declare global {
   interface ImportMeta {
@@ -1023,4 +1024,23 @@ describe("Cross-school Invite & Claim, concurrent multi-school teachers, and sam
     expect(promotedDefault.schoolId).toBe(omittedStatusSchool);
     expect(promotedDefault.schoolId).not.toBe(suspendedSchool);
   }, 15_000);
+
+  it("rewrites password reset URLs to trusted app origins and refuses untrusted callback origins", () => {
+    vi.stubEnv("TRUSTED_ORIGINS", "https://teacher.meloschool.test,http://localhost:3101");
+    const rawTrusted =
+      "https://example-123.eu-west-1.convex.site/api/auth/reset-password/tok_abc?callbackURL=http%3A%2F%2Flocalhost%3A3101%2Freset-password";
+    expect(buildAppPasswordResetUrl(rawTrusted, "tok_abc")).toBe(
+      "http://localhost:3101/reset-password?token=tok_abc",
+    );
+
+    const rawProd =
+      "https://example-123.eu-west-1.convex.site/api/auth/reset-password/tok_prod?callbackURL=https%3A%2F%2Fteacher.meloschool.test%2Freset-password";
+    expect(buildAppPasswordResetUrl(rawProd, "tok_prod")).toBe(
+      "https://teacher.meloschool.test/reset-password?token=tok_prod",
+    );
+
+    const rawUntrusted =
+      "https://example-123.eu-west-1.convex.site/api/auth/reset-password/tok_evil?callbackURL=https%3A%2F%2Fevil.example%2Fsteal";
+    expect(buildAppPasswordResetUrl(rawUntrusted, "tok_evil")).toBe(rawUntrusted);
+  });
 });

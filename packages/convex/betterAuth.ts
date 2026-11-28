@@ -108,6 +108,27 @@ function passwordResetEmailHtml(resetUrl: string) {
 </html>`;
 }
 
+export function buildAppPasswordResetUrl(betterAuthUrl: string, token: string): string {
+  try {
+    const parsed = new URL(betterAuthUrl);
+    const rawCallback = parsed.searchParams.get("callbackURL")?.trim();
+    if (!rawCallback) return betterAuthUrl;
+    const callbackUrl = new URL(rawCallback);
+    if (callbackUrl.protocol !== "https:" && callbackUrl.protocol !== "http:") {
+      return betterAuthUrl;
+    }
+    const trustedOrigins = getTrustedOrigins();
+    if (!trustedOrigins.includes(callbackUrl.origin)) {
+      return betterAuthUrl;
+    }
+    const cleanUrl = new URL(callbackUrl.pathname || "/reset-password", callbackUrl.origin);
+    cleanUrl.searchParams.set("token", token);
+    return cleanUrl.toString();
+  } catch {
+    return betterAuthUrl;
+  }
+}
+
 async function sendPasswordResetEmail(email: string, resetUrl: string) {
   if (email.trim().toLowerCase().endsWith(".local")) {
     return;
@@ -184,7 +205,8 @@ export function createAuthOptions(ctx: GenericCtx<DataModel>) {
       requireEmailVerification: false,
       revokeSessionsOnPasswordReset: true,
       resetPasswordTokenExpiresIn: 3600,
-      sendResetPassword: async ({ user, url }) => sendPasswordResetEmail(user.email, url),
+      sendResetPassword: async ({ user, url, token }) =>
+        sendPasswordResetEmail(user.email, buildAppPasswordResetUrl(url, token)),
     },
     emailVerification: {
       sendOnSignUp: true,
