@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { CheckCircle2, Lock, LogIn, ShieldAlert, UserPlus } from "lucide-react";
+import { getUserFacingErrorMessage } from "../errors";
 
 export type InspectedInvitationState =
   | { state: "invalid" }
@@ -32,27 +33,6 @@ function roleLabel(role: "teacher" | "staff" | "parent") {
   if (role === "parent") return "Family Portal member";
   if (role === "staff") return "staff member";
   return "teacher";
-}
-
-function extractInviteErrorMessage(err: unknown, fallback: string): string {
-  if (err && typeof err === "object" && "data" in err) {
-    const data = (err as { data?: unknown }).data;
-    if (typeof data === "string" && data.trim()) return data.trim();
-    if (data && typeof data === "object" && "message" in data) {
-      const msg = (data as { message?: unknown }).message;
-      if (typeof msg === "string" && msg.trim()) return msg.trim();
-    }
-  }
-  if (err instanceof Error && err.message.trim()) {
-    const cleaned = err.message
-      .replace(/^\[CONVEX [^\]]+\]\s*/i, "")
-      .replace(/^\[Request ID: [^\]]+\]\s*/i, "")
-      .replace(/^Server Error\s*/i, "")
-      .replace(/^Uncaught ConvexError:\s*/i, "")
-      .trim();
-    if (cleaned) return cleaned;
-  }
-  return fallback;
 }
 
 export function InviteClaimView({
@@ -176,7 +156,7 @@ export function InviteClaimView({
         setDone(true);
       }
     } catch (err) {
-      const raw = extractInviteErrorMessage(err, "Could not accept invitation.");
+      const raw = getUserFacingErrorMessage(err, "Could not accept invitation.");
       if (raw.toLowerCase().includes("already exists on melo")) {
         setMode("existing");
         setPassword("");
@@ -212,7 +192,7 @@ export function InviteClaimView({
           lastAuthErr = null;
           break;
         } catch (acceptErr) {
-          const msg = acceptErr instanceof Error ? acceptErr.message : "";
+          const msg = getUserFacingErrorMessage(acceptErr, "");
           if (msg.toLowerCase().includes("sign in to your melo account") && attempt < 5) {
             lastAuthErr = acceptErr;
             await new Promise((resolve) => setTimeout(resolve, 350));
@@ -225,7 +205,7 @@ export function InviteClaimView({
       setDone(true);
       onComplete();
     } catch (err) {
-      setError(extractInviteErrorMessage(err, "Could not accept invitation."));
+      setError(getUserFacingErrorMessage(err, "Could not accept invitation."));
     } finally {
       setSubmitting(false);
     }
@@ -239,7 +219,7 @@ export function InviteClaimView({
       setDone(true);
       onComplete();
     } catch (err) {
-      setError(extractInviteErrorMessage(err, "Could not accept invitation."));
+      setError(getUserFacingErrorMessage(err, "Could not accept invitation."));
     } finally {
       setSubmitting(false);
     }

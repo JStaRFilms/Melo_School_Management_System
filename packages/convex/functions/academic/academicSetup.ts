@@ -1,10 +1,10 @@
 import { ACADEMIC_CONTEXT_CAPABILITIES } from "../../../shared/src/workspace-capability-matrix";
-import { action, internalAction, internalMutation, internalQuery, mutation, query, type ActionCtx, type MutationCtx, type QueryCtx } from "../../_generated/server";
+import { action, internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "../../_generated/server";
 import { api, internal } from "../../_generated/api";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { v } from "convex/values";
 import { ConvexError } from "convex/values";
-import { createAuth } from "../../betterAuth";
+import { createAuth, updateBetterAuthUserAtomically } from "../../betterAuth";
 import {
   getAuthenticatedSchoolMembership,
   assertAdminForSchool,
@@ -587,6 +587,7 @@ export const getTeacherRecordInternal = internalQuery({
     lastName: v.union(v.string(), v.null()),
     sharedIdentity: v.boolean(),
     unboundLogin: v.boolean(),
+    hasActiveCredentialLock: v.boolean(),
   }),
   handler: async (ctx, args) => {
     const teacher = await ctx.db.get(args.teacherId);
@@ -599,11 +600,17 @@ export const getTeacherRecordInternal = internalQuery({
       throw new ConvexError("Teacher not found");
     }
 
+    const now = Date.now();
     const sharedIdentity = await isExternallyOwnedOrSharedTeacher(ctx, teacher);
     const unboundLogin =
       !teacher.personId &&
       !teacher.authTokenIdentifier &&
       isUnboundPlaceholderAuthId(teacher.authId);
+    const person = teacher.personId ? await ctx.db.get(teacher.personId) : null;
+    const hasActiveCredentialLock = Boolean(
+      (teacher.credentialOperationLock && teacher.credentialOperationLock.expiresAt > now) ||
+        (person?.credentialResetLock && person.credentialResetLock.expiresAt > now),
+    );
     return {
       _id: teacher._id,
       authId: teacher.authId,
@@ -612,6 +619,7 @@ export const getTeacherRecordInternal = internalQuery({
       firstName: teacher.firstName ?? null, middleName: teacher.middleName ?? null, lastName: teacher.lastName ?? null,
       sharedIdentity,
       unboundLogin,
+      hasActiveCredentialLock,
     };
   },
 });
@@ -652,306 +660,6 @@ export const findTeacherByEmailInternal = internalQuery({
   },
 });
 
-export const beginTeacherEmailUpdateInternal = internalMutation({
-  args: {
-    teacherId: v.id("users"),
-    schoolId: v.id("schools"),
-    normalizedEmail: v.string(),
-    operationId: v.string(),
-  },
-  handler: async (ctx, args) => {
-    const actor = await getAuthenticatedSchoolMembership(ctx, {
-      schoolId: args.schoolId,
-      capability: "staff.profiles.edit",
-    });
-    await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
-    const teacher = await ctx.db.get(args.teacherId);
-    if (
-      !teacher ||
-      teacher.schoolId !== actor.schoolId ||
-      teacher.role !== "teacher" ||
-      teacher.isArchived
-    ) {
-      throw new ConvexError("Teacher not found");
-    }
-    const shared = await isExternallyOwnedOrSharedTeacher(ctx, teacher);
-    if (shared && args.normalizedEmail !== teacher.email) {
-      throw new ConvexError(
-        "Shared or self-managed login email cannot be changed by a school administrator",
-      );
-    }
-    const now = Date.now();
-    if (
-      teacher.credentialOperationLock &&
-      teacher.credentialOperationLock.expiresAt > now
-    ) {
-      throw new ConvexError("Another credential update is already in progress for this teacher");
-    }
-    const person = teacher.personId ? await ctx.db.get(teacher.personId) : null;
-    if (person?.credentialResetLock && person.credentialResetLock.expiresAt > now) {
-      throw new ConvexError("Another credential update is already in progress for this teacher");
-    }
-    const unboundLogin =
-      !teacher.personId &&
-      !teacher.authTokenIdentifier &&
-      isUnboundPlaceholderAuthId(teacher.authId);
-    const lockExpiresAt = now + 60_000;
-    await ctx.db.patch(teacher._id, {
-      credentialOperationLock: {
-        operationId: args.operationId,
-        kind: "email_update",
-        expiresAt: lockExpiresAt,
-      },
-      updatedAt: now,
-    });
-    if (person) {
-      await ctx.db.patch(person._id, {
-        credentialResetLock: { operationId: args.operationId, expiresAt: lockExpiresAt },
-        updatedAt: now,
-      });
-    }
-    return {
-      authId: teacher.authId,
-      personId: teacher.personId ?? null,
-      sharedIdentity: shared,
-      unboundLogin,
-      lockExpiresAt,
-    };
-  },
-});
-
-export const releaseTeacherCredentialLockInternal = internalMutation({
-  args: {
-    teacherId: v.id("users"),
-    personId: v.optional(v.id("persons")),
-    operationId: v.string(),
-  },
-  returns: v.null(),
-  handler: async (ctx, args) => {
-    const now = Date.now();
-    const teacher = await ctx.db.get(args.teacherId);
-    if (teacher?.credentialOperationLock?.operationId === args.operationId) {
-      await ctx.db.patch(teacher._id, {
-        credentialOperationLock: undefined,
-        updatedAt: now,
-      });
-    }
-    if (args.personId) {
-      const person = await ctx.db.get(args.personId);
-      if (person?.credentialResetLock?.operationId === args.operationId) {
-        await ctx.db.patch(person._id, {
-          credentialResetLock: undefined,
-          updatedAt: now,
-        });
-      }
-    }
-    return null;
-  },
-});
-
-const teacherAuthReconcileResultValidator = v.union(
-  v.object({
-    status: v.literal("acquired"),
-    operationId: v.string(),
-    authId: v.string(),
-    personId: v.union(v.id("persons"), v.null()),
-    name: v.string(),
-    email: v.string(),
-    lockExpiresAt: v.number(),
-  }),
-  v.object({ status: v.literal("busy") }),
-  v.object({ status: v.literal("skip") }),
-);
-
-type TeacherAuthReconcileResult =
-  | {
-      status: "acquired";
-      operationId: string;
-      authId: string;
-      personId: Id<"persons"> | null;
-      name: string;
-      email: string;
-      lockExpiresAt: number;
-    }
-  | { status: "busy" }
-  | { status: "skip" };
-
-const TEACHER_AUTH_RECONCILE_RETRY_DELAY_MS = 5_000;
-const TEACHER_AUTH_RECONCILE_MAX_ATTEMPTS = 13;
-
-export const beginTeacherAuthReconcileInternal = internalMutation({
-  args: {
-    teacherId: v.id("users"),
-    schoolId: v.id("schools"),
-    expectedAuthId: v.string(),
-    reconcileOperationId: v.string(),
-    previousOperationId: v.optional(v.string()),
-    attemptsRemaining: v.number(),
-  },
-  returns: teacherAuthReconcileResultValidator,
-  handler: async (ctx, args): Promise<TeacherAuthReconcileResult> => {
-    const now = Date.now();
-    const teacher = await ctx.db.get(args.teacherId);
-    const person = teacher?.personId ? await ctx.db.get(teacher.personId) : null;
-
-    const releasePreviousIfOwned = async () => {
-      if (!args.previousOperationId) return;
-      if (teacher?.credentialOperationLock?.operationId === args.previousOperationId) {
-        await ctx.db.patch(teacher._id, {
-          credentialOperationLock: undefined,
-          updatedAt: now,
-        });
-      }
-      if (person?.credentialResetLock?.operationId === args.previousOperationId) {
-        await ctx.db.patch(person._id, {
-          credentialResetLock: undefined,
-          updatedAt: now,
-        });
-      }
-    };
-
-    if (
-      !teacher ||
-      teacher.schoolId !== args.schoolId ||
-      teacher.role !== "teacher" ||
-      teacher.isArchived ||
-      teacher.authId !== args.expectedAuthId
-    ) {
-      await releasePreviousIfOwned();
-      return { status: "skip" };
-    }
-
-    const unboundLogin =
-      !teacher.personId &&
-      !teacher.authTokenIdentifier &&
-      isUnboundPlaceholderAuthId(teacher.authId);
-    const sharedIdentity = await isExternallyOwnedOrSharedTeacher(ctx, teacher);
-    if (unboundLogin || sharedIdentity) {
-      await releasePreviousIfOwned();
-      return { status: "skip" };
-    }
-
-    const otherUserLockActive = Boolean(
-      teacher.credentialOperationLock &&
-        teacher.credentialOperationLock.expiresAt > now &&
-        teacher.credentialOperationLock.operationId !== args.previousOperationId,
-    );
-    const otherPersonLockActive = Boolean(
-      person?.credentialResetLock &&
-        person.credentialResetLock.expiresAt > now &&
-        person.credentialResetLock.operationId !== args.previousOperationId,
-    );
-
-    if (otherUserLockActive || otherPersonLockActive) {
-      if (args.attemptsRemaining > 0) {
-        await ctx.scheduler.runAfter(
-          TEACHER_AUTH_RECONCILE_RETRY_DELAY_MS,
-          internal.functions.academic.academicSetup.reconcileTeacherAuthIdentityInternal,
-          {
-            teacherId: args.teacherId,
-            schoolId: args.schoolId,
-            expectedAuthId: args.expectedAuthId,
-            attemptsRemaining: args.attemptsRemaining - 1,
-          },
-        );
-      }
-      return { status: "busy" };
-    }
-
-    const lockExpiresAt = now + 60_000;
-    await ctx.db.patch(teacher._id, {
-      credentialOperationLock: {
-        operationId: args.reconcileOperationId,
-        kind: "email_update",
-        expiresAt: lockExpiresAt,
-      },
-      updatedAt: now,
-    });
-    if (person) {
-      await ctx.db.patch(person._id, {
-        credentialResetLock: {
-          operationId: args.reconcileOperationId,
-          expiresAt: lockExpiresAt,
-        },
-        updatedAt: now,
-      });
-    }
-
-    return {
-      status: "acquired",
-      operationId: args.reconcileOperationId,
-      authId: teacher.authId,
-      personId: teacher.personId ?? null,
-      name: getReadableUserName(teacher).displayName,
-      email: teacher.email,
-      lockExpiresAt,
-    };
-  },
-});
-
-async function runLockedTeacherAuthReconcile(
-  ctx: ActionCtx,
-  args: {
-    teacherId: Id<"users">;
-    schoolId: Id<"schools">;
-    expectedAuthId: string;
-    previousOperationId?: string;
-    attemptsRemaining: number;
-  },
-): Promise<void> {
-  const reconcileOperationId = crypto.randomUUID();
-  const lease = await ctx.runMutation(
-    internal.functions.academic.academicSetup.beginTeacherAuthReconcileInternal,
-    {
-      teacherId: args.teacherId,
-      schoolId: args.schoolId,
-      expectedAuthId: args.expectedAuthId,
-      reconcileOperationId,
-      ...(args.previousOperationId ? { previousOperationId: args.previousOperationId } : {}),
-      attemptsRemaining: args.attemptsRemaining,
-    },
-  );
-  if (lease.status !== "acquired") {
-    return;
-  }
-
-  try {
-    if (Date.now() < lease.lockExpiresAt) {
-      const auth = createAuth(ctx);
-      const authContext = await auth.$context;
-      await authContext.internalAdapter.updateUser(lease.authId, {
-        name: lease.name,
-        email: lease.email,
-      });
-    }
-  } finally {
-    await ctx
-      .runMutation(
-        internal.functions.academic.academicSetup.releaseTeacherCredentialLockInternal,
-        {
-          teacherId: args.teacherId,
-          ...(lease.personId ? { personId: lease.personId } : {}),
-          operationId: lease.operationId,
-        },
-      )
-      .catch(() => null);
-  }
-}
-
-export const reconcileTeacherAuthIdentityInternal = internalAction({
-  args: {
-    teacherId: v.id("users"),
-    schoolId: v.id("schools"),
-    expectedAuthId: v.string(),
-    attemptsRemaining: v.number(),
-  },
-  returns: v.null(),
-  handler: async (ctx, args): Promise<null> => {
-    await runLockedTeacherAuthReconcile(ctx, args);
-    return null;
-  },
-});
-
 export const updateTeacherRecordInternal = internalMutation({
   args: {
     teacherId: v.id("users"),
@@ -961,10 +669,22 @@ export const updateTeacherRecordInternal = internalMutation({
     middleName: v.optional(v.union(v.string(), v.null())),
     lastName: v.optional(v.string()),
     email: v.string(),
-    operationId: v.optional(v.string()),
+    syncBetterAuth: v.optional(v.boolean()),
+    expectedLockOperationId: v.optional(v.string()),
   },
-  returns: v.null(),
+  returns: v.object({
+    teacherId: v.id("users"),
+    name: v.string(),
+    email: v.string(),
+  }),
   handler: async (ctx, args) => {
+    if (args.syncBetterAuth) {
+      const actor = await getAuthenticatedSchoolMembership(ctx, {
+        schoolId: args.schoolId,
+        capability: args.expectedLockOperationId ? "staff.onboard" : "staff.profiles.edit",
+      });
+      await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
+    }
     const teacher = await ctx.db.get(args.teacherId);
     if (
       !teacher ||
@@ -975,58 +695,99 @@ export const updateTeacherRecordInternal = internalMutation({
       throw new ConvexError("Teacher not found");
     }
 
-    const nameFields = resolveStoredUserNameFields({ ...args, fallbackName: teacher.name, fallbackFirstName: teacher.firstName, fallbackMiddleName: teacher.middleName, fallbackLastName: teacher.lastName });
+    const nameFields = resolveStoredUserNameFields({
+      ...args,
+      fallbackName: teacher.name,
+      fallbackFirstName: teacher.firstName,
+      fallbackMiddleName: teacher.middleName,
+      fallbackLastName: teacher.lastName,
+    });
     const email = normalizeTeacherEmail(args.email);
-    const canonical = await getCanonicalTeacherLink(ctx, teacher);
-    const shared = await isExternallyOwnedOrSharedTeacher(ctx, teacher);
-    if (shared && email !== teacher.email) throw new ConvexError("Shared or self-managed login email cannot be changed by a school administrator");
     const updatedAt = Date.now();
-    if (args.operationId) {
-      const userLock = teacher.credentialOperationLock;
+    const canonical = await getCanonicalTeacherLink(ctx, teacher);
+    const linkedPerson = teacher.personId ? await ctx.db.get(teacher.personId) : null;
+
+    if (args.expectedLockOperationId) {
+      const teacherLock = teacher.credentialOperationLock;
       if (
-        !userLock ||
-        userLock.operationId !== args.operationId ||
-        userLock.expiresAt <= updatedAt
+        !teacherLock ||
+        teacherLock.operationId !== args.expectedLockOperationId ||
+        teacherLock.expiresAt <= updatedAt
       ) {
-        throw new ConvexError(
-          "Teacher profile update lock expired or was superseded. Please retry.",
-        );
+        throw new ConvexError("Credential lock expired or changed during promotion. Please retry.");
       }
-      if (canonical) {
-        const personLock = canonical.person.credentialResetLock;
+      if (linkedPerson) {
+        const personLock = linkedPerson.credentialResetLock;
         if (
           !personLock ||
-          personLock.operationId !== args.operationId ||
+          personLock.operationId !== args.expectedLockOperationId ||
           personLock.expiresAt <= updatedAt
         ) {
-          throw new ConvexError(
-            "Teacher identity update lock expired or was superseded. Please retry.",
-          );
+          throw new ConvexError("Credential lock expired or changed during promotion. Please retry.");
         }
       }
+    } else if (args.syncBetterAuth) {
+      if (
+        teacher.credentialOperationLock &&
+        teacher.credentialOperationLock.expiresAt > updatedAt
+      ) {
+        throw new ConvexError("Another credential update is already in progress for this teacher");
+      }
+      if (
+        linkedPerson?.credentialResetLock &&
+        linkedPerson.credentialResetLock.expiresAt > updatedAt
+      ) {
+        throw new ConvexError("Another credential update is already in progress for this teacher");
+      }
     }
-    const clearUserLock = Boolean(args.operationId);
+
+    const shared = await isExternallyOwnedOrSharedTeacher(ctx, teacher);
+    if (shared && email !== teacher.email) {
+      throw new ConvexError(
+        "Shared or self-managed login email cannot be changed by a school administrator",
+      );
+    }
+
+    if (email !== teacher.email) {
+      const duplicates = await findTeacherByEmailRecords(ctx, args.schoolId, email);
+      const duplicate =
+        duplicates.find((candidate: any) => candidate._id !== args.teacherId && !candidate.isArchived) ??
+        duplicates.find((candidate: any) => candidate._id !== args.teacherId) ??
+        null;
+      if (duplicate) {
+        throw new ConvexError(
+          duplicate.isArchived
+            ? archivedRecordNotice("teacher")
+            : "A teacher with this email already exists",
+        );
+      }
+    }
+
+    const unboundLogin =
+      !teacher.personId &&
+      !teacher.authTokenIdentifier &&
+      isUnboundPlaceholderAuthId(teacher.authId);
+
+    // Update Better Auth and Convex inside the exact same Convex transaction so they can never diverge.
+    if (args.syncBetterAuth && !shared && !unboundLogin) {
+      await updateBetterAuthUserAtomically(ctx, {
+        authId: teacher.authId,
+        name: nameFields.name,
+        email,
+      });
+    }
+
     await ctx.db.patch(args.teacherId, {
       ...nameFields,
       email,
-      ...(clearUserLock ? { credentialOperationLock: undefined } : {}),
       updatedAt,
     });
-    if (canonical) {
-      const clearPersonLock = Boolean(args.operationId);
-      if (!shared) {
-        await ctx.db.patch(canonical.person._id, {
-          ...nameFields,
-          email,
-          ...(clearPersonLock ? { credentialResetLock: undefined } : {}),
-          updatedAt,
-        });
-      } else if (clearPersonLock) {
-        await ctx.db.patch(canonical.person._id, {
-          credentialResetLock: undefined,
-          updatedAt,
-        });
-      }
+    if (canonical && !shared) {
+      await ctx.db.patch(canonical.person._id, {
+        ...nameFields,
+        email,
+        updatedAt,
+      });
     }
     if (email !== teacher.email) {
       await revokePendingInvitationsForTargetUser(ctx, {
@@ -1036,7 +797,11 @@ export const updateTeacherRecordInternal = internalMutation({
       });
     }
 
-    return null;
+    return {
+      teacherId: args.teacherId,
+      name: nameFields.name,
+      email,
+    };
   },
 });
 
@@ -1063,103 +828,86 @@ export const updateTeacherProfile = action({
       throw new ConvexError("Admin access required");
     }
 
-    const teacher = await ctx.runQuery(
-      internal.functions.academic.academicSetup.getTeacherRecordInternal,
-      { teacherId: args.teacherId, schoolId: viewer.schoolId }
-    );
-
-    const nameFields = resolveStoredUserNameFields({ ...args, fallbackName: teacher.name, fallbackFirstName: teacher.firstName, fallbackMiddleName: teacher.middleName, fallbackLastName: teacher.lastName });
-    const normalizedName = nameFields.name;
-    const normalizedEmail = normalizeTeacherEmail(args.email);
-
-    const duplicateTeacher = await ctx.runQuery(
-      (internal as any).functions.academic.academicSetup.findTeacherByEmailInternal,
-      {
-        schoolId: viewer.schoolId,
-        email: normalizedEmail,
-      }
-    );
-
-    if (duplicateTeacher && duplicateTeacher._id !== args.teacherId) {
-      throw new ConvexError(
-        duplicateTeacher.isArchived
-          ? archivedRecordNotice("teacher")
-          : "A teacher with this email already exists"
-      );
-    }
-
-    const auth = createAuth(ctx);
-    const authContext = await auth.$context;
-
-    const operationId = crypto.randomUUID();
-    const lock = await ctx.runMutation(
-      internal.functions.academic.academicSetup.beginTeacherEmailUpdateInternal,
+    return await ctx.runMutation(
+      internal.functions.academic.academicSetup.updateTeacherRecordInternal,
       {
         teacherId: args.teacherId,
         schoolId: viewer.schoolId,
-        normalizedEmail,
-        operationId,
+        ...(args.name !== undefined ? { name: args.name } : {}),
+        ...(args.firstName !== undefined ? { firstName: args.firstName } : {}),
+        ...(args.middleName !== undefined ? { middleName: args.middleName } : {}),
+        ...(args.lastName !== undefined ? { lastName: args.lastName } : {}),
+        email: args.email,
+        syncBetterAuth: true,
       },
     );
+  },
+});
 
-    try {
-      if (Date.now() >= lock.lockExpiresAt) {
-        throw new ConvexError("Teacher profile update lock expired before writing. Please retry.");
-      }
-      let authUpdated = false;
-      if (!lock.sharedIdentity && !lock.unboundLogin) {
-        await authContext.internalAdapter.updateUser(lock.authId, {
-          name: normalizedName,
-          email: normalizedEmail,
-        });
-        authUpdated = true;
-      }
-
-      try {
-        await ctx.runMutation(
-          (internal as any).functions.academic.academicSetup.updateTeacherRecordInternal,
-          {
-            teacherId: args.teacherId,
-            schoolId: viewer.schoolId,
-            ...nameFields,
-            middleName: args.middleName === null ? null : nameFields.middleName,
-            email: normalizedEmail,
-            operationId,
-          }
-        );
-      } catch (commitError) {
-        if (authUpdated) {
-          // Reconcile Better Auth back to the authoritative Convex profile under a fresh exclusive lock.
-          // If another writer currently holds the lock, reconciliation defers via scheduler instead of
-          // clobbering the active writer and heals any stale auth write once the lock clears.
-          await runLockedTeacherAuthReconcile(ctx, {
-            teacherId: args.teacherId,
-            schoolId: viewer.schoolId,
-            expectedAuthId: lock.authId,
-            previousOperationId: operationId,
-            attemptsRemaining: TEACHER_AUTH_RECONCILE_MAX_ATTEMPTS,
-          }).catch(() => null);
-        }
-        throw commitError;
-      }
-    } catch (error) {
-      await ctx
-        .runMutation(
-          internal.functions.academic.academicSetup.releaseTeacherCredentialLockInternal,
-          {
-            teacherId: args.teacherId,
-            ...(lock.personId ? { personId: lock.personId } : {}),
-            operationId,
-          },
-        )
-        .catch(() => null);
-      throw error;
+export const acquireTeacherCredentialLockInternal = internalMutation({
+  args: {
+    teacherId: v.id("users"),
+    schoolId: v.id("schools"),
+    operationId: v.string(),
+    expectedEmail: v.optional(v.string()),
+    expectedAuthId: v.optional(v.string()),
+  },
+  returns: v.object({
+    authId: v.string(),
+    email: v.string(),
+    sharedIdentity: v.boolean(),
+    personId: v.union(v.id("persons"), v.null()),
+    lockExpiresAt: v.number(),
+  }),
+  handler: async (ctx, args) => {
+    const teacher = await ctx.db.get(args.teacherId);
+    if (
+      !teacher ||
+      teacher.schoolId !== args.schoolId ||
+      teacher.role !== "teacher" ||
+      teacher.isArchived
+    ) {
+      throw new ConvexError("Teacher not found");
     }
-
+    if (
+      (args.expectedEmail && normalizeTeacherEmail(teacher.email) !== normalizeTeacherEmail(args.expectedEmail)) ||
+      (args.expectedAuthId && teacher.authId !== args.expectedAuthId)
+    ) {
+      throw new ConvexError("Teacher identity changed before promotion. Please retry.");
+    }
+    const now = Date.now();
+    if (
+      teacher.credentialOperationLock &&
+      teacher.credentialOperationLock.expiresAt > now
+    ) {
+      throw new ConvexError("Another credential update is already in progress for this teacher");
+    }
+    const person = teacher.personId ? await ctx.db.get(teacher.personId) : null;
+    if (person?.credentialResetLock && person.credentialResetLock.expiresAt > now) {
+      throw new ConvexError("Another credential update is already in progress for this teacher");
+    }
+    const sharedIdentity = await isExternallyOwnedOrSharedTeacher(ctx, teacher);
+    const lockExpiresAt = now + 60_000;
+    await ctx.db.patch(teacher._id, {
+      credentialOperationLock: {
+        operationId: args.operationId,
+        kind: "password_reset",
+        expiresAt: lockExpiresAt,
+      },
+      updatedAt: now,
+    });
+    if (person) {
+      await ctx.db.patch(person._id, {
+        credentialResetLock: { operationId: args.operationId, expiresAt: lockExpiresAt },
+        updatedAt: now,
+      });
+    }
     return {
-      teacherId: args.teacherId,
-      name: normalizedName,
-      email: normalizedEmail,
+      authId: teacher.authId,
+      email: teacher.email,
+      sharedIdentity,
+      personId: teacher.personId ?? null,
+      lockExpiresAt,
     };
   },
 });

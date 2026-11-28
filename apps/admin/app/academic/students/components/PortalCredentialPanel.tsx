@@ -232,15 +232,15 @@ function PortalCredentialPanelContent({
       {account?.state === "provisioned" && <AccountNoticePanel userId={userId as Id<"users">} />}
 
       {!isSyntheticStudentLogin &&
-        (account?.state === "not_provisioned" || account?.state === "reconciliation_required") && (
+        (account?.canInvite ?? account?.state === "not_provisioned") && (
         <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
           <p className="text-xs font-semibold text-slate-800">
-            {account.state === "reconciliation_required"
+            {account?.state === "reconciliation_required"
               ? "Link or recover via invite link"
               : "Invite by link (recommended)"}
           </p>
           <p className="text-[11px] text-slate-500">
-            {account.state === "reconciliation_required"
+            {account?.state === "reconciliation_required"
               ? "Manual temporary-password provisioning is locked because this email may already have a Melo login or an incomplete setup. Send an invite link so the parent can safely link their existing account or set their password."
               : "Lets the parent set their own password or link an existing Melo account from another school."}
           </p>
@@ -292,6 +292,22 @@ function PortalCredentialPanelContent({
               <Link2 className="h-3.5 w-3.5" />
               {isInviting ? "Creating invite…" : "Send / copy portal invite link"}
             </button>
+          )}
+        </div>
+      )}
+
+      {!isSyntheticStudentLogin &&
+        account?.state === "reconciliation_required" &&
+        account.canInvite === false && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-3 text-xs leading-relaxed text-amber-900">
+          {account.hasActiveSchoolLogin ? (
+            <>
+              This account is already linked to a login in this school, but the last credential operation did not finish cleanly. Ask the user to reset their password via <span className="font-semibold">Forgot password?</span> on the sign-in page, or review the account before retrying.
+            </>
+          ) : (
+            <>
+              Portal access requires review before provisioning or sending an invite link. Verify the email address and contact role first.
+            </>
           )}
         </div>
       )}

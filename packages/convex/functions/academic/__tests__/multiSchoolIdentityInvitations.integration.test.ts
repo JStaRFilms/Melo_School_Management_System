@@ -5,7 +5,7 @@ import schema from "../../../schema";
 import rateLimiterSchema from "../../../node_modules/@convex-dev/rate-limiter/src/component/schema";
 import { getAuthenticatedSchoolMembership, resolveActiveMembership } from "../auth";
 import { getPortalStudentAccess, resolvePortalMemberships } from "../portalIdentity";
-import { buildAppPasswordResetUrl } from "../../../betterAuth";
+import { buildAppPasswordResetUrl, verifyPasswordResetEmailBinding } from "../../../betterAuth";
 
 declare global {
   interface ImportMeta {
@@ -900,31 +900,45 @@ describe("Cross-school Invite & Claim, concurrent multi-school teachers, and sam
     const afterRestoreAccess = await ada.query(api.functions.auth.getViewerAccess, {});
     expect(afterRestoreAccess.state).toBe("ready");
 
-    // S6: Real acquired lock that expires after 60s cannot commit a late email update in updateTeacherRecordInternal
-    await adminB.mutation(
-      internal.functions.academic.academicSetup.beginTeacherEmailUpdateInternal,
-      {
-        teacherId: staleInvite.targetUserId,
+    // S6: An active password reset lock blocks concurrent teacher profile updates until released
+    const legacyLockTeacher = await t.run((ctx) =>
+      ctx.db.insert("users", {
         schoolId: ids.schoolB,
-        normalizedEmail: "late@gmail.com",
-        operationId: "real-expiring-op-id",
-      },
+        authId: "ba-lock-check-teacher",
+        name: "Lock Check Teacher",
+        email: "lockcheck@gmail.com",
+        role: "teacher",
+        createdAt: now,
+        updatedAt: now,
+      }),
     );
-    vi.advanceTimersByTime(61_000);
+    await adminB.mutation(
+      internal.functions.academic.academicSetup.beginTeacherPasswordResetInternal,
+      { teacherId: legacyLockTeacher, operationId: "active-reset-op" },
+    );
+    // S6 & S13: An active password reset lock blocks concurrent synced teacher profile updates, and mutation re-checks auth
+    await expect(
+      t.mutation(internal.functions.academic.academicSetup.updateTeacherRecordInternal, {
+        teacherId: legacyLockTeacher,
+        schoolId: ids.schoolB,
+        email: "unauth@gmail.com",
+        syncBetterAuth: true,
+      }),
+    ).rejects.toThrow();
     await expect(
       adminB.mutation(
         internal.functions.academic.academicSetup.updateTeacherRecordInternal,
         {
-          teacherId: staleInvite.targetUserId,
+          teacherId: legacyLockTeacher,
           schoolId: ids.schoolB,
-          email: "late@gmail.com",
-          operationId: "real-expiring-op-id",
+          email: "changed@gmail.com",
+          syncBetterAuth: true,
         },
       ),
-    ).rejects.toThrow(/lock expired or was superseded/i);
+    ).rejects.toThrow(/Another credential update is already in progress/i);
     await adminB.mutation(
-      internal.functions.academic.academicSetup.releaseTeacherCredentialLockInternal,
-      { teacherId: staleInvite.targetUserId, operationId: "real-expiring-op-id" },
+      internal.functions.academic.academicSetup.releaseTeacherPasswordResetLockInternal,
+      { teacherId: legacyLockTeacher, operationId: "active-reset-op" },
     );
 
     // S17: Legacy teacher with a real authId (no personId yet) is NOT marked isUnboundLogin
@@ -1025,7 +1039,7 @@ describe("Cross-school Invite & Claim, concurrent multi-school teachers, and sam
     expect(promotedDefault.schoolId).not.toBe(suspendedSchool);
   }, 15_000);
 
-  it("rewrites password reset URLs to trusted app origins and refuses untrusted callback origins", () => {
+  it("rewrites password reset URLs to trusted app origins, preserves safe returnTo, and blocks protocol-relative or untrusted origins (S7, S8)", () => {
     vi.stubEnv("TRUSTED_ORIGINS", "https://teacher.meloschool.test,http://localhost:3101");
     const rawTrusted =
       "https://example-123.eu-west-1.convex.site/api/auth/reset-password/tok_abc?callbackURL=http%3A%2F%2Flocalhost%3A3101%2Freset-password";
@@ -1033,14 +1047,48 @@ describe("Cross-school Invite & Claim, concurrent multi-school teachers, and sam
       "http://localhost:3101/reset-password?token=tok_abc",
     );
 
-    const rawProd =
-      "https://example-123.eu-west-1.convex.site/api/auth/reset-password/tok_prod?callbackURL=https%3A%2F%2Fteacher.meloschool.test%2Freset-password";
-    expect(buildAppPasswordResetUrl(rawProd, "tok_prod")).toBe(
-      "https://teacher.meloschool.test/reset-password?token=tok_prod",
+    const rawWithReturnTo =
+      "https://example-123.eu-west-1.convex.site/api/auth/reset-password/tok_app?callbackURL=https%3A%2F%2Fteacher.meloschool.test%2Freset-password%3FreturnTo%3D%252Fs%252Fmeridian%252Faccount";
+    expect(buildAppPasswordResetUrl(rawWithReturnTo, "tok_app")).toBe(
+      "https://teacher.meloschool.test/reset-password?token=tok_app&returnTo=%2Fs%2Fmeridian%2Faccount",
+    );
+
+    // S7: Protocol-relative pathname on a trusted origin must NEVER redirect the token to an untrusted host
+    const rawProtocolRelative =
+      "https://example-123.eu-west-1.convex.site/api/auth/reset-password/tok_rel?callbackURL=http%3A%2F%2Flocalhost%3A3101%2F%2Fevil.example%2Fsteal%3FreturnTo%3D%252F%252Fevil.example";
+    expect(buildAppPasswordResetUrl(rawProtocolRelative, "tok_rel")).toBe(
+      "http://localhost:3101/reset-password?token=tok_rel",
     );
 
     const rawUntrusted =
       "https://example-123.eu-west-1.convex.site/api/auth/reset-password/tok_evil?callbackURL=https%3A%2F%2Fevil.example%2Fsteal";
     expect(buildAppPasswordResetUrl(rawUntrusted, "tok_evil")).toBe(rawUntrusted);
+  });
+
+  it("rejects password reset tokens when the user's login email changed after issuance (S10)", async () => {
+    const store = new Map<string, { id: string; value: string }>([
+      ["reset-password:tok-1", { id: "v-token-1", value: "auth-user-1" }],
+      ["reset-password-email:tok-1", { id: "v-email-1", value: "old@example.test" }],
+    ]);
+    let currentEmail = "old@example.test";
+    const deleted: string[] = [];
+    const deps = {
+      findVerificationValue: async (identifier: string) => store.get(identifier) ?? null,
+      deleteVerificationByIdentifier: async (identifier: string) => {
+        deleted.push(identifier);
+        store.delete(identifier);
+      },
+      findUserById: async () => ({ email: currentEmail }),
+    };
+
+    // Matching email succeeds
+    expect(await verifyPasswordResetEmailBinding(deps, "tok-1")).toEqual({ valid: true });
+    expect(deleted).toEqual([]);
+
+    // Email changed after token issuance -> rejected and both verification rows revoked
+    currentEmail = "new@example.test";
+    expect(await verifyPasswordResetEmailBinding(deps, "tok-1")).toEqual({ valid: false });
+    expect(deleted).toEqual(["reset-password:tok-1", "reset-password-email:tok-1"]);
+    expect(store.size).toBe(0);
   });
 });

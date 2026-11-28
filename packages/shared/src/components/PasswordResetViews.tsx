@@ -12,12 +12,14 @@ export type PasswordResetWorkspaceLabel =
 
 export interface ForgotPasswordViewProps {
   workspaceLabel: PasswordResetWorkspaceLabel;
-  signInHref?: string;
+  signInHref?: string | null;
+  resetReturnTo?: string | null;
 }
 
 export function ForgotPasswordView({
   workspaceLabel,
   signInHref = "/sign-in",
+  resetReturnTo,
 }: ForgotPasswordViewProps) {
   const [email, setEmail] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -41,11 +43,19 @@ export function ForgotPasswordView({
 
     setSubmitting(true);
     try {
-      const redirectTo = `${window.location.origin}/reset-password`;
+      const redirectUrl = new URL("/reset-password", window.location.origin);
+      if (
+        resetReturnTo &&
+        resetReturnTo.startsWith("/") &&
+        !resetReturnTo.startsWith("//") &&
+        !resetReturnTo.includes("\\")
+      ) {
+        redirectUrl.searchParams.set("returnTo", resetReturnTo);
+      }
       const response = await fetch("/api/auth/request-password-reset", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: trimmed, redirectTo }),
+        body: JSON.stringify({ email: trimmed, redirectTo: redirectUrl.toString() }),
       });
       if (!response.ok) {
         const payload = (await response.json().catch(() => null)) as { message?: string } | null;
@@ -84,12 +94,18 @@ export function ForgotPasswordView({
                 If an account exists for <span className="font-semibold">{email.trim()}</span>, a password reset link is on its way. Check your inbox and spam folder.
               </div>
             </div>
-            <a
-              href={signInHref}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 transition"
-            >
-              Back to sign in
-            </a>
+            {signInHref ? (
+              <a
+                href={signInHref}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 transition"
+              >
+                Back to sign in
+              </a>
+            ) : (
+              <p className="text-center text-xs text-slate-500">
+                Return to your school&apos;s {workspaceLabel.toLowerCase()} link to sign in.
+              </p>
+            )}
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
@@ -126,13 +142,15 @@ export function ForgotPasswordView({
               {submitting ? "Sending reset link…" : "Send reset link"}
             </button>
 
-            <a
-              href={signInHref}
-              className="flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-950 transition"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              Back to sign in
-            </a>
+            {signInHref && (
+              <a
+                href={signInHref}
+                className="flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-950 transition"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Back to sign in
+              </a>
+            )}
           </form>
         )}
       </div>
@@ -144,7 +162,7 @@ export interface ResetPasswordViewProps {
   workspaceLabel: PasswordResetWorkspaceLabel;
   token: string | null;
   errorCode?: string | null;
-  signInHref?: string;
+  signInHref?: string | null;
   forgotPasswordHref?: string;
 }
 
@@ -171,15 +189,20 @@ export function ResetPasswordView({
           <div className="space-y-1">
             <h1 className="text-lg font-bold text-slate-950">Password updated</h1>
             <p className="text-sm text-slate-600">
-              Your Melo password has been reset. Sign in to continue to {workspaceLabel}.
+              Your Melo password has been reset.{" "}
+              {signInHref
+                ? `Sign in to continue to ${workspaceLabel}.`
+                : `Return to your school's ${workspaceLabel.toLowerCase()} page to sign in.`}
             </p>
           </div>
-          <a
-            href={signInHref}
-            className="flex w-full items-center justify-center rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 transition"
-          >
-            Sign in
-          </a>
+          {signInHref && (
+            <a
+              href={signInHref}
+              className="flex w-full items-center justify-center rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 transition"
+            >
+              Sign in
+            </a>
+          )}
         </div>
       </div>
     );
@@ -260,9 +283,15 @@ export function ResetPasswordView({
           {error && (
             <div
               role="alert"
-              className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800"
+              className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800 space-y-2"
             >
-              {error}
+              <p>{error}</p>
+              <a
+                href={forgotPasswordHref}
+                className="inline-block font-semibold underline hover:text-rose-950"
+              >
+                Request a new reset link
+              </a>
             </div>
           )}
           <div>

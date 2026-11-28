@@ -306,6 +306,35 @@ async function portalAccountState(ctx: QueryCtx | MutationCtx, user: Doc<"users"
     : ("reconciliation_required" as const);
 }
 
+async function hasActiveSchoolBranchLogin(ctx: QueryCtx | MutationCtx, user: Doc<"users">) {
+  if (!user.personId || !user.authTokenIdentifier) return false;
+  const memberships = await ctx.db
+    .query("branchMemberships")
+    .withIndex("by_person_and_school", (q) =>
+      q.eq("personId", user.personId!).eq("schoolId", user.schoolId),
+    )
+    .take(2);
+  return (
+    memberships.length === 1 &&
+    memberships[0].status === "active" &&
+    memberships[0].legacyUserId === user._id
+  );
+}
+
+async function canInviteParentUser(ctx: QueryCtx | MutationCtx, user: Doc<"users">) {
+  if (user.role !== "parent" || user.isArchived) return false;
+  const normalizedEmail = user.email.trim().toLowerCase();
+  if (
+    !normalizedEmail ||
+    normalizedEmail.length > 240 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) ||
+    normalizedEmail.endsWith(".local")
+  ) {
+    return false;
+  }
+  return !(await hasActiveSchoolBranchLogin(ctx, user));
+}
+
 export const getPortalAccountState = query({
   args: { userId: v.id("users") },
   returns: v.object({
@@ -313,6 +342,8 @@ export const getPortalAccountState = query({
     email: v.string(),
     state: portalAccountStateValidator,
     selfManaged: v.optional(v.boolean()),
+    canInvite: v.optional(v.boolean()),
+    hasActiveSchoolLogin: v.optional(v.boolean()),
   }),
   handler: async (ctx, args) => {
     const actor = await getAuthenticatedSchoolMembership(ctx, { capability: "enrollment.intakes.manage" });
@@ -321,7 +352,12 @@ export const getPortalAccountState = query({
     if (!user || user.schoolId !== actor.schoolId || user.isArchived) throw new ConvexError("User not found");
     const state = await portalAccountState(ctx, user);
     const selfManaged = state === "provisioned" ? await isSelfManagedOrSharedPortalUser(ctx, user) : false;
-    return { userId: user._id, email: user.email, state, selfManaged };
+    const hasActiveSchoolLogin = await hasValidCanonicalSchoolLink(ctx, user);
+    const canInvite =
+      state === "not_provisioned" || state === "reconciliation_required"
+        ? await canInviteParentUser(ctx, user)
+        : false;
+    return { userId: user._id, email: user.email, state, selfManaged, canInvite, hasActiveSchoolLogin };
   },
 });
 
