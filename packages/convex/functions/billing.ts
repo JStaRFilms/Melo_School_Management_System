@@ -10,6 +10,11 @@ import { recordAuditEventHelper } from "./academic/audit";
 import { snapshotInvoicePaymentInstructionsHelper } from "./academic/bankAccounts";
 import { requireCapability } from "./academic/rbac";
 import { finishFormDraft } from "./academic/drafts";
+import { getActiveSession } from "./academic/sessionScope";
+import {
+  isStudentEnrolledInClassForSession,
+  listActiveStudentsInClassForSession,
+} from "./academic/studentClassMembership";
 import {
   billingFeePlanApplicationValidator,
   billingFeePlanBillingModeValidator,
@@ -2181,9 +2186,6 @@ export const createInvoiceFromFeePlan = mutation({
     if (!feePlan || feePlan.schoolId !== viewer.schoolId) {
       throw new ConvexError("Fee plan not found");
     }
-    if (!student || student.schoolId !== viewer.schoolId || student.classId !== args.classId) {
-      throw new ConvexError("Student not found in the selected class");
-    }
     if (!classDoc || classDoc.schoolId !== viewer.schoolId) {
       throw new ConvexError("Class not found");
     }
@@ -2192,6 +2194,20 @@ export const createInvoiceFromFeePlan = mutation({
     }
     if (!term || term.schoolId !== viewer.schoolId || String(term.sessionId) !== String(session._id)) {
       throw new ConvexError("Term not found in the selected session");
+    }
+    const activeSession = await getActiveSession(ctx, viewer.schoolId);
+    if (
+      !student ||
+      !(await isStudentEnrolledInClassForSession(ctx, {
+        student,
+        schoolId: viewer.schoolId,
+        classId: args.classId,
+        sessionId: args.sessionId,
+        session,
+        activeSession,
+      }))
+    ) {
+      throw new ConvexError("Student not found in the selected class");
     }
 
     const duplicateInvoice = await ctx.db
@@ -2299,13 +2315,8 @@ export const applyFeePlanToClassStudents = mutation({
       throw new ConvexError("This fee plan is not assigned to the selected class");
     }
 
-    const [students, existingInvoices, settingsRecord] = await Promise.all([
-      ctx.db
-        .query("students")
-        .withIndex("by_school_and_class", (q: any) =>
-          q.eq("schoolId", viewer.schoolId).eq("classId", args.classId)
-        )
-        .collect(),
+    const [activeSession, existingInvoices, settingsRecord] = await Promise.all([
+      getActiveSession(ctx, viewer.schoolId),
       ctx.db
         .query("studentInvoices")
         .withIndex("by_school_and_class", (q: any) =>
@@ -2318,20 +2329,13 @@ export const applyFeePlanToClassStudents = mutation({
         .unique(),
     ]);
 
-    const studentsWithUsers = await Promise.all(
-      students.map(async (student: any) => ({
-        student,
-        user: await ctx.db.get(student.userId),
-      }))
-    );
-    const activeStudents = studentsWithUsers
-      .filter(({ student, user }: any) =>
-        !student.isArchived &&
-        user !== null &&
-        user.schoolId === viewer.schoolId &&
-        !user.isArchived
-      )
-      .map(({ student }: any) => student);
+    const activeStudentRows = await listActiveStudentsInClassForSession(ctx, {
+      schoolId: viewer.schoolId,
+      classId: args.classId,
+      session,
+      activeSession,
+    });
+    const activeStudents = activeStudentRows.map(({ student }) => student);
     const existingInvoiceStudentIds = new Set(
       existingInvoices
         .filter(
