@@ -1,0 +1,81 @@
+/*
+ * Melo V2 Semantic Design Tokens (@school/ui)
+ *
+ * Layer 1: Melo Forest & Cream brand defaults
+ * Layer 2: Light / Dark semantic surface, foreground & border tokens
+ * Layer 3: Protected semantic status tokens (never overridden by school tenant branding)
+ */
+
+:root {
+  color-scheme: light;
+
+  /* Melo Brand — Forest & Cream */
+  --melo-forest: #173731;
+  --melo-pine: #146d59;
+  --melo-lime: #d5ec7d;
+  --melo-cream: #faf6eb;
+
+  /* Default brand slots (overridden by --school-primary / --school-accent on school apps) */
+  --melo-brand-primary: #146d59;
+  --melo-brand-contrast: #ffffff;
+  --melo-brand-accent: #d5ec7d;
+
+  /* Semantic Surfaces & Typography (Light) */
+  --melo-bg: #faf6eb;
+  --melo-surface: #ffffff;
+  --melo-surface-subtle: #f3efe3;
+  --melo-fg: #173731;
+  --melo-fg-muted: #556660;
+  --melo-border: #e2dccb;
+
+  /* Protected Semantic Status Tokens (Light) */
+  --melo-status-success-bg: #ecfdf5;
+  --melo-status-success-fg: #065f46;
+  --melo-status-success-border: #10b981;
+
+  --melo-status-warning-bg: #fffbeb;
+  --melo-status-warning-fg: #92400e;
+  --melo-status-warning-border: #d97706;
+
+  --melo-status-error-bg: #fff1f2;
+  --melo-status-error-fg: #991b1b;
+  --melo-status-error-border: #dc2626;
+
+  --melo-status-info-bg: #f0f9ff;
+  --melo-status-info-fg: #075985;
+  --melo-status-info-border: #0284c7;
+}
+
+.dark,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --melo-brand-primary: #4cc3a4;
+  --melo-brand-contrast: #072019;
+  --melo-brand-accent: #d5ec7d;
+
+  /* Semantic Surfaces & Typography (Dark) */
+  --melo-bg: #0f1a17;
+  --melo-surface: #162420;
+  --melo-surface-subtle: #1e302b;
+  --melo-fg: #eef3ea;
+  --melo-fg-muted: #9eb2aa;
+  --melo-border: #2b423b;
+
+  /* Protected Semantic Status Tokens (Dark) */
+  --melo-status-success-bg: #123328;
+  --melo-status-success-fg: #6ee7b7;
+  --melo-status-success-border: #34d399;
+
+  --melo-status-warning-bg: #382a12;
+  --melo-status-warning-fg: #fcd34d;
+  --melo-status-warning-border: #f59e0b;
+
+  --melo-status-error-bg: #3b171b;
+  --melo-status-error-fg: #fca5a5;
+  --melo-status-error-border: #f87171;
+
+  --melo-status-info-bg: #112a3d;
+  --melo-status-info-fg: #7dd3fc;
+  --melo-status-info-border: #38bdf8;
+}

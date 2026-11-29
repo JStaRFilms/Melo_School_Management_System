@@ -6,6 +6,7 @@ const nextConfig = {
     "@school/auth",
     "@school/convex",
     "@school/shared",
+    "@school/ui",
     "better-auth",
   ],
 };

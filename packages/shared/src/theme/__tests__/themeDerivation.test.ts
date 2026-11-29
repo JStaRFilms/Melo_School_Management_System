@@ -4,7 +4,9 @@ import {
   CONTRAST_LIGHT_TEXT,
   DEFAULT_ACCENT_COLOR,
   DEFAULT_PRIMARY_COLOR,
+  MELO_BRAND_PALETTE,
   PROTECTED_SEMANTIC_TOKENS,
+  PROTECTED_SEMANTIC_TOKENS_DARK,
   assertThemeDoesNotOverwriteSemanticTokens,
   calculateContrastRatio,
   calculateLuminance,
@@ -76,5 +78,28 @@ describe("two-base school theme derivation", () => {
     expect(assertThemeDoesNotOverwriteSemanticTokens(deriveSchoolTheme("#7c3aed", "#06b6d4"))).toBe(true);
     expect(PROTECTED_SEMANTIC_TOKENS.success.text).toBe("#065f46");
     expect(PROTECTED_SEMANTIC_TOKENS.gradeBands.F).toBe("#991b1b");
+  });
+
+  it("supports V2 dark-mode derivation and exports Forest & Cream brand palette", () => {
+    expect(MELO_BRAND_PALETTE).toEqual({
+      forest: "#173731",
+      pine: "#146d59",
+      lime: "#d5ec7d",
+      cream: "#faf6eb",
+    });
+
+    const darkTokens = deriveSchoolTheme("#146d59", "#1d4ed8", "dark");
+    expect(darkTokens["--school-primary-surface-contrast"]).toBe(CONTRAST_LIGHT_TEXT);
+    expect(darkTokens["--school-accent-surface-contrast"]).toBe(CONTRAST_LIGHT_TEXT);
+    expect(
+      calculateContrastRatio(darkTokens["--school-accent-foreground"], "#162420"),
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(assertThemeDoesNotOverwriteSemanticTokens(darkTokens)).toBe(true);
+    expect(
+      calculateContrastRatio(
+        PROTECTED_SEMANTIC_TOKENS_DARK.success.text,
+        PROTECTED_SEMANTIC_TOKENS_DARK.success.bg,
+      ),
+    ).toBeGreaterThanOrEqual(4.5);
   });
 });

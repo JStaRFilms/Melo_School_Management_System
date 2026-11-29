@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Melo Schools V2 · Admin shell concepts</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
+<style>
+:root{--bg:#FAF6EB;--sf:#fff;--sf2:#F3EEDF;--ink:#173731;--mut:#5d6f6a;--line:#e3dccb;--brand:#146D59;--on:#fff;--acc:#D5EC7D;--paid:#1a8f4c;--part:#c27b0a;--unp:#c9372c;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0e1b18;--sf:#16272d;--sf2:#1d312b;--ink:#eef3e6;--mut:#9db1aa;--line:#28403a;--brand:#4cc3a4;--on:#06201a;--acc:#D5EC7D;--paid:#4fd18b;--part:#f0b04a;--unp:#ff7a6e;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0e1b18;--sf:#16272d;--sf2:#1d312b;--ink:#eef3e6;--mut:#9db1aa;--line:#28403a;--brand:#4cc3a4;--on:#06201a;--acc:#D5EC7D;--paid:#4fd18b;--part:#f0b04a;--unp:#ff7a6e;color-scheme:dark}
+:root[data-tenant=school]{--brand:#1d4ed8;--acc:#9f2a4a;--on:#fff}
+:root[data-tenant=school][data-theme=dark]{--brand:#7da2ff;--acc:#e07a96;--on:#071433}
+@media (prefers-color-scheme:dark){:root[data-tenant=school]:not([data-theme=light]){--brand:#7da2ff;--acc:#e07a96;--on:#071433}}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 'Plus Jakarta Sans',system-ui,sans-serif}
+h1,h2,h3{margin:0;line-height:1.2}small,.mut{color:var(--mut)}
+.wrap{max-width:1180px;margin:0 auto;padding:20px 16px 60px}
+.ctl{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin:16px 0;padding:12px;background:var(--sf);border:1px solid var(--line);border-radius:10px;position:sticky;top:env(safe-area-inset-top,0px);z-index:20}
+.grp{display:flex;gap:4px;align-items:center;flex-wrap:wrap}.grp>span{font-size:12px;color:var(--mut);margin-right:2px}
+button{font:inherit;cursor:pointer;color:var(--ink);background:var(--sf2);border:1px solid var(--line);border-radius:7px;padding:5px 10px}
+button[aria-pressed=true],button.on{background:var(--brand);color:var(--on);border-color:var(--brand)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.frame{container-type:inline-size;margin:0 auto;border:1px solid var(--line);border-radius:12px;background:var(--bg);overflow:hidden;height:640px;position:relative;transition:max-width .2s}
+.frame.phone{max-width:390px}
+.shell{display:grid;grid-template-columns:76px 1fr;height:100%}
+.rail{background:var(--sf);border-right:1px solid var(--line);display:flex;flex-direction:column;gap:4px;padding:10px 6px;overflow:auto}
+.rail button{border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:1px;padding:7px 2px;font-size:11px;color:var(--mut);border-radius:8px}
+.rail button i{font-style:normal;font-size:17px;color:var(--ink)}
+.rail button.on{background:var(--sf2);color:var(--ink);box-shadow:inset 3px 0 0 var(--brand)}
+.rail .primary i{color:var(--brand)}
+.main{display:flex;flex-direction:column;min-width:0;height:100%}
+.top{display:flex;gap:8px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--sf)}
+.top input{flex:1;min-width:0;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:8px;padding:7px 10px;font:inherit}
+.chip{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;border:1px solid var(--line);background:var(--sf2)}
+.body{padding:14px;overflow:auto;flex:1}
+.kp{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.card{background:var(--sf);border:1px solid var(--line);border-radius:10px;padding:12px}
+.card small{display:block}.card b{font-size:22px;display:block;font-weight:600}
+.t{font-size:12px}.t.g{color:var(--paid)}.t.a{color:var(--part)}.t.r{color:var(--unp)}
+h3{font-size:14px;margin:14px 0 8px}
+.bar{height:8px;background:var(--sf2);border-radius:9px;overflow:hidden;display:flex}
+.bar s{background:var(--paid)}.bar u{background:var(--part)}
+.row{display:grid;grid-template-columns:90px 1fr 54px;gap:10px;align-items:center;padding:6px 0;cursor:pointer}
+.row:hover{background:var(--sf2)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:10px}
+.st{text-align:center;font-size:12px;background:none;border:0;padding:0}
+.ring{width:48px;height:48px;border-radius:50%;margin:0 auto 3px;display:grid;place-items:center;border:4px solid var(--paid);background:var(--sf2);font-weight:600;font-size:13px}
+.ring.part{border-color:var(--part);border-style:dashed}.ring.unp{border-color:var(--unp);border-style:dotted}
+.q{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:10px 12px;background:var(--sf);border:1px solid var(--line);border-left:4px solid var(--part);border-radius:8px;margin-bottom:8px;width:100%;text-align:left}
+.q.g{border-left-color:var(--paid)}.q.r{border-left-color:var(--unp)}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line)}
+.insp{position:absolute;top:0;right:0;bottom:0;width:min(320px,100%);background:var(--sf);border-left:1px solid var(--line);padding:16px;box-shadow:-8px 0 24px #0003;z-index:5}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);padding:0 14px;background:var(--sf);overflow:auto}
+.tabs button{border:0;background:none;border-radius:0;padding:9px 10px;white-space:nowrap;color:var(--mut)}
+.tabs button.on{color:var(--ink);box-shadow:inset 0 -2px var(--brand);background:none}
+.cta{background:var(--brand);color:var(--on);border-color:var(--brand)}
+.pal{max-width:560px;margin:0 auto}.pal li{list-style:none}.pal ul{padding:0;margin:8px 0}
+.pal button.item{display:flex;justify-content:space-between;width:100%;border:0;border-bottom:1px solid var(--line);background:var(--sf);border-radius:0;padding:9px 12px}
+.pal button.item:hover{background:var(--sf2)}
+.bn{display:none}
+@container (max-width:640px){
+ .shell{grid-template-columns:1fr;grid-template-rows:1fr auto}
+ .rail{display:none}
+ .bn{display:flex;border-top:1px solid var(--line);background:var(--sf);justify-content:space-around;padding:6px 0 8px}
+ .bn button{border:0;background:none;font-size:11px;color:var(--mut);display:flex;flex-direction:column;align-items:center}
+ .bn button i{font-style:normal;font-size:18px;color:var(--ink)}.bn button.on i{color:var(--brand)}
+ .row{grid-template-columns:70px 1fr 44px}
+}
+.note{background:var(--sf);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:14px 0}
+.note p{margin:6px 0}
+.tw{overflow-x:auto}.cmp td,.cmp th{vertical-align:top;min-width:150px}
+.sw{display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--brand);margin-right:4px}
+</style></head><body>
+<div class="wrap">
+<h1>Melo Schools V2 · Admin shell concepts</h1>
+<p class="mut">Four shells, one dataset. Switch role, theme, tenant brand and device width, then try the same Finance and Academics screens in each shell. Status colours stay semantic in every tenant.</p>
+<div class="ctl" id="ctl"></div>
+<div class="note" id="blurb"></div>
+<div class="frame" id="frame"></div>
+
+<div class="note"><h2>Where the five baselines break</h2>
+<p><b>Focus Lenses.</b> A lens is a role in disguise, so it hides domains from people who occasionally need them (a Principal checking whether a family has paid). Scoped rails mean the same route lives in two places and staff can’t say where they were.</p>
+<p><b>Fintech Calm.</b> Four pillars map cleanly to 52 routes only if the middle level is designed; otherwise every pillar becomes a 13-item list. The right-hand drawer collapses to a full-screen sheet on phones and loses context.</p>
+<p><b>Monday Action Hub.</b> Superb for the head of school on Monday, but a queue is empty when nothing is wrong, and offers no route to browse. Admissions and Bursar daily work is browsing, not triage.</p>
+<p><b>Class/Student 360°.</b> Best answer to “Amaka’s mum paid?”, but forces a class pick before school-wide questions such as total collected or seats left.</p>
+<p><b>Hybrid Blend.</b> Strongest base, but it carries four mechanisms (rail, home, search, drawer) with no rule for which wins. Concepts below keep its parts and give each a single job.</p></div>
+
+<div class="note"><h2>Comparison</h2><div class="tw"><table class="cmp"><thead><tr><th></th><th>1 · Pillars + Pulse</th><th>2 · Class Spine</th><th>3 · Queue-first</th><th>4 · Command Workbench</th></tr></thead><tbody>
+<tr><th>(a) Collapsing 52 routes</th><td>5 pillars, each with 3–4 route groups on a pillar landing page. Predictable; rail never exceeds 6 items.</td><td>Routes become tabs on an entity (class, student, staff). School-wide pages sit under one “School” entry. Good for entity routes, weaker for settings and ops.</td><td>Routes hide behind tasks; browse list lives under “School”. Collapses most, but discoverability is the weakest.</td><td>Routes become search results plus recents and pinned tabs. Scales to any count; relies on staff learning to search.</td></tr>
+<tr><th>(b) Class fees ↔ results ↔ attendance</th><td>Two clicks via pillars, or open the class in the drawer, which keeps the page behind it.</td><td>Best: one class, tabs swap, context never lost.</td><td>Item opens a drawer with the class’s three views; good for one-off actions.</td><td>Open class once; Fees, Results and Attendance are sibling tabs you pin side by side.</td></tr>
+<tr><th>(c) Mobile</th><td>Rail becomes bottom bar; drawer becomes sheet. Familiar.</td><td>Class chips scroll, tabs scroll. Very thumb-friendly.</td><td>Best: a list of cards with bottom bar. Works on weak networks.</td><td>Search-first is typing-heavy on phones; needs big recents list as fallback.</td></tr>
+<tr><th>(d) Buildability in packages/ui</th><td>Shell, PillarLanding, KPI card, Drawer. Lowest risk.</td><td>EntityHeader, TabBar, StatusRing grid, ProgressRow. Low.</td><td>QueueItem, Drawer, BottomBar. Needs a server-side task model per role.</td><td>CommandPalette, TabStrip, route registry. Highest: needs a route index with permissions.</td></tr>
+<tr><th>Role fit</th><td>Everyone gets the same bones; Home Pulse adapts.</td><td>Principal and Bursar equal; Proprietor and Admissions need the School entry.</td><td>Proprietor and Principal shine; Bursar and Admissions need browse.</td><td>Power users (Bursar, Admissions) fastest; Proprietor weakest.</td></tr>
+</tbody></table></div>
+<p><b>Recommendation.</b> Ship Concept 1 as the shell, take Concept 2’s class-tab model as the entity page everywhere, and use Concept 3’s queue as the Home Pulse for Proprietor and Principal. Make <i>⌘K</i> the only global search. Concept 4’s palette is that search, not a separate paradigm.</p></div>
+</div>
+
+<script>
+const $=s=>document.querySelector(s);
+const S={c:1,role:'prop',theme:'',tenant:'melo',phone:false,pill:'home',cls:0,tab:'Fees',insp:null,tabs:['Fees grid'],qf:'All',q:''};
+const CL=[['Primary 4',91],['JSS 1 A',82],['SS 1 A',71],['JSS 2 B',64]];
+const ST=[['Amaka O.','paid'],['Tunde B.','unp'],['Zainab M.','part'],['Chidi E.','paid'],['Ngozi A.','unp'],['Ibrahim S.','paid'],['Funke A.','part'],['Emeka N.','paid']];
+const SL={paid:'Paid',part:'Part-paid',unp:'Unpaid'};
+const R={
+prop:{n:'Proprietor',pr:'home',cards:[['Collected this term','₦48.2M of ₦71M','68%','a'],['Reports certified','11 of 14 classes','3 waiting','a'],['Seats filled','142 of 160','3 waitlisted','g'],['Needs attention','2','1 safeguarding','r']],q:[['Approve sibling waiver · Okafor family','Finance','a'],['Certify JSS 2 B reports','Academics','a'],['Safeguarding report awaiting review','Control','r']],tab:'Fees'},
+bur:{n:'Bursar',pr:'fin',cards:[['Collected today','₦1.4M','12 payments','g'],['Unpaid students','38','across 9 classes','r'],['Waivers pending','4','Needs Proprietor','a'],['Ad-hoc bills open','6','₦620k','a']],q:[['Amaka’s mum paid ₦85,000 · confirm','Finance','g'],['Issue itemised bill · Excursion','Finance','a'],['4 waivers waiting for approval','Finance','a']],tab:'Fees'},
+pri:{n:'Principal',pr:'aca',cards:[['Scores submitted','11 of 14 classes','Math missing: JSS 2 B','a'],['Reports to certify','3 classes','Ready to publish','g'],['Teacher absence','2 today','Cover needed','r'],['Attendance today','94%','+1% vs last week','g']],q:[['JSS 2 B hasn’t submitted Math scores','Academics','r'],['Certify 3 report-card batches','Academics','a'],['Arrange cover for Mr. Eze','Control','r']],tab:'Results'},
+adm:{n:'Admissions',pr:'int',cards:[['JSS 1','20/20 filled','3 waitlisted','a'],['New applications','27','this week','g'],['Ready to onboard','5','1-click each','g'],['School site','Live','2 drafts','g']],q:[['Onboard 5 accepted applicants','Admissions','g'],['Offer JSS 1 seat from waitlist','Admissions','a'],['Approve campaign: SS 1 intake','Admissions','a']],tab:'Roster'}};
+const PIL=[['home','◎','Home'],['fin','₦','Money'],['aca','✎','Learning'],['ppl','☺','People'],['int','⇥','Intake'],['ctl','⚙','Control']];
+const GR={fin:['Collections|Fees grid, Class progress, Payments','Funding|Sponsors, Grants, Fee waivers','Billing|Ad-hoc bills, Sibling discounts, Receipts'],aca:['Results|Score submission, Report cards, Narratives','Structure|Classes & arms, Subjects','Curriculum|Knowledge Hub, Timetable'],ppl:['Profiles|Students, Families, Staff','Attendance|Daily, Reports','Safeguarding|Reports, Cases'],int:['Admissions|Campaigns, Seat capacity, Waitlists','Onboarding|Applicant to student','Website|School site, Pages'],ctl:['Access|Roles & permissions, Branches','Records|Audit log','Operations|OpEx, Procurement, Maintenance']};
+const RT=[['Fees grid','Money','fin'],['Class progress','Money','fin'],['Fee waivers','Money','fin'],['Score submission','Learning','aca'],['Report cards','Learning','aca'],['Seat capacity','Intake','int'],['Waitlists','Intake','int'],['Student: Amaka O.','People','fin'],['Audit log','Control','int'],['Roles & permissions','Control','int']];
+const BL=['Rail has five pillars plus Home. The rail never grows; each pillar opens a landing page with 3–4 route groups. Home Pulse adapts to role, and the Quick Inspector keeps the page behind it.','The entity comes first: choose a class, then switch Fees, Results, Attendance, Roster as tabs. Role sets the default tab, so a Bursar lands on Fees and a Principal on Results.','Home is a decision queue filtered to your role. A slim rail or bottom bar offers Queue, Search and School (browse). Every item opens in a drawer without leaving the queue.','Search is the navigation. Open contexts as tabs (class fees, math scores) and jump with Ctrl/⌘K. The recents list stands in for a rail so no one is stranded.'];
+const e=(h)=>h;
+const ring=(s,i)=>`<button class=st data-i="${i}" aria-label="${s[0]}, ${SL[s[1]]}"><div class="ring ${s[1]}">${s[0][0]}</div>${s[0].split(' ')[0]}<br><span class="t ${s[1]=='paid'?'g':s[1]=='part'?'a':'r'}">${SL[s[1]]}</span></button>`;
+const grid=()=>`<div class=grid>${ST.map(ring).join('')}</div>`;
+const fin=()=>`<div class=kp><div class=card><small>Expected</small><b>₦71.0M</b></div><div class=card><small>Collected</small><b>₦48.2M</b><span class="t g">Family 31.0M · Sponsor 12.4M · Grant 4.8M</span></div><div class=card><small>Unpaid</small><b>₦22.8M</b><span class="t r">38 students</span></div></div><h3>Class progress</h3>${CL.map(c=>`<div class=row data-c="${CL.indexOf(c)}"><span>${c[0]}</span><div class=bar><s style="width:${c[1]-12}%"></s><u style="width:12%"></u></div><b>${c[1]}%</b></div>`).join('')}<h3>${CL[S.cls][0]} · students</h3>${grid()}`;
+const aca=()=>`<h3>Teacher score submission · Mathematics</h3><table><tr><th>Class</th><th>Teacher</th><th>Status</th></tr>${[['Primary 4','Mrs. Bello','g','Submitted'],['JSS 1 A','Mr. Eze','g','Submitted'],['SS 1 A','Ms. Obi','a','Partial'],['JSS 2 B','Mr. Yusuf','r','Not submitted']].map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td><span class="t ${r[2]}">● ${r[3]}</span></td></tr>`).join('')}</table><h3>Report cards</h3><div class=card><b>3 classes ready</b><small>Certify in bulk, then publish to parents.</small><p><button class=cta>Certify 3 classes</button></p></div>`;
+const att=()=>`<h3>Attendance this week</h3>${['Mon','Tue','Wed','Thu','Fri'].map((d,i)=>`<div class=row><span>${d}</span><div class=bar><s style="width:${[95,93,96,92,94][i]}%"></s></div><b>${[95,93,96,92,94][i]}%</b></div>`).join('')}`;
+const home=()=>{const r=R[S.role];return `<div class=kp>${r.cards.map(c=>`<div class=card><small>${c[0]}</small><b>${c[1]}</b><span class="t ${c[3]}">${c[2]}</span></div>`).join('')}</div><h3>Next for you</h3>${r.q.map(q=>`<button class="q ${q[2]}" data-q="${q[0]}"><span>${q[0]}</span><span class=chip>${q[1]}</span></button>`).join('')}`};
+const land=p=>`<h3>${PIL.find(x=>x[0]==p)[2]}</h3>${GR[p].map(g=>{const[a,b]=g.split('|');return `<div class=card style="margin-bottom:8px"><b style="font-size:15px">${a}</b><div>${b.split(', ').map(x=>`<span class=chip style="margin:3px 3px 0 0">${x}</span>`).join('')}</div></div>`}).join('')}`;
+const inspector=()=>{if(S.insp==null)return'';const s=typeof S.insp=='number'?ST[S.insp]:null;return `<aside class=insp><button style="float:right" data-x>Close</button><h3>${s?s[0]:'Quick look'}</h3>${s?`<p><span class="chip">${SL[s[1]]}</span></p><p class=mut>Fees · Results · Attendance stay together here. Funding: Family. Last payment 12 Nov.</p><button class=cta>Open full profile</button>`:`<p>${S.insp}</p><p class=mut>Opens here without leaving your list.</p><button class=cta>Approve</button> <button>Review</button>`}</aside>`};
+const topbar=()=>`<div class=top><input placeholder="Search students, families, staff (Ctrl/⌘K)" aria-label=Search><span class=chip>Main branch ▾</span></div>`;
+function body(){if(S.pill=='home')return home();if(S.pill=='fin')return fin();if(S.pill=='aca')return aca();return land(S.pill)}
+function c1(){return `<div class=shell><nav class=rail>${PIL.map(p=>`<button data-p="${p[0]}" class="${S.pill==p[0]?'on':''} ${R[S.role].pr==p[0]?'primary':''}"><i>${p[1]}</i>${p[2]}</button>`).join('')}</nav><div class=main>${topbar()}<div class=body>${body()}</div></div>${bn()}${inspector()}</div>`}
+const bn=()=>`<nav class=bn>${PIL.slice(0,5).map(p=>`<button data-p="${p[0]}" class="${S.pill==p[0]?'on':''}"><i>${p[1]}</i>${p[2]}</button>`).join('')}</nav>`;
+function c2(){const tabs=['Fees','Results','Attendance','Roster'];const t=S.tab;return `<div class=shell><nav class=rail><button class=on><i>▦</i>Classes</button><button data-p="x"><i>⌂</i>School</button></nav><div class=main>${topbar()}<div class=tabs>${CL.map((c,i)=>`<button data-cl="${i}" class="${S.cls==i?'on':''}">${c[0]}</button>`).join('')}</div><div class=tabs>${tabs.map(x=>`<button data-t="${x}" class="${t==x?'on':''}">${x}</button>`).join('')}</div><div class=body><h2 style="margin-bottom:8px">${CL[S.cls][0]} · ${t}</h2>${t=='Fees'||t=='Roster'?`<div class=card style="margin-bottom:10px"><small>Collected</small><b>${CL[S.cls][1]}%</b></div>${grid()}`:t=='Results'?aca():att()}</div></div>${`<nav class=bn><button class=on><i>▦</i>Classes</button><button><i>⌂</i>School</button></nav>`}${inspector()}</div>`}
+function c3(){const r=R[S.role];const f=['All','Finance','Academics','Admissions','Control'];const qs=r.q.filter(q=>S.qf=='All'||q[1]==S.qf);return `<div class=shell><nav class=rail><button class=on><i>☰</i>Queue</button><button><i>⌕</i>Search</button><button><i>⌂</i>School</button></nav><div class=main>${topbar()}<div class=body><h2 style="margin-bottom:8px">Good morning. ${r.q.length} things need you.</h2><div class=grp style="margin-bottom:10px">${f.map(x=>`<button data-qf="${x}" aria-pressed="${S.qf==x}">${x}</button>`).join('')}</div>${qs.map(q=>`<button class="q ${q[2]}" data-q="${q[0]}"><span>${q[0]}</span><span class=chip>${q[1]}</span></button>`).join('')||'<p class=mut>Nothing waiting here. You’re up to date.</p>'}<h3>School at a glance</h3><div class=kp>${r.cards.map(c=>`<div class=card><small>${c[0]}</small><b>${c[1]}</b><span class="t ${c[3]}">${c[2]}</span></div>`).join('')}</div></div></div><nav class=bn><button class=on><i>☰</i>Queue</button><button><i>⌕</i>Search</button><button><i>⌂</i>School</button></nav>${inspector()}</div>`}
+function c4(){const m=RT.filter(r=>(r[0]+r[1]).toLowerCase().includes(S.q.toLowerCase()));const open=S.tabs;const cur=S.cur||'fin';return `<div class=shell><nav class=rail><button class=on><i>⌕</i>Jump</button><button><i>★</i>Pinned</button></nav><div class=main><div class=tabs>${open.map((t,i)=>`<button data-ot="${i}" class="${S.ot==i?'on':''}">${t}</button>`).join('')}<button data-ot="-1" class="${S.ot==-1?'on':''}">＋ Jump…</button></div><div class=body>${S.ot==-1?`<div class=pal><input id=pq value="${S.q}" placeholder="Type a page, student or class…" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--sf);color:var(--ink);font:inherit"><ul>${m.map(r=>`<li><button class=item data-go="${r[0]}|${r[2]}"><span>${r[0]}</span><span class=mut>${r[1]}</span></button></li>`).join('')}</ul></div>`:(S.view[S.ot]=='aca'?aca():S.view[S.ot]=='fin'?fin():home())}</div></div>${`<nav class=bn><button class=on><i>⌕</i>Jump</button><button><i>★</i>Pinned</button></nav>`}${inspector()}</div>`}
+S.ot=-1;S.view=['fin'];
+const BN=['1 · Pillars + Pulse','2 · Class Spine','3 · Queue-first','4 · Command Workbench'];
+function draw(){const d=document.documentElement;S.theme?d.dataset.theme=S.theme:delete d.dataset.theme;d.dataset.tenant=S.tenant;
+$('#ctl').innerHTML=`<div class=grp><span>Concept</span>${BN.map((n,i)=>`<button data-c="${i+1}" aria-pressed="${S.c==i+1}">${n}</button>`).join('')}</div><div class=grp><span>Role</span>${Object.keys(R).map(k=>`<button data-r="${k}" aria-pressed="${S.role==k}">${R[k].n}</button>`).join('')}</div><div class=grp><span>Theme</span>${['light','dark',''].map(t=>`<button data-th="${t}" aria-pressed="${S.theme==t}">${t||'System'}</button>`).join('')}</div><div class=grp><span>Tenant</span><button data-tn="melo" aria-pressed="${S.tenant=='melo'}"><i class=sw></i>Melo Forest</button><button data-tn="school" aria-pressed="${S.tenant=='school'}">Blue/Burgundy school</button></div><div class=grp><span>Device</span><button data-ph="0" aria-pressed="${!S.phone}">Laptop</button><button data-ph="1" aria-pressed="${S.phone}">Phone</button></div>`;
+$('#blurb').innerHTML=`<b>${BN[S.c-1]}.</b> ${BL[S.c-1]} <span class=mut>Viewing as ${R[S.role].n}.</span>`;
+$('#frame').className='frame'+(S.phone?' phone':'');
+$('#frame').innerHTML=[c1,c2,c3,c4][S.c-1]();}
+document.addEventListener('click',ev=>{const t=ev.target.closest('button,.row');if(!t)return;const D=t.dataset;
+if(D.c&&t.closest('#ctl')){S.c=+D.c;S.insp=null}
+else if(D.r){S.role=D.r;S.pill=R[D.r].pr=='int'?'int':R[D.r].pr;S.tab=R[D.r].tab;S.insp=null;S.ot=-1}
+else if(D.th!==undefined)S.theme=D.th;else if(D.tn)S.tenant=D.tn;else if(D.ph)S.phone=D.ph=='1';
+else if(D.p){S.pill=D.p=='x'?'home':D.p;S.insp=null}
+else if(D.cl)S.cls=+D.cl;else if(D.t)S.tab=D.t;
+else if(D.i!==undefined&&t.classList.contains('st'))S.insp=+D.i;
+else if(D.q)S.insp=D.q;else if(D.qf)S.qf=D.qf;else if(D.x!==undefined)S.insp=null;
+else if(D.c&&t.classList.contains('row'))S.cls=+D.c;
+else if(D.ot!==undefined)S.ot=+D.ot;
+else if(D.go){const[n,v]=D.go.split('|');S.tabs.push(n);S.view.push(v);S.ot=S.tabs.length-1;S.q=''}
+else return;draw()});
+document.addEventListener('input',ev=>{if(ev.target.id=='pq'){S.q=ev.target.value;draw();const i=$('#pq');i.focus();i.setSelectionRange(99,99)}});
+document.addEventListener('keydown',ev=>{if((ev.ctrlKey||ev.metaKey)&&ev.key=='k'){ev.preventDefault();if(S.c==4){S.ot=-1;draw();$('#pq')?.focus()}}});
+S.pill='home';S.tab='Fees';draw();
+</script></body></html>
