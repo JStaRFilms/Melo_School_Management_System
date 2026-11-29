@@ -33,7 +33,12 @@ import {
 } from "./auth";
 import { revokePendingInvitationsForTargetUser } from "./invitations";
 import { recordAuditEventHelper } from "./audit";
-import { insertManualResultExclusion, reviewArchiveResultExclusion, validateExclusionReason } from "./resultPublication";
+import {
+  insertManualResultExclusion,
+  resolvePromotedClassForSession,
+  reviewArchiveResultExclusion,
+  validateExclusionReason,
+} from "./resultPublication";
 import {
   teacherHasClassAccess,
 } from "./teacherAccess";
@@ -1687,36 +1692,47 @@ export const saveStudentPhoto = action({
 async function studentArchiveContext(ctx: QueryCtx | MutationCtx, schoolId: Id<"schools">, studentId: Id<"students">) {
   const student = await ctx.db.get(studentId);
   if (!student || student.schoolId !== schoolId || student.isArchived) throw new ConvexError("Student not found");
-  const [school, user, klass] = await Promise.all([
-    ctx.db.get(schoolId), ctx.db.get(student.userId), ctx.db.get(student.classId),
-  ]);
-  if (!school || !user || user.schoolId !== schoolId || user.role !== "student" || user.isArchived)
-    throw new ConvexError("Student account not found");
-  const base = { schoolId, schoolName: school.name, studentId, studentName: user.name,
-    admissionNumber: student.admissionNumber, classId: student.classId, className: klass?.name ?? "Unknown class" };
-  type Offer = { sessionId: Id<"academicSessions">; sessionName: string; termId: Id<"academicTerms">;
-    termName: string; classId: Id<"classes">; className: string; reviewedKey: string | null };
-  const unavailable = (unavailableReason: string): typeof base & {
-    offer: Offer | null; canArchiveAndExclude: boolean; unavailableReason: string | null;
-  } => ({ ...base, offer: null, canArchiveAndExclude: false, unavailableReason });
-  if (school.status !== "active" || !klass || klass.schoolId !== schoolId || klass.isArchived)
-    return unavailable("Current class needs review");
-  const [sessions, terms] = await Promise.all([
+  const [school, user, storedClass, sessions, terms] = await Promise.all([
+    ctx.db.get(schoolId),
+    ctx.db.get(student.userId),
+    ctx.db.get(student.classId),
     ctx.db.query("academicSessions").withIndex("by_school_active", q => q.eq("schoolId", schoolId).eq("isActive", true)).take(2),
     ctx.db.query("academicTerms").withIndex("by_school_active", q => q.eq("schoolId", schoolId).eq("isActive", true)).take(2),
   ]);
+  if (!school || !user || user.schoolId !== schoolId || user.role !== "student" || user.isArchived)
+    throw new ConvexError("Student account not found");
+  type Offer = { sessionId: Id<"academicSessions">; sessionName: string; termId: Id<"academicTerms">;
+    termName: string; classId: Id<"classes">; className: string; reviewedKey: string | null };
+  const makeBase = (classId: Id<"classes">, classDoc: Doc<"classes"> | null) => ({
+    schoolId, schoolName: school.name, studentId, studentName: user.name,
+    admissionNumber: student.admissionNumber, classId, className: classDoc?.name ?? "Unknown class",
+  });
+  let base = makeBase(student.classId, storedClass);
+  const unavailable = (unavailableReason: string): typeof base & {
+    offer: Offer | null; canArchiveAndExclude: boolean; unavailableReason: string | null;
+  } => ({ ...base, offer: null, canArchiveAndExclude: false, unavailableReason });
   if (sessions.length !== 1 || terms.length !== 1)
     return unavailable("A unique active academic session and term are required");
   const [session] = sessions;
   const [term] = terms;
   if (session.isArchived || term.isArchived || term.sessionId !== session._id)
     return unavailable("Active academic session or term needs review");
+  let effectiveClassId = student.classId;
+  let effectiveClass = storedClass;
   try {
+    const promotedClassId = await resolvePromotedClassForSession(ctx, schoolId, studentId, session._id);
+    if (promotedClassId && promotedClassId !== student.classId) {
+      effectiveClassId = promotedClassId;
+      effectiveClass = await ctx.db.get(promotedClassId);
+      base = makeBase(effectiveClassId, effectiveClass);
+    }
+    if (school.status !== "active" || !effectiveClass || effectiveClass.schoolId !== schoolId || effectiveClass.isArchived)
+      return unavailable("Current class needs review");
     const review = await reviewArchiveResultExclusion(ctx, { schoolId, sessionId: session._id,
-      termId: term._id, classId: student.classId }, studentId);
+      termId: term._id, classId: effectiveClassId }, studentId);
     return { ...base, canArchiveAndExclude: review.canArchiveAndExclude, unavailableReason: review.unavailableReason,
       offer: { sessionId: session._id, sessionName: session.name, termId: term._id, termName: term.name,
-        classId: student.classId, className: klass.name, reviewedKey: review.reviewedKey } };
+        classId: effectiveClassId, className: effectiveClass.name, reviewedKey: review.reviewedKey } };
   } catch (error) {
     if (error instanceof ConvexError && typeof error.data === "string") return unavailable(error.data);
     throw error;

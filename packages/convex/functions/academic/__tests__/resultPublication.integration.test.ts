@@ -1332,3 +1332,177 @@ describe("graded result release", () => {
     expect(await f.readiness()).toMatchObject({ ready: false, eligibleCount: 2, excludedCount: 0 });
   });
 });
+
+describe("session-scoped release roster boundaries", () => {
+  it("omits prior-session graduates (even >80 historical rows) while keeping current-session evidence reviewable", async () => {
+    const f = await fixture();
+    await f.certify();
+    const { priorSessionId, strayGradId } = await f.t.run(async ctx => {
+      const priorSessionId = await ctx.db.insert("academicSessions", {
+        schoolId: f.ids.schoolId, name: "2025/26", startDate: 0, endDate: 1,
+        isActive: false, createdAt: 0, updatedAt: 0,
+      });
+      // 85 prior-session graduates still holding student.classId === f.ids.classId
+      for (let i = 0; i < 85; i++) {
+        const userId = await ctx.db.insert("users", {
+          schoolId: f.ids.schoolId, authId: `grad-old-${i}`, name: `Old Grad ${i}`,
+          email: `grad-old-${i}@test.invalid`, role: "student", createdAt: 0, updatedAt: 0,
+        });
+        await ctx.db.insert("students", {
+          schoolId: f.ids.schoolId, classId: f.ids.classId, userId,
+          admissionNumber: `GRAD-OLD-${i}`, enrollmentStatus: "graduated",
+          graduatedAt: 1, graduatingSessionId: priorSessionId, graduatingClassId: f.ids.classId,
+          createdAt: 0, updatedAt: 1,
+        });
+      }
+      const strayUserId = await ctx.db.insert("users", {
+        schoolId: f.ids.schoolId, authId: "grad-stray", name: "Stray Grad",
+        email: "grad-stray@test.invalid", role: "student", createdAt: 0, updatedAt: 0,
+      });
+      const strayGradId = await ctx.db.insert("students", {
+        schoolId: f.ids.schoolId, classId: f.ids.classId, userId: strayUserId,
+        admissionNumber: "GRAD-STRAY", enrollmentStatus: "graduated",
+        graduatedAt: 1, graduatingSessionId: priorSessionId, graduatingClassId: f.ids.classId,
+        createdAt: 0, updatedAt: 1,
+      });
+      return { priorSessionId, strayGradId };
+    });
+
+    // All 86 prior-session graduates with zero 2026/27 evidence are omitted; active class releases cleanly.
+    const clean = await f.readiness();
+    expect(clean).toMatchObject({ ready: true, eligibleCount: 1, certifiedCount: 1, excludedCount: 0 });
+    expect(clean.rows.map(r => r.studentId)).toEqual([f.ids.studentId]);
+
+    // If a prior-session graduate DOES have current-session evidence in this class, they still surface for review.
+    await f.t.run(ctx => ctx.db.insert("studentSubjectSelections", {
+      schoolId: f.ids.schoolId, studentId: strayGradId, classId: f.ids.classId,
+      sessionId: f.ids.sessionId, subjectId: f.ids.subjectId, createdAt: 2, updatedAt: 2,
+    }));
+    const withStray = await f.readiness();
+    expect(withStray.ready).toBe(false);
+    expect(withStray.rows.find(r => r.studentId === strayGradId)).toMatchObject({
+      status: "blocked",
+      reasonCode: "evidence_missing",
+    });
+    expect(priorSessionId).toBeDefined();
+  });
+
+  it("omits promoted-out students from old class, includes them in destination class, and supports archived_before_term on promoted class", async () => {
+    const f = await fixture();
+    await f.certify();
+    const { jss2Id, promotedStudentId, promotedUserId } = await f.t.run(async ctx => {
+      const priorSessionId = await ctx.db.insert("academicSessions", {
+        schoolId: f.ids.schoolId, name: "2025/26", startDate: 0, endDate: 1,
+        isActive: false, createdAt: 0, updatedAt: 0,
+      });
+      const jss2Id = await ctx.db.insert("classes", {
+        schoolId: f.ids.schoolId, name: "JSS 2 - Olive Best", level: "Junior", createdAt: 1, updatedAt: 1,
+      });
+      const promotedUserId = await ctx.db.insert("users", {
+        schoolId: f.ids.schoolId, authId: "promoted-sophia", name: "Sophia Ibekwe",
+        email: "sophia@test.invalid", role: "student", createdAt: 1, updatedAt: 1,
+      });
+      // Stored student.classId stays JSS 1 (f.ids.classId), promoted to JSS 2 for the active session
+      const promotedStudentId = await ctx.db.insert("students", {
+        schoolId: f.ids.schoolId, classId: f.ids.classId, userId: promotedUserId,
+        admissionNumber: "OBCA/25/0014", createdAt: 1, updatedAt: 1,
+      });
+      await ctx.db.insert("studentPromotions", {
+        schoolId: f.ids.schoolId, studentId: promotedStudentId,
+        fromClassId: f.ids.classId, toClassId: jss2Id,
+        fromSessionId: priorSessionId, toSessionId: f.ids.sessionId,
+        subjectEnrollmentMode: "none", subjectEnrollmentCount: 0,
+        batchKey: "promo-2026", createdAt: 2, createdBy: f.ids.adminId,
+      });
+      return { jss2Id, promotedStudentId, promotedUserId };
+    });
+
+    // Old class (JSS 1) does NOT list promoted student as "Historical enrollment needs review".
+    const jss1Ready = await f.readiness();
+    expect(jss1Ready).toMatchObject({ ready: true, eligibleCount: 1, certifiedCount: 1, excludedCount: 0 });
+    expect(jss1Ready.rows.map(r => r.studentId)).toEqual([f.ids.studentId]);
+
+    // Destination class (JSS 2) DOES list promoted student.
+    const jss2Tuple = { classId: jss2Id, sessionId: f.ids.sessionId, termId: f.ids.termId };
+    const jss2BeforeArchive = await f.officer.query(api.functions.academic.resultPublication.getClassReadiness, jss2Tuple);
+    expect(jss2BeforeArchive.rows.map(r => r.studentId)).toEqual([promotedStudentId]);
+
+    // Archiving promoted student before a later term triggers automatic archived_before_term policy in JSS 2 (not JSS 1).
+    await f.admin.mutation(api.functions.academic.studentEnrollment.archiveStudent, {
+      schoolId: f.ids.schoolId, studentId: promotedStudentId,
+    });
+    const archivedAt = (await f.t.run(ctx => ctx.db.get(promotedStudentId)))!.archivedAt!;
+    await f.t.run(ctx => ctx.db.patch(f.ids.termId, { startDate: archivedAt + 1, endDate: archivedAt + 100000 }));
+
+    const jss1AfterArchive = await f.readiness();
+    expect(jss1AfterArchive.rows.map(r => r.studentId)).toEqual([f.ids.studentId]);
+
+    const jss2AfterArchive = await f.officer.query(api.functions.academic.resultPublication.getClassReadiness, jss2Tuple);
+    expect(jss2AfterArchive.rows.find(r => r.studentId === promotedStudentId)).toMatchObject({
+      status: "excluded",
+      reasonCode: "archived_before_term",
+      exclusionSource: "archived_before_term",
+      archivedAt,
+    });
+    expect(promotedUserId).toBeDefined();
+
+    // If the promoted student also has stray current-session evidence in the old class, BOTH classes flag a conflict.
+    await f.t.run(ctx => ctx.db.insert("studentSubjectSelections", {
+      schoolId: f.ids.schoolId, studentId: promotedStudentId, classId: f.ids.classId,
+      sessionId: f.ids.sessionId, subjectId: f.ids.subjectId, createdAt: 3, updatedAt: 3,
+    }));
+    const jss1Conflict = await f.readiness();
+    expect(jss1Conflict.rows.find(r => r.studentId === promotedStudentId)).toMatchObject({
+      status: "blocked",
+      reasonCode: "class_conflict",
+      canExclude: false,
+    });
+    const jss2Conflict = await f.officer.query(api.functions.academic.resultPublication.getClassReadiness, jss2Tuple);
+    expect(jss2Conflict.rows.find(r => r.studentId === promotedStudentId)).toMatchObject({
+      status: "blocked",
+      reasonCode: "class_conflict",
+      canExclude: false,
+    });
+  });
+
+  it("omits students who completed a branch transfer before this term, but keeps mid-term transfers for review", async () => {
+    const f = await fixture();
+    await f.certify();
+    const { beforeTransferStudentId, midTermTransferStudentId } = await f.t.run(async ctx => {
+      await ctx.db.patch(f.ids.termId, { startDate: 100, endDate: 200 });
+      const proprietorPersonId = (await ctx.db.query("persons").first())!._id;
+      const groupId = await ctx.db.insert("schoolGroups", {
+        name: "Olive Group", slug: "olive-group", proprietorPersonId, status: "active", createdAt: 1, updatedAt: 1,
+      });
+      const makeTransferred = async (suffix: string, acceptedAt: number) => {
+        const userId = await ctx.db.insert("users", {
+          schoolId: f.ids.schoolId, authId: `xfer-${suffix}`, name: `Transfer ${suffix}`,
+          email: `xfer-${suffix}@test.invalid`, role: "student", isArchived: true,
+          archivedAt: acceptedAt, archivedBy: f.ids.adminId, createdAt: 1, updatedAt: acceptedAt,
+        });
+        const studentId = await ctx.db.insert("students", {
+          schoolId: f.ids.schoolId, classId: f.ids.classId, userId,
+          admissionNumber: `XFER-${suffix}`, enrollmentStatus: "transferred_out",
+          createdAt: 1, updatedAt: acceptedAt,
+        });
+        await ctx.db.insert("studentTransfers", {
+          groupId, sourceSchoolId: f.ids.schoolId, destinationSchoolId: f.ids.otherSchoolId,
+          studentId, sourceStudentUserId: userId, studentName: `Transfer ${suffix}`,
+          guardianConsentRecorded: true, guardianConsentMethod: "written",
+          status: "completed", destinationAcceptedByUserId: f.ids.adminId,
+          destinationAcceptedAt: acceptedAt, createdAt: 1, updatedAt: acceptedAt,
+        });
+        return studentId;
+      };
+      const beforeTransferStudentId = await makeTransferred("before", 50);
+      const midTermTransferStudentId = await makeTransferred("midterm", 150);
+      return { beforeTransferStudentId, midTermTransferStudentId };
+    });
+
+    const readiness = await f.readiness();
+    expect(readiness.rows.find(r => r.studentId === beforeTransferStudentId)).toBeUndefined();
+    expect(readiness.rows.find(r => r.studentId === midTermTransferStudentId)).toMatchObject({
+      status: "blocked",
+    });
+  });
+});

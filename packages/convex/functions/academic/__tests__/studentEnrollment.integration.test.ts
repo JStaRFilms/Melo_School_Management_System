@@ -149,6 +149,100 @@ describe("student archive entry path", () => {
     }
     expect(await f.t.run(ctx => ctx.db.query("classResultExclusions").collect())).toEqual([]);
   });
+
+  it.each([false, true])("resolves active promoted class for combined archive-and-exclude with subjects=%s", async withSubject => {
+    const f = await archiveFixture(); const tuple = await f.addCalendar();
+    const { jss2Id } = await f.t.run(async ctx => {
+      const priorSessionId = await ctx.db.insert("academicSessions", {
+        schoolId: f.ids.schoolId, name: "2025/26", startDate: 0, endDate: 1,
+        isActive: false, createdAt: 0, updatedAt: 0,
+      });
+      const jss2Id = await ctx.db.insert("classes", {
+        schoolId: f.ids.schoolId, name: "JSS 2 - Olive Best", level: "Junior", createdAt: 1, updatedAt: 1,
+      });
+      await ctx.db.insert("studentPromotions", {
+        schoolId: f.ids.schoolId, studentId: f.ids.studentId,
+        fromClassId: f.ids.classId, toClassId: jss2Id,
+        fromSessionId: priorSessionId, toSessionId: tuple.sessionId,
+        subjectEnrollmentMode: "none", subjectEnrollmentCount: 0,
+        batchKey: "promo-2026", createdAt: 1, createdBy: f.ids.adminId,
+      });
+      if (withSubject) {
+        const subjectId = await ctx.db.insert("subjects", {
+          schoolId: f.ids.schoolId, name: "Mathematics", code: "MTH", createdAt: 1, updatedAt: 1,
+        });
+        await ctx.db.insert("studentSubjectSelections", {
+          schoolId: f.ids.schoolId, studentId: f.ids.studentId, classId: jss2Id,
+          sessionId: tuple.sessionId, subjectId, createdAt: 1, updatedAt: 1,
+        });
+      }
+      // Archiving the old class must not break archiving the student from their promoted class.
+      await ctx.db.patch(f.ids.classId, { isArchived: true });
+      return { jss2Id };
+    });
+
+    const context = await f.admin.query(api.functions.academic.studentEnrollment.getStudentArchiveContext, f.args);
+    expect(context).toMatchObject({
+      classId: jss2Id,
+      className: "JSS 2 - Olive Best",
+      canArchiveAndExclude: true,
+      unavailableReason: null,
+      offer: {
+        sessionId: tuple.sessionId,
+        termId: tuple.termId,
+        classId: jss2Id,
+        className: "JSS 2 - Olive Best",
+      },
+    });
+
+    await f.admin.mutation(api.functions.academic.studentEnrollment.archiveStudent, {
+      ...f.args,
+      resultExclusion: {
+        sessionId: tuple.sessionId,
+        termId: tuple.termId,
+        classId: jss2Id,
+        reviewedKey: context.offer!.reviewedKey!,
+        reason: "Left school after promotion to JSS 2",
+      },
+    });
+
+    const exclusions = await f.t.run(ctx => ctx.db.query("classResultExclusions").collect());
+    expect(exclusions).toEqual([expect.objectContaining({
+      schoolId: f.ids.schoolId,
+      studentId: f.ids.studentId,
+      classId: jss2Id,
+      sessionId: tuple.sessionId,
+      termId: tuple.termId,
+      reason: "Left school after promotion to JSS 2",
+      source: "manual",
+    })]);
+  });
+
+  it("offers archive-only for a prior-session graduate not on the active term release roster", async () => {
+    const f = await archiveFixture(); await f.addCalendar();
+    await f.t.run(async ctx => {
+      const priorSessionId = await ctx.db.insert("academicSessions", {
+        schoolId: f.ids.schoolId, name: "2025/26", startDate: 0, endDate: 1,
+        isActive: false, createdAt: 0, updatedAt: 0,
+      });
+      await ctx.db.patch(f.ids.studentId, {
+        enrollmentStatus: "graduated",
+        graduatedAt: 1,
+        graduatingSessionId: priorSessionId,
+        graduatingClassId: f.ids.classId,
+      });
+    });
+
+    const context = await f.admin.query(api.functions.academic.studentEnrollment.getStudentArchiveContext, f.args);
+    expect(context).toMatchObject({
+      canArchiveAndExclude: false,
+      unavailableReason: "Student is not on this term's class release roster",
+    });
+
+    await f.admin.mutation(api.functions.academic.studentEnrollment.archiveStudent, f.args);
+    expect((await f.t.run(ctx => ctx.db.get(f.ids.studentId)))?.isArchived).toBe(true);
+    expect(await f.t.run(ctx => ctx.db.query("classResultExclusions").collect())).toEqual([]);
+  });
 });
 
 describe("student enrollment registered functions", () => {
