@@ -21,19 +21,23 @@ export async function resolve(headers: Pick<Headers,"get">, routeId: string): Pr
     return admitSite(result,routeId,host);
   } catch { return {status:"unavailable"}; }
 }
-export async function resolvePath(headers: Pick<Headers,"get">, path: string): Promise<SiteResult & {routeId?: string}> {
-  const host = hostname(headers);
+export async function resolvePathForHost(host: string, path: string): Promise<SiteResult & {routeId?: string}> {
+  const normalizedHost = hostname({get:() => host});
   const c = config();
-  if (!safePath(path) || !host || !approvedIngressHost(host) || !c) return {status:"unavailable"};
+  if (!safePath(path) || !normalizedHost || !approvedIngressHost(normalizedHost) || !c) return {status:"unavailable"};
   try {
     const client = new ConvexHttpClient(c.url);
-    const result = await client.action(api.functions.sites.public.resolvePublicPath,{hostname:host,path,gatewaySecret:c.secret});
+    const result = await client.action(api.functions.sites.public.resolvePublicPath,{hostname:normalizedHost,path,gatewaySecret:c.secret});
     if (result.status !== "available") return {status:"unavailable"};
     const routeId = routeForPath(path,result.site.rendererKey,result.site.rendererSchemaVersion);
     if (!routeId) return {status:"unavailable"};
-    const admitted = admitSite(result,routeId,host);
+    const admitted = admitSite(result,routeId,normalizedHost);
     return admitted.status === "available" ? {...admitted,routeId} : admitted;
   } catch { return {status:"unavailable"}; }
+}
+export async function resolvePath(headers: Pick<Headers,"get">, path: string): Promise<SiteResult & {routeId?: string}> {
+  const host = hostname(headers);
+  return host ? resolvePathForHost(host,path) : {status:"unavailable"};
 }
 export async function assetBytes(headers: Pick<Headers,"get">, id: string): Promise<Response> {
   const denied = () => new Response(null,{status:404,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});

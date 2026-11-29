@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
-import { resolvePath } from "../../core/gateway";
+import { resolvePath } from "./resolve";
 import { hasRenderer, renderSite } from "../../core/registry";
 import "../../renderers/obhis-v1/styles.css";
 import { legacyDemoFromHeaders, LegacyDemo } from "../../core/legacy";
