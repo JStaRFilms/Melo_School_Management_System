@@ -86,7 +86,7 @@ Module._extensions[".css"] = () => {};
 const React = fromSites("react");
 const { renderToPipeableStream } = fromSites("next/dist/compiled/react-server-dom-webpack/server.node");
 const { default: Page, generateMetadata } = require(path.join(sites, "app/[[...slug]]/page.tsx"));
-const { resolvePath } = require(path.join(sites, "core/gateway.ts"));
+const { resolvePath } = require(path.join(sites, "app/[[...slug]]/resolve.ts"));
 const { proxy } = require(path.join(sites, "proxy.ts"));
 const { NextRequest } = fromSites("next/server");
 
