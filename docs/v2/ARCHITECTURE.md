@@ -38,13 +38,13 @@ Security guards (`/gate`) and support/inventory staff (`/ops`) sign into `apps/a
 Today in V1:
 - `apps/admin/app/page.tsx` rejects `role !== "admin"` to `/sign-in?error=unauthorized`.
 - `apps/admin/app/sign-in/page.tsx` hardcodes post-login redirect to `/admin/dashboard`.
-- `packages/shared/src/workspace-route-access.ts` checks `legacyRole === "admin"` on non-billing routes.
+- `packages/shared/src/workspace-route-access.ts` checks `legacyRole === "admin"` on non-billing routes and bypasses the capability matrix for explicitly unmanaged legacy accounts (`workspace-route-access.ts:153`).
 - `/admin/dashboard` currently has `required: []` in `workspace-capability-matrix.ts`, which would allow a gate account to view dashboard data if admitted to `apps/admin`.
 
 ### V2 Contract
-1. **Single Route & Capability Registry (`@school/shared`):** Unify `workspace-navigation.ts` and `workspace-capability-matrix.ts` into one registry supporting `workspace: "admin" | "teacher" | "gate" | "ops"`.
-2. **Explicit Dashboard Capability:** `/admin/dashboard` MUST require an explicit admin/overview capability (never `required: []`).
-3. **Deterministic Post-Sign-In Routing:** Add `resolvePostSignInRoute(access)` so a gate-only account lands directly on `/gate`, an ops-only account lands on `/ops`, and full staff land on their role-appropriate Admin Home.
+1. **Single Route & Capability Registry (`@school/shared`):** Extend the existing shared resolver and unify `workspace-navigation.ts` + `workspace-capability-matrix.ts` into one registry supporting `workspace: "admin" | "teacher" | "gate" | "ops"`.
+2. **Explicit Dashboard Capability & No Unmanaged Bypass:** `/admin/dashboard` MUST require an explicit admin/overview capability (never `required: []`). Standalone routes (`/gate`, `/ops`) MUST require canonical membership + explicit capabilities — never falling through an unmanaged-legacy bypass.
+3. **Deterministic Post-Sign-In Routing & Callback Auth:** Add `resolvePostSignInRoute(access)` so a gate-only account lands directly on `/gate`, an ops-only account lands on `/ops`, and full staff land on their role-appropriate Admin Home. Authorize sign-in/callback redirects and test direct URL navigation as every role.
 4. **Layout Separation:** Keep `StaffWorkspace` (sidebar + topbar + `⌘K`) strictly separate from `StandaloneRoleWorkspace` (`/gate` and `/ops` route groups). Route layouts for `/gate` and `/ops` MUST NOT import admin sidebar chrome.
 5. **Server-Side Enforcement:** UI hiding is never security. Every Convex query/mutation checks exact capabilities (`gate.scan`, `gate.reveal_contact`, `billing.waiver.request`, `billing.waiver.approve`, etc.) via `ctx.auth.getUserIdentity()`.
 
@@ -70,16 +70,20 @@ Existing V1 tables (`studentInvoices`, `billingPayments`, `paymentAllocations`, 
    - `receiptNumber: v.optional(v.string())` — immutable once issued.
    - `reversesEntryId: v.optional(v.id("ledgerEntries"))` — corrections are always compensating reversal entries, **never** in-place edits or deletes.
    - `actorUserId`, `actorRole`, `reason`, `externalReference`, `evidenceAssetId?`, `recordedAt`.
-2. **Atomic Write-Through (`postLedgerEntry`):**
-   - One internal helper `postLedgerEntry(ctx, ...)` is the **sole writer** for V2 payment/waiver/credit state.
-   - Inside the **same Convex mutation**, it appends to `ledgerEntries` AND atomically updates the read-model projection fields on `studentInvoices` (`amountPaid`, `balanceDue`, `waiverAmount`, `discountAmount`, `status`) so Portal, Boss View, and Paystack webhooks never disagree.
-3. **Ad-Hoc Itemized Bills (Additive Schema Change):**
-   - Widen `studentInvoices.feePlanId` to `v.optional(v.id("feePlans"))` and add `origin: v.optional(v.union(v.literal("fee_plan"), v.literal("adhoc")))`. Existing rows remain 100% valid on copied-data Preview (`expert-giraffe-253`).
+2. **Authoritative Single-Writer Cutover (`postLedgerEntry`):**
+   - Existing manual payments and verified Paystack webhooks currently converge on `createPaymentAndAllocation` (`packages/convex/functions/billing.ts:1080`). V2 MUST cut over `createPaymentAndAllocation` (and all other settlement writers) into `postLedgerEntry(ctx, ...)` so there is **one** authoritative write path — never a parallel V2-only writer.
+   - Inside the **same Convex mutation**, `postLedgerEntry` appends to `ledgerEntries` AND atomically updates the read-model projection fields on `studentInvoices` (`amountPaid`, `balanceDue`, `waiverAmount`, `discountAmount`, `status`) so Portal, Boss View, and Paystack webhooks never disagree.
+   - **Cross-Channel Settlement Identity:** In addition to request-level `(schoolId, idempotencyKey)`, track canonical settlement identity `(schoolId, provider, externalSettlementRef)` and an explicit unmatched-transfer reconciliation queue so a bank transfer recorded manually and via webhook cannot double-post under different keys.
+   - **Opening-Balance Rule:** Pin explicit opening-balance reconciliation when transitioning existing open V1 invoices onto the ledger so historical balances remain exact.
+3. **Ad-Hoc Itemized Bills (Schema + API Contract):**
+   - Widen `studentInvoices.feePlanId` to `v.optional(v.id("feePlans"))` and add `origin: v.optional(v.union(v.literal("fee_plan"), v.literal("adhoc")))`.
+   - Also update invoice return validators and fee-plan summary queries (which currently assume a non-null `feePlanId`) so ad-hoc bills render cleanly across Admin and Portal.
 4. **Operational Flexibility for Bulk/Offline Sponsorships & Manual Credits:**
    - Proprietors/authorized finance leads can record prepaid/bulk offline sponsorship credits or waivers directly in the portal without forcing a live Paystack round-trip.
-   - Bulk sponsor credits exceeding a single invoice's `balanceDue` are stored as sponsor credit balance and distributed across invoices via `paymentAllocations`. Every manual entry requires an immutable `ledgerEntries` record with actor, timestamp, reason, and optional receipt/reference.
-5. **Maker-Checker Approvals (`approvalRequests`):**
-   - Waivers and non-automatic discounts above school-configured thresholds create an `approvalRequests` row (`pending -> approved | rejected`). Automatic sibling discounts follow explicit school-configured rules and log the rule snapshot on the ledger entry.
+   - Because legacy `billingPayments.invoiceId` (`schema.ts:2926`) is required and `paymentAllocations` requires a `paymentId`, model unallocated/bulk sponsor credits explicitly via a ledger-backed `sponsorCredits` balance (or additively widen `billingPayments.invoiceId` to `v.optional(...)`) before allocating portions to specific invoices. Every manual entry requires an immutable `ledgerEntries` record with actor, timestamp, reason, and optional receipt/reference.
+5. **Version-Bound Maker-Checker Approvals (`approvalRequests`):**
+   - Waivers and non-automatic discounts above school-configured thresholds create an `approvalRequests` row (`pending -> approved | rejected`) bound to the **exact target arguments and target record version/hash**.
+   - Execution revalidates the target record version and consumes the approval **atomically inside `postLedgerEntry`** (preventing TOCTOU drift or replay). Automatic sibling discounts follow explicit school-configured rules and log the rule snapshot on the ledger entry.
 
 ---
 
@@ -93,14 +97,16 @@ Existing V1 tables (`studentInvoices`, `billingPayments`, `paymentAllocations`, 
 ### Deliberate Break-Glass Reveal (Last Name & Parent Contact)
 - Last name and parent contact info are **hidden by default** on `/gate`.
 - Revealed only through a **quiet, understated text link or subtle eye icon** (never a prominent primary CTA button) tucked under student details.
-- Clicking reveal requires **re-entering the guard's PIN or password**, calls a dedicated `gateRevealSensitiveField` mutation, returns the single requested field ephemerally, and writes an **immutable `auditEvents` record** (`actor`, `studentId`, `fieldRevealed`, `reason?`, `timestamp`) so leadership can always audit *"Why did you view this?"*.
+- Break-glass reveal is **online-only** (never served from IndexedDB cache). Clicking reveal requires **re-entering the guard's PIN or password**, calls a dedicated `gateRevealSensitiveField` mutation, returns the single requested field ephemerally, and writes an **immutable `auditEvents` record** (`actor`, `studentId`, `fieldRevealed`, `reason?`, `timestamp`) so leadership can always audit *"Why did you view this?"*.
 
 ### Search, QR Roadmap & Offline Resilience
 - **Phase 2 initial UX:** Instant name / admission-number search with **visual photo confirmation** (face + first name + class).
 - **Additive roadmap upgrade:** QR / student ID badge scanning (explicitly tracked in [ROADMAP.md](ROADMAP.md) so the UI and event schema accommodate both manual and QR capture cleanly).
-- **Offline Queue & Sync Lease:**
-  - Every arrival/departure event carries client-generated `clientEventId` (UUID) + `capturedAt` timestamp + `captureMethod: "search" | "qr"`, persisted in browser **IndexedDB** when offline and replayed idempotently on reconnect.
-  - Device cache enforces a **12–24 hour online sync lease** (configurable per school, default `12h` warning / `24h` hard stale banner): if a gate device has not synced with Convex within the lease window, it flags `"Sync required — clearance status may be stale"` so outdated clearance states aren't trusted indefinitely.
+- **Scoped Offline Cache, Hard Expiry Suppression & Revocation:**
+  - Scope IndexedDB roster caches strictly by `(schoolId, branchId, userSessionId, deviceId)`.
+  - Every arrival/departure event carries client-generated `clientEventId` (UUID) + `capturedAt` timestamp + `captureMethod: "search" | "qr"`, persisted in IndexedDB when offline and replayed idempotently on reconnect.
+  - **Hard sync lease (12–24h):** Default `12h` warning; at `24h` lease expiry, **suppress cached clearance decisions** (do NOT render stale `Cleared` badges!) until a fresh sync completes.
+  - **Cache purge & replay re-auth:** Purge IndexedDB immediately on sign-out, branch switch, or detected membership revocation. Offline event replay MUST recheck current membership and `gate.scan` capability server-side before accepting queued check-ins.
 
 ---
 
@@ -131,16 +137,16 @@ When Phase 3 introduces the scoped **MCP Server / HTTP API** and in-app AI opera
    - `success` (Paid / Ready), `warning` (Part-paid / Pending), `error` (Unpaid / Urgent), `info`, and `gradeBands` are **never** replaced by tenant brand colors.
    - Status rings and badges pair color with **explicit text labels and accessible border styles** (solid / dashed / dotted) for color-blind clarity.
 
-### Dark Mode Rollout Honesty
-- Legacy V1 screens contain ~6,600 hardcoded `slate/gray/white` utility classes.
-- **V2 Rule:** Every new or migrated V2 component in `@school/ui` and `apps/*` MUST use semantic surface/text/border tokens (`--melo-bg`, `--melo-surface`, `--melo-surface-subtle`, `--melo-fg`, `--melo-fg-muted`, `--melo-border`) supporting `light | dark | system` via Tailwind `darkMode: "class"`.
+### Dark Mode Rollout Honesty & Token CSS Wiring
+- Legacy V1 screens contain ~6,600 hardcoded `slate/gray/white` utility classes, and `SchoolThemeProvider.tsx` still defaults to light-mode derivation.
+- **V2 Rule:** The first layout in any app adopting `@school/ui` MUST import `@school/ui/tokens.css` (and scope resolved `light | dark` mode via `SchoolThemeProvider` to migrated V2 surfaces). Every new or migrated V2 component in `@school/ui` and `apps/*` MUST use semantic surface/text/border tokens (`--melo-bg`, `--melo-surface`, `--melo-surface-subtle`, `--melo-fg`, `--melo-fg-muted`, `--melo-border`) supporting `light | dark | system` via Tailwind `darkMode: "class"`.
 - Phase 1 pilot ships in **Light Mode** by default; the user-facing `Light / Dark / System` toggle is enabled once V2 surfaces pass visual QA. Legacy unmigrated screens stay Light Mode until touched.
 
 ### Dynamic School Favicon Hardening (Phase 1 Requirement)
-In V1 testing, browsers occasionally picked Melo's static default `favicon.ico` / `<link rel="icon">` over a school's custom logo icon. V2 hardens this with:
-1. A server-side / metadata-first tenant icon resolver (Next.js App Router dynamic `icon` metadata or tenant-scoped `/api/favicon?school=<slug>&v=<hash>` endpoint) rather than relying solely on late client-side `<link>` DOM mutation.
-2. Cache-busting version query (`?v=<assetUpdatedAt>`) whenever a school updates its logo, plus explicit removal/replacement of competing `<link rel="icon">` and `<link rel="shortcut icon">` tags on client tenant switch.
-3. No static root `favicon.ico` overriding tenant pages without tenant-aware fallback.
+In V1 testing, browsers occasionally picked Melo's static default icon over a school's custom logo because `apps/admin` declares multiple static icons while `WorkspaceNavbar.tsx:177` rewrites only the **first** matching `<link>` tag. V2 hardens this with:
+1. **One tenant-aware metadata owner** (Next.js App Router dynamic `icon` metadata or tenant-scoped `/api/favicon?school=<slug>&v=<hash>`) rather than competing static root icons + partial client DOM mutation.
+2. Cache-busting version query (`?v=<assetUpdatedAt>`) whenever a school updates its logo, replacing/removing **all** competing `<link rel="icon">` / `shortcut icon` / `apple-touch-icon` tags when switching tenants.
+3. Explicit verification for switching **from a branded school to a school without a custom logo** (confirming clean fallback to Melo's default icon without stale-icon bleed).
 
 ---
 

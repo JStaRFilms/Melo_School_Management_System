@@ -47,7 +47,7 @@ origin/master (Production — live schools, hotfixes only)
    - `node scripts/audit-theme-colors.mjs` (for touched school-facing UI files)
    - The **`.agents/skills/melo-v2-guard/SKILL.md`** compliance audit!
 6. **Master hotfix syncs:** John (or a designated agent) periodically merges `origin/master -> v2` so V2 never drifts far from live fixes.
-7. **Promotion to Preview & Prod:** Only when a V2 milestone is pilot-ready does John promote `v2 -> preview` (following `docs/testing/PreviewWorkflow.md`) and then `preview -> master`.
+7. **Promotion to Preview & Prod (Exact Reviewed Commit-Set Rule):** `origin/preview` carries Preview-only commits diverged from `origin/master`. Never blindly fast-forward or wholesale-merge `v2 -> preview`. Promote only an **exact reviewed commit set** (following `docs/testing/PreviewWorkflow.md`), deploy staged indexes before dependent readers, prove payment writes on synthetic QA fixtures in Paystack TEST mode, and require separate review/approval before any write to copied-data Preview (`expert-giraffe-253`) or Production (`master`).
 
 ---
 

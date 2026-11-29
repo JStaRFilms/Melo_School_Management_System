@@ -37,11 +37,11 @@ Treat every check below as a hard gate unless a verified, human-approved overrid
 - Does `@school/ui` stay purely presentational (zero Convex imports, zero domain route tables)?
 
 ### Gate 2 — Theme Tokens, Dark-Mode Readiness & Semantic Color Protection
-- Do all new or modified V2 components use semantic tokens (`--melo-*` / `--school-*`) and support `dark:` / `darkMode: "class"` cleanly (no new hardcoded light-only `bg-white`, `bg-slate-50`, `text-slate-900`, or raw hex surfaces on V2 surfaces)?
+- Do all new or modified V2 components use semantic tokens (`--melo-*` / `--school-*`), import `@school/ui/tokens.css` in the consuming layout, and support `dark:` / `darkMode: "class"` cleanly (no new hardcoded light-only `bg-white`, `bg-slate-50`, `text-slate-900`, or raw hex surfaces on V2 surfaces)?
 - Are **protected semantic status colors** (`success`/Paid, `warning`/Part-paid, `error`/Unpaid, `info`, `gradeBands`) kept strictly separate from school tenant branding (`primaryColor` / `accentColor`)?
 - Do status rings/badges include **text labels + accessible border patterns** (`solid` / `dashed` / `dotted`), never relying on color alone?
 - Did `node scripts/audit-theme-colors.mjs` classify any direct colors cleanly?
-- If touching favicons or app metadata: does dynamic school favicon resolution prevent fallback to Melo's default icon?
+- If touching favicons or app metadata: does one tenant-aware icon owner replace/remove all competing static `<link rel="icon">` tags (fixing `WorkspaceNavbar.tsx:177`) and handle switching to a school without a custom logo?
 
 ### Gate 3 — Admin IA & Canonical Route Registry
 - Are all new or moved `apps/admin` routes registered in the **single canonical route registry** in `@school/shared` (never introducing a duplicate nav array or hardcoding sidebar links in a page)?
@@ -58,18 +58,18 @@ Treat every check below as a hard gate unless a verified, human-approved overrid
 - Are all queries bounded (`.take()` / `.paginate()`, no `.collect().length`, no `Date.now()` inside queries, proper `.withIndex()`) and all internal functions marked `internalQuery`/`internalMutation`/`internalAction`?
 
 ### Gate 5 — Financial Ledger Integrity (If Touching Billing/Payments/Waivers)
-- Do all money writes flow through the single atomic write-through ledger writer (`postLedgerEntry`) using **integer minor units (`amountMinor` kobo)**?
-- Is `(schoolId, idempotencyKey)` checked transactionally to prevent Paystack webhook vs manual bursar races?
+- Do **all** money writes (including legacy `createPaymentAndAllocation` in `billing.ts:1080` and Paystack webhooks) flow through the single authoritative atomic write-through writer (`postLedgerEntry`) using **integer minor units (`amountMinor` kobo)**?
+- Are both `(schoolId, idempotencyKey)` and canonical settlement identity `(schoolId, provider, externalSettlementRef)` enforced transactionally to prevent webhook vs manual duplicate posting?
 - Are posted receipts immutable (corrections via compensating reversal entries `reversesEntryId`, never editing/deleting posted payments)?
 - Does every payment/credit/waiver carry explicit `fundingSource` (`family | sponsor | grant | loan | waiver`), actor, timestamp, and reason?
-- Are ad-hoc bills supported (`feePlanId` optional) and bulk offline sponsor credits documented without forcing a live Paystack round-trip?
+- Are ad-hoc bills supported across schema AND return validators/summaries (`feePlanId` optional), bulk offline sponsor credits modeled cleanly without requiring `billingPayments.invoiceId`, and `approvalRequests` bound to exact arguments + record version and consumed atomically on post?
 
 ### Gate 6 — RBAC & Gate/Ops Privacy Isolation (If Touching Auth, RBAC, `/gate`, or `/ops`)
-- Is authorization derived strictly server-side from `ctx.auth.getUserIdentity()` (never trusting client-passed `userId` or role props)?
-- Does `/gate` (and `/ops`) use an isolated `StandaloneRoleWorkspace` layout with **zero admin sidebar chrome** and deterministic `resolvePostSignInRoute`?
+- Is authorization derived strictly server-side from `ctx.auth.getUserIdentity()` (never trusting client-passed `userId` or role props), with **no unmanaged-legacy bypass** (`workspace-route-access.ts:153`) for standalone routes?
+- Does `/gate` (and `/ops`) use an isolated `StandaloneRoleWorkspace` layout with **zero admin sidebar chrome**, deterministic `resolvePostSignInRoute`, and authorized sign-in callbacks?
 - Does `gateRoster` project **zero naira amounts, zero invoice balances, and zero sponsor details**?
-- Are redacted last name & parent contact on `/gate` placed behind a **quiet, understated link/eye icon** (never an inviting primary CTA button), gated by **PIN/password re-entry**, and logged to `auditEvents`?
-- Do gate check-in events include `clientEventId` + `capturedAt` for idempotent offline replay and respect the 12–24h sync lease?
+- Are redacted last name & parent contact on `/gate` **online-only**, placed behind a **quiet, understated link/eye icon** (never an inviting primary CTA button), gated by **PIN/password re-entry**, and logged to `auditEvents`?
+- Is the gate IndexedDB cache scoped to `(schoolId, branchId, sessionId, deviceId)`, suppressing clearance on lease expiry (12–24h), purging on sign-out/branch switch/revocation, and rechecking current membership/capability on offline replay?
 
 ### Gate 7 — Agent Control & MCP Seam Readiness (`#151`)
 - Do new bulk or high-impact mutations expose a clean server-side `preview*` dry-run query?

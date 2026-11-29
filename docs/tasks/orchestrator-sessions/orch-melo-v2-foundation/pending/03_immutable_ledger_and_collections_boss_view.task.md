@@ -20,10 +20,10 @@
 ## Objective
 1. **Modular V2 Finance Schema (`packages/convex/schema/v2Finance.ts`):**
    - Add append-only `ledgerEntries` (`schoolId`, `studentId`, `invoiceId?`, `kind`, `fundingSource: family | sponsor | grant | loan | waiver`, integer `amountMinor`, `idempotencyKey`, `receiptNumber?`, `reversesEntryId?`, actor, reason, reference, evidence). Index `by_school_and_idempotency_key`.
-   - Add `approvalRequests` table for maker-checker waiver & sibling discount approvals.
-   - Additively widen `studentInvoices.feePlanId` to `v.optional(v.id("feePlans"))` and add `origin: v.optional(v.union(v.literal("fee_plan"), v.literal("adhoc")))`. Keep all new fields on existing tables `v.optional(...)`.
-2. **Single-Writer Atomic Projection (`postLedgerEntry`):**
-   - Route manual payments, offline/bulk sponsor credits (allocatable across invoices via `paymentAllocations`), approved waivers/discounts, reversals, and Paystack webhook settlements through one atomic write-through helper that appends to `ledgerEntries` AND updates `studentInvoices` projection fields inside the same Convex mutation.
+   - Add `approvalRequests` table for maker-checker waiver & sibling discount approvals bound to exact target arguments + record version/hash and consumed atomically on post.
+   - Additively widen `studentInvoices.feePlanId` to `v.optional(v.id("feePlans"))`, add `origin: v.optional(v.union(v.literal("fee_plan"), v.literal("adhoc")))`, and widen invoice return validators + fee-plan summaries accordingly. Model unallocated/bulk sponsor credits cleanly via ledger-backed `sponsorCredits` (or optional `billingPayments.invoiceId`, since `schema.ts:2926` currently requires `invoiceId`). Keep all new fields on existing tables `v.optional(...)`.
+2. **Authoritative Single-Writer Cutover (`postLedgerEntry`):**
+   - Cut over legacy `createPaymentAndAllocation` (`billing.ts:1080`) and all settlement writers (manual payments, offline/bulk sponsor credits, approved waivers/discounts, reversals, Paystack webhooks) into `postLedgerEntry` — zero parallel balance writers. Enforce both `(schoolId, idempotencyKey)` and canonical settlement identity `(schoolId, provider, externalSettlementRef)` + unmatched-transfer reconciliation, plus explicit opening-balance reconciliation for open V1 invoices.
    - Add pure `preview*` dry-run queries for ad-hoc class bill issuance and sibling discount batches (Agent Control `#151` seam).
 3. **Collections Boss View & Student Photo Grid UI:**
    - Build the school-wide expected / collected / unpaid overview, per-class progress bars, funding-source breakdown (Family vs Sponsor vs Grant vs Waiver), and the class Student Photo Grid (green solid = Paid, amber dashed = Part-paid, red dotted = Unpaid, always with text labels).
