@@ -61,7 +61,13 @@ async function issuedFor(ctx: Context, args: {
       q.eq("studentId", args.studentId).eq("sessionId", args.sessionId).eq("termId", args.termId))
     .unique();
 }
-async function schoolContext(ctx: Context, classId: Id<"classes">) {
+async function schoolContext(ctx: Context, classId: Id<"classes">, expectedSchoolId?: Id<"schools">) {
+  if (expectedSchoolId) {
+    const auth = await getAuthenticatedSchoolMembership(ctx, { schoolId: expectedSchoolId, capability: "academic.report_cards.preview" });
+    const classDoc = await ctx.db.get(classId);
+    if (!classDoc || classDoc.schoolId !== auth.schoolId) throw new ConvexError("Class not found");
+    return { classDoc, auth };
+  }
   const classDoc = await ctx.db.get(classId);
   if (!classDoc) throw new ConvexError("Class not found");
   const auth = await getAuthenticatedSchoolMembership(ctx, { schoolId: classDoc.schoolId, capability: "academic.report_cards.preview" });
@@ -273,10 +279,10 @@ export const getEntryClassMode = query({
 });
 
 export const getClassMode = query({
-  args: { classId: selection.classId, sessionId: selection.sessionId },
+  args: { classId: selection.classId, sessionId: selection.sessionId, schoolId: v.optional(v.id("schools")) },
   returns: v.union(v.literal("graded"), v.literal("narrative")),
   handler: async (ctx, args) => {
-    const { auth } = await schoolContext(ctx, args.classId);
+    const { auth } = await schoolContext(ctx, args.classId, args.schoolId);
     const session = await ctx.db.get(args.sessionId);
     if (!session || session.schoolId !== auth.schoolId) throw new ConvexError("Session not found");
     if (!auth.isSchoolAdmin) {
@@ -599,12 +605,20 @@ async function resolvePeriodClass(ctx: QueryCtx, args: {
 // Legacy staff links specify a pupil and period but no class. Return only the
 // verified class and mode; never return draft contents through this selector.
 export const getStaffPeriodReportMode = query({
-  args: period,
+  args: { ...period, schoolId: v.optional(v.id("schools")) },
   returns: v.union(v.object({ classId: v.id("classes"), mode: v.union(v.literal("graded"), v.literal("narrative")) }), v.null()),
   handler: async (ctx, args) => {
-    const student = await ctx.db.get(args.studentId);
-    if (!student || student.isArchived) throw new ConvexError("Student not found");
-    const auth = await getAuthenticatedSchoolMembership(ctx, { schoolId: student.schoolId, capability: "academic.report_cards.preview" });
+    let auth;
+    let student;
+    if (args.schoolId) {
+      auth = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.report_cards.preview" });
+      student = await ctx.db.get(args.studentId);
+      if (!student || student.isArchived || student.schoolId !== auth.schoolId) throw new ConvexError("Student not found");
+    } else {
+      student = await ctx.db.get(args.studentId);
+      if (!student || student.isArchived) throw new ConvexError("Student not found");
+      auth = await getAuthenticatedSchoolMembership(ctx, { schoolId: student.schoolId, capability: "academic.report_cards.preview" });
+    }
     if (!auth.isSchoolAdmin && auth.role !== "teacher") throw new ConvexError("Staff access required");
     const [session, term] = await Promise.all([ctx.db.get(args.sessionId), ctx.db.get(args.termId)]);
     if (!session || session.schoolId !== auth.schoolId || !term || term.schoolId !== auth.schoolId || term.sessionId !== session._id)

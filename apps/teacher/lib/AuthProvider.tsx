@@ -168,6 +168,13 @@ function AuthProviderInternal({
   );
   const selectedIsValidated = !selectedSchoolId || availableBranches === undefined ||
     availableBranches.some((branch) => branch.schoolId === selectedSchoolId);
+  const isSelectedDefaultSchool =
+    Boolean(selectedSchoolId) &&
+    availableBranches !== undefined &&
+    selectedIsValidated &&
+    resolvedWorkspaceAccess?.state === "ready" &&
+    resolvedWorkspaceAccess.compatibility.legacyDefaultSchoolId === selectedSchoolId;
+  const effectiveSelectedSchoolId = isSelectedDefaultSchool ? null : selectedSchoolId;
   const resolvedMatchesSelection = !selectedSchoolId || resolvedWorkspaceAccess?.state !== "ready" ||
     resolvedWorkspaceAccess.branch.schoolId === selectedSchoolId;
   const workspaceAccess = useMemo<WorkspaceAccessSummary | undefined>(() => {
@@ -185,6 +192,16 @@ function AuthProviderInternal({
       // Keep this session fail-closed even when stale persistence cannot be cleaned up.
     }
   }, [accountId, availableBranches, selectedIsValidated, selectedSchoolId]);
+
+  useEffect(() => {
+    if (!accountId || !selectedSchoolId || !isSelectedDefaultSchool) return;
+    try {
+      window.localStorage.removeItem(selectedSchoolKey(accountId));
+    } catch {
+      // In-memory reset still exits branch-switched mode when the selected branch becomes default.
+    }
+    setSelectedSchoolId(null);
+  }, [accountId, isSelectedDefaultSchool, selectedSchoolId]);
 
   const storedIdentity = useQuery(api.functions.auth.getViewerContext,
     workspaceAccess?.state === "ready" ? { schoolId: workspaceAccess.branch.schoolId as Id<"schools"> } : "skip");
@@ -301,7 +318,7 @@ function AuthProviderInternal({
     session: mappedSession,
     workspaceAccess,
     availableBranches,
-    selectedSchoolId,
+    selectedSchoolId: effectiveSelectedSchoolId,
     selectSchool,
     clearSelectedSchool,
     isLoading,

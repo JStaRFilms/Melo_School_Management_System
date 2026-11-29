@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "convex/react";
+import type { Id } from "@school/convex/_generated/dataModel";
 import Link from "next/link";
 import {
   ReportCardBatchNavigator,
@@ -15,6 +16,7 @@ import {
   type ReportCardBatchStudent,
   type ReportCardSheetData,
 } from "@school/shared";
+import { useAuth } from "@/lib/AuthProvider";
 
 export default function TeacherReportCardPage() {
   return (
@@ -39,6 +41,13 @@ function TeacherReportCardPageContent() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const { workspaceAccess, selectedSchoolId } = useAuth();
+  const activeSchoolId =
+    workspaceAccess?.state === "ready"
+      ? (workspaceAccess.branch.schoolId as Id<"schools">)
+      : undefined;
+  const schoolScopeReady = !selectedSchoolId || Boolean(activeSchoolId);
+  const schoolScopeArg = activeSchoolId ? { schoolId: activeSchoolId } : {};
   const studentId = searchParams.get("studentId");
   const sessionId = searchParams.get("sessionId");
   const termId = searchParams.get("termId");
@@ -54,22 +63,23 @@ function TeacherReportCardPageContent() {
   const printedBatchRef = useRef<string | null>(null);
 
   const inferred = useQuery("functions/academic/narrativeReports:getStaffPeriodReportMode" as never,
-    !classIdParam && studentId && sessionId && termId
-      ? ({ studentId, sessionId, termId } as never) : ("skip" as never)
+    schoolScopeReady && !classIdParam && studentId && sessionId && termId
+      ? ({ studentId, sessionId, termId, ...schoolScopeArg } as never) : ("skip" as never)
   ) as { classId: string; mode: "graded" | "narrative" } | null | undefined;
   const selectedClassId = classIdParam ?? inferred?.classId ?? null;
   const explicitMode = useQuery("functions/academic/narrativeReports:getClassMode" as never,
-    classIdParam && sessionId ? ({ classId: classIdParam, sessionId } as never) : ("skip" as never)
+    schoolScopeReady && classIdParam && sessionId ? ({ classId: classIdParam, sessionId, ...schoolScopeArg } as never) : ("skip" as never)
   ) as "graded" | "narrative" | undefined;
   const mode = classIdParam ? explicitMode : inferred?.mode;
   const reportCard = useQuery(
     "functions/academic/reportCards:getStudentReportCard" as never,
-    studentId && sessionId && termId && selectedClassId && mode === "graded"
+    schoolScopeReady && studentId && sessionId && termId && selectedClassId && mode === "graded"
       ? ({
           studentId,
           sessionId,
           termId,
           classId: selectedClassId,
+          ...schoolScopeArg,
         } as never)
       : ("skip" as never)
   ) as ReportCardSheetData | undefined;
@@ -82,14 +92,14 @@ function TeacherReportCardPageContent() {
   });
   const batchStudents = useQuery(
     "functions/academic/reportCards:getStudentsForReportCardBatch" as never,
-    sessionId && termId && resolvedClassId
-      ? ({ classId: resolvedClassId, sessionId, termId } as never)
+    schoolScopeReady && sessionId && termId && resolvedClassId
+      ? ({ classId: resolvedClassId, sessionId, termId, ...schoolScopeArg } as never)
       : ("skip" as never)
   ) as ReportCardBatchStudent[] | undefined;
   const classReportCards = useQuery(
     "functions/academic/reportCards:getClassReportCards" as never,
-    isPrintClassMode && mode === "graded" && sessionId && termId && resolvedClassId
-      ? ({ classId: resolvedClassId, sessionId, termId } as never)
+    schoolScopeReady && isPrintClassMode && mode === "graded" && sessionId && termId && resolvedClassId
+      ? ({ classId: resolvedClassId, sessionId, termId, ...schoolScopeArg } as never)
       : ("skip" as never)
   ) as ReportCardSheetData[] | undefined;
   const blockedClassPrintCount =
@@ -292,7 +302,7 @@ function TeacherReportCardPageContent() {
         termName={reportCard.termName}
         isLoading={Boolean(resolvedClassId) && batchStudents === undefined}
         isPrintingFullClass={isPrintClassMode}
-        extrasHref={extrasHref}
+        extrasHref={selectedSchoolId ? undefined : extrasHref}
         onSelectStudent={handleSelectStudent}
         onPrintFullClass={handlePrintFullClass}
       />
