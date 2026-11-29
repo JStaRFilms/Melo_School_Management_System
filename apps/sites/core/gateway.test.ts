@@ -1,5 +1,8 @@
 import { afterEach, expect, it, vi } from "vitest";
 vi.mock("server-only",() => ({}));
+// These unit tests run on standalone React 18. The real RSC cache is exercised by
+// scripts/sites-request-cache.test.cjs with Next's bundled server renderer.
+vi.mock("react",async importOriginal => ({...await importOriginal<typeof import("react")>(),cache:<T>(fn:T) => fn}));
 const action = vi.fn();
 vi.mock("convex/browser",() => ({ConvexHttpClient:class {action = action;}}));
 import { resolve, assetBytes } from "./gateway";
