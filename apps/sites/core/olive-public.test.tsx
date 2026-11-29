@@ -71,8 +71,15 @@ describe("Olive public renderer", () => {
     expect(output(open)).toContain('href="https://apply.example.edu/s/fictional-school"');
     expect(output({...open,applicationLink:{...open.applicationLink,availability:"paused"}})).not.toContain("Apply online");
   });
-  it("defers inactive hero images while keeping the initial photograph eager", () => {
-    const images = output(base)!.match(/<img\b[^>]*data-hero-photo="\d"[^>]*>/g)!;
+  it("defers inactive welcome artwork and photographs while keeping the initial hero eager", () => {
+    const html = output(base)!;
+    const artwork = html.match(/<img\b[^>]*data-scene-src="[^"]+"[^>]*>/)?.[0];
+    expect(artwork).toBeDefined();
+    expect(artwork).not.toMatch(/\ssrc=/);
+    expect(artwork).toContain('width="1402" height="700"');
+    expect(artwork).toContain('alt="Published you_hero alt"');
+    expect(html).toContain('fetchPriority="high"');
+    const images = html.match(/<img\b[^>]*data-hero-photo="\d"[^>]*>/g)!;
     expect(images).toHaveLength(5);
     expect(images[0]).toContain('loading="eager"');
     expect(images[0]).not.toContain('hidden=""');

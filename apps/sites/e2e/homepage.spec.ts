@@ -11,7 +11,7 @@ async function openReview(page: Page, query = "", autoplay = false) {
   if (!autoplay && !(await play.isDisabled())) await play.click();
   // Decode only the visible scene. Hidden lazy images must wait for selection,
   // rather than having the test helper preload every rotating photograph.
-  await page.locator(".hero-stage img").evaluateAll(images => Promise.all(images.filter(image => image.getClientRects().length > 0).map(image => image instanceof HTMLImageElement ? image.decode() : Promise.resolve())));
+  await page.locator(".hero-stage img").evaluateAll(images => Promise.all(images.filter(image => image.getClientRects().length > 0 && !image.closest('[aria-hidden="true"]')).map(image => image instanceof HTMLImageElement ? image.decode() : Promise.resolve())));
 }
 
 async function sectionPositions(page: Page) {
@@ -284,10 +284,12 @@ test("automatic welcomes wait six seconds without moving focus, history or annou
   const positions = await sectionPositions(page);
   const before = await page.evaluate(() => ({ history: history.length, url: location.href }));
   await expect(stage).toHaveAttribute('data-playing', 'true');
+  await expect(page.locator('.you-art img')).not.toHaveAttribute('src', /.+/);
   await page.clock.fastForward(3000);
   await expect(stage).toHaveAttribute('data-scene', 'olive');
   await page.clock.fastForward(3001);
   await expect(stage).toHaveAttribute('data-scene', 'you');
+  await expect(page.locator('.you-art img')).toHaveAttribute('src', /\/review\/obhis\/assets\/you-hero$/);
   await page.clock.fastForward(6001);
   await expect(stage).toHaveAttribute('data-scene', 'olive');
   await expect(page.locator('[data-hero-photo="1"]')).toBeVisible();
