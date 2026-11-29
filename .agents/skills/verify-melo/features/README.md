@@ -26,6 +26,10 @@ Each recipe separates the built-in verified path from other entry points needing
 
 - [Managed Sites upkeep](managed-sites-upkeep.md): separate editor/reviewer/publisher controls, truthful approval duration, persistent TXT adoption, published tenant icons and explicit private Admin-logo copy. Local component/backend evidence exists; the Windows browser bridge remains blocked before provisioning. No live or Preview acceptance is claimed.
 
+## Local renderer evidence
+
+Olive's public `obhis-v1` renderer has a cold-mobile image-loading check in `apps/sites/e2e/image-loading.spec.ts`, run through the private local review route with repository assets. It checks initial requests and transfer bytes, deferred welcome selection and stable section positions. See [the results and setup limits](../../../../docs/tasks/olive-image-loading-results.md). This does not attest live public Sites configuration, image approval or backend delivery.
+
 ## Not covered by this cohort
 
 Student-only navigation, Platform superadmin, guardian admissions signup, public WWW/Sites published configuration, payment settlement, AI generation, new narrative issuance, large/multi-class result release, and amendments require their own fixtures/configuration and criteria. Archive/exclusion paths use the fresh-fixture archive workflow and acceptance checklist in the report-lifecycle recipe, not baseline cohort proof. The runner currently attests only three app origins. The new upstream narrative/result/scoring code being deployed does not mean those complete workflows have browser proof.
