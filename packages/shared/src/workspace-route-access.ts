@@ -91,6 +91,7 @@ const BRANCH_SCOPED_ROUTES = {
   teacher: [
     "/",
     "/assessments/exams/entry",
+    "/assessments/report-cards",
     "/enrollment/subjects",
     "/planning/lesson-plans",
     "/planning/library",
@@ -179,7 +180,7 @@ export function getWorkspaceModuleDenial(
     : null;
 }
 
-export const LEGACY_BRANCH_SWITCH_REASON = "Branch switching is unavailable on this route: its data calls still use your default school. Scoped domain adapters and unsaved-work protection must be ready before switching.";
+export const LEGACY_BRANCH_SWITCH_REASON = "Branch switching is unavailable on this page. Return to your default branch to open it.";
 
 /** U3a supplies the awaited save/discard/stay implementation. Router/account callers use the same seam. */
 export type WorkspaceDeparture =

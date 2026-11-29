@@ -80,6 +80,34 @@ describe("teacher account-scoped branch selection", () => {
     expect(localStorage.getItem("melo:selected-school:teacher-account")).toBeNull();
     expect(localStorage.getItem("melo:selected-school:another-account")).toBe("another-branch");
   });
+
+  it("auto-clears a persisted selection when that branch becomes the default school after a permanent move", async () => {
+    localStorage.setItem("melo:selected-school:teacher-account", "branch-two");
+    let defaultSchoolId = "default";
+    mocks.query.mockImplementation((reference: unknown, args: unknown) => {
+      if (args === "skip") return undefined;
+      const name = getFunctionName(reference as Parameters<typeof getFunctionName>[0]);
+      if (name.includes("listUserBranches")) {
+        return defaultSchoolId === "branch-two" ? [branches[1]] : branches;
+      }
+      if (name.includes("getViewerContext")) return { name: mocks.storedName };
+      const schoolId = (args as { schoolId?: string }).schoolId ?? defaultSchoolId;
+      return {
+        ...ready(schoolId),
+        compatibility: { ...ready(schoolId).compatibility, legacyDefaultSchoolId: defaultSchoolId },
+      };
+    });
+
+    const view = render(<AuthProvider><Probe /></AuthProvider>);
+    await waitFor(() => expect(screen.getByTestId("selection")).toHaveTextContent("branch-two"));
+    expect(screen.getByTestId("access")).toHaveTextContent("branch-two");
+
+    defaultSchoolId = "branch-two";
+    view.rerender(<AuthProvider><Probe /></AuthProvider>);
+    await waitFor(() => expect(screen.getByTestId("selection")).toHaveTextContent("default"));
+    expect(screen.getByTestId("access")).toHaveTextContent("branch-two");
+    expect(localStorage.getItem("melo:selected-school:teacher-account")).toBeNull();
+  });
 });
 
 describe("teacher authentication synchronization", () => {
