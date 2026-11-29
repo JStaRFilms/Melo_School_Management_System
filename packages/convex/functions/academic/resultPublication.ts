@@ -87,10 +87,17 @@ async function readClassSubjectEvidence<T extends { studentId: Id<"students"> }>
   source: AsyncIterable<T>,
   candidates: Set<Id<"students">>,
   budget: { remaining: number },
+  shouldSkip?: (studentId: Id<"students">) => Promise<boolean>,
 ): Promise<void> {
+  const skipped = new Set<Id<"students">>();
   for await (const row of source) {
     if (budget.remaining-- <= 0) {
       throw new ConvexError("Class subject evidence exceeds the atomic read budget; reconcile before release");
+    }
+    if (candidates.has(row.studentId) || skipped.has(row.studentId)) continue;
+    if (shouldSkip && await shouldSkip(row.studentId)) {
+      skipped.add(row.studentId);
+      continue;
     }
     candidates.add(row.studentId);
     if (candidates.size > MAX_ROSTER) {
@@ -130,28 +137,39 @@ function unambiguousPromotedClassFrom(
   return outgoingConflict ? null : targetClassId;
 }
 
+async function loadStudentSessionPromotions(
+  ctx: Ctx,
+  studentId: Id<"students">,
+  sessionId: Id<"academicSessions">,
+): Promise<Array<Doc<"studentPromotions">>> {
+  const [toPromotions, fromPromotions] = await Promise.all([
+    ctx.db
+      .query("studentPromotions")
+      .withIndex("by_student_and_to_session", q => q.eq("studentId", studentId).eq("toSessionId", sessionId))
+      .take(MAX_EVIDENCE + 1),
+    ctx.db
+      .query("studentPromotions")
+      .withIndex("by_student_and_from_session", q => q.eq("studentId", studentId).eq("fromSessionId", sessionId))
+      .take(MAX_EVIDENCE + 1),
+  ]);
+  bounded(toPromotions, MAX_EVIDENCE);
+  bounded(fromPromotions, MAX_EVIDENCE);
+  const byId = new Map<Id<"studentPromotions">, Doc<"studentPromotions">>();
+  for (const promo of [...toPromotions, ...fromPromotions]) byId.set(promo._id, promo);
+  const combined = [...byId.values()];
+  bounded(combined, MAX_EVIDENCE);
+  return combined;
+}
+
 export async function resolvePromotedClassForSession(
   ctx: Ctx,
   schoolId: Id<"schools">,
   studentId: Id<"students">,
   sessionId: Id<"academicSessions">,
 ): Promise<Id<"classes"> | null> {
-  const toPromotions = bounded(
-    await ctx.db
-      .query("studentPromotions")
-      .withIndex("by_student_and_to_session", q => q.eq("studentId", studentId).eq("toSessionId", sessionId))
-      .take(MAX_EVIDENCE + 1),
-    MAX_EVIDENCE,
-  );
-  if (toPromotions.length === 0) return null;
-  const fromPromotions = bounded(
-    await ctx.db
-      .query("studentPromotions")
-      .withIndex("by_student_and_from_session", q => q.eq("studentId", studentId).eq("fromSessionId", sessionId))
-      .take(MAX_EVIDENCE + 1),
-    MAX_EVIDENCE,
-  );
-  return unambiguousPromotedClassFrom([...toPromotions, ...fromPromotions], schoolId, sessionId);
+  const promotions = await loadStudentSessionPromotions(ctx, studentId, sessionId);
+  if (promotions.length === 0) return null;
+  return unambiguousPromotedClassFrom(promotions, schoolId, sessionId);
 }
 
 async function buildReadiness(ctx: Ctx, tuple: Tuple, proposedArchiveStudentId?: Id<"students">) {
@@ -173,57 +191,78 @@ async function buildReadiness(ctx: Ctx, tuple: Tuple, proposedArchiveStudentId?:
   bounded(issued, MAX_ROSTER);
   bounded(exclusions, MAX_EVIDENCE);
   const activeExclusions = exclusions.filter(isActiveExclusion);
-  // Skip by_class rows whose stored classId is stale because they graduated in a
-  // prior session, completed a branch transfer before this term, or were promoted
-  // to another class for this session. Any session evidence in this class still
-  // re-adds them below for conflict review.
-  const candidates = new Set<Id<"students">>();
-  for (const student of students) {
-    if (student.schoolId === tuple.schoolId) {
-      if (
-        student.enrollmentStatus === "graduated" && (
-          (student.graduatingSessionId !== undefined && student.graduatingSessionId !== tuple.sessionId) ||
-          (student.graduatingSessionId === undefined && student.graduatedAt !== undefined &&
-            Number.isFinite(student.graduatedAt) && Number.isFinite(session.startDate) &&
-            student.graduatedAt < session.startDate)
-        )
-      ) {
-        continue;
-      }
-      if (student.enrollmentStatus === "transferred_out") {
-        const completedTransfers = await ctx.db
-          .query("studentTransfers")
-          .withIndex("by_student_and_status", q => q.eq("studentId", student._id).eq("status", "completed"))
-          .take(2);
-        const transferredBeforeTerm =
-          completedTransfers.length === 1 &&
-          completedTransfers[0].sourceSchoolId === tuple.schoolId &&
-          completedTransfers[0].destinationAcceptedAt !== undefined &&
-          Number.isFinite(completedTransfers[0].destinationAcceptedAt) &&
-          Number.isFinite(term.startDate) &&
-          completedTransfers[0].destinationAcceptedAt < term.startDate;
-        if (transferredBeforeTerm) continue;
-      }
-      const promotedClassId = await resolvePromotedClassForSession(ctx, tuple.schoolId, student._id, tuple.sessionId);
-      if (promotedClassId !== null && promotedClassId !== tuple.classId) {
-        continue;
-      }
+
+  const studentCache = new Map<Id<"students">, Doc<"students"> | null>();
+  for (const student of students) studentCache.set(student._id, student);
+  const loadStudent = async (studentId: Id<"students">) => {
+    if (!studentCache.has(studentId)) {
+      studentCache.set(studentId, await ctx.db.get(studentId));
     }
-    candidates.add(student._id);
+    return studentCache.get(studentId) ?? null;
+  };
+  const gradSessionCache = new Map<Id<"academicSessions">, Doc<"academicSessions"> | null>();
+  const isGraduatedBeforeSession = async (student: Doc<"students">) => {
+    if (student.schoolId !== tuple.schoolId || student.enrollmentStatus !== "graduated") return false;
+    if (student.graduatingSessionId !== undefined) {
+      if (student.graduatingSessionId === tuple.sessionId) return false;
+      if (!gradSessionCache.has(student.graduatingSessionId)) {
+        gradSessionCache.set(student.graduatingSessionId, await ctx.db.get(student.graduatingSessionId));
+      }
+      const gradSession = gradSessionCache.get(student.graduatingSessionId) ?? null;
+      return gradSession !== null &&
+        gradSession.schoolId === tuple.schoolId &&
+        Number.isFinite(gradSession.startDate) &&
+        Number.isFinite(session.startDate) &&
+        gradSession.startDate < session.startDate;
+    }
+    return student.graduatedAt !== undefined &&
+      Number.isFinite(student.graduatedAt) &&
+      Number.isFinite(session.startDate) &&
+      student.graduatedAt < session.startDate;
+  };
+  const transferCutoffCache = new Map<Id<"students">, boolean>();
+  const isTransferredOutBeforeTerm = async (student: Doc<"students"> | null) => {
+    if (!student || student.schoolId !== tuple.schoolId || student.enrollmentStatus !== "transferred_out") {
+      return false;
+    }
+    const cached = transferCutoffCache.get(student._id);
+    if (cached !== undefined) return cached;
+    const completedTransfers = await ctx.db
+      .query("studentTransfers")
+      .withIndex("by_student_and_status", q => q.eq("studentId", student._id).eq("status", "completed"))
+      .take(2);
+    const result =
+      completedTransfers.length === 1 &&
+      completedTransfers[0].sourceSchoolId === tuple.schoolId &&
+      completedTransfers[0].destinationAcceptedAt !== undefined &&
+      Number.isFinite(completedTransfers[0].destinationAcceptedAt) &&
+      Number.isFinite(term.startDate) &&
+      completedTransfers[0].destinationAcceptedAt < term.startDate;
+    transferCutoffCache.set(student._id, result);
+    return result;
+  };
+  const sessionPromotionsCache = new Map<Id<"students">, Array<Doc<"studentPromotions">>>();
+  const getOwnSessionPromotions = async (studentId: Id<"students">) => {
+    const cached = sessionPromotionsCache.get(studentId);
+    if (cached !== undefined) return cached;
+    const promotions = await loadStudentSessionPromotions(ctx, studentId, tuple.sessionId);
+    sessionPromotionsCache.set(studentId, promotions);
+    return promotions;
+  };
+
+  // Term-level evidence (issued reports, explicit exclusions, and term marks)
+  // always enters the reviewed roster so departing students with term records
+  // can never disappear silently.
+  const candidates = new Set<Id<"students">>();
+  const addCandidate = (studentId: Id<"students">) => {
+    candidates.add(studentId);
     if (candidates.size > MAX_ROSTER) {
       throw new ConvexError("Roster exceeds atomic review limit; reconcile before release");
     }
-  }
-  for (const promotion of [...promotedTo, ...promotedFrom]) candidates.add(promotion.studentId);
-  for (const report of issued) candidates.add(report.studentId);
-  for (const exclusion of activeExclusions) candidates.add(exclusion.studentId);
-  if (candidates.size > MAX_ROSTER) throw new ConvexError("Roster exceeds atomic review limit; reconcile before release");
+  };
+  for (const report of issued) addCandidate(report.studentId);
+  for (const exclusion of activeExclusions) addCandidate(exclusion.studentId);
   const budget = { remaining: MAX_CLASS_SUBJECT_EVIDENCE };
-  await readClassSubjectEvidence(
-    ctx.db.query("studentSubjectSelections").withIndex("by_class_and_session", q =>
-      q.eq("classId", tuple.classId).eq("sessionId", tuple.sessionId)),
-    candidates, budget,
-  );
   await readClassSubjectEvidence(
     ctx.db.query("assessmentRecords").withIndex("by_sheet", q =>
       q.eq("schoolId", tuple.schoolId).eq("sessionId", tuple.sessionId)
@@ -231,13 +270,43 @@ async function buildReadiness(ctx: Ctx, tuple: Tuple, proposedArchiveStudentId?:
     candidates, budget,
   );
 
+  // Session-level candidate sources omit students who completed a branch transfer
+  // strictly before this term (unless already added by term-level evidence above).
+  for (const promotion of [...promotedTo, ...promotedFrom]) {
+    if (candidates.has(promotion.studentId)) continue;
+    if (await isTransferredOutBeforeTerm(await loadStudent(promotion.studentId))) continue;
+    addCandidate(promotion.studentId);
+  }
+  await readClassSubjectEvidence(
+    ctx.db.query("studentSubjectSelections").withIndex("by_class_and_session", q =>
+      q.eq("classId", tuple.classId).eq("sessionId", tuple.sessionId)),
+    candidates,
+    budget,
+    async (studentId) => isTransferredOutBeforeTerm(await loadStudent(studentId)),
+  );
+
+  // Stored-class fallback omits prior-session graduates, prior-term completed
+  // branch transfers, and students promoted unambiguously to another class for
+  // this session. Promotion lookups are cached and reused in the evaluation loop.
+  for (const student of students) {
+    if (candidates.has(student._id)) continue;
+    if (student.schoolId === tuple.schoolId) {
+      if (await isGraduatedBeforeSession(student)) continue;
+      if (await isTransferredOutBeforeTerm(student)) continue;
+      const ownSessionPromotions = await getOwnSessionPromotions(student._id);
+      const promotedClassId = unambiguousPromotedClassFrom(ownSessionPromotions, tuple.schoolId, tuple.sessionId);
+      if (promotedClassId !== null && promotedClassId !== tuple.classId) {
+        continue;
+      }
+    }
+    addCandidate(student._id);
+  }
+
   const rows: Row[] = [];
   for (const studentId of [...candidates].sort()) {
-    const student = await ctx.db.get(studentId);
+    const student = await loadStudent(studentId);
     // Never omit missing, archived, withdrawn or cross-school candidate evidence.
-    const ownPromotions = bounded(await ctx.db.query("studentPromotions")
-      .withIndex("by_student", q => q.eq("studentId", studentId)).take(MAX_EVIDENCE + 1), MAX_EVIDENCE)
-      .filter(p => p.toSessionId === tuple.sessionId || p.fromSessionId === tuple.sessionId);
+    const ownPromotions = await getOwnSessionPromotions(studentId);
     const ownSelections = bounded(await ctx.db.query("studentSubjectSelections")
       .withIndex("by_student_and_session", q => q.eq("studentId", studentId).eq("sessionId", tuple.sessionId)).take(MAX_EVIDENCE + 1), MAX_EVIDENCE);
     const ownRecords = bounded(await ctx.db.query("assessmentRecords")

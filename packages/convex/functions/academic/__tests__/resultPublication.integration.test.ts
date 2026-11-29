@@ -1384,6 +1384,28 @@ describe("session-scoped release roster boundaries", () => {
       status: "blocked",
       reasonCode: "evidence_missing",
     });
+
+    // A student whose graduation session is upcoming (starts after the active session) must NOT be dropped from the active release.
+    const upcomingGradId = await f.t.run(async ctx => {
+      const upcomingSessionId = await ctx.db.insert("academicSessions", {
+        schoolId: f.ids.schoolId, name: "2027/28", startDate: 10000, endDate: 20000,
+        isActive: false, createdAt: 1, updatedAt: 1,
+      });
+      const userId = await ctx.db.insert("users", {
+        schoolId: f.ids.schoolId, authId: "grad-upcoming", name: "Upcoming Grad",
+        email: "grad-upcoming@test.invalid", role: "student", createdAt: 1, updatedAt: 1,
+      });
+      return ctx.db.insert("students", {
+        schoolId: f.ids.schoolId, classId: f.ids.classId, userId,
+        admissionNumber: "GRAD-UPCOMING", enrollmentStatus: "graduated",
+        graduatedAt: 20000, graduatingSessionId: upcomingSessionId, graduatingClassId: f.ids.classId,
+        createdAt: 1, updatedAt: 1,
+      });
+    });
+    const withUpcoming = await f.readiness();
+    expect(withUpcoming.rows.find(r => r.studentId === upcomingGradId)).toMatchObject({
+      status: "blocked",
+    });
     expect(priorSessionId).toBeDefined();
   });
 
@@ -1465,11 +1487,18 @@ describe("session-scoped release roster boundaries", () => {
     });
   });
 
-  it("omits students who completed a branch transfer before this term, but keeps mid-term transfers for review", async () => {
+  it("omits students who completed a branch transfer before this term (even with retained selections/promotions), but keeps mid-term transfers and term marks for review", async () => {
     const f = await fixture();
     await f.certify();
-    const { beforeTransferStudentId, midTermTransferStudentId } = await f.t.run(async ctx => {
+    const { beforeTransferStudentId, promotedTransferStudentId, midTermTransferStudentId, jss2Id } = await f.t.run(async ctx => {
       await ctx.db.patch(f.ids.termId, { startDate: 100, endDate: 200 });
+      const priorSessionId = await ctx.db.insert("academicSessions", {
+        schoolId: f.ids.schoolId, name: "2025/26", startDate: 0, endDate: 1,
+        isActive: false, createdAt: 0, updatedAt: 0,
+      });
+      const jss2Id = await ctx.db.insert("classes", {
+        schoolId: f.ids.schoolId, name: "JSS 2 Transfer Class", level: "Junior", createdAt: 1, updatedAt: 1,
+      });
       const proprietorPersonId = (await ctx.db.query("persons").first())!._id;
       const groupId = await ctx.db.insert("schoolGroups", {
         name: "Olive Group", slug: "olive-group", proprietorPersonId, status: "active", createdAt: 1, updatedAt: 1,
@@ -1495,14 +1524,50 @@ describe("session-scoped release roster boundaries", () => {
         return studentId;
       };
       const beforeTransferStudentId = await makeTransferred("before", 50);
+      // Retained session subject selection must not re-add a student who transferred out before this term.
+      await ctx.db.insert("studentSubjectSelections", {
+        schoolId: f.ids.schoolId, studentId: beforeTransferStudentId, classId: f.ids.classId,
+        sessionId: f.ids.sessionId, subjectId: f.ids.subjectId, createdAt: 10, updatedAt: 10,
+      });
+      // Retained promotion + session subject selection into JSS 2 must also be omitted when transfer completed before term.
+      const promotedTransferStudentId = await makeTransferred("before-promoted", 50);
+      await ctx.db.insert("studentPromotions", {
+        schoolId: f.ids.schoolId, studentId: promotedTransferStudentId,
+        fromClassId: f.ids.classId, toClassId: jss2Id,
+        fromSessionId: priorSessionId, toSessionId: f.ids.sessionId,
+        subjectEnrollmentMode: "none", subjectEnrollmentCount: 0,
+        batchKey: "xfer-promo", createdAt: 10, createdBy: f.ids.adminId,
+      });
+      await ctx.db.insert("studentSubjectSelections", {
+        schoolId: f.ids.schoolId, studentId: promotedTransferStudentId, classId: jss2Id,
+        sessionId: f.ids.sessionId, subjectId: f.ids.subjectId, createdAt: 10, updatedAt: 10,
+      });
       const midTermTransferStudentId = await makeTransferred("midterm", 150);
-      return { beforeTransferStudentId, midTermTransferStudentId };
+      return { beforeTransferStudentId, promotedTransferStudentId, midTermTransferStudentId, jss2Id };
     });
 
     const readiness = await f.readiness();
     expect(readiness.rows.find(r => r.studentId === beforeTransferStudentId)).toBeUndefined();
+    expect(readiness.rows.find(r => r.studentId === promotedTransferStudentId)).toBeUndefined();
     expect(readiness.rows.find(r => r.studentId === midTermTransferStudentId)).toMatchObject({
       status: "blocked",
+    });
+
+    const jss2Readiness = await f.officer.query(api.functions.academic.resultPublication.getClassReadiness, {
+      classId: jss2Id, sessionId: f.ids.sessionId, termId: f.ids.termId,
+    });
+    expect(jss2Readiness.rows.find(r => r.studentId === promotedTransferStudentId)).toBeUndefined();
+
+    // Target-term marks MUST still retain the transferred student for review.
+    await f.t.run(async ctx => {
+      const record = (await ctx.db.query("assessmentRecords").first())!;
+      const { _id, _creationTime, ...data } = record;
+      await ctx.db.insert("assessmentRecords", { ...data, studentId: beforeTransferStudentId });
+    });
+    const withMarks = await f.readiness();
+    expect(withMarks.rows.find(r => r.studentId === beforeTransferStudentId)).toMatchObject({
+      status: "blocked",
+      reasonCode: "enrollment_status",
     });
   });
 });
