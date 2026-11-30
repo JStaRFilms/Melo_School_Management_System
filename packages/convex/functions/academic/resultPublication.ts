@@ -87,10 +87,17 @@ async function readClassSubjectEvidence<T extends { studentId: Id<"students"> }>
   source: AsyncIterable<T>,
   candidates: Set<Id<"students">>,
   budget: { remaining: number },
+  shouldSkip?: (studentId: Id<"students">) => Promise<boolean>,
 ): Promise<void> {
+  const skipped = new Set<Id<"students">>();
   for await (const row of source) {
     if (budget.remaining-- <= 0) {
       throw new ConvexError("Class subject evidence exceeds the atomic read budget; reconcile before release");
+    }
+    if (candidates.has(row.studentId) || skipped.has(row.studentId)) continue;
+    if (shouldSkip && await shouldSkip(row.studentId)) {
+      skipped.add(row.studentId);
+      continue;
     }
     candidates.add(row.studentId);
     if (candidates.size > MAX_ROSTER) {
@@ -110,36 +117,152 @@ function validIssued(report: Doc<"issuedReportCards">, tuple: Tuple, studentId: 
       (result.calculationMode !== "cumulative_annual" || result.isCumulativeComplete));
 }
 
+function unambiguousPromotedClassFrom(
+  promotions: Array<Doc<"studentPromotions">>,
+  schoolId: Id<"schools">,
+  sessionId: Id<"academicSessions">,
+): Id<"classes"> | null {
+  if (promotions.some(p => p.schoolId !== schoolId)) return null;
+  if (promotions.some(p => p.fromSessionId === sessionId && p.toSessionId === sessionId)) return null;
+  const incomingToClasses = new Set(
+    promotions
+      .filter(p => p.toSessionId === sessionId && p.fromSessionId !== sessionId)
+      .map(p => p.toClassId),
+  );
+  if (incomingToClasses.size !== 1) return null;
+  const targetClassId = [...incomingToClasses][0];
+  const outgoingConflict = promotions.some(
+    p => p.fromSessionId === sessionId && p.toSessionId !== sessionId && p.fromClassId !== targetClassId,
+  );
+  return outgoingConflict ? null : targetClassId;
+}
+
+async function loadStudentSessionPromotions(
+  ctx: Ctx,
+  studentId: Id<"students">,
+  sessionId: Id<"academicSessions">,
+): Promise<Array<Doc<"studentPromotions">>> {
+  const [toPromotions, fromPromotions] = await Promise.all([
+    ctx.db
+      .query("studentPromotions")
+      .withIndex("by_student_and_to_session", q => q.eq("studentId", studentId).eq("toSessionId", sessionId))
+      .take(MAX_EVIDENCE + 1),
+    ctx.db
+      .query("studentPromotions")
+      .withIndex("by_student_and_from_session", q => q.eq("studentId", studentId).eq("fromSessionId", sessionId))
+      .take(MAX_EVIDENCE + 1),
+  ]);
+  bounded(toPromotions, MAX_EVIDENCE);
+  bounded(fromPromotions, MAX_EVIDENCE);
+  const byId = new Map<Id<"studentPromotions">, Doc<"studentPromotions">>();
+  for (const promo of [...toPromotions, ...fromPromotions]) byId.set(promo._id, promo);
+  const combined = [...byId.values()];
+  bounded(combined, MAX_EVIDENCE);
+  return combined;
+}
+
+export async function resolvePromotedClassForSession(
+  ctx: Ctx,
+  schoolId: Id<"schools">,
+  studentId: Id<"students">,
+  sessionId: Id<"academicSessions">,
+): Promise<Id<"classes"> | null> {
+  const promotions = await loadStudentSessionPromotions(ctx, studentId, sessionId);
+  if (promotions.length === 0) return null;
+  return unambiguousPromotedClassFrom(promotions, schoolId, sessionId);
+}
+
 async function buildReadiness(ctx: Ctx, tuple: Tuple, proposedArchiveStudentId?: Id<"students">) {
   const { school, session, term, klass } = await assertTuple(ctx, tuple);
   // Legacy rows have no authoritative historical denominator. A zero-evidence
   // former student cannot be discovered from assessments or promotions alone.
   if (!session.isActive || !term.isActive) throw new ConvexError(HISTORICAL_RECONCILIATION);
   const [students, promotedTo, promotedFrom, issued, exclusions] = await Promise.all([
-    ctx.db.query("students").withIndex("by_class", q => q.eq("classId", tuple.classId)).take(MAX_ROSTER + 1),
+    ctx.db.query("students").withIndex("by_class", q => q.eq("classId", tuple.classId)).take(MAX_EVIDENCE + 1),
     ctx.db.query("studentPromotions").withIndex("by_to_class_and_to_session", q => q.eq("toClassId", tuple.classId).eq("toSessionId", tuple.sessionId)).take(MAX_EVIDENCE + 1),
     ctx.db.query("studentPromotions").withIndex("by_from_class_and_from_session", q => q.eq("fromClassId", tuple.classId).eq("fromSessionId", tuple.sessionId)).take(MAX_EVIDENCE + 1),
 
     ctx.db.query("issuedReportCards").withIndex("by_class_and_session_and_term", q => q.eq("classId", tuple.classId).eq("sessionId", tuple.sessionId).eq("termId", tuple.termId)).take(MAX_ROSTER + 1),
     ctx.db.query("classResultExclusions").withIndex("by_school_and_session_and_term_and_class", q => q.eq("schoolId", tuple.schoolId).eq("sessionId", tuple.sessionId).eq("termId", tuple.termId).eq("classId", tuple.classId)).take(MAX_EVIDENCE + 1),
   ]);
-  bounded(students, MAX_ROSTER);
+  bounded(students, MAX_EVIDENCE);
   bounded(promotedTo, MAX_EVIDENCE);
   bounded(promotedFrom, MAX_EVIDENCE);
   bounded(issued, MAX_ROSTER);
   bounded(exclusions, MAX_EVIDENCE);
   const activeExclusions = exclusions.filter(isActiveExclusion);
-  const candidates = new Set<Id<"students">>(students.map(s => s._id));
-  for (const promotion of [...promotedTo, ...promotedFrom]) candidates.add(promotion.studentId);
-  for (const report of issued) candidates.add(report.studentId);
-  for (const exclusion of activeExclusions) candidates.add(exclusion.studentId);
-  if (candidates.size > MAX_ROSTER) throw new ConvexError("Roster exceeds atomic review limit; reconcile before release");
+
+  const studentCache = new Map<Id<"students">, Doc<"students"> | null>();
+  for (const student of students) studentCache.set(student._id, student);
+  const loadStudent = async (studentId: Id<"students">) => {
+    if (!studentCache.has(studentId)) {
+      studentCache.set(studentId, await ctx.db.get(studentId));
+    }
+    return studentCache.get(studentId) ?? null;
+  };
+  const gradSessionCache = new Map<Id<"academicSessions">, Doc<"academicSessions"> | null>();
+  const isGraduatedBeforeSession = async (student: Doc<"students">) => {
+    if (student.schoolId !== tuple.schoolId || student.enrollmentStatus !== "graduated") return false;
+    if (student.graduatingSessionId !== undefined) {
+      if (student.graduatingSessionId === tuple.sessionId) return false;
+      if (!gradSessionCache.has(student.graduatingSessionId)) {
+        gradSessionCache.set(student.graduatingSessionId, await ctx.db.get(student.graduatingSessionId));
+      }
+      const gradSession = gradSessionCache.get(student.graduatingSessionId) ?? null;
+      return gradSession !== null &&
+        gradSession.schoolId === tuple.schoolId &&
+        Number.isFinite(gradSession.startDate) &&
+        Number.isFinite(session.startDate) &&
+        gradSession.startDate < session.startDate;
+    }
+    return student.graduatedAt !== undefined &&
+      Number.isFinite(student.graduatedAt) &&
+      Number.isFinite(session.startDate) &&
+      student.graduatedAt < session.startDate;
+  };
+  const transferCutoffCache = new Map<Id<"students">, boolean>();
+  const isTransferredOutBeforeTerm = async (student: Doc<"students"> | null) => {
+    if (!student || student.schoolId !== tuple.schoolId || student.enrollmentStatus !== "transferred_out") {
+      return false;
+    }
+    const cached = transferCutoffCache.get(student._id);
+    if (cached !== undefined) return cached;
+    const completedTransfers = await ctx.db
+      .query("studentTransfers")
+      .withIndex("by_student_and_status", q => q.eq("studentId", student._id).eq("status", "completed"))
+      .take(2);
+    const result =
+      completedTransfers.length === 1 &&
+      completedTransfers[0].sourceSchoolId === tuple.schoolId &&
+      completedTransfers[0].destinationAcceptedAt !== undefined &&
+      Number.isFinite(completedTransfers[0].destinationAcceptedAt) &&
+      Number.isFinite(term.startDate) &&
+      completedTransfers[0].destinationAcceptedAt < term.startDate;
+    transferCutoffCache.set(student._id, result);
+    return result;
+  };
+  const sessionPromotionsCache = new Map<Id<"students">, Array<Doc<"studentPromotions">>>();
+  const getOwnSessionPromotions = async (studentId: Id<"students">) => {
+    const cached = sessionPromotionsCache.get(studentId);
+    if (cached !== undefined) return cached;
+    const promotions = await loadStudentSessionPromotions(ctx, studentId, tuple.sessionId);
+    sessionPromotionsCache.set(studentId, promotions);
+    return promotions;
+  };
+
+  // Term-level evidence (issued reports, explicit exclusions, and term marks)
+  // always enters the reviewed roster so departing students with term records
+  // can never disappear silently.
+  const candidates = new Set<Id<"students">>();
+  const addCandidate = (studentId: Id<"students">) => {
+    candidates.add(studentId);
+    if (candidates.size > MAX_ROSTER) {
+      throw new ConvexError("Roster exceeds atomic review limit; reconcile before release");
+    }
+  };
+  for (const report of issued) addCandidate(report.studentId);
+  for (const exclusion of activeExclusions) addCandidate(exclusion.studentId);
   const budget = { remaining: MAX_CLASS_SUBJECT_EVIDENCE };
-  await readClassSubjectEvidence(
-    ctx.db.query("studentSubjectSelections").withIndex("by_class_and_session", q =>
-      q.eq("classId", tuple.classId).eq("sessionId", tuple.sessionId)),
-    candidates, budget,
-  );
   await readClassSubjectEvidence(
     ctx.db.query("assessmentRecords").withIndex("by_sheet", q =>
       q.eq("schoolId", tuple.schoolId).eq("sessionId", tuple.sessionId)
@@ -147,13 +270,43 @@ async function buildReadiness(ctx: Ctx, tuple: Tuple, proposedArchiveStudentId?:
     candidates, budget,
   );
 
+  // Session-level candidate sources omit students who completed a branch transfer
+  // strictly before this term (unless already added by term-level evidence above).
+  for (const promotion of [...promotedTo, ...promotedFrom]) {
+    if (candidates.has(promotion.studentId)) continue;
+    if (await isTransferredOutBeforeTerm(await loadStudent(promotion.studentId))) continue;
+    addCandidate(promotion.studentId);
+  }
+  await readClassSubjectEvidence(
+    ctx.db.query("studentSubjectSelections").withIndex("by_class_and_session", q =>
+      q.eq("classId", tuple.classId).eq("sessionId", tuple.sessionId)),
+    candidates,
+    budget,
+    async (studentId) => isTransferredOutBeforeTerm(await loadStudent(studentId)),
+  );
+
+  // Stored-class fallback omits prior-session graduates, prior-term completed
+  // branch transfers, and students promoted unambiguously to another class for
+  // this session. Promotion lookups are cached and reused in the evaluation loop.
+  for (const student of students) {
+    if (candidates.has(student._id)) continue;
+    if (student.schoolId === tuple.schoolId) {
+      if (await isGraduatedBeforeSession(student)) continue;
+      if (await isTransferredOutBeforeTerm(student)) continue;
+      const ownSessionPromotions = await getOwnSessionPromotions(student._id);
+      const promotedClassId = unambiguousPromotedClassFrom(ownSessionPromotions, tuple.schoolId, tuple.sessionId);
+      if (promotedClassId !== null && promotedClassId !== tuple.classId) {
+        continue;
+      }
+    }
+    addCandidate(student._id);
+  }
+
   const rows: Row[] = [];
   for (const studentId of [...candidates].sort()) {
-    const student = await ctx.db.get(studentId);
+    const student = await loadStudent(studentId);
     // Never omit missing, archived, withdrawn or cross-school candidate evidence.
-    const ownPromotions = bounded(await ctx.db.query("studentPromotions")
-      .withIndex("by_student", q => q.eq("studentId", studentId)).take(MAX_EVIDENCE + 1), MAX_EVIDENCE)
-      .filter(p => p.toSessionId === tuple.sessionId || p.fromSessionId === tuple.sessionId);
+    const ownPromotions = await getOwnSessionPromotions(studentId);
     const ownSelections = bounded(await ctx.db.query("studentSubjectSelections")
       .withIndex("by_student_and_session", q => q.eq("studentId", studentId).eq("sessionId", tuple.sessionId)).take(MAX_EVIDENCE + 1), MAX_EVIDENCE);
     const ownRecords = bounded(await ctx.db.query("assessmentRecords")
@@ -177,11 +330,18 @@ async function buildReadiness(ctx: Ctx, tuple: Tuple, proposedArchiveStudentId?:
        p.fromSessionId === tuple.sessionId && p.fromClassId === tuple.classId));
     const enrollmentProof = ownSelections.some(s => s.schoolId === tuple.schoolId && s.classId === tuple.classId);
     const termProof = ownRecords.some(r => r.classId === tuple.classId);
-    const currentProof = student?.classId === tuple.classId &&
-      student.createdAt <= term.endDate && enrollmentProof;
-    // Current class membership can support an archived student's exclusion without
-    // invented subjects or marks. It cannot certify a report or override class evidence.
-    const archivedCurrentProof = (student?.isArchived || studentId === proposedArchiveStudentId) && student?.classId === tuple.classId &&
+    const unambiguousPromotedClassId = unambiguousPromotedClassFrom(ownPromotions, tuple.schoolId, tuple.sessionId);
+    const belongsToCurrentClass =
+      unambiguousPromotedClassId !== null
+        ? unambiguousPromotedClassId === tuple.classId
+        : student?.classId === tuple.classId;
+    const currentProof = belongsToCurrentClass &&
+      student !== null && student.createdAt <= term.endDate && enrollmentProof;
+    // Current class membership (including an unambiguous cross-session promotion into
+    // this class) can support an archived student's exclusion without invented subjects
+    // or marks. It cannot certify a report or override conflicting class evidence.
+    const archivedCurrentProof = (student?.isArchived || studentId === proposedArchiveStudentId) &&
+      belongsToCurrentClass && student !== null &&
       student.createdAt <= term.endDate && [...classEvidence].every(id => id === tuple.classId);
     let reason: string | null = null;
     if (!student || student.schoolId !== tuple.schoolId) reason = "Student enrollment needs review";
@@ -211,7 +371,7 @@ async function buildReadiness(ctx: Ctx, tuple: Tuple, proposedArchiveStudentId?:
     const archivedAt = student?.archivedAt;
     const archivedBy = student?.archivedBy;
     const policy: ArchivePolicy | null = !activeOwnExclusions.length && !policyConflict && !unexcludable &&
-      student?.isArchived && user?.isArchived && student.classId === tuple.classId &&
+      student?.isArchived && user?.isArchived && belongsToCurrentClass &&
       [...classEvidence].every(id => id === tuple.classId) &&
       Number.isFinite(term.startDate) && Number.isFinite(term.endDate) && term.startDate <= term.endDate &&
       Number.isFinite(student.createdAt) && student.createdAt <= term.endDate &&
@@ -307,8 +467,9 @@ export async function reviewArchiveResultExclusion(ctx: Ctx, tuple: Tuple, stude
     reviewedKey: readiness.reviewKey,
   };
   const row = readiness.rows.find(r => r.studentId === studentId);
-  const unavailableReason = row?.status === "excluded" ? "Student is already excluded from this term" :
-    row?.canExclude ? null : row?.reason ?? "Student enrollment needs review before exclusion";
+  const unavailableReason = !row ? "Student is not on this term's class release roster" :
+    row.status === "excluded" ? "Student is already excluded from this term" :
+    row.canExclude ? null : row.reason ?? "Student enrollment needs review before exclusion";
   return { canArchiveAndExclude: !!row?.canExclude, unavailableReason, reviewedKey: readiness.reviewKey };
 }
 

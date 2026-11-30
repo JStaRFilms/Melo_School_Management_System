@@ -12,7 +12,12 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: state.replace }),
   useSearchParams: () => new URLSearchParams(`studentId=${state.student}&sessionId=session1&termId=term1&classId=${state.classId}${state.batch ? "&printClass=1" : ""}`),
 }));
-
+vi.mock("@/lib/AuthProvider", () => ({
+  useAuth: () => ({
+    selectedSchoolId: null,
+    workspaceAccess: { state: "ready", branch: { schoolId: "school1", name: "School 1", slug: "school-1", status: "active" } },
+  }),
+}));
 vi.mock("convex/react", () => ({
   useQuery: (name: string) => {
     if (name.endsWith(":getClassMode")) return "graded";

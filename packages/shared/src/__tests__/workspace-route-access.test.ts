@@ -180,6 +180,7 @@ describe("selected branch route adapters", () => {
     };
     expect(isWorkspaceBranchScopedRoute("teacher", "/")).toBe(true);
     expect(isWorkspaceBranchScopedRoute("teacher", "/assessments/exams/entry")).toBe(true);
+    expect(isWorkspaceBranchScopedRoute("teacher", "/assessments/report-cards")).toBe(true);
     expect(isWorkspaceBranchScopedRoute("teacher", "/enrollment/subjects")).toBe(true);
     expect(isWorkspaceBranchScopedRoute("teacher", "/planning/lesson-plans")).toBe(true);
     expect(isWorkspaceBranchScopedRoute("teacher", "/planning/library")).toBe(true);
@@ -188,7 +189,13 @@ describe("selected branch route adapters", () => {
       .toEqual(["/", "/assessments/exams/entry", "/enrollment/subjects", "/planning/library"]);
     expect(getAccessibleWorkspaceSections("teacher", { access: teacher, branchScopedOnly: true, teacherHasAssignments: false }).map(section => section.href))
       .toEqual(["/", "/planning/library"]);
-    expect(getBranchScopedWorkspaceAccess("teacher", "/planning/videos", teacher).state).toBe("reconciliation_required");
+    expect(getBranchScopedWorkspaceAccess("teacher", "/assessments/report-cards", {
+      ...teacher,
+      effectiveCapabilities: [...teacher.effectiveCapabilities, "academic.report_cards.preview"],
+    }).state).toBe("allowed");
+    const unscopedDecision = getBranchScopedWorkspaceAccess("teacher", "/planning/videos", teacher);
+    expect(unscopedDecision.state).toBe("reconciliation_required");
+    expect("message" in unscopedDecision ? unscopedDecision.message : "").not.toMatch(/domain adapters|data calls/i);
 
     // S1: Unmanaged (invite-claimed / transferred) teachers on a second school can open scoped planning/library routes
     const unmanagedTeacher = {

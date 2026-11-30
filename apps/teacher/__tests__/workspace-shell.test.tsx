@@ -89,8 +89,19 @@ describe("teacher selected-branch shell", () => {
     access = branchAccess;
     render(<StaffWorkspace><p>Legacy planning data</p></StaffWorkspace>);
     expect(screen.queryByText("Legacy planning data")).not.toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent("Branch switching is unavailable on this route");
+    expect(screen.getByRole("alert")).toHaveTextContent("Branch switching is unavailable on this page");
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+  });
+
+  it("allows /assessments/report-cards in selected non-default branch mode", () => {
+    path = "/assessments/report-cards";
+    selectedSchoolId = "branch-two";
+    access = {
+      ...branchAccess,
+      effectiveCapabilities: [...branchAccess.effectiveCapabilities, "academic.report_cards.preview"],
+    };
+    render(<StaffWorkspace><p>Branch report card</p></StaffWorkspace>);
+    expect(screen.getByText("Branch report card")).toBeInTheDocument();
   });
 
   it("offers an eligible teacher workspace switcher when the default school is parent-only", () => {

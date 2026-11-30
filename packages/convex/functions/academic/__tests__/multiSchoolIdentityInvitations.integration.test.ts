@@ -1091,4 +1091,155 @@ describe("Cross-school Invite & Claim, concurrent multi-school teachers, and sam
     expect(deleted).toEqual(["reset-password:tok-1", "reset-password-email:tok-1"]);
     expect(store.size).toBe(0);
   });
+
+  it("scopes teacher report-card period mode and class mode queries to explicit schoolId (#171)", async () => {
+    const { t, ids } = await setupTwoUnrelatedSchools();
+    const now = 1_700_000_000_000;
+
+    const seeded = await t.run(async (ctx) => {
+      const personId = await ctx.db.insert("persons", {
+        authTokenIdentifier: "https://auth.melo.test|dual-report-teacher",
+        identityReconciliationState: "resolved",
+        email: "dual.report@gmail.com",
+        name: "Dual Report Teacher",
+        status: "active",
+        primarySchoolId: ids.schoolA,
+        createdAt: now,
+        updatedAt: now,
+      });
+      const teacherA = await ctx.db.insert("users", {
+        schoolId: ids.schoolA,
+        authId: "dual-report-teacher",
+        authTokenIdentifier: "https://auth.melo.test|dual-report-teacher",
+        personId,
+        name: "Dual Report Teacher",
+        email: "dual.report@gmail.com",
+        role: "teacher",
+        createdAt: now,
+        updatedAt: now,
+      });
+      const teacherB = await ctx.db.insert("users", {
+        schoolId: ids.schoolB,
+        authId: "dual-report-teacher",
+        authTokenIdentifier: "https://auth.melo.test|dual-report-teacher",
+        personId,
+        name: "Dual Report Teacher",
+        email: "dual.report@gmail.com",
+        role: "teacher",
+        createdAt: now,
+        updatedAt: now,
+      });
+      await ctx.db.insert("branchMemberships", {
+        personId,
+        schoolId: ids.schoolA,
+        status: "active",
+        isDefaultBranch: true,
+        legacyUserId: teacherA,
+        joinedAt: now,
+        updatedAt: now,
+      });
+      await ctx.db.insert("branchMemberships", {
+        personId,
+        schoolId: ids.schoolB,
+        status: "active",
+        isDefaultBranch: false,
+        legacyUserId: teacherB,
+        joinedAt: now,
+        updatedAt: now,
+      });
+
+      const sessionB = await ctx.db.insert("academicSessions", {
+        schoolId: ids.schoolB,
+        name: "2026/2027",
+        startDate: now,
+        endDate: now + 86_400_000,
+        isActive: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+      const termB = await ctx.db.insert("academicTerms", {
+        schoolId: ids.schoolB,
+        sessionId: sessionB,
+        name: "First Term",
+        startDate: now,
+        endDate: now + 86_400_000,
+        isActive: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+      const classB = await ctx.db.insert("classes", {
+        schoolId: ids.schoolB,
+        name: "JSS 1A",
+        level: "JSS",
+        formTeacherId: teacherB,
+        createdAt: now,
+        updatedAt: now,
+      });
+      const studentUserB = await ctx.db.insert("users", {
+        schoolId: ids.schoolB,
+        authId: "student:b-1",
+        name: "Ada Student",
+        email: "ada@harbor.local",
+        role: "student",
+        createdAt: now,
+        updatedAt: now,
+      });
+      const studentB = await ctx.db.insert("students", {
+        schoolId: ids.schoolB,
+        classId: classB,
+        userId: studentUserB,
+        admissionNumber: "HB-001",
+        enrollmentStatus: "active",
+        createdAt: now,
+        updatedAt: now,
+      });
+      return { sessionB, termB, classB, studentB };
+    });
+
+    const teacher = t.withIdentity({
+      tokenIdentifier: "https://auth.melo.test|dual-report-teacher",
+      subject: "dual-report-teacher",
+      email: "dual.report@gmail.com",
+    });
+
+    // Non-default School B queries succeed when scoped to schoolB
+    const periodMode = await teacher.query(
+      api.functions.academic.narrativeReports.getStaffPeriodReportMode,
+      {
+        studentId: seeded.studentB,
+        sessionId: seeded.sessionB,
+        termId: seeded.termB,
+        schoolId: ids.schoolB,
+      },
+    );
+    expect(periodMode).toEqual({ classId: seeded.classB, mode: "graded" });
+
+    const classMode = await teacher.query(
+      api.functions.academic.narrativeReports.getClassMode,
+      {
+        classId: seeded.classB,
+        sessionId: seeded.sessionB,
+        schoolId: ids.schoolB,
+      },
+    );
+    expect(classMode).toBe("graded");
+
+    // Cross-school mismatch fails closed when schoolA is passed with School B entities
+    await expect(
+      teacher.query(api.functions.academic.narrativeReports.getStaffPeriodReportMode, {
+        studentId: seeded.studentB,
+        sessionId: seeded.sessionB,
+        termId: seeded.termB,
+        schoolId: ids.schoolA,
+      }),
+    ).rejects.toThrow(/student not found/i);
+
+    await expect(
+      teacher.query(api.functions.academic.narrativeReports.getClassMode, {
+        classId: seeded.classB,
+        sessionId: seeded.sessionB,
+        schoolId: ids.schoolA,
+      }),
+    ).rejects.toThrow(/class not found/i);
+  });
 });
