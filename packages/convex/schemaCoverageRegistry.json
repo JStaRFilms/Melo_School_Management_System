@@ -2921,6 +2921,11 @@
         "optional": false
       },
       {
+        "path": "headTeacherSignatureStorageId",
+        "target": "_storage",
+        "optional": true
+      },
+      {
         "path": "report.classId",
         "target": "classes",
         "optional": false
@@ -2956,6 +2961,11 @@
         "optional": true
       },
       {
+        "path": "schoolStampStorageId",
+        "target": "_storage",
+        "optional": true
+      },
+      {
         "path": "sessionId",
         "target": "academicSessions",
         "optional": false
@@ -2978,10 +2988,12 @@
     ],
     "bySchool": true,
     "storage": {
+      "headTeacherSignatureStorageId": "legacy-extractor",
       "schoolLogoStorageId": "legacy-extractor",
+      "schoolStampStorageId": "legacy-extractor",
       "studentPhotoStorageId": "legacy-extractor"
     },
-    "shape": "9192:f17d4633:e62a7f95"
+    "shape": "9715:716bd612:aadc28c6"
   },
   "knowledgeMaterialChunks": {
     "ownership": "direct-indexed",
@@ -4302,10 +4314,20 @@
   },
   "schools": {
     "ownership": "indirect",
-    "reason": "Root school document; delete last only after all references and logo claims are reconciled",
+    "reason": "Root school document; delete last only after all references and school image claims are reconciled",
     "references": [
       {
+        "path": "headTeacherSignatureStorageId",
+        "target": "_storage",
+        "optional": true
+      },
+      {
         "path": "logoStorageId",
+        "target": "_storage",
+        "optional": true
+      },
+      {
+        "path": "schoolStampStorageId",
         "target": "_storage",
         "optional": true
       },
@@ -4317,9 +4339,11 @@
     ],
     "bySchool": false,
     "storage": {
-      "logoStorageId": "school-logo"
+      "headTeacherSignatureStorageId": "school-root",
+      "logoStorageId": "school-root",
+      "schoolStampStorageId": "school-root"
     },
-    "shape": "1712:ff8bdf4:ba63e95c"
+    "shape": "2422:b43cc6f8:60f06f70"
   },
   "schoolSiteAssets": {
     "ownership": "direct-indexed",

@@ -40,6 +40,7 @@ type TargetResult = {
   schoolSlug: string;
   status: string;
   totalSchools: number;
+  schoolStorageIds: Id<"_storage">[];
   logoStorageId?: Id<"_storage">;
 };
 type TableArgs = TargetArgs & { tableName: TenantSchoolTable };
@@ -92,11 +93,11 @@ const tenantStorageRef = makeFunctionReference<"query", TableArgs, Array<Id<"_st
 const retainedStorageRef = makeFunctionReference<"query", RetainedStorageArgs, Array<Id<"_storage">>>(
   "functions/academic/tenantPurge:collectRetainedStorageInternal",
 );
-const retainedLogosRef = makeFunctionReference<
+const retainedSchoolStorageRef = makeFunctionReference<
   "query",
   { deletedSchoolId: Id<"schools">; candidateStorageIds: Array<Id<"_storage">> },
   Array<Id<"_storage">>
->("functions/academic/tenantPurge:collectRetainedSchoolLogosInternal");
+>("functions/academic/tenantPurge:collectRetainedSchoolStorageInternal");
 const purgeBatchRef = makeFunctionReference<"mutation", TargetArgs, PurgeBatch>(
   "functions/academic/tenantPurge:purgeTenantBatchInternal",
 );
@@ -172,10 +173,9 @@ async function inspectAllTables(
 async function collectStoragePlan(
   ctx: ActionCtx,
   target: TargetArgs,
-  logoStorageId?: Id<"_storage">,
+  schoolStorageIds: Id<"_storage">[],
 ) {
-  const candidates = new Set<string>();
-  if (logoStorageId) candidates.add(String(logoStorageId));
+  const candidates = new Set(schoolStorageIds.map(String));
   for (const tableName of TENANT_STORAGE_TABLES) {
     const storageIds = await ctx.runQuery(tenantStorageRef, { ...target, tableName });
     for (const storageId of storageIds) candidates.add(String(storageId));
@@ -191,11 +191,11 @@ async function collectStoragePlan(
     });
     for (const storageId of storageIds) retained.add(String(storageId));
   }
-  const retainedLogos = await ctx.runQuery(retainedLogosRef, {
+  const retainedSchoolStorage = await ctx.runQuery(retainedSchoolStorageRef, {
     deletedSchoolId: target.schoolId,
     candidateStorageIds,
   });
-  for (const storageId of retainedLogos) retained.add(String(storageId));
+  for (const storageId of retainedSchoolStorage) retained.add(String(storageId));
   return { candidateStorageIds, retained };
 }
 
@@ -223,11 +223,11 @@ export const inspectDevelopmentTenantPurge = action({
   handler: async (ctx, args) => {
     assertDevelopmentGate(args);
     const targetArgs = { schoolId: args.schoolId, schoolSlug: args.schoolSlug };
-    const target = await ctx.runQuery(targetRef, targetArgs);
+    const { schoolStorageIds, ...target } = await ctx.runQuery(targetRef, targetArgs);
     const [tables, identities, storage] = await Promise.all([
       inspectAllTables(ctx, targetArgs),
       ctx.runQuery(identityRef, targetArgs),
-      collectStoragePlan(ctx, targetArgs, target.logoStorageId),
+      collectStoragePlan(ctx, targetArgs, schoolStorageIds),
     ]);
     return {
       target,
@@ -305,7 +305,7 @@ export const purgeDevelopmentTenant = action({
       throw new ConvexError("Tenant inventory contains a table above 1,000 rows; extend the reviewed purge bounds first");
     }
     const identities = await ctx.runQuery(identityRef, targetArgs);
-    const storagePlan = await collectStoragePlan(ctx, targetArgs, target.logoStorageId);
+    const storagePlan = await collectStoragePlan(ctx, targetArgs, target.schoolStorageIds);
 
     let deletedRows = 0;
     let batches = 0;

@@ -32,9 +32,9 @@ const tenantStorageRef = makeFunctionReference<"query", {
 const retainedStorageRef = makeFunctionReference<"query", {
   deletedSchoolId: Id<"schools">; candidateStorageIds: Array<Id<"_storage">>; tableName: TenantSchoolTable;
 }, Array<Id<"_storage">>>("functions/academic/tenantPurge:collectRetainedStorageInternal");
-const retainedLogosRef = makeFunctionReference<"query", {
+const retainedSchoolStorageRef = makeFunctionReference<"query", {
   deletedSchoolId: Id<"schools">; candidateStorageIds: Array<Id<"_storage">>;
-}, Array<Id<"_storage">>>("functions/academic/tenantPurge:collectRetainedSchoolLogosInternal");
+}, Array<Id<"_storage">>>("functions/academic/tenantPurge:collectRetainedSchoolStorageInternal");
 
 // Keep this exact-path list in step with storageIdsOnRow in seed.ts. The
 // registry test catches new schema paths; this guard rejects a mislabelled
@@ -42,10 +42,12 @@ const retainedLogosRef = makeFunctionReference<"query", {
 const extractedPaths = new Set([
   "storageId", "photoStorageId", "logoStorageId", "schoolLogoStorageId",
   "studentPhotoStorageId", "rollbackStorageId", "candidateStorageId", "portraitStorageIds[]",
+  "headTeacherSignatureStorageId", "schoolStampStorageId",
 ]);
+const rootStoragePaths = new Set(["logoStorageId", "headTeacherSignatureStorageId", "schoolStampStorageId"]);
 
-const logoRef = makeFunctionReference<"query", { schoolId: Id<"schools"> }, Id<"_storage"> | null>(
-  "functions/academic/demoPreflight:inspectDemoLogoInternal",
+const schoolStorageRef = makeFunctionReference<"query", { schoolId: Id<"schools"> }, Id<"_storage">[]>(
+  "functions/academic/demoPreflight:inspectDemoSchoolStorageInternal",
 );
 
 // Inspection only. The deployment URL is read on the server, not trusted from caller input.
@@ -123,8 +125,8 @@ export async function inspectDemoSchoolForOperator(ctx: ActionCtx, args: { opera
             ["storageCandidateIds[]", "storageAcknowledgedIds[]", "retainedStorageIds[]"].includes(path)) continue;
         if (disposition === "unsupported-block-reset" ||
             disposition === "legacy-extractor" && (!storageTables.has(name) || !extractedPaths.has(path)) ||
-            disposition === "school-logo" && (name !== "schools" || path !== "logoStorageId") ||
-            !["legacy-extractor", "school-logo", "unsupported-block-reset"].includes(disposition)) {
+            disposition === "school-root" && (name !== "schools" || !rootStoragePaths.has(path)) ||
+            !["legacy-extractor", "school-root", "unsupported-block-reset"].includes(disposition)) {
           // Unsupported paths with no target rows cannot claim a target file.
           if (name === "schools" || tables.find((table) => table.name === name)?.count ||
               !tables.some((table) => table.name === name)) {
@@ -133,10 +135,7 @@ export async function inspectDemoSchoolForOperator(ctx: ActionCtx, args: { opera
         }
       }
     }
-    const candidateIds = new Set<Id<"_storage">>();
-    // Fetch the logo from a server-side query, not a caller-provided value.
-    const logo = await ctx.runQuery(logoRef, { schoolId: school.id });
-    if (logo) candidateIds.add(logo);
+    const candidateIds = new Set(await ctx.runQuery(schoolStorageRef, { schoolId: school.id }));
     for (const tableName of TENANT_STORAGE_TABLES) {
       try {
         const ids = await ctx.runQuery(tenantStorageRef, { schoolId: school.id, schoolSlug: DEMO_SCHOOL_SLUG, tableName });
@@ -158,11 +157,11 @@ export async function inspectDemoSchoolForOperator(ctx: ActionCtx, args: { opera
         }
       }
       try {
-        if ((await ctx.runQuery(retainedLogosRef, { deletedSchoolId: school.id, candidateStorageIds })).length) {
-          blockers.push("storage: retained school logo claim");
+        if ((await ctx.runQuery(retainedSchoolStorageRef, { deletedSchoolId: school.id, candidateStorageIds })).length) {
+          blockers.push("storage: retained school image claim");
         }
       } catch {
-        blockers.push("storage: retained school logo inspection failed");
+        blockers.push("storage: retained school image inspection failed");
       }
     }
     // Better Auth is a separate component; app-schema inspection cannot prove

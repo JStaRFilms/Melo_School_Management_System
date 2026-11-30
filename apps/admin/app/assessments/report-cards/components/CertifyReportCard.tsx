@@ -5,7 +5,7 @@ import { useRef, useState } from "react";
 import { useQuery, useMutation } from "convex/react";
 import { api } from "../../../../../../packages/convex/_generated/api";
 import type { Id } from "../../../../../../packages/convex/_generated/dataModel";
-import type { ReportCardSheetData } from "@school/shared";
+import { evaluateReportCardReadiness, type ReportCardSheetData } from "@school/shared";
 
 type ResultRow = ReportCardSheetData["results"][number];
 
@@ -84,18 +84,14 @@ export function CertifyReportCard({
   if (!allowed) return null;
 
   const isCurrentPolicy = reportCard.gradingPolicy?.source === "current";
-  const hasUnversionedPolicy =
-    isCurrentPolicy &&
-    ((typeof reportCard.gradingPolicy?.version === "number" &&
-      reportCard.gradingPolicy.version < 1) ||
-      (Array.isArray(reportCard.gradingPolicy?.bands) &&
-        reportCard.gradingPolicy.bands.length === 0));
-
+  const {
+    isCumulativeBlocked: hasCumulativeBlocker,
+    hasPendingScores,
+    hasScoringPolicyWarning: hasUnversionedPolicy,
+  } = evaluateReportCardReadiness(reportCard);
   const incompleteScoreSubjects = reportCard.results.filter(
     (result) => !result.isRecorded,
   );
-  const hasPendingScores =
-    reportCard.summary.pendingSubjects > 0 || incompleteScoreSubjects.length > 0;
 
   const incompleteCumulativeSubjects = reportCard.results.filter(
     (result) =>
@@ -115,7 +111,6 @@ export function CertifyReportCard({
         (term) => term === "first" || term === "second",
       ),
   );
-  const hasCumulativeBlocker = incompleteCumulativeSubjects.length > 0;
 
   const admissionMatches = confirmation === reportCard.student.admissionNumber;
   const isDisabled =

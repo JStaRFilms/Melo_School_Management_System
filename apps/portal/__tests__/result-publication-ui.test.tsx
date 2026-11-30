@@ -23,7 +23,7 @@ vi.mock("@school/shared", async (importOriginal) => {
   return {
     ...original,
     ReportCardToolbar: () => <div data-testid="print-toolbar">Print controls</div>,
-    ReportCardPreview: () => <div data-testid="print-sheet">Issued sheet</div>,
+    ReportCardDigitalView: () => <div data-testid="issued-results">Issued results</div>,
   };
 });
 
@@ -95,24 +95,24 @@ describe("family graded publication states", () => {
     expect(screen.queryByRole("link", { name: /First term/ })).not.toBeInTheDocument();
   });
 
-  it("does not render a sheet or print controls for withheld or no-eligible states", () => {
+  it("does not render results or print controls for withheld or no-eligible states", () => {
     const view = show("report-cards");
     expect(screen.getByText("Results for this term have not been published.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /2025 · First term/ })).toBeInTheDocument();
-    expect(screen.queryByTestId("print-sheet")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("issued-results")).not.toBeInTheDocument();
     mocks.query.mockReturnValue(workspace({ selectedResultState: "no_eligible_record", history: [] }));
     view.rerender(<PortalWorkspaceContent mode="report-cards" />);
     expect(screen.getByText("No report card is available for this enrollment.")).toBeInTheDocument();
     expect(screen.queryByTestId("print-toolbar")).not.toBeInTheDocument();
   });
 
-  it("renders the matching issued sheet but rejects a different student's cached sheet", () => {
+  it("renders the matching issued results but rejects a different student's cached report", () => {
     const view = show("report-cards", released());
-    expect(screen.getByTestId("print-sheet")).toBeInTheDocument();
+    expect(screen.getByTestId("issued-results")).toBeInTheDocument();
     mocks.query.mockReturnValue(released(workspace({ selectedStudentId: "other" })));
     view.rerender(<PortalWorkspaceContent mode="report-cards" />);
     expect(screen.getByRole("status")).toHaveTextContent("Loading results...");
-    expect(screen.queryByTestId("print-sheet")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("issued-results")).not.toBeInTheDocument();
   });
 
   it("clears prior child results and result notifications before navigation resolves", () => {
@@ -130,10 +130,10 @@ describe("family graded publication states", () => {
     expect(screen.getByRole("status")).toBeInTheDocument();
   });
 
-  it("opens the older issued sheet only after the URL and response select that term", () => {
+  it("opens older issued results only after the URL and response select that term", () => {
     const view = show("report-cards");
     fireEvent.click(screen.getByRole("button", { name: /2025 · First term/ }));
-    expect(screen.queryByTestId("print-sheet")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("issued-results")).not.toBeInTheDocument();
     mocks.params = new URLSearchParams("studentId=child&sessionId=older&termId=older-term");
     view.rerender(<PortalWorkspaceContent mode="report-cards" />);
     expect(screen.getByRole("status")).toHaveTextContent("Loading results...");
@@ -145,7 +145,7 @@ describe("family graded publication states", () => {
       activeSession: { id: "current", name: "2026" }, activeTerm: { id: "current-term", name: "Second term" },
     }));
     view.rerender(<PortalWorkspaceContent mode="report-cards" />);
-    expect(screen.getByTestId("print-sheet")).toBeInTheDocument();
+    expect(screen.getByTestId("issued-results")).toBeInTheDocument();
   });
 
   it("offers the selected report link only for a matching released result", () => {

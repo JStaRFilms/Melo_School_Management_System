@@ -7,11 +7,14 @@ import { isConvexConfigured } from "@/convex-runtime";
 import { appToast, getErrorMessage } from "@school/shared/toast";
 import { deriveSchoolTheme, normalizeThemeColor } from "@school/shared/theme";
 import { ConfirmationModal } from "@/components/ui/ConfirmationModal";
+import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { BranchBrandingEditor } from "../group/GroupBranding";
 import { SettingsNavigationTabs } from "./components/SettingsNavigationTabs";
+import { MAX_SCHOOL_IMAGE_BYTES, SCHOOL_IMAGE_TYPES, SchoolReportAssets } from "./components/SchoolReportAssets";
+import { SchoolReportTemplatePicker } from "./components/SchoolReportTemplatePicker";
 import { useAuth } from "@/AuthProvider";
-import { hasEffectiveCapability } from "@school/shared";
+import { hasEffectiveCapability, type ReportCardTemplateId } from "@school/shared";
 import {
   Building2,
   Upload,
@@ -32,31 +35,7 @@ import {
   Compass,
 } from "lucide-react";
 
-interface SchoolBrandingData {
-  schoolId: string;
-  groupId?: string;
-  name: string;
-  slug: string;
-  logoUrl: string | null;
-  motto?: string;
-  theme: {
-    primaryColor: string;
-    accentColor: string;
-  };
-  contactEmail?: string;
-  contactPhone?: string;
-  address?: string;
-  features: {
-    familyPortal: boolean;
-    billing: boolean;
-    curriculum: boolean;
-    knowledgeLibrary: boolean;
-    admissions: boolean;
-  };
-}
-
-const MAX_LOGO_BYTES = 768 * 1024;
-const ALLOWED_LOGO_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
+const schoolBranding = api.functions.academic.schoolBranding;
 
 const PRESET_PALETTES = [
   { name: "Slate Navy & Amber Gold", primary: "#0f172a", accent: "#d97706" },
@@ -68,29 +47,30 @@ const PRESET_PALETTES = [
 ];
 
 export default function SchoolSettingsPage() {
-  const isConfigured = isConvexConfigured();
   const { workspaceAccess } = useAuth();
-  const canEditProfile = hasEffectiveCapability(workspaceAccess, "settings.general.edit");
-  const canManageBranding = hasEffectiveCapability(workspaceAccess, "settings.branding.manage");
+  const schoolId = workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId as Id<"schools"> : null;
+  if (!schoolId) return <p role="status" className="p-6 text-sm text-slate-600">Loading school settings...</p>;
+  return <SchoolSettings key={schoolId} schoolId={schoolId}
+    canEditProfile={hasEffectiveCapability(workspaceAccess, "settings.general.edit")}
+    canManageBranding={hasEffectiveCapability(workspaceAccess, "settings.branding.manage")} />;
+}
 
-  const branding = useQuery(
-    "functions/academic/schoolBranding:getCurrentSchoolBranding" as never,
-    isConfigured ? ({} as never) : ("skip" as never)
-  ) as SchoolBrandingData | undefined;
-
-  const updateProfile = useMutation(
-    "functions/academic/schoolBranding:updateSchoolProfile" as never
-  );
-  const saveSchoolLogo = useAction(
-    "functions/academic/schoolBranding:saveSchoolLogo" as never
-  );
-  const removeSchoolLogo = useMutation(
-    "functions/academic/schoolBranding:removeSchoolLogo" as never
-  );
+function SchoolSettings({ schoolId, canEditProfile, canManageBranding }: {
+  schoolId: Id<"schools">;
+  canEditProfile: boolean;
+  canManageBranding: boolean;
+}) {
+  const branding = useQuery(schoolBranding.getCurrentSchoolBranding, isConvexConfigured() ? { schoolId } : "skip");
+  const updateProfile = useMutation(schoolBranding.updateSchoolProfile);
+  const saveSchoolLogo = useAction(schoolBranding.saveSchoolLogo);
+  const removeSchoolLogo = useMutation(schoolBranding.removeSchoolLogo);
+  const canEditHeadTeacherName = canEditProfile || canManageBranding;
 
   // Form states
   const [name, setName] = useState("");
   const [motto, setMotto] = useState("");
+  const [headTeacherName, setHeadTeacherName] = useState<string>();
+  const [reportCardTemplateId, setReportCardTemplateId] = useState<ReportCardTemplateId>();
   const [primaryColor, setPrimaryColor] = useState("#0f172a");
   const [accentColor, setAccentColor] = useState("#d97706");
   const [contactEmail, setContactEmail] = useState("");
@@ -177,6 +157,7 @@ export default function SchoolSettingsPage() {
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!branding || !canEditHeadTeacherName) return;
     if (canEditProfile && !name.trim()) {
       appToast.warning("School name required", {
         description: "Please enter your official school name.",
@@ -194,35 +175,41 @@ export default function SchoolSettingsPage() {
     try {
       // 1. Upload logo if new file chosen
       if (logoFile && canManageBranding) {
-        if (!ALLOWED_LOGO_TYPES.includes(logoFile.type as (typeof ALLOWED_LOGO_TYPES)[number])) {
+        if (!SCHOOL_IMAGE_TYPES.includes(logoFile.type)) {
           throw new Error("Use a valid PNG, JPEG, or WebP school crest.");
         }
-        if (logoFile.size > MAX_LOGO_BYTES) {
+        if (logoFile.size > MAX_SCHOOL_IMAGE_BYTES) {
           throw new Error("School crests must be smaller than 768 KB.");
         }
 
         await saveSchoolLogo({
+          schoolId,
           bytes: await logoFile.arrayBuffer(),
           logoFileName: logoFile.name,
           logoContentType: logoFile.type,
-        } as never);
+        });
         setLogoFile(null);
       }
 
       // 2. Update profile details
       await updateProfile({
-        name: name.trim(),
-        motto: motto.trim() || undefined,
+        schoolId,
+        name: canEditProfile ? name.trim() : branding.name,
+        motto: canEditProfile ? motto.trim() || undefined : branding.motto,
+        headTeacherName,
+        reportCardTemplateId: canManageBranding ? reportCardTemplateId : undefined,
         theme: canManageBranding
           ? {
               primaryColor: normalizedPrimary,
               accentColor: normalizedAccent,
             }
           : undefined,
-        contactEmail: contactEmail.trim() || undefined,
-        contactPhone: contactPhone.trim() || undefined,
-        address: address.trim() || undefined,
-      } as never);
+        contactEmail: canEditProfile ? contactEmail.trim() || undefined : branding.contactEmail,
+        contactPhone: canEditProfile ? contactPhone.trim() || undefined : branding.contactPhone,
+        address: canEditProfile ? address.trim() || undefined : branding.address,
+      });
+      setHeadTeacherName(undefined);
+      setReportCardTemplateId(undefined);
 
       appToast.success("Settings saved", {
         description: "School profile, branding, and contact info updated.",
@@ -239,7 +226,7 @@ export default function SchoolSettingsPage() {
   const handleRemoveCurrentLogo = async () => {
     setIsSaving(true);
     try {
-      await removeSchoolLogo({} as never);
+      await removeSchoolLogo({ schoolId });
       setIsLogoRemovalOpen(false);
       appToast.success("Logo removed");
     } catch (err) {
@@ -448,14 +435,14 @@ export default function SchoolSettingsPage() {
                       e.target.value = "";
                       if (!file) return;
 
-                      if (!ALLOWED_LOGO_TYPES.includes(file.type as (typeof ALLOWED_LOGO_TYPES)[number])) {
+                      if (!SCHOOL_IMAGE_TYPES.includes(file.type)) {
                         appToast.warning("Invalid image format", {
                           description: "Please select a PNG, JPEG, or WebP image.",
                         });
                         return;
                       }
 
-                      if (file.size > MAX_LOGO_BYTES) {
+                      if (file.size > MAX_SCHOOL_IMAGE_BYTES) {
                         appToast.warning("File too large", {
                           description: "School crest image must be smaller than 768 KB.",
                         });
@@ -501,6 +488,33 @@ export default function SchoolSettingsPage() {
             </div>
           </div>
         </div>
+
+        <section aria-labelledby="report-card-sign-off" className="space-y-4 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-2xs">
+          <div>
+            <h2 id="report-card-sign-off" className="text-sm font-bold text-slate-900">Report card sign-off &amp; stamp</h2>
+            <p className="mt-1 text-sm text-slate-600">Used on graded report cards. Changes do not affect already certified reports.</p>
+          </div>
+          <label className="block max-w-md space-y-1 text-sm font-medium text-slate-900">
+            Head teacher name
+            <input type="text" value={headTeacherName ?? branding.headTeacherName ?? ""}
+              onChange={(event) => setHeadTeacherName(event.target.value)}
+              disabled={!canEditHeadTeacherName || isSaving}
+              className="block w-full rounded-lg border border-slate-300 px-3 py-2 disabled:bg-slate-50" />
+          </label>
+          <p className="text-xs text-slate-500">Use Save All Changes for the name and template. Image uploads save immediately.</p>
+          <SchoolReportAssets schoolId={schoolId} images={branding} canManageBranding={canManageBranding} />
+          <div className="border-t border-slate-200/80 pt-4">
+            <SchoolReportTemplatePicker
+              value={reportCardTemplateId ?? branding.reportCardTemplateId ?? "classic"}
+              onChange={setReportCardTemplateId}
+              primaryColor={previewTokens["--school-primary"]}
+              accentColor={previewTokens["--school-accent"]}
+              primaryContrast={previewTokens["--school-primary-contrast"]}
+              accentContrast={previewTokens["--school-accent-contrast"]}
+              disabled={!canManageBranding || isSaving}
+            />
+          </div>
+        </section>
 
         {/* Section 3: Brand Colors */}
         {branding.groupId ? (

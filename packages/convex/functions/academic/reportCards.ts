@@ -1,6 +1,7 @@
 import {
-  getUnboundStorageUrl,
-  isStorageOwnershipDenied,
+  getSafeReportImageUrl,
+  getSchoolReportAssetUrls,
+  type ReportImageUrlCache,
 } from "./assetStorageBoundary";
 import { deriveGradeAndRemark, reportCardReviewKey } from "@school/shared/exam-recording";
 import { reportCardResultValidator } from "../foundation/reportCardContract";
@@ -55,18 +56,6 @@ import {
 import { pickMostRecentDoc } from "./docSelection";
 
 const MAX_COMMENT_LENGTH = 1000;
-
-async function getSafeReportImageUrl(
-  ctx: QueryCtx,
-  storageId: Id<"_storage">,
-) {
-  try {
-    return await getUnboundStorageUrl(ctx, storageId);
-  } catch (error) {
-    if (isStorageOwnershipDenied(error)) return null;
-    throw error;
-  }
-}
 
 function buildClassName(classDoc: {
   gradeName?: string | null;
@@ -480,7 +469,7 @@ async function getStudentsForClassReportCardBatch(
 }
 
 export async function buildStudentReportCard(
-  ctx: any,
+  ctx: QueryCtx,
   args: {
     userId: Id<"users">;
     schoolId: Id<"schools">;
@@ -491,6 +480,7 @@ export async function buildStudentReportCard(
     termId: Id<"academicTerms">;
     preferredClassId?: Id<"classes">;
     skipRoleCheck?: boolean;
+    imageUrlCache?: ReportImageUrlCache;
   }
 ): Promise<Infer<typeof reportCardResultValidator>> {
   const [student, session, term, school] = await Promise.all([
@@ -611,16 +601,16 @@ export async function buildStudentReportCard(
       .withIndex("by_school_and_sessionId", (q: any) => q.eq("schoolId", args.schoolId).eq("sessionId", args.sessionId)).unique();
     return {
     ...issued.report,
+    templateId: issued.report.templateId ?? "classic",
     ...(changedPolicy && changedPolicy.version > (issued.scoringPolicyVersion ?? 0) ? {
       scoringPolicyWarning: "Session scores changed after certification. This issued report is unchanged. Replacement certification for an already issued report is not available; review current scores separately.",
     } : {}),
-    schoolLogoUrl: issued.schoolLogoStorageId
-      ? await getSafeReportImageUrl(ctx, issued.schoolLogoStorageId)
-      : null,
+    schoolLogoUrl: await getSafeReportImageUrl(ctx, issued.schoolLogoStorageId, undefined, args.imageUrlCache),
+    ...(await getSchoolReportAssetUrls(ctx, args.schoolId, issued, args.imageUrlCache)),
     student: {
       ...issued.report.student,
       photoUrl: issued.studentPhotoStorageId
-        ? await getSafeReportImageUrl(ctx, issued.studentPhotoStorageId)
+        ? await getSafeReportImageUrl(ctx, issued.studentPhotoStorageId, undefined, args.imageUrlCache)
         : null,
     },
   };
@@ -634,6 +624,7 @@ export async function buildStudentReportCard(
     classDoc,
     photoUrl,
     schoolLogoUrl,
+    reportAssetUrls,
     classSubjectDocs,
     settings,
     gradingBands,
@@ -648,8 +639,9 @@ export async function buildStudentReportCard(
   ] = await Promise.all([
     ctx.db.get(student.userId),
     ctx.db.get(reportCardClassId),
-    student.photoStorageId ? getSafeReportImageUrl(ctx, student.photoStorageId) : null,
-    school.logoStorageId ? getSafeReportImageUrl(ctx, school.logoStorageId) : null,
+    student.photoStorageId ? getSafeReportImageUrl(ctx, student.photoStorageId, undefined, args.imageUrlCache) : null,
+    getSafeReportImageUrl(ctx, school.logoStorageId, undefined, args.imageUrlCache),
+    getSchoolReportAssetUrls(ctx, args.schoolId, school, args.imageUrlCache),
     ctx.db
       .query("classSubjects")
       .withIndex("by_class", (q: any) => q.eq("classId", reportCardClassId))
@@ -1049,6 +1041,9 @@ export async function buildStudentReportCard(
     },
     schoolName: normalizeHumanName(school.name),
     schoolLogoUrl,
+    headTeacherName: school.headTeacherName ?? null,
+    ...reportAssetUrls,
+    templateId: school.reportCardTemplateId ?? "classic",
     schoolAddress: school.address ?? null,
     schoolContact: [school.contactPhone, school.contactEmail].filter(Boolean).join(" • ") || null,
     schoolMotto: school.motto ?? null,
@@ -1208,11 +1203,10 @@ export const getClassReportCards = query({
     });
 
     if (roster.length === 0) {
-      throw new ConvexError(
-        "No students found for the selected class and session"
-      );
+      return [];
     }
 
+    const imageUrlCache: ReportImageUrlCache = new Map();
     return await Promise.all(
       roster.map((student) =>
         buildStudentReportCard(ctx, {
@@ -1225,6 +1219,7 @@ export const getClassReportCards = query({
           termId: args.termId,
           preferredClassId: args.classId,
           skipRoleCheck: true,
+          imageUrlCache,
         })
       )
     );
@@ -1465,6 +1460,7 @@ export const certifyStudentReportCard = mutation({
     reviewedKey: v.string(),
     schoolId: v.optional(v.id("schools")),
   },
+  returns: v.number(),
   handler: async (ctx, args) => {
     const { schoolId, userId, role, isSchoolAdmin } =
       await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.report_cards.publish_final" });
@@ -1523,6 +1519,7 @@ export const certifyStudentReportCard = mutation({
     )
       throw new ConvexError("Complete all scores before certification");
     const now = Date.now();
+    const school = await ctx.db.get("schools", schoolId);
     await ctx.db.insert("issuedReportCards", {
       schoolId,
       studentId: args.studentId,
@@ -1532,15 +1529,17 @@ export const certifyStudentReportCard = mutation({
       issuedAt: now,
       issuedBy: userId,
       scoringPolicyVersion: (await resolveSessionScoringPolicy(ctx, schoolId, args.sessionId)).version,
-      schoolLogoStorageId: report.schoolLogoUrl
-        ? (await ctx.db.get(schoolId))?.logoStorageId
-        : undefined,
+      schoolLogoStorageId: report.schoolLogoUrl ? school?.logoStorageId : undefined,
+      headTeacherSignatureStorageId: report.headTeacherSignatureUrl ? school?.headTeacherSignatureStorageId : undefined,
+      schoolStampStorageId: report.schoolStampUrl ? school?.schoolStampStorageId : undefined,
       studentPhotoStorageId: report.student.photoUrl
         ? student.photoStorageId
         : undefined,
       report: {
         ...report,
         certifiedAt: now,
+        headTeacherSignatureUrl: null,
+        schoolStampUrl: null,
         gradingPolicy: { ...report.gradingPolicy, source: "snapshot" },
       },
     });

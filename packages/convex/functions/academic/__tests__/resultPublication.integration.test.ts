@@ -6,10 +6,11 @@ declare global {
 import { convexTest } from "convex-test";
 import { describe, expect, it, vi } from "vitest";
 import * as auditBackend from "../audit";
-import { api } from "../../../_generated/api";
+import { api, internal } from "../../../_generated/api";
 import { reportCardReviewKey } from "@school/shared/exam-recording";
 import schema from "../../../schema";
 import { getReleasedGradedReport } from "../resultPublication";
+import { assertStorageUnclaimed, collectStorageClaimInventory, getSafeReportImageUrl } from "../assetStorageBoundary";
 
 const modules = import.meta.glob("../../../**/*.ts");
 const convexRoot = new URL("../../../", import.meta.url).pathname;
@@ -64,6 +65,198 @@ async function fixture() {
   };
   return { t, ids, admin, officer, tuple, read, readiness, certify };
 }
+
+describe("report card sign-off assets", () => {
+  const branding = api.functions.academic.schoolBranding;
+  const reports = api.functions.academic.reportCards;
+  const png = { bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).buffer, fileName: "sign-off.png", contentType: "image/png" };
+  const signature = "head_teacher_signature";
+  const stamp = "school_stamp";
+
+  it("validates bytes and access, proves ownership at apply, and deletes unused replacements", async () => {
+    const f = await fixture();
+    const target = { schoolId: f.ids.schoolId, assetKind: signature } as const;
+    const save = (file = png) => f.admin.action(branding.saveSchoolReportAsset, { ...file, ...target });
+    await expect(save({ ...png, bytes: new ArrayBuffer(8) })).rejects.toThrow(/valid PNG/);
+    await expect(save({ ...png, bytes: new ArrayBuffer(768 * 1024 + 1) })).rejects.toThrow(/768 KB/);
+    await expect(save({ ...png, contentType: "image/jpeg" })).rejects.toThrow(/valid PNG/);
+    await expect(f.officer.action(branding.saveSchoolReportAsset, { ...png, ...target })).rejects.toThrow(/capability|Forbidden/);
+    await expect(f.officer.mutation(branding.removeSchoolReportAsset, target)).rejects.toThrow(/capability|Forbidden/);
+    await expect(f.admin.action(branding.saveSchoolReportAsset, { ...png, ...target, schoolId: f.ids.otherSchoolId })).rejects.toThrow(/Forbidden|membership/i);
+
+    await save();
+    const readSchool = () => f.t.run(ctx => ctx.db.get("schools", f.ids.schoolId));
+    const initial = (await readSchool())?.headTeacherSignatureStorageId;
+    if (!initial) throw new Error("Missing uploaded signature");
+    await expect(f.t.run(ctx => assertStorageUnclaimed(ctx, initial))).rejects.toThrow(/owning purpose/);
+    expect(await f.t.run(ctx => getSafeReportImageUrl(ctx, initial))).toBeNull();
+    const apply = internal.functions.academic.schoolBranding.applySchoolReportAsset;
+    await expect(f.admin.mutation(apply, {
+      ...target, assetKind: stamp, userId: f.ids.adminId, storageId: initial,
+      fileName: png.fileName, contentType: png.contentType,
+    })).rejects.toThrow(/owning purpose/);
+    await expect(f.officer.mutation(apply, {
+      ...target, userId: f.ids.adminId, storageId: initial, fileName: png.fileName, contentType: png.contentType,
+    })).rejects.toThrow(/capability|Forbidden/);
+
+    await save({ ...png, fileName: "replacement.png" });
+    const replacement = await readSchool();
+    expect(replacement).toMatchObject({ headTeacherSignatureFileName: "replacement.png", headTeacherSignatureContentType: "image/png" });
+    expect(replacement?.headTeacherSignatureStorageId).not.toBe(initial);
+    expect(await f.t.run(ctx => ctx.db.system.get("_storage", initial))).toBeNull();
+
+    await f.admin.mutation(branding.removeSchoolReportAsset, target);
+    expect((await readSchool())?.headTeacherSignatureStorageId).toBeUndefined();
+    expect(await f.admin.query(branding.getCurrentSchoolBranding, { schoolId: f.ids.schoolId })).toMatchObject({ headTeacherSignatureUrl: null });
+  });
+
+  it("hydrates live and released reports and retains both original images after replacement and removal", async () => {
+    const f = await fixture();
+    const { schoolId, studentId } = f.ids;
+    const parentIdentity = { subject: "asset-parent", tokenIdentifier: "https://school.test|asset-parent" };
+    await f.t.run(async ctx => {
+      const parentUserId = await ctx.db.insert("users", {
+        schoolId, authId: parentIdentity.subject, authTokenIdentifier: parentIdentity.tokenIdentifier,
+        name: "Parent", email: "asset-parent@test.invalid", role: "parent", createdAt: 1, updatedAt: 1,
+      });
+      const familyId = await ctx.db.insert("families", { schoolId, name: "Family", createdAt: 1, updatedAt: 1, createdBy: parentUserId, updatedBy: parentUserId });
+      await ctx.db.insert("familyMembers", { schoolId, familyId, parentUserId, isPrimaryContact: true,
+        createdAt: 1, updatedAt: 1, createdBy: parentUserId, updatedBy: parentUserId });
+      await ctx.db.patch("students", studentId, { familyId });
+    });
+    const parent = f.t.withIdentity(parentIdentity);
+    const readParent = async () => (await parent.query(api.functions.portal.getWorkspaceData, {
+      studentId, sessionId: f.ids.sessionId, termId: f.ids.termId, resultKind: "end_of_term",
+    })).selectedReportCard;
+
+    await f.admin.mutation(branding.updateSchoolProfile, { schoolId, name: "School", headTeacherName: "  Ada James " });
+    await f.admin.mutation(branding.updateSchoolProfile, { schoolId, name: "School" });
+    await f.admin.action(branding.saveSchoolReportAsset, { ...png, schoolId, assetKind: signature });
+    await f.admin.action(branding.saveSchoolReportAsset, {
+      ...png, schoolId, assetKind: stamp, bytes: new Uint8Array([...new Uint8Array(png.bytes), 1]).buffer,
+    });
+    const preview = await f.admin.query(reports.getStudentReportCard, { ...f.tuple, studentId });
+    const { headTeacherName, headTeacherSignatureUrl, schoolStampUrl } = preview;
+    const original = { headTeacherName, headTeacherSignatureUrl, schoolStampUrl };
+    expect(headTeacherName).toBe("Ada James");
+    expect(headTeacherSignatureUrl).toMatch(/^https?:/);
+    expect(schoolStampUrl).toMatch(/^https?:/);
+    expect(schoolStampUrl).not.toBe(headTeacherSignatureUrl);
+    expect(await f.admin.query(branding.getCurrentSchoolBranding, { schoolId })).toMatchObject(original);
+    expect(await parent.query(branding.getCurrentSchoolBranding, { schoolId })).toMatchObject({ headTeacherSignatureUrl: null, schoolStampUrl: null });
+
+    await f.certify();
+    expect(await readParent()).toBeNull();
+    const snapshot = await f.t.run(ctx => ctx.db.query("issuedReportCards")
+      .withIndex("by_student_session_term", q => q.eq("studentId", studentId).eq("sessionId", f.ids.sessionId).eq("termId", f.ids.termId)).unique());
+    if (!snapshot?.headTeacherSignatureStorageId || !snapshot.schoolStampStorageId) throw new Error("Missing issued assets");
+    const { headTeacherSignatureStorageId: signatureId, schoolStampStorageId: stampId } = snapshot;
+    expect(snapshot.report).toMatchObject({ headTeacherName: "Ada James", headTeacherSignatureUrl: null, schoolStampUrl: null });
+
+    await f.admin.action(branding.saveSchoolReportAsset, {
+      ...png, schoolId, assetKind: signature, fileName: "later-signature.png",
+      bytes: new Uint8Array([...new Uint8Array(png.bytes), 2]).buffer,
+    });
+    await f.admin.mutation(branding.removeSchoolReportAsset, { schoolId, assetKind: stamp });
+    await f.admin.mutation(branding.updateSchoolProfile, { schoolId, name: "School", headTeacherName: "" });
+    const current = await f.admin.query(branding.getCurrentSchoolBranding, { schoolId });
+    expect(current?.headTeacherName).toBeUndefined();
+    expect(current?.headTeacherSignatureUrl).not.toBe(headTeacherSignatureUrl);
+    expect(current?.schoolStampUrl).toBeNull();
+    for (const storageId of [signatureId, stampId]) {
+      expect(await f.t.run(ctx => ctx.db.system.get("_storage", storageId))).not.toBeNull();
+      await expect(f.t.run(ctx => assertStorageUnclaimed(ctx, storageId))).rejects.toThrow(/owning purpose/);
+    }
+    expect(await f.admin.query(reports.getStudentReportCard, { ...f.tuple, studentId })).toMatchObject(original);
+    expect((await f.admin.query(reports.getClassReportCards, f.tuple))[0]).toMatchObject(original);
+    await f.t.run(async (ctx) => {
+      const claims = await collectStorageClaimInventory(ctx, [signatureId, stampId]);
+      expect(claims.get(signatureId)).toMatchObject([{ schoolId, purpose: "issuedReportSignatureReference" }]);
+      expect(claims.get(stampId)).toMatchObject([{ schoolId, purpose: "issuedReportStampReference" }]);
+    });
+
+    const reviewed = await f.readiness();
+    if (!reviewed.reviewKey) throw new Error("Expected a reviewed roster key");
+    await f.officer.mutation(api.functions.academic.resultPublication.releaseClassResults, {
+      ...f.tuple, reviewedKey: reviewed.reviewKey, confirmation,
+    });
+    expect(await readParent()).toMatchObject(original);
+
+    await f.t.run(ctx => ctx.db.patch("schools", f.ids.otherSchoolId, { schoolStampStorageId: stampId }));
+    expect(await f.t.query(internal.functions.academic.tenantPurge.collectRetainedSchoolStorageInternal, {
+      deletedSchoolId: schoolId, candidateStorageIds: [signatureId, stampId],
+    })).toEqual([stampId]);
+    expect(await readParent()).toMatchObject({ ...original, schoolStampUrl: null });
+    expect(await f.admin.query(reports.getStudentReportCard, { ...f.tuple, studentId })).toMatchObject({ ...original, schoolStampUrl: null });
+  }, 15_000);
+
+  it("persists the school report card template and freezes it on certified and released reports", async () => {
+    const f = await fixture();
+    const { schoolId, studentId } = f.ids;
+    const parentIdentity = { subject: "template-parent", tokenIdentifier: "https://school.test|template-parent" };
+    await f.t.run(async ctx => {
+      const parentUserId = await ctx.db.insert("users", {
+        schoolId, authId: parentIdentity.subject, authTokenIdentifier: parentIdentity.tokenIdentifier,
+        name: "Parent", email: "template-parent@test.invalid", role: "parent", createdAt: 1, updatedAt: 1,
+      });
+      const familyId = await ctx.db.insert("families", { schoolId, name: "Family", createdAt: 1, updatedAt: 1, createdBy: parentUserId, updatedBy: parentUserId });
+      await ctx.db.insert("familyMembers", { schoolId, familyId, parentUserId, isPrimaryContact: true,
+        createdAt: 1, updatedAt: 1, createdBy: parentUserId, updatedBy: parentUserId });
+      await ctx.db.patch("students", studentId, { familyId });
+    });
+    const parent = f.t.withIdentity(parentIdentity);
+
+    expect(await f.admin.query(branding.getCurrentSchoolBranding, { schoolId })).toMatchObject({
+      reportCardTemplateId: "classic",
+    });
+    expect(await f.admin.query(reports.getStudentReportCard, { ...f.tuple, studentId })).toMatchObject({
+      templateId: "classic",
+    });
+
+    await expect(
+      f.officer.mutation(branding.updateSchoolProfile, { schoolId, name: "School", reportCardTemplateId: "modern" }),
+    ).rejects.toThrow(/capability|Forbidden/);
+
+    await f.admin.mutation(branding.updateSchoolProfile, { schoolId, name: "School", reportCardTemplateId: "modern" });
+    // Calling updateSchoolProfile without reportCardTemplateId preserves the chosen template.
+    await f.admin.mutation(branding.updateSchoolProfile, { schoolId, name: "School" });
+    expect(await f.admin.query(branding.getCurrentSchoolBranding, { schoolId })).toMatchObject({
+      reportCardTemplateId: "modern",
+    });
+    expect(await f.admin.query(reports.getStudentReportCard, { ...f.tuple, studentId })).toMatchObject({
+      templateId: "modern",
+    });
+
+    await f.certify();
+    await f.admin.mutation(branding.updateSchoolProfile, { schoolId, name: "School", reportCardTemplateId: "classic" });
+    expect(await f.admin.query(branding.getCurrentSchoolBranding, { schoolId })).toMatchObject({
+      reportCardTemplateId: "classic",
+    });
+    expect(await f.admin.query(reports.getStudentReportCard, { ...f.tuple, studentId })).toMatchObject({
+      templateId: "modern",
+    });
+
+    const reviewed = await f.readiness();
+    if (!reviewed.reviewKey) throw new Error("Expected a reviewed roster key");
+    await f.officer.mutation(api.functions.academic.resultPublication.releaseClassResults, {
+      ...f.tuple, reviewedKey: reviewed.reviewKey, confirmation,
+    });
+    const workspace = await parent.query(api.functions.portal.getWorkspaceData, {
+      studentId, sessionId: f.ids.sessionId, termId: f.ids.termId, resultKind: "end_of_term",
+    });
+    expect(workspace.selectedReportCard).toMatchObject({ templateId: "modern" });
+
+    // An authorized class with no enrolled students returns an empty batch rather than throwing.
+    const emptyClassId = await f.t.run((ctx) =>
+      ctx.db.insert("classes", { schoolId, name: "Empty Class", level: "Junior", createdAt: 2, updatedAt: 2 }),
+    );
+    expect(
+      await f.admin.query(reports.getClassReportCards, {
+        schoolId, classId: emptyClassId, sessionId: f.ids.sessionId, termId: f.ids.termId,
+      }),
+    ).toEqual([]);
+  }, 15_000);
+});
 
 async function multiSubjectClass() {
   const f = await fixture();
