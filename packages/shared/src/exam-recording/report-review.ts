@@ -17,6 +17,8 @@ export function reportCardReviewKey(report: ReportCardSheetData): string {
   const {
     generatedAt: _generatedAt,
     schoolLogoUrl: _schoolLogoUrl,
+    headTeacherSignatureUrl: _headTeacherSignatureUrl,
+    schoolStampUrl: _schoolStampUrl,
     student,
     ...content
   } = report;

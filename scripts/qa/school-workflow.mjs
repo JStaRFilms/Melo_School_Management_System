@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 // Generated fixture tags use ASCII title casing only. Business values are
 // entered through the real UI; this helper does not set application state.
 const humanNameFinal = value => value.toLowerCase().replace(/(^|[-\s])([a-z])/g, (_, prefix, letter) => prefix + letter.toUpperCase());
@@ -293,7 +295,8 @@ export const phases = [{ id: 'setup', role: 'admin', steps: [
                     await expect(page.getByText(f.studentName, { exact: true }).filter({ visible: true }).first()).toBeVisible();
                     await expect(page.getByText(/Results for this term have not been published/).first()).toBeVisible();
                     await expect(page.getByRole('button', { name: /Print/ })).toHaveCount(0);
-                    await expect(page.locator('.rc-sheet:visible')).toHaveCount(0);
+                    await expect(page.getByRole('region', { name: 'Report card PDF' })).toHaveCount(0);
+                    await expect(page.getByRole('article', { name: 'Report card results' })).toHaveCount(0);
                     await expect(page.getByRole('table')).toHaveCount(0);
                     await expect(page.locator('body')).not.toContainText('83.00');
                     await capture('draft-withheld');
@@ -301,9 +304,9 @@ export const phases = [{ id: 'setup', role: 'admin', steps: [
     { id: 'certify', role: 'admin', dependsOn: ['withheld'], steps: [{ name: 'review total83 and certify the immutable pupil report', run: async ({ page, expect, capture, shared }) => {
                     const f = init(shared);
                     await page.goto('/assessments/report-cards?' + new URLSearchParams({ studentId: f.studentId, classId: f.classId, sessionId: f.sessionId, termId: f.termId }));
-                    const sheet = page.locator('.rc-sheet:visible');
-                    await expect(sheet).toContainText(f.studentName);
-                    await expect(sheet).toContainText('83.00');
+                    const results = page.getByRole('article', { name: 'Report card results' });
+                    await expect(results).toContainText(f.studentName);
+                    await expect(results).toContainText('83.00');
                     if (await page.getByText(/Certified copy\./).count() === 0) {
                         await page.getByText('Certify this report card', { exact: true }).click();
                         await page.getByRole('textbox', { name: new RegExp('Confirm admission number: ' + f.admission) }).fill(f.admission);
@@ -320,7 +323,8 @@ export const phases = [{ id: 'setup', role: 'admin', steps: [
                     await expect(page.getByText(f.studentName, { exact: true }).filter({ visible: true }).first()).toBeVisible();
                     if (!f.released) {
                         await expect(page.getByText(/Results for this term have not been published/).first()).toBeVisible();
-                        await expect(page.locator('.rc-sheet:visible')).toHaveCount(0);
+                        await expect(page.getByRole('region', { name: 'Report card PDF' })).toHaveCount(0);
+                        await expect(page.getByRole('article', { name: 'Report card results' })).toHaveCount(0);
                         await expect(page.locator('body')).not.toContainText('83.00');
                         await expect(page.getByRole('button', { name: /Print/ })).toHaveCount(0);
                     }
@@ -363,9 +367,10 @@ export const phases = [{ id: 'setup', role: 'admin', steps: [
             { name: 'parent sees the issued83 report with print controls', run: async ({ page, expect, capture, shared }) => {
                     const f = init(shared);
                     await page.goto('/report-cards?' + new URLSearchParams({ studentId: f.studentId, sessionId: f.sessionId, termId: f.termId }));
-                    const sheet = page.locator('.rc-sheet:visible');
-                    await expect(sheet).toContainText(f.studentName);
-                    await expect(sheet).toContainText('83.00');
+                    const results = page.getByRole('article', { name: 'Report card results' });
+                    await expect(page.getByRole('button', { name: 'Results', exact: true })).toHaveAttribute('aria-pressed', 'true');
+                    await expect(results).toContainText(f.studentName);
+                    await expect(results).toContainText('83.00');
                     await expect(page.getByRole('button', { name: 'Export / Print', exact: true })).toBeEnabled();
                     await capture('parent-issued83');
                 } },
@@ -373,21 +378,58 @@ export const phases = [{ id: 'setup', role: 'admin', steps: [
                     const f = init(shared);
                     await page.setViewportSize({ width: 390, height: 844 });
                     await page.reload();
-                    await expect(page.locator('.rc-sheet:visible')).toContainText('83.00');
-                    const mobilePreview = page.locator('.rc-preview-container > .rc-print-root');
-                    await mobilePreview.scrollIntoViewIfNeeded();
-                    await expect.poll(async () => { const box = await mobilePreview.boundingBox(); return box.x + box.width; }).toBeLessThanOrEqual(391);
+                    const results = page.getByRole('article', { name: 'Report card results' });
+                    await expect(results).toContainText('83.00');
+                    await expect(results.getByRole('heading', { name: 'Mathematics', exact: true })).toBeVisible();
+                    await expect(results.getByRole('table')).toHaveCount(0);
+                    await results.scrollIntoViewIfNeeded();
+                    await expect.poll(() => results.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
                     await capture('issued-mobile');
+                    await page.getByRole('button', { name: 'Print View', exact: true }).click();
+                    const printView = page.getByRole('region', { name: 'Report card PDF' });
+                    const mobilePage = printView.getByRole('img', { name: 'PDF page 1', exact: true });
+                    await expect(mobilePage).toBeVisible();
+                    await mobilePage.scrollIntoViewIfNeeded();
+                    await expect.poll(async () => { const box = await mobilePage.boundingBox(); return box.x + box.width; }).toBeLessThanOrEqual(391);
+                    await page.getByRole('button', { name: 'Results', exact: true }).click();
                     await page.setViewportSize({ width: 1440, height: 1000 });
+                    await expect(results.getByRole('table')).toBeVisible();
                     await page.evaluate(() => { window.__qaPrint = 0; window.print = () => window.__qaPrint++; });
                     await page.getByRole('button', { name: 'Export / Print', exact: true }).click();
-                    expect(await page.evaluate(() => window.__qaPrint)).toBe(1);
-                    await page.emulateMedia({ media: 'print' });
-                    await expect(page.locator('.rc-sheet')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
-                    const pdf = await page.pdf({ path: path.join(shared.directory, 'private-issued-report.pdf'), format: 'A4', printBackground: true, preferCSSPageSize: true });
-                    expect((pdf.toString('latin1').match(/\/Type\s*\/Page\b/g) || []).length).toBe(1);
+                    await expect(printView.getByText('1 page', { exact: true })).toBeVisible();
+                    await expect(results).toHaveCount(0);
+                    expect(await page.evaluate(() => window.__qaPrint)).toBe(0);
+                    const canvas = printView.getByRole('img', { name: 'PDF page 1', exact: true });
+                    await canvas.scrollIntoViewIfNeeded();
+                    await expect.poll(() => canvas.evaluate(el => {
+                        const ctx = el.getContext('2d');
+                        if (!ctx || el.width === 0 || el.height === 0) return false;
+                        const rgba = ctx.getImageData(0, 0, el.width, el.height).data;
+                        return rgba.some((alpha, i) => i % 4 === 3 && alpha > 220 && rgba[i - 1] < 180);
+                    })).toBe(true);
+                    await expect(printView.getByRole('button', { name: 'Print', exact: true })).toBeEnabled();
+                    const downloading = page.waitForEvent('download');
+                    await printView.getByRole('button', { name: 'Download PDF', exact: true }).click();
+                    const download = await downloading;
+                    const output = path.join(shared.directory, 'private-issued-report.pdf');
+                    await download.saveAs(output);
+                    const sharedRequire = createRequire(new URL('../../packages/shared/package.json', import.meta.url));
+                    const { getDocument } = await import(pathToFileURL(sharedRequire.resolve('pdfjs-dist/legacy/build/pdf.mjs')).href);
+                    const loading = getDocument({ data: new Uint8Array(fs.readFileSync(output)), useSystemFonts: true });
+                    try {
+                        const pdf = await loading.promise;
+                        expect(pdf.numPages).toBe(1);
+                        const pdfPage = await pdf.getPage(1);
+                        const { width, height } = pdfPage.getViewport({ scale: 1 });
+                        expect(width).toBeCloseTo(595.28);
+                        expect(height).toBeCloseTo(841.89);
+                        const paperText = (await pdfPage.getTextContent()).items.map(item => item.str).join(' ');
+                        expect(paperText).toContain('83.00');
+                        expect(paperText).not.toContain('Result History');
+                    } finally {
+                        await loading.destroy();
+                    }
                     await capture('issued-print');
-                    await page.emulateMedia({ media: 'screen' });
                 } }
         ] },
     { id: 'correction', role: 'teacher', dependsOn: ['published'], steps: [{ name: 'a later draft correction changes live total to63 without rewriting issue', run: async ({ page, expect, capture, shared }) => {
@@ -411,17 +453,18 @@ export const phases = [{ id: 'setup', role: 'admin', steps: [
     { id: 'frozen', role: 'parent', dependsOn: ['correction'], steps: [{ name: 'the released issued snapshot remains83 after the live draft became63', run: async ({ page, expect, capture, shared }) => {
                     const f = init(shared);
                     await page.goto('/report-cards?' + new URLSearchParams({ studentId: f.studentId, sessionId: f.sessionId, termId: f.termId }));
-                    const sheet = page.locator('.rc-sheet:visible');
-                    await expect(sheet).toContainText('83.00');
-                    await expect(sheet).not.toContainText('63.00');
+                    const results = page.getByRole('article', { name: 'Report card results' });
+                    await expect(results).toContainText('83.00');
+                    await expect(results).not.toContainText('63.00');
                     await capture('frozen83-after-correction');
                 } }] },
     { id: 'admin-frozen', role: 'admin', dependsOn: ['correction'], steps: [{ name: 'Admin issued copy remains83 after Teacher draft correction', run: async ({ page, expect, capture, shared }) => {
                     const f = init(shared);
                     await page.goto('/assessments/report-cards?' + new URLSearchParams({ studentId: f.studentId, classId: f.classId, sessionId: f.sessionId, termId: f.termId }));
                     await expect(page.getByText(/Certified copy\./).first()).toBeVisible();
-                    await expect(page.locator('.rc-sheet:visible')).toContainText('83.00');
-                    await expect(page.locator('.rc-sheet:visible')).not.toContainText('63.00');
+                    const results = page.getByRole('article', { name: 'Report card results' });
+                    await expect(results).toContainText('83.00');
+                    await expect(results).not.toContainText('63.00');
                     await capture('admin-frozen83');
                 } }] },
     { id: 'cleanup', role: 'admin', alwaysRun: true, steps: [{ name: 'restore the original active session and term', run: async ({ page, expect, capture, shared }) => {
@@ -442,8 +485,9 @@ export const phases = [{ id: 'setup', role: 'admin', steps: [
                     await expect(history).toContainText('Average 83');
                     await history.getByRole('link').click();
                     await page.waitForURL(url => url.pathname === '/report-cards' && url.searchParams.get('termId') === f.termId && url.searchParams.get('sessionId') === f.sessionId);
-                    await expect(page.locator('.rc-sheet:visible')).toContainText('83.00');
-                    await expect(page.locator('.rc-sheet:visible')).not.toContainText('63.00');
+                    const results = page.getByRole('article', { name: 'Report card results' });
+                    await expect(results).toContainText('83.00');
+                    await expect(results).not.toContainText('63.00');
                     await capture('historical-issued83');
                 } }] }
 ];

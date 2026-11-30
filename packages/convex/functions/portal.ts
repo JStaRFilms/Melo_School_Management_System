@@ -1,5 +1,5 @@
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
-import { getUnboundStorageUrl, isStorageOwnershipDenied } from "./academic/assetStorageBoundary";
+import { getSafeReportImageUrl, getSchoolReportAssetUrls } from "./academic/assetStorageBoundary";
 import { ConvexError, v, type Infer } from "convex/values";
 import { invoicePaymentInstructions, paymentInstructionsValidator } from "./foundation/bankInstructions";
 import { isOnlineCheckoutOffered } from "./foundation/billingGate";
@@ -278,17 +278,6 @@ export const canAccessPortal = query({
   },
 });
 
-// Ownership-denied optional images stay hidden without blocking family access.
-async function getPortalImageUrl(ctx: QueryCtx, storageId: Id<"_storage"> | undefined) {
-  if (!storageId) return null;
-  try {
-    return await getUnboundStorageUrl(ctx, storageId);
-  } catch (error) {
-    if (isStorageOwnershipDenied(error)) return null;
-    throw error;
-  }
-}
-
 async function getAccessibleStudentsAcrossPortalMemberships(ctx: QueryCtx, portalAuth: PortalAuth) {
   const access = await getPortalStudentAccess(ctx, portalAuth);
   const entries = [];
@@ -306,7 +295,7 @@ async function getAccessibleStudentsAcrossPortalMemberships(ctx: QueryCtx, porta
     entries.push({
       ...entry,
       school,
-      schoolLogoUrl: await getPortalImageUrl(ctx, school.logoStorageId),
+      schoolLogoUrl: await getSafeReportImageUrl(ctx, school.logoStorageId),
       className,
     });
   }
@@ -339,11 +328,13 @@ async function releasedPortalReport(
   const policy = await ctx.db.query("sessionScoringPolicies")
     .withIndex("by_school_and_sessionId", q => q.eq("schoolId", schoolId).eq("sessionId", sessionId)).unique();
   return { ...frozen.report,
+    templateId: frozen.report.templateId ?? "classic",
     ...(policy && policy.version > (frozen.scoringPolicyVersion ?? 0) ? {
       scoringPolicyWarning: "Session scores changed after certification. This issued report is unchanged. Replacement certification for an already issued report is not available; review current scores separately.",
     } : {}),
-    schoolLogoUrl: await getPortalImageUrl(ctx, frozen.schoolLogoStorageId),
-    student: { ...frozen.report.student, photoUrl: await getPortalImageUrl(ctx, frozen.studentPhotoStorageId) } };
+    schoolLogoUrl: await getSafeReportImageUrl(ctx, frozen.schoolLogoStorageId),
+    ...(await getSchoolReportAssetUrls(ctx, schoolId, frozen)),
+    student: { ...frozen.report.student, photoUrl: await getSafeReportImageUrl(ctx, frozen.studentPhotoStorageId) } };
 }
 
 // A published class does not by itself prove a student's historical class.
@@ -549,7 +540,7 @@ export const getWorkspaceData = query({
       studentRows.map(async ({ student, relationship, school: studentSchool, schoolLogoUrl, className }) => {
         const [studentUser, photoUrl] = await Promise.all([
           ctx.db.get(student.userId),
-          getPortalImageUrl(ctx, student.photoStorageId),
+          getSafeReportImageUrl(ctx, student.photoStorageId),
         ]);
 
         const studentUserRecord = studentUser as
@@ -759,7 +750,7 @@ export const getWorkspaceData = query({
       school: {
         id: school._id,
         name: normalizeHumanName(school.name),
-        logoUrl: await getPortalImageUrl(ctx, school.logoStorageId),
+        logoUrl: await getSafeReportImageUrl(ctx, school.logoStorageId),
         theme: {
           primaryColor: "#020617",
           accentColor: "#2563eb",

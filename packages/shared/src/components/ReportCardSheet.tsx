@@ -4,6 +4,10 @@ import { deriveSchoolTheme } from "../theme/themeDerivation";
 
 export type ReportCardSheetData = {
   certifiedAt?: number;
+  templateId?: "classic" | "modern";
+  headTeacherName?: string | null;
+  headTeacherSignatureUrl?: string | null;
+  schoolStampUrl?: string | null;
   /** Screen-only notice for an issued report predating a completed session regrade. */
   scoringPolicyWarning?: string;
   gradingPolicy?: { version: number; source: "current" | "snapshot" | "historical_missing"; bands: Array<{gradeLetter:string;minScore:number;maxScore:number;remark:string;colorHex?:string}> };
@@ -200,6 +204,28 @@ function ensurePrintStyles() {
         display: block !important;
         box-sizing: border-box !important;
         transform: none !important;
+      }
+      /* Print the single preview only, outside any scrollable workspace chrome. */
+      body:has(.rc-preview-container) :where(:not(.rc-preview-container, .rc-preview-container *, :has(.rc-preview-container))) {
+        display: none !important;
+      }
+      body :where(.rc-preview-container, :has(.rc-preview-container)) {
+        display: block !important;
+        position: static !important;
+        width: auto !important;
+        height: auto !important;
+        min-height: 0 !important;
+        max-height: none !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        overflow: visible !important;
+        animation: none !important;
+        transform: none !important;
+      }
+      .rc-preview-container > .rc-print-root {
+        overflow: visible !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
       }
       /* Inner preview wrapper - remove scaling for print */
       .rc-print-root > div {

@@ -1,5 +1,13 @@
 "use client";
-import { InvoicePaymentInstructions } from "@school/shared";
+import {
+  getUserFacingErrorMessage,
+  InvoicePaymentInstructions,
+  ReportCardDigitalView,
+  ReportCardPdfPrintView,
+  ReportCardToolbar,
+  ReportScoringPrintWarning,
+  type ReportCardSheetData,
+} from "@school/shared";
 import { resolveGradeColor } from "@school/shared/exam-recording";
 
 import type {
@@ -11,7 +19,6 @@ PortalWorkspaceData,
 } from "@/portal-types";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
-import { getUserFacingErrorMessage,ReportCardPreview,ReportCardToolbar,ReportScoringPrintWarning } from "@school/shared";
 import { buildPortalHref, formatDate, formatMoney, formatScore, getGreeting } from "./format";
 import { NarrativeReport } from "./NarrativeReport";
 import { PublishedResults } from "./PublishedResults";
@@ -20,7 +27,7 @@ import { useAction,useQuery } from "convex/react";
 import { ArrowRight,ChevronRight,ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { usePathname,useRouter,useSearchParams } from "next/navigation";
-import { useEffect,useRef,useState } from "react";
+import { useEffect,useMemo,useRef,useState } from "react";
 
 function selectedResultMessage(state: PortalWorkspaceData["selectedResultState"]) {
   return state === "withheld"
@@ -511,8 +518,6 @@ export function PortalReportCardLayout({
   onSelectStudent: (studentId: string) => void;
 }) {
   const selectedReportCard = selectedIssuedReport(workspace);
-  const [printWarning, setPrintWarning] = useState(false);
-  useEffect(() => { setPrintWarning(false); }, [selectedReportCard]);
 
   return (
     <div className="lg:h-full lg:min-h-0 lg:overflow-hidden flex flex-col bg-surface-200">
@@ -605,7 +610,7 @@ export function PortalReportCardLayout({
         </aside>
 
         {/* Main Content Bucket - The Report Card Sheet */}
-        <main className="flex-1 lg:h-full lg:overflow-y-auto custom-scrollbar p-2.5 sm:p-4 lg:p-12 lg:order-2">
+        <main className="flex-1 min-w-0 lg:h-full lg:overflow-y-auto custom-scrollbar p-2.5 sm:p-4 lg:p-12 lg:order-2">
           <div className="mx-auto animate-in fade-in slide-in-from-bottom-4 duration-700 pb-20">
             {workspace.selectedReportNeedsReview ? (
               <div className="mx-auto" style={{ maxWidth: "210mm" }}><HistoricalReviewNotice /></div>
@@ -615,24 +620,11 @@ export function PortalReportCardLayout({
                 <NarrativeReport report={workspace.selectedNarrativeReport} />
               </> : <div className="mx-auto rounded-xl border border-slate-200 bg-white p-6 text-slate-700" style={{ maxWidth: "210mm" }}><h2 className="font-bold">Report not ready</h2><p className="mt-2">The school has not published this term&apos;s progress report yet.</p></div>
             ) : selectedReportCard ? (
-              <>
-                {selectedReportCard.scoringPolicyWarning && <p className="rc-no-print mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" role="status">The school updated scoring settings after this report was issued. This copy has not changed. The school cannot issue a replacement certified copy at this time. Contact the school if you need confirmation of updated results.</p>}
-                <ReportCardToolbar
-                  studentName={selectedReportCard.student.name}
-                  onPrint={() => selectedReportCard.scoringPolicyWarning ? setPrintWarning(true) : window.print()}
-                  backHref={buildPortalHref("/results", {
-                    studentId: workspace.selectedStudentId,
-                  })}
-                />
-                {printWarning && selectedReportCard.scoringPolicyWarning && <ReportScoringPrintWarning message="The school updated scoring settings after this report was issued. This copy has not changed." onCancel={() => setPrintWarning(false)} onContinue={() => { setPrintWarning(false); window.print(); }} />}
-                <ReportCardPreview
-                  reportCard={selectedReportCard}
-                  backHref={buildPortalHref("/results", {
-                    studentId: workspace.selectedStudentId,
-                  })}
-                  hideToolbar
-                />
-              </>
+              <IssuedReportCard
+                key={`${selectedReportCard.student._id}:${workspace.selectedSessionId}:${workspace.selectedTermId}`}
+                reportCard={selectedReportCard}
+                backHref={buildPortalHref("/results", { studentId: workspace.selectedStudentId })}
+              />
             ) : (
               <div className="mx-auto px-4 py-6 md:px-6" style={{ maxWidth: "210mm" }}>
                 <div className="rounded-2xl border border-slate-200 bg-white p-4 text-base text-slate-700">
@@ -644,6 +636,43 @@ export function PortalReportCardLayout({
         </main>
       </div>
     </div>
+  );
+}
+
+function IssuedReportCard({ reportCard, backHref }: { reportCard: ReportCardSheetData; backHref: string }) {
+  const [viewMode, setViewMode] = useState<"digital" | "print">("digital");
+  const [printWarning, setPrintWarning] = useState(false);
+  const reportCards = useMemo(() => [reportCard], [reportCard]);
+  const changeView = (mode: "digital" | "print") => {
+    if (mode === "print" && reportCard.scoringPolicyWarning) setPrintWarning(true);
+    else setViewMode(mode);
+  };
+
+  return (
+    <>
+      {reportCard.scoringPolicyWarning && <p className="rc-no-print mx-auto mb-3 max-w-6xl rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" role="status">The school updated scoring settings after this report was issued. This copy has not changed. The school cannot issue a replacement certified copy at this time. Contact the school if you need confirmation of updated results.</p>}
+      <ReportCardToolbar
+        studentName={reportCard.student.name}
+        backHref={backHref}
+        viewMode={viewMode}
+        onViewModeChange={changeView}
+        onPrint={() => changeView("print")}
+        hidePrintAction={viewMode === "print"}
+      />
+      {printWarning && reportCard.scoringPolicyWarning && (
+        <ReportScoringPrintWarning
+          message="The school updated scoring settings after this report was issued. This copy has not changed."
+          action="preview"
+          onCancel={() => setPrintWarning(false)}
+          onContinue={() => { setPrintWarning(false); setViewMode("print"); }}
+        />
+      )}
+      {viewMode === "digital" ? (
+        <ReportCardDigitalView reportCard={reportCard} />
+      ) : (
+        <ReportCardPdfPrintView reportCards={reportCards} mode="single" allowLayoutControls={false} />
+      )}
+    </>
   );
 }
 

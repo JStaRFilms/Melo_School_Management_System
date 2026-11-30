@@ -279,6 +279,16 @@ export default defineSchema({
     logoFileName: v.optional(v.string()),
     logoContentType: v.optional(v.string()),
     logoUpdatedAt: v.optional(v.number()),
+    headTeacherName: v.optional(v.string()),
+    headTeacherSignatureStorageId: v.optional(v.id("_storage")),
+    headTeacherSignatureFileName: v.optional(v.string()),
+    headTeacherSignatureContentType: v.optional(v.string()),
+    headTeacherSignatureUpdatedAt: v.optional(v.number()),
+    schoolStampStorageId: v.optional(v.id("_storage")),
+    schoolStampFileName: v.optional(v.string()),
+    schoolStampContentType: v.optional(v.string()),
+    schoolStampUpdatedAt: v.optional(v.number()),
+    reportCardTemplateId: v.optional(v.union(v.literal("classic"), v.literal("modern"))),
     motto: v.optional(v.string()),
     theme: v.optional(schoolThemeValidator),
     contactEmail: v.optional(v.string()),
@@ -298,7 +308,9 @@ export default defineSchema({
   })
     .index("by_slug", ["slug"])
     .index("by_status", ["status"])
-    .index("by_logo_storage", ["logoStorageId"]),
+    .index("by_logo_storage", ["logoStorageId"])
+    .index("by_head_teacher_signature_storage", ["headTeacherSignatureStorageId"])
+    .index("by_school_stamp_storage", ["schoolStampStorageId"]),
 
   schoolEnrollmentCounts: defineTable({
     schoolId: v.id("schools"),
@@ -2296,6 +2308,8 @@ export default defineSchema({
     issuedBy: v.id("users"),
     scoringPolicyVersion: v.optional(v.number()),
     schoolLogoStorageId: v.optional(v.id("_storage")),
+    headTeacherSignatureStorageId: v.optional(v.id("_storage")),
+    schoolStampStorageId: v.optional(v.id("_storage")),
     studentPhotoStorageId: v.optional(v.id("_storage")),
     report: reportCardResultValidator,
   })
@@ -2306,6 +2320,10 @@ export default defineSchema({
     // Separate narrative mode-lock backfill. No query uses this index yet.
     .index("by_classId_and_sessionId", { fields: ["classId", "sessionId"], staged: true })
     .index("by_school_logo_storage", ["schoolLogoStorageId"])
+    .index("by_head_teacher_signature_storage", ["headTeacherSignatureStorageId"])
+    .index("by_school_stamp_storage", ["schoolStampStorageId"])
+    .index("by_head_teacher_signature_storage_id_and_school_id", ["headTeacherSignatureStorageId", "schoolId"])
+    .index("by_school_stamp_storage_id_and_school_id", ["schoolStampStorageId", "schoolId"])
     .index("by_student_photo_storage", ["studentPhotoStorageId"])
     .index("by_school", ["schoolId"])
     .index("by_school_and_issued_at", ["schoolId", "issuedAt"]),

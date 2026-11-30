@@ -22,16 +22,17 @@ vi.mock("convex/react", () => ({ useQuery: (name: string, args: unknown) => {
   state.calls.push({ name, args });
   if (args === "skip") return undefined;
   if (name.endsWith("getStaffPeriodReportMode")) return { classId: "class", mode: state.mode };
-  if (name.endsWith("getStudentReportCard")) return { classId: "class", className: "Nursery", sessionName: "2025", termName: "First", student: { name: "Ada" }, results: [] };
+  if (name.endsWith("getStudentReportCard")) return { classId: "class", className: "Nursery", sessionName: "2025", termName: "First", student: { _id: "student", name: "Ada" }, summary: { pendingSubjects: 0 }, results: [] };
   return [];
 } }));
-vi.mock("@school/shared", () => ({
+vi.mock("@school/shared", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@school/shared")>(),
   ReportCardBatchNavigator: ({ extrasHref }: { extrasHref?: string }) => {
     state.extrasHref = extrasHref;
     return null;
   },
-  ReportCardBatchPrintStackV2: () => null,
-  ReportCardPreview: () => <p>Graded preview</p>,
+  ReportCardPdfPrintView: () => null,
+  ReportCardDigitalView: () => <p>Graded results</p>,
   ReportCardToolbar: () => null,
   ReportCardPrintBlockedNotice: () => null,
   buildReportCardExtrasHref: () => "/assessments/report-card-extras",
@@ -46,7 +47,7 @@ afterEach(() => {
 it("opens the verified graded report from a teacher legacy link", () => {
   state.mode = "graded";
   render(<TeacherReportCardPage />);
-  expect(screen.getByText("Graded preview")).toBeTruthy();
+  expect(screen.getByText("Graded results")).toBeTruthy();
   expect(state.calls.find(call => call.name.endsWith("getStudentReportCard"))?.args).toMatchObject({ classId: "class", schoolId: "school-default" });
   expect(state.extrasHref).toBe("/assessments/report-card-extras");
 });
@@ -55,7 +56,7 @@ it("threads the selected non-default schoolId through report-card queries and hi
   state.schoolId = "school-branch-b";
   state.selectedSchoolId = "school-branch-b";
   render(<TeacherReportCardPage />);
-  expect(screen.getByText("Graded preview")).toBeTruthy();
+  expect(screen.getByText("Graded results")).toBeTruthy();
   expect(state.calls.find(call => call.name.endsWith("getStaffPeriodReportMode"))?.args).toMatchObject({ schoolId: "school-branch-b" });
   expect(state.calls.find(call => call.name.endsWith("getStudentReportCard"))?.args).toMatchObject({ classId: "class", schoolId: "school-branch-b" });
   expect(state.calls.find(call => call.name.endsWith("getStudentsForReportCardBatch"))?.args).toMatchObject({ classId: "class", schoolId: "school-branch-b" });

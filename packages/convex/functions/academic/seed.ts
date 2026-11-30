@@ -63,6 +63,8 @@ export function storageIdsOnRow(row: object): Id<"_storage">[] {
     "photoStorageId",
     "logoStorageId",
     "schoolLogoStorageId",
+    "headTeacherSignatureStorageId",
+    "schoolStampStorageId",
     "studentPhotoStorageId",
     "storageId",
     "rollbackStorageId",
@@ -238,7 +240,7 @@ export const clearDemoSchoolBatchInternal = internalMutation({
       return { complete: false, deletedCount: rows.length, storageIds };
     }
 
-    const storageIds = school.logoStorageId ? [school.logoStorageId] : [];
+    const storageIds = storageIdsOnRow(school);
     await recordStorageCleanup(ctx, school._id, profile.schoolSlug, storageIds);
     await ctx.db.delete(school._id);
     return { complete: true, deletedCount: 1, storageIds };

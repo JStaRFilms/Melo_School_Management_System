@@ -1,17 +1,20 @@
 import {
   assertStorageUnclaimed,
+  getSchoolReportAssetUrls,
   getUnboundStorageUrl,
   isSharedActiveGroupLogo,
   secureUploadUnavailable,
   storageClaimedOnlyBy,
+  type SchoolReportAssetKind,
 } from "./assetStorageBoundary";
-import type { Id } from "../../_generated/dataModel";
+import type { Doc, Id } from "../../_generated/dataModel";
 import {
   action,
   internalMutation,
   internalQuery,
   mutation,
   query,
+  type MutationCtx,
 } from "../../_generated/server";
 import { internal } from "../../_generated/api";
 import { ConvexError, v } from "convex/values";
@@ -32,6 +35,11 @@ export const schoolFeaturesValidator = v.object({
   admissions: v.boolean(),
 });
 
+export const reportCardTemplateIdValidator = v.union(
+  v.literal("classic"),
+  v.literal("modern"),
+);
+
 export const schoolBrandingSummaryValidator = v.object({
   schoolId: v.id("schools"),
   groupId: v.optional(v.id("schoolGroups")),
@@ -39,6 +47,10 @@ export const schoolBrandingSummaryValidator = v.object({
   slug: v.string(),
   status: v.optional(v.union(v.literal("pending"), v.literal("active"), v.literal("suspended"))),
   logoUrl: v.union(v.string(), v.null()),
+  headTeacherName: v.optional(v.string()),
+  headTeacherSignatureUrl: v.union(v.string(), v.null()),
+  schoolStampUrl: v.union(v.string(), v.null()),
+  reportCardTemplateId: v.optional(reportCardTemplateIdValidator),
   motto: v.optional(v.string()),
   theme: schoolBrandingThemeValidator,
   contactEmail: v.optional(v.string()),
@@ -82,6 +94,17 @@ export const getCurrentSchoolBranding = query({
           // An unsafe legacy logo must stay hidden without denying the school workspace.
         }
       }
+      let reportAssetUrls: Awaited<ReturnType<typeof getSchoolReportAssetUrls>> = {
+        headTeacherSignatureUrl: null, schoolStampUrl: null,
+      };
+      if (school.headTeacherSignatureStorageId || school.schoolStampStorageId) {
+        try {
+          await requireCapability(ctx, schoolId, ["settings.general.view", "settings.general.edit", "settings.branding.manage"]);
+          reportAssetUrls = await getSchoolReportAssetUrls(ctx, schoolId, school);
+        } catch {
+          // Sign-off images are available in settings and authorized reports, not general branding.
+        }
+      }
       return {
         schoolId,
         groupId: group?.status === "active" ? group._id : undefined,
@@ -89,6 +112,9 @@ export const getCurrentSchoolBranding = query({
         slug: school.slug,
         status: school.status ?? "active",
         logoUrl,
+        headTeacherName: school.headTeacherName,
+        ...reportAssetUrls,
+        reportCardTemplateId: school.reportCardTemplateId ?? "classic",
         motto: school.motto,
         theme: fallbackTheme(effectiveTheme.theme),
         contactEmail: school.contactEmail,
@@ -104,7 +130,10 @@ export const getCurrentSchoolBranding = query({
 
 export const updateSchoolProfile = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     name: v.string(),
+    headTeacherName: v.optional(v.string()),
+    reportCardTemplateId: v.optional(reportCardTemplateIdValidator),
     motto: v.optional(v.string()),
     theme: v.optional(schoolBrandingThemeValidator),
     contactEmail: v.optional(v.string()),
@@ -115,6 +144,7 @@ export const updateSchoolProfile = mutation({
   handler: async (ctx, args) => {
     const { schoolId } =
       await getAuthenticatedSchoolMembership(ctx, {
+        schoolId: args.schoolId,
         capability: ["settings.general.edit", "settings.branding.manage"],
       });
     // ANY semantics (either capability suffices), matching requireCapability
@@ -131,8 +161,9 @@ export const updateSchoolProfile = mutation({
     }
     const school = await ctx.db.get(schoolId);
     if (!school) throw new ConvexError("School not found");
+    const name = trimmedName === normalizeHumanName(school.name) ? school.name : trimmedName;
     const profileChanged =
-      trimmedName !== school.name ||
+      name !== school.name ||
       (args.motto?.trim() || undefined) !== school.motto ||
       (args.contactEmail?.trim() || undefined) !== school.contactEmail ||
       (args.contactPhone?.trim() || undefined) !== school.contactPhone ||
@@ -141,6 +172,12 @@ export const updateSchoolProfile = mutation({
       await requireCapability(ctx, schoolId, "settings.general.edit");
     }
     if (args.theme) {
+      await requireCapability(ctx, schoolId, "settings.branding.manage");
+    }
+    if (
+      args.reportCardTemplateId !== undefined &&
+      args.reportCardTemplateId !== (school.reportCardTemplateId ?? "classic")
+    ) {
       await requireCapability(ctx, schoolId, "settings.branding.manage");
     }
     const groupBrandingControlled = args.theme
@@ -159,7 +196,9 @@ export const updateSchoolProfile = mutation({
     }
 
     await ctx.db.patch(schoolId, {
-      name: trimmedName,
+      name,
+      ...(args.headTeacherName !== undefined ? { headTeacherName: args.headTeacherName.trim() || undefined } : {}),
+      ...(args.reportCardTemplateId !== undefined ? { reportCardTemplateId: args.reportCardTemplateId } : {}),
       motto: args.motto?.trim() || undefined,
       ...(args.theme && !groupBrandingControlled ? { theme: args.theme } : {}),
       contactEmail: args.contactEmail?.trim() || undefined,
@@ -185,14 +224,14 @@ export const generateSchoolLogoUploadUrl = mutation({
   },
 });
 
-const MAX_SCHOOL_LOGO_BYTES = 768 * 1024;
+const MAX_SCHOOL_IMAGE_BYTES = 768 * 1024;
 const SCHOOL_LOGO_CONTENT_TYPES = [
   "image/png",
   "image/jpeg",
   "image/webp",
 ] as const;
 
-function detectSchoolLogoContentType(bytes: Uint8Array): string | null {
+function detectSchoolImageContentType(bytes: Uint8Array): string | null {
   const matches = (...expected: number[]) =>
     expected.every((value, index) => bytes[index] === value);
   if (matches(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a))
@@ -210,14 +249,15 @@ function detectSchoolLogoContentType(bytes: Uint8Array): string | null {
 }
 
 export const authorizeSchoolLogoUpload = internalQuery({
-  args: {},
+  args: { schoolId: v.optional(v.id("schools")) },
   returns: v.object({
     schoolId: v.id("schools"),
     userId: v.id("users"),
   }),
-  handler: async (ctx) => {
+  handler: async (ctx, args) => {
     const { userId, schoolId } =
       await getAuthenticatedSchoolMembership(ctx, {
+        schoolId: args.schoolId,
         capability: "settings.branding.manage",
       });
     await requireCapability(ctx, schoolId, "settings.branding.manage");
@@ -294,6 +334,7 @@ export const applySchoolLogoUpload = internalMutation({
 
 export const saveSchoolLogo = action({
   args: {
+    schoolId: v.optional(v.id("schools")),
     bytes: v.bytes(),
     logoFileName: v.string(),
     logoContentType: v.string(),
@@ -302,7 +343,7 @@ export const saveSchoolLogo = action({
   handler: async (ctx, args): Promise<null> => {
     const authorization = await ctx.runQuery(
       internal.functions.academic.schoolBranding.authorizeSchoolLogoUpload,
-      {},
+      { schoolId: args.schoolId },
     );
     const fileName = args.logoFileName.trim();
     if (!fileName || fileName.length > 160) {
@@ -310,7 +351,7 @@ export const saveSchoolLogo = action({
     }
     if (
       args.bytes.byteLength === 0 ||
-      args.bytes.byteLength > MAX_SCHOOL_LOGO_BYTES
+      args.bytes.byteLength > MAX_SCHOOL_IMAGE_BYTES
     ) {
       throw new ConvexError("School crests must be smaller than 768 KB");
     }
@@ -318,7 +359,7 @@ export const saveSchoolLogo = action({
       !SCHOOL_LOGO_CONTENT_TYPES.includes(
         args.logoContentType as (typeof SCHOOL_LOGO_CONTENT_TYPES)[number],
       ) ||
-      detectSchoolLogoContentType(new Uint8Array(args.bytes)) !==
+      detectSchoolImageContentType(new Uint8Array(args.bytes)) !==
         args.logoContentType
     ) {
       throw new ConvexError("Use a valid PNG, JPEG, or WebP school crest");
@@ -349,11 +390,12 @@ export const saveSchoolLogo = action({
 });
 
 export const removeSchoolLogo = mutation({
-  args: {},
+  args: { schoolId: v.optional(v.id("schools")) },
   returns: v.null(),
-  handler: async (ctx) => {
+  handler: async (ctx, args) => {
     const { schoolId } =
       await getAuthenticatedSchoolMembership(ctx, {
+        schoolId: args.schoolId,
         capability: "settings.branding.manage",
       });
     await requireCapability(ctx, schoolId, "settings.branding.manage");
@@ -397,6 +439,127 @@ export const removeSchoolLogo = mutation({
     });
     if (deleteStorageId) await ctx.storage.delete(deleteStorageId);
 
+    return null;
+  },
+});
+
+const reportAssetKindValidator = v.union(v.literal("head_teacher_signature"), v.literal("school_stamp"));
+
+async function setSchoolReportAsset(
+  ctx: MutationCtx,
+  school: Doc<"schools">,
+  assetKind: SchoolReportAssetKind,
+  asset?: { storageId: Id<"_storage">; fileName: string; contentType: string },
+) {
+  const isSignature = assetKind === "head_teacher_signature";
+  const previous = isSignature ? school.headTeacherSignatureStorageId : school.schoolStampStorageId;
+  if (previous) {
+    const issued = isSignature
+      ? await ctx.db.query("issuedReportCards")
+        .withIndex("by_head_teacher_signature_storage", (q) => q.eq("headTeacherSignatureStorageId", previous)).first()
+      : await ctx.db.query("issuedReportCards")
+        .withIndex("by_school_stamp_storage", (q) => q.eq("schoolStampStorageId", previous)).first();
+    if (!issued) {
+      const owned = await storageClaimedOnlyBy(ctx, previous, {
+        ownerId: String(school._id),
+        purpose: isSignature ? "schoolHeadTeacherSignature" : "schoolStamp",
+      });
+      if (!owned) throw new ConvexError("Storage object has conflicting ownership and cannot be changed");
+      await ctx.storage.delete(previous);
+    }
+  }
+  const now = Date.now();
+  await ctx.db.patch("schools", school._id, {
+    ...(isSignature ? {
+      headTeacherSignatureStorageId: asset?.storageId,
+      headTeacherSignatureFileName: asset?.fileName,
+      headTeacherSignatureContentType: asset?.contentType,
+      headTeacherSignatureUpdatedAt: asset ? now : undefined,
+    } : {
+      schoolStampStorageId: asset?.storageId,
+      schoolStampFileName: asset?.fileName,
+      schoolStampContentType: asset?.contentType,
+      schoolStampUpdatedAt: asset ? now : undefined,
+    }),
+    updatedAt: now,
+  });
+}
+
+export const applySchoolReportAsset = internalMutation({
+  args: {
+    schoolId: v.id("schools"),
+    userId: v.id("users"),
+    assetKind: reportAssetKindValidator,
+    storageId: v.id("_storage"),
+    fileName: v.string(),
+    contentType: v.string(),
+  },
+  returns: v.null(),
+  handler: async (ctx, { schoolId, userId, assetKind, ...asset }) => {
+    const viewer = await getAuthenticatedSchoolMembership(ctx, { schoolId, capability: "settings.branding.manage" });
+    const school = await ctx.db.get("schools", schoolId);
+    if (viewer.userId !== userId || !school) {
+      throw new ConvexError("School branding access changed during upload");
+    }
+    await requireCapability(ctx, schoolId, "settings.branding.manage");
+    await assertStorageUnclaimed(ctx, asset.storageId);
+    await setSchoolReportAsset(ctx, school, assetKind, asset);
+    return null;
+  },
+});
+
+export const saveSchoolReportAsset = action({
+  args: {
+    schoolId: v.optional(v.id("schools")),
+    assetKind: reportAssetKindValidator,
+    bytes: v.bytes(),
+    fileName: v.string(),
+    contentType: v.string(),
+  },
+  returns: v.null(),
+  handler: async (ctx, args): Promise<null> => {
+    const authorization = await ctx.runQuery(
+      internal.functions.academic.schoolBranding.authorizeSchoolLogoUpload,
+      { schoolId: args.schoolId },
+    );
+    const fileName = args.fileName.trim();
+    if (!fileName || fileName.length > 160) {
+      throw new ConvexError("Use an image file name between 1 and 160 characters");
+    }
+    if (!args.bytes.byteLength || args.bytes.byteLength > MAX_SCHOOL_IMAGE_BYTES) {
+      throw new ConvexError("Report card images must be no larger than 768 KB");
+    }
+    if (detectSchoolImageContentType(new Uint8Array(args.bytes)) !== args.contentType) {
+      throw new ConvexError("Use a valid PNG, JPEG, or WebP image");
+    }
+    const storageId = await ctx.storage.store(new Blob([args.bytes], { type: args.contentType }));
+    try {
+      await ctx.runMutation(internal.functions.academic.schoolBranding.applySchoolReportAsset, {
+        ...authorization,
+        assetKind: args.assetKind,
+        storageId,
+        fileName,
+        contentType: args.contentType,
+      });
+    } catch (error) {
+      await ctx.storage.delete(storageId);
+      throw error;
+    }
+    return null;
+  },
+});
+
+export const removeSchoolReportAsset = mutation({
+  args: { schoolId: v.optional(v.id("schools")), assetKind: reportAssetKindValidator },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { schoolId } = await getAuthenticatedSchoolMembership(ctx, {
+      schoolId: args.schoolId, capability: "settings.branding.manage",
+    });
+    await requireCapability(ctx, schoolId, "settings.branding.manage");
+    const school = await ctx.db.get("schools", schoolId);
+    if (!school) throw new ConvexError("School not found");
+    await setSchoolReportAsset(ctx, school, args.assetKind);
     return null;
   },
 });
