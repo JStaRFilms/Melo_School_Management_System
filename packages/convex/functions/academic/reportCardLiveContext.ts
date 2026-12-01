@@ -1,5 +1,5 @@
 import { ConvexError } from "convex/values";
-import { isCumulativeAnnualMode } from "@school/shared";
+import { isCumulativeAnnualMode } from "@school/shared/cumulative-results";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { QueryCtx } from "../../_generated/server";
 import { resolveEffectiveGradingBands } from "./gradingBands";

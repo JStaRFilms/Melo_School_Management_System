@@ -2,7 +2,7 @@ import { ConvexError, v } from "convex/values";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { Id } from "../../_generated/dataModel";
 import { query } from "../../_generated/server";
-import type { AdmissionsPermissionV1 } from "@school/shared";
+import type { AdmissionsPermissionV1 } from "@school/shared/admissions-foundation";
 import {
   admissionsPermissionValidator,
   capabilityGrantProjectionValidator,

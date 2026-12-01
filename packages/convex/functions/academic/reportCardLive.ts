@@ -7,7 +7,7 @@ import { deriveAggregatedSubjectResult } from "@school/shared/subject-aggregatio
 import {
   deriveCumulativeAnnualResult,
   type CumulativeTermKey, type CumulativeTermTotals,
-} from "@school/shared";
+} from "@school/shared/cumulative-results";
 import type { reportCardResultValidator } from "../foundation/reportCardContract";
 import { getReadableUserName } from "./studentNameCompat";
 import { buildExtrasCollectionView, type ReportCardExtraSystemKey } from "./reportCardExtrasModel";

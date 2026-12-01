@@ -2,7 +2,7 @@ import { ConvexError } from "convex/values";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { Id, Doc } from "../../_generated/dataModel";
 import { requireSchoolCapabilityV1, resolveSchoolMembershipV1 } from "../foundation/auth";
-import type { AdmissionsPermissionV1 } from "@school/shared";
+import type { AdmissionsPermissionV1 } from "@school/shared/admissions-foundation";
 import { canonicalSiteContent, canonicalSiteFieldValue, siteManifest, validateSiteContent } from "@school/shared/site-manifests";
 import type { SiteContentV1 } from "@school/shared/site-manifests";
 

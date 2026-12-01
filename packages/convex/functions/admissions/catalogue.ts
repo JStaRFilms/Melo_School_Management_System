@@ -1,7 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import { mutation, query, type MutationCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
-import { buildApplicationLinkV1 } from "@school/shared";
+import { buildApplicationLinkV1 } from "@school/shared/admissions-foundation";
 import { resolveEffectiveTheme } from "../academic/groupSettings";
 import { admissionsDataClassValidator, applicationLinkV1Validator } from "../foundation/contracts";
 import { configuredApplicationOrigin } from "../foundation/applicationLinks";
