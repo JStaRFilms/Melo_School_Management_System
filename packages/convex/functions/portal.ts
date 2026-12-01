@@ -10,6 +10,7 @@ import { formatClassDisplayName, normalizeHumanName } from "@school/shared/name-
 import { getPortalStudentAccess, resolvePortalMemberships, resolvePortalStudentContext, type PortalAuth } from "./academic/portalIdentity";
 import { reportCardResultValidator } from "./academic/reportCards";
 import { exclusionFrozenFor, getReleasedGradedReport, isActiveExclusion } from "./academic/resultPublication";
+import { resolveStudentTermIssuedReports } from "./academic/issuedReportRevisions";
 import { resolveAuthorizedPortalReportSelection } from "./academic/narrativeReports";
 import schema from "../schema";
 import { getReadableUserName } from "./academic/studentNameCompat";
@@ -319,18 +320,17 @@ async function releasedPortalReport(
   const inclusion = inclusions[0];
   const frozen = await getReleasedGradedReport(ctx, { schoolId, studentId, sessionId, termId, classId: inclusion.classId });
   if (!frozen || frozen._id !== inclusion.issuedReportCardId) return null;
-  // A second issued class in this term makes the historical class identity
-  // uncertain. This check is student-keyed, not a school-wide release scan.
-  const issued = await ctx.db.query("issuedReportCards")
-    .withIndex("by_student_session_term", q => q.eq("studentId", studentId).eq("sessionId", sessionId).eq("termId", termId))
-    .take(2);
-  if (issued.length !== 1 || issued[0]._id !== frozen._id) return null;
+  const issued = await resolveStudentTermIssuedReports(ctx, {
+    studentId, sessionId, termId, expectedSchoolId: schoolId, expectedClassId: inclusion.classId,
+  });
+  if (issued.status !== "active" || issued.active._id !== frozen._id) return null;
   const policy = await ctx.db.query("sessionScoringPolicies")
     .withIndex("by_school_and_sessionId", q => q.eq("schoolId", schoolId).eq("sessionId", sessionId)).unique();
   return { ...frozen.report,
+    revision: issued.revision,
     templateId: frozen.report.templateId ?? "classic",
     ...(policy && policy.version > (frozen.scoringPolicyVersion ?? 0) ? {
-      scoringPolicyWarning: "Session scores changed after certification. This issued report is unchanged. Replacement certification for an already issued report is not available; review current scores separately.",
+      scoringPolicyWarning: "Session scores changed after this report was certified. This issued copy has not changed. Contact the school if you need confirmation of updated results.",
     } : {}),
     schoolLogoUrl: await getSafeReportImageUrl(ctx, frozen.schoolLogoStorageId),
     ...(await getSchoolReportAssetUrls(ctx, schoolId, frozen)),
@@ -371,12 +371,13 @@ async function hasReleasedTupleWithoutEligibleRecord(
     ctx.db.query("classResultPublications")
       .withIndex("by_school_and_session_and_term_and_class", q => q.eq("schoolId", schoolId)
         .eq("sessionId", session._id).eq("termId", term._id).eq("classId", classId)).take(2),
-    ctx.db.query("issuedReportCards")
-      .withIndex("by_student_session_term", q => q.eq("studentId", student._id)
-        .eq("sessionId", session._id).eq("termId", term._id)).take(2),
+    resolveStudentTermIssuedReports(ctx, {
+      studentId: student._id, sessionId: session._id, termId: term._id,
+      expectedSchoolId: schoolId, expectedClassId: classId,
+    }),
   ]);
   if (!klass || klass.schoolId !== schoolId || releases.length !== 1 ||
-      issued.length > 1 || issued.some(row => row.schoolId !== schoolId || row.classId !== classId)) return false;
+      issued.status === "conflict") return false;
   const release = releases[0];
   if (exclusion) return release.excludedCount > 0 && exclusionFrozenFor(exclusion, release);
   return !klass.isArchived && student.createdAt > release.releasedAt;

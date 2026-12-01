@@ -248,4 +248,109 @@ describe("class result release", () => {
     rerender(<ClassReleasePanel schoolId={schoolId} selection={selection} context={{ ...context, canExclude: true }} />);
     expect(screen.queryByRole("button", { name: "Undo exclusion" })).not.toBeInTheDocument();
   });
+
+  it("highlights outdated pre-release certifications with changed-area chips and live preview link", () => {
+    view({
+      ready: false,
+      eligibleCount: 2,
+      certifiedCount: 1,
+      rows: [
+        roster.rows[0],
+        {
+          ...roster.rows[1],
+          status: "blocked",
+          reason: "Report changed after certification — review and re-certify",
+          reasonCode: "certification_outdated",
+          changedAreas: ["scores", "comments"],
+          issuedRevision: 1,
+          canExclude: true,
+        },
+      ],
+    });
+    expect(screen.getByText(/1 certified report changed after certification/i)).toBeInTheDocument();
+    expect(screen.getByText("Needs re-certification")).toBeInTheDocument();
+    expect(screen.getByText("Scores")).toBeInTheDocument();
+    expect(screen.getByText("Comments")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Review & re-certify/i })).toHaveAttribute(
+      "href",
+      "/assessments/report-cards?sessionId=session&termId=term&classId=class&studentId=b&schoolId=school&preview=live",
+    );
+    expect(screen.getByRole("button", { name: "Review release" })).toBeDisabled();
+  });
+
+  it("surfaces post-release live drift, revision badges, and search/status filtering", () => {
+    view({
+      released: {
+        releasedAt: 3000,
+        releasedByName: "Mr Hale",
+        eligibleCount: 2,
+        certifiedCount: 2,
+        excludedCount: 0,
+      },
+      eligibleCount: 2,
+      certifiedCount: 2,
+      rows: [
+        {
+          ...roster.rows[0],
+          issuedRevision: 2,
+          amendmentCount: 1,
+          amendedAt: 4000,
+          liveDrift: "current",
+          changedAreas: [],
+        },
+        {
+          ...roster.rows[1],
+          status: "certified",
+          reason: null,
+          reasonCode: null,
+          issuedRevision: 1,
+          amendmentCount: 0,
+          amendedAt: null,
+          liveDrift: "outdated",
+          changedAreas: ["attendance"],
+        },
+      ],
+    });
+    expect(screen.getByText("1 amended after release")).toBeInTheDocument();
+    expect(screen.getByText("Rev. 2")).toBeInTheDocument();
+    expect(screen.getByText("Amended")).toBeInTheDocument();
+    expect(screen.getByText("Live changes")).toBeInTheDocument();
+    expect(screen.getByText("Attendance")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Review & amend/i })).toHaveAttribute(
+      "href",
+      "/assessments/report-cards?sessionId=session&termId=term&classId=class&studentId=b&schoolId=school&preview=live",
+    );
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "Filter roster" }), {
+      target: { value: "Amina" },
+    });
+    expect(screen.getByText("Amina")).toBeInTheDocument();
+    expect(screen.queryByText("Bola")).not.toBeInTheDocument();
+  });
+
+  it("labels historical released rows without live drift checks accurately", () => {
+    view({
+      released: {
+        releasedAt: 3000,
+        releasedByName: "Mr Hale",
+        eligibleCount: 1,
+        certifiedCount: 1,
+        excludedCount: 0,
+      },
+      eligibleCount: 1,
+      certifiedCount: 1,
+      rows: [
+        {
+          ...roster.rows[0],
+          issuedRevision: 1,
+          amendmentCount: 0,
+          amendedAt: null,
+          liveDrift: null,
+          changedAreas: [],
+        },
+      ],
+    });
+    expect(screen.getByText("Live changes not checked")).toBeInTheDocument();
+    expect(screen.queryByText("Up to date")).not.toBeInTheDocument();
+  });
 });

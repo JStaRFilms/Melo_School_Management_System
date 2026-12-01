@@ -160,12 +160,34 @@ function ManualAdjustmentsPageContent() {
         } as never)
       : ("skip" as never)
   ) as StudentOption[] | undefined;
-  const reportCard = useQuery(
-    "functions/academic/reportCards:getStudentReportCard" as never,
+  const hasStudentTuple = Boolean(
     selection.sessionId &&
       selection.termId &&
       selection.classId &&
       selection.studentId
+  );
+  const certificationState = useQuery(
+    "functions/academic/reportCards:getStudentReportCardCertificationState" as never,
+    hasStudentTuple
+      ? ({
+          sessionId: selection.sessionId,
+          termId: selection.termId,
+          classId: selection.classId,
+          studentId: selection.studentId,
+        } as never)
+      : ("skip" as never)
+  ) as
+    | {
+        drift?: "not_certified" | "current" | "outdated" | "unavailable";
+        livePreview?: ReportCardSheetData | null;
+        driftUnavailableReason?: string | null;
+      }
+    | undefined;
+  const shouldLoadUncertifiedReport =
+    hasStudentTuple && certificationState?.drift === "not_certified";
+  const reportCard = useQuery(
+    "functions/academic/reportCards:getStudentReportCard" as never,
+    shouldLoadUncertifiedReport
       ? ({
           sessionId: selection.sessionId,
           termId: selection.termId,
@@ -174,6 +196,17 @@ function ManualAdjustmentsPageContent() {
         } as never)
       : ("skip" as never)
   ) as ReportCardSheetData | undefined;
+  const certifiedLiveUnavailable = Boolean(
+    certificationState !== undefined &&
+      certificationState.drift !== "not_certified" &&
+      !certificationState.livePreview
+  );
+  const effectiveReportCard: ReportCardSheetData | null | undefined =
+    !hasStudentTuple || certificationState === undefined
+      ? undefined
+      : certificationState.drift === "not_certified"
+        ? reportCard
+        : certificationState.livePreview ?? null;
   const manualAdjustments = useQuery(
     "functions/academic/reportCardManualAdjustments:listManualAdjustmentsForStudent" as never,
     selection.sessionId &&
@@ -198,12 +231,12 @@ function ManualAdjustmentsPageContent() {
   const [reasonRequiredError, setReasonRequiredError] = useState(false);
 
   const cumulativeRows = useMemo(() => {
-    if (!reportCard || !manualAdjustments) return [];
+    if (!effectiveReportCard || !manualAdjustments) return [];
     const adjustmentBySubjectId = new Map(
       manualAdjustments.map((adjustment) => [adjustment.subjectId, adjustment] as const)
     );
 
-    return reportCard.results
+    return effectiveReportCard.results
       .filter((row) => row.calculationMode === "cumulative_annual")
       .map((row): ResultRow => {
         const auditAdjustment = adjustmentBySubjectId.get(row.subjectId);
@@ -215,32 +248,37 @@ function ManualAdjustmentsPageContent() {
               : null,
         };
       });
-  }, [manualAdjustments, reportCard]);
-  const seedSignature = useMemo(
-    () =>
-      cumulativeRows
-        .map((row) =>
-          JSON.stringify({
-            subjectId: row.subjectId,
-            first: row.firstTermTotal,
-            second: row.secondTermTotal,
-            current: row.currentTermTotal,
-            adjustment: row.manualAdjustment,
-          })
-        )
-        .join("|"),
-    [cumulativeRows]
-  );
+  }, [manualAdjustments, effectiveReportCard]);
+  const selectionKey = JSON.stringify([
+    selection.sessionId,
+    selection.termId,
+    selection.classId,
+    selection.studentId,
+  ]);
+  const seedPayload = useMemo(() => {
+    const signature = cumulativeRows
+      .map((row) =>
+        JSON.stringify({
+          subjectId: row.subjectId,
+          first: row.firstTermTotal,
+          second: row.secondTermTotal,
+          current: row.currentTermTotal,
+          adjustment: row.manualAdjustment,
+        })
+      )
+      .join("|");
+    const seededDrafts = Object.fromEntries(
+      cumulativeRows.map((row) => [row.subjectId, seedDraft(row)] as const)
+    );
+    return JSON.stringify({ selectionKey, signature, drafts: seededDrafts });
+  }, [cumulativeRows, selectionKey]);
 
   useEffect(() => {
-    setDrafts(
-      Object.fromEntries(
-        cumulativeRows.map((row) => [row.subjectId, seedDraft(row)] as const)
-      )
-    );
+    const parsed = JSON.parse(seedPayload) as { drafts: Record<string, Draft> };
+    setDrafts(parsed.drafts);
     setReason("");
     setReasonRequiredError(false);
-  }, [cumulativeRows, seedSignature]);
+  }, [seedPayload]);
 
   const replaceSelection = useCallback(
     (next: Partial<typeof selection>) => {
@@ -491,9 +529,17 @@ function ManualAdjustmentsPageContent() {
             title="Choose a student to open the adjustment grid"
             message="Select the cumulative annual term, class, and student. Existing scores will load directly from the normal term records."
           />
-        ) : reportCard === undefined ? (
+        ) : effectiveReportCard === undefined ? (
           <EmptyState title="Loading annual result data..." message="Preparing recorded term totals and saved administrative adjustments." />
-        ) : reportCard.resultCalculationMode !== "cumulative_annual" ? (
+        ) : certifiedLiveUnavailable || effectiveReportCard === null ? (
+          <EmptyState
+            title="Live scores unavailable for manual adjustment"
+            message={
+              certificationState?.driftUnavailableReason ??
+              "Live report totals are unavailable for editing this certified report."
+            }
+          />
+        ) : effectiveReportCard.resultCalculationMode !== "cumulative_annual" ? (
           <EmptyState
             title="This is not a cumulative annual term"
             message="Manual annual divisors are only available when the selected third term uses the cumulative annual report-card mode."
@@ -506,10 +552,10 @@ function ManualAdjustmentsPageContent() {
               <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="rounded-full bg-slate-950 px-3 py-1 text-[10px] font-black uppercase tracking-[0.18em] text-white">
-                    {selectedStudent?.studentName ?? reportCard.student.name}
+                    {selectedStudent?.studentName ?? effectiveReportCard.student.name}
                   </span>
                   <span className="rounded-full bg-slate-100 px-3 py-1 text-[10px] font-black uppercase tracking-[0.18em] text-slate-600">
-                    {reportCard.className}
+                    {effectiveReportCard.className}
                   </span>
                   <span className="rounded-full bg-emerald-50 px-3 py-1 text-[10px] font-black uppercase tracking-[0.18em] text-emerald-700">
                     {activeAdjustmentCount} active override{activeAdjustmentCount === 1 ? "" : "s"}

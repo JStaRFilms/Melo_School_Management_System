@@ -62,17 +62,116 @@ async function fixture() {
 }
 
 describe("family graded release gate", () => {
+  it("only exposes the active revision when the frozen inclusion points to it", async () => {
+    const f = await fixture();
+    await f.certify();
+    await f.release();
+    expect((await f.workspace()).selectedReportCard?.revision).toBe(1);
+    const { inclusionId, revisionId } = await f.t.run(async ctx => {
+      const first = await ctx.db.query("issuedReportCards").first();
+      const inclusion = await ctx.db.query("classResultPublicationStudents").first();
+      if (!first || !inclusion) throw new Error("Missing released report");
+      const { _id, _creationTime, ...snapshot } = first;
+      const revisionId = await ctx.db.insert("issuedReportCards", {
+        ...snapshot, revision: 2, supersedesReportCardId: _id, amendmentReason: "Private amendment reason",
+        report: { ...snapshot.report, classTeacherComment: "Updated comment" },
+      });
+      // Until these pointers are updated, the replacement must not appear.
+      return { inclusionId: inclusion._id, revisionId };
+    });
+    expect((await f.workspace()).selectedReportCard).toBeNull(); // Two active tips.
+    const originalId = await f.t.run(async ctx => {
+      const revised = await ctx.db.get(revisionId);
+      if (!revised?.supersedesReportCardId) throw new Error("Missing revision parent");
+      const originalId = revised.supersedesReportCardId;
+      await ctx.db.patch(originalId, { supersededByReportCardId: revisionId });
+      return originalId;
+    });
+    expect((await f.workspace()).selectedReportCard).toBeNull(); // Still pinned to the original.
+    await f.t.run(ctx => ctx.db.patch(inclusionId, {
+      issuedReportCardId: revisionId, originalIssuedReportCardId: originalId, amendmentCount: 1,
+    }));
+    const revised = await f.workspace();
+    expect(revised.selectedReportCard).toMatchObject({ revision: 2, classTeacherComment: "Updated comment" });
+    expect(JSON.stringify(revised)).not.toContain("Private amendment reason");
+
+    await f.t.run(ctx => ctx.db.patch(revisionId, { supersedesReportCardId: undefined }));
+    expect((await f.workspace()).selectedReportCard).toBeNull(); // Mismatched reverse pointer.
+    await f.t.run(ctx => ctx.db.patch(revisionId, { supersedesReportCardId: originalId, supersededByReportCardId: originalId }));
+    expect((await f.workspace()).selectedReportCard).toBeNull(); // No active tip.
+    await f.t.run(ctx => ctx.db.patch(revisionId, { supersededByReportCardId: undefined, schoolId: f.ids.otherSchoolId }));
+    expect((await f.workspace()).selectedReportCard).toBeNull();
+    await f.t.run(ctx => ctx.db.patch(revisionId, { schoolId: f.ids.schoolId, classId: f.ids.nextClassId }));
+    expect((await f.workspace()).selectedReportCard).toBeNull();
+  });
+
+  it("shows an admin-amended report immediately without exposing its private reason or changing the frozen release", async () => {
+    const f = await fixture();
+    const reports = api.functions.academic.reportCards;
+    const releases = api.functions.academic.resultPublication;
+    const { schoolId, studentId, classId, sessionId, oldTermId: termId } = f.ids;
+    const tuple = { schoolId, classId, sessionId, termId };
+    const args = { ...tuple, studentId };
+    const saveComment = (classTeacherComment: string) => f.admin.mutation(reports.saveStudentReportCardComments, {
+      schoolId, studentId, sessionId, termId, classTeacherComment,
+    });
+    const prepareReplacement = async () => {
+      const state = await f.admin.query(reports.getStudentReportCardCertificationState, args);
+      if (!state.issued || !state.liveReviewedKey) throw new Error("Missing reviewed replacement");
+      return { ...args, expectedIssuedReportCardId: state.issued.id, liveReviewedKey: state.liveReviewedKey,
+        expectedPublicationId: state.publication?.publicationId ?? null, confirmation: "STU-1",
+        reason: "Private amendment reason for the staff record" };
+    };
+    await f.certify();
+    await saveComment("Comment verified before release");
+    const original = await f.admin.mutation(reports.recertifyStudentReportCard, await prepareReplacement());
+    expect(original.revision).toBe(2);
+    expect((await f.workspace()).selectedReportCard).toBeNull();
+    const ready = await f.admin.query(releases.getClassReadiness, tuple);
+    const publication = await f.admin.mutation(releases.releaseClassResults, { ...tuple, reviewedKey: ready.reviewKey!,
+      confirmation: "I reviewed this roster and understand that releasing it makes these reports visible to families." });
+    expect((await f.workspace()).selectedReportCard).toMatchObject({ revision: 2, classTeacherComment: "Comment verified before release" });
+    const originalInclusion = await f.t.run(ctx => ctx.db.query("classResultPublicationStudents").unique());
+    if (!originalInclusion) throw new Error("Missing frozen inclusion");
+
+    for (const [count, comment] of ["First amended comment", "Second amended comment"].entries()) {
+      await saveComment(comment);
+      const reviewed = await prepareReplacement();
+      await expect(f.admin.mutation(reports.recertifyStudentReportCard, reviewed)).rejects.toThrow("visible to families");
+      expect((await f.workspace()).selectedReportCard?.revision).toBe(count + 2);
+      const amended = await f.admin.mutation(reports.recertifyStudentReportCard, { ...reviewed, acknowledgeFamilyVisibility: true });
+      expect(amended).toMatchObject({ revision: count + 3, updatedPublishedRelease: true });
+      expect(await f.t.run(ctx => ctx.db.get(originalInclusion._id))).toEqual({ ...originalInclusion,
+        issuedReportCardId: amended.issuedReportCardId, originalIssuedReportCardId: original.issuedReportCardId, amendmentCount: count + 1 });
+      expect(await f.t.run(ctx => ctx.db.get(publication._id))).toEqual(publication);
+      const familyCopy = await f.workspace();
+      expect(familyCopy.selectedReportCard).toMatchObject({ revision: count + 3, classTeacherComment: comment, certifiedAt: amended.issuedAt });
+      expect(JSON.stringify(familyCopy)).not.toMatch(/amendmentReason|Private amendment reason/);
+      expect(await f.admin.query(releases.getClassReadiness, tuple)).toMatchObject({ ready: false, reviewKey: null,
+        certifiedCount: 1, eligibleCount: 1, excludedCount: 0, released: { releasedAt: publication.releasedAt, releasedByName: "Admin" },
+        rows: [{ status: "certified", issuedRevision: count + 3, amendmentCount: count + 1,
+          amendedAt: amended.issuedAt, liveDrift: "current", changedAreas: [] }] });
+    }
+    const events = await f.t.run(ctx => ctx.db.query("auditEvents").collect());
+    expect(events.filter(event => event.action === "report_card.recertify")).toHaveLength(1);
+    const amendments = events.filter(event => event.action === "result_release.amend_report");
+    expect(amendments).toHaveLength(2);
+    expect(amendments[0]).toMatchObject({ alertTier: "tier1_critical",
+      beforeSummary: `issuedReportCardId=${original.issuedReportCardId} revision=2`,
+      afterSummary: expect.stringMatching(/issuedReportCardId=.* revision=3/) });
+    expect(JSON.stringify(amendments)).not.toContain("Private amendment reason");
+  });
+
   it("keeps an earlier issued history intact and a frozen future policy withheld after restore", async () => {
     const f = await fixture(); await f.certify(); await f.release();
     const earlier = await f.workspace();
     const issuedBefore = await f.t.run(ctx => ctx.db.query("issuedReportCards").collect());
     await f.admin.mutation(api.functions.academic.studentEnrollment.archiveStudent, { studentId: f.ids.studentId });
-    const archivedAt = await f.t.run(async ctx => {
+    const { archivedAt, peerId } = await f.t.run(async ctx => {
       const student = (await ctx.db.get(f.ids.studentId))!;
       if (student.archivedAt === undefined) throw new Error("Missing archive event");
       await ctx.db.patch(f.ids.oldTermId, { isActive: false });
       await ctx.db.patch(f.ids.recentTermId, { isActive: true, startDate: student.archivedAt + 1, endDate: student.archivedAt + 100000 });
-      const issued = issuedBefore[0];
       const record = (await ctx.db.get(f.ids.recordId))!;
       const userId = await ctx.db.insert("users", { schoolId: f.ids.schoolId, authId: "included-peer", name: "Included peer",
         email: "included-peer@test.invalid", role: "student", createdAt: 1, updatedAt: 1 });
@@ -82,12 +181,14 @@ describe("family graded release gate", () => {
         sessionId: f.ids.sessionId, subjectId: record.subjectId, createdAt: 1, updatedAt: 1 });
       const { _id: _recordId, _creationTime: _recordTime, ...assessment } = record;
       await ctx.db.insert("assessmentRecords", { ...assessment, studentId, termId: f.ids.recentTermId });
-      const { _id: _issuedId, _creationTime: _issuedTime, ...snapshot } = issued;
-      await ctx.db.insert("issuedReportCards", { ...snapshot, studentId, termId: f.ids.recentTermId,
-        report: { ...issued.report, student: { ...issued.report.student, _id: studentId, admissionNumber: "PEER" } } });
-      return student.archivedAt;
+      return { archivedAt: student.archivedAt, peerId: studentId };
     });
     const tuple = { schoolId: f.ids.schoolId, classId: f.ids.classId, sessionId: f.ids.sessionId, termId: f.ids.recentTermId };
+    const peerArgs = { ...tuple, studentId: peerId };
+    const preview = await f.admin.query(api.functions.academic.reportCards.getStudentReportCard, peerArgs);
+    await f.admin.mutation(api.functions.academic.reportCards.certifyStudentReportCard, {
+      ...peerArgs, reviewedKey: reportCardReviewKey(preview), confirmation: "PEER",
+    });
     const ready = await f.admin.query(api.functions.academic.resultPublication.getClassReadiness, tuple);
     expect(ready).toMatchObject({ ready: true, eligibleCount: 1, excludedCount: 1 });
     const release = await f.admin.mutation(api.functions.academic.resultPublication.releaseClassResults, { ...tuple,

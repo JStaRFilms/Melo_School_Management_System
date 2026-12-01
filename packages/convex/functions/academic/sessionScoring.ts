@@ -219,7 +219,7 @@ export const previewSessionScoringChange = query({
         : job.phase === "regrading" ? "Regrade in progress. Scores and reports are blocked; resume if stalled."
         : job.phase === "invalid" ? "Raw scores exceed the new maxima. Cancel this scan to unlock entry, correct them, then start a new scan."
         : !bands.length && job.scanned ? "Configure grading bands before regrading this session."
-        : `${job.mixedLegacyCount ? `${job.mixedLegacyCount} historical rows have different recorded policy snapshots. Applying this explicit policy will reconcile them; their original snapshots remain on issued reports. ` : ""}Issued reports remain unchanged. Replacement certification is not available for already issued reports; review current scores separately.`,
+        : `${job.mixedLegacyCount ? `${job.mixedLegacyCount} historical rows have different recorded policy snapshots. Applying this explicit policy will reconcile them; their original snapshots remain on issued reports. ` : ""}Issued reports remain unchanged until staff review live changes and re-certify them.`,
     };
   },
 });

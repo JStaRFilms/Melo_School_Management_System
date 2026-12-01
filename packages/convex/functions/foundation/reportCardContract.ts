@@ -21,6 +21,7 @@ export const reportCardResultValidator = v.object({
     }),
   ),
   certifiedAt: v.optional(v.number()),
+  revision: v.optional(v.number()),
   scoringPolicyWarning: v.optional(v.string()),
   sessionScoringPolicyVersion: v.optional(v.number()),
   schoolName: v.string(),

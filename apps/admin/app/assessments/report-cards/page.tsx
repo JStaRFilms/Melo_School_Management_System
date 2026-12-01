@@ -18,8 +18,10 @@ import {
 } from "@school/shared";
 import { ReportCardAdminPanel } from "./components/ReportCardAdminPanel";
 import { ReportCardLauncher } from "./components/ReportCardLauncher";
+import { formatChangedArea } from "./components/certificationLabels";
 import { useAuth } from "@/AuthProvider";
 import type { Id } from "../../../../../packages/convex/_generated/dataModel";
+import type { ReportCardCertificationState } from "../../../../../packages/convex/functions/academic/reportCardCertificationState";
 import { NarrativeReview } from "./components/NarrativeReview";
 import { NarrativeClassPrint } from "./components/NarrativeClassPrint";
 
@@ -68,6 +70,8 @@ function AdminReportCardPageContent({ schoolId, resetTuple }: { schoolId: Id<"sc
     else setClearingTuple(false);
   }, [clearingTuple, router, searchParamsString]);
   const [printContext, setPrintContext] = useState<string | null>(null);
+  const initialPreviewParam = searchParams.get("preview") === "live" ? "live" : "issued";
+  const [previewOverride, setPreviewOverride] = useState<{ context: string; mode: "issued" | "live" } | null>(null);
 
   const inferred = useQuery("functions/academic/narrativeReports:getStaffPeriodReportMode" as never,
     !clearingTuple && !wrongBranch && !classIdParam && studentId && sessionId && termId
@@ -88,6 +92,24 @@ function AdminReportCardPageContent({ schoolId, resetTuple }: { schoolId: Id<"sc
         } as never)
       : ("skip" as never)
   ) as ReportCardSheetData | undefined | null;
+  const rawCertificationState = useQuery(
+    "functions/academic/reportCards:getStudentReportCardCertificationState" as never,
+    !isPrintClassMode && !clearingTuple && !wrongBranch && studentId && sessionId && termId && selectedClassId && mode === "graded"
+      ? ({
+          schoolId,
+          studentId,
+          sessionId,
+          termId,
+          classId: selectedClassId,
+        } as never)
+      : ("skip" as never)
+  ) as unknown;
+  const certificationState: ReportCardCertificationState | null =
+    rawCertificationState &&
+    typeof rawCertificationState === "object" &&
+    "drift" in rawCertificationState
+      ? (rawCertificationState as ReportCardCertificationState)
+      : null;
   const resolvedClassId = selectedClassId;
 
   const batchStudents = useQuery(
@@ -104,11 +126,33 @@ function AdminReportCardPageContent({ schoolId, resetTuple }: { schoolId: Id<"sc
       : ("skip" as never)
   ) as ReportCardSheetData[] | undefined;
   const reportContext = JSON.stringify([sessionId, termId, resolvedClassId, studentId]);
-  const isSinglePrintBlocked = Boolean(reportCard && evaluateReportCardReadiness(reportCard).isCumulativeBlocked);
+  const hasLiveDriftPreview = Boolean(
+    certificationState?.issued &&
+      certificationState.drift === "outdated" &&
+      certificationState.livePreview,
+  );
+  const requestedPreviewMode: "issued" | "live" =
+    previewOverride?.context === reportContext
+      ? previewOverride.mode
+      : initialPreviewParam;
+  const activePreviewMode: "issued" | "live" =
+    hasLiveDriftPreview && requestedPreviewMode === "live" ? "live" : "issued";
+  const displayedReportCard =
+    activePreviewMode === "live" && certificationState?.livePreview
+      ? certificationState.livePreview
+      : reportCard;
+  const isSinglePrintBlocked = Boolean(
+    activePreviewMode === "live" ||
+      (displayedReportCard && evaluateReportCardReadiness(displayedReportCard).isCumulativeBlocked),
+  );
   const viewMode = printContext === reportContext && !isSinglePrintBlocked ? "print" : "digital";
-  const singleReport = useMemo(() => reportCard ? [reportCard] : [], [reportCard]);
+  const singleReport = useMemo(() => (reportCard ? [reportCard] : []), [reportCard]);
   const showPrintView = () => {
     if (!isSinglePrintBlocked && reportCard?.student._id === studentId) setPrintContext(reportContext);
+  };
+  const handlePreviewModeChange = (nextMode: "issued" | "live") => {
+    if (nextMode === "live") setPrintContext(null);
+    setPreviewOverride({ context: reportContext, mode: nextMode });
   };
 
   const handleSelectStudent = (nextStudentId: string) => {
@@ -256,6 +300,9 @@ function AdminReportCardPageContent({ schoolId, resetTuple }: { schoolId: Id<"sc
                 sessionId={sessionId}
                 termId={termId}
                 reportCard={reportCard}
+                certificationState={certificationState}
+                previewMode={activePreviewMode}
+                onPreviewModeChange={handlePreviewModeChange}
               />
             </div>
           </div>
@@ -277,11 +324,63 @@ function AdminReportCardPageContent({ schoolId, resetTuple }: { schoolId: Id<"sc
           </div>
 
           <div className="flex-1 min-h-0 overflow-auto custom-scrollbar p-4 sm:p-6 lg:p-8">
-            <div className="mx-auto max-w-6xl">
-              {reportCard.scoringPolicyWarning && <div className="rc-no-print mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">{reportCard.scoringPolicyWarning}</div>}
-              {isSinglePrintBlocked && <ReportCardPrintBlockedNotice />}
-              {viewMode === "digital" ? (
-                <ReportCardDigitalView reportCard={reportCard} />
+            <div className="mx-auto max-w-6xl space-y-4">
+              {hasLiveDriftPreview && certificationState?.issued && (
+                <div
+                  role="status"
+                  className="rc-no-print flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 shadow-xs sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="space-y-1.5 min-w-0">
+                    <p className="font-bold text-amber-950">
+                      {activePreviewMode === "live"
+                        ? `Previewing live draft changes (not yet certified)`
+                        : `Live records changed after Rev. ${certificationState.issued.revision} was certified`}
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {certificationState.changedAreas.map((area) => (
+                        <span
+                          key={area}
+                          className="rounded-md border border-amber-300/80 bg-white/80 px-2 py-0.5 text-[11px] font-semibold text-amber-950"
+                        >
+                          {formatChangedArea(area)}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="inline-flex shrink-0 rounded-xl border border-amber-300/80 bg-white p-1 self-start sm:self-center">
+                    <button
+                      type="button"
+                      onClick={() => handlePreviewModeChange("issued")}
+                      className={`min-h-9 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                        activePreviewMode === "issued"
+                          ? "bg-slate-900 text-white shadow-xs"
+                          : "text-slate-700 hover:bg-slate-100"
+                      }`}
+                    >
+                      Certified (Rev. {certificationState.issued.revision})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handlePreviewModeChange("live")}
+                      className={`min-h-9 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                        activePreviewMode === "live"
+                          ? "bg-amber-600 text-white shadow-xs"
+                          : "text-amber-950 hover:bg-amber-50"
+                      }`}
+                    >
+                      Live preview
+                    </button>
+                  </div>
+                </div>
+              )}
+              {reportCard.scoringPolicyWarning && activePreviewMode === "issued" && (
+                <div className="rc-no-print rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+                  {reportCard.scoringPolicyWarning}
+                </div>
+              )}
+              {activePreviewMode === "issued" && isSinglePrintBlocked && <ReportCardPrintBlockedNotice />}
+              {viewMode === "digital" && displayedReportCard ? (
+                <ReportCardDigitalView reportCard={displayedReportCard} />
               ) : (
                 <ReportCardPdfPrintView key={reportContext} reportCards={singleReport} mode="single" allowLayoutControls />
               )}

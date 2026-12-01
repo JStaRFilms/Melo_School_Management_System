@@ -673,8 +673,8 @@ export function SessionScoringEditor({
                   )}
                   {job.phase === "complete" && (
                     <p className="text-xs opacity-90">
-                      Issued reports remain unchanged; review them separately.
-                      Replacement certification is currently unavailable.
+                      Issued reports remain unchanged; review affected report
+                      cards and re-certify them when ready.
                     </p>
                   )}
                 </div>
@@ -751,8 +751,8 @@ export function SessionScoringEditor({
                 </p>
                 <p className="text-xs text-amber-900/90 leading-relaxed">
                   Other sessions will not change. Issued reports remain
-                  unchanged; review them after completion. Replacement
-                  certification is currently unavailable.
+                  unchanged; review affected report cards and re-certify them
+                  after completion.
                 </p>
               </div>
             </div>

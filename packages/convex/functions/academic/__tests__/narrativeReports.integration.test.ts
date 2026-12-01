@@ -475,7 +475,7 @@ describe("narrative subject reports", () => {
     await expect(as("admin").mutation(fn.publish, { ...selection, reviewedKey: review.reviewedKey! })).rejects.toThrow("Assign subjects");
   });
 
-  it("allows mode selection past 200 graded cards, and fails closed on incomplete history", async () => {
+  it("locks only the matching class and session even past 1,000 graded cards", async () => {
     const { t, ids, as, selection } = await fixture();
     const report = await as("admin").query(api.functions.academic.reportCards.getStudentReportCard, selection);
     for (let batch = 0; batch < 5; batch++) await t.run(async ctx => {
@@ -496,8 +496,12 @@ describe("narrative subject reports", () => {
           issuedAt: 301 + batch * 50 + index, issuedBy: ids.adminId, report });
     });
     await expect(as("admin").mutation(fn.setClassModes, { sessionId: ids.nextSessionId, classIds: [ids.classId], mode: "narrative" }))
-      .rejects.toThrow("scan limit");
-    await expect(as("admin").query(fn.listClassModes, { sessionId: ids.sessionId })).rejects.toThrow("scan limit");
+      .resolves.toBeNull();
+    await expect(as("admin").query(fn.listClassModes, { sessionId: ids.sessionId })).resolves.toEqual(
+      expect.arrayContaining([expect.objectContaining({ classId: ids.classId, locked: true })]),
+    );
+    await expect(as("admin").mutation(fn.setClassModes, { sessionId: ids.sessionId, classIds: [ids.classId], mode: "graded" }))
+      .rejects.toThrow("Mode locked");
   });
 
   it("rejects a report whose combined comments exceed the safe snapshot byte budget", async () => {

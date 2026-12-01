@@ -62,4 +62,72 @@ describe("report card Admin panel selected branch", () => {
     expect(screen.getAllByRole("textbox")[0]).toHaveValue("");
     expect(screen.getByRole("button", { name: "Save Defaults" })).toBeDisabled();
   });
+
+  it("allows editing draft comments on a certified report during the active correction window", async () => {
+    const certifiedSheet = {
+      ...sheet,
+      certifiedAt: 1700000000000,
+      classTeacherComment: "Original certified comment",
+      headTeacherComment: "Original head comment",
+    } as unknown as ReportCardSheetData;
+    const certState = {
+      canSaveDraftComments: true,
+      livePreview: {
+        ...certifiedSheet,
+        classTeacherComment: "Updated draft comment",
+        headTeacherComment: "Original head comment",
+      },
+    } as never;
+
+    const { rerender } = render(
+      <ReportCardAdminPanel {...props} reportCard={certifiedSheet} certificationState={certState} />,
+    );
+    expect(screen.getByText(/Draft edits/i)).toBeInTheDocument();
+    expect(screen.getAllByRole("textbox")[0]).toHaveValue("Updated draft comment");
+    fireEvent.click(screen.getByRole("button", { name: "Save Comments" }));
+    await waitFor(() =>
+      expect(mocks.mutations.get(refs.comments)).toHaveBeenCalledWith(
+        expect.objectContaining({
+          schoolId: branch,
+          studentId: "student-b",
+          classTeacherComment: "Updated draft comment",
+        }),
+      ),
+    );
+
+    rerender(
+      <ReportCardAdminPanel
+        {...props}
+        reportCard={certifiedSheet}
+        certificationState={{
+          canSaveDraftComments: true,
+          livePreview: {
+            ...certifiedSheet,
+            classTeacherComment: null,
+            headTeacherComment: null,
+          },
+        } as never}
+      />,
+    );
+    expect(screen.getAllByRole("textbox")[0]).toHaveValue("");
+    expect(screen.getAllByRole("textbox")[1]).toHaveValue("");
+
+    rerender(
+      <ReportCardAdminPanel
+        {...props}
+        reportCard={certifiedSheet}
+        certificationState={{ canSaveDraftComments: true, livePreview: null } as never}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Save Comments" })).not.toBeInTheDocument();
+
+    rerender(
+      <ReportCardAdminPanel
+        {...props}
+        reportCard={certifiedSheet}
+        certificationState={{ canSaveDraftComments: false } as never}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Save Comments" })).not.toBeInTheDocument();
+  });
 });
