@@ -7,7 +7,7 @@ import {
   getAuthenticatedSchoolMembership,
 } from "./auth";
 import { normalizeHumanName } from "@school/shared/name-format";
-import type { ReportCardCalculationMode } from "@school/shared";
+import type { ReportCardCalculationMode } from "@school/shared/cumulative-results";
 import { resolveDomainSetting } from "./groupSettings";
 
 type TermSettingGroupDoc = {

@@ -2,7 +2,8 @@ import { mutation } from "../../_generated/server";
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx } from "../../_generated/server";
-import { generateFamilyClusterKey, normalizePhoneNumber } from "@school/shared";
+import { generateFamilyClusterKey } from "@school/shared/migration/deduplicationEngine";
+import { normalizePhoneNumber } from "@school/shared/migration/phoneNormalizer";
 import { normalizeStructuredPersonName } from "@school/shared/name-format";
 import { findUniqueMigrationClass, getActiveMigrationClasses, getPrivateMigrationWorkspace } from "./migrationWorkspace";
 import {

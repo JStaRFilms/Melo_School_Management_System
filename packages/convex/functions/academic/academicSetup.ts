@@ -20,7 +20,7 @@ import {
   normalizeHumanName,
   normalizePersonName,
 } from "@school/shared/name-format";
-import { calculateDynamicTermSchedule } from "@school/shared";
+import { calculateDynamicTermSchedule } from "@school/shared/academic-timeline";
 import {
   assertClassCanBeArchived,
   assertSubjectCanBeArchived,

@@ -6,7 +6,7 @@ import { internal } from "../../_generated/api";
 import { getAuthenticatedPlatformAdmin } from "../platform/auth";
 import { deny, ownedProfile } from "./shared";
 import { provisionSiteAccessArgs, revokeSiteAccessArgs, siteAccessCapabilities, siteAccessRequest } from "./accessContract";
-import type { AdmissionsPermissionV1 } from "@school/shared";
+import type { AdmissionsPermissionV1 } from "@school/shared/admissions-foundation";
 
 const MAX_ACCESS_MS = 30 * 24 * 60 * 60_000;
 const provisionResult = v.object({ grantIds: v.array(v.id("schoolCapabilityGrants")) });
