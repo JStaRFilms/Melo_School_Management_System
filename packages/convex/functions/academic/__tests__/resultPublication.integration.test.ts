@@ -10,6 +10,8 @@ import { api, internal } from "../../../_generated/api";
 import { reportCardReviewKey } from "@school/shared/exam-recording";
 import schema from "../../../schema";
 import { getReleasedGradedReport } from "../resultPublication";
+import { MAX_REVISIONS_PER_PERIOD, resolveStudentTermIssuedReports } from "../issuedReportRevisions";
+import { CLASS_RESULT_READ_LIMITS } from "../resultReadBudget";
 import { assertStorageUnclaimed, collectStorageClaimInventory, getSafeReportImageUrl } from "../assetStorageBoundary";
 
 const modules = import.meta.glob("../../../**/*.ts");
@@ -20,8 +22,8 @@ const adminIdentity = { subject: "release-admin", tokenIdentifier: "https://scho
 const officerIdentity = { subject: "release-officer", tokenIdentifier: "https://school.test|release-officer" };
 const confirmation = "I reviewed this roster and understand that releasing it makes these reports visible to families.";
 
-async function fixture() {
-  const t = convexTest(schema, mapped);
+async function fixture(transactionLimits?: true | typeof CLASS_RESULT_READ_LIMITS) {
+  const t = convexTest({ schema, modules: mapped, transactionLimits });
   const ids = await t.run(async ctx => {
     const now = 1;
     const schoolId = await ctx.db.insert("schools", { name: "School", slug: "release-test", status: "active", createdAt: now, updatedAt: now });
@@ -50,7 +52,7 @@ async function fixture() {
     await ctx.db.insert("assessmentRecords", { schoolId, studentId, classId, sessionId, termId, subjectId, ca1: 10, ca2: 10, ca3: 10,
       examRawScore: 40, examScaledScore: 40, total: 70, gradeLetter: "A", remark: "Pass", examInputModeSnapshot: "raw_70", examRawMaxSnapshot: 70,
       status: "draft", enteredBy: adminId, updatedBy: adminId, createdAt: now, updatedAt: now });
-    return { schoolId, otherSchoolId, adminId, classId, otherClassId, sessionId, termId, studentId, subjectId, studentUserId };
+    return { schoolId, otherSchoolId, adminId, officerId, classId, otherClassId, sessionId, termId, studentId, subjectId, studentUserId };
   });
   const admin = t.withIdentity(adminIdentity);
   const officer = t.withIdentity(officerIdentity);
@@ -65,6 +67,348 @@ async function fixture() {
   };
   return { t, ids, admin, officer, tuple, read, readiness, certify };
 }
+
+describe("graded report certification state", () => {
+  const reportCards = api.functions.academic.reportCards;
+  const stateQuery = reportCards.getStudentReportCardCertificationState;
+  const releaseFn = api.functions.academic.resultPublication.releaseClassResults;
+
+  it("reports staff-only eligibility before and after release, and omits the live preview outside the window", async () => {
+    const f = await fixture();
+    const args = { ...f.tuple, studentId: f.ids.studentId };
+    const getState = () => f.admin.query(stateQuery, { ...args, schoolId: f.ids.schoolId });
+    const initial = await getState();
+    expect(initial).toMatchObject({ drift: "not_certified", issued: null, publication: null, livePreview: null,
+      liveReviewedKey: null, canRecertify: false, requiresFamilyVisibilityAck: false });
+    await expect(f.t.query(stateQuery, args)).rejects.toThrow("Unauthorized");
+    await expect(f.admin.query(stateQuery, { ...args, schoolId: f.ids.otherSchoolId })).rejects.toThrow();
+
+    await f.t.run(ctx => ctx.db.patch(f.ids.officerId, { role: "teacher" }));
+    await expect(f.officer.query(stateQuery, args)).rejects.toThrow("Not assigned to this class");
+    await f.t.run(ctx => ctx.db.patch(f.ids.classId, { formTeacherId: f.ids.officerId }));
+    await f.certify();
+    const ready = await f.readiness();
+    await f.t.run(async ctx => {
+      const mark = await ctx.db.query("assessmentRecords").first();
+      await ctx.db.patch(mark!._id, { ca1: 11, total: 71 });
+    });
+    const preRelease = await f.officer.query(stateQuery, args);
+    expect(preRelease).toMatchObject({ drift: "outdated", changedAreas: ["scores"], canRecertify: true,
+      publication: null, requiresFamilyVisibilityAck: false, canSaveDraftComments: false });
+    expect(preRelease.liveReviewedKey).toMatch(/^[a-f0-9]{64}$/);
+    const currentReady = await f.readiness();
+    expect(currentReady.reviewKey).not.toEqual(ready.reviewKey);
+    expect(currentReady).toMatchObject({ ready: false, rows: [{ status: "blocked", reasonCode: "certification_outdated",
+      changedAreas: preRelease.changedAreas, issuedRevision: 1, issuedAt: preRelease.issued?.issuedAt, canExclude: true }] });
+    for (const reviewedKey of [ready.reviewKey!, currentReady.reviewKey!]) {
+      await expect(f.officer.mutation(releaseFn, { ...f.tuple, confirmation, reviewedKey })).rejects.toThrow("Roster changed or is not ready");
+    }
+    const revised = await f.officer.mutation(reportCards.recertifyStudentReportCard, {
+      ...args, expectedIssuedReportCardId: preRelease.issued!.id, expectedPublicationId: null,
+      liveReviewedKey: preRelease.liveReviewedKey!, confirmation: "STU-1", reason: "Corrected the first assessment",
+    });
+    expect(revised).toMatchObject({ revision: 2, updatedPublishedRelease: false });
+    const reviewed = await f.readiness();
+    expect(reviewed).toMatchObject({ ready: true, rows: [{ status: "certified", changedAreas: [], issuedRevision: 2 }] });
+    const release = await f.officer.mutation(releaseFn, { ...f.tuple, confirmation, reviewedKey: reviewed.reviewKey! });
+    expect(await f.read()).toMatchObject({ _id: revised.issuedReportCardId, revision: 2 });
+    await f.admin.mutation(reportCards.saveStudentReportCardComments, {
+      studentId: args.studentId, sessionId: args.sessionId, termId: args.termId, classTeacherComment: "Updated draft",
+    });
+
+    const after = await getState();
+    expect(after).toMatchObject({ issued: { revision: 2, issuedByName: "Officer", amendmentReason: "Corrected the first assessment" },
+      publication: { publicationId: release._id, isIncluded: true, amendmentCount: 0, originalIssuedReportCardId: null },
+      changedAreas: ["comments"], canRecertify: true, requiresFamilyVisibilityAck: true });
+    const replacement = { ...args, expectedIssuedReportCardId: revised.issuedReportCardId,
+      liveReviewedKey: after.liveReviewedKey!, confirmation: "STU-1", reason: "Corrected the teacher comment",
+      acknowledgeFamilyVisibility: true };
+    await expect(f.admin.mutation(reportCards.recertifyStudentReportCard, { ...replacement, expectedPublicationId: null }))
+      .rejects.toThrow("The class release changed since review");
+    await expect(f.officer.mutation(reportCards.recertifyStudentReportCard, { ...replacement, expectedPublicationId: release._id }))
+      .rejects.toThrow("Admin access required");
+    expect(await f.officer.query(stateQuery, args)).toMatchObject({ canRecertify: false,
+      liveReadinessBlockers: ["post_release_admin_required"], requiresFamilyVisibilityAck: true });
+    const audit = auditBackend.recordAuditEventHelper;
+    const failAmendmentAudit = vi.spyOn(auditBackend, "recordAuditEventHelper").mockImplementation(async (ctx, event) => {
+      const result = await audit(ctx, event);
+      if (event.action === "result_release.amend_report") throw new Error("Injected amendment audit failure");
+      return result;
+    });
+    try {
+      await expect(f.admin.mutation(reportCards.recertifyStudentReportCard, { ...replacement, expectedPublicationId: release._id }))
+        .rejects.toThrow("Injected amendment audit failure");
+    } finally { failAmendmentAudit.mockRestore(); }
+    expect(await f.read()).toMatchObject({ _id: revised.issuedReportCardId, revision: 2 });
+    expect(await f.t.run(ctx => ctx.db.query("issuedReportCards").collect())).toHaveLength(2);
+    await f.admin.mutation(api.functions.academic.resultPublication.setReleasesPaused, {
+      releasesPaused: true, reason: "Reconcile released reports",
+    });
+    expect(await getState()).toMatchObject({ releasesPaused: true, canRecertify: false,
+      liveReadinessBlockers: ["releases_paused"] });
+    await expect(f.admin.mutation(reportCards.recertifyStudentReportCard, { ...replacement, expectedPublicationId: release._id }))
+      .rejects.toThrow("Class result releases are paused");
+    expect(await f.readiness()).toMatchObject({ ready: false, reviewKey: null, certifiedCount: 1,
+      rows: [{ status: "certified", liveDrift: "outdated", changedAreas: ["comments"], issuedRevision: 2 }] });
+    await f.t.run(ctx => ctx.db.patch(f.ids.termId, { isArchived: true }));
+    expect(await getState()).toMatchObject({ drift: "unavailable", livePreview: null, liveReviewedKey: null,
+      liveReadinessBlockers: ["historical_period", "releases_paused"], canSaveDraftComments: false, canRecertify: false });
+  });
+
+  it("saves certified comments only as drafts and authorizes against the issued class", async () => {
+    const f = await fixture();
+    const { schoolId, classId, sessionId, termId, studentId, officerId, adminId } = f.ids;
+    await f.certify();
+    const original = await f.t.run(ctx => ctx.db.query("issuedReportCards").unique());
+    const draftArgs = { studentId, sessionId, termId, classTeacherComment: "  More practice with fractions  " };
+    await f.t.run(async ctx => {
+      await ctx.db.patch(officerId, { role: "teacher" });
+      const membership = await ctx.db.query("branchMemberships").first();
+      if (!membership) throw new Error("Missing officer membership");
+      await ctx.db.insert("membershipDirectGrants", { membershipId: membership._id, capability: "academic.assessments.enter", grantedAt: 1 });
+      const wrongClass = await ctx.db.insert("classes", { schoolId, name: "JSS 2", level: "Junior",
+        formTeacherId: officerId, createdAt: 1, updatedAt: 1 });
+      await ctx.db.patch(studentId, { classId: wrongClass });
+      const mark = await ctx.db.query("assessmentRecords").first();
+      await ctx.db.patch(mark!._id, { classId: wrongClass });
+    });
+    await expect(f.officer.mutation(reportCards.saveStudentReportCardComments, draftArgs)).rejects.toThrow("Not assigned to this class");
+    await f.t.run(ctx => ctx.db.patch(classId, { formTeacherId: officerId }));
+    await expect(f.officer.mutation(reportCards.saveStudentReportCardComments, { ...draftArgs, headTeacherComment: "Not allowed" }))
+      .rejects.toThrow("Admin access required");
+    await f.officer.mutation(reportCards.saveStudentReportCardComments, draftArgs);
+    expect(await f.t.run(ctx => ctx.db.query("reportCardComments").unique())).toMatchObject({
+      studentId, classTeacherComment: "More practice with fractions", updatedBy: officerId,
+    });
+    expect(await f.t.run(ctx => ctx.db.query("issuedReportCards").unique())).toEqual(original);
+    const modeId = await f.t.run(ctx => ctx.db.insert("classSessionReportModes", {
+      schoolId, classId, sessionId, mode: "narrative", updatedAt: 1, updatedBy: adminId,
+    }));
+    await expect(f.admin.mutation(reportCards.saveStudentReportCardComments, draftArgs)).rejects.toThrow("narrative reports");
+    await f.t.run(async ctx => {
+      await ctx.db.delete(modeId);
+      await ctx.db.patch(termId, { isActive: false });
+    });
+    await expect(f.admin.mutation(reportCards.saveStudentReportCardComments, draftArgs)).rejects.toThrow("outside the active correction window");
+    expect(await f.t.run(ctx => ctx.db.query("issuedReportCards").unique())).toEqual(original);
+  });
+
+  it("reviews and replaces live comments, extras, attendance, and policies after an active term's end date", async () => {
+    const f = await fixture();
+    const { schoolId, classId, sessionId, termId, studentId, adminId } = f.ids;
+    const args = { ...f.tuple, studentId };
+    const draftArgs = { studentId, sessionId, termId };
+    const extrasApi = api.functions.academic.reportCardExtras;
+    const bundleId = await f.admin.mutation(extrasApi.saveReportCardExtraBundle, {
+      name: "Conduct and attendance", sections: [{ id: "daily", label: "Daily", fields: [
+        { id: "conduct", label: "Conduct", type: "text" },
+        { id: "times-present", label: "Times present", type: "number" },
+      ] }],
+    });
+    await f.admin.mutation(extrasApi.setClassReportCardExtraBundles, { classId, bundleIds: [bundleId] });
+    await f.certify();
+    const original = await f.t.run(ctx => ctx.db.query("issuedReportCards").unique());
+    if (!original) throw new Error("Missing report");
+    const getState = () => f.admin.query(stateQuery, args);
+    const current = await getState();
+    const request = { ...args, expectedIssuedReportCardId: original._id, expectedPublicationId: null,
+      confirmation: "STU-1", liveReviewedKey: current.liveReviewedKey!, reason: "  Checked updated term records  " };
+    const recertify = (overrides: Partial<typeof request> = {}) =>
+      f.admin.mutation(reportCards.recertifyStudentReportCard, { ...request, ...overrides });
+    await expect(recertify()).rejects.toThrow("Report card already matches the latest saved records");
+    const readiness = await f.readiness();
+    await f.t.run(ctx => ctx.db.patch(termId, { endDate: Date.now() - 1 }));
+    await f.admin.mutation(reportCards.saveStudentReportCardComments, { ...draftArgs, classTeacherComment: "Read the notes" });
+    const firstDraft = await f.readiness();
+    await f.admin.mutation(reportCards.saveStudentReportCardComments, { ...draftArgs, classTeacherComment: "Review your fractions" });
+    const secondDraft = await f.readiness();
+    expect(secondDraft).toMatchObject({ ready: false, rows: [{ reasonCode: "certification_outdated", changedAreas: ["comments"] }] });
+    expect(secondDraft.rows).toEqual(firstDraft.rows);
+    expect(secondDraft.reviewKey).not.toBe(firstDraft.reviewKey);
+    await expect(f.officer.mutation(releaseFn, { ...f.tuple, reviewedKey: readiness.reviewKey!, confirmation })).rejects.toThrow("Roster changed");
+    await f.admin.mutation(extrasApi.saveStudentReportCardExtrasEntry, { ...args, bundleValues: [{ bundleId, values: [
+      { fieldId: "conduct", textValue: "Helpful" }, { fieldId: "times-present", numberValue: 25 },
+    ] }] });
+    await f.t.run(async ctx => {
+      const band = await ctx.db.query("gradingBands").first();
+      await ctx.db.patch(band!._id, { remark: "Excellent", version: 2 });
+      await ctx.db.insert("sessionScoringPolicies", { schoolId, sessionId, version: 1, ca1Max: 20, ca2Max: 20, ca3Max: 20,
+        examRawMax: 80, examContributionMax: 40, updatedAt: 1, updatedBy: adminId });
+      await ctx.db.patch(termId, { defaultTimesSchoolOpened: 30 });
+    });
+    await f.admin.mutation(api.functions.academic.resultPublication.setReleasesPaused, {
+      releasesPaused: true, reason: "Release is paused for review",
+    });
+    const live = await getState();
+    expect(live).toMatchObject({ canSaveDraftComments: true, canRecertify: true, drift: "outdated", releasesPaused: true,
+      changedAreas: ["comments", "extras", "attendance", "grading_policy", "scoring_policy"],
+      livePreview: { gradingPolicy: { source: "current", version: 2 } } });
+    expect(await f.readiness()).toMatchObject({ ready: false, rows: [{ changedAreas: live.changedAreas }] });
+    await expect(recertify()).rejects.toThrow("Report changed since review");
+    await expect(recertify({ confirmation: "WRONG" })).rejects.toThrow("admission number");
+    await expect(recertify({ reason: " short " })).rejects.toThrow("10-500 characters");
+    const replacement = await recertify({ liveReviewedKey: live.liveReviewedKey! });
+    expect(replacement).toMatchObject({ revision: 2, updatedPublishedRelease: false });
+    const [previous, next] = await f.t.run(ctx => Promise.all([
+      ctx.db.get(original._id), ctx.db.get(replacement.issuedReportCardId),
+    ]));
+    expect(previous).toEqual({ ...original, supersededByReportCardId: replacement.issuedReportCardId });
+    expect(next).toMatchObject({ amendmentReason: "Checked updated term records", supersedesReportCardId: original._id,
+      scoringPolicyVersion: 1, report: { revision: 2, certifiedAt: replacement.issuedAt, classTeacherComment: "Review your fractions",
+        gradingPolicy: { source: "snapshot", version: 2 } } });
+    expect(await getState()).toMatchObject({ drift: "current", liveReviewedKey: live.liveReviewedKey, liveReadinessBlockers: ["already_current"] });
+    await expect(recertify({ liveReviewedKey: live.liveReviewedKey! })).rejects.toThrow("The issued report changed since review");
+  });
+
+  it("cannot add a certified excluded or late student to a released roster", async () => {
+    const f = await fixture();
+    const releases = api.functions.academic.resultPublication;
+    await f.certify();
+    const excluded = await archiveCandidate(f, true);
+    const { schoolId, classId, sessionId, termId, subjectId } = f.ids;
+    const certify = async (studentId: typeof f.ids.studentId, admissionNumber: string) => {
+      await f.t.run(async ctx => {
+        const original = await ctx.db.query("assessmentRecords").first();
+        if (!original) throw new Error("Missing base assessment");
+        const { _id, _creationTime, ...scores } = original;
+        await ctx.db.insert("assessmentRecords", { ...scores, studentId });
+      });
+      const args = { ...f.tuple, studentId };
+      const preview = await f.admin.query(reportCards.getStudentReportCard, args);
+      await f.admin.mutation(reportCards.certifyStudentReportCard, { ...args,
+        confirmation: admissionNumber, reviewedKey: reportCardReviewKey(preview) });
+    };
+    await certify(excluded.studentId, "POLICY");
+    await f.admin.mutation(releases.excludeStudent, { ...f.tuple, studentId: excluded.studentId,
+      reason: "Reviewed the student's individual circumstances" });
+    const ready = await f.readiness();
+    const release = await f.officer.mutation(releaseFn, { ...f.tuple, confirmation, reviewedKey: ready.reviewKey! });
+    const lateId = await f.t.run(async ctx => {
+      const userId = await ctx.db.insert("users", { schoolId, authId: "late-pupil", name: "Late pupil", role: "student",
+        email: "late@test.invalid", createdAt: 1, updatedAt: 1 });
+      const studentId = await ctx.db.insert("students", { schoolId, userId, classId, admissionNumber: "LATE", createdAt: 1, updatedAt: 1 });
+      await ctx.db.insert("studentSubjectSelections", { schoolId, studentId, classId, sessionId, subjectId, createdAt: 1, updatedAt: 1 });
+      return studentId;
+    });
+    await certify(lateId, "LATE");
+    for (const [studentId, admissionNumber] of [[excluded.studentId, "POLICY"], [lateId, "LATE"]] as const) {
+      await f.admin.mutation(reportCards.saveStudentReportCardComments, { studentId, sessionId, termId, classTeacherComment: "Later draft" });
+      const reviewed = await f.admin.query(stateQuery, { ...f.tuple, studentId });
+      expect(reviewed).toMatchObject({ drift: "outdated", canRecertify: false,
+        publication: { isIncluded: false }, liveReadinessBlockers: ["not_included_in_release"] });
+      await expect(f.admin.mutation(reportCards.recertifyStudentReportCard, {
+        ...f.tuple, studentId, confirmation: admissionNumber, expectedPublicationId: release._id,
+        expectedIssuedReportCardId: reviewed.issued!.id, liveReviewedKey: reviewed.liveReviewedKey!,
+        acknowledgeFamilyVisibility: true, reason: "Reviewed the updated comment",
+      })).rejects.toThrow("not included in this class release");
+    }
+    expect(await f.t.run(ctx => ctx.db.query("classResultPublicationStudents").collect())).toHaveLength(1);
+    expect(await f.t.run(ctx => ctx.db.query("issuedReportCards").collect())).toHaveLength(3);
+    expect(await f.readiness()).toMatchObject({ ready: false, eligibleCount: 1, certifiedCount: 1, excludedCount: 1 });
+  });
+
+  it("classifies grading band edits and clears drift after reverting to the same content", async () => {
+    const f = await fixture();
+    await f.certify();
+    const getState = () => f.admin.query(stateQuery, { ...f.tuple, studentId: f.ids.studentId });
+    const original = await getState();
+    expect(original).toMatchObject({ drift: "current", changedAreas: [], liveReadinessBlockers: ["already_current"] });
+    await f.t.run(async ctx => {
+      const band = await ctx.db.query("gradingBands").first();
+      await ctx.db.patch(band!._id, { remark: "Excellent", version: 2 });
+    });
+    const changed = await getState();
+    expect(changed).toMatchObject({ drift: "outdated", changedAreas: ["grading_policy"], canRecertify: true });
+    expect(changed.livePreview?.results[0].remark).toBe("Excellent");
+    expect(changed.liveReviewedKey).not.toBe(original.liveReviewedKey);
+    await f.t.run(async ctx => {
+      const band = await ctx.db.query("gradingBands").first();
+      const issued = await ctx.db.query("issuedReportCards").first();
+      await ctx.db.patch(band!._id, { remark: "Pass", version: 3 });
+      await ctx.db.patch(issued!._id, { report: {
+        ...issued!.report, templateId: undefined, generatedAt: 0, revision: 99,
+        headTeacherSignatureUrl: "https://example.test/expired", scoringPolicyWarning: "Old warning",
+      } });
+    });
+    expect(await getState()).toMatchObject({ drift: "current", changedAreas: [],
+      liveReviewedKey: original.liveReviewedKey, canRecertify: false });
+  });
+
+  it("detects a cumulative change in an earlier term without changing the certified copy", async () => {
+    const f = await fixture();
+    const priorTermRecord = await f.t.run(async ctx => {
+      const mark = await ctx.db.query("assessmentRecords").first();
+      if (!mark) throw new Error("Missing current assessment");
+      const { _id, _creationTime, ...scores } = mark;
+      await ctx.db.patch(f.ids.termId, { startDate: 9, reportCardCalculationMode: "cumulative_annual" });
+      const addTerm = (startDate: number, name: string) => ctx.db.insert("academicTerms", {
+        schoolId: f.ids.schoolId, sessionId: f.ids.sessionId, name, startDate, endDate: startDate + 1,
+        isActive: false, createdAt: 1, updatedAt: 1,
+      });
+      const firstTerm = await addTerm(2, "First term");
+      const secondTerm = await addTerm(4, "Second term");
+      await ctx.db.insert("assessmentRecords", { ...scores, termId: secondTerm });
+      return ctx.db.insert("assessmentRecords", { ...scores, termId: firstTerm });
+    });
+    await f.certify();
+    await f.t.run(ctx => ctx.db.patch(priorTermRecord, { total: 73, ca1: 13 }));
+    const args = { ...f.tuple, studentId: f.ids.studentId };
+    const changed = await f.admin.query(stateQuery, args);
+    expect(changed).toMatchObject({ drift: "outdated", changedAreas: ["scores"], canRecertify: true });
+    expect(changed.livePreview?.results[0]).toMatchObject({ firstTermTotal: 73, currentTermTotal: 70 });
+    expect((await f.admin.query(reportCards.getStudentReportCard, args)).results[0].firstTermTotal).toBe(70);
+
+    await f.t.run(ctx => ctx.db.delete(priorTermRecord));
+    const incomplete = await f.admin.query(stateQuery, args);
+    expect(incomplete.liveReadinessBlockers).toContain("cumulative_incomplete");
+    await expect(f.admin.mutation(api.functions.academic.reportCardManualAdjustments.saveManualAdjustmentsBulk, {
+      ...args, entries: [{ subjectId: f.ids.subjectId, reset: false, includedTerms: ["first", "current"],
+        reason: "Use the available marks" }],
+    })).rejects.toThrow("Selected terms must have recorded scores");
+  });
+
+  it("resolves exactly 25 linked revisions but blocks overflow in staff and release reads", async () => {
+    const f = await fixture();
+    await f.certify();
+    const args = { ...f.tuple, studentId: f.ids.studentId };
+    const base = await f.t.run(async ctx => {
+      const original = await ctx.db.query("issuedReportCards").first();
+      if (!original) throw new Error("Missing original issuance");
+      const { _id, _creationTime, ...snapshot } = original;
+      await ctx.db.patch(_id, { revision: undefined });
+      let previous = _id;
+      for (let revision = 2; revision <= MAX_REVISIONS_PER_PERIOD; revision++) {
+        const next = await ctx.db.insert("issuedReportCards", {
+          ...snapshot, revision, supersedesReportCardId: previous, amendmentReason: "Private reason",
+        });
+        await ctx.db.patch(previous, { supersededByReportCardId: next });
+        previous = next;
+      }
+      return { snapshot, tip: previous };
+    });
+    const resolved = await f.t.run(ctx => resolveStudentTermIssuedReports(ctx, {
+      ...args, expectedSchoolId: f.ids.schoolId, expectedClassId: f.ids.classId,
+    }));
+    expect(resolved).toMatchObject({ status: "active", revision: 25, active: { _id: base.tip } });
+    expect(await f.readiness()).toMatchObject({ ready: true, certifiedCount: 1 });
+    expect(await f.admin.query(stateQuery, args)).toMatchObject({ issued: { id: base.tip, revision: 25, amendmentReason: "Private reason" },
+      canRecertify: false, liveReadinessBlockers: expect.arrayContaining(["revision_limit_reached"]) });
+    await expect(f.admin.mutation(reportCards.recertifyStudentReportCard, {
+      ...args, expectedIssuedReportCardId: base.tip, expectedPublicationId: null, liveReviewedKey: "reviewed",
+      confirmation: "STU-1", reason: "Correct a record after review",
+    })).rejects.toThrow("revision limit has been reached");
+    await f.t.run(async ctx => {
+      const next = await ctx.db.insert("issuedReportCards", {
+        ...base.snapshot, revision: 26, supersedesReportCardId: base.tip,
+      });
+      await ctx.db.patch(base.tip, { supersededByReportCardId: next });
+    });
+    await expect(f.admin.query(reportCards.getStudentReportCard, args)).rejects.toThrow("Conflicting report records");
+    expect(await f.admin.query(stateQuery, args)).toMatchObject({ issued: null, drift: "unavailable", livePreview: null,
+      liveReadinessBlockers: ["report_conflict", "revision_limit_reached"] });
+    expect(await f.readiness()).toMatchObject({ ready: false, rows: [expect.objectContaining({ reasonCode: "report_conflict" })] });
+  });
+});
 
 describe("report card sign-off assets", () => {
   const branding = api.functions.academic.schoolBranding;
@@ -158,9 +502,7 @@ describe("report card sign-off assets", () => {
       bytes: new Uint8Array([...new Uint8Array(png.bytes), 2]).buffer,
     });
     await f.admin.mutation(branding.removeSchoolReportAsset, { schoolId, assetKind: stamp });
-    await f.admin.mutation(branding.updateSchoolProfile, { schoolId, name: "School", headTeacherName: "" });
     const current = await f.admin.query(branding.getCurrentSchoolBranding, { schoolId });
-    expect(current?.headTeacherName).toBeUndefined();
     expect(current?.headTeacherSignatureUrl).not.toBe(headTeacherSignatureUrl);
     expect(current?.schoolStampUrl).toBeNull();
     for (const storageId of [signatureId, stampId]) {
@@ -176,10 +518,13 @@ describe("report card sign-off assets", () => {
     });
 
     const reviewed = await f.readiness();
-    if (!reviewed.reviewKey) throw new Error("Expected a reviewed roster key");
+    expect(reviewed).toMatchObject({ ready: true, rows: [{ changedAreas: [] }] });
+    expect(await f.admin.query(reports.getStudentReportCardCertificationState, { ...f.tuple, studentId }))
+      .toMatchObject({ drift: "current", changedAreas: [] });
     await f.officer.mutation(api.functions.academic.resultPublication.releaseClassResults, {
-      ...f.tuple, reviewedKey: reviewed.reviewKey, confirmation,
+      ...f.tuple, reviewedKey: reviewed.reviewKey!, confirmation,
     });
+    await f.admin.mutation(branding.updateSchoolProfile, { schoolId, name: "School", headTeacherName: "" });
     expect(await readParent()).toMatchObject(original);
 
     await f.t.run(ctx => ctx.db.patch("schools", f.ids.otherSchoolId, { schoolStampStorageId: stampId }));
@@ -236,11 +581,13 @@ describe("report card sign-off assets", () => {
       templateId: "modern",
     });
 
+    expect(await f.readiness()).toMatchObject({ ready: false, rows: [{ reasonCode: "certification_outdated", changedAreas: ["presentation"] }] });
+    await f.admin.mutation(branding.updateSchoolProfile, { schoolId, name: "School", reportCardTemplateId: "modern" });
     const reviewed = await f.readiness();
-    if (!reviewed.reviewKey) throw new Error("Expected a reviewed roster key");
     await f.officer.mutation(api.functions.academic.resultPublication.releaseClassResults, {
-      ...f.tuple, reviewedKey: reviewed.reviewKey, confirmation,
+      ...f.tuple, reviewedKey: reviewed.reviewKey!, confirmation,
     });
+    await f.admin.mutation(branding.updateSchoolProfile, { schoolId, name: "School", reportCardTemplateId: "classic" });
     const workspace = await parent.query(api.functions.portal.getWorkspaceData, {
       studentId, sessionId: f.ids.sessionId, termId: f.ids.termId, resultKind: "end_of_term",
     });
@@ -258,8 +605,22 @@ describe("report card sign-off assets", () => {
   }, 15_000);
 });
 
-async function multiSubjectClass() {
-  const f = await fixture();
+async function multiSubjectClass(cumulative = false) {
+  const f = await fixture(cumulative ? CLASS_RESULT_READ_LIMITS : undefined);
+  const earlierTerms = cumulative ? await f.t.run(async ctx => {
+    const first = await ctx.db.query("assessmentRecords").first();
+    if (!first) throw new Error("Missing current assessment");
+    const { _id, _creationTime, ...scores } = first;
+    await ctx.db.patch(f.ids.termId, { startDate: 6, reportCardCalculationMode: "cumulative_annual" });
+    const earlier = [];
+    for (const [name, startDate] of [["First", 2], ["Second", 4]] as const) {
+      const termId = await ctx.db.insert("academicTerms", { schoolId: f.ids.schoolId, sessionId: f.ids.sessionId,
+        name, startDate, endDate: startDate + 1, isActive: false, createdAt: 1, updatedAt: 1 });
+      await ctx.db.insert("assessmentRecords", { ...scores, termId });
+      earlier.push(termId);
+    }
+    return earlier;
+  }) : [];
   await f.certify();
   const studentIds = await f.t.run(async ctx => {
     const snapshot = (await ctx.db.query("issuedReportCards").withIndex("by_student_session_term", q =>
@@ -277,7 +638,7 @@ async function multiSubjectClass() {
         subjectId, createdAt: 1, updatedAt: 1 });
     }
     const students = [f.ids.studentId];
-    for (let i = 1; i < 50; i++) {
+    for (let i = 1; i < (cumulative ? 80 : 50); i++) {
       const userId = await ctx.db.insert("users", { schoolId: f.ids.schoolId, authId: `capacity-${i}`,
         name: `Student ${i}`, email: `capacity-${i}@test.invalid`, role: "student", createdAt: 1, updatedAt: 1 });
       students.push(await ctx.db.insert("students", { schoolId: f.ids.schoolId, classId: f.ids.classId,
@@ -288,12 +649,15 @@ async function multiSubjectClass() {
         if (i === 0 && j === 0) continue;
         await ctx.db.insert("studentSubjectSelections", { schoolId: f.ids.schoolId, studentId,
           classId: f.ids.classId, sessionId: f.ids.sessionId, subjectId, createdAt: 1, updatedAt: 1 });
-        await ctx.db.insert("assessmentRecords", { ...record, studentId, subjectId });
+        for (const termId of [f.ids.termId, ...earlierTerms]) {
+          await ctx.db.insert("assessmentRecords", { ...record, studentId, subjectId, termId });
+        }
       }
+      const name = i ? `Student ${i}` : "Student";
       const report = { ...issued.report,
-        student: { ...issued.report.student, _id: studentId, admissionNumber: i ? `CAP-${i}` : "STU-1" },
+        student: { ...issued.report.student, _id: studentId, name, displayName: name, admissionNumber: i ? `CAP-${i}` : "STU-1" },
         results: subjectIds.map((subjectId, j) => ({ ...issued.report.results[0], subjectId,
-          subjectName: `Subject ${j}`, subjectCode: `SUB${j}` })),
+          subjectName: j ? `Subject ${j}` : "Math", subjectCode: j ? `SUB${j}` : "MAT" })),
         summary: { ...issued.report.summary, totalSubjects: 11, recordedSubjects: 11,
           totalScore: 770, averageScore: 70, pendingSubjects: 0 },
       };
@@ -421,7 +785,8 @@ describe("archive and result release policy", () => {
     await f.admin.mutation(api.functions.academic.studentEnrollment.restoreStudent, { studentId: pupil.studentId });
     await f.t.run(ctx => ctx.db.patch(f.ids.termId, { startDate: 2 }));
     const frozen = await f.readiness();
-    expect(frozen.rows).toEqual(ready.rows.map(row => ({ ...row, canExclude: false })));
+    expect(frozen.rows).toEqual(ready.rows.map(row => ({ ...row, canExclude: false,
+      liveDrift: row.status === "certified" ? "current" : null })));
     expect(frozen).toMatchObject({ eligibleCount: 1, excludedCount: 1 });
     expect(await f.t.run(ctx => getReleasedGradedReport(ctx, { schoolId: f.ids.schoolId, ...f.tuple, studentId: pupil.studentId }))).toBeNull();
     expect(await f.read()).not.toBeNull();
@@ -533,6 +898,7 @@ describe("archive and result release policy", () => {
     await f.admin.mutation(api.functions.academic.studentEnrollment.restoreStudent, { studentId: pupil.studentId });
     expect((await f.readiness()).rows).toEqual(manual.rows.map(row => ({
       ...row, canExclude: false, canRestore: false, activeExclusionId: null,
+      liveDrift: row.status === "certified" ? "current" : null,
     })));
   });
 
@@ -631,6 +997,73 @@ describe("graded result release", () => {
     expect(await f.t.run(ctx => ctx.db.query("classResultPublicationStudents")
       .withIndex("by_publication_and_student", q => q.eq("publicationId", published._id)).take(81)))
       .toHaveLength(50);
+  });
+
+  it("verifies and releases an 80-student cumulative class within the shared read budget", async () => {
+    const f = await multiSubjectClass(true);
+    const ready = await f.readiness();
+    expect(ready).toMatchObject({ ready: true, certifiedCount: 80, eligibleCount: 80, excludedCount: 0 });
+    expect(ready.rows.every(row => row.issuedRevision === 1 && row.changedAreas.length === 0)).toBe(true);
+    const published = await f.officer.mutation(api.functions.academic.resultPublication.releaseClassResults, {
+      ...f.tuple, reviewedKey: ready.reviewKey!, confirmation,
+    });
+    expect(published).toMatchObject({ eligibleCount: 80, certifiedCount: 80 });
+    const frozen = await f.readiness();
+    expect(frozen).toMatchObject({ released: { _id: published._id }, ready: false, reviewKey: null, certifiedCount: 80 });
+    expect(frozen.rows.every(row => row.liveDrift === "current")).toBe(true);
+  }, 30_000);
+
+  it("blocks release on an oversized live calculation without hiding an already frozen roster", async () => {
+    const f = await fixture(true);
+    await f.certify();
+    const ready = await f.readiness();
+    const addHeavyComments = () => f.t.run(async ctx => {
+      const ids = [];
+      for (let i = 0; i < Math.ceil(CLASS_RESULT_READ_LIMITS.bytesRead / 900_000); i++) {
+        ids.push(await ctx.db.insert("reportCardComments", {
+          schoolId: f.ids.schoolId, studentId: f.ids.studentId, sessionId: f.ids.sessionId, termId: f.ids.termId,
+          classTeacherComment: "x".repeat(900_000), createdAt: 1, updatedAt: i, updatedBy: f.ids.adminId,
+        }));
+      }
+      return ids;
+    });
+    const releaseArgs = { ...f.tuple, reviewedKey: ready.reviewKey!, confirmation };
+    const heavyIds = await addHeavyComments();
+    const blocked = await f.readiness();
+    expect(blocked).toMatchObject({ ready: false, certifiedCount: 0, rows: [{ status: "blocked", canExclude: true,
+      reasonCode: "freshness_unverified", reason: "Live changes could not be verified; review student report card" }] });
+    await expect(f.officer.mutation(api.functions.academic.resultPublication.releaseClassResults, releaseArgs))
+      .rejects.toThrow("Roster changed or is not ready");
+    await f.t.run(async ctx => { for (const id of heavyIds) await ctx.db.delete(id); });
+    const release = await f.officer.mutation(api.functions.academic.resultPublication.releaseClassResults, releaseArgs);
+    await addHeavyComments();
+    const frozen = { ready: false, reviewKey: null, certifiedCount: 1, eligibleCount: 1, excludedCount: 0,
+      released: { _id: release._id, releasedAt: release.releasedAt, releasedByName: "Officer" } };
+    expect(await f.readiness()).toMatchObject({ ...frozen, rows: [{ status: "certified", liveDrift: "unavailable", changedAreas: [] }] });
+    await f.t.run(ctx => ctx.db.patch(f.ids.termId, { isArchived: true }));
+    expect(await f.readiness()).toMatchObject({ ...frozen, rows: [{ status: "certified", liveDrift: null, changedAreas: [] }] });
+  }, 15_000);
+
+  it("does not verify live results while a session regrade is locked", async () => {
+    const f = await fixture();
+    await f.certify();
+    const ready = await f.readiness();
+    const policy = { ca1Max: 20, ca2Max: 20, ca3Max: 20, examRawMax: 70, examContributionMax: 40 };
+    const args = { ...f.tuple, studentId: f.ids.studentId };
+    const reports = api.functions.academic.reportCards;
+    const state = await f.admin.query(reports.getStudentReportCardCertificationState, args);
+    await f.t.run(ctx => ctx.db.insert("sessionScoringRegradeJobs", {
+      schoolId: f.ids.schoolId, sessionId: f.ids.sessionId, phase: "scanning", policy, before: policy,
+      expectedVersion: 0, scanned: 0, batchSize: 40, invalidCount: 0, invalidExamples: [], updated: 0,
+      startedAt: 1, updatedAt: 1, updatedBy: f.ids.adminId,
+    }));
+    expect(await f.readiness()).toMatchObject({ ready: false, rows: [{ status: "blocked", reasonCode: "freshness_unverified" }] });
+    await expect(f.admin.mutation(reports.recertifyStudentReportCard, { ...args, expectedIssuedReportCardId: state.issued!.id,
+      expectedPublicationId: null, liveReviewedKey: state.liveReviewedKey!, confirmation: "STU-1", reason: "Update after scoring review",
+    })).rejects.toThrow("Session scoring regrade");
+    await expect(f.officer.mutation(api.functions.academic.resultPublication.releaseClassResults, {
+      ...f.tuple, reviewedKey: ready.reviewKey!, confirmation,
+    })).rejects.toThrow("Roster changed or is not ready");
   });
 
   it("checks candidates beyond subject row 512 and refuses a stale or oversized unique roster", async () => {

@@ -650,7 +650,7 @@ function IssuedReportCard({ reportCard, backHref }: { reportCard: ReportCardShee
 
   return (
     <>
-      {reportCard.scoringPolicyWarning && <p className="rc-no-print mx-auto mb-3 max-w-6xl rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" role="status">The school updated scoring settings after this report was issued. This copy has not changed. The school cannot issue a replacement certified copy at this time. Contact the school if you need confirmation of updated results.</p>}
+      {reportCard.scoringPolicyWarning && <p className="rc-no-print mx-auto mb-3 max-w-6xl rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" role="status">The school updated scoring settings after this report was issued. This copy has not changed. Contact the school if you need confirmation of updated results.</p>}
       <ReportCardToolbar
         studentName={reportCard.student.name}
         backHref={backHref}

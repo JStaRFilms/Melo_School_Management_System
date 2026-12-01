@@ -112,7 +112,7 @@ export function SessionScoringEditor({ sessionId }: { sessionId: Id<"academicSes
         <p>Job: {job.phase.replaceAll("_", " ")}. {job.phase === "scanning" || job.phase === "failed_scanning" ? "Partial counts: " : ""}{job.scanned} records scanned, {job.invalidCount} invalid records, {job.updated} regraded.</p>
         {job.failureReason && <p>Failure: {job.failureReason}. Scores and reports remain locked. Resume the job.</p>}
         {job.phase === "invalid" && <p>Cancel the scan to unlock score entry, correct these scores, then scan again.</p>}
-        {job.phase === "complete" && <p>Regrade complete. Issued reports remain unchanged; review them. Replacement certification is currently unavailable.</p>}
+        {job.phase === "complete" && <p>Regrade complete. Issued reports remain unchanged; review affected report cards and re-certify them when ready.</p>}
         {job.invalidExamples.length > 0 && <ul className="mt-2 list-disc pl-5">{job.invalidExamples.map((example, i) => <li key={`${example.recordId}-${example.field}-${i}`}>Student {example.studentId}, term {example.termId}, record {example.recordId}: {example.field} {example.message}. <a className="font-semibold underline" href={`/assessments/results/entry?${new URLSearchParams({ sessionId, termId: example.termId, classId: example.classId, subjectId: example.subjectId, studentId: example.studentId })}`}>Open the student score sheet</a> after cancelling the scan. The student row will scroll into view when the sheet loads.</li>)}</ul>}
       </div>}
       {preview && matching && <p role="status" className="text-sm text-slate-700">{preview.warning} {preview.invalidCountIsPartial ? "Counts are partial." : `Final scan: ${preview.count} affected records, ${preview.invalidCount} invalid.`}</p>}
@@ -122,7 +122,7 @@ export function SessionScoringEditor({ sessionId }: { sessionId: Id<"academicSes
         {job && ["failed_scanning", "failed_regrading"].includes(job.phase) && <button type="button" disabled={busy} onClick={() => run(() => resume({ sessionId } as never))} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold">Resume job</button>}
       </div>
       {ready && <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 space-y-3">
-        <p>Confirm regrading {preview.count} scores in this session. Other sessions will not change. Issued reports remain unchanged; review them after completion. Replacement certification is currently unavailable.</p>
+        <p>Confirm regrading {preview.count} scores in this session. Other sessions will not change. Issued reports remain unchanged; review affected report cards and re-certify them after completion.</p>
         <label className="flex items-center gap-2"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} /> I reviewed the complete scan and want to start the regrade.</label>
         <button type="button" disabled={!confirmed || busy} onClick={() => run(() => apply({ sessionId, policy: draft, expectedVersion: baseline.version, expectedPolicy: baseline.policy, confirmRegrade: true } as never))} className="rounded-lg bg-slate-900 px-4 py-2 font-semibold text-white disabled:opacity-50">Start regrade</button>
       </div>}

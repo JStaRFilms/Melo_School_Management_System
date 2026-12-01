@@ -6,6 +6,7 @@ import { assertTeacherAssignment, teacherHasClassAccess } from "./teacherAccess"
 import { listActiveClassSubjectAggregations } from "./subjectAggregationHelpers";
 import { deriveNarrativeSubjectSelectionIds } from "./subjectAggregationSelectionHelpers";
 import { requireCapability } from "./rbac";
+import { resolveStudentTermIssuedReports } from "./issuedReportRevisions";
 import { recordAuditEventHelper } from "./audit";
 import { resolvePortalStudentContext } from "./portalIdentity";
 import { getReadableUserName } from "./studentNameCompat";
@@ -175,15 +176,12 @@ async function assertNarrative(
     throw new ConvexError("This class uses graded reports for this session");
   return context;
 }
-// One bounded scan per request. A partial school history must never authorize
-// changing a mode, even if the target class is absent from the first page.
-async function gradedIssuedClasses(ctx: Context, schoolId: Id<"schools">, sessionId: Id<"academicSessions">) {
-  const rows = await ctx.db.query("issuedReportCards").withIndex("by_school", q => q.eq("schoolId", schoolId)).take(1001);
-  if (rows.length > 1000) throw new ConvexError("Report history exceeds mode-change scan limit");
-  return new Set(rows.filter(row => row.sessionId === sessionId).map(row => row.classId));
-}
-async function hasIssuedInClass(ctx: Context, gradedClasses: ReadonlySet<Id<"classes">>, classId: Id<"classes">, sessionId: Id<"academicSessions">) {
-  if (gradedClasses.has(classId)) return true;
+// Any historical issuance locks the class mode, including superseded copies.
+async function hasIssuedInClass(ctx: Context, schoolId: Id<"schools">, classId: Id<"classes">, sessionId: Id<"academicSessions">) {
+  const graded = await ctx.db.query("issuedReportCards").withIndex("by_class_and_session_and_term", q =>
+    q.eq("classId", classId).eq("sessionId", sessionId)).first();
+  if (graded && graded.schoolId !== schoolId) throw new ConvexError("Conflicting report records");
+  if (graded) return true;
   return Boolean(await ctx.db.query("issuedNarrativeReports").withIndex("by_classId_and_sessionId", q =>
     q.eq("classId", classId).eq("sessionId", sessionId)).first());
 }
@@ -198,11 +196,10 @@ export const listClassModes = query({
     await requireCapability(ctx, session.schoolId, "academic.classes.manage");
     const classes = await ctx.db.query("classes").withIndex("by_school", q => q.eq("schoolId", session.schoolId)).take(501);
     if (classes.length > 500) throw new ConvexError("Class list exceeds supported size");
-    const gradedClasses = await gradedIssuedClasses(ctx, session.schoolId, sessionId);
     return Promise.all(classes.filter(c => !c.isArchived).map(async c => ({
       classId: c._id,
       mode: (await modeFor(ctx, c._id, sessionId)) ? "narrative" as const : "graded" as const,
-      locked: await hasIssuedInClass(ctx, gradedClasses, c._id, sessionId),
+      locked: await hasIssuedInClass(ctx, session.schoolId, c._id, sessionId),
     })));
   },
 });
@@ -218,15 +215,13 @@ export const setClassModes = mutation({
     if (!args.classIds.length || args.classIds.length > 50 || new Set(args.classIds).size !== args.classIds.length)
       throw new ConvexError("Select between 1 and 50 distinct classes");
     const changes = [];
-    let gradedClasses: ReadonlySet<Id<"classes">> | null = null;
     for (const id of args.classIds) {
       const classDoc = await ctx.db.get(id);
       if (!classDoc || classDoc.schoolId !== auth.schoolId || classDoc.isArchived)
         throw new ConvexError("Invalid class selection");
       const existing = await modeFor(ctx, id, args.sessionId);
       if (Boolean(existing) === (args.mode === "narrative")) continue;
-      gradedClasses ??= await gradedIssuedClasses(ctx, auth.schoolId, args.sessionId);
-      if (await hasIssuedInClass(ctx, gradedClasses, id, args.sessionId))
+      if (await hasIssuedInClass(ctx, auth.schoolId, id, args.sessionId))
         throw new ConvexError("Mode locked after a report was issued in this class and session");
       changes.push({ id, existing });
     }
@@ -571,8 +566,11 @@ async function resolvePeriodClass(ctx: QueryCtx, args: {
 }) {
   const { schoolId, studentId, sessionId, termId } = args;
   const narrativeIssue = await issuedFor(ctx, { studentId, sessionId, termId });
-  const gradedIssue = await ctx.db.query("issuedReportCards").withIndex("by_student_session_term", q =>
-    q.eq("studentId", studentId).eq("sessionId", sessionId).eq("termId", termId)).first();
+  const graded = await resolveStudentTermIssuedReports(ctx, {
+    studentId, sessionId, termId, expectedSchoolId: schoolId,
+  });
+  if (graded.status === "conflict") throw new ConvexError("Conflicting report records");
+  const gradedIssue = graded.status === "active" ? graded.active : null;
   if (narrativeIssue && gradedIssue) throw new ConvexError("Conflicting issued reports");
   for (const row of [narrativeIssue, gradedIssue]) {
     if (row && (row.schoolId !== schoolId || row.studentId !== studentId || row.sessionId !== sessionId || row.termId !== termId))

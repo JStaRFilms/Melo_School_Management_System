@@ -2908,7 +2908,7 @@
   },
   "issuedReportCards": {
     "ownership": "direct-indexed",
-    "reason": "School-owned issued snapshots with student, class and report references; by_school purge precedes those parents. Optional logo and photo IDs are file claims subject to retained-owner checks, not exclusive deletion authority.",
+    "reason": "School-owned issued snapshots with student, class and report references. The by_school purge removes the complete revision chain before those parents. File IDs are claims subject to retained-owner checks, not exclusive deletion authority.",
     "references": [
       {
         "path": "classId",
@@ -2981,6 +2981,16 @@
         "optional": true
       },
       {
+        "path": "supersededByReportCardId",
+        "target": "issuedReportCards",
+        "optional": true
+      },
+      {
+        "path": "supersedesReportCardId",
+        "target": "issuedReportCards",
+        "optional": true
+      },
+      {
         "path": "termId",
         "target": "academicTerms",
         "optional": false
@@ -2993,7 +3003,7 @@
       "schoolStampStorageId": "legacy-extractor",
       "studentPhotoStorageId": "legacy-extractor"
     },
-    "shape": "9715:716bd612:aadc28c6"
+    "shape": "10246:ffa57204:2585bc88"
   },
   "knowledgeMaterialChunks": {
     "ownership": "direct-indexed",
@@ -5574,7 +5584,7 @@
   },
   "classResultPublicationStudents": {
     "ownership": "direct-indexed",
-    "reason": "School-scoped child of a class publication linking one student to an issued report card; delete before publications and issued cards, without treating linked rows as exclusively owned",
+    "reason": "School-scoped child of a class publication linking one student to the current frozen report and optionally its original copy. Delete before publications and issued cards without treating either linked report as exclusively owned.",
     "references": [
       {
         "path": "classId",
@@ -5585,6 +5595,11 @@
         "path": "issuedReportCardId",
         "target": "issuedReportCards",
         "optional": false
+      },
+      {
+        "path": "originalIssuedReportCardId",
+        "target": "issuedReportCards",
+        "optional": true
       },
       {
         "path": "publicationId",
@@ -5614,7 +5629,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "691:71fef65c:6503a3c6"
+    "shape": "861:6a3a65e4:1a3d7512"
   },
   "classResultPublications": {
     "ownership": "direct-indexed",

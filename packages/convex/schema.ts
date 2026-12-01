@@ -2241,6 +2241,8 @@ export default defineSchema({
     classId: v.id("classes"),
     releasedAt: v.number(),
     issuedReportCardId: v.id("issuedReportCards"),
+    originalIssuedReportCardId: v.optional(v.id("issuedReportCards")),
+    amendmentCount: v.optional(v.number()),
   }).index("by_publication_and_student", ["publicationId", "studentId"])
     .index("by_school_and_student_and_session_and_term", ["schoolId", "studentId", "sessionId", "termId"])
     .index("by_school_and_student_and_released_at", ["schoolId", "studentId", "releasedAt"])
@@ -2311,6 +2313,10 @@ export default defineSchema({
     headTeacherSignatureStorageId: v.optional(v.id("_storage")),
     schoolStampStorageId: v.optional(v.id("_storage")),
     studentPhotoStorageId: v.optional(v.id("_storage")),
+    revision: v.optional(v.number()),
+    supersedesReportCardId: v.optional(v.id("issuedReportCards")),
+    supersededByReportCardId: v.optional(v.id("issuedReportCards")),
+    amendmentReason: v.optional(v.string()),
     report: reportCardResultValidator,
   })
     .index("by_student_session_term", ["studentId", "sessionId", "termId"])

@@ -4,6 +4,7 @@ import { deriveSchoolTheme } from "../theme/themeDerivation";
 
 export type ReportCardSheetData = {
   certifiedAt?: number;
+  revision?: number;
   templateId?: "classic" | "modern";
   headTeacherName?: string | null;
   headTeacherSignatureUrl?: string | null;

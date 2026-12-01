@@ -409,7 +409,7 @@ async function academicsMetric(
   startDate: number,
   endDate: number,
 ): Promise<Metric> {
-  const reports = await ctx.db
+  const issued = await ctx.db
     .query("issuedReportCards")
     .withIndex("by_school_and_issued_at", (q) =>
       q
@@ -418,11 +418,12 @@ async function academicsMetric(
         .lt("issuedAt", endDate),
     )
     .take(SOURCE_ROW_LIMIT + 1);
-  if (reports.length > SOURCE_ROW_LIMIT)
+  if (issued.length > SOURCE_ROW_LIMIT)
     return overflowMetric(
       "academics",
       "Published report cards in the selected period",
     );
+  const reports = issued.filter(report => report.supersedesReportCardId === undefined);
   const scored = reports.filter(
     (report) => report.report.summary.averageScore !== null,
   );
