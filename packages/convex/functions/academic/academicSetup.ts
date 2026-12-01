@@ -30,7 +30,10 @@ import {
 import { getReadableUserName, resolveStoredUserNameFields } from "./studentNameCompat";
 import { finishFormDraft, recordFormDraftProvisionedAuth, releaseFormDraftReservation, reserveFormDraft } from "./drafts";
 import { resolveDomainSetting } from "./groupSettings";
-import { assertSessionScoringAvailable } from "./sessionScoring";
+import {
+  assertSessionScoringAvailable,
+  seedSessionScoringPolicyFromPriorSession,
+} from "./sessionScoring";
 import { assertBranchDoc } from "../foundation/tenantScope";
 import { recordAuditEventHelper } from "./audit";
 import {
@@ -1573,6 +1576,13 @@ export const createSession = mutation({
       isArchived: false,
       createdAt: now,
       updatedAt: now,
+    });
+
+    await seedSessionScoringPolicyFromPriorSession(ctx, {
+      schoolId,
+      sessionId,
+      startDate: args.startDate,
+      userId,
     });
 
     if (args.autoGenerateTerms) {
