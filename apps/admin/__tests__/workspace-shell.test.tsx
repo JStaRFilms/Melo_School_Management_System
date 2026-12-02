@@ -59,6 +59,32 @@ beforeEach(() => {
 });
 
 describe("default-school shell", () => {
+  it.each(["forbidden", "reconciliation_required"] as const)("shows the server's %s message and recovery actions", (state) => {
+    access = { state, message: "Your school administrator needs to review this account." };
+    selectedSchoolId = "revoked";
+    mocks.signOut.mockReturnValueOnce(new Promise<void>(() => {}));
+    const view = render(<StaffWorkspace><p>Private records</p></StaffWorkspace>);
+
+    expect(screen.getByRole("alert")).toHaveTextContent(access.message);
+    expect(screen.queryByText("Private records")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign out / use another account" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Return to default branch" }));
+    expect(clearSelectedSchool).toHaveBeenCalledTimes(1);
+    expect(mocks.signOut).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign out / use another account" }));
+    expect(mocks.signOut).toHaveBeenCalledTimes(1);
+
+    mocks.signOut.mockClear();
+    mocks.signOut.mockReturnValueOnce(new Promise<void>(() => {}));
+    selectedSchoolId = null;
+    view.rerender(<StaffWorkspace><p>Private records</p></StaffWorkspace>);
+    expect(screen.getByRole("alert")).toHaveTextContent(access.message);
+    expect(screen.queryByRole("button", { name: "Return to default branch" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Sign out / use another account" }));
+    expect(mocks.signOut).toHaveBeenCalledTimes(1);
+  });
+
   it("mounts the managed-account dashboard landing with no implicit module capability", () => {
     access = { ...ready, compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true }, effectiveCapabilities: [] };
     render(<StaffWorkspace><p>Dashboard overview</p></StaffWorkspace>);

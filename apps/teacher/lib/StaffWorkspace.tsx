@@ -128,12 +128,13 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
           message={capabilityDecision.message}
           returnLabel={canReturnToDefault ? "Return to default branch" : "Sign out / use another account"}
           onReturnToDashboard={() => canReturnToDefault ? clearSelectedSchool() : void handleSignOut()}
+          onSignOut={canReturnToDefault ? () => void handleSignOut() : undefined}
         />
       </div>
     );
   }
   if (configured && (!schoolBranding || access?.state !== "ready" || schoolBranding.schoolId !== access.branch.schoolId || schoolBranding.status !== "active")) {
-    return <AuthoritativeForbiddenView moduleTitle="Teacher workspace" state="reconciliation_required" message="The active school context could not be verified. No workspace data has been opened. Retry after your school administrator reviews access." returnLabel="Retry access check" onReturnToDashboard={() => window.location.reload()} />;
+    return <AuthoritativeForbiddenView moduleTitle="Teacher workspace" state="reconciliation_required" message="The active school context could not be verified. No workspace data has been opened. Retry after your school administrator reviews access." returnLabel="Retry access check" onReturnToDashboard={() => window.location.reload()} onSignOut={() => void handleSignOut()} />;
   }
   const moduleDenial = getWorkspaceModuleDenial("teacher", pathname, schoolBranding?.features);
   return (
