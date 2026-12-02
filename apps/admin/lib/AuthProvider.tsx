@@ -124,7 +124,6 @@ function sameBranchDirectory(
       item.isHeadquarters === b[index]?.isHeadquarters &&
       item.membershipRoleTitle === b[index]?.membershipRoleTitle &&
       item.legacyRole === b[index]?.legacyRole &&
-      item.groupId === b[index]?.groupId &&
       item.groupName === b[index]?.groupName &&
       item.groupSlug === b[index]?.groupSlug,
   );
