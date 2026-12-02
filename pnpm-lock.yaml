@@ -57,6 +57,9 @@ importers:
       '@school/convex':
         specifier: workspace:*
         version: link:../../packages/convex
+      '@school/observability':
+        specifier: workspace:*
+        version: link:../../packages/observability
       '@school/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -139,6 +142,9 @@ importers:
       '@school/convex':
         specifier: workspace:*
         version: link:../../packages/convex
+      '@school/observability':
+        specifier: workspace:*
+        version: link:../../packages/observability
       '@school/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -194,6 +200,9 @@ importers:
       '@school/convex':
         specifier: workspace:*
         version: link:../../packages/convex
+      '@school/observability':
+        specifier: workspace:*
+        version: link:../../packages/observability
       '@school/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -267,6 +276,9 @@ importers:
       '@school/convex':
         specifier: workspace:*
         version: link:../../packages/convex
+      '@school/observability':
+        specifier: workspace:*
+        version: link:../../packages/observability
       '@school/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -334,6 +346,9 @@ importers:
 
   apps/sites:
     dependencies:
+      '@school/observability':
+        specifier: workspace:*
+        version: link:../../packages/observability
       '@school/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -395,6 +410,9 @@ importers:
       '@school/convex':
         specifier: workspace:*
         version: link:../../packages/convex
+      '@school/observability':
+        specifier: workspace:*
+        version: link:../../packages/observability
       '@school/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -471,6 +489,9 @@ importers:
       '@remotion/transitions':
         specifier: ^4.0.448
         version: 4.0.448(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@school/observability':
+        specifier: workspace:*
+        version: link:../../packages/observability
       '@types/three':
         specifier: ^0.184.0
         version: 0.184.0
@@ -615,6 +636,9 @@ importers:
       '@school/ai':
         specifier: workspace:*
         version: link:../ai
+      '@school/observability':
+        specifier: workspace:*
+        version: link:../observability
       '@school/shared':
         specifier: workspace:*
         version: link:../shared
@@ -667,6 +691,49 @@ importers:
       vite:
         specifier: 5.4.21
         version: 5.4.21(@types/node@20.19.39)(terser@5.46.1)
+      vitest:
+        specifier: ^1.0.0
+        version: 1.6.1(@edge-runtime/vm@5.0.0)(@types/node@20.19.39)(jsdom@24.1.3)(terser@5.46.1)
+
+  packages/observability:
+    dependencies:
+      '@posthog/nextjs-config':
+        specifier: ^1.13.0
+        version: 1.13.0(next@16.2.4(@babel/core@7.29.0)(@opentelemetry/api@1.9.1)(@playwright/test@1.59.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(posthog-js@1.456.5(@types/react@18.3.28)(react@18.3.1))(webpack@5.105.0)
+      posthog-js:
+        specifier: ^1.456.5
+        version: 1.456.5(@types/react@18.3.28)(react@18.3.1)
+      posthog-node:
+        specifier: ^6.2.3
+        version: 6.2.3(@opentelemetry/api@1.9.1)
+    devDependencies:
+      '@types/node':
+        specifier: ^20.0.0
+        version: 20.19.39
+      '@types/react':
+        specifier: ^18.3.0
+        version: 18.3.28
+      '@types/react-dom':
+        specifier: ^18.3.7
+        version: 18.3.7(@types/react@18.3.28)
+      convex:
+        specifier: 1.34.1
+        version: 1.34.1(react@18.3.1)
+      jsdom:
+        specifier: ^24.1.3
+        version: 24.1.3
+      next:
+        specifier: 16.2.4
+        version: 16.2.4(@babel/core@7.29.0)(@opentelemetry/api@1.9.1)(@playwright/test@1.59.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      react:
+        specifier: ^18.3.0
+        version: 18.3.1
+      react-dom:
+        specifier: ^18.3.1
+        version: 18.3.1(react@18.3.1)
+      typescript:
+        specifier: ^5.4.0
+        version: 5.9.3
       vitest:
         specifier: ^1.0.0
         version: 1.6.1(@edge-runtime/vm@5.0.0)(@types/node@20.19.39)(jsdom@24.1.3)(terser@5.46.1)
@@ -2207,6 +2274,74 @@ packages:
     engines: {node: '>=18'}
     hasBin: true
 
+  '@posthog/browser-common@0.15.0':
+    resolution: {integrity: sha512-uWWwFvUTTAy7RCoJrWnV9k5gvZnQDBoGouKZ79tDL/u6x67V8i5gAF2Z2IUdLQSpPt5xXkYLnF0H2w/EegbY1Q==}
+
+  '@posthog/core@1.69.9':
+    resolution: {integrity: sha512-MX4mYFHDSd7axg10IqcK3ZNrFis2U+ESdEupM+aGxhYgUhf/gNKdWzZWEbkl4oqJhx1rZBF+/rmt+exuqx/cKQ==}
+
+  '@posthog/hog-darwin-arm64@1.0.1':
+    resolution: {integrity: sha512-HUPIYXZB4+3eSJtpqEhxX53y7+NH6IhW/UQ6lLDgy/GzPXDxav1kU0i8oPbslDPQgEWYN9WZVTxYLp61X/CLag==}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@posthog/hog-darwin-x64@1.0.1':
+    resolution: {integrity: sha512-Zp3sq+IfhCcNSrlprk1HIKolLrW0JTckvY/DqvW3t2O8fVvD3iCzbvRchXVdPUJVvEhjeC9vjYpcIcREdO5m5A==}
+    cpu: [x64]
+    os: [darwin]
+
+  '@posthog/hog-linux-arm64-musl@1.0.1':
+    resolution: {integrity: sha512-5JZ+uphfXGBpAyNN/2yp5M0B+z+Hy/6VxxVRVhpiRSq5lZRUgSDxBvc1CGrjBnFTLc3HNBDfFhwNoOZIRCaA0g==}
+    cpu: [arm64]
+    os: [linux]
+    libc: [musl]
+
+  '@posthog/hog-linux-arm64@1.0.1':
+    resolution: {integrity: sha512-WR7AYSMWiZjUIcfbbiUr12FjPeTVGZbD+VSgT75F70WIvXbY/NoBvwJ4BoCjbQCB1DibyXRIpV61QJxyWi0RHA==}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  '@posthog/hog-linux-x64-musl@1.0.1':
+    resolution: {integrity: sha512-ZvCNPWeHf9abkF04pH8PNEOQwsYxbm3/F3A6ywn4xi/T8NciK4cd8mvsQyPKEalN1YYmwFS7P3xOrWt3IEf0mw==}
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
+
+  '@posthog/hog-linux-x64@1.0.1':
+    resolution: {integrity: sha512-3HPhW1x5kikHO8k5GbbHUoDr+uEJAe7g3dRYAei7lPqfJ+BKQVxSOjXhdDq6TDHoBP8hy/FbgVkL0um9Dzlk9w==}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@posthog/hog-windows-arm64@1.0.1':
+    resolution: {integrity: sha512-S2KEA8ymCsNm31HVU/hOl05+kNlkdAO+o69RyhjOAiINgBK1qsaJfssO2BX+KyI4TXd9G+hsEbSf47Q+IGo7WQ==}
+    cpu: [arm64]
+    os: [win32]
+
+  '@posthog/hog-windows-x64@1.0.1':
+    resolution: {integrity: sha512-PR33juZgSFhhrRFhLzBnrNh4Vj0z60xigLfdP9huhm5YZEBCBltyqvWRRTrcTiNv5gsmgG9t3pKPQ/RMT2Tryw==}
+    cpu: [x64]
+    os: [win32]
+
+  '@posthog/nextjs-config@1.13.0':
+    resolution: {integrity: sha512-6R8pTVG6bntINH43CTibo52MNSr0IN9AAdl/2+cQhddQolreEn3AwoIGirchdqCXaVhZxOZAtiq705baaMA7sQ==}
+    engines: {node: ^20.20.0 || >=22.22.0}
+    peerDependencies:
+      next: '>12.1.0'
+      posthog-js: '>=1.438.5'
+
+  '@posthog/plugin-utils@2.1.0':
+    resolution: {integrity: sha512-PAU6A9bZ7pykS7teovqWVJTwxJDt2NOyTfcke06tZ1YMN9f8qRrxur5ex4vqUS0b3NgN6/Bj8Bs12lPny7DP/Q==}
+
+  '@posthog/types@1.428.0':
+    resolution: {integrity: sha512-L/sVni5NqCy1bgXvHPQo5bQiTRY5OHMxKU2m4dN8GyrjoHn1+c/zpQXauS7kBhVjVgr4F6kHfBTx3WKSnQnfrQ==}
+
+  '@posthog/webpack-plugin@1.9.0':
+    resolution: {integrity: sha512-mzXNAj+Vf/vVbCaQZUmyRpaEQNrzcp50+v0oelR2bxLW3QsjYekbUGQ0jd4zfr503V116b5168Iq3mG0zGrmFg==}
+    peerDependencies:
+      webpack: ^5
+
   '@remotion/bundler@4.0.448':
     resolution: {integrity: sha512-vCjEGYIQ7bA/Ba64B1t3kG1VBxG5ciJhKuZtgd3r/DE0VM64blf+v5obZYc/zU6Rs0I9Bex8geambP/VNBIyqQ==}
     peerDependencies:
@@ -2787,6 +2922,9 @@ packages:
 
   '@types/three@0.184.0':
     resolution: {integrity: sha512-4mY2tZAu0y0B0567w7013BBXSpsP0+Z48NJvmNo4Y/Pf76yCyz6Jw4P3tUVs10WuYNXXZ+wmHyGWpCek3amJxA==}
+
+  '@types/trusted-types@2.0.7':
+    resolution: {integrity: sha512-ScaPdn1dQczgbl0QFTeTOmVHFULt394XJgOQNoyVhZ6r2vLnMLJfBPd53SB52T/3G36VI1/g2MZaX0cwDuXsfw==}
 
   '@types/webxr@0.5.24':
     resolution: {integrity: sha512-h8fgEd/DpoS9CBrjEQXR+dIDraopAEfu4wYVNY2tEPwk60stPWhvZMf4Foo5FakuQ7HFZoa8WceaWFervK2Ovg==}
@@ -3475,6 +3613,9 @@ packages:
       react:
         optional: true
 
+  core-js@3.51.0:
+    resolution: {integrity: sha512-7bDKx/5jm5MxzsXxc93g6Z2+4ZsuT/MddrfRmTDJNAkWsYWHU8EVNEsBiIEWnMAMCHMmRfUEjkuo3jeNBOIHRw==}
+
   core-util-is@1.0.3:
     resolution: {integrity: sha512-ZQBvi1DcpJ4GDqanjucZ2Hj3wEO5pZDS89BWbkcrvdxksJorwUDDZamX9ldFkp9aw2lmBDLgkObEA4DWNJ9FYQ==}
 
@@ -3639,6 +3780,9 @@ packages:
 
   dom-accessibility-api@0.6.3:
     resolution: {integrity: sha512-7ZgogeTnjuHbo+ct10G9Ffp0mif17idi0IyWNVA/wcwcm7NPOD/WEHVP3n7n3MhXqxoIYm8d6MuZohYWIZ4T3w==}
+
+  dompurify@3.5.0:
+    resolution: {integrity: sha512-LYC0ZkE8P1V42JsRYTwMdme/2ET8SpOc5AA2eOFjP/IadvRd2fwiT4TVz5vkfy0XUx12aS2UaRkTnfVPNOv9vw==}
 
   dotenv@17.3.1:
     resolution: {integrity: sha512-IO8C/dzEb6O3F9/twg6ZLXz164a2fhTnEWb95H23Dm4OuN+92NmEAlTrupP9VW6Jm3sO26tQlqyvyi4CsnY9GA==}
@@ -3940,6 +4084,9 @@ packages:
       picomatch:
         optional: true
 
+  fflate@0.4.9:
+    resolution: {integrity: sha512-zdxgIEddhfsyCaWpJ2SdXEP8ZMrKJ6+5jl4OupODcywU0IhRk6gdXuVGcPICyfx2H97hVK7xmJtRLPjkxAX8Vw==}
+
   fflate@0.8.2:
     resolution: {integrity: sha512-cPJU47OaAoCbg0pBvzsgpTPhmhqI5eJjh/JIu8tPj5q+T7iLvW/JAYUqmE7KOB4R1ZyEhzBaIQpQpardBF5z8A==}
 
@@ -4132,6 +4279,11 @@ packages:
 
   hermes-parser@0.25.1:
     resolution: {integrity: sha512-6pEjquH3rqaI6cYAXYPcz9MS4rY6R4ngRgrgfDshRptUZIc3lw0MCIJIGDj9++mfySOuPTHB4nrSW99BCvOPIA==}
+
+  hog@1.0.1:
+    resolution: {integrity: sha512-HeRzWAthDanyNa/ezXq0ZxNjcOguBjHCfwkksKNMVnAVNeXXqxYq9rfyGjfB6uPQpRUH0OgHEiInrYqJv36+Qw==}
+    engines: {node: '>=18'}
+    hasBin: true
 
   html-encoding-sniffer@4.0.0:
     resolution: {integrity: sha512-Y22oTqIU4uuPgEemfz7NDJz6OeKf12Lsu+QC+s3BVpda64lTiMYCyGwg5ki4vFxkMwQdeZDl2adZoqUgdFuTgQ==}
@@ -5088,6 +5240,40 @@ packages:
     resolution: {integrity: sha512-OW/rX8O/jXnm82Ey1k44pObPtdblfiuWnrd8X7GJ7emImCOstunGbXUpp7HdBrFQX6rJzn3sPT397Wp5aCwCHg==}
     engines: {node: ^10 || ^12 || >=14}
 
+  posthog-js@1.456.5:
+    resolution: {integrity: sha512-Hoblg+SymmNHR81Xw5J+lV2xLrpxu6ymFt1fhUuLK7DXmaAUfQrnVPqurcQkA8h0V1N2JKXIBm+8C3qo9C+VNQ==}
+    peerDependencies:
+      '@types/react': '>=16.8.0'
+      react: '>=16.8.0'
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
+      react:
+        optional: true
+
+  posthog-node@6.2.3:
+    resolution: {integrity: sha512-a8CChTsR44AzYrJtwnfxJfAEyqkp67RQYyq31jUHH2HmR74i/Y0XLTUyMv/NUdfQKTk89n+SPBvgfN0p+cB1Fg==}
+    engines: {node: ^20.20.0 || >=22.22.0}
+    peerDependencies:
+      '@opentelemetry/api': ^1.2.0
+      '@react-email/render': ^2.1.0
+      rxjs: ^7.0.0
+    peerDependenciesMeta:
+      '@opentelemetry/api':
+        optional: true
+      '@react-email/render':
+        optional: true
+      rxjs:
+        optional: true
+
+  preact@10.29.8:
+    resolution: {integrity: sha512-ej2aVZ+vZ8WO7tvlQWRM9N63A0KzF9q4mWJfDUHgYaIofWY9hu74QdnQrjoPMmZi2/nZ5gN0bJCQF49xQqx09Q==}
+    peerDependencies:
+      preact-render-to-string: '>=5'
+    peerDependenciesMeta:
+      preact-render-to-string:
+        optional: true
+
   prelude-ls@1.2.1:
     resolution: {integrity: sha512-vkcDPrRZo1QZLbn5RLGPpg/WmIQ65qoWWhcGKf/b5eplkkarX0m9z8ppCat4mlOqUsWpyNuYgO3VRyrYHSzX5g==}
     engines: {node: '>= 0.8.0'}
@@ -5129,6 +5315,9 @@ packages:
     resolution: {integrity: sha512-1ca71Zgiu6ORjHqFBDpnSMTR2ReToX4l1Au1VFLyVeBTFavzQnv5JxMFr3ukHVKpSrSA2MCk0lNJSykjUfz7Zg==}
     engines: {node: '>=10.13.0'}
     hasBin: true
+
+  query-selector-shadow-dom@1.0.1:
+    resolution: {integrity: sha512-lT5yCqEBgfoMYpf3F2xQRK7zEr1rhIIZuceDK6+xRkJQ4NMbHTwXqk4NkwDwQMNqXgG9r9fyHnzwNVs6zV5KRw==}
 
   querystringify@2.2.0:
     resolution: {integrity: sha512-FIqgj2EUvTa7R50u0rGsyTftzjYmv/a3hO345bZNrqabNqjtgiDMgmo4mkUjd+nzU5oF3dClKqFIPUKybUyqoQ==}
@@ -5312,6 +5501,11 @@ packages:
 
   semver@7.7.4:
     resolution: {integrity: sha512-vFKC2IEtQnVhpT78h1Yp8wzwrf8CM+MzKMHGJZfBtzhZNycRFnXsHk6E5TxIkkMsgNS7mdX3AGB7x2QM2di4lA==}
+    engines: {node: '>=10'}
+    hasBin: true
+
+  semver@7.8.6:
+    resolution: {integrity: sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==}
     engines: {node: '>=10'}
     hasBin: true
 
@@ -5779,6 +5973,12 @@ packages:
   watchpack@2.5.1:
     resolution: {integrity: sha512-Zn5uXdcFNIA1+1Ei5McRd+iRzfhENPCe7LeABkJtNulSxjma+l7ltNx55BWZkRlwRnpOgHqxnjyaDgJnNXnqzg==}
     engines: {node: '>=10.13.0'}
+
+  web-vitals@6.2.1:
+    resolution: {integrity: sha512-rLcLXA2sx6+9dE88NHFubwTtGxpK4yYBLj6qHPdFoCaLr0cXGb4efOqtKLlm4loGA4OEKHIQKMKzZkKyOh5ctw==}
+
+  web-vitals@6.2.3:
+    resolution: {integrity: sha512-Dmy+vdO1UPMqXiAtZSNayhl4f794Bxfd94W4HIj2HlYtczEQfEOon969memlcpcHrTuOKLa5baFjX7WbgmOq+A==}
 
   webidl-conversions@4.0.2:
     resolution: {integrity: sha512-YQ+BmxuTgd6UXZW3+ICGfyqRyHXVlD5GtQr5+qjiNW7bF0cqrzX500HVXPBOvgXb5YnzDd+h0zqyv61KUD7+Sg==}
@@ -7343,6 +7543,69 @@ snapshots:
     dependencies:
       playwright: 1.59.1
 
+  '@posthog/browser-common@0.15.0':
+    dependencies:
+      '@posthog/core': 1.69.9
+      '@posthog/types': 1.428.0
+      dompurify: 3.5.0
+      fflate: 0.4.9
+      preact: 10.29.8
+    transitivePeerDependencies:
+      - preact-render-to-string
+
+  '@posthog/core@1.69.9':
+    dependencies:
+      '@posthog/types': 1.428.0
+
+  '@posthog/hog-darwin-arm64@1.0.1':
+    optional: true
+
+  '@posthog/hog-darwin-x64@1.0.1':
+    optional: true
+
+  '@posthog/hog-linux-arm64-musl@1.0.1':
+    optional: true
+
+  '@posthog/hog-linux-arm64@1.0.1':
+    optional: true
+
+  '@posthog/hog-linux-x64-musl@1.0.1':
+    optional: true
+
+  '@posthog/hog-linux-x64@1.0.1':
+    optional: true
+
+  '@posthog/hog-windows-arm64@1.0.1':
+    optional: true
+
+  '@posthog/hog-windows-x64@1.0.1':
+    optional: true
+
+  '@posthog/nextjs-config@1.13.0(next@16.2.4(@babel/core@7.29.0)(@opentelemetry/api@1.9.1)(@playwright/test@1.59.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(posthog-js@1.456.5(@types/react@18.3.28)(react@18.3.1))(webpack@5.105.0)':
+    dependencies:
+      '@posthog/plugin-utils': 2.1.0
+      '@posthog/webpack-plugin': 1.9.0(webpack@5.105.0)
+      hog: 1.0.1
+      next: 16.2.4(@babel/core@7.29.0)(@opentelemetry/api@1.9.1)(@playwright/test@1.59.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      posthog-js: 1.456.5(@types/react@18.3.28)(react@18.3.1)
+      semver: 7.8.6
+    transitivePeerDependencies:
+      - webpack
+
+  '@posthog/plugin-utils@2.1.0':
+    dependencies:
+      cross-spawn: 7.0.6
+      hog: 1.0.1
+
+  '@posthog/types@1.428.0': {}
+
+  '@posthog/webpack-plugin@1.9.0(webpack@5.105.0)':
+    dependencies:
+      '@posthog/core': 1.69.9
+      '@posthog/plugin-utils': 2.1.0
+      hog: 1.0.1
+      webpack: 5.105.0(esbuild@0.25.0)
+
   '@remotion/bundler@4.0.448(@swc/helpers@0.5.15)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
       '@remotion/media-parser': 4.0.448
@@ -7984,6 +8247,9 @@ snapshots:
       '@types/webxr': 0.5.24
       fflate: 0.8.2
       meshoptimizer: 1.1.1
+
+  '@types/trusted-types@2.0.7':
+    optional: true
 
   '@types/webxr@0.5.24': {}
 
@@ -8671,6 +8937,8 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
+  core-js@3.51.0: {}
+
   core-util-is@1.0.3: {}
 
   cosmiconfig@8.3.6(typescript@5.9.3):
@@ -8826,6 +9094,10 @@ snapshots:
   dom-accessibility-api@0.5.16: {}
 
   dom-accessibility-api@0.6.3: {}
+
+  dompurify@3.5.0:
+    optionalDependencies:
+      '@types/trusted-types': 2.0.7
 
   dotenv@17.3.1: {}
 
@@ -9367,6 +9639,8 @@ snapshots:
     optionalDependencies:
       picomatch: 4.0.4
 
+  fflate@0.4.9: {}
+
   fflate@0.8.2: {}
 
   fflate@0.8.3: {}
@@ -9540,6 +9814,17 @@ snapshots:
   hermes-parser@0.25.1:
     dependencies:
       hermes-estree: 0.25.1
+
+  hog@1.0.1:
+    optionalDependencies:
+      '@posthog/hog-darwin-arm64': 1.0.1
+      '@posthog/hog-darwin-x64': 1.0.1
+      '@posthog/hog-linux-arm64': 1.0.1
+      '@posthog/hog-linux-arm64-musl': 1.0.1
+      '@posthog/hog-linux-x64': 1.0.1
+      '@posthog/hog-linux-x64-musl': 1.0.1
+      '@posthog/hog-windows-arm64': 1.0.1
+      '@posthog/hog-windows-x64': 1.0.1
 
   html-encoding-sniffer@4.0.0:
     dependencies:
@@ -10521,6 +10806,32 @@ snapshots:
       picocolors: 1.1.1
       source-map-js: 1.2.1
 
+  posthog-js@1.456.5(@types/react@18.3.28)(react@18.3.1):
+    dependencies:
+      '@posthog/browser-common': 0.15.0
+      '@posthog/core': 1.69.9
+      '@posthog/types': 1.428.0
+      core-js: 3.51.0
+      dompurify: 3.5.0
+      fflate: 0.4.9
+      preact: 10.29.8
+      query-selector-shadow-dom: 1.0.1
+      web-vitals: 6.2.3
+      web-vitals-soft-navs: web-vitals@6.2.1
+    optionalDependencies:
+      '@types/react': 18.3.28
+      react: 18.3.1
+    transitivePeerDependencies:
+      - preact-render-to-string
+
+  posthog-node@6.2.3(@opentelemetry/api@1.9.1):
+    dependencies:
+      '@posthog/core': 1.69.9
+    optionalDependencies:
+      '@opentelemetry/api': 1.9.1
+
+  preact@10.29.8: {}
+
   prelude-ls@1.2.1: {}
 
   prettier@3.8.1: {}
@@ -10566,6 +10877,8 @@ snapshots:
       dijkstrajs: 1.0.3
       pngjs: 5.0.0
       yargs: 15.4.1
+
+  query-selector-shadow-dom@1.0.1: {}
 
   querystringify@2.2.0: {}
 
@@ -10779,6 +11092,8 @@ snapshots:
       lru-cache: 6.0.0
 
   semver@7.7.4: {}
+
+  semver@7.8.6: {}
 
   set-blocking@2.0.0: {}
 
@@ -11372,6 +11687,10 @@ snapshots:
     dependencies:
       glob-to-regexp: 0.4.1
       graceful-fs: 4.2.11
+
+  web-vitals@6.2.1: {}
+
+  web-vitals@6.2.3: {}
 
   webidl-conversions@4.0.2: {}
 

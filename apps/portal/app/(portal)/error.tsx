@@ -1,6 +1,9 @@
 "use client";
 
-export default function PortalError({ reset }: { error: Error; reset: () => void }) {
+import { useReportErrorBoundary } from "@school/observability/react";
+
+export default function PortalError({ error, reset }: { error: Error; reset: () => void }) {
+  useReportErrorBoundary(error, { app: "portal", boundary: "portal" });
   return (
     <div role="alert" className="mx-auto max-w-3xl px-4 py-10 text-slate-700">
       <p>Results are unavailable right now. Try again.</p>

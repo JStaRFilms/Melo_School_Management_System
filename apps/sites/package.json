@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@school/observability": "workspace:*",
     "@school/shared": "workspace:*",
     "convex": "^1.34.1",
     "lucide-react": "^0.400.0",

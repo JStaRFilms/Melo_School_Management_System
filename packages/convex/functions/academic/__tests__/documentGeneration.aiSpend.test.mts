@@ -4,8 +4,9 @@ import { internalMutation } from "../../../_generated/server";
 import { v } from "convex/values";
 import { NoObjectGeneratedError } from "ai";
 import { convexTest } from "convex-test";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import schema from "../../../schema";
+import { captureObservability } from "../../__tests__/observabilityFixtures";
 import type { Id } from "../../../_generated/dataModel";
 
 const mock = vi.hoisted(() => ({ generate: vi.fn() }));
@@ -15,6 +16,10 @@ const modules = Object.fromEntries(Object.entries(import.meta.glob(["../../../**
 const model = "nvidia/nemotron-3-super-120b-a12b:free";
 const result = { object: { title: "Algebra lesson", subject: "Mathematics", level: "JSS 1", topic: "Algebra", sections: [{ sectionId: "content", label: "Content", content: "Worked examples with clear explanations and practice." }], sourceNotes: ["Source used"] }, usage: { inputTokens: 20, outputTokens: 10 }, response: { id: "openrouter-response-1" } };
 beforeEach(() => { mock.generate.mockReset(); mock.generate.mockResolvedValue(result); });
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
 async function setup(moduleMap = modules) {
   const t = convexTest(schema, moduleMap);
   const ids = await t.run(async ctx => {
@@ -365,10 +370,12 @@ it("settles measured usage even when draft save fails, then recovers without dis
   expect(manual.revisionNumber).toBe(saved.revisionNumber + 1);
   expect(await f.teacher.query(api.functions.academic.aiSpend.status, { attemptId: quoted.attemptId })).toMatchObject({ resultId: saved.artifactId });
 });
-it("settles complete SDK NoObject usage from a thrown response and never replays it", async () => {
+it("settles failed SDK NoObject usage, reports the failure and never replays it", async () => {
   const f = await setup();
   const quoted = await f.quote(); await f.confirm(quoted.attemptId, quoted.estimate);
-  mock.generate.mockRejectedValueOnce(new NoObjectGeneratedError({ message: "response did not match schema", text: "invalid",
+  const captures = captureObservability();
+  const privateResponse = "Private draft for Algebra lesson";
+  mock.generate.mockRejectedValueOnce(new NoObjectGeneratedError({ message: privateResponse, text: privateResponse,
     response: { id: "sdk-failed-1", timestamp: new Date(), modelId: model },
     usage: { inputTokens: 12, outputTokens: 7 } as never, finishReason: "error" }));
   await expect(f.teacher.action(api.functions.academic.documentGeneration.generateTeacherLessonPlanDraft, { attemptId: quoted.attemptId })).rejects.toThrow();
@@ -378,6 +385,14 @@ it("settles complete SDK NoObject usage from a thrown response and never replays
   expect(attempt?.evidence).toContain("sdk:no-object:provider:sdk-failed-1");
   await expect(f.teacher.action(api.functions.academic.documentGeneration.generateTeacherLessonPlanDraft, { attemptId: quoted.attemptId })).rejects.toThrow("never replay");
   expect(mock.generate).toHaveBeenCalledTimes(1);
+  expect(captures).toHaveLength(1);
+  expect(JSON.parse(captures[0])).toMatchObject({ event: "$exception", properties: {
+    surface: "document_generation", function_name: "generateTeacherLessonPlanDraft", provider: "openrouter",
+    operation: "teacher_lesson_plan", error_code: "generation_failed", handled: true, school_id_hash: expect.any(String),
+  } });
+  for (const value of [privateResponse, "Solve x + 2 = 5", "sdk-failed-1", f.schoolId, quoted.attemptId]) {
+    expect(captures[0]).not.toContain(value);
+  }
 });
 it("reports staging failure safely even if the uncertainty transition also fails", async () => {
   const key = "./functions/academic/aiSpend.ts";

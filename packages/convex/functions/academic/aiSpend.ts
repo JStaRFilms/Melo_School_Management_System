@@ -75,7 +75,7 @@ export const load = internalQuery({
     const identity = await ctx.auth.getUserIdentity();
     if (!row?.requestArgs || !identity || identity.tokenIdentifier !== row.actorTokenIdentifier) throw new ConvexError("AI attempt unavailable");
     await requireCapability(ctx, row.schoolId, "academic.planning.use");
-    return { requestArgs: row.requestArgs, digest: row.requestDigest!, modelId: row.modelId!, status: row.status, estimate: row.estimatedUnits };
+    return { requestArgs: row.requestArgs, digest: row.requestDigest!, modelId: row.modelId!, status: row.status, estimate: row.estimatedUnits, schoolId: row.schoolId, task: row.task };
   },
 });
 
@@ -105,7 +105,7 @@ export const staged = internalQuery({
     if (!row && !attempt.resultId) throw new ConvexError("No measured result was staged; Platform must reconcile this attempt");
     if (row && attempt.status === "settled" && (attempt.outcome !== "succeeded" || attempt.inputTokens !== row.inputTokens || attempt.outputTokens !== row.outputTokens || attempt.evidence !== row.evidence)) throw new ConvexError("Staged result conflicts with reconciled usage");
     return { payload: row?.payload ?? "", inputTokens: row?.inputTokens ?? attempt.inputTokens ?? 0, outputTokens: row?.outputTokens ?? attempt.outputTokens ?? 0, evidence: row?.evidence ?? attempt.evidence ?? "",
-      status: attempt.status, resultId: attempt.resultId ?? null };
+      status: attempt.status, resultId: attempt.resultId ?? null, schoolId: attempt.schoolId, task: attempt.task };
   },
 });
 
