@@ -8,7 +8,9 @@ import { createAuth, updateBetterAuthUserAtomically } from "../../betterAuth";
 import {
   getAuthenticatedSchoolMembership,
   assertAdminForSchool,
+  isUsableActiveMembership,
   resolveActiveMembership,
+  revokeArchivedStaffSessions,
 } from "./auth";
 import { getContextCapabilities } from "./rbac";
 import { getActiveSession } from "./sessionScope";
@@ -1222,25 +1224,43 @@ export const archiveTeacher = mutation({
           status: "archived",
           updatedAt,
         });
-      } else if (wasDefault && !remainingActive.some((m) => m.isDefaultBranch)) {
-        // S18: Prefer promoting a membership whose school is active (including schools with omitted default-active status).
-        let nextDefault = remainingActive[0];
-        for (const candidate of remainingActive) {
-          const candidateSchool = await ctx.db.get(candidate.schoolId);
-          if (candidateSchool && (candidateSchool.status ?? "active") === "active") {
-            nextDefault = candidate;
-            break;
+        await revokeArchivedStaffSessions(ctx, teacher, canonical.person);
+      } else {
+        const usableRemaining: typeof remainingActive = [];
+        let hasActiveSchoolMembership = false;
+        for (const membership of remainingActive) {
+          if (await isUsableActiveMembership(ctx, membership)) {
+            usableRemaining.push(membership);
+            if (!hasActiveSchoolMembership && await isUsableActiveMembership(ctx, membership, { requireActiveSchool: true })) {
+              hasActiveSchoolMembership = true;
+            }
           }
         }
-        await ctx.db.patch(nextDefault._id, {
-          isDefaultBranch: true,
-          updatedAt,
-        });
-        await ctx.db.patch(canonical.person._id, {
-          primarySchoolId: nextDefault.schoolId,
-          updatedAt,
-        });
+        if (wasDefault && usableRemaining.length > 0 && !usableRemaining.some((m) => m.isDefaultBranch)) {
+          // S18: Prefer promoting a usable membership whose school is active (including schools with omitted default-active status).
+          let nextDefault = usableRemaining[0];
+          for (const candidate of usableRemaining) {
+            const candidateSchool = await ctx.db.get(candidate.schoolId);
+            if (candidateSchool && (candidateSchool.status ?? "active") === "active") {
+              nextDefault = candidate;
+              break;
+            }
+          }
+          await ctx.db.patch(nextDefault._id, {
+            isDefaultBranch: true,
+            updatedAt,
+          });
+          await ctx.db.patch(canonical.person._id, {
+            primarySchoolId: nextDefault.schoolId,
+            updatedAt,
+          });
+        }
+        if (!hasActiveSchoolMembership) {
+          await revokeArchivedStaffSessions(ctx, teacher);
+        }
       }
+    } else {
+      await revokeArchivedStaffSessions(ctx, teacher);
     }
 
     return null;

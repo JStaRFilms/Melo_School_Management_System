@@ -4,6 +4,7 @@ import type { GenericCtx } from "@convex-dev/better-auth/utils";
 import type { BetterAuthOptions } from "better-auth";
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
+import type { PaginationResult } from "convex/server";
 import { ConvexError, v } from "convex/values";
 import { components, internal } from "./_generated/api";
 import type { DataModel } from "./_generated/dataModel";
@@ -144,6 +145,27 @@ export async function verifyPasswordResetEmailBinding(
     return { valid: false };
   }
   return { valid: true };
+}
+
+export async function revokeBetterAuthSessions(
+  ctx: MutationCtx,
+  authIds: ReadonlySet<string>,
+): Promise<void> {
+  for (const authId of authIds) {
+    let cursor: string | null = null;
+    while (true) {
+      const result: Pick<PaginationResult<never>, "isDone" | "continueCursor" | "splitCursor"> =
+        await ctx.runMutation(components.betterAuth.adapter.deleteMany, {
+          input: {
+            model: "session",
+            where: [{ field: "userId", value: authId }],
+          },
+          paginationOpts: { cursor, numItems: 100 },
+        });
+      if (result.isDone) break;
+      cursor = result.splitCursor ?? result.continueCursor;
+    }
+  }
 }
 
 export async function updateBetterAuthUserAtomically(

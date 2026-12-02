@@ -1,3 +1,4 @@
+import { registerBetterAuth } from "./betterAuth.fixture";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../../../_generated/api";
@@ -46,6 +47,7 @@ function extractToken(invitePath: string): string {
 async function setupTwoUnrelatedSchools() {
   const t = convexTest(schema, modules);
   t.registerComponent("rateLimiter", rateLimiterSchema, rateModules);
+  registerBetterAuth(t);
   const now = 1_700_000_000_000;
 
   const ids = await t.run(async (ctx) => {
