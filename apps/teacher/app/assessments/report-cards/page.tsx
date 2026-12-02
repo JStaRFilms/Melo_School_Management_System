@@ -101,31 +101,28 @@ function TeacherReportCardPageContent() {
     router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname);
   }, [pathname, router, searchParamsString]);
 
-  const handleSelectStudent = useCallback(
-    (nextStudentId: string) => {
-      setPrintContext(null);
-      const params = new URLSearchParams(searchParamsString);
-      params.set("studentId", nextStudentId);
-      if (resolvedClassId) {
-        params.set("classId", resolvedClassId);
-      }
-      params.delete("printClass");
-      router.push(`${pathname}?${params.toString()}`);
-      if (typeof window !== "undefined") {
-        window.scrollTo({ top: 0, behavior: "smooth" });
-      }
-    },
-    [pathname, resolvedClassId, router, searchParamsString]
-  );
+  const handleSelectStudent = (nextStudentId: string) => {
+    setPrintContext(null);
+    const params = new URLSearchParams(searchParamsString);
+    params.set("studentId", nextStudentId);
+    if (resolvedClassId) {
+      params.set("classId", resolvedClassId);
+    }
+    params.delete("printClass");
+    router.push(`${pathname}?${params.toString()}`);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
 
-  const handlePrintFullClass = useCallback(() => {
+  const handlePrintFullClass = () => {
     const params = new URLSearchParams(searchParamsString);
     if (resolvedClassId) {
       params.set("classId", resolvedClassId);
     }
     params.set("printClass", "1");
     router.push(`${pathname}?${params.toString()}`);
-  }, [pathname, resolvedClassId, router, searchParamsString]);
+  };
 
   if (!studentId || !sessionId || !termId) {
     return (

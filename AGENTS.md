@@ -28,3 +28,11 @@ For feature/UI testing, isolated QA startup, or review evidence, read [verify-me
 ## Preview integration
 
 Before merging into `preview`, deploying its backend, or claiming a Preview feature is tested, read [the Preview testing and branch workflow](docs/testing/PreviewWorkflow.md). The synthetic QA backend and copied-data Preview have different write permissions. Keep `_w/preview-env` and its private rollback archives; an app loading there is not permission to test outbound or payment paths. A later merge to `master` needs its own reviewed scope and Production deployment approval.
+
+## Error tracking
+
+- Use `@school/observability/*` for runtime error reporting; never import `posthog-js`, `posthog-node`, or `@posthog/nextjs-config` directly in apps or Convex. See [ErrorTrackingObservability.md](docs/features/ErrorTrackingObservability.md).
+- Unhandled browser errors, Next.js server/API `onRequestError` faults, and `app/global-error.tsx` crashes are wired automatically across all seven apps. Any new route-level `error.tsx` must call `useReportErrorBoundary(error, { app, boundary })` from `@school/observability/react` (checked by `packages/observability/src/e2e-collector.test.ts`).
+- New Convex HTTP, webhook, or AI/OCR actions that catch failures and return `5xx` or persist failed job states should report via `reportConvexError` from `@school/observability/convex` only (pure V8 `fetch`; never import `/client`, `/server`, `/react`, or `/next-config` into `packages/convex`).
+- Telemetry is allowlist-first for K-12 privacy: pass only reviewed static `safeMessage` values and allowlisted code labels, never raw student/guardian PII, grades, files, payment payloads, AI prompts, or raw pathnames. Keep Session Replay, autocapture, and pageviews disabled.
+- Local development and QA run without PostHog credentials; do not require PostHog variables in `scripts/infisical-dev.mjs`.
