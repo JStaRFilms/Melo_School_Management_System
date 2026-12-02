@@ -1,5 +1,7 @@
 "use client";
 
+import { useReportErrorBoundary } from "@school/observability/react";
+
 import { useEffect } from "react";
 import { AlertTriangle, RefreshCcw } from "lucide-react";
 
@@ -10,6 +12,7 @@ export default function KnowledgeLibraryError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  useReportErrorBoundary(error, { app: "admin", boundary: "academic/knowledge/library" });
   useEffect(() => {
     console.error("Knowledge library route failed", error);
   }, [error]);

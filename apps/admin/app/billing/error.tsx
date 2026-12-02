@@ -1,5 +1,8 @@
 "use client";
-export default function BillingError({ reset }: { reset: () => void }) {
+
+import { useReportErrorBoundary } from "@school/observability/react";
+export default function BillingError({ error, reset }: { error: Error; reset: () => void }) {
+  useReportErrorBoundary(error, { app: "admin", boundary: "billing" });
   return (
     <section className="space-y-3 p-4" role="alert">
       <h1>Billing access unavailable</h1>

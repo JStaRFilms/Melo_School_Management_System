@@ -1,6 +1,9 @@
 "use client";
 import Link from "next/link";
-export default function AuditError({ reset }: { reset: () => void }) {
+import { useReportErrorBoundary } from "@school/observability/react";
+
+export default function AuditError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+  useReportErrorBoundary(error, { app: "platform", boundary: "audit" });
   return (
     <main className="space-y-4 p-6">
       <h1 className="text-xl font-semibold">Audit access unavailable</h1>
