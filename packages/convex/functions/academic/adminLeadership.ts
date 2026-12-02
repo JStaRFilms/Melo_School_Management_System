@@ -9,6 +9,7 @@ import {
   getAuthenticatedSchoolMembership,
   assertAdminForSchool,
   resolveActiveMembership,
+  revokeArchivedStaffSessions,
 } from "./auth";
 import {
   assertPermissionManagementTargetForLegacyUser,
@@ -551,6 +552,7 @@ export const archiveSchoolAdmin = mutation({
       archivedBy: userId,
       updatedAt: Date.now(),
     });
+    await revokeArchivedStaffSessions(ctx, target);
 
     return null;
   },

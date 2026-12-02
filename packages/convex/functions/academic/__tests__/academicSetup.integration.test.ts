@@ -1,3 +1,4 @@
+import { registerBetterAuth } from "./betterAuth.fixture";
 import { convexTest } from "convex-test";
 import { describe, expect, it } from "vitest";
 import { api } from "../../../_generated/api";
@@ -97,6 +98,7 @@ describe("academic setup registered functions", () => {
 
   it("blocks archive for active form, class-subject, and assignment links while suppressing archived or missing subjects", async () => {
     const t = convexTest(schema, modules);
+    registerBetterAuth(t);
     const ids = await t.run(async (ctx) => {
       const now = 1;
       const schoolId = await ctx.db.insert("schools", { name: "Archive School", slug: "setup-teacher-archive", status: "active", createdAt: now, updatedAt: now });

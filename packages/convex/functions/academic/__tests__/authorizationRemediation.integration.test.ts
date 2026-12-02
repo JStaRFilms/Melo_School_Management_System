@@ -1,3 +1,4 @@
+import { registerBetterAuth } from "./betterAuth.fixture";
 import { convexTest } from "convex-test";
 import { describe, expect, it } from "vitest";
 import schema from "../../../schema";
@@ -489,6 +490,7 @@ describe("S0 operation-specific authorization remediation", () => {
     const lifecycle = await scopedFixture(["staff.account.suspend"], {
       token: "test|leadership-lifecycle",
     });
+    registerBetterAuth(lifecycle.t);
     await lifecycle.t.run((ctx) =>
       ctx.db.patch(lifecycle.teacherId, {
         role: "admin",
