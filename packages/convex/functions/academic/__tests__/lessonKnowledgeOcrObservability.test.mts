@@ -4,7 +4,7 @@ import { convexTest } from "convex-test";
 import { afterEach, expect, it, vi } from "vitest";
 import { internal } from "../../../_generated/api";
 import schema from "../../../schema";
-import { captureObservability } from "../../__tests__/observabilityFixtures";
+import { captureObservability } from "../../__tests__/observabilityFixtures.fixture";
 import { assertPaidUsageAvailable } from "../../foundation/paidUsageGate";
 
 vi.mock("../../foundation/paidUsageGate", async (importOriginal) => {

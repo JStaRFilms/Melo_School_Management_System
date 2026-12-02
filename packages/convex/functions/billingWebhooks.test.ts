@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ActionCtx } from "../_generated/server";
-import { captureObservability } from "./__tests__/observabilityFixtures";
+import { captureObservability } from "./__tests__/observabilityFixtures.fixture";
 import {
   buildPaystackEventId,
   extractPayloadMetadata,

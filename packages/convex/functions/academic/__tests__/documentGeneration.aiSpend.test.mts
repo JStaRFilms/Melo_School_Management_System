@@ -6,7 +6,7 @@ import { NoObjectGeneratedError } from "ai";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import schema from "../../../schema";
-import { captureObservability } from "../../__tests__/observabilityFixtures";
+import { captureObservability } from "../../__tests__/observabilityFixtures.fixture";
 import type { Id } from "../../../_generated/dataModel";
 
 const mock = vi.hoisted(() => ({ generate: vi.fn() }));
