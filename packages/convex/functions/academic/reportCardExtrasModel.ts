@@ -2,14 +2,16 @@ import { ConvexError, v } from "convex/values";
 import type { Id } from "../../_generated/dataModel";
 import type { QueryCtx } from "../../_generated/server";
 import { normalizeHumanName } from "@school/shared/name-format";
+import {
+  reportCardExtraFieldTypeValidator,
+  reportCardExtraPrintableValidator,
+} from "../foundation/reportCardContract";
 import { resolveEffectiveReportCardTermSettings } from "./reportCardTermSettings";
 
-export const reportCardExtraFieldTypeValidator = v.union(
-  v.literal("text"),
-  v.literal("number"),
-  v.literal("boolean"),
-  v.literal("scale")
-);
+export {
+  reportCardExtraFieldTypeValidator,
+  reportCardExtraPrintableValidator,
+};
 
 export const reportCardExtraFieldSourceValidator = v.union(
   v.literal("teacher_manual"),
@@ -94,27 +96,6 @@ export const reportCardExtraEditorBundleValidator = v.object({
   description: v.union(v.string(), v.null()),
   sections: v.array(reportCardExtraEditorSectionValidator),
 });
-
-export const reportCardExtraPrintableValidator = v.array(
-  v.object({
-    bundleId: v.id("reportCardExtraBundles"),
-    bundleName: v.string(),
-    sections: v.array(
-      v.object({
-        sectionId: v.string(),
-        sectionLabel: v.string(),
-        items: v.array(
-          v.object({
-            fieldId: v.string(),
-            label: v.string(),
-            type: reportCardExtraFieldTypeValidator,
-            printValue: v.union(v.string(), v.null()),
-          })
-        ),
-      })
-    ),
-  })
-);
 
 type StoredFieldValue = {
   fieldId: string;

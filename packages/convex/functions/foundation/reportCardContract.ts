@@ -1,5 +1,33 @@
 import { v } from "convex/values";
-import { reportCardExtraPrintableValidator } from "../academic/reportCardExtrasModel";
+
+export const reportCardExtraFieldTypeValidator = v.union(
+  v.literal("text"),
+  v.literal("number"),
+  v.literal("boolean"),
+  v.literal("scale"),
+);
+
+export const reportCardExtraPrintableValidator = v.array(
+  v.object({
+    bundleId: v.id("reportCardExtraBundles"),
+    bundleName: v.string(),
+    sections: v.array(
+      v.object({
+        sectionId: v.string(),
+        sectionLabel: v.string(),
+        items: v.array(
+          v.object({
+            fieldId: v.string(),
+            label: v.string(),
+            type: reportCardExtraFieldTypeValidator,
+            printValue: v.union(v.string(), v.null()),
+          }),
+        ),
+      }),
+    ),
+  }),
+);
+
 export const reportCardResultValidator = v.object({
   gradingPolicy: v.optional(
     v.object({
