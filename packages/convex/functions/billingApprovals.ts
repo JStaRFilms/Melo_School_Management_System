@@ -1,8 +1,9 @@
 import { ConvexError, v } from "convex/values";
+import { paginationOptsValidator } from "convex/server";
 import { mutation, query, type QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { financeAdjustment } from "../schema/v2Finance";
-import { financeActor, financeInvoice, requireUniqueBatch } from "./billingFinanceAccess";
+import { financeActor, financeInvoice, financePage, requireUniqueBatch } from "./billingFinanceAccess";
 import { financeAudit, financeKey, financeReason, invoiceVersion, postLedgerEntry, requirePositiveMinor } from "./billingLedger";
 import { nairaToMinor } from "./billingShared";
 
@@ -89,10 +90,13 @@ export const requestReliefApproval = mutation({
 });
 
 export const listReliefApprovals = query({
-  args: scope,
+  args: { ...scope, paginationOpts: paginationOptsValidator, pendingOnly: v.optional(v.boolean()) },
   handler: async (ctx, args) => {
     await financeActor(ctx, args.schoolId, "finance.waivers.approve");
-    return ctx.db.query("approvalRequests").withIndex("by_school", q => q.eq("schoolId", args.schoolId)).order("desc").take(50);
+    const approvals = args.pendingOnly
+      ? ctx.db.query("approvalRequests").withIndex("by_school_and_decision", q => q.eq("schoolId", args.schoolId).eq("decision", undefined))
+      : ctx.db.query("approvalRequests").withIndex("by_school", q => q.eq("schoolId", args.schoolId));
+    return approvals.order("desc").paginate(financePage(args.paginationOpts));
   },
 });
 

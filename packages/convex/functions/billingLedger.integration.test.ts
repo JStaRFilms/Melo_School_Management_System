@@ -1,5 +1,5 @@
 import { convexTest } from "convex-test";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
@@ -8,6 +8,7 @@ const convexRoot = new URL("../", import.meta.url).pathname;
 const modules = Object.fromEntries(Object.entries(import.meta.glob("../**/*.ts")).map(([path, load]) =>
   [`./${new URL(path, import.meta.url).pathname.slice(convexRoot.length)}`, load]));
 const finance = api.functions;
+const paginationOpts = { cursor: null, numItems: 10 };
 const identity = (subject: string) => ({ subject, tokenIdentifier: `https://auth.school.test|${subject}` });
 
 async function fixture() {
@@ -45,7 +46,7 @@ async function fixture() {
         totalAmount: 100, amountPaid: 0, balanceDue: 100, status: "issued", dueDate: dates.endDate, issuedAt: now, issuedBy: adminId, ...times,
       }));
     }
-    return { schoolId, classId, sessionId, termId, studentIds, invoiceIds, dueDate: dates.endDate };
+    return { schoolId, classId, sessionId, termId, studentIds, invoiceIds, adminId, dueDate: dates.endDate };
   });
   const maker = t.withIdentity(identity("maker"));
   const checker = t.withIdentity(identity("checker"));
@@ -176,11 +177,117 @@ test("an unmatched signed event is queued once, then reconciled against an invoi
   const record = () => f.t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal, event);
   expect((await record()).payment).toBeNull();
   expect((await record()).payment).toBeNull();
-  const [transfer] = await f.maker.query(finance.billingReconciliation.listUnmatchedTransfers, { schoolId: f.schoolId });
+  const { page: [transfer] } = await f.maker.query(finance.billingReconciliation.listUnmatchedTransfers, { schoolId: f.schoolId, paginationOpts });
   const match = { schoolId: f.schoolId, invoiceId, transferId: transfer._id, idempotencyKey: "match-once", reason: "Matched the bank receipt" };
   const paymentId = await f.maker.mutation(finance.billingReconciliation.matchUnmatchedTransfer, match);
   expect(await f.maker.mutation(finance.billingReconciliation.matchUnmatchedTransfer, match)).toBe(paymentId);
   expect((await record()).payment?._id).toBe(paymentId);
-  expect(await f.maker.query(finance.billingReconciliation.listUnmatchedTransfers, { schoolId: f.schoolId })).toEqual([]);
+  expect((await f.maker.query(finance.billingReconciliation.listUnmatchedTransfers, { schoolId: f.schoolId, paginationOpts })).page).toEqual([]);
   expect(await f.invoice(invoiceId)).toMatchObject({ balanceDue: 67.9, amountPaid: 32.1 });
+  const entry = (await f.ledger()).find(entry => entry.paymentId === paymentId);
+  if (!entry) throw new Error("Missing matched ledger entry");
+  await f.checker.mutation(finance.billingCredits.reverseLedgerEntry, {
+    schoolId: f.schoolId, entryId: entry._id,
+    idempotencyKey: "reverse-matched", reason: "Recorded against the wrong invoice",
+  });
+  expect(await record()).toMatchObject({
+    event: { verificationStatus: "ignored", verificationMessage: "This payment was reversed" }, payment: null,
+  });
+});
+
+test("a checker replaces the wrong manual amount atomically and can match verified overpayments", async () => {
+  const f = await fixture();
+  const [invoiceId] = f.invoiceIds;
+  const reference = "correct-transfer";
+  const { payment: originalReceipt } = await f.maker.mutation(finance.billing.recordManualPayment, {
+    invoiceId, reference, settlementProvider: "paystack", amountReceived: 60, paymentMethod: "bank_transfer",
+  });
+  const verified = gatewayEvent(f.schoolId, reference, 12_500, invoiceId);
+  expect((await f.t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal, verified)).payment).toBeNull();
+  const { page: [transfer] } = await f.checker.query(finance.billingReconciliation.listUnmatchedTransfers, { schoolId: f.schoolId, paginationOpts });
+  const match = { schoolId: f.schoolId, transferId: transfer._id, invoiceId };
+  const draft = await f.checker.query(finance.billingReconciliation.previewUnmatchedTransfer, match);
+  expect(draft.conflict).toMatch(/conflicts/);
+  if (!draft.replaceableEntryId) throw new Error("Missing original ledger entry");
+  const correction = { ...match, replaceEntryId: draft.replaceableEntryId, idempotencyKey: "replace", reason: "Bank statement shows the correct amount" };
+  expect(await f.checker.query(finance.billingReconciliation.previewUnmatchedTransfer, { ...match, replaceEntryId: draft.replaceableEntryId }))
+    .toMatchObject({ conflict: null, beforeMinor: 4000, afterMinor: 0, appliedMinor: 10_000, unappliedMinor: 2500 });
+  const paymentId = await f.checker.mutation(finance.billingReconciliation.matchUnmatchedTransfer, correction);
+  expect(await f.checker.mutation(finance.billingReconciliation.matchUnmatchedTransfer, correction)).toBe(paymentId);
+  const receipts = await f.t.run(ctx => ctx.db.query("billingPayments").collect());
+  expect(receipts.find(payment => payment._id === originalReceipt._id)).toMatchObject({ status: "successful", amountReceived: 60, amountApplied: 60 });
+  expect(receipts.find(payment => payment._id === paymentId)).toMatchObject({ amountReceived: 125, amountApplied: 100, unappliedAmount: 25 });
+  expect((await f.ledger()).filter(entry => entry.kind === "reversal")).toHaveLength(1);
+  expect((await f.t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal, { ...verified, eventId: "another-delivery" })).payment?._id).toBe(paymentId);
+  expect(await f.invoice(invoiceId)).toMatchObject({ amountPaid: 100, balanceDue: 0 });
+});
+
+test("a merchant-specific webhook receives signed charges without Melo metadata but will not apply test money to a live invoice", async () => {
+  const f = await fixture();
+  const [invoiceId] = f.invoiceIds;
+  const secretKey = "sk_test_synthetic_finance_fixture";
+  vi.stubEnv("BILLING_PROVIDER_SECRET_ENCRYPTION_KEY", "synthetic-encryption-key-for-convex-test");
+  try {
+    await f.t.mutation(internal.functions.billingProviders.saveSchoolPaystackGatewayConfigInternal, {
+      schoolId: f.schoolId, userId: f.adminId, mode: "test", publicKey: "pk_test_synthetic", secretKey,
+    });
+    await f.t.mutation(internal.functions.billingProviders.markSchoolPaystackGatewayConfigReadyInternal, {
+      schoolId: f.schoolId, userId: f.adminId, mode: "test", successMessage: "Fixture ready",
+    });
+    await f.maker.mutation(finance.billing.upsertBillingSettings, {
+      invoicePrefix: "LEDGER", defaultCurrency: "NGN", defaultDueDays: 14, allowOnlinePayments: true,
+      allowManualPayments: true, paymentProviderMode: "live",
+    });
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secretKey), { name: "HMAC", hash: "SHA-512" }, false, ["sign"]);
+    async function send(event: string, reference: string, valid: boolean) {
+      const body = JSON.stringify({ event, data: { reference, amount: 5000, currency: "NGN", domain: "test" } });
+      const digest = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body)));
+      const signature = Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
+      return f.t.fetch(`/webhooks/payment/${f.schoolId}/test`, { method: "POST",
+        headers: { "x-paystack-signature": valid ? signature : "wrong" }, body });
+    }
+    expect((await send("charge.success", "signed-no-metadata", false)).status).toBe(401);
+    expect((await send("charge.success", "signed-no-metadata", true)).status).toBe(200);
+    expect((await send("transfer.success", "outbound", true)).status).toBe(200);
+    const { page } = await f.maker.query(finance.billingReconciliation.listUnmatchedTransfers, { schoolId: f.schoolId, paginationOpts });
+    expect(page).toHaveLength(1);
+    expect(page[0]).toMatchObject({ providerMode: "test", externalSettlementRef: "signed-no-metadata" });
+    await expect(f.maker.mutation(finance.billingReconciliation.matchUnmatchedTransfer, {
+      schoolId: f.schoolId, transferId: page[0]._id, invoiceId, idempotencyKey: "wrong-mode", reason: "Fixture verification",
+    })).rejects.toThrow(/different Paystack mode/);
+    expect(await f.invoice(invoiceId)).toMatchObject({ amountPaid: 0, balanceDue: 100 });
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+test("fee-plan issue and optional-item edits cannot use negative charges to bypass approvals", async () => {
+  const f = await fixture();
+  const charge = { label: "Tuition", amount: 100, category: "tuition" as const };
+  const discount = { label: "Discount", amount: -20, category: "other" as const };
+  await expect(f.maker.mutation(finance.billing.createFeePlan, {
+    name: "Negative fee plan", lineItems: [charge, discount],
+  })).rejects.toThrow(/cannot be negative/);
+  const [invoiceId] = f.invoiceIds;
+  await f.t.run(ctx => ctx.db.patch("studentInvoices", invoiceId, { lineItems: [
+    { ...charge, id: "tuition", order: 0 }, { ...discount, id: "discount", order: 1, isOptional: true, isSelected: false },
+  ] }));
+  await expect(f.maker.mutation(finance.billing.toggleInvoiceOptionalLineItem, { invoiceId, lineItemId: "discount", isSelected: true }))
+    .rejects.toThrow(/Negative invoice items/);
+  expect(await f.invoice(invoiceId)).toMatchObject({ totalAmount: 100, balanceDue: 100 });
+});
+
+test("a historical bank receipt cannot be reposted as a sponsor deposit", async () => {
+  const f = await fixture();
+  const [invoiceId] = f.invoiceIds;
+  const input = { schoolId: f.schoolId, reference: "old-bank-receipt", amountMinor: 1000, reason: "School deposit" };
+  await f.t.run(async ctx => {
+    await ctx.db.insert("billingPayments", { schoolId: f.schoolId, invoiceId, reference: input.reference,
+      paymentMethod: "bank_transfer", amountReceived: 10, amountApplied: 10, unappliedAmount: 0,
+      status: "successful", applicationStatus: "applied", receivedAt: 1, recordedBy: f.adminId,
+      reconciliationStatus: "reconciled", reconciledBy: f.adminId, createdAt: 1, updatedAt: 1 });
+  });
+  expect(await f.maker.query(finance.billingCredits.previewSponsorCredit, input)).toMatchObject({ conflict: expect.stringMatching(/already been recorded/) });
+  await expect(f.maker.mutation(finance.billingCredits.recordSponsorCredit, { ...input, idempotencyKey: "duplicate" }))
+    .rejects.toThrow(/already been recorded/);
 });

@@ -3,46 +3,72 @@ import { paginationOptsValidator } from "convex/server";
 import { internalMutation, internalQuery, mutation, query, type QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { createPaymentAndAllocation } from "./billing";
-import { financeActor, financeInvoice } from "./billingFinanceAccess";
-import { findCompatibleReceipt, financeAudit, financeKey, financeReason, ledgerBySettlement, receiptStatus, reconcileInvoiceOpening } from "./billingLedger";
-import { nairaToMinor } from "./billingShared";
+import { financeActor, financeInvoice, financePage } from "./billingFinanceAccess";
+import {
+  findCompatibleReceipt, financeAudit, financeKey, financeReason, ledgerBySettlement,
+  paymentLedgerEntry, paymentReversal, postLedgerEntry, reconcileInvoiceOpening,
+} from "./billingLedger";
+import { activeBillingProviderMode, nairaToMinor } from "./billingShared";
 
 const scope = { schoolId: v.id("schools") };
-const matchArgs = { ...scope, transferId: v.id("unmatchedBillingTransfers"), invoiceId: v.id("studentInvoices") };
+const matchArgs = { ...scope, transferId: v.id("unmatchedBillingTransfers"), invoiceId: v.id("studentInvoices"),
+  replaceEntryId: v.optional(v.id("ledgerEntries")) };
 
 export const listUnmatchedTransfers = query({
-  args: scope,
+  args: { ...scope, paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {
     await financeActor(ctx, args.schoolId, "finance.payments.record_manual");
     return ctx.db.query("unmatchedBillingTransfers").withIndex("by_school_and_resolution", q =>
-      q.eq("schoolId", args.schoolId).eq("resolution", undefined)).order("desc").take(100);
+      q.eq("schoolId", args.schoolId).eq("resolution", undefined)).order("desc").paginate(financePage(args.paginationOpts));
   },
 });
 
-async function previewMatch(ctx: QueryCtx, args: { schoolId: Id<"schools">; transferId: Id<"unmatchedBillingTransfers">; invoiceId: Id<"studentInvoices"> }) {
+async function previewMatch(ctx: QueryCtx, args: {
+  schoolId: Id<"schools">; transferId: Id<"unmatchedBillingTransfers">; invoiceId: Id<"studentInvoices">;
+  replaceEntryId?: Id<"ledgerEntries">;
+}) {
   const transfer = await ctx.db.get("unmatchedBillingTransfers", args.transferId);
   if (!transfer || transfer.schoolId !== args.schoolId) throw new ConvexError("Transfer not found");
   const invoice = await financeInvoice(ctx, args.schoolId, args.invoiceId);
   const entry = await ledgerBySettlement(ctx, args.schoolId, transfer.provider, transfer.externalSettlementRef);
+  const sponsor = transfer.provider === "paystack" && !entry
+    ? await ledgerBySettlement(ctx, args.schoolId, "manual", transfer.externalSettlementRef) : null;
   const payment = entry ? entry.paymentId ? await ctx.db.get("billingPayments", entry.paymentId) : null
     : await findCompatibleReceipt(ctx, args.schoolId, transfer.provider, transfer.externalSettlementRef);
-  const conflict = transfer.resolution ? "Transfer has already been matched"
-    : invoice.currency !== transfer.currency ? "Transfer and invoice currencies do not match"
-    : payment ? payment.invoiceId !== invoice._id || transfer.amountMinor !== nairaToMinor(payment.amountReceived) ||
-      await receiptStatus(ctx, payment) === "reversed" ? "Transfer conflicts with an existing receipt" : null
-    : invoice.status === "cancelled" || invoice.status === "draft" ? "Invoice is not open"
-    : transfer.amountMinor > nairaToMinor(invoice.balanceDue) ? "Transfer exceeds the unpaid balance" : null;
-  return { transfer, invoice, conflict, existingPayment: payment ?? null };
+  const reversed = payment?.fundingSource ? await paymentReversal(ctx, payment._id) : null;
+  const compatible = payment && !reversed && payment.invoiceId === invoice._id &&
+    transfer.amountMinor === nairaToMinor(payment.amountReceived) &&
+    (payment.status === "successful" || payment.status === "reconciled");
+  const correctable = payment && !compatible && payment.reconciliationStatus === "unreconciled" &&
+    payment.paymentMethod === "bank_transfer" ? entry ?? await paymentLedgerEntry(ctx, payment._id) : null;
+  let conflict: string | null = null;
+  if (transfer.resolution) conflict = "Transfer has already been matched";
+  else if (transfer.provider === "paystack" && (!transfer.providerMode ||
+      transfer.providerMode !== await activeBillingProviderMode(ctx, args.schoolId))) {
+    conflict = "This transfer is for a different Paystack mode";
+  } else if (invoice.currency !== transfer.currency) conflict = "Transfer and invoice currencies do not match";
+  else if (invoice.status === "cancelled" || invoice.status === "draft") conflict = "Invoice is not open";
+  else if (sponsor?.kind === "sponsor_credit") conflict = "Transfer is already recorded as sponsor credit";
+  else if ((payment && !compatible && (!correctable || args.replaceEntryId !== correctable._id)) ||
+      (args.replaceEntryId !== undefined && args.replaceEntryId !== correctable?._id)) {
+    conflict = "Transfer conflicts with an existing receipt";
+  }
+  const beforeMinor = nairaToMinor(invoice.balanceDue);
+  const reopenedMinor = !reversed && correctable?.invoiceId === invoice._id ? correctable.effect?.paidMinor ?? 0 : 0;
+  const appliedMinor = conflict ? 0 : compatible ? nairaToMinor(payment.amountApplied)
+    : Math.min(transfer.amountMinor, beforeMinor + reopenedMinor);
+  return { transfer, invoice, conflict, correctable, reversed, beforeMinor,
+    afterMinor: conflict || compatible ? beforeMinor : beforeMinor + reopenedMinor - appliedMinor,
+    appliedMinor, unappliedMinor: transfer.amountMinor - appliedMinor };
 }
 
 export const previewUnmatchedTransfer = query({
   args: matchArgs,
   handler: async (ctx, args) => {
     await financeActor(ctx, args.schoolId, "finance.payments.record_manual");
-    const { transfer, invoice, conflict, existingPayment } = await previewMatch(ctx, args);
-    const beforeMinor = nairaToMinor(invoice.balanceDue);
+    const { transfer, invoice, conflict, correctable, beforeMinor, afterMinor, appliedMinor, unappliedMinor } = await previewMatch(ctx, args);
     return { transferId: transfer._id, invoiceId: invoice._id, amountMinor: transfer.amountMinor, currency: transfer.currency,
-      beforeMinor, afterMinor: conflict || existingPayment ? beforeMinor : beforeMinor - transfer.amountMinor, conflict };
+      beforeMinor, afterMinor, appliedMinor, unappliedMinor, conflict, replaceableEntryId: correctable?._id ?? null };
   },
 });
 
@@ -50,22 +76,31 @@ export const matchUnmatchedTransfer = mutation({
   args: { ...matchArgs, idempotencyKey: v.string(), reason: v.string() },
   handler: async (ctx, args) => {
     const actor = await financeActor(ctx, args.schoolId, "finance.payments.record_manual");
+    if (args.replaceEntryId) await financeActor(ctx, args.schoolId, "finance.waivers.approve");
     const reason = financeReason(args.reason);
     const idempotencyKey = `match:${args.transferId}:${financeKey(args.idempotencyKey)}`;
-    const { transfer, invoice, conflict } = await previewMatch(ctx, args);
+    const { transfer, invoice, conflict, correctable, reversed } = await previewMatch(ctx, args);
     if (transfer.resolution) {
       const payment = await ctx.db.get("billingPayments", transfer.resolution.paymentId);
       if (transfer.resolution.idempotencyKey === idempotencyKey && transfer.resolution.reason === reason &&
-          payment?.invoiceId === invoice._id) return payment._id;
+          transfer.resolution.replaceEntryId === args.replaceEntryId && payment?.invoiceId === invoice._id) return payment._id;
       throw new ConvexError("Transfer has already been matched");
     }
     if (conflict) throw new ConvexError(conflict);
+    if (correctable && !reversed) {
+      await postLedgerEntry(ctx, {
+        kind: "reversal", schoolId: args.schoolId, actor, reason, reversesEntryId: correctable._id,
+        idempotencyKey: `${idempotencyKey}:reverse`, request: JSON.stringify([correctable._id, reason]),
+      });
+    }
     const { payment } = await createPaymentAndAllocation(ctx, {
       invoice, provider: transfer.provider, reference: transfer.externalSettlementRef,
       amountMinor: transfer.amountMinor, idempotencyKey, paymentMethod: "bank_transfer",
-      receivedAt: transfer.receivedAt, actor, notes: reason, reconciled: true,
+      receivedAt: transfer.receivedAt, actor, notes: reason, reconciled: true, supersedesEntryId: args.replaceEntryId,
     });
-    await ctx.db.patch("unmatchedBillingTransfers", transfer._id, { resolution: { paymentId: payment._id, idempotencyKey, reason } });
+    await ctx.db.patch("unmatchedBillingTransfers", transfer._id, {
+      resolution: { paymentId: payment._id, idempotencyKey, reason, replaceEntryId: args.replaceEntryId },
+    });
     await ctx.db.patch("paymentGatewayEvents", transfer.gatewayEventId, {
       invoiceId: invoice._id, invoiceNumber: invoice.invoiceNumber, paymentId: payment._id,
       processedAt: Date.now(), updatedAt: Date.now(), verificationMessage: "Verified payment matched to invoice",
@@ -84,10 +119,8 @@ function openingAmounts(invoice: Doc<"studentInvoices">) {
 }
 
 async function openingPage(ctx: QueryCtx, args: { schoolId: Id<"schools">; paginationOpts: { cursor: string | null; numItems: number } }) {
-  const { cursor, numItems } = args.paginationOpts;
-  if (!Number.isSafeInteger(numItems) || numItems < 1 || numItems > 50) throw new ConvexError("Select up to 50 invoices per page");
   const page = await ctx.db.query("studentInvoices").withIndex("by_school", q => q.eq("schoolId", args.schoolId))
-    .paginate({ cursor, numItems, maximumRowsRead: 50 });
+    .paginate(financePage(args.paginationOpts));
   return { ...page, page: page.page.filter(invoice => invoice.ledgerVersion === undefined &&
     invoice.status !== "cancelled" && invoice.status !== "draft" && nairaToMinor(invoice.balanceDue) > 0) };
 }

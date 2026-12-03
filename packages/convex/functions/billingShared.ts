@@ -1,5 +1,7 @@
 import { v } from "convex/values";
 import { fundingSource } from "../schema/v2Finance";
+import type { Id } from "../_generated/dataModel";
+import type { QueryCtx } from "../_generated/server";
 import { paymentInstructionsValidator } from "./foundation/bankInstructions";
 
 export const billingLineItemCategoryValidator = v.union(
@@ -482,6 +484,11 @@ export function generateBillingInvoiceNumber(args: {
   const invoiceSuffix = String(args.invoiceId).replace(/[^a-zA-Z0-9]/g, "").slice(-8).toUpperCase();
   const timestamp = Date.now().toString(36).toUpperCase();
   return `${args.prefix}-${timestamp}-${invoiceSuffix}`;
+}
+
+export async function activeBillingProviderMode(ctx: QueryCtx, schoolId: Id<"schools">) {
+  const settings = await ctx.db.query("schoolBillingSettings").withIndex("by_school", q => q.eq("schoolId", schoolId)).unique();
+  return settings?.paymentProviderMode ?? "test";
 }
 
 export function normalizeBillingReference(value: string) {

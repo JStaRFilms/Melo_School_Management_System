@@ -37,6 +37,7 @@ export const v2Finance = {
     paymentId: v.optional(v.id("billingPayments")),
     receiptNumber: v.optional(v.string()),
     reversesEntryId: v.optional(v.id("ledgerEntries")),
+    supersedesEntryId: v.optional(v.id("ledgerEntries")),
     sponsorCreditId: v.optional(v.id("sponsorCredits")),
     approvalRequestId: v.optional(v.id("approvalRequests")),
     actorUserId: v.optional(v.id("users")),
@@ -55,13 +56,15 @@ export const v2Finance = {
     .index("by_school_and_idempotency_key", ["schoolId", "idempotencyKey"])
     .index("by_school_and_provider_and_external_settlement_ref", ["schoolId", "provider", "externalSettlementRef"])
     .index("by_reverses_entry_id", ["reversesEntryId"])
+    .index("by_supersedes_entry_id", ["supersedesEntryId"])
     .index("by_payment_id_and_kind", ["paymentId", "kind"]),
 
   sponsorCredits: defineTable({
     schoolId: v.id("schools"),
     entryId: v.id("ledgerEntries"),
     remainingMinor: v.number(),
-  }).index("by_school", ["schoolId"]).index("by_entry_id", ["entryId"]),
+  }).index("by_school", ["schoolId"]).index("by_entry_id", ["entryId"])
+    .index("by_school_and_remaining_minor", ["schoolId", "remainingMinor"]),
 
   approvalRequests: defineTable({
     schoolId: v.id("schools"),
@@ -83,20 +86,23 @@ export const v2Finance = {
     })),
   })
     .index("by_school", ["schoolId"])
-    .index("by_school_and_idempotency_key", ["schoolId", "idempotencyKey"]),
+    .index("by_school_and_idempotency_key", ["schoolId", "idempotencyKey"])
+    .index("by_school_and_decision", ["schoolId", "decision"]),
 
   unmatchedBillingTransfers: defineTable({
     schoolId: v.id("schools"), provider: settlementProvider,
+    providerMode: v.optional(v.union(v.literal("test"), v.literal("live"))),
     externalSettlementRef: v.string(), amountMinor: v.number(), currency: v.string(),
     gatewayEventId: v.id("paymentGatewayEvents"),
     receivedAt: v.number(),
     resolution: v.optional(v.object({
       paymentId: v.id("billingPayments"), idempotencyKey: v.string(), reason: v.string(),
+      replaceEntryId: v.optional(v.id("ledgerEntries")),
     })),
   })
     .index("by_school", ["schoolId"])
     .index("by_school_and_resolution", ["schoolId", "resolution"])
-    .index("by_school_and_provider_and_external_settlement_ref", ["schoolId", "provider", "externalSettlementRef"]),
+    .index("by_school_provider_mode_and_ref", ["schoolId", "provider", "providerMode", "externalSettlementRef"]),
 
   financeOperations: defineTable({
     schoolId: v.id("schools"), idempotencyKey: v.string(), request: v.string(),

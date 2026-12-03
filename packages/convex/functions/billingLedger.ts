@@ -3,7 +3,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { recordAuditEventHelper } from "./academic/audit";
 import {
-  deriveBillingInvoiceStatus, minorToNaira, nairaToMinor, normalizeBillingText,
+  activeBillingProviderMode, deriveBillingInvoiceStatus, minorToNaira, nairaToMinor, normalizeBillingText,
 } from "./billingShared";
 
 type Invoice = Doc<"studentInvoices">;
@@ -28,7 +28,8 @@ type Command = {
   | { kind: "adjustment"; invoice: Invoice; amountMinor: number; lineItems: Invoice["lineItems"] }
   | { kind: "waiver" | "discount"; invoice: Invoice; amountMinor: number; approvalRequestId: Id<"approvalRequests"> }
   | { kind: "payment"; invoice: Invoice; amountMinor: number; fundingSource: "family" | "grant" | "loan";
-      provider: NonNullable<Entry["provider"]>; externalSettlementRef: string; receipt: Receipt; allowUnapplied: boolean }
+      provider: NonNullable<Entry["provider"]>; externalSettlementRef: string; receipt: Receipt; allowUnapplied: boolean;
+      supersedesEntryId?: Id<"ledgerEntries"> }
   | { kind: "sponsor_credit"; amountMinor: number; externalSettlementRef: string }
   | { kind: "sponsor_allocation"; invoice: Invoice; amountMinor: number; sponsorCreditId: Id<"sponsorCredits"> }
   | { kind: "reversal"; reversesEntryId: Id<"ledgerEntries"> }
@@ -77,9 +78,32 @@ export function financeOperationByKey(ctx: QueryCtx, schoolId: Id<"schools">, id
     q.eq("schoolId", schoolId).eq("idempotencyKey", idempotencyKey)).unique();
 }
 
-export function ledgerBySettlement(ctx: QueryCtx, schoolId: Id<"schools">, provider: NonNullable<Entry["provider"]>, reference: string) {
-  return ctx.db.query("ledgerEntries").withIndex("by_school_and_provider_and_external_settlement_ref", q =>
+export async function ledgerBySettlement(ctx: QueryCtx, schoolId: Id<"schools">, provider: NonNullable<Entry["provider"]>, reference: string) {
+  const original = await ctx.db.query("ledgerEntries").withIndex("by_school_and_provider_and_external_settlement_ref", q =>
     q.eq("schoolId", schoolId).eq("provider", provider).eq("externalSettlementRef", reference)).unique();
+  if (!original) return null;
+  return await settlementReplacement(ctx, original._id) ?? original;
+}
+
+function settlementReplacement(ctx: QueryCtx, originalId: Id<"ledgerEntries">) {
+  return ctx.db.query("ledgerEntries").withIndex("by_supersedes_entry_id", q =>
+    q.eq("supersedesEntryId", originalId)).unique();
+}
+
+export function paymentReversal(ctx: QueryCtx, paymentId: Id<"billingPayments">) {
+  return ctx.db.query("ledgerEntries").withIndex("by_payment_id_and_kind", q =>
+    q.eq("paymentId", paymentId).eq("kind", "reversal")).unique();
+}
+
+export function paymentLedgerEntry(ctx: QueryCtx, paymentId: Id<"billingPayments">) {
+  return ctx.db.query("ledgerEntries").withIndex("by_payment_id_and_kind", q =>
+    q.eq("paymentId", paymentId).eq("kind", "payment")).unique();
+}
+
+export function unmatchedBySettlement(ctx: QueryCtx, schoolId: Id<"schools">, provider: NonNullable<Entry["provider"]>,
+  providerMode: Doc<"unmatchedBillingTransfers">["providerMode"], reference: string) {
+  return ctx.db.query("unmatchedBillingTransfers").withIndex("by_school_provider_mode_and_ref", q =>
+    q.eq("schoolId", schoolId).eq("provider", provider).eq("providerMode", providerMode).eq("externalSettlementRef", reference)).unique();
 }
 
 export async function financeAudit(ctx: MutationCtx, schoolId: Id<"schools">, actor: Actor,
@@ -109,8 +133,7 @@ export async function findCompatibleReceipt(ctx: QueryCtx, schoolId: Id<"schools
 }
 
 export async function receiptStatus(ctx: QueryCtx, payment: Doc<"billingPayments">) {
-  const reversal = payment.fundingSource ? await ctx.db.query("ledgerEntries")
-    .withIndex("by_payment_id_and_kind", q => q.eq("paymentId", payment._id).eq("kind", "reversal")).unique() : null;
+  const reversal = payment.fundingSource ? await paymentReversal(ctx, payment._id) : null;
   return reversal ? "reversed" as const : payment.status;
 }
 
@@ -202,7 +225,28 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
     provider = command.kind === "payment" ? command.provider : "manual";
     externalSettlementRef = command.externalSettlementRef;
     const existing = await ledgerBySettlement(ctx, schoolId, provider, externalSettlementRef);
-    if (existing) {
+    if (command.kind === "sponsor_credit") {
+      if (await ledgerBySettlement(ctx, schoolId, "paystack", externalSettlementRef) ||
+          await unmatchedBySettlement(ctx, schoolId, "paystack", await activeBillingProviderMode(ctx, schoolId), externalSettlementRef) ||
+          await findCompatibleReceipt(ctx, schoolId, "manual", externalSettlementRef) ||
+          await findCompatibleReceipt(ctx, schoolId, "paystack", externalSettlementRef)) {
+        throw new ConvexError("This payment reference has already been recorded");
+      }
+    }
+    const supersedesId = command.kind === "payment" ? command.supersedesEntryId : undefined;
+    if (supersedesId) {
+      const supersedes = await ctx.db.get("ledgerEntries", supersedesId);
+      const receipt = supersedes?.paymentId ? await ctx.db.get("billingPayments", supersedes.paymentId) : null;
+      if (!supersedes || supersedes.schoolId !== schoolId || supersedes.externalSettlementRef !== externalSettlementRef ||
+          supersedes.kind !== "payment" || !receipt || receipt.paymentMethod !== "bank_transfer" ||
+          receipt.reconciliationStatus !== "unreconciled" || !await paymentReversal(ctx, receipt._id) ||
+          (existing && existing._id !== supersedesId) || await settlementReplacement(ctx, supersedesId)) {
+        throw new ConvexError("The original bank transfer must be reversed before correcting it");
+      }
+      // The first entry keeps its immutable settlement key. A replacement for a different
+      // provider namespace claims that new key; otherwise lookup follows the replacement.
+      if (existing) externalSettlementRef = undefined;
+    } else if (existing) {
       if (command.kind !== "payment" || existing.kind !== "payment" || existing.invoiceId !== invoiceId ||
           existing.amountMinor !== amountMinor || existing.fundingSource !== command.fundingSource) {
         throw new ConvexError("This settlement reference is already linked to different payment details");
@@ -261,7 +305,7 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
     receiptNumber = receipt.reference;
     paymentId = await insertReceipt(ctx, invoice, receipt, {
       amountMinor, paidMinor: effect.paidMinor, fundingSource, provider: provider ?? "manual",
-      externalSettlementRef, actor, reason, now,
+      externalSettlementRef: command.kind === "payment" ? command.externalSettlementRef : undefined, actor, reason, now,
     });
   } else if (original) {
     paymentId = original.paymentId;
@@ -319,6 +363,7 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
     schoolId, studentId: invoice?.studentId, invoiceId, kind, currency: invoice?.currency ?? "NGN",
     amountMinor, fundingSource, idempotencyKey, request, provider, externalSettlementRef,
     paymentId, receiptNumber, reversesEntryId: original?._id, sponsorCreditId,
+    supersedesEntryId: command.kind === "payment" ? command.supersedesEntryId : undefined,
     approvalRequestId: "approvalRequestId" in command ? command.approvalRequestId : undefined,
     actorUserId: actor.userId, actorRole: actor.role, reason, externalReference, evidenceAssetId,
     recordedAt: now, effect: invoice ? effect : undefined,

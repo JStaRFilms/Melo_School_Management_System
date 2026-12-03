@@ -3328,11 +3328,16 @@
         "path": "studentId",
         "target": "students",
         "optional": true
+      },
+      {
+        "path": "supersedesEntryId",
+        "target": "ledgerEntries",
+        "optional": true
       }
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "2651:bfd54e:ccbdfc30"
+    "shape": "2743:18611ddb:a34f5f1b"
   },
   "membershipDirectGrants": {
     "ownership": "indirect",
@@ -5346,6 +5351,11 @@
         "optional": true
       },
       {
+        "path": "resolution.replaceEntryId",
+        "target": "ledgerEntries",
+        "optional": true
+      },
+      {
         "path": "schoolId",
         "target": "schools",
         "optional": false
@@ -5353,7 +5363,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "962:63302514:ff2ac44e"
+    "shape": "1191:66c4a592:3f19fdd0"
   },
   "usageAllowanceGrants": {
     "ownership": "direct-indexed",

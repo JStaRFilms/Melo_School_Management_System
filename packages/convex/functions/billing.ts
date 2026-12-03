@@ -16,6 +16,7 @@ import {
   listActiveStudentsInClassForSession,
 } from "./academic/studentClassMembership";
 import {
+  activeBillingProviderMode,
   billingFeePlanApplicationValidator,
   billingFeePlanBillingModeValidator,
   billingFeePlanValidator,
@@ -48,7 +49,7 @@ import {
 import { createBillingGatewayAdapter } from "./billingGateway";
 import {
   financeKey, financeOperationByKey, findCompatibleReceipt, getInvoiceReceipt, ledgerByKey, ledgerBySettlement,
-  postLedgerEntry, receiptStatus, requirePositiveMinor,
+  postLedgerEntry, receiptStatus, requirePositiveMinor, unmatchedBySettlement,
 } from "./billingLedger";
 import { settlementProvider } from "../schema/v2Finance";
 
@@ -634,6 +635,9 @@ async function createInvoiceFromFeePlanRecord(args: {
   if ((args.waiverAmount ?? 0) !== 0 || (args.discountAmount ?? 0) !== 0) {
     throw new ConvexError("Issue the invoice before requesting a waiver or discount approval");
   }
+  if (args.feePlan.lineItems.some((item: Doc<"feePlans">["lineItems"][number]) => item.amount < 0)) {
+    throw new ConvexError("Use a fee plan without negative items and request approval for discounts");
+  }
   const total = computeBillingInvoiceTotal({ lineItems: args.feePlan.lineItems });
   const dueDate =
     args.dueDate ??
@@ -1086,20 +1090,21 @@ export async function createPaymentAndAllocation(ctx: MutationCtx, args: {
   gateway?: boolean;
   reconciled?: boolean;
   fundingSource?: "family" | "grant" | "loan";
+  supersedesEntryId?: Id<"ledgerEntries">;
 }) {
   const { invoice, provider, reference, amountMinor, idempotencyKey, actor } = args;
   const schoolId = invoice.schoolId;
   requirePositiveMinor(amountMinor);
   const fundingSource = args.fundingSource ?? "family";
   const request = JSON.stringify([invoice._id, provider, reference, amountMinor, fundingSource,
-    args.gateway ? null : [args.paymentMethod, args.notes, args.payerName, args.payerEmail]]);
+    args.supersedesEntryId, args.gateway ? null : [args.paymentMethod, args.notes, args.payerName, args.payerEmail]]);
   const replay = await ledgerByKey(ctx, schoolId, idempotencyKey);
   const alias = await financeOperationByKey(ctx, schoolId, idempotencyKey);
   if ((replay && replay.request !== request) || (alias && alias.request !== request)) {
     throw new ConvexError("This request reference has already been used for different payment details");
   }
   if (alias?.legacyPaymentId) return getInvoiceReceipt(ctx, invoice, alias.legacyPaymentId);
-  if (!replay && !alias && !await ledgerBySettlement(ctx, schoolId, provider, reference)) {
+  if (!args.supersedesEntryId && !replay && !alias && !await ledgerBySettlement(ctx, schoolId, provider, reference)) {
     const legacy = await findCompatibleReceipt(ctx, schoolId, provider, reference);
     if (legacy) {
       if (legacy.invoiceId !== invoice._id || nairaToMinor(legacy.amountReceived) !== amountMinor ||
@@ -1121,7 +1126,8 @@ export async function createPaymentAndAllocation(ctx: MutationCtx, args: {
       reconciliationStatus: args.gateway && invoice.status === "cancelled" ? "flagged"
         : args.gateway || args.reconciled ? "reconciled" : "unreconciled",
     },
-    allowUnapplied: args.gateway ?? false,
+    allowUnapplied: args.gateway === true || args.reconciled === true,
+    supersedesEntryId: args.supersedesEntryId,
   });
   const entry = await ctx.db.get("ledgerEntries", id);
   if (!entry?.paymentId) throw new ConvexError("Payment receipt not found");
@@ -1762,6 +1768,9 @@ export const createFeePlan = mutation({
       throw new ConvexError("At least one fee-plan line item is required");
     }
 
+    if (args.lineItems.some(item => item.amount < 0)) {
+      throw new ConvexError("Fee items cannot be negative. Request approval for discounts separately.");
+    }
     const normalizedLineItems = normalizeBillingLineItems(args.lineItems, name);
     const policy = buildBillingInstallmentPolicy(args.installmentPolicy);
     if (policy.enabled && policy.installmentCount > 1 && policy.intervalDays <= 0) {
@@ -2361,6 +2370,9 @@ export const recordManualPayment = mutation({
     const attempt = args.paymentMethod === "bank_transfer"
       ? await loadBillingPaymentAttemptByReference(ctx, viewer.schoolId, reference) : null;
     if (attempt && attempt.invoiceId !== invoice._id) throw new ConvexError("This payment reference belongs to another invoice");
+    if (attempt?.provider === "paystack" && (attempt.providerMode ?? "test") !== await activeBillingProviderMode(ctx, viewer.schoolId)) {
+      throw new ConvexError("This payment reference is for a different Paystack mode");
+    }
     const matchingPaystack = !attempt && args.paymentMethod === "bank_transfer"
       ? await ledgerBySettlement(ctx, viewer.schoolId, "paystack", reference) : null;
     const knownProvider = attempt?.provider ?? matchingPaystack?.provider;
@@ -2371,10 +2383,8 @@ export const recordManualPayment = mutation({
     if (provider !== "manual" && (args.paymentMethod !== "bank_transfer" || (args.fundingSource && args.fundingSource !== "family"))) {
       throw new ConvexError("A provider settlement must be recorded as a family bank transfer");
     }
-    const pending = await ctx.db.query("unmatchedBillingTransfers")
-      .withIndex("by_school_and_provider_and_external_settlement_ref", q =>
-        q.eq("schoolId", viewer.schoolId).eq("provider", provider === "manual" ? "paystack" : provider)
-          .eq("externalSettlementRef", reference)).unique();
+    const pending = await unmatchedBySettlement(ctx, viewer.schoolId, provider === "manual" ? "paystack" : provider,
+      await activeBillingProviderMode(ctx, viewer.schoolId), reference);
     if (pending && !pending.resolution) throw new ConvexError("Match this verified transfer before recording a payment");
     const paymentResult = await createPaymentAndAllocation(ctx, {
       invoice, provider, reference, amountMinor: nairaToMinor(args.amountReceived),
@@ -2443,18 +2453,12 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
     if (existingEvent && existingEvent.verificationStatus === "verified" && existingEvent.paymentId) {
       const existingInvoice = existingEvent.invoiceId ? await ctx.db.get(existingEvent.invoiceId) : null;
       const existingPayment = existingEvent.paymentId ? await ctx.db.get(existingEvent.paymentId) : null;
-      return {
-        event: gatewayEventDocToReturn(existingEvent),
-        invoice: existingInvoice ? invoiceDocToReturn(existingInvoice) : null,
-        payment: existingPayment ? paymentDocToReturn(existingPayment) : null,
-      };
+      return gatewayVerificationResult(ctx, existingEvent, existingInvoice, existingPayment);
     }
 
     const schoolId = args.schoolId;
     const paymentReference = normalizeBillingReference(args.gatewayReference ?? args.reference);
-    const queued = await ctx.db.query("unmatchedBillingTransfers")
-      .withIndex("by_school_and_provider_and_external_settlement_ref", q =>
-        q.eq("schoolId", schoolId).eq("provider", args.provider).eq("externalSettlementRef", paymentReference)).unique();
+    const queued = await unmatchedBySettlement(ctx, schoolId, args.provider, args.providerMode ?? undefined, paymentReference);
     if (args.signatureValid && existingEvent?.signatureValid && queued?.gatewayEventId === existingEvent._id) {
       return { event: gatewayEventDocToReturn(existingEvent), invoice: null, payment: null };
     }
@@ -2482,12 +2486,7 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
     let paymentId: Id<"billingPayments"> | null = null;
     let processingMessage = args.verificationMessage ?? null;
 
-    const successfulEventTypes = new Set([
-      "charge.success",
-      "transfer.success",
-      "transaction.success",
-      "payment.success",
-    ]);
+    const successfulEventTypes = new Set(["charge.success", "transaction.success", "payment.success"]);
 
     if (!args.signatureValid) {
       verificationStatus = "rejected";
@@ -2498,7 +2497,19 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
     } else if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) {
       verificationStatus = "ignored";
       processingMessage = "The event did not include a valid received amount";
-    } else if (queued || !invoiceCandidate || invoiceCandidate.status === "draft" || currency !== invoiceCandidate.currency) {
+    } else if (queued?.resolution && queued.amountMinor === amountMinor && queued.currency === currency) {
+      const matchedPayment = await ctx.db.get("billingPayments", queued.resolution.paymentId);
+      if (matchedPayment && (!invoiceCandidate || matchedPayment.invoiceId === invoiceCandidate._id)) {
+        payment = matchedPayment;
+        invoice = await ctx.db.get("studentInvoices", matchedPayment.invoiceId);
+        paymentId = matchedPayment._id;
+        processingMessage = "Verified payment matched to invoice";
+      } else {
+        verificationStatus = "ignored";
+        processingMessage = "Verified payment is already matched to a different invoice";
+      }
+    } else if (queued || !invoiceCandidate || invoiceCandidate.status === "draft" || currency !== invoiceCandidate.currency ||
+        (args.provider === "paystack" && (args.providerMode ?? "test") !== await activeBillingProviderMode(ctx, schoolId))) {
       queueTransfer = !queued;
       processingMessage = "Verified payment requires manual invoice matching";
     } else {
@@ -2510,10 +2521,16 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
         : processingMessage ?? "Webhook payment applied successfully";
       const existing = await ledgerBySettlement(ctx, schoolId, args.provider, paymentReference);
       const legacy = existing ? undefined : await findCompatibleReceipt(ctx, schoolId, args.provider, paymentReference);
-      if ((existing && (existing.kind !== "payment" || existing.invoiceId !== invoiceCandidate._id ||
+      const otherSettlement = args.provider === "paystack" && !existing
+        ? await ledgerBySettlement(ctx, schoolId, "manual", paymentReference) : null;
+      const receiptId = existing?.paymentId ?? legacy?._id;
+      const priorReceipt = receiptId ? await ctx.db.get("billingPayments", receiptId) : null;
+      if (otherSettlement?.kind === "sponsor_credit" ||
+          (existing && (existing.kind !== "payment" || existing.invoiceId !== invoiceCandidate._id ||
             existing.amountMinor !== amountMinor || existing.fundingSource !== "family")) ||
           (legacy && (legacy.invoiceId !== invoiceCandidate._id || nairaToMinor(legacy.amountReceived) !== amountMinor ||
-            (legacy.status !== "successful" && legacy.status !== "reconciled")))) {
+            (legacy.status !== "successful" && legacy.status !== "reconciled"))) ||
+          (priorReceipt?.reconciliationStatus === "unreconciled" && await receiptStatus(ctx, priorReceipt) === "reversed")) {
         queueTransfer = true;
         processingMessage = "Verified payment conflicts with an existing receipt";
       } else {
@@ -2555,8 +2572,8 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
     if (existingEvent) await ctx.db.patch("paymentGatewayEvents", existingEvent._id, { ...eventRecord, createdAt: existingEvent.createdAt });
     if (queueTransfer) {
       await ctx.db.insert("unmatchedBillingTransfers", {
-        schoolId, provider: args.provider, externalSettlementRef: paymentReference, amountMinor,
-        currency, gatewayEventId: eventId, receivedAt: now,
+        schoolId, provider: args.provider, providerMode: args.providerMode ?? undefined,
+        externalSettlementRef: paymentReference, amountMinor, currency, gatewayEventId: eventId, receivedAt: now,
       });
     }
 
@@ -2570,7 +2587,7 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
     );
     const existingAttempt = await loadBillingPaymentAttemptByReference(ctx, schoolId, normalizedReference);
 
-    if (payment && invoice) {
+    if (payment && invoice && (existingAttempt || invoiceCandidate)) {
       await upsertBillingPaymentAttemptRecord({
         ctx,
         schoolId,
@@ -2627,13 +2644,20 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
       });
     }
 
-    return {
-      event: gatewayEventDocToReturn(event),
-      invoice: invoice ? invoiceDocToReturn(invoice) : null,
-      payment: payment ? paymentDocToReturn(payment) : null,
-    };
+    return gatewayVerificationResult(ctx, event, invoice, payment);
   },
 });
+
+async function gatewayVerificationResult(ctx: QueryCtx, event: Doc<"paymentGatewayEvents">,
+  invoice: Doc<"studentInvoices"> | null, payment: Doc<"billingPayments"> | null) {
+  const reversed = payment && await receiptStatus(ctx, payment) === "reversed";
+  const result = gatewayEventDocToReturn(event);
+  return {
+    event: reversed ? { ...result, verificationStatus: "ignored" as const, verificationMessage: "This payment was reversed" } : result,
+    invoice: invoice ? invoiceDocToReturn(invoice) : null,
+    payment: payment && !reversed ? paymentDocToReturn(payment) : null,
+  };
+}
 
 export const verifyOnlinePaymentByReference = action({
   args: {
@@ -3100,6 +3124,7 @@ export const toggleInvoiceOptionalLineItem = mutation({
     let found = false;
     const updatedLineItems = invoice.lineItems.map((item) => {
       if (item.id === args.lineItemId && item.isOptional) {
+        if (item.amount < 0) throw new ConvexError("Negative invoice items cannot be changed. Request approval for discounts separately.");
         found = true;
         return { ...item, isSelected: args.isSelected };
       }

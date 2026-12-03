@@ -6,6 +6,13 @@ import { financeOperationByKey } from "./billingLedger";
 
 export const financeBatchSize = 50;
 
+export function financePage({ cursor, numItems }: { cursor: string | null; numItems: number }) {
+  if (!Number.isSafeInteger(numItems) || numItems < 1 || numItems > financeBatchSize) {
+    throw new ConvexError(`Select up to ${financeBatchSize} records per page`);
+  }
+  return { cursor, numItems };
+}
+
 export async function financeActor(ctx: QueryCtx, schoolId: Id<"schools">, capability: string) {
   const actor = await requireCapability(ctx, schoolId, capability);
   if (!actor.userId || actor.isPlatformAdmin) throw new ConvexError("School finance access required");

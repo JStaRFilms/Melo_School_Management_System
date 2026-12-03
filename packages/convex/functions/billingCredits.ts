@@ -1,10 +1,11 @@
 import { ConvexError, v } from "convex/values";
+import { paginationOptsValidator } from "convex/server";
 import { mutation, query, type QueryCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
 import { financeAdjustment } from "../schema/v2Finance";
-import { financeActor, financeInvoice, requireUniqueBatch, runFinanceBatch } from "./billingFinanceAccess";
-import { financeKey, financeReason, ledgerBySettlement, postLedgerEntry, requirePositiveMinor } from "./billingLedger";
-import { nairaToMinor } from "./billingShared";
+import { financeActor, financeInvoice, financePage, requireUniqueBatch, runFinanceBatch } from "./billingFinanceAccess";
+import { findCompatibleReceipt, financeKey, financeReason, ledgerBySettlement, postLedgerEntry, requirePositiveMinor, unmatchedBySettlement } from "./billingLedger";
+import { activeBillingProviderMode, nairaToMinor } from "./billingShared";
 
 const scope = { schoolId: v.id("schools") };
 const creditArgs = { ...scope, amountMinor: v.number(), reference: v.string(), reason: v.string(), evidenceAssetId: v.optional(v.id("schoolAssets")) };
@@ -17,7 +18,12 @@ export const previewSponsorCredit = query({
     await financeActor(ctx, args.schoolId, "finance.payments.record_manual");
     requirePositiveMinor(args.amountMinor);
     financeReason(args.reason);
-    const existing = await ledgerBySettlement(ctx, args.schoolId, "manual", financeKey(args.reference));
+    const reference = financeKey(args.reference);
+    const existing = await ledgerBySettlement(ctx, args.schoolId, "manual", reference) ||
+      await ledgerBySettlement(ctx, args.schoolId, "paystack", reference) ||
+      await unmatchedBySettlement(ctx, args.schoolId, "paystack", await activeBillingProviderMode(ctx, args.schoolId), reference) ||
+      await findCompatibleReceipt(ctx, args.schoolId, "manual", reference) ||
+      await findCompatibleReceipt(ctx, args.schoolId, "paystack", reference);
     return { amountMinor: args.amountMinor, currency: "NGN" as const, conflict: existing ? "This reference has already been recorded" : null };
   },
 });
@@ -41,11 +47,14 @@ export const recordSponsorCredit = mutation({
 });
 
 export const listSponsorCredits = query({
-  args: scope,
+  args: { ...scope, paginationOpts: paginationOptsValidator, availableOnly: v.optional(v.boolean()) },
   handler: async (ctx, args) => {
     await financeActor(ctx, args.schoolId, "finance.reports.view");
-    const credits = await ctx.db.query("sponsorCredits").withIndex("by_school", q => q.eq("schoolId", args.schoolId)).order("desc").take(50);
-    return Promise.all(credits.map(async credit => ({ ...credit, receipt: await ctx.db.get("ledgerEntries", credit.entryId) })));
+    const credits = args.availableOnly
+      ? ctx.db.query("sponsorCredits").withIndex("by_school_and_remaining_minor", q => q.eq("schoolId", args.schoolId).gt("remainingMinor", 0))
+      : ctx.db.query("sponsorCredits").withIndex("by_school", q => q.eq("schoolId", args.schoolId));
+    const page = await credits.order("desc").paginate(financePage(args.paginationOpts));
+    return { ...page, page: await Promise.all(page.page.map(async credit => ({ ...credit, receipt: await ctx.db.get("ledgerEntries", credit.entryId) }))) };
   },
 });
 

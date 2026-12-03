@@ -47,7 +47,7 @@ export function extractPayloadMetadata(payload: unknown) {
     invoiceId: normalizeWebhookText(metadata.invoiceId),
     invoiceNumber: normalizeWebhookText(metadata.invoiceNumber),
     gatewayReference: normalizeWebhookText(data.reference ?? data.gateway_reference ?? data.transaction_reference ?? transaction.reference ?? root.reference),
-    providerMode: normalizeWebhookText(metadata.paymentProviderMode ?? data.domain ?? transaction.domain ?? root.paymentProviderMode),
+    providerMode: normalizeWebhookText(data.domain ?? transaction.domain ?? metadata.paymentProviderMode ?? root.paymentProviderMode),
     amountReceived: amount === undefined ? typeof root.amount === "number" ? root.amount : undefined : Number.isSafeInteger(amount) ? minorToNaira(amount) : undefined,
     amountMinor: amount !== undefined && Number.isSafeInteger(amount) ? amount : undefined,
     currency: normalizeWebhookText(data.currency ?? transaction.currency)?.toUpperCase(),
@@ -148,6 +148,9 @@ export const handlePaymentWebhook = httpAction(async (ctx, request) => {
   }
 
   const metadata = extractPayloadMetadata(payload);
+  const eventType = normalizeWebhookText(objectValue(payload).event) ?? "payment.webhook";
+  // Paystack sends disbursements (including outbound transfer.success) to this same URL.
+  if (eventType.startsWith("transfer.")) return jsonResponse({ ok: true });
   const reference = metadata.gatewayReference ?? buildPaystackEventId(payload);
 
   const referenceContext = await ctx.runQuery(
@@ -155,14 +158,19 @@ export const handlePaymentWebhook = httpAction(async (ctx, request) => {
     { reference }
   );
 
-  // A school hint chooses which secret to test; it never authorizes or assigns an invoice.
-  const unmatchedMode = metadata.providerMode === "live" || metadata.providerMode === "test" ? metadata.providerMode : null;
-  const unmatchedSchoolId = !referenceContext && !reference.startsWith("adm_") && metadata.schoolId &&
-    unmatchedMode && metadata.gatewayReference && metadata.amountMinor && metadata.amountMinor > 0 && metadata.currency &&
-    ["charge.success", "transfer.success"].includes(String(objectValue(payload).event))
-    ? await ctx.runQuery(internal.functions.billing.resolveUnmatchedWebhookSchoolInternal, { schoolId: metadata.schoolId }) : null;
-  const schoolId = referenceContext?.schoolId ?? unmatchedSchoolId;
-  const mode = referenceContext?.providerMode ?? unmatchedMode;
+  // A merchant configures its school/mode URL in Paystack. The path chooses the
+  // credential to verify; no invoice or school metadata is trusted for settlement.
+  const merchant = /^\/webhooks\/payment\/([^/]+)\/(test|live)$/.exec(new URL(request.url).pathname);
+  const merchantMode = merchant?.[2] === "live" ? "live" : merchant?.[2] === "test" ? "test" : null;
+  const merchantSchoolId = merchant?.[1] && merchantMode
+    ? await ctx.runQuery(internal.functions.billing.resolveUnmatchedWebhookSchoolInternal, { schoolId: merchant[1] }) : null;
+  const canQueue = merchantSchoolId && eventType === "charge.success" && !reference.startsWith("adm_") &&
+    metadata.gatewayReference && metadata.amountMinor && metadata.amountMinor > 0 && metadata.currency;
+  const schoolId = referenceContext?.schoolId ?? (canQueue ? merchantSchoolId : null);
+  const mode = referenceContext?.providerMode ?? merchantMode;
+  if (merchant && (merchantSchoolId !== schoolId || merchantMode !== mode)) {
+    return jsonResponse({ ok: false, message: "Payment does not match the merchant webhook URL." }, 400);
+  }
   if (!schoolId || !mode) {
     return jsonResponse(
       {
@@ -180,7 +188,7 @@ export const handlePaymentWebhook = httpAction(async (ctx, request) => {
     );
   }
 
-  if (referenceContext && !matchesPaymentDispatchProviderModeV1(referenceContext, provider, metadata.providerMode)) {
+  if (!matchesPaymentDispatchProviderModeV1(referenceContext ?? { provider, providerMode: mode }, provider, metadata.providerMode)) {
     return jsonResponse(
       { ok: false, message: "Webhook payment reference does not match the resolved provider or merchant mode." },
       400
@@ -212,7 +220,6 @@ export const handlePaymentWebhook = httpAction(async (ctx, request) => {
   }
 
   const eventId = buildPaystackEventId(payload);
-  const eventType = normalizeWebhookText(objectValue(payload).event) ?? "payment.webhook";
   const admissionsFinancialOutcome = paystackAdmissionsFinancialOutcome(payload, eventType);
 
   const receivedAt = Date.now();
