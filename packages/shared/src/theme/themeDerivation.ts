@@ -15,6 +15,7 @@ export interface SchoolThemeInputs {
 
 export interface SchoolThemeDerivation {
   "--school-primary": string;
+  "--school-primary-foreground": string;
   "--school-primary-hover": string;
   "--school-primary-hover-contrast": string;
   "--school-primary-pressed": string;
@@ -185,6 +186,10 @@ export function deriveSchoolTheme(
 
   return {
     "--school-primary": primary,
+    "--school-primary-foreground": deriveReadableForeground(
+      primary,
+      isDark ? DARK_MODE_CANVAS : CONTRAST_LIGHT_TEXT,
+    ),
     "--school-primary-hover": primaryHover,
     "--school-primary-hover-contrast": getContrastSafeText(primaryHover),
     "--school-primary-pressed": primaryPressed,

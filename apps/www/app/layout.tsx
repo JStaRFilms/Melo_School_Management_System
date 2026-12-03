@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import "@school/ui/tokens.css";
 import "./globals.css";
 import { SiteFooter, SiteHeader } from "@/site-ui";
 import { siteBrand } from "@/site";

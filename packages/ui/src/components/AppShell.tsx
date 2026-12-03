@@ -70,7 +70,7 @@ export function AppShell({
           {bottomItems.map((item) => {
             const mobileClass = [
               "flex flex-1 flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors",
-              item.active ? "text-ui-accent font-semibold" : "text-ui-fg-muted",
+              item.active ? "text-ui-accent-fg font-semibold" : "text-ui-fg-muted",
             ].join(" ");
 
             if (renderLink) {

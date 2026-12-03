@@ -25,6 +25,7 @@ module.exports = {
           "fg-muted": "var(--melo-fg-muted)",
           border: "var(--melo-border)",
           accent: "var(--school-primary, var(--melo-brand-primary))",
+          "accent-fg": "var(--school-primary-foreground, var(--melo-brand-primary))",
           "accent-contrast": "var(--school-primary-contrast, var(--melo-brand-contrast))",
           highlight: "var(--school-accent, var(--melo-brand-accent))",
         },

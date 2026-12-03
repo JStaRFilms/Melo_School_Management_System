@@ -88,9 +88,12 @@ describe("two-base school theme derivation", () => {
       cream: "#faf6eb",
     });
 
-    const darkTokens = deriveSchoolTheme("#146d59", "#1d4ed8", "dark");
+    const darkTokens = deriveSchoolTheme("#173731", "#1d4ed8", "dark");
     expect(darkTokens["--school-primary-surface-contrast"]).toBe(CONTRAST_LIGHT_TEXT);
     expect(darkTokens["--school-accent-surface-contrast"]).toBe(CONTRAST_LIGHT_TEXT);
+    expect(
+      calculateContrastRatio(darkTokens["--school-primary-foreground"], "#162420"),
+    ).toBeGreaterThanOrEqual(4.5);
     expect(
       calculateContrastRatio(darkTokens["--school-accent-foreground"], "#162420"),
     ).toBeGreaterThanOrEqual(4.5);

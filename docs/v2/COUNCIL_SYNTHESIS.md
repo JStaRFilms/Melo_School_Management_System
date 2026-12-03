@@ -9,6 +9,7 @@ Before committing the `v2/foundation` baseline (`v2-foundation-v0`), the locked 
 | **Claude Opus 5.5** | `antigravity_2` / `claude-opus-5-5` (high) | **6/10** | Completed — full codebase audit |
 | **Gemini 4 Neon** | `antigravity_2` / `gemini-4-neon` (high) | **6.5/10** | Completed — full codebase audit |
 | **GPT-6.2 Sol** | `codex` / `gpt-6.2-sol` (high) | **6/10** | Completed post-quota-reset against `v2-foundation-v0` (`7d5624f8`) |
+| **Gemini 4 Neon (Live-Code Pass)** | `antigravity` / `gemini-4-neon` (high) | **6.5/10** | Completed post-quota-reset against live `v2` (`58f2857a`) |
 
 *Synthesizer:* Gemini 4 Neon (orchestrator).
 
@@ -40,3 +41,16 @@ Inspecting `v2-foundation-v0` (`7d5624f8`), GPT-6.2 Sol identified five addition
 | **9** | **Gate lease must purge/suppress cache, not just show a banner:** Expired IndexedDB still holds photos/clearance; branch switch, sign-out, or revoked access on reconnect were underspecified. | Scope gate IndexedDB cache by `(schoolId, branchId, sessionId, deviceId)`; **suppress** clearance badges on lease expiry until refreshed; **purge** IndexedDB on sign-out, branch switch, or revocation; keep break-glass reveal strictly **online-only** and recheck current membership/capability on offline event replay. |
 | **10** | **Token CSS import & exact favicon root cause (`WorkspaceNavbar.tsx:177`):** Consuming app layouts don't yet import `@school/ui/tokens.css`, `SchoolThemeProvider.tsx:40` still derives light legacy tokens, and Admin declares multiple static `<link rel="icon">` tags while `WorkspaceNavbar` only rewrites the first match. | Require importing `@school/ui/tokens.css` in the first consuming app layout (scoping resolved theme mode to migrated screens); give favicon metadata one tenant-aware owner, replace/remove ALL competing static icon links, and test switching back to a school without a logo. |
 | **11** | **Preview divergence (28 Preview-only commits) & Phase 1 `www` focus:** Blind branch promotion `v2 -> preview` risks mixing unrelated ancestry; over-scoping `apps/www` steals QA time from core billing parity. | Require exact reviewed commit-set promotion (`docs/testing/PreviewWorkflow.md`) + staged indexes before dependent readers + synthetic Paystack TEST verification; focus Phase 1 `apps/www` on one sharp branded payment-story page + demo CTA first so QA prioritizes end-to-end bursar ↔ parent balance/receipt parity. |
+
+---
+
+## Gemini 4 Neon Live-Code Hardening Additions (Baked Into `v2`)
+
+Auditing the live `v2` tree (`58f2857a`), Gemini 4 Neon (`antigravity`) caught four Day-1 runtime/wiring defects and three Phase-1 task boundary gaps that are now fixed directly in code and Takomi task specs:
+
+| # | Gemini 4 Neon Live-Code Finding | Resolution Baked Into `v2` |
+| --- | --- | --- |
+| **12** | **Strict pnpm missing `@school/ui` dependency & non-Tailwind `apps/apply`:** Adding `@school/ui` to `next.config.js` `transpilePackages` without declaring `"@school/ui": "workspace:*"` in app `package.json` fails under strict pnpm resolution; `apps/apply` also has no Tailwind CSS installed yet. | Added `"@school/ui": "workspace:*"` to `apps/{admin,platform,portal,sites,teacher,www}/package.json` (plus lockfile sync) and removed premature `@school/ui` transpilation from `apps/apply/next.config.js`. |
+| **13** | **Missing `@school/ui/tokens.css` imports in consuming layouts:** Neither `apps/admin/app/layout.tsx` nor `apps/www/app/layout.tsx` imported `@school/ui/tokens.css`, leaving `--melo-*` CSS variables unset on initial V2 screens. | Imported `@school/ui/tokens.css` before `./globals.css` in both `apps/admin/app/layout.tsx` and `apps/www/app/layout.tsx`. |
+| **14** | **Dark-mode primary text contrast failure & light-locked `SchoolThemeProvider`:** Using raw `--school-primary` as foreground text (`text-ui-accent`) on dark surfaces (`#162420`) fails WCAG contrast for dark school brands (e.g. `#173731`, `#0f172a`), and `SchoolThemeProvider` didn't accept `mode`. | Added WCAG-checked `--school-primary-foreground` to `deriveSchoolTheme` (`packages/shared/src/theme/themeDerivation.ts`), exposed `mode?: ThemeMode` on `SchoolThemeProvider`, mapped `ui.accent-fg` in `packages/ui/tailwind-preset.js`, and switched `AppShell` active nav text to `text-ui-accent-fg`. |
+| **15** | **Task-level Day-1 edge cases:** `apps/admin/app/icon.png` conflicts with static `metadata.icons`; `apps/admin/app/sign-in/page.tsx:36` pushes unvalidated `callbackUrl` (open-redirect risk); `billingShared.ts` major-unit Naira floats need one canonical boundary into V2 kobo integers. | Pinned `apps/admin/app/icon.png` removal in Task `01`, strict same-origin relative `callbackUrl` validation in Task `02`, and a single canonical `nairaToMinor` / `minorToNaira` conversion helper in `billingShared.ts` in Task `03`. |
