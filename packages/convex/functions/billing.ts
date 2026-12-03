@@ -49,7 +49,7 @@ import {
 import { createBillingGatewayAdapter } from "./billingGateway";
 import {
   financeKey, financeOperationByKey, findCompatibleReceipt, getInvoiceReceipt, ledgerByKey, ledgerBySettlement,
-  paystackTransfersForReference, postLedgerEntry, receiptStatus, requirePositiveMinor, unmatchedBySettlement,
+  hasPaystackReceiptInOtherMode, paystackTransfersForReference, postLedgerEntry, receiptStatus, requirePositiveMinor, unmatchedBySettlement,
 } from "./billingLedger";
 import { settlementProvider } from "../schema/v2Finance";
 
@@ -2550,7 +2550,8 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
           (existing && (existing.kind !== "payment" || existing.invoiceId !== invoiceCandidate._id ||
             existing.amountMinor !== amountMinor || existing.fundingSource !== "family" || existing.providerMode !== providerMode)) ||
           (legacy && (legacy.invoiceId !== invoiceCandidate._id || nairaToMinor(legacy.amountReceived) !== amountMinor ||
-            (legacy.status !== "successful" && legacy.status !== "reconciled"))) ||
+            (legacy.status !== "successful" && legacy.status !== "reconciled") ||
+            (args.provider === "paystack" && providerMode && await hasPaystackReceiptInOtherMode(ctx, legacy, paymentReference, providerMode)))) ||
           (priorReceipt?.reconciliationStatus === "unreconciled" && await receiptStatus(ctx, priorReceipt) === "reversed")) {
         queueTransfer = true;
         processingMessage = "Verified payment conflicts with an existing receipt";
@@ -2575,7 +2576,7 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
       providerMode: args.providerMode ?? undefined,
       eventId: args.eventId,
       eventType: args.eventType,
-      reference: normalizeBillingReference(args.reference),
+      reference: paymentReference,
       invoiceNumber: args.invoiceNumber ? normalizeBillingText(args.invoiceNumber) : undefined,
       invoiceId: invoice?._id ?? undefined,
       paymentId: paymentId ?? undefined,

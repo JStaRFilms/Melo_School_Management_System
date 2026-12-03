@@ -153,7 +153,7 @@ export const handlePaymentWebhook = httpAction(async (ctx, request) => {
   if (eventType.startsWith("transfer.")) return jsonResponse({ ok: true });
   const reference = metadata.gatewayReference ?? buildPaystackEventId(payload);
 
-  const referenceContext = await ctx.runQuery(
+  let referenceContext = await ctx.runQuery(
     internal.functions.foundation.paymentDispatch.resolvePaymentDispatchContextInternal,
     { reference }
   );
@@ -166,6 +166,11 @@ export const handlePaymentWebhook = httpAction(async (ctx, request) => {
     ? await ctx.runQuery(internal.functions.billing.resolveUnmatchedWebhookSchoolInternal, { schoolId: merchant[1] }) : null;
   const canQueue = merchantSchoolId && eventType === "charge.success" && !reference.startsWith("adm_") &&
     metadata.gatewayReference && metadata.amountMinor && metadata.amountMinor > 0 && metadata.currency;
+  if (canQueue && referenceContext?.domain === "billing" && referenceContext.schoolId === merchantSchoolId &&
+      referenceContext.provider === provider && referenceContext.providerMode !== merchantMode) {
+    // The merchant URL selects the signing key, not an opposite-mode checkout.
+    referenceContext = null;
+  }
   const schoolId = referenceContext?.schoolId ?? (canQueue ? merchantSchoolId : null);
   const mode = referenceContext?.providerMode ?? merchantMode;
   if (merchant && (merchantSchoolId !== schoolId || merchantMode !== mode)) {

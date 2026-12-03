@@ -139,6 +139,17 @@ export async function findCompatibleReceipt(ctx: QueryCtx, schoolId: Id<"schools
   return matches[0];
 }
 
+export async function hasPaystackReceiptInOtherMode(ctx: QueryCtx, payment: Doc<"billingPayments">, reference: string,
+  mode: NonNullable<Entry["providerMode"]>) {
+  // Reusing a compatible manual or V1 receipt creates no Paystack ledger entry.
+  // The verified event linked to that immutable receipt retains its merchant mode.
+  return (await ctx.db.query("paymentGatewayEvents").withIndex("by_reference", q => q.eq("reference", reference))
+    .filter(q => q.and(q.eq(q.field("schoolId"), payment.schoolId), q.eq(q.field("provider"), "paystack"),
+      q.eq(q.field("providerMode"), mode === "test" ? "live" : "test"), q.eq(q.field("paymentId"), payment._id),
+      q.eq(q.field("signatureValid"), true), q.eq(q.field("verificationStatus"), "verified")))
+    .first()) !== null;
+}
+
 export async function receiptStatus(ctx: QueryCtx, payment: Doc<"billingPayments">) {
   const reversal = payment.fundingSource ? await paymentReversal(ctx, payment._id) : null;
   return reversal ? "reversed" as const : payment.status;

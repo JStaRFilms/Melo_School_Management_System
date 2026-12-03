@@ -56,16 +56,26 @@ async function fixture() {
   return { t, ...ids, maker, checker, parent, invoice, ledger };
 }
 
-const testPaystackKey = "sk_test_synthetic_finance_fixture";
+type FinanceFixture = Awaited<ReturnType<typeof fixture>>;
+const paystackKey = (mode: "test" | "live") => `sk_${mode}_synthetic_finance_fixture`;
 
-async function configureTestPaystack(f: Awaited<ReturnType<typeof fixture>>) {
+async function configurePaystack(f: FinanceFixture, mode: "test" | "live" = "test") {
   vi.stubEnv("BILLING_PROVIDER_SECRET_ENCRYPTION_KEY", "synthetic-encryption-key-for-convex-test");
   await f.t.mutation(internal.functions.billingProviders.saveSchoolPaystackGatewayConfigInternal, {
-    schoolId: f.schoolId, userId: f.adminId, mode: "test", publicKey: "pk_test_synthetic", secretKey: testPaystackKey,
+    schoolId: f.schoolId, userId: f.adminId, mode, publicKey: `pk_${mode}_synthetic`, secretKey: paystackKey(mode),
   });
   await f.t.mutation(internal.functions.billingProviders.markSchoolPaystackGatewayConfigReadyInternal, {
-    schoolId: f.schoolId, userId: f.adminId, mode: "test", successMessage: "Fixture ready",
+    schoolId: f.schoolId, userId: f.adminId, mode, successMessage: "Fixture ready",
   });
+}
+
+async function sendPaystackWebhook(f: FinanceFixture, mode: "test" | "live", reference: string, signingMode = mode, event = "charge.success") {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(paystackKey(signingMode)), { name: "HMAC", hash: "SHA-512" }, false, ["sign"]);
+  const body = JSON.stringify({ event, data: { reference, amount: 5000, currency: "NGN", domain: mode } });
+  const digest = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body)));
+  const signature = Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
+  return f.t.fetch(`/webhooks/payment/${f.schoolId}/${mode}`, { method: "POST",
+    headers: { "x-paystack-signature": signature }, body });
 }
 
 function checkoutAttempt(f: Awaited<ReturnType<typeof fixture>>, reference: string, invoiceId: Id<"studentInvoices">) {
@@ -250,22 +260,14 @@ test("a merchant-specific webhook receives signed charges without Melo metadata 
   const f = await fixture();
   const [invoiceId] = f.invoiceIds;
   try {
-    await configureTestPaystack(f);
+    await configurePaystack(f);
     await f.maker.mutation(finance.billing.upsertBillingSettings, {
       invoicePrefix: "LEDGER", defaultCurrency: "NGN", defaultDueDays: 14, allowOnlinePayments: true,
       allowManualPayments: true, paymentProviderMode: "live",
     });
-    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(testPaystackKey), { name: "HMAC", hash: "SHA-512" }, false, ["sign"]);
-    async function send(event: string, reference: string, valid: boolean) {
-      const body = JSON.stringify({ event, data: { reference, amount: 5000, currency: "NGN", domain: "test" } });
-      const digest = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body)));
-      const signature = Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
-      return f.t.fetch(`/webhooks/payment/${f.schoolId}/test`, { method: "POST",
-        headers: { "x-paystack-signature": valid ? signature : "wrong" }, body });
-    }
-    expect((await send("charge.success", "signed-no-metadata", false)).status).toBe(401);
-    expect((await send("charge.success", "signed-no-metadata", true)).status).toBe(200);
-    expect((await send("transfer.success", "outbound", true)).status).toBe(200);
+    expect((await sendPaystackWebhook(f, "test", "signed-no-metadata", "live")).status).toBe(401);
+    expect((await sendPaystackWebhook(f, "test", "signed-no-metadata")).status).toBe(200);
+    expect((await sendPaystackWebhook(f, "test", "outbound", "test", "transfer.success")).status).toBe(200);
     const { page } = await f.maker.query(finance.billingReconciliation.listUnmatchedTransfers, { schoolId: f.schoolId, paginationOpts });
     expect(page).toHaveLength(1);
     expect(page[0]).toMatchObject({ providerMode: "test", externalSettlementRef: "signed-no-metadata" });
@@ -313,6 +315,63 @@ test("test and live deliveries with the same provider event ID are never mistake
   expect(await f.invoice(invoiceId)).toMatchObject({ amountPaid: 50, balanceDue: 50 });
 });
 
+test("a verified alias of a manual receipt cannot be claimed in another mode", async () => {
+  const f = await fixture();
+  const [invoiceId] = f.invoiceIds;
+  const reference = "manual-receipt-mode";
+  const { payment } = await f.maker.mutation(finance.billing.recordManualPayment, {
+    invoiceId, reference, amountReceived: 50, paymentMethod: "bank_transfer",
+  });
+  const event = gatewayEvent(f.schoolId, reference, 5000);
+  const record = (input: Omit<typeof event, "providerMode"> & { providerMode: "test" | "live" }) =>
+    f.t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal, input);
+  const list = () => f.maker.query(finance.billingReconciliation.listUnmatchedTransfers, { schoolId: f.schoolId, paginationOpts });
+  await record(event);
+  const { page: [testTransfer] } = await list();
+  const match = { invoiceId, schoolId: f.schoolId, idempotencyKey: "match-manual-receipt", reason: "Synthetic settlement" };
+  expect(await f.maker.mutation(finance.billingReconciliation.matchUnmatchedTransfer, { ...match, transferId: testTransfer._id })).toBe(payment._id);
+  await f.maker.mutation(finance.billing.upsertBillingSettings, {
+    invoicePrefix: "LEDGER", defaultCurrency: "NGN", defaultDueDays: 14, allowOnlinePayments: true,
+    allowManualPayments: true, paymentProviderMode: "live",
+  });
+  expect((await record({ ...event, providerMode: "live", invoiceId })).payment).toBeNull();
+  const { page: [liveTransfer] } = await list();
+  expect(liveTransfer).toMatchObject({ providerMode: "live" });
+  const liveMatch = { invoiceId, schoolId: f.schoolId, transferId: liveTransfer._id };
+  const preview = await f.maker.query(finance.billingReconciliation.previewUnmatchedTransfer, liveMatch);
+  expect(preview.conflict).toMatch(/recorded in a different Paystack mode/);
+  await expect(f.maker.mutation(finance.billingReconciliation.matchUnmatchedTransfer, { ...match, ...liveMatch }))
+    .rejects.toThrow(/recorded in a different Paystack mode/);
+  expect(await f.invoice(invoiceId)).toMatchObject({ amountPaid: 50 });
+});
+
+test("the live merchant webhook queues a signed charge that shares a test checkout reference", async () => {
+  const f = await fixture();
+  const [invoiceId] = f.invoiceIds;
+  const reference = "opposite-mode-checkout";
+  const attempt = await checkoutAttempt(f, reference, invoiceId);
+  try {
+    await configurePaystack(f, "live");
+    await f.maker.mutation(finance.billing.upsertBillingSettings, {
+      invoicePrefix: "LEDGER", defaultCurrency: "NGN", defaultDueDays: 14, allowOnlinePayments: true,
+      allowManualPayments: true, paymentProviderMode: "live",
+    });
+    expect((await sendPaystackWebhook(f, "live", reference, "test")).status).toBe(401);
+    expect((await sendPaystackWebhook(f, "live", reference)).status).toBe(200);
+    const { page } = await f.maker.query(finance.billingReconciliation.listUnmatchedTransfers, { schoolId: f.schoolId, paginationOpts });
+    expect(page).toHaveLength(1);
+    expect(page[0]).toMatchObject({ providerMode: "live", externalSettlementRef: reference });
+    const event = await f.t.run(ctx => ctx.db.get("paymentGatewayEvents", page[0].gatewayEventId));
+    expect(event?.invoiceId).toBeUndefined();
+    expect(await f.t.run(ctx => ctx.db.get("billingPaymentAttempts", attempt._id))).toMatchObject({
+      status: "awaiting_payer_return", paymentId: null, gatewayEventId: null,
+    });
+    expect(await f.invoice(invoiceId)).toMatchObject({ amountPaid: 0 });
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 test("portal checkout replay cannot disclose an invoice the payment was reassigned to", async () => {
   const f = await fixture();
   const [checkoutInvoiceId, matchedInvoiceId] = f.invoiceIds;
@@ -328,7 +387,7 @@ test("portal checkout replay cannot disclose an invoice the payment was reassign
     schoolId: f.schoolId, transferId: transfer._id, invoiceId: matchedInvoiceId, idempotencyKey: "match-other", reason: "Verified bank record",
   });
   try {
-    await configureTestPaystack(f);
+    await configurePaystack(f);
     vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => new Response(JSON.stringify({ status: true,
       data: { id: "1234", reference, status: "success", amount: 5000, currency: "NGN" } }))));
     const result = await f.parent.action(finance.billing.verifyPortalOnlinePaymentByReference, { reference });

@@ -5,7 +5,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { createPaymentAndAllocation, loadBillingPaymentAttemptByReference } from "./billing";
 import { financeActor, financeInvoice, financePage } from "./billingFinanceAccess";
 import {
-  findCompatibleReceipt, financeAudit, financeKey, financeReason, ledgerBySettlement,
+  findCompatibleReceipt, financeAudit, financeKey, financeReason, hasPaystackReceiptInOtherMode, ledgerBySettlement,
   paymentLedgerEntry, paymentReversal, postLedgerEntry, reconcileInvoiceOpening,
 } from "./billingLedger";
 import { activeBillingProviderMode, nairaToMinor } from "./billingShared";
@@ -48,7 +48,11 @@ async function previewMatch(ctx: QueryCtx, args: {
     conflict = "This transfer is for a different Paystack mode";
   } else if (invoice.currency !== transfer.currency) conflict = "Transfer and invoice currencies do not match";
   else if (invoice.status === "cancelled" || invoice.status === "draft") conflict = "Invoice is not open";
-  else if (entry?.providerMode && transfer.providerMode !== entry.providerMode) conflict = "This reference was recorded in a different Paystack mode";
+  else if ((entry?.providerMode && transfer.providerMode !== entry.providerMode) ||
+      (!entry && payment && transfer.provider === "paystack" && transfer.providerMode &&
+        await hasPaystackReceiptInOtherMode(ctx, payment, transfer.externalSettlementRef, transfer.providerMode))) {
+    conflict = "This reference was recorded in a different Paystack mode";
+  }
   else if (sponsor?.kind === "sponsor_credit") conflict = "Transfer is already recorded as sponsor credit";
   else if ((payment && !compatible && (!correctable || args.replaceEntryId !== correctable._id)) ||
       (args.replaceEntryId !== undefined && args.replaceEntryId !== correctable?._id)) {
