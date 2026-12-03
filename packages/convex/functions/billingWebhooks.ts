@@ -2,6 +2,7 @@ import { httpAction } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { matchesPaymentDispatchProviderModeV1 } from "./foundation/paymentDispatch";
 import { recordVerifiedPaymentRef } from "./admissions/refs";
+import { minorToNaira } from "./billingShared";
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -47,7 +48,7 @@ export function extractPayloadMetadata(payload: unknown) {
     invoiceNumber: normalizeWebhookText(metadata.invoiceNumber),
     gatewayReference: normalizeWebhookText(data.reference ?? data.gateway_reference ?? data.transaction_reference ?? transaction.reference ?? root.reference),
     providerMode: normalizeWebhookText(metadata.paymentProviderMode ?? data.domain ?? transaction.domain ?? root.paymentProviderMode),
-    amountReceived: amount === undefined ? typeof root.amount === "number" ? root.amount : undefined : amount / 100,
+    amountReceived: amount === undefined ? typeof root.amount === "number" ? root.amount : undefined : Number.isSafeInteger(amount) ? minorToNaira(amount) : undefined,
     amountMinor: amount !== undefined && Number.isSafeInteger(amount) ? amount : undefined,
     currency: normalizeWebhookText(data.currency ?? transaction.currency)?.toUpperCase(),
     payerEmail: normalizeWebhookText(customer.email ?? authorization.customer_email ?? metadata.email),
@@ -154,7 +155,15 @@ export const handlePaymentWebhook = httpAction(async (ctx, request) => {
     { reference }
   );
 
-  if (!referenceContext) {
+  // A school hint chooses which secret to test; it never authorizes or assigns an invoice.
+  const unmatchedMode = metadata.providerMode === "live" || metadata.providerMode === "test" ? metadata.providerMode : null;
+  const unmatchedSchoolId = !referenceContext && !reference.startsWith("adm_") && metadata.schoolId &&
+    unmatchedMode && metadata.gatewayReference && metadata.amountMinor && metadata.amountMinor > 0 && metadata.currency &&
+    ["charge.success", "transfer.success"].includes(String(objectValue(payload).event))
+    ? await ctx.runQuery(internal.functions.billing.resolveUnmatchedWebhookSchoolInternal, { schoolId: metadata.schoolId }) : null;
+  const schoolId = referenceContext?.schoolId ?? unmatchedSchoolId;
+  const mode = referenceContext?.providerMode ?? unmatchedMode;
+  if (!schoolId || !mode) {
     return jsonResponse(
       {
         ok: false,
@@ -164,14 +173,14 @@ export const handlePaymentWebhook = httpAction(async (ctx, request) => {
     );
   }
 
-  if (metadata.schoolId && String(metadata.schoolId) !== String(referenceContext.schoolId)) {
+  if (metadata.schoolId && metadata.schoolId !== schoolId) {
     return jsonResponse(
       { ok: false, message: "Webhook invoice reference does not belong to the resolved school." },
       400
     );
   }
 
-  if (!matchesPaymentDispatchProviderModeV1(referenceContext, provider, metadata.providerMode)) {
+  if (referenceContext && !matchesPaymentDispatchProviderModeV1(referenceContext, provider, metadata.providerMode)) {
     return jsonResponse(
       { ok: false, message: "Webhook payment reference does not match the resolved provider or merchant mode." },
       400
@@ -181,8 +190,8 @@ export const handlePaymentWebhook = httpAction(async (ctx, request) => {
   const gatewayContext = await ctx.runQuery(
     internal.functions.billingProviders.resolveSchoolPaystackGatewaySecretContextInternal,
     {
-      schoolId: referenceContext.schoolId,
-      mode: referenceContext.providerMode,
+      schoolId,
+      mode,
       purpose: "webhook_verification",
     }
   );
@@ -207,20 +216,21 @@ export const handlePaymentWebhook = httpAction(async (ctx, request) => {
   const admissionsFinancialOutcome = paystackAdmissionsFinancialOutcome(payload, eventType);
 
   const receivedAt = Date.now();
-  if (referenceContext.domain === "billing") {
+  if (!referenceContext || referenceContext.domain === "billing") {
     await ctx.runMutation(
       internal.functions.billing.recordVerifiedGatewayEventInternal,
       {
-        schoolId: referenceContext.schoolId,
+        schoolId,
         provider: "paystack",
-        providerMode: referenceContext.providerMode,
+        providerMode: mode,
         eventId,
         eventType,
         reference,
-        invoiceId: referenceContext.invoiceId,
-        invoiceNumber: referenceContext.invoiceNumber,
+        invoiceId: referenceContext?.invoiceId,
+        invoiceNumber: referenceContext?.invoiceNumber,
         gatewayReference: metadata.gatewayReference ?? reference,
-        amountReceived: metadata.amountReceived,
+        amountMinor: metadata.amountMinor,
+        currency: metadata.currency,
         payerName: metadata.payerName,
         payerEmail: metadata.payerEmail,
         rawBody,

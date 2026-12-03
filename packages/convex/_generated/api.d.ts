@@ -150,8 +150,15 @@ import type * as functions_admissions_uploadHttp from "../functions/admissions/u
 import type * as functions_admissions_validation from "../functions/admissions/validation.js";
 import type * as functions_auth from "../functions/auth.js";
 import type * as functions_billing from "../functions/billing.js";
+import type * as functions_billingApprovals from "../functions/billingApprovals.js";
+import type * as functions_billingClassBills from "../functions/billingClassBills.js";
+import type * as functions_billingCollections from "../functions/billingCollections.js";
+import type * as functions_billingCredits from "../functions/billingCredits.js";
+import type * as functions_billingFinanceAccess from "../functions/billingFinanceAccess.js";
 import type * as functions_billingGateway from "../functions/billingGateway.js";
+import type * as functions_billingLedger from "../functions/billingLedger.js";
 import type * as functions_billingProviders from "../functions/billingProviders.js";
+import type * as functions_billingReconciliation from "../functions/billingReconciliation.js";
 import type * as functions_billingShared from "../functions/billingShared.js";
 import type * as functions_billingWebhooks from "../functions/billingWebhooks.js";
 import type * as functions_foundation_applicationLinks from "../functions/foundation/applicationLinks.js";
@@ -191,6 +198,7 @@ import type * as functions_sites_shared from "../functions/sites/shared.js";
 import type * as functions_portal from "../functions/portal.js";
 import type * as http from "../http.js";
 import type * as schemaCoverage from "../schemaCoverage.js";
+import type * as schema_v2Finance from "../schema/v2Finance.js";
 
 import type {
   ApiFromModules,
@@ -341,8 +349,15 @@ declare const fullApi: ApiFromModules<{
   "functions/admissions/validation": typeof functions_admissions_validation;
   "functions/auth": typeof functions_auth;
   "functions/billing": typeof functions_billing;
+  "functions/billingApprovals": typeof functions_billingApprovals;
+  "functions/billingClassBills": typeof functions_billingClassBills;
+  "functions/billingCollections": typeof functions_billingCollections;
+  "functions/billingCredits": typeof functions_billingCredits;
+  "functions/billingFinanceAccess": typeof functions_billingFinanceAccess;
   "functions/billingGateway": typeof functions_billingGateway;
+  "functions/billingLedger": typeof functions_billingLedger;
   "functions/billingProviders": typeof functions_billingProviders;
+  "functions/billingReconciliation": typeof functions_billingReconciliation;
   "functions/billingShared": typeof functions_billingShared;
   "functions/billingWebhooks": typeof functions_billingWebhooks;
   "functions/foundation/applicationLinks": typeof functions_foundation_applicationLinks;
@@ -382,6 +397,7 @@ declare const fullApi: ApiFromModules<{
   "functions/portal": typeof functions_portal;
   http: typeof http;
   schemaCoverage: typeof schemaCoverage;
+  "schema/v2Finance": typeof schema_v2Finance;
 }>;
 
 /**

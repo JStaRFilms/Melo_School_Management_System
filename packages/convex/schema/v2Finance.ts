@@ -1,0 +1,108 @@
+import { defineTable } from "convex/server";
+import { v } from "convex/values";
+
+export const fundingSource = v.union(
+  v.literal("family"), v.literal("sponsor"), v.literal("grant"),
+  v.literal("loan"), v.literal("waiver"),
+);
+export const collectionFunding = v.object({
+  family: v.number(), sponsor: v.number(), grant: v.number(), loan: v.number(),
+});
+export const settlementProvider = v.union(
+  v.literal("manual"), v.literal("paystack"), v.literal("flutterwave"), v.literal("stripe"),
+);
+export const financeAdjustment = v.object({
+  invoiceId: v.id("studentInvoices"), amountMinor: v.number(),
+});
+export const financeAdjustmentKind = v.union(v.literal("waiver"), v.literal("discount"));
+
+export const v2Finance = {
+  ledgerEntries: defineTable({
+    schoolId: v.id("schools"),
+    // Pooled sponsorship receipts are school-scoped until allocated to a student.
+    studentId: v.optional(v.id("students")),
+    invoiceId: v.optional(v.id("studentInvoices")),
+    kind: v.union(
+      v.literal("opening_balance"), v.literal("charge"), v.literal("payment"),
+      v.literal("sponsor_credit"), v.literal("sponsor_allocation"), v.literal("waiver"),
+      v.literal("discount"), v.literal("reversal"), v.literal("adjustment"),
+    ),
+    currency: v.string(),
+    amountMinor: v.number(),
+    fundingSource,
+    idempotencyKey: v.string(),
+    request: v.string(),
+    provider: v.optional(settlementProvider),
+    externalSettlementRef: v.optional(v.string()),
+    paymentId: v.optional(v.id("billingPayments")),
+    receiptNumber: v.optional(v.string()),
+    reversesEntryId: v.optional(v.id("ledgerEntries")),
+    sponsorCreditId: v.optional(v.id("sponsorCredits")),
+    approvalRequestId: v.optional(v.id("approvalRequests")),
+    actorUserId: v.optional(v.id("users")),
+    actorRole: v.string(),
+    reason: v.string(),
+    externalReference: v.optional(v.string()),
+    evidenceAssetId: v.optional(v.id("schoolAssets")),
+    recordedAt: v.number(),
+    // Applied effects are separate from receipts, which can include unapplied money.
+    effect: v.optional(v.object({
+      subtotalMinor: v.number(), paidMinor: v.number(),
+      waiverMinor: v.number(), discountMinor: v.number(),
+    })),
+  })
+    .index("by_school", ["schoolId"])
+    .index("by_school_and_idempotency_key", ["schoolId", "idempotencyKey"])
+    .index("by_school_and_provider_and_external_settlement_ref", ["schoolId", "provider", "externalSettlementRef"])
+    .index("by_reverses_entry_id", ["reversesEntryId"])
+    .index("by_payment_id_and_kind", ["paymentId", "kind"]),
+
+  sponsorCredits: defineTable({
+    schoolId: v.id("schools"),
+    entryId: v.id("ledgerEntries"),
+    remainingMinor: v.number(),
+  }).index("by_school", ["schoolId"]).index("by_entry_id", ["entryId"]),
+
+  approvalRequests: defineTable({
+    schoolId: v.id("schools"),
+    kind: financeAdjustmentKind,
+    targets: v.array(v.object({
+      ...financeAdjustment.fields, version: v.string(),
+    })),
+    requestedBy: v.id("users"),
+    requestedByPersonId: v.optional(v.id("persons")),
+    requestedAt: v.number(),
+    reason: v.string(),
+    idempotencyKey: v.string(),
+    decision: v.optional(v.object({
+      kind: v.union(v.literal("approved"), v.literal("rejected")),
+      decidedBy: v.id("users"),
+      decidedAt: v.number(),
+      idempotencyKey: v.string(),
+      entryIds: v.array(v.id("ledgerEntries")),
+    })),
+  })
+    .index("by_school", ["schoolId"])
+    .index("by_school_and_idempotency_key", ["schoolId", "idempotencyKey"]),
+
+  unmatchedBillingTransfers: defineTable({
+    schoolId: v.id("schools"), provider: settlementProvider,
+    externalSettlementRef: v.string(), amountMinor: v.number(), currency: v.string(),
+    gatewayEventId: v.id("paymentGatewayEvents"),
+    receivedAt: v.number(),
+    resolution: v.optional(v.object({
+      paymentId: v.id("billingPayments"), idempotencyKey: v.string(), reason: v.string(),
+    })),
+  })
+    .index("by_school", ["schoolId"])
+    .index("by_school_and_resolution", ["schoolId", "resolution"])
+    .index("by_school_and_provider_and_external_settlement_ref", ["schoolId", "provider", "externalSettlementRef"]),
+
+  financeOperations: defineTable({
+    schoolId: v.id("schools"), idempotencyKey: v.string(), request: v.string(),
+    entryIds: v.array(v.id("ledgerEntries")),
+    legacyPaymentId: v.optional(v.id("billingPayments")),
+  })
+    .index("by_school", ["schoolId"])
+    .index("by_school_and_idempotency_key", ["schoolId", "idempotencyKey"]),
+};
