@@ -36,5 +36,9 @@ describe("issued progress report paper", () => {
     expect(container.querySelector("section p")?.textContent).toContain("Long note.\nLong note.");
     expect(container.querySelector("style")?.textContent).toContain(".narrative-paper * { color: #111827 !important");
     expect(container.querySelector("style")?.textContent).toContain("section { break-inside: auto; }");
+    expect(container.querySelector("style")?.textContent).toContain(".workspace-print-root:has(.narrative-paper) > aside,");
+    expect(container.querySelector("style")?.textContent).toContain(".workspace-print-root:has(.narrative-paper) > .workspace-print-pane > .fixed { display: none !important; }");
+    expect(container.querySelector("style")?.textContent).toContain(".narrative-paper { position: static !important;");
+    expect(container.querySelector("style")?.textContent).not.toContain("position: absolute");
   });
 });
