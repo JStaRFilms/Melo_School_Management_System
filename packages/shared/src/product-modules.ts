@@ -1,3 +1,5 @@
+import { WORKSPACE_ROUTE_REGISTRY, type PlatformRouteArea } from "./workspace-route-registry";
+
 export type ProductModuleKey =
   | "familyPortal"
   | "billing"
@@ -66,57 +68,38 @@ export function resolveSchoolModuleFeatures(
   };
 }
 
+function platformRoutes(area: PlatformRouteArea): ControlledRoute[] {
+  return WORKSPACE_ROUTE_REGISTRY.flatMap(({ path, workspace, platform }) => {
+    if (platform?.area !== area || (workspace !== "admin" && workspace !== "teacher")) return [];
+    const route: ControlledRoute = {
+      path,
+      workspace: workspace === "admin" ? "Admin" : "Teacher",
+      label: platform.label,
+      group: platform.group,
+      ...(platform.match && { match: platform.match }),
+    };
+    return [{ route, order: platform.order }];
+  }).sort((a, b) => a.order - b.order).map(({ route }) => route);
+}
+
 export const PLATFORM_CORE_AREAS: PlatformCoreAreaDefinition[] = [
   {
     key: "operations",
     title: "School operations",
     description: "Student records, staff, school structure, calendars, and day-to-day enrollment work.",
-    controlledRoutes: [
-      { group: "Overview", label: "Admin Dashboard", path: "/admin/dashboard", workspace: "Admin" },
-      { group: "People", label: "Students", path: "/academic/students", workspace: "Admin" },
-      { group: "People", label: "Student Onboarding", path: "/academic/students/onboarding", workspace: "Admin" },
-      { group: "People", label: "Student Import", path: "/students/import", workspace: "Admin" },
-      { group: "People", label: "Student Transfers", path: "/academic/students/transfers", workspace: "Admin" },
-      { group: "People", label: "Teachers", path: "/academic/teachers", workspace: "Admin" },
-      { group: "School setup", label: "Sessions & Terms", path: "/academic/sessions", workspace: "Admin" },
-      { group: "School setup", label: "Classes", path: "/academic/classes", workspace: "Admin" },
-      { group: "School setup", label: "Subjects", path: "/academic/subjects", workspace: "Admin" },
-      { group: "School setup", label: "Events & Calendar", path: "/academic/events", workspace: "Admin" },
-      { group: "Classroom", label: "Teacher Dashboard", path: "/", workspace: "Teacher", match: "exact" },
-      { group: "Classroom", label: "Subject Selection", path: "/enrollment/subjects", workspace: "Teacher" },
-    ],
+    controlledRoutes: platformRoutes("operations"),
   },
   {
     key: "assessment",
     title: "Assessments and reporting",
     description: "Exam setup, score entry, grading policy, report cards, and teacher assessment work.",
-    controlledRoutes: [
-      { group: "Assessment", label: "Score Entry", path: "/assessments/results/entry", workspace: "Admin" },
-      { group: "Assessment", label: "Exam Setup", path: "/assessments/setup/exam-recording", workspace: "Admin" },
-      { group: "Assessment", label: "Grading Bands", path: "/assessments/setup/grading-bands", workspace: "Admin" },
-      { group: "Reporting", label: "Report Cards", path: "/assessments/report-cards", workspace: "Admin" },
-      { group: "Reporting", label: "Report Add-ons", path: "/assessments/setup/report-card-bundles", workspace: "Admin" },
-      { group: "Reporting", label: "Manual Adjustments", path: "/assessments/report-cards/manual-adjustments", workspace: "Admin" },
-      { group: "Reporting", label: "Historical Backfill", path: "/assessments/report-cards/backfill", workspace: "Admin" },
-      { group: "Teacher assessment", label: "Exam Entry", path: "/assessments/exams/entry", workspace: "Teacher" },
-      { group: "Teacher assessment", label: "Report Cards", path: "/assessments/report-card-workbench", workspace: "Teacher" },
-    ],
+    controlledRoutes: platformRoutes("assessment"),
   },
   {
     key: "administration",
     title: "Administration and groups",
     description: "School settings, users, permissions, audit records, assets, and group membership.",
-    controlledRoutes: [
-      { group: "Governance", label: "School Group", path: "/admin/group", workspace: "Admin" },
-      { group: "Governance", label: "Audit", path: "/admin/audit", workspace: "Admin" },
-      { group: "Governance", label: "Permissions", path: "/admin/permissions", workspace: "Admin" },
-      { group: "Administration", label: "Admin Users", path: "/admin", workspace: "Admin", match: "exact" },
-      { group: "Administration", label: "School Settings", path: "/admin/settings", workspace: "Admin" },
-      { group: "Administration", label: "Institutional Email", path: "/admin/settings/email-domains", workspace: "Admin" },
-      { group: "Administration", label: "Admission Numbering", path: "/admin/settings/admission-numbering", workspace: "Admin" },
-      { group: "Records", label: "Assets", path: "/admin/assets", workspace: "Admin" },
-      { group: "Records", label: "Archive Audit", path: "/academic/archived-records", workspace: "Admin" },
-    ],
+    controlledRoutes: platformRoutes("administration"),
   },
 ];
 
@@ -148,11 +131,7 @@ export const PLATFORM_MODULE_DEFINITIONS: PlatformModuleDefinition[] = [
     availability: "available",
     iconName: "Landmark",
     controlledRoutes: [
-      { group: "Billing", label: "Billing & Invoices", path: "/billing", workspace: "Admin" },
-      { group: "Banking", label: "Bank Accounts", path: "/billing/bank-accounts", workspace: "Admin" },
-      { group: "Platform account", label: "Subscription", path: "/billing/subscription", workspace: "Admin" },
-      { group: "Platform account", label: "Usage", path: "/billing/usage", workspace: "Admin" },
-      { group: "Payments", label: "Settlements", path: "/billing/settlements", workspace: "Admin" },
+      ...platformRoutes("billing"),
       { group: "Family access", label: "Family Billing", path: "/billing", workspace: "Portal", requires: "familyPortal" },
     ],
   },
@@ -164,14 +143,7 @@ export const PLATFORM_MODULE_DEFINITIONS: PlatformModuleDefinition[] = [
     badge: "Teaching",
     availability: "available",
     iconName: "BookOpenText",
-    controlledRoutes: [
-      { group: "Curriculum setup", label: "Curriculum Import", path: "/academic/knowledge/curriculum-import", workspace: "Admin" },
-      { group: "Curriculum setup", label: "Curriculum Readiness", path: "/academic/knowledge/curriculum-readiness", workspace: "Admin" },
-      { group: "Planning setup", label: "Lesson Templates", path: "/academic/knowledge/templates", workspace: "Admin" },
-      { group: "Planning setup", label: "Assessment Profiles", path: "/academic/knowledge/assessment-profiles", workspace: "Admin" },
-      { group: "Teacher planning", label: "Planning Home", path: "/planning", workspace: "Teacher", match: "exact" },
-      { group: "Teacher planning", label: "Lesson Plans", path: "/planning/lesson-plans", workspace: "Teacher" },
-    ],
+    controlledRoutes: platformRoutes("curriculum"),
   },
   {
     key: "knowledgeLibrary",
@@ -182,10 +154,7 @@ export const PLATFORM_MODULE_DEFINITIONS: PlatformModuleDefinition[] = [
     availability: "available",
     iconName: "Sparkles",
     controlledRoutes: [
-      { group: "School library", label: "Knowledge Library", path: "/academic/knowledge/library", workspace: "Admin" },
-      { group: "Teacher resources", label: "Planning Library", path: "/planning/library", workspace: "Teacher" },
-      { group: "Teacher resources", label: "Question Bank", path: "/planning/question-bank", workspace: "Teacher" },
-      { group: "Teacher resources", label: "Video Library", path: "/planning/videos", workspace: "Teacher" },
+      ...platformRoutes("knowledgeLibrary"),
       { group: "Student resources", label: "Learning Topics", path: "/learning/topics", workspace: "Portal", requires: "familyPortal" },
     ],
   },
@@ -198,9 +167,7 @@ export const PLATFORM_MODULE_DEFINITIONS: PlatformModuleDefinition[] = [
     availability: "preview",
     iconName: "UserPlus",
     controlledRoutes: [
-      { group: "Admissions office", label: "Campaigns & Applications", path: "/admin/admissions", workspace: "Admin" },
-      { group: "Admissions office", label: "Application Review", path: "/admin/admissions/[publicId]", workspace: "Admin" },
-      { group: "Admissions office", label: "Retention Settings", path: "/admin/admissions/retention", workspace: "Admin" },
+      ...platformRoutes("admissions"),
       { group: "Applicant experience", label: "School Admissions", path: "/s/[schoolSlug]", workspace: "Public" },
       { group: "Applicant experience", label: "Application Form", path: "/s/[schoolSlug]/i/[intakeSlug]", workspace: "Public" },
       { group: "Applicant experience", label: "Applicant Account", path: "/s/[schoolSlug]/account", workspace: "Public" },

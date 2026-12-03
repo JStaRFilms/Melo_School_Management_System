@@ -3,10 +3,10 @@
 import { redirect } from "next/navigation";
 import { useAdminLandingRoute } from "@/useAdminLandingRoute";
 import { isConvexConfigured } from "@/convex-runtime";
-import { MeloLoader } from "@school/shared";
+import { AuthoritativeForbiddenView, MeloLoader } from "@school/shared";
 
 export default function HomePage() {
-  const { isAuthenticated, isLoading, destination } = useAdminLandingRoute();
+  const { isAuthenticated, isLoading, destination, selectedSchoolId, clearSelectedSchool } = useAdminLandingRoute();
 
   if (isLoading) {
     return (
@@ -22,6 +22,16 @@ export default function HomePage() {
 
   if (!isAuthenticated) {
     redirect("/sign-in");
+  }
+
+  if (!destination && selectedSchoolId) {
+    return <AuthoritativeForbiddenView
+      moduleTitle="Admin workspace"
+      state="forbidden"
+      message="You cannot open this workspace in the selected branch."
+      returnLabel="Return to default branch"
+      onReturnToDashboard={clearSelectedSchool}
+    />;
   }
 
   redirect(destination ?? "/sign-in?error=unauthorized");

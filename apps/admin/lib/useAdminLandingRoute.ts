@@ -4,12 +4,15 @@ import type { Id } from "@school/convex/_generated/dataModel";
 import { getAdminWorkspaceAccess, resolvePostSignInRoute } from "@school/shared";
 import { useAuth } from "@/AuthProvider";
 
-export function useAdminLandingRoute(callbackUrl?: string | null, enabled = true) {
+export function useAdminLandingRoute(callbackUrl?: string | null, expectedSessionId?: string | null) {
   const auth = useAuth();
   const { workspaceAccess, selectedSchoolId } = auth;
   const branchScopedOnly = Boolean(selectedSchoolId);
   const options = { callbackUrl, branchScopedOnly };
-  const candidate = enabled && auth.isAuthenticated && !auth.isLoading
+  const sessionMatches = expectedSessionId === undefined ||
+    (expectedSessionId !== null && expectedSessionId === auth.authSessionId &&
+      expectedSessionId === workspaceAccess?.authSessionId);
+  const candidate = sessionMatches && auth.isAuthenticated && !auth.isLoading
     ? resolvePostSignInRoute(workspaceAccess, options)
     : null;
   const schoolId = workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId : undefined;

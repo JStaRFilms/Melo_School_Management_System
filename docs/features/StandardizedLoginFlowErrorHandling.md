@@ -27,7 +27,7 @@ Make admin and teacher sign-in behave the same way when credentials are wrong, a
 2. The shared auth provider trims and validates the email before sending the request.
 3. Better Auth returns a safe email/password failure for both "user not found" and "wrong password" cases.
 4. The shared error helper normalizes the raw auth error into one consistent user-facing message.
-5. Admin waits for Convex viewer access before navigating. It honors a registered, same-origin relative destination only when the viewer may open it in the active branch. Otherwise it selects the first permitted route from the shared registry. If no route is permitted, it shows the shared access-denied message.
+5. Admin waits until Convex viewer access belongs to the new sign-in session. It honors a registered, same-origin relative destination only when the viewer may open it in the active branch. Otherwise it selects the first permitted route from the shared registry. If a saved branch has no permitted destination, the user can return to their default branch.
 
 ## Database Schema
 

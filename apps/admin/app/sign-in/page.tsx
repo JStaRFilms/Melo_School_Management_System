@@ -15,28 +15,35 @@ function SignInForm() {
   const [localError, setLocalError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const [credentialsAccepted, setCredentialsAccepted] = useState(false);
-  const { signIn, isLoading, isAuthenticated, error, destination } = useAdminLandingRoute(
-    searchParams.get("callbackUrl"),
-    credentialsAccepted,
+  const [expectedSessionId, setExpectedSessionId] = useState<string | null>(null);
+  const {
+    authSessionId, workspaceAccess, signIn, isLoading, isAuthenticated, error, destination,
+    selectedSchoolId, clearSelectedSchool,
+  } = useAdminLandingRoute(searchParams.get("callbackUrl"), expectedSessionId);
+  const canReturnToDefault = Boolean(
+    expectedSessionId && authSessionId === expectedSessionId && isAuthenticated &&
+    workspaceAccess?.authSessionId === expectedSessionId && !isLoading && !destination && selectedSchoolId,
   );
   const errorParam = searchParams.get("error");
 
   useEffect(() => {
-    if (credentialsAccepted && isAuthenticated && !isLoading) {
-      if (destination) {
-        router.replace(destination);
-      } else {
-        setCredentialsAccepted(false);
-        setLocalError(AUTH_ERROR_MESSAGES.unauthorizedArea);
-      }
+    if (!expectedSessionId || authSessionId !== expectedSessionId || isLoading) return;
+    if (destination) {
+      router.replace(destination);
+    } else if (!canReturnToDefault) {
+      setExpectedSessionId(null);
+      setLocalError(
+        isAuthenticated && workspaceAccess?.authSessionId === expectedSessionId
+          ? AUTH_ERROR_MESSAGES.unauthorizedArea
+          : AUTH_ERROR_MESSAGES.retry,
+      );
     }
-  }, [credentialsAccepted, isAuthenticated, isLoading, destination, router]);
+  }, [expectedSessionId, authSessionId, isAuthenticated, isLoading, destination, canReturnToDefault, workspaceAccess, router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLocalError(null);
-    setCredentialsAccepted(false);
+    setExpectedSessionId(null);
 
     if (!email || !password) {
       setLocalError(AUTH_ERROR_MESSAGES.missingCredentials);
@@ -47,7 +54,7 @@ function SignInForm() {
     try {
       const result = await signIn(email, password);
       if (result.success) {
-        setCredentialsAccepted(true);
+        setExpectedSessionId(result.sessionId);
         return;
       }
 
@@ -146,6 +153,14 @@ function SignInForm() {
               {isSubmitting ? "Signing in..." : "Sign In"}
             </button>
           </form>
+          {canReturnToDefault && (
+            <p className="mt-4 text-sm">
+              You cannot open this workspace in the selected branch.{" "}
+              <button type="button" className="underline" onClick={clearSelectedSchool}>
+                Return to default branch
+              </button>
+            </p>
+          )}
         </div>
       </div>
     </div>
