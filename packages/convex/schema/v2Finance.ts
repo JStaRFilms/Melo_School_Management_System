@@ -33,6 +33,7 @@ export const v2Finance = {
     idempotencyKey: v.string(),
     request: v.string(),
     provider: v.optional(settlementProvider),
+    providerMode: v.optional(v.union(v.literal("test"), v.literal("live"))),
     externalSettlementRef: v.optional(v.string()),
     paymentId: v.optional(v.id("billingPayments")),
     receiptNumber: v.optional(v.string()),

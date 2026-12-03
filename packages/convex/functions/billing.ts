@@ -1075,9 +1075,26 @@ export async function loadBillingPaymentAttemptByReference(
     .unique();
 }
 
+async function replayPayment(ctx: QueryCtx, invoice: Doc<"studentInvoices">, idempotencyKey: string, request: string) {
+  const [entry, alias] = await Promise.all([
+    ledgerByKey(ctx, invoice.schoolId, idempotencyKey), financeOperationByKey(ctx, invoice.schoolId, idempotencyKey),
+  ]);
+  if (!entry && !alias) return null;
+  if ((entry ?? alias)?.request !== request) {
+    throw new ConvexError("This request reference has already been used for different payment details");
+  }
+  const aliasEntryId = alias?.entryIds[0];
+  const paymentId = entry?.paymentId ?? alias?.legacyPaymentId ??
+    (aliasEntryId ? (await ctx.db.get("ledgerEntries", aliasEntryId))?.paymentId : undefined);
+  if (!paymentId) throw new ConvexError("Payment receipt not found");
+  return getInvoiceReceipt(ctx, invoice, paymentId);
+}
+
 export async function createPaymentAndAllocation(ctx: MutationCtx, args: {
   invoice: Doc<"studentInvoices">;
   provider: NonNullable<Doc<"ledgerEntries">["provider"]>;
+  providerMode?: Doc<"ledgerEntries">["providerMode"];
+  manualRequest?: string;
   reference: string;
   amountMinor: number;
   idempotencyKey: string;
@@ -1096,15 +1113,11 @@ export async function createPaymentAndAllocation(ctx: MutationCtx, args: {
   const schoolId = invoice.schoolId;
   requirePositiveMinor(amountMinor);
   const fundingSource = args.fundingSource ?? "family";
-  const request = JSON.stringify([invoice._id, provider, reference, amountMinor, fundingSource,
+  const request = args.manualRequest ?? JSON.stringify([invoice._id, provider, args.providerMode, reference, amountMinor, fundingSource,
     args.supersedesEntryId, args.gateway ? null : [args.paymentMethod, args.notes, args.payerName, args.payerEmail]]);
-  const replay = await ledgerByKey(ctx, schoolId, idempotencyKey);
-  const alias = await financeOperationByKey(ctx, schoolId, idempotencyKey);
-  if ((replay && replay.request !== request) || (alias && alias.request !== request)) {
-    throw new ConvexError("This request reference has already been used for different payment details");
-  }
-  if (alias?.legacyPaymentId) return getInvoiceReceipt(ctx, invoice, alias.legacyPaymentId);
-  if (!args.supersedesEntryId && !replay && !alias && !await ledgerBySettlement(ctx, schoolId, provider, reference)) {
+  const replay = await replayPayment(ctx, invoice, idempotencyKey, request);
+  if (replay) return replay;
+  if (!args.supersedesEntryId && !await ledgerBySettlement(ctx, schoolId, provider, reference)) {
     const legacy = await findCompatibleReceipt(ctx, schoolId, provider, reference);
     if (legacy) {
       if (legacy.invoiceId !== invoice._id || nairaToMinor(legacy.amountReceived) !== amountMinor ||
@@ -1118,7 +1131,7 @@ export async function createPaymentAndAllocation(ctx: MutationCtx, args: {
   }
   const id = await postLedgerEntry(ctx, {
     schoolId, kind: "payment", invoice, amountMinor, fundingSource,
-    provider, externalSettlementRef: reference, externalReference: reference, idempotencyKey,
+    provider, providerMode: args.providerMode, externalSettlementRef: reference, externalReference: reference, idempotencyKey,
     actor, request, reason: args.notes ?? (args.gateway ? "Verified online payment" : "Recorded offline payment"),
     receipt: {
       reference, paymentMethod: args.paymentMethod, receivedAt: args.receivedAt,
@@ -2367,6 +2380,12 @@ export const recordManualPayment = mutation({
     }
 
     const reference = financeKey(normalizeBillingReference(args.externalSettlementRef ?? args.reference));
+    const amountMinor = nairaToMinor(args.amountReceived);
+    const idempotencyKey = args.idempotencyKey ? `manual:request:${financeKey(args.idempotencyKey)}` : `manual:reference:${reference}`;
+    const request = JSON.stringify([invoice._id, reference, amountMinor, args.settlementProvider, args.paymentMethod,
+      args.fundingSource ?? "family", args.receivedAt, args.notes, args.payerName, args.payerEmail]);
+    const replay = await replayPayment(ctx, invoice, idempotencyKey, request);
+    if (replay) return { invoice: invoiceDocToReturn(replay.invoice), payment: paymentDocToReturn(replay.payment, await receiptStatus(ctx, replay.payment)) };
     const attempt = args.paymentMethod === "bank_transfer"
       ? await loadBillingPaymentAttemptByReference(ctx, viewer.schoolId, reference) : null;
     if (attempt && attempt.invoiceId !== invoice._id) throw new ConvexError("This payment reference belongs to another invoice");
@@ -2392,15 +2411,12 @@ export const recordManualPayment = mutation({
       throw new ConvexError("Match this verified transfer in the reconciliation queue");
     }
     const paymentResult = await createPaymentAndAllocation(ctx, {
-      invoice, provider, reference, amountMinor: nairaToMinor(args.amountReceived),
-      idempotencyKey: args.idempotencyKey ? `manual:${financeKey(args.idempotencyKey)}` : `manual:${provider}:${reference}`,
+      invoice, provider, providerMode: provider === "paystack" ? activeMode : undefined, reference, amountMinor,
+      manualRequest: request, idempotencyKey,
       paymentMethod: args.paymentMethod, receivedAt: args.receivedAt ?? Date.now(),
       payerName: args.payerName, payerEmail: args.payerEmail, notes: args.notes, fundingSource: args.fundingSource,
       actor: { role: viewer.role, userId: viewer.userId },
     });
-
-
-
     return {
       invoice: invoiceDocToReturn(paymentResult.invoice),
       payment: paymentDocToReturn(paymentResult.payment, await receiptStatus(ctx, paymentResult.payment)),
@@ -2448,11 +2464,11 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
   }),
   handler: async (ctx, args) => {
     const now = args.receivedAt ?? Date.now();
+    const providerMode = args.providerMode ?? undefined;
     const existingEvent = await ctx.db
       .query("paymentGatewayEvents")
-      .withIndex("by_school_and_event", (q: any) =>
-        q.eq("schoolId", args.schoolId).eq("eventId", args.eventId)
-      )
+      .withIndex("by_school_and_event", q => q.eq("schoolId", args.schoolId).eq("eventId", args.eventId))
+      .filter(q => q.and(q.eq(q.field("provider"), args.provider), q.eq(q.field("providerMode"), providerMode)))
       .unique();
 
     if (existingEvent && existingEvent.verificationStatus === "verified" && existingEvent.paymentId) {
@@ -2532,7 +2548,7 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
       const priorReceipt = receiptId ? await ctx.db.get("billingPayments", receiptId) : null;
       if (otherSettlement?.kind === "sponsor_credit" ||
           (existing && (existing.kind !== "payment" || existing.invoiceId !== invoiceCandidate._id ||
-            existing.amountMinor !== amountMinor || existing.fundingSource !== "family")) ||
+            existing.amountMinor !== amountMinor || existing.fundingSource !== "family" || existing.providerMode !== providerMode)) ||
           (legacy && (legacy.invoiceId !== invoiceCandidate._id || nairaToMinor(legacy.amountReceived) !== amountMinor ||
             (legacy.status !== "successful" && legacy.status !== "reconciled"))) ||
           (priorReceipt?.reconciliationStatus === "unreconciled" && await receiptStatus(ctx, priorReceipt) === "reversed")) {
@@ -2540,8 +2556,8 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
         processingMessage = "Verified payment conflicts with an existing receipt";
       } else {
         const result = await createPaymentAndAllocation(ctx, {
-          invoice: invoiceCandidate, provider: args.provider, reference: paymentReference,
-          amountMinor, idempotencyKey: `gateway:${args.provider}:${args.eventId}`,
+          invoice: invoiceCandidate, provider: args.provider, providerMode, reference: paymentReference,
+          amountMinor, idempotencyKey: `gateway:${args.provider}:${providerMode ?? "unknown"}:${args.eventId}`,
           paymentMethod: "online", receivedAt: now, payerName: args.payerName,
           payerEmail: args.payerEmail, notes: gatewayPaymentMessage,
           actor: { role: args.provider }, gateway: true,
@@ -2590,9 +2606,11 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
     const normalizedReference = normalizeBillingReference(
       args.gatewayReference ?? args.reference ?? args.eventId
     );
-    const existingAttempt = await loadBillingPaymentAttemptByReference(ctx, schoolId, normalizedReference);
+    const attempt = await loadBillingPaymentAttemptByReference(ctx, schoolId, normalizedReference);
+    const existingAttempt = attempt && attempt.provider === args.provider &&
+      (attempt.providerMode ?? "test") === (providerMode ?? "test") ? attempt : null;
 
-    if (payment && invoice && (existingAttempt ? existingAttempt.invoiceId === payment.invoiceId : invoiceCandidate !== null)) {
+    if (payment && invoice && (existingAttempt ? existingAttempt.invoiceId === payment.invoiceId : !attempt && invoiceCandidate !== null)) {
       await upsertBillingPaymentAttemptRecord({
         ctx,
         schoolId,

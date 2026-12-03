@@ -48,6 +48,7 @@ async function previewMatch(ctx: QueryCtx, args: {
     conflict = "This transfer is for a different Paystack mode";
   } else if (invoice.currency !== transfer.currency) conflict = "Transfer and invoice currencies do not match";
   else if (invoice.status === "cancelled" || invoice.status === "draft") conflict = "Invoice is not open";
+  else if (entry?.providerMode && transfer.providerMode !== entry.providerMode) conflict = "This reference was recorded in a different Paystack mode";
   else if (sponsor?.kind === "sponsor_credit") conflict = "Transfer is already recorded as sponsor credit";
   else if ((payment && !compatible && (!correctable || args.replaceEntryId !== correctable._id)) ||
       (args.replaceEntryId !== undefined && args.replaceEntryId !== correctable?._id)) {
@@ -94,7 +95,7 @@ export const matchUnmatchedTransfer = mutation({
       });
     }
     const { payment } = await createPaymentAndAllocation(ctx, {
-      invoice, provider: transfer.provider, reference: transfer.externalSettlementRef,
+      invoice, provider: transfer.provider, providerMode: transfer.providerMode, reference: transfer.externalSettlementRef,
       amountMinor: transfer.amountMinor, idempotencyKey, paymentMethod: "bank_transfer",
       receivedAt: transfer.receivedAt, actor, notes: reason, reconciled: true, supersedesEntryId: args.replaceEntryId,
     });

@@ -28,7 +28,8 @@ type Command = {
   | { kind: "adjustment"; invoice: Invoice; amountMinor: number; lineItems: Invoice["lineItems"] }
   | { kind: "waiver" | "discount"; invoice: Invoice; amountMinor: number; approvalRequestId: Id<"approvalRequests"> }
   | { kind: "payment"; invoice: Invoice; amountMinor: number; fundingSource: "family" | "grant" | "loan";
-      provider: NonNullable<Entry["provider"]>; externalSettlementRef: string; receipt: Receipt; allowUnapplied: boolean;
+      provider: NonNullable<Entry["provider"]>; providerMode?: Entry["providerMode"];
+      externalSettlementRef: string; receipt: Receipt; allowUnapplied: boolean;
       supersedesEntryId?: Id<"ledgerEntries"> }
   | { kind: "sponsor_credit"; amountMinor: number; externalSettlementRef: string }
   | { kind: "sponsor_allocation"; invoice: Invoice; amountMinor: number; sponsorCreditId: Id<"sponsorCredits"> }
@@ -254,7 +255,7 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
       if (existing) externalSettlementRef = undefined;
     } else if (existing) {
       if (command.kind !== "payment" || existing.kind !== "payment" || existing.invoiceId !== invoiceId ||
-          existing.amountMinor !== amountMinor || existing.fundingSource !== command.fundingSource) {
+          existing.amountMinor !== amountMinor || existing.fundingSource !== command.fundingSource || existing.providerMode !== command.providerMode) {
         throw new ConvexError("This settlement reference is already linked to different payment details");
       }
       await ctx.db.insert("financeOperations", { schoolId, idempotencyKey, request, entryIds: [existing._id] });
@@ -368,6 +369,7 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
   const entryId = await ctx.db.insert("ledgerEntries", {
     schoolId, studentId: invoice?.studentId, invoiceId, kind, currency: invoice?.currency ?? "NGN",
     amountMinor, fundingSource, idempotencyKey, request, provider, externalSettlementRef,
+    providerMode: command.kind === "payment" ? command.providerMode : undefined,
     paymentId, receiptNumber, reversesEntryId: original?._id, sponsorCreditId,
     supersedesEntryId: command.kind === "payment" ? command.supersedesEntryId : undefined,
     approvalRequestId: "approvalRequestId" in command ? command.approvalRequestId : undefined,

@@ -219,11 +219,12 @@ test("a checker replaces the wrong manual amount atomically and can match verifi
   const [invoiceId] = f.invoiceIds;
   const reference = "correct-transfer";
   const attempt = await checkoutAttempt(f, reference, invoiceId);
-  const { payment: originalReceipt } = await f.maker.mutation(finance.billing.recordManualPayment, {
-    invoiceId, reference, settlementProvider: "paystack", amountReceived: 60, paymentMethod: "bank_transfer",
-  });
+  const manual = { invoiceId, reference, settlementProvider: "paystack" as const, amountReceived: 60,
+    paymentMethod: "bank_transfer" as const, idempotencyKey: "original-request" };
+  const { payment: originalReceipt } = await f.maker.mutation(finance.billing.recordManualPayment, manual);
   const verified = gatewayEvent(f.schoolId, reference, 12_500, invoiceId);
   expect((await f.t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal, verified)).payment).toBeNull();
+  expect((await f.maker.mutation(finance.billing.recordManualPayment, manual)).payment._id).toBe(originalReceipt._id);
   const { page: [transfer] } = await f.checker.query(finance.billingReconciliation.listUnmatchedTransfers, { schoolId: f.schoolId, paginationOpts });
   const match = { schoolId: f.schoolId, transferId: transfer._id, invoiceId };
   const draft = await f.checker.query(finance.billingReconciliation.previewUnmatchedTransfer, match);
@@ -234,6 +235,8 @@ test("a checker replaces the wrong manual amount atomically and can match verifi
     .toMatchObject({ conflict: null, beforeMinor: 4000, afterMinor: 0, appliedMinor: 10_000, unappliedMinor: 2500 });
   const paymentId = await f.checker.mutation(finance.billingReconciliation.matchUnmatchedTransfer, correction);
   expect(await f.checker.mutation(finance.billingReconciliation.matchUnmatchedTransfer, correction)).toBe(paymentId);
+  expect((await f.maker.mutation(finance.billing.recordManualPayment, manual)).payment).toMatchObject({ _id: originalReceipt._id, status: "reversed" });
+  await expect(f.maker.mutation(finance.billing.recordManualPayment, { ...manual, amountReceived: 61 })).rejects.toThrow(/different payment details/);
   const receipts = await f.t.run(ctx => ctx.db.query("billingPayments").collect());
   expect(receipts.find(payment => payment._id === originalReceipt._id)).toMatchObject({ status: "successful", amountReceived: 60, amountApplied: 60 });
   expect(receipts.find(payment => payment._id === paymentId)).toMatchObject({ amountReceived: 125, amountApplied: 100, unappliedAmount: 25 });
@@ -280,6 +283,34 @@ test("a merchant-specific webhook receives signed charges without Melo metadata 
   } finally {
     vi.unstubAllEnvs();
   }
+});
+
+test("test and live deliveries with the same provider event ID are never mistaken for replays", async () => {
+  const f = await fixture();
+  const [invoiceId] = f.invoiceIds;
+  const reference = "reference-shared-by-provider-modes";
+  const testEvent = gatewayEvent(f.schoolId, reference, 5000);
+  const record = (event: Omit<typeof testEvent, "providerMode"> & { providerMode: "test" | "live" }) =>
+    f.t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal, event);
+  const testResult = await record(testEvent);
+  const list = () => f.maker.query(finance.billingReconciliation.listUnmatchedTransfers, { schoolId: f.schoolId, paginationOpts });
+  const { page: [testTransfer] } = await list();
+  const match = { invoiceId, schoolId: f.schoolId, idempotencyKey: "match-provider-test", reason: "Synthetic settlement" };
+  const testPaymentId = await f.maker.mutation(finance.billingReconciliation.matchUnmatchedTransfer, { ...match, transferId: testTransfer._id });
+  await f.maker.mutation(finance.billing.upsertBillingSettings, {
+    invoicePrefix: "LEDGER", defaultCurrency: "NGN", defaultDueDays: 14, allowOnlinePayments: true,
+    allowManualPayments: true, paymentProviderMode: "live",
+  });
+  const liveResult = await record({ ...testEvent, invoiceId, providerMode: "live" });
+  expect(liveResult.payment).toBeNull();
+  expect(liveResult.event._id).not.toBe(testResult.event._id);
+  expect((await record(testEvent)).payment?._id).toBe(testPaymentId);
+  const { page: [liveTransfer] } = await list();
+  expect(liveTransfer).toMatchObject({ providerMode: "live", gatewayEventId: liveResult.event._id });
+  await expect(f.maker.mutation(finance.billingReconciliation.matchUnmatchedTransfer, {
+    ...match, transferId: liveTransfer._id, idempotencyKey: "match-provider-live",
+  })).rejects.toThrow(/recorded in a different Paystack mode/);
+  expect(await f.invoice(invoiceId)).toMatchObject({ amountPaid: 50, balanceDue: 50 });
 });
 
 test("portal checkout replay cannot disclose an invoice the payment was reassigned to", async () => {
