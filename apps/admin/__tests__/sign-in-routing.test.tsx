@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { WorkspaceAccessSummary } from "@school/shared/workspace-access";
 import SignInPage from "../app/sign-in/page";
 
@@ -48,6 +48,10 @@ beforeEach(() => {
   });
 });
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 async function submitSignIn() {
   fireEvent.change(screen.getByLabelText("Email"), { target: { value: "staff@example.test" } });
   fireEvent.change(screen.getByLabelText("Password"), { target: { value: "test-password" } });
@@ -94,11 +98,34 @@ it("offers the default branch and retries the same callback after selection is c
   await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith(callbackUrl));
 });
 
-it("shows a retry error if Convex does not authenticate the new session", async () => {
+it("does not give up when Better Auth updates before Convex starts loading", async () => {
+  callbackUrl = "/admin/admissions/application-1";
+  authSessionId = admin.authSessionId;
+  const view = render(<SignInPage />);
+  await submitSignIn();
+  expect(mocks.toast).not.toHaveBeenCalled();
+  expect(mocks.replace).not.toHaveBeenCalled();
+
+  loading = true;
+  view.rerender(<SignInPage />);
+  access = admin;
+  loading = false;
+  view.rerender(<SignInPage />);
+  await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith(callbackUrl));
+});
+
+it("offers a retry if Convex cannot verify the new session before the deadline", async () => {
   callbackUrl = "/admin/dashboard";
   authSessionId = admin.authSessionId;
+  vi.useFakeTimers();
   render(<SignInPage />);
-  await submitSignIn();
-  await waitFor(() => expect(mocks.toast).toHaveBeenCalled());
+  fireEvent.change(screen.getByLabelText("Email"), { target: { value: "staff@example.test" } });
+  fireEvent.change(screen.getByLabelText("Password"), { target: { value: "test-password" } });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Sign In" })));
+  expect(screen.getByRole("button", { name: "Signing in..." })).toBeDisabled();
+  expect(mocks.toast).not.toHaveBeenCalled();
+  act(() => vi.advanceTimersByTime(15_000));
+  expect(mocks.toast).toHaveBeenCalledOnce();
+  expect(screen.getByRole("button", { name: "Sign In" })).toBeEnabled();
   expect(mocks.replace).not.toHaveBeenCalled();
 });

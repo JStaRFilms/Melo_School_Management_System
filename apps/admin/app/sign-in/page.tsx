@@ -20,25 +20,32 @@ function SignInForm() {
     authSessionId, workspaceAccess, signIn, isLoading, isAuthenticated, error, destination,
     selectedSchoolId, clearSelectedSchool,
   } = useAdminLandingRoute(searchParams.get("callbackUrl"), expectedSessionId);
-  const canReturnToDefault = Boolean(
-    expectedSessionId && authSessionId === expectedSessionId && isAuthenticated &&
-    workspaceAccess?.authSessionId === expectedSessionId && !isLoading && !destination && selectedSchoolId,
-  );
+  // Convex's auth status can still describe the previous session during a switch.
+  const attemptVerified = Boolean(expectedSessionId && authSessionId === expectedSessionId &&
+    isAuthenticated && workspaceAccess?.authSessionId === expectedSessionId);
+  const attemptSettled = attemptVerified && !isLoading;
+  const canReturnToDefault = attemptSettled && !destination && Boolean(selectedSchoolId);
+  const waitingForLanding = Boolean(expectedSessionId) && !canReturnToDefault;
   const errorParam = searchParams.get("error");
 
   useEffect(() => {
-    if (!expectedSessionId || authSessionId !== expectedSessionId || isLoading) return;
+    if (!expectedSessionId || attemptSettled) return;
+    const timeout = window.setTimeout(() => {
+      setExpectedSessionId(null);
+      setLocalError(AUTH_ERROR_MESSAGES.retry);
+    }, 15_000);
+    return () => window.clearTimeout(timeout);
+  }, [expectedSessionId, attemptSettled]);
+
+  useEffect(() => {
+    if (!attemptSettled) return;
     if (destination) {
       router.replace(destination);
     } else if (!canReturnToDefault) {
       setExpectedSessionId(null);
-      setLocalError(
-        isAuthenticated && workspaceAccess?.authSessionId === expectedSessionId
-          ? AUTH_ERROR_MESSAGES.unauthorizedArea
-          : AUTH_ERROR_MESSAGES.retry,
-      );
+      setLocalError(AUTH_ERROR_MESSAGES.unauthorizedArea);
     }
-  }, [expectedSessionId, authSessionId, isAuthenticated, isLoading, destination, canReturnToDefault, workspaceAccess, router]);
+  }, [attemptSettled, destination, canReturnToDefault, router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -113,7 +120,7 @@ function SignInForm() {
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="admin@school.com"
                 className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                disabled={isSubmitting}
+                disabled={isSubmitting || waitingForLanding}
                 autoComplete="email"
               />
             </div>
@@ -140,17 +147,17 @@ function SignInForm() {
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
                 className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                disabled={isSubmitting}
+                disabled={isSubmitting || waitingForLanding}
                 autoComplete="current-password"
               />
             </div>
 
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || waitingForLanding}
               className="w-full py-2 px-4 bg-slate-900 text-white rounded-md text-sm font-medium hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
-              {isSubmitting ? "Signing in..." : "Sign In"}
+              {isSubmitting || waitingForLanding ? "Signing in..." : "Sign In"}
             </button>
           </form>
           {canReturnToDefault && (
