@@ -36,7 +36,7 @@ vi.mock("@school/shared", async () => ({
 
 const ready: Extract<WorkspaceAccessSummary, { state: "ready" }> = {
   state: "ready", branch: { schoolId: "default", name: "Default School", slug: "default", status: "active" },
-  membership: null, displayTitle: null, effectiveCapabilities: [],
+  membership: null, displayTitle: null, effectiveCapabilities: ["settings.general.view"],
   compatibility: { mode: "legacy_default", permissionManaged: false, legacyUserId: "legacy-user", legacyRole: "admin", legacyIsSchoolAdmin: false, adminParity: "review_required", legacyDefaultSchoolId: "default" },
   teacherAssignments: { source: "domain_checks_required", legacyTeacherId: null },
 };
@@ -59,8 +59,8 @@ beforeEach(() => {
 });
 
 describe("default-school shell", () => {
-  it("mounts the managed-account dashboard landing with no implicit module capability", () => {
-    access = { ...ready, compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true }, effectiveCapabilities: [] };
+  it("mounts the dashboard with its overview capability and no implied module access", () => {
+    access = { ...ready, compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true } };
     render(<StaffWorkspace><p>Dashboard overview</p></StaffWorkspace>);
     expect(mocks.query).toHaveBeenCalledWith(expect.anything(), { schoolId: "default" });
     expect(screen.getByText("Dashboard overview")).toBeInTheDocument();
@@ -92,7 +92,7 @@ describe("default-school shell", () => {
     access = {
       ...ready,
       compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true },
-      effectiveCapabilities: [capability],
+      effectiveCapabilities: ["settings.general.view", capability],
     };
     render(<StaffWorkspace><p>Dashboard overview</p></StaffWorkspace>);
     expect(screen.getByRole("link", { name: label })).toBeInTheDocument();

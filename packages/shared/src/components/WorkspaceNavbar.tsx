@@ -229,85 +229,54 @@ export function WorkspaceNavbar({
             overview: {
               label: "Overview",
               icon: <LayoutDashboard className="h-4 w-4" />,
-              links: sections.filter((section) => section.href === "/"),
+              links: sections.filter(section => section.legacyGroup === "overview"),
             },
             planning: {
               label: "Planning Studio",
               icon: <BookOpenText className="h-4 w-4" />,
-              links: sections.filter((section) => section.href.startsWith("/planning")),
+              links: sections.filter(section => section.legacyGroup === "planning"),
             },
             classroom: {
               label: "Classroom Ops",
               icon: <ClipboardCheck className="h-4 w-4" />,
-              links: sections.filter((section) => section.href.startsWith("/assessments")),
+              links: sections.filter(section => section.legacyGroup === "classroom"),
             },
             enrollment: {
               label: "Enrollment",
               icon: <GraduationCap className="h-4 w-4" />,
-              links: sections.filter((section) => section.href.startsWith("/enrollment")),
+              links: sections.filter(section => section.legacyGroup === "enrollment"),
             },
           }
         : {
             main: {
               label: "Overview",
               icon: <LayoutDashboard className="h-4 w-4" />,
-              links: sections.filter((s) => s.href === "/admin/dashboard"),
+              links: sections.filter(section => section.legacyGroup === "main"),
             },
             people: {
               label: "People & Operations",
               icon: <Users className="h-4 w-4" />,
-              links: sections.filter((s) =>
-                ["/academic/students", "/admin/admissions", "/academic/teachers", "/academic/events"].includes(s.href)
-              ),
+              links: sections.filter(section => section.legacyGroup === "people"),
             },
             academics: {
               label: "Academic & Grading",
               icon: <GraduationCap className="h-4 w-4" />,
-              links: sections.filter((s) =>
-                [
-                  "/assessments/results/entry",
-                  "/assessments/report-cards",
-                  "/assessments/report-card-extras",
-                  "/assessments/setup/exam-recording",
-                  "/assessments/setup/grading-bands",
-                  "/assessments/setup/report-card-bundles",
-                  "/assessments/report-cards/manual-adjustments",
-                  "/academic/knowledge/curriculum-import",
-                  "/academic/knowledge/curriculum-readiness",
-                  "/academic/knowledge/library",
-                  "/academic/knowledge/templates",
-                  "/academic/knowledge/assessment-profiles",
-                ].includes(s.href)
-              ),
+              links: sections.filter(section => section.legacyGroup === "academics"),
             },
             finance: {
               label: "Finance & Invoicing",
               icon: <Landmark className="h-4 w-4" />,
-              links: sections.filter((s) => s.href === "/billing"),
+              links: sections.filter(section => section.legacyGroup === "finance"),
             },
             governance: {
               label: "Governance",
               icon: <ShieldCheck className="h-4 w-4" />,
-              links: sections.filter((s) =>
-                ["/admin/group", "/admin/audit", "/admin/permissions"].includes(s.href)
-              ),
+              links: sections.filter(section => section.legacyGroup === "governance"),
             },
             settings: {
               label: "Setup & Settings",
               icon: <Settings className="h-4 w-4" />,
-              links: sections.filter((s) =>
-                [
-                  "/academic/sessions",
-                  "/academic/classes",
-                  "/academic/subjects",
-                  "/students/import",
-                  "/admin/settings/email-domains",
-                  "/admin/settings",
-                  "/admin",
-                  "/academic/archived-records",
-                  "/assessments/report-cards/backfill",
-                ].includes(s.href)
-              ),
+              links: sections.filter(section => section.legacyGroup === "settings"),
             },
           };
 

@@ -1,12 +1,12 @@
 "use client";
 
 import { redirect } from "next/navigation";
-import { useAuth } from "@/AuthProvider";
+import { useAdminLandingRoute } from "@/useAdminLandingRoute";
 import { isConvexConfigured } from "@/convex-runtime";
 import { MeloLoader } from "@school/shared";
 
 export default function HomePage() {
-  const { isAuthenticated, isLoading, session } = useAuth();
+  const { isAuthenticated, isLoading, destination } = useAdminLandingRoute();
 
   if (isLoading) {
     return (
@@ -24,9 +24,5 @@ export default function HomePage() {
     redirect("/sign-in");
   }
 
-  if (session?.user?.role !== "admin") {
-    redirect("/sign-in?error=unauthorized");
-  }
-
-  redirect("/admin/dashboard");
+  redirect(destination ?? "/sign-in?error=unauthorized");
 }

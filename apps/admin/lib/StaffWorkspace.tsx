@@ -8,7 +8,7 @@ import { api } from "@school/convex/_generated/api";
 import { LeadershipAlerts } from "../app/admin/audit/LeadershipAlerts";
 import {
   AuthoritativeForbiddenView, BranchSwitcher, MeloLoader, WorkspaceNavbar,
-  getBranchScopedWorkspaceAccess, getDefaultSchoolWorkspaceAccess, getWorkspaceModuleDenial, getWorkspaceCapabilityDenial,
+  getAdminWorkspaceAccess, getWorkspaceModuleDenial,
   isWorkspaceBranchScopedRoute, LEGACY_BRANCH_SWITCH_REASON,
 } from "@school/shared";
 import { useDepartureGuard, WorkspaceConnectionStatus } from "@school/shared/drafts";
@@ -30,12 +30,7 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
   const configured = isConvexConfigured();
   const access = !isLoading && !isAuthenticated ? { state: "unauthenticated" as const } : workspaceAccess;
   const branchScopedRoute = isWorkspaceBranchScopedRoute("admin", pathname);
-  const shellDecision = selectedSchoolId
-    ? getBranchScopedWorkspaceAccess("admin", pathname, access)
-    : getDefaultSchoolWorkspaceAccess("admin", pathname, access);
-  const decision = shellDecision.state === "allowed" && !selectedSchoolId
-    ? getWorkspaceCapabilityDenial("admin", pathname, access) ?? shellDecision
-    : shellDecision;
+  const decision = getAdminWorkspaceAccess(pathname, access, Boolean(selectedSchoolId));
   const canLoad = configured && !isLoading && isAuthenticated && decision.state === "allowed";
   const activeSchoolId = access?.state === "ready" ? access.branch.schoolId as Id<"schools"> : undefined;
   const schoolBranding = useQuery(
@@ -101,7 +96,7 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
       /> : undefined}
       renderLink={props => <Link key={props.href} href={props.href} className={props.className}>{props.children}</Link>}
     >
-      {moduleDenial?.state === "module_disabled" ? <AuthoritativeForbiddenView moduleTitle="This module" state="module_disabled" message={moduleDenial.message} onReturnToDashboard={() => router.push("/admin/dashboard")} /> : children}
+      {moduleDenial?.state === "module_disabled" ? <AuthoritativeForbiddenView moduleTitle="This module" state="module_disabled" message={moduleDenial.message} onReturnToDashboard={() => router.push("/")} /> : children}
     </WorkspaceNavbar>
   );
 }

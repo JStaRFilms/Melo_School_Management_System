@@ -3,26 +3,40 @@
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useAuth } from "@/AuthProvider";
+import { useAdminLandingRoute } from "@/useAdminLandingRoute";
 import { AUTH_ERROR_MESSAGES } from "@school/auth";
 import { appToast } from "@school/shared/toast";
 
 function SignInForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { signIn, isLoading, error } = useAuth();
-
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const callbackUrl = searchParams.get("callbackUrl") ?? "/admin/dashboard";
+  const [credentialsAccepted, setCredentialsAccepted] = useState(false);
+  const { signIn, isLoading, isAuthenticated, error, destination } = useAdminLandingRoute(
+    searchParams.get("callbackUrl"),
+    credentialsAccepted,
+  );
   const errorParam = searchParams.get("error");
+
+  useEffect(() => {
+    if (credentialsAccepted && isAuthenticated && !isLoading) {
+      if (destination) {
+        router.replace(destination);
+      } else {
+        setCredentialsAccepted(false);
+        setLocalError(AUTH_ERROR_MESSAGES.unauthorizedArea);
+      }
+    }
+  }, [credentialsAccepted, isAuthenticated, isLoading, destination, router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLocalError(null);
+    setCredentialsAccepted(false);
 
     if (!email || !password) {
       setLocalError(AUTH_ERROR_MESSAGES.missingCredentials);
@@ -33,7 +47,7 @@ function SignInForm() {
     try {
       const result = await signIn(email, password);
       if (result.success) {
-        router.push(callbackUrl);
+        setCredentialsAccepted(true);
         return;
       }
 
