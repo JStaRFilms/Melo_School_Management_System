@@ -19,6 +19,7 @@ export type TermRecord = {
   name: string;
   startDate: number;
   endDate: number;
+  nextTermBegins?: number;
   isActive: boolean;
   reportCardCalculationMode: "standalone" | "cumulative_annual";
   updatedAt?: number;

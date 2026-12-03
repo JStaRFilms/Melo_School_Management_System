@@ -2088,6 +2088,18 @@ export const createTerm = mutation({
       );
     }
 
+    const siblingTerms = ctx.db
+      .query("academicTerms")
+      .withIndex("by_session", (q) => q.eq("sessionId", args.sessionId));
+    for await (const term of siblingTerms) {
+      if (
+        termStartStr <= toCalendarDayString(term.endDate) &&
+        termEndStr >= toCalendarDayString(term.startDate)
+      ) {
+        throw new ConvexError("Term dates overlap an existing term in this session");
+      }
+    }
+
     // If setting as active, deactivate other terms in same school
     if (args.isActive) {
       const activeTerms = await ctx.db
@@ -2348,6 +2360,7 @@ export const listTermsBySession = query({
       name: v.string(),
       startDate: v.number(),
       endDate: v.number(),
+      nextTermBegins: v.optional(v.number()),
       isActive: v.boolean(),
       reportCardCalculationMode: v.union(
         v.literal("standalone"),
@@ -2377,6 +2390,7 @@ export const listTermsBySession = query({
         name: normalizeHumanName(t.name),
         startDate: t.startDate,
         endDate: t.endDate,
+        ...(t.nextTermBegins !== undefined ? { nextTermBegins: t.nextTermBegins } : {}),
         isActive: t.isActive,
         reportCardCalculationMode: t.reportCardCalculationMode ?? "standalone",
         createdAt: t.createdAt,

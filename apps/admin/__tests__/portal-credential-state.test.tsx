@@ -15,6 +15,8 @@ it("reopens persisted provisioned state and actual login without a password repl
   render(<PortalCredentialPanel {...props} />);
   expect(screen.getByText("Provisioned")).toBeInTheDocument();
   expect(screen.getByText("stable@school.local")).toBeInTheDocument();
+  expect(screen.getByText("stable@school.local").className).toContain("break-all");
+  expect(screen.getByRole("button", { name: "Copy login ID" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "Reset password" })).toBeEnabled();
   expect(screen.getByLabelText("Temporary Password")).toHaveValue("");
   expect(mocks.action).not.toHaveBeenCalled();
@@ -41,6 +43,7 @@ it("shows only a successful current operation and clears it when the target chan
   fireEvent.change(screen.getByLabelText("Temporary Password"), { target: { value: "CurrentOnly!123" } });
   fireEvent.click(screen.getByRole("button", { name: "Reset password" }));
   await screen.findByText("CurrentOnly!123");
+  expect(screen.getByRole("button", { name: "Copy login ID" })).toBeEnabled();
   expect(mocks.action).toHaveBeenCalledWith({ userId: "user-one", temporaryPassword: "CurrentOnly!123", requestKey: expect.any(String) });
   view.rerender(<PortalCredentialPanel {...props} userId="user-two" />);
   await waitFor(() => expect(screen.queryByText("CurrentOnly!123")).not.toBeInTheDocument());

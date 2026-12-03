@@ -96,6 +96,37 @@ describe("academic setup registered functions", () => {
     })).rejects.toThrow(/Session start date cannot be set after First Term end date/);
   });
 
+  it("lists the next term start and rejects creation on any calendar day of an existing term", async () => {
+    const t = convexTest(schema, modules);
+    const date = (month: number, day: number, hour = 0) => new Date(2026, month - 1, day, hour).getTime();
+    const nextTermBegins = date(5, 1);
+    const { sessionId, firstTermId } = await t.run(async (ctx) => {
+      const schoolId = await ctx.db.insert("schools", { name: "Term Dates School", slug: "setup-term-dates", createdAt: 1, updatedAt: 1 });
+      await ctx.db.insert("users", { schoolId, authId: adminIdentity.subject, authTokenIdentifier: adminIdentity.tokenIdentifier, name: "Admin User", email: "admin@term-dates.test", role: "admin", createdAt: 1, updatedAt: 1 });
+      const sessionId = await ctx.db.insert("academicSessions", { schoolId, name: "2026", startDate: date(1, 1), endDate: date(12, 31), isActive: true, createdAt: 1, updatedAt: 1 });
+      const firstTermId = await ctx.db.insert("academicTerms", { schoolId, sessionId, name: "First Term", startDate: date(2, 1), endDate: date(4, 30), nextTermBegins, isActive: false, createdAt: 1, updatedAt: 1 });
+      return { sessionId, firstTermId };
+    });
+    const actor = t.withIdentity(adminIdentity);
+    const setup = api.functions.academic.academicSetup;
+    const args = { sessionId, name: "Second Term", isActive: false };
+
+    // Reusing the previous range, intersecting it, and starting later on its end date all overlap.
+    for (const [startDate, endDate] of [
+      [date(2, 1), date(4, 30)],
+      [date(4, 1), date(7, 31)],
+      [date(4, 30, 12), date(7, 31)],
+    ]) {
+      await expect(actor.mutation(setup.createTerm, { ...args, startDate, endDate })).rejects.toThrow("Term dates overlap an existing term in this session");
+    }
+    const secondTermId = await actor.mutation(setup.createTerm, { ...args, startDate: nextTermBegins, endDate: date(7, 31) });
+    const terms = await actor.query(setup.listTermsBySession, { sessionId });
+    expect(terms.map(term => ({ id: term._id, nextTermBegins: term.nextTermBegins }))).toEqual([
+      { id: firstTermId, nextTermBegins },
+      { id: secondTermId, nextTermBegins: undefined },
+    ]);
+  });
+
   it("blocks archive for active form, class-subject, and assignment links while suppressing archived or missing subjects", async () => {
     const t = convexTest(schema, modules);
     registerBetterAuth(t);

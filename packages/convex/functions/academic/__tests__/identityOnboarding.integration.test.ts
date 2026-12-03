@@ -435,21 +435,48 @@ test("picker isolation and deletion guard archived students, retained references
 test("stable school login IDs, domain governance, collision safety and existing unprovisioned logins", async () => {
   const f = await fixture();
   const before = await f.actor.query(enrollment.getStudentProfile, { studentId: f.studentId });
-  expect(before.email).toContain(`@${f.ids.schoolId}.students.local`);
+  expect(before.email).toBe("b1001@b1.students.local");
+  const legacyEmail = `b1001.${f.userId}@${f.ids.schoolId}.students.local`;
+  await f.t.run(ctx => ctx.db.patch(f.userId, { email: legacyEmail }));
   const domains = api.functions.academic.institutionalEmail;
   const domainId = await f.t.run(ctx => ctx.db.insert("schoolEmailDomains", { schoolId: f.ids.schoolId, domain: "school.edu.ng", status: "verified", verifiedAt: 1, dnsTxtRecord: "proof", provider: "none", isDefault: false, createdAt: 1, updatedAt: 1 }));
   await f.actor.mutation(domains.saveStudentLoginPolicy, { schoolId: f.ids.schoolId, domainId, expectedVersion: 0, confirmed: true });
   await expect(f.actor.mutation(domains.saveStudentLoginPolicy, { schoolId: f.ids.schoolId, domainId: null, expectedVersion: 0, confirmed: true })).rejects.toThrow("Reload");
   const second = await f.actor.mutation(enrollment.createStudent, { firstName: "Mary", lastName: "Van Dyke", admissionNumber: "B1-001", gender: "Female", classId: f.ids.classId });
   const secondProfile = await f.actor.query(enrollment.getStudentProfile, { studentId: second });
-  expect(secondProfile.email).toMatch(/@school\.edu\.ng$/);
-  expect(secondProfile.email).not.toBe(before.email);
+  expect(secondProfile.email).toBe(`b1001.${secondProfile.userId}@school.edu.ng`);
   await f.actor.mutation(enrollment.updateStudent, { studentId: f.studentId, name: "Unstructured Legacy Full Name" });
-  expect(await f.actor.query(enrollment.getStudentProfile, { studentId: f.studentId })).toMatchObject({ name: "Unstructured Legacy Full Name", firstName: null, middleName: null, email: before.email });
+  expect(await f.actor.query(enrollment.getStudentProfile, { studentId: f.studentId })).toMatchObject({ name: "Unstructured Legacy Full Name", firstName: null, middleName: null, email: legacyEmail });
   await f.t.run(ctx => ctx.db.patch(domainId, { status: "failed" }));
   expect((await f.actor.query(domains.getStudentLoginPolicy, { schoolId: f.ids.schoolId })).state).toBe("needs_review");
   await expect(f.actor.mutation(enrollment.createStudent, { firstName: "A", lastName: "B", admissionNumber: "B1/004", gender: "Male", classId: f.ids.classId })).rejects.toThrow("review");
   await expect(f.actor.mutation(domains.saveStudentLoginPolicy, { schoolId: f.ids.foreignSchoolId, domainId, expectedVersion: 0, confirmed: true })).rejects.toThrow();
+});
+
+test("default student login suffix uses the indexed DNS-safe school slug when unique and falls back otherwise", async () => {
+  const f = await fixture();
+  const queryPolicy = () => f.actor.query(api.functions.academic.institutionalEmail.getStudentLoginPolicy, { schoolId: f.ids.schoolId });
+  await f.t.run(ctx => ctx.db.patch(f.ids.schoolId, { slug: "olive-crest-academy" }));
+  await expect(queryPolicy()).resolves.toMatchObject({ suffix: "olive-crest-academy.students.local" });
+
+  await f.t.run(ctx => ctx.db.patch(f.ids.foreignSchoolId, { slug: "olive-crest-academy" }));
+  await expect(queryPolicy()).resolves.toMatchObject({ suffix: `${f.ids.schoolId}.students.local` });
+
+  await f.t.run(ctx => ctx.db.patch(f.ids.schoolId, { slug: "Olive_Crest" }));
+  await expect(queryPolicy()).resolves.toMatchObject({ suffix: `${f.ids.schoolId}.students.local` });
+
+  await f.t.run(ctx => ctx.db.patch(f.ids.schoolId, { slug: "a".repeat(33) }));
+  await expect(queryPolicy()).resolves.toMatchObject({ suffix: `${f.ids.schoolId}.students.local` });
+});
+
+test("default local login IDs fall back to short userId suffix on collision", async () => {
+  const f = await fixture();
+  const first = await f.actor.query(enrollment.getStudentProfile, { studentId: f.studentId });
+  expect(first.email).toBe("b1001@b1.students.local");
+  await f.t.run(ctx => ctx.db.insert("users", { schoolId: f.ids.schoolId, authId: "occupied", name: "Existing", email: "b1002@b1.students.local", role: "student", createdAt: 1, updatedAt: 1 }));
+  const second = await f.actor.mutation(enrollment.createStudent, { firstName: "Chidi", lastName: "Okeke", admissionNumber: "B1-002", gender: "Male", classId: f.ids.classId });
+  const secondProfile = await f.actor.query(enrollment.getStudentProfile, { studentId: second });
+  expect(secondProfile.email).toBe(`b1002.${secondProfile.userId.slice(-6)}@b1.students.local`);
 });
 
 test("verified shared suffixes allocate different IDs across schools and revoked sharing blocks new admissions only", async () => {
@@ -476,8 +503,8 @@ test("verified shared suffixes allocate different IDs across schools and revoked
   const studentB = await foreign.mutation(enrollment.createStudent, { firstName: "B", lastName: "Student", gender: "Male", admissionNumber: "SAME/001", classId: ids.foreignClassId });
   const a = await f.actor.query(enrollment.getStudentProfile, { studentId: studentA });
   const b = await foreign.query(enrollment.getStudentProfile, { studentId: studentB });
-  expect(a.email).toMatch(/@shared\.edu\.ng$/);
-  expect(b.email).toMatch(/@shared\.edu\.ng$/);
+  expect(a.email).toBe(`same001.${a.userId}@shared.edu.ng`);
+  expect(b.email).toBe(`same001.${b.userId}@shared.edu.ng`);
   expect(a.email).not.toBe(b.email);
   await f.t.run(ctx => ctx.db.patch(ids.domainId, { sharedGroupId: undefined }));
   expect((await foreign.query(domains.getStudentLoginPolicy, { schoolId: f.ids.foreignSchoolId })).state).toBe("needs_review");
