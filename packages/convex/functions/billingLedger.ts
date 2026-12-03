@@ -3,7 +3,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { recordAuditEventHelper } from "./academic/audit";
 import {
-  activeBillingProviderMode, deriveBillingInvoiceStatus, minorToNaira, nairaToMinor, normalizeBillingText,
+  deriveBillingInvoiceStatus, minorToNaira, nairaToMinor, normalizeBillingText,
 } from "./billingShared";
 
 type Invoice = Doc<"studentInvoices">;
@@ -104,6 +104,12 @@ export function unmatchedBySettlement(ctx: QueryCtx, schoolId: Id<"schools">, pr
   providerMode: Doc<"unmatchedBillingTransfers">["providerMode"], reference: string) {
   return ctx.db.query("unmatchedBillingTransfers").withIndex("by_school_provider_mode_and_ref", q =>
     q.eq("schoolId", schoolId).eq("provider", provider).eq("providerMode", providerMode).eq("externalSettlementRef", reference)).unique();
+}
+
+export async function paystackTransfersForReference(ctx: QueryCtx, schoolId: Id<"schools">, reference: string) {
+  const transfers = await Promise.all((["test", "live", undefined] as const).map(mode =>
+    unmatchedBySettlement(ctx, schoolId, "paystack", mode, reference)));
+  return transfers.filter(transfer => transfer !== null);
 }
 
 export async function financeAudit(ctx: MutationCtx, schoolId: Id<"schools">, actor: Actor,
@@ -227,7 +233,7 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
     const existing = await ledgerBySettlement(ctx, schoolId, provider, externalSettlementRef);
     if (command.kind === "sponsor_credit") {
       if (await ledgerBySettlement(ctx, schoolId, "paystack", externalSettlementRef) ||
-          await unmatchedBySettlement(ctx, schoolId, "paystack", await activeBillingProviderMode(ctx, schoolId), externalSettlementRef) ||
+          (await paystackTransfersForReference(ctx, schoolId, externalSettlementRef)).length ||
           await findCompatibleReceipt(ctx, schoolId, "manual", externalSettlementRef) ||
           await findCompatibleReceipt(ctx, schoolId, "paystack", externalSettlementRef)) {
         throw new ConvexError("This payment reference has already been recorded");

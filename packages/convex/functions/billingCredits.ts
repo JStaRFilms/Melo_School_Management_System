@@ -4,8 +4,8 @@ import { mutation, query, type QueryCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
 import { financeAdjustment } from "../schema/v2Finance";
 import { financeActor, financeInvoice, financePage, requireUniqueBatch, runFinanceBatch } from "./billingFinanceAccess";
-import { findCompatibleReceipt, financeKey, financeReason, ledgerBySettlement, postLedgerEntry, requirePositiveMinor, unmatchedBySettlement } from "./billingLedger";
-import { activeBillingProviderMode, nairaToMinor } from "./billingShared";
+import { findCompatibleReceipt, financeKey, financeReason, ledgerBySettlement, paystackTransfersForReference, postLedgerEntry, requirePositiveMinor } from "./billingLedger";
+import { nairaToMinor } from "./billingShared";
 
 const scope = { schoolId: v.id("schools") };
 const creditArgs = { ...scope, amountMinor: v.number(), reference: v.string(), reason: v.string(), evidenceAssetId: v.optional(v.id("schoolAssets")) };
@@ -21,7 +21,7 @@ export const previewSponsorCredit = query({
     const reference = financeKey(args.reference);
     const existing = await ledgerBySettlement(ctx, args.schoolId, "manual", reference) ||
       await ledgerBySettlement(ctx, args.schoolId, "paystack", reference) ||
-      await unmatchedBySettlement(ctx, args.schoolId, "paystack", await activeBillingProviderMode(ctx, args.schoolId), reference) ||
+      (await paystackTransfersForReference(ctx, args.schoolId, reference)).length ||
       await findCompatibleReceipt(ctx, args.schoolId, "manual", reference) ||
       await findCompatibleReceipt(ctx, args.schoolId, "paystack", reference);
     return { amountMinor: args.amountMinor, currency: "NGN" as const, conflict: existing ? "This reference has already been recorded" : null };

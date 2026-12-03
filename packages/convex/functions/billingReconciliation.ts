@@ -2,7 +2,7 @@ import { ConvexError, v } from "convex/values";
 import { paginationOptsValidator } from "convex/server";
 import { internalMutation, internalQuery, mutation, query, type QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import { createPaymentAndAllocation } from "./billing";
+import { createPaymentAndAllocation, loadBillingPaymentAttemptByReference } from "./billing";
 import { financeActor, financeInvoice, financePage } from "./billingFinanceAccess";
 import {
   findCompatibleReceipt, financeAudit, financeKey, financeReason, ledgerBySettlement,
@@ -101,10 +101,23 @@ export const matchUnmatchedTransfer = mutation({
     await ctx.db.patch("unmatchedBillingTransfers", transfer._id, {
       resolution: { paymentId: payment._id, idempotencyKey, reason, replaceEntryId: args.replaceEntryId },
     });
+    const now = Date.now();
+    const message = "Verified payment matched to invoice";
     await ctx.db.patch("paymentGatewayEvents", transfer.gatewayEventId, {
       invoiceId: invoice._id, invoiceNumber: invoice.invoiceNumber, paymentId: payment._id,
-      processedAt: Date.now(), updatedAt: Date.now(), verificationMessage: "Verified payment matched to invoice",
+      processedAt: now, updatedAt: now, verificationMessage: message,
     });
+    const attempt = await loadBillingPaymentAttemptByReference(ctx, args.schoolId, transfer.externalSettlementRef);
+    if (attempt && attempt.provider === transfer.provider && (attempt.providerMode ?? "test") === (transfer.providerMode ?? "test")) {
+      const sameInvoice = attempt.invoiceId === invoice._id;
+      await ctx.db.patch("billingPaymentAttempts", attempt._id, {
+        paymentId: sameInvoice ? payment._id : null,
+        gatewayEventId: sameInvoice ? transfer.gatewayEventId : null,
+        status: sameInvoice ? "verified" : "manual_attention_needed",
+        reconciliationSource: "admin_poll", lastCheckedAt: now, resolvedAt: now, updatedAt: now,
+        resolutionMessage: sameInvoice ? message : "This payment was not applied to the checkout invoice",
+      });
+    }
     await financeAudit(ctx, args.schoolId, actor, "matched_transfer", "unmatchedBillingTransfer", transfer._id, idempotencyKey);
     return payment._id;
   },

@@ -1,4 +1,5 @@
 import { ConvexError } from "convex/values";
+import type { PaginationOptions } from "convex/server";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { requireCapability } from "./academic/rbac";
@@ -6,11 +7,11 @@ import { financeOperationByKey } from "./billingLedger";
 
 export const financeBatchSize = 50;
 
-export function financePage({ cursor, numItems }: { cursor: string | null; numItems: number }) {
-  if (!Number.isSafeInteger(numItems) || numItems < 1 || numItems > financeBatchSize) {
+export function financePage(options: PaginationOptions) {
+  if (!Number.isSafeInteger(options.numItems) || options.numItems < 1 || options.numItems > financeBatchSize) {
     throw new ConvexError(`Select up to ${financeBatchSize} records per page`);
   }
-  return { cursor, numItems };
+  return { ...options, maximumRowsRead: Math.min(options.maximumRowsRead ?? financeBatchSize, financeBatchSize) };
 }
 
 export async function financeActor(ctx: QueryCtx, schoolId: Id<"schools">, capability: string) {

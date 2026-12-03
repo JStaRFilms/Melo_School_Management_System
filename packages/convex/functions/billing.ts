@@ -49,7 +49,7 @@ import {
 import { createBillingGatewayAdapter } from "./billingGateway";
 import {
   financeKey, financeOperationByKey, findCompatibleReceipt, getInvoiceReceipt, ledgerByKey, ledgerBySettlement,
-  postLedgerEntry, receiptStatus, requirePositiveMinor, unmatchedBySettlement,
+  paystackTransfersForReference, postLedgerEntry, receiptStatus, requirePositiveMinor, unmatchedBySettlement,
 } from "./billingLedger";
 import { settlementProvider } from "../schema/v2Finance";
 
@@ -1062,14 +1062,14 @@ async function loadInvoiceById(ctx: any, invoiceId: Id<"studentInvoices">) {
   return await ctx.db.get(invoiceId);
 }
 
-async function loadBillingPaymentAttemptByReference(
-  ctx: any,
+export async function loadBillingPaymentAttemptByReference(
+  ctx: QueryCtx,
   schoolId: Id<"schools">,
   reference: string
 ) {
   return await ctx.db
     .query("billingPaymentAttempts")
-    .withIndex("by_school_and_reference", (q: any) =>
+    .withIndex("by_school_and_reference", (q) =>
       q.eq("schoolId", schoolId).eq("reference", reference)
     )
     .unique();
@@ -2370,7 +2370,8 @@ export const recordManualPayment = mutation({
     const attempt = args.paymentMethod === "bank_transfer"
       ? await loadBillingPaymentAttemptByReference(ctx, viewer.schoolId, reference) : null;
     if (attempt && attempt.invoiceId !== invoice._id) throw new ConvexError("This payment reference belongs to another invoice");
-    if (attempt?.provider === "paystack" && (attempt.providerMode ?? "test") !== await activeBillingProviderMode(ctx, viewer.schoolId)) {
+    const activeMode = await activeBillingProviderMode(ctx, viewer.schoolId);
+    if (attempt?.provider === "paystack" && (attempt.providerMode ?? "test") !== activeMode) {
       throw new ConvexError("This payment reference is for a different Paystack mode");
     }
     const matchingPaystack = !attempt && args.paymentMethod === "bank_transfer"
@@ -2383,9 +2384,13 @@ export const recordManualPayment = mutation({
     if (provider !== "manual" && (args.paymentMethod !== "bank_transfer" || (args.fundingSource && args.fundingSource !== "family"))) {
       throw new ConvexError("A provider settlement must be recorded as a family bank transfer");
     }
-    const pending = await unmatchedBySettlement(ctx, viewer.schoolId, provider === "manual" ? "paystack" : provider,
-      await activeBillingProviderMode(ctx, viewer.schoolId), reference);
-    if (pending && !pending.resolution) throw new ConvexError("Match this verified transfer before recording a payment");
+    const paystackTransfers = await paystackTransfersForReference(ctx, viewer.schoolId, reference);
+    const matchingTransfer = paystackTransfers.find(transfer => transfer.providerMode === activeMode);
+    if (paystackTransfers.length && !matchingTransfer) throw new ConvexError("This payment reference is for a different Paystack mode");
+    if (matchingTransfer || (provider !== "paystack" && provider !== "manual" &&
+        await unmatchedBySettlement(ctx, viewer.schoolId, provider, undefined, reference))) {
+      throw new ConvexError("Match this verified transfer in the reconciliation queue");
+    }
     const paymentResult = await createPaymentAndAllocation(ctx, {
       invoice, provider, reference, amountMinor: nairaToMinor(args.amountReceived),
       idempotencyKey: args.idempotencyKey ? `manual:${financeKey(args.idempotencyKey)}` : `manual:${provider}:${reference}`,
@@ -2587,7 +2592,7 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
     );
     const existingAttempt = await loadBillingPaymentAttemptByReference(ctx, schoolId, normalizedReference);
 
-    if (payment && invoice && (existingAttempt || invoiceCandidate)) {
+    if (payment && invoice && (existingAttempt ? existingAttempt.invoiceId === payment.invoiceId : invoiceCandidate !== null)) {
       await upsertBillingPaymentAttemptRecord({
         ctx,
         schoolId,
@@ -2610,7 +2615,7 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
         resolvedAt: now,
         resolutionMessage: processingMessage,
       });
-    } else if (existingAttempt) {
+    } else if (existingAttempt && !queued?.resolution) {
       const nextAttemptStatus =
         existingAttempt.status === "manual_attention_needed"
           ? "manual_attention_needed"
@@ -2726,10 +2731,20 @@ export const verifyPortalOnlinePaymentByReference = action({
       attemptReconciliationSource: "return_page",
     });
 
+    if ((result.invoice && result.invoice._id !== referenceContext.invoiceId) ||
+        (result.payment && result.payment.invoiceId !== referenceContext.invoiceId)) {
+      return {
+        reference: args.reference,
+        verificationStatus: "ignored",
+        invoiceNumber: referenceContext.invoiceNumber,
+        paymentRecorded: false,
+        message: "This payment was not applied to your invoice",
+      };
+    }
     return {
       reference: result.event.reference,
       verificationStatus: result.event.verificationStatus,
-      invoiceNumber: result.invoice?.invoiceNumber ?? result.event.invoiceNumber ?? null,
+      invoiceNumber: referenceContext.invoiceNumber,
       paymentRecorded: result.payment !== null,
       message:
         result.event.verificationMessage ??

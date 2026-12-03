@@ -56,6 +56,25 @@ async function fixture() {
   return { t, ...ids, maker, checker, parent, invoice, ledger };
 }
 
+const testPaystackKey = "sk_test_synthetic_finance_fixture";
+
+async function configureTestPaystack(f: Awaited<ReturnType<typeof fixture>>) {
+  vi.stubEnv("BILLING_PROVIDER_SECRET_ENCRYPTION_KEY", "synthetic-encryption-key-for-convex-test");
+  await f.t.mutation(internal.functions.billingProviders.saveSchoolPaystackGatewayConfigInternal, {
+    schoolId: f.schoolId, userId: f.adminId, mode: "test", publicKey: "pk_test_synthetic", secretKey: testPaystackKey,
+  });
+  await f.t.mutation(internal.functions.billingProviders.markSchoolPaystackGatewayConfigReadyInternal, {
+    schoolId: f.schoolId, userId: f.adminId, mode: "test", successMessage: "Fixture ready",
+  });
+}
+
+function checkoutAttempt(f: Awaited<ReturnType<typeof fixture>>, reference: string, invoiceId: Id<"studentInvoices">) {
+  return f.t.mutation(internal.functions.billing.recordBillingPaymentAttemptGeneratedInternal, {
+    schoolId: f.schoolId, invoiceId, reference, provider: "paystack", providerMode: "test",
+    amount: 100, currency: "NGN", checkoutPayload: {}, status: "awaiting_payer_return",
+  });
+}
+
 function gatewayEvent(schoolId: Id<"schools">, reference: string, amountMinor: number, invoiceId?: Id<"studentInvoices">) {
   return { schoolId, provider: "paystack" as const, providerMode: "test" as const, reference, invoiceId, amountMinor,
     currency: "NGN", eventId: `event:${reference}`, eventType: "charge.success", rawBody: "{}", payload: {},
@@ -199,6 +218,7 @@ test("a checker replaces the wrong manual amount atomically and can match verifi
   const f = await fixture();
   const [invoiceId] = f.invoiceIds;
   const reference = "correct-transfer";
+  const attempt = await checkoutAttempt(f, reference, invoiceId);
   const { payment: originalReceipt } = await f.maker.mutation(finance.billing.recordManualPayment, {
     invoiceId, reference, settlementProvider: "paystack", amountReceived: 60, paymentMethod: "bank_transfer",
   });
@@ -218,6 +238,7 @@ test("a checker replaces the wrong manual amount atomically and can match verifi
   expect(receipts.find(payment => payment._id === originalReceipt._id)).toMatchObject({ status: "successful", amountReceived: 60, amountApplied: 60 });
   expect(receipts.find(payment => payment._id === paymentId)).toMatchObject({ amountReceived: 125, amountApplied: 100, unappliedAmount: 25 });
   expect((await f.ledger()).filter(entry => entry.kind === "reversal")).toHaveLength(1);
+  expect(await f.t.run(ctx => ctx.db.get("billingPaymentAttempts", attempt._id))).toMatchObject({ status: "verified", paymentId });
   expect((await f.t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal, { ...verified, eventId: "another-delivery" })).payment?._id).toBe(paymentId);
   expect(await f.invoice(invoiceId)).toMatchObject({ amountPaid: 100, balanceDue: 0 });
 });
@@ -225,20 +246,13 @@ test("a checker replaces the wrong manual amount atomically and can match verifi
 test("a merchant-specific webhook receives signed charges without Melo metadata but will not apply test money to a live invoice", async () => {
   const f = await fixture();
   const [invoiceId] = f.invoiceIds;
-  const secretKey = "sk_test_synthetic_finance_fixture";
-  vi.stubEnv("BILLING_PROVIDER_SECRET_ENCRYPTION_KEY", "synthetic-encryption-key-for-convex-test");
   try {
-    await f.t.mutation(internal.functions.billingProviders.saveSchoolPaystackGatewayConfigInternal, {
-      schoolId: f.schoolId, userId: f.adminId, mode: "test", publicKey: "pk_test_synthetic", secretKey,
-    });
-    await f.t.mutation(internal.functions.billingProviders.markSchoolPaystackGatewayConfigReadyInternal, {
-      schoolId: f.schoolId, userId: f.adminId, mode: "test", successMessage: "Fixture ready",
-    });
+    await configureTestPaystack(f);
     await f.maker.mutation(finance.billing.upsertBillingSettings, {
       invoicePrefix: "LEDGER", defaultCurrency: "NGN", defaultDueDays: 14, allowOnlinePayments: true,
       allowManualPayments: true, paymentProviderMode: "live",
     });
-    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secretKey), { name: "HMAC", hash: "SHA-512" }, false, ["sign"]);
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(testPaystackKey), { name: "HMAC", hash: "SHA-512" }, false, ["sign"]);
     async function send(event: string, reference: string, valid: boolean) {
       const body = JSON.stringify({ event, data: { reference, amount: 5000, currency: "NGN", domain: "test" } });
       const digest = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body)));
@@ -255,10 +269,66 @@ test("a merchant-specific webhook receives signed charges without Melo metadata 
     await expect(f.maker.mutation(finance.billingReconciliation.matchUnmatchedTransfer, {
       schoolId: f.schoolId, transferId: page[0]._id, invoiceId, idempotencyKey: "wrong-mode", reason: "Fixture verification",
     })).rejects.toThrow(/different Paystack mode/);
+    const manual = { invoiceId, reference: "signed-no-metadata", amountReceived: 50, paymentMethod: "bank_transfer" as const };
+    await expect(f.maker.mutation(finance.billing.recordManualPayment, { ...manual, settlementProvider: "paystack" }))
+      .rejects.toThrow(/different Paystack mode/);
+    await expect(f.maker.mutation(finance.billing.recordManualPayment, manual)).rejects.toThrow(/different Paystack mode/);
+    await expect(f.maker.mutation(finance.billingCredits.recordSponsorCredit, {
+      schoolId: f.schoolId, reference: manual.reference, amountMinor: 5000, reason: "Sponsor deposit", idempotencyKey: "wrong-mode",
+    })).rejects.toThrow(/already been recorded/);
     expect(await f.invoice(invoiceId)).toMatchObject({ amountPaid: 0, balanceDue: 100 });
   } finally {
     vi.unstubAllEnvs();
   }
+});
+
+test("portal checkout replay cannot disclose an invoice the payment was reassigned to", async () => {
+  const f = await fixture();
+  const [checkoutInvoiceId, matchedInvoiceId] = f.invoiceIds;
+  const reference = "wrong-household";
+  await f.t.run(ctx => ctx.db.patch("students", f.studentIds[1], { familyId: undefined }));
+  await expect(f.parent.query(finance.portal.resolvePortalInvoicePaymentContext, { invoiceId: matchedInvoiceId })).rejects.toThrow();
+  const attempt = await checkoutAttempt(f, reference, checkoutInvoiceId);
+  await f.t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal, {
+    ...gatewayEvent(f.schoolId, reference, 5000), eventId: "paystack:1234",
+  });
+  const { page: [transfer] } = await f.maker.query(finance.billingReconciliation.listUnmatchedTransfers, { schoolId: f.schoolId, paginationOpts });
+  await f.maker.mutation(finance.billingReconciliation.matchUnmatchedTransfer, {
+    schoolId: f.schoolId, transferId: transfer._id, invoiceId: matchedInvoiceId, idempotencyKey: "match-other", reason: "Verified bank record",
+  });
+  try {
+    await configureTestPaystack(f);
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => new Response(JSON.stringify({ status: true,
+      data: { id: "1234", reference, status: "success", amount: 5000, currency: "NGN" } }))));
+    const result = await f.parent.action(finance.billing.verifyPortalOnlinePaymentByReference, { reference });
+    expect(result).toMatchObject({ verificationStatus: "ignored", paymentRecorded: false, invoiceNumber: "V1-0" });
+    expect(JSON.stringify(result)).not.toContain("V1-1");
+    expect(await f.t.run(ctx => ctx.db.get("billingPaymentAttempts", attempt._id))).toMatchObject({
+      invoiceId: checkoutInvoiceId, status: "manual_attention_needed", paymentId: null, gatewayEventId: null,
+    });
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+});
+
+test("sponsor credit pages respect Convex's end cursor when a reactive query grows its page size", async () => {
+  const f = await fixture();
+  for (const reference of ["deposit-one", "deposit-two", "deposit-three"]) {
+    await f.maker.mutation(finance.billingCredits.recordSponsorCredit, {
+      schoolId: f.schoolId, idempotencyKey: reference, reference, amountMinor: 100, reason: "Sponsor deposit",
+    });
+  }
+  const input = { schoolId: f.schoolId, availableOnly: true };
+  const first = await f.maker.query(finance.billingCredits.listSponsorCredits, { ...input, paginationOpts: { cursor: null, numItems: 1 } });
+  const bounded = await f.maker.query(finance.billingCredits.listSponsorCredits, {
+    ...input, paginationOpts: { ...paginationOpts, endCursor: first.continueCursor },
+  });
+  expect(bounded.page).toEqual(first.page);
+  const next = await f.maker.query(finance.billingCredits.listSponsorCredits, {
+    ...input, paginationOpts: { ...paginationOpts, cursor: first.continueCursor },
+  });
+  expect(next.page).toHaveLength(2);
 });
 
 test("fee-plan issue and optional-item edits cannot use negative charges to bypass approvals", async () => {
