@@ -27,10 +27,7 @@ function AssignAdminForm() {
   const [showResetModal, setShowResetModal] = useState(false);
   const [showFeaturesModal, setShowFeaturesModal] = useState(false);
 
-  // Fetch school details
-  const schools = useQuery(api.functions.platform.index.listSchools, {});
-
-  const school = schools?.find((s) => s._id === schoolId);
+  const school = useQuery(api.functions.platform.index.getSchoolForAdminAssignment, { schoolId });
 
   const provisionAdmin = useAction(
     api.functions.platform.index.provisionSchoolAdmin
@@ -93,7 +90,7 @@ function AssignAdminForm() {
   };
 
   // Loading state
-  if (schools === undefined) {
+  if (school === undefined) {
     return (
       <div className="max-w-lg mx-auto">
         <div className="bg-white rounded-lg border border-slate-200 p-8 text-center">

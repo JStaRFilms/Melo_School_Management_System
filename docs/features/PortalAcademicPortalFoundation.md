@@ -42,7 +42,7 @@ Give parents and students a real mobile-first portal where they can sign in, cho
 2. The sign-in screen uses the portal callback URL and returns authenticated parents and students to the portal root.
 3. The portal workspace query resolves the school, the accessible student list, the selected child context, and the current academic term.
 4. Report-card and result-history screens use the same school-scoped portal query data so the child selector stays synchronized across views.
-5. Academic notifications are derived from report-card readiness, term reminders, and upcoming school events.
+5. Academic notifications are derived from report-card readiness and term reminders. Dashboard and Notifications subscribe separately to the selected child's upcoming events. That clock does not refresh reports, history, results, or billing. The navbar reads the viewer name and role from the portal shell query without loading the academic workspace.
 6. The portal billing view resolves outstanding invoices, payment history, and portal-safe pay-now actions for the selected child using student-scoped invoice reads instead of school-wide scans.
 7. Portal pay-now links return to an authenticated portal payment callback page that verifies the Paystack reference only after portal access to the invoice is re-checked.
 

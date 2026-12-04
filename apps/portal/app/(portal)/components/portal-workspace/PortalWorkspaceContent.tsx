@@ -60,17 +60,15 @@ function buildQueryArgs(
   studentId: string | null,
   sessionId: string | null,
   termId: string | null,
-  historyLimit: number,
-  now: number
+  historyLimit: number
 ) {
   const args: {
     studentId?: Id<"students"> | null;
     sessionId?: Id<"academicSessions"> | null;
     termId?: Id<"academicTerms"> | null;
     historyLimit: number;
-    now: number;
     resultKind: "end_of_term";
-  } = { historyLimit, now, resultKind: "end_of_term" };
+  } = { historyLimit, resultKind: "end_of_term" };
 
   if (studentId) {
     args.studentId = studentId as Id<"students">;
@@ -96,16 +94,22 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
   const termId = searchParams.get("termId");
   const resultKind = searchParams.get("resultKind");
   const unsupportedKind = resultKind !== null && resultKind !== "end_of_term";
-  const [now, setNow] = useState(() => Date.now());
+  const showEvents = !unsupportedKind && (mode === "dashboard" || mode === "notifications");
+  const [now, setNow] = useState<number | null>(null);
   useEffect(() => {
+    if (!showEvents) {
+      setNow(null);
+      return;
+    }
     const refresh = () => setNow(Date.now());
+    refresh();
     const interval = window.setInterval(refresh, 60_000);
     window.addEventListener("focus", refresh);
     return () => {
       window.clearInterval(interval);
       window.removeEventListener("focus", refresh);
     };
-  }, []);
+  }, [showEvents]);
   const [pendingSelection, setPendingSelection] = useState<{ from: string; to: string } | null>(null);
   const [billingNotice, setBillingNotice] = useState<string | null>(null);
   const [payingInvoiceId, setPayingInvoiceId] = useState<string | null>(null);
@@ -113,10 +117,11 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
 
   const historyLimit = mode === "results" ? 8 : mode === "report-cards" ? 6 : 4;
 
-  const workspace = useQuery(
+  const workspaceData = useQuery(
     api.functions.portal.getWorkspaceData,
-    unsupportedKind ? "skip" : buildQueryArgs(studentId, sessionId, termId, historyLimit, now)
-  ) as PortalWorkspaceData | undefined;
+    unsupportedKind ? "skip" : buildQueryArgs(studentId, sessionId, termId, historyLimit)
+  );
+  const workspace = workspaceData as PortalWorkspaceData | undefined;
   const billing = useQuery(
     api.functions.portal.getBillingData,
     mode === "billing"
@@ -130,6 +135,9 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
     (!studentId || workspace.selectedStudentId === studentId) &&
     (!sessionId || workspace.selectedSessionId === sessionId) &&
     (!termId || workspace.selectedTermId === termId);
+  const eventStudentId = matchesSelection && !selectionPending ? workspaceData?.selectedStudentId : null;
+  const events = useQuery(api.functions.portal.listUpcomingEvents,
+    showEvents && eventStudentId && now !== null ? { studentId: eventStudentId, now } : "skip");
 
   useEffect(() => {
     if (pendingSelection && pendingSelection.from !== selectionKey) setPendingSelection(null);
@@ -227,6 +235,11 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
     );
   }
 
+  const notificationWorkspace = events?.length ? {
+    ...workspace,
+    notifications: [...workspace.notifications.filter(notice => notice.id !== "portal-intro"), ...events],
+  } : workspace;
+
   /* All other modes share the greeting bar + mode-specific body */
   return (
     <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:py-10">
@@ -241,7 +254,7 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
       <div className="mt-8">
         {mode === "dashboard" && (
           <DashboardView
-            workspace={workspace}
+            workspace={notificationWorkspace}
             onSelectHistoryItem={handleSelectHistoryItem}
           />
         )}
@@ -251,7 +264,7 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
             onSelectHistoryItem={handleSelectHistoryItem}
           />
         )}
-        {mode === "notifications" && <NotificationsView workspace={workspace} />}
+        {mode === "notifications" && <NotificationsView workspace={notificationWorkspace} />}
         {mode === "billing" && (
           <BillingView
             workspace={workspace}

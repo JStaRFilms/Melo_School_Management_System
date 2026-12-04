@@ -5,7 +5,7 @@ import schema from "../../../schema";
 import type { Id } from "../../../_generated/dataModel";
 import { internal } from "../../../_generated/api";
 import { seedReviewedTenantOperatorWithCapabilities } from "../../academic/__tests__/securityFixtures";
-import { listCampaignsRef, listGuardianWorkspaceBySlugRef, listPublishedOfferingsRef, recordVerifiedPaymentRef } from "../refs";
+import { getPublicSchoolHeaderRef, listCampaignsRef, listGuardianWorkspaceBySlugRef, listPublishedOfferingsRef, listQueuePageRef, recordVerifiedPaymentRef } from "../refs";
 import rateLimiterSchema from "../../../node_modules/@convex-dev/rate-limiter/src/component/schema";
 
 const root = new URL("../../../", import.meta.url).pathname;
@@ -128,6 +128,18 @@ async function addRequiredDocument(f: Awaited<ReturnType<typeof fixture>>, appli
   });
 }
 
+it("returns public school branding without opening a catalogue or an unavailable school", async () => {
+  const f = await fixture();
+  const schoolSlug = "admissions-school";
+  const catalogue = await f.t.query(listPublishedOfferingsRef, { schoolSlug, now: Date.now() });
+  if (!catalogue.available) throw new Error("Expected a published catalogue");
+  const { name, primaryColor, accentColor } = catalogue.school;
+  expect(await f.t.query(getPublicSchoolHeaderRef, { schoolSlug })).toEqual({ name, primaryColor, accentColor });
+  expect(await f.t.query(getPublicSchoolHeaderRef, { schoolSlug: "other-school" })).toBeNull();
+  await f.t.run(ctx => ctx.db.patch(f.schoolId, { status: "suspended" }));
+  expect(await f.t.query(getPublicSchoolHeaderRef, { schoolSlug })).toBeNull();
+});
+
 it("serves the restored UI read models without caller-supplied guardian identity", async () => {
   const f = await fixture();
   const campaigns = await f.staff.query(listCampaignsRef, { schoolId: f.schoolId, now: Date.now() });
@@ -145,6 +157,64 @@ it("serves the restored UI read models without caller-supplied guardian identity
   expect(workspace.applications).toEqual([expect.objectContaining({ applicationId: application.applicationId })]);
   const otherWorkspace = await f.otherGuardian.query(listGuardianWorkspaceBySlugRef, { schoolSlug: "admissions-school" });
   expect(otherWorkspace.applications).toEqual([]);
+});
+
+it("lets a normally provisioned school admin load admissions when the module is enabled", async () => {
+  const t = convexTest(schema, modules);
+  const now = Date.now();
+  const schoolId = await t.run((ctx) => ctx.db.insert("schools", {
+    name: "New Campus",
+    slug: "new-campus",
+    status: "pending",
+    features: { billing: true, curriculum: true, knowledgeLibrary: true, admissions: true },
+    createdAt: now,
+    updatedAt: now,
+  }));
+  const authId = "new-campus-admin";
+  const tokenIdentifier = `test|${authId}`;
+  await t.mutation(internal.functions.platform.index.assignSchoolAdminInternal, {
+    schoolId,
+    adminName: "New Campus Admin",
+    adminEmail: "new-campus-admin@example.test",
+    authId,
+    authTokenIdentifier: tokenIdentifier,
+    actorEmail: "platform@example.test",
+  });
+  const admin = t.withIdentity({ tokenIdentifier, subject: authId, issuer: "test" });
+  await expect(admin.query(listCampaignsRef, { schoolId, now })).resolves.toEqual([]);
+  await expect(admin.query(listQueuePageRef, {
+    schoolId,
+    state: "submitted",
+    paginationOpts: { numItems: 20, cursor: null },
+  })).resolves.toMatchObject({ page: [] });
+});
+
+it("restores admissions for a verified legacy branch admin without granting access to another school", async () => {
+  const f = await fixture();
+  const authTokenIdentifier = "test|split-branch-admin";
+  const userId = await f.t.run((ctx) => ctx.db.insert("users", {
+    schoolId: f.schoolId,
+    authId: "split-branch-admin",
+    authTokenIdentifier,
+    email: "split-branch-admin@example.test",
+    name: "Branch Admin",
+    role: "admin",
+    isSchoolAdmin: true,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  }));
+  const admin = f.t.withIdentity({ tokenIdentifier: authTokenIdentifier, subject: "split-branch-admin", issuer: "test" });
+  const campaignArgs = { schoolId: f.schoolId, now: Date.now() };
+  const queueArgs = { schoolId: f.schoolId, state: "submitted" as const, paginationOpts: { numItems: 20, cursor: null } };
+
+  await expect(admin.query(listCampaignsRef, campaignArgs)).rejects.toThrow("Current school membership is required");
+  await expect(admin.query(listQueuePageRef, queueArgs)).rejects.toThrow("Current school membership is required");
+
+  await f.t.mutation(internal.functions.platform.index.reconcileSchoolAdminIdentityInternal, { userId, authTokenIdentifier });
+
+  await expect(admin.query(listCampaignsRef, campaignArgs)).resolves.toEqual([expect.objectContaining({ intakeId: f.campaign.intakeId })]);
+  await expect(admin.query(listQueuePageRef, queueArgs)).resolves.toMatchObject({ page: [] });
+  await expect(admin.query(listCampaignsRef, { ...campaignArgs, schoolId: f.otherSchoolId })).rejects.toThrow("does not have an active membership");
 });
 
 it("loads current campaigns and public offerings independently of retained history", async () => {

@@ -8,7 +8,7 @@ import {
 import { internal } from "../../_generated/api";
 import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
-import type { MutationCtx } from "../../_generated/server";
+import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import { getAuthenticatedPlatformAdmin } from "./auth";
 import { isEmailAddress } from "../foundation/normalize";
 import {
@@ -174,6 +174,50 @@ async function ensureVerifiedSchoolAdminIdentity(
   return personId;
 }
 
+async function assignedSchoolAdmin(ctx: QueryCtx, schoolId: Id<"schools">) {
+  const leadership = await ctx.db.query("schoolAdminLeadership")
+    .withIndex("by_school", q => q.eq("schoolId", schoolId)).first();
+  const lead = leadership?.leadAdminUserId ? await ctx.db.get(leadership.leadAdminUserId) : null;
+  if (lead && !lead.isArchived) return lead;
+  return ctx.db.query("users").withIndex("by_school", q => q.eq("schoolId", schoolId))
+    .filter(q => q.and(q.eq(q.field("role"), "admin"), q.neq(q.field("isArchived"), true))).first();
+}
+
+const schoolModuleFeaturesValidator = v.object({
+  familyPortal: v.boolean(),
+  billing: v.boolean(),
+  curriculum: v.boolean(),
+  knowledgeLibrary: v.boolean(),
+  admissions: v.boolean(),
+});
+
+export const getSchoolForAdminAssignment = query({
+  args: { schoolId: v.string() },
+  returns: v.union(v.null(), v.object({
+    _id: v.id("schools"),
+    name: v.string(),
+    status: v.union(v.literal("pending"), v.literal("active"), v.literal("suspended")),
+    adminName: v.union(v.string(), v.null()),
+    adminEmail: v.union(v.string(), v.null()),
+    features: schoolModuleFeaturesValidator,
+  })),
+  handler: async (ctx, { schoolId }) => {
+    await getAuthenticatedPlatformAdmin(ctx);
+    const id = ctx.db.normalizeId("schools", schoolId);
+    const school = id ? await ctx.db.get(id) : null;
+    if (!school) return null;
+    const admin = await assignedSchoolAdmin(ctx, school._id);
+    return {
+      _id: school._id,
+      name: school.name,
+      status: school.status ?? "active",
+      adminName: admin?.name ?? null,
+      adminEmail: admin?.email ?? null,
+      features: resolveSchoolModuleFeatures(school.features),
+    };
+  },
+});
+
 /**
  * List all schools with status and assigned-admin summary.
  * Platform-admin only.
@@ -187,27 +231,7 @@ export const listSchools = query({
 
     const result = [];
     for (const school of schools) {
-      const leadership = await ctx.db
-        .query("schoolAdminLeadership")
-        .withIndex("by_school", (q) => q.eq("schoolId", school._id))
-        .first();
-
-      let adminUser = leadership?.leadAdminUserId
-        ? await ctx.db.get(leadership.leadAdminUserId)
-        : null;
-
-      if (!adminUser || adminUser.isArchived) {
-        adminUser = await ctx.db
-          .query("users")
-          .withIndex("by_school", (q) => q.eq("schoolId", school._id))
-          .filter((q) =>
-            q.and(
-              q.eq(q.field("role"), "admin"),
-              q.neq(q.field("isArchived"), true)
-            )
-          )
-          .first();
-      }
+      const adminUser = await assignedSchoolAdmin(ctx, school._id);
 
       const enrollmentCount = await ctx.db
         .query("schoolEnrollmentCounts")
@@ -842,13 +866,7 @@ export const provisionSchoolAdmin = action({
 export const updateSchoolFeatures = mutation({
   args: {
     schoolId: v.id("schools"),
-    features: v.object({
-      familyPortal: v.boolean(),
-      billing: v.boolean(),
-      curriculum: v.boolean(),
-      knowledgeLibrary: v.boolean(),
-      admissions: v.boolean(),
-    }),
+    features: schoolModuleFeaturesValidator,
   },
   handler: async (ctx, args) => {
     await getAuthenticatedPlatformAdmin(ctx);
