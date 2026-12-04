@@ -383,6 +383,10 @@ function ExtrasInput({
     );
   }
 
+  if (field.scaleOptions.length === 0) {
+    return <p className="text-[11px] text-slate-600">Rating scale unavailable. Ask a school admin to check this add-on.</p>;
+  }
+
   // Scale fields use the pill segmented controls
   return (
     <div className="flex w-full overflow-x-auto rounded-md custom-scrollbar pb-1">
