@@ -5,6 +5,7 @@ import { heavyUsageTask, usageEntitlement, usageMeterType } from "./functions/fo
 import { bankMetadata, paymentInstructionsValidator } from "./functions/foundation/bankInstructions";
 import { reportCardResultValidator } from "./functions/foundation/reportCardContract";
 import { defineSchema, defineTable } from "convex/server";
+import { collectionFunding, fundingSource, v2Finance } from "./schema/v2Finance";
 import { v } from "convex/values";
 import { schoolThemeValidator } from "./functions/foundation/brandingContract";
 import {
@@ -251,6 +252,7 @@ const rateLimitActionValidator = v.union(
 );
 
 export default defineSchema({
+  ...v2Finance,
   // Platform super admin accounts (not school-scoped)
   platformAdmins: defineTable({
     authId: v.string(),
@@ -2789,7 +2791,10 @@ export default defineSchema({
 
   studentInvoices: defineTable({
     schoolId: v.id("schools"),
-    feePlanId: v.id("feePlans"),
+    feePlanId: v.optional(v.id("feePlans")),
+    origin: v.optional(v.union(v.literal("fee_plan"), v.literal("adhoc"))),
+    ledgerVersion: v.optional(v.number()),
+    collectionFundingMinor: v.optional(collectionFunding),
     feePlanApplicationId: v.optional(v.id("feePlanApplications")),
     studentId: v.id("students"),
     classId: v.id("classes"),
@@ -2927,6 +2932,7 @@ export default defineSchema({
   billingPayments: defineTable({
     schoolId: v.id("schools"),
     invoiceId: v.id("studentInvoices"),
+    fundingSource: v.optional(fundingSource),
     reference: v.string(),
     gatewayReference: v.optional(v.string()),
     provider: v.optional(
