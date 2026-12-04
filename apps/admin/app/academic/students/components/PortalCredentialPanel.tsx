@@ -54,6 +54,7 @@ function PortalCredentialPanelContent({
   const [result, setResult] = useState<PortalCredentialResult | null>(null);
   const [inviteLink, setInviteLink] = useState<{ url: string; deliveryState: string } | null>(null);
   const [inviteCopied, setInviteCopied] = useState(false);
+  const [loginIdCopied, setLoginIdCopied] = useState(false);
   const [isInviting, setIsInviting] = useState(false);
   const [copied, setCopied] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -63,6 +64,7 @@ function PortalCredentialPanelContent({
     setResult(null);
     setInviteLink(null);
     setInviteCopied(false);
+    setLoginIdCopied(false);
     setCopied(false);
   }, [defaultPassword, userId]);
 
@@ -176,7 +178,31 @@ function PortalCredentialPanelContent({
             <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">
               Login ID
             </span>
-            <span className="text-sm font-black text-slate-950">{result.email}</span>
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="break-all font-mono text-xs font-bold text-slate-950">{result.email}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard
+                    .writeText(result.email)
+                    .then(() => {
+                      setLoginIdCopied(true);
+                      window.setTimeout(() => setLoginIdCopied(false), 2000);
+                    })
+                    .catch(() => {
+                      onNotice({
+                        tone: "error",
+                        message: "Could not copy login ID right now.",
+                      });
+                    });
+                }}
+                aria-label="Copy login ID"
+                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 text-[10px] font-bold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+              >
+                {loginIdCopied ? <BadgeCheck className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                <span>{loginIdCopied ? "Copied" : "Copy"}</span>
+              </button>
+            </div>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">
@@ -222,10 +248,45 @@ function PortalCredentialPanelContent({
         <p className="text-xs font-medium leading-relaxed text-slate-500">
           {description}
         </p>
-        <p className="text-[11px] font-semibold text-slate-400">
-          Login ID: <span className="break-words font-black text-slate-700">{effectiveEmail}</span>
-          {isSyntheticStudentLogin ? " (school login ID, not an email inbox)" : ""}
-        </p>
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 py-1.5">
+            <div className="min-w-0">
+              <span className="block text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">
+                Login ID
+              </span>
+              <span className="block break-all font-mono text-[11px] font-bold text-slate-800">
+                {effectiveEmail}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                void navigator.clipboard
+                  .writeText(effectiveEmail)
+                  .then(() => {
+                    setLoginIdCopied(true);
+                    window.setTimeout(() => setLoginIdCopied(false), 2000);
+                  })
+                  .catch(() => {
+                    onNotice({
+                      tone: "error",
+                      message: "Could not copy login ID right now.",
+                    });
+                  });
+              }}
+              aria-label="Copy login ID"
+              className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[10px] font-bold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+            >
+              {loginIdCopied ? <BadgeCheck className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+              <span>{loginIdCopied ? "Copied" : "Copy"}</span>
+            </button>
+          </div>
+          {isSyntheticStudentLogin && (
+            <p className="text-[11px] font-medium text-slate-400">
+              School login ID (not an email inbox).
+            </p>
+          )}
+        </div>
       </div>
 
       <p className="text-xs font-semibold text-slate-600"><PortalStateLabel state={account?.state} /></p>

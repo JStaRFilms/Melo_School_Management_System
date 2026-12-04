@@ -323,6 +323,8 @@ function AdminScoreEntryContent({
   const policyChanged = hasUnsavedChanges && savedPolicyStamp !== null && savedPolicyStamp !== policyStamp && reviewedPolicyStamp !== policyStamp;
   const [validationErrors, setValidationErrors] =
     useState<ValidationErrors>(new Map());
+  const [recordErrors, setRecordErrors] =
+    useState<Map<Id<"students">, string>>(new Map());
   const [showErrorBanner, setShowErrorBanner] = useState(false);
   const [extraErrorSummaries, setExtraErrorSummaries] = useState<
     Array<{ studentName: string; message: string }>
@@ -335,6 +337,7 @@ function AdminScoreEntryContent({
 
   useEffect(() => {
     setValidationErrors(new Map());
+    setRecordErrors(new Map());
     setReviewedPolicyStamp(null);
     setShowErrorBanner(false);
     setExtraErrorSummaries([]);
@@ -401,6 +404,12 @@ function AdminScoreEntryContent({
           next.delete(studentId);
         }
 
+        return next;
+      });
+      setRecordErrors((prev) => {
+        if (!prev.has(studentId)) return prev;
+        const next = new Map(prev);
+        next.delete(studentId);
         return next;
       });
     },
@@ -519,7 +528,7 @@ function AdminScoreEntryContent({
       setExtraErrorSummaries([]);
       appToast.warning("Review required before saving", {
         id: ADMIN_RESULTS_ENTRY_SAVE_BLOCKED_TOAST_ID,
-        description: `${errorCount} field${errorCount === 1 ? "" : "s"} need attention. Review the highlighted rows and try again.`,
+        description: `${errorCount} field${errorCount === 1 ? " needs" : "s need"} attention. Review the highlighted rows and try again.`,
       });
       throw createHandledSaveError(
         `${errorCount} validation error${errorCount === 1 ? "" : "s"} found`
@@ -577,9 +586,11 @@ function AdminScoreEntryContent({
 
     if (result.errors.length > 0) {
       const nextValidationErrors: ValidationErrors = new Map();
+      const nextRecordErrors = new Map<Id<"students">, string>();
 
       for (const error of result.errors) {
         if (error.field === "record") {
+          nextRecordErrors.set(error.studentId, error.message);
           continue;
         }
 
@@ -592,6 +603,7 @@ function AdminScoreEntryContent({
 
       setDraftScores(nextDraftScores);
       setValidationErrors(nextValidationErrors);
+      setRecordErrors(nextRecordErrors);
       setShowErrorBanner(true);
       setExtraErrorSummaries(
         result.errors.map((error) => ({
@@ -614,7 +626,7 @@ function AdminScoreEntryContent({
 
       appToast.warning("Save blocked by validation", {
         id: ADMIN_RESULTS_ENTRY_SAVE_BLOCKED_TOAST_ID,
-        description: result.errors.find(error => error.field === "record")?.message ?? `${result.errors.length} row${result.errors.length === 1 ? "" : "s"} still need attention. Review the highlighted rows and try again.`,
+        description: result.errors.find(error => error.field === "record")?.message ?? `${result.errors.length} row${result.errors.length === 1 ? " still needs" : "s still need"} attention. Review the highlighted rows and try again.`,
       });
       throw createHandledSaveError("Save blocked by row-level validation errors.");
     }
@@ -622,6 +634,7 @@ function AdminScoreEntryContent({
     setDraftScores(new Map());
     writeScoreSheetPolicyStamp(draftKey, null);
     setValidationErrors(new Map());
+    setRecordErrors(new Map());
     setShowErrorBanner(false);
     setExtraErrorSummaries([]);
     return result;
@@ -641,6 +654,7 @@ function AdminScoreEntryContent({
     setDraftScores(new Map());
     writeScoreSheetPolicyStamp(draftKey, null);
     setValidationErrors(new Map());
+    setRecordErrors(new Map());
     setShowErrorBanner(false);
     setExtraErrorSummaries([]);
   }, [draftKey, setDraftScores]);
@@ -798,6 +812,7 @@ function AdminScoreEntryContent({
                 policy={sheetData?.settings?.examRawMax !== undefined ? { ...sheetData.settings, examRawMax: sheetData.settings.examRawMax } : undefined}
                 draftScores={draftScores}
                 validationErrors={validationErrors}
+                recordErrors={recordErrors}
                 sheetLabel={sheetLabel}
                 sessionId={selection.sessionId ?? ""}
                 termId={selection.termId ?? ""}

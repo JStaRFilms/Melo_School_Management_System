@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDirtyForm } from "@school/shared/drafts";
 import { createPortal } from "react-dom";
 import { useMutation } from "convex/react";
@@ -15,6 +15,13 @@ import { suggestTermDateRange } from "@school/shared";
 
 type ReportCardCalculationMode = "standalone" | "cumulative_annual";
 
+interface ExistingTermSummary {
+  name: string;
+  startDate: number;
+  endDate: number;
+  nextTermBegins?: number;
+}
+
 interface TermCreationModalProps {
   isOpen: boolean;
   sessionId: string | null;
@@ -22,6 +29,7 @@ interface TermCreationModalProps {
   sessionStartDate?: number;
   sessionEndDate?: number;
   existingTermCount: number;
+  existingTerms?: ExistingTermSummary[];
   onClose: () => void;
 }
 
@@ -42,6 +50,13 @@ function formatInputDate(timestamp: number) {
   return `${year}-${month}-${day}`;
 }
 
+function addDaysUtc(timestamp: number, days: number) {
+  const date = new Date(timestamp);
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + days, 12, 0, 0);
+}
+
+const EMPTY_TERMS: ExistingTermSummary[] = [];
+
 export function TermCreationModal({
   isOpen,
   sessionId,
@@ -49,6 +64,7 @@ export function TermCreationModal({
   sessionStartDate,
   sessionEndDate,
   existingTermCount,
+  existingTerms = EMPTY_TERMS,
   onClose,
 }: TermCreationModalProps) {
   const [mounted, setMounted] = useState(false);
@@ -87,19 +103,93 @@ export function TermCreationModal({
     setMounted(true);
   }, []);
 
+  const previousTerm = useMemo(() => {
+    if (existingTerms.length === 0) return null;
+    return [...existingTerms].sort((a, b) => a.endDate - b.endDate)[existingTerms.length - 1];
+  }, [existingTerms]);
+
+  const existingTermNames = useMemo(
+    () => new Set(existingTerms.map((term) => term.name.trim().toLowerCase())),
+    [existingTerms]
+  );
+
+  const minAllowedStartDate = useMemo(() => {
+    const afterPrevious = previousTerm ? addDaysUtc(previousTerm.endDate, 1) : undefined;
+    if (afterPrevious !== undefined && sessionStartDate !== undefined) {
+      return Math.max(sessionStartDate, afterPrevious);
+    }
+    return afterPrevious ?? sessionStartDate;
+  }, [previousTerm, sessionStartDate]);
+
+  const hasNoAvailableDateRange = useMemo(() => {
+    if (minAllowedStartDate === undefined || sessionEndDate === undefined) return false;
+    return formatInputDate(minAllowedStartDate) >= formatInputDate(sessionEndDate);
+  }, [minAllowedStartDate, sessionEndDate]);
+
+  const prefilledNextTermStart = useMemo(() => {
+    const nextBegins = previousTerm?.nextTermBegins;
+    if (!previousTerm || nextBegins === undefined) return null;
+    const nextBeginsStr = formatInputDate(nextBegins);
+    if (nextBeginsStr <= formatInputDate(previousTerm.endDate)) return null;
+    if (sessionStartDate !== undefined && nextBeginsStr < formatInputDate(sessionStartDate)) return null;
+    if (sessionEndDate !== undefined && nextBeginsStr > formatInputDate(sessionEndDate)) return null;
+    return nextBegins;
+  }, [previousTerm, sessionStartDate, sessionEndDate]);
+
+  const buildSuggestedDates = useCallback(
+    (presetIndex: number, usePrefilledStart: boolean) => {
+      if (!sessionStartDate || !sessionEndDate) return null;
+      const suggested = suggestTermDateRange(sessionStartDate, sessionEndDate, presetIndex);
+      const durationMs = Math.max(24 * 60 * 60 * 1000, suggested.endDate - suggested.startDate);
+      let chosenStart = suggested.startDate;
+      if (usePrefilledStart && prefilledNextTermStart !== null) {
+        chosenStart = prefilledNextTermStart;
+      } else if (
+        minAllowedStartDate !== undefined &&
+        formatInputDate(chosenStart) < formatInputDate(minAllowedStartDate)
+      ) {
+        chosenStart = minAllowedStartDate;
+      }
+      let chosenEnd = suggested.endDate;
+      if (formatInputDate(chosenEnd) <= formatInputDate(chosenStart)) {
+        const shiftedEnd = chosenStart + durationMs;
+        chosenEnd = Math.min(sessionEndDate, Math.max(shiftedEnd, addDaysUtc(chosenStart, 1)));
+      }
+      return {
+        start: formatInputDate(chosenStart),
+        end: formatInputDate(chosenEnd),
+      };
+    },
+    [minAllowedStartDate, prefilledNextTermStart, sessionEndDate, sessionStartDate]
+  );
+
   useEffect(() => {
     if (isOpen && sessionStartDate && sessionEndDate) {
-      const idx = Math.min(existingTermCount, 2);
-      const preset = TERM_PRESETS[idx] ?? TERM_PRESETS[0];
-      const suggested = suggestTermDateRange(sessionStartDate, sessionEndDate, idx);
-      setTermName(preset.name);
-      setResultCalculationMode(preset.defaultMode);
-      setStartDate(formatInputDate(suggested.startDate));
-      setEndDate(formatInputDate(suggested.endDate));
+      const firstAvailableIdx = TERM_PRESETS.findIndex(
+        (preset) => !existingTermNames.has(preset.name.toLowerCase())
+      );
+      const preset = firstAvailableIdx >= 0 ? TERM_PRESETS[firstAvailableIdx] : null;
+      const defaultName = preset?.name ?? "";
+      const defaultMode: ReportCardCalculationMode = preset?.defaultMode ?? "standalone";
+      const suggested = hasNoAvailableDateRange
+        ? null
+        : buildSuggestedDates(firstAvailableIdx >= 0 ? firstAvailableIdx : 2, true);
+      const nextStart = suggested?.start ?? "";
+      const nextEnd = suggested?.end ?? "";
+      setTermName(defaultName);
+      setResultCalculationMode(defaultMode);
+      setStartDate(nextStart);
+      setEndDate(nextEnd);
       setActivateTerm(existingTermCount === 0);
-      setInitial({ termName: preset.name, startDate: formatInputDate(suggested.startDate), endDate: formatInputDate(suggested.endDate), activateTerm: existingTermCount === 0, resultCalculationMode: preset.defaultMode });
+      setInitial({
+        termName: defaultName,
+        startDate: nextStart,
+        endDate: nextEnd,
+        activateTerm: existingTermCount === 0,
+        resultCalculationMode: defaultMode,
+      });
     }
-  }, [isOpen, sessionStartDate, sessionEndDate, existingTermCount]);
+  }, [isOpen, sessionStartDate, sessionEndDate, existingTermCount, existingTermNames, buildSuggestedDates, hasNoAvailableDateRange]);
 
   useEffect(() => {
     if (isOpen) {
@@ -150,16 +240,19 @@ export function TermCreationModal({
   ) => {
     setTermName(presetName);
     setResultCalculationMode(defaultMode);
-    if (sessionStartDate && sessionEndDate) {
-      const suggested = suggestTermDateRange(sessionStartDate, sessionEndDate, presetIndex);
-      setStartDate(formatInputDate(suggested.startDate));
-      setEndDate(formatInputDate(suggested.endDate));
+    const firstAvailableIdx = TERM_PRESETS.findIndex(
+      (preset) => !existingTermNames.has(preset.name.toLowerCase())
+    );
+    const suggested = buildSuggestedDates(presetIndex, presetIndex === firstAvailableIdx);
+    if (suggested) {
+      setStartDate(suggested.start);
+      setEndDate(suggested.end);
     }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSaving) return;
+    if (isSaving || hasNoAvailableDateRange) return;
     const normalizedName = humanNameFinal(termName);
     if (!sessionId || !normalizedName || !startDate || !endDate) return;
 
@@ -170,8 +263,27 @@ export function TermCreationModal({
       return;
     }
 
-    if (endTimestamp < startTimestamp) {
-      appToast.error("Invalid date range", { description: "End date must not be before start date." });
+    if (endTimestamp <= startTimestamp) {
+      appToast.error("Invalid date range", { description: "End date must be after start date." });
+      return;
+    }
+
+    if (previousTerm && startDate <= formatInputDate(previousTerm.endDate)) {
+      appToast.error("Invalid start date", {
+        description: `Term start date must be after ${previousTerm.name} ends (${formatInputDate(previousTerm.endDate)}).`,
+      });
+      return;
+    }
+
+    const overlappingTerm = existingTerms.find(
+      (term) =>
+        startDate <= formatInputDate(term.endDate) &&
+        endDate >= formatInputDate(term.startDate)
+    );
+    if (overlappingTerm) {
+      appToast.error("Overlapping term dates", {
+        description: `Dates overlap with ${overlappingTerm.name} (${formatInputDate(overlappingTerm.startDate)} to ${formatInputDate(overlappingTerm.endDate)}).`,
+      });
       return;
     }
 
@@ -258,20 +370,27 @@ export function TermCreationModal({
               Quick Term Presets
             </label>
             <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
-              {TERM_PRESETS.map((p, idx) => (
-                <button
-                  key={p.name}
-                  type="button"
-                  onClick={() => handleSelectPreset(p.name, p.defaultMode, idx)}
-                  className={`py-2 px-1.5 sm:px-3 rounded-xl border text-[11px] sm:text-xs font-bold transition cursor-pointer text-center truncate ${
-                    termName === p.name
-                      ? "border-slate-900 bg-brand-primary text-white shadow-xs"
-                      : "border-slate-200 bg-slate-50/50 text-slate-600 hover:border-slate-300 hover:bg-white"
-                  }`}
-                >
-                  {p.name}
-                </button>
-              ))}
+              {TERM_PRESETS.map((p, idx) => {
+                const alreadyExists = existingTermNames.has(p.name.toLowerCase());
+                return (
+                  <button
+                    key={p.name}
+                    type="button"
+                    disabled={alreadyExists}
+                    title={alreadyExists ? `${p.name} already exists in this session` : undefined}
+                    onClick={() => handleSelectPreset(p.name, p.defaultMode, idx)}
+                    className={`py-2 px-1.5 sm:px-3 rounded-xl border text-[11px] sm:text-xs font-bold transition text-center truncate ${
+                      alreadyExists
+                        ? "border-slate-100 bg-slate-100/70 text-slate-400 cursor-not-allowed line-through"
+                        : termName === p.name
+                          ? "border-slate-900 bg-brand-primary text-white shadow-xs cursor-pointer"
+                          : "border-slate-200 bg-slate-50/50 text-slate-600 hover:border-slate-300 hover:bg-white cursor-pointer"
+                    }`}
+                  >
+                    {p.name}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -299,11 +418,12 @@ export function TermCreationModal({
                 <input
                   type="date"
                   required
+                  disabled={hasNoAvailableDateRange}
                   value={startDate}
-                  min={sessionStartDate ? formatInputDate(sessionStartDate) : undefined}
+                  min={minAllowedStartDate ? formatInputDate(minAllowedStartDate) : undefined}
                   max={sessionEndDate ? formatInputDate(sessionEndDate) : undefined}
                   onChange={(e) => setStartDate(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2 text-xs font-medium text-slate-900 outline-none transition focus:border-slate-900 focus:bg-white"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2 text-xs font-medium text-slate-900 outline-none transition focus:border-slate-900 focus:bg-white disabled:opacity-50"
                 />
               </div>
               <div className="space-y-1.5">
@@ -313,14 +433,26 @@ export function TermCreationModal({
                 <input
                   type="date"
                   required
+                  disabled={hasNoAvailableDateRange}
                   value={endDate}
-                  min={startDate || (sessionStartDate ? formatInputDate(sessionStartDate) : undefined)}
+                  min={startDate || (minAllowedStartDate ? formatInputDate(minAllowedStartDate) : undefined)}
                   max={sessionEndDate ? formatInputDate(sessionEndDate) : undefined}
                   onChange={(e) => setEndDate(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2 text-xs font-medium text-slate-900 outline-none transition focus:border-slate-900 focus:bg-white"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2 text-xs font-medium text-slate-900 outline-none transition focus:border-slate-900 focus:bg-white disabled:opacity-50"
                 />
               </div>
             </div>
+            {hasNoAvailableDateRange && previousTerm ? (
+              <p role="alert" className="text-[11px] font-semibold text-rose-700 pl-0.5">
+                No dates remain in this session after {previousTerm.name} ends ({formatInputDate(previousTerm.endDate)}). Extend the session end date before adding another term.
+              </p>
+            ) : previousTerm ? (
+              <p className="text-[11px] font-medium text-slate-500 pl-0.5">
+                {prefilledNextTermStart !== null
+                  ? `Start date prefilled from ${previousTerm.name}'s "Next term begins" date.`
+                  : `Start date must be after ${previousTerm.name} ends (${formatInputDate(previousTerm.endDate)}).`}
+              </p>
+            ) : null}
 
             <div className="space-y-1.5">
               <label className="text-[9px] font-bold uppercase tracking-wider text-slate-500 block pl-0.5">
@@ -362,7 +494,7 @@ export function TermCreationModal({
               </button>
               <button
                 type="submit"
-                disabled={isSaving}
+                disabled={isSaving || hasNoAvailableDateRange}
                 className="w-full sm:w-auto rounded-xl bg-brand-primary px-5 py-2.5 sm:py-2 text-xs font-bold text-white shadow-xs hover:opacity-90 transition cursor-pointer disabled:opacity-50 text-center"
               >
                 {isSaving ? "Adding..." : "Add Term"}

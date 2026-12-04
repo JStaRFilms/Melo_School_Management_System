@@ -28,6 +28,7 @@ interface RosterGridProps {
   gradingBands: GradingBandResponse[];
   draftScores: DraftScores;
   validationErrors: ValidationErrors;
+  recordErrors?: Map<Id<"students">, string>;
   sessionId?: string;
   termId?: string;
   classId?: string;
@@ -55,6 +56,7 @@ export function RosterGrid({
   gradingBands,
   draftScores,
   validationErrors,
+  recordErrors,
   sessionId = "",
   termId = "",
   classId = "",
@@ -331,6 +333,7 @@ export function RosterGrid({
                 showRowLimits={mixedLegacy}
                 draftScores={draftScores}
                 validationErrors={validationErrors}
+                recordError={recordErrors?.get(student.studentId)}
                 sessionId={sessionId}
                 termId={termId}
                 classId={classId}

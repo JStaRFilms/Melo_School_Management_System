@@ -88,16 +88,26 @@ export async function allocateStudentLogin(ctx: MutationCtx, userId: Id<"users">
   const prefix = admissionNumber.replace(/[^a-zA-Z0-9]/g, "").toLowerCase() || "student";
   const immutablePart = String(userId);
   if (!/^[a-z0-9]+$/.test(immutablePart) || immutablePart.length > 54) throw new ConvexError("Student identifier cannot be allocated");
-  const email = `${prefix.slice(0, 63 - immutablePart.length)}.${immutablePart}@${suffix}`;
-  if (email.length > 254) throw new ConvexError("Student login domain is too long");
-  const [user, platform, mailbox] = await Promise.all([
-    ctx.db.query("users").withIndex("by_email", q => q.eq("email", email)).first(),
-    ctx.db.query("platformAdmins").withIndex("by_email", q => q.eq("email", email)).first(),
-    ctx.db.query("institutionalMailboxes").withIndex("by_email", q => q.eq("email", email)).first(),
-  ]);
-  if (user || platform || mailbox) throw new ConvexError("Student login identifier is already reserved");
-  await ctx.db.patch(userId, { email });
-  return email;
+  const localPartLimit = Math.min(64, 253 - suffix.length);
+  if (localPartLimit < 1) throw new ConvexError("Student login domain is too long");
+  const isDefaultLocalSuffix = suffix.endsWith(".students.local");
+  const disambiguators = isDefaultLocalSuffix
+    ? new Set(["", `.${immutablePart.slice(-6)}`, `.${immutablePart.slice(-10)}`, `.${immutablePart}`])
+    : new Set([`.${immutablePart}`]);
+  for (const disambiguator of disambiguators) {
+    const prefixLimit = localPartLimit - disambiguator.length;
+    if (prefixLimit < 1) continue;
+    const email = `${prefix.slice(0, prefixLimit)}${disambiguator}@${suffix}`;
+    const [user, platform, mailbox] = await Promise.all([
+      ctx.db.query("users").withIndex("by_email", q => q.eq("email", email)).first(),
+      ctx.db.query("platformAdmins").withIndex("by_email", q => q.eq("email", email)).first(),
+      ctx.db.query("institutionalMailboxes").withIndex("by_email", q => q.eq("email", email)).first(),
+    ]);
+    if (user || platform || mailbox) continue;
+    await ctx.db.patch(userId, { email });
+    return email;
+  }
+  throw new ConvexError("Student login identifier is already reserved");
 }
 
 async function enrollmentIntentFingerprint(intent: unknown): Promise<string> {
