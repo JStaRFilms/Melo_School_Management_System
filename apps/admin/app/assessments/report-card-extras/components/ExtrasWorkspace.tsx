@@ -309,6 +309,10 @@ function ExtrasInput({ field, draft, disabled, onChange }: { field: ExtrasField;
     );
   }
 
+  if (field.scaleOptions.length === 0) {
+    return <p className="text-xs text-slate-600">Rating scale unavailable. Choose a scale in Report Add-ons setup.</p>;
+  }
+
   return (
     <div className="flex flex-wrap gap-2">
       {field.scaleOptions.map((option) => {
