@@ -658,6 +658,31 @@ describe("U1f versioned branding defaults", () => {
 });
 
 describe("U1g bounded operational aggregates", () => {
+  it("excludes a receipt reversed after the reporting period without rewriting the receipt", async () => {
+    const f = await fixture();
+    await seedOverviewData(f);
+    const invoice = await f.t.run(ctx => ctx.db.query("studentInvoices")
+      .withIndex("by_school", q => q.eq("schoolId", f.schoolId)).first());
+    if (!invoice) throw new Error("Missing billing fixture");
+    const { payment } = await f.owner.mutation(api.functions.billing.recordManualPayment, {
+      invoiceId: invoice._id, reference: "in-period-ledger-receipt", paymentMethod: "cash", amountReceived: 500, receivedAt: 550,
+    });
+    const args = { groupId: f.groupId, branchId: f.schoolId, startDate: 0, endDate: 1000 };
+    async function collected() {
+      const report = await f.owner.query(endpoints.getOperationalOverview, args);
+      return report.branches[0].metrics.find(metric => metric.key === "finance")?.details.find(row => row.label === "NGN collected")?.value;
+    }
+    expect(await collected()).toBe(4500);
+    const entry = await f.t.run(ctx => ctx.db.query("ledgerEntries").withIndex("by_payment_id_and_kind", q =>
+      q.eq("paymentId", payment._id).eq("kind", "payment")).unique());
+    if (!entry) throw new Error("Missing ledger payment");
+    await f.owner.mutation(api.functions.billingCredits.reverseLedgerEntry, {
+      schoolId: f.schoolId, entryId: entry._id, idempotencyKey: "reverse-group-report", reason: "Receipt was entered in error",
+    });
+    expect(await collected()).toBe(4000);
+    expect(await f.t.run(ctx => ctx.db.get("billingPayments", payment._id))).toMatchObject({ status: "successful", amountApplied: 500 });
+  });
+
   it("returns genuine enrollment, attendance, finance, staffing and published-academic summaries without raw records", async () => {
     const f = await fixture();
     await seedOverviewData(f);

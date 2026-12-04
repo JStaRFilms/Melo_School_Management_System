@@ -3,6 +3,9 @@ import { getUnboundStorageUrl, isStorageOwnershipDenied } from "./academic/asset
 import { ConvexError, v, type Infer } from "convex/values";
 import { invoicePaymentInstructions, paymentInstructionsValidator } from "./foundation/bankInstructions";
 import { isOnlineCheckoutOffered } from "./foundation/billingGate";
+import { fundingSource } from "../schema/v2Finance";
+import { receiptStatus } from "./billingLedger";
+import { minorToNaira, nairaToMinor } from "./billingShared";
 import type { Doc, Id } from "../_generated/dataModel";
 import { api } from "../_generated/api";
 import { query, type QueryCtx } from "../_generated/server";
@@ -96,6 +99,8 @@ const portalBillingInvoiceValidator = v.object({
   totalAmount: v.number(),
   amountPaid: v.number(),
   balanceDue: v.number(),
+  waiverAmount: v.number(),
+  discountAmount: v.number(),
   dueDate: v.number(),
   issuedAt: v.number(),
   status: v.union(
@@ -128,6 +133,7 @@ const portalBillingPaymentValidator = v.object({
   gatewayReference: v.union(v.string(), v.null()),
   provider: v.union(v.string(), v.null()),
   paymentMethod: v.string(),
+  fundingSource: v.optional(fundingSource),
   amountApplied: v.number(),
   amountReceived: v.number(),
   status: v.string(),
@@ -864,20 +870,20 @@ export const getBillingData = query({
       : [];
 
     const invoicePaymentGroups = await Promise.all(
-      selectedStudentInvoices.map(async (invoice: any) => {
+      selectedStudentInvoices.map(async (invoice) => {
         const invoicePayments = await ctx.db
           .query("billingPayments")
           .withIndex("by_invoice", (q: any) => q.eq("invoiceId", invoice._id))
           .collect();
 
-        return invoicePayments.map((payment: any) => ({ invoice, payment }));
+        return Promise.all(invoicePayments.map(async payment => ({ invoice, payment, status: await receiptStatus(ctx, payment) })));
       })
     );
 
     const payments = invoicePaymentGroups
       .flat()
-      .sort((left: any, right: any) => right.payment.receivedAt - left.payment.receivedAt)
-      .map(({ invoice, payment }: any) => ({
+      .sort((left, right) => right.payment.receivedAt - left.payment.receivedAt)
+      .map(({ invoice, payment, status }) => ({
         paymentId: payment._id,
         invoiceId: invoice._id,
         invoiceNumber: invoice.invoiceNumber,
@@ -885,9 +891,10 @@ export const getBillingData = query({
         gatewayReference: payment.gatewayReference ?? null,
         provider: payment.provider ?? null,
         paymentMethod: payment.paymentMethod,
+        fundingSource: payment.fundingSource,
         amountApplied: payment.amountApplied,
         amountReceived: payment.amountReceived,
-        status: payment.status,
+        status,
         reconciliationStatus: payment.reconciliationStatus,
         receivedAt: payment.receivedAt,
         notes: payment.notes ?? null,
@@ -905,6 +912,8 @@ export const getBillingData = query({
         totalAmount: invoice.totalAmount,
         amountPaid: invoice.amountPaid,
         balanceDue: invoice.balanceDue,
+        waiverAmount: invoice.waiverAmount,
+        discountAmount: invoice.discountAmount,
         dueDate: invoice.dueDate,
         issuedAt: invoice.issuedAt,
         status: invoice.status,
@@ -916,14 +925,15 @@ export const getBillingData = query({
         notes: invoice.notes ?? null,
       }));
 
-    const summarizeInvoices = (entries: any[]) => ({
-      invoiceCount: entries.length,
-      totalInvoiced: entries.reduce((sum, invoice) => sum + invoice.totalAmount, 0),
-      totalPaid: entries.reduce((sum, invoice) => sum + invoice.amountPaid, 0),
-      outstandingBalance: entries
-        .filter((invoice) => invoice.status !== "cancelled")
-        .reduce((sum, invoice) => sum + invoice.balanceDue, 0),
-    });
+    const summarizeInvoices = (entries: Doc<"studentInvoices">[]) => {
+      const billable = entries.filter(invoice => invoice.status !== "cancelled" && invoice.status !== "draft");
+      return {
+        invoiceCount: entries.length,
+        totalInvoiced: minorToNaira(billable.reduce((sum, invoice) => sum + nairaToMinor(invoice.totalAmount), 0)),
+        totalPaid: minorToNaira(billable.reduce((sum, invoice) => sum + nairaToMinor(invoice.amountPaid), 0)),
+        outstandingBalance: minorToNaira(billable.reduce((sum, invoice) => sum + nairaToMinor(invoice.balanceDue), 0)),
+      };
+    };
 
     return {
       selectedStudentId,

@@ -1261,6 +1261,45 @@
     "storage": {},
     "shape": "3348:1ed72f84:2ed3c6b2"
   },
+  "approvalRequests": {
+    "ownership": "direct-indexed",
+    "reason": "School-scoped finance data indexed for authorized tenant and demo cleanup",
+    "references": [
+      {
+        "path": "decision.decidedBy",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "decision.entryIds[]",
+        "target": "ledgerEntries",
+        "optional": true
+      },
+      {
+        "path": "requestedBy",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "requestedByPersonId",
+        "target": "persons",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "targets[].invoiceId",
+        "target": "studentInvoices",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1424:af91c8d5:84338f19"
+  },
   "assessmentBankItems": {
     "ownership": "direct-indexed",
     "reason": "schoolId with by_school; indexed tenant purge candidate, demo reset needs separate review",
@@ -1717,7 +1756,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "2353:876306df:5579dec3"
+    "shape": "2604:6b2961cf:9f75bb41"
   },
   "branchMemberships": {
     "ownership": "direct-indexed",
@@ -2472,6 +2511,30 @@
     "storage": {},
     "shape": "2115:2c516d2f:8c6a2857"
   },
+  "financeOperations": {
+    "ownership": "direct-indexed",
+    "reason": "School-scoped finance data indexed for authorized tenant and demo cleanup",
+    "references": [
+      {
+        "path": "entryIds[]",
+        "target": "ledgerEntries",
+        "optional": false
+      },
+      {
+        "path": "legacyPaymentId",
+        "target": "billingPayments",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "431:9d0fee31:da049899"
+  },
   "formDrafts": {
     "ownership": "direct-indexed",
     "reason": "schoolId with by_school; indexed tenant purge candidate, demo reset needs separate review",
@@ -3216,6 +3279,65 @@
     "bySchool": true,
     "storage": {},
     "shape": "1074:ac0b6845:8d198de1"
+  },
+  "ledgerEntries": {
+    "ownership": "direct-indexed",
+    "reason": "School-scoped finance data indexed for authorized tenant and demo cleanup",
+    "references": [
+      {
+        "path": "actorUserId",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "approvalRequestId",
+        "target": "approvalRequests",
+        "optional": true
+      },
+      {
+        "path": "evidenceAssetId",
+        "target": "schoolAssets",
+        "optional": true
+      },
+      {
+        "path": "invoiceId",
+        "target": "studentInvoices",
+        "optional": true
+      },
+      {
+        "path": "paymentId",
+        "target": "billingPayments",
+        "optional": true
+      },
+      {
+        "path": "reversesEntryId",
+        "target": "ledgerEntries",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "sponsorCreditId",
+        "target": "sponsorCredits",
+        "optional": true
+      },
+      {
+        "path": "studentId",
+        "target": "students",
+        "optional": true
+      },
+      {
+        "path": "supersedesEntryId",
+        "target": "ledgerEntries",
+        "optional": true
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "2883:bf549975:6278e567"
   },
   "membershipDirectGrants": {
     "ownership": "indirect",
@@ -4628,6 +4750,25 @@
     "storage": {},
     "shape": "3563:94ef12a4:142c8ec8"
   },
+  "sponsorCredits": {
+    "ownership": "direct-indexed",
+    "reason": "School-scoped finance data indexed for authorized tenant and demo cleanup",
+    "references": [
+      {
+        "path": "entryId",
+        "target": "ledgerEntries",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "254:d4e2ff94:6cedd3b2"
+  },
   "stagedImportRecords": {
     "ownership": "direct-indexed",
     "reason": "School-owned import workspace rows with optional reviewed and committed academic links; by_school makes bounded cleanup possible, but residual links need review. rawPayload values are opaque and must not be treated as proven file-free.",
@@ -4773,7 +4914,7 @@
       {
         "path": "feePlanId",
         "target": "feePlans",
-        "optional": false
+        "optional": true
       },
       {
         "path": "issuedBy",
@@ -4818,7 +4959,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "4211:87a4101f:dd2886d1"
+    "shape": "4726:9f1dd123:866b651d"
   },
   "studentPromotions": {
     "ownership": "direct-indexed",
@@ -5194,6 +5335,35 @@
     "bySchool": true,
     "storage": {},
     "shape": "461:5a793328:9654feae"
+  },
+  "unmatchedBillingTransfers": {
+    "ownership": "direct-indexed",
+    "reason": "School-scoped finance data indexed for authorized tenant and demo cleanup",
+    "references": [
+      {
+        "path": "gatewayEventId",
+        "target": "paymentGatewayEvents",
+        "optional": false
+      },
+      {
+        "path": "resolution.paymentId",
+        "target": "billingPayments",
+        "optional": true
+      },
+      {
+        "path": "resolution.replaceEntryId",
+        "target": "ledgerEntries",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1191:66c4a592:3f19fdd0"
   },
   "usageAllowanceGrants": {
     "ownership": "direct-indexed",

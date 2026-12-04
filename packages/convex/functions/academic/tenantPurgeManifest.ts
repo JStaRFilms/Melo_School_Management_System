@@ -4,6 +4,11 @@ import type { TableNames } from "../../_generated/dataModel";
 // Generated from top-level required schoolId fields in schema.ts. Every table
 // must expose by_school so cleanup remains indexed and bounded.
 export const TENANT_SCHOOL_TABLES = [
+  "approvalRequests",
+  "financeOperations",
+  "ledgerEntries",
+  "sponsorCredits",
+  "unmatchedBillingTransfers",
   "accountNoticeOutbox",
   "profileCorrectionRequests",
   "academicSessions",
@@ -177,6 +182,11 @@ export const TENANT_SCHOOL_TABLES = [
 export type TenantSchoolTable = (typeof TENANT_SCHOOL_TABLES)[number];
 
 export const tenantSchoolTableValidator = v.union(
+  v.literal("approvalRequests"),
+  v.literal("financeOperations"),
+  v.literal("ledgerEntries"),
+  v.literal("sponsorCredits"),
+  v.literal("unmatchedBillingTransfers"),
   v.literal("accountNoticeOutbox"),
   v.literal("profileCorrectionRequests"),
   v.literal("academicSessions"),

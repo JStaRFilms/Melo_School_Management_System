@@ -1,4 +1,5 @@
 import { ConvexError } from "convex/values";
+import { minorToNaira, nairaToMinor } from "./billingShared";
 
 export interface PaymentLinkInput {
   amount: number;
@@ -55,10 +56,6 @@ export class BillingGatewayError extends ConvexError<string> {
 
 export function isDefinitiveBillingGatewayRejection(error: unknown): boolean {
   return error instanceof BillingGatewayError && error.failureKind === "definitive_rejection";
-}
-
-function toNairaAmount(amount: number) {
-  return Math.round(amount * 100);
 }
 
 async function parseJsonSafe(response: Response): Promise<unknown> {
@@ -131,7 +128,7 @@ function buildPaystackGateway(secretKey: string, mode: "test" | "live" = "test")
           "content-type": "application/json",
         },
         body: JSON.stringify({
-          amount: toNairaAmount(input.amount),
+          amount: nairaToMinor(input.amount),
           email: input.email,
           reference,
           callback_url: input.callbackUrl,
@@ -183,7 +180,7 @@ function buildPaystackGateway(secretKey: string, mode: "test" | "live" = "test")
         provider: "paystack",
         reference: verifiedReference,
         status: String(data?.status ?? "unknown"),
-        amount: typeof data?.amount === "number" ? data.amount / 100 : 0,
+        amount: typeof data?.amount === "number" && Number.isSafeInteger(data.amount) ? minorToNaira(data.amount) : 0,
         currency: String(data?.currency ?? "NGN"),
         raw: payload,
       };

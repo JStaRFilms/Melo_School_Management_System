@@ -20,6 +20,7 @@ http.route({
   method: "POST",
   handler: handlePaymentWebhook,
 });
+http.route({ pathPrefix: "/webhooks/payment/", method: "POST", handler: handlePaymentWebhook });
 http.route({
   path: "/academic/knowledge-material-upload",
   method: "OPTIONS",
