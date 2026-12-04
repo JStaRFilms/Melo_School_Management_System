@@ -1,10 +1,92 @@
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
+import { ConvexError } from "convex/values";
 import { getActiveSession } from "./sessionScope";
 import {
   isActiveStudentUser,
   isCurrentEnrollment,
 } from "./studentEnrollmentCounts";
+
+async function readStudentPeriodOverlap(
+  ctx: QueryCtx | MutationCtx,
+  args: { student: Doc<"students">; sessionId: Id<"academicSessions">; termId?: Id<"academicTerms"> },
+): Promise<{
+  periods: Array<Doc<"studentEnrollmentPeriods">>;
+  overlapping: Array<Doc<"studentEnrollmentPeriods">>;
+  session: Doc<"academicSessions"> | null;
+  term: Doc<"academicTerms"> | null;
+}> {
+  const [periods, session, term] = await Promise.all([
+    ctx.db.query("studentEnrollmentPeriods").withIndex("by_student", q => q.eq("studentId", args.student._id)).take(201),
+    ctx.db.get(args.sessionId),
+    args.termId ? ctx.db.get(args.termId) : null,
+  ]);
+  if (periods.length > 200) throw new ConvexError("Enrollment history requires review");
+  if (!session || session.schoolId !== args.student.schoolId ||
+      (args.termId && (!term || term.schoolId !== session.schoolId || term.sessionId !== session._id))) {
+    return { periods, overlapping: [], session: null, term: null };
+  }
+  const [startDate, endDate] = [new Date(term?.startDate ?? session.startDate), new Date(term?.endDate ?? session.endDate)];
+  if (!Number.isFinite(startDate.getTime()) || !Number.isFinite(endDate.getTime()) || startDate > endDate) {
+    return { periods, overlapping: [], session, term };
+  }
+  const start = startDate.toISOString().slice(0, 10);
+  const end = endDate.toISOString().slice(0, 10);
+  const overlapping = periods.filter(period => period.schoolId === args.student.schoolId &&
+    // Unknown starts attest only their recorded context, never a guessed prior session.
+    (period.startDay ? period.startDay <= end && (!period.endDay || period.endDay > start) :
+      period.sessionId === session._id && (!term || !period.termId || period.termId === term._id)));
+  return { periods, overlapping, session, term };
+}
+
+export async function studentPeriodClasses(
+  ctx: QueryCtx | MutationCtx,
+  args: { student: Doc<"students">; sessionId: Id<"academicSessions">; termId?: Id<"academicTerms"> },
+): Promise<Id<"classes">[]> {
+  const { overlapping } = await readStudentPeriodOverlap(ctx, args);
+  return [...new Set(overlapping.map(period => period.classId))];
+}
+
+export async function isStudentPromotionSupersededByDeparture(
+  ctx: QueryCtx | MutationCtx, promotion: Doc<"studentPromotions">,
+): Promise<boolean> {
+  const revision = promotion.enrollmentRevision;
+  if (revision === undefined) return false;
+  const staged = await ctx.db.query("studentEnrollmentEvents").withIndex("by_student_revision", q =>
+    q.eq("studentId", promotion.studentId).eq("revision", revision)).unique();
+  const period = staged?.periodId ? await ctx.db.get(staged.periodId) : null;
+  const departure = period?.closedByEventId ? await ctx.db.get(period.closedByEventId) : null;
+  if (!departure || departure.schoolId !== promotion.schoolId || departure.studentId !== promotion.studentId ||
+      departure.revision <= revision || departure.afterStatus === "active") return false;
+  const [departureSession, targetSession] = await Promise.all([
+    departure.sessionId ? ctx.db.get(departure.sessionId) : null, ctx.db.get(promotion.toSessionId),
+  ]);
+  // Compare recorded academic contexts, not today's revision or wall clock.
+  // A later activation cannot fulfil a promotion after its participation period closed.
+  return !departureSession || departureSession.schoolId !== promotion.schoolId ||
+    !!(targetSession?.schoolId === promotion.schoolId && targetSession.startDate > departureSession.startDate);
+}
+
+async function studentPromotionContext(
+  ctx: QueryCtx | MutationCtx,
+  args: { student: Doc<"students">; schoolId: Id<"schools">; sessionId: Id<"academicSessions"> },
+) {
+  const promotions = await ctx.db.query("studentPromotions")
+    .withIndex("by_student_and_to_session", q => q.eq("studentId", args.student._id).eq("toSessionId", args.sessionId)).take(101);
+  if (promotions.length > 100) throw new ConvexError("Enrollment history requires review");
+  const promotion = pickLatestPromotion(promotions, args.schoolId);
+  return promotion && await isCurrentPlacementPromotion(ctx, args.student, promotion) ? promotion : undefined;
+}
+
+export async function isCurrentPlacementPromotion(ctx: AcademicCtx, student: Doc<"students">, promotion: Doc<"studentPromotions">) {
+  if (await isStudentPromotionSupersededByDeparture(ctx, promotion)) return false;
+  const period = student.currentEnrollmentPeriodId ? await ctx.db.get(student.currentEnrollmentPeriodId) :
+    student.enrollmentRevision !== undefined && !isCurrentEnrollment(student) ? await ctx.db.query("studentEnrollmentPeriods")
+      .withIndex("by_student", q => q.eq("studentId", student._id)).order("desc").first() : null;
+  const openingEvent = period?.openedByEventId ? await ctx.db.get(period.openedByEventId) : null;
+  return !openingEvent || openingEvent.type === "admitted" || openingEvent.type === "imported" ||
+    (promotion.enrollmentRevision ?? 0) >= openingEvent.revision;
+}
 
 type AcademicCtx = QueryCtx | MutationCtx;
 
@@ -125,19 +207,7 @@ export async function getStudentClassForSession(
     sessionId: Id<"academicSessions">;
   },
 ): Promise<Id<"classes">> {
-  const promotions = await ctx.db
-    .query("studentPromotions")
-    .withIndex("by_student_and_to_session", (q) =>
-      q.eq("studentId", args.student._id).eq("toSessionId", args.sessionId),
-    )
-    .collect();
-  const promotion = pickLatestPromotion(promotions, args.schoolId);
-
-  if (promotion) {
-    return promotion.toClassId;
-  }
-
-  return args.student.classId;
+  return (await studentPromotionContext(ctx, args))?.toClassId ?? args.student.classId;
 }
 
 /**
@@ -153,8 +223,10 @@ export async function hasHistoricalClassMembershipEvidence(
     schoolId: Id<"schools">;
     classId: Id<"classes">;
     sessionId: Id<"academicSessions">;
+    termId?: Id<"academicTerms">;
   },
 ): Promise<boolean> {
+  const { termId } = args;
   const [toPromotions, fromPromotions, graduations, selections, records] =
     await Promise.all([
       ctx.db
@@ -199,15 +271,104 @@ export async function hasHistoricalClassMembershipEvidence(
   if (
     records.some(
       (record) =>
-        record.schoolId === args.schoolId && record.classId === args.classId,
+        record.schoolId === args.schoolId && record.classId === args.classId && (!termId || record.termId === termId),
     )
   ) {
     return true;
   }
 
   const latestToPromo = pickLatestPromotion(toPromotions, args.schoolId);
-  if (latestToPromo) {
-    return latestToPromo.toClassId === args.classId;
+  const activeToPromo =
+    latestToPromo && !(await isStudentPromotionSupersededByDeparture(ctx, latestToPromo))
+      ? latestToPromo
+      : undefined;
+  if (activeToPromo) {
+    const preReturnPeriodOverlapsTerm = async (
+      period: Doc<"studentEnrollmentPeriods">,
+      session: Doc<"academicSessions">,
+      term: Doc<"academicTerms">,
+    ): Promise<boolean> => {
+      if (period.schoolId !== args.schoolId) return false;
+      const termStartDay = new Date(term.startDate).toISOString().slice(0, 10);
+      const termEndDay = new Date(term.endDate).toISOString().slice(0, 10);
+      if (period.startDay) {
+        return period.startDay <= termEndDay && (!period.endDay || period.endDay > termStartDay);
+      }
+      if (!period.endDay || period.endDay > termStartDay) return true;
+      const sessionStartDay = Number.isFinite(session.startDate)
+        ? new Date(session.startDate).toISOString().slice(0, 10)
+        : undefined;
+      if (sessionStartDay && period.endDay >= sessionStartDay) {
+        return false;
+      }
+      if (!period.closedByEventId) return true;
+      const closedEvent = await ctx.db.get(period.closedByEventId);
+      return closedEvent !== null && closedEvent.sessionId === args.sessionId;
+    };
+
+    if (await isCurrentPlacementPromotion(ctx, args.student, activeToPromo)) {
+      if (activeToPromo.toClassId !== args.classId) return false;
+      if (termId && args.student.enrollmentRevision !== undefined) {
+        const { periods, session, term } = await readStudentPeriodOverlap(ctx, args);
+        if (session && term && Number.isFinite(term.startDate) && Number.isFinite(term.endDate) && periods.length > 0) {
+          const latestPeriod = periods[periods.length - 1];
+          if (!(await preReturnPeriodOverlapsTerm(latestPeriod, session, term))) {
+            return false;
+          }
+        }
+      }
+      return true;
+    }
+    // Student re-enrolled in a later period after this promotion; check overlapping
+    // post-promotion periods first (never pre-promotion entry periods).
+    const promoRev = activeToPromo.enrollmentRevision ?? 0;
+    const { periods, overlapping, session, term } =
+      args.student.enrollmentRevision !== undefined
+        ? await readStudentPeriodOverlap(ctx, args)
+        : { periods: [], overlapping: [], session: await ctx.db.get(args.sessionId), term: termId ? await ctx.db.get(termId) : null };
+    const openingEvents = new Map<Id<"studentEnrollmentPeriods">, Doc<"studentEnrollmentEvents"> | null>();
+    const isPostPromoPeriod = async (period: Doc<"studentEnrollmentPeriods">) => {
+      if (period.schoolId !== args.schoolId || !period.openedByEventId) return false;
+      let openingEvent = openingEvents.get(period._id);
+      if (openingEvent === undefined) {
+        openingEvent = await ctx.db.get(period.openedByEventId);
+        openingEvents.set(period._id, openingEvent);
+      }
+      return openingEvent !== null && openingEvent.revision > promoRev;
+    };
+    for (const period of overlapping) {
+      if (period.classId === args.classId && (await isPostPromoPeriod(period))) {
+        return true;
+      }
+    }
+    if (termId) {
+      if (session && term && Number.isFinite(term.startDate) && Number.isFinite(term.endDate)) {
+        const termStartDay = new Date(term.startDate).toISOString().slice(0, 10);
+        let earliestPostPromoStartDay: string | undefined;
+        let preReturnOverlapsTerm = false;
+        for (const period of periods) {
+          if (period.schoolId !== args.schoolId) continue;
+          if (await isPostPromoPeriod(period)) {
+            if (period.startDay && (!earliestPostPromoStartDay || period.startDay < earliestPostPromoStartDay)) {
+              earliestPostPromoStartDay = period.startDay;
+            }
+          } else if (await preReturnPeriodOverlapsTerm(period, session, term)) {
+            preReturnOverlapsTerm = true;
+          }
+        }
+        if (
+          earliestPostPromoStartDay &&
+          termStartDay < earliestPostPromoStartDay &&
+          (periods.length === 0 || preReturnOverlapsTerm)
+        ) {
+          return activeToPromo.toClassId === args.classId;
+        }
+      }
+    } else if (activeToPromo.toClassId === args.classId) {
+      return true;
+    }
+  } else if (args.student.enrollmentRevision !== undefined) {
+    if ((await studentPeriodClasses(ctx, args)).includes(args.classId)) return true;
   }
 
   if (
@@ -228,7 +389,7 @@ export async function hasHistoricalClassMembershipEvidence(
     return true;
   }
 
-  if (selections.some((selection) => selection.schoolId === args.schoolId)) {
+  if (latestToPromo?.toClassId !== args.classId && selections.some((selection) => selection.schoolId === args.schoolId)) {
     return true;
   }
 
@@ -246,6 +407,7 @@ export async function isStudentEnrolledInClassForSession(
     activeSession?: Doc<"academicSessions"> | null;
     allowGraduatedInSession?: boolean;
     allowHistoricalNonActive?: boolean;
+    termId?: Id<"academicTerms">;
   },
 ): Promise<boolean> {
   if (args.student.schoolId !== args.schoolId || args.student.isArchived) {
@@ -264,6 +426,11 @@ export async function isStudentEnrolledInClassForSession(
   }
 
   const phase = classifySessionPhase(session, activeSession);
+  if (args.termId && phase !== "upcoming") {
+    const term = await ctx.db.get(args.termId);
+    if (!term || term.schoolId !== args.schoolId || term.sessionId !== args.sessionId) return false;
+    if (!term.isActive && await hasHistoricalClassMembershipEvidence(ctx, args)) return true;
+  }
 
   if (phase === "historical") {
     if (!args.allowHistoricalNonActive) {
@@ -294,14 +461,7 @@ export async function isStudentEnrolledInClassForSession(
     if (!isActiveStudentUser(studentUser, args.schoolId)) {
       return false;
     }
-    const promotions = await ctx.db
-      .query("studentPromotions")
-      .withIndex("by_student_and_to_session", (q) =>
-        q.eq("studentId", args.student._id).eq("toSessionId", args.sessionId),
-      )
-      .collect();
-    const latestPromo = pickLatestPromotion(promotions, args.schoolId);
-    return latestPromo?.toClassId === args.classId;
+    return (await studentPromotionContext(ctx, args))?.toClassId === args.classId;
   }
 
   // Active session
@@ -469,7 +629,9 @@ export async function listActiveStudentsInClassForSession(
         )
         .collect();
       const latestPromo = pickLatestPromotion(promotionsToSession, schoolId);
-      if (latestPromo) {
+      if (latestPromo && (isHistoricalPhase
+        ? !await isStudentPromotionSupersededByDeparture(ctx, latestPromo)
+        : await isCurrentPlacementPromotion(ctx, student, latestPromo))) {
         if (latestPromo.toClassId !== classId) {
           continue;
         }
@@ -490,7 +652,7 @@ export async function listActiveStudentsInClassForSession(
  * Computes canonical per-class student counts for a set of active classes in
  * a target academic session:
  * - Active session (or no session): counts currently active enrolled students
- *   (excluding archived, graduated, withdrawn, transferred_out, and archived users)
+ *   (excluding archived, graduated, withdrawn, suspended, transferred_out, and archived users)
  *   placed in their effective class for the session (respecting studentPromotions).
  * - Upcoming session: counts currently active enrolled students with staged
  *   promotions into each class for that session.
@@ -557,8 +719,9 @@ export async function getClassStudentCountsForSession(
       if (!isActiveStudentUser(usersById.get(String(student.userId)), schoolId)) {
         continue;
       }
-      const effectiveClassId =
-        latestPromoByStudent.get(String(student._id))?.toClassId ?? student.classId;
+      const promo = latestPromoByStudent.get(String(student._id));
+      const effectiveClassId = promo && await isCurrentPlacementPromotion(ctx, student, promo)
+        ? promo.toClassId : student.classId;
       const key = String(effectiveClassId);
       if (counts.has(key)) {
         counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -609,7 +772,7 @@ export async function getClassStudentCountsForSession(
         continue;
       }
       const promo = latestPromoByStudent.get(String(student._id));
-      if (!promo) continue;
+      if (!promo || !await isCurrentPlacementPromotion(ctx, student, promo)) continue;
       const key = String(promo.toClassId);
       if (counts.has(key)) {
         counts.set(key, (counts.get(key) ?? 0) + 1);

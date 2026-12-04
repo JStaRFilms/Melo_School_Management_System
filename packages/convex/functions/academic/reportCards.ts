@@ -14,6 +14,8 @@ import { getReadableUserName } from "./studentNameCompat";
 import { assertNextTermBeginsFitsAdjacentTerm, resolveAdjacentNextTermInSession } from "./reportCardTermSettings";
 import { getActiveSession } from "./sessionScope";
 import { classifySessionPhase, isStudentEnrolledInClassForSession } from "./studentClassMembership";
+import { isCurrentEnrollment } from "./studentEnrollmentCounts";
+import { assertStudentParticipating } from "./studentLifecycle";
 import { pickMostRecentDoc } from "./docSelection";
 import { MAX_REVISIONS_PER_PERIOD, resolveStudentTermIssuedReports } from "./issuedReportRevisions";
 import { publicationFor, publicationInclusionFor, releaseControl, releasedInclusionsForStudent } from "./resultPublication";
@@ -515,6 +517,7 @@ export const saveStudentReportCardComments = mutation({
     if (!term || term.schoolId !== schoolId || term.sessionId !== args.sessionId) {
       throw new ConvexError("Term not found");
     }
+    if (session.isActive) assertStudentParticipating(student);
     if (reports.status === "conflict" || commentDocs.some(doc => doc.schoolId !== schoolId))
       throw new ConvexError("Conflicting report records");
     const existingComment = pickMostRecentDoc(commentDocs);
@@ -665,6 +668,8 @@ export const certifyStudentReportCard = mutation({
       args.confirmation !== student.admissionNumber
     )
       throw new ConvexError("Confirm the student's admission number");
+    const selectedSession = await ctx.db.get(args.sessionId);
+    if (selectedSession?.isActive) assertStudentParticipating(student);
     const narrativeMode = await ctx.db.query("classSessionReportModes")
       .withIndex("by_classId_and_sessionId", q =>
         q.eq("classId", args.classId).eq("sessionId", args.sessionId)).unique();

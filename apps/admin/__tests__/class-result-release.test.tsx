@@ -58,6 +58,20 @@ describe("class result release", () => {
     expect(screen.getByText("Excluded").nextElementSibling).toHaveTextContent("1");
     expect(screen.getByText("Missing certification").nextElementSibling).toHaveTextContent("0");
   });
+  it.each([
+    ["withdrawn", "Withdrawn before term", "Withdrawn before this term began."],
+    ["suspended", "Suspended before term", "Suspended before this term began."],
+  ] as const)("shows %s departed-before-term policy exclusion without an approver", (departureStatus, badge, reason) => {
+    const termStartDate = Date.UTC(2026, 8, 7, 8);
+    view({ eligibleCount: 1, certifiedCount: 1, excludedCount: 1,
+      rows: [roster.rows[0], { ...roster.rows[1], status: "excluded", reason, reasonCode: "departed_before_term", exclusionSource: "departed_before_term", approvedByName: null, canExclude: false, archivedAt: null, departureStatus, departureDay: "2026-09-01", termStartDate }],
+    }, { ...context, canExclude: true });
+    const policyRow = screen.getByText(badge).closest("li");
+    expect(policyRow).toHaveTextContent(reason);
+    expect(policyRow).toHaveTextContent(`effective 2026-09-01. This term began ${new Date(termStartDate).toLocaleString()}.`);
+    expect(policyRow).not.toHaveTextContent("Approved by");
+    expect(policyRow).not.toHaveTextContent("Exclude student");
+  });
   it("requires confirmation, traps focus and submits the reviewed key", async () => {
     mocks.release.mockResolvedValue({ releasedAt: 1000, releasedBy: "officer", eligibleCount: 1, certifiedCount: 1, excludedCount: 0 });
     view({ ready: true, eligibleCount: 1, certifiedCount: 1, rows: [roster.rows[0]] });

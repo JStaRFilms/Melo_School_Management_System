@@ -1729,6 +1729,11 @@
         "optional": true
       },
       {
+        "path": "lifecycleSuspendedByEventId",
+        "target": "staffServiceEvents",
+        "optional": true
+      },
+      {
         "path": "personId",
         "target": "persons",
         "optional": false
@@ -1741,7 +1746,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "853:da955f4d:2f8a16a7"
+    "shape": "960:2cf65478:8006a21c"
   },
   "branchSettingOverrides": {
     "ownership": "direct-indexed",
@@ -2198,6 +2203,11 @@
         "optional": false
       },
       {
+        "path": "retainedStorageIds[]",
+        "target": "_storage",
+        "optional": false
+      },
+      {
         "path": "schoolId",
         "target": "schools",
         "optional": false
@@ -2209,11 +2219,6 @@
       },
       {
         "path": "storageCandidateIds[]",
-        "target": "_storage",
-        "optional": false
-      },
-      {
-        "path": "retainedStorageIds[]",
         "target": "_storage",
         "optional": false
       }
@@ -4758,7 +4763,7 @@
   },
   "studentGraduations": {
     "ownership": "direct-indexed",
-    "reason": "schoolId with by_school; indexed tenant purge candidate, demo reset needs separate review",
+    "reason": "School-scoped graduation evidence indexed by school; student, class, session and actor links do not confer ownership of those records.",
     "references": [
       {
         "path": "classId",
@@ -4788,7 +4793,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "688:18a04155:fc899f2d"
+    "shape": "757:a664d697:1bbb1283"
   },
   "studentInvoices": {
     "ownership": "direct-indexed",
@@ -4896,7 +4901,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "1026:a2f84bc1:6d4bb311"
+    "shape": "1095:b09d3087:d0d22b3f"
   },
   "students": {
     "ownership": "direct-indexed",
@@ -4911,6 +4916,11 @@
         "path": "classId",
         "target": "classes",
         "optional": false
+      },
+      {
+        "path": "currentEnrollmentPeriodId",
+        "target": "studentEnrollmentPeriods",
+        "optional": true
       },
       {
         "path": "familyId",
@@ -4962,7 +4972,7 @@
     "storage": {
       "photoStorageId": "legacy-extractor"
     },
-    "shape": "3031:d3fbb014:ba7c5d0a"
+    "shape": "3323:d404830f:907ff5ed"
   },
   "studentSubjectAggregationOptOuts": {
     "ownership": "direct-indexed",
@@ -5114,7 +5124,7 @@
     ],
     "bySchool": false,
     "storage": {},
-    "shape": "3883:5e965325:3a67dc7b"
+    "shape": "4038:cc86832a:f8a0fd5a"
   },
   "subjects": {
     "ownership": "direct-indexed",
@@ -5504,6 +5514,11 @@
         "optional": true
       },
       {
+        "path": "currentServicePeriodId",
+        "target": "staffServicePeriods",
+        "optional": true
+      },
+      {
         "path": "managerUserId",
         "target": "users",
         "optional": true
@@ -5514,14 +5529,24 @@
         "optional": true
       },
       {
+        "path": "reviewedRehireEventId",
+        "target": "staffServiceEvents",
+        "optional": true
+      },
+      {
         "path": "schoolId",
         "target": "schools",
         "optional": false
+      },
+      {
+        "path": "staffArchiveAccess.membershipId",
+        "target": "branchMemberships",
+        "optional": true
       }
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "2745:3aa76ebe:e82546e4"
+    "shape": "3541:398e8e16:912cd9d2"
   },
   "classResultExclusions": {
     "ownership": "direct-indexed",
@@ -5546,6 +5571,16 @@
         "path": "classId",
         "target": "classes",
         "optional": false
+      },
+      {
+        "path": "departureEventId",
+        "target": "studentEnrollmentEvents",
+        "optional": true
+      },
+      {
+        "path": "departurePeriodId",
+        "target": "studentEnrollmentPeriods",
+        "optional": true
       },
       {
         "path": "publicationId",
@@ -5580,7 +5615,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "2041:1d6bcdb5:c07b953b"
+    "shape": "3344:907ec6e4:7611b49e"
   },
   "classResultPublicationStudents": {
     "ownership": "direct-indexed",
@@ -5699,10 +5734,26 @@
     "ownership": "direct-indexed",
     "reason": "School communications outbox; tenant purge and demo reset remove campaigns after deliveries",
     "references": [
-      { "path": "cancelledBy", "target": "users", "optional": true },
-      { "path": "createdBy", "target": "users", "optional": false },
-      { "path": "scheduledJobId", "target": "_scheduled_functions", "optional": true },
-      { "path": "schoolId", "target": "schools", "optional": false }
+      {
+        "path": "cancelledBy",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "createdBy",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "scheduledJobId",
+        "target": "_scheduled_functions",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
     ],
     "bySchool": true,
     "storage": {},
@@ -5712,9 +5763,21 @@
     "ownership": "direct-indexed",
     "reason": "School-scoped delivery history contains recipient contacts and is removed with the school",
     "references": [
-      { "path": "campaignId", "target": "commsCampaigns", "optional": false },
-      { "path": "recipientUserId", "target": "users", "optional": true },
-      { "path": "schoolId", "target": "schools", "optional": false }
+      {
+        "path": "campaignId",
+        "target": "commsCampaigns",
+        "optional": false
+      },
+      {
+        "path": "recipientUserId",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
     ],
     "bySchool": true,
     "storage": {},
@@ -5938,5 +6001,276 @@
     "bySchool": false,
     "storage": {},
     "shape": "2504:964b8f50:4f055e82"
+  },
+  "studentEnrollmentEvents": {
+    "ownership": "direct-indexed",
+    "reason": "Append-only lifecycle evidence is scoped to its school and by_school index; student and event links are references, while transferId may point across schools and does not confer transfer ownership.",
+    "references": [
+      {
+        "path": "actorUserId",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "classId",
+        "target": "classes",
+        "optional": false
+      },
+      {
+        "path": "periodId",
+        "target": "studentEnrollmentPeriods",
+        "optional": true
+      },
+      {
+        "path": "promotionFromClassId",
+        "target": "classes",
+        "optional": true
+      },
+      {
+        "path": "promotionFromSessionId",
+        "target": "academicSessions",
+        "optional": true
+      },
+      {
+        "path": "promotionToClassId",
+        "target": "classes",
+        "optional": true
+      },
+      {
+        "path": "promotionToSessionId",
+        "target": "academicSessions",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "sessionId",
+        "target": "academicSessions",
+        "optional": true
+      },
+      {
+        "path": "studentId",
+        "target": "students",
+        "optional": false
+      },
+      {
+        "path": "subjectIds[]",
+        "target": "subjects",
+        "optional": true
+      },
+      {
+        "path": "termId",
+        "target": "academicTerms",
+        "optional": true
+      },
+      {
+        "path": "transferId",
+        "target": "studentTransfers",
+        "optional": true
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "3312:2ee8d045:cd7bcce1"
+  },
+  "studentEnrollmentPeriods": {
+    "ownership": "direct-indexed",
+    "reason": "Enrollment-period evidence is scoped to its school and by_school index; the student and opening/closing event links are references, not independent ownership claims.",
+    "references": [
+      {
+        "path": "classId",
+        "target": "classes",
+        "optional": false
+      },
+      {
+        "path": "closedByEventId",
+        "target": "studentEnrollmentEvents",
+        "optional": true
+      },
+      {
+        "path": "openedByEventId",
+        "target": "studentEnrollmentEvents",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "sessionId",
+        "target": "academicSessions",
+        "optional": true
+      },
+      {
+        "path": "studentId",
+        "target": "students",
+        "optional": false
+      },
+      {
+        "path": "subjectIds[]",
+        "target": "subjects",
+        "optional": true
+      },
+      {
+        "path": "termId",
+        "target": "academicTerms",
+        "optional": true
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1296:7e3ddf5f:a748de7d"
+  },
+  "staffServiceEvents": {
+    "ownership": "direct-indexed",
+    "reason": "School-local staff service evidence; tenant inventory only.",
+    "references": [
+      {
+        "path": "actorUserId",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "membershipId",
+        "target": "branchMemberships",
+        "optional": true
+      },
+      {
+        "path": "periodId",
+        "target": "staffServicePeriods",
+        "optional": true
+      },
+      {
+        "path": "permissionDecision.roleTemplateIds[]",
+        "target": "roleTemplates",
+        "optional": true
+      },
+      {
+        "path": "personId",
+        "target": "persons",
+        "optional": true
+      },
+      {
+        "path": "previousPermissions.compatibilityGrants[].grantId",
+        "target": "schoolCapabilityGrants",
+        "optional": true
+      },
+      {
+        "path": "previousPermissions.compatibilityGrants[].intakeId",
+        "target": "admissionsIntakes",
+        "optional": true
+      },
+      {
+        "path": "previousPermissions.compatibilityGrants[].programmeId",
+        "target": "admissionsProgrammes",
+        "optional": true
+      },
+      {
+        "path": "previousPermissions.roleTemplateIds[]",
+        "target": "roleTemplates",
+        "optional": true
+      },
+      {
+        "path": "proposedPermissions.compatibilityGrants[].grantId",
+        "target": "schoolCapabilityGrants",
+        "optional": true
+      },
+      {
+        "path": "proposedPermissions.compatibilityGrants[].intakeId",
+        "target": "admissionsIntakes",
+        "optional": true
+      },
+      {
+        "path": "proposedPermissions.compatibilityGrants[].programmeId",
+        "target": "admissionsProgrammes",
+        "optional": true
+      },
+      {
+        "path": "proposedPermissions.roleTemplateIds[]",
+        "target": "roleTemplates",
+        "optional": true
+      },
+      {
+        "path": "reviewedEventId",
+        "target": "staffServiceEvents",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "sessionId",
+        "target": "academicSessions",
+        "optional": true
+      },
+      {
+        "path": "termId",
+        "target": "academicTerms",
+        "optional": true
+      },
+      {
+        "path": "userId",
+        "target": "users",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "5729:e6c806bb:1473718d"
+  },
+  "staffServicePeriods": {
+    "ownership": "direct-indexed",
+    "reason": "School-local staff service evidence; tenant inventory only.",
+    "references": [
+      {
+        "path": "closedByEventId",
+        "target": "staffServiceEvents",
+        "optional": true
+      },
+      {
+        "path": "membershipId",
+        "target": "branchMemberships",
+        "optional": true
+      },
+      {
+        "path": "openedByEventId",
+        "target": "staffServiceEvents",
+        "optional": true
+      },
+      {
+        "path": "personId",
+        "target": "persons",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "sessionId",
+        "target": "academicSessions",
+        "optional": true
+      },
+      {
+        "path": "termId",
+        "target": "academicTerms",
+        "optional": true
+      },
+      {
+        "path": "userId",
+        "target": "users",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1340:d21626a6:381dab02"
   }
 }

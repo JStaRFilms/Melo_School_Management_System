@@ -119,7 +119,7 @@ describe("universal student enrollment and roster counts", () => {
         key: string,
         classId: Id<"classes">,
         opts?: {
-          enrollmentStatus?: "active" | "graduated" | "withdrawn" | "transferred_out";
+          enrollmentStatus?: "active" | "graduated" | "withdrawn" | "suspended" | "transferred_out";
           isArchived?: boolean;
           userArchived?: boolean;
           graduatingSessionId?: Id<"academicSessions">;
@@ -177,6 +177,7 @@ describe("universal student enrollment and roster counts", () => {
         graduatingClassId: classAId,
       });
       const withdrawnA = await makeStudent("withdrawn", classAId, { enrollmentStatus: "withdrawn" });
+      await makeStudent("suspended", classAId, { enrollmentStatus: "suspended" });
       await makeStudent("transferred", classAId, {
         enrollmentStatus: "transferred_out",
         userArchived: true,

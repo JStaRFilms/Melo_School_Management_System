@@ -921,6 +921,13 @@ export function ClassReleasePanel({
                               <Archive className="h-3.5 w-3.5" />
                               Archived before term
                             </span>
+                          ) : row.exclusionSource === "departed_before_term" ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-slate-200/80 px-2.5 py-1 text-xs font-bold text-slate-700">
+                              <UserMinus className="h-3.5 w-3.5" />
+                              {row.departureStatus === "suspended"
+                                ? "Suspended before term"
+                                : "Withdrawn before term"}
+                            </span>
                           ) : row.status === "excluded" ? (
                             <span className="inline-flex items-center gap-1 rounded-full bg-slate-200/80 px-2.5 py-1 text-xs font-bold text-slate-700">
                               <UserMinus className="h-3.5 w-3.5" />
@@ -998,6 +1005,15 @@ export function ClassReleasePanel({
                               {row.archivedAt === null
                                 ? "Archive date unavailable."
                                 : `Archived ${new Date(row.archivedAt).toLocaleString()}.`}{" "}
+                              {row.termStartDate === null
+                                ? "Term start date unavailable."
+                                : `This term began ${new Date(row.termStartDate).toLocaleString()}.`}
+                            </span>
+                          ) : row.exclusionSource === "departed_before_term" ? (
+                            <span className="block text-xs text-slate-500">
+                              {row.departureDay === null
+                                ? "Departure date unavailable."
+                                : `${row.departureStatus === "suspended" ? "Suspended" : "Withdrawn"} effective ${row.departureDay}.`}{" "}
                               {row.termStartDate === null
                                 ? "Term start date unavailable."
                                 : `This term began ${new Date(row.termStartDate).toLocaleString()}.`}
