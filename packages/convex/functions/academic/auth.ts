@@ -187,7 +187,7 @@ export async function isUsableActiveMembership(
   }
   if (!membership.legacyUserId) return true;
   const linkedUser = await ctx.db.get(membership.legacyUserId);
-  return linkedUser !== null && linkedUser.isArchived !== true;
+  return linkedUser !== null && linkedUser.isArchived !== true && linkedUser.employmentStatus !== "departed";
 }
 
 /** Call after archiving the user row. A supplied person was archived with their final membership. */
@@ -239,7 +239,7 @@ export async function revokeArchivedStaffSessions(
 
     const hasUsableLegacyUser = async (candidates: Doc<"users">[]) => {
       for (const candidate of candidates) {
-        if (candidate._id === user._id) continue;
+        if (candidate._id === user._id || candidate.employmentStatus === "departed") continue;
         if (user.personId && candidate.personId === user.personId) continue;
         if (await isActiveSchool(ctx, candidate.schoolId)) return true;
       }
@@ -320,6 +320,7 @@ export async function resolveActiveMembership(
     if (user?.isArchived) {
       throw new ConvexError({ code: "ACCOUNT_ARCHIVED", message: "Your account has been archived" });
     }
+    if (user?.employmentStatus === "departed") return deny("Staff member has departed from this school");
     return { personId: person._id, membershipId: membership._id, schoolId,
       userId: user?._id, role: user?.role ?? "member", isPlatformAdmin: false };
   }
@@ -330,7 +331,7 @@ export async function resolveActiveMembership(
     if (!(error instanceof ConvexError)) throw error;
     return reconcile(`Not authorized: ${String(error.data)}`);
   }
-  if (!user || user.schoolId !== schoolId || user.isArchived) {
+  if (!user || user.schoolId !== schoolId || user.isArchived || user.employmentStatus === "departed") {
     return deny("Not authorized: User does not have an active membership in this branch");
   }
   if (user.personId) {

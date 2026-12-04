@@ -429,6 +429,15 @@ async function executeBranchTransferCutover(
   if (destUsers.length > 1) {
     throw new ConvexError("Destination branch has ambiguous identity projections");
   }
+  const existingDestUser = destUsers[0];
+  if (
+    existingDestUser?.employmentStatus === "departed" ||
+    destMembership?.lifecycleSuspendedByEventId !== undefined
+  ) {
+    throw new ConvexError(
+      "Destination branch has a departed staff record for this person. Use reviewed rehire in the destination branch instead of a branch transfer.",
+    );
+  }
 
   let handoffOutcome: {
     handoffMode: "none_needed" | "reassigned" | "unassigned";
@@ -457,7 +466,6 @@ async function executeBranchTransferCutover(
       "An account credential update is currently in progress. Retry the branch transfer in a moment.",
     );
   }
-  const existingDestUser = destUsers[0];
   if (destMembership && destMembership.status !== "active") {
     const [destRoles, destGrants, destRestrictions, destCeiling] = await Promise.all([
       ctx.db
@@ -955,6 +963,7 @@ export const initiateTeacherBranchTransfer = mutation({
       !teacher ||
       teacher.schoolId !== sourceSchoolId ||
       teacher.isArchived ||
+      teacher.employmentStatus === "departed" ||
       teacher.role !== "teacher"
     ) {
       throw new ConvexError("Active teacher not found in this branch");
@@ -998,6 +1007,21 @@ export const initiateTeacherBranchTransfer = mutation({
       existingDestMembership?.status === "active"
     ) {
       throw new ConvexError("Teacher is already active in the destination branch");
+    }
+    const existingDestUsers = await ctx.db
+      .query("users")
+      .withIndex("by_person", (q) => q.eq("personId", person._id))
+      .take(101);
+    const existingDestUser = existingDestUsers.find(
+      (u) => u.schoolId === args.destinationSchoolId,
+    );
+    if (
+      existingDestUser?.employmentStatus === "departed" ||
+      existingDestMembership?.lifecycleSuspendedByEventId !== undefined
+    ) {
+      throw new ConvexError(
+        "Destination branch has a departed staff record for this person. Use reviewed rehire in the destination branch instead of a branch transfer.",
+      );
     }
     if (
       existingPending.some(

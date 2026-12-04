@@ -708,6 +708,97 @@ describe("class release lifecycle", () => {
     return { ...f.tuple, reviewedKey: reviewKey, confirmation };
   }
 
+  it.each([["withdraw", "withdrawn", "Withdrawn"], ["suspend", "suspended", "Suspended"]] as const)(
+    "freezes pre-term %s without marks or subjects, retains revoked evidence and allows re-release", async (action, status, label) => {
+      const f = await fixture();
+      const { studentId } = await archiveCandidate(f);
+      const departureDay = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+      const termStartDate = Date.parse(`${departureDay}T23:59:59.999Z`) + 1;
+      await f.t.run(ctx => ctx.db.patch(f.ids.termId, { startDate: termStartDate }));
+      await f.admin.mutation(api.functions.academic.studentEnrollment.transitionStudentEnrollment, {
+        studentId, action, expectedRevision: 0, operationKey: action, reason: "Reviewed student departure", effectiveDay: departureDay,
+      });
+      await f.certify();
+      const row = { studentId, status: "excluded", exclusionSource: "departed_before_term", reasonCode: "departed_before_term",
+        reason: `${label} before this term began.`, departureStatus: status, departureDay, archivedAt: null,
+        termStartDate, canExclude: false, canRestore: false, approvedByName: null };
+      const readExclusions = () => f.t.run(ctx => ctx.db.query("classResultExclusions").collect());
+      expect(await f.readiness()).toMatchObject({ ready: true, eligibleCount: 1, excludedCount: 1,
+        rows: expect.arrayContaining([expect.objectContaining(row)]) });
+      expect(await readExclusions()).toEqual([]);
+      const publication = await f.officer.mutation(releases.releaseClassResults, await releaseArgs(f));
+      const [exclusion] = await readExclusions();
+      expect(exclusion).toMatchObject({ source: "departed_before_term", publicationId: publication._id,
+        frozenAt: publication.releasedAt, policyVersion: 1, departureStatus: status, departureDay, termStartDate,
+        departurePeriodId: expect.any(String), departureEventId: expect.any(String) });
+      expect(exclusion).not.toHaveProperty("approvedBy");
+      expect((await f.readiness()).rows).toEqual(expect.arrayContaining([expect.objectContaining({ ...row, activeExclusionId: null })]));
+      const individualArgs = { ...f.tuple, exclusionId: exclusion._id };
+      expect(await f.admin.query(releases.getIndividualReleaseReview, individualArgs)).toMatchObject({
+        unavailableReason: "Only students manually excluded from this live class release can be released individually.",
+      });
+      await expect(f.admin.mutation(releases.releaseExcludedStudent, {
+        ...individualArgs, reviewedKey: "not-a-usable-key", reason: "Reviewed the student's clearance",
+        confirmation: true, notifyFamily: false,
+      })).rejects.toThrow("Only students manually excluded");
+      await f.admin.mutation(releases.revokeClassRelease, { ...f.tuple, confirmation: revokeConfirmation,
+        reason: "Review and release the class again" });
+      await expect(f.admin.mutation(releases.restoreExcludedStudent, { ...f.tuple, studentId,
+        exclusionId: exclusion._id, reason: "Attempt to restore frozen departure",
+        confirmation: "I reviewed this student and want to restore them to the class release roster." }))
+        .rejects.toThrow("Policy exclusions cannot be restored");
+      expect(await f.readiness()).toMatchObject({ ready: true, eligibleCount: 1, excludedCount: 1,
+        rows: expect.arrayContaining([expect.objectContaining(row)]) });
+      const next = await f.officer.mutation(releases.releaseClassResults, await releaseArgs(f));
+      expect(next._id).not.toBe(publication._id);
+      expect((await readExclusions()).map(record => record.source === "departed_before_term" && record.publicationId))
+        .toEqual([publication._id, next._id]);
+      expect((await f.readiness()).rows).toEqual(expect.arrayContaining([expect.objectContaining(row)]));
+    });
+
+  it.each(["same day", "after start", "with marks", "with an issued report", "without a date", "without a matching closing event"] as const)(
+    "leaves a departure %s blocked and reviewable", async scenario => {
+      const f = await fixture();
+      const { studentId } = await archiveCandidate(f);
+      const departureDay = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+      const startOfDay = Date.parse(departureDay);
+      const termStartDate = scenario === "same day" ? startOfDay + 18 * 3_600_000 :
+        scenario === "after start" ? startOfDay - 1 : startOfDay + 86_400_000;
+      await f.t.run(ctx => ctx.db.patch(f.ids.termId, { startDate: termStartDate }));
+      if (scenario === "without a date") {
+        await f.t.run(ctx => ctx.db.patch(studentId, { enrollmentStatus: "suspended" }));
+      } else {
+        await f.admin.mutation(api.functions.academic.studentEnrollment.transitionStudentEnrollment, {
+          studentId, action: "suspend", expectedRevision: 0, operationKey: "suspend", reason: "Reviewed suspension", effectiveDay: departureDay,
+        });
+      }
+      await f.t.run(async ctx => {
+        if (scenario === "without a matching closing event") {
+          const event = await ctx.db.query("studentEnrollmentEvents").unique();
+          if (!event) throw new Error("Missing departure fixture");
+          await ctx.db.patch(event._id, { effectiveDay: "2000-01-01" });
+        }
+        if (scenario === "with marks") {
+          const record = await ctx.db.query("assessmentRecords").unique();
+          if (!record) throw new Error("Missing marks fixture");
+          const { _id, _creationTime, ...marks } = record;
+          await ctx.db.insert("assessmentRecords", { ...marks, studentId });
+        }
+      });
+      await f.certify();
+      if (scenario === "with an issued report") await f.t.run(async ctx => {
+        const issued = await ctx.db.query("issuedReportCards").unique();
+        if (!issued) throw new Error("Missing issued report fixture");
+        const { _id, _creationTime, report, ...record } = issued;
+        await ctx.db.insert("issuedReportCards", { ...record, studentId, report: { ...report,
+          student: { ...report.student, _id: studentId, admissionNumber: "POLICY" } } });
+      });
+      expect(await f.readiness()).toMatchObject({ ready: false, excludedCount: 0, rows: expect.arrayContaining([
+        expect.objectContaining({ studentId, status: "blocked", reason: "Enrollment status needs review", canExclude: true,
+          exclusionSource: null, departureDay: null, departureStatus: null }),
+      ]) });
+    });
+
   it("validates scheduled times, cancels cooldown jobs without freezing or emailing, and allows a new release", async () => {
     const f = await fixture();
     await f.certify();
@@ -2417,6 +2508,188 @@ describe("session-scoped release roster boundaries", () => {
     expect(withMarks.rows.find(r => r.studentId === beforeTransferStudentId)).toMatchObject({
       status: "blocked",
       reasonCode: "enrollment_status",
+    });
+  });
+
+  it("applies departed_before_term after an effective promotion and omits superseded staged promotions from destination release rosters (S1)", async () => {
+    const f = await fixture();
+    const { jss2Id, session2Id, term2Id, promotedStudentId, stagedStudentId } = await f.t.run(async ctx => {
+      const jss2Id = await ctx.db.insert("classes", {
+        schoolId: f.ids.schoolId, name: "JSS 2", level: "JSS2", createdAt: 1, updatedAt: 1,
+      });
+      await ctx.db.insert("classSubjects", {
+        schoolId: f.ids.schoolId, classId: jss2Id, subjectId: f.ids.subjectId, createdAt: 1, updatedAt: 1,
+      });
+      const session2Id = await ctx.db.insert("academicSessions", {
+        schoolId: f.ids.schoolId, name: "2026/2027",
+        startDate: Date.UTC(2026, 8, 10), endDate: Date.UTC(2027, 6, 30),
+        isActive: false, createdAt: 1, updatedAt: 1,
+      });
+      const term2Id = await ctx.db.insert("academicTerms", {
+        schoolId: f.ids.schoolId, sessionId: session2Id, name: "First Term",
+        startDate: Date.UTC(2026, 8, 10), endDate: Date.UTC(2026, 11, 20),
+        isActive: false, createdAt: 1, updatedAt: 1,
+      });
+      const makeStudent = async (suffix: string) => {
+        const userId = await ctx.db.insert("users", {
+          schoolId: f.ids.schoolId, authId: `s1-${suffix}`, authTokenIdentifier: `test|s1-${suffix}`,
+          name: `Student ${suffix}`, email: `s1-${suffix}@test.invalid`, role: "student", createdAt: 1, updatedAt: 1,
+        });
+        return ctx.db.insert("students", {
+          schoolId: f.ids.schoolId, classId: f.ids.classId, userId,
+          admissionNumber: `S1-${suffix}`, createdAt: 1, updatedAt: 1,
+        });
+      };
+      const promotedStudentId = await makeStudent("effective");
+      const stagedStudentId = await makeStudent("staged");
+      return { jss2Id, session2Id, term2Id, promotedStudentId, stagedStudentId };
+    });
+
+    // Stage promotions for both students into JSS 2 / session2Id while session 1 is active.
+    await f.admin.mutation(api.functions.academic.studentEnrollment.promoteStudents, {
+      studentIds: [promotedStudentId, stagedStudentId],
+      fromClassId: f.ids.classId, fromSessionId: f.ids.sessionId,
+      toClassId: jss2Id, toSessionId: session2Id,
+      subjectEnrollmentMode: "all_target_class_subjects",
+    });
+
+    // Staged student withdraws BEFORE session2Id activates (promotion superseded by departure).
+    const stagedBefore = await f.t.run(ctx => ctx.db.get(stagedStudentId));
+    await f.admin.mutation(api.functions.academic.studentEnrollment.transitionStudentEnrollment, {
+      studentId: stagedStudentId, action: "withdraw",
+      expectedRevision: stagedBefore!.enrollmentRevision ?? 0,
+      operationKey: "s1-staged-withdraw", reason: "Left before next session",
+      effectiveDay: "2026-02-01",
+    });
+
+    // Activate session2Id and term2Id.
+    await f.t.run(async ctx => {
+      await ctx.db.patch(f.ids.sessionId, { isActive: false });
+      await ctx.db.patch(f.ids.termId, { isActive: false });
+      await ctx.db.patch(session2Id, { isActive: true });
+      await ctx.db.patch(term2Id, { isActive: true });
+    });
+
+    // Promoted student withdraws AFTER session2Id is active, with effectiveDay strictly before term2 startDate (2026-09-10).
+    const promotedBefore = await f.t.run(ctx => ctx.db.get(promotedStudentId));
+    await f.admin.mutation(api.functions.academic.studentEnrollment.transitionStudentEnrollment, {
+      studentId: promotedStudentId, action: "withdraw",
+      expectedRevision: promotedBefore!.enrollmentRevision ?? 0,
+      operationKey: "s1-promoted-withdraw", reason: "Withdrew before term 2 started",
+      effectiveDay: "2026-09-05",
+    });
+
+    const jss2Readiness = await f.officer.query(api.functions.academic.resultPublication.getClassReadiness, {
+      classId: jss2Id, sessionId: session2Id, termId: term2Id,
+    });
+    // Promoted student departed against effective class JSS 2 -> auto-excluded via departed_before_term.
+    expect(jss2Readiness.rows.find(r => r.studentId === promotedStudentId)).toMatchObject({
+      status: "excluded",
+      exclusionSource: "departed_before_term",
+      departureStatus: "withdrawn",
+      departureDay: "2026-09-05",
+    });
+    // Staged student whose promotion never took effect is omitted from JSS 2 release roster.
+    expect(jss2Readiness.rows.find(r => r.studentId === stagedStudentId)).toBeUndefined();
+
+    // Exact term marks in JSS 2 still retain the staged student for review.
+    await f.t.run(async ctx => {
+      await ctx.db.insert("assessmentRecords", {
+        schoolId: f.ids.schoolId, studentId: stagedStudentId, classId: jss2Id,
+        sessionId: session2Id, termId: term2Id, subjectId: f.ids.subjectId,
+        ca1: 10, ca2: 10, ca3: 10, examRawScore: 30, examScaledScore: 30, total: 60,
+        gradeLetter: "B", remark: "Good", examInputModeSnapshot: "raw40", examRawMaxSnapshot: 40,
+        status: "draft", enteredBy: f.ids.adminId, updatedBy: f.ids.adminId, createdAt: 1, updatedAt: 1,
+      });
+    });
+    const withMarks = await f.officer.query(api.functions.academic.resultPublication.getClassReadiness, {
+      classId: jss2Id, sessionId: session2Id, termId: term2Id,
+    });
+    expect(withMarks.rows.find(r => r.studentId === stagedStudentId)).toMatchObject({
+      status: "blocked",
+      reasonCode: "enrollment_status",
+    });
+  });
+
+  it("aligns archive-and-exclude preflight class with readiness after a promoted student departs and re-enrols in another class (S6)", async () => {
+    const f = await fixture();
+    const { jss2Id, jss3Id, session2Id, term2Id, studentId } = await f.t.run(async ctx => {
+      const jss2Id = await ctx.db.insert("classes", {
+        schoolId: f.ids.schoolId, name: "JSS 2", level: "JSS2", createdAt: 1, updatedAt: 1,
+      });
+      const jss3Id = await ctx.db.insert("classes", {
+        schoolId: f.ids.schoolId, name: "JSS 3", level: "JSS3", createdAt: 1, updatedAt: 1,
+      });
+      for (const cid of [jss2Id, jss3Id]) {
+        await ctx.db.insert("classSubjects", {
+          schoolId: f.ids.schoolId, classId: cid, subjectId: f.ids.subjectId, createdAt: 1, updatedAt: 1,
+        });
+      }
+      const session2Id = await ctx.db.insert("academicSessions", {
+        schoolId: f.ids.schoolId, name: "2026/2027",
+        startDate: Date.UTC(2026, 8, 10), endDate: Date.UTC(2027, 6, 30),
+        isActive: false, createdAt: 1, updatedAt: 1,
+      });
+      const term2Id = await ctx.db.insert("academicTerms", {
+        schoolId: f.ids.schoolId, sessionId: session2Id, name: "First Term",
+        startDate: Date.UTC(2026, 8, 10), endDate: Date.UTC(2026, 11, 20),
+        isActive: false, createdAt: 1, updatedAt: 1,
+      });
+      const userId = await ctx.db.insert("users", {
+        schoolId: f.ids.schoolId, authId: "s6-student", authTokenIdentifier: "test|s6-student",
+        name: "S6 Student", email: "s6@test.invalid", role: "student", createdAt: 1, updatedAt: 1,
+      });
+      const studentId = await ctx.db.insert("students", {
+        schoolId: f.ids.schoolId, classId: f.ids.classId, userId,
+        admissionNumber: "S6-1", createdAt: 1, updatedAt: 1,
+      });
+      return { jss2Id, jss3Id, session2Id, term2Id, studentId };
+    });
+
+    await f.admin.mutation(api.functions.academic.studentEnrollment.promoteStudents, {
+      studentIds: [studentId], fromClassId: f.ids.classId, fromSessionId: f.ids.sessionId,
+      toClassId: jss2Id, toSessionId: session2Id, subjectEnrollmentMode: "all_target_class_subjects",
+    });
+    await f.t.run(async ctx => {
+      await ctx.db.patch(f.ids.sessionId, { isActive: false });
+      await ctx.db.patch(f.ids.termId, { isActive: false });
+      await ctx.db.patch(session2Id, { isActive: true });
+      await ctx.db.patch(term2Id, { isActive: true });
+    });
+
+    const beforeDepart = await f.t.run(ctx => ctx.db.get(studentId));
+    const departed = await f.admin.mutation(api.functions.academic.studentEnrollment.transitionStudentEnrollment, {
+      studentId, action: "withdraw", expectedRevision: beforeDepart!.enrollmentRevision ?? 0,
+      operationKey: "s6-withdraw", reason: "Left before returning in JSS 3", effectiveDay: "2026-09-05",
+    });
+    await f.admin.mutation(api.functions.academic.studentEnrollment.transitionStudentEnrollment, {
+      studentId, action: "re_enrol", expectedRevision: departed.revision,
+      operationKey: "s6-reenrol", reason: "Returned into JSS 3", effectiveDay: "2026-10-01",
+      placement: { confirmed: true, classId: jss3Id, sessionId: session2Id, subjectIds: [f.ids.subjectId] },
+    });
+
+    const archiveContext = await f.admin.query(api.functions.academic.studentEnrollment.getStudentArchiveContext, {
+      studentId, schoolId: f.ids.schoolId,
+    });
+    expect(archiveContext).toMatchObject({
+      classId: jss3Id,
+      canArchiveAndExclude: true,
+      offer: { classId: jss3Id, sessionId: session2Id, termId: term2Id },
+    });
+    await f.admin.mutation(api.functions.academic.studentEnrollment.archiveStudent, {
+      studentId,
+      resultExclusion: {
+        sessionId: session2Id, termId: term2Id, classId: jss3Id,
+        reason: "Duplicate record after return",
+        reviewedKey: archiveContext.offer!.reviewedKey!,
+      },
+    });
+    const jss3Readiness = await f.officer.query(api.functions.academic.resultPublication.getClassReadiness, {
+      classId: jss3Id, sessionId: session2Id, termId: term2Id,
+    });
+    expect(jss3Readiness.rows.find(r => r.studentId === studentId)).toMatchObject({
+      status: "excluded",
+      exclusionSource: "manual",
     });
   });
 });
