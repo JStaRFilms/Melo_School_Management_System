@@ -14,7 +14,7 @@ A current student is a `students` row that:
 
 Withdrawn, suspended, graduated and transferred-out rows do not count. User-account archive state, canonical memberships and commercial billing rules do not redefine this student-row measure.
 
-The number is an enrollment headcount. It is not a payment total, a billable-roster snapshot, or evidence that the school used the product today.
+The number is a school-wide enrollment headcount. It is not a payment total, a billable-roster snapshot, or evidence that the school used the product today. School-facing class counts still use the selected session: current placement for the active session, staged promotions for an upcoming session, and explicit session evidence for historical counts. A suspension removes the student from active counts without erasing that historical evidence.
 
 ## Backend components
 

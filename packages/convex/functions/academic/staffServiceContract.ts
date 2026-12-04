@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { capabilityScopeValidator } from "../foundation/contracts";
 
 export const staffEmploymentStatus = v.union(v.literal("active"), v.literal("departed"));
 export const staffRole = v.union(v.literal("teacher"), v.literal("admin"), v.literal("staff"));
@@ -11,8 +12,9 @@ export const staffPermissionDecision = v.object({
 });
 export const staffCompatibilityGrant = v.object({
   grantId: v.id("schoolCapabilityGrants"), capability: v.string(),
-  scope: v.union(v.literal("school"), v.literal("programme"), v.literal("intake")),
-  programmeId: v.optional(v.id("admissionsProgrammes")), intakeId: v.optional(v.id("admissionsIntakes")),
+  scope: capabilityScopeValidator,
+  programmeId: v.optional(v.union(v.id("admissionsProgrammes"), v.null())),
+  intakeId: v.optional(v.union(v.id("admissionsIntakes"), v.null())),
   expiresAt: v.optional(v.number()), revokedAt: v.optional(v.number()),
 });
 export const staffPermissionConfiguration = v.object({

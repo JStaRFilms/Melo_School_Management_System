@@ -1,8 +1,17 @@
+import { reportConvexError } from "@school/observability/convex";
 import { ConvexError } from "convex/values";
 import type { Id } from "../../_generated/dataModel";
 import { httpAction } from "../../_generated/server";
+import { isUnexpectedHttpActionError } from "../foundation/httpActionErrors";
 import { MAX_ADMISSIONS_DOCUMENT_BYTES, sha256Hex } from "./shared";
 import { beginHttpUploadRef, failHttpUploadRef, recordHttpUploadStorageRef } from "./refs";
+
+const uploadReport = {
+  surface: "admissions_document_upload",
+  functionName: "uploadAdmissionsDocument",
+  handled: true,
+  operational: true,
+} as const;
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -85,15 +94,29 @@ export const uploadAdmissionsDocument = httpAction(async (ctx, request) => {
       try {
         await ctx.storage.delete(storageId);
       } catch {
-        // The scheduled cleanup remains the operational backstop.
+        await reportConvexError(new Error("Admissions document orphan cleanup failed"), {
+          ...uploadReport, operation: "delete_orphan", errorCode: "orphan_cleanup_failed",
+          safeMessage: "Admissions document orphan cleanup failed",
+        });
       }
     }
     if (began) {
       try {
         await ctx.runMutation(failHttpUploadRef, { uploadIntentId, uploadToken, uploadAttemptId, failureReason: error instanceof Error ? error.message : "Secure upload failed" });
-      } catch {
-        // The scheduled expiry remains the final cleanup backstop.
+      } catch (cleanupError) {
+        if (isUnexpectedHttpActionError(cleanupError)) {
+          await reportConvexError(new Error("Admissions document upload failure could not be recorded"), {
+            ...uploadReport, operation: "fail_upload",
+            safeMessage: "Admissions document upload failure could not be recorded",
+          });
+        }
       }
+    }
+    if (isUnexpectedHttpActionError(error)) {
+      await reportConvexError(new Error("Admissions document upload failed unexpectedly"), {
+        ...uploadReport, operation: "upload", statusCode: 400,
+        safeMessage: "Admissions document upload failed unexpectedly",
+      });
     }
     return response(400, { error: "The secure admissions document upload was rejected" });
   }

@@ -5,11 +5,11 @@ import type { MutationCtx } from "../../_generated/server";
 import type { Id } from "../../_generated/dataModel";
 import { assertMigrationAccess } from "./migrationAuth";
 import { normalizeStructuredPersonName } from "@school/shared/name-format";
+import { normalizePhoneNumber } from "@school/shared/migration/phoneNormalizer";
 import {
-  normalizePhoneNumber,
   evaluateClash,
   generateFamilyClusterKey,
-} from "@school/shared";
+} from "@school/shared/migration/deduplicationEngine";
 
 const stagedRecordInputValidator = v.object({
   rowNumber: v.number(),

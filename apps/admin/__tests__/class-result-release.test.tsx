@@ -4,10 +4,16 @@ import { getFunctionName, type FunctionReference } from "convex/server";
 import { ClassReleasePanel } from "../app/assessments/report-cards/release/ClassReleasePanel";
 import type { Id } from "../../../packages/convex/_generated/dataModel";
 
-const mocks = vi.hoisted(() => ({ query: vi.fn(), release: vi.fn(), exclude: vi.fn(), pause: vi.fn() }));
+const mocks = vi.hoisted(() => ({ query: vi.fn(), release: vi.fn(), exclude: vi.fn(), restore: vi.fn(), pause: vi.fn() }));
 vi.mock("convex/react", () => ({
   useQuery: mocks.query,
-  useMutation: (ref: FunctionReference<"mutation">) => getFunctionName(ref).endsWith(":excludeStudent") ? mocks.exclude : getFunctionName(ref).endsWith(":setReleasesPaused") ? mocks.pause : mocks.release,
+  useMutation: (ref: FunctionReference<"mutation">) => {
+    const name = getFunctionName(ref);
+    if (name.endsWith(":excludeStudent")) return mocks.exclude;
+    if (name.endsWith(":restoreExcludedStudent")) return mocks.restore;
+    if (name.endsWith(":setReleasesPaused")) return mocks.pause;
+    return mocks.release;
+  },
 }));
 const schoolId = "school" as Id<"schools">;
 const selection = { sessionId: "session", termId: "term", classId: "class" };
@@ -32,11 +38,39 @@ describe("class result release", () => {
     expect(screen.getByRole("link", { name: "Review report card" })).toHaveAttribute("href", "/assessments/report-cards?sessionId=session&termId=term&classId=class&studentId=b&schoolId=school");
   });
   it("respects server-derived role flags and names exclusions", () => {
-    view({ excludedCount: 1, rows: [{ ...roster.rows[1], status: "excluded", reason: "Withdrawn after term close", reasonCode: "excluded", canExclude: false, approvedByName: "Ms Cole" }] });
+    view({ excludedCount: 1, rows: [{ ...roster.rows[1], status: "excluded", reason: "Withdrawn after term close", reasonCode: "excluded", exclusionSource: "manual", archivedAt: null, termStartDate: null, canExclude: false, approvedByName: "Ms Cole" }] });
     expect(screen.getByText("Withdrawn after term close")).toBeInTheDocument();
     expect(screen.getByText("Approved by Ms Cole")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Exclude student" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Review release" })).toBeInTheDocument();
+  });
+  it.each([false, true])("shows policy dates without an approver on the frozen=%s roster", frozen => {
+    const archivedAt = Date.UTC(2026, 8, 1, 9), termStartDate = Date.UTC(2026, 8, 7, 8);
+    view({ eligibleCount: 1, certifiedCount: 1, excludedCount: 1,
+      released: frozen ? { releasedAt: Date.UTC(2026, 8, 8), releasedByName: "Ms Cole", eligibleCount: 1, certifiedCount: 1, excludedCount: 1 } : null,
+      rows: [roster.rows[0], { ...roster.rows[1], status: "excluded", reason: "Archived before this term began.", reasonCode: "archived_before_term", exclusionSource: "archived_before_term", approvedByName: null, canExclude: false, archivedAt, termStartDate }],
+    }, { ...context, canExclude: true });
+    const policyRow = screen.getByText("Archived before term").closest("li");
+    expect(policyRow).toHaveTextContent(`Archived ${new Date(archivedAt).toLocaleString()}. This term began ${new Date(termStartDate).toLocaleString()}.`);
+    expect(policyRow).not.toHaveTextContent("Approved by");
+    expect(policyRow).not.toHaveTextContent("Staff member");
+    expect(policyRow).not.toHaveTextContent("Exclude student");
+    expect(screen.getByText("Excluded").nextElementSibling).toHaveTextContent("1");
+    expect(screen.getByText("Missing certification").nextElementSibling).toHaveTextContent("0");
+  });
+  it.each([
+    ["withdrawn", "Withdrawn before term", "Withdrawn before this term began."],
+    ["suspended", "Suspended before term", "Suspended before this term began."],
+  ] as const)("shows %s departed-before-term policy exclusion without an approver", (departureStatus, badge, reason) => {
+    const termStartDate = Date.UTC(2026, 8, 7, 8);
+    view({ eligibleCount: 1, certifiedCount: 1, excludedCount: 1,
+      rows: [roster.rows[0], { ...roster.rows[1], status: "excluded", reason, reasonCode: "departed_before_term", exclusionSource: "departed_before_term", approvedByName: null, canExclude: false, archivedAt: null, departureStatus, departureDay: "2026-09-01", termStartDate }],
+    }, { ...context, canExclude: true });
+    const policyRow = screen.getByText(badge).closest("li");
+    expect(policyRow).toHaveTextContent(reason);
+    expect(policyRow).toHaveTextContent(`effective 2026-09-01. This term began ${new Date(termStartDate).toLocaleString()}.`);
+    expect(policyRow).not.toHaveTextContent("Approved by");
+    expect(policyRow).not.toHaveTextContent("Exclude student");
   });
   it("requires confirmation, traps focus and submits the reviewed key", async () => {
     mocks.release.mockResolvedValue({ releasedAt: 1000, releasedBy: "officer", eligibleCount: 1, certifiedCount: 1, excludedCount: 0 });
@@ -102,6 +136,38 @@ describe("class result release", () => {
     expect(screen.getByRole("heading", { name: "Released to families" })).toBeInTheDocument();
     expect(screen.getByText(/Original release:/)).toHaveTextContent("Staff member");
   });
+  it("lets an admin review and exclude the archived missing-evidence row without a contact-admin instruction", async () => {
+    mocks.exclude.mockResolvedValue(1000);
+    const { rerender } = view({ rows: [{ ...roster.rows[1], reason: "Missing term or subject enrollment evidence",
+      reasonCode: "evidence_missing", canExclude: true }] }, { ...context, canExclude: true });
+    expect(screen.queryByText("Contact your school administrator for review")).not.toBeInTheDocument();
+    expect(screen.getByText("Review this student before excluding them from this release.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Review release" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Exclude student" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("Bola (002) from Example School / Year 1 / 2026 / First");
+    expect(screen.getByRole("dialog")).toHaveTextContent("This student will not receive this class release");
+    expect(screen.getByRole("button", { name: "Confirm exclusion" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(mocks.exclude).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Exclude student" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Reason" }), { target: { value: "Archived pupil has no marks for this term" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm exclusion" }));
+    await waitFor(() => expect(mocks.exclude).toHaveBeenCalledWith({ schoolId, ...selection,
+      studentId: "b", reason: "Archived pupil has no marks for this term" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByText("Exclusion recorded. Review the updated roster.")).toBeInTheDocument();
+    mocks.query.mockReturnValue({ ...roster, ready: true, eligibleCount: 1, excludedCount: 1,
+      rows: [roster.rows[0], { ...roster.rows[1], status: "excluded", reason: "Archived pupil has no marks for this term",
+        reasonCode: "excluded", canExclude: false, approvedByName: "Admin" }] });
+    rerender(<ClassReleasePanel schoolId={schoolId} selection={selection} context={{ ...context, canExclude: true }} />);
+    expect(screen.getByText("Approved by Admin")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Review release" })).toBeEnabled();
+  });
+  it("directs non-admin staff to an administrator for the same missing-evidence row", () => {
+    view({ rows: [{ ...roster.rows[1], reason: "Missing term or subject enrollment evidence", reasonCode: "evidence_missing", canExclude: true }] });
+    expect(screen.getByText("Contact your school administrator for review")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Exclude student" })).not.toBeInTheDocument();
+  });
   it("lets only school admins submit a specific reason", async () => {
     mocks.exclude.mockResolvedValue(1000);
     view({}, { ...context, canRelease: false, canExclude: true });
@@ -111,5 +177,194 @@ describe("class result release", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Reason" }), { target: { value: "Reviewed withdrawal record" } });
     fireEvent.click(screen.getByRole("button", { name: "Confirm exclusion" }));
     await waitFor(() => expect(mocks.exclude).toHaveBeenCalledWith(expect.objectContaining({ schoolId, studentId: "a", reason: "Reviewed withdrawal record" })));
+  });
+
+  it("lets only school admins undo an exclusion before release with explicit confirmation and reason", async () => {
+    mocks.restore.mockResolvedValue(2000);
+    const excludedRoster = {
+      excludedCount: 1,
+      eligibleCount: 1,
+      certifiedCount: 1,
+      ready: true,
+      rows: [
+        roster.rows[0],
+        {
+          ...roster.rows[1],
+          status: "excluded",
+          reason: "Excluded by mistake",
+          reasonCode: "excluded",
+          canExclude: false,
+          canRestore: true,
+          activeExclusionId: "excl-1" as Id<"classResultExclusions">,
+          approvedByName: "Ms Cole",
+        },
+      ],
+    };
+
+    const { rerender } = view(excludedRoster, { ...context, canExclude: false });
+    expect(screen.queryByRole("button", { name: "Undo exclusion" })).not.toBeInTheDocument();
+
+    mocks.query.mockReturnValue({ ...roster, ...excludedRoster });
+    rerender(<ClassReleasePanel schoolId={schoolId} selection={selection} context={{ ...context, canExclude: true }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Undo exclusion" }));
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("Undo student exclusion?");
+    expect(dialog).toHaveTextContent("Original exclusion reason: Excluded by mistake");
+    const confirmBtn = screen.getByRole("button", { name: "Confirm restoration" });
+    expect(confirmBtn).toBeDisabled();
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Reason" }), {
+      target: { value: "Student should remain included in this release" },
+    });
+    expect(confirmBtn).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(confirmBtn).toBeEnabled();
+
+    // If a replacement exclusion arrives while the dialog is open, Confirm restoration disables.
+    mocks.query.mockReturnValue({
+      ...roster,
+      ...excludedRoster,
+      rows: [
+        roster.rows[0],
+        { ...excludedRoster.rows[1], activeExclusionId: "excl-2" as Id<"classResultExclusions"> },
+      ],
+    });
+    rerender(<ClassReleasePanel schoolId={schoolId} selection={selection} context={{ ...context, canExclude: true }} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("This exclusion changed.");
+    expect(screen.getByRole("button", { name: "Confirm restoration" })).toBeDisabled();
+
+    // Restore original activeExclusionId and submit cleanly.
+    mocks.query.mockReturnValue({ ...roster, ...excludedRoster });
+    rerender(<ClassReleasePanel schoolId={schoolId} selection={selection} context={{ ...context, canExclude: true }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Confirm restoration" }));
+
+    await waitFor(() =>
+      expect(mocks.restore).toHaveBeenCalledWith({
+        schoolId,
+        ...selection,
+        studentId: "b",
+        exclusionId: "excl-1",
+        reason: "Student should remain included in this release",
+        confirmation: "I reviewed this student and want to restore them to the class release roster.",
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByText("Exclusion undone. Review the updated roster.")).toBeInTheDocument();
+
+    // Released rosters never expose Undo exclusion even for school admins.
+    mocks.query.mockReturnValue({
+      ...roster,
+      ...excludedRoster,
+      released: { releasedAt: 3000, releasedByName: "Mr Hale", eligibleCount: 1, certifiedCount: 1, excludedCount: 1 },
+    });
+    rerender(<ClassReleasePanel schoolId={schoolId} selection={selection} context={{ ...context, canExclude: true }} />);
+    expect(screen.queryByRole("button", { name: "Undo exclusion" })).not.toBeInTheDocument();
+  });
+
+  it("highlights outdated pre-release certifications with changed-area chips and live preview link", () => {
+    view({
+      ready: false,
+      eligibleCount: 2,
+      certifiedCount: 1,
+      rows: [
+        roster.rows[0],
+        {
+          ...roster.rows[1],
+          status: "blocked",
+          reason: "Report changed after certification — review and re-certify",
+          reasonCode: "certification_outdated",
+          changedAreas: ["scores", "comments"],
+          issuedRevision: 1,
+          canExclude: true,
+        },
+      ],
+    });
+    expect(screen.getByText(/1 certified report changed after certification/i)).toBeInTheDocument();
+    expect(screen.getByText("Needs re-certification")).toBeInTheDocument();
+    expect(screen.getByText("Scores")).toBeInTheDocument();
+    expect(screen.getByText("Comments")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Review & re-certify/i })).toHaveAttribute(
+      "href",
+      "/assessments/report-cards?sessionId=session&termId=term&classId=class&studentId=b&schoolId=school&preview=live",
+    );
+    expect(screen.getByRole("button", { name: "Review release" })).toBeDisabled();
+  });
+
+  it("surfaces post-release live drift, revision badges, and search/status filtering", () => {
+    view({
+      released: {
+        releasedAt: 3000,
+        releasedByName: "Mr Hale",
+        eligibleCount: 2,
+        certifiedCount: 2,
+        excludedCount: 0,
+      },
+      eligibleCount: 2,
+      certifiedCount: 2,
+      rows: [
+        {
+          ...roster.rows[0],
+          issuedRevision: 2,
+          amendmentCount: 1,
+          amendedAt: 4000,
+          liveDrift: "current",
+          changedAreas: [],
+        },
+        {
+          ...roster.rows[1],
+          status: "certified",
+          reason: null,
+          reasonCode: null,
+          issuedRevision: 1,
+          amendmentCount: 0,
+          amendedAt: null,
+          liveDrift: "outdated",
+          changedAreas: ["attendance"],
+        },
+      ],
+    });
+    expect(screen.getByText("1 amended after release")).toBeInTheDocument();
+    expect(screen.getByText("Rev. 2")).toBeInTheDocument();
+    expect(screen.getByText("Amended")).toBeInTheDocument();
+    expect(screen.getByText("Live changes")).toBeInTheDocument();
+    expect(screen.getByText("Attendance")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Review & amend/i })).toHaveAttribute(
+      "href",
+      "/assessments/report-cards?sessionId=session&termId=term&classId=class&studentId=b&schoolId=school&preview=live",
+    );
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "Filter roster" }), {
+      target: { value: "Amina" },
+    });
+    expect(screen.getByText("Amina")).toBeInTheDocument();
+    expect(screen.queryByText("Bola")).not.toBeInTheDocument();
+  });
+
+  it("labels historical released rows without live drift checks accurately", () => {
+    view({
+      released: {
+        releasedAt: 3000,
+        releasedByName: "Mr Hale",
+        eligibleCount: 1,
+        certifiedCount: 1,
+        excludedCount: 0,
+      },
+      eligibleCount: 1,
+      certifiedCount: 1,
+      rows: [
+        {
+          ...roster.rows[0],
+          issuedRevision: 1,
+          amendmentCount: 0,
+          amendedAt: null,
+          liveDrift: null,
+          changedAreas: [],
+        },
+      ],
+    });
+    expect(screen.getByText("Live changes not checked")).toBeInTheDocument();
+    expect(screen.queryByText("Up to date")).not.toBeInTheDocument();
   });
 });

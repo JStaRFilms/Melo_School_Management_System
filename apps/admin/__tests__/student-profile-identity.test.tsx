@@ -44,7 +44,7 @@ it.each(["profile", "family", "subjects"] as const)("opens a transferred-out sou
     classes={classes} onNotice={vi.fn()} initialTab={initialTab}
   /></DepartureGuardProvider>);
   expect(await screen.findByText(/read-only source-school record/i)).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: /governed transfer or reversal workflow/i })).toHaveAttribute("href", "/academic/students/transfers");
+  expect(screen.getByRole("link", { name: /open transfer workflow/i })).toHaveAttribute("href", "/academic/students/transfers");
   expect(screen.getByText("Enrollment periods and history")).toBeInTheDocument();
   expect(screen.getByText("Recorded Guardian")).toBeInTheDocument();
   for (const role of ["textbox", "combobox", "checkbox"] as const) expect(screen.queryByRole(role)).not.toBeInTheDocument();

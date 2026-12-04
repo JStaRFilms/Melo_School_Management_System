@@ -41,6 +41,7 @@ import {
   ShieldCheck,
   Archive,
   History,
+  Mail,
 } from "lucide-react";
 import { DraftHeaderContext } from "../drafts/WorkspaceStatus";
 import { ChangePasswordModal } from "./ChangePasswordModal";
@@ -301,6 +302,7 @@ export function WorkspaceNavbar({
                   "/academic/classes",
                   "/academic/subjects",
                   "/students/import",
+                  "/admin/communications",
                   "/admin/settings/email-domains",
                   "/admin/settings",
                   "/admin",
@@ -440,12 +442,29 @@ export function WorkspaceNavbar({
   return (
     <div
       onClickCapture={event => {
-        if (!requestDeparture || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null;
         if (!(anchor instanceof HTMLAnchorElement) || anchor.target === "_blank" || anchor.hasAttribute("download")) return;
+        const inMobileDrawer = Boolean(open && mobileNavRef.current?.contains(anchor));
+        const isSamePage =
+          anchor.origin === window.location.origin &&
+          anchor.pathname === currentPath &&
+          anchor.search === window.location.search &&
+          anchor.hash === window.location.hash;
+        if (inMobileDrawer && isSamePage) {
+          event.preventDefault();
+          event.stopPropagation();
+          setOpen(false);
+          return;
+        }
+        if (!requestDeparture) {
+          if (inMobileDrawer) setOpen(false);
+          return;
+        }
         event.preventDefault();
         event.stopPropagation();
         void depart({ kind: "link", href: anchor.href }, () => {
+          if (inMobileDrawer) setOpen(false);
           if (onNavigate && anchor.origin === window.location.origin) onNavigate(`${anchor.pathname}${anchor.search}${anchor.hash}`);
           else window.location.assign(anchor.href);
         });
@@ -793,7 +812,7 @@ export function WorkspaceNavbar({
                </button>
             </div>
 
-            <div ref={mobileNavRef} className="flex-1 overflow-y-auto px-4 py-6 scrollbar-hide pb-32 scroll-smooth">
+            <div ref={mobileNavRef} data-workspace-mobile-nav="true" className="flex-1 overflow-y-auto px-4 py-6 scrollbar-hide pb-32 scroll-smooth">
               <div className="mb-8 flex items-center gap-4 px-2">
                 <div
                   className="flex h-12 w-12 items-center justify-center rounded-2xl text-base font-bold text-[color:var(--school-accent-contrast)] shadow-xl shadow-slate-950/20"
@@ -1093,6 +1112,8 @@ function getSectionIcon(href: string) {
     case "/academic/subjects":
     case "/learning/topics":
       return <BookOpenText className="h-4 w-4 shrink-0" />;
+    case "/admin/communications":
+      return <Mail className="h-4 w-4 shrink-0" />;
     case "/admin/settings":
       return <Settings className="h-4 w-4 shrink-0" />;
     case "/admin":

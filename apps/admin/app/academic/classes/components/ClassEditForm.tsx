@@ -88,9 +88,10 @@ export function ClassEditForm({
   const initialLevel = classDoc.level || "Nursery";
   const initialFormTeacherId = classDoc.formTeacherId || "";
   const initialSubjectIds = useMemo(
-    () => (currentOfferings?.map((offering) => offering.subjectId) ?? []).sort(),
+    () => currentOfferings?.map((offering) => offering.subjectId).sort(),
     [currentOfferings]
   );
+  const isOfferingsReady = initialSubjectIds !== undefined;
 
   const filteredSubjects = useMemo(() => {
     const query = subjectSearch.trim().toLowerCase();
@@ -117,11 +118,9 @@ export function ClassEditForm({
   }, [initialGradeName, initialClassLabel, initialFormTeacherId, initialLevel]);
 
   useEffect(() => {
-    if (hasInitializedSubjects.current) return;
-    if (initialSubjectIds.length > 0) {
-      setSubjectIds(initialSubjectIds);
-      hasInitializedSubjects.current = true;
-    }
+    if (hasInitializedSubjects.current || initialSubjectIds === undefined) return;
+    setSubjectIds(initialSubjectIds);
+    hasInitializedSubjects.current = true;
   }, [initialSubjectIds]);
 
   const isDirty = useMemo(() => {
@@ -131,8 +130,9 @@ export function ClassEditForm({
     const teacherChanged = (formTeacherId || "") !== (initialFormTeacherId || "");
     const currentSorted = [...subjectIds].sort();
     const subjectsChanged =
-      currentSorted.length !== initialSubjectIds.length ||
-      currentSorted.some((id, i) => id !== initialSubjectIds[i]);
+      initialSubjectIds !== undefined &&
+      (currentSorted.length !== initialSubjectIds.length ||
+        currentSorted.some((id, i) => id !== initialSubjectIds[i]));
     return gradeChanged || labelChanged || levelChanged || teacherChanged || subjectsChanged;
   }, [gradeName, initialGradeName, classLabel, initialClassLabel, level, initialLevel, formTeacherId, initialFormTeacherId, subjectIds, initialSubjectIds]);
 
@@ -141,6 +141,7 @@ export function ClassEditForm({
   }, [isDirty, onDirtyChange]);
 
   const handleSubjectToggle = (subjectId: string) => {
+    if (!isOfferingsReady) return;
     setSubjectIds((current) =>
       current.includes(subjectId)
         ? current.filter((id) => id !== subjectId)
@@ -149,6 +150,7 @@ export function ClassEditForm({
   };
 
   const handleSelectAllFiltered = () => {
+    if (!isOfferingsReady) return;
     const filteredIds = filteredSubjects.map((s) => s._id);
     setSubjectIds((current) => {
       const combined = new Set([...current, ...filteredIds]);
@@ -157,6 +159,7 @@ export function ClassEditForm({
   };
 
   const handleClearAll = () => {
+    if (!isOfferingsReady) return;
     setSubjectIds([]);
   };
 
@@ -165,17 +168,21 @@ export function ClassEditForm({
     setClassLabel(initialClassLabel);
     setLevel(initialLevel);
     setFormTeacherId(initialFormTeacherId);
-    setSubjectIds(initialSubjectIds);
+    setSubjectIds(initialSubjectIds ?? []);
     setSubjectSearch("");
   };
 
   const handleSave = async () => {
     const normalizedGradeName = humanNameFinal(gradeName);
-    if (!normalizedGradeName) return;
+    if (!normalizedGradeName || !isOfferingsReady) return;
+
+    const normalizedClassLabel = humanNameFinal(classLabel);
+    setGradeName(normalizedGradeName);
+    setClassLabel(normalizedClassLabel);
 
     await onUpdate({
       gradeName: normalizedGradeName,
-      classLabel: humanNameFinal(classLabel) || undefined,
+      classLabel: normalizedClassLabel || undefined,
       level,
       formTeacherId: formTeacherId || null,
       subjectIds,
@@ -373,7 +380,8 @@ export function ClassEditForm({
                   <button
                     type="button"
                     onClick={handleSelectAllFiltered}
-                    className="text-[9px] font-bold uppercase tracking-wider text-brand-primary hover:underline cursor-pointer"
+                    disabled={!isOfferingsReady}
+                    className="text-[9px] font-bold uppercase tracking-wider text-brand-primary hover:underline disabled:opacity-40 cursor-pointer"
                   >
                     {subjectSearch ? "Select Matches" : "Select All"}
                   </button>
@@ -381,7 +389,7 @@ export function ClassEditForm({
                   <button
                     type="button"
                     onClick={handleClearAll}
-                    disabled={subjectIds.length === 0}
+                    disabled={!isOfferingsReady || subjectIds.length === 0}
                     className="text-[9px] font-bold uppercase tracking-wider text-slate-400 hover:text-slate-600 disabled:opacity-40 cursor-pointer"
                   >
                     Clear
@@ -397,8 +405,9 @@ export function ClassEditForm({
                     <button
                       key={subject._id}
                       type="button"
+                      disabled={!isOfferingsReady}
                       onClick={() => handleSubjectToggle(subject._id)}
-                      className={`flex items-center justify-between rounded-lg px-3 py-2 text-left text-xs font-bold transition-all border cursor-pointer ${
+                      className={`flex items-center justify-between rounded-lg px-3 py-2 text-left text-xs font-bold transition-all border disabled:opacity-50 cursor-pointer ${
                         isSelected
                           ? "border-brand-primary bg-brand-primary/10 text-brand-primary shadow-xs"
                           : "border-slate-100 bg-slate-50/70 text-slate-600 hover:border-slate-200 hover:bg-white"
@@ -501,7 +510,7 @@ export function ClassEditForm({
         <button
           type="button"
           onClick={handleSave}
-          disabled={isSaving || !gradeName.trim()}
+          disabled={isSaving || !gradeName.trim() || !isOfferingsReady}
           className={`flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-brand-primary text-white text-[10px] font-bold uppercase tracking-[0.15em] shadow-md transition-all hover:opacity-90 active:scale-[0.98] disabled:opacity-50 cursor-pointer ${
             isDirty ? "ring-2 ring-brand-primary ring-offset-1" : ""
           }`}

@@ -1,17 +1,74 @@
 "use client";
 
-export function CapabilityChecklist({ catalog, selected, onChange, disabled = false, legend }: {
-  catalog: string[]; selected: string[]; onChange: (caps: string[]) => void; disabled?: boolean; legend: string;
+export function CapabilityChecklist({
+  catalog,
+  selected,
+  onChange,
+  disabled = false,
+  legend,
+}: {
+  catalog: string[];
+  selected: string[];
+  onChange: (caps: string[]) => void;
+  disabled?: boolean;
+  legend: string;
 }) {
-  const domains = [...new Set(catalog.map(c => c.split(".")[0]))];
-  return <fieldset disabled={disabled} className="min-w-0">
-    <legend className="mb-3 font-semibold">{legend} <span className="text-xs font-normal text-slate-500">{selected.length} selected</span></legend>
-    <div className="grid gap-3 sm:grid-cols-2">{domains.map(domain => <details key={domain} className="min-w-0 rounded-lg border border-slate-200 bg-white p-3">
-      <summary className="min-h-11 cursor-pointer text-sm font-semibold capitalize">{domain} <span className="font-normal text-slate-500">{selected.filter(c => c.startsWith(`${domain}.`)).length} selected</span></summary>
-      <div className="mt-3 space-y-3">{catalog.filter(c => c.startsWith(`${domain}.`)).map(cap => <label key={cap} className="flex min-h-11 items-start gap-2 text-xs">
-        <input className="mt-0.5 h-4 w-4 shrink-0" type="checkbox" checked={selected.includes(cap)} onChange={e => onChange(e.target.checked ? [...selected, cap] : selected.filter(c => c !== cap))} />
-        <span className="min-w-0 break-words">{cap}</span>
-      </label>)}</div>
-    </details>)}</div>
-  </fieldset>;
+  const domains = [...new Set(catalog.map((c) => c.split(".")[0]))];
+
+  return (
+    <fieldset disabled={disabled} className="min-w-0">
+      <legend className="mb-2.5 text-xs font-bold uppercase tracking-[0.14em] text-slate-600">
+        {legend}{" "}
+        <span className="font-normal normal-case tracking-normal text-slate-400">
+          ({selected.length} selected)
+        </span>
+      </legend>
+      <div className="grid gap-2.5 sm:grid-cols-2">
+        {domains.map((domain) => {
+          const domainCaps = catalog.filter((c) => c.startsWith(`${domain}.`));
+          const selectedCount = selected.filter((c) =>
+            c.startsWith(`${domain}.`),
+          ).length;
+
+          return (
+            <details
+              key={domain}
+              className="min-w-0 rounded-xl border border-slate-200/80 bg-white p-3"
+            >
+              <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 text-xs font-semibold capitalize text-slate-900">
+                {domain}{" "}
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium normal-case text-slate-600">
+                  {selectedCount} selected
+                </span>
+              </summary>
+              <div className="mt-2.5 space-y-2 border-t border-slate-100 pt-2.5">
+                {domainCaps.map((cap) => (
+                  <label
+                    key={cap}
+                    className="flex min-h-9 cursor-pointer items-start gap-2 rounded-lg px-1.5 py-1 text-xs text-slate-700 hover:bg-slate-50"
+                  >
+                    <input
+                      className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-brand-primary focus:ring-brand-primary"
+                      type="checkbox"
+                      checked={selected.includes(cap)}
+                      onChange={(e) =>
+                        onChange(
+                          e.target.checked
+                            ? [...selected, cap]
+                            : selected.filter((c) => c !== cap),
+                        )
+                      }
+                    />
+                    <span className="min-w-0 break-words font-mono text-[11px]">
+                      {cap}
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </details>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
 }

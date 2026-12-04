@@ -2,7 +2,7 @@ import { internalAction, internalMutation, internalQuery } from "../../_generate
 import { internal } from "../../_generated/api";
 import { ConvexError, v } from "convex/values";
 import { assertSessionScoringAvailable, isSessionScoringLocked } from "./sessionScoring";
-import type { Id, TableNames } from "../../_generated/dataModel";
+import type { Doc, Id, TableNames } from "../../_generated/dataModel";
 import type { MutationCtx } from "../../_generated/server";
 import {
   adjustSchoolEnrollmentCount,
@@ -61,7 +61,8 @@ export const DUPLICATION_TIERS: string[][] = [
     "studentEnrollmentPeriods",
     "studentEnrollmentEvents",
     "staffServiceEvents",
-    "staffServicePeriods",    "studentSubjectAggregationOptOuts",
+    "staffServicePeriods",
+    "studentSubjectAggregationOptOuts",
     "classSubjectAggregationComponents",
     "assessmentRecords",
     "historicalTermTotals",
@@ -149,6 +150,8 @@ export const SCHOOL_PURGE_TABLES = [
   "classResultPublicationStudents",
   "classResultExclusions",
   "classResultPublications",
+  "commsDeliveries",
+  "commsCampaigns",
   "resultReleaseControls",
   "migrationFeatureSignals",
   "stagedImportRecords",
@@ -439,9 +442,6 @@ const FK_DEFINITIONS: Record<string, Array<{ field: string; targetTable: string;
   classSubjectAggregationComponents: [
     { field: "aggregationId", targetTable: "classSubjectAggregations" },
     { field: "componentSubjectId", targetTable: "subjects" },
-  ],
-  reportCardExtraBundles: [
-    { field: "scaleTemplateId", targetTable: "reportCardExtraScaleTemplates" },
   ],
   reportCardTermSettingGroups: [
     { field: "sessionId", targetTable: "academicSessions" },
@@ -810,7 +810,7 @@ export const duplicateBatch = internalMutation({
     if (currentTable.startsWith("__user_fk_remap__:")) {
       const table = currentTable.slice("__user_fk_remap__:".length);
       // The lifecycle student/period/event pointers are cyclic and need this late pass too.
-      const userDefs = (FK_DEFINITIONS[table] || []).filter(definition => !definition.isArray);
+      const deferredReferences = (FK_DEFINITIONS[table] || []).filter(definition => !definition.isArray);
 
       let remapQuery = ctx.db.query(table as any);
       if (TABLES_WITHOUT_BY_SCHOOL_INDEX.has(table)) {
@@ -829,7 +829,7 @@ export const duplicateBatch = internalMutation({
       });
       for (const row of remapPage.page) {
         const patch: Record<string, string> = {};
-        for (const definition of userDefs) {
+        for (const definition of deferredReferences) {
           const value = row[definition.field];
           const targetMap = idMaps[definition.targetTable] || {};
           if (typeof value === "string" && targetMap[value]) {
@@ -932,10 +932,36 @@ export const duplicateBatch = internalMutation({
       }
 
       // Memberships and their permissions are linked separately, not duplicated.
-      // Source suspension evidence must never authorize target branch restoration.
+      // Source archive or suspension evidence must never authorize target branch restoration.
+      if (currentTable === "users") delete newDoc.staffArchiveAccess;
       if (currentTable === "staffServiceEvents" || currentTable === "staffServicePeriods") {
         delete newDoc.membershipId;
         if (currentTable === "staffServiceEvents") delete newDoc.suspendedMembershipRevision;
+      }
+
+      // Scale links live inside bundle fields, not on the bundle itself.
+      if (currentTable === "reportCardExtraBundles") {
+        const sections: Doc<"reportCardExtraBundles">["sections"] = newDoc.sections;
+        const scaleIds = new Set(sections.flatMap(section =>
+          section.fields.flatMap(field => field.scaleTemplateId ? [field.scaleTemplateId] : [])
+        ));
+        const scaleMap = new Map<Id<"reportCardExtraScaleTemplates">, Id<"reportCardExtraScaleTemplates">>();
+        for (const sourceId of scaleIds) {
+          const mappedId = idMaps.reportCardExtraScaleTemplates?.[sourceId];
+          const targetId = mappedId ? ctx.db.normalizeId("reportCardExtraScaleTemplates", mappedId) : null;
+          const target = targetId ? await ctx.db.get(targetId) : null;
+          if (!target || target.schoolId !== targetSchoolId) {
+            throw new ConvexError(`Missing or invalid target rating scale mapping in add-on ${oldId}`);
+          }
+          scaleMap.set(sourceId, target._id);
+        }
+        newDoc.sections = sections.map(section => ({
+          ...section,
+          fields: section.fields.map(field => {
+            const targetId = field.scaleTemplateId && scaleMap.get(field.scaleTemplateId);
+            return targetId ? { ...field, scaleTemplateId: targetId } : field;
+          }),
+        }));
       }
 
       // Insert duplicated row

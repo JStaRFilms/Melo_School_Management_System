@@ -1,5 +1,5 @@
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
-import { getUnboundStorageUrl, isStorageOwnershipDenied } from "./academic/assetStorageBoundary";
+import { getSafeReportImageUrl, getSchoolReportAssetUrls } from "./academic/assetStorageBoundary";
 import { ConvexError, v, type Infer } from "convex/values";
 import { invoicePaymentInstructions, paymentInstructionsValidator } from "./foundation/bankInstructions";
 import { isOnlineCheckoutOffered } from "./foundation/billingGate";
@@ -9,7 +9,11 @@ import { query, type QueryCtx } from "../_generated/server";
 import { formatClassDisplayName, normalizeHumanName } from "@school/shared/name-format";
 import { getPortalStudentAccess, resolvePortalMemberships, resolvePortalStudentContext, type PortalAuth } from "./academic/portalIdentity";
 import { reportCardResultValidator } from "./academic/reportCards";
-import { getReleasedGradedReport } from "./academic/resultPublication";
+import {
+  exclusionFrozenFor, getReleasedGradedReport, isActiveExclusion, isPolicyExclusion, isReleasedPublication, isRevokedPolicyExclusion,
+  latestRevokedPublicationFor, publicationFor, releasedInclusionsForStudent, releaseForInclusion,
+} from "./academic/resultPublication";
+import { resolveStudentTermIssuedReports } from "./academic/issuedReportRevisions";
 import { resolveAuthorizedPortalReportSelection } from "./academic/narrativeReports";
 import schema from "../schema";
 import { getReadableUserName } from "./academic/studentNameCompat";
@@ -209,7 +213,7 @@ export const portalWorkspaceDataValidator = v.object({
   ),
   selectedResultKind: v.literal("end_of_term"),
   selectedReportCard: v.union(v.null(), reportCardResultValidator),
-  selectedResultState: v.union(v.literal("released"), v.literal("withheld"), v.literal("no_eligible_record")),
+  selectedResultState: v.union(v.literal("released"), v.literal("withheld"), v.literal("no_eligible_record"), v.literal("revoked")),
   selectedReportMode: v.union(v.null(), v.literal("graded"), v.literal("narrative")),
   selectedReportNeedsReview: v.boolean(),
   selectedNarrativeReport: v.union(v.null(), portalNarrativeReportValidator),
@@ -279,17 +283,6 @@ export const canAccessPortal = query({
   },
 });
 
-// Ownership-denied optional images stay hidden without blocking family access.
-async function getPortalImageUrl(ctx: QueryCtx, storageId: Id<"_storage"> | undefined) {
-  if (!storageId) return null;
-  try {
-    return await getUnboundStorageUrl(ctx, storageId);
-  } catch (error) {
-    if (isStorageOwnershipDenied(error)) return null;
-    throw error;
-  }
-}
-
 async function getAccessibleStudentsAcrossPortalMemberships(ctx: QueryCtx, portalAuth: PortalAuth) {
   const access = await getPortalStudentAccess(ctx, portalAuth);
   const entries = [];
@@ -307,15 +300,25 @@ async function getAccessibleStudentsAcrossPortalMemberships(ctx: QueryCtx, porta
     entries.push({
       ...entry,
       school,
-      schoolLogoUrl: await getPortalImageUrl(ctx, school.logoStorageId),
+      schoolLogoUrl: await getSafeReportImageUrl(ctx, school.logoStorageId),
       className,
     });
   }
   return entries;
 }
 
-// A release only names a student after its frozen inclusion is written.
-// A second inclusion in the same term is ambiguous, even across classes.
+async function portalReleaseEvidence(ctx: QueryCtx, args: {
+  schoolId: Id<"schools">; studentId: Id<"students">; sessionId: Id<"academicSessions">; termId: Id<"academicTerms">;
+}) {
+  try {
+    return await releasedInclusionsForStudent(ctx, args);
+  } catch (error) {
+    if (!(error instanceof ConvexError)) throw error;
+    return null;
+  }
+}
+
+// A second current inclusion in the same term is ambiguous, even across classes.
 async function releasedPortalReport(
   ctx: QueryCtx,
   schoolId: Id<"schools">,
@@ -323,28 +326,26 @@ async function releasedPortalReport(
   sessionId: Id<"academicSessions">,
   termId: Id<"academicTerms">,
 ) {
-  const inclusions = await ctx.db.query("classResultPublicationStudents")
-    .withIndex("by_school_and_student_and_session_and_term", q => q
-      .eq("schoolId", schoolId).eq("studentId", studentId)
-      .eq("sessionId", sessionId).eq("termId", termId)).take(2);
-  if (inclusions.length !== 1) return null;
+  const inclusions = await portalReleaseEvidence(ctx, { schoolId, studentId, sessionId, termId });
+  if (inclusions?.length !== 1) return null;
   const inclusion = inclusions[0];
   const frozen = await getReleasedGradedReport(ctx, { schoolId, studentId, sessionId, termId, classId: inclusion.classId });
   if (!frozen || frozen._id !== inclusion.issuedReportCardId) return null;
-  // A second issued class in this term makes the historical class identity
-  // uncertain. This check is student-keyed, not a school-wide release scan.
-  const issued = await ctx.db.query("issuedReportCards")
-    .withIndex("by_student_session_term", q => q.eq("studentId", studentId).eq("sessionId", sessionId).eq("termId", termId))
-    .take(2);
-  if (issued.length !== 1 || issued[0]._id !== frozen._id) return null;
+  const issued = await resolveStudentTermIssuedReports(ctx, {
+    studentId, sessionId, termId, expectedSchoolId: schoolId, expectedClassId: inclusion.classId,
+  });
+  if (issued.status !== "active" || issued.active._id !== frozen._id) return null;
   const policy = await ctx.db.query("sessionScoringPolicies")
     .withIndex("by_school_and_sessionId", q => q.eq("schoolId", schoolId).eq("sessionId", sessionId)).unique();
   return { ...frozen.report,
+    revision: issued.revision,
+    templateId: frozen.report.templateId ?? "classic",
     ...(policy && policy.version > (frozen.scoringPolicyVersion ?? 0) ? {
-      scoringPolicyWarning: "Session scores changed after certification. This issued report is unchanged. Replacement certification for an already issued report is not available; review current scores separately.",
+      scoringPolicyWarning: "Session scores changed after this report was certified. This issued copy has not changed. Contact the school if you need confirmation of updated results.",
     } : {}),
-    schoolLogoUrl: await getPortalImageUrl(ctx, frozen.schoolLogoStorageId),
-    student: { ...frozen.report.student, photoUrl: await getPortalImageUrl(ctx, frozen.studentPhotoStorageId) } };
+    schoolLogoUrl: await getSafeReportImageUrl(ctx, frozen.schoolLogoStorageId),
+    ...(await getSchoolReportAssetUrls(ctx, schoolId, frozen)),
+    student: { ...frozen.report.student, photoUrl: await getSafeReportImageUrl(ctx, frozen.studentPhotoStorageId) } };
 }
 
 // A published class does not by itself prove a student's historical class.
@@ -359,34 +360,37 @@ async function hasReleasedTupleWithoutEligibleRecord(
 ) {
   if (student.schoolId !== schoolId || student.isArchived ||
       session.schoolId !== schoolId || term.schoolId !== schoolId || term.sessionId !== session._id) return false;
-  const [included, excluded] = await Promise.all([
-    ctx.db.query("classResultPublicationStudents")
-      .withIndex("by_school_and_student_and_session_and_term", q => q.eq("schoolId", schoolId)
-        .eq("studentId", student._id).eq("sessionId", session._id).eq("termId", term._id)).take(2),
-    ctx.db.query("classResultExclusions")
-      .withIndex("by_school_and_student_and_session_and_term", q => q.eq("schoolId", schoolId)
-        .eq("studentId", student._id).eq("sessionId", session._id).eq("termId", term._id)).take(2),
-  ]);
-  if (included.length || excluded.length > 1) return false;
-  const exclusion = excluded[0];
+  const included = await portalReleaseEvidence(ctx, { schoolId, studentId: student._id, sessionId: session._id, termId: term._id });
+  if (!included || included.length) return false;
+  const exclusions = await ctx.db.query("classResultExclusions")
+    .withIndex("by_school_and_student_and_session_and_term", q => q.eq("schoolId", schoolId)
+      .eq("studentId", student._id).eq("sessionId", session._id).eq("termId", term._id)).take(513);
+  if (exclusions.length > 512) return false;
+  let exclusion: Doc<"classResultExclusions"> | undefined;
+  for (const row of exclusions) {
+    if (!isActiveExclusion(row)) continue;
+    if (isPolicyExclusion(row) && isRevokedPolicyExclusion(row, await ctx.db.get(row.publicationId))) continue;
+    if (exclusion) return false;
+    exclusion = row;
+  }
   // Only an exclusion frozen before release proves historical membership.
   // Mutable current class is evidence solely for a late active-term entrant.
   if (!exclusion && ((student.enrollmentStatus && student.enrollmentStatus !== "active") ||
       !session.isActive || !term.isActive)) return false;
   const classId = exclusion?.classId ?? student.classId;
-  const [klass, releases, issued] = await Promise.all([
+  const [klass, release, issued] = await Promise.all([
     ctx.db.get(classId),
-    ctx.db.query("classResultPublications")
-      .withIndex("by_school_and_session_and_term_and_class", q => q.eq("schoolId", schoolId)
-        .eq("sessionId", session._id).eq("termId", term._id).eq("classId", classId)).take(2),
-    ctx.db.query("issuedReportCards")
-      .withIndex("by_student_session_term", q => q.eq("studentId", student._id)
-        .eq("sessionId", session._id).eq("termId", term._id)).take(2),
+    publicationFor(ctx, { schoolId, sessionId: session._id, termId: term._id, classId }).catch(error => {
+      if (!(error instanceof ConvexError)) throw error;
+      return null;
+    }),
+    resolveStudentTermIssuedReports(ctx, {
+      studentId: student._id, sessionId: session._id, termId: term._id,
+      expectedSchoolId: schoolId, expectedClassId: classId,
+    }),
   ]);
-  if (!klass || klass.schoolId !== schoolId || releases.length !== 1 ||
-      issued.length > 1 || issued.some(row => row.schoolId !== schoolId || row.classId !== classId)) return false;
-  const release = releases[0];
-  if (exclusion) return release.excludedCount > 0 && exclusion.approvedAt <= release.releasedAt;
+  if (!klass || klass.schoolId !== schoolId || !release || issued.status === "conflict") return false;
+  if (exclusion) return release.excludedCount > 0 && exclusionFrozenFor(exclusion, release);
   return !klass.isArchived && student.createdAt > release.releasedAt;
 }
 
@@ -548,7 +552,7 @@ export const getWorkspaceData = query({
       studentRows.map(async ({ student, relationship, school: studentSchool, schoolLogoUrl, className }) => {
         const [studentUser, photoUrl] = await Promise.all([
           ctx.db.get(student.userId),
-          getPortalImageUrl(ctx, student.photoStorageId),
+          getSafeReportImageUrl(ctx, student.photoStorageId),
         ]);
 
         const studentUserRecord = studentUser as
@@ -612,7 +616,19 @@ export const getWorkspaceData = query({
     const noEligibleRecord = selectedReportMode === "graded" && !selectedReportCard && selectedStudent && selectedSession && selectedTerm
       ? await hasReleasedTupleWithoutEligibleRecord(ctx, schoolId, selectedStudent, selectedSession, selectedTerm)
       : false;
+    let revoked = false;
+    if (selectedSelection?.mode === "graded" && !selectedReportCard && !noEligibleRecord && selectedSessionId && selectedTermId) {
+      // The authorized period selection already verified the student's class.
+      // A scheduled retry must not change anything the family can see.
+      const tuple = { schoolId, sessionId: selectedSessionId, termId: selectedTermId, classId: selectedSelection.classId };
+      try {
+        revoked = !(await publicationFor(ctx, tuple)) && Boolean(await latestRevokedPublicationFor(ctx, tuple));
+      } catch (error) {
+        if (!(error instanceof ConvexError)) throw error;
+      }
+    }
     const selectedResultState = selectedReportCard || selectedNarrativeReport ? "released" as const
+      : revoked ? "revoked" as const
       : noEligibleRecord || !selectedStudent || !selectedSessionId || !selectedTermId
         ? "no_eligible_record" as const : "withheld" as const;
 
@@ -621,17 +637,20 @@ export const getWorkspaceData = query({
     // inclusions. Neither live scores nor unreleased graded issues enter history.
     const history: Array<Infer<typeof portalHistoryItemValidator>> = [];
     if (selectedStudent) {
-      const [inclusions, narrativeIssues] = await Promise.all([
-        ctx.db.query("classResultPublicationStudents")
-          .withIndex("by_school_and_student_and_released_at", q => q
-            .eq("schoolId", schoolId).eq("studentId", selectedStudent._id))
-          .order("desc").take(48),
-        ctx.db.query("issuedNarrativeReports")
-          .withIndex("by_studentId_and_sessionId_and_termId", q => q.eq("studentId", selectedStudent._id))
-          .order("desc").take(48),
-      ]);
+      const narrativeIssues = await ctx.db.query("issuedNarrativeReports")
+        .withIndex("by_studentId_and_sessionId_and_termId", q => q.eq("studentId", selectedStudent._id))
+        .order("desc").take(48);
       const tuples = new Map<string, { sessionId: Id<"academicSessions">; termId: Id<"academicTerms">; at: number }>();
-      for (const row of inclusions) tuples.set(`${row.sessionId}:${row.termId}`, { sessionId: row.sessionId, termId: row.termId, at: row.releasedAt });
+      const inclusions = ctx.db.query("classResultPublicationStudents")
+        .withIndex("by_school_and_student_and_released_at", q => q
+          .eq("schoolId", schoolId).eq("studentId", selectedStudent._id)).order("desc");
+      let scanned = 0;
+      for await (const row of inclusions) {
+        if (++scanned > 512 || tuples.size === 48) break;
+        if (!isReleasedPublication(await releaseForInclusion(ctx, row))) continue;
+        const key = `${row.sessionId}:${row.termId}`;
+        if (!tuples.has(key)) tuples.set(key, { sessionId: row.sessionId, termId: row.termId, at: row.releasedAt });
+      }
       for (const row of narrativeIssues) if (row.schoolId === schoolId) {
         const key = `${row.sessionId}:${row.termId}`;
         if (!tuples.has(key)) tuples.set(key, { sessionId: row.sessionId, termId: row.termId, at: row.issuedAt });
@@ -758,7 +777,7 @@ export const getWorkspaceData = query({
       school: {
         id: school._id,
         name: normalizeHumanName(school.name),
-        logoUrl: await getPortalImageUrl(ctx, school.logoStorageId),
+        logoUrl: await getSafeReportImageUrl(ctx, school.logoStorageId),
         theme: {
           primaryColor: "#020617",
           accentColor: "#2563eb",

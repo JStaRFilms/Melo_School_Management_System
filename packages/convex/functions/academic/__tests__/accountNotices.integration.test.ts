@@ -161,7 +161,7 @@ it("configuration loss preserves a consumed uncertain attempt and its original p
   expect(fetch).toHaveBeenCalledTimes(1);
   vi.advanceTimersByTime(5 * 60_000);
   vi.stubEnv("RESEND_API_KEY", "mock-key-never-sent");
-  vi.stubEnv("MELO_EMAIL_FROM", "Changed <other@jstarstudios.com>");
+  vi.stubEnv("MELO_EMAIL_FROM", "Changed <other@verified.example>");
   await f.staff.mutation(notices.retryAccountNotice, { outboxId: id });
   await f.t.finishAllScheduledFunctions(vi.runAllTimers);
   expect(await f.row(id)).toMatchObject({ state: "accepted", attemptCount: 2, firstAttemptAt: original?.firstAttemptAt, providerFrom: original?.providerFrom });

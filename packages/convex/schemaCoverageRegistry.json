@@ -3,9 +3,21 @@
     "ownership": "direct-indexed",
     "reason": "school-scoped credential notices; indexed tenant purge and demo reset; no storage or credential secrets",
     "references": [
-      { "path": "recipientUserId", "target": "users", "optional": true },
-      { "path": "schoolId", "target": "schools", "optional": false },
-      { "path": "targetUserId", "target": "users", "optional": false }
+      {
+        "path": "recipientUserId",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "targetUserId",
+        "target": "users",
+        "optional": false
+      }
     ],
     "bySchool": true,
     "storage": {},
@@ -1190,8 +1202,16 @@
     "ownership": "indirect",
     "reason": "Private staged content belongs to an attempt; tenant purge removes it by indexed attempt before deleting the attempt",
     "references": [
-      { "path": "aiRunLogId", "target": "aiRunLogs", "optional": true },
-      { "path": "attemptId", "target": "usageOperationAttempts", "optional": false }
+      {
+        "path": "aiRunLogId",
+        "target": "aiRunLogs",
+        "optional": true
+      },
+      {
+        "path": "attemptId",
+        "target": "usageOperationAttempts",
+        "optional": false
+      }
     ],
     "bySchool": false,
     "storage": {},
@@ -2893,7 +2913,7 @@
   },
   "issuedReportCards": {
     "ownership": "direct-indexed",
-    "reason": "School-owned issued snapshots with student, class and report references; by_school purge precedes those parents. Optional logo and photo IDs are file claims subject to retained-owner checks, not exclusive deletion authority.",
+    "reason": "School-owned issued snapshots with student, class and report references. The by_school purge removes the complete revision chain before those parents. File IDs are claims subject to retained-owner checks, not exclusive deletion authority.",
     "references": [
       {
         "path": "classId",
@@ -2906,6 +2926,11 @@
         "optional": false
       },
       {
+        "path": "headTeacherSignatureStorageId",
+        "target": "_storage",
+        "optional": true
+      },
+      {
         "path": "report.classId",
         "target": "classes",
         "optional": false
@@ -2914,6 +2939,11 @@
         "path": "report.extras[].bundleId",
         "target": "reportCardExtraBundles",
         "optional": false
+      },
+      {
+        "path": "report.results[].pendingComponentSubjects[].subjectId",
+        "target": "subjects",
+        "optional": true
       },
       {
         "path": "report.results[].subjectId",
@@ -2936,6 +2966,11 @@
         "optional": true
       },
       {
+        "path": "schoolStampStorageId",
+        "target": "_storage",
+        "optional": true
+      },
+      {
         "path": "sessionId",
         "target": "academicSessions",
         "optional": false
@@ -2951,6 +2986,16 @@
         "optional": true
       },
       {
+        "path": "supersededByReportCardId",
+        "target": "issuedReportCards",
+        "optional": true
+      },
+      {
+        "path": "supersedesReportCardId",
+        "target": "issuedReportCards",
+        "optional": true
+      },
+      {
         "path": "termId",
         "target": "academicTerms",
         "optional": false
@@ -2958,10 +3003,12 @@
     ],
     "bySchool": true,
     "storage": {
+      "headTeacherSignatureStorageId": "legacy-extractor",
       "schoolLogoStorageId": "legacy-extractor",
+      "schoolStampStorageId": "legacy-extractor",
       "studentPhotoStorageId": "legacy-extractor"
     },
-    "shape": "8939:a804c004:87b47a0"
+    "shape": "10246:ffa57204:2585bc88"
   },
   "knowledgeMaterialChunks": {
     "ownership": "direct-indexed",
@@ -3465,7 +3512,7 @@
     ],
     "bySchool": false,
     "storage": {},
-    "shape": "954:da1e650:42c9951a"
+    "shape": "1232:db5e5253:91775553"
   },
   "platformAdmins": {
     "ownership": "shared-or-global",
@@ -3943,7 +3990,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "930:3c57a7e0:42226e6a"
+    "shape": "1176:e943628c:1ee419c4"
   },
   "schoolAssessmentSettings": {
     "ownership": "direct-indexed",
@@ -4059,6 +4106,11 @@
     "reason": "schoolId with by_school; indexed tenant purge candidate, demo reset needs separate review",
     "references": [
       {
+        "path": "grantedByPlatformAdminId",
+        "target": "platformAdmins",
+        "optional": false
+      },
+      {
         "path": "grantedByUserId",
         "target": "users",
         "optional": false
@@ -4071,6 +4123,11 @@
       {
         "path": "programmeId",
         "target": "admissionsProgrammes",
+        "optional": true
+      },
+      {
+        "path": "revokedByPlatformAdminId",
+        "target": "platformAdmins",
         "optional": true
       },
       {
@@ -4091,7 +4148,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "2172:6613b391:5faf3e9d"
+    "shape": "4668:c3dcc81b:2a35dc2d"
   },
   "schoolDomains": {
     "ownership": "direct-indexed",
@@ -4110,7 +4167,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "3851:2c2918af:95989293"
+    "shape": "3961:aaed02e5:5cb1ed3d"
   },
   "schoolEmailDomains": {
     "ownership": "direct-indexed",
@@ -4172,7 +4229,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "1051:f237ed45:5a76a85"
+    "shape": "1122:eec5ec86:2f9b9082"
   },
   "schoolGroupBranches": {
     "ownership": "direct-indexed",
@@ -4272,10 +4329,20 @@
   },
   "schools": {
     "ownership": "indirect",
-    "reason": "Root school document; delete last only after all references and logo claims are reconciled",
+    "reason": "Root school document; delete last only after all references and school image claims are reconciled",
     "references": [
       {
+        "path": "headTeacherSignatureStorageId",
+        "target": "_storage",
+        "optional": true
+      },
+      {
         "path": "logoStorageId",
+        "target": "_storage",
+        "optional": true
+      },
+      {
+        "path": "schoolStampStorageId",
         "target": "_storage",
         "optional": true
       },
@@ -4287,9 +4354,11 @@
     ],
     "bySchool": false,
     "storage": {
-      "logoStorageId": "school-logo"
+      "headTeacherSignatureStorageId": "school-root",
+      "logoStorageId": "school-root",
+      "schoolStampStorageId": "school-root"
     },
-    "shape": "1712:ff8bdf4:ba63e95c"
+    "shape": "2776:8a0eeb7c:bbed6a28"
   },
   "schoolSiteAssets": {
     "ownership": "direct-indexed",
@@ -5477,11 +5546,11 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "3182:81b8f9ea:4ade042e"
+    "shape": "3541:398e8e16:912cd9d2"
   },
   "classResultExclusions": {
     "ownership": "direct-indexed",
-    "reason": "School-scoped approval to exclude a student from a class term publication; indexed tenant purge and reviewed demo deletion own the row, not the referenced user or student",
+    "reason": "School-scoped manual approval or release-frozen archive policy exclusion; indexed tenant purge and reviewed demo deletion own the row, not the referenced users, student or publication",
     "references": [
       {
         "path": "approvedBy",
@@ -5489,9 +5558,39 @@
         "optional": false
       },
       {
+        "path": "archivedBy",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "archivedUserId",
+        "target": "users",
+        "optional": false
+      },
+      {
         "path": "classId",
         "target": "classes",
         "optional": false
+      },
+      {
+        "path": "departureEventId",
+        "target": "studentEnrollmentEvents",
+        "optional": true
+      },
+      {
+        "path": "departurePeriodId",
+        "target": "studentEnrollmentPeriods",
+        "optional": true
+      },
+      {
+        "path": "publicationId",
+        "target": "classResultPublications",
+        "optional": false
+      },
+      {
+        "path": "restoredBy",
+        "target": "users",
+        "optional": true
       },
       {
         "path": "schoolId",
@@ -5516,11 +5615,11 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "630:9f35895e:9b4e3e06"
+    "shape": "3344:907ec6e4:7611b49e"
   },
   "classResultPublicationStudents": {
     "ownership": "direct-indexed",
-    "reason": "School-scoped child of a class publication linking one student to an issued report card; delete before publications and issued cards, without treating linked rows as exclusively owned",
+    "reason": "School-scoped child of a class publication linking one student to the current frozen report and optionally its original copy. Delete before publications and issued cards without treating either linked report as exclusively owned.",
     "references": [
       {
         "path": "classId",
@@ -5531,6 +5630,11 @@
         "path": "issuedReportCardId",
         "target": "issuedReportCards",
         "optional": false
+      },
+      {
+        "path": "originalIssuedReportCardId",
+        "target": "issuedReportCards",
+        "optional": true
       },
       {
         "path": "publicationId",
@@ -5560,7 +5664,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "691:71fef65c:6503a3c6"
+    "shape": "861:6a3a65e4:1a3d7512"
   },
   "classResultPublications": {
     "ownership": "direct-indexed",
@@ -5570,6 +5674,11 @@
         "path": "classId",
         "target": "classes",
         "optional": false
+      },
+      {
+        "path": "emailCampaignId",
+        "target": "commsCampaigns",
+        "optional": true
       },
       {
         "path": "releasedBy",
@@ -5584,6 +5693,21 @@
       {
         "path": "releasedByPersonId",
         "target": "persons",
+        "optional": true
+      },
+      {
+        "path": "revokedBy",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "scheduledBy",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "scheduledJobId",
+        "target": "_scheduled_functions",
         "optional": true
       },
       {
@@ -5604,7 +5728,68 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "937:4b9a214b:6df019e7"
+    "shape": "1901:6747d68d:8028c9ff"
+  },
+  "commsCampaigns": {
+    "ownership": "direct-indexed",
+    "reason": "School communications outbox; tenant purge and demo reset remove campaigns after deliveries",
+    "references": [
+      {
+        "path": "cancelledBy",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "createdBy",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "scheduledJobId",
+        "target": "_scheduled_functions",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "2465:4d8e2be7:70a17931"
+  },
+  "commsDeliveries": {
+    "ownership": "direct-indexed",
+    "reason": "School-scoped delivery history contains recipient contacts and is removed with the school",
+    "references": [
+      {
+        "path": "campaignId",
+        "target": "commsCampaigns",
+        "optional": false
+      },
+      {
+        "path": "recipientUserId",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1342:c8bf358:d71f3692"
+  },
+  "commsProviderUsageDaily": {
+    "ownership": "shared-or-global",
+    "reason": "Resend UTC totals and quota reservations are deployment-wide and contain no school or recipient identifiers",
+    "references": [],
+    "bySchool": false,
+    "storage": {},
+    "shape": "1003:f9a40d25:4e64025f"
   },
   "resultReleaseControls": {
     "ownership": "direct-indexed",
@@ -5698,6 +5883,124 @@
     "bySchool": true,
     "storage": {},
     "shape": "6302:9cf641df:2e62e463"
+  },
+  "schoolInvitations": {
+    "ownership": "direct-indexed",
+    "reason": "school-scoped consent invitations; indexed tenant purge; hashed tokens only and no storage",
+    "references": [
+      {
+        "path": "acceptedByPersonId",
+        "target": "persons",
+        "optional": true
+      },
+      {
+        "path": "createdByUserId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "revokedByUserId",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "targetUserId",
+        "target": "users",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1950:a1cb5dde:b40bc42c"
+  },
+  "staffBranchTransfers": {
+    "ownership": "indirect",
+    "reason": "sourceSchoolId and destinationSchoolId may span group branches; inspect both before touching transfer",
+    "references": [
+      {
+        "path": "acceptedByPersonId",
+        "target": "persons",
+        "optional": true
+      },
+      {
+        "path": "acceptedByUserId",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "cancelledByUserId",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "destinationMembershipId",
+        "target": "branchMemberships",
+        "optional": true
+      },
+      {
+        "path": "destinationSchoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "destinationUserId",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "groupId",
+        "target": "schoolGroups",
+        "optional": false
+      },
+      {
+        "path": "initiatedByPersonId",
+        "target": "persons",
+        "optional": true
+      },
+      {
+        "path": "initiatedByUserId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "personId",
+        "target": "persons",
+        "optional": false
+      },
+      {
+        "path": "reassignedToTeacherId",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "sourceMembershipId",
+        "target": "branchMemberships",
+        "optional": false
+      },
+      {
+        "path": "sourceSchoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "sourceUserId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "targetRoleTemplateId",
+        "target": "roleTemplates",
+        "optional": true
+      }
+    ],
+    "bySchool": false,
+    "storage": {},
+    "shape": "2504:964b8f50:4f055e82"
   },
   "studentEnrollmentEvents": {
     "ownership": "direct-indexed",
@@ -5919,7 +6222,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "5557:b21d0353:5b225ecd"
+    "shape": "5729:e6c806bb:1473718d"
   },
   "staffServicePeriods": {
     "ownership": "direct-indexed",

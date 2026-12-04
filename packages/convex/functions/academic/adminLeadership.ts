@@ -1,5 +1,5 @@
 import { api, internal } from "../../_generated/api";
-import { assertStaffActive, recordStaffServiceEvent, effectiveStaffDay } from "./staffService";
+import { assertStaffActive, recordStaffServiceEvent, effectiveStaffDay } from "./staffServiceHistory";
 import type { Id } from "../../_generated/dataModel";
 import { action, mutation, query, type MutationCtx } from "../../_generated/server";
 import { ConvexError, v } from "convex/values";
@@ -10,6 +10,7 @@ import {
   getAuthenticatedSchoolMembership,
   assertAdminForSchool,
   resolveActiveMembership,
+  revokeArchivedStaffSessions,
 } from "./auth";
 import {
   assertPermissionManagementTargetForLegacyUser,
@@ -234,33 +235,58 @@ export const createSchoolAdmin = action({
       const auth = createAuth(ctx);
       const authContext = await auth.$context;
       const passwordHash = await authContext.password.hash(args.temporaryPassword);
-
-      if (!teacher.sharedIdentity) await authContext.internalAdapter.updateUser(teacher.authId, {
-        name: normalizedName,
-        email: normalizedEmail,
-      });
-      await authContext.internalAdapter.updatePassword(teacher.authId, passwordHash);
-      await authContext.internalAdapter.deleteSessions(teacher.authId);
-
-      await ctx.runMutation(
-        internal.functions.academic.academicSetup.updateTeacherRecordInternal,
+      const lock = await ctx.runMutation(
+        internal.functions.academic.academicSetup.acquireTeacherCredentialLockInternal,
         {
           teacherId: teacher._id,
           schoolId: viewer.schoolId,
-          ...nameFields,
-          email: normalizedEmail,
-        }
+          operationId,
+          expectedEmail: normalizedEmail,
+          expectedAuthId: teacher.authId,
+        },
       );
 
-      await ctx.runMutation(
-        internal.functions.academic.adminLeadershipHelpers.promoteTeacherToAdminInternal,
-        {
-          schoolId: viewer.schoolId,
-          teacherUserId: teacher._id,
-          credentialOperationId: operationId,
-          managerUserId: viewer.appUserId,
+      try {
+        if (Date.now() >= lock.lockExpiresAt) {
+          throw new ConvexError("Credential lock expired before promotion write. Please retry.");
         }
-      );
+        await authContext.internalAdapter.updatePassword(lock.authId, passwordHash);
+        await authContext.internalAdapter.deleteSessions(lock.authId);
+
+        await ctx.runMutation(
+          internal.functions.academic.academicSetup.updateTeacherRecordInternal,
+          {
+            teacherId: teacher._id,
+            schoolId: viewer.schoolId,
+            ...nameFields,
+            email: lock.email,
+            syncBetterAuth: true,
+            expectedLockOperationId: operationId,
+          }
+        );
+
+        await ctx.runMutation(
+          internal.functions.academic.adminLeadershipHelpers.promoteTeacherToAdminInternal,
+          {
+            schoolId: viewer.schoolId,
+            teacherUserId: teacher._id,
+            credentialOperationId: operationId,
+            requireActiveCredentialLock: true,
+            managerUserId: viewer.appUserId,
+          }
+        );
+      } finally {
+        await ctx
+          .runMutation(
+            internal.functions.academic.academicSetup.releaseTeacherPasswordResetLockInternal,
+            {
+              teacherId: teacher._id,
+              ...(lock.personId ? { personId: lock.personId } : {}),
+              operationId,
+            },
+          )
+          .catch(() => null);
+      }
 
       await ctx.runMutation(internal.functions.academic.accountNotices.enqueueAccountNoticeInternal, { userId: teacher._id, operationId }).catch(() => null);
       return {
@@ -540,6 +566,7 @@ export const archiveSchoolAdmin = mutation({
       archivedBy: userId,
       updatedAt: Date.now(),
     });
+    await revokeArchivedStaffSessions(ctx, target);
 
     return null;
   },

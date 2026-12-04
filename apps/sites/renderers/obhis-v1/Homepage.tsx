@@ -64,7 +64,7 @@ export function Homepage({ model }: { model: OliveModel }) {
           <div className="you-copy">
             <h1 aria-label="A place for you."><span className="headline-line" aria-hidden="true"><span className="line-text">A place</span></span><span className="headline-line" aria-hidden="true"><span className="line-text">for</span></span></h1>
           </div>
-          <figure className="you-art"><img draggable={false} src={assets.you_hero.src} width="1402" height="700" alt={assets.you_hero.alt} /></figure>
+          <figure className="you-art"><img draggable={false} data-scene-src={assets.you_hero.src} width="1402" height="700" alt={assets.you_hero.alt} /></figure>
         </div>
       </div>
       <a className="hero-link secondary-link" href="#school-life">Explore school life <span aria-hidden="true">↓</span></a>

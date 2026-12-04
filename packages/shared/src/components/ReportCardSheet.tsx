@@ -4,6 +4,11 @@ import { deriveSchoolTheme } from "../theme/themeDerivation";
 
 export type ReportCardSheetData = {
   certifiedAt?: number;
+  revision?: number;
+  templateId?: "classic" | "modern";
+  headTeacherName?: string | null;
+  headTeacherSignatureUrl?: string | null;
+  schoolStampUrl?: string | null;
   /** Screen-only notice for an issued report predating a completed session regrade. */
   scoringPolicyWarning?: string;
   gradingPolicy?: { version: number; source: "current" | "snapshot" | "historical_missing"; bands: Array<{gradeLetter:string;minScore:number;maxScore:number;remark:string;colorHex?:string}> };
@@ -63,6 +68,10 @@ export type ReportCardSheetData = {
     gradeLetter: string;
     remark: string;
     isRecorded: boolean;
+    pendingComponentSubjects?: Array<{
+      subjectId: string;
+      subjectName: string;
+    }>;
     calculationMode?: "standalone" | "cumulative_annual";
     currentTermTotal?: number | null;
     firstTermTotal?: number | null;
@@ -167,13 +176,14 @@ function ensurePrintStyles() {
     @media print {
       @page {
         size: A4 portrait;
-        margin: 0;
+        margin: 10mm;
       }
       html, body { 
         margin: 0 !important; 
         padding: 0 !important; 
         width: 100% !important;
         height: auto !important;
+        overflow: visible !important;
         background: white !important; 
         -webkit-print-color-adjust: exact; 
         print-color-adjust: exact; 
@@ -182,31 +192,74 @@ function ensurePrintStyles() {
       .rc-no-print { 
         display: none !important; 
       }
-      /* Root container - remove scaling transform for print */
-      .rc-print-root { 
-        position: fixed;
-        top: 0;
-        left: 0;
-        width: 210mm !important;
+      /* Unlock workspace layout shells so multi-page sheets paginate instead of clipping */
+      .workspace-print-root:has(.rc-print-root) > aside,
+      .workspace-print-root:has(.rc-print-root) > .workspace-print-pane > .fixed {
+        display: none !important;
+      }
+      .workspace-print-root:has(.rc-print-root),
+      .workspace-print-root:has(.rc-print-root) > .workspace-print-pane,
+      .workspace-print-root:has(.rc-print-root) .workspace-print-scroll,
+      .workspace-print-root:has(.rc-print-root) .workspace-print-content {
+        display: block !important;
+        position: static !important;
         height: auto !important;
-        min-height: 297mm;
+        max-height: none !important;
+        min-height: 0 !important;
+        overflow: visible !important;
+        width: auto !important;
+        max-width: none !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+      /* Root container - flow naturally across pages without fixed clipping or screen scaling */
+      .rc-print-root { 
+        position: static !important;
+        width: 100% !important;
+        height: auto !important;
+        min-height: 0 !important;
         margin: 0 !important; 
-        padding: 8mm !important; 
+        padding: 0 !important; 
         background: white !important;
         display: block !important;
         box-sizing: border-box !important;
         transform: none !important;
+        overflow: visible !important;
+      }
+      /* Print the single preview only, outside any scrollable workspace chrome. */
+      body:has(.rc-preview-container) :where(:not(.rc-preview-container, .rc-preview-container *, :has(.rc-preview-container))) {
+        display: none !important;
+      }
+      body :where(.rc-preview-container, :has(.rc-preview-container)) {
+        display: block !important;
+        position: static !important;
+        width: auto !important;
+        height: auto !important;
+        min-height: 0 !important;
+        max-height: none !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        overflow: visible !important;
+        animation: none !important;
+        transform: none !important;
+      }
+      .rc-preview-container > .rc-print-root {
+        overflow: visible !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
       }
       /* Inner preview wrapper - remove scaling for print */
       .rc-print-root > div {
         transform: none !important;
         width: 100% !important;
         height: auto !important;
+        min-height: 0 !important;
       }
       /* Sheet wrapper becomes the printable area */
       .rc-sheet-wrapper { 
         width: 100% !important; 
         height: auto !important; 
+        min-height: 0 !important;
         margin: 0 !important; 
         padding: 0 !important;
         background: white !important; 
@@ -215,6 +268,8 @@ function ensurePrintStyles() {
         display: block !important;
         overflow: visible !important;
         box-sizing: border-box !important;
+        break-inside: auto;
+        page-break-inside: auto;
       }
       /* Sheet content */
       .rc-sheet { 
@@ -225,27 +280,25 @@ function ensurePrintStyles() {
         box-shadow: none !important;
         overflow: visible !important;
         background: white !important;
+        break-inside: auto;
+        page-break-inside: auto;
       }
       .rc-sheet * { 
         -webkit-print-color-adjust: exact; 
         print-color-adjust: exact; 
       }
+      .rc-sheet table { break-inside: auto; page-break-inside: auto; }
       .rc-sheet tr { break-inside: avoid; page-break-inside: avoid; }
       .rc-sheet thead { display: table-header-group; }
       .rc-grade { background: white !important; font-weight: 700 !important; }
-      /* Prevent page breaks inside report card */
-      .rc-sheet,
-      .rc-sheet-wrapper {
-        break-inside: avoid;
-        page-break-inside: avoid;
-      }
       /* Full class print stack */
       .rc-stack-item { 
         break-after: page; 
         page-break-after: always; 
         margin: 0 !important; 
         padding: 0 !important;
-        width: 210mm !important;
+        width: 100% !important;
+        height: auto !important;
       }
       .rc-stack-item:last-child { 
         break-after: auto; 
@@ -583,6 +636,8 @@ export function ReportCardSheet({
           style={{
             padding: "7px 12px",
             background: primaryColor,
+            breakAfter: "avoid",
+            pageBreakAfter: "avoid",
           }}
         >
           <span
@@ -606,7 +661,6 @@ export function ReportCardSheet({
               borderCollapse: "collapse",
               fontSize: 11,
               tableLayout: "fixed",
-              breakInside: "avoid",
             }}
           >
             <thead>
@@ -711,9 +765,11 @@ export function ReportCardSheet({
                 ))}
               </tbody>
           </table>
-          <p style={{fontSize: 10, color: "#475569", marginTop: 6}}>
-            {reportCard.gradingPolicy?.source === "snapshot" ? `Certified grading policy v${reportCard.gradingPolicy.version}.` : reportCard.gradingPolicy?.source === "current" ? `Current grading policy v${reportCard.gradingPolicy.version} · Uncertified preview.` : "Historical grading policy unavailable; recorded scores and labels retained without policy colors."}
-          </p>
+          {reportCard.gradingPolicy?.source === "current" ? (
+            <p style={{ fontSize: 10, color: "#475569", marginTop: 6 }}>
+              Uncertified preview
+            </p>
+          ) : null}
           {reportCard.resultCalculationMode === "cumulative_annual" &&
           reportCard.results.some(
             (result) =>
@@ -721,6 +777,7 @@ export function ReportCardSheet({
               result.missingHistoricalTerms.length > 0
           ) ? (
             <div
+              data-testid="incomplete-cumulative-warning"
               style={{
                 marginTop: 8,
                 padding: "8px 10px",
@@ -732,9 +789,8 @@ export function ReportCardSheet({
                 fontWeight: 700,
               }}
             >
-              Rows marked * are incomplete. Printing stays blocked until the
-              missing prior-term scores are backfilled and the cumulative grade
-              can be finalized.
+              Rows marked * are missing prior-term scores. The annual grade is
+              incomplete until those scores are entered.
             </div>
           ) : null}
         </div>
@@ -763,6 +819,8 @@ export function ReportCardSheet({
                 padding: "7px 12px",
                 background: primaryColor,
                 borderTop: `2px solid ${primaryColor}`,
+                breakAfter: "avoid",
+                pageBreakAfter: "avoid",
               }}
             >
               <span
@@ -774,7 +832,11 @@ export function ReportCardSheet({
                   color: primaryContrast,
                 }}
               >
-                Report Card Extras
+                {extras.length === 1 &&
+                extras[0].bundleName.trim() &&
+                extras[0].bundleName.trim().toLowerCase() !== "report card extras"
+                  ? extras[0].bundleName.trim()
+                  : "Additional Assessment"}
               </span>
             </div>
             <div>
@@ -1026,7 +1088,6 @@ function ExtraBundleBlock({
     <div
       style={{
         borderBottom: lastBundle ? undefined : "1px solid #cbd5e1",
-        breakInside: "avoid",
       }}
     >
       {showBundleHeading ? (
@@ -1040,6 +1101,8 @@ function ExtraBundleBlock({
             color: "#334155",
             background: "#f8fafc",
             borderBottom: "1px solid #e2e8f0",
+            breakAfter: "avoid",
+            pageBreakAfter: "avoid",
           }}
         >
           {bundleName}
@@ -1050,7 +1113,6 @@ function ExtraBundleBlock({
         style={{
           display: "grid",
           gridTemplateColumns: "1fr 1fr",
-          breakInside: "avoid",
         }}
       >
         <div

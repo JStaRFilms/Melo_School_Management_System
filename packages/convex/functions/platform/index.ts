@@ -36,7 +36,7 @@ import {
 } from "@school/shared/product-modules";
 import { recordAuditEventHelper } from "../academic/audit";
 import { applySchoolAdminEmailUpdate } from "./schoolAdminEmailUpdate";
-import { recordStaffServiceEvent } from "../academic/staffService";
+import { recordStaffServiceEvent } from "../academic/staffServiceHistory";
 
 const MAX_ENROLLMENT_COUNT_RECALCULATION_ROWS = 10_000;
 

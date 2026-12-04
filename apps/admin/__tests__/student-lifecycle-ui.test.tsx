@@ -65,8 +65,8 @@ describe("student lifecycle UI", () => {
 
   it("uses server default day and records configured context without manual session selection", async () => {
     const view = open();
-    expect(screen.getByText(/server UTC today at save/)).toBeInTheDocument();
-    expect(screen.getByText("Current session")).toBeInTheDocument();
+    expect(screen.getByText(/\(today\)/)).toBeInTheDocument();
+    expect(screen.getAllByText("Current session").length).toBeGreaterThanOrEqual(1);
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Family relocated" } });
     fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
@@ -81,11 +81,11 @@ describe("student lifecycle UI", () => {
     fireEvent.click(screen.getByLabelText("Mathematics"));
     expect(mocks.transition).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Re-enroll" })).toBeDisabled();
-    fireEvent.click(screen.getByLabelText("Correct effective date"));
-    fireEvent.change(screen.getByLabelText("Corrected effective day"), { target: { value: "2999-01-01" } });
+    fireEvent.click(screen.getByLabelText("Record an earlier effective day"));
+    fireEvent.change(screen.getByLabelText("Effective day"), { target: { value: "2999-01-01" } });
     fireEvent.click(screen.getByLabelText(/I reviewed this class/));
     expect(screen.getByRole("button", { name: "Re-enroll" })).toBeDisabled();
-    fireEvent.change(screen.getByLabelText("Corrected effective day"), { target: { value: "2026-01-10" } });
+    fireEvent.change(screen.getByLabelText("Effective day"), { target: { value: "2026-01-10" } });
     fireEvent.change(screen.getByLabelText("Return class"), { target: { value: "class-2" } });
     expect(screen.getByLabelText(/I reviewed this class/)).not.toBeChecked();
     expect(screen.getByLabelText("Mathematics")).not.toBeChecked();
@@ -93,7 +93,27 @@ describe("student lifecycle UI", () => {
     fireEvent.click(screen.getByLabelText(/I reviewed this class/));
     fireEvent.click(screen.getByRole("button", { name: "Re-enroll" }));
     await waitFor(() => expect(mocks.transition).toHaveBeenCalledOnce());
-    expect(mocks.transition.mock.calls[0][0]).toMatchObject({ effectiveDay: "2026-01-10", placement: { confirmed: true, classId: "class-2", subjectIds: ["subject"] } });
+    expect(mocks.transition.mock.calls[0][0]).toMatchObject({ effectiveDay: "2026-01-10", placement: { confirmed: true, classId: "class-2", sessionId: "session", subjectIds: ["subject"] } });
+  });
+
+  it("clears return placement confirmation when the active session changes while the modal is open (S4)", () => {
+    let activeSessionId = "session";
+    mocks.query.mockImplementation((name: string) => {
+      if (name.endsWith(":listClasses")) return [{ _id: "class", name: "Primary 1" }];
+      if (name.endsWith(":listSessions")) return [{ _id: activeSessionId, name: "Active session", isActive: true }];
+      if (name.endsWith(":listTermsBySession")) return [{ _id: "term", name: "Current term", isActive: true }];
+      if (name.endsWith(":getClassSubjects")) return [{ subjectId: "subject", subjectName: "Mathematics" }];
+      return { sessionId: activeSessionId, sessionName: "Active session", termName: "Current term", revision: 3 };
+    });
+    const view = open("re_enrol");
+    fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Returning" } });
+    fireEvent.click(screen.getByLabelText(/I reviewed this class/));
+    expect(screen.getByLabelText(/I reviewed this class/)).toBeChecked();
+    expect(screen.getByRole("button", { name: "Re-enroll" })).toBeEnabled();
+    activeSessionId = "session-2";
+    view.rerender(<StudentLifecycleActionModal profile={profile} action="re_enrol" onClose={view.onClose} onSaved={view.onSaved} />);
+    expect(screen.getByLabelText(/I reviewed this class/)).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Re-enroll" })).toBeDisabled();
   });
 
   it("preserves the unchanged operation key and original revision after an uncertain response", async () => {
@@ -115,7 +135,7 @@ describe("student lifecycle UI", () => {
     open();
     fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Leaving now" } });
     fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
-    await screen.findByText(/review the refreshed status/);
+    await screen.findByText(/review the updated record/);
     expect(screen.getByRole("button", { name: "Withdraw" })).toBeDisabled();
     expect(screen.getByLabelText("Reason")).toHaveValue("Leaving now");
   });
@@ -161,7 +181,7 @@ describe("student lifecycle UI", () => {
     expect(screen.getByText(/Start date unknown/)).toBeInTheDocument();
     expect(screen.getByText("Gap: 2026-01-01 to 2026-02-01")).toBeInTheDocument();
     expect(screen.getByText(/same-day return/)).toBeInTheDocument();
-    expect(screen.getByText(/today, continuing/)).toBeInTheDocument();
+    expect(screen.getByText(/present \(ongoing\)/)).toBeInTheDocument();
     const link = screen.getByRole("link", { name: /View report/ });
     expect(link.getAttribute("href")).toContain("sessionId=old-session&termId=old-term&classId=class");
     expect(screen.queryByText("hidden-operation")).not.toBeInTheDocument();

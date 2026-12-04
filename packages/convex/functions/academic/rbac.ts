@@ -44,6 +44,8 @@ export const FACTORY_ROLE_DEFINITIONS: Record<
       "academic.assessments.enter",
       "academic.assessments.adjust",
       "academic.report_cards.preview",
+      "comms.parents.send",
+      "comms.outbox.view",
       "enrollment.intakes.manage",
       "enrollment.applications.list",
       "enrollment.applications.view_basic",
@@ -83,6 +85,8 @@ export const FACTORY_ROLE_DEFINITIONS: Record<
       "academic.assessments.enter",
       "academic.assessments.adjust",
       "academic.report_cards.preview",
+      "comms.parents.send",
+      "comms.outbox.view",
       "staff.assignments.manage",
     ],
   },
@@ -95,6 +99,8 @@ export const FACTORY_ROLE_DEFINITIONS: Record<
       "academic.assessments.adjust",
       "academic.report_cards.preview",
       "academic.report_cards.publish_final",
+      "comms.parents.send",
+      "comms.outbox.view",
       "academic.grading_bands.manage",
     ],
   },
@@ -367,6 +373,12 @@ export async function evaluateEffectiveCapabilities(
       await templateForSchool(ctx, id, membership.schoolId);
       for (const cap of canonicalCapabilities(template.capabilities))
         effective.add(cap);
+      // Existing system templates may predate the communications permissions.
+      if (template.scope === "global" && template.isSystem &&
+          ["principal", "academic_director", "exam_officer"].includes(template.code)) {
+        effective.add("comms.parents.send");
+        effective.add("comms.outbox.view");
+      }
     } else if (candidate.candidateRoleTemplateIds !== undefined)
       throw new ConvexError("Role template not found");
     else {

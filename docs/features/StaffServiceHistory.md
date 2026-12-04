@@ -1,6 +1,6 @@
 # Staff service history and return
 
-Status: backend and lifecycle UI implemented. Local registered-function, schema coverage and component checks pass. Browser acceptance and backend deployment remain deferred.
+Status: service history and archive reconciliation are implemented. Browser acceptance and deployment are separate from local verification.
 
 ## Goal
 Record teacher, school-admin and generic staff joining, departure and same-identity rehire. Keep historical work and permission evidence while denying departed staff operational access in that school.
@@ -17,7 +17,7 @@ Periods, continuing gaps, unknown legacy starts and event timestamps are read-on
 The endpoints are exported through `academicSetup` so generated API types can infer their contracts without backend-contacting codegen.
 
 ## Server components
-`staffService.ts` owns transitions, indexed histories, profiles, directory discovery and review confirmation. `staffServiceContract.ts` supplies schema validators. Existing RBAC authority checks validate both retained and replacement permissions.
+`staffService.ts` owns transitions, indexed histories, profiles, directory discovery and review confirmation. `staffServiceHistory.ts` records service events and periods. `staffServiceContract.ts` supplies schema validators. Existing RBAC authority checks validate both retained and replacement permissions.
 
 - New teacher and generic-staff accounts share the existing reserved staff-onboarding draft and canonical provisioning path. `createStaff` creates a real `users.role: staff` account, not a teacher or teaching assignment.
 - School-admin creation and Platform initial-admin assignment create canonical person/membership linkage and joining evidence. Initial-admin provisioning rejects an existing canonical person matched by email or the exact deployment-issued auth token before deleting any presumed orphan login. Legacy initial-admin bootstrap records new joining without inventing canonical metadata; repeating it preserves service and identity. Bootstrap rejects departed/archived accounts and identity replacement. Promotion of an existing teacher does not create another service period or identity.
@@ -48,7 +48,7 @@ A period's end is the first inactive day and its start is the first active day. 
 ## Archive separation
 Archive/restore appends evidence but does not open or close service periods. Departed teacher archive/restore leaves its lifecycle-owned suspension and global person untouched. Active teacher archive restoration restores only recorded archive-owned access revisions; independent restrictions remain. Older archived canonical records without ownership evidence need separate access review rather than automatic membership resurrection.
 
-Generic staff have explicit account archive/restore APIs. These change the school-local account restriction, not global person state or employment status. Existing admin archive controls retain their leadership/proprietor protections.
+Generic staff have explicit account archive/restore APIs. These change the school-local account restriction, not global person state or employment status. Existing admin archive controls retain their leadership/proprietor protections. Archiving revokes shared login sessions only when no other usable active school or Platform access remains. Teacher archive and restore keep another branch's default membership intact.
 
 ## Database
 Optional user fields project employment status, service revision/effective day, current period and latest rehire review. Missing employment status means active for staff roles only. Memberships may reference the departure event that owns their suspension. Teacher archive ownership is separate.

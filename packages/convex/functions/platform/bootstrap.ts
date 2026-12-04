@@ -1,4 +1,4 @@
-import { action, internalMutation, internalQuery } from "../../_generated/server";
+import { action, internalMutation, internalQuery, type ActionCtx } from "../../_generated/server";
 import { internal } from "../../_generated/api";
 import type { Id } from "../../_generated/dataModel";
 import { ConvexError, v } from "convex/values";
@@ -82,8 +82,6 @@ async function ensurePlatformAuthUser(args: {
   );
 }
 
-type AuthActionCtx = Parameters<typeof createAuth>[0];
-
 /**
  * A reused auth subject must still resolve to the provider's current user for
  * this email. Binding a stale subject would report a successful bootstrap while
@@ -91,15 +89,14 @@ type AuthActionCtx = Parameters<typeof createAuth>[0];
  * reviewed reconciliation path.
  */
 async function verifyExistingAuthSubject(
-  ctx: AuthActionCtx,
+  ctx: ActionCtx,
   email: string,
   expectedAuthId: string
 ) {
-  const auth = createAuth(ctx);
-  const authContext = await auth.$context;
-  const existingAuth = (await authContext.internalAdapter.findUserByEmail(email, {
+  const authContext = await createAuth(ctx).$context;
+  const existingAuth = await authContext.internalAdapter.findUserByEmail(email, {
     includeAccounts: false,
-  })) as { user: { id: string } } | null;
+  });
   if (!existingAuth?.user || existingAuth.user.id !== expectedAuthId) {
     throw new ConvexError(
       "Existing platform admin authentication account requires manual review"

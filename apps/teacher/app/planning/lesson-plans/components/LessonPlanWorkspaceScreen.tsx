@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type AnimationEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type AnimationEvent } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import {
@@ -41,6 +41,7 @@ import type {
 } from "../types";
 
 interface LessonPlanWorkspaceScreenProps {
+  schoolId?: string;
   workspace: LessonPlanWorkspaceData;
   onOutputTypeChange: (next: LessonPlanWorkspaceOutputType) => void;
   onRemoveSource: (sourceId: string) => void;
@@ -180,6 +181,7 @@ function getTemplateSectionLabels(template: LessonPlanWorkspaceTemplate | null) 
 }
 
 export function LessonPlanWorkspaceScreen({
+  schoolId,
   workspace,
   onOutputTypeChange,
   onRemoveSource,
@@ -223,9 +225,9 @@ export function LessonPlanWorkspaceScreen({
   const saveInFlightRef = useRef<Promise<void> | null>(null);
   const retrySaveRef = useRef(false);
   const editorRef = useRef({ title, documentState, plainText });
-  // Latest committed editor values for async save/generate callbacks. Writing refs during render is
-  // not allowed, and effects run after every commit, so handlers still read fresh values.
-  useEffect(() => {
+  // Sync committed editor values synchronously on commit so async save/generate callbacks
+  // cannot observe stale ref state between commit and passive effects.
+  useLayoutEffect(() => {
     editorRef.current = { title, documentState, plainText };
   }, [title, documentState, plainText]);
   const editorSignature = useCallback(() => JSON.stringify({ title: editorRef.current.title,
@@ -236,7 +238,7 @@ export function LessonPlanWorkspaceScreen({
       setIsRestoring(true);
       const content = await convex.query(
         "functions/academic/lessonKnowledgeLessonPlans:getTeacherInstructionArtifactRevisionContent" as never,
-        { revisionId } as never
+        { ...(schoolId ? { schoolId } : {}), revisionId } as never
       ) as { title: string; documentState: string; plainText: string };
 
       if (content) {

@@ -39,7 +39,7 @@ function open(props: StaffProfile = profile, action: "depart" | "rehire" = "rehi
   return { ...render(<StaffLifecycleActionModal schoolId={schoolId} profile={props} action={action} onSaved={onSaved} onClose={onClose} />), onSaved, onClose };
 }
 async function readyReview() {
-  await screen.findByText("Previous permissions, not restored");
+  await screen.findByText("Previous permissions (not yet restored)");
   fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Reviewed access for return" } });
   fireEvent.click(screen.getByRole("button", { name: "Preview access decision" }));
   await screen.findByText("Proposed permissions after rehire");
@@ -48,7 +48,7 @@ async function readyReview() {
 
 it.each(["teacher", "admin", "staff"] as const)("requires a server review then same-operator rehire for %s", async role => {
   const view = open({ ...profile, role });
-  await screen.findByText("Previous permissions, not restored");
+  await screen.findByText("Previous permissions (not yet restored)");
   expect(screen.queryByText("opaque-private-state")).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Reviewed access for return" } });
   expect(screen.getByRole("button", { name: "Confirm review and rehire" })).toBeDisabled();
@@ -150,8 +150,8 @@ it("supports cancel and corrected context on departure without a permission revi
   expect(mocks.review).not.toHaveBeenCalled();
   expect(mocks.transition).not.toHaveBeenCalled();
   fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Leaving role" } });
-  fireEvent.click(screen.getByLabelText("Correct effective date"));
-  fireEvent.change(screen.getByLabelText("Corrected effective day"), { target: { value: "2026-01-11" } });
+  fireEvent.click(screen.getByLabelText("Record an earlier effective day"));
+  fireEvent.change(screen.getByLabelText("Effective day"), { target: { value: "2026-01-11" } });
   fireEvent.click(screen.getByRole("button", { name: "Record departure" }));
   await waitFor(() => expect(view.onSaved).toHaveBeenCalledOnce());
   expect(mocks.transition).toHaveBeenCalledWith(expect.objectContaining({ action: "depart", effectiveDay: "2026-01-11" }));

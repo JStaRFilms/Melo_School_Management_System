@@ -4,7 +4,7 @@ import { api } from "../../../_generated/api";
 import schema from "../../../schema";
 import { scoreRowBaseline } from "@school/shared/drafts/scoreRowBaseline";
 import { seedReviewedTenantOperatorWithCapabilities } from "./securityFixtures";
-import { getStudentClassForSession, isStudentEnrolledInClassForSession } from "../studentClassMembership";
+import { getStudentClassForSession, hasHistoricalClassMembershipEvidence, isStudentEnrolledInClassForSession } from "../studentClassMembership";
 
 const root = new URL("../../../", import.meta.url).pathname;
 const modules = Object.fromEntries(Object.entries(import.meta.glob("../../../**/*.ts")).map(([path, module]) =>
@@ -48,7 +48,7 @@ async function fixture(initialized = true) {
   const depart = (action: "withdraw" | "suspend" = "withdraw", revision = 0, key: string = action) => admin.mutation(enrollment.transitionStudentEnrollment, {
     studentId: ids.studentId, action, expectedRevision: revision, operationKey: key, reason: "Reviewed departure", effectiveDay: revision === 0 ? "2026-10-01" : "2026-10-11",
   });
-  const placement = { confirmed: true, classId: ids.nextClassId, subjectIds: [ids.subjectId] };
+  const placement = { confirmed: true, classId: ids.nextClassId, sessionId: ids.sessionId, subjectIds: [ids.subjectId] };
   return { t, ids, admin, platformAdmin, read, depart, placement };
 }
 
@@ -74,7 +74,7 @@ async function promotionFixture() {
   const membership = (sessionId = f.ids.futureSessionId, classId = f.ids.nextClassId) => f.t.run(async ctx => {
     const student = await ctx.db.get(f.ids.studentId);
     if (!student) throw new Error("Missing student");
-    return isStudentEnrolledInClassForSession(ctx, { student, schoolId: f.ids.schoolId, classId, sessionId });
+    return hasHistoricalClassMembershipEvidence(ctx, { student, schoolId: f.ids.schoolId, classId, sessionId });
   });
   return { ...f, activate, membership };
 }
@@ -222,7 +222,7 @@ describe("student lifecycle and registered headcounts", () => {
     await expect(f.admin.mutation(enrollment.transitionStudentEnrollment, { ...request, placement: { ...f.placement, classId: profile.classId } })).rejects.toThrow("unavailable");
     expect(await f.read()).toEqual(before);
     await f.t.run(ctx => ctx.db.patch(f.ids.classId, { isArchived: false }));
-    await f.admin.mutation(enrollment.transitionStudentEnrollment, { ...request, placement: { ...f.placement, classId: profile.classId } });
+    await f.admin.mutation(enrollment.transitionStudentEnrollment, { ...request, placement: { ...f.placement, classId: profile.classId, sessionId: f.ids.futureSessionId } });
     expect((await f.read()).student).toMatchObject({ enrollmentStatus: "active", classId: f.ids.classId });
   });
 
@@ -248,7 +248,7 @@ describe("student lifecycle and registered headcounts", () => {
     expect(await f.t.run(async ctx => {
       const student = await ctx.db.get(f.ids.studentId);
       if (!student) throw new Error("Missing student");
-      return isStudentEnrolledInClassForSession(ctx, { student, schoolId: f.ids.schoolId, classId: f.ids.nextClassId, sessionId: f.ids.futureSessionId, currentOperation: true });
+      return isStudentEnrolledInClassForSession(ctx, { student, schoolId: f.ids.schoolId, classId: f.ids.nextClassId, sessionId: f.ids.futureSessionId });
     })).toBe(true);
     expect(await f.read()).toEqual(before);
     expect(before.events).toEqual([]);
@@ -260,7 +260,7 @@ describe("student lifecycle and registered headcounts", () => {
     await f.depart("suspend", 1);
     if (!effective) await f.activate();
     vi.mocked(Date.now).mockReturnValue(Date.parse("2027-10-11T12:30:00Z"));
-    await f.admin.mutation(enrollment.transitionStudentEnrollment, { studentId: f.ids.studentId, action: "reinstate", expectedRevision: 2, operationKey: "reviewed-return-source", reason: "Reviewed source placement", placement: { ...f.placement, classId: f.ids.classId } });
+    await f.admin.mutation(enrollment.transitionStudentEnrollment, { studentId: f.ids.studentId, action: "reinstate", expectedRevision: 2, operationKey: "reviewed-return-source", reason: "Reviewed source placement", placement: { ...f.placement, classId: f.ids.classId, sessionId: f.ids.futureSessionId } });
     expect((await f.admin.query(enrollment.getStudentProfile, { studentId: f.ids.studentId })).classId).toBe(f.ids.classId);
     await f.admin.mutation(enrollment.transitionStudentEnrollment, { studentId: f.ids.studentId, action: "withdraw", expectedRevision: 3, operationKey: "second-departure", reason: "Second departure" });
     const before = await f.read();
@@ -736,5 +736,142 @@ describe("student lifecycle and registered headcounts", () => {
     expect(events.page).toHaveLength(1);
     expect(events.page[0]).toMatchObject({ type: "admitted", actorUserId: f.ids.adminId, effectiveDay: "2026-10-11", sessionId: f.ids.sessionId, termId: f.ids.termId });
     expect((await f.read()).count?.currentStudentCount).toBe(2);
+  });
+
+  it("blocks pre-promotion entry period class in the promoted session (S2) and rejects stale return session confirmation (S4)", async () => {
+    const f = await fixture();
+    // Create an admitted student with an open period in Primary 1 (classId).
+    const studentId = await f.admin.mutation(enrollment.createStudent, {
+      requestKey: "s2-s4-admit", classId: f.ids.classId, admissionNumber: "LIFE-S2", name: "Promoted Pupil", gender: "Female",
+    });
+    await f.admin.mutation(enrollment.promoteStudents, {
+      studentIds: [studentId], fromClassId: f.ids.classId, fromSessionId: f.ids.sessionId,
+      toClassId: f.ids.nextClassId, toSessionId: f.ids.futureSessionId, subjectEnrollmentMode: "all_target_class_subjects",
+    });
+    await f.admin.mutation(api.functions.academic.academicSetup.updateSession, { sessionId: f.ids.futureSessionId, isActive: true });
+
+    // S2: In futureSessionId, the student was promoted to nextClassId. The open period's entry class (classId) must NOT prove membership in futureSessionId.
+    const [inPromotedClass, inOldEntryClass] = await f.t.run(async ctx => {
+      const student = (await ctx.db.get(studentId))!;
+      return Promise.all([
+        hasHistoricalClassMembershipEvidence(ctx, { student, schoolId: f.ids.schoolId, classId: f.ids.nextClassId, sessionId: f.ids.futureSessionId }),
+        hasHistoricalClassMembershipEvidence(ctx, { student, schoolId: f.ids.schoolId, classId: f.ids.classId, sessionId: f.ids.futureSessionId }),
+      ]);
+    });
+    expect(inPromotedClass).toBe(true);
+    expect(inOldEntryClass).toBe(false);
+
+    // S4: Withdraw in futureSessionId, then attempt return using stale sessionId instead of active futureSessionId.
+    const studentAfterPromo = await f.t.run(ctx => ctx.db.get(studentId));
+    const departed = await f.admin.mutation(enrollment.transitionStudentEnrollment, {
+      studentId, action: "withdraw", expectedRevision: studentAfterPromo!.enrollmentRevision ?? 0,
+      operationKey: "s4-withdraw", reason: "Leaving after promotion", effectiveDay: "2026-10-11",
+    });
+    await expect(f.admin.mutation(enrollment.transitionStudentEnrollment, {
+      studentId, action: "re_enrol", expectedRevision: departed.revision, operationKey: "s4-stale-session",
+      reason: "Return with stale session",
+      placement: { confirmed: true, classId: f.ids.nextClassId, sessionId: f.ids.sessionId, subjectIds: [f.ids.subjectId] },
+    })).rejects.toThrow(/Active academic session changed/i);
+    // Retrying with the current active session succeeds.
+    const returned = await f.admin.mutation(enrollment.transitionStudentEnrollment, {
+      studentId, action: "re_enrol", expectedRevision: departed.revision, operationKey: "s4-fresh-session",
+      reason: "Return with reviewed session",
+      placement: { confirmed: true, classId: f.ids.nextClassId, sessionId: f.ids.futureSessionId, subjectIds: [f.ids.subjectId] },
+    });
+    expect(returned.status).toBe("active");
+  });
+
+  it("recognizes overlapping mid-term post-promotion return periods without leaking pre-promotion entry class (S7)", async () => {
+    const f = await fixture();
+    const { classCId, term2Id } = await f.t.run(async ctx => {
+      const classCId = await ctx.db.insert("classes", { schoolId: f.ids.schoolId, name: "Primary 3", level: "Primary", createdAt: 1, updatedAt: 1 });
+      await ctx.db.insert("classSubjects", { schoolId: f.ids.schoolId, classId: classCId, subjectId: f.ids.subjectId, createdAt: 1, updatedAt: 1 });
+      await ctx.db.patch(f.ids.sessionId, { startDate: Date.parse("2025-09-01"), endDate: Date.parse("2026-07-31") });
+      await ctx.db.patch(f.ids.futureSessionId, { startDate: Date.parse("2026-09-10"), endDate: Date.parse("2027-07-31") });
+      const term2Id = await ctx.db.insert("academicTerms", {
+        schoolId: f.ids.schoolId, sessionId: f.ids.futureSessionId, name: "First Term",
+        startDate: Date.parse("2026-09-10"), endDate: Date.parse("2026-12-10"), isActive: false, createdAt: 1, updatedAt: 1,
+      });
+      return { classCId, term2Id };
+    });
+
+    const studentId = await f.admin.mutation(enrollment.createStudent, {
+      requestKey: "s7-admit", classId: f.ids.classId, admissionNumber: "LIFE-S7", name: "Returning Pupil", gender: "Female", admissionDay: "2026-09-01",
+    });
+    await f.admin.mutation(enrollment.promoteStudents, {
+      studentIds: [studentId], fromClassId: f.ids.classId, fromSessionId: f.ids.sessionId,
+      toClassId: f.ids.nextClassId, toSessionId: f.ids.futureSessionId, subjectEnrollmentMode: "all_target_class_subjects",
+    });
+    await f.t.run(async ctx => {
+      await ctx.db.patch(f.ids.sessionId, { isActive: false });
+      await ctx.db.patch(f.ids.termId, { isActive: false });
+      await ctx.db.patch(f.ids.futureSessionId, { isActive: true });
+      await ctx.db.patch(term2Id, { isActive: true });
+    });
+
+    // Leave promoted class B before term2 starts (2026-09-10), return mid-term into C, then depart again with no marks.
+    const beforeLeave = await f.t.run(ctx => ctx.db.get(studentId));
+    const leftB = await f.admin.mutation(enrollment.transitionStudentEnrollment, {
+      studentId, action: "withdraw", expectedRevision: beforeLeave!.enrollmentRevision ?? 0,
+      operationKey: "s7-leave-b", reason: "Left before term start", effectiveDay: "2026-09-05",
+    });
+    const returnedC = await f.admin.mutation(enrollment.transitionStudentEnrollment, {
+      studentId, action: "re_enrol", expectedRevision: leftB.revision,
+      operationKey: "s7-return-c", reason: "Returned mid-term in class C", effectiveDay: "2026-10-01",
+      placement: { confirmed: true, classId: classCId, sessionId: f.ids.futureSessionId, subjectIds: [f.ids.subjectId] },
+    });
+    await f.admin.mutation(enrollment.transitionStudentEnrollment, {
+      studentId, action: "withdraw", expectedRevision: returnedC.revision,
+      operationKey: "s7-leave-c", reason: "Left again mid-term", effectiveDay: "2026-10-10",
+    });
+
+    const [inReturnClassC, inPromotedClassB, inOldEntryClassA] = await f.t.run(async ctx => {
+      const student = (await ctx.db.get(studentId))!;
+      return Promise.all([
+        hasHistoricalClassMembershipEvidence(ctx, { student, schoolId: f.ids.schoolId, classId: classCId, sessionId: f.ids.futureSessionId, termId: term2Id }),
+        hasHistoricalClassMembershipEvidence(ctx, { student, schoolId: f.ids.schoolId, classId: f.ids.nextClassId, sessionId: f.ids.futureSessionId, termId: term2Id }),
+        hasHistoricalClassMembershipEvidence(ctx, { student, schoolId: f.ids.schoolId, classId: f.ids.classId, sessionId: f.ids.futureSessionId, termId: term2Id }),
+      ]);
+    });
+    expect(inReturnClassC).toBe(true);
+    expect(inPromotedClassB).toBe(false);
+    expect(inOldEntryClassA).toBe(false);
+  });
+
+  it("preserves legacy promoted-class term membership when a student withdraws in a later session (S10)", async () => {
+    const f = await promotionFixture();
+    const { term2Id, session3Id } = await f.t.run(async ctx => {
+      const term2Id = await ctx.db.insert("academicTerms", {
+        schoolId: f.ids.schoolId, sessionId: f.ids.futureSessionId, name: "First Term",
+        startDate: Date.parse("2027-09-01"), endDate: Date.parse("2027-12-15"), isActive: false, createdAt: 1, updatedAt: 1,
+      });
+      const session3Id = await ctx.db.insert("academicSessions", {
+        schoolId: f.ids.schoolId, name: "2028/2029",
+        startDate: Date.parse("2028-09-01"), endDate: Date.parse("2029-07-31"), isActive: false, createdAt: 1, updatedAt: 1,
+      });
+      return { term2Id, session3Id };
+    });
+
+    // Activate session 2, then advance to session 3 and withdraw there.
+    await f.activate();
+    await f.t.run(async ctx => {
+      await ctx.db.patch(f.ids.futureSessionId, { isActive: false });
+      await ctx.db.patch(session3Id, { isActive: true });
+    });
+    vi.mocked(Date.now).mockReturnValue(Date.parse("2028-10-01T12:00:00Z"));
+    await f.admin.mutation(enrollment.transitionStudentEnrollment, {
+      studentId: f.ids.studentId, action: "withdraw", expectedRevision: 1,
+      operationKey: "s10-later-session-withdraw", reason: "Left in a subsequent session", effectiveDay: "2028-10-01",
+    });
+
+    const [inPromotedClassB, inOldEntryClassA] = await f.t.run(async ctx => {
+      const student = (await ctx.db.get(f.ids.studentId))!;
+      return Promise.all([
+        hasHistoricalClassMembershipEvidence(ctx, { student, schoolId: f.ids.schoolId, classId: f.ids.nextClassId, sessionId: f.ids.futureSessionId, termId: term2Id }),
+        hasHistoricalClassMembershipEvidence(ctx, { student, schoolId: f.ids.schoolId, classId: f.ids.classId, sessionId: f.ids.futureSessionId, termId: term2Id }),
+      ]);
+    });
+    expect(inPromotedClassB).toBe(true);
+    expect(inOldEntryClassA).toBe(false);
   });
 });

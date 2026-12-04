@@ -58,6 +58,32 @@ beforeEach(() => {
 });
 
 describe("teacher selected-branch shell", () => {
+  it.each(["forbidden", "reconciliation_required"] as const)("shows the server's %s message and recovery actions", (state) => {
+    access = { state, message: "Your school administrator needs to review this account." };
+    selectedSchoolId = "revoked";
+    mocks.signOut.mockReturnValueOnce(new Promise<void>(() => {}));
+    const view = render(<StaffWorkspace><p>Private records</p></StaffWorkspace>);
+
+    expect(screen.getByRole("alert")).toHaveTextContent(access.message);
+    expect(screen.queryByText("Private records")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign out / use another account" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Return to default branch" }));
+    expect(mocks.clear).toHaveBeenCalledTimes(1);
+    expect(mocks.signOut).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign out / use another account" }));
+    expect(mocks.signOut).toHaveBeenCalledTimes(1);
+
+    mocks.signOut.mockClear();
+    mocks.signOut.mockReturnValueOnce(new Promise<void>(() => {}));
+    selectedSchoolId = null;
+    view.rerender(<StaffWorkspace><p>Private records</p></StaffWorkspace>);
+    expect(screen.getByRole("alert")).toHaveTextContent(access.message);
+    expect(screen.queryByRole("button", { name: "Return to default branch" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Sign out / use another account" }));
+    expect(mocks.signOut).toHaveBeenCalledTimes(1);
+  });
+
   it("awaits the dirty departure guard and clears route entity parameters only after approval", async () => {
     mocks.departure.mockResolvedValueOnce(false);
     render(<StaffWorkspace><p>Exam records</p></StaffWorkspace>);
@@ -84,13 +110,46 @@ describe("teacher selected-branch shell", () => {
   });
 
   it("denies a selected direct URL whose caller chain is still unscoped", () => {
-    path = "/planning/lesson-plans";
+    path = "/planning/videos";
     selectedSchoolId = "branch-two";
     access = branchAccess;
     render(<StaffWorkspace><p>Legacy planning data</p></StaffWorkspace>);
     expect(screen.queryByText("Legacy planning data")).not.toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent("Branch switching is unavailable on this route");
+    expect(screen.getByRole("alert")).toHaveTextContent("Branch switching is unavailable on this page");
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+  });
+
+  it("allows /assessments/report-cards in selected non-default branch mode", () => {
+    path = "/assessments/report-cards";
+    selectedSchoolId = "branch-two";
+    access = {
+      ...branchAccess,
+      effectiveCapabilities: [...branchAccess.effectiveCapabilities, "academic.report_cards.preview"],
+    };
+    render(<StaffWorkspace><p>Branch report card</p></StaffWorkspace>);
+    expect(screen.getByText("Branch report card")).toBeInTheDocument();
+  });
+
+  it("offers an eligible teacher workspace switcher when the default school is parent-only", () => {
+    path = "/";
+    selectedSchoolId = null;
+    access = {
+      ...defaultAccess,
+      compatibility: {
+        ...defaultAccess.compatibility,
+        legacyRole: "parent",
+        legacyIsSchoolAdmin: false,
+      },
+    };
+    branches = [
+      { schoolId: "default", name: "Default", slug: "default", status: "active", isHeadquarters: true, legacyRole: "parent" },
+      { schoolId: "branch-two", name: "Branch Two", slug: "branch-two", status: "active", isHeadquarters: false, legacyRole: "teacher", membershipRoleTitle: "Teacher" },
+    ];
+    render(<StaffWorkspace><p>Dashboard</p></StaffWorkspace>);
+    expect(screen.queryByText("Dashboard")).not.toBeInTheDocument();
+    const switchBtn = screen.getByRole("button", { name: /Branch Two/i });
+    fireEvent.click(switchBtn);
+    expect(mocks.select).toHaveBeenCalledWith("branch-two");
   });
 
   it("keeps navigation available while blocking assignment-dependent routes", () => {

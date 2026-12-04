@@ -4,7 +4,7 @@ import type { Id } from "../../_generated/dataModel";
 import { ConvexError, v } from "convex/values";
 import { normalizeHumanName, normalizePersonName } from "@school/shared/name-format";
 import { initializeSchoolEnrollmentCount } from "./studentEnrollmentCounts";
-import { assertStaffActive, recordStaffServiceEvent } from "./staffService";
+import { assertStaffActive, recordStaffServiceEvent } from "./staffServiceHistory";
 
 type BootstrapIds = {
     schoolId: Id<"schools">;

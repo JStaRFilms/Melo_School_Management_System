@@ -3,7 +3,12 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { loadAppEnvironment, prepareAppEnvironment } from './infisical-dev.mjs';
+import {
+  conflictingEnvFiles,
+  loadAppEnvironment,
+  parseInvocation,
+  prepareAppEnvironment,
+} from './infisical-dev.mjs';
 
 const rootEnv = {
   CONVEX_DEPLOYMENT: 'dev:synthetic',
@@ -46,6 +51,65 @@ test('reject production selectors, missing required secrets and mismatched targe
   ], {}, rootEnv), /does not match/);
 });
 
+test('Admin validates inherited server endpoints as well as fetched public endpoints', () => {
+  for (const key of ['CONVEX_URL', 'CONVEX_SITE_URL']) {
+    assert.throws(() => prepareAppEnvironment('admin', secrets, {
+      [key]: 'https://wrong.convex.site',
+    }, rootEnv), /does not match the root development target/);
+  }
+  const env = prepareAppEnvironment('admin', secrets, {
+    CONVEX_URL: rootEnv.CONVEX_URL,
+    CONVEX_SITE_URL: rootEnv.CONVEX_SITE_URL,
+    NEXT_PUBLIC_CONVEX_URL: 'https://stale.convex.cloud',
+  }, rootEnv);
+  assert.equal(env.CONVEX_SITE_URL, rootEnv.CONVEX_SITE_URL);
+  assert.equal(env.NEXT_PUBLIC_CONVEX_URL, rootEnv.CONVEX_URL);
+});
+
+test('Sites validates all inherited endpoints even when its fetched configuration is empty', () => {
+  for (const key of ['CONVEX_URL', 'NEXT_PUBLIC_CONVEX_URL', 'CONVEX_SITE_URL', 'NEXT_PUBLIC_CONVEX_SITE_URL']) {
+    assert.throws(() => prepareAppEnvironment('sites', [], {
+      [key]: 'https://wrong.convex.site',
+    }, rootEnv), /does not match the root development target/);
+  }
+  assert.deepEqual(prepareAppEnvironment('sites', [], {}, rootEnv), {});
+  const env = prepareAppEnvironment('sites', [], {
+    CONVEX_URL: rootEnv.CONVEX_URL,
+    CONVEX_SITE_URL: rootEnv.CONVEX_SITE_URL,
+  }, rootEnv);
+  assert.equal(env.CONVEX_URL, rootEnv.CONVEX_URL);
+  assert.equal(env.CONVEX_SITE_URL, rootEnv.CONVEX_SITE_URL);
+});
+
+test('Windows case-variant inherited endpoints cannot bypass target validation', { skip: process.platform !== 'win32' }, () => {
+  for (const app of ['admin', 'sites']) {
+    for (const key of ['CONVEX_URL', 'CONVEX_SITE_URL', ...(app === 'sites' ? ['NEXT_PUBLIC_CONVEX_URL', 'NEXT_PUBLIC_CONVEX_SITE_URL'] : [])]) {
+      assert.throws(() => prepareAppEnvironment(app, app === 'admin' ? secrets : [], {
+        [key.toLowerCase()]: 'https://wrong.convex.site',
+      }, rootEnv), /does not match the root development target/);
+    }
+  }
+});
+
+test('Windows fetched endpoints override inherited case variants without duplicate keys', { skip: process.platform !== 'win32' }, () => {
+  const endpoints = {
+    CONVEX_URL: rootEnv.CONVEX_URL,
+    NEXT_PUBLIC_CONVEX_URL: rootEnv.CONVEX_URL,
+    CONVEX_SITE_URL: rootEnv.CONVEX_SITE_URL,
+    NEXT_PUBLIC_CONVEX_SITE_URL: rootEnv.CONVEX_SITE_URL,
+  };
+  const fetched = Object.entries(endpoints).map(([secretKey, secretValue]) => ({ secretKey, secretValue }));
+  const inherited = Object.fromEntries(Object.keys(endpoints).flatMap(key => [
+    [key, 'https://stale-upper.convex.site'],
+    [key.toLowerCase(), 'https://stale-lower.convex.site'],
+  ]));
+  const env = prepareAppEnvironment('sites', fetched, inherited, rootEnv);
+  assert.deepEqual(env, endpoints);
+  assert.deepEqual(prepareAppEnvironment('sites', [], { convex_site_url: rootEnv.CONVEX_SITE_URL }, rootEnv), {
+    CONVEX_SITE_URL: rootEnv.CONVEX_SITE_URL,
+  });
+});
+
 test('reads only the selected app folder in dev and redacts provider failures', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'melo-infisical-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -79,4 +143,34 @@ test('reads only the selected app folder in dev and redacts provider failures', 
     return true;
   });
   await assert.rejects(loadAppEnvironment('../prod', { root, env: {}, client }), /Choose one/);
+});
+
+test('parses dev, build, start, and check invocations and checks mode-specific dotenv files', (t) => {
+  assert.deepEqual(parseInvocation(['admin', '--webpack', '--port', '3102']), {
+    app: 'admin',
+    command: 'dev',
+    nextArgs: ['--webpack', '--port', '3102'],
+  });
+  assert.deepEqual(parseInvocation(['admin', 'build', '--webpack']), {
+    app: 'admin',
+    command: 'build',
+    nextArgs: ['--webpack'],
+  });
+  assert.deepEqual(parseInvocation(['admin', 'start', '--port', '3102']), {
+    app: 'admin',
+    command: 'start',
+    nextArgs: ['--port', '3102'],
+  });
+  assert.deepEqual(parseInvocation(['admin', '--check']), {
+    app: 'admin',
+    command: 'check',
+    nextArgs: [],
+  });
+
+  const dir = mkdtempSync(join(tmpdir(), 'melo-env-mode-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, '.env.production.local'), 'NEXT_PUBLIC_CONVEX_URL=https://stale.convex.cloud\n');
+  assert.deepEqual(conflictingEnvFiles('dev', dir), []);
+  assert.deepEqual(conflictingEnvFiles('build', dir), ['.env.production.local']);
+  assert.deepEqual(conflictingEnvFiles('start', dir), ['.env.production.local']);
 });

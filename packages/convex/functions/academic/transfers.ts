@@ -17,6 +17,7 @@ import {
   proposeAdmissionNumberHelper,
 } from "./admissionNumbers";
 import { adjustSchoolEnrollmentCount } from "./studentEnrollmentCounts";
+import { assertStudentParticipating, recordStudentEnrollmentEvent } from "./studentLifecycle";
 
 /**
  * Validates that the caller holds authority to manage student transfers
@@ -28,8 +29,6 @@ async function assertTransferAuthority(
 ): Promise<ActiveMembershipContext> {
   return requireCapability(ctx, schoolId, "enrollment.intakes.manage");
 }
-
-import { assertStudentParticipating, recordStudentEnrollmentEvent } from "./studentLifecycle";
 
 type TransferScope = "source" | "destination" | "both";
 

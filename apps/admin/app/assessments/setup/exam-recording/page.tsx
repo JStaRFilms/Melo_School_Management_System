@@ -2,33 +2,23 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
-import { 
-  History, 
-  Settings2,
-  ChevronRight,
-  Calendar,
-  ShieldCheck
-} from "lucide-react";
-import type { ExamInputMode } from "@school/shared";
+import { Calendar, ChevronDown, SlidersHorizontal } from "lucide-react";
 import { useDepartureGuard, useDirtyForm } from "@school/shared/drafts";
 
 import { AdminHeader } from "@/components/ui/AdminHeader";
-import { ExamModeSelector } from "./components/ExamModeSelector";
 import { SessionScoringEditor } from "./components/SessionScoringEditor";
 import { SettingsActionBar } from "./components/SettingsActionBar";
-import { AssessmentEditingPolicy, getEditingWindowError } from "./components/AssessmentEditingPolicyCard";
-import { ProtocolTimeline } from "./components/ProtocolTimeline";
+import {
+  AssessmentEditingPolicy,
+  getEditingWindowError,
+} from "./components/AssessmentEditingPolicyCard";
 import {
   buildAssessmentEditingPolicyMutationInput,
   createAssessmentEditingPolicyDraft,
   isAssessmentEditingPolicyDraftEqual,
   type AssessmentEditingPolicyDraft,
 } from "./components/assessmentEditingPolicyDraft";
-import {
-  getMockSettings,
-  mockSessions,
-  mockTermsBySession,
-} from "@/mock-data";
+import { mockSessions, mockTermsBySession } from "@/mock-data";
 import { isConvexConfigured } from "@/convex-runtime";
 import { useAuth } from "@/AuthProvider";
 import type {
@@ -60,42 +50,86 @@ function BranchSessionScoringPage({ schoolId }: { schoolId: Id<"schools"> }) {
     "functions/academic/adminSelectors:getAdminSessions" as never,
     { schoolId } as never
   ) as SelectorOption[] | undefined;
-  const [sessionId, setSessionId] = useState<Id<"academicSessions"> | null>(null);
-  const selectedSessionId = sessions?.some(session => session.id === sessionId) ? sessionId : null;
+  const [sessionId, setSessionId] = useState<Id<"academicSessions"> | null>(
+    null
+  );
+  const selectedSession = sessions?.find((session) => session.id === sessionId);
+  const selectedSessionId = selectedSession
+    ? (selectedSession.id as Id<"academicSessions">)
+    : null;
+
   return (
-    <main className="mx-auto max-w-[1200px] space-y-6 p-6">
-      <AdminHeader title="Session scoring policy" />
-      <label className="block text-sm font-semibold text-slate-700">
-        Session
-        <select value={selectedSessionId ?? ""} onChange={event => setSessionId(event.target.value as Id<"academicSessions"> || null)}
-          disabled={!sessions} className="mt-2 block h-10 rounded-xl border border-slate-200 bg-white px-4 text-slate-900">
-          <option value="">Select Session</option>
-          {sessions?.map(session => <option key={session.id} value={session.id}>{session.name}</option>)}
-        </select>
-      </label>
-      {selectedSessionId && <SessionScoringEditor key={selectedSessionId} sessionId={selectedSessionId} />}
-    </main>
+    <div className="flex flex-col h-full min-h-0 bg-slate-50/50">
+      <div className="shrink-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur-md">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <AdminHeader
+            title="Session scoring policy"
+            description="Configure CA and exam weights for an academic session in this branch."
+            compact
+          />
+
+          <label className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-1.5 text-xs font-semibold text-slate-600 shrink-0">
+            <Calendar className="w-3.5 h-3.5 text-slate-400" />
+            <span>Session</span>
+            <select
+              value={selectedSessionId ?? ""}
+              onChange={(event) =>
+                setSessionId(
+                  (event.target.value as Id<"academicSessions">) || null
+                )
+              }
+              disabled={!sessions}
+              className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-900 outline-none transition focus:border-brand-primary focus:ring-2 focus:ring-brand-focus disabled:opacity-50"
+            >
+              <option value="">Select Session</option>
+              {sessions?.map((session) => (
+                <option key={session.id} value={session.id}>
+                  {session.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <main className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 pb-20">
+          {selectedSessionId ? (
+            <SessionScoringEditor
+              key={selectedSessionId}
+              sessionId={selectedSessionId}
+              sessionLabel={selectedSession?.name}
+            />
+          ) : (
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center space-y-2">
+              <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-500">
+                <SlidersHorizontal className="w-5 h-5" />
+              </div>
+              <p className="text-sm font-semibold text-slate-900">
+                Choose a session to manage scoring weights
+              </p>
+              <p className="text-xs text-slate-500">
+                Select an academic session above to view or update its CA and
+                exam breakdown.
+              </p>
+            </div>
+          )}
+        </div>
+      </main>
+    </div>
   );
 }
 
 function LiveExamSettingsPage({ schoolId }: { schoolId: Id<"schools"> }) {
   const { requestDeparture } = useDepartureGuard();
-  const settings = useQuery(
-    "functions/academic/settings:getSchoolAssessmentSettings" as never
-  ) as { examInputMode: ExamInputMode } | null | undefined;
   const sessions = useQuery(
     "functions/academic/adminSelectors:getAdminSessions" as never,
     { schoolId } as never
   ) as SelectorOption[] | undefined;
-  const saveSettings = useMutation(
-    "functions/academic/settings:saveSchoolAssessmentSettings" as never
-  );
   const saveAssessmentEditingPolicy = useMutation(
     "functions/academic/assessmentEditingPolicies:saveAssessmentEditingPolicy" as never
   );
 
-  const [savedMode, setSavedMode] = useState<ExamInputMode>("raw40");
-  const [draftMode, setDraftMode] = useState<ExamInputMode>("raw40");
   const [policyDraft, setPolicyDraft] = useState<AssessmentEditingPolicyDraft>(
     createAssessmentEditingPolicyDraft(null, null)
   );
@@ -103,12 +137,6 @@ function LiveExamSettingsPage({ schoolId }: { schoolId: Id<"schools"> }) {
     useState<AssessmentEditingPolicyDraft>(
       createAssessmentEditingPolicyDraft(null, null)
     );
-
-  useEffect(() => {
-    const nextMode = settings?.examInputMode ?? "raw40";
-    setSavedMode(nextMode);
-    setDraftMode(nextMode);
-  }, [settings?.examInputMode]);
 
   useEffect(() => {
     if (!sessions?.length || policyDraft.sessionId) {
@@ -177,21 +205,20 @@ function LiveExamSettingsPage({ schoolId }: { schoolId: Id<"schools"> }) {
     setSavedPolicyDraft(nextDraft);
   }, [policy, policyDraft.sessionId, policyDraft.termId]);
 
-  const handleModeChange = useCallback((mode: ExamInputMode) => {
-    setDraftMode(mode);
-  }, []);
-
-  const handleSessionChange = useCallback(async (sessionId: string) => {
-    if (!await requestDeparture({ kind: "close" })) return;
-    const nextSessionId = (sessionId || null) as Id<"academicSessions"> | null;
-    const nextDraft = createAssessmentEditingPolicyDraft(nextSessionId, null);
-    setPolicyDraft(nextDraft);
-    setSavedPolicyDraft(nextDraft);
-  }, [requestDeparture]);
+  const handleSessionChange = useCallback(
+    async (sessionId: string) => {
+      if (!(await requestDeparture({ kind: "close" }))) return;
+      const nextSessionId = (sessionId || null) as Id<"academicSessions"> | null;
+      const nextDraft = createAssessmentEditingPolicyDraft(nextSessionId, null);
+      setPolicyDraft(nextDraft);
+      setSavedPolicyDraft(nextDraft);
+    },
+    [requestDeparture]
+  );
 
   const handleTermChange = useCallback(
     async (termId: string) => {
-      if (!await requestDeparture({ kind: "close" })) return;
+      if (!(await requestDeparture({ kind: "close" }))) return;
       const nextTermId = (termId || null) as Id<"academicTerms"> | null;
       const nextDraft = createAssessmentEditingPolicyDraft(
         policyDraft.sessionId,
@@ -203,15 +230,12 @@ function LiveExamSettingsPage({ schoolId }: { schoolId: Id<"schools"> }) {
     [policyDraft.sessionId, requestDeparture]
   );
 
-  const handlePolicyToggleChange = useCallback(
-    (value: boolean) => {
-      setPolicyDraft((current) => ({
-        ...current,
-        restrictionsEnabled: value,
-      }));
-    },
-    []
-  );
+  const handlePolicyToggleChange = useCallback((value: boolean) => {
+    setPolicyDraft((current) => ({
+      ...current,
+      restrictionsEnabled: value,
+    }));
+  }, []);
 
   const handlePolicyDateChange = useCallback(
     (field: "editingStartsAt" | "editingEndsAt", value: string) => {
@@ -224,40 +248,25 @@ function LiveExamSettingsPage({ schoolId }: { schoolId: Id<"schools"> }) {
   );
 
   const hasUnsavedChanges = useMemo(
-    () =>
-      draftMode !== savedMode ||
-      !isAssessmentEditingPolicyDraftEqual(policyDraft, savedPolicyDraft),
-    [draftMode, policyDraft, savedMode, savedPolicyDraft]
+    () => !isAssessmentEditingPolicyDraftEqual(policyDraft, savedPolicyDraft),
+    [policyDraft, savedPolicyDraft]
   );
 
   const handleSave = useCallback(async () => {
-    if (draftMode !== savedMode) {
-      await saveSettings({ examInputMode: draftMode } as never);
-      setSavedMode(draftMode);
-    }
-
     if (!isAssessmentEditingPolicyDraftEqual(policyDraft, savedPolicyDraft)) {
       await saveAssessmentEditingPolicy(
         buildAssessmentEditingPolicyMutationInput(policyDraft) as never
       );
       setSavedPolicyDraft(policyDraft);
     }
-  }, [
-    draftMode,
-    policyDraft,
-    savedMode,
-    savedPolicyDraft,
-    saveAssessmentEditingPolicy,
-    saveSettings,
-  ]);
+  }, [policyDraft, savedPolicyDraft, saveAssessmentEditingPolicy]);
 
   const handleDiscard = useCallback(() => {
-    setDraftMode(savedMode);
     setPolicyDraft(savedPolicyDraft);
-  }, [savedMode, savedPolicyDraft]);
+  }, [savedPolicyDraft]);
 
   useDirtyForm({
-    name: "Exam recording settings",
+    name: "Score editing window",
     isDirty: hasUnsavedChanges,
     save: handleSave,
     discard: handleDiscard,
@@ -265,14 +274,12 @@ function LiveExamSettingsPage({ schoolId }: { schoolId: Id<"schools"> }) {
 
   return (
     <ExamSettingsContent
-      currentMode={draftMode}
       hasUnsavedChanges={hasUnsavedChanges}
       policyDraft={policyDraft}
       sessions={sessions ?? []}
       terms={terms ?? []}
       isLoadingSessions={sessions === undefined}
       isLoadingTerms={Boolean(policyDraft.sessionId) && terms === undefined}
-      onModeChange={handleModeChange}
       onSessionChange={handleSessionChange}
       onTermChange={handleTermChange}
       onPolicyToggleChange={handlePolicyToggleChange}
@@ -286,13 +293,6 @@ function LiveExamSettingsPage({ schoolId }: { schoolId: Id<"schools"> }) {
 
 function MockExamSettingsPage() {
   const { requestDeparture } = useDepartureGuard();
-  const mockSettings = getMockSettings();
-  const [savedMode, setSavedMode] = useState<ExamInputMode>(
-    mockSettings.examInputMode
-  );
-  const [draftMode, setDraftMode] = useState<ExamInputMode>(
-    mockSettings.examInputMode
-  );
   const [savedPolicyDraft, setSavedPolicyDraft] =
     useState<AssessmentEditingPolicyDraft>(() =>
       createAssessmentEditingPolicyDraft(
@@ -326,25 +326,21 @@ function MockExamSettingsPage() {
   }, [policyDraft.sessionId, policyDraft.termId, terms]);
 
   const hasUnsavedChanges = useMemo(
-    () =>
-      draftMode !== savedMode ||
-      !isAssessmentEditingPolicyDraftEqual(policyDraft, savedPolicyDraft),
-    [draftMode, policyDraft, savedMode, savedPolicyDraft]
+    () => !isAssessmentEditingPolicyDraftEqual(policyDraft, savedPolicyDraft),
+    [policyDraft, savedPolicyDraft]
   );
 
   const handleSave = useCallback(async () => {
     await new Promise((resolve) => setTimeout(resolve, 150));
-    setSavedMode(draftMode);
     setSavedPolicyDraft(policyDraft);
-  }, [draftMode, policyDraft]);
+  }, [policyDraft]);
 
   const handleDiscard = useCallback(() => {
-    setDraftMode(savedMode);
     setPolicyDraft(savedPolicyDraft);
-  }, [savedMode, savedPolicyDraft]);
+  }, [savedPolicyDraft]);
 
   useDirtyForm({
-    name: "Exam recording settings",
+    name: "Score editing window",
     isDirty: hasUnsavedChanges,
     save: handleSave,
     discard: handleDiscard,
@@ -352,16 +348,14 @@ function MockExamSettingsPage() {
 
   return (
     <ExamSettingsContent
-      currentMode={draftMode}
       hasUnsavedChanges={hasUnsavedChanges}
       policyDraft={policyDraft}
       sessions={mockSessions}
       terms={terms}
       isLoadingSessions={false}
       isLoadingTerms={false}
-      onModeChange={setDraftMode}
       onSessionChange={async (sessionId) => {
-        if (!await requestDeparture({ kind: "close" })) return;
+        if (!(await requestDeparture({ kind: "close" }))) return;
         const nextDraft = createAssessmentEditingPolicyDraft(
           (sessionId || null) as Id<"academicSessions"> | null,
           null
@@ -370,7 +364,7 @@ function MockExamSettingsPage() {
         setSavedPolicyDraft(nextDraft);
       }}
       onTermChange={async (termId) => {
-        if (!await requestDeparture({ kind: "close" })) return;
+        if (!(await requestDeparture({ kind: "close" }))) return;
         const nextDraft = createAssessmentEditingPolicyDraft(
           policyDraft.sessionId,
           (termId || null) as Id<"academicTerms"> | null
@@ -397,19 +391,15 @@ function MockExamSettingsPage() {
 }
 
 interface ExamSettingsContentProps {
-  currentMode: ExamInputMode;
   hasUnsavedChanges: boolean;
   policyDraft: AssessmentEditingPolicyDraft;
   sessions: SelectorOption[];
   terms: SelectorOption[];
   isLoadingSessions: boolean;
   isLoadingTerms: boolean;
-  onModeChange: (mode: ExamInputMode) => void;
   onSessionChange: (sessionId: string) => void;
   onTermChange: (termId: string) => void;
-  onPolicyToggleChange: (
-    value: boolean
-  ) => void;
+  onPolicyToggleChange: (value: boolean) => void;
   onPolicyDateChange: (
     field: "editingStartsAt" | "editingEndsAt",
     value: string
@@ -420,14 +410,12 @@ interface ExamSettingsContentProps {
 }
 
 function ExamSettingsContent({
-  currentMode,
   hasUnsavedChanges,
   policyDraft,
   sessions,
   terms,
   isLoadingSessions,
   isLoadingTerms,
-  onModeChange,
   onSessionChange,
   onTermChange,
   onPolicyToggleChange,
@@ -437,120 +425,122 @@ function ExamSettingsContent({
   sessionScoringSessionId,
 }: ExamSettingsContentProps) {
   const policyDateError = getEditingWindowError(policyDraft);
+  const activeSessionName = sessions.find(
+    (session) => session.id === policyDraft.sessionId
+  )?.name;
+  const activeTermName = terms.find(
+    (term) => term.id === policyDraft.termId
+  )?.name;
 
   return (
-    <div className="lg:h-full lg:min-h-0 lg:overflow-hidden flex flex-col bg-slate-50/50">
-      <div className="relative flex-1 flex flex-col lg:flex-row-reverse min-h-0 overflow-hidden">
-        {/* Sidebar Bucket: Configuration & Protocol Switches */}
-        <aside className="w-full lg:w-[380px] lg:h-full lg:overflow-y-auto border-l border-slate-200 bg-white/40 backdrop-blur-xl custom-scrollbar shrink-0 flex flex-col">
-          <div className="flex-1 p-4 md:p-8 space-y-10 min-h-0 overflow-y-auto custom-scrollbar">
-            <div className="space-y-1.5 px-1">
-              <div className="flex items-center gap-2 text-[10px] font-bold text-blue-600 uppercase tracking-[0.2em]">
-                <Settings2 size={10} />
-                Global Config
-              </div>
-              <h3 className="text-sm font-bold text-slate-900 tracking-tight">Exam Recording</h3>
-            </div>
-
-            <div className="space-y-12">
-              <p className="text-xs text-slate-600">School-wide legacy mode. An explicit session scoring policy takes precedence for its session.</p>
-              <ExamModeSelector
-                currentMode={currentMode}
-                onModeChange={onModeChange}
-              />
-              
-              <AssessmentEditingPolicy
-                draft={policyDraft}
-                onToggleChange={onPolicyToggleChange}
-                onDateChange={onPolicyDateChange}
-              />
-            </div>
-
-            <div className="pt-8 border-t border-slate-200/60 px-1">
-              <div className="flex items-center gap-2 text-[10px] font-bold text-slate-400 uppercase tracking-[0.2em]">
-                <History size={10} />
-                Persistence
-              </div>
-              <p className="mt-2 text-[10px] leading-relaxed font-bold text-slate-400 uppercase tracking-widest">
-                Kernel Sync Enabled
-              </p>
-            </div>
-          </div>
-
-          <SettingsActionBar
-            hasUnsavedChanges={hasUnsavedChanges}
-            hasValidationErrors={Boolean(policyDateError)}
-            validationMessage={policyDateError}
-            onSave={onSave}
-            onDiscard={onDiscard}
+    <div className="flex flex-col h-full min-h-0 bg-slate-50/50">
+      {/* Pinned Top Header + Academic Context Scope */}
+      <div className="shrink-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur-md">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <AdminHeader
+            title="Exam Recording Setup"
+            description="Set scoring weights for each session and editing windows for each term."
+            compact
           />
-        </aside>
 
-        {/* Main Workspace: Protocol Command Center */}
-        <main className="flex-1 lg:h-full lg:overflow-y-auto custom-scrollbar">
-          <div className="max-w-[1200px] mx-auto px-4 py-6 md:px-8 md:py-10 space-y-10">
-            {/* Context Navigation Bar */}
-            <div className="space-y-8">
-              <div className="flex items-center gap-2 text-[10px] font-bold text-slate-400 uppercase tracking-[0.2em]">
-                <span>Assessments</span>
-                <ChevronRight size={10} />
-                <span className="text-slate-900">Exam recording</span>
-              </div>
-              
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-                <div className="space-y-4">
-                  <AdminHeader title="Exam recording" />
-                  <div className="flex items-center gap-2 px-3 py-1 bg-blue-50 border border-blue-100/50 rounded-full w-fit">
-                    <ShieldCheck size={10} className="text-blue-500" />
-                    <span className="text-[9px] font-black text-blue-600 uppercase tracking-widest">Protocol Verified</span>
-                  </div>
-                </div>
-                
-                {/* Academic Context Selectors (Pills) */}
-                <div className="flex flex-wrap items-center gap-2 p-1.5 bg-slate-100/50 rounded-2xl border border-slate-200 shadow-sm self-start">
-                  <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white border border-slate-200 shadow-sm text-slate-400">
-                    <Calendar size={14} />
-                    <span className="text-[10px] font-bold uppercase tracking-widest leading-none tracking-tight">Scope</span>
-                  </div>
-                  
-                  <select
-                    value={policyDraft.sessionId ?? ""}
-                    onChange={(e) => onSessionChange(e.target.value)}
-                    disabled={isLoadingSessions}
-                    className="h-10 px-4 rounded-xl border border-slate-200 bg-white text-xs font-black text-slate-900 outline-none hover:border-blue-500 transition focus:ring-4 focus:ring-blue-100"
-                  >
-                    <option value="">Select Session</option>
-                    {sessions.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-                  </select>
-
-                  <select
-                    value={policyDraft.termId ?? ""}
-                    onChange={(e) => onTermChange(e.target.value)}
-                    disabled={!policyDraft.sessionId || isLoadingTerms}
-                    className="h-10 px-4 rounded-xl border border-slate-200 bg-white text-xs font-black text-slate-900 outline-none hover:border-blue-500 transition focus:ring-4 focus:ring-blue-100"
-                  >
-                    <option value="">Select Term</option>
-                    {terms.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-                  </select>
-                </div>
-              </div>
+          <div
+            className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/80 p-1.5 self-start md:self-auto shrink-0"
+            role="group"
+            aria-label="Academic session and term scope"
+          >
+            <div className="flex items-center gap-1.5 pl-2 pr-1 text-xs font-semibold text-slate-500">
+              <Calendar className="w-3.5 h-3.5 text-slate-400" />
+              <span className="hidden sm:inline">Scope</span>
             </div>
 
-            {/* Protocol Intelligence row header */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-10">
-               <ProtocolTimeline 
-                startsAt={policyDraft.editingStartsAt} 
-                endsAt={policyDraft.editingEndsAt} 
-                isEnabled={policyDraft.restrictionsEnabled}
+            <div className="relative">
+              <select
+                aria-label="Session"
+                value={policyDraft.sessionId ?? ""}
+                onChange={(e) => onSessionChange(e.target.value)}
+                disabled={isLoadingSessions}
+                className="h-9 appearance-none rounded-lg border border-slate-200 bg-white pl-3 pr-8 text-xs font-semibold text-slate-900 outline-none transition hover:border-slate-300 focus:border-brand-primary focus:ring-2 focus:ring-brand-focus disabled:opacity-50"
+              >
+                <option value="">Select Session</option>
+                {sessions.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown
+                className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400"
+                aria-hidden="true"
               />
-              <div className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">School-wide legacy exam input mode and the term editing window are separate from session scoring. Use the session policy below for new weights.</div>
             </div>
 
-            {sessionScoringSessionId && <SessionScoringEditor key={sessionScoringSessionId} sessionId={sessionScoringSessionId} />}
-
+            <div className="relative">
+              <select
+                aria-label="Term"
+                value={policyDraft.termId ?? ""}
+                onChange={(e) => onTermChange(e.target.value)}
+                disabled={!policyDraft.sessionId || isLoadingTerms}
+                className="h-9 appearance-none rounded-lg border border-slate-200 bg-white pl-3 pr-8 text-xs font-semibold text-slate-900 outline-none transition hover:border-slate-300 focus:border-brand-primary focus:ring-2 focus:ring-brand-focus disabled:opacity-50"
+              >
+                <option value="">Select Term</option>
+                {terms.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown
+                className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400"
+                aria-hidden="true"
+              />
+            </div>
           </div>
-        </main>
+        </div>
       </div>
+
+      {/* Single-Scroll 2-Card Main Workspace */}
+      <main className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 pb-20 space-y-6">
+          {/* Card 1: Session Scoring Policy */}
+          {sessionScoringSessionId ? (
+            <SessionScoringEditor
+              key={sessionScoringSessionId}
+              sessionId={sessionScoringSessionId}
+              sessionLabel={activeSessionName}
+            />
+          ) : (
+            <section
+              aria-label="Session scoring policy"
+              className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center space-y-1.5"
+            >
+              <p className="text-sm font-semibold text-slate-900">
+                Select a session to configure scoring weights
+              </p>
+              <p className="text-xs text-slate-500">
+                Choose an academic session in the scope selector above.
+              </p>
+            </section>
+          )}
+
+          {/* Card 2: Term Editing Window */}
+          <AssessmentEditingPolicy
+            draft={policyDraft}
+            termLabel={activeTermName}
+            onToggleChange={onPolicyToggleChange}
+            onDateChange={onPolicyDateChange}
+            footer={
+              <SettingsActionBar
+                hasUnsavedChanges={hasUnsavedChanges}
+                hasValidationErrors={Boolean(policyDateError)}
+                validationMessage={policyDateError}
+                termLabel={activeTermName}
+                onSave={onSave}
+                onDiscard={onDiscard}
+              />
+            }
+          />
+        </div>
+      </main>
     </div>
   );
 }

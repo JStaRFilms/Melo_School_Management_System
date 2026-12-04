@@ -4,15 +4,16 @@ import { getUserFacingErrorMessage, isValidPhoneNumber } from "@school/shared";
 import { normalizePersonName, normalizeStructuredPersonName } from "@school/shared/name-format";
 import { useDirtyForm } from "@school/shared/drafts";
 import { useAction, useMutation, useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import { CheckCircle2, Trash2, UserCog, Users } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { api } from "@school/convex/_generated/api";
-import type { FunctionReturnType } from "convex/server";
 import type { Id } from "@school/convex/_generated/dataModel";
-import { StudentLifecyclePanel } from "./StudentLifecyclePanel";
 import { useAuth } from "@/AuthProvider";
 import { ConfirmationModal } from "@/components/ui/ConfirmationModal";
+import { ArchiveStudentConfirmation } from "./ArchiveStudentConfirmation";
+import { StudentLifecyclePanel } from "./StudentLifecyclePanel";
 import {
   AdmissionNumberGovernanceFields,
   hasCompleteAdmissionNumberOverride,
@@ -36,7 +37,9 @@ interface StudentProfileEditorProps {
   onTabChange?: (tab: "profile" | "family") => void;
 }
 
-type StudentProfile = FunctionReturnType<typeof api.functions.academic.studentEnrollment.getStudentProfile>;
+type StudentProfile = FunctionReturnType<
+  typeof api.functions.academic.studentEnrollment.getStudentProfile
+>;
 
 function toDateInput(value: number | null) {
   if (!value) return "";
@@ -66,13 +69,15 @@ export function StudentProfileEditor({
   );
   const studentProfile = useQuery(
     api.functions.academic.studentEnrollment.getStudentProfile,
-    studentId ? { studentId: studentId as Id<"students"> } : "skip",
+    studentId
+      ? {
+          studentId: studentId as Id<"students">,
+          ...(schoolId ? { schoolId: schoolId as Id<"schools"> } : {}),
+        }
+      : "skip",
   );
   const updateStudent = useMutation(
     "functions/academic/studentEnrollment:updateStudent" as never,
-  );
-  const archiveStudent = useMutation(
-    "functions/academic/studentEnrollment:archiveStudent" as never,
   );
   const saveStudentPhoto = useAction(
     "functions/academic/studentEnrollment:saveStudentPhoto" as never,
@@ -102,7 +107,7 @@ export function StudentProfileEditor({
   const [isPhotoProcessing, setIsPhotoProcessing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isArchiving, setIsArchiving] = useState(false);
-  const [isArchiveConfirmOpen, setIsArchiveConfirmOpen] = useState(false);
+  const [archiveTarget, setArchiveTarget] = useState<{ studentId: string; schoolId: string } | null>(null);
   const admissionNumbering = useQuery(
     "functions/academic/admissionNumbers:getAdmissionNumberPolicy" as never,
     schoolId ? ({ schoolId } as never) : ("skip" as never),
@@ -152,6 +157,10 @@ export function StudentProfileEditor({
   useEffect(() => {
     if (studentProfile) resetProfileFields(studentProfile);
   }, [resetProfileFields, studentProfile]);
+
+  useEffect(() => {
+    setArchiveTarget(null);
+  }, [studentId, schoolId]);
 
   const previewUrl = useMemo(() => {
     if (photoFile) return URL.createObjectURL(photoFile);
@@ -232,25 +241,50 @@ export function StudentProfileEditor({
   }
 
   if (studentProfile.enrollmentStatus === "transferred_out") {
-    return <div className="space-y-6">
-      <StudentLifecyclePanel key={studentProfile._id} profile={studentProfile} />
-      <dl className="space-y-2" aria-label="Source-school student profile">
-        {[
-          ["Name", studentProfile.displayName],
-          ["Admission number", studentProfile.admissionNumber],
-          ["Source class", studentProfile.className],
-          ["House", studentProfile.houseName],
-          ["Gender", studentProfile.gender],
-          ["Birth date", toDateInput(studentProfile.dateOfBirth)],
-          ["Address", studentProfile.address],
-          ["Emergency contact", studentProfile.emergencyContact?.name ?? studentProfile.guardianName],
-          ["Contact phone", studentProfile.emergencyContact?.phone ?? studentProfile.guardianPhone],
-        ].map(([label, value]) => <div key={label} className="border-b border-slate-100 py-2">
-          <dt className="text-xs text-slate-500">{label}</dt>
-          <dd className="text-sm text-slate-900">{value || "Not recorded"}</dd>
-        </div>)}
-      </dl>
-    </div>;
+    return (
+      <div className="space-y-5">
+        <StudentLifecyclePanel key={studentProfile._id} profile={studentProfile} />
+        <section className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs space-y-3">
+          <h3 className="text-xs font-bold uppercase tracking-[0.14em] text-slate-500">
+            Source-school profile
+          </h3>
+          <dl
+            className="grid gap-3 sm:grid-cols-2"
+            aria-label="Source-school student profile"
+          >
+            {[
+              ["Name", studentProfile.displayName],
+              ["Admission number", studentProfile.admissionNumber],
+              ["Source class", studentProfile.className],
+              ["House", studentProfile.houseName],
+              ["Gender", studentProfile.gender],
+              ["Birth date", toDateInput(studentProfile.dateOfBirth)],
+              ["Address", studentProfile.address],
+              [
+                "Emergency contact",
+                studentProfile.emergencyContact?.name ?? studentProfile.guardianName,
+              ],
+              [
+                "Contact phone",
+                studentProfile.emergencyContact?.phone ?? studentProfile.guardianPhone,
+              ],
+            ].map(([label, value]) => (
+              <div
+                key={label}
+                className="rounded-lg border border-slate-100 bg-slate-50/70 px-3 py-2"
+              >
+                <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  {label}
+                </dt>
+                <dd className="mt-0.5 text-xs font-medium text-slate-900 break-words">
+                  {value || "Not recorded"}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      </div>
+    );
   }
 
   const handleSave = async (review?: NonNullable<typeof classReview>) => {
@@ -396,26 +430,7 @@ export function StudentProfileEditor({
   };
 
   const handleArchive = () => {
-    if (!studentProfile) return;
-    setIsArchiveConfirmOpen(true);
-  };
-
-  const executeArchive = async () => {
-    if (!studentProfile) return;
-    setIsArchiving(true);
-    try {
-      await archiveStudent({ studentId: studentProfile._id } as never);
-      onNotice({ tone: "success", message: `${displayName} archived.` });
-      onStudentArchived?.(studentProfile._id);
-      setIsArchiveConfirmOpen(false);
-    } catch (error) {
-      onNotice({
-        tone: "error",
-        message: getUserFacingErrorMessage(error, "Archive failed."),
-      });
-    } finally {
-      setIsArchiving(false);
-    }
+    if (schoolId) setArchiveTarget({ studentId, schoolId });
   };
 
   return (
@@ -620,17 +635,17 @@ export function StudentProfileEditor({
       )}
 
       <ConfirmationModal isOpen={classReview !== null} onClose={() => setClassReview(null)} onConfirm={() => { if (classReview) void handleSave(classReview); }} title="Are you sure?" description={`Change the effective active-session class from ${studentProfile.className} to ${classes.find(item => item._id === classReview?.classId)?.name ?? "the selected class"}? This replaces the current assignment and updates active-session subjects. Historical selections remain unchanged.`} confirmLabel="Confirm class change" isLoading={isSaving} />
-      {/* Archive Student Confirmation Modal */}
-      <ConfirmationModal
-        isOpen={isArchiveConfirmOpen}
-        onClose={() => setIsArchiveConfirmOpen(false)}
-        onConfirm={executeArchive}
-        title="Archive Student Record"
-        description={`Are you sure you want to archive ${displayName}? The student will be removed from active class rosters and preserved in historical archives.`}
-        confirmLabel="Archive Student"
-        confirmVariant="danger"
-        isLoading={isArchiving}
-      />
+      {archiveTarget?.studentId === studentId && archiveTarget.schoolId === schoolId && schoolId && <ArchiveStudentConfirmation
+        key={`${schoolId}:${studentId}`}
+        studentId={studentId}
+        schoolId={schoolId}
+        studentName={studentProfile.displayName}
+        admissionNumber={studentProfile.admissionNumber}
+        onClose={() => setArchiveTarget(null)}
+        onArchived={id => onStudentArchived?.(id)}
+        onNotice={onNotice}
+        onPendingChange={setIsArchiving}
+      />}
     </div>
   );
 }

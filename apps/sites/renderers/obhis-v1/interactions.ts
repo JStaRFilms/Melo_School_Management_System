@@ -19,6 +19,7 @@ export function mountInteractions(root: HTMLElement) {
   const playButton = required<HTMLButtonElement>(stage, "[data-welcome-play]");
   const momentCount = required<HTMLElement>(stage, ".hero-photo-stack").children.length;
   const panels = [...stage.querySelectorAll<HTMLElement>("[data-panel]")];
+  const youImage = required<HTMLImageElement>(stage, ".you-art img");
   const sceneStatus = required<HTMLElement>(root, "#scene-status");
   const collectionControls = required<HTMLElement>(root, ".album-choices");
   const collectionButtons = [...collectionControls.querySelectorAll<HTMLButtonElement>("[data-collection-choice]")];
@@ -57,6 +58,12 @@ export function mountInteractions(root: HTMLElement) {
     const leavingPanel = focusedPanel && focusedPanel.dataset.panel !== scene;
     if (leavingPanel) sceneControls.focus({ preventScroll: true });
     currentScene = scene;
+    // Transformed inactive panels remain laid out for motion, so native lazy
+    // loading alone can still fetch this image before its welcome is selected.
+    if (scene === "you" && youImage.dataset.sceneSrc) {
+      youImage.src = youImage.dataset.sceneSrc;
+      delete youImage.dataset.sceneSrc;
+    }
     if (scene === "olive" && previous !== null) chooseMoment(currentMoment + 1);
     stage.dataset.scene = scene;
     for (const panel of panels) {

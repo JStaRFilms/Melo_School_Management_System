@@ -113,6 +113,8 @@ export function ExamEntryWorkspace({
   const policyChanged = hasUnsavedChanges && savedPolicyStamp !== null && savedPolicyStamp !== policyStamp && reviewedPolicyStamp !== policyStamp;
   const [validationErrors, setValidationErrors] =
     useState<ValidationErrors>(new Map());
+  const [recordErrors, setRecordErrors] =
+    useState<Map<Id<"students">, string>>(new Map());
   const [showErrorBanner, setShowErrorBanner] = useState(false);
   const [extraErrorSummaries, setExtraErrorSummaries] = useState<
     Array<{ studentName: string; message: string }>
@@ -125,6 +127,7 @@ export function ExamEntryWorkspace({
 
   useEffect(() => {
     setValidationErrors(new Map());
+    setRecordErrors(new Map());
     setReviewedPolicyStamp(null);
     setShowErrorBanner(false);
     setExtraErrorSummaries([]);
@@ -190,6 +193,12 @@ export function ExamEntryWorkspace({
           next.delete(studentId);
         }
 
+        return next;
+      });
+      setRecordErrors((prev) => {
+        if (!prev.has(studentId)) return prev;
+        const next = new Map(prev);
+        next.delete(studentId);
         return next;
       });
     },
@@ -262,7 +271,7 @@ export function ExamEntryWorkspace({
     if (draftHasMissingBaseline || [...draftScores.keys()].some(studentId => !rosterById.has(studentId))) {
       appToast.warning("Review required before saving", {
         id: TEACHER_EXAM_ENTRY_SAVE_BLOCKED_TOAST_ID,
-        description: "This draft has no safe score baseline. Discard it, check the latest scores, and enter your changes again.",
+        description: "This saved draft cannot be matched to the latest scores. Discard it, check the current scores, and re-enter your changes.",
       });
       throw createHandledSaveError("Draft has no safe score baseline.");
     }
@@ -307,7 +316,7 @@ export function ExamEntryWorkspace({
       setShowErrorBanner(true);
       appToast.warning("Review required before saving", {
         id: TEACHER_EXAM_ENTRY_SAVE_BLOCKED_TOAST_ID,
-        description: `${errorCount} field${errorCount === 1 ? "" : "s"} need attention. Review the highlighted rows and try again.`,
+        description: `${errorCount} field${errorCount === 1 ? " needs" : "s need"} attention. Review the highlighted rows and try again.`,
       });
       throw createHandledSaveError(
         `${errorCount} validation error${errorCount === 1 ? "" : "s"} found`
@@ -361,9 +370,11 @@ export function ExamEntryWorkspace({
 
     if (result.errors.length > 0) {
       const nextValidationErrors: ValidationErrors = new Map();
+      const nextRecordErrors = new Map<Id<"students">, string>();
 
       for (const error of result.errors) {
         if (error.field === "record") {
+          nextRecordErrors.set(error.studentId, error.message);
           continue;
         }
 
@@ -376,6 +387,7 @@ export function ExamEntryWorkspace({
 
       setDraftScores(nextDraftScores);
       setValidationErrors(nextValidationErrors);
+      setRecordErrors(nextRecordErrors);
       setExtraErrorSummaries(
         result.errors.map((error) => ({
           studentName:
@@ -400,7 +412,7 @@ export function ExamEntryWorkspace({
 
       appToast.warning("Save blocked by validation", {
         id: TEACHER_EXAM_ENTRY_SAVE_BLOCKED_TOAST_ID,
-        description: result.errors.find(error => error.field === "record")?.message ?? `${result.errors.length} row${result.errors.length === 1 ? "" : "s"} still need attention. Review the highlighted rows and try again.`,
+        description: result.errors.find(error => error.field === "record")?.message ?? `${result.errors.length} row${result.errors.length === 1 ? " still needs" : "s still need"} attention. Review the highlighted rows and try again.`,
       });
       throw createHandledSaveError("Save blocked by row-level validation errors.");
     }
@@ -408,6 +420,7 @@ export function ExamEntryWorkspace({
     setDraftScores(new Map());
     writeScoreSheetPolicyStamp(draftKey, null);
     setValidationErrors(new Map());
+    setRecordErrors(new Map());
     setShowErrorBanner(false);
     setExtraErrorSummaries([]);
     return result;
@@ -417,6 +430,7 @@ export function ExamEntryWorkspace({
     setDraftScores(new Map());
     writeScoreSheetPolicyStamp(draftKey, null);
     setValidationErrors(new Map());
+    setRecordErrors(new Map());
     setShowErrorBanner(false);
     setExtraErrorSummaries([]);
   }, [draftKey, setDraftScores]);
@@ -479,7 +493,7 @@ export function ExamEntryWorkspace({
         onBeforeSelectionChange={handleBeforeSelectionChange}
       />
 
-      {draftHasMissingBaseline && <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">This recovered draft has no safe score baseline. Discard it, check the latest scores, and enter your changes again.</div>}
+      {draftHasMissingBaseline && <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">This saved draft cannot be matched to the latest scores. Discard it, check the current scores, and re-enter your changes.</div>}
 
       {showErrorBanner && extraErrorSummaries.length > 0 && <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">{extraErrorSummaries.map((error, index) => <p key={index}>{error.studentName}: {error.message}</p>)}</div>}
 
@@ -518,6 +532,7 @@ export function ExamEntryWorkspace({
                 policy={sheetData?.settings?.examRawMax !== undefined ? { ...sheetData.settings, examRawMax: sheetData.settings.examRawMax } : undefined}
           draftScores={draftScores}
           validationErrors={validationErrors}
+          recordErrors={recordErrors}
           sessionId={selection.sessionId ?? ""}
           termId={selection.termId ?? ""}
           classId={selection.classId ?? ""}

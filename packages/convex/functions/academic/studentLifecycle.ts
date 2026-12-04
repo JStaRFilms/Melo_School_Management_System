@@ -25,7 +25,7 @@ export function effectiveStudentDay(day: string | undefined, now = Date.now()): 
 }
 
 export async function currentStudentLifecycleContext(
-  ctx: QueryCtx | MutationCtx, schoolId: Id<"schools">, classId: Id<"classes">,
+  ctx: QueryCtx | MutationCtx, schoolId: Id<"schools">, classId: Id<"classes">, allowAmbiguous = false,
 ): Promise<Context> {
   const [classDoc, sessions, terms] = await Promise.all([
     ctx.db.get(classId),
@@ -34,11 +34,11 @@ export async function currentStudentLifecycleContext(
   ]);
   const availableSessions = sessions.filter(session => !session.isArchived);
   const availableTerms = terms.filter(term => !term.isArchived);
-  if (availableSessions.length > 1 || availableTerms.length > 1) {
+  if (!allowAmbiguous && (availableSessions.length > 1 || availableTerms.length > 1)) {
     throw new ConvexError("Academic context is ambiguous. Review the active session and term setup.");
   }
-  const session = availableSessions[0];
-  const term = availableTerms[0]?.sessionId === session?._id ? availableTerms[0] : undefined;
+  const session = availableSessions.length === 1 ? availableSessions[0] : undefined;
+  const term = session && availableTerms.length === 1 && availableTerms[0].sessionId === session._id ? availableTerms[0] : undefined;
   return {
     classId,
     ...(classDoc?.schoolId === schoolId ? { className: classDoc.name } : {}),
@@ -81,7 +81,9 @@ export async function recordStudentEnrollmentEvent(
   const before = student.enrollmentStatus ?? "active";
   const after = args.afterStatus ?? before;
   const revision = (student.enrollmentRevision ?? 0) + 1;
-  const context = args.context ?? await currentStudentLifecycleContext(ctx, student.schoolId, student.classId);
+  // Visibility-only actions must remain available even when the active calendar needs repair.
+  const context = args.context ?? await currentStudentLifecycleContext(ctx, student.schoolId, student.classId,
+    args.type === "archive" || args.type === "restore");
   const opening = ["admitted", "imported", "re_enrol", "reinstate", "graduation_corrected", "transfer_in"].includes(args.type) ||
     (args.type === "transfer_reversed" && after === "active");
   const closing = before === "active" && after !== "active";

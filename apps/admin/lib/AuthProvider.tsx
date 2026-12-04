@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Component,
   createContext,
   useCallback,
   useContext,
@@ -9,6 +10,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { flushSync } from "react-dom";
 import { useConvexAuth, useQuery } from "convex/react";
 import { api } from "@school/convex/_generated/api";
 import { makeFunctionReference } from "convex/server";
@@ -107,6 +109,74 @@ const UNCONFIGURED_CONVEX_AUTH: ConvexAuthState = {
   isAuthenticated: false,
 };
 
+function sameBranchDirectory(
+  a: BranchSummary[] | undefined,
+  b: BranchSummary[] | undefined,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  return a.every(
+    (item, index) =>
+      item.schoolId === b[index]?.schoolId &&
+      item.name === b[index]?.name &&
+      item.slug === b[index]?.slug &&
+      item.status === b[index]?.status &&
+      item.isHeadquarters === b[index]?.isHeadquarters &&
+      item.membershipRoleTitle === b[index]?.membershipRoleTitle &&
+      item.legacyRole === b[index]?.legacyRole &&
+      item.groupName === b[index]?.groupName &&
+      item.groupSlug === b[index]?.groupSlug,
+  );
+}
+
+class BranchDirectoryErrorBoundary extends Component<
+  { resetKey: string; onError: (key: string) => void; children: ReactNode },
+  { hasError: boolean; resetKey: string }
+> {
+  constructor(props: { resetKey: string; onError: (key: string) => void; children: ReactNode }) {
+    super(props);
+    this.state = { hasError: false, resetKey: props.resetKey };
+  }
+
+  static getDerivedStateFromProps(
+    props: { resetKey: string },
+    state: { hasError: boolean; resetKey: string },
+  ) {
+    return props.resetKey !== state.resetKey
+      ? { hasError: false, resetKey: props.resetKey }
+      : null;
+  }
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch() {
+    this.props.onError(this.props.resetKey);
+  }
+
+  render() {
+    return this.state.hasError ? null : this.props.children;
+  }
+}
+
+function BranchDirectorySubscription({
+  enabled,
+  queryKey,
+  onBranches,
+}: {
+  enabled: boolean;
+  queryKey: string;
+  onBranches: (key: string, branches: BranchSummary[] | undefined) => void;
+}) {
+  const branches = useQuery(userBranchesQuery, enabled ? {} : "skip");
+  useEffect(() => {
+    if (!enabled) return;
+    onBranches(queryKey, branches);
+  }, [branches, enabled, onBranches, queryKey]);
+  return null;
+}
+
 interface AuthProviderInternalProps {
   children: ReactNode;
   convexAuth: ConvexAuthState;
@@ -119,13 +189,15 @@ function AuthProviderInternal({
   isConfigured,
 }: AuthProviderInternalProps) {
   const [authError, setAuthError] = useState<string | null>(null);
+  const [isSigningOut, setIsSigningOut] = useState(false);
   const [selectedSchoolId, setSelectedSchoolId] = useState<string | null>(null);
   const [selectionAccountId, setSelectionAccountId] = useState<string | null>(null);
-  const { data: session, isPending, error: sessionError } = authClient.useSession();
+  const { data: session, isPending, error: sessionError, refetch } = authClient.useSession();
   const accountId = session?.user?.id ?? null;
 
   useEffect(() => {
     if (!accountId) {
+      setIsSigningOut(false);
       setSelectedSchoolId(null);
       setSelectionAccountId(null);
       return;
@@ -151,17 +223,19 @@ function AuthProviderInternal({
 
   const selectionReady = Boolean(accountId && selectionAccountId === accountId);
 
-  // Requirement 1: Gate both viewerAccessQuery and userBranchesQuery on:
-  // - Better Auth session available
-  // - account selection hydrated
-  // - Convex auth no longer loading
-  // - Convex isAuthenticated === true
   const canQueryConvex =
     isConfigured &&
+    !isSigningOut &&
     Boolean(session?.user) &&
     selectionReady &&
     !convexAuth.isLoading &&
     convexAuth.isAuthenticated;
+
+  const [branchDirectory, setBranchDirectory] = useState<{
+    key: string;
+    branches: BranchSummary[] | undefined;
+    unavailable: boolean;
+  }>({ key: "", branches: undefined, unavailable: false });
 
   const resolvedWorkspaceAccess = useQuery(
     viewerAccessQuery,
@@ -171,15 +245,39 @@ function AuthProviderInternal({
         : {}
       : "skip",
   );
-  const availableBranches = useQuery(
-    userBranchesQuery,
-    canQueryConvex ? {} : "skip",
-  );
+  const shouldQueryBranches = canQueryConvex && resolvedWorkspaceAccess?.state === "ready";
+  const branchQueryKey = `${accountId ?? ""}:${selectedSchoolId ?? ""}:${shouldQueryBranches ? "1" : "0"}`;
+  const activeBranchDirectory =
+    shouldQueryBranches && branchDirectory.key === branchQueryKey ? branchDirectory : null;
+  const availableBranches = activeBranchDirectory?.branches;
+  const branchesUnavailable = activeBranchDirectory?.unavailable === true;
+  const handleBranchesData = useCallback((key: string, branches: BranchSummary[] | undefined) => {
+    setBranchDirectory((prev) =>
+      prev.key === key && !prev.unavailable && sameBranchDirectory(prev.branches, branches)
+        ? prev
+        : { key, branches, unavailable: false },
+    );
+  }, []);
+  const handleBranchesError = useCallback((key: string) => {
+    setBranchDirectory((prev) =>
+      prev.key === key && prev.unavailable
+        ? prev
+        : { key, branches: undefined, unavailable: true },
+    );
+  }, []);
 
   const selectedIsValidated =
     !selectedSchoolId ||
-    availableBranches === undefined ||
-    availableBranches.some((branch) => branch.schoolId === selectedSchoolId);
+    (!branchesUnavailable &&
+      (availableBranches === undefined ||
+        availableBranches.some((branch) => branch.schoolId === selectedSchoolId)));
+  const isSelectedDefaultSchool =
+    Boolean(selectedSchoolId) &&
+    availableBranches !== undefined &&
+    selectedIsValidated &&
+    resolvedWorkspaceAccess?.state === "ready" &&
+    resolvedWorkspaceAccess.compatibility.legacyDefaultSchoolId === selectedSchoolId;
+  const effectiveSelectedSchoolId = isSelectedDefaultSchool ? null : selectedSchoolId;
   const resolvedMatchesSelection =
     !selectedSchoolId ||
     resolvedWorkspaceAccess?.state !== "ready" ||
@@ -197,13 +295,23 @@ function AuthProviderInternal({
   }, [canQueryConvex, resolvedMatchesSelection, resolvedWorkspaceAccess, selectedIsValidated]);
 
   useEffect(() => {
-    if (!accountId || !selectedSchoolId || availableBranches === undefined || selectedIsValidated) return;
+    if (!accountId || !selectedSchoolId || (availableBranches === undefined && !branchesUnavailable) || selectedIsValidated) return;
     try {
       window.localStorage.removeItem(selectedSchoolKey(accountId));
     } catch {
       // The invalid selection stays fail-closed for this session even if cleanup is unavailable.
     }
-  }, [accountId, availableBranches, selectedIsValidated, selectedSchoolId]);
+  }, [accountId, availableBranches, branchesUnavailable, selectedIsValidated, selectedSchoolId]);
+
+  useEffect(() => {
+    if (!accountId || !selectedSchoolId || !isSelectedDefaultSchool) return;
+    try {
+      window.localStorage.removeItem(selectedSchoolKey(accountId));
+    } catch {
+      // In-memory reset still exits branch-switched mode when the selected branch becomes default.
+    }
+    setSelectedSchoolId(null);
+  }, [accountId, isSelectedDefaultSchool, selectedSchoolId]);
 
   const storedIdentity = useQuery(api.functions.auth.getViewerContext,
     workspaceAccess?.state === "ready" ? { schoolId: workspaceAccess.branch.schoolId as Id<"schools"> } : "skip");
@@ -310,11 +418,22 @@ function AuthProviderInternal({
   );
 
   const signOut = useCallback(async () => {
+    setAuthError(null);
+    // Drop the subscriptions before the sign-out request can invalidate the session.
+    flushSync(() => setIsSigningOut(true));
     try {
-      setAuthError(null);
-      await authClient.signOut();
-    } catch {}
-  }, []);
+      const result = await authClient.signOut();
+      if (result && typeof result === "object" && "error" in result && result.error) {
+        setIsSigningOut(false);
+        return;
+      }
+      // Better Auth schedules its session refresh after the sign-out response.
+      if (result?.data) await refetch?.();
+    } catch {
+      // The session may still be active. Let the workspace recover and allow a retry.
+      setIsSigningOut(false);
+    }
+  }, [refetch]);
 
   // Requirement 3: While Convex authentication is loading, expose isLoading: true.
   // Requirement 4: If Better Auth has a session but Convex finishes unauthenticated:
@@ -329,16 +448,19 @@ function AuthProviderInternal({
     convexAuth.isAuthenticated &&
     (!selectionReady ||
       workspaceAccess === undefined ||
-      (Boolean(selectedSchoolId) && availableBranches === undefined));
+      (Boolean(selectedSchoolId) &&
+        resolvedWorkspaceAccess?.state === "ready" &&
+        !branchesUnavailable &&
+        availableBranches === undefined));
 
   const isLoading =
-    isPending || isConvexAuthLoading || isWaitingForConvexData;
+    isSigningOut || isPending || isConvexAuthLoading || isWaitingForConvexData;
 
   const value: AuthContextValue = {
     session: mappedSession,
     workspaceAccess,
     availableBranches,
-    selectedSchoolId,
+    selectedSchoolId: effectiveSelectedSchoolId,
     selectSchool,
     clearSelectedSchool,
     isLoading,
@@ -348,7 +470,21 @@ function AuthProviderInternal({
     error: authError ?? sessionError?.message ?? null,
   };
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={value}>
+      <BranchDirectoryErrorBoundary
+        resetKey={branchQueryKey}
+        onError={handleBranchesError}
+      >
+        <BranchDirectorySubscription
+          enabled={shouldQueryBranches}
+          queryKey={branchQueryKey}
+          onBranches={handleBranchesData}
+        />
+      </BranchDirectoryErrorBoundary>
+      {children}
+    </AuthContext.Provider>
+  );
 }
 
 function ConfiguredAuthProvider({ children }: { children: ReactNode }) {

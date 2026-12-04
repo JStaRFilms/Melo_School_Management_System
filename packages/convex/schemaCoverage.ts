@@ -8,7 +8,7 @@ export type TableCoverage = {
   reason: string;
   references: ReferencePath[];
   bySchool: boolean;
-  storage: Record<string, "legacy-extractor" | "school-logo" | "unsupported-block-reset" | "inventory-not-owner">;
+  storage: Record<string, "legacy-extractor" | "school-root" | "unsupported-block-reset" | "inventory-not-owner">;
   shape: string;
 };
 

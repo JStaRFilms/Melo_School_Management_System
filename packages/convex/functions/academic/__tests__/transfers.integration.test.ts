@@ -654,7 +654,7 @@ describe("Task B-09 / M8: Within-Group Transfer Foundation & Verification (F4/MX
     expect(periods.page[0].closedByEventId).toBe(history.page[0]._id);
     expect(await adminA.query(getStudentTransferHistoryRef, { studentId: selectedId })).toContainEqual(expect.objectContaining({ _id: transferId, status: "completed" }));
 
-    await expect(adminA.mutation(enrollment.transitionStudentEnrollment, { studentId: selectedId, action: "re_enrol", expectedRevision: profile.enrollmentRevision, operationKey: "no-transfer-bypass", reason: "Attempted local return", placement: { confirmed: true, classId: harness.classAId, subjectIds: [] } })).rejects.toThrow("account is unavailable");
+    await expect(adminA.mutation(enrollment.transitionStudentEnrollment, { studentId: selectedId, action: "re_enrol", expectedRevision: profile.enrollmentRevision, operationKey: "no-transfer-bypass", reason: "Attempted local return", placement: { confirmed: true, classId: harness.classAId, sessionId: sourceHistory.invoice.sessionId, subjectIds: [] } })).rejects.toThrow("account is unavailable");
     await expect(adminA.mutation(enrollment.updateStudent, { studentId: selectedId, name: "Do not mutate archived identity" })).rejects.toThrow("Student account not found");
     await expect(adminA.mutation(enrollment.updateStudent, { studentId: selectedId, classId: harness.classAId })).rejects.toThrow("Student account not found");
     await expect(adminA.mutation(enrollment.setStudentSubjectSelections, { studentId: selectedId, classId: harness.classAId, sessionId: sourceHistory.invoice.sessionId, subjectIds: [] })).rejects.toThrow("inactive");

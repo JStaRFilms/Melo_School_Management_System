@@ -3,8 +3,6 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useAction, useMutation, useQuery } from "convex/react";
-import { api } from "@school/convex/_generated/api";
-import { StudentEnrollmentDirectory } from "./components/StudentEnrollmentDirectory";
 import { isValidEmailAddress } from "@school/auth";
 import {
   getUserFacingErrorMessage,
@@ -36,6 +34,7 @@ import { AttestationLetterModal } from "./components/AttestationLetterModal";
 import type { AdmissionCounterDecision } from "./components/AdmissionNumberGovernanceFields";
 import { EnrollmentFilters } from "./components/EnrollmentFilters";
 import type { FunctionArgs } from "convex/server";
+import { api } from "@school/convex/_generated/api";
 import { normalizeStructuredPersonName } from "@school/shared/name-format";
 import { admissionParentGuardian, emptyAdmissionContact, restoreAdmissionContact } from "./components/admissionContact";
 import { useDirtyForm, type DraftPayload } from "@school/shared/drafts";
@@ -47,6 +46,7 @@ import { usePersistentFormDraft } from "@/usePersistentFormDraft";
 import { GraduationConfirmationModal } from "./components/GraduationConfirmationModal";
 import { PromotionConfirmationModal } from "./components/PromotionConfirmationModal";
 import { StudentCreationForm } from "./components/StudentCreationForm";
+import { StudentEnrollmentDirectory } from "./components/StudentEnrollmentDirectory";
 import { StudentProfileEditor } from "./components/StudentProfileEditor";
 import { StudentPromotionPanel, type PromotionSubjectMode } from "./components/StudentPromotionPanel";
 import { StudentUnifiedEditorSheet } from "./components/StudentUnifiedEditorSheet";
@@ -157,8 +157,18 @@ function StudentsPageContent() {
   const [studentPhotoFile, setStudentPhotoFile] = useState<File | null>(null);
   const [studentPhotoResetKey, setStudentPhotoResetKey] = useState(0);
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(urlStudentId);
-  const [directoryStatus, setDirectoryStatus] = useState<"active" | "suspended" | "withdrawn" | "graduated" | "transferred_out">("active");
-  const selectedProfile = useQuery(api.functions.academic.studentEnrollment.getStudentProfile, selectedStudentId ? { studentId: selectedStudentId as Id<"students"> } : "skip");
+  const [directoryStatus, setDirectoryStatus] = useState<
+    "active" | "suspended" | "withdrawn" | "graduated" | "transferred_out"
+  >("active");
+  const selectedProfile = useQuery(
+    api.functions.academic.studentEnrollment.getStudentProfile,
+    selectedStudentId
+      ? {
+          studentId: selectedStudentId as Id<"students">,
+          ...(schoolId ? { schoolId } : {}),
+        }
+      : "skip",
+  );
   const [isMobile, setIsMobile] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isPromoting, setIsPromoting] = useState(false);
@@ -354,8 +364,10 @@ function StudentsPageContent() {
 
   // Matrix filters do not own the selected identity. Departures and filter changes keep its profile open.
   useEffect(() => {
-    const visibleStudentIds = new Set(matrix?.students.map(student => student._id) ?? []);
-    setPromotionStudentIds(current => current.filter(studentId => visibleStudentIds.has(studentId)));
+    const visibleStudentIds = new Set(matrix?.students.map((student) => student._id) ?? []);
+    setPromotionStudentIds((current) =>
+      current.filter((studentId) => visibleStudentIds.has(studentId))
+    );
   }, [matrix]);
 
   useEffect(() => {
@@ -523,7 +535,7 @@ function StudentsPageContent() {
 
   const activeStudentForSheet = useMemo(() => {
     if (!selectedProfile) return null;
-    const matrixStudent = matrix?.students.find(s => s._id === selectedProfile._id);
+    const matrixStudent = matrix?.students.find((s) => s._id === selectedProfile._id);
     return {
       _id: selectedProfile._id,
       studentName: selectedProfile.displayName,
@@ -1196,7 +1208,10 @@ function StudentsPageContent() {
         onNotice={showNotice}
         onViewAttestation={handleOpenAttestation}
         initialTab={unifiedInitialTab}
-        canEditSubjects={selectedProfile?.enrollmentStatus === "active" && Boolean(matrix?.students.some(s => s._id === selectedStudentId))}
+        canEditSubjects={
+          selectedProfile?.enrollmentStatus === "active" &&
+          Boolean(matrix?.students.some((s) => s._id === selectedStudentId))
+        }
         onStudentArchived={() => handleSelectStudent(null)}
       />
 
@@ -1255,20 +1270,22 @@ function StudentsPageContent() {
                 status={directoryStatus}
                 onStatusChange={setDirectoryStatus}
                 selectedStudentId={selectedStudentId}
-                onSelect={studentId => {
+                onSelect={(studentId) => {
                   handleSelectStudent(studentId);
                   if (isMobile) openUnifiedEditor(studentId, "profile");
                 }}
               />
 
-              {directoryStatus === "active" && <EnrollmentFilters
-                classes={classes}
-                sessions={sessions}
-                selectedClassId={selectedClassId}
-                selectedSessionId={selectedSessionId}
-                onClassChange={handleClassChange}
-                onSessionChange={handleSessionChange}
-              />}
+              {directoryStatus === "active" && (
+                <EnrollmentFilters
+                  classes={classes}
+                  sessions={sessions}
+                  selectedClassId={selectedClassId}
+                  selectedSessionId={selectedSessionId}
+                  onClassChange={handleClassChange}
+                  onSessionChange={handleSessionChange}
+                />
+              )}
             </div>
 
             <div className="space-y-8">

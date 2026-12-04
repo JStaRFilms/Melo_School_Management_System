@@ -29,7 +29,11 @@ import {
   type ReportCardExtraSystemKey,
 } from "./reportCardExtrasModel";
 import { getReadableUserName } from "./studentNameCompat";
-import { isStudentEnrolledInClassForSession } from "./studentClassMembership";
+import {
+  classifySessionPhase,
+  hasHistoricalClassMembershipEvidence,
+  isStudentEnrolledInClassForSession,
+} from "./studentClassMembership";
 import { isCurrentEnrollment } from "./studentEnrollmentCounts";
 
 const scaleTemplateValidator = v.object({
@@ -575,11 +579,22 @@ export const getStudentReportCardExtrasEntry = query({
     if (!student || student.schoolId !== schoolId) throw new ConvexError("Student not found");
     if (!session || session.schoolId !== schoolId || session.isArchived) throw new ConvexError("Session not found");
     if (!term || term.schoolId !== schoolId || term.sessionId !== args.sessionId) throw new ConvexError("Term not found");
-    if (!(await isStudentEnrolledInClassForSession(ctx, {
+    const activeSession = await getActiveSession(ctx, schoolId);
+    const isHistoricalSession =
+      classifySessionPhase(session, activeSession) === "historical";
+    const departed = student.enrollmentStatus === "withdrawn" || student.enrollmentStatus === "suspended";
+    const canReadDepartureHistory = departed && !student.isArchived &&
+      classifySessionPhase(session, activeSession) !== "upcoming" &&
+      await hasHistoricalClassMembershipEvidence(ctx, { ...args, student, schoolId });
+    if (!canReadDepartureHistory && !(await isStudentEnrolledInClassForSession(ctx, {
       student,
       schoolId,
       classId: args.classId,
       sessionId: args.sessionId,
+      session,
+      activeSession,
+      allowGraduatedInSession: true,
+      allowHistoricalNonActive: isHistoricalSession,
     }))) throw new ConvexError("Student is not enrolled in this class");
 
     const studentUser = await ctx.db.get(student.userId);
@@ -666,11 +681,18 @@ export const saveStudentReportCardExtrasEntry = mutation({
     if (!session || session.schoolId !== schoolId || session.isArchived) throw new ConvexError("Session not found");
     if (session.isActive && !isCurrentEnrollment(student)) throw new ConvexError("Inactive students cannot receive current attendance or report extras");
     if (!term || term.schoolId !== schoolId || term.sessionId !== args.sessionId) throw new ConvexError("Term not found");
+    const activeSession = await getActiveSession(ctx, schoolId);
+    const isHistoricalSession =
+      classifySessionPhase(session, activeSession) === "historical";
     if (!(await isStudentEnrolledInClassForSession(ctx, {
       student,
       schoolId,
       classId: args.classId,
       sessionId: args.sessionId,
+      session,
+      activeSession,
+      allowGraduatedInSession: true,
+      allowHistoricalNonActive: isHistoricalSession,
     }))) throw new ConvexError("Student is not enrolled in this class");
 
     const existingClassAttendance =

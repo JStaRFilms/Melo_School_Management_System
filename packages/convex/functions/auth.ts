@@ -11,6 +11,26 @@ import { isTrustedLegacySubjectIssuer } from "./academic/identityResolver";
 
 export const { getAuthUser } = authComponent.clientApi();
 
+const archivedAccountMessage = "This account has been archived and can no longer access Melo. Sign out to switch to another account, or contact your school administrator.";
+
+async function hasArchivedLegacyWorkspace(
+  ctx: QueryCtx,
+  tokenIdentifier: string,
+  trustedSubject: string | null,
+  schoolId?: Id<"schools">,
+): Promise<boolean> {
+  const byToken = ctx.db.query("users")
+    .withIndex("by_auth_token_identifier_and_archived", (q) =>
+      q.eq("authTokenIdentifier", tokenIdentifier).eq("isArchived", true));
+  if (await (schoolId ? byToken.filter((q) => q.eq(q.field("schoolId"), schoolId)) : byToken).first()) return true;
+
+  if (!trustedSubject) return false;
+  const bySubject = ctx.db.query("users")
+    .withIndex("by_auth_and_archived", (q) => q.eq("authId", trustedSubject).eq("isArchived", true))
+    .filter((q) => q.eq(q.field("authTokenIdentifier"), undefined));
+  return Boolean(await (schoolId ? bySubject.filter((q) => q.eq(q.field("schoolId"), schoolId)) : bySubject).first());
+}
+
 async function resolveViewerAccess(ctx: QueryCtx, requestedSchoolId?: Id<"schools">): Promise<WorkspaceAccessSummary> {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity) return { state: "unauthenticated" };
@@ -19,21 +39,43 @@ async function resolveViewerAccess(ctx: QueryCtx, requestedSchoolId?: Id<"school
     const people = await ctx.db.query("persons")
       .withIndex("by_token_identifier", (q) => q.eq("authTokenIdentifier", identity.tokenIdentifier)).take(2);
     if (people.length > 1) return { state: "reconciliation_required", message: "Ambiguous canonical identity" };
+    if (people[0]?.status === "archived") {
+      return { state: "forbidden", message: archivedAccountMessage };
+    }
+    if (people[0]?.status === "suspended") {
+      return { state: "forbidden", message: "This account has been suspended. Sign out or contact your school administrator." };
+    }
+    if (people[0]?.identityReconciliationState === "reconciliation_required") {
+      return { state: "reconciliation_required", message: "Identity or branch mapping requires review" };
+    }
     // Multiple branch projections can be valid for canonical users. Do not choose one arbitrarily.
-    const legacyMatches = await ctx.db.query("users")
-      .withIndex("by_auth_token_identifier", (q) => q.eq("authTokenIdentifier", identity.tokenIdentifier)).take(2);
+    const legacyMatches = people[0] ? await ctx.db.query("users")
+      .withIndex("by_auth_token_identifier", (q) => q.eq("authTokenIdentifier", identity.tokenIdentifier)).take(2) : [];
+    const trustedLegacyIssuer = isTrustedLegacySubjectIssuer(identity.issuer);
     const legacy = people[0] && (legacyMatches.length > 1 ||
-      (legacyMatches.length === 0 && !isTrustedLegacySubjectIssuer(identity.issuer)))
+      (legacyMatches.length === 0 && !trustedLegacyIssuer))
       ? null
-      : await resolveLegacyViewer(ctx);
-    let schoolId = requestedSchoolId ?? legacy?.schoolId;
-    if (!schoolId && people[0]) {
+      : await resolveLegacyViewer(ctx, { exactTokenOnly: !people[0] && !trustedLegacyIssuer });
+    if (!people[0] && !legacy) {
+      // The active resolver deliberately excludes archived rows. Use them only for the denial message.
+      if (await hasArchivedLegacyWorkspace(
+        ctx, identity.tokenIdentifier, trustedLegacyIssuer ? identity.subject : null, requestedSchoolId,
+      )) {
+        return { state: "forbidden", message: archivedAccountMessage };
+      }
+      if (!trustedLegacyIssuer) {
+        return { state: "reconciliation_required", message: "Identity or branch mapping requires review" };
+      }
+    }
+    let canonicalDefaultSchoolId: Id<"schools"> | null = null;
+    if (people[0]) {
       const memberships = await ctx.db.query("branchMemberships")
         .withIndex("by_person_and_status", (q) => q.eq("personId", people[0]._id).eq("status", "active")).take(101);
       const defaults = memberships.filter((membership) => membership.isDefaultBranch);
-      if (memberships.length <= 100 && defaults.length === 1) schoolId = defaults[0].schoolId;
-      else if (memberships.length === 1) schoolId = memberships[0].schoolId;
+      if (memberships.length <= 100 && defaults.length === 1) canonicalDefaultSchoolId = defaults[0].schoolId;
+      else if (memberships.length === 1) canonicalDefaultSchoolId = memberships[0].schoolId;
     }
+    const schoolId = requestedSchoolId ?? legacy?.schoolId ?? canonicalDefaultSchoolId ?? undefined;
     if (!schoolId) return { state: "reconciliation_required", message: "Select an explicitly reviewed branch membership" };
     const context = await resolveActiveMembership(ctx, schoolId);
     const school = await ctx.db.get(context.schoolId);
@@ -41,6 +83,7 @@ async function resolveViewerAccess(ctx: QueryCtx, requestedSchoolId?: Id<"school
     const membership = context.membershipId ? await ctx.db.get(context.membershipId) : null;
     const user = context.userId ? await ctx.db.get(context.userId) : null;
     const isAdmin = user?.role === "admin" || user?.isSchoolAdmin === true;
+    const effectiveDefaultSchoolId = legacy?.schoolId ?? canonicalDefaultSchoolId;
     return {
       state: "ready",
       branch: { schoolId: school._id, name: school.name, slug: school.slug, status: school.status ?? "active" },
@@ -59,7 +102,7 @@ async function resolveViewerAccess(ctx: QueryCtx, requestedSchoolId?: Id<"school
         legacyIsSchoolAdmin: isAdmin,
         adminParity: isAdmin ? "review_required" : "not_applicable",
         permissionManaged: await isPermissionManaged(ctx, context),
-        legacyDefaultSchoolId: legacy?.schoolId ?? null,
+        legacyDefaultSchoolId: effectiveDefaultSchoolId,
       },
       teacherAssignments: { source: "domain_checks_required", legacyTeacherId: user?.role === "teacher" ? user._id : null },
     };
@@ -68,6 +111,7 @@ async function resolveViewerAccess(ctx: QueryCtx, requestedSchoolId?: Id<"school
     const data: unknown = error.data;
     const code = typeof data === "object" && data !== null && "code" in data ? data.code : null;
     if (code === "WORKSPACE_SUSPENDED") return { state: "suspended", message: "School workspace suspended" };
+    if (code === "ACCOUNT_ARCHIVED") return { state: "forbidden", message: archivedAccountMessage };
     if (code === "FORBIDDEN") return { state: "forbidden", message: "No active access to this workspace" };
     return { state: "reconciliation_required", message: "Identity or branch mapping requires review" };
   }

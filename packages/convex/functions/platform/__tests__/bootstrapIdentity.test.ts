@@ -1,13 +1,8 @@
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, internal } from "../../../_generated/api";
+import { api, components, internal } from "../../../_generated/api";
 import schema from "../../../schema";
-
-declare global {
-  interface ImportMeta {
-    glob(pattern: string): Record<string, () => Promise<unknown>>;
-  }
-}
+import { registerBetterAuth } from "../../academic/__tests__/betterAuth.fixture";
 
 const convexRoot = new URL("../../../", import.meta.url).pathname;
 const modules = Object.fromEntries(
@@ -74,6 +69,41 @@ describe("platform bootstrap identity binding", () => {
       name: "First Operator",
       isActive: true,
     });
+  });
+
+  it.each([false, true])("refuses an unverified recorded subject (replacement provider user: %s)", async (hasReplacement) => {
+    useTrustedBootstrapConfig();
+    vi.stubEnv("BETTER_AUTH_SECRET", "test-only-bootstrap-auth-secret-32-characters");
+    vi.stubEnv("PLATFORM_BOOTSTRAP_TOKEN", "test-only-bootstrap-token");
+    const t = convexTest(schema, modules);
+    registerBetterAuth(t);
+    const platformAdminId = await t.run(async (ctx) => {
+      if (hasReplacement) {
+        await ctx.runMutation(components.betterAuth.adapter.create, {
+          input: { model: "user", data: { email: args.adminEmail, name: "Replacement", emailVerified: true, createdAt: 1, updatedAt: 1 } },
+        });
+      }
+      return ctx.db.insert("platformAdmins", {
+        authId: subject,
+        email: args.adminEmail,
+        name: "Legacy Operator",
+        isActive: false,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+    });
+
+    await expect(t.action(api.functions.platform.bootstrap.bootstrapPlatformAdmin, {
+      bootstrapToken: "test-only-bootstrap-token",
+      adminName: args.adminName,
+      adminEmail: args.adminEmail,
+      adminPassword: "test-only-password",
+      origin: issuer,
+    })).rejects.toThrow("authentication account requires manual review");
+
+    const row = await t.run((ctx) => ctx.db.get(platformAdminId));
+    expect(row).toMatchObject({ authId: subject, name: "Legacy Operator", isActive: false, updatedAt: 1 });
+    expect(row?.authTokenIdentifier).toBeUndefined();
   });
 
   it("rejects a mismatched subject for an existing email without rewriting it", async () => {

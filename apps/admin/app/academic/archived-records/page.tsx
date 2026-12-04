@@ -20,9 +20,9 @@ Users
 import { useDeferredValue,useEffect,useMemo,useState } from "react";
 
 import { AdminHeader } from "@/components/ui/AdminHeader";
-import { ConfirmationModal } from "@/components/ui/ConfirmationModal";
 import { AdminSheet } from "@/components/ui/AdminSheet";
 import { AdminSurface } from "@/components/ui/AdminSurface";
+import { ConfirmationModal } from "@/components/ui/ConfirmationModal";
 import { StatGroup } from "@/components/ui/StatGroup";
 import { ArchivedRecordDetail } from "./components/ArchivedRecordDetail";
 import { ArchivedRecordsFilters } from "./components/ArchivedRecordsFilters";
@@ -112,7 +112,11 @@ export default function ArchivedRecordsPage() {
   const normalizedSearch = deferredSearch.trim().toLowerCase();
   const hasInvalidDateRange = Boolean(dateFrom && dateTo && dateFrom > dateTo);
 
-  const handleRestoreRecord = () => { setRestoreError(""); setRestoreOpen(true); };
+  const handleRestoreRecord = () => {
+    setRestoreError("");
+    setRestoreOpen(true);
+  };
+
   const executeRestoreRecord = async () => {
     if (!selectedRecord) return;
     setIsRestoring(true);
@@ -120,7 +124,14 @@ export default function ArchivedRecordsPage() {
     try {
       switch (selectedRecord.type) {
         case "admin": await restoreSchoolAdmin({ adminId: selectedRecord.recordId as never }); break;
-        case "staff": if (!schoolId) throw new Error("Select the school first."); await setStaffAccountArchive({ schoolId, userId: selectedRecord.recordId as Id<"users">, archived: false }); break;
+        case "staff":
+          if (!schoolId) throw new Error("Select the school first.");
+          await setStaffAccountArchive({
+            schoolId,
+            userId: selectedRecord.recordId as Id<"users">,
+            archived: false,
+          });
+          break;
         case "teacher": await restoreTeacher({ teacherId: selectedRecord.recordId as never }); break;
         case "session": await restoreSession({ sessionId: selectedRecord.recordId as never }); break;
         case "class": await restoreClass({ classId: selectedRecord.recordId as never }); break;
@@ -135,8 +146,9 @@ export default function ArchivedRecordsPage() {
       setSelectedRecord(null);
       appToast.success("Operation Successful", { description: `${label} restored successfully.` });
     } catch (err) {
-      setRestoreError(getUserFacingErrorMessage(err, "Failed to restore record"));
-      appToast.error("Operation Failed", { description: getUserFacingErrorMessage(err, "Failed to restore record") });
+      const message = getUserFacingErrorMessage(err, "Failed to restore record");
+      setRestoreError(message);
+      appToast.error("Operation Failed", { description: message });
     } finally {
       setIsRestoring(false);
     }
@@ -174,7 +186,24 @@ export default function ArchivedRecordsPage() {
         }
       `}</style>
 
-      <ConfirmationModal isOpen={restoreOpen} onClose={() => setRestoreOpen(false)} onConfirm={() => void executeRestoreRecord()} title={`Restore ${selectedRecord?.name ?? "record"}`} description="Restore removes the archive restriction. It does not re-enroll a student or rehire a staff member. Independent access restrictions still apply." confirmLabel="Restore record" isLoading={isRestoring}>{restoreError && <p role="alert">{restoreError}</p>}</ConfirmationModal>
+      <ConfirmationModal
+        isOpen={restoreOpen}
+        onClose={() => setRestoreOpen(false)}
+        onConfirm={() => void executeRestoreRecord()}
+        title={`Restore ${selectedRecord?.name ?? "record"}`}
+        description="Restore removes the archive restriction. It does not re-enroll a student or rehire a staff member. Independent access restrictions still apply."
+        confirmLabel="Restore record"
+        isLoading={isRestoring}
+      >
+        {restoreError && (
+          <p
+            role="alert"
+            className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700"
+          >
+            {restoreError}
+          </p>
+        )}
+      </ConfirmationModal>
 
       {/* Mobile Audit Sheet */}
       <AdminSheet

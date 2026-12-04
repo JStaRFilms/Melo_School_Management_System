@@ -17,13 +17,20 @@ Read this index before driving the app. These recipes cover the current syntheti
 - [Teacher roster](teacher-roster.md): dependent academic selectors, assigned pupils, reload context, and mobile rendering without score writes.
 - [Parent learning](parent-learning.md): linked pupil, topic filtering, empty/clear state, detail navigation, and mobile list.
 - [Workspace access](workspace-access.md): unsigned protected-route redirect and Teacher rejection from Admin editing. UI checks are not full endpoint authorization coverage.
-- [Scoring and issued results](report-lifecycle.md): complete fresh-fixture scoring/certification/class-release/freeze/history/mobile/print path.
+- [Scoring and issued results](report-lifecycle.md): fresh-fixture scoring/certification/class-release/freeze/history/mobile/print path (`scripts/qa/school-workflow.mjs`), plus the archive-only/combined, later-term policy, and restore browser workflow (`scripts/qa/archive-result-workflow.mjs`). Stale-tuple/multi-school/rollback edge cases remain covered by local backend and component tests.
+- **Report add-on ratings**: On isolated QA with a test add-on linked to an unavailable scale, verify Admin setup shows no preview ratings and lets an admin select the only local scale. Save and reopen the add-on. In Admin Report Extras and the assigned form teacher's workbench, select different ratings and reload to confirm each save. Check that attendance still works and a non-form teacher cannot edit the ratings. Local tests cover reselecting a scale and admin/form-teacher saves; browser verification needs the isolated QA profile and fixture.
 
 Each recipe separates the built-in verified path from other entry points needing feature-specific checks. A command passing for one path does not verify the others. For a changed feature outside this map, author its acceptance steps using [exploration](../references/exploration.md), then extend the map.
 
 - [Identity and admission](identity-admission.md): unified admission, captured-field reopening, contacts, effective class/subjects, names, persisted credential states and new-student suffix policy. Component evidence exists; all browser acceptance remains blocked by the missing private profile.
 - [Parent profile corrections](parent-profile-corrections.md): initial admin permission, parent server drafts/review, one-shot immediate apply, acknowledgement reset, restricted history and student/staff denial. Local test evidence exists; browser acceptance is blocked by the missing isolated profile.
 
+- [Managed Sites upkeep](managed-sites-upkeep.md): separate editor/reviewer/publisher controls, truthful approval duration, persistent TXT adoption, published tenant icons and explicit private Admin-logo copy. Local component/backend evidence exists; the Windows browser bridge remains blocked before provisioning. No live or Preview acceptance is claimed.
+
+## Local renderer evidence
+
+Olive's public `obhis-v1` renderer has a cold-mobile image-loading check in `apps/sites/e2e/image-loading.spec.ts`, run through the private local review route with repository assets. It checks initial requests and transfer bytes, deferred welcome selection and stable section positions. See [the results and setup limits](../../../../docs/tasks/olive-image-loading-results.md). This does not attest live public Sites configuration, image approval or backend delivery.
+
 ## Not covered by this cohort
 
-Student-only navigation, Platform superadmin, guardian admissions signup, public WWW/Sites published configuration, payment settlement, AI generation, new narrative issuance, large/multi-class result release, exclusions, and amendments require their own fixtures/configuration and criteria. The runner currently attests only three app origins. The new upstream narrative/result/scoring code being deployed does not mean those complete workflows have browser proof.
+Student-only navigation, Platform superadmin, guardian admissions signup, public WWW/Sites published configuration, payment settlement, AI generation, new narrative issuance, large/multi-class result release, and amendments require their own fixtures/configuration and criteria. Archive/exclusion paths use the fresh-fixture archive workflow and acceptance checklist in the report-lifecycle recipe, not baseline cohort proof. The runner currently attests only three app origins. The new upstream narrative/result/scoring code being deployed does not mean those complete workflows have browser proof.

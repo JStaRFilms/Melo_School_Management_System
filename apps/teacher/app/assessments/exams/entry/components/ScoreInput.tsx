@@ -47,7 +47,7 @@ export function ScoreInput({
         aria-describedby={errorDescriptionId}
         title={validationError ?? undefined}
         className={`hidden md:block score-input ${hasError ? "error" : ""} ${
-          isExamField ? "bg-amber-50/20 border-amber-200" : ""
+          isExamField && !hasError ? "bg-amber-50/20 border-amber-200" : ""
         } ${disabled ? "cursor-not-allowed opacity-60" : ""}`}
       />
       {/* Mobile: exact mockup score-input-mobile */}
@@ -64,7 +64,7 @@ export function ScoreInput({
         aria-describedby={errorDescriptionId}
         title={validationError ?? undefined}
         className={`md:hidden score-input-mobile ${hasError ? "error" : ""} ${
-          isExamField ? "bg-amber-50/20 border-amber-200" : ""
+          isExamField && !hasError ? "bg-amber-50/20 border-amber-200" : ""
         } ${disabled ? "cursor-not-allowed opacity-60" : ""}`}
       />
       {showMaxLabel && <span className="hidden md:block text-[10px] text-obsidian-500">/{max}</span>}

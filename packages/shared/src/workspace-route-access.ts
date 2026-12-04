@@ -25,7 +25,7 @@ export function getLegacyWorkspaceAccess(
   const compatibility = access.compatibility;
   if (compatibility.mode === "platform") return { state: "forbidden", message: "Platform governance does not authorize school operations." };
   if (!compatibility.legacyUserId || compatibility.legacyDefaultSchoolId !== access.branch.schoolId) {
-    return { state: "reconciliation_required", message: "This route still requires a reviewed legacy default-school account. Branch-scoped access is not available here yet. Contact your school administrator." };
+    return { state: "reconciliation_required", message: "We could not verify your access to this page for the selected branch. Contact your school administrator." };
   }
   // Preserve existing shell admission; individual admin-flag actions remain domain checks.
   const isAdmin = compatibility.legacyRole === "admin";
@@ -81,6 +81,7 @@ const BRANCH_SCOPED_ROUTES = {
   admin: [
     "/admin/audit",
     "/admin/admissions",
+    "/admin/communications",
     "/admin/permissions",
     "/admin/assets",
     "/admin/settings/admission-numbering",
@@ -89,15 +90,21 @@ const BRANCH_SCOPED_ROUTES = {
     "/assessments/setup/exam-recording",
   ],
   teacher: [
+    "/",
     "/assessments/exams/entry",
+    "/assessments/report-cards",
     "/enrollment/subjects",
+    "/planning/lesson-plans",
+    "/planning/library",
   ],
   portal: [],
 } as const satisfies Record<WorkspaceKey, readonly string[]>;
 
 /** Routes in this allowlist pass the selected school to every mounted data operation. */
 export function isWorkspaceBranchScopedRoute(workspace: WorkspaceKey, path: string) {
-  return BRANCH_SCOPED_ROUTES[workspace].some((prefix) => within(path, prefix));
+  return BRANCH_SCOPED_ROUTES[workspace].some((prefix) =>
+    prefix === "/" ? path === "/" : within(path, prefix),
+  );
 }
 
 function getCapabilityRule(workspace: WorkspaceKey, path: string) {
@@ -131,6 +138,14 @@ export function getBranchScopedWorkspaceAccess(
   if (!isWorkspaceBranchScopedRoute(workspace, path)) {
     return { state: "reconciliation_required", message: LEGACY_BRANCH_SWITCH_REASON };
   }
+  if (
+    workspace === "teacher" &&
+    access.compatibility.permissionManaged === false &&
+    (access.compatibility.legacyRole === "teacher" ||
+      access.compatibility.legacyRole === "admin")
+  ) {
+    return { state: "allowed" };
+  }
   return lacksRuleCapability(workspace, path, access)
     ? { state: "forbidden", message: "Your current permissions do not allow this operation. Contact your school administrator." }
     : { state: "allowed" };
@@ -145,7 +160,7 @@ export function getWorkspaceCapabilityDenial(workspace: WorkspaceKey, path: stri
   // Historical shell compatibility applies only with positive server evidence of no RBAC cutover.
   if (untouched) return null;
   const rule = getCapabilityRule(workspace, path);
-  if (!rule) return untouched ? null : { state: "forbidden", message: "This legacy route has no reviewed capability contract for managed accounts." };
+  if (!rule) return untouched ? null : { state: "forbidden", message: "This page is not available for your account type. Contact your school administrator for access." };
   return lacksRuleCapability(workspace, path, access)
     ? { state: "forbidden", message: "Your current permissions do not allow this operation. Contact your school administrator." }
     : null;
@@ -166,7 +181,7 @@ export function getWorkspaceModuleDenial(
     : null;
 }
 
-export const LEGACY_BRANCH_SWITCH_REASON = "Branch switching is unavailable on this route: its data calls still use your default school. Scoped domain adapters and unsaved-work protection must be ready before switching.";
+export const LEGACY_BRANCH_SWITCH_REASON = "Branch switching is unavailable on this page. Return to your default branch to open it.";
 
 /** U3a supplies the awaited save/discard/stay implementation. Router/account callers use the same seam. */
 export type WorkspaceDeparture =

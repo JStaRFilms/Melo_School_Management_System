@@ -1,6 +1,6 @@
 "use client";
 
-import { ShieldAlert, ArrowLeft, Building2 } from "lucide-react";
+import { ShieldAlert, ArrowLeft, Building2, LogOut } from "lucide-react";
 
 export interface AuthoritativeForbiddenViewProps {
   moduleTitle: string;
@@ -11,6 +11,8 @@ export interface AuthoritativeForbiddenViewProps {
   branchId?: string;
   onReturnToDashboard: () => void;
   returnLabel?: string;
+  onSignOut?: () => void;
+  signOutLabel?: string;
   onSwitchBranch?: () => void;
   canSwitchBranch?: boolean;
   state?: "forbidden" | "unauthenticated" | "suspended" | "reconciliation_required" | "module_disabled";
@@ -18,7 +20,7 @@ export interface AuthoritativeForbiddenViewProps {
 }
 
 const titles = {
-  forbidden: "403 Forbidden · Access Denied",
+  forbidden: "Access Denied",
   unauthenticated: "Sign in required",
   suspended: "Workspace suspended",
   reconciliation_required: "Workspace access needs review",
@@ -28,7 +30,8 @@ const titles = {
 /** No identity/branch diagnostics are invented when the server withholds them. */
 export function AuthoritativeForbiddenView({
   moduleTitle, missingCapability, userName, userTitle, branchName, branchId,
-  onReturnToDashboard, returnLabel = "Return to Dashboard", onSwitchBranch,
+  onReturnToDashboard, returnLabel = "Return to Dashboard", onSignOut,
+  signOutLabel = "Sign out / use another account", onSwitchBranch,
   canSwitchBranch = false, state = "forbidden", message,
 }: AuthoritativeForbiddenViewProps) {
   return (
@@ -46,11 +49,16 @@ export function AuthoritativeForbiddenView({
             {branchName && <div><dt className="font-semibold">Branch</dt><dd>{branchName}{branchId ? ` [${branchId}]` : ""}</dd></div>}
           </dl>
         )}
-        <p className="mt-5 text-xs leading-relaxed text-slate-500">Contact your school administrator to review access. Display titles do not grant permissions.</p>
+        <p className="mt-5 text-xs leading-relaxed text-slate-500">Contact your school administrator to review your access.</p>
         <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-center">
           <button type="button" onClick={onReturnToDashboard} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700 focus-visible:outline focus-visible:outline-2">
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />{returnLabel}
           </button>
+          {onSignOut && (
+            <button type="button" onClick={onSignOut} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700 focus-visible:outline focus-visible:outline-2">
+              <LogOut className="h-4 w-4" aria-hidden="true" />{signOutLabel}
+            </button>
+          )}
           {canSwitchBranch && onSwitchBranch && (
             <button type="button" onClick={onSwitchBranch} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white focus-visible:outline focus-visible:outline-2">
               <Building2 className="h-4 w-4" aria-hidden="true" />Switch Active Branch

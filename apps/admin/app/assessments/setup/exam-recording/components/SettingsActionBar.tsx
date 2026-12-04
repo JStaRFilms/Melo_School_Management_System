@@ -1,12 +1,14 @@
 "use client";
 
-import { Save, RotateCcw, Loader2 } from "lucide-react";
 import { useState } from "react";
+import { AlertCircle, Check, Loader2, RotateCcw } from "lucide-react";
+import { appToast, getErrorMessage } from "@school/shared/toast";
 
 interface SettingsActionBarProps {
   hasUnsavedChanges: boolean;
   hasValidationErrors?: boolean;
   validationMessage?: string | null;
+  termLabel?: string;
   onSave: () => Promise<void>;
   onDiscard: () => void;
 }
@@ -15,6 +17,7 @@ export function SettingsActionBar({
   hasUnsavedChanges,
   hasValidationErrors = false,
   validationMessage,
+  termLabel,
   onSave,
   onDiscard,
 }: SettingsActionBarProps) {
@@ -31,46 +34,75 @@ export function SettingsActionBar({
     setSaveError(null);
     try {
       await onSave();
+      appToast.success("Editing window saved", {
+        id: "exam-editing-window-save",
+      });
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : "Unable to save changes.");
+      const message = getErrorMessage(error, "Unable to save changes.");
+      setSaveError(message);
+      appToast.error("Unable to save editing window", {
+        id: "exam-editing-window-save",
+        description: message,
+      });
     } finally {
       setIsSaving(false);
     }
   };
 
-  if (!hasUnsavedChanges && !isSaving && !saveError) return null;
+  const isDisabled = !hasUnsavedChanges || isSaving || hasValidationErrors;
 
   return (
-    <div className="sticky bottom-0 left-0 right-0 p-4 border-t border-slate-200/60 bg-white/80 backdrop-blur-md animate-in slide-in-from-bottom-4 duration-300 z-20">
-      <div className="flex items-center gap-2">
-        <button
-          onClick={handleSave}
-          disabled={isSaving || hasValidationErrors}
-          className="flex-1 h-10 flex items-center justify-center gap-2 bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold rounded-xl transition-all shadow-lg shadow-slate-200 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100"
+    <div className="border-t border-slate-100 bg-slate-50/60 px-5 py-3.5 sm:px-6 space-y-2.5">
+      {saveError && (
+        <p
+          role="alert"
+          className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-medium text-rose-800"
         >
-          {isSaving ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          ) : (
-            <Save className="w-3.5 h-3.5" />
-          )}
-          {isSaving ? "Saving..." : hasValidationErrors ? "Fix Errors" : "Commit Changes"}
-        </button>
-        
-        <button
-          onClick={onDiscard}
-          disabled={isSaving}
-          className="h-10 px-4 flex items-center justify-center gap-2 bg-slate-50 hover:bg-slate-100 text-slate-600 hover:text-slate-900 border border-slate-200 text-xs font-bold rounded-xl transition-all active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100"
-          title="Discard Changes"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-        </button>
-      </div>
-
-      {(saveError || validationMessage) && (
-        <p className="px-1 text-[10px] font-bold uppercase tracking-[0.15em] text-rose-500">
-          {saveError ?? validationMessage}
+          <AlertCircle className="w-3.5 h-3.5 shrink-0 text-rose-600" />
+          <span>{saveError}</span>
         </p>
       )}
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={isDisabled}
+            className="h-10 inline-flex items-center gap-2 rounded-xl bg-brand-primary hover:bg-brand-primary-hover px-4 text-xs font-semibold text-brand-primary-contrast shadow-sm transition active:scale-[0.99] disabled:opacity-45 disabled:cursor-not-allowed"
+          >
+            {isSaving ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Check className="w-4 h-4" />
+            )}
+            <span>{isSaving ? "Saving..." : "Save editing window"}</span>
+          </button>
+
+          {hasUnsavedChanges && (
+            <button
+              type="button"
+              onClick={() => {
+                setSaveError(null);
+                onDiscard();
+              }}
+              disabled={isSaving}
+              className="h-10 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3.5 text-xs font-semibold text-slate-700 transition disabled:opacity-50"
+            >
+              <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
+              <span>Discard</span>
+            </button>
+          )}
+        </div>
+
+        <p className="text-xs text-slate-500">
+          {hasUnsavedChanges
+            ? hasValidationErrors
+              ? "Fix date errors above before saving."
+              : `Unsaved changes for ${termLabel ?? "this term"}.`
+            : `Applies only to ${termLabel ?? "the selected term"}.`}
+        </p>
+      </div>
     </div>
   );
 }

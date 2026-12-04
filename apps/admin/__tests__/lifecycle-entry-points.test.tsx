@@ -39,11 +39,11 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); mocks.mobile = false; window.hi
 it("opens an inactive student profile with no setup context and retains it after filter change", async () => {
   render(<StudentsPage />);
   fireEvent.change(await screen.findByLabelText("Enrollment filter"), { target: { value: "withdrawn" } });
-  fireEvent.click(screen.getByRole("button", { name: /Ada Student • 001/ }));
-  await screen.findByRole("heading", { name: "Enrollment: withdrawn" });
+  fireEvent.click(screen.getByRole("button", { name: /Ada Student.*001/i }));
+  await screen.findByRole("heading", { name: "Enrollment: Withdrawn" });
   expect(screen.getByRole("button", { name: "Re-enroll" })).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Enrollment filter"), { target: { value: "suspended" } });
-  expect(screen.getByRole("heading", { name: "Enrollment: withdrawn" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Enrollment: Withdrawn" })).toBeInTheDocument();
   expect(mocks.query.mock.calls.filter(([name]) => name.endsWith(":getClassStudentSubjectMatrix")).every(([, args]) => args === "skip")).toBe(true);
   expect(screen.getByLabelText("Active Class")).toBeDisabled();
 });
@@ -52,7 +52,7 @@ it("opens inactive mobile profile through AdminSheet and offers lifecycle rather
   Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
   render(<StudentsPage />);
   fireEvent.change(await screen.findByLabelText("Enrollment filter"), { target: { value: "withdrawn" } });
-  fireEvent.click(screen.getByRole("button", { name: /Ada Student • 001/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Ada Student.*001/i }));
   const sheet = await screen.findByRole("dialog", { name: "Ada Student" });
   expect(within(sheet).getByRole("button", { name: "Re-enroll" })).toBeInTheDocument();
   fireEvent.click(within(sheet).getByRole("button", { name: "subjects" }));
@@ -83,6 +83,6 @@ it("opens departed generic staff on mobile and keeps their profile selected afte
   const sheet = await screen.findByRole("dialog", { name: "Other staff service" });
   expect(within(sheet).getByRole("button", { name: "Review access and rehire" })).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Service filter"), { target: { value: "active" } });
-  expect(within(sheet).getByRole("heading", { name: "Generic Staff • Service departed" })).toBeInTheDocument();
+  expect(within(sheet).getByRole("heading", { name: "Generic Staff · Service Departed" })).toBeInTheDocument();
   expect(mocks.action).not.toHaveBeenCalled();
 });

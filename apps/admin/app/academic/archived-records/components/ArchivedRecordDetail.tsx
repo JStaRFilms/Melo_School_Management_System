@@ -31,7 +31,10 @@ export function ArchivedRecordDetail({
   variant = "default",
 }: ArchivedRecordDetailProps) {
   const { workspaceAccess } = useAuth();
-  const schoolId = workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId as Id<"schools"> : undefined;
+  const schoolId =
+    workspaceAccess?.state === "ready"
+      ? (workspaceAccess.branch.schoolId as Id<"schools">)
+      : undefined;
   const isSheet = variant === "sheet";
   const restoreLabel = record.type === "knowledgeMaterial" ? "Restore in Knowledge Library" : "Restore Record";
   const restoreHelp = record.type === "knowledgeMaterial"
@@ -104,8 +107,25 @@ export function ArchivedRecordDetail({
         </div>
       </div>
 
-      {record.type === "student" && <StudentEnrollmentHistory studentId={record.recordId as Id<"students">} inactive={record.detailFields.find(field => field.label === "Enrollment status")?.value !== "active"} />}
-      {schoolId && (record.type === "teacher" || record.type === "admin" || record.type === "staff") && <StaffLifecyclePanel key={record.recordId} schoolId={schoolId} userId={record.recordId as Id<"users">} />}
+      {record.type === "student" && (
+        <StudentEnrollmentHistory
+          studentId={record.recordId as Id<"students">}
+          inactive={
+            record.detailFields.find((field) => field.label === "Enrollment status")
+              ?.value !== "active"
+          }
+        />
+      )}
+      {schoolId &&
+        (record.type === "teacher" ||
+          record.type === "admin" ||
+          record.type === "staff") && (
+          <StaffLifecyclePanel
+            key={record.recordId}
+            schoolId={schoolId}
+            userId={record.recordId as Id<"users">}
+          />
+        )}
 
       <div className="pt-4">
         <button

@@ -1,4 +1,4 @@
-import { query, mutation } from "../../_generated/server";
+import { query, mutation, type QueryCtx, type MutationCtx } from "../../_generated/server";
 import { v } from "convex/values";
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
@@ -23,12 +23,29 @@ import {
   getAssessmentEditingPolicy,
   getAssessmentEditingState,
 } from "./assessmentEditingPolicyHelpers";
+import { getActiveSession } from "./sessionScope";
 import { resolveSessionScoringPolicy } from "./sessionScoring";
-import { isStudentEnrolledInClassForSession } from "./studentClassMembership";
-import { isCurrentEnrollment } from "./studentEnrollmentCounts";
+import {
+  classifySessionPhase,
+  getStudentClassForSession,
+  isStudentEnrolledInClassForSession,
+  studentPeriodClasses,
+} from "./studentClassMembership";
 import { pickMostRecentDoc } from "./docSelection";
 import { matchesScoreRowBaseline, scoreRowBaseline } from "@school/shared/drafts/scoreRowBaseline";
 import { assertBranchDoc } from "../foundation/tenantScope";
+
+function requiresCompletedScoreCorrection(student: Doc<"students">) {
+  return student.enrollmentStatus === "withdrawn" || student.enrollmentStatus === "suspended";
+}
+
+async function hasReviewedReturn(ctx: QueryCtx | MutationCtx, student: Doc<"students">) {
+  const period = student.currentEnrollmentPeriodId ? await ctx.db.get(student.currentEnrollmentPeriodId) : null;
+  if (!period || period.studentId !== student._id || period.schoolId !== student.schoolId || !period.openedByEventId) return false;
+  const opening = await ctx.db.get(period.openedByEventId);
+  return opening?.studentId === student._id && opening.schoolId === student.schoolId &&
+    opening.periodId === period._id && (opening.type === "re_enrol" || opening.type === "reinstate");
+}
 
 function isCompletedAssessmentTerm(term: Doc<"academicTerms">, sessionId: Id<"academicSessions">, now: number) {
   // Inactive terms may still be ongoing or future, or belong to another session.
@@ -201,6 +218,9 @@ export const getExamEntrySheet = query({
     const sortedBands = [...gradingBandsResult].sort((a, b) => a.minScore - b.minScore);
 
     // Query students in the class for this session (roster)
+    const activeSession = await getActiveSession(ctx, schoolId);
+    const sessionPhase = classifySessionPhase(sessionDoc, activeSession);
+    const isHistoricalSession = sessionPhase === "historical";
     const studentIdSet = new Set<string>();
 
     if (sessionDoc?.isActive) {
@@ -217,7 +237,9 @@ export const getExamEntrySheet = query({
             schoolId,
             classId: args.classId,
             sessionId: args.sessionId,
-            currentOperation: true,
+            session: sessionDoc,
+            activeSession,
+            allowGraduatedInSession: true,
           })
         ) {
           studentIdSet.add(String(student._id));
@@ -240,7 +262,10 @@ export const getExamEntrySheet = query({
           schoolId,
           classId: args.classId,
           sessionId: args.sessionId,
-          currentOperation: sessionDoc.isActive,
+          session: sessionDoc,
+          activeSession,
+          allowGraduatedInSession: true,
+          allowHistoricalNonActive: isHistoricalSession,
         }))
       ) {
         studentIdSet.add(String(promo.studentId));
@@ -254,7 +279,7 @@ export const getExamEntrySheet = query({
       )
       .collect();
     for (const sel of classSelections) {
-      if (!sessionDoc.isActive || studentIdSet.has(String(sel.studentId))) {
+      if (isHistoricalSession || studentIdSet.has(String(sel.studentId))) {
         studentIdSet.add(String(sel.studentId));
       }
     }
@@ -272,31 +297,46 @@ export const getExamEntrySheet = query({
       )
       .collect();
 
-    const correctionStudentIds = new Set<string>();
+    const correctionStudentIds = new Set(isCompletedTerm ? existingRecords.map(record => String(record.studentId)) : []);
     for (const record of existingRecords) {
       const studentId = String(record.studentId);
-      if (isCompletedTerm && !correctionStudentIds.has(studentId)) {
-        const student = await ctx.db.get(record.studentId);
-        if (student && await isStudentEnrolledInClassForSession(ctx, {
-          student, schoolId, classId: args.classId, sessionId: args.sessionId, termId: args.termId,
-        })) {
-          correctionStudentIds.add(studentId);
-        }
-      }
-      // Historical corrections come only from this exact sheet, never an unscored roster.
-      if (!sessionDoc.isActive || studentIdSet.has(studentId) || correctionStudentIds.has(studentId)) {
+      if (isHistoricalSession || studentIdSet.has(studentId) || correctionStudentIds.has(studentId)) {
         studentIdSet.add(studentId);
       }
     }
 
-    const studentDocs = (
+    const candidateStudents = (
       await Promise.all(
         Array.from(studentIdSet).map((id) => ctx.db.get(id as Id<"students">))
       )
     ).filter(
       (student): student is NonNullable<typeof student> =>
-        Boolean(student && student.schoolId === schoolId && !student.isArchived &&
-          (isCurrentEnrollment(student) || correctionStudentIds.has(String(student._id))))
+        Boolean(student && student.schoolId === schoolId && !student.isArchived)
+    );
+
+    // Enforce the same session membership check as upsertAssessmentRecordsBulk
+    // so stale historical subject selections never show rows that fail on save.
+    const studentDocs = (
+      await Promise.all(
+        candidateStudents.map(async (student) => {
+          const hasCompletedRow = correctionStudentIds.has(String(student._id));
+          if (requiresCompletedScoreCorrection(student)) return hasCompletedRow ? student : null;
+          if (hasCompletedRow && await hasReviewedReturn(ctx, student)) return student;
+          const enrolled = await isStudentEnrolledInClassForSession(ctx, {
+            student,
+            schoolId,
+            classId: args.classId,
+            sessionId: args.sessionId,
+            session: sessionDoc,
+            activeSession,
+            allowGraduatedInSession: true,
+            allowHistoricalNonActive: isHistoricalSession,
+          });
+          return enrolled ? student : null;
+        })
+      )
+    ).filter(
+      (student): student is NonNullable<typeof student> => student !== null
     );
 
     // Create a map of studentId -> assessmentRecord for efficient lookup
@@ -477,22 +517,15 @@ export const upsertAssessmentRecordsBulk = mutation({
       message: string;
     }> = [];
 
+    const activeSession = await getActiveSession(ctx, schoolId);
+    const isHistoricalSession =
+      classifySessionPhase(sessionDoc, activeSession) === "historical";
     const isCompletedTerm = isCompletedAssessmentTerm(termDoc, args.sessionId, editingState.evaluatedAt);
 
     // Process each record
     for (const record of args.records) {
       const studentDoc = await ctx.db.get(record.studentId);
-      if (
-        !studentDoc ||
-        !(await isStudentEnrolledInClassForSession(ctx, {
-          student: studentDoc,
-          schoolId,
-          classId: args.classId,
-          sessionId: args.sessionId,
-          termId: args.termId,
-          currentOperation: sessionDoc.isActive && !isCompletedTerm,
-        }))
-      ) {
+      if (!studentDoc || studentDoc.schoolId !== schoolId || studentDoc.isArchived) {
         errors.push({
           studentId: record.studentId,
           field: "record",
@@ -512,8 +545,23 @@ export const upsertAssessmentRecordsBulk = mutation({
         )
         .collect()
         .then((docs: any[]) => pickMostRecentDoc(docs));
-      if (!isCurrentEnrollment(studentDoc) && (!existingRecord || !isCompletedTerm)) {
-        errors.push({ studentId: record.studentId, field: "record", message: "Inactive students can only correct existing assessment records in completed terms" });
+      const completedRow = existingRecord && isCompletedTerm;
+      if (requiresCompletedScoreCorrection(studentDoc)) {
+        if (!completedRow) {
+          const currentClass = await getStudentClassForSession(ctx, { student: studentDoc, schoolId, sessionId: args.sessionId });
+          const sameClass = Boolean(existingRecord) || currentClass === args.classId || (isCompletedTerm &&
+            (await studentPeriodClasses(ctx, { student: studentDoc, sessionId: args.sessionId, termId: args.termId })).includes(args.classId));
+          errors.push({ studentId: record.studentId, field: "record", message: sameClass
+            ? "Inactive students can only correct existing assessment records in completed terms"
+            : "Student does not belong to the selected class in this school" });
+          continue;
+        }
+      } else if (!(completedRow && await hasReviewedReturn(ctx, studentDoc)) &&
+          !await isStudentEnrolledInClassForSession(ctx, {
+            student: studentDoc, schoolId, classId: args.classId, sessionId: args.sessionId,
+            session: sessionDoc, activeSession, allowGraduatedInSession: true, allowHistoricalNonActive: isHistoricalSession,
+          })) {
+        errors.push({ studentId: record.studentId, field: "record", message: "Student does not belong to the selected class in this school" });
         continue;
       }
       if (record.expectedRow !== undefined &&

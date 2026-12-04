@@ -6,7 +6,6 @@ import { appToast } from "@school/shared/toast";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import { useAuth } from "@/lib/AuthProvider";
 import type { Id } from "@school/convex/_generated/dataModel";
-import { UsagePreflight } from "../lesson-plans/components/UsagePreflight";
 import { 
   Plus, 
   Sparkles, 
@@ -94,11 +93,12 @@ export default function TeacherLibraryPage() {
 
   // Queries
   const queryArgs = useMemo(() => ({
+    ...(schoolId ? { schoolId } : {}),
     searchQuery: deferredSearch.trim() || undefined,
     visibility,
     processingStatus,
     limit: 100,
-  }), [deferredSearch, visibility, processingStatus]);
+  }), [schoolId, deferredSearch, visibility, processingStatus]);
 
   const materialsData = useQuery(
     "functions/academic/lessonKnowledgeTeacher:listTeacherKnowledgeLibraryMaterials" as never,
@@ -115,14 +115,19 @@ export default function TeacherLibraryPage() {
   const activeMaterialsData = materialsData ?? cachedMaterialsData;
 
   const subjects = useQuery(
-    "functions/academic/lessonKnowledgeTeacher:listTeacherLibrarySubjects" as never
+    "functions/academic/lessonKnowledgeTeacher:listTeacherLibrarySubjects" as never,
+    (schoolId ? { schoolId } : {}) as never,
   ) as TeacherLibrarySubject[] | undefined;
 
   const assignableClasses = useQuery(
-    "functions/academic/teacherSelectors:getTeacherAssignableClasses" as never
+    "functions/academic/teacherSelectors:getTeacherAssignableClasses" as never,
+    (schoolId ? { schoolId } : {}) as never,
   ) as TeacherLibraryClassSummary[] | undefined;
 
-  const topicQueryArgs = useMemo(() => ({ limit: 50 }), []);
+  const topicQueryArgs = useMemo(
+    () => ({ ...(schoolId ? { schoolId } : {}), limit: 50 }),
+    [schoolId],
+  );
   const topicCandidates = useQuery(
     "functions/academic/lessonKnowledgeTeacher:listTeacherKnowledgeTopics" as never,
     topicQueryArgs as never
@@ -171,8 +176,11 @@ export default function TeacherLibraryPage() {
   }, [previewMaterial]);
 
   const sourceProofArgs = useMemo(
-    () => (previewMaterial ? { materialId: previewMaterial._id } : "skip"),
-    [previewMaterial]
+    () =>
+      previewMaterial
+        ? { ...(schoolId ? { schoolId } : {}), materialId: previewMaterial._id }
+        : "skip",
+    [previewMaterial, schoolId]
   );
   const sourceProof = useQuery(
     "functions/academic/lessonKnowledgeTeacher:getTeacherKnowledgeMaterialSourceProof" as never,
@@ -290,6 +298,7 @@ export default function TeacherLibraryPage() {
       );
       const uploadToken = crypto.randomUUID();
       const upload = (await requestKnowledgeMaterialUpload({
+        ...(schoolId ? { schoolId } : {}),
         uploadToken,
         fileName: data.file.name,
         contentType: data.contentType,
@@ -349,6 +358,7 @@ export default function TeacherLibraryPage() {
     setIsSaving(true);
     try {
       await updateMaterial({
+        ...(schoolId ? { schoolId } : {}),
         materialId: draft.materialId as never,
         title: draft.title,
         description: draft.description || null,
@@ -368,7 +378,7 @@ export default function TeacherLibraryPage() {
 
   const handleRetryMaterial = async (material: TeacherLibraryMaterial) => {
     try {
-      await retryMaterialIngestion({ materialId: material._id as never } as never);
+      await retryMaterialIngestion({ ...(schoolId ? { schoolId } : {}), materialId: material._id as never } as never);
       appToast.success("Text extraction retry queued.");
     } catch (err) {
       appToast.error("Retry failed", { description: getUserFacingErrorMessage(err, "The retry could not be started.") });
@@ -419,7 +429,7 @@ export default function TeacherLibraryPage() {
         }}
         material={materials.find(m => m._id === editingMaterialId) ?? null}
         onSave={handleSaveDraft}
-        onPublish={async (id) => { await publishMaterial({ materialId: id as never } as never); }}
+        onPublish={async (id) => { await publishMaterial({ ...(schoolId ? { schoolId } : {}), materialId: id as never } as never); }}
         onArchive={handleArchive}
         isSaving={isSaving}
         topicCandidates={topicCandidates}
@@ -500,8 +510,7 @@ export default function TeacherLibraryPage() {
                 <h1 className="font-display text-2xl lg:text-3xl font-black tracking-tighter text-slate-950 uppercase">
                   Planning Library
                 </h1>
-                <p role="status" className="text-sm">Automatic text reading for scanned files is unavailable, so a scanned file needs a text-based copy. Upload limits still apply, and you are not charged for text reading.</p>
-                {schoolId && activeMaterial && (activeMaterial.processingStatus === "ocr_needed" || activeMaterial.processingStatus === "failed") && <UsagePreflight schoolId={schoolId} task="provider_ocr" label="provider OCR" itemCount={activeMaterial.selectedPageNumbers?.length || 1} />}
+                <p role="status" className="text-sm">Automatic text reading for scanned files is unavailable. Upload a text-based copy instead. Upload limits still apply, and you are not charged for text reading.</p>
               </div>
 
               <StatGroup

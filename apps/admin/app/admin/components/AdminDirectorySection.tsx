@@ -3,16 +3,22 @@
 import { useDeferredValue, useMemo, useState } from "react";
 import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
+import { History, Search, X } from "lucide-react";
 import { AdminSheet } from "@/components/ui/AdminSheet";
-import { useIsMobile } from "@/hooks/useIsMobile";
-import { StaffLifecyclePanel } from "./StaffLifecyclePanel";
-import { Search } from "lucide-react";
 import { AdminSurface } from "@/components/ui/AdminSurface";
+import { useIsMobile } from "@/hooks/useIsMobile";
+import {
+  lifecycleButton,
+  lifecycleInput,
+} from "@/components/lifecycle/LifecycleContextFields";
 import { AdminCard } from "./AdminCard";
+import { StaffLifecyclePanel } from "./StaffLifecyclePanel";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
 
-type AdminRecord = FunctionReturnType<typeof api.functions.academic.adminLeadership.listSchoolAdmins>["admins"][number];
+type AdminRecord = FunctionReturnType<
+  typeof api.functions.academic.adminLeadership.listSchoolAdmins
+>["admins"][number];
 
 interface AdminDirectorySectionProps {
   admins: AdminRecord[];
@@ -66,7 +72,11 @@ export function AdminDirectorySection({
 
   const filteredAdmins = useMemo(() => {
     const query = deferredSearch.trim().toLowerCase();
-    const visible = admins.filter(admin => filter === "archived" ? admin.isArchived : !admin.isArchived && (admin.employmentStatus ?? "active") === filter);
+    const visible = admins.filter((admin) =>
+      filter === "archived"
+        ? admin.isArchived
+        : !admin.isArchived && (admin.employmentStatus ?? "active") === filter,
+    );
     if (!query) return visible;
 
     return visible.filter(
@@ -104,79 +114,117 @@ export function AdminDirectorySection({
           </p>
         </div>
 
-        <div className="relative w-full sm:w-64">
-          <label className="block text-sm">Admin service filter<select className="mb-2 min-h-11 w-full rounded-lg border px-3" value={filter} onChange={e => setFilter(e.target.value === "departed" ? "departed" : e.target.value === "archived" ? "archived" : "active")}><option value="active">Active</option><option value="departed">Departed</option><option value="archived">Archived, separate restriction</option></select></label>
-          <input
-            aria-label="Search admins"
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by name or email..."
-            className="w-full h-9 rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:border-slate-950 focus:outline-none transition-all shadow-none"
-          />
-          <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+        <div className="grid w-full gap-2.5 sm:w-auto sm:grid-cols-2">
+          <label className="block space-y-1">
+            <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">
+              Admin service filter
+            </span>
+            <select
+              className={lifecycleInput}
+              value={filter}
+              onChange={(e) =>
+                setFilter(
+                  e.target.value === "departed"
+                    ? "departed"
+                    : e.target.value === "archived"
+                      ? "archived"
+                      : "active",
+                )
+              }
+            >
+              <option value="active">Active</option>
+              <option value="departed">Departed</option>
+              <option value="archived">Archived (separate restriction)</option>
+            </select>
+          </label>
+
+          <label className="block space-y-1">
+            <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">
+              Search admins
+            </span>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 mt-0.5 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+              <input
+                aria-label="Search admins"
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Name or email..."
+                className={`${lifecycleInput} pl-9`}
+              />
+            </div>
+          </label>
         </div>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {filteredAdmins.map((admin) => (
           <div key={admin._id} className="space-y-2">
-          <AdminCard
-            key={admin._id}
-            admin={admin}
-            viewerUserId={viewerUserId}
-            viewerIsLead={viewerIsLead}
-            leadAdminId={leadAdminId}
-            busyAdminId={busyAdminId}
-            canManagePermissions={canManagePermissions}
-            canSuspendAdmins={canSuspendAdmins}
-            onPromote={() =>
-              void handleAction(
-                admin._id,
-                () => promoteSchoolAdmin({ adminId: admin._id as Id<"users"> }),
-                "Admin re-parented",
-                "Promotion failed",
-                "We could not re-parent this admin right now."
-              )
-            }
-            onDemote={() =>
-              void handleAction(
-                admin._id,
-                () => demoteAdminToTeacher({ adminId: admin._id as Id<"users"> }),
-                "Admin downgraded to Teacher",
-                "Downgrade failed",
-                "We could not downgrade this admin right now."
-              )
-            }
-            onArchive={() =>
-              void handleAction(
-                admin._id,
-                () => archiveSchoolAdmin({ adminId: admin._id as Id<"users"> }),
-                "Admin archived",
-                "Archive failed",
-                "We could not archive this admin right now."
-              )
-            }
-            onRestore={() =>
-              void handleAction(
-                admin._id,
-                () => restoreSchoolAdmin({ adminId: admin._id as Id<"users"> }),
-                "Admin restored",
-                "Restore failed",
-                "We could not restore this admin right now."
-              )
-            }
-            onTransferLeadership={() =>
-              void handleAction(
-                admin._id,
-                () => transferSchoolAdminLeadership({ adminId: admin._id as Id<"users"> }),
-                "Leadership transferred",
-                "Transfer failed",
-                "We could not transfer leadership right now."
-              )
-            }
-          />
-          {schoolId && <button type="button" className="min-h-11 rounded-lg border px-3 text-sm" onClick={() => setSelectedUserId(admin._id)}>Service history and actions for {admin.name}</button>}
+            <AdminCard
+              admin={admin}
+              viewerUserId={viewerUserId}
+              viewerIsLead={viewerIsLead}
+              leadAdminId={leadAdminId}
+              busyAdminId={busyAdminId}
+              canManagePermissions={canManagePermissions}
+              canSuspendAdmins={canSuspendAdmins}
+              onPromote={() =>
+                void handleAction(
+                  admin._id,
+                  () => promoteSchoolAdmin({ adminId: admin._id as Id<"users"> }),
+                  "Admin re-parented",
+                  "Promotion failed",
+                  "We could not re-parent this admin right now."
+                )
+              }
+              onDemote={() =>
+                void handleAction(
+                  admin._id,
+                  () => demoteAdminToTeacher({ adminId: admin._id as Id<"users"> }),
+                  "Admin downgraded to Teacher",
+                  "Downgrade failed",
+                  "We could not downgrade this admin right now."
+                )
+              }
+              onArchive={() =>
+                void handleAction(
+                  admin._id,
+                  () => archiveSchoolAdmin({ adminId: admin._id as Id<"users"> }),
+                  "Admin archived",
+                  "Archive failed",
+                  "We could not archive this admin right now."
+                )
+              }
+              onRestore={() =>
+                void handleAction(
+                  admin._id,
+                  () => restoreSchoolAdmin({ adminId: admin._id as Id<"users"> }),
+                  "Admin restored",
+                  "Restore failed",
+                  "We could not restore this admin right now."
+                )
+              }
+              onTransferLeadership={() =>
+                void handleAction(
+                  admin._id,
+                  () => transferSchoolAdminLeadership({ adminId: admin._id as Id<"users"> }),
+                  "Leadership transferred",
+                  "Transfer failed",
+                  "We could not transfer leadership right now."
+                )
+              }
+            />
+            {schoolId && (
+              <button
+                type="button"
+                className={`${lifecycleButton} w-full`}
+                aria-pressed={selectedUserId === admin._id}
+                onClick={() => setSelectedUserId(admin._id)}
+              >
+                <History className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                Service history and actions for {admin.name}
+              </button>
+            )}
           </div>
         ))}
 
@@ -196,8 +244,38 @@ export function AdminDirectorySection({
           </div>
         )}
       </div>
-      {schoolId && selectedUserId && !isMobile && <div className="space-y-3"><StaffLifecyclePanel key={selectedUserId} schoolId={schoolId} userId={selectedUserId} /><button type="button" className="min-h-11 rounded-lg border px-3 text-sm" onClick={() => setSelectedUserId(undefined)}>Close service profile</button></div>}
-      <AdminSheet isOpen={isMobile && Boolean(selectedUserId)} onClose={() => setSelectedUserId(undefined)} title="Admin service history">{schoolId && selectedUserId && <StaffLifecyclePanel key={selectedUserId} schoolId={schoolId} userId={selectedUserId} />}</AdminSheet>
+
+      {schoolId && selectedUserId && !isMobile && (
+        <div className="space-y-3">
+          <StaffLifecyclePanel
+            key={selectedUserId}
+            schoolId={schoolId}
+            userId={selectedUserId}
+          />
+          <button
+            type="button"
+            className={lifecycleButton}
+            onClick={() => setSelectedUserId(undefined)}
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+            Close service profile
+          </button>
+        </div>
+      )}
+
+      <AdminSheet
+        isOpen={isMobile && Boolean(selectedUserId)}
+        onClose={() => setSelectedUserId(undefined)}
+        title="Admin service history"
+      >
+        {schoolId && selectedUserId && (
+          <StaffLifecyclePanel
+            key={selectedUserId}
+            schoolId={schoolId}
+            userId={selectedUserId}
+          />
+        )}
+      </AdminSheet>
     </section>
   );
 }

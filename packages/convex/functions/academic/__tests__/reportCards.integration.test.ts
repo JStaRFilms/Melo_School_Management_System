@@ -313,7 +313,7 @@ describe("report card registered functions", () => {
       studentId: ids.studentId, classId: ids.classId,
       sessionId: ids.historicalSessionId, termId: ids.termId,
     });
-    expect(stale.scoringPolicyWarning).toMatch(/Replacement certification.*not available/);
+    expect(stale.scoringPolicyWarning).toMatch(/Review live changes and re-certify/);
     // The fixture deliberately gives the school and student the same unsafe
     // storage object. Portal identity listing rejects that conflict before
     // reaching the report, so detach it after the image-safety assertions.
@@ -342,13 +342,13 @@ describe("report card registered functions", () => {
       });
     });
     const portal = await portalStudent.query(api.functions.portal.getWorkspaceData, portalArgs);
-    expect(portal.selectedReportCard?.scoringPolicyWarning).toMatch(/issued report is unchanged/);
+    expect(portal.selectedReportCard?.scoringPolicyWarning).toMatch(/issued copy has not changed/);
     expect(portal.selectedReportCard?.results).toEqual(issuedReport.results);
     const printWarning = await admin.query(api.functions.academic.reportCards.getIssuedReportScoringWarning, {
       studentId: ids.studentId, classId: ids.classId,
       sessionId: ids.historicalSessionId, termId: ids.termId,
     });
-    expect(printWarning).toMatchObject({ stale: true, message: expect.stringMatching(/Replacement certification.*not available/) });
+    expect(printWarning).toMatchObject({ stale: true, message: expect.stringMatching(/Review live changes and re-certify/) });
     const lockedJobId = await t.run(ctx => ctx.db.insert("sessionScoringRegradeJobs", {
       schoolId: ids.schoolId, sessionId: ids.historicalSessionId, phase: "scanning",
       policy: { ca1Max: 20, ca2Max: 20, ca3Max: 10, examRawMax: 50, examContributionMax: 50 },
@@ -389,14 +389,14 @@ describe("report card registered functions", () => {
     const afterRegrade = await admin.query(api.functions.academic.reportCards.getStudentReportCard, issuedArgs);
     expect(afterRegrade.results).toEqual(issuedReport.results);
     expect(afterRegrade.certifiedAt).toBe(issuedReport.certifiedAt);
-    expect(afterRegrade.scoringPolicyWarning).toMatch(/issued report is unchanged/);
+    expect(afterRegrade.scoringPolicyWarning).toMatch(/issued copy has not changed/);
     expect(await admin.query(api.functions.academic.reportCards.getIssuedReportScoringWarning, issuedArgs))
-      .toMatchObject({ stale: true, message: expect.stringMatching(/issued copy is unchanged/) });
+      .toMatchObject({ stale: true, message: expect.stringMatching(/issued copy has not changed/) });
     expect((await t.run(ctx => ctx.db.get(issuedReportId)))?.report.scoringPolicyWarning).toBeUndefined();
     await expect(admin.mutation(api.functions.academic.reportCards.certifyStudentReportCard, {
       studentId: ids.studentId, classId: ids.classId, sessionId: ids.historicalSessionId,
       termId: ids.termId, confirmation: "REPORT-001", reviewedKey: reportCardReviewKey(reportCard),
-    })).rejects.toThrow(/Replacement certification.*not available/);
+    })).rejects.toThrow(/Review live changes and re-certify/);
 
     await t.run(async (ctx) => {
       const assetBoundStorageId = await ctx.storage.store(

@@ -198,9 +198,9 @@ export function MaterialPreviewInspector({
                   {material.processingStatus === "ocr_needed" ? "Text Reading Required" : "Extraction Failed"}
                 </p>
                 <p id="ocr-unavailable" className="text-[12px] font-medium leading-relaxed text-amber-900/80">
-                  {material.ingestionErrorMessage || (material.processingStatus === "ocr_needed"
+                  {material.processingStatus === "ocr_needed"
                     ? "This document has no readable text. Automatic text reading is currently unavailable, so upload a text-based copy."
-                    : "Text reading failed, and automatic retry is currently unavailable.")}
+                    : material.ingestionErrorMessage || "Text reading failed, and automatic retry is currently unavailable."}
                 </p>
               </div>
             </div>

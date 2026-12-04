@@ -1,10 +1,22 @@
 "use client";
 
+import React from "react";
+
+type ReportCardViewMode = "digital" | "print";
+const viewOptions = [
+  { mode: "digital", label: "Results" },
+  { mode: "print", label: "Print View" },
+] as const;
+
 interface ReportCardToolbarProps {
   studentName: string;
   backHref: string;
   onPrint?: () => void;
   isPrintBlocked?: boolean;
+  viewMode?: ReportCardViewMode;
+  onViewModeChange?: (mode: ReportCardViewMode) => void;
+  printLabel?: string;
+  hidePrintAction?: boolean;
 }
 
 export function ReportCardToolbar({
@@ -12,17 +24,22 @@ export function ReportCardToolbar({
   backHref,
   onPrint,
   isPrintBlocked = false,
+  viewMode,
+  onViewModeChange,
+  printLabel = "Export / Print",
+  hidePrintAction = false,
 }: ReportCardToolbarProps) {
   return (
     <div
       className="rc-no-print"
       style={{
-        maxWidth: "210mm",
+        maxWidth: viewMode ? "72rem" : "210mm",
         margin: "0 auto",
         padding: "16px 8px 12px",
         display: "flex",
         alignItems: "center",
         justifyContent: "space-between",
+        flexWrap: "wrap",
         gap: 12,
       }}
     >
@@ -51,7 +68,23 @@ export function ReportCardToolbar({
           {studentName}
         </h1>
       </div>
-      <div style={{ display: "flex", gap: 10 }}>
+      <div className="flex flex-wrap items-center gap-2">
+        {viewMode && onViewModeChange && (
+          <div role="group" aria-label="Report card view" className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
+            {viewOptions.map(({ mode, label }) => (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={viewMode === mode}
+                disabled={mode === "print" && isPrintBlocked}
+                onClick={() => onViewModeChange(mode)}
+                className={`rounded-md px-2.5 py-1.5 text-sm font-semibold disabled:opacity-50 ${viewMode === mode ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         <a
           href={backHref}
           style={{
@@ -70,7 +103,7 @@ export function ReportCardToolbar({
         >
           Back
         </a>
-        <button
+        {!hidePrintAction && <button
           type="button"
           disabled={isPrintBlocked}
           onClick={onPrint ?? (() => window.print())}
@@ -89,8 +122,8 @@ export function ReportCardToolbar({
             opacity: isPrintBlocked ? 0.9 : 1,
           }}
         >
-          {isPrintBlocked ? "Print blocked" : "Export / Print"}
-        </button>
+          {isPrintBlocked ? "Print blocked" : printLabel}
+        </button>}
       </div>
     </div>
   );
@@ -101,7 +134,7 @@ interface ReportCardPrintBlockedNoticeProps {
 }
 
 export function ReportCardPrintBlockedNotice({
-  message = "Printing is blocked until the missing prior-term scores are backfilled and the annual average is complete for every cumulative subject.",
+  message = "Printing is blocked until missing prior-term scores are entered and annual averages are complete for all cumulative subjects.",
 }: ReportCardPrintBlockedNoticeProps) {
   return (
     <div

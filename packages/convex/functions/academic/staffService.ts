@@ -5,24 +5,12 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import { requireCapability, isMembershipProprietor, reviewStaffPermissions, saveMemberPermissionsHelper } from "./rbac";
 import { getResolvedSchoolLeadAdminUserId } from "./adminLeadershipHelpers";
 import { getTeacherArchiveBlockers } from "./archiveGuardrails";
+import { assertStaffActive, currentStaffServiceContext, effectiveStaffDay, recordStaffServiceEvent, staffCanonicalLink } from "./staffServiceHistory";
+import { isUsableActiveMembership, revokeArchivedStaffSessions } from "./auth";
 import { staffEmploymentStatus, staffPermissionDecision, staffRole } from "./staffServiceContract";
 
 type Context = QueryCtx | MutationCtx;
 type Staff = Doc<"users"> & { role: Infer<typeof staffRole> };
-
-export function assertStaffActive(user: Doc<"users">): void {
-  if (user.employmentStatus === "departed")
-    throw new ConvexError("Staff member has departed. Use reviewed rehire on the existing identity.");
-}
-
-export function effectiveStaffDay(value?: string, now = Date.now()) {
-  const today = new Date(now).toISOString().slice(0, 10), result = value ?? today;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(result) || !Number.isFinite(Date.parse(result)) ||
-      new Date(result).toISOString().slice(0, 10) !== result)
-    throw new ConvexError("Effective date must be a valid YYYY-MM-DD calendar day");
-  if (result > today) throw new ConvexError("Future service dates are not supported");
-  return result;
-}
 
 async function target(ctx: Context, schoolId: Id<"schools">, userId: Id<"users">): Promise<Staff> {
   const user = await ctx.db.get(userId);
@@ -30,41 +18,6 @@ async function target(ctx: Context, schoolId: Id<"schools">, userId: Id<"users">
       (user.role !== "teacher" && user.role !== "admin" && user.role !== "staff"))
     throw new ConvexError("Staff member not found in this school");
   return { ...user, role: user.role };
-}
-
-export async function staffCanonicalLink(ctx: Context, user: Doc<"users">) {
-  const links = await ctx.db.query("branchMemberships").withIndex("by_legacy_user", q => q.eq("legacyUserId", user._id)).take(2);
-  if (!user.personId && !links.length) {
-    if (user.authTokenIdentifier) {
-      const identities = await ctx.db.query("persons").withIndex("by_token_identifier", q => q.eq("authTokenIdentifier", user.authTokenIdentifier)).take(1);
-      if (identities.length) throw new ConvexError("Staff canonical mapping requires reconciliation");
-    }
-    return null;
-  }
-  if (!user.personId) throw new ConvexError("Staff identity requires reconciliation");
-  const personId = user.personId;
-  const person = await ctx.db.get(personId);
-  const memberships = await ctx.db.query("branchMemberships").withIndex("by_person_and_school", q => q.eq("personId", personId).eq("schoolId", user.schoolId)).take(2);
-  const membership = memberships[0];
-  if (!person || links.length !== 1 || memberships.length !== 1 || !membership ||
-      membership.legacyUserId !== user._id || links[0]._id !== membership._id ||
-      (user.authTokenIdentifier && person.authTokenIdentifier && user.authTokenIdentifier !== person.authTokenIdentifier))
-    throw new ConvexError("Staff identity or membership requires reconciliation");
-  if (person.authTokenIdentifier) {
-    const tokenIdentifier = person.authTokenIdentifier;
-    const identities = await ctx.db.query("persons").withIndex("by_token_identifier", q => q.eq("authTokenIdentifier", tokenIdentifier)).take(2);
-    if (identities.length !== 1) throw new ConvexError("Staff identity is ambiguous");
-  }
-  return { person, membership };
-}
-
-async function context(ctx: Context, schoolId: Id<"schools">) {
-  const sessions = (await ctx.db.query("academicSessions").withIndex("by_school_active", q => q.eq("schoolId", schoolId).eq("isActive", true)).take(2)).filter(s => !s.isArchived);
-  const terms = (await ctx.db.query("academicTerms").withIndex("by_school_active", q => q.eq("schoolId", schoolId).eq("isActive", true)).take(2)).filter(t => !t.isArchived);
-  if (sessions.length > 1 || terms.length > 1) throw new ConvexError("Academic context is ambiguous; review school setup");
-  const session = sessions[0], term = terms[0]?.sessionId === session?._id ? terms[0] : undefined;
-  return { ...(session ? { sessionId: session._id, sessionName: session.name } : {}),
-    ...(term ? { termId: term._id, termName: term.name } : {}) };
 }
 
 async function returningLink(ctx: Context, user: Staff) {
@@ -99,64 +52,6 @@ async function departureBlockers(ctx: Context, user: Staff, actorUserId?: Id<"us
   return blockers;
 }
 
-/** Service periods and immutable evidence commit with the school-local projection. */
-export async function recordStaffServiceEvent(ctx: MutationCtx, user: Doc<"users">, args: {
-  type: Doc<"staffServiceEvents">["type"]; reason: string; actorUserId?: Id<"users">;
-  effectiveDay?: string; operationKey?: string; intentFingerprint?: string;
-  review?: Pick<Doc<"staffServiceEvents">, "permissionState" | "permissionDecision" | "previousPermissions" | "proposedPermissions">;
-  reviewedEventId?: Id<"staffServiceEvents">;
-}) {
-  if (user.role !== "teacher" && user.role !== "admin" && user.role !== "staff") throw new ConvexError("Staff role required");
-  const now = Date.now(), before = user.employmentStatus ?? "active";
-  const departure = args.type === "departed", opening = args.type === "joined" || args.type === "rehired";
-  const effectiveDay = effectiveStaffDay(args.effectiveDay, now);
-  if ((departure || opening) && user.serviceEffectiveDay && effectiveDay < user.serviceEffectiveDay)
-    throw new ConvexError("Effective date precedes the latest service action");
-  const link = await staffCanonicalLink(ctx, user);
-  const facts = await context(ctx, user.schoolId);
-  let periodId = user.currentServicePeriodId;
-  if (periodId) {
-    const period = await ctx.db.get(periodId);
-    if (!period || period.schoolId !== user.schoolId || period.userId !== user._id || period.closedByEventId)
-      throw new ConvexError("Service period is inconsistent; reviewed repair required");
-  }
-  if (opening) {
-    if (periodId) throw new ConvexError("Staff member already has an open service period");
-    periodId = await ctx.db.insert("staffServicePeriods", {
-      schoolId: user.schoolId, userId: user._id, personId: user.personId, membershipId: link?.membership._id,
-      roleAtStart: user.role, startDay: effectiveDay, startProvenance: "recorded", recordedAt: now, ...facts,
-    });
-  } else if (departure && !periodId) {
-    periodId = await ctx.db.insert("staffServicePeriods", {
-      schoolId: user.schoolId, userId: user._id, personId: user.personId, membershipId: link?.membership._id,
-      startProvenance: "legacy_unknown", recordedAt: now, ...facts,
-    });
-  }
-  const revision = (user.serviceRevision ?? 0) + 1;
-  const afterStatus = departure ? "departed" : opening ? "active" : before;
-  const suspendAccess = departure && link?.membership.status === "active";
-  const membershipRevision = suspendAccess ? Math.max(now, link.membership.updatedAt + 1) : undefined;
-  const eventId = await ctx.db.insert("staffServiceEvents", {
-    schoolId: user.schoolId, userId: user._id, personId: user.personId, membershipId: link?.membership._id,
-    type: args.type, role: user.role, ...(args.type === "joined" ? {} : { beforeStatus: before }), afterStatus,
-    revision, effectiveDay, recordedAt: now, reason: args.reason, actorUserId: args.actorUserId,
-    operationKey: args.operationKey ?? `system:${revision}:${args.type}`, intentFingerprint: args.intentFingerprint,
-    periodId, suspendedMembershipRevision: membershipRevision, reviewedEventId: args.reviewedEventId, ...args.review, ...facts,
-  });
-  if (periodId && opening) await ctx.db.patch(periodId, { openedByEventId: eventId });
-  if (periodId && departure) await ctx.db.patch(periodId, { endDay: effectiveDay, closedByEventId: eventId });
-  if (suspendAccess) await ctx.db.patch(link.membership._id, {
-    status: "suspended", lifecycleSuspendedByEventId: eventId, updatedAt: membershipRevision,
-  });
-  await ctx.db.patch(user._id, {
-    employmentStatus: afterStatus, serviceRevision: revision,
-    ...(departure || opening ? { serviceEffectiveDay: effectiveDay } : {}),
-    currentServicePeriodId: departure ? undefined : periodId,
-    reviewedRehireEventId: args.type === "access_reviewed" ? eventId : undefined, updatedAt: now,
-  });
-  return { eventId, revision, status: afterStatus, periodId: periodId ?? null };
-}
-
 function intent(args: { operationKey: string; reason: string; expectedRevision: number }) {
   const reason = args.reason.trim();
   if (!reason || reason.length > 500) throw new ConvexError("Provide a reason of 1-500 characters");
@@ -165,6 +60,7 @@ function intent(args: { operationKey: string; reason: string; expectedRevision: 
   if (!Number.isSafeInteger(args.expectedRevision) || args.expectedRevision < 0) throw new ConvexError("Invalid service revision");
   return reason;
 }
+
 async function replay(ctx: MutationCtx, user: Staff, args: { operationKey: string; expectedRevision: number }, fingerprint: string) {
   const event = await ctx.db.query("staffServiceEvents").withIndex("by_schoolId_and_userId_and_operationKey", q =>
     q.eq("schoolId", user.schoolId).eq("userId", user._id).eq("operationKey", args.operationKey)).unique();
@@ -209,7 +105,44 @@ export const transitionStaffService = mutation({
         schoolId: user.schoolId, targetMembershipId: link.membership._id, expectedRevision: link.membership.updatedAt,
         ...review.permissionDecision, reason: review.reason,
       }, true);
-      await ctx.db.patch(link.membership._id, { status: "active", lifecycleSuspendedByEventId: undefined, updatedAt: Math.max(Date.now(), link.membership.updatedAt + 1) });
+      const now = Date.now();
+      const [activeMemberships, rehireSchool] = await Promise.all([
+        ctx.db
+          .query("branchMemberships")
+          .withIndex("by_person_and_status", q => q.eq("personId", link.person._id).eq("status", "active"))
+          .take(101),
+        ctx.db.get(user.schoolId),
+      ]);
+      const otherActive = activeMemberships.filter(m => m._id !== link.membership._id);
+      const otherDefaults = otherActive.filter(m => m.isDefaultBranch);
+      let hasUsableOtherDefault = false;
+      for (const candidate of otherDefaults) {
+        if (await isUsableActiveMembership(ctx, candidate, { requireActiveSchool: true })) {
+          hasUsableOtherDefault = true;
+          break;
+        }
+      }
+      const rehireSchoolUsable = rehireSchool !== null && (rehireSchool.status ?? "active") === "active";
+      const shouldBeDefault =
+        (!hasUsableOtherDefault && rehireSchoolUsable) ||
+        (otherDefaults.length === 0 && otherActive.length === 0);
+      if (shouldBeDefault) {
+        for (const staleDefault of otherDefaults) {
+          await ctx.db.patch(staleDefault._id, {
+            isDefaultBranch: false,
+            updatedAt: Math.max(now, staleDefault.updatedAt + 1),
+          });
+        }
+      }
+      await ctx.db.patch(link.membership._id, {
+        status: "active",
+        isDefaultBranch: shouldBeDefault,
+        lifecycleSuspendedByEventId: undefined,
+        updatedAt: Math.max(now, link.membership.updatedAt + 1),
+      });
+      if (shouldBeDefault) {
+        await ctx.db.patch(link.person._id, { primarySchoolId: user.schoolId, updatedAt: now });
+      }
     }
     return recordStaffServiceEvent(ctx, user, { type: "rehired", reason, actorUserId: auth.userId, effectiveDay: args.effectiveDay,
       operationKey: args.operationKey, intentFingerprint: fingerprint, reviewedEventId: review._id });
@@ -266,6 +199,7 @@ export const setStaffAccountArchive = mutation({
     await recordStaffServiceEvent(ctx, user, { type: args.archived ? "archive" : "restore", reason: "Account visibility changed; service status unchanged", actorUserId: auth.userId });
     await ctx.db.patch(user._id, { isArchived: args.archived, archivedAt: args.archived ? Date.now() : undefined,
       archivedBy: args.archived ? auth.userId : undefined });
+    if (args.archived) await revokeArchivedStaffSessions(ctx, user);
     return null;
   },
 });
@@ -312,7 +246,7 @@ export const getStaffServiceProfile = query({
       isSchoolAdmin: user.role === "admin" || user.isSchoolAdmin === true,
       currentPeriodId: user.currentServicePeriodId ?? null, reviewedEventId: user.reviewedRehireEventId ?? null,
       canDepart: canDepart && Boolean(auth.userId) && !user.isArchived && user.employmentStatus !== "departed", canReviewRehire: canReviewRehire && Boolean(auth.userId), rehireBlockers,
-      departureBlockers: canDepart ? await departureBlockers(ctx, user, auth.userId) : [], context: await context(ctx, user.schoolId) };
+      departureBlockers: canDepart ? await departureBlockers(ctx, user, auth.userId) : [], context: await currentStaffServiceContext(ctx, user.schoolId) };
   },
 });
 

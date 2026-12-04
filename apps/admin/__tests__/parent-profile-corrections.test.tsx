@@ -3,10 +3,9 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { FunctionReturnType } from "convex/server";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { api } from "@school/convex/_generated/api";
-import { CorrectionDecision, InvalidCorrectionRequestAction } from "../app/academic/students/profile-corrections/ProfileCorrectionRequests";
+import { CorrectionDecision, InvalidCorrectionRequestAction } from "../app/academic/students/profile-corrections/CorrectionActions";
 const mocks = vi.hoisted(() => ({ decide: vi.fn() }));
-vi.mock("convex/react", () => ({ useMutation: () => mocks.decide, useQuery: () => undefined, usePaginatedQuery: () => ({ results: [], status: "Exhausted", loadMore: vi.fn() }) }));
-vi.mock("@/AuthProvider", () => ({ useAuth: () => ({}) }));
+vi.mock("convex/react", () => ({ useMutation: () => mocks.decide }));
 const schoolId = "school" as Id<"schools">;
 const requestId = "request" as Id<"profileCorrectionRequests">;
 function fixture(): FunctionReturnType<typeof api.functions.academic.profileCorrections.getAdminRequest> {
@@ -77,7 +76,7 @@ it("reject and revoke require a reason and only change initial permission", asyn
 });
 it("applied evidence is read-only and never presents a second approval action", () => {
   render(<CorrectionDecision schoolId={schoolId} request={{ ...fixture(), state: "applied", revision: 2, applied: { key: "submit-key", reviewToken: "token", appliedAt: 100, grantRevision: 1, draftRevision: 1, changes: [{ target: "parent", targetId: "parent", field: "phone", before: "Old phone", after: "New phone" }] } }} />);
-  expect(screen.getByText("Immutable applied evidence")).toBeInTheDocument(); expect(screen.getByText("New phone")).toBeInTheDocument();
+  expect(screen.getByText("Applied changes")).toBeInTheDocument(); expect(screen.getByText("New phone")).toBeInTheDocument();
   expect(screen.queryByRole("button")).not.toBeInTheDocument(); expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   expect(mocks.decide).not.toHaveBeenCalled();
 });

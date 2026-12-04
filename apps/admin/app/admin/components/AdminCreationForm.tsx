@@ -80,7 +80,11 @@ export function AdminCreationForm({ onSuccess, onError }: AdminCreationFormProps
       </div>
 
       <form onSubmit={submitCreateAdmin} className="space-y-4">
-        <JoiningDayField value={joiningDay} onChange={setJoiningDay} disabled={isBusy} />
+        <JoiningDayField
+          value={joiningDay}
+          onChange={setJoiningDay}
+          disabled={isBusy}
+        />
         <div className="space-y-3">
           <PersonNameFields value={person} onChange={setPerson} />
           <div className="space-y-1">

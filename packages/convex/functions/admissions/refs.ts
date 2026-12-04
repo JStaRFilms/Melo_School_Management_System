@@ -1,6 +1,6 @@
 import { makeFunctionReference } from "convex/server";
 import type { Id } from "../../_generated/dataModel";
-import type { ApplicationLinkV1 } from "@school/shared";
+import type { ApplicationLinkV1 } from "@school/shared/admissions-foundation";
 
 export type AdmissionsDataClass = "public" | "internal" | "personal" | "child_confidential" | "highly_sensitive" | "financial_security";
 export type CampaignFieldInput = { fieldKey: string; sectionKey: string; kind: string; label: string; helpText?: string; requiredMode: "required" | "optional" | "conditional"; dataClass: AdmissionsDataClass; purpose?: string; validationJson: string; conditionalRuleJson?: string; approvalEvidenceId?: Id<"schoolApprovalEvidence">; order: number };

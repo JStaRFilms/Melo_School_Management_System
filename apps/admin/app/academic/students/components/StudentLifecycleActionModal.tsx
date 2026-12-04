@@ -3,32 +3,61 @@
 import { useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
+import { AlertCircle } from "lucide-react";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { getUserFacingErrorMessage } from "@school/shared";
 import { appToast } from "@school/shared/toast";
 import { ConfirmationModal } from "@/components/ui/ConfirmationModal";
-import { LifecycleContextFields, lifecycleInput, validLifecycleDay } from "@/components/lifecycle/LifecycleContextFields";
+import {
+  LifecycleContextFields,
+  lifecycleInput,
+  validLifecycleDay,
+} from "@/components/lifecycle/LifecycleContextFields";
+import { LifecycleStatusBadge } from "@/components/lifecycle/LifecycleHistory";
 
 const enrollment = api.functions.academic.studentEnrollment;
 type Transition = FunctionArgs<typeof enrollment.transitionStudentEnrollment>;
 export type StudentLifecycleProfile = FunctionReturnType<typeof enrollment.getStudentProfile>;
-export const studentActionLabels = { suspend: "Suspend", withdraw: "Withdraw", reinstate: "Reinstate", re_enrol: "Re-enroll" };
+export const studentActionLabels = {
+  suspend: "Suspend",
+  withdraw: "Withdraw",
+  reinstate: "Reinstate",
+  re_enrol: "Re-enroll",
+} as const;
 
-export function StudentLifecycleActionModal({ profile, action, onClose, onSaved }: {
-  profile: StudentLifecycleProfile; action: Transition["action"]; onClose: () => void; onSaved: () => void;
+export function StudentLifecycleActionModal({
+  profile,
+  action,
+  onClose,
+  onSaved,
+}: {
+  profile: StudentLifecycleProfile;
+  action: Transition["action"];
+  onClose: () => void;
+  onSaved: () => void;
 }) {
   const returning = action === "reinstate" || action === "re_enrol";
   const classes = useQuery(api.functions.academic.academicSetup.listClasses, {});
   const sessions = useQuery(api.functions.academic.academicSetup.listSessions, {});
-  const activeSession = sessions?.find(session => session.isActive);
-  const terms = useQuery(api.functions.academic.academicSetup.listTermsBySession, activeSession ? { sessionId: activeSession._id } : "skip");
+  const activeSession = sessions?.find((session) => session.isActive);
+  const terms = useQuery(
+    api.functions.academic.academicSetup.listTermsBySession,
+    activeSession ? { sessionId: activeSession._id } : "skip",
+  );
   const [chosenClass, setChosenClass] = useState<Id<"classes">>();
-  const classId = chosenClass ?? classes?.find(c => c._id === profile.classId)?._id;
-  const context = useQuery(enrollment.getStudentEnrollmentReturnContext, classId ? { studentId: profile._id, classId } : "skip");
-  const subjects = useQuery(api.functions.academic.academicSetup.getClassSubjects, returning && classId ? { classId } : "skip");
+  const classId = chosenClass ?? classes?.find((c) => c._id === profile.classId)?._id;
+  const context = useQuery(
+    enrollment.getStudentEnrollmentReturnContext,
+    classId ? { studentId: profile._id, classId } : "skip",
+  );
+  const subjects = useQuery(
+    api.functions.academic.academicSetup.getClassSubjects,
+    returning && classId ? { classId } : "skip",
+  );
   const [subjectIds, setSubjectIds] = useState<Id<"subjects">[]>([]);
-  const [confirmed, setConfirmed] = useState(false);
+  const [confirmedSessionId, setConfirmedSessionId] = useState<Id<"academicSessions"> | null>(null);
+  const confirmed = Boolean(context?.sessionId && confirmedSessionId === context.sessionId);
   const [reason, setReason] = useState("");
   const [correction, setCorrection] = useState(false);
   const [day, setDay] = useState(new Date().toISOString().slice(0, 10));
@@ -37,45 +66,207 @@ export function StudentLifecycleActionModal({ profile, action, onClose, onSaved 
   const [stale, setStale] = useState(false);
   const attempt = useRef<{ intent: string; args: Transition }>();
   const transition = useMutation(enrollment.transitionStudentEnrollment);
-  const valid = reason.trim().length > 0 && validLifecycleDay(correction, day) && (!returning || Boolean(context?.sessionId && classId && subjects && confirmed));
+
+  const valid =
+    reason.trim().length > 0 &&
+    validLifecycleDay(correction, day) &&
+    (!returning || Boolean(context?.sessionId && classId && subjects && confirmed));
 
   const submit = async () => {
     if (busy || stale || !valid) return;
-    const draft = { studentId: profile._id, action, reason: reason.trim(), ...(correction ? { effectiveDay: day } : {}), ...(returning && classId ? { placement: { confirmed, classId, subjectIds } } : {}) };
+    const draft = {
+      studentId: profile._id,
+      action,
+      reason: reason.trim(),
+      ...(correction ? { effectiveDay: day } : {}),
+      ...(returning && classId && context?.sessionId
+        ? { placement: { confirmed, classId, sessionId: context.sessionId, subjectIds } }
+        : {}),
+    };
     const intent = JSON.stringify(draft);
     // A lost response may already have committed. An unchanged retry keeps its original revision and key.
-    if (attempt.current?.intent !== intent) attempt.current = { intent, args: { ...draft, expectedRevision: profile.enrollmentRevision, operationKey: crypto.randomUUID() } };
+    if (attempt.current?.intent !== intent) {
+      attempt.current = {
+        intent,
+        args: {
+          ...draft,
+          expectedRevision: profile.enrollmentRevision,
+          operationKey: crypto.randomUUID(),
+        },
+      };
+    }
     setBusy(true);
     setError("");
     try {
       await transition(attempt.current.args);
-      // The returned event can be an old replay. Subscriptions own today's status.
       appToast.success("Enrollment change confirmed");
       onSaved();
     } catch (err) {
-      const message = getUserFacingErrorMessage(err, "The change could not be confirmed. Retry the unchanged request or review the current record.");
+      const message = getUserFacingErrorMessage(
+        err,
+        "Could not save this enrollment change. Retry or review the current record.",
+      );
       setError(message);
       appToast.error(message);
       if (/stale|conflict|changed|revision/i.test(message)) setStale(true);
-    } finally { setBusy(false); }
+    } finally {
+      setBusy(false);
+    }
   };
 
-  return <ConfirmationModal isOpen onClose={onClose} onConfirm={() => void submit()} title={`${studentActionLabels[action]} ${profile.displayName}`} description={returning ? "Saving opens a new participation period on this student record. Review current placement and subjects." : "Saving closes participation and removes the student from active rosters. Released reports and existing bills remain available in Portal."} confirmLabel={studentActionLabels[action]} confirmVariant={returning ? "primary" : "danger"} isLoading={busy} confirmDisabled={!valid || stale}>
-    <div className="space-y-4">
-      <p className="text-sm">Current status: {profile.enrollmentStatus.replaceAll("_", " ")}</p>
-      <LifecycleContextFields sessionName={context?.sessionName ?? activeSession?.name} termName={context?.termName ?? terms?.find(term => term.isActive)?.name} reason={reason} onReasonChange={setReason} correction={correction} onCorrectionChange={setCorrection} effectiveDay={day} onDayChange={setDay} disabled={busy} />
-      {returning && <fieldset disabled={busy} className="space-y-3 text-sm">
-        <legend className="font-semibold">Review return placement</legend>
-        <label className="block">Return class<select className={lifecycleInput} value={classId ?? ""} onChange={e => { setChosenClass(classes?.find(c => c._id === e.target.value)?._id); setSubjectIds([]); setConfirmed(false); }}><option value="">Choose a valid class</option>{classes?.map(c => <option key={c._id} value={c._id}>{c.name}</option>)}</select></label>
-        {!context?.sessionId && <p role="alert">A current active session is required. Check Academic Setup before returning this student.</p>}
-        <p>Subjects start unselected. Previous subjects are not restored automatically.</p>
-        {classId && subjects === undefined && <p role="status">Loading current class subjects...</p>}
-        {subjects?.map(subject => <label key={subject.subjectId} className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={subjectIds.includes(subject.subjectId)} onChange={e => { setSubjectIds(e.target.checked ? [...subjectIds, subject.subjectId] : subjectIds.filter(id => id !== subject.subjectId)); setConfirmed(false); }} />{subject.subjectName}</label>)}
-        {subjects?.length === 0 && <p>This class has no configured subjects.</p>}
-        <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />I reviewed this class and subject selection for the current session.</label>
-      </fieldset>}
-      {error && <p role="alert" className="text-sm text-error">{error}</p>}
-      {stale && <p role="alert">Close this dialog and review the refreshed status and placement before confirming a new request.</p>}
-    </div>
-  </ConfirmationModal>;
+  return (
+    <ConfirmationModal
+      isOpen
+      onClose={onClose}
+      onConfirm={() => void submit()}
+      title={`${studentActionLabels[action]} ${profile.displayName}`}
+      description={
+        returning
+          ? "Opens a new enrollment period on this student record. Review the current class and subject selections below."
+          : "Closes active participation and removes this student from active rosters. Released reports and existing bills stay available in Portal."
+      }
+      confirmLabel={studentActionLabels[action]}
+      confirmVariant={returning ? "primary" : action === "suspend" ? "warning" : "danger"}
+      isLoading={busy}
+      confirmDisabled={!valid || stale}
+    >
+      <div className="space-y-4">
+        <div className="flex items-center justify-between rounded-xl border border-slate-200/80 bg-slate-50 px-3 py-2 text-xs">
+          <span className="font-medium text-slate-600">Current status</span>
+          <LifecycleStatusBadge status={profile.enrollmentStatus} />
+        </div>
+
+        <LifecycleContextFields
+          sessionName={context?.sessionName ?? activeSession?.name}
+          termName={context?.termName ?? terms?.find((term) => term.isActive)?.name}
+          reason={reason}
+          onReasonChange={setReason}
+          correction={correction}
+          onCorrectionChange={setCorrection}
+          effectiveDay={day}
+          onDayChange={setDay}
+          disabled={busy}
+        />
+
+        {returning && (
+          <fieldset
+            disabled={busy}
+            className="space-y-3 rounded-xl border border-slate-200/80 bg-slate-50/50 p-3.5 text-sm"
+          >
+            <legend className="px-1 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-600">
+              Review return placement
+            </legend>
+
+            <label className="block space-y-1">
+              <span className="text-xs font-semibold text-slate-700">Return class</span>
+              <select
+                className={lifecycleInput}
+                value={classId ?? ""}
+                onChange={(e) => {
+                  setChosenClass(classes?.find((c) => c._id === e.target.value)?._id);
+                  setSubjectIds([]);
+                  setConfirmedSessionId(null);
+                }}
+              >
+                <option value="">Choose a class</option>
+                {classes?.map((c) => (
+                  <option key={c._id} value={c._id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            {!context?.sessionId && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>
+                  An active academic session is required before returning this student. Check Academic Setup first.
+                </span>
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <p className="text-xs text-slate-600">
+                Select subjects for the current session. Previous subjects are not restored automatically.
+              </p>
+
+              {classId && subjects === undefined && (
+                <p role="status" className="text-xs text-slate-500">
+                  Loading class subjects...
+                </p>
+              )}
+
+              {subjects && subjects.length > 0 && (
+                <div className="grid gap-1.5 sm:grid-cols-2">
+                  {subjects.map((subject) => (
+                    <label
+                      key={subject.subjectId}
+                      className="flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50"
+                    >
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 rounded border-slate-300 text-brand-primary focus:ring-brand-primary"
+                        checked={subjectIds.includes(subject.subjectId)}
+                        onChange={(e) => {
+                          setSubjectIds(
+                            e.target.checked
+                              ? [...subjectIds, subject.subjectId]
+                              : subjectIds.filter((id) => id !== subject.subjectId),
+                          );
+                          setConfirmedSessionId(null);
+                        }}
+                      />
+                      <span>{subject.subjectName}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+
+              {subjects?.length === 0 && (
+                <p className="text-xs text-slate-500">
+                  This class has no configured subjects yet.
+                </p>
+              )}
+            </div>
+
+            <label className="flex min-h-10 cursor-pointer items-start gap-2.5 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-xs font-medium text-slate-800">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-brand-primary focus:ring-brand-primary"
+                checked={confirmed}
+                onChange={(e) =>
+                  setConfirmedSessionId(
+                    e.target.checked && context?.sessionId ? context.sessionId : null,
+                  )
+                }
+              />
+              <span>I reviewed this class and subject selection for the current session.</span>
+            </label>
+          </fieldset>
+        )}
+
+        {error && (
+          <p
+            role="alert"
+            className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700"
+          >
+            {error}
+          </p>
+        )}
+
+        {stale && (
+          <p
+            role="alert"
+            className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800"
+          >
+            This student&apos;s enrollment changed while the dialog was open. Close and reopen to review the updated record.
+          </p>
+        )}
+      </div>
+    </ConfirmationModal>
+  );
 }

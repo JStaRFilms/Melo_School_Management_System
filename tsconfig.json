@@ -21,6 +21,7 @@
     "paths": {
       "@school/ai": ["./packages/ai/src"],
       "@school/shared/*": ["./packages/shared/src/*"],
+      "@school/observability/*": ["./packages/observability/src/*"],
       "@school/convex/*": ["./packages/convex/*"]
     }
   },

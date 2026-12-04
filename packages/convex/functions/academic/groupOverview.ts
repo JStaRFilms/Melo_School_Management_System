@@ -4,6 +4,7 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import { requireGroupOwner } from "./groupSettings";
 import { resolveActiveMembership } from "./auth";
 import { getContextCapabilities } from "./rbac";
+import { isActiveStudentUser, isCurrentEnrollment } from "./studentEnrollmentCounts";
 
 const SOURCE_ROW_LIMIT = 100;
 const TERM_LIMIT = 100;
@@ -121,19 +122,15 @@ async function enrollmentMetric(
   const activeUserIds = new Set<string>();
   let excluded = 0;
   for (const student of students) {
-    if (
-      student.isArchived ||
-      (student.enrollmentStatus && student.enrollmentStatus !== "active")
-    ) {
+    if (!isCurrentEnrollment(student)) {
       excluded += 1;
       continue;
     }
     const user = await ctx.db.get(student.userId);
     if (
+      !isActiveStudentUser(user, schoolId) ||
       !user ||
-      user.schoolId !== schoolId ||
       user.role !== "student" ||
-      user.isArchived ||
       activeUserIds.has(String(user._id))
     ) {
       excluded += 1;
@@ -413,7 +410,7 @@ async function academicsMetric(
   startDate: number,
   endDate: number,
 ): Promise<Metric> {
-  const reports = await ctx.db
+  const issued = await ctx.db
     .query("issuedReportCards")
     .withIndex("by_school_and_issued_at", (q) =>
       q
@@ -422,11 +419,12 @@ async function academicsMetric(
         .lt("issuedAt", endDate),
     )
     .take(SOURCE_ROW_LIMIT + 1);
-  if (reports.length > SOURCE_ROW_LIMIT)
+  if (issued.length > SOURCE_ROW_LIMIT)
     return overflowMetric(
       "academics",
       "Published report cards in the selected period",
     );
+  const reports = issued.filter(report => report.supersedesReportCardId === undefined);
   const scored = reports.filter(
     (report) => report.report.summary.averageScore !== null,
   );

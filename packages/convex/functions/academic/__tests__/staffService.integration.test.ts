@@ -596,4 +596,97 @@ describe("staff service registered functions", () => {
     const departed = await f.actor.query(service.listStaffServiceDirectory, { schoolId: f.ids.schoolId, status: "departed", role: "teacher", paginationOpts: page });
     expect(active.page).toEqual([]); expect(departed.page[0]).toMatchObject({ userId: f.ids.userId, status: "departed", revision: 1 });
   });
+
+  it("transfers default branch on departure with multiple remaining memberships and avoids creating a second default on rehire (S5)", async () => {
+    const f = await fixture("teacher");
+    const thirdMembershipId = await f.t.run(async ctx => {
+      const thirdSchoolId = await ctx.db.insert("schools", { name: "Third Branch", slug: "third-branch", status: "active", createdAt: 1, updatedAt: 1 });
+      const thirdUserId = await ctx.db.insert("users", {
+        schoolId: thirdSchoolId, personId: f.ids.personId!, authId: f.ids.identity.subject,
+        authTokenIdentifier: f.ids.identity.tokenIdentifier, name: "Employee", email: "employee@test.invalid",
+        role: "teacher", createdAt: 1, updatedAt: 1,
+      });
+      return ctx.db.insert("branchMemberships", {
+        personId: f.ids.personId!, schoolId: thirdSchoolId, legacyUserId: thirdUserId,
+        status: "active", isDefaultBranch: false, joinedAt: 1, updatedAt: 1,
+      });
+    });
+
+    // Depart from the default branch while two other active memberships exist.
+    await f.depart();
+    const afterDepart = await f.t.run(async ctx =>
+      ctx.db.query("branchMemberships").withIndex("by_person_and_school", q => q.eq("personId", f.ids.personId!)).collect(),
+    );
+    const suspendedDefault = afterDepart.find(m => m._id === f.ids.membershipId);
+    expect(suspendedDefault).toMatchObject({ status: "suspended", isDefaultBranch: false });
+    const activeDefaultsAfterDepart = afterDepart.filter(m => m.status === "active" && m.isDefaultBranch);
+    expect(activeDefaultsAfterDepart).toHaveLength(1);
+    expect([f.ids.otherMembershipId, thirdMembershipId]).toContain(activeDefaultsAfterDepart[0]._id);
+
+    // Default workspace resolution omitting schoolId succeeds cleanly.
+    const viewer = await f.t.withIdentity(f.ids.identity).query(api.functions.auth.getViewerContext, {});
+    expect(viewer).toMatchObject({ schoolId: activeDefaultsAfterDepart[0].schoolId });
+
+    // Rehire the departed branch and verify there is still exactly one default branch.
+    const review = await f.review();
+    await f.rehire(review.eventId);
+    const afterRehire = await f.t.run(async ctx =>
+      ctx.db.query("branchMemberships").withIndex("by_person_and_school", q => q.eq("personId", f.ids.personId!)).collect(),
+    );
+    const activeDefaultsAfterRehire = afterRehire.filter(m => m.status === "active" && m.isDefaultBranch);
+    expect(activeDefaultsAfterRehire).toHaveLength(1);
+    expect(activeDefaultsAfterRehire[0]._id).toBe(activeDefaultsAfterDepart[0]._id);
+    expect(afterRehire.find(m => m._id === f.ids.membershipId)).toMatchObject({ status: "active", isDefaultBranch: false });
+  });
+
+  it("replaces an unusable suspended-school default branch when an active branch is rehired (S8)", async () => {
+    const f = await fixture("teacher");
+    await f.t.run(async ctx => {
+      await ctx.db.patch(f.ids.otherSchoolId, { status: "suspended" });
+    });
+
+    // Depart from active default school A; suspended school B becomes the fallback default.
+    await f.depart();
+    const afterDepart = await f.t.run(async ctx => ({
+      memberships: await ctx.db.query("branchMemberships").withIndex("by_person_and_school", q => q.eq("personId", f.ids.personId!)).collect(),
+      person: await ctx.db.get(f.ids.personId!),
+    }));
+    expect(afterDepart.memberships.find(m => m._id === f.ids.otherMembershipId)).toMatchObject({ status: "active", isDefaultBranch: true });
+    expect(afterDepart.person?.primarySchoolId).toBe(f.ids.otherSchoolId);
+
+    // Rehire in active school A; A must replace the suspended default and update primarySchoolId.
+    const review = await f.review();
+    await f.rehire(review.eventId);
+    const afterRehire = await f.t.run(async ctx => ({
+      memberships: await ctx.db.query("branchMemberships").withIndex("by_person_and_school", q => q.eq("personId", f.ids.personId!)).collect(),
+      person: await ctx.db.get(f.ids.personId!),
+    }));
+    expect(afterRehire.memberships.find(m => m._id === f.ids.membershipId)).toMatchObject({ status: "active", isDefaultBranch: true });
+    expect(afterRehire.memberships.find(m => m._id === f.ids.otherMembershipId)).toMatchObject({ status: "active", isDefaultBranch: false });
+    expect(afterRehire.person?.primarySchoolId).toBe(f.ids.schoolId);
+    const viewer = await f.t.withIdentity(f.ids.identity).query(api.functions.auth.getViewerContext, {});
+    expect(viewer).toMatchObject({ schoolId: f.ids.schoolId });
+  });
+
+  it("replaces an active default branch with a dangling legacyUserId when an active branch is rehired (S8)", async () => {
+    const f = await fixture("teacher");
+    await f.depart();
+    // Simulate a dangling legacyUserId on the fallback default membership.
+    await f.t.run(async ctx => {
+      const otherMembership = (await ctx.db.get(f.ids.otherMembershipId!))!;
+      if (otherMembership.legacyUserId) await ctx.db.delete(otherMembership.legacyUserId);
+    });
+
+    const review = await f.review();
+    await f.rehire(review.eventId);
+    const afterRehire = await f.t.run(async ctx => ({
+      memberships: await ctx.db.query("branchMemberships").withIndex("by_person_and_school", q => q.eq("personId", f.ids.personId!)).collect(),
+      person: await ctx.db.get(f.ids.personId!),
+    }));
+    expect(afterRehire.memberships.find(m => m._id === f.ids.membershipId)).toMatchObject({ status: "active", isDefaultBranch: true });
+    expect(afterRehire.memberships.find(m => m._id === f.ids.otherMembershipId)).toMatchObject({ status: "active", isDefaultBranch: false });
+    expect(afterRehire.person?.primarySchoolId).toBe(f.ids.schoolId);
+    const viewer = await f.t.withIdentity(f.ids.identity).query(api.functions.auth.getViewerContext, {});
+    expect(viewer).toMatchObject({ schoolId: f.ids.schoolId });
+  });
 });

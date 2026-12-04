@@ -1,0 +1,50 @@
+{
+  "name": "@school/observability",
+  "version": "0.1.0",
+  "private": true,
+  "exports": {
+    "./core": "./src/core.ts",
+    "./convex": "./src/convex.ts",
+    "./client": "./src/client.ts",
+    "./server": "./src/server.ts",
+    "./react": "./src/react.tsx",
+    "./next-config": {
+      "types": "./src/next-config.d.ts",
+      "default": "./src/next-config.cjs"
+    }
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "lint": "pnpm -C ../.. exec eslint packages/observability"
+  },
+  "peerDependencies": {
+    "next": "^15.0.0 || ^16.0.0",
+    "react": "^18.0.0 || ^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "next": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/react": "^18.3.0",
+    "@types/react-dom": "^18.3.7",
+    "convex": "1.34.1",
+    "jsdom": "^24.1.3",
+    "next": "16.2.4",
+    "react": "^18.3.0",
+    "react-dom": "^18.3.1",
+    "typescript": "^5.4.0",
+    "vitest": "^1.0.0"
+  },
+  "dependencies": {
+    "@posthog/nextjs-config": "^1.13.0",
+    "posthog-js": "^1.456.5",
+    "posthog-node": "^6.2.3"
+  }
+}

@@ -104,6 +104,8 @@ Every operational step is validated against these mathematical invariants:
    ```
    **Completion Criterion**: `migrationState` reports `status: "completed"`, `phase: "duplication_completed"`, and `tablesCompleted: 51`.
 
+Report add-on scale links are stored on fields inside each section. The copy step rewrites those links to the target branch's scales and stops if a mapping is missing or points outside the target branch. This does not repair completed splits. To repair a saved add-on, verify the replacement scale has the same option IDs, select it in each affected section of Report Add-ons, and save the existing add-on. Keep the bundle and field IDs so existing ratings stay linked. Do not rerun the split.
+
 ### Phase 3: Cascade Delete Wrong-Branch Data
 1. Execute class-by-class cascade deletion on Ruga:
    ```bash

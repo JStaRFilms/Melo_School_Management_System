@@ -1,5 +1,6 @@
 "use node";
 
+import { reportConvexError } from "@school/observability/convex";
 import { ConvexError, v } from "convex/values";
 import { createHash } from "node:crypto";
 import { generateObject, NoObjectGeneratedError, zodSchema, type Schema } from "ai";
@@ -1103,8 +1104,14 @@ function assessmentSubjectName(workspace: AssessmentWorkspace): string | null {
   return workspace.planningContext?.subjectName ?? workspace.sourceContext.subjectName;
 }
 
-async function requireStaffGenerationContext(ctx: ActionCtx) {
-  const viewer = await ctx.runQuery(api.functions.auth.getViewerContext, { capabilities: [...TEACHER_PLANNING_CAPABILITIES] });
+async function requireStaffGenerationContext(
+  ctx: ActionCtx,
+  schoolId?: Id<"schools">,
+) {
+  const viewer = await ctx.runQuery(api.functions.auth.getViewerContext, {
+    ...(schoolId ? { schoolId } : {}),
+    capabilities: [...TEACHER_PLANNING_CAPABILITIES],
+  });
   if (!viewer) {
     throw new ConvexError("Unauthorized");
   }
@@ -1129,6 +1136,7 @@ function enforceRateLimit(result: RateLimitResult): void {
 // One provider call per confirmed attempt. A failed schema/template check still settles its
 // measured tokens. Repair requires a new quote; no automatic provider replay is permitted.
 const lessonArgs = v.object({
+  schoolId: v.optional(v.id("schools")),
   outputType: lessonPlanOutputTypeValidator,
   sourceIds: v.array(v.id("knowledgeMaterials")),
   targetTopicLabel: v.optional(v.string()),
@@ -1186,19 +1194,19 @@ function checkedSources(sourceIds: Array<Id<"knowledgeMaterials">>) {
   return normalized;
 }
 async function prepareLesson(ctx: ActionCtx, args: LessonArgs): Promise<PreparedLesson> {
-  await requireStaffGenerationContext(ctx);
+  await requireStaffGenerationContext(ctx, args.schoolId);
   const sourceIds = checkedSources(args.sourceIds);
   args = { ...args, sourceIds };
   const planningContext = args.planningContext?.kind === "topic" ? args.planningContext : undefined;
   const workspace = await ctx.runQuery(api.functions.academic.lessonKnowledgeLessonPlans.getTeacherInstructionWorkspace,
-    { outputType: args.outputType, sourceIds, planningContext }) as LessonPlanWorkspace;
+    { ...(args.schoolId ? { schoolId: args.schoolId } : {}), outputType: args.outputType, sourceIds, planningContext }) as LessonPlanWorkspace;
   if (!workspace.canGenerate) throw new ConvexError(workspace.warnings[0] ?? "Generation blocked for the selected sources.");
   const topic = normalizeLessonPlanSnapshotTopicLabel({ workspace, targetTopicLabel: args.targetTopicLabel?.trim() || null });
   const subjectId = lessonPlanSubjectId(workspace);
   const level = lessonPlanLevel(workspace);
   if (!topic || !subjectId || !level || !workspace.template) throw new ConvexError("Select a subject, level, topic and active template before generation.");
   const excerpts = await ctx.runQuery(api.functions.academic.lessonKnowledgeLessonPlans.getTeacherInstructionSourceExcerpts,
-    { outputType: args.outputType, sourceIds, planningContext, targetTopicLabel: topic }) as SourceExcerptBundle;
+    { ...(args.schoolId ? { schoolId: args.schoolId } : {}), outputType: args.outputType, sourceIds, planningContext, targetTopicLabel: topic }) as SourceExcerptBundle;
   assertUsableExcerptMinimum(excerpts.excerpts, workspace.template.objectiveMinimums.minimumSourceMaterials);
   const sections = workspace.template.sectionDefinitions.slice().sort((a, b) => a.order - b.order);
   const context: DocumentPromptContext = {
@@ -1257,7 +1265,10 @@ async function prepareAssessment(ctx: ActionCtx, args: AssessmentArgs): Promise<
   return { kind: "assessment", args, workspace, settings, sourceIds, subjectId, level, topic, outputType, prompt, modelId, outputCap, ...bound };
 }
 async function quotePrepared(ctx: ActionCtx, prepared: PreparedLesson | PreparedAssessment, key: string): Promise<{ attemptId: Id<"usageOperationAttempts">; estimate: number; modelProfile: string; expiresAt: number; status: string; availableUnits: number; remainingAfterHold: number }> {
-  const viewer = await requireStaffGenerationContext(ctx);
+  const viewer = await requireStaffGenerationContext(
+    ctx,
+    prepared.kind === "lesson" ? prepared.args.schoolId : undefined,
+  );
   return await ctx.runMutation(internal.functions.academic.aiSpend.quote, {
     schoolId: viewer.schoolId, task: prepared.kind === "lesson" ? "teacher_lesson_plan" : "teacher_assessment",
     digest: prepared.digest, modelId: prepared.modelId, minimumUnits: prepared.minimumUnits,
@@ -1295,7 +1306,7 @@ function sdkFailureUsage(error: unknown, attemptId: Id<"usageOperationAttempts">
   }
 }
 async function runBound(ctx: ActionCtx, attemptId: Id<"usageOperationAttempts">, kind: "lesson" | "assessment"): Promise<unknown> {
-  const row = await ctx.runQuery(internal.functions.academic.aiSpend.load, { attemptId }) as { requestArgs: string; digest: string; modelId: string; status: string; estimate: number };
+  const row = await ctx.runQuery(internal.functions.academic.aiSpend.load, { attemptId });
   if (row.status !== "reserved") throw new ConvexError("Attempt is not awaiting dispatch. Check its status; never replay a claimed call.");
   // The persisted JSON contains identifiers/settings only. Re-read every source, template,
   // related artifact and effective profile before claiming; changed inputs fail closed.
@@ -1314,6 +1325,15 @@ async function runBound(ctx: ActionCtx, attemptId: Id<"usageOperationAttempts">,
   // A denied rate check cancels the still-reserved attempt and releases its
   // hold in the same transaction. A duplicate claim never debits the bucket.
   if (!claim.claimed) enforceRateLimit({ allowed: false, retryAfterMs: claim.retryAfterMs, resetAt: claim.resetAt });
+  const report = {
+    surface: "document_generation",
+    functionName: kind === "lesson" ? "generateTeacherLessonPlanDraft" : "generateTeacherAssessmentDraft",
+    provider: resolveDocumentProviderName(),
+    operation: row.task,
+    schoolId: row.schoolId,
+    handled: true,
+    operational: true,
+  } as const;
   let usage: ReturnType<typeof measured> | undefined;
   let outcome: "succeeded" | "failed" = "failed";
   let generation: unknown;
@@ -1342,14 +1362,26 @@ async function runBound(ctx: ActionCtx, attemptId: Id<"usageOperationAttempts">,
     usage ??= sdkFailureUsage(error, attemptId);
     if (!usage) {
       await ctx.runMutation(internal.functions.academic.aiSpend.uncertain, { attemptId });
+      await reportConvexError(new Error("AI provider outcome requires reconciliation"), {
+        ...report, errorCode: "provider_outcome_uncertain",
+        safeMessage: "AI provider outcome requires reconciliation",
+      });
       throw new ConvexError("AI provider outcome is uncertain. No retry will run; Platform must reconcile usage.");
     }
     try {
       await ctx.runMutation(internal.functions.academic.aiSpend.settle, { attemptId, ...usage, outcome: "failed" });
     } catch {
       await ctx.runMutation(internal.functions.academic.aiSpend.uncertain, { attemptId });
+      await reportConvexError(new Error("Measured AI generation failure could not settle"), {
+        ...report, errorCode: "settlement_failed",
+        safeMessage: "Measured AI generation failure could not settle",
+      });
       throw new ConvexError("Measured AI use could not settle. Platform must reconcile the hold.");
     }
+    await reportConvexError(new Error("AI document generation failed"), {
+      ...report, errorCode: "generation_failed",
+      safeMessage: "AI document generation failed",
+    });
     throw new ConvexError(getConvexFriendlyErrorMessage(error, { outputType: bound.kind === "lesson" ? bound.args.outputType : bound.outputType, modelId: bound.modelId }));
   }
   if (!usage) throw new ConvexError("Usage unavailable");
@@ -1377,6 +1409,10 @@ async function runBound(ctx: ActionCtx, attemptId: Id<"usageOperationAttempts">,
     } catch {
       markedForReview = false;
     }
+    await reportConvexError(new Error("Measured AI generation result could not be staged"), {
+      ...report, errorCode: markedForReview ? "staging_failed" : "reconciliation_transition_failed",
+      safeMessage: "Measured AI generation result could not be staged",
+    });
     throw new ConvexError(markedForReview
       ? "Measured provider result could not be staged. Platform must reconcile this held attempt."
       : "Measured provider result could not be staged or marked for review. The hold remains. Check attempt status and contact Platform.");
@@ -1400,16 +1436,25 @@ type StagedResult = {
   outputType?: AssessmentOutputType;
 };
 async function finishStaged(ctx: ActionCtx, attemptId: Id<"usageOperationAttempts">): Promise<unknown> {
-  const row = await ctx.runQuery(internal.functions.academic.aiSpend.staged, { attemptId }) as {
-    payload: string; inputTokens: number; outputTokens: number; evidence: string; status: string; resultId: string | null;
-  };
+  const row = await ctx.runQuery(internal.functions.academic.aiSpend.staged, { attemptId });
   if (row.resultId) return { resultId: row.resultId, status: "settled" };
   if (row.status === "dispatch_started" || row.status === "needs_reconciliation") {
     try {
       await ctx.runMutation(internal.functions.academic.aiSpend.settle, { attemptId, inputTokens: row.inputTokens,
         outputTokens: row.outputTokens, evidence: row.evidence, outcome: "succeeded" });
-    } catch (error) {
+    } catch {
       await ctx.runMutation(internal.functions.academic.aiSpend.uncertain, { attemptId });
+      await reportConvexError(new Error("Staged AI generation could not settle"), {
+        surface: "document_generation",
+        functionName: "finishStaged",
+        provider: resolveDocumentProviderName(),
+        operation: row.task,
+        errorCode: "settlement_failed",
+        schoolId: row.schoolId,
+        safeMessage: "Staged AI generation could not settle",
+        handled: true,
+        operational: true,
+      });
       throw new ConvexError("Measured usage could not settle. Platform must reconcile the hold.");
     }
   } else if (row.status !== "settled") throw new ConvexError("Attempt cannot save this result");
@@ -1420,6 +1465,7 @@ async function finishStaged(ctx: ActionCtx, attemptId: Id<"usageOperationAttempt
     const object = normalizeGeneratedTemplateDraft(data.generation, data.sections.slice().sort((a, b) => a.order - b.order), data.topic, data.minimums);
     const documentState = renderTemplateBoundMarkdown(object);
     const saved = await ctx.runMutation(internal.functions.academic.lessonKnowledgeLessonPlans.saveGeneratedInstructionArtifactDraft, {
+      ...(data.args.schoolId ? { schoolId: data.args.schoolId } : {}),
       attemptId, artifactId: data.artifactId ?? null, expectedRevisionNumber: data.revisionNumber,
       outputType: data.args.outputType, title: object.title, documentState, plainText: markdownToPlainText(documentState),
       sourceIds: data.sourceIds, subjectId: data.subjectId, level: data.level, topicLabel: data.topic,

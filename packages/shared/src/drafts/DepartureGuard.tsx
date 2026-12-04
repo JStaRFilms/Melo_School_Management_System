@@ -76,6 +76,7 @@ export function DepartureGuardProvider({ children }: { children: ReactNode }) {
       if (!(anchor instanceof HTMLAnchorElement) || (anchor.target && anchor.target !== "_self") || anchor.hasAttribute("download")) return;
       const url = new URL(anchor.href);
       if (!["http:", "https:"].includes(url.protocol)) return;
+      if (anchor.closest('[data-workspace-mobile-nav="true"]') && url.href === window.location.href) return;
       event.preventDefault(); event.stopImmediatePropagation();
       void requestDeparture({ kind: "link", href: url.href }).then(ok => {
         if (ok) navigateLink.current(url.href);

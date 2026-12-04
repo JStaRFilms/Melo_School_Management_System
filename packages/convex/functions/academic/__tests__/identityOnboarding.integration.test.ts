@@ -11,16 +11,46 @@ const rateModules = import.meta.glob("../../../node_modules/@convex-dev/rate-lim
 const authStore = vi.hoisted(() => ({
   users: new Map<string, { id: string; email: string; name: string }>(),
   passwords: new Map<string, string>(),
+  invalidatedResets: [] as string[],
   next: 0,
   resets: 0,
   failLink: false,
   failHash: false,
+  failAtomicUpdate: false,
+  onHash: null as null | (() => Promise<void> | void),
+  onUpdatePassword: null as null | ((id: string, password: string) => Promise<void> | void),
+  onUpdateUser: null as null | ((id: string, values: { name: string; email: string }) => Promise<void> | void),
 }));
 vi.mock("../../../betterAuth", () => ({
   authComponent: { clientApi: () => ({ getAuthUser: () => null }), safeGetAuthUser: async () => null },
+  updateBetterAuthUserAtomically: async (
+    _ctx: unknown,
+    args: { authId: string; name: string; email: string; invalidatePasswordResets?: boolean },
+  ) => {
+    if (authStore.failAtomicUpdate) {
+      throw new Error("Mock Better Auth atomic update failure");
+    }
+    const existingByEmail = authStore.users.get(args.email);
+    if (existingByEmail && existingByEmail.id !== args.authId) {
+      throw new Error("An account with this email already exists");
+    }
+    for (const [email, user] of authStore.users) {
+      if (user.id === args.authId) {
+        authStore.users.delete(email);
+        authStore.users.set(args.email, { ...user, name: args.name, email: args.email });
+        break;
+      }
+    }
+    if (args.invalidatePasswordResets) {
+      authStore.invalidatedResets.push(args.authId);
+    }
+  },
   createAuth: () => ({ $context: Promise.resolve({
     password: { config: { minPasswordLength: 8, maxPasswordLength: 128 }, hash: async (value: string) => {
       if (authStore.failHash) throw new Error("Mock password preparation failure");
+      if (authStore.onHash) {
+        await authStore.onHash();
+      }
       return `hashed:${value}`;
     } },
     internalAdapter: {
@@ -37,10 +67,19 @@ vi.mock("../../../betterAuth", () => ({
         if (authStore.failLink) throw new Error("Mock credential link failure");
         authStore.passwords.set(values.userId, values.password);
       },
-      updatePassword: async (id: string, password: string) => { authStore.passwords.set(id, password); authStore.resets++; },
+      updatePassword: async (id: string, password: string) => {
+        if (authStore.onUpdatePassword) {
+          await authStore.onUpdatePassword(id, password);
+        }
+        authStore.passwords.set(id, password);
+        authStore.resets++;
+      },
       updateUser: async (id: string, values: { name: string; email: string }) => {
         for (const [email, user] of authStore.users) if (user.id === id) {
           authStore.users.delete(email); authStore.users.set(values.email, { ...user, ...values }); break;
+        }
+        if (authStore.onUpdateUser) {
+          await authStore.onUpdateUser(id, values);
         }
       },
       deleteSessions: async () => undefined,
@@ -63,7 +102,7 @@ const modules = Object.fromEntries(Object.entries(import.meta.glob(["../../../**
 const enrollment = api.functions.academic.studentEnrollment;
 const identity = { subject: "b1-admin", tokenIdentifier: "https://auth.test|b1-admin" };
 
-beforeEach(() => { authStore.users.clear(); authStore.passwords.clear(); authStore.next = 0; authStore.resets = 0; authStore.failLink = false; authStore.failHash = false; vi.stubEnv("CONVEX_SITE_URL", "https://school.convex.site"); });
+beforeEach(() => { authStore.users.clear(); authStore.passwords.clear(); authStore.invalidatedResets = []; authStore.next = 0; authStore.resets = 0; authStore.failLink = false; authStore.failHash = false; authStore.failAtomicUpdate = false; authStore.onHash = null; authStore.onUpdatePassword = null; authStore.onUpdateUser = null; vi.stubEnv("CONVEX_SITE_URL", "https://school.convex.site"); });
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 async function fixture() {
@@ -396,21 +435,48 @@ test("picker isolation and deletion guard archived students, retained references
 test("stable school login IDs, domain governance, collision safety and existing unprovisioned logins", async () => {
   const f = await fixture();
   const before = await f.actor.query(enrollment.getStudentProfile, { studentId: f.studentId });
-  expect(before.email).toContain(`@${f.ids.schoolId}.students.local`);
+  expect(before.email).toBe("b1001@b1.students.local");
+  const legacyEmail = `b1001.${f.userId}@${f.ids.schoolId}.students.local`;
+  await f.t.run(ctx => ctx.db.patch(f.userId, { email: legacyEmail }));
   const domains = api.functions.academic.institutionalEmail;
   const domainId = await f.t.run(ctx => ctx.db.insert("schoolEmailDomains", { schoolId: f.ids.schoolId, domain: "school.edu.ng", status: "verified", verifiedAt: 1, dnsTxtRecord: "proof", provider: "none", isDefault: false, createdAt: 1, updatedAt: 1 }));
   await f.actor.mutation(domains.saveStudentLoginPolicy, { schoolId: f.ids.schoolId, domainId, expectedVersion: 0, confirmed: true });
   await expect(f.actor.mutation(domains.saveStudentLoginPolicy, { schoolId: f.ids.schoolId, domainId: null, expectedVersion: 0, confirmed: true })).rejects.toThrow("Reload");
   const second = await f.actor.mutation(enrollment.createStudent, { firstName: "Mary", lastName: "Van Dyke", admissionNumber: "B1-001", gender: "Female", classId: f.ids.classId });
   const secondProfile = await f.actor.query(enrollment.getStudentProfile, { studentId: second });
-  expect(secondProfile.email).toMatch(/@school\.edu\.ng$/);
-  expect(secondProfile.email).not.toBe(before.email);
+  expect(secondProfile.email).toBe(`b1001.${secondProfile.userId}@school.edu.ng`);
   await f.actor.mutation(enrollment.updateStudent, { studentId: f.studentId, name: "Unstructured Legacy Full Name" });
-  expect(await f.actor.query(enrollment.getStudentProfile, { studentId: f.studentId })).toMatchObject({ name: "Unstructured Legacy Full Name", firstName: null, middleName: null, email: before.email });
+  expect(await f.actor.query(enrollment.getStudentProfile, { studentId: f.studentId })).toMatchObject({ name: "Unstructured Legacy Full Name", firstName: null, middleName: null, email: legacyEmail });
   await f.t.run(ctx => ctx.db.patch(domainId, { status: "failed" }));
   expect((await f.actor.query(domains.getStudentLoginPolicy, { schoolId: f.ids.schoolId })).state).toBe("needs_review");
   await expect(f.actor.mutation(enrollment.createStudent, { firstName: "A", lastName: "B", admissionNumber: "B1/004", gender: "Male", classId: f.ids.classId })).rejects.toThrow("review");
   await expect(f.actor.mutation(domains.saveStudentLoginPolicy, { schoolId: f.ids.foreignSchoolId, domainId, expectedVersion: 0, confirmed: true })).rejects.toThrow();
+});
+
+test("default student login suffix uses the indexed DNS-safe school slug when unique and falls back otherwise", async () => {
+  const f = await fixture();
+  const queryPolicy = () => f.actor.query(api.functions.academic.institutionalEmail.getStudentLoginPolicy, { schoolId: f.ids.schoolId });
+  await f.t.run(ctx => ctx.db.patch(f.ids.schoolId, { slug: "olive-crest-academy" }));
+  await expect(queryPolicy()).resolves.toMatchObject({ suffix: "olive-crest-academy.students.local" });
+
+  await f.t.run(ctx => ctx.db.patch(f.ids.foreignSchoolId, { slug: "olive-crest-academy" }));
+  await expect(queryPolicy()).resolves.toMatchObject({ suffix: `${f.ids.schoolId}.students.local` });
+
+  await f.t.run(ctx => ctx.db.patch(f.ids.schoolId, { slug: "Olive_Crest" }));
+  await expect(queryPolicy()).resolves.toMatchObject({ suffix: `${f.ids.schoolId}.students.local` });
+
+  await f.t.run(ctx => ctx.db.patch(f.ids.schoolId, { slug: "a".repeat(33) }));
+  await expect(queryPolicy()).resolves.toMatchObject({ suffix: `${f.ids.schoolId}.students.local` });
+});
+
+test("default local login IDs fall back to short userId suffix on collision", async () => {
+  const f = await fixture();
+  const first = await f.actor.query(enrollment.getStudentProfile, { studentId: f.studentId });
+  expect(first.email).toBe("b1001@b1.students.local");
+  await f.t.run(ctx => ctx.db.insert("users", { schoolId: f.ids.schoolId, authId: "occupied", name: "Existing", email: "b1002@b1.students.local", role: "student", createdAt: 1, updatedAt: 1 }));
+  const second = await f.actor.mutation(enrollment.createStudent, { firstName: "Chidi", lastName: "Okeke", admissionNumber: "B1-002", gender: "Male", classId: f.ids.classId });
+  const secondProfile = await f.actor.query(enrollment.getStudentProfile, { studentId: second });
+  expect(secondProfile.email).toBe(`b1002.${secondProfile.userId.slice(-6)}@b1.students.local`);
 });
 
 test("verified shared suffixes allocate different IDs across schools and revoked sharing blocks new admissions only", async () => {
@@ -437,8 +503,8 @@ test("verified shared suffixes allocate different IDs across schools and revoked
   const studentB = await foreign.mutation(enrollment.createStudent, { firstName: "B", lastName: "Student", gender: "Male", admissionNumber: "SAME/001", classId: ids.foreignClassId });
   const a = await f.actor.query(enrollment.getStudentProfile, { studentId: studentA });
   const b = await foreign.query(enrollment.getStudentProfile, { studentId: studentB });
-  expect(a.email).toMatch(/@shared\.edu\.ng$/);
-  expect(b.email).toMatch(/@shared\.edu\.ng$/);
+  expect(a.email).toBe(`same001.${a.userId}@shared.edu.ng`);
+  expect(b.email).toBe(`same001.${b.userId}@shared.edu.ng`);
   expect(a.email).not.toBe(b.email);
   await f.t.run(ctx => ctx.db.patch(ids.domainId, { sharedGroupId: undefined }));
   expect((await foreign.query(domains.getStudentLoginPolicy, { schoolId: f.ids.foreignSchoolId })).state).toBe("needs_review");
@@ -544,4 +610,180 @@ test("teacher full-name renames clear stale parts; structured middle edits prese
   expect((await f.t.run(ctx => ctx.db.get(shared.personId)))?.name).toBe("Global Staff Name");
   expect((await f.t.run(ctx => ctx.db.get(shared.foreignUserId)))?.name).toBe("Foreign Staff Name");
   expect(authStore.users.get("teacher@school.edu.ng")?.name).toBe("Global Staff Name");
+});
+
+test("updateTeacherProfile updates Better Auth and Convex atomically and invalidates password resets on email change (S6, S10)", async () => {
+  const f = await fixture();
+  const teacherId = await f.t.run((ctx) =>
+    ctx.db.insert("users", {
+      schoolId: f.ids.schoolId,
+      authId: "teacher-sync-1",
+      name: "Ada Teacher",
+      email: "original@school.edu.ng",
+      role: "teacher",
+      createdAt: 1,
+      updatedAt: 1,
+    }),
+  );
+  authStore.users.set("original@school.edu.ng", {
+    id: "teacher-sync-1",
+    email: "original@school.edu.ng",
+    name: "Ada Teacher",
+  });
+
+  // If the atomic Better Auth write fails inside the mutation, Convex rolls back the teacher record too (zero divergence).
+  authStore.failAtomicUpdate = true;
+  await expect(
+    f.actor.action(api.functions.academic.academicSetup.updateTeacherProfile, {
+      teacherId,
+      name: "Ada Teacher",
+      email: "failed@school.edu.ng",
+    }),
+  ).rejects.toThrow(/atomic update failure/i);
+  expect((await f.t.run((ctx) => ctx.db.get(teacherId)))?.email).toBe("original@school.edu.ng");
+  expect(authStore.users.has("original@school.edu.ng")).toBe(true);
+
+  // On success, both Better Auth and Convex update in one transaction.
+  authStore.failAtomicUpdate = false;
+  await f.actor.action(api.functions.academic.academicSetup.updateTeacherProfile, {
+    teacherId,
+    name: "Ada Updated",
+    email: "updated@school.edu.ng",
+  });
+  expect((await f.t.run((ctx) => ctx.db.get(teacherId)))).toMatchObject({
+    name: "Ada Updated",
+    email: "updated@school.edu.ng",
+  });
+  expect(authStore.users.get("updated@school.edu.ng")).toMatchObject({
+    id: "teacher-sync-1",
+    name: "Ada Updated",
+    email: "updated@school.edu.ng",
+  });
+  expect(authStore.users.has("original@school.edu.ng")).toBe(false);
+});
+
+test("createSchoolAdmin rejects stale teacher identity, verifies lock in transaction, and releases locks on failure (S14)", async () => {
+  const f = await fixture();
+  const { personId, teacherId } = await f.t.run(async (ctx) => {
+    const personId = await ctx.db.insert("persons", {
+      name: "Bola Teacher",
+      email: "bola@school.edu.ng",
+      authTokenIdentifier: "https://school.convex.site|teacher-promo-1",
+      status: "active",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const teacherId = await ctx.db.insert("users", {
+      schoolId: f.ids.schoolId,
+      personId,
+      authId: "teacher-promo-1",
+      authTokenIdentifier: "https://school.convex.site|teacher-promo-1",
+      name: "Bola Teacher",
+      email: "bola@school.edu.ng",
+      role: "teacher",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    await ctx.db.insert("branchMemberships", {
+      personId,
+      schoolId: f.ids.schoolId,
+      legacyUserId: teacherId,
+      status: "active",
+      isDefaultBranch: true,
+      joinedAt: 1,
+      updatedAt: 1,
+    });
+    return { personId, teacherId };
+  });
+  authStore.users.set("bola@school.edu.ng", {
+    id: "teacher-promo-1",
+    email: "bola@school.edu.ng",
+    name: "Bola Teacher",
+  });
+
+  // 1. Concurrent email change during password hashing is rejected before lock acquisition.
+  authStore.onHash = async () => {
+    authStore.onHash = null;
+    await f.actor.action(api.functions.academic.academicSetup.updateTeacherProfile, {
+      teacherId,
+      name: "Bola Renamed",
+      email: "bola-new@school.edu.ng",
+    });
+  };
+  await expect(
+    f.actor.action(api.functions.academic.adminLeadership.createSchoolAdmin, {
+      name: "Bola Admin",
+      email: "bola@school.edu.ng",
+      temporaryPassword: "TempPassword123!",
+      origin: "https://admin.school.test",
+    }),
+  ).rejects.toThrow(/identity changed before promotion/i);
+  expect((await f.t.run((ctx) => ctx.db.get(teacherId)))?.email).toBe("bola-new@school.edu.ng");
+  expect((await f.t.run((ctx) => ctx.db.get(teacherId)))?.credentialOperationLock).toBeUndefined();
+  expect((await f.t.run((ctx) => ctx.db.get(personId)))?.credentialResetLock).toBeUndefined();
+
+  // 2. Failed Better Auth write releases both teacher and person credential locks in finally.
+  authStore.onUpdatePassword = async () => {
+    throw new Error("Mock password write failure");
+  };
+  await expect(
+    f.actor.action(api.functions.academic.adminLeadership.createSchoolAdmin, {
+      name: "Bola Admin",
+      email: "bola-new@school.edu.ng",
+      temporaryPassword: "TempPassword123!",
+      origin: "https://admin.school.test",
+    }),
+  ).rejects.toThrow(/password write failure/i);
+  expect((await f.t.run((ctx) => ctx.db.get(teacherId)))?.isSchoolAdmin).not.toBe(true);
+  expect((await f.t.run((ctx) => ctx.db.get(teacherId)))?.credentialOperationLock).toBeUndefined();
+  expect((await f.t.run((ctx) => ctx.db.get(personId)))?.credentialResetLock).toBeUndefined();
+
+  // 3. Expired lease + concurrent email update between Better Auth password write and Convex write
+  // is rejected inside updateTeacherRecordInternal, preventing stale email overwrite.
+  authStore.onUpdatePassword = async () => {
+    authStore.onUpdatePassword = null;
+    await f.t.run(async (ctx) => {
+      await ctx.db.patch(teacherId, {
+        credentialOperationLock: { operationId: "expired-op", kind: "password_reset", expiresAt: 1 },
+      });
+      await ctx.db.patch(personId, {
+        credentialResetLock: { operationId: "expired-op", expiresAt: 1 },
+      });
+    });
+    await f.actor.action(api.functions.academic.academicSetup.updateTeacherProfile, {
+      teacherId,
+      name: "Bola Latest",
+      email: "bola-latest@school.edu.ng",
+    });
+  };
+  await expect(
+    f.actor.action(api.functions.academic.adminLeadership.createSchoolAdmin, {
+      name: "Bola Stale Admin",
+      email: "bola-new@school.edu.ng",
+      temporaryPassword: "TempPassword123!",
+      origin: "https://admin.school.test",
+    }),
+  ).rejects.toThrow(/lock expired or changed during promotion/i);
+  expect((await f.t.run((ctx) => ctx.db.get(teacherId)))?.email).toBe("bola-latest@school.edu.ng");
+  expect(authStore.users.has("bola-latest@school.edu.ng")).toBe(true);
+  expect(authStore.users.has("bola-new@school.edu.ng")).toBe(false);
+
+  // 4. Clean promotion succeeds, updates name/email + promotes admin, and leaves locks cleared.
+  const promoted = await f.actor.action(api.functions.academic.adminLeadership.createSchoolAdmin, {
+    name: "Bola Lead Admin",
+    email: "bola-latest@school.edu.ng",
+    temporaryPassword: "TempPassword123!",
+    origin: "https://admin.school.test",
+  });
+  expect(promoted).toMatchObject({ adminId: teacherId, email: "bola-latest@school.edu.ng" });
+  const promotedTeacher = await f.t.run((ctx) => ctx.db.get(teacherId));
+  const promotedPerson = await f.t.run((ctx) => ctx.db.get(personId));
+  expect(promotedTeacher).toMatchObject({
+    name: "Bola Lead Admin",
+    email: "bola-latest@school.edu.ng",
+    isSchoolAdmin: true,
+  });
+  expect(promotedTeacher?.credentialOperationLock).toBeUndefined();
+  expect(promotedPerson?.credentialResetLock).toBeUndefined();
+  expect(authStore.users.get("bola-latest@school.edu.ng")?.name).toBe("Bola Lead Admin");
 });

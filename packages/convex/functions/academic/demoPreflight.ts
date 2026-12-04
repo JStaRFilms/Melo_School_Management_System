@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { DEMO_ACCOUNTS, DEMO_SCHOOL_SLUG } from "./demoData";
 import type { Id, TableNames } from "../../_generated/dataModel";
 import { emptyDeploymentTableNames } from "./demoEmptyDeployment";
+import { storageIdsOnRow } from "./seed";
 
 export const hasApplicationRowInternal = internalQuery({
   args: { tableName: v.string() },
@@ -18,13 +19,13 @@ export const hasApplicationRowInternal = internalQuery({
 const LIMIT = 1_001;
 const emails = Object.values(DEMO_ACCOUNTS).map((account) => account.email);
 
-export const inspectDemoLogoInternal = internalQuery({
+export const inspectDemoSchoolStorageInternal = internalQuery({
   args: { schoolId: v.id("schools") },
-  returns: v.union(v.id("_storage"), v.null()),
+  returns: v.array(v.id("_storage")),
   handler: async (ctx, { schoolId }) => {
     const school = await ctx.db.get(schoolId);
     if (!school || school.slug !== DEMO_SCHOOL_SLUG) throw new Error("Demo-school changed during storage inspection");
-    return school.logoStorageId ?? null;
+    return storageIdsOnRow(school);
   },
 });
 

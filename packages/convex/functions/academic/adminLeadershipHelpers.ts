@@ -1,7 +1,7 @@
 import { internalMutation, type QueryCtx, type MutationCtx } from "../../_generated/server";
 import type { Id } from "../../_generated/dataModel";
 import { ConvexError, v } from "convex/values";
-import { assertStaffActive, recordStaffServiceEvent } from "./staffService";
+import { assertStaffActive, recordStaffServiceEvent } from "./staffServiceHistory";
 import { resolveStoredUserNameFields } from "./studentNameCompat";
 
 type Context = QueryCtx | MutationCtx;
@@ -242,6 +242,7 @@ export const promoteTeacherToAdminInternal = internalMutation({
     schoolId: v.id("schools"),
     teacherUserId: v.id("users"),
     credentialOperationId: v.optional(v.string()),
+    requireActiveCredentialLock: v.optional(v.boolean()),
     managerUserId: v.union(v.id("users"), v.null()),
   },
   returns: v.object({
@@ -262,12 +263,51 @@ export const promoteTeacherToAdminInternal = internalMutation({
       throw new ConvexError("Archived teachers cannot be promoted");
     }
 
+    const now = Date.now();
+    const person = teacher.personId ? await ctx.db.get(teacher.personId) : null;
+    if (args.requireActiveCredentialLock) {
+      const teacherLock = teacher.credentialOperationLock;
+      if (
+        !args.credentialOperationId ||
+        !teacherLock ||
+        teacherLock.operationId !== args.credentialOperationId ||
+        teacherLock.expiresAt <= now
+      ) {
+        throw new ConvexError("Credential lock expired or changed during promotion. Please retry.");
+      }
+      if (person) {
+        const personLock = person.credentialResetLock;
+        if (
+          !personLock ||
+          personLock.operationId !== args.credentialOperationId ||
+          personLock.expiresAt <= now
+        ) {
+          throw new ConvexError("Credential lock expired or changed during promotion. Please retry.");
+        }
+      }
+    }
+
     await ctx.db.patch(teacher._id, {
-      ...(args.credentialOperationId ? { lastCredentialOperation: { operationId: args.credentialOperationId, kind: "reset" as const, committedAt: Date.now() } } : {}),
+      ...(args.credentialOperationId
+        ? {
+            lastCredentialOperation: {
+              operationId: args.credentialOperationId,
+              kind: "reset" as const,
+              committedAt: now,
+            },
+          }
+        : {}),
+      ...(args.requireActiveCredentialLock ? { credentialOperationLock: undefined } : {}),
       isSchoolAdmin: true,
       managerUserId: args.managerUserId,
-      updatedAt: Date.now(),
+      updatedAt: now,
     });
+    if (args.requireActiveCredentialLock && person) {
+      await ctx.db.patch(person._id, {
+        credentialResetLock: undefined,
+        updatedAt: now,
+      });
+    }
 
     return {
       adminUserId: teacher._id,
