@@ -26,6 +26,7 @@ interface RosterGridRowProps {
   gradingBands: GradingBandResponse[];
   draftScores: DraftScores;
   validationErrors: ValidationErrors;
+  recordError?: string;
   sessionId?: string;
   termId?: string;
   classId?: string;
@@ -55,6 +56,7 @@ export function RosterGridRow({
   gradingBands,
   draftScores,
   validationErrors,
+  recordError,
   sessionId = "",
   termId = "",
   classId = "",
@@ -65,6 +67,7 @@ export function RosterGridRow({
   const examMax = rowPolicy.examRawMax;
   const displayStudentName = humanNameFinalStrict(student.studentName);
   const studentErrors = validationErrors.get(student.studentId) ?? {};
+  const hasRowError = Object.values(studentErrors).some(Boolean) || Boolean(recordError);
 
   const ca1 = getEffectiveValue(student.studentId, "ca1", draftScores, [
     student,
@@ -105,7 +108,10 @@ export function RosterGridRow({
   );
 
   return (
-    <tr className="roster-row">
+    <tr
+      data-row-error={hasRowError ? "true" : undefined}
+      className={`roster-row ${hasRowError ? "score-row-error bg-rose-50/80" : ""}`}
+    >
       {/* Student - exact mockup: sticky-column, w-6 h-6 rounded bg-obsidian-50 */}
       <td className="sticky-column">
         <div className="flex items-center gap-2">
@@ -116,6 +122,11 @@ export function RosterGridRow({
             <span className="font-bold text-sm text-obsidian-900">
               {displayStudentName}
             </span>
+            {recordError && (
+              <p role="alert" className="mt-0.5 text-[11px] font-semibold text-rose-700">
+                {recordError}
+              </p>
+            )}
             <div>
               {reportCardHref ? (
                 <Link

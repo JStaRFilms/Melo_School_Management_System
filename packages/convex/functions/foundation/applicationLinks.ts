@@ -1,7 +1,7 @@
 import { query } from "../../_generated/server";
 import type { QueryCtx } from "../../_generated/server";
 import { v } from "convex/values";
-import { buildApplicationLinkV1 } from "@school/shared";
+import { buildApplicationLinkV1 } from "@school/shared/admissions-foundation";
 import { applicationLinkV1Validator } from "./contracts";
 
 export function configuredApplicationOrigin(): string {

@@ -68,7 +68,7 @@ it("has a labelled native selector and explicit denied retry", () => {
   expect(mocks.query.mock.calls.at(-1)?.[1]).toEqual({ groupId: "group" });
   view.unmount();
   const retry = vi.fn();
-  render(<GroupError reset={retry} />);
+  render(<GroupError error={new Error("Group access unavailable")} reset={retry} />);
   expect(screen.getByRole("alert")).toHaveTextContent(
     "active canonical ownership",
   );

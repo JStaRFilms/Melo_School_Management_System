@@ -1,6 +1,9 @@
 "use client";
+
+import { useReportErrorBoundary } from "@school/observability/react";
 import Link from "next/link";
-export default function PermissionsError({ reset }: { reset: () => void }) {
+export default function PermissionsError({ error, reset }: { error: Error; reset: () => void }) {
+  useReportErrorBoundary(error, { app: "admin", boundary: "admin/permissions" });
   return (
     <main className="space-y-4 p-6">
       <h1 className="text-xl font-semibold">

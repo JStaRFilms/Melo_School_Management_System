@@ -10,6 +10,11 @@ export const CAPABILITY_CATALOG = [
   "academic.assessments.adjust",
   "academic.report_cards.preview",
   "academic.report_cards.publish_final",
+  "academic.report_cards.revoke_release",
+  // Communications Domain
+  "comms.parents.send",
+  "comms.outbox.view",
+  "comms.staff.send",
   // Enrollment Domain
   "enrollment.intakes.manage",
   "enrollment.applications.list",
@@ -105,6 +110,7 @@ export const SENSITIVE_CAPABILITIES: ReadonlySet<string> = new Set([
   "bank.manage",
   "finance.bank.manage",
   "academic.report_cards.publish_final",
+  "academic.report_cards.revoke_release",
   "enrollment.admissions.override_number",
   "audit.group.view",
   "audit.export.csv",

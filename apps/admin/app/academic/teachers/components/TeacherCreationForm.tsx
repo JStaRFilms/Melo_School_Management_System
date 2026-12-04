@@ -9,14 +9,14 @@ import { useDirtyForm, type DraftConnection, type DraftPayload } from "@school/s
 import type { Id } from "@school/convex/_generated/dataModel";
 import { PersistentFormDraftControls } from "@/components/drafts/PersistentFormDraftControls";
 import { usePersistentFormDraft } from "@/usePersistentFormDraft";
+import { JoiningDayField } from "@/components/lifecycle/JoiningDayField";
 
 import { AccountNoticePanel } from "../../students/components/AccountNoticePanel";
 
-interface ProvisionResult {
-  teacherId: string;
+type ProvisionResult = {
   email: string;
   temporaryPassword: string;
-}
+} & ({ teacherId: string } | { userId: string });
 
 export interface InviteResult {
   invitationId: string;
@@ -53,7 +53,9 @@ interface TeacherCreationFormProps {
     password: string,
     draft?: DraftClosure,
     parts?: { firstName: string; middleName?: string; lastName: string },
+    joiningDay?: string,
   ) => Promise<ProvisionResult>;
+  accountKind?: "teacher" | "staff";
   onPromoteParent?: (parentUserId: Id<"users">) => Promise<InviteResult | null | void>;
   promotableParents?: PromotableParent[];
   isSubmitting: boolean;
@@ -85,15 +87,22 @@ function inviteDeliveryLabel(state: string) {
 export function TeacherCreationForm({
   onInvite,
   onProvision,
+  accountKind = "teacher",
   onPromoteParent,
   promotableParents = [],
   isSubmitting,
   draftContext,
 }: TeacherCreationFormProps) {
-  const defaultPassword = onInvite ? "" : "Teacher123!Pass";
+  const label = accountKind === "staff" ? "Other staff" : "Teacher";
+  const defaultPassword = onInvite
+    ? ""
+    : accountKind === "staff"
+      ? "Staff123!Pass"
+      : "Teacher123!Pass";
   const [onboardingMode, setOnboardingMode] = useState<"invite" | "password">(
     onInvite ? "invite" : "password",
   );
+  const [joiningDay, setJoiningDay] = useState("");
   const [person, setPerson] = useState(emptyPersonName);
   const parts = normalizeStructuredPersonName(person);
   const name = person.structured
@@ -122,7 +131,9 @@ export function TeacherCreationForm({
   );
   const draftIsDirty =
     isSubmitting ||
-    (!result && !inviteResult && Boolean(name || email || temporaryPassword !== defaultPassword));
+    (!result &&
+      !inviteResult &&
+      Boolean(name || email || joiningDay || temporaryPassword !== defaultPassword));
   const draft = usePersistentFormDraft({
     formKey: "staff_onboarding",
     schoolId: draftContext?.schoolId,
@@ -136,6 +147,7 @@ export function TeacherCreationForm({
     isDirty: draftIsDirty,
     instanceKey: draftInstanceKey,
     onRestore: (payload) => {
+      setJoiningDay("");
       setPerson({
         firstName: payload.firstName ?? "",
         middleName: payload.middleName ?? "",
@@ -152,6 +164,7 @@ export function TeacherCreationForm({
   });
 
   const resetForm = () => {
+    setJoiningDay("");
     setPerson(emptyPersonName);
     setEmail("");
     setTemporaryPassword(defaultPassword);
@@ -163,7 +176,7 @@ export function TeacherCreationForm({
   };
 
   const requestDeparture = useDirtyForm({
-    name: "Teacher onboarding",
+    name: `${label} onboarding`,
     isDirty: draftIsDirty,
     save: draftContext ? draft.retrySave : undefined,
     discard: async () => {
@@ -228,6 +241,7 @@ export function TeacherCreationForm({
         temporaryPassword,
         closure ?? undefined,
         structuredParts,
+        joiningDay || undefined,
       );
       if (res) {
         if (draftContext) draft.submissionSucceeded();
@@ -236,7 +250,7 @@ export function TeacherCreationForm({
       }
     } catch {
       if (draftContext) draft.submissionFailed();
-      setSubmitError("We could not create that teacher account right now.");
+      setSubmitError(`We could not create that ${label.toLowerCase()} account right now.`);
     }
   };
 
@@ -301,7 +315,7 @@ export function TeacherCreationForm({
       <AdminSurface intensity="high" rounded="lg" className="p-4 space-y-4 shadow-xl border-emerald-500/20 bg-emerald-50/10">
         <div className="space-y-0.5">
           <p className="text-[11px] font-bold text-emerald-600 uppercase tracking-[0.2em]">
-            Teacher Added
+            {label} Added
           </p>
           <h4 className="text-sm font-bold text-slate-950 font-display">
             {result.email}
@@ -327,7 +341,9 @@ export function TeacherCreationForm({
           </button>
         </div>
 
-        <AccountNoticePanel userId={result.teacherId as Id<"users">} />
+        <AccountNoticePanel
+          userId={("teacherId" in result ? result.teacherId : result.userId) as Id<"users">}
+        />
         <button
           type="button"
           onClick={() => {
@@ -340,7 +356,7 @@ export function TeacherCreationForm({
           }}
           className="w-full h-9 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-600 hover:bg-slate-50 transition-colors cursor-pointer"
         >
-          Add Another Teacher
+          Add Another {label}
         </button>
       </AdminSurface>
     );
@@ -355,12 +371,12 @@ export function TeacherCreationForm({
       <div className="border-b border-slate-100 pb-3 space-y-1">
         <div className="flex items-center justify-between gap-2 min-h-6">
           <h4 className="text-[10px] font-bold text-slate-950 uppercase tracking-[0.2em] font-display">
-            Add Teacher
+            Add {label}
           </h4>
           {draftContext && (
             <PersistentFormDraftControls
               draft={draft}
-              formTitle="teacher onboarding"
+              formTitle={`${label.toLowerCase()} onboarding`}
               isDirty={draftIsDirty}
               variant="compact"
               excludedFieldsNotice="Passwords are not saved in drafts."
@@ -375,7 +391,7 @@ export function TeacherCreationForm({
         <p className="text-[11px] font-medium text-slate-400">
           {onboardingMode === "invite"
             ? "Send an invite link. Works for new teachers and existing Melo accounts."
-            : "Create a new login with a temporary password."}
+            : `Create a new ${label.toLowerCase()} login with a temporary password.`}
         </p>
       </div>
 
@@ -407,6 +423,13 @@ export function TeacherCreationForm({
       )}
 
       <form onSubmit={handleSubmit} className="space-y-3">
+        {onboardingMode === "password" && (
+          <JoiningDayField
+            value={joiningDay}
+            onChange={setJoiningDay}
+            disabled={isSubmitting}
+          />
+        )}
         <PersonNameFields
           value={person}
           onChange={setPerson}
@@ -419,7 +442,7 @@ export function TeacherCreationForm({
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="teacher@school.edu"
+            placeholder={accountKind === "staff" ? "staff@school.edu" : "teacher@school.edu"}
             className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-bold text-slate-950 outline-none transition-all focus:border-slate-950 focus:ring-4 focus:ring-slate-950/5"
           />
         </FormField>
@@ -489,7 +512,7 @@ export function TeacherCreationForm({
             ? "Saving..."
             : onboardingMode === "invite"
               ? "Send Teacher Invite"
-              : "Create Teacher Account"}
+              : `Create ${label} Account`}
         </button>
 
         {submitError && (
@@ -552,11 +575,11 @@ export function TeacherCreationForm({
 
 function FormField({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="space-y-1.5">
-      <label className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">
+    <label className="block space-y-1.5">
+      <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">
         {label}
-      </label>
+      </span>
       {children}
-    </div>
+    </label>
   );
 }

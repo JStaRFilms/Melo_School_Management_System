@@ -20,3 +20,17 @@ test('explicit staff zoom is not silently reduced by the container', () => {
   const { container } = render(<ReportCardPreview reportCard={{} as ReportCardSheetData} backHref="/results" previewScale={1} />);
   expect(parseFloat((container.querySelector('.rc-print-root') as HTMLElement).style.width)).toBeCloseTo(210 * 96 / 25.4);
 });
+test('multi-page report card expands preview height without clipping', async () => {
+  narrow();
+  const scrollHeightSpy = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1680);
+  try {
+    const { container } = render(<ReportCardPreview reportCard={{} as ReportCardSheetData} backHref="/results" previewScale={0.5} />);
+    const root = container.querySelector('.rc-print-root') as HTMLElement;
+    await waitFor(() => expect(parseFloat(root.style.height)).toBeCloseTo(840));
+    expect(root.style.overflow).toBe('visible');
+    const inner = root.firstElementChild as HTMLElement;
+    expect(inner.style.height).toBe('');
+  } finally {
+    scrollHeightSpy.mockRestore();
+  }
+});

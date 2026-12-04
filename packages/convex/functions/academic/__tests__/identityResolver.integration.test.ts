@@ -1,3 +1,4 @@
+import { registerBetterAuth } from "./betterAuth.fixture";
 import { convexTest } from "convex-test";
 import type { FunctionReference } from "convex/server";
 import type { Id } from "../../../_generated/dataModel";
@@ -126,6 +127,7 @@ describe("token-first trusted legacy identity endpoints", () => {
 
   it("provisions new teachers with a canonical person and active default membership", async () => {
     const t = convexTest(schema, modules);
+    registerBetterAuth(t);
     const schoolId = await t.run(async (ctx) => {
       const now = Date.now();
       return await ctx.db.insert("schools", {

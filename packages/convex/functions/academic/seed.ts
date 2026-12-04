@@ -49,9 +49,9 @@ export const DEMO_SCHOOL_TABLES = [
   "usageProviderCosts", "usageEvents", "usageQuotaReservations", "usageMeterAllocations",
   "approvalRequests", "financeOperations", "unmatchedBillingTransfers", "sponsorCredits", "ledgerEntries",
   "paymentAllocations", "billingPaymentAttempts", "paymentGatewayEvents", "billingPayments", "studentInvoices", "feePlanLifecycleRuns", "feePlanApplications", "feePlans", "schoolPaymentProviderSecrets", "schoolPaymentProviders", "schoolBillingSettings",
-  "classResultPublicationStudents", "classResultExclusions", "classResultPublications", "resultReleaseControls", "issuedNarrativeReports", "narrativeReportDrafts", "classSessionReportModes", "issuedReportCards", "reportCardManualAdjustmentEvents", "reportCardManualAdjustments", "reportCardExtraStudentValues", "reportCardExtraClassAssignments", "reportCardExtraBundles", "reportCardExtraScaleTemplates", "reportCardComments", "reportCardAttendanceStudentValues", "reportCardAttendanceClassValues", "reportCardTermSettingGroups",
+  "classResultPublicationStudents", "classResultExclusions", "classResultPublications", "commsDeliveries", "commsCampaigns", "resultReleaseControls", "issuedNarrativeReports", "narrativeReportDrafts", "classSessionReportModes", "issuedReportCards", "reportCardManualAdjustmentEvents", "reportCardManualAdjustments", "reportCardExtraStudentValues", "reportCardExtraClassAssignments", "reportCardExtraBundles", "reportCardExtraScaleTemplates", "reportCardComments", "reportCardAttendanceStudentValues", "reportCardAttendanceClassValues", "reportCardTermSettingGroups",
   "assessmentRecords", "historicalTermTotals", "assessmentEditingPolicies", "sessionScoringRegradeJobs", "sessionScoringPolicyEvents", "sessionScoringPolicies", "schoolAssessmentSettings", "gradingBands",
-  "studentSubjectAggregationOptOuts", "studentSubjectSelections", "studentPromotions", "classSubjectAggregationComponents", "classSubjectAggregations", "teacherAssignments", "classSubjects",
+  "staffServiceEvents", "staffServicePeriods", "studentEnrollmentEvents", "studentEnrollmentPeriods", "studentSubjectAggregationOptOuts", "studentSubjectSelections", "studentPromotions", "classSubjectAggregationComponents", "classSubjectAggregations", "teacherAssignments", "classSubjects",
   "academicTimelineAuditEvents", "academicTerms", "academicSessions", "schoolEvents",
   "familyMembers", "schoolEnrollmentCounts", "students", "schoolAdminLeadership", "adminLeadershipAuditEvents", "classes", "families", "users", "subjects",
 ] as const satisfies readonly TableNames[];
@@ -66,6 +66,8 @@ export function storageIdsOnRow(row: object): Id<"_storage">[] {
     "photoStorageId",
     "logoStorageId",
     "schoolLogoStorageId",
+    "headTeacherSignatureStorageId",
+    "schoolStampStorageId",
     "studentPhotoStorageId",
     "storageId",
     "rollbackStorageId",
@@ -241,7 +243,7 @@ export const clearDemoSchoolBatchInternal = internalMutation({
       return { complete: false, deletedCount: rows.length, storageIds };
     }
 
-    const storageIds = school.logoStorageId ? [school.logoStorageId] : [];
+    const storageIds = storageIdsOnRow(school);
     await recordStorageCleanup(ctx, school._id, profile.schoolSlug, storageIds);
     await ctx.db.delete(school._id);
     return { complete: true, deletedCount: 1, storageIds };

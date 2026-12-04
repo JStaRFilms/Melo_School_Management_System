@@ -1,7 +1,9 @@
+import { reportConvexError } from "@school/observability/convex";
 import { v } from "convex/values";
 import { internalMutation, httpAction } from "../../_generated/server";
 import { internal } from "../../_generated/api";
 import type { Id } from "../../_generated/dataModel";
+import { isUnexpectedHttpActionError } from "../foundation/httpActionErrors";
 import { deny, schoolActor, sha256, storageDigest } from "./shared";
 import { cleanImage } from "./image";
 import { gatewayAuthorized, normalizeHostname } from "./domainRules";
@@ -58,8 +60,24 @@ export const uploadWebsiteAsset = httpAction(async (ctx, request) => {
     storageId = await ctx.storage.store(new Blob([new Uint8Array(cleaned.bytes)], {type: cleaned.mediaType}));
     const assetId = await ctx.runMutation(internal.functions.sites.assets.registerReceivedBytes, {schoolId, storageId, kind, fileName: metadata.fileName, mediaType: cleaned.mediaType, byteSize: cleaned.bytes.length, checksum, altText: metadata.altText, decorative});
     return new Response(JSON.stringify({assetId}), {status: 201, headers: {"Content-Type":"application/json", "Cache-Control":"no-store"}});
-  } catch {
-    if (storageId) { try { await ctx.storage.delete(storageId); } catch { /* Alert on orphan storage in operations. */ } }
+  } catch (error) {
+    const report = { surface: "site_assets", functionName: "uploadWebsiteAsset", handled: true, operational: true } as const;
+    if (storageId) {
+      try {
+        await ctx.storage.delete(storageId);
+      } catch {
+        await reportConvexError(new Error("Website asset orphan cleanup failed"), {
+          ...report, operation: "delete_orphan", errorCode: "orphan_cleanup_failed",
+          safeMessage: "Website asset orphan cleanup failed",
+        });
+      }
+    }
+    if (isUnexpectedHttpActionError(error)) {
+      await reportConvexError(new Error("Website asset upload failed unexpectedly"), {
+        ...report, operation: "upload", statusCode: 403,
+        safeMessage: "Website asset upload failed unexpectedly",
+      });
+    }
     return new Response(null, {status: 403, headers: {"Cache-Control":"no-store"}});
   }
 });
@@ -82,5 +100,13 @@ export const streamWebsiteAsset = httpAction(async (ctx, request) => {
     const finalAccess = await ctx.runQuery(internal.functions.sites.public.assetAtTime, {hostname, assetId: (input as {assetId: Id<"schoolSiteAssets">}).assetId, now: Date.now()});
     if (!finalAccess || finalAccess.storageId !== access.storageId || finalAccess.mediaType !== access.mediaType) return denied();
     return new Response(blob, {status: 200, headers: {"Content-Type":access.mediaType,"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
-  } catch {return denied();}
+  } catch (error) {
+    if (isUnexpectedHttpActionError(error)) {
+      await reportConvexError(new Error("Website asset streaming failed unexpectedly"), {
+        surface: "site_assets", functionName: "streamWebsiteAsset", operation: "stream",
+        statusCode: 404, safeMessage: "Website asset streaming failed unexpectedly", handled: true, operational: true,
+      });
+    }
+    return denied();
+  }
 });

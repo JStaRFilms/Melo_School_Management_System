@@ -31,6 +31,7 @@ export const inspectTenantTargetInternal = internalQuery({
     schoolSlug: v.string(),
     status: v.string(),
     totalSchools: v.number(),
+    schoolStorageIds: v.array(v.id("_storage")),
     logoStorageId: v.optional(v.id("_storage")),
   }),
   handler: async (ctx, args) => {
@@ -43,6 +44,7 @@ export const inspectTenantTargetInternal = internalQuery({
       schoolSlug: school.slug,
       status: school.status ?? "active",
       totalSchools: schools.length,
+      schoolStorageIds: storageIdsOnRow(school),
       logoStorageId: school.logoStorageId,
     };
   },
@@ -140,7 +142,7 @@ export const collectRetainedStorageInternal = internalQuery({
   },
 });
 
-export const collectRetainedSchoolLogosInternal = internalQuery({
+export const collectRetainedSchoolStorageInternal = internalQuery({
   args: { deletedSchoolId: v.id("schools"), candidateStorageIds: v.array(v.id("_storage")) },
   returns: v.array(v.id("_storage")),
   handler: async (ctx, args) => {
@@ -148,8 +150,8 @@ export const collectRetainedSchoolLogosInternal = internalQuery({
     const schools = await ctx.db.query("schools").take(101);
     if (schools.length > 100) throw new ConvexError("School inventory exceeds the supported bound");
     return schools
-      .filter((school) => school._id !== args.deletedSchoolId && school.logoStorageId && candidates.has(String(school.logoStorageId)))
-      .map((school) => school.logoStorageId as Id<"_storage">);
+      .filter((school) => school._id !== args.deletedSchoolId)
+      .flatMap((school) => storageIdsOnRow(school).filter((storageId) => candidates.has(String(storageId))));
   },
 });
 
@@ -344,7 +346,7 @@ export const purgeTenantBatchInternal = internalMutation({
       return { complete: false, deletedCount: rows.length, tableName, storageIds };
     }
 
-    const storageIds = school.logoStorageId ? [school.logoStorageId] : [];
+    const storageIds = storageIdsOnRow(school);
     await ctx.db.delete(school._id);
     return { complete: true, deletedCount: 1, tableName: "schools", storageIds };
   },

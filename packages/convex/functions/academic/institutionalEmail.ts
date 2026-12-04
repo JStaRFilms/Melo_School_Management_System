@@ -83,10 +83,20 @@ async function resolveDomain(ctx: Context, schoolId: Id<"schools">, domainId: Id
   }
   return domain;
 }
+function isDnsLabelSlug(slug: string): boolean {
+  return /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(slug);
+}
+
 export async function studentLoginSuffix(ctx: Context, schoolId: Id<"schools">): Promise<string> {
   const school = await ctx.db.get(schoolId);
   if (!school) throw new ConvexError("School not found");
-  if (!school.studentLoginDomainId) return `${schoolId}.students.local`;
+  if (!school.studentLoginDomainId) {
+    const fallback = `${schoolId}.students.local`;
+    if (!isDnsLabelSlug(school.slug)) return fallback;
+    const owners = await ctx.db.query("schools").withIndex("by_slug", q => q.eq("slug", school.slug)).take(2);
+    if (owners.length !== 1 || owners[0]._id !== schoolId) return fallback;
+    return `${school.slug}.students.local`;
+  }
   const domain = await resolveDomain(ctx, schoolId, school.studentLoginDomainId);
   if (domain.status !== "verified" || domain.verifiedAt === undefined || !validDomain(domain.domain) ||
       /\.(local|invalid|test|example)$/.test(domain.domain))

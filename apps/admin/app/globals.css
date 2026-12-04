@@ -163,6 +163,31 @@ h3 {
   font-weight: 700;
 }
 
+.score-input.error,
+.score-input.score-input-exam.error {
+  border-color: #ef4444;
+  background-color: #fef2f2;
+  color: #991b1b;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.14);
+}
+
+.score-input.error:focus,
+.score-input.score-input-exam.error:focus {
+  border-color: #dc2626;
+  background-color: #fef2f2;
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.22);
+}
+
+.score-row-error,
+.score-row-error td:not(.score-total-cell) {
+  background-color: #fff1f2;
+}
+
+.score-row-error .sticky-column {
+  background-color: #fff1f2;
+  box-shadow: inset 4px 0 0 #e11d48;
+}
+
 /* Hide scrollbars Utility */
 .scrollbar-hide::-webkit-scrollbar {
   display: none;

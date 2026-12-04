@@ -120,7 +120,7 @@ it("denies without selectors; error route offers retry", () => {
   expect(screen.queryByLabelText("Source student")).toBeNull();
   cleanup();
   const reset = vi.fn();
-  render(<TransferError reset={reset} />);
+  render(<TransferError error={new Error("Transfer workspace unavailable")} reset={reset} />);
   fireEvent.click(screen.getByText("Retry"));
   expect(reset).toHaveBeenCalledOnce();
 });

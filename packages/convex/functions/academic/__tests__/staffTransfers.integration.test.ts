@@ -699,4 +699,97 @@ describe("School-admin teacher branch moves & sharing (#162)", () => {
     );
     expect(accepted.status).toBe("completed");
   });
+
+  it("rejects transferring into a branch where the teacher previously departed without altering source or destination state (S3)", async () => {
+    const { t, ids, adminA, adminB } = await setupGroupFixture();
+
+    // Give the teacher an active membership in branch B, then depart them via staffService.
+    const destState = await t.run(async (ctx) => {
+      const sourceMembership = await ctx.db
+        .query("branchMemberships")
+        .withIndex("by_person_and_school", (q) =>
+          q.eq("personId", ids.teacherPerson).eq("schoolId", ids.branchA),
+        )
+        .unique();
+      if (!sourceMembership) throw new Error("Missing source membership");
+      const destUserId = await ctx.db.insert("users", {
+        schoolId: ids.branchB,
+        personId: ids.teacherPerson,
+        authId: "teacher-ada",
+        authTokenIdentifier: "https://auth.melo.test|teacher-ada",
+        name: "Ada Obi",
+        email: "ada@gmail.com",
+        role: "teacher",
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      const destMembershipId = await ctx.db.insert("branchMemberships", {
+        personId: ids.teacherPerson,
+        schoolId: ids.branchB,
+        status: "active",
+        displayTitle: "Teacher",
+        isDefaultBranch: false,
+        legacyUserId: destUserId,
+        joinedAt: 1,
+        updatedAt: 1,
+      });
+      return { sourceMembershipId: sourceMembership._id, destUserId, destMembershipId };
+    });
+
+    await adminB.mutation(api.functions.academic.academicSetup.transitionStaffService, {
+      schoolId: ids.branchB,
+      userId: destState.destUserId,
+      action: "depart",
+      expectedRevision: 0,
+      operationKey: "s3-depart-dest",
+      reason: "Completed term at branch B",
+    });
+
+    const beforeTransfer = await t.run(async (ctx) => ({
+      sourceMembership: await ctx.db.get(destState.sourceMembershipId),
+      destUser: await ctx.db.get(destState.destUserId),
+      destMembership: await ctx.db.get(destState.destMembershipId),
+    }));
+
+    // Initiation rejects departed destination record and directs operator to reviewed rehire.
+    await expect(
+      adminA.mutation(api.functions.academic.staffTransfers.initiateTeacherBranchTransfer, {
+        sourceSchoolId: ids.branchA,
+        destinationSchoolId: ids.branchB,
+        teacherId: ids.teacherUserA,
+        mode: "permanent_move",
+      }),
+    ).rejects.toThrow(/departed staff record.*reviewed rehire/i);
+
+    // Even if a pending transfer already existed before departure, acceptance rejects before cutover/handoff.
+    const pendingId = await t.run(async (ctx) =>
+      ctx.db.insert("staffBranchTransfers", {
+        groupId: ids.groupId,
+        sourceSchoolId: ids.branchA,
+        destinationSchoolId: ids.branchB,
+        personId: ids.teacherPerson,
+        sourceUserId: ids.teacherUserA,
+        sourceMembershipId: destState.sourceMembershipId,
+        mode: "permanent_move",
+        targetRole: "teacher",
+        status: "pending_acceptance",
+        initiatedByUserId: ids.adminAUser,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      }),
+    );
+    await expect(
+      adminB.mutation(api.functions.academic.staffTransfers.acceptTeacherBranchTransfer, {
+        transferId: pendingId,
+      }),
+    ).rejects.toThrow(/departed staff record.*reviewed rehire/i);
+
+    // Source membership, destination departed status, and suspension evidence are completely unchanged.
+    const afterTransfer = await t.run(async (ctx) => ({
+      sourceMembership: await ctx.db.get(destState.sourceMembershipId),
+      destUser: await ctx.db.get(destState.destUserId),
+      destMembership: await ctx.db.get(destState.destMembershipId),
+    }));
+    expect(afterTransfer).toEqual(beforeTransfer);
+  });
 });

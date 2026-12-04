@@ -5,11 +5,31 @@
     "SITE_URL",
     "TRUSTED_ORIGINS",
     "NEXT_PUBLIC_CONVEX_URL",
-    "NEXT_PUBLIC_CONVEX_SITE_URL"
+    "NEXT_PUBLIC_CONVEX_SITE_URL",
+    "NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN",
+    "NEXT_PUBLIC_POSTHOG_HOST",
+    "NEXT_PUBLIC_OBSERVABILITY_ENV",
+    "NEXT_PUBLIC_OBSERVABILITY_ENABLED",
+    "NEXT_PUBLIC_OBSERVABILITY_RELEASE",
+    "NEXT_PUBLIC_VERCEL_ENV",
+    "NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA"
   ],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
+      "passThroughEnv": [
+        "POSTHOG_PROJECT_TOKEN",
+        "POSTHOG_HOST",
+        "OBSERVABILITY_ENV",
+        "OBSERVABILITY_ENABLED",
+        "OBSERVABILITY_RELEASE",
+        "OBSERVABILITY_TENANT_HASH_SECRET",
+        "POSTHOG_API_KEY",
+        "POSTHOG_PROJECT_ID",
+        "POSTHOG_SOURCEMAPS_DISABLED",
+        "VERCEL_ENV",
+        "VERCEL_GIT_COMMIT_SHA"
+      ],
       "cache": false,
       "outputs": [".next/**", "!.next/cache/**", "dist/**"]
     },

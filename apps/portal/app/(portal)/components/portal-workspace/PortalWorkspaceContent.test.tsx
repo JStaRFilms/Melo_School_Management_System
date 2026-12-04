@@ -13,7 +13,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@school/shared", async importOriginal => ({
   ...await importOriginal<typeof import("@school/shared")>(),
   ReportCardToolbar: () => <div>Graded toolbar</div>,
-  ReportCardPreview: () => <div>Graded sheet</div>,
+  ReportCardDigitalView: () => <div>Graded results</div>,
 }));
 import { PortalWorkspaceContent } from "./PortalWorkspaceContent";
 
@@ -40,7 +40,7 @@ describe("portal report dispatch", () => {
     const view = render(<PortalWorkspaceContent mode="report-cards" />);
     expect(screen.getByText("Report not ready")).toBeTruthy();
     expect(screen.queryByText(/Print issued report/)).toBeNull();
-    expect(screen.queryByText("Graded sheet")).toBeNull();
+    expect(screen.queryByText("Graded results")).toBeNull();
     view.rerender(<PortalWorkspaceContent mode="results" />);
     expect(screen.getByText("No published reports for this session.")).toBeTruthy();
     expect(screen.queryByRole("link", { name: /Term 1/ })).toBeNull();
@@ -59,17 +59,33 @@ describe("portal report dispatch", () => {
     const view = render(<PortalWorkspaceContent mode="dashboard" />);
     expect(screen.getByRole("status").textContent).toBe("Historical report needs school review.");
     expect(screen.getByText(/Needs school review/)).toBeTruthy();
-    expect(screen.queryByText(/scored an average|Nursery|Private narrative draft|Graded sheet/)).toBeNull();
+    expect(screen.queryByText(/scored an average|Nursery|Private narrative draft|Graded results/)).toBeNull();
     view.rerender(<PortalWorkspaceContent mode="results" />);
     expect(screen.getByRole("status").textContent).toBe("Historical report needs school review.");
     expect(screen.getByText("No published reports for this session.")).toBeTruthy();
     expect(screen.queryByRole("link", { name: /Term 1/ })).toBeNull();
-    expect(screen.queryByText(/Open report card|Open progress report|Graded sheet|Nursery/)).toBeNull();
+    expect(screen.queryByText(/Open report card|Open progress report|Graded results|Nursery/)).toBeNull();
     view.rerender(<PortalWorkspaceContent mode="report-cards" />);
     expect(screen.getByRole("status").textContent).toBe("Historical report needs school review.");
-    expect(screen.queryByText(/Graded sheet|Print issued report|Nursery|Private narrative draft/)).toBeNull();
+    expect(screen.queryByText(/Graded results|Print issued report|Nursery|Private narrative draft/)).toBeNull();
   });
-  it("shows issued subject comments, while graded reports retain the existing sheet", () => {
+  it("links an individual release notice to an issued older report while the selected term is withheld", () => {
+    const href = "/report-cards?studentId=child&sessionId=session&termId=earlier";
+    state.workspace = { ...base, selectedReportMode: "graded", selectedResultState: "withheld",
+      history: [{ ...base.history[0], mode: "graded", termId: "earlier", issued: true, href,
+        totalSubjects: 1, recordedSubjects: 1, pendingSubjects: 0, averageScore: 80, totalScore: 80, resultCalculationMode: "standalone" }],
+      notifications: [
+        { id: "report-available-1", title: "Report card is available", body: "Open the earlier report.", tone: "success", href },
+        { id: "report-available-2", title: "Unmatched report", body: "Should stay hidden.", tone: "success", href: "/report-cards?studentId=other" },
+        { id: "comment-child", title: "Withheld comment", body: "Should stay hidden.", tone: "info", href: "/report-cards" },
+      ],
+    };
+    render(<PortalWorkspaceContent mode="notifications" />);
+    expect(screen.getByRole("link", { name: /Report card is available/ }).getAttribute("href")).toBe(href);
+    expect(screen.queryByText("Unmatched report")).toBeNull();
+    expect(screen.queryByText("Withheld comment")).toBeNull();
+  });
+  it("shows the issued narrative or graded results for the selected period", () => {
     state.workspace = { ...base, history: [{ ...base.history[0], issued: true }], selectedNarrativeReport: {
       issuedAt: 1750000000000, snapshot: { schoolName: "School", studentName: "Ada", admissionNumber: "A-01",
         className: "Nursery", sessionName: "2025", termName: "Term 1",
@@ -79,13 +95,13 @@ describe("portal report dispatch", () => {
     const view = render(<PortalWorkspaceContent mode="report-cards" />);
     expect(screen.getByText("Paints carefully.")).toBeTruthy();
     expect(screen.getByText("Print issued report")).toBeTruthy();
-    expect(screen.queryByText("Graded sheet")).toBeNull();
+    expect(screen.queryByText("Graded results")).toBeNull();
     state.workspace = { ...base, selectedReportMode: "graded", selectedResultState: "released", selectedNarrativeReport: null,
       history: [{ ...base.history[0], mode: "graded", issued: true, totalSubjects: 1, recordedSubjects: 1, pendingSubjects: 0,
         averageScore: 80, totalScore: 80, resultCalculationMode: "standalone" }],
       selectedReportCard: { classId: "class", sessionName: "2025", termName: "Term 1", student: { _id: "child", name: "Ada" } } };
     view.rerender(<PortalWorkspaceContent mode="report-cards" />);
-    expect(screen.getByText("Graded sheet")).toBeTruthy();
+    expect(screen.getByText("Graded results")).toBeTruthy();
     expect(screen.queryByText("Paints carefully.")).toBeNull();
   });
 });

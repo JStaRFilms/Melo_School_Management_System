@@ -1,5 +1,7 @@
 "use client";
 
+import { useReportErrorBoundary } from "@school/observability/react";
+
 interface ArchivedRecordsErrorProps {
   error: Error;
   reset: () => void;
@@ -9,6 +11,7 @@ export default function ArchivedRecordsError({
   error,
   reset,
 }: ArchivedRecordsErrorProps) {
+  useReportErrorBoundary(error, { app: "admin", boundary: "academic/archived-records" });
   return (
     <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
       <section className="rounded-[28px] border border-red-200 bg-red-50 px-6 py-6 shadow-sm">

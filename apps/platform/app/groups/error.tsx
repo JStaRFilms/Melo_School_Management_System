@@ -1,7 +1,10 @@
 "use client";
 
 import Link from "next/link";
-export default function GroupError({ reset }: { reset: () => void }) {
+import { useReportErrorBoundary } from "@school/observability/react";
+
+export default function GroupError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+  useReportErrorBoundary(error, { app: "platform", boundary: "groups" });
   return (
     <main className="mx-auto max-w-xl space-y-4 p-6">
       <h1 className="text-xl font-semibold">Group workspace unavailable</h1>

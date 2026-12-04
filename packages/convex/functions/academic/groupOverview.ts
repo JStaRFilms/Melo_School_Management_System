@@ -147,7 +147,7 @@ async function enrollmentMetric(
     count
       ? "Current active, unique student records."
       : "No active student records meet the reviewed roster policy.",
-    "Current snapshot, not a historical period count. Excludes archived, graduated, withdrawn, transferred-out, wrong-role, wrong-school and duplicate-user rows.",
+    "Current snapshot, not a historical period count. Excludes archived, graduated, withdrawn, suspended, transferred-out, wrong-role, wrong-school and duplicate-user rows.",
     [{ label: "Excluded roster rows", value: excluded, unit: "rows" }],
   );
 }
@@ -164,7 +164,8 @@ async function staffingMetric(
     return overflowMetric("staffing", "User directory");
   const staffKeys = new Set<string>();
   for (const user of users) {
-    if (user.isArchived || (user.role !== "admin" && user.role !== "teacher"))
+    if (user.isArchived || user.employmentStatus === "departed" ||
+        (user.role !== "admin" && user.role !== "teacher" && user.role !== "staff"))
       continue;
     staffKeys.add(
       user.personId
@@ -179,9 +180,9 @@ async function staffingMetric(
     staffKeys.size ? "available" : "empty",
     staffKeys.size,
     staffKeys.size
-      ? "Current nonarchived admin and teacher accounts, deduplicated by canonical person or authentication identity."
-      : "No active admin or teacher accounts were recorded.",
-    "Current account snapshot. This is not an employment, FTE, payroll or attendance measure.",
+      ? "Current active-service admin, teacher and other staff accounts, deduplicated by canonical person or authentication identity."
+      : "No active staff accounts were recorded.",
+    "Current active-service account snapshot. This is not an FTE, payroll or attendance measure.",
   );
 }
 
@@ -410,7 +411,7 @@ async function academicsMetric(
   startDate: number,
   endDate: number,
 ): Promise<Metric> {
-  const reports = await ctx.db
+  const issued = await ctx.db
     .query("issuedReportCards")
     .withIndex("by_school_and_issued_at", (q) =>
       q
@@ -419,11 +420,12 @@ async function academicsMetric(
         .lt("issuedAt", endDate),
     )
     .take(SOURCE_ROW_LIMIT + 1);
-  if (reports.length > SOURCE_ROW_LIMIT)
+  if (issued.length > SOURCE_ROW_LIMIT)
     return overflowMetric(
       "academics",
       "Published report cards in the selected period",
     );
+  const reports = issued.filter(report => report.supersedesReportCardId === undefined);
   const scored = reports.filter(
     (report) => report.report.summary.averageScore !== null,
   );

@@ -1,14 +1,17 @@
 import { ConvexError, v } from "convex/values";
 import type { Id } from "../../_generated/dataModel";
+import type { QueryCtx } from "../../_generated/server";
 import { normalizeHumanName } from "@school/shared/name-format";
+import {
+  reportCardExtraFieldTypeValidator,
+  reportCardExtraPrintableValidator,
+} from "../foundation/reportCardContract";
 import { resolveEffectiveReportCardTermSettings } from "./reportCardTermSettings";
 
-export const reportCardExtraFieldTypeValidator = v.union(
-  v.literal("text"),
-  v.literal("number"),
-  v.literal("boolean"),
-  v.literal("scale")
-);
+export {
+  reportCardExtraFieldTypeValidator,
+  reportCardExtraPrintableValidator,
+};
 
 export const reportCardExtraFieldSourceValidator = v.union(
   v.literal("teacher_manual"),
@@ -94,27 +97,6 @@ export const reportCardExtraEditorBundleValidator = v.object({
   sections: v.array(reportCardExtraEditorSectionValidator),
 });
 
-export const reportCardExtraPrintableValidator = v.array(
-  v.object({
-    bundleId: v.id("reportCardExtraBundles"),
-    bundleName: v.string(),
-    sections: v.array(
-      v.object({
-        sectionId: v.string(),
-        sectionLabel: v.string(),
-        items: v.array(
-          v.object({
-            fieldId: v.string(),
-            label: v.string(),
-            type: reportCardExtraFieldTypeValidator,
-            printValue: v.union(v.string(), v.null()),
-          })
-        ),
-      })
-    ),
-  })
-);
-
 type StoredFieldValue = {
   fieldId: string;
   textValue?: string;
@@ -188,7 +170,7 @@ export function isManualFieldSource(source: ReportCardExtraFieldSource) {
   return source === "teacher_manual" || source === "admin_manual";
 }
 
-function inferLegacySystemKey(label: string): ReportCardExtraSystemKey | null {
+export function inferLegacySystemKey(label: string): ReportCardExtraSystemKey | null {
   const normalizedLabel = slugifyId(label)?.replace(/-/g, " ") ?? "";
   if (!normalizedLabel) return null;
 
@@ -448,38 +430,20 @@ export async function normalizeBundleSections(
   return normalizedSections;
 }
 
-export async function buildExtrasCollectionView(
-  ctx: any,
-  args: {
-    schoolId: Id<"schools">;
-    classId: Id<"classes">;
-    studentId: Id<"students">;
-    sessionId: Id<"academicSessions">;
-    termId: Id<"academicTerms">;
-  }
+export async function loadReportCardClassExtras(
+  ctx: QueryCtx, args: { schoolId: Id<"schools">; classId: Id<"classes"> },
 ) {
-  const assignments = await ctx.db
-    .query("reportCardExtraClassAssignments")
-    .withIndex("by_class", (q: any) => q.eq("classId", args.classId))
-    .collect();
-
-  const scopedAssignments = assignments
-    .filter((assignment: any) => assignment.schoolId === args.schoolId)
-    .sort((a: any, b: any) => a.order - b.order || a.createdAt - b.createdAt);
-
-  if (scopedAssignments.length === 0) {
-    return { bundles: [], printableBundles: [] };
-  }
-
-  const bundleDocs = (
-    await Promise.all(scopedAssignments.map((assignment: any) => ctx.db.get(assignment.bundleId)))
-  )
-    .filter((bundle): bundle is NonNullable<typeof bundle> => Boolean(bundle && bundle.schoolId === args.schoolId))
-    .map((bundle) => ({
+  const assignments = await ctx.db.query("reportCardExtraClassAssignments")
+    .withIndex("by_class", q => q.eq("classId", args.classId)).collect();
+  const scopedAssignments = assignments.filter(assignment => assignment.schoolId === args.schoolId)
+    .sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
+  const bundleDocs = (await Promise.all(scopedAssignments.map(assignment => ctx.db.get(assignment.bundleId))))
+    .filter(bundle => bundle !== null).filter(bundle => bundle.schoolId === args.schoolId)
+    .map(bundle => ({
       ...bundle,
-      sections: bundle.sections.map((section: any) => ({
+      sections: bundle.sections.map(section => ({
         ...section,
-        fields: section.fields.map((field: any) => {
+        fields: section.fields.map((field): BundleField => {
           const fieldConfig = resolveFieldSourceConfig({
             label: field.label,
             type: field.type,
@@ -494,32 +458,52 @@ export async function buildExtrasCollectionView(
           };
         }),
       })),
-    })) as BundleDoc[];
+    }));
+  const templateIds = new Set(bundleDocs.flatMap(bundle => bundle.sections.flatMap(section =>
+    section.fields.flatMap(field => field.scaleTemplateId ? [field.scaleTemplateId] : []))));
+  const templates = await Promise.all([...templateIds].map(id => ctx.db.get(id)));
+  const templateMap = new Map(templates.filter(template => template !== null).filter(template => template.schoolId === args.schoolId)
+    .map(template => [template._id, template]));
+  return { bundleDocs, templateMap };
+}
+
+export async function buildExtrasCollectionView(
+  ctx: QueryCtx,
+  args: {
+    schoolId: Id<"schools">;
+    classId: Id<"classes">;
+    studentId: Id<"students">;
+    sessionId: Id<"academicSessions">;
+    termId: Id<"academicTerms">;
+  },
+  termSettings?: Pick<Awaited<ReturnType<typeof resolveEffectiveReportCardTermSettings>>, "nextTermBegins" | "timesSchoolOpened">,
+  classExtras?: Awaited<ReturnType<typeof loadReportCardClassExtras>>,
+) {
+  const { bundleDocs, templateMap } = classExtras ?? await loadReportCardClassExtras(ctx, args);
+  if (!bundleDocs.length) return { bundles: [], printableBundles: [] };
 
   const [storedValues, effectiveTermSettings, studentAttendanceDocs] = await Promise.all([
     ctx.db
       .query("reportCardExtraStudentValues")
-      .withIndex("by_student_session_term", (q: any) =>
+      .withIndex("by_student_session_term", q =>
         q.eq("studentId", args.studentId).eq("sessionId", args.sessionId).eq("termId", args.termId)
       )
       .collect(),
-    resolveEffectiveReportCardTermSettings(ctx, {
+    termSettings ?? resolveEffectiveReportCardTermSettings(ctx, {
       schoolId: args.schoolId,
       classId: args.classId,
       termId: args.termId,
     }),
     ctx.db
       .query("reportCardAttendanceStudentValues")
-      .withIndex("by_student_session_term", (q: any) =>
+      .withIndex("by_student_session_term", q =>
         q.eq("studentId", args.studentId).eq("sessionId", args.sessionId).eq("termId", args.termId)
       )
       .collect(),
   ]);
   const studentAttendance =
     studentAttendanceDocs.find(
-      (doc: any) =>
-        String(doc.schoolId) === String(args.schoolId) &&
-        String(doc.classId) === String(args.classId)
+      doc => doc.schoolId === args.schoolId && doc.classId === args.classId
     ) ?? null;
 
   const valueDocsByBundleId = new Map<string, { values: StoredFieldValue[] }>();
@@ -528,27 +512,9 @@ export async function buildExtrasCollectionView(
       String(doc.schoolId) === String(args.schoolId) &&
       String(doc.classId) === String(args.classId)
     ) {
-      valueDocsByBundleId.set(String(doc.bundleId), { values: doc.values as StoredFieldValue[] });
+      valueDocsByBundleId.set(String(doc.bundleId), { values: doc.values });
     }
   }
-
-  const templateIds = bundleDocs.flatMap((bundle) =>
-    bundle.sections.flatMap((section) =>
-      section.fields
-        .map((field) => field.scaleTemplateId)
-        .filter(
-          (templateId): templateId is Id<"reportCardExtraScaleTemplates"> => Boolean(templateId)
-        )
-    )
-  );
-  const templates = await Promise.all(
-    templateIds.map((templateId) => ctx.db.get(templateId))
-  );
-  const templateMap = new Map(
-    templates
-      .filter((template): template is NonNullable<typeof template> => Boolean(template && template.schoolId === args.schoolId))
-      .map((template) => [String(template._id), template] as const)
-  );
 
   const bundleViews = bundleDocs.map((bundle) => {
     const valueMap = new Map(
@@ -568,7 +534,7 @@ export async function buildExtrasCollectionView(
           .sort((a, b) => a.order - b.order)
           .map((field) => {
             const template = field.scaleTemplateId
-              ? templateMap.get(String(field.scaleTemplateId))
+              ? templateMap.get(field.scaleTemplateId)
               : null;
             const value = valueMap.get(field.id);
             const canonicalValue = getCanonicalFieldValue({
@@ -596,8 +562,8 @@ export async function buildExtrasCollectionView(
               scaleTemplateId: field.scaleTemplateId ?? null,
               scaleOptions: (template?.options ?? [])
                 .slice()
-                .sort((a: any, b: any) => a.order - b.order)
-                .map((option: any) => ({
+                .sort((a, b) => a.order - b.order)
+                .map(option => ({
                   id: option.id,
                   label: option.label,
                   shortLabel: option.shortLabel ?? null,

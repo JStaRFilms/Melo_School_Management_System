@@ -2,7 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { X, MapPin, Clock, Save, Archive } from "lucide-react";
+import type { Id } from "@school/convex/_generated/dataModel";
 import { AdminSurface } from "@/components/ui/AdminSurface";
+import { parseWallClockInTimezone, suggestNextReleaseInput } from "@/commsSchedule";
+import {
+  EventParentNotificationControl,
+  type EventParentNotificationDraft,
+} from "./EventParentNotificationControl";
 
 type EventRecord = {
   _id: string;
@@ -50,6 +56,11 @@ function parseComparableTimestamp(value: string) {
 
 interface EventEditFormProps {
   event: EventRecord;
+  schoolId?: Id<"schools"> | null;
+  schoolName?: string;
+  timezone?: string;
+  defaultReleaseTime?: string;
+  canSendParentEmails?: boolean;
   onUpdate: (id: string, data: {
     title: string;
     location: string | null;
@@ -57,6 +68,7 @@ interface EventEditFormProps {
     endDate: string;
     description: string | null;
     isAllDay: boolean;
+    parentNotification?: { enabled: boolean; scheduledFor?: number };
   }) => Promise<void>;
   onArchive: (id: string) => Promise<void>;
   onClose: () => void;
@@ -67,6 +79,11 @@ interface EventEditFormProps {
 
 export function EventEditForm({
   event,
+  schoolId = null,
+  schoolName = "Your school",
+  timezone = "Africa/Lagos",
+  defaultReleaseTime = "08:00",
+  canSendParentEmails = false,
   onUpdate,
   onArchive,
   onClose,
@@ -84,6 +101,11 @@ export function EventEditForm({
   );
   const [description, setDescription] = useState(event.description ?? "");
   const [isAllDay, setIsAllDay] = useState(event.isAllDay);
+  const [parentNotification, setParentNotification] = useState<EventParentNotificationDraft>(() => ({
+    enabled: false,
+    timing: "now",
+    scheduledForInput: suggestNextReleaseInput(timezone, defaultReleaseTime),
+  }));
   const [formError, setFormError] = useState("");
   const [previousDateTimeRange, setPreviousDateTimeRange] = useState<{
     startDate: string;
@@ -97,9 +119,14 @@ export function EventEditForm({
     setEndDate(event.isAllDay ? toDateInputValue(event.endDate) : toDateTimeInputValue(event.endDate));
     setDescription(event.description ?? "");
     setIsAllDay(event.isAllDay);
+    setParentNotification({
+      enabled: false,
+      timing: "now",
+      scheduledForInput: suggestNextReleaseInput(timezone, defaultReleaseTime),
+    });
     setFormError("");
     setPreviousDateTimeRange(null);
-  }, [event]);
+  }, [event, timezone, defaultReleaseTime]);
 
   const handleAllDayToggle = (checked: boolean) => {
     setFormError("");
@@ -131,6 +158,20 @@ export function EventEditForm({
       return;
     }
 
+    let resolvedNotification: { enabled: boolean; scheduledFor?: number } | undefined;
+    if (canSendParentEmails && parentNotification.enabled) {
+      if (parentNotification.timing === "scheduled") {
+        const scheduledFor = parseWallClockInTimezone(parentNotification.scheduledForInput, timezone);
+        if (!scheduledFor || scheduledFor <= Date.now()) {
+          setFormError("Choose a future date and time for the scheduled parent email.");
+          return;
+        }
+        resolvedNotification = { enabled: true, scheduledFor };
+      } else {
+        resolvedNotification = { enabled: true };
+      }
+    }
+
     setFormError("");
     await onUpdate(event._id, {
       title: title.trim(),
@@ -139,6 +180,12 @@ export function EventEditForm({
       endDate,
       description: description.trim() || null,
       isAllDay,
+      ...(resolvedNotification ? { parentNotification: resolvedNotification } : {}),
+    });
+    setParentNotification({
+      enabled: false,
+      timing: "now",
+      scheduledForInput: suggestNextReleaseInput(timezone, defaultReleaseTime),
     });
   };
 
@@ -255,6 +302,20 @@ export function EventEditForm({
             </div>
           </label>
         </div>
+
+        <EventParentNotificationControl
+          schoolId={schoolId}
+          schoolName={schoolName}
+          timezone={timezone}
+          canSendParentEmails={canSendParentEmails}
+          eventStartTimestamp={startDate ? parseComparableTimestamp(startDate) : null}
+          value={parentNotification}
+          onChange={(next) => {
+            setFormError("");
+            setParentNotification(next);
+          }}
+          disabled={isSaving}
+        />
 
         {formError && (
           <p className="text-[11px] font-bold text-rose-500">{formError}</p>

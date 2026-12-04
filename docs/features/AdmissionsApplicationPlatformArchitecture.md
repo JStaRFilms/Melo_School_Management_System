@@ -12,7 +12,7 @@ This document started as the G1 decision draft. The build now exists. Use the de
 
 - **Service:** `packages/convex/functions/admissions/`
 - **Shared contract:** `packages/convex/functions/foundation/applicationLinks.ts`, `packages/convex/functions/foundation/contracts.ts`, `packages/convex/functions/foundation/paymentDispatch.ts`
-- **Public surface:** `apps/apply` (`app/s/[schoolSlug]`, `app/s/[schoolSlug]/i/[intakeSlug]`, `app/s/[schoolSlug]/applications/[publicId]`, `app/s/[schoolSlug]/account`, `app/s/[schoolSlug]/payments/paystack/return`)
+- **Public surface:** `apps/apply` (`app/s/[schoolSlug]`, `app/s/[schoolSlug]/i/[intakeSlug]`, `app/s/[schoolSlug]/applications/[publicId]`, `app/s/[schoolSlug]/account`, `app/s/[schoolSlug]/payments/paystack/return`). The shared header subscribes to the active school's public name and theme without opening the catalogue. Catalogue and offering reads remain time-aware on pages that show availability or prices.
 - **Staff surface:** `apps/admin/app/admin/admissions/` (`AdmissionsDashboard.tsx`, `admissions-model.ts`, `[publicId]/ApplicationDetail.tsx`, `retention/`)
 - **Dependencies:** Better Auth guardian session, Paystack merchant routing, Convex storage, `billingWebhooks.ts` dispatch
 - **Security boundary:** The school `features.admissions === true` entitlement is enforced fail-closed for staff and guardian write operations. Verified settlement and authenticated ownership/read recovery for already-paid applications remain available.

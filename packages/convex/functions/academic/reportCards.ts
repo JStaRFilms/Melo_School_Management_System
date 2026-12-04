@@ -1,84 +1,36 @@
-import {
-  getUnboundStorageUrl,
-  isStorageOwnershipDenied,
-} from "./assetStorageBoundary";
-import { deriveGradeAndRemark, reportCardReviewKey } from "@school/shared/exam-recording";
+import { getSafeReportImageUrl, type ReportImageUrlCache } from "./assetStorageBoundary";
+import { reportCardReviewKey } from "@school/shared/exam-recording";
 import { reportCardResultValidator } from "../foundation/reportCardContract";
 export { reportCardResultValidator } from "../foundation/reportCardContract";
-import { resolveEffectiveGradingBands } from "./gradingBands";
 import { resolveSessionScoringPolicy, assertSessionScoringAvailable } from "./sessionScoring";
 import { requireCapability } from "./rbac";
 import { recordAuditEventHelper } from "./audit";
-import { mutation, query, type QueryCtx, type MutationCtx } from "../../_generated/server";
+import { mutation, query, type QueryCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { v, ConvexError, type Infer } from "convex/values";
-import {
-  assertAdminForSchool,
-  getAuthenticatedSchoolMembership,
-} from "./auth";
-import {
-  teacherHasClassAccess,
-} from "./teacherAccess";
-import {
-  formatClassDisplayName,
-  normalizeHumanName,
-} from "@school/shared/name-format";
-import {
-  deriveAggregatedSubjectResult,
-} from "@school/shared/subject-aggregation";
-import type { GradingBand } from "@school/shared/exam-recording";
-import {
-  deriveCumulativeAnnualResult,
-  isCumulativeAnnualMode,
-  type CumulativeTermKey,
-  type CumulativeTermTotals,
-  type ReportCardCalculationMode,
-} from "@school/shared";
+import { assertAdminForSchool, getAuthenticatedSchoolMembership } from "./auth";
+import { teacherHasClassAccess } from "./teacherAccess";
 import { getReadableUserName } from "./studentNameCompat";
-import { buildExtrasCollectionView } from "./reportCardExtrasModel";
-import {
-  assertNextTermBeginsFitsAdjacentTerm,
-  resolveAdjacentNextTermInSession,
-  resolveEffectiveReportCardTermSettings,
-} from "./reportCardTermSettings";
-import { listActiveClassSubjectAggregations } from "./subjectAggregationHelpers";
-import {
-  deriveEffectiveSubjectSelectionIds,
-  listStudentAggregationOptOuts,
-} from "./subjectAggregationSelectionHelpers";
+import { assertNextTermBeginsFitsAdjacentTerm, resolveAdjacentNextTermInSession } from "./reportCardTermSettings";
 import { getActiveSession } from "./sessionScope";
-import {
-  classifySessionPhase,
-  getStudentClassForSession,
-  isStudentEnrolledInClassForSession,
-} from "./studentClassMembership";
+import { classifySessionPhase, isStudentEnrolledInClassForSession } from "./studentClassMembership";
+import { isCurrentEnrollment } from "./studentEnrollmentCounts";
+import { assertStudentParticipating } from "./studentLifecycle";
 import { pickMostRecentDoc } from "./docSelection";
+import { MAX_REVISIONS_PER_PERIOD, resolveStudentTermIssuedReports } from "./issuedReportRevisions";
+import { frozenManualExclusionFor, publicationFor, publicationInclusionFor, releaseControl, releasedInclusionsForStudent } from "./resultPublication";
+import { enqueueParentCampaignHelper } from "./comms";
+import { compareReportCardDrift } from "./reportCardDrift";
+import {
+  isReportCardCorrectionWindow, loadNarrativeReportGuards,
+  loadReportCardPeriod, loadReportCardClassPeriod, loadReportCardStudentEvidence,
+  resolveUnissuedReportClass, type ReportCardClassPeriod,
+} from "./reportCardLiveContext";
+import { calculateLiveReportCard, hydrateReportCard } from "./reportCardLive";
+import { buildReportCardCertificationState, reportCardCertificationStateValidator } from "./reportCardCertificationState";
 
 const MAX_COMMENT_LENGTH = 1000;
-
-async function getSafeReportImageUrl(
-  ctx: QueryCtx,
-  storageId: Id<"_storage">,
-) {
-  try {
-    return await getUnboundStorageUrl(ctx, storageId);
-  } catch (error) {
-    if (isStorageOwnershipDenied(error)) return null;
-    throw error;
-  }
-}
-
-function buildClassName(classDoc: {
-  gradeName?: string | null;
-  classLabel?: string | null;
-  name: string;
-}) {
-  return formatClassDisplayName({
-    gradeName: classDoc.gradeName,
-    classLabel: classDoc.classLabel,
-    name: classDoc.name,
-  });
-}
+const ISSUED_SCORING_WARNING = "Session scores changed after this report was certified. This issued copy has not changed. Review live changes and re-certify when appropriate.";
 
 function normalizeOptionalComment(value: string | null | undefined) {
   if (value === undefined || value === null) return undefined;
@@ -92,108 +44,6 @@ function normalizeOptionalComment(value: string | null | undefined) {
   return trimmed;
 }
 
-function getTermOrderForSession(
-  terms: Array<{ _id: Id<"academicTerms">; startDate: number }>,
-  termId: Id<"academicTerms">
-) {
-  return [...terms]
-    .sort((a, b) => a.startDate - b.startDate)
-    .findIndex((term) => String(term._id) === String(termId));
-}
-
-function resolveHistoricalSnapshot(
-  historicalTotals: Array<{
-    termId: Id<"academicTerms">;
-    classId: Id<"classes">;
-    subjectId: Id<"subjects">;
-    total: number;
-    updatedAt: number;
-    createdAt: number;
-  }>,
-  termId: Id<"academicTerms">,
-  subjectId: Id<"subjects">,
-  classId: Id<"classes">
-) {
-  const matching = historicalTotals.filter(
-    (doc) =>
-      String(doc.termId) === String(termId) &&
-      String(doc.subjectId) === String(subjectId) &&
-      String(doc.classId) === String(classId)
-  );
-
-  const latest = pickMostRecentDoc(matching);
-  return latest?.total ?? null;
-}
-
-function buildCumulativeResult(args: {
-  subject: {
-    _id: Id<"subjects">;
-    name: string;
-    code: string;
-  };
-  currentRecord: {
-    ca1: number;
-    ca2: number;
-    ca3: number;
-    examScaledScore: number;
-    total: number;
-    gradeLetter: string;
-    remark: string;
-  } | null;
-  firstTermTotal: number | null;
-  secondTermTotal: number | null;
-  gradingBands: GradingBand[];
-  manualAdjustment?: {
-    includedTerms: CumulativeTermKey[];
-    finalTotalOverride?: number;
-  } | null;
-}) {
-  const currentBase = args.currentRecord
-    ? buildRecordedResult(args.subject, args.currentRecord, args.gradingBands)
-    : buildPendingResult(args.subject);
-
-  const totals: CumulativeTermTotals = {
-    first: args.firstTermTotal,
-    second: args.secondTermTotal,
-    current: args.currentRecord?.total ?? null,
-  };
-  const cumulative = deriveCumulativeAnnualResult({
-    totals,
-    gradingBands: args.gradingBands,
-    ...(args.manualAdjustment
-      ? {
-          includedTerms: args.manualAdjustment.includedTerms,
-          finalTotalOverride:
-            args.manualAdjustment.finalTotalOverride ?? null,
-        }
-      : {}),
-  });
-
-  return {
-    ...currentBase,
-    calculationMode: "cumulative_annual" as const,
-    currentTermTotal: args.currentRecord?.total ?? null,
-    firstTermTotal: args.firstTermTotal,
-    secondTermTotal: args.secondTermTotal,
-    annualAverage: cumulative.annualAverage,
-    isCumulativeComplete: cumulative.isComplete,
-    missingHistoricalTerms: cumulative.missingTerms,
-    manualAdjustment: args.manualAdjustment
-      ? {
-          includedTerms: args.manualAdjustment.includedTerms,
-          divisor: cumulative.divisor,
-          computedAverage: cumulative.computedAverage,
-          finalTotalOverride:
-            args.manualAdjustment.finalTotalOverride ?? null,
-        }
-      : null,
-    total: cumulative.annualAverage ?? currentBase.total,
-    gradeLetter: cumulative.gradeLetter ?? currentBase.gradeLetter,
-    remark: cumulative.remark ?? currentBase.remark,
-    isRecorded: cumulative.isComplete ? true : currentBase.isRecorded,
-  };
-}
-
 const reportCardBatchStudentValidator = v.object({
   studentId: v.id("students"),
   studentName: v.string(),
@@ -201,75 +51,8 @@ const reportCardBatchStudentValidator = v.object({
   passportUrl: v.optional(v.union(v.string(), v.null())),
 });
 
-function buildPendingResult(subject: {
-  _id: Id<"subjects">;
-  name: string;
-  code: string;
-}) {
-  return {
-    subjectId: subject._id,
-    subjectName: normalizeHumanName(subject.name),
-    subjectCode: subject.code,
-    ca1: 0,
-    ca2: 0,
-    ca3: 0,
-    examScore: 0,
-    total: 0,
-    gradeLetter: "-",
-    remark: "Pending",
-    isRecorded: false,
-    calculationMode: "standalone" as const,
-    currentTermTotal: null,
-    firstTermTotal: null,
-    secondTermTotal: null,
-    annualAverage: null,
-    isCumulativeComplete: false,
-    missingHistoricalTerms: ["current"] as Array<"first" | "second" | "current">,
-    manualAdjustment: null,
-  };
-}
-
-function buildRecordedResult(subject: {
-  _id: Id<"subjects">;
-  name: string;
-  code: string;
-}, record: {
-  ca1: number;
-  ca2: number;
-  ca3: number;
-  examScaledScore: number;
-  total: number;
-  gradeLetter: string;
-  remark: string;
-}, gradingBands: GradingBand[]) {
-  const grade = gradingBands.length > 0
-    ? deriveGradeAndRemark(record.total, gradingBands)
-    : { gradeLetter: record.gradeLetter, remark: record.remark };
-  return {
-    subjectId: subject._id,
-    subjectName: normalizeHumanName(subject.name),
-    subjectCode: subject.code,
-    ca1: record.ca1,
-    ca2: record.ca2,
-    ca3: record.ca3,
-    examScore: record.examScaledScore,
-    total: record.total,
-    gradeLetter: grade.gradeLetter,
-    remark: grade.remark,
-    isRecorded: true,
-    calculationMode: "standalone" as const,
-    currentTermTotal: record.total,
-    firstTermTotal: null,
-    secondTermTotal: null,
-    annualAverage: null,
-    isCumulativeComplete: false,
-    missingHistoricalTerms: [],
-    manualAdjustment: null,
-  };
-}
-
 async function assertClassReportCardAccess(
-  ctx: any,
+  ctx: QueryCtx,
   args: {
     userId: Id<"users">;
     schoolId: Id<"schools">;
@@ -300,20 +83,20 @@ async function assertClassReportCardAccess(
     throw new ConvexError("Term not found");
   }
 
-  if (args.role === "teacher" && !args.isSchoolAdmin) {
-    const hasClassAccess = await teacherHasClassAccess(
-      ctx,
-      args.userId,
-      args.schoolId,
-      args.classId
-    );
-    if (!hasClassAccess) {
-      throw new ConvexError("Not assigned to this class");
-    }
-    return;
-  }
+  await assertStaffReportClassAccess(ctx, args);
+  return classDoc;
+}
 
-  await assertAdminForSchool(ctx, args.userId, args.schoolId, args.role);
+async function assertStaffReportClassAccess(ctx: QueryCtx, args: {
+  userId: Id<"users">; schoolId: Id<"schools">; role: string;
+  isSchoolAdmin?: boolean; classId: Id<"classes">;
+}) {
+  if (args.role === "teacher" && !args.isSchoolAdmin) {
+    if (!await teacherHasClassAccess(ctx, args.userId, args.schoolId, args.classId))
+      throw new ConvexError("Not assigned to this class");
+  } else {
+    await assertAdminForSchool(ctx, args.userId, args.schoolId, args.role);
+  }
 }
 
 async function getStudentsForClassReportCardBatch(
@@ -480,7 +263,7 @@ async function getStudentsForClassReportCardBatch(
 }
 
 export async function buildStudentReportCard(
-  ctx: any,
+  ctx: QueryCtx,
   args: {
     userId: Id<"users">;
     schoolId: Id<"schools">;
@@ -491,613 +274,48 @@ export async function buildStudentReportCard(
     termId: Id<"academicTerms">;
     preferredClassId?: Id<"classes">;
     skipRoleCheck?: boolean;
-  }
+    imageUrlCache?: ReportImageUrlCache;
+    loadClassPeriod?: () => Promise<ReportCardClassPeriod>;
+  },
 ): Promise<Infer<typeof reportCardResultValidator>> {
-  const [student, session, term, school] = await Promise.all([
-    ctx.db.get(args.studentId),
-    ctx.db.get(args.sessionId),
-    ctx.db.get(args.termId),
-    ctx.db.get(args.schoolId),
+  const [student, period] = await Promise.all([
+    ctx.db.get(args.studentId), loadReportCardPeriod(ctx, args),
   ]);
-
-  if (!student || student.schoolId !== args.schoolId) {
-    throw new ConvexError("Student not found");
-  }
-  if (!session || session.schoolId !== args.schoolId) {
-    throw new ConvexError("Session not found");
-  }
-  if (!term || term.schoolId !== args.schoolId || term.sessionId !== args.sessionId) {
-    throw new ConvexError("Term not found");
-  }
-  if (!school) {
-    throw new ConvexError("School not found");
-  }
-
+  if (!student || student.schoolId !== args.schoolId) throw new ConvexError("Student not found");
   await assertSessionScoringAvailable(ctx, args.schoolId, args.sessionId);
-  const issued = await getIssuedReport(
-    ctx,
-    args.studentId,
-    args.sessionId,
-    args.termId,
-  );
+  const issued = await getIssuedReport(ctx, {
+    ...args, expectedSchoolId: args.schoolId, expectedClassId: args.preferredClassId,
+  });
+  const evidence = issued ? undefined : await loadReportCardStudentEvidence(ctx, period, student._id);
+  const classId = evidence
+    ? await resolveUnissuedReportClass(ctx, period, student, evidence, args.preferredClassId)
+    : issued?.classId;
+  if (!classId) throw new ConvexError("Class not found");
 
-  const allSessionRecords = await ctx.db
-    .query("assessmentRecords")
-    .withIndex("by_student_and_session", (q: any) =>
-      q
-        .eq("schoolId", args.schoolId)
-        .eq("studentId", args.studentId)
-        .eq("sessionId", args.sessionId)
-    )
-    .collect();
-  const termRecords = allSessionRecords.filter(
-    (record: any) => String(record.termId) === String(args.termId)
-  );
-  const sessionSelectionDocs = await ctx.db
-    .query("studentSubjectSelections")
-    .withIndex("by_student_and_session", (q: any) =>
-      q.eq("studentId", args.studentId).eq("sessionId", args.sessionId)
-    )
-    .collect();
-  const selectionClassIds = [
-    ...new Set(sessionSelectionDocs.map((selection: any) => String(selection.classId))),
-  ];
-
-  const preferredClassId = args.preferredClassId;
-  const activeSession = await getActiveSession(ctx, args.schoolId);
-  const sessionPhase = classifySessionPhase(session, activeSession);
-
-  const latestTermRecord = [...termRecords].sort(
-    (a: any, b: any) =>
-      (b.updatedAt ?? b.createdAt ?? 0) - (a.updatedAt ?? a.createdAt ?? 0)
-  )[0];
-  const currentClassTermRecord = termRecords.find(
-    (record: any) => String(record.classId) === String(student.classId)
-  );
-  const resolvedUnissuedClassId =
-    preferredClassId ??
-    (sessionPhase === "upcoming"
-      ? await getStudentClassForSession(ctx, {
-          student,
-          schoolId: args.schoolId,
-          sessionId: args.sessionId,
-        })
-      : (currentClassTermRecord?.classId ??
-        latestTermRecord?.classId ??
-        (selectionClassIds.length === 1
-          ? (selectionClassIds[0] as Id<"classes">)
-          : undefined) ??
-        student.classId));
-
-  if (!issued && (preferredClassId || sessionPhase === "upcoming")) {
-    const enrolled = await isStudentEnrolledInClassForSession(ctx, {
-      student,
-      schoolId: args.schoolId,
-      classId: resolvedUnissuedClassId,
-      sessionId: args.sessionId,
-      session,
-      activeSession,
-      allowGraduatedInSession: true,
-      allowHistoricalNonActive: sessionPhase === "historical",
-    });
-    if (!enrolled) {
-      throw new ConvexError("Student has no report-card history in this class");
-    }
-  }
-
-  const reportCardClassId = issued?.classId ?? resolvedUnissuedClassId;
-  const records = termRecords.filter(
-    (record: any) => String(record.classId) === String(reportCardClassId)
-  );
-
-  if (!args.skipRoleCheck) {
-    if (args.role === "teacher" && !args.isSchoolAdmin) {
-      const hasClassAccess = await teacherHasClassAccess(
-        ctx,
-        args.userId,
-        args.schoolId,
-        reportCardClassId
-      );
-      if (!hasClassAccess) {
-        throw new ConvexError("Not assigned to this class");
-      }
-    } else {
-      await assertAdminForSchool(ctx, args.userId, args.schoolId, args.role);
-    }
-  }
+  if (!args.skipRoleCheck)
+    await assertStaffReportClassAccess(ctx, { ...args, classId });
 
   if (issued) {
     const changedPolicy = await ctx.db.query("sessionScoringPolicies")
-      .withIndex("by_school_and_sessionId", (q: any) => q.eq("schoolId", args.schoolId).eq("sessionId", args.sessionId)).unique();
-    return {
-    ...issued.report,
-    ...(changedPolicy && changedPolicy.version > (issued.scoringPolicyVersion ?? 0) ? {
-      scoringPolicyWarning: "Session scores changed after certification. This issued report is unchanged. Replacement certification for an already issued report is not available; review current scores separately.",
-    } : {}),
-    schoolLogoUrl: issued.schoolLogoStorageId
-      ? await getSafeReportImageUrl(ctx, issued.schoolLogoStorageId)
-      : null,
-    student: {
-      ...issued.report.student,
-      photoUrl: issued.studentPhotoStorageId
-        ? await getSafeReportImageUrl(ctx, issued.studentPhotoStorageId)
-        : null,
-    },
-  };
-  }
-  // Old output without an issued policy must not borrow today's thresholds.
-  const historicalWithoutPolicy =
-    !session.isActive || !term.isActive || term.endDate < Date.now();
-
-  const [
-    studentUser,
-    classDoc,
-    photoUrl,
-    schoolLogoUrl,
-    classSubjectDocs,
-    settings,
-    gradingBands,
-    reportCardComment,
-    extrasView,
-    effectiveTermSettings,
-    aggregations,
-    aggregationOptOuts,
-    sessionTerms,
-    historicalTermTotals,
-    manualAdjustments,
-  ] = await Promise.all([
-    ctx.db.get(student.userId),
-    ctx.db.get(reportCardClassId),
-    student.photoStorageId ? getSafeReportImageUrl(ctx, student.photoStorageId) : null,
-    school.logoStorageId ? getSafeReportImageUrl(ctx, school.logoStorageId) : null,
-    ctx.db
-      .query("classSubjects")
-      .withIndex("by_class", (q: any) => q.eq("classId", reportCardClassId))
-      .collect(),
-    resolveSessionScoringPolicy(ctx, args.schoolId, args.sessionId),
-    historicalWithoutPolicy ? Promise.resolve([]) : resolveEffectiveGradingBands(ctx, args.schoolId),
-    ctx.db
-      .query("reportCardComments")
-      .withIndex("by_student_session_term", (q: any) =>
-        q
-          .eq("studentId", args.studentId)
-          .eq("sessionId", args.sessionId)
-          .eq("termId", args.termId)
-      )
-      .collect()
-      .then((docs: any[]) => pickMostRecentDoc(docs)),
-    buildExtrasCollectionView(ctx, {
-      schoolId: args.schoolId,
-      classId: reportCardClassId,
-      studentId: args.studentId,
-      sessionId: args.sessionId,
-      termId: args.termId,
-    }),
-    resolveEffectiveReportCardTermSettings(ctx, {
-      schoolId: args.schoolId,
-      classId: reportCardClassId,
-      termId: args.termId,
-    }),
-    listActiveClassSubjectAggregations(ctx, {
-      schoolId: args.schoolId,
-      classId: reportCardClassId,
-    }),
-    listStudentAggregationOptOuts(ctx, {
-      studentId: args.studentId,
-      classId: reportCardClassId,
-      sessionId: args.sessionId,
-    }),
-    ctx.db
-      .query("academicTerms")
-      .withIndex("by_session", (q: any) => q.eq("sessionId", args.sessionId))
-      .collect(),
-    ctx.db
-      .query("historicalTermTotals")
-      .withIndex("by_student_and_session", (q: any) =>
-        q
-          .eq("schoolId", args.schoolId)
-          .eq("studentId", args.studentId)
-          .eq("sessionId", args.sessionId)
-      )
-      .collect(),
-    ctx.db
-      .query("reportCardManualAdjustments")
-      .withIndex("by_student_and_report_term", (q: any) =>
-        q
-          .eq("schoolId", args.schoolId)
-          .eq("studentId", args.studentId)
-          .eq("sessionId", args.sessionId)
-          .eq("termId", args.termId)
-      )
-      .take(500),
-  ]);
-
-  if (!classDoc || classDoc.schoolId !== args.schoolId) {
-    throw new ConvexError("Class not found");
+      .withIndex("by_school_and_sessionId", q => q.eq("schoolId", args.schoolId).eq("sessionId", args.sessionId)).unique();
+    return hydrateReportCard(ctx, args.schoolId, {
+      ...issued.report,
+      revision: issued.revision ?? 1,
+      templateId: issued.report.templateId ?? "classic",
+      ...(changedPolicy && changedPolicy.version > (issued.scoringPolicyVersion ?? 0) ? {
+        scoringPolicyWarning: ISSUED_SCORING_WARNING,
+      } : {}),
+    }, issued, args.imageUrlCache);
   }
 
-  const sessionFormTeacherAssignment = await ctx.db
-    .query("classSessionFormTeachers")
-    .withIndex("by_class_and_session", (q: any) =>
-      q.eq("classId", reportCardClassId).eq("sessionId", args.sessionId)
-    )
-    .unique();
-
-  const effectiveFormTeacherId =
-    sessionFormTeacherAssignment?.formTeacherId ?? classDoc.formTeacherId ?? null;
-
-  const classTeacher =
-    effectiveFormTeacherId &&
-    String(effectiveFormTeacherId) !== String(student.userId)
-      ? await ctx.db.get(effectiveFormTeacherId)
-      : null;
-  const studentName = getReadableUserName(studentUser);
-  const classTeacherName = getReadableUserName(classTeacher);
-
-  const selectionDocsForClass = sessionSelectionDocs.filter(
-    (selection: any) => String(selection.classId) === String(reportCardClassId)
-  );
-  const explicitSubjectIds =
-    selectionDocsForClass.length > 0
-      ? selectionDocsForClass.map((selection: any) => String(selection.subjectId))
-      : classSubjectDocs.map((classSubject: any) => String(classSubject.subjectId));
-  const effectiveSubjectIds = deriveEffectiveSubjectSelectionIds({
-    explicitSubjectIds,
-    aggregations,
-    optOutAggregationIds: aggregationOptOuts.map((optOut: any) =>
-      String(optOut.aggregationId)
-    ),
-  });
-  // Student subject selections (or the class offering fallback) are the source of
-  // truth for report-card rows. Historical assessment records must not re-add a
-  // subject after it has been unchecked or removed from the class blueprint.
-  const subjectIds = new Set<string>(effectiveSubjectIds);
-
-  if (subjectIds.size === 0) {
-    throw new ConvexError(
-      "No subjects are configured for this student in the selected session"
-    );
-  }
-
-  const subjects = (
-    await Promise.all(
-      Array.from(subjectIds).map((subjectId) =>
-        ctx.db.get(subjectId as Id<"subjects">)
-      )
-    )
-  ).filter(
-    (
-      subject
-    ): subject is Exclude<typeof subject, null> =>
-      subject !== null && subject.schoolId === args.schoolId
-  );
-
-  if (subjects.length === 0) {
-    throw new ConvexError("No subjects found for this report card");
-  }
-
-  const recordsBySubjectId = new Map<Id<"subjects">, any>(
-    records.map((record: any) => [record.subjectId, record] as const)
-  );
-  const sessionRecordsByTermAndSubject = new Map<string, any>(
-    allSessionRecords
-      .filter((record: any) => String(record.classId) === String(reportCardClassId))
-      .map((record: any) => [
-        `${String(record.termId)}:${String(record.subjectId)}`,
-        record,
-      ])
-  );
-  const subjectsById = new Map<Id<"subjects">, (typeof subjects)[number]>(
-    subjects.map((subject) => [subject._id, subject] as const)
-  );
-  const activeGradingBands: GradingBand[] = gradingBands
-    .sort((a: any, b: any) => a.minScore - b.minScore)
-    .map((band: any) => ({
-      schoolId: String(band.schoolId),
-      minScore: band.minScore,
-      maxScore: band.maxScore,
-      gradeLetter: band.gradeLetter,
-      colorHex: band.colorHex ?? band.color,
-      remark: band.remark,
-      isActive: band.isActive,
-      createdAt: band.createdAt,
-      updatedAt: band.updatedAt,
-      updatedBy: String(band.updatedBy),
-    }));
-  const assessmentConfig = {
-    ca1Max: settings.policy.ca1Max,
-    ca2Max: settings.policy.ca2Max,
-    ca3Max: settings.policy.ca3Max,
-    examMax: settings.policy.examContributionMax,
-    examRawMax: settings.policy.examRawMax,
-  };
-  const currentTermIndex = getTermOrderForSession(sessionTerms, args.termId);
-  const resultCalculationMode =
-    (effectiveTermSettings.resultCalculationMode ??
-      "standalone") as ReportCardCalculationMode;
-  const useCumulativeAnnualMode = isCumulativeAnnualMode({
-    calculationMode: resultCalculationMode,
-    currentTermIndex,
-  });
-  const orderedSessionTerms = [...sessionTerms].sort(
-    (a: any, b: any) => a.startDate - b.startDate
-  );
-  const firstTermId = orderedSessionTerms[0]?._id ?? null;
-  const secondTermId = orderedSessionTerms[1]?._id ?? null;
-  const manualAdjustmentBySubjectId = new Map<
-    string,
-    Doc<"reportCardManualAdjustments">
-  >(
-    manualAdjustments
-      .filter(
-        (adjustment: any) =>
-          String(adjustment.classId) === String(reportCardClassId)
-      )
-      .map((adjustment: any) => [String(adjustment.subjectId), adjustment] as const)
-  );
-  const effectiveAggregations = aggregations.filter((aggregation) =>
-    effectiveSubjectIds.has(String(aggregation.umbrellaSubjectId))
-  );
-  const aggregatedUmbrellaIds = new Set(
-    effectiveAggregations.map((aggregation) => String(aggregation.umbrellaSubjectId))
-  );
-  const aggregatedComponentIds = new Set(
-    effectiveAggregations.flatMap((aggregation) =>
-      aggregation.components.map((component) =>
-        String(component.componentSubjectId)
-      )
-    )
-  );
-
-  const standaloneResults = subjects
-    .filter(
-      (subject) =>
-        !aggregatedUmbrellaIds.has(String(subject._id)) &&
-        !aggregatedComponentIds.has(String(subject._id))
-    )
-    .map((subject) => {
-      const record = recordsBySubjectId.get(subject._id) ?? null;
-
-      if (!useCumulativeAnnualMode || !firstTermId || !secondTermId) {
-        return record
-          ? buildRecordedResult(subject, record, activeGradingBands)
-          : buildPendingResult(subject);
-      }
-
-      const firstTermRecord = sessionRecordsByTermAndSubject.get(
-        `${String(firstTermId)}:${String(subject._id)}`
-      );
-      const secondTermRecord = sessionRecordsByTermAndSubject.get(
-        `${String(secondTermId)}:${String(subject._id)}`
-      );
-
-      const firstTermTotal = firstTermRecord?.total ??
-        resolveHistoricalSnapshot(historicalTermTotals, firstTermId, subject._id, reportCardClassId);
-      const secondTermTotal = secondTermRecord?.total ??
-        resolveHistoricalSnapshot(historicalTermTotals, secondTermId, subject._id, reportCardClassId);
-
-      return buildCumulativeResult({
-        subject,
-        currentRecord: record,
-        firstTermTotal,
-        secondTermTotal,
-        gradingBands: activeGradingBands,
-        manualAdjustment:
-          manualAdjustmentBySubjectId.get(String(subject._id)) ?? null,
-      });
-    });
-
-  const aggregatedResults = effectiveAggregations
-    .map((aggregation) => {
-      const umbrellaSubject = subjectsById.get(aggregation.umbrellaSubjectId);
-      if (!umbrellaSubject) {
-        return null;
-      }
-
-      const deriveForTerm = (termId: Id<"academicTerms">) =>
-        deriveAggregatedSubjectResult({
-          strategy: aggregation.strategy,
-          assessmentConfig,
-          gradingBands: activeGradingBands,
-          components: aggregation.components.map((component) => {
-            const componentRecord = sessionRecordsByTermAndSubject.get(
-              `${String(termId)}:${String(component.componentSubjectId)}`
-            );
-            return {
-              subjectId: String(component.componentSubjectId),
-              ca1: componentRecord?.ca1 ?? null,
-              ca2: componentRecord?.ca2 ?? null,
-              ca3: componentRecord?.ca3 ?? null,
-              examScore: componentRecord?.examScaledScore ?? null,
-              total: componentRecord?.total ?? null,
-              rawMax: component.rawMaxOverride ?? 100,
-              contributionMax: component.contributionMax,
-            };
-          }),
-        });
-
-      const derived = deriveForTerm(args.termId);
-      const pendingComponentSubjects = !derived.isRecorded
-        ? aggregation.components
-            .filter((component) => {
-              const componentRecord = sessionRecordsByTermAndSubject.get(
-                `${String(args.termId)}:${String(component.componentSubjectId)}`
-              );
-              return !(
-                typeof componentRecord?.total === "number" &&
-                typeof componentRecord?.ca1 === "number" &&
-                typeof componentRecord?.ca2 === "number" &&
-                typeof componentRecord?.ca3 === "number" &&
-                typeof componentRecord?.examScaledScore === "number"
-              );
-            })
-            .map((component) => {
-              const componentSubject = subjectsById.get(
-                component.componentSubjectId
-              );
-              return {
-                subjectId: component.componentSubjectId,
-                subjectName: componentSubject
-                  ? normalizeHumanName(componentSubject.name)
-                  : "Component subject",
-              };
-            })
-            .sort((a, b) => a.subjectName.localeCompare(b.subjectName))
-        : [];
-      if (!useCumulativeAnnualMode || !firstTermId || !secondTermId) {
-        return {
-          subjectId: umbrellaSubject._id,
-          subjectName: normalizeHumanName(umbrellaSubject.name),
-          subjectCode: umbrellaSubject.code,
-          ca1: derived.ca1,
-          ca2: derived.ca2,
-          ca3: derived.ca3,
-          examScore: derived.examScore,
-          total: derived.total,
-          gradeLetter: derived.gradeLetter,
-          remark: derived.remark,
-          isRecorded: derived.isRecorded,
-          ...(pendingComponentSubjects.length > 0
-            ? { pendingComponentSubjects }
-            : {}),
-          calculationMode: "standalone" as const,
-          currentTermTotal: derived.total,
-          firstTermTotal: null,
-          secondTermTotal: null,
-          annualAverage: null,
-          isCumulativeComplete: false,
-          missingHistoricalTerms: [],
-          manualAdjustment: null,
-        };
-      }
-
-      const firstTermUmbrellaRecord = sessionRecordsByTermAndSubject.get(
-        `${String(firstTermId)}:${String(umbrellaSubject._id)}`
-      );
-      const secondTermUmbrellaRecord = sessionRecordsByTermAndSubject.get(
-        `${String(secondTermId)}:${String(umbrellaSubject._id)}`
-      );
-      const firstTermDerived = deriveForTerm(firstTermId);
-      const secondTermDerived = deriveForTerm(secondTermId);
-      const firstTermTotal =
-        firstTermUmbrellaRecord?.total ??
-        (firstTermDerived.isRecorded ? firstTermDerived.total : null) ??
-        resolveHistoricalSnapshot(
-          historicalTermTotals,
-          firstTermId,
-          umbrellaSubject._id,
-          reportCardClassId
-        );
-      const secondTermTotal =
-        secondTermUmbrellaRecord?.total ??
-        (secondTermDerived.isRecorded ? secondTermDerived.total : null) ??
-        resolveHistoricalSnapshot(
-          historicalTermTotals,
-          secondTermId,
-          umbrellaSubject._id,
-          reportCardClassId
-        );
-
-      const cumulativeResult = buildCumulativeResult({
-        subject: umbrellaSubject,
-        currentRecord: derived.isRecorded
-          ? {
-              ca1: derived.ca1,
-              ca2: derived.ca2,
-              ca3: derived.ca3,
-              examScaledScore: derived.examScore,
-              total: derived.total,
-              gradeLetter: derived.gradeLetter,
-              remark: derived.remark,
-            }
-          : null,
-        firstTermTotal,
-        secondTermTotal,
-        gradingBands: activeGradingBands,
-        manualAdjustment:
-          manualAdjustmentBySubjectId.get(String(umbrellaSubject._id)) ?? null,
-      });
-      return {
-        ...cumulativeResult,
-        ...(!cumulativeResult.isRecorded && pendingComponentSubjects.length > 0
-          ? { pendingComponentSubjects }
-          : {}),
-      };
-    })
-    .filter(
-      (result): result is NonNullable<typeof result> => result !== null
-    );
-
-  const results = [...standaloneResults, ...aggregatedResults].sort((a, b) =>
-    a.subjectName.localeCompare(b.subjectName)
-  );
-
-  const totalScore = results.reduce((sum, result) => sum + result.total, 0);
-  const recordedSubjects = results.filter((result) => result.isRecorded).length;
-
-  return {
-    gradingPolicy: {
-      version: Math.max(0, ...gradingBands.map((band: Doc<"gradingBands">) => band.version ?? 0)),
-      source: historicalWithoutPolicy ? "historical_missing" : "current",
-      bands: activeGradingBands.map(band => ({
-        gradeLetter: band.gradeLetter,
-        minScore: band.minScore,
-        maxScore: band.maxScore,
-        remark: band.remark,
-        ...(band.colorHex ? {colorHex: band.colorHex} : {}),
-      })),
-    },
-    schoolName: normalizeHumanName(school.name),
-    schoolLogoUrl,
-    schoolAddress: school.address ?? null,
-    schoolContact: [school.contactPhone, school.contactEmail].filter(Boolean).join(" • ") || null,
-    schoolMotto: school.motto ?? null,
-    theme: {
-      primaryColor: school.theme?.primaryColor || "#0f172a",
-      accentColor: school.theme?.accentColor || "#d97706",
-    },
-    sessionName: normalizeHumanName(session.name),
-    termName: normalizeHumanName(term.name),
-    classId: reportCardClassId,
-    className: buildClassName(classDoc),
-    generatedAt: Date.now(),
-    assessmentConfig,
-    sessionScoringPolicyVersion: settings.version,
-    resultCalculationMode,
-    student: {
-      _id: student._id,
-      name: studentName.displayName || "Unnamed Student",
-      displayName: studentName.displayName || "Unnamed Student",
-      firstName: studentName.firstName,
-      lastName: studentName.lastName,
-      admissionNumber: student.admissionNumber,
-      gender: student.gender ?? null,
-      dateOfBirth: student.dateOfBirth ?? null,
-      guardianName: student.guardianName ?? null,
-      guardianPhone: student.guardianPhone ?? null,
-      address: student.address ?? null,
-      houseName: student.houseName
-        ? normalizeHumanName(student.houseName)
-        : null,
-      nextTermBegins: effectiveTermSettings.nextTermBegins,
-      photoUrl,
-    },
-    summary: {
-      totalSubjects: results.length,
-      recordedSubjects,
-      pendingSubjects: results.length - recordedSubjects,
-      averageScore: results.length > 0 ? totalScore / results.length : null,
-      totalScore,
-    },
-    results,
-    extras: extrasView.printableBundles,
-    classTeacherName:
-      classTeacher && classTeacher.schoolId === args.schoolId
-        ? classTeacherName.displayName || null
-        : null,
-    classTeacherComment: reportCardComment?.classTeacherComment ?? null,
-    headTeacherComment: reportCardComment?.headTeacherComment ?? null,
-  };
+  const context = await (args.loadClassPeriod?.() ?? loadReportCardClassPeriod(ctx, period, classId));
+  const { report } = await calculateLiveReportCard(ctx, context, student, evidence);
+  return hydrateReportCard(ctx, args.schoolId, report, {
+    schoolLogoStorageId: period.school.logoStorageId,
+    headTeacherSignatureStorageId: period.school.headTeacherSignatureStorageId,
+    schoolStampStorageId: period.school.schoolStampStorageId,
+    studentPhotoStorageId: student.photoStorageId,
+  }, args.imageUrlCache);
 }
 
 // Query alongside an issued print. The issued payload is never mutated by a regrade.
@@ -1111,14 +329,14 @@ export const getIssuedReportScoringWarning = query({
       userId, schoolId, role, isSchoolAdmin, studentId: args.studentId,
       sessionId: args.sessionId, termId: args.termId, preferredClassId: args.classId,
     });
-    const issued = await getIssuedReport(ctx, args.studentId, args.sessionId, args.termId);
-    if (!issued || issued.schoolId !== schoolId) return { stale: false, message: null };
+    const issued = await getIssuedReport(ctx, {
+      ...args, expectedSchoolId: schoolId, expectedClassId: args.classId,
+    });
+    if (!issued) return { stale: false, message: null };
     const policy = await ctx.db.query("sessionScoringPolicies")
       .withIndex("by_school_and_sessionId", q => q.eq("schoolId", schoolId).eq("sessionId", args.sessionId)).unique();
     const stale = !!policy && policy.version > (issued.scoringPolicyVersion ?? 0);
-    return { stale, message: stale
-      ? "Session scores changed after this report was certified. The issued copy is unchanged. Replacement certification for an already issued report is not available; review current scores separately."
-      : null };
+    return { stale, message: stale ? ISSUED_SCORING_WARNING : null };
   },
 });
 
@@ -1144,6 +362,27 @@ export const getStudentReportCard = query({
       termId: args.termId,
       preferredClassId: args.classId,
     });
+  },
+});
+
+export const getStudentReportCardCertificationState = query({
+  args: {
+    schoolId: v.optional(v.id("schools")),
+    studentId: v.id("students"),
+    classId: v.id("classes"),
+    sessionId: v.id("academicSessions"),
+    termId: v.id("academicTerms"),
+  },
+  returns: reportCardCertificationStateValidator,
+  handler: async (ctx, args) => {
+    const auth = await getAuthenticatedSchoolMembership(ctx, {
+      schoolId: args.schoolId, capability: "academic.report_cards.preview",
+    });
+    const [classDoc, period] = await Promise.all([
+      assertClassReportCardAccess(ctx, { ...args, ...auth }),
+      loadReportCardPeriod(ctx, { ...args, schoolId: auth.schoolId }),
+    ]);
+    return buildReportCardCertificationState(ctx, period, classDoc, args.studentId, auth.isSchoolAdmin);
   },
 });
 
@@ -1208,11 +447,13 @@ export const getClassReportCards = query({
     });
 
     if (roster.length === 0) {
-      throw new ConvexError(
-        "No students found for the selected class and session"
-      );
+      return [];
     }
 
+    const imageUrlCache: ReportImageUrlCache = new Map();
+    let classPeriod: Promise<ReportCardClassPeriod> | undefined;
+    const loadClassPeriod = () => classPeriod ??= loadReportCardPeriod(ctx, { ...args, schoolId })
+      .then(period => loadReportCardClassPeriod(ctx, period, args.classId));
     return await Promise.all(
       roster.map((student) =>
         buildStudentReportCard(ctx, {
@@ -1225,6 +466,8 @@ export const getClassReportCards = query({
           termId: args.termId,
           preferredClassId: args.classId,
           skipRoleCheck: true,
+          imageUrlCache,
+          loadClassPeriod,
         })
       )
     );
@@ -1248,7 +491,7 @@ export const saveStudentReportCardComments = mutation({
         capability: "academic.assessments.enter",
       });
     await assertSessionScoringAvailable(ctx, schoolId, args.sessionId);
-    const [student, session, term, existingComment, assessmentRecords, issuedReport] =
+    const [student, session, term, commentDocs, reports] =
       await Promise.all([
         ctx.db.get(args.studentId),
         ctx.db.get(args.sessionId),
@@ -1261,19 +504,8 @@ export const saveStudentReportCardComments = mutation({
               .eq("sessionId", args.sessionId)
               .eq("termId", args.termId)
           )
-          .collect()
-          .then((docs: any[]) => pickMostRecentDoc(docs)),
-        ctx.db
-          .query("assessmentRecords")
-          .withIndex("by_student_and_term", (q) =>
-            q
-              .eq("schoolId", schoolId)
-              .eq("studentId", args.studentId)
-              .eq("sessionId", args.sessionId)
-              .eq("termId", args.termId)
-          )
           .collect(),
-        getIssuedReport(ctx, args.studentId, args.sessionId, args.termId),
+        resolveStudentTermIssuedReports(ctx, { ...args, expectedSchoolId: schoolId }),
       ]);
 
     if (!student || student.schoolId !== schoolId) {
@@ -1285,28 +517,29 @@ export const saveStudentReportCardComments = mutation({
     if (!term || term.schoolId !== schoolId || term.sessionId !== args.sessionId) {
       throw new ConvexError("Term not found");
     }
-    if (issuedReport)
-      throw new ConvexError("Certified report-card comments are immutable");
-
-    const reportCardClassId = assessmentRecords[0]?.classId ?? student.classId;
-
-    if (role === "teacher" && !isSchoolAdmin) {
-      const hasClassAccess = await teacherHasClassAccess(
-        ctx,
-        userId,
-        schoolId,
-        reportCardClassId
-      );
-
-      if (!hasClassAccess) {
-        throw new ConvexError("Not assigned to this class");
-      }
-
-      if (args.headTeacherComment !== undefined) {
-        throw new ConvexError("Admin access required");
-      }
-    } else {
-      await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (session.isActive) assertStudentParticipating(student);
+    if (reports.status === "conflict" || commentDocs.some(doc => doc.schoolId !== schoolId))
+      throw new ConvexError("Conflicting report records");
+    const existingComment = pickMostRecentDoc(commentDocs);
+    const issued = reports.status === "active" ? reports.active : null;
+    const firstRecord = issued ? null : await ctx.db.query("assessmentRecords")
+      .withIndex("by_student_and_term", q => q.eq("schoolId", schoolId).eq("studentId", args.studentId)
+        .eq("sessionId", args.sessionId).eq("termId", args.termId)).first();
+    const classId = issued?.classId ?? firstRecord?.classId ?? student.classId;
+    if (issued) {
+      const classDoc = await ctx.db.get(classId);
+      if (!classDoc || classDoc.schoolId !== schoolId || issued.report.classId !== classId ||
+          issued.report.student._id !== student._id)
+        throw new ConvexError("Conflicting issued report class or student");
+      if (!isReportCardCorrectionWindow(session, term, classDoc, student))
+        throw new ConvexError("Certified report drafts cannot be edited outside the active correction window");
+    }
+    await assertStaffReportClassAccess(ctx, { userId, schoolId, role, isSchoolAdmin, classId });
+    if (role === "teacher" && !isSchoolAdmin && args.headTeacherComment !== undefined)
+      throw new ConvexError("Admin access required");
+    if (issued) {
+      const [mode, narrative] = await loadNarrativeReportGuards(ctx, { ...args, classId });
+      if (mode || narrative) throw new ConvexError("This period uses narrative reports");
     }
 
     const classTeacherComment = normalizeOptionalComment(args.classTeacherComment);
@@ -1316,46 +549,19 @@ export const saveStudentReportCardComments = mutation({
         : normalizeOptionalComment(args.headTeacherComment);
     const now = Date.now();
 
-    if (existingComment) {
-      const replacement: Record<string, unknown> = {
-        schoolId,
-        studentId: args.studentId,
-        sessionId: args.sessionId,
-        termId: args.termId,
-        createdAt: existingComment.createdAt,
-        updatedAt: now,
-        updatedBy: userId,
-      };
-
-      if (classTeacherComment !== undefined) {
-        replacement.classTeacherComment = classTeacherComment;
-      }
-      if (headTeacherComment !== undefined) {
-        replacement.headTeacherComment = headTeacherComment;
-      }
-
-      await ctx.db.replace(existingComment._id, replacement as any);
-      return null;
-    }
-
-    const newComment: Record<string, unknown> = {
+    const comment = {
       schoolId,
       studentId: args.studentId,
       sessionId: args.sessionId,
       termId: args.termId,
-      createdAt: now,
+      createdAt: existingComment?.createdAt ?? now,
       updatedAt: now,
       updatedBy: userId,
+      ...(classTeacherComment !== undefined ? { classTeacherComment } : {}),
+      ...(headTeacherComment !== undefined ? { headTeacherComment } : {}),
     };
-
-    if (classTeacherComment !== undefined) {
-      newComment.classTeacherComment = classTeacherComment;
-    }
-    if (headTeacherComment !== undefined) {
-      newComment.headTeacherComment = headTeacherComment;
-    }
-
-    await ctx.db.insert("reportCardComments", newComment as any);
+    if (existingComment) await ctx.db.replace(existingComment._id, comment);
+    else await ctx.db.insert("reportCardComments", comment);
 
     return null;
   },
@@ -1430,29 +636,10 @@ export const saveTermNextTermBegins = mutation({
   },
 });
 
-async function getIssuedReport(
-  ctx: QueryCtx | MutationCtx,
-  studentId: Id<"students">,
-  sessionId: Id<"academicSessions">,
-  termId: Id<"academicTerms">,
-  classId?: Id<"classes">,
-) {
-  const reports = ctx.db.query("issuedReportCards");
-  return classId
-    ? reports
-        .withIndex("by_student_session_term_class", (q) =>
-          q
-            .eq("studentId", studentId)
-            .eq("sessionId", sessionId)
-            .eq("termId", termId)
-            .eq("classId", classId),
-        )
-        .unique()
-    : reports
-        .withIndex("by_student_session_term", (q) =>
-          q.eq("studentId", studentId).eq("sessionId", sessionId).eq("termId", termId),
-        )
-        .unique();
+async function getIssuedReport(ctx: QueryCtx, args: Parameters<typeof resolveStudentTermIssuedReports>[1]) {
+  const result = await resolveStudentTermIssuedReports(ctx, args);
+  if (result.status === "conflict") throw new ConvexError("Conflicting report records");
+  return result.status === "active" ? result.active : null;
 }
 
 export const certifyStudentReportCard = mutation({
@@ -1465,6 +652,7 @@ export const certifyStudentReportCard = mutation({
     reviewedKey: v.string(),
     schoolId: v.optional(v.id("schools")),
   },
+  returns: v.number(),
   handler: async (ctx, args) => {
     const { schoolId, userId, role, isSchoolAdmin } =
       await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.report_cards.publish_final" });
@@ -1480,6 +668,8 @@ export const certifyStudentReportCard = mutation({
       args.confirmation !== student.admissionNumber
     )
       throw new ConvexError("Confirm the student's admission number");
+    const selectedSession = await ctx.db.get(args.sessionId);
+    if (selectedSession?.isActive) assertStudentParticipating(student);
     const narrativeMode = await ctx.db.query("classSessionReportModes")
       .withIndex("by_classId_and_sessionId", q =>
         q.eq("classId", args.classId).eq("sessionId", args.sessionId)).unique();
@@ -1523,6 +713,7 @@ export const certifyStudentReportCard = mutation({
     )
       throw new ConvexError("Complete all scores before certification");
     const now = Date.now();
+    const school = await ctx.db.get("schools", schoolId);
     await ctx.db.insert("issuedReportCards", {
       schoolId,
       studentId: args.studentId,
@@ -1531,16 +722,19 @@ export const certifyStudentReportCard = mutation({
       classId: args.classId,
       issuedAt: now,
       issuedBy: userId,
+      revision: 1,
       scoringPolicyVersion: (await resolveSessionScoringPolicy(ctx, schoolId, args.sessionId)).version,
-      schoolLogoStorageId: report.schoolLogoUrl
-        ? (await ctx.db.get(schoolId))?.logoStorageId
-        : undefined,
+      schoolLogoStorageId: report.schoolLogoUrl ? school?.logoStorageId : undefined,
+      headTeacherSignatureStorageId: report.headTeacherSignatureUrl ? school?.headTeacherSignatureStorageId : undefined,
+      schoolStampStorageId: report.schoolStampUrl ? school?.schoolStampStorageId : undefined,
       studentPhotoStorageId: report.student.photoUrl
         ? student.photoStorageId
         : undefined,
       report: {
         ...report,
         certifiedAt: now,
+        headTeacherSignatureUrl: null,
+        schoolStampUrl: null,
         gradingPolicy: { ...report.gradingPolicy, source: "snapshot" },
       },
     });
@@ -1559,5 +753,148 @@ export const certifyStudentReportCard = mutation({
       alertTier: "tier1_critical",
     });
     return now;
+  },
+});
+
+export const recertifyStudentReportCard = mutation({
+  args: {
+    schoolId: v.optional(v.id("schools")),
+    studentId: v.id("students"),
+    classId: v.id("classes"),
+    sessionId: v.id("academicSessions"),
+    termId: v.id("academicTerms"),
+    expectedIssuedReportCardId: v.id("issuedReportCards"),
+    expectedPublicationId: v.union(v.id("classResultPublications"), v.null()),
+    liveReviewedKey: v.string(),
+    confirmation: v.string(),
+    reason: v.string(),
+    acknowledgeFamilyVisibility: v.optional(v.boolean()),
+    notifyParents: v.optional(v.boolean()),
+  },
+  returns: v.object({
+    issuedReportCardId: v.id("issuedReportCards"), revision: v.number(),
+    issuedAt: v.number(), updatedPublishedRelease: v.boolean(),
+    emailCampaignId: v.optional(v.id("commsCampaigns")),
+  }),
+  handler: async (ctx, args) => {
+    const membership = await getAuthenticatedSchoolMembership(ctx, {
+      schoolId: args.schoolId, capability: "academic.report_cards.publish_final",
+    });
+    const { schoolId, userId, role, isSchoolAdmin } = membership;
+    const actor = await requireCapability(ctx, schoolId, "academic.report_cards.publish_final");
+    const reason = args.reason.trim();
+    if (reason.length < 10 || reason.length > 500)
+      throw new ConvexError("Provide a specific reason (10-500 characters)");
+
+    const { classId, sessionId, termId, studentId } = args;
+    const tuple = { schoolId, classId, sessionId, termId };
+    const [classDoc, period, student] = await Promise.all([
+      assertClassReportCardAccess(ctx, { ...tuple, userId, role, isSchoolAdmin }),
+      loadReportCardPeriod(ctx, tuple),
+      ctx.db.get(studentId),
+    ]);
+    if (!student || student.schoolId !== schoolId) throw new ConvexError("Student not found");
+    if (args.confirmation !== student.admissionNumber)
+      throw new ConvexError("Confirm the student's admission number");
+    if (!isReportCardCorrectionWindow(period.session, period.term, classDoc, student))
+      throw new ConvexError("This report is outside the active correction window");
+
+    const [reports, [mode, narrative]] = await Promise.all([
+      resolveStudentTermIssuedReports(ctx, { ...tuple, studentId, expectedSchoolId: schoolId, expectedClassId: classId }),
+      loadNarrativeReportGuards(ctx, { ...tuple, studentId }),
+      assertSessionScoringAvailable(ctx, schoolId, sessionId),
+    ]);
+    if (mode || narrative) throw new ConvexError("This period uses narrative reports");
+    if (reports.status === "conflict" && reports.reason === "revision_limit_exceeded")
+      throw new ConvexError("The report card revision limit has been reached");
+    if (reports.status !== "active" || reports.active._id !== args.expectedIssuedReportCardId)
+      throw new ConvexError("The issued report changed since review or could not be verified");
+    if (reports.all.length >= MAX_REVISIONS_PER_PERIOD)
+      throw new ConvexError("The report card revision limit has been reached");
+    const { active } = reports;
+    if (active.report.classId !== classId || active.report.student._id !== studentId)
+      throw new ConvexError("Conflicting issued report class or student");
+
+    const [publication, periodInclusions] = await Promise.all([
+      publicationFor(ctx, tuple),
+      releasedInclusionsForStudent(ctx, { ...tuple, studentId }),
+    ]);
+    if (args.notifyParents && !publication) throw new ConvexError("Release the class results before notifying parents about an amendment");
+    if (args.expectedPublicationId !== (publication?._id ?? null))
+      throw new ConvexError("The class release changed since review. Review the report again.");
+    let inclusion: Doc<"classResultPublicationStudents"> | null = null;
+    if (publication) {
+      await assertAdminForSchool(ctx, userId, schoolId, role);
+      inclusion = await publicationInclusionFor(ctx, publication, studentId);
+      if (inclusion) {
+        if (args.acknowledgeFamilyVisibility !== true)
+          throw new ConvexError("Confirm that this replacement will be visible to families");
+        if ((await releaseControl(ctx, schoolId))?.releasesPaused)
+          throw new ConvexError("Class result releases are paused for this school");
+        if (periodInclusions.length !== 1 || periodInclusions[0]._id !== inclusion._id || inclusion.issuedReportCardId !== active._id)
+          throw new ConvexError("The issued report is not included in this class release");
+      } else if (args.notifyParents || periodInclusions.length || !(await frozenManualExclusionFor(ctx, publication, studentId))) {
+        throw new ConvexError("The issued report is not included in this class release");
+      }
+    } else if (periodInclusions.length) {
+      throw new ConvexError("Conflicting release inclusions require reconciliation");
+    }
+
+    const context = await loadReportCardClassPeriod(ctx, period, classId, { forceActiveGradingPolicy: true });
+    const { report, extraSystemKeys } = await calculateLiveReportCard(ctx, context, student);
+    const { drift, liveReviewedKey } = await compareReportCardDrift(active.report, report, { extraSystemKeys });
+    if (drift !== "outdated") throw new ConvexError("Report card already matches the latest saved records");
+    if (liveReviewedKey !== args.liveReviewedKey)
+      throw new ConvexError("Report changed since review. Review the latest preview before re-certifying.");
+    if (report.gradingPolicy?.source !== "current" || report.gradingPolicy.version < 1 || !report.gradingPolicy.bands.length)
+      throw new ConvexError("Save a versioned grading policy before re-certifying");
+    if (report.summary.pendingSubjects > 0 ||
+        report.results.some(row => row.calculationMode === "cumulative_annual" && !row.isCumulativeComplete))
+      throw new ConvexError("Complete all scores before re-certifying");
+
+    const { school } = period;
+    const hydrated = await hydrateReportCard(ctx, schoolId, report, {
+      schoolLogoStorageId: school.logoStorageId,
+      headTeacherSignatureStorageId: school.headTeacherSignatureStorageId,
+      schoolStampStorageId: school.schoolStampStorageId,
+      studentPhotoStorageId: student.photoStorageId,
+    });
+    const previousRevision = active.revision ?? 1;
+    const revision = previousRevision + 1;
+    const issuedAt = Date.now();
+    const issuedReportCardId = await ctx.db.insert("issuedReportCards", {
+      ...tuple, studentId, issuedAt, issuedBy: userId, revision,
+      supersedesReportCardId: active._id, amendmentReason: reason,
+      scoringPolicyVersion: context.settings.version,
+      schoolLogoStorageId: hydrated.schoolLogoUrl ? school.logoStorageId : undefined,
+      headTeacherSignatureStorageId: hydrated.headTeacherSignatureUrl ? school.headTeacherSignatureStorageId : undefined,
+      schoolStampStorageId: hydrated.schoolStampUrl ? school.schoolStampStorageId : undefined,
+      studentPhotoStorageId: hydrated.student.photoUrl ? student.photoStorageId : undefined,
+      report: {
+        ...report, certifiedAt: issuedAt, revision, schoolLogoUrl: null,
+        headTeacherSignatureUrl: null, schoolStampUrl: null, student: { ...report.student, photoUrl: null },
+        gradingPolicy: { ...report.gradingPolicy, source: "snapshot" },
+      },
+    });
+    await ctx.db.patch(active._id, { supersededByReportCardId: issuedReportCardId });
+    if (inclusion) await ctx.db.patch(inclusion._id, {
+      issuedReportCardId,
+      originalIssuedReportCardId: inclusion.originalIssuedReportCardId ?? inclusion.issuedReportCardId,
+      amendmentCount: (inclusion.amendmentCount ?? 0) + 1,
+    });
+    await recordAuditEventHelper(ctx, {
+      schoolId, actorKind: "user", actorPersonId: actor.personId, actorMembershipId: actor.membershipId,
+      actorEmailSnapshot: role, module: "academic",
+      action: inclusion ? "result_release.amend_report" : "report_card.recertify",
+      targetType: "students", targetId: studentId, outcome: "success", alertTier: "tier1_critical",
+      safeSummary: inclusion ? "Replaced a released report card" : "Re-certified a report card before release",
+      beforeSummary: `issuedReportCardId=${active._id} revision=${previousRevision}`,
+      afterSummary: `issuedReportCardId=${issuedReportCardId} revision=${revision}`,
+    });
+    const emailCampaignId = inclusion && publication && args.notifyParents ? await enqueueParentCampaignHelper(ctx, {
+      schoolId, createdBy: userId, triggerKind: "result_amendment", sourceType: "classResultPublications",
+      sourceId: String(publication._id), studentIds: [studentId], scheduledFor: issuedAt,
+    }) : undefined;
+    return { issuedReportCardId, revision, issuedAt, updatedPublishedRelease: inclusion !== null, emailCampaignId };
   },
 });

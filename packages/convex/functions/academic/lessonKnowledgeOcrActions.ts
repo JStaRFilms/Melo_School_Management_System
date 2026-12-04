@@ -1,5 +1,6 @@
 "use node";
 
+import { reportConvexError } from "@school/observability/convex";
 import { ConvexError, v } from "convex/values";
 import { assertPaidUsageAvailable } from "../foundation/paidUsageGate";
 import { internal } from "../../_generated/api";
@@ -343,8 +344,10 @@ export const processKnowledgeMaterialOcrJobInternal = internalAction({
       jobId: args.jobId,
     });
 
+    let paidUsageAvailable = false;
     try {
       assertPaidUsageAvailable();
+      paidUsageAvailable = true;
       const apiKey = process.env.OPENROUTER_API_KEY?.trim();
       if (!apiKey) {
         throw new ConvexError("OCR provider is not configured");
@@ -413,23 +416,40 @@ export const processKnowledgeMaterialOcrJobInternal = internalAction({
       return null;
     } catch (error) {
       const safe = safeProviderError(error);
-      await ctx.runMutation(internal.functions.academic.lessonKnowledgeIngestion.completeKnowledgeMaterialOcrJobInternal, {
-        jobId: args.jobId,
-        status: "failed",
-        errorCode: safe.code,
-        errorMessage: safe.message,
-      });
-      await ctx.runMutation(internal.functions.academic.lessonKnowledgeIngestion.applyKnowledgeMaterialIngestionResultInternal, {
-        materialId: job.materialId,
-        actorUserId: job.requestedByUserId,
-        actorRole: job.actorRole,
-        schoolId: job.schoolId,
-        status: "ocr_needed",
-        searchText: buildKnowledgeMaterialSearchText([job.title, job.topicLabel, job.description ?? undefined]),
-        labelSuggestions: suggestKnowledgeMaterialLabels({ title: job.title, topicLabel: job.topicLabel, description: job.description ?? undefined }),
-        chunks: [],
-        ingestionErrorMessage: safe.message,
-      });
+      try {
+        await ctx.runMutation(internal.functions.academic.lessonKnowledgeIngestion.completeKnowledgeMaterialOcrJobInternal, {
+          jobId: args.jobId,
+          status: "failed",
+          errorCode: safe.code,
+          errorMessage: safe.message,
+        });
+        await ctx.runMutation(internal.functions.academic.lessonKnowledgeIngestion.applyKnowledgeMaterialIngestionResultInternal, {
+          materialId: job.materialId,
+          actorUserId: job.requestedByUserId,
+          actorRole: job.actorRole,
+          schoolId: job.schoolId,
+          status: "ocr_needed",
+          searchText: buildKnowledgeMaterialSearchText([job.title, job.topicLabel, job.description ?? undefined]),
+          labelSuggestions: suggestKnowledgeMaterialLabels({ title: job.title, topicLabel: job.topicLabel, description: job.description ?? undefined }),
+          chunks: [],
+          ingestionErrorMessage: safe.message,
+        });
+      } finally {
+        if (paidUsageAvailable) {
+          // Even the user-facing failure message can echo provider-supplied text.
+          await reportConvexError(new Error("Knowledge material OCR failed"), {
+            surface: "lesson_knowledge_ocr",
+            functionName: "processKnowledgeMaterialOcrJobInternal",
+            provider: "openrouter_mistral_ocr",
+            operation: "ocr",
+            errorCode: safe.code,
+            schoolId: job.schoolId,
+            safeMessage: "Knowledge material OCR failed",
+            handled: true,
+            operational: true,
+          });
+        }
+      }
       return null;
     }
   },
