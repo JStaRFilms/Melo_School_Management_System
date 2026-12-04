@@ -1,6 +1,9 @@
 "use client";
 
-export default function ExamEntryError({ error, reset }: { error: Error; reset: () => void }) {
+import { useReportErrorBoundary } from "@school/observability/react";
+
+export default function ExamEntryError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+  useReportErrorBoundary(error, { app: "teacher", boundary: "assessments/exams/entry" });
   const locked = /session scoring regrade|scores, reports and certification are unavailable/i.test(error.message);
   return <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-950">
     <h1 className="text-lg font-bold">{locked ? "Session scores temporarily locked" : "Could not load exam scores"}</h1>

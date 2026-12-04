@@ -7,7 +7,7 @@ import { useAuth } from "@/AuthProvider";
 import { isConvexConfigured } from "@/convex-runtime";
 import { MeloLoader, ChangePasswordModal } from "@school/shared";
 import { authClient } from "@/auth-client";
-import { School, Layers, ShieldCheck, KeyRound, LogOut, CreditCard, Menu, X, Plus } from "lucide-react";
+import { School, Layers, ShieldCheck, KeyRound, LogOut, CreditCard, Activity, Menu, X, Plus } from "lucide-react";
 
 export function PlatformLayoutClient({
   children,
@@ -100,6 +100,12 @@ export function PlatformLayoutClient({
       href: "/commercial",
       icon: CreditCard,
       active: pathname === "/commercial" || pathname.startsWith("/commercial/"),
+    },
+    {
+      label: "Services",
+      href: "/services",
+      icon: Activity,
+      active: pathname === "/services" || pathname.startsWith("/services/"),
     },
   ];
 
@@ -261,6 +267,7 @@ export function PlatformLayoutClient({
                   <Link
                     key={item.href}
                     href={item.href}
+                    onClick={closeMobileMenu}
                     aria-current={item.active ? "page" : undefined}
                     className={`flex items-center gap-3 rounded-2xl px-4 py-3.5 text-[15px] font-bold transition-colors ${
                       item.active ? "bg-slate-900 text-white shadow-sm" : "text-slate-700 bg-slate-50 hover:bg-slate-100"
@@ -275,6 +282,7 @@ export function PlatformLayoutClient({
               })}
               <Link
                 href="/schools/create"
+                onClick={closeMobileMenu}
                 className="flex items-center gap-3 rounded-2xl border border-dashed border-slate-300 px-4 py-3.5 text-[15px] font-bold text-slate-700"
               >
                 <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white border border-slate-200">

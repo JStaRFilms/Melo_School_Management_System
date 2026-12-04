@@ -60,6 +60,15 @@ it("lets an admin correct a selected branch score, retains default routing, and 
   expect(await viewer.mutation(records.upsertAssessmentRecordsBulk, { ...sheetArgs, records: [
     { ...draft, ca3: 9, expectedRow: freshBaseline },
   ] })).toMatchObject({ updated: 1, errors: [] });
+  // A retry with identical scores keeps the stored revision and accepted count.
+  const saved = await t.run(async ctx => {
+    await ctx.db.patch(f.branch.recordId, { updatedAt: 123 });
+    return ctx.db.get(f.branch.recordId);
+  });
+  expect(await viewer.mutation(records.upsertAssessmentRecordsBulk, { ...sheetArgs, records: [
+    { ...draft, ca3: 9, expectedRow: scoreRowBaseline(saved) },
+  ] })).toMatchObject({ updated: 1, created: 0, errors: [] });
+  expect(await t.run(ctx => ctx.db.get(f.branch.recordId))).toEqual(saved);
   const newStudentId = await t.run(async ctx => ctx.db.insert("students", { schoolId: f.branch.schoolId,
     userId: (await ctx.db.get(f.branch.recordId))!.enteredBy, classId: f.branch.classId,
     admissionNumber: "456", isArchived: false, createdAt: 1, updatedAt: 1 }));

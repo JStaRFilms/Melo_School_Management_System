@@ -1,5 +1,13 @@
 "use client";
-import { InvoicePaymentInstructions } from "@school/shared";
+import {
+  getUserFacingErrorMessage,
+  InvoicePaymentInstructions,
+  ReportCardDigitalView,
+  ReportCardPdfPrintView,
+  ReportCardToolbar,
+  ReportScoringPrintWarning,
+  type ReportCardSheetData,
+} from "@school/shared";
 import { resolveGradeColor } from "@school/shared/exam-recording";
 
 import type {
@@ -11,7 +19,6 @@ PortalWorkspaceData,
 } from "@/portal-types";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
-import { getUserFacingErrorMessage,ReportCardPreview,ReportCardToolbar,ReportScoringPrintWarning } from "@school/shared";
 import { buildPortalHref, formatDate, formatMoney, formatScore, getGreeting } from "./format";
 import { NarrativeReport } from "./NarrativeReport";
 import { PublishedResults } from "./PublishedResults";
@@ -20,18 +27,25 @@ import { useAction,useQuery } from "convex/react";
 import { ArrowRight,ChevronRight,ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { usePathname,useRouter,useSearchParams } from "next/navigation";
-import { useEffect,useRef,useState } from "react";
+import { useEffect,useMemo,useRef,useState } from "react";
 
 function selectedResultMessage(state: PortalWorkspaceData["selectedResultState"]) {
+  if (state === "revoked") {
+    return "Results for this term are currently under review by the school.";
+  }
   return state === "withheld"
     ? "Results for this term have not been published."
     : "No report card is available for this enrollment.";
 }
 
 function visibleNotifications(workspace: PortalWorkspaceData) {
-  return selectedIssuedReport(workspace) || workspace.selectedNarrativeReport
-    ? workspace.notifications
-    : workspace.notifications.filter((notice) => !notice.href?.startsWith("/report-cards"));
+  const selectedReportAvailable = selectedIssuedReport(workspace) || workspace.selectedNarrativeReport;
+  return workspace.notifications.filter((notice) => {
+    if (notice.id.startsWith("report-available-")) {
+      return workspace.history.some(item => item.issued && item.mode === "graded" && item.href === notice.href);
+    }
+    return selectedReportAvailable || !notice.href?.startsWith("/report-cards");
+  });
 }
 
 function selectedIssuedReport(workspace: PortalWorkspaceData) {
@@ -50,17 +64,15 @@ function buildQueryArgs(
   studentId: string | null,
   sessionId: string | null,
   termId: string | null,
-  historyLimit: number,
-  now: number
+  historyLimit: number
 ) {
   const args: {
     studentId?: Id<"students"> | null;
     sessionId?: Id<"academicSessions"> | null;
     termId?: Id<"academicTerms"> | null;
     historyLimit: number;
-    now: number;
     resultKind: "end_of_term";
-  } = { historyLimit, now, resultKind: "end_of_term" };
+  } = { historyLimit, resultKind: "end_of_term" };
 
   if (studentId) {
     args.studentId = studentId as Id<"students">;
@@ -86,16 +98,22 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
   const termId = searchParams.get("termId");
   const resultKind = searchParams.get("resultKind");
   const unsupportedKind = resultKind !== null && resultKind !== "end_of_term";
-  const [now, setNow] = useState(() => Date.now());
+  const showEvents = !unsupportedKind && (mode === "dashboard" || mode === "notifications");
+  const [now, setNow] = useState<number | null>(null);
   useEffect(() => {
+    if (!showEvents) {
+      setNow(null);
+      return;
+    }
     const refresh = () => setNow(Date.now());
+    refresh();
     const interval = window.setInterval(refresh, 60_000);
     window.addEventListener("focus", refresh);
     return () => {
       window.clearInterval(interval);
       window.removeEventListener("focus", refresh);
     };
-  }, []);
+  }, [showEvents]);
   const [pendingSelection, setPendingSelection] = useState<{ from: string; to: string } | null>(null);
   const [billingNotice, setBillingNotice] = useState<string | null>(null);
   const [payingInvoiceId, setPayingInvoiceId] = useState<string | null>(null);
@@ -103,10 +121,11 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
 
   const historyLimit = mode === "results" ? 8 : mode === "report-cards" ? 6 : 4;
 
-  const workspace = useQuery(
+  const workspaceData = useQuery(
     api.functions.portal.getWorkspaceData,
-    unsupportedKind ? "skip" : buildQueryArgs(studentId, sessionId, termId, historyLimit, now)
-  ) as PortalWorkspaceData | undefined;
+    unsupportedKind ? "skip" : buildQueryArgs(studentId, sessionId, termId, historyLimit)
+  );
+  const workspace = workspaceData as PortalWorkspaceData | undefined;
   const billing = useQuery(
     api.functions.portal.getBillingData,
     mode === "billing"
@@ -120,6 +139,9 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
     (!studentId || workspace.selectedStudentId === studentId) &&
     (!sessionId || workspace.selectedSessionId === sessionId) &&
     (!termId || workspace.selectedTermId === termId);
+  const eventStudentId = matchesSelection && !selectionPending ? workspaceData?.selectedStudentId : null;
+  const events = useQuery(api.functions.portal.listUpcomingEvents,
+    showEvents && eventStudentId && now !== null ? { studentId: eventStudentId, now } : "skip");
 
   useEffect(() => {
     if (pendingSelection && pendingSelection.from !== selectionKey) setPendingSelection(null);
@@ -217,6 +239,11 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
     );
   }
 
+  const notificationWorkspace = events?.length ? {
+    ...workspace,
+    notifications: [...workspace.notifications.filter(notice => notice.id !== "portal-intro"), ...events],
+  } : workspace;
+
   /* All other modes share the greeting bar + mode-specific body */
   return (
     <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:py-10">
@@ -231,7 +258,7 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
       <div className="mt-8">
         {mode === "dashboard" && (
           <DashboardView
-            workspace={workspace}
+            workspace={notificationWorkspace}
             onSelectHistoryItem={handleSelectHistoryItem}
           />
         )}
@@ -241,7 +268,7 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
             onSelectHistoryItem={handleSelectHistoryItem}
           />
         )}
-        {mode === "notifications" && <NotificationsView workspace={workspace} />}
+        {mode === "notifications" && <NotificationsView workspace={notificationWorkspace} />}
         {mode === "billing" && (
           <BillingView
             workspace={workspace}
@@ -511,14 +538,12 @@ export function PortalReportCardLayout({
   onSelectStudent: (studentId: string) => void;
 }) {
   const selectedReportCard = selectedIssuedReport(workspace);
-  const [printWarning, setPrintWarning] = useState(false);
-  useEffect(() => { setPrintWarning(false); }, [selectedReportCard]);
 
   return (
-    <div className="lg:h-full lg:min-h-0 lg:overflow-hidden flex flex-col bg-surface-200">
-      <div className="flex-1 flex flex-col lg:flex-row lg:overflow-hidden">
+    <div className="portal-report-layout lg:h-full lg:min-h-0 lg:overflow-hidden print:h-auto print:overflow-visible flex flex-col bg-surface-200">
+      <div className="portal-report-shell flex-1 min-h-0 flex flex-col lg:flex-row lg:overflow-hidden print:block print:overflow-visible">
         {/* Sidebar Bucket - Management & Navigation */}
-        <aside className="lg:w-[460px] lg:h-full lg:overflow-y-auto border-r border-slate-200/60 bg-white custom-scrollbar flex flex-col lg:order-1 pt-6 pb-10">
+        <aside className="portal-report-sidebar print:hidden lg:w-[460px] lg:h-full lg:overflow-y-auto border-r border-slate-200/60 bg-white custom-scrollbar flex flex-col lg:order-1 pt-6 pb-10">
           <div className="space-y-8">
             <div className="space-y-6 px-5">
               <div>
@@ -605,34 +630,21 @@ export function PortalReportCardLayout({
         </aside>
 
         {/* Main Content Bucket - The Report Card Sheet */}
-        <main className="flex-1 lg:h-full lg:overflow-y-auto custom-scrollbar p-2.5 sm:p-4 lg:p-12 lg:order-2">
-          <div className="mx-auto animate-in fade-in slide-in-from-bottom-4 duration-700 pb-20">
+        <main className="flex-1 min-w-0 lg:h-full lg:overflow-y-auto custom-scrollbar p-2.5 sm:p-4 lg:p-12 lg:order-2">
+          <div className="mx-auto animate-in fade-in slide-in-from-bottom-4 duration-700 pb-20 print:pb-0">
             {workspace.selectedReportNeedsReview ? (
               <div className="mx-auto" style={{ maxWidth: "210mm" }}><HistoricalReviewNotice /></div>
             ) : workspace.selectedReportMode === "narrative" ? (
               workspace.selectedNarrativeReport ? <>
-                <div className="mx-auto mb-4 flex justify-end" style={{ maxWidth: "210mm" }}><button type="button" className="rounded-lg bg-slate-900 px-4 py-2 text-white print:hidden" onClick={() => window.print()}>Print issued report</button></div>
+                <div className="rc-no-print mx-auto mb-4 flex justify-end print:hidden" style={{ maxWidth: "210mm" }}><button type="button" className="rounded-lg bg-slate-900 px-4 py-2 text-white" onClick={() => window.print()}>Print issued report</button></div>
                 <NarrativeReport report={workspace.selectedNarrativeReport} />
               </> : <div className="mx-auto rounded-xl border border-slate-200 bg-white p-6 text-slate-700" style={{ maxWidth: "210mm" }}><h2 className="font-bold">Report not ready</h2><p className="mt-2">The school has not published this term&apos;s progress report yet.</p></div>
             ) : selectedReportCard ? (
-              <>
-                {selectedReportCard.scoringPolicyWarning && <p className="rc-no-print mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" role="status">The school updated scoring settings after this report was issued. This copy has not changed. The school cannot issue a replacement certified copy at this time. Contact the school if you need confirmation of updated results.</p>}
-                <ReportCardToolbar
-                  studentName={selectedReportCard.student.name}
-                  onPrint={() => selectedReportCard.scoringPolicyWarning ? setPrintWarning(true) : window.print()}
-                  backHref={buildPortalHref("/results", {
-                    studentId: workspace.selectedStudentId,
-                  })}
-                />
-                {printWarning && selectedReportCard.scoringPolicyWarning && <ReportScoringPrintWarning message="The school updated scoring settings after this report was issued. This copy has not changed." onCancel={() => setPrintWarning(false)} onContinue={() => { setPrintWarning(false); window.print(); }} />}
-                <ReportCardPreview
-                  reportCard={selectedReportCard}
-                  backHref={buildPortalHref("/results", {
-                    studentId: workspace.selectedStudentId,
-                  })}
-                  hideToolbar
-                />
-              </>
+              <IssuedReportCard
+                key={`${selectedReportCard.student._id}:${workspace.selectedSessionId}:${workspace.selectedTermId}`}
+                reportCard={selectedReportCard}
+                backHref={buildPortalHref("/results", { studentId: workspace.selectedStudentId })}
+              />
             ) : (
               <div className="mx-auto px-4 py-6 md:px-6" style={{ maxWidth: "210mm" }}>
                 <div className="rounded-2xl border border-slate-200 bg-white p-4 text-base text-slate-700">
@@ -644,6 +656,43 @@ export function PortalReportCardLayout({
         </main>
       </div>
     </div>
+  );
+}
+
+function IssuedReportCard({ reportCard, backHref }: { reportCard: ReportCardSheetData; backHref: string }) {
+  const [viewMode, setViewMode] = useState<"digital" | "print">("digital");
+  const [printWarning, setPrintWarning] = useState(false);
+  const reportCards = useMemo(() => [reportCard], [reportCard]);
+  const changeView = (mode: "digital" | "print") => {
+    if (mode === "print" && reportCard.scoringPolicyWarning) setPrintWarning(true);
+    else setViewMode(mode);
+  };
+
+  return (
+    <>
+      {reportCard.scoringPolicyWarning && <p className="rc-no-print mx-auto mb-3 max-w-6xl rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" role="status">The school updated scoring settings after this report was issued. This copy has not changed. Contact the school if you need confirmation of updated results.</p>}
+      <ReportCardToolbar
+        studentName={reportCard.student.name}
+        backHref={backHref}
+        viewMode={viewMode}
+        onViewModeChange={changeView}
+        onPrint={() => changeView("print")}
+        hidePrintAction={viewMode === "print"}
+      />
+      {printWarning && reportCard.scoringPolicyWarning && (
+        <ReportScoringPrintWarning
+          message="The school updated scoring settings after this report was issued. This copy has not changed."
+          action="preview"
+          onCancel={() => setPrintWarning(false)}
+          onContinue={() => { setPrintWarning(false); setViewMode("print"); }}
+        />
+      )}
+      {viewMode === "digital" ? (
+        <ReportCardDigitalView reportCard={reportCard} />
+      ) : (
+        <ReportCardPdfPrintView reportCards={reportCards} mode="single" allowLayoutControls={false} />
+      )}
+    </>
   );
 }
 

@@ -1,8 +1,24 @@
-import { mutation, query } from "../../_generated/server";
+import type { Id } from "../../_generated/dataModel";
+import { mutation, query, type MutationCtx } from "../../_generated/server";
 import { ConvexError, v } from "convex/values";
 import { getAuthenticatedSchoolMembership } from "./auth";
 import { requireCapability } from "./rbac";
 import { normalizeHumanName } from "@school/shared/name-format";
+import { enqueueParentCampaignHelper } from "./comms";
+import { cancelCampaignBySourceOrIdHelper } from "./commsQueue";
+
+const parentNotification = v.optional(v.object({ enabled: v.boolean(), scheduledFor: v.optional(v.number()) }));
+
+async function notifyEventParents(ctx: MutationCtx, args: {
+  schoolId: Id<"schools">; userId: Id<"users">; eventId: Id<"schoolEvents">; scheduledFor: number; startDate: number; sourceRevision: number;
+}) {
+  await requireCapability(ctx, args.schoolId, "comms.parents.send");
+  return enqueueParentCampaignHelper(ctx, {
+    schoolId: args.schoolId, createdBy: args.userId, triggerKind: "calendar_event",
+    studentIds: "all_active", sourceType: "schoolEvents", sourceId: String(args.eventId),
+    sourceRevision: args.sourceRevision, scheduledFor: args.scheduledFor, templateData: { eventStartsAt: args.startDate },
+  });
+}
 
 function normalizeEventTitle(value: string) {
   const normalized = normalizeHumanName(value);
@@ -82,6 +98,7 @@ export const createEvent = mutation({
     startDate: v.number(),
     endDate: v.number(),
     isAllDay: v.boolean(),
+    parentNotification,
   },
   returns: v.id("schoolEvents"),
   handler: async (ctx, args) => {
@@ -95,7 +112,7 @@ export const createEvent = mutation({
     assertEventDateRange(args.startDate, args.endDate);
 
     const now = Date.now();
-    return await ctx.db.insert("schoolEvents", {
+    const eventId = await ctx.db.insert("schoolEvents", {
       schoolId,
       title,
       ...(description ? { description } : {}),
@@ -103,11 +120,17 @@ export const createEvent = mutation({
       startDate: args.startDate,
       endDate: args.endDate,
       isAllDay: args.isAllDay,
+      notificationRevision: 1,
       isArchived: false,
       createdAt: now,
       updatedAt: now,
       updatedBy: userId,
     });
+    if (args.parentNotification?.enabled) {
+      await notifyEventParents(ctx, { schoolId, userId, eventId, startDate: args.startDate,
+        scheduledFor: args.parentNotification.scheduledFor ?? now, sourceRevision: 1 });
+    }
+    return eventId;
   },
 });
 
@@ -120,6 +143,7 @@ export const updateEvent = mutation({
     startDate: v.number(),
     endDate: v.number(),
     isAllDay: v.boolean(),
+    parentNotification,
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -137,23 +161,46 @@ export const updateEvent = mutation({
     const location = normalizeOptionalEventText(args.location);
     assertEventDateRange(args.startDate, args.endDate);
 
-    const replacement: Record<string, unknown> = {
+    const now = Date.now();
+    const supersedesNotifications =
+      Boolean(args.parentNotification?.enabled) || args.startDate !== event.startDate;
+    const nextNotificationRevision = supersedesNotifications
+      ? (event.notificationRevision ?? 0) + 1
+      : event.notificationRevision;
+    await ctx.db.replace(args.eventId, {
       schoolId: event.schoolId,
       title,
       startDate: args.startDate,
       endDate: args.endDate,
       isAllDay: args.isAllDay,
+      ...(nextNotificationRevision !== undefined ? { notificationRevision: nextNotificationRevision } : {}),
       isArchived: event.isArchived ?? false,
       createdAt: event.createdAt,
-      updatedAt: Date.now(),
+      updatedAt: now,
       updatedBy: userId,
       ...(event.archivedAt !== undefined ? { archivedAt: event.archivedAt } : {}),
       ...(event.archivedBy !== undefined ? { archivedBy: event.archivedBy } : {}),
       ...(description ? { description } : {}),
       ...(location ? { location } : {}),
-    };
-
-    await ctx.db.replace(args.eventId, replacement as any);
+    });
+    if (args.parentNotification?.enabled) {
+      const revision = nextNotificationRevision!;
+      await notifyEventParents(ctx, {
+        schoolId, userId, eventId: args.eventId, startDate: args.startDate,
+        scheduledFor: args.parentNotification.scheduledFor ?? now, sourceRevision: revision,
+      });
+      await cancelCampaignBySourceOrIdHelper(ctx, {
+        schoolId, cancelledBy: userId, sourceType: "schoolEvents", sourceId: String(args.eventId),
+        beforeSourceRevision: revision,
+        cancelReason: "Event updated with a newer parent notification",
+      });
+    } else if (args.startDate !== event.startDate) {
+      await cancelCampaignBySourceOrIdHelper(ctx, {
+        schoolId, cancelledBy: userId, sourceType: "schoolEvents", sourceId: String(args.eventId),
+        beforeSourceRevision: nextNotificationRevision,
+        cancelReason: "Event start time changed before notification dispatch",
+      });
+    }
     return null;
   },
 });
@@ -177,14 +224,21 @@ export const archiveEvent = mutation({
       throw new ConvexError("Event is already archived");
     }
 
+    const nextNotificationRevision = (event.notificationRevision ?? 0) + 1;
     await ctx.db.patch(args.eventId, {
       isArchived: true,
+      notificationRevision: nextNotificationRevision,
       archivedAt: Date.now(),
       archivedBy: userId,
       updatedAt: Date.now(),
       updatedBy: userId,
     });
 
+    await cancelCampaignBySourceOrIdHelper(ctx, {
+      schoolId, cancelledBy: userId, sourceType: "schoolEvents", sourceId: String(args.eventId),
+      beforeSourceRevision: nextNotificationRevision,
+      cancelReason: "Calendar event archived before notification dispatch",
+    });
     return null;
   },
 });

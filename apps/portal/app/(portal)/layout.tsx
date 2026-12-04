@@ -45,8 +45,6 @@ function PortalLayoutContent({ children }: { children: ReactNode }) {
     isConvexConfigured() && isAuthenticated && canAccessPortal === true
       ? { studentId: selectedStudentId ? selectedStudentId as Id<"students"> : null }
       : "skip");
-  const authorizedWorkspace = useQuery(api.functions.portal.getWorkspaceData,
-    isConvexConfigured() && isAuthenticated && shellContext ? { studentId: shellContext.selectedStudentId } : "skip");
   const schoolBranding = useQuery(api.functions.academic.schoolBranding.getCurrentSchoolBranding,
     isConvexConfigured() && isAuthenticated && shellContext ? { schoolId: shellContext.schoolId } : "skip");
 
@@ -107,8 +105,8 @@ function PortalLayoutContent({ children }: { children: ReactNode }) {
       connectionStatus={isConvexConfigured() ? <LiveConnectionStatus /> : undefined}
       currentPath={pathname}
       fullBleed={true}
-      userName={authorizedWorkspace?.viewer.name}
-      userRole={authorizedWorkspace?.viewer.role}
+      userName={shellContext?.viewerName}
+      userRole={shellContext?.viewerRole}
       schoolBranding={schoolBranding ?? null}
       onSignOut={handleSignOut}
       onNavigate={href => router.push(href)}

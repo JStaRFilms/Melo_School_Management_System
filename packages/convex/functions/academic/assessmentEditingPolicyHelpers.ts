@@ -1,9 +1,9 @@
 import { v } from "convex/values";
-import { resolveAssessmentEditingState } from "@school/shared";
+import { resolveAssessmentEditingState } from "@school/shared/exam-recording";
 import type {
   AssessmentEditingPolicy,
   AssessmentEditingState,
-} from "@school/shared";
+} from "@school/shared/exam-recording";
 import type { Doc } from "../../_generated/dataModel";
 
 export const assessmentEditingPolicyReturnValidator = v.object({

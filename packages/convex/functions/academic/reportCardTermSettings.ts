@@ -1,13 +1,13 @@
 import { ACADEMIC_CONTEXT_CAPABILITIES } from "../../../shared/src/capability-contract";
 import { ConvexError, v } from "convex/values";
-import type { Id } from "../../_generated/dataModel";
-import { mutation, query } from "../../_generated/server";
+import type { Doc, Id } from "../../_generated/dataModel";
+import { mutation, query, type QueryCtx } from "../../_generated/server";
 import {
   assertAdminForSchool,
   getAuthenticatedSchoolMembership,
 } from "./auth";
 import { normalizeHumanName } from "@school/shared/name-format";
-import type { ReportCardCalculationMode } from "@school/shared";
+import type { ReportCardCalculationMode } from "@school/shared/cumulative-results";
 import { resolveDomainSetting } from "./groupSettings";
 
 type TermSettingGroupDoc = {
@@ -33,23 +33,17 @@ const termSettingGroupValidator = v.object({
 });
 
 export async function resolveAdjacentNextTermInSession(
-  ctx: any,
+  ctx: QueryCtx,
   schoolId: Id<"schools">,
   sessionId: Id<"academicSessions">,
-  currentTermId: Id<"academicTerms">
+  currentTermId: Id<"academicTerms">,
+  sessionTerms?: Doc<"academicTerms">[],
 ) {
-  const allTermsInSession = await ctx.db
-    .query("academicTerms")
-    .withIndex("by_session", (q: any) => q.eq("sessionId", sessionId))
-    .collect();
-
-  const scopedTerms = allTermsInSession
-    .filter((t: any) => t.schoolId === schoolId)
-    .sort((a: any, b: any) => a.startDate - b.startDate);
-
-  const currentIndex = scopedTerms.findIndex(
-    (t: any) => String(t._id) === String(currentTermId)
-  );
+  const allTermsInSession = sessionTerms ?? await ctx.db.query("academicTerms")
+    .withIndex("by_session", q => q.eq("sessionId", sessionId)).collect();
+  const scopedTerms = allTermsInSession.filter(t => t.schoolId === schoolId)
+    .sort((a, b) => a.startDate - b.startDate);
+  const currentIndex = scopedTerms.findIndex(t => t._id === currentTermId);
 
   if (currentIndex === -1 || currentIndex === scopedTerms.length - 1) {
     return null;
@@ -152,40 +146,39 @@ export async function syncNextTermResumptionCalendarEvent(
 }
 
 export async function resolveEffectiveReportCardTermSettings(
-  ctx: any,
+  ctx: QueryCtx,
   args: {
     schoolId: Id<"schools">;
     classId: Id<"classes">;
     termId: Id<"academicTerms">;
-  }
+  },
+  loaded?: { term: Doc<"academicTerms">; sessionTerms: Doc<"academicTerms">[] },
 ) {
-  const term = await ctx.db.get(args.termId);
+  const term = loaded?.term ?? await ctx.db.get(args.termId);
 
-  if (!term || term.schoolId !== args.schoolId) {
+  if (!term || term._id !== args.termId || term.schoolId !== args.schoolId) {
     throw new ConvexError("Term not found");
   }
 
   const [groupDocs, legacyClassAttendanceDocs, adjacentNextTerm, sharedTemplate] = await Promise.all([
     ctx.db
       .query("reportCardTermSettingGroups")
-      .withIndex("by_term", (q: any) => q.eq("termId", args.termId))
+      .withIndex("by_term", q => q.eq("termId", args.termId))
       .collect(),
     ctx.db
       .query("reportCardAttendanceClassValues")
-      .withIndex("by_class_session_term", (q: any) =>
+      .withIndex("by_class_session_term", q =>
         q
           .eq("classId", args.classId)
           .eq("sessionId", term.sessionId)
           .eq("termId", args.termId)
       )
       .collect(),
-    resolveAdjacentNextTermInSession(ctx, args.schoolId, term.sessionId, args.termId),
+    resolveAdjacentNextTermInSession(ctx, args.schoolId, term.sessionId, args.termId, loaded?.sessionTerms),
     resolveDomainSetting(ctx, args.schoolId, "report_card_template"),
   ]);
 
-  const scopedGroups = groupDocs.filter(
-    (group: any) => group.schoolId === args.schoolId
-  ) as TermSettingGroupDoc[];
+  const scopedGroups = groupDocs.filter(group => group.schoolId === args.schoolId);
   const matchingGroups = scopedGroups.filter((group) =>
     group.classIds.some((classId) => String(classId) === String(args.classId))
   );
@@ -198,9 +191,7 @@ export async function resolveEffectiveReportCardTermSettings(
 
   const matchingGroup = matchingGroups[0] ?? null;
   const legacyClassAttendance = legacyClassAttendanceDocs.find(
-    (doc: any) =>
-      String(doc.schoolId) === String(args.schoolId) &&
-      String(doc.classId) === String(args.classId)
+    doc => doc.schoolId === args.schoolId && doc.classId === args.classId,
   ) ?? null;
 
   return {

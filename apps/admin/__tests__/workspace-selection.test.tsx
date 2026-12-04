@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
 import { AuthProvider, useAuth } from "../lib/AuthProvider";
@@ -9,6 +9,9 @@ const mocks = vi.hoisted(() => ({
   query: vi.fn(),
   signIn: vi.fn(),
   getSession: vi.fn(),
+  signOut: vi.fn(),
+  refetch: vi.fn(),
+  hasSession: true,
   convexAuth: vi.fn(() => ({ isLoading: false, isAuthenticated: true })),
   isConvexConfigured: vi.fn(() => true),
 }));
@@ -23,16 +26,17 @@ vi.mock("@/convex-runtime", () => ({
 vi.mock("@/auth-client", () => ({
   authClient: {
     useSession: () => ({
-      data: {
+      data: mocks.hasSession ? {
         user: { id: "account-1", email: "owner@example.test", name: "Owner" },
         session: { id: "session", userId: "account-1", expiresAt: new Date("2030-01-01") },
-      },
+      } : null,
       isPending: false,
       error: null,
+      refetch: mocks.refetch,
     }),
     signIn: { email: mocks.signIn },
     getSession: mocks.getSession,
-    signOut: vi.fn(),
+    signOut: mocks.signOut,
   },
 }));
 
@@ -68,7 +72,9 @@ function Probe() {
       <p data-testid="is-loading">{String(auth.isLoading)}</p>
       <p data-testid="is-authenticated">{String(auth.isAuthenticated)}</p>
       <p data-testid="has-session">{String(Boolean(auth.session))}</p><p data-testid="stored-name">{auth.session?.user.name}</p>
+      <p data-testid="access-message">{auth.workspaceAccess && "message" in auth.workspaceAccess ? auth.workspaceAccess.message : null}</p>
       <button onClick={() => auth.selectSchool("default")}>Default</button>
+      <button onClick={() => void auth.signOut()}>Sign out</button>
     </div>
   );
 }
@@ -81,6 +87,9 @@ const branches = [
 beforeEach(() => {
   localStorage.clear();
   mocks.query.mockReset();
+  mocks.signOut.mockReset();
+  mocks.refetch.mockReset();
+  mocks.hasSession = true;
   mocks.storedName = "Stored school name";
   mocks.convexAuth.mockReset();
   mocks.convexAuth.mockReturnValue({ isLoading: false, isAuthenticated: true });
@@ -90,9 +99,8 @@ beforeEach(() => {
     if (args === "skip") return undefined;
     const functionName = getFunctionName(reference as Parameters<typeof getFunctionName>[0]);
     if (functionName.includes("listUserBranches")) return branches;
-    if (functionName.includes("getViewerContext")) return { name: mocks.storedName };
     const schoolId = (args as { schoolId?: string }).schoolId ?? "default";
-    return ready(schoolId);
+    return { ...ready(schoolId), viewerName: mocks.storedName };
   });
 });
 
@@ -133,6 +141,32 @@ describe("account-scoped selected school", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Default" }));
     await waitFor(() => expect(screen.getByTestId("access")).toHaveTextContent("default"));
+    expect(localStorage.getItem("melo:selected-school:account-1")).toBeNull();
+  });
+
+  it("auto-clears a persisted selection when that branch becomes the default school", async () => {
+    localStorage.setItem("melo:selected-school:account-1", "branch-two");
+    let defaultSchoolId = "default";
+    mocks.query.mockImplementation((reference: unknown, args: unknown) => {
+      if (args === "skip") return undefined;
+      const functionName = getFunctionName(reference as Parameters<typeof getFunctionName>[0]);
+      if (functionName.includes("listUserBranches")) {
+        return defaultSchoolId === "branch-two" ? [branches[1]] : branches;
+      }
+      if (functionName.includes("getViewerContext")) return { name: mocks.storedName };
+      const schoolId = (args as { schoolId?: string }).schoolId ?? defaultSchoolId;
+      return {
+        ...ready(schoolId),
+        compatibility: { ...ready(schoolId).compatibility, legacyDefaultSchoolId: defaultSchoolId },
+      };
+    });
+
+    const view = render(<AuthProvider><Probe /></AuthProvider>);
+    await waitFor(() => expect(screen.getByTestId("selection")).toHaveTextContent("branch-two"));
+    defaultSchoolId = "branch-two";
+    view.rerender(<AuthProvider><Probe /></AuthProvider>);
+    await waitFor(() => expect(screen.getByTestId("selection")).toHaveTextContent("default-selection"));
+    expect(screen.getByTestId("access")).toHaveTextContent("branch-two");
     expect(localStorage.getItem("melo:selected-school:account-1")).toBeNull();
   });
 
@@ -189,6 +223,113 @@ describe("authentication synchronization and query gating", () => {
     expect(screen.getByTestId("branches")).toHaveTextContent("2");
 
     expect(mocks.query).toHaveBeenCalledWith(expect.anything(), {});
+  });
+
+  describe.each([null, "revoked"])("viewer denial with saved selection %s", (selection) => {
+    it.each([
+      ["forbidden", "This account has been archived and can no longer access Melo."],
+      ["reconciliation_required", "Identity or branch mapping requires review"],
+    ])("settles to %s without subscribing to branches", async (state, message) => {
+      if (selection) localStorage.setItem("melo:selected-school:account-1", selection);
+      mocks.query.mockImplementation((reference: Parameters<typeof getFunctionName>[0], args: unknown) => {
+        if (args === "skip") return undefined;
+        if (getFunctionName(reference) === "functions/auth:getViewerAccess") return { state, message };
+        throw new Error("Identity requires review");
+      });
+
+      render(<AuthProvider><Probe /></AuthProvider>);
+
+      await waitFor(() => expect(screen.getByTestId("is-loading")).toHaveTextContent("false"));
+      expect(screen.getByTestId("has-session")).toHaveTextContent("true");
+      expect(screen.getByTestId("selection")).toHaveTextContent(selection ?? "default-selection");
+      expect(screen.getByTestId("access")).toHaveTextContent(state);
+      expect(screen.getByTestId("access-message")).toHaveTextContent(message);
+      const branchCalls = mocks.query.mock.calls.filter(([reference]) =>
+        getFunctionName(reference) === "functions/academic/groups:listUserBranches");
+      expect(branchCalls.length).toBeGreaterThan(0);
+      expect(branchCalls.every(([, args]) => args === "skip")).toBe(true);
+    });
+  });
+
+  it("skips Convex queries before sign-out starts and until the session refresh finishes", async () => {
+    const signOut = Promise.withResolvers<{ data: { success: boolean } }>();
+    const refresh = Promise.withResolvers<void>();
+    let queryArgsAtSignOut: unknown[] = [];
+    mocks.signOut.mockImplementation(() => {
+      queryArgsAtSignOut = mocks.query.mock.calls.map(([, args]) => args);
+      return signOut.promise;
+    });
+    mocks.refetch.mockReturnValue(refresh.promise);
+    const view = render(<AuthProvider><Probe /></AuthProvider>);
+    expect(screen.getByTestId("access")).toHaveTextContent("default");
+    mocks.query.mockClear();
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(mocks.signOut).toHaveBeenCalledTimes(1);
+    expect(queryArgsAtSignOut.length).toBeGreaterThan(0);
+    expect(queryArgsAtSignOut.every((args) => args === "skip")).toBe(true);
+    expect(screen.getByTestId("is-loading")).toHaveTextContent("true");
+
+    await act(async () => signOut.resolve({ data: { success: true } }));
+    expect(mocks.refetch).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("is-loading")).toHaveTextContent("true");
+    expect(mocks.query.mock.calls.every(([, args]) => args === "skip")).toBe(true);
+
+    mocks.hasSession = false;
+    view.rerender(<AuthProvider><Probe /></AuthProvider>);
+    await act(async () => refresh.resolve());
+    expect(screen.getByTestId("has-session")).toHaveTextContent("false");
+    expect(screen.getByTestId("is-loading")).toHaveTextContent("false");
+    expect(mocks.query.mock.calls.every(([, args]) => args === "skip")).toBe(true);
+  });
+
+  it.each(["rejects", "returns an error"])("resumes workspace queries when sign-out %s", async (failure) => {
+    const signOut = Promise.withResolvers<{ error: { message: string } }>();
+    mocks.signOut.mockReturnValue(signOut.promise);
+    render(<AuthProvider><Probe /></AuthProvider>);
+    expect(screen.getByTestId("access")).toHaveTextContent("default");
+    mocks.query.mockClear();
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(screen.getByTestId("is-loading")).toHaveTextContent("true");
+    expect(mocks.query.mock.calls.every(([, args]) => args === "skip")).toBe(true);
+    mocks.query.mockClear();
+
+    await act(async () => {
+      if (failure === "rejects") signOut.reject(new Error("Failed"));
+      else signOut.resolve({ error: { message: "Failed" } });
+    });
+    expect(screen.getByTestId("access")).toHaveTextContent("default");
+    expect(screen.getByTestId("is-loading")).toHaveTextContent("false");
+    expect(screen.getByTestId("has-session")).toHaveTextContent("true");
+    expect(mocks.refetch).not.toHaveBeenCalled();
+    expect(mocks.query.mock.calls.some(([, args]) => args !== "skip")).toBe(true);
+  });
+
+  it("keeps the default workspace usable and fails closed on a saved selection when listUserBranches throws", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      mocks.query.mockImplementation((reference: Parameters<typeof getFunctionName>[0], args: unknown) => {
+        if (args === "skip") return undefined;
+        const name = getFunctionName(reference);
+        if (name === "functions/academic/groups:listUserBranches") throw new Error("Your account has been archived");
+        if (name === "functions/auth:getViewerContext") return { name: mocks.storedName };
+        return ready((args as { schoolId?: string }).schoolId ?? "default");
+      });
+
+      const defaultView = render(<AuthProvider><Probe /></AuthProvider>);
+      await waitFor(() => expect(screen.getByTestId("is-loading")).toHaveTextContent("false"));
+      expect(screen.getByTestId("access")).toHaveTextContent("default");
+      defaultView.unmount();
+
+      localStorage.setItem("melo:selected-school:account-1", "branch-two");
+      render(<AuthProvider><Probe /></AuthProvider>);
+      await waitFor(() => expect(screen.getByTestId("access")).toHaveTextContent("reconciliation_required"));
+      expect(screen.getByTestId("is-loading")).toHaveTextContent("false");
+      expect(localStorage.getItem("melo:selected-school:account-1")).toBeNull();
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 
   it("does not call useConvexAuth in unconfigured preview mode outside a provider", () => {

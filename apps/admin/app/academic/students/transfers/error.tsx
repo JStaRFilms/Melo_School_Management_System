@@ -1,5 +1,8 @@
 "use client";
-export default function TransferError({ reset }: { reset: () => void }) {
+
+import { useReportErrorBoundary } from "@school/observability/react";
+export default function TransferError({ error, reset }: { error: Error; reset: () => void }) {
+  useReportErrorBoundary(error, { app: "admin", boundary: "academic/students/transfers" });
   return (
     <section role="alert" className="space-y-3 p-4">
       <h1>Transfers unavailable</h1>

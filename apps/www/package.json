@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@school/observability": "workspace:*",
     "@school/ui": "workspace:*",
     "@remotion/transitions": "^4.0.448",
     "@types/three": "^0.184.0",

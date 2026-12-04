@@ -9,28 +9,29 @@ import { applicationLinkAtTime } from "../foundation/applicationLinks";
 import { currentProjectId, gatewayAuthorized, normalizeHostname, ready } from "./domainRules";
 
 const unavailable = {status: "unavailable" as const};
-async function state(ctx: Parameters<typeof validatePublication>[0], hostname: string, now: number) {
+async function state(ctx: Parameters<typeof validatePublication>[0], hostname: string, now: number, route?: { path?: string; routeId?: string }) {
   const project = currentProjectId(); if (!project) return null;
   const host = await ctx.db.query("schoolDomains").withIndex("by_hostname", q => q.eq("hostname",hostname)).take(2);
   if (host.length !== 1 || host[0].status !== "active" || !ready(host[0],now,project)) return null;
   const domain = host[0];
   const profile = await ctx.db.query("schoolSiteProfiles").withIndex("by_school",q => q.eq("schoolId",domain.schoolId)).unique();
-  const canonical = profile?.canonicalDomainId ? await ctx.db.get(profile.canonicalDomainId) : null;
-  const school = await ctx.db.get(domain.schoolId);
-  if (!school || school.status !== "active" || !profile || profile.mode !== "managed" || profile.status !== "published" || !profile.publishedRevisionId || !canonical || canonical.schoolId !== domain.schoolId || canonical.status !== "active" || canonical.canonicalIntent !== "canonical" || !ready(canonical,now,project) || (domain.canonicalIntent === "redirect" && domain.canonicalDomainId !== canonical._id) || (domain.canonicalIntent === "canonical" && domain._id !== canonical._id)) return null;
+  const canonicalId = profile?.canonicalDomainId;
+  const canonical = canonicalId === domain._id ? domain : canonicalId ? await ctx.db.get(canonicalId) : null;
+  if (!profile || profile.mode !== "managed" || profile.status !== "published" || !profile.publishedRevisionId || !canonical || canonical.schoolId !== domain.schoolId || canonical.status !== "active" || canonical.canonicalIntent !== "canonical" || !ready(canonical,now,project) || (domain.canonicalIntent === "redirect" && domain.canonicalDomainId !== canonical._id) || (domain.canonicalIntent === "canonical" && domain._id !== canonical._id)) return null;
   const revision = await ctx.db.get(profile.publishedRevisionId);
-  if (!revision || revision.schoolId !== school._id || revision.state !== "published" || !revision.publishedByUserId || revision.rendererKey !== profile.rendererKey || revision.rendererSchemaVersion !== profile.rendererSchemaVersion || !revision.publishedAt) return null;
+  if (!revision || revision.schoolId !== domain.schoolId || revision.state !== "published" || !revision.publishedByUserId || revision.rendererKey !== profile.rendererKey || revision.rendererSchemaVersion !== profile.rendererSchemaVersion || !revision.publishedAt) return null;
   const manifest = siteManifest(revision.rendererKey,revision.rendererSchemaVersion); if (!manifest) return null;
+  if (route && (route.path !== undefined ? !routeIdAtPath(manifest, route.path) : !manifest.routes.some(r => r.routeId === route.routeId))) return null;
   try {
     const validated = await validatePublication(ctx,profile,revision.content,revision.publishedByUserId,now);
     if (validated.digest !== revision.contentDigest) return null;
-    return {domain,canonical,school,revision,manifest,assets:validated.assets};
+    return {domain,canonical,school:validated.school,revision,manifest,assets:validated.assets};
   } catch {return null;}
 }
 const assetDTO = (asset: { _id: Id<"schoolSiteAssets">; kind: PublicAssetV1["kind"]; altText?: string; decorative: boolean }): PublicAssetV1 => ({id: asset._id, src: `/api/site-assets/${asset._id}`,kind:asset.kind,altText:asset.altText,decorative:asset.decorative});
 export const publicAtTime = internalQuery({args: {hostname: v.string(), routeId: v.optional(v.string()), path: v.optional(v.string()), now: v.number()}, handler: async (ctx,args): Promise<{status: "unavailable"} | {status: "available"; site: PublicSiteV1}> => {
-  const s = await state(ctx,args.hostname,args.now);
-  if (!s || (args.path !== undefined ? !routeIdAtPath(s.manifest,args.path) : !s.manifest.routes.some(r => r.routeId === args.routeId))) return unavailable;
+  const s = await state(ctx,args.hostname,args.now,args);
+  if (!s) return unavailable;
   const {school,revision,domain,canonical,manifest,assets} = s;
   const fields: PublicSiteV1["fields"][number][] = [];
   for (const {fieldId,value} of revision.content.fields) {

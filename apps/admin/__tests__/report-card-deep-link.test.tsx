@@ -14,11 +14,13 @@ vi.mock("convex/react", () => ({ useQuery: (name: string, args: unknown) => {
   if (args === "skip") return undefined;
   if (name.endsWith("getStaffPeriodReportMode")) return state.inferred;
   if (name.endsWith("getClassMode")) return state.explicitMode;
-  if (name.endsWith("getStudentReportCard")) return { classId: "class", className: "Nursery", sessionName: "2025", termName: "First", student: { name: "Ada" }, results: [] };
+  if (name.endsWith("getStudentReportCard")) return { classId: "class", className: "Nursery", sessionName: "2025", termName: "First", student: { _id: "student", name: "Ada" }, summary: { pendingSubjects: 0 }, results: [] };
   return [];
 } }));
-vi.mock("@school/shared", () => ({ ReportCardBatchNavigator: () => null, ReportCardBatchPrintStackV2: () => null,
-  ReportCardPreview: () => <p>Graded preview</p>, ReportCardToolbar: () => null, ReportCardPrintBlockedNotice: () => null,
+vi.mock("@school/shared", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@school/shared")>(),
+  ReportCardBatchNavigator: () => null, ReportCardPdfPrintView: () => null,
+  ReportCardDigitalView: () => <p>Graded results</p>, ReportCardToolbar: () => null, ReportCardPrintBlockedNotice: () => null,
   buildReportCardExtrasHref: () => "#" }));
 vi.mock("../app/assessments/report-cards/components/NarrativeReview", () => ({ NarrativeReview: () => <p>Narrative review</p> }));
 vi.mock("../app/assessments/report-cards/components/ReportCardAdminPanel", () => ({ ReportCardAdminPanel: () => null }));
@@ -28,7 +30,7 @@ afterEach(() => { cleanup(); state.calls.length = 0; state.params = "studentId=s
 it("loads the graded builder only after resolving a verified legacy class", () => {
   state.inferred = { classId: "class", mode: "graded" };
   render(<AdminReportCardPage />);
-  expect(screen.getByText("Graded preview")).toBeTruthy();
+  expect(screen.getByText("Graded results")).toBeTruthy();
   expect(state.calls.find(call => call.name.endsWith("getStudentReportCard"))?.args).toMatchObject({ classId: "class" });
 });
 it("routes a no-class narrative link without querying any graded report", () => {

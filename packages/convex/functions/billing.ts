@@ -2147,6 +2147,10 @@ export const createInvoiceFromFeePlan = mutation({
       throw new ConvexError("Term not found in the selected session");
     }
     const activeSession = await getActiveSession(ctx, viewer.schoolId);
+    if (student && student.schoolId === viewer.schoolId && !student.isArchived &&
+        (student.enrollmentStatus === "withdrawn" || student.enrollmentStatus === "suspended")) {
+      throw new ConvexError("Student not found in the selected class because enrollment is inactive.");
+    }
     if (
       !student ||
       !(await isStudentEnrolledInClassForSession(ctx, {

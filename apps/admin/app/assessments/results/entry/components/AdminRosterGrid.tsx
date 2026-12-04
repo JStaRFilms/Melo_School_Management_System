@@ -29,6 +29,7 @@ interface AdminRosterGridProps {
   gradingBands: GradingBandResponse[];
   draftScores: DraftScores;
   validationErrors: ValidationErrors;
+  recordErrors?: Map<Id<"students">, string>;
   sheetLabel: string;
   sessionId: string;
   termId: string;
@@ -49,6 +50,7 @@ export function AdminRosterGrid({
   gradingBands,
   draftScores,
   validationErrors,
+  recordErrors,
 
   sessionId,
   termId,
@@ -193,6 +195,7 @@ export function AdminRosterGrid({
                 showRowLimits={mixedLegacy}
                 draftScores={draftScores}
                 validationErrors={validationErrors}
+                recordError={recordErrors?.get(student.studentId)}
                 sessionId={sessionId}
                 termId={termId}
                 classId={classId}

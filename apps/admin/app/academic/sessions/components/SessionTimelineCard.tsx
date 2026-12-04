@@ -689,6 +689,7 @@ export function SessionTimelineCard({
           sessionStartDate={session.startDate}
           sessionEndDate={session.endDate}
           existingTermCount={terms?.length ?? 0}
+          existingTerms={terms ?? []}
         />
       </div>
 

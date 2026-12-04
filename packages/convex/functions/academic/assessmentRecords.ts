@@ -1,6 +1,5 @@
-import { query, mutation } from "../../_generated/server";
-import { v } from "convex/values";
-import { ConvexError } from "convex/values";
+import { query, mutation, type QueryCtx, type MutationCtx } from "../../_generated/server";
+import { compareValues, ConvexError, v, type Value } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
 import {
   getAuthenticatedSchoolMembership,
@@ -27,11 +26,30 @@ import { getActiveSession } from "./sessionScope";
 import { resolveSessionScoringPolicy } from "./sessionScoring";
 import {
   classifySessionPhase,
+  getStudentClassForSession,
   isStudentEnrolledInClassForSession,
+  studentPeriodClasses,
 } from "./studentClassMembership";
 import { pickMostRecentDoc } from "./docSelection";
 import { matchesScoreRowBaseline, scoreRowBaseline } from "@school/shared/drafts/scoreRowBaseline";
 import { assertBranchDoc } from "../foundation/tenantScope";
+
+function requiresCompletedScoreCorrection(student: Doc<"students">) {
+  return student.enrollmentStatus === "withdrawn" || student.enrollmentStatus === "suspended";
+}
+
+async function hasReviewedReturn(ctx: QueryCtx | MutationCtx, student: Doc<"students">) {
+  const period = student.currentEnrollmentPeriodId ? await ctx.db.get(student.currentEnrollmentPeriodId) : null;
+  if (!period || period.studentId !== student._id || period.schoolId !== student.schoolId || !period.openedByEventId) return false;
+  const opening = await ctx.db.get(period.openedByEventId);
+  return opening?.studentId === student._id && opening.schoolId === student.schoolId &&
+    opening.periodId === period._id && (opening.type === "re_enrol" || opening.type === "reinstate");
+}
+
+function isCompletedAssessmentTerm(term: Doc<"academicTerms">, sessionId: Id<"academicSessions">, now: number) {
+  // Inactive terms may still be ongoing or future, or belong to another session.
+  return term.sessionId === sessionId && !term.isActive && term.endDate < now;
+}
 
 function entrySheetRecord(record: Doc<"assessmentRecords">) {
   const { assessmentPolicySnapshot, gradingPolicySnapshot: _gradingPolicySnapshot, ...result } = record;
@@ -57,6 +75,8 @@ function entrySheetRecord(record: Doc<"assessmentRecords">) {
  */
 export const getExamEntrySheet = query({
   args: {
+    // Cache invalidation only. Completion and editing authority use server time below.
+    refreshKey: v.optional(v.number()),
     schoolId: v.optional(v.id("schools")),
     sessionId: v.id("academicSessions"),
     termId: v.id("academicTerms"),
@@ -188,6 +208,7 @@ export const getExamEntrySheet = query({
       }),
     ]);
     const editingState = getAssessmentEditingState(editingPolicy, Date.now());
+    const isCompletedTerm = isCompletedAssessmentTerm(termDoc, args.sessionId, editingState.evaluatedAt);
 
     // Use the same effective local/inherited policy as previews and issued reports.
     const gradingBandsResult = await resolveEffectiveGradingBands(ctx, schoolId);
@@ -275,9 +296,11 @@ export const getExamEntrySheet = query({
       )
       .collect();
 
+    const correctionStudentIds = new Set(isCompletedTerm ? existingRecords.map(record => String(record.studentId)) : []);
     for (const record of existingRecords) {
-      if (isHistoricalSession || studentIdSet.has(String(record.studentId))) {
-        studentIdSet.add(String(record.studentId));
+      const studentId = String(record.studentId);
+      if (isHistoricalSession || studentIdSet.has(studentId) || correctionStudentIds.has(studentId)) {
+        studentIdSet.add(studentId);
       }
     }
 
@@ -295,6 +318,9 @@ export const getExamEntrySheet = query({
     const studentDocs = (
       await Promise.all(
         candidateStudents.map(async (student) => {
+          const hasCompletedRow = correctionStudentIds.has(String(student._id));
+          if (requiresCompletedScoreCorrection(student)) return hasCompletedRow ? student : null;
+          if (hasCompletedRow && await hasReviewedReturn(ctx, student)) return student;
           const enrolled = await isStudentEnrolledInClassForSession(ctx, {
             student,
             schoolId,
@@ -493,23 +519,12 @@ export const upsertAssessmentRecordsBulk = mutation({
     const activeSession = await getActiveSession(ctx, schoolId);
     const isHistoricalSession =
       classifySessionPhase(sessionDoc, activeSession) === "historical";
+    const isCompletedTerm = isCompletedAssessmentTerm(termDoc, args.sessionId, editingState.evaluatedAt);
 
     // Process each record
     for (const record of args.records) {
       const studentDoc = await ctx.db.get(record.studentId);
-      if (
-        !studentDoc ||
-        !(await isStudentEnrolledInClassForSession(ctx, {
-          student: studentDoc,
-          schoolId,
-          classId: args.classId,
-          sessionId: args.sessionId,
-          session: sessionDoc,
-          activeSession,
-          allowGraduatedInSession: true,
-          allowHistoricalNonActive: isHistoricalSession,
-        }))
-      ) {
+      if (!studentDoc || studentDoc.schoolId !== schoolId || studentDoc.isArchived) {
         errors.push({
           studentId: record.studentId,
           field: "record",
@@ -522,13 +537,32 @@ export const upsertAssessmentRecordsBulk = mutation({
       // raw40 and raw60 records. Editing one must use its own recorded maximum.
       const existingRecord = await ctx.db
         .query("assessmentRecords")
-        .withIndex("by_student_sheet", (q: any) =>
+        .withIndex("by_student_sheet", q =>
           q.eq("schoolId", schoolId).eq("sessionId", args.sessionId)
             .eq("termId", args.termId).eq("classId", args.classId)
             .eq("subjectId", args.subjectId).eq("studentId", record.studentId)
         )
         .collect()
-        .then((docs: any[]) => pickMostRecentDoc(docs));
+        .then(pickMostRecentDoc);
+      const completedRow = existingRecord && isCompletedTerm;
+      if (requiresCompletedScoreCorrection(studentDoc)) {
+        if (!completedRow) {
+          const currentClass = await getStudentClassForSession(ctx, { student: studentDoc, schoolId, sessionId: args.sessionId });
+          const sameClass = Boolean(existingRecord) || currentClass === args.classId || (isCompletedTerm &&
+            (await studentPeriodClasses(ctx, { student: studentDoc, sessionId: args.sessionId, termId: args.termId })).includes(args.classId));
+          errors.push({ studentId: record.studentId, field: "record", message: sameClass
+            ? "Inactive students can only correct existing assessment records in completed terms"
+            : "Student does not belong to the selected class in this school" });
+          continue;
+        }
+      } else if (!(completedRow && await hasReviewedReturn(ctx, studentDoc)) &&
+          !await isStudentEnrolledInClassForSession(ctx, {
+            student: studentDoc, schoolId, classId: args.classId, sessionId: args.sessionId,
+            session: sessionDoc, activeSession, allowGraduatedInSession: true, allowHistoricalNonActive: isHistoricalSession,
+          })) {
+        errors.push({ studentId: record.studentId, field: "record", message: "Student does not belong to the selected class in this school" });
+        continue;
+      }
       if (record.expectedRow !== undefined &&
         !matchesScoreRowBaseline(scoreRowBaseline(existingRecord), record.expectedRow)) {
         errors.push({ studentId: record.studentId, field: "record",
@@ -564,8 +598,7 @@ export const upsertAssessmentRecordsBulk = mutation({
       const now = Date.now();
 
       if (existingRecord) {
-        // Update existing record (preserve enteredBy and createdAt)
-        await ctx.db.patch(existingRecord._id, {
+        const changes = {
           ca1: record.ca1,
           ca2: record.ca2,
           ca3: record.ca3,
@@ -579,11 +612,16 @@ export const upsertAssessmentRecordsBulk = mutation({
           sessionScoringPolicyVersion: settings.source === "session" ? settings.version : undefined,
           // Drop reviewed-import provenance, but retain the row's effective
           // maxima so the next legacy edit and session resolver use the same policy.
-          assessmentPolicySnapshot: settings.source === "legacy" ? rowPolicy : undefined,
+          assessmentPolicySnapshot: settings.source === "legacy" ? { ...rowPolicy } : undefined,
           gradingPolicySnapshot: undefined,
           updatedBy: userId,
-          updatedAt: now,
-        });
+        };
+        const stored: Record<string, Value | undefined> = existingRecord;
+        // A no-op save should not invalidate another teacher's draft baseline.
+        if (Object.entries(changes).some(([field, value]) => compareValues(value, stored[field]) !== 0)) {
+          await ctx.db.patch(existingRecord._id, { ...changes, updatedAt: now });
+        }
+        // Clients count accepted existing rows, including identical replays.
         updated++;
       } else {
         // Insert new record

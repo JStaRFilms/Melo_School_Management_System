@@ -1,17 +1,23 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { getFunctionName, type FunctionReference } from "convex/server";
 import { CertifyReportCard } from "../app/assessments/report-cards/components/CertifyReportCard";
 import type { Id } from "../../../packages/convex/_generated/dataModel";
+import type { ReportCardCertificationState } from "../../../packages/convex/functions/academic/reportCardCertificationState";
 import type { ReportCardSheetData } from "@school/shared";
 
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
   certify: vi.fn(),
+  recertify: vi.fn(),
 }));
 
 vi.mock("convex/react", () => ({
   useQuery: mocks.query,
-  useMutation: () => mocks.certify,
+  useMutation: (ref: FunctionReference<"mutation">) =>
+    getFunctionName(ref).endsWith(":recertifyStudentReportCard")
+      ? mocks.recertify
+      : mocks.certify,
 }));
 vi.mock("@school/shared/exam-recording", () => ({
   reportCardReviewKey: () => "review-key-1",
@@ -423,5 +429,329 @@ describe("CertifyReportCard", () => {
       confirmation: "ADM/001",
       reviewedKey: "review-key-1",
     });
+  });
+
+  it("supports pre-release re-certification when live records changed after certification", async () => {
+    mocks.recertify.mockResolvedValue({
+      issuedReportCardId: "issued-2",
+      revision: 2,
+      issuedAt: 1700000005000,
+      updatedPublishedRelease: false,
+    });
+    const onPreviewModeChange = vi.fn();
+    const certState: ReportCardCertificationState = {
+      issued: {
+        id: "issued-1" as Id<"issuedReportCards">,
+        revision: 1,
+        issuedAt: 1700000000000,
+        issuedByName: "Ms Ada",
+        amendmentReason: null,
+      },
+      publication: null,
+      livePreview: buildReportCard() as unknown as ReportCardCertificationState["livePreview"],
+      liveReviewedKey: "live-key-2",
+      drift: "outdated",
+      driftUnavailableReason: null,
+      changedAreas: ["scores", "comments"],
+      liveReadinessBlockers: [],
+      canSaveDraftComments: true,
+      canRecertify: true,
+      requiresFamilyVisibilityAck: false,
+      releasesPaused: false,
+    };
+
+    render(
+      <CertifyReportCard
+        schoolId={schoolId}
+        reportCard={buildReportCard({ certifiedAt: 1700000000000, revision: 1 })}
+        sessionId="session-1"
+        termId="term-1"
+        certificationState={certState}
+        previewMode="issued"
+        onPreviewModeChange={onPreviewModeChange}
+      />,
+    );
+
+    expect(screen.getByText("Certified copy outdated")).toBeInTheDocument();
+    expect(screen.getByText("Scores")).toBeInTheDocument();
+    expect(screen.getByText("Comments")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Re-certify as Rev. 2" }));
+    expect(onPreviewModeChange).toHaveBeenCalledWith("live");
+
+    const confirmButton = screen.getByRole("button", { name: "Confirm Rev. 2" });
+    expect(confirmButton).toBeDisabled();
+
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "Reason for re-certification" }),
+      { target: { value: "Updated Mathematics exam score after script review" } },
+    );
+    fireEvent.change(screen.getByLabelText(/Confirm admission number/i), {
+      target: { value: "ADM/001" },
+    });
+    expect(confirmButton).toBeEnabled();
+
+    fireEvent.click(confirmButton);
+
+    await waitFor(() =>
+      expect(mocks.recertify).toHaveBeenCalledWith({
+        schoolId,
+        studentId: "student-1",
+        classId: "class-1",
+        sessionId: "session-1",
+        termId: "term-1",
+        expectedIssuedReportCardId: "issued-1",
+        expectedPublicationId: null,
+        liveReviewedKey: "live-key-2",
+        confirmation: "ADM/001",
+        reason: "Updated Mathematics exam score after script review",
+      }),
+    );
+    expect(
+      await screen.findByText(/Re-certified as Rev\. 2/i),
+    ).toBeInTheDocument();
+  });
+
+  it("requires explicit family-visibility acknowledgement for post-release amendments", async () => {
+    mocks.recertify.mockResolvedValue({
+      issuedReportCardId: "issued-2",
+      revision: 2,
+      issuedAt: 1700000009000,
+      updatedPublishedRelease: true,
+    });
+    const certState: ReportCardCertificationState = {
+      issued: {
+        id: "issued-1" as Id<"issuedReportCards">,
+        revision: 1,
+        issuedAt: 1700000000000,
+        issuedByName: "Ms Ada",
+        amendmentReason: null,
+      },
+      publication: {
+        publicationId: "pub-1" as Id<"classResultPublications">,
+        releasedAt: 1700000001000,
+        amendmentCount: 0,
+        originalIssuedReportCardId: null,
+        isIncluded: true,
+      },
+      livePreview: buildReportCard() as unknown as ReportCardCertificationState["livePreview"],
+      liveReviewedKey: "live-key-post",
+      drift: "outdated",
+      driftUnavailableReason: null,
+      changedAreas: ["scores"],
+      liveReadinessBlockers: [],
+      canSaveDraftComments: true,
+      canRecertify: true,
+      requiresFamilyVisibilityAck: true,
+      releasesPaused: false,
+    };
+
+    render(
+      <CertifyReportCard
+        schoolId={schoolId}
+        reportCard={buildReportCard({ certifiedAt: 1700000000000, revision: 1 })}
+        sessionId="session-1"
+        termId="term-1"
+        certificationState={certState}
+      />,
+    );
+
+    expect(screen.getByText("Released to families")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Review & publish Rev. 2" }));
+    const confirmButton = screen.getByRole("button", {
+      name: "Confirm & publish Rev. 2",
+    });
+
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "Reason for re-certification" }),
+      { target: { value: "Corrected exam recording error approved by principal" } },
+    );
+    fireEvent.change(screen.getByLabelText(/Confirm admission number/i), {
+      target: { value: "ADM/001" },
+    });
+    expect(confirmButton).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(confirmButton).toBeEnabled();
+    fireEvent.click(confirmButton);
+
+    await waitFor(() =>
+      expect(mocks.recertify).toHaveBeenCalledWith({
+        schoolId,
+        studentId: "student-1",
+        classId: "class-1",
+        sessionId: "session-1",
+        termId: "term-1",
+        expectedIssuedReportCardId: "issued-1",
+        expectedPublicationId: "pub-1",
+        liveReviewedKey: "live-key-post",
+        confirmation: "ADM/001",
+        reason: "Corrected exam recording error approved by principal",
+        acknowledgeFamilyVisibility: true,
+      }),
+    );
+    expect(
+      await screen.findByText(/Families now see the updated certified copy/i),
+    ).toBeInTheDocument();
+  });
+
+  it("invalidates an open re-certification form when review state changes and validates against the live admission number", async () => {
+    mocks.recertify.mockResolvedValue({
+      issuedReportCardId: "issued-2",
+      revision: 2,
+      issuedAt: 1700000010000,
+      updatedPublishedRelease: false,
+    });
+    const baseState: ReportCardCertificationState = {
+      issued: {
+        id: "issued-1" as Id<"issuedReportCards">,
+        revision: 1,
+        issuedAt: 1700000000000,
+        issuedByName: "Ms Ada",
+        amendmentReason: null,
+      },
+      publication: null,
+      livePreview: buildReportCard({
+        student: { ...buildReportCard().student, admissionNumber: "ADM/NEW-001" },
+      }) as unknown as ReportCardCertificationState["livePreview"],
+      liveReviewedKey: "live-key-a",
+      drift: "outdated",
+      driftUnavailableReason: null,
+      changedAreas: ["student_details"],
+      liveReadinessBlockers: [],
+      canSaveDraftComments: true,
+      canRecertify: true,
+      requiresFamilyVisibilityAck: false,
+      releasesPaused: false,
+    };
+
+    const issuedCard = buildReportCard({ certifiedAt: 1700000000000, revision: 1 });
+    const { rerender } = render(
+      <CertifyReportCard
+        schoolId={schoolId}
+        reportCard={issuedCard}
+        sessionId="session-1"
+        termId="term-1"
+        certificationState={baseState}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Re-certify as Rev. 2" }));
+    expect(screen.getByText(/Confirm admission number: ADM\/NEW-001/i)).toBeInTheDocument();
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "Reason for re-certification" }),
+      { target: { value: "Updated corrected student admission number" } },
+    );
+    fireEvent.change(screen.getByLabelText(/Confirm admission number/i), {
+      target: { value: "ADM/NEW-001" },
+    });
+    expect(screen.getByRole("button", { name: "Confirm Rev. 2" })).toBeEnabled();
+
+    // Live review key changes while the confirmation form is open -> disables submit & alerts.
+    rerender(
+      <CertifyReportCard
+        schoolId={schoolId}
+        reportCard={issuedCard}
+        sessionId="session-1"
+        termId="term-1"
+        certificationState={{ ...baseState, liveReviewedKey: "live-key-b" }}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /Report or release state changed since you opened this form/i,
+    );
+    expect(screen.getByRole("button", { name: "Confirm Rev. 2" })).toBeDisabled();
+
+    // Explicit refresh clears admission confirmation and captures the new key.
+    fireEvent.click(screen.getByRole("button", { name: /Load latest preview/i }));
+    expect(screen.getByLabelText(/Confirm admission number/i)).toHaveValue("");
+    fireEvent.change(screen.getByLabelText(/Confirm admission number/i), {
+      target: { value: "ADM/NEW-001" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm Rev. 2" }));
+    await waitFor(() =>
+      expect(mocks.recertify).toHaveBeenCalledWith(
+        expect.objectContaining({
+          liveReviewedKey: "live-key-b",
+          confirmation: "ADM/NEW-001",
+        }),
+      ),
+    );
+  });
+
+  it("supports optional parent notification toggle when amending a published report", async () => {
+    mocks.query.mockReturnValue(true);
+    mocks.recertify.mockResolvedValue({
+      issuedReportCardId: "issued-3",
+      revision: 2,
+      issuedAt: 1700000020000,
+      updatedPublishedRelease: true,
+      emailCampaignId: "camp-amend-1",
+    });
+
+    const publishedState: ReportCardCertificationState = {
+      issued: {
+        id: "issued-1" as Id<"issuedReportCards">,
+        revision: 1,
+        issuedAt: 1700000000000,
+        issuedByName: "Ms Ada",
+        amendmentReason: null,
+      },
+      publication: {
+        publicationId: "pub-1" as Id<"classResultPublications">,
+        releasedAt: 1700000005000,
+        originalIssuedReportCardId: "issued-1" as Id<"issuedReportCards">,
+        isIncluded: true,
+        amendmentCount: 0,
+      },
+      livePreview: buildReportCard() as unknown as ReportCardCertificationState["livePreview"],
+      liveReviewedKey: "live-key-pub",
+      drift: "outdated",
+      driftUnavailableReason: null,
+      changedAreas: ["scores"],
+      liveReadinessBlockers: [],
+      canSaveDraftComments: true,
+      canRecertify: true,
+      requiresFamilyVisibilityAck: true,
+      releasesPaused: false,
+    };
+
+    render(
+      <CertifyReportCard
+        schoolId={schoolId}
+        reportCard={buildReportCard({ certifiedAt: 1700000000000, revision: 1 })}
+        sessionId="session-1"
+        termId="term-1"
+        certificationState={publishedState}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Review & publish Rev. 2" }));
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "Reason for re-certification" }),
+      { target: { value: "Corrected Mathematics exam total after remarking" } },
+    );
+    fireEvent.change(screen.getByLabelText(/Confirm admission number/i), {
+      target: { value: "ADM/001" },
+    });
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(
+      screen.getByRole("switch", {
+        name: "Notify this student's parents of the updated report",
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Confirm & publish Rev. 2" }));
+
+    await waitFor(() =>
+      expect(mocks.recertify).toHaveBeenCalledWith(
+        expect.objectContaining({
+          acknowledgeFamilyVisibility: true,
+          notifyParents: true,
+        }),
+      ),
+    );
+    expect(
+      await screen.findByText(/parent email notifications have been queued/i),
+    ).toBeInTheDocument();
   });
 });

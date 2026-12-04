@@ -2,9 +2,20 @@
 
 import { useState } from "react";
 import { CalendarPlus2, MapPin, Clock } from "lucide-react";
+import type { Id } from "@school/convex/_generated/dataModel";
 import { AdminSurface } from "@/components/ui/AdminSurface";
+import { parseWallClockInTimezone, suggestNextReleaseInput } from "@/commsSchedule";
+import {
+  EventParentNotificationControl,
+  type EventParentNotificationDraft,
+} from "./EventParentNotificationControl";
 
 interface EventCreationFormProps {
+  schoolId?: Id<"schools"> | null;
+  schoolName?: string;
+  timezone?: string;
+  defaultReleaseTime?: string;
+  canSendParentEmails?: boolean;
   onProvision: (data: {
     title: string;
     location: string | null;
@@ -12,11 +23,17 @@ interface EventCreationFormProps {
     endDate: string;
     description: string | null;
     isAllDay: boolean;
+    parentNotification?: { enabled: boolean; scheduledFor?: number };
   }) => Promise<void>;
   isSubmitting: boolean;
 }
 
 export function EventCreationForm({
+  schoolId = null,
+  schoolName = "Your school",
+  timezone = "Africa/Lagos",
+  defaultReleaseTime = "08:00",
+  canSendParentEmails = false,
   onProvision,
   isSubmitting,
 }: EventCreationFormProps) {
@@ -26,6 +43,11 @@ export function EventCreationForm({
   const [endDate, setEndDate] = useState("");
   const [description, setDescription] = useState("");
   const [isAllDay, setIsAllDay] = useState(false);
+  const [parentNotification, setParentNotification] = useState<EventParentNotificationDraft>(() => ({
+    enabled: false,
+    timing: "now",
+    scheduledForInput: suggestNextReleaseInput(timezone, defaultReleaseTime),
+  }));
   const [formError, setFormError] = useState("");
   const [previousDateTimeRange, setPreviousDateTimeRange] = useState<{
     startDate: string;
@@ -83,6 +105,20 @@ export function EventCreationForm({
       return;
     }
 
+    let resolvedNotification: { enabled: boolean; scheduledFor?: number } | undefined;
+    if (canSendParentEmails && parentNotification.enabled) {
+      if (parentNotification.timing === "scheduled") {
+        const scheduledFor = parseWallClockInTimezone(parentNotification.scheduledForInput, timezone);
+        if (!scheduledFor || scheduledFor <= Date.now()) {
+          setFormError("Choose a future date and time for the scheduled parent email.");
+          return;
+        }
+        resolvedNotification = { enabled: true, scheduledFor };
+      } else {
+        resolvedNotification = { enabled: true };
+      }
+    }
+
     setFormError("");
     await onProvision({
       title: title.trim(),
@@ -91,6 +127,7 @@ export function EventCreationForm({
       endDate,
       description: description.trim() || null,
       isAllDay,
+      ...(resolvedNotification ? { parentNotification: resolvedNotification } : {}),
     });
 
     setTitle("");
@@ -99,6 +136,11 @@ export function EventCreationForm({
     setEndDate("");
     setDescription("");
     setIsAllDay(false);
+    setParentNotification({
+      enabled: false,
+      timing: "now",
+      scheduledForInput: suggestNextReleaseInput(timezone, defaultReleaseTime),
+    });
     setPreviousDateTimeRange(null);
   };
 
@@ -208,6 +250,20 @@ export function EventCreationForm({
             </div>
           </label>
         </div>
+
+        <EventParentNotificationControl
+          schoolId={schoolId}
+          schoolName={schoolName}
+          timezone={timezone}
+          canSendParentEmails={canSendParentEmails}
+          eventStartTimestamp={startDate ? parseComparableTimestamp(startDate) : null}
+          value={parentNotification}
+          onChange={(next) => {
+            setFormError("");
+            setParentNotification(next);
+          }}
+          disabled={isSubmitting}
+        />
 
         {formError && (
           <p className="text-[11px] font-bold text-rose-500">{formError}</p>

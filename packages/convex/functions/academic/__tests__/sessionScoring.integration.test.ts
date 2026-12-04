@@ -513,3 +513,153 @@ it("denies a cross-school session before reading scores", async () => {
       .rejects.toThrow(/Session not found in this school/);
   }
 });
+
+it("carries the latest saved session scoring policy forward to newly created sessions without affecting past or backfill sessions", async () => {
+  const f = await fixture();
+  await f.t.run(ctx => ctx.db.patch(f.recordId, { ca3: 5 }));
+  await scan(f);
+  await f.viewer.mutation(endpoint.applySessionScoringChange, {
+    sessionId: f.first, policy, expectedVersion: 0, expectedPolicy: legacy, confirmRegrade: true,
+  });
+  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
+  // Even if the prior session is archived before creating the next academic year, its policy carries forward.
+  await f.t.run(ctx => ctx.db.patch(f.first, { isActive: false, isArchived: true, archivedAt: 5 }));
+
+  const nextSessionId = await f.viewer.mutation(api.functions.academic.academicSetup.createSession, {
+    name: "2027/2028",
+    startDate: 100,
+    endDate: 200,
+    isActive: true,
+    autoGenerateTerms: false,
+  });
+  expect(await f.viewer.query(endpoint.getSessionScoringPolicy, { sessionId: nextSessionId }))
+    .toEqual({ policy, version: 1, source: "session" });
+
+  // Creating a historical backfill session before or between existing sessions must not inherit.
+  const backfillBeforeId = await f.viewer.mutation(api.functions.academic.academicSetup.createSession, {
+    name: "2023/2024",
+    startDate: 0,
+    endDate: 1,
+    isActive: false,
+    autoGenerateTerms: false,
+  });
+  expect(await f.viewer.query(endpoint.getSessionScoringPolicy, { sessionId: backfillBeforeId }))
+    .toEqual({ policy: legacy, version: 0, source: "legacy" });
+
+  const backfillBetweenId = await f.viewer.mutation(api.functions.academic.academicSetup.createSession, {
+    name: "2025/2026 Backfill",
+    startDate: 50,
+    endDate: 90,
+    isActive: false,
+    autoGenerateTerms: false,
+  });
+  expect(await f.viewer.query(endpoint.getSessionScoringPolicy, { sessionId: backfillBetweenId }))
+    .toEqual({ policy: legacy, version: 0, source: "legacy" });
+
+  // Existing past sessions remain isolated and untouched.
+  expect(await f.viewer.query(endpoint.getSessionScoringPolicy, { sessionId: f.second }))
+    .toEqual({ policy: legacy, version: 0, source: "legacy" });
+});
+
+it("prefers the most recently saved policy over an older inherited copy on a later session", async () => {
+  const f = await fixture();
+  const newerPolicy = { ca1Max: 20, ca2Max: 20, ca3Max: 20, examRawMax: 60, examContributionMax: 40 };
+  await f.t.run(async ctx => {
+    await ctx.db.patch(f.recordId, { ca3: 5 });
+    await ctx.db.insert("sessionScoringPolicies", {
+      schoolId: f.schoolId, sessionId: f.first, version: 1, ...policy, updatedAt: 100, updatedBy: f.userId,
+    });
+  });
+
+  // Create an upcoming session that inherits `policy` (preserving updatedAt: 100).
+  const upcomingId = await f.viewer.mutation(api.functions.academic.academicSetup.createSession, {
+    name: "2027/2028",
+    startDate: 100,
+    endDate: 200,
+    isActive: false,
+    autoGenerateTerms: false,
+  });
+  expect(await f.viewer.query(endpoint.getSessionScoringPolicy, { sessionId: upcomingId }))
+    .toEqual({ policy, version: 1, source: "session" });
+
+  // Later, save a newer policy explicitly on the earlier session (updatedAt: 500 > 100).
+  await f.t.run(async ctx => {
+    await ctx.db.insert("sessionScoringPolicies", {
+      schoolId: f.schoolId, sessionId: f.second, version: 1, ...newerPolicy, updatedAt: 500, updatedBy: f.userId,
+    });
+  });
+
+  // A subsequent new session must inherit the more recently saved policy, not the older inherited copy.
+  const latestId = await f.viewer.mutation(api.functions.academic.academicSetup.createSession, {
+    name: "2028/2029",
+    startDate: 300,
+    endDate: 400,
+    isActive: true,
+    autoGenerateTerms: false,
+  });
+  expect(await f.viewer.query(endpoint.getSessionScoringPolicy, { sessionId: latestId }))
+    .toEqual({ policy: newerPolicy, version: 1, source: "session" });
+
+  // Even when more than 25 newer sessions exist, the most recently saved eligible policy still wins.
+  const latestOverride = { ca1Max: 25, ca2Max: 15, ca3Max: 10, examRawMax: 50, examContributionMax: 50 };
+  await f.t.run(async ctx => {
+    for (let i = 0; i < 26; i++) {
+      await ctx.db.insert("academicSessions", {
+        schoolId: f.schoolId,
+        name: `Filler ${i}`,
+        startDate: 500 + i * 10,
+        endDate: 505 + i * 10,
+        isActive: false,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+    }
+    const oldestPolicy = await ctx.db
+      .query("sessionScoringPolicies")
+      .withIndex("by_school_and_sessionId", q => q.eq("schoolId", f.schoolId).eq("sessionId", f.first))
+      .unique();
+    if (!oldestPolicy) throw new Error("Missing first policy");
+    await ctx.db.patch(oldestPolicy._id, { ...latestOverride, updatedAt: 999 });
+  });
+
+  const afterManySessionsId = await f.viewer.mutation(api.functions.academic.academicSetup.createSession, {
+    name: "2055/2056",
+    startDate: 1000,
+    endDate: 1100,
+    isActive: true,
+    autoGenerateTerms: false,
+  });
+  expect(await f.viewer.query(endpoint.getSessionScoringPolicy, { sessionId: afterManySessionsId }))
+    .toEqual({ policy: latestOverride, version: 1, source: "session" });
+});
+
+it("does not carry forward a branch override policy to new sessions when group governance disallows overrides", async () => {
+  const f = await fixture();
+  await f.t.run(async ctx => {
+    await ctx.db.insert("sessionScoringPolicies", {
+      schoolId: f.schoolId, sessionId: f.first, version: 1, ...policy, updatedAt: 1, updatedBy: f.userId,
+    });
+    const owner = await ctx.db.get(f.userId);
+    if (!owner?.personId) throw new Error("Missing owner");
+    const groupId = await ctx.db.insert("schoolGroups", { name: "Group", slug: "group-lock",
+      proprietorPersonId: owner.personId, status: "active", createdAt: 1, updatedAt: 1 });
+    await ctx.db.insert("schoolGroupBranches", { groupId, schoolId: f.schoolId,
+      isHeadquarters: false, linkedAt: 1 });
+    await ctx.db.insert("branchSettingOverrides", { groupId, schoolId: f.schoolId,
+      domain: "academic_policy", mode: "inherit", revision: 1, groupVersion: 1,
+      createdAt: 1, createdBy: owner.personId });
+    await ctx.db.insert("groupSettingVersions", { groupId, domain: "academic_policy",
+      version: 1, allowBranchOverride: false, value: { examInputMode: "raw40" },
+      createdAt: 1, createdBy: owner.personId });
+  });
+
+  const nextSessionId = await f.viewer.mutation(api.functions.academic.academicSetup.createSession, {
+    name: "2028/2029",
+    startDate: 300,
+    endDate: 400,
+    isActive: true,
+    autoGenerateTerms: false,
+  });
+  expect(await f.viewer.query(endpoint.getSessionScoringPolicy, { sessionId: nextSessionId }))
+    .toEqual({ policy: legacy, version: 0, source: "legacy" });
+});

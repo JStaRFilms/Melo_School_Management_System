@@ -81,7 +81,7 @@ it("a failed final submission keeps the same key for an identical retry and neve
   mocks.submit.mockRejectedValueOnce(new Error("Audit write failed")); const f = fixture(); render(<CorrectionEditor schoolId={schoolId} {...f} />);
   await recoverAndReview(); fireEvent.click(screen.getByRole("checkbox")); fireEvent.click(screen.getByRole("button", { name: "Apply changes now" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Audit write failed");
-  expect(screen.queryByText("Applied receipt")).toBeNull();
+  expect(screen.queryByText("Changes applied")).toBeNull();
   await waitFor(() => expect(screen.getByRole("button", { name: "Apply changes now" })).toBeEnabled());
   fireEvent.click(screen.getByRole("button", { name: "Apply changes now" }));
   await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(2));

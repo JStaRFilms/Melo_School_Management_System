@@ -3,8 +3,11 @@
 import { useDeferredValue, useMemo, useRef, useState, useEffect } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { CalendarRange, Sparkles, Search, PlusCircle, X } from "lucide-react";
-import { getUserFacingErrorMessage } from "@school/shared";
+import { getUserFacingErrorMessage, hasEffectiveCapability } from "@school/shared";
 import { appToast } from "@school/shared/toast";
+import { api } from "@school/convex/_generated/api";
+import type { Id } from "@school/convex/_generated/dataModel";
+import { useAuth } from "@/AuthProvider";
 import { AdminHeader } from "@/components/ui/AdminHeader";
 import { StatGroup } from "@/components/ui/StatGroup";
 import { AdminSheet } from "@/components/ui/AdminSheet";
@@ -49,6 +52,16 @@ function toTimestamp(value: string, isEnd = false, isAllDay = false) {
 }
 
 export default function EventsPage() {
+  const { workspaceAccess } = useAuth();
+  const schoolId =
+    workspaceAccess?.state === "ready"
+      ? (workspaceAccess.branch.schoolId as Id<"schools">)
+      : null;
+  const canSendParentEmails = hasEffectiveCapability(workspaceAccess, "comms.parents.send");
+  const commsSettings = useQuery(
+    api.functions.academic.schoolBranding.getSchoolCommsSettings,
+    schoolId && canSendParentEmails ? { schoolId } : "skip",
+  );
   const events = useQuery(
     "functions/academic/events:listEvents" as never
   ) as EventRecord[] | undefined;
@@ -131,6 +144,7 @@ export default function EventsPage() {
     endDate: string;
     description: string | null;
     isAllDay: boolean;
+    parentNotification?: { enabled: boolean; scheduledFor?: number };
   }) => {
     setBusyState("create");
     try {
@@ -139,7 +153,13 @@ export default function EventsPage() {
         startDate: toTimestamp(data.startDate, false, data.isAllDay),
         endDate: toTimestamp(data.endDate, true, data.isAllDay),
       } as never);
-      showNotice({ tone: "success", title: "Event Created", message: `${data.title} added to calendar.` });
+      showNotice({
+        tone: "success",
+        title: "Event Created",
+        message: data.parentNotification?.enabled
+          ? `${data.title} added to calendar and parent email notification queued.`
+          : `${data.title} added to calendar.`,
+      });
     } catch (err) {
       showNotice({
         tone: "error",
@@ -158,6 +178,7 @@ export default function EventsPage() {
     endDate: string;
     description: string | null;
     isAllDay: boolean;
+    parentNotification?: { enabled: boolean; scheduledFor?: number };
   }) => {
     setBusyState("update");
     try {
@@ -167,7 +188,13 @@ export default function EventsPage() {
         startDate: toTimestamp(data.startDate, false, data.isAllDay),
         endDate: toTimestamp(data.endDate, true, data.isAllDay),
       } as never);
-      showNotice({ tone: "success", title: "Record Updated", message: "Event changes saved successfully." });
+      showNotice({
+        tone: "success",
+        title: "Record Updated",
+        message: data.parentNotification?.enabled
+          ? "Event changes saved and parent email notification queued."
+          : "Event changes saved successfully.",
+      });
     } catch (err) {
       showNotice({
         tone: "error",
@@ -245,6 +272,11 @@ export default function EventsPage() {
         {selectedEvent && (
           <EventEditForm
             event={selectedEvent}
+            schoolId={schoolId}
+            schoolName={commsSettings?.schoolName ?? "Your school"}
+            timezone={commsSettings?.timezone ?? "Africa/Lagos"}
+            defaultReleaseTime={commsSettings?.defaultReleaseTime ?? "08:00"}
+            canSendParentEmails={canSendParentEmails}
             onUpdate={handleUpdate}
             onArchive={handleArchive}
             onClose={() => setSelectedEventId(null)}
@@ -262,6 +294,11 @@ export default function EventsPage() {
               {selectedEvent ? (
                 <EventEditForm
                   event={selectedEvent}
+                  schoolId={schoolId}
+                  schoolName={commsSettings?.schoolName ?? "Your school"}
+                  timezone={commsSettings?.timezone ?? "Africa/Lagos"}
+                  defaultReleaseTime={commsSettings?.defaultReleaseTime ?? "08:00"}
+                  canSendParentEmails={canSendParentEmails}
                   onUpdate={handleUpdate}
                   onArchive={handleArchive}
                   onClose={() => setSelectedEventId(null)}
@@ -270,6 +307,11 @@ export default function EventsPage() {
                 />
               ) : (
                 <EventCreationForm
+                  schoolId={schoolId}
+                  schoolName={commsSettings?.schoolName ?? "Your school"}
+                  timezone={commsSettings?.timezone ?? "Africa/Lagos"}
+                  defaultReleaseTime={commsSettings?.defaultReleaseTime ?? "08:00"}
+                  canSendParentEmails={canSendParentEmails}
                   onProvision={handleCreate}
                   isSubmitting={busyState === "create"}
                 />
@@ -279,6 +321,11 @@ export default function EventsPage() {
             <div className="lg:hidden">
               {!selectedEvent && (
                 <EventCreationForm
+                  schoolId={schoolId}
+                  schoolName={commsSettings?.schoolName ?? "Your school"}
+                  timezone={commsSettings?.timezone ?? "Africa/Lagos"}
+                  defaultReleaseTime={commsSettings?.defaultReleaseTime ?? "08:00"}
+                  canSendParentEmails={canSendParentEmails}
                   onProvision={handleCreate}
                   isSubmitting={busyState === "create"}
                 />

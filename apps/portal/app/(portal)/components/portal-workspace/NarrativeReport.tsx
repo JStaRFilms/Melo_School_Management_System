@@ -11,9 +11,17 @@ export function NarrativeReport({ report }: { report: NonNullable<PortalWorkspac
       @page { size: A4; margin: 14mm; }
       body { background: white !important; }
       .rc-no-print { display: none !important; }
-      body * { visibility: hidden; }
-      .narrative-paper, .narrative-paper * { visibility: visible; }
-      .narrative-paper { position: absolute; inset: 0; width: 100%; max-width: none !important; padding: 0 !important; box-shadow: none !important; color: #111827 !important; font-size: 11pt; }
+      .portal-report-sidebar { display: none !important; }
+      .workspace-print-root:has(.narrative-paper) > aside,
+      .workspace-print-root:has(.narrative-paper) > .workspace-print-pane > .fixed { display: none !important; }
+      .workspace-print-root:has(.narrative-paper),
+      .workspace-print-root:has(.narrative-paper) > .workspace-print-pane,
+      .workspace-print-root:has(.narrative-paper) .workspace-print-scroll,
+      .workspace-print-root:has(.narrative-paper) .workspace-print-content,
+      .portal-report-layout,
+      .portal-report-shell,
+      .portal-report-shell > main { display: block !important; position: static !important; height: auto !important; max-height: none !important; min-height: 0 !important; overflow: visible !important; width: auto !important; max-width: none !important; margin: 0 !important; padding: 0 !important; }
+      .narrative-paper { position: static !important; width: 100% !important; max-width: none !important; padding: 0 !important; box-shadow: none !important; color: #111827 !important; font-size: 11pt; }
       .narrative-paper header { break-after: avoid; }
       .narrative-paper, .narrative-paper * { color: #111827 !important; background: white !important; }
       .narrative-paper section { break-inside: auto; }

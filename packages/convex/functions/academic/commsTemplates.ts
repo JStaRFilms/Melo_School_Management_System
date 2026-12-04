@@ -1,0 +1,100 @@
+import { ConvexError, v, type Infer } from "convex/values";
+import type { Doc } from "../../_generated/dataModel";
+import { cleanEmailDisplayName } from "./emailSender";
+
+export const commsTemplateKey = v.union(
+  v.literal("result_release"), v.literal("result_amendment"), v.literal("calendar_event"), v.literal("test"),
+);
+export type CommsTemplateKey = Infer<typeof commsTemplateKey>;
+
+export function prepareCommsTemplate(
+  school: Doc<"schools">, key: CommsTemplateKey, isTest: boolean, eventStartsAt?: number,
+) {
+  const schoolName = cleanEmailDisplayName(school.name) || "Your school";
+  let eventDateTime: string | undefined;
+  if (key === "calendar_event") {
+    if (eventStartsAt === undefined || !Number.isFinite(new Date(eventStartsAt).getTime())) {
+      throw new ConvexError("An event date and time are required for this email.");
+    }
+    let formatter: Intl.DateTimeFormat;
+    try {
+      formatter = new Intl.DateTimeFormat("en-GB", {
+        dateStyle: "full", timeStyle: "short", timeZone: school.timezone || "Africa/Lagos",
+      });
+    } catch {
+      throw new ConvexError("Set a valid school timezone before sending a calendar email.");
+    }
+    eventDateTime = formatter.format(eventStartsAt);
+  }
+  const titles = {
+    result_release: "Results are available in the Family Portal",
+    result_amendment: "An updated report card is available",
+    calendar_event: "New event on the school calendar",
+    test: "Family Portal email preview",
+  };
+  return {
+    subject: `${isTest || key === "test" ? "[TEST] " : ""}${schoolName}: ${titles[key]}`,
+    templateKey: key,
+    templateDataJson: JSON.stringify(
+      key === "calendar_event"
+        ? { schoolName, eventDateTime, eventStartsAt }
+        : { schoolName, eventDateTime },
+    ),
+  };
+}
+
+export function extractCalendarEventStartsAt(templateDataJson: string): number | null {
+  try {
+    const data: unknown = JSON.parse(templateDataJson);
+    if (
+      data &&
+      typeof data === "object" &&
+      "eventStartsAt" in data &&
+      typeof data.eventStartsAt === "number" &&
+      Number.isFinite(data.eventStartsAt)
+    ) {
+      return data.eventStartsAt;
+    }
+  } catch {
+    // Malformed template JSON falls back to null.
+  }
+  return null;
+}
+
+function escapeHtml(text: string) {
+  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+}
+
+export function renderCommsTemplate(campaign: Doc<"commsCampaigns">, portalBaseUrl: string) {
+  const data: unknown = JSON.parse(campaign.templateDataJson);
+  let body: string;
+  let path = "/results";
+  switch (campaign.templateKey) {
+    case "result_release":
+      body = "Results are now available. Sign in to the Family Portal to view them.";
+      break;
+    case "result_amendment":
+      body = "An updated report card is now available in the Family Portal. Sign in to view it.";
+      break;
+    case "calendar_event":
+      if (!data || typeof data !== "object" || !("schoolName" in data) || typeof data.schoolName !== "string" ||
+          !("eventDateTime" in data) || typeof data.eventDateTime !== "string") {
+        throw new Error("Invalid calendar email template data");
+      }
+      body = `There is a new event on the ${data.schoolName} school calendar scheduled for ${data.eventDateTime}. Sign in to the Family Portal to view full details.`;
+      path = "/notifications";
+      break;
+    case "test":
+      body = "This is a test of your school's Family Portal email notifications.";
+      path = "/notifications";
+      break;
+    default:
+      throw new Error("Unsupported email template");
+  }
+  const url = new URL(path, portalBaseUrl).href;
+  return {
+    text: `${body}\n\nOpen the Family Portal: ${url}`,
+    html: `<p>${escapeHtml(body)}</p><p><a href="${escapeHtml(url)}">Open the Family Portal</a></p>`,
+  };
+}

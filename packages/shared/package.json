@@ -25,7 +25,12 @@
     "./components/ProfileCorrectionChanges": "./src/components/ProfileCorrectionChanges.tsx",
     "./server/proxyRoute": "./src/server/proxyRoute.ts",
     "./subject-aggregation": "./src/subject-aggregation.ts",
+    "./cumulative-results": "./src/cumulative-results.ts",
+    "./academic-timeline": "./src/academic-timeline.ts",
+    "./admissions-foundation": "./src/admissions-foundation.ts",
     "./migration": "./src/migration/index.ts",
+    "./migration/phoneNormalizer": "./src/migration/phoneNormalizer.ts",
+    "./migration/deduplicationEngine": "./src/migration/deduplicationEngine.ts",
     "./theme": "./src/theme/index.ts",
     "./site-manifests": "./src/site-manifests.ts",
     "./site-upload-metadata": "./src/site-upload-metadata.ts",
@@ -41,6 +46,7 @@
   "dependencies": {
     "@formkit/auto-animate": "^0.10.0",
     "lucide-react": "^0.378.0",
+    "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^5.6.205",
     "react": "^18.3.0",
     "react-dom": "^18.3.0",
@@ -49,6 +55,8 @@
     "zod": "^3.22.0"
   },
   "devDependencies": {
+    "@testing-library/react": "^14.0.0",
+    "jsdom": "^24.0.0",
     "@types/node": "^20.0.0",
     "@types/react": "^18.3.0",
     "@types/react-dom": "^18.3.0",

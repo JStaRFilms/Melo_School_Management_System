@@ -1,8 +1,13 @@
 "use client";
 
-import { Lock, Timer } from "lucide-react";
-import type { ChangeEvent } from "react";
+import { useEffect, useId, useMemo, useState, type ChangeEvent, type ReactNode } from "react";
+import { AlertCircle, CalendarClock } from "lucide-react";
 import type { AssessmentEditingPolicyDraft } from "./assessmentEditingPolicyDraft";
+import {
+  EditingWindowStatusIcon,
+  ProtocolTimeline,
+  getEditingWindowStatus,
+} from "./ProtocolTimeline";
 
 export function getEditingWindowError(draft: AssessmentEditingPolicyDraft) {
   if (!draft.restrictionsEnabled) {
@@ -28,11 +33,13 @@ export function getEditingWindowError(draft: AssessmentEditingPolicyDraft) {
 
 interface AssessmentEditingPolicyProps {
   draft: AssessmentEditingPolicyDraft;
+  termLabel?: string;
   onToggleChange: (value: boolean) => void;
   onDateChange: (
     field: "editingStartsAt" | "editingEndsAt",
     value: string
   ) => void;
+  footer?: ReactNode;
 }
 
 function handleCheckedChange(
@@ -44,93 +51,160 @@ function handleCheckedChange(
 
 export function AssessmentEditingPolicy({
   draft,
+  termLabel,
   onToggleChange,
   onDateChange,
+  footer,
 }: AssessmentEditingPolicyProps) {
+  const startId = useId();
+  const endId = useId();
   const isTargetReady = Boolean(draft.sessionId && draft.termId);
   const editingDateError = getEditingWindowError(draft);
+  const [nowTick, setNowTick] = useState(() => Date.now());
 
-  const handleDateChange = (
-    field: "editingStartsAt" | "editingEndsAt",
-    value: string
-  ) => {
-    onDateChange(field, value);
-  };
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowTick(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const status = useMemo(
+    () =>
+      getEditingWindowStatus(
+        draft.editingStartsAt,
+        draft.editingEndsAt,
+        draft.restrictionsEnabled,
+        nowTick
+      ),
+    [draft.editingEndsAt, draft.editingStartsAt, draft.restrictionsEnabled, nowTick]
+  );
 
   return (
-    <div className="space-y-8">
-      {/* Editing Restrictions */}
-      <div className="space-y-4">
-        <div className="space-y-1 px-1">
-          <div className="flex items-center gap-2 text-[10px] font-extrabold text-amber-600 uppercase tracking-[0.2em]">
-            <Lock size={10} />
-            Score Editing
+    <section
+      aria-label="Score editing window"
+      className="rounded-2xl border border-slate-200/90 bg-white shadow-sm overflow-hidden flex flex-col"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 px-5 py-4 sm:px-6 sm:py-5">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-base sm:text-lg font-bold text-slate-950 tracking-tight">
+              Score Editing Window
+            </h2>
+            {termLabel && (
+              <span className="inline-flex items-center rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                {termLabel}
+              </span>
+            )}
           </div>
-          <h3 className="text-xs lg:text-sm font-bold text-slate-900 tracking-tight">Editing Window</h3>
+          <p className="text-xs sm:text-sm text-slate-600">
+            Control when teachers can enter or edit scores for the selected term.
+          </p>
         </div>
 
-        <div className="group relative flex items-center justify-between bg-white border border-slate-200 rounded-xl p-4 transition-all duration-300 hover:border-slate-300 shadow-sm overflow-hidden">
-          {/* Subtle Accent Glow */}
-          <div className={`absolute left-0 top-0 bottom-0 w-1 transition-colors ${draft.restrictionsEnabled ? "bg-amber-500" : "bg-slate-200"}`} />
+        <span
+          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold shrink-0 ${status.badgeClass}`}
+        >
+          <EditingWindowStatusIcon icon={status.icon} />
+          {status.label}
+        </span>
+      </div>
+
+      <div className="p-5 sm:p-6 space-y-5 flex-1">
+        <div className="flex items-center justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-3.5">
           <div className="space-y-0.5">
-            <h4 className="text-[11px] font-bold text-slate-900 uppercase tracking-tight">Restrict editing dates</h4>
-            <div className="flex items-center gap-2">
-              <span className={`h-1 w-1 rounded-full ${draft.restrictionsEnabled ? "bg-amber-400 animate-pulse" : "bg-slate-300"}`} />
-              <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">{draft.restrictionsEnabled ? "Restricted to window" : "Always open"}</span>
-            </div>
+            <p className="text-sm font-semibold text-slate-900">
+              Restrict editing dates
+            </p>
+            <p className="text-xs text-slate-600">
+              {draft.restrictionsEnabled
+                ? "Score entry is open only during the scheduled window below."
+                : "Teachers can enter and update scores anytime during this term."}
+            </p>
           </div>
-          <label className="relative inline-flex cursor-pointer items-center">
+          <label className="relative inline-flex shrink-0 cursor-pointer items-center">
             <input
               type="checkbox"
+              role="switch"
+              aria-label="Restrict editing dates"
               checked={draft.restrictionsEnabled}
               disabled={!isTargetReady}
               onChange={(event) => handleCheckedChange(event, onToggleChange)}
               className="peer sr-only"
             />
-            <div className="peer h-5 w-9 rounded-full bg-slate-200 after:absolute after:left-[2px] after:top-[2px] after:h-4 after:w-4 after:rounded-full after:border after:border-gray-300 after:bg-white after:transition-all after:content-[''] peer-checked:bg-blue-600 peer-checked:after:translate-x-full peer-checked:after:border-white peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-blue-100 disabled:opacity-50"></div>
+            <div className="peer h-6 w-11 rounded-full bg-slate-200 transition-colors after:absolute after:left-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow-sm after:transition-transform after:content-[''] peer-checked:bg-brand-primary peer-checked:after:translate-x-5 peer-focus-visible:ring-2 peer-focus-visible:ring-brand-focus peer-focus-visible:ring-offset-2 peer-disabled:cursor-not-allowed peer-disabled:opacity-50" />
           </label>
         </div>
 
-        <div className="space-y-3">
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1">
-              <Timer size={10} />
-              Window Open
+        {draft.restrictionsEnabled ? (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor={startId}
+                  className="block text-xs font-semibold text-slate-700"
+                >
+                  Window Open
+                </label>
+                <input
+                  id={startId}
+                  type="datetime-local"
+                  value={draft.editingStartsAt}
+                  disabled={!isTargetReady}
+                  onChange={(event) =>
+                    onDateChange("editingStartsAt", event.target.value)
+                  }
+                  className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-xs font-medium text-slate-900 outline-none transition focus:border-brand-primary focus:ring-2 focus:ring-brand-focus disabled:cursor-not-allowed disabled:bg-slate-50"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor={endId}
+                  className="block text-xs font-semibold text-slate-700"
+                >
+                  Window Close
+                </label>
+                <input
+                  id={endId}
+                  type="datetime-local"
+                  value={draft.editingEndsAt}
+                  disabled={!isTargetReady}
+                  onChange={(event) =>
+                    onDateChange("editingEndsAt", event.target.value)
+                  }
+                  className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-xs font-medium text-slate-900 outline-none transition focus:border-brand-primary focus:ring-2 focus:ring-brand-focus disabled:cursor-not-allowed disabled:bg-slate-50"
+                />
+              </div>
             </div>
-            <input
-              type="datetime-local"
-              value={draft.editingStartsAt}
-              disabled={!draft.restrictionsEnabled || !isTargetReady}
-              onChange={(event) =>
-                handleDateChange("editingStartsAt", event.target.value)
-              }
-              className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-900 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-50 disabled:cursor-not-allowed disabled:bg-slate-50 font-mono"
+
+            {editingDateError && (
+              <p
+                role="alert"
+                className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                {editingDateError}
+              </p>
+            )}
+
+            <ProtocolTimeline
+              startsAt={draft.editingStartsAt}
+              endsAt={draft.editingEndsAt}
+              isEnabled={draft.restrictionsEnabled}
             />
           </div>
-
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1">
-              <Timer size={10} />
-              Window Close
-            </div>
-            <input
-              type="datetime-local"
-              value={draft.editingEndsAt}
-              disabled={!draft.restrictionsEnabled || !isTargetReady}
-              onChange={(event) =>
-                handleDateChange("editingEndsAt", event.target.value)
-              }
-              className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-900 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-50 disabled:cursor-not-allowed disabled:bg-slate-50 font-mono"
-            />
+        ) : (
+          <div className="flex items-center gap-3 rounded-xl border border-dashed border-slate-200 bg-slate-50/40 px-4 py-3.5 text-xs text-slate-600">
+            <CalendarClock className="w-4 h-4 shrink-0 text-slate-400" />
+            <span>
+              {isTargetReady
+                ? `Enable date restrictions above to set opening and closing times for ${termLabel ?? "this term"}.`
+                : "Select a session and term above to configure its editing window."}
+            </span>
           </div>
-        </div>
-
-        {editingDateError && (
-          <p className="px-1 text-[10px] font-bold uppercase tracking-[0.15em] text-rose-500">
-            {editingDateError}
-          </p>
         )}
       </div>
-    </div>
+
+      {footer}
+    </section>
   );
 }

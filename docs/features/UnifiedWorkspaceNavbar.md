@@ -25,7 +25,7 @@ Create one shared workspace navigation contract for the admin, teacher, and stud
 
 ### Server
 
-No server changes.
+Admin and Teacher read the stored display name through `functions/auth:getViewerAccess`, which already resolves the active branch and viewer. Portal reads the name and role through `functions/portal:getPortalShellContext`.
 
 ## Data Flow
 
@@ -40,7 +40,7 @@ No server changes.
 
 No schema change.
 
-The feature only reorganizes client-side navigation and route metadata.
+Navigation uses existing branch, viewer and school records.
 
 ## Implemented Outcome
 
