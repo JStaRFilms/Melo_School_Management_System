@@ -520,10 +520,10 @@ export function PortalReportCardLayout({
   const selectedReportCard = selectedIssuedReport(workspace);
 
   return (
-    <div className="lg:h-full lg:min-h-0 lg:overflow-hidden flex flex-col bg-surface-200">
-      <div className="flex-1 flex flex-col lg:flex-row lg:overflow-hidden">
+    <div className="portal-report-layout lg:h-full lg:min-h-0 lg:overflow-hidden print:h-auto print:overflow-visible flex flex-col bg-surface-200">
+      <div className="portal-report-shell flex-1 min-h-0 flex flex-col lg:flex-row lg:overflow-hidden print:block print:overflow-visible">
         {/* Sidebar Bucket - Management & Navigation */}
-        <aside className="lg:w-[460px] lg:h-full lg:overflow-y-auto border-r border-slate-200/60 bg-white custom-scrollbar flex flex-col lg:order-1 pt-6 pb-10">
+        <aside className="portal-report-sidebar print:hidden lg:w-[460px] lg:h-full lg:overflow-y-auto border-r border-slate-200/60 bg-white custom-scrollbar flex flex-col lg:order-1 pt-6 pb-10">
           <div className="space-y-8">
             <div className="space-y-6 px-5">
               <div>
@@ -611,12 +611,12 @@ export function PortalReportCardLayout({
 
         {/* Main Content Bucket - The Report Card Sheet */}
         <main className="flex-1 min-w-0 lg:h-full lg:overflow-y-auto custom-scrollbar p-2.5 sm:p-4 lg:p-12 lg:order-2">
-          <div className="mx-auto animate-in fade-in slide-in-from-bottom-4 duration-700 pb-20">
+          <div className="mx-auto animate-in fade-in slide-in-from-bottom-4 duration-700 pb-20 print:pb-0">
             {workspace.selectedReportNeedsReview ? (
               <div className="mx-auto" style={{ maxWidth: "210mm" }}><HistoricalReviewNotice /></div>
             ) : workspace.selectedReportMode === "narrative" ? (
               workspace.selectedNarrativeReport ? <>
-                <div className="mx-auto mb-4 flex justify-end" style={{ maxWidth: "210mm" }}><button type="button" className="rounded-lg bg-slate-900 px-4 py-2 text-white print:hidden" onClick={() => window.print()}>Print issued report</button></div>
+                <div className="rc-no-print mx-auto mb-4 flex justify-end print:hidden" style={{ maxWidth: "210mm" }}><button type="button" className="rounded-lg bg-slate-900 px-4 py-2 text-white" onClick={() => window.print()}>Print issued report</button></div>
                 <NarrativeReport report={workspace.selectedNarrativeReport} />
               </> : <div className="mx-auto rounded-xl border border-slate-200 bg-white p-6 text-slate-700" style={{ maxWidth: "210mm" }}><h2 className="font-bold">Report not ready</h2><p className="mt-2">The school has not published this term&apos;s progress report yet.</p></div>
             ) : selectedReportCard ? (
