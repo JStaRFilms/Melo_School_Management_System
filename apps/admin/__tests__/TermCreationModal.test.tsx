@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TermCreationModal } from "../app/academic/sessions/components/TermCreationModal";
 
@@ -71,14 +71,56 @@ describe("TermCreationModal", () => {
 
     expect(mocks.createTerm).not.toHaveBeenCalled();
     expect(mocks.toastError).toHaveBeenCalledWith(
-      "Invalid start date",
+      "Overlapping term dates",
       expect.objectContaining({
         description: expect.stringContaining("2026-12-18"),
       })
     );
   });
 
-  it("leaves name blank when all presets exist and disables creation when no session dates remain", () => {
+  it("allows backfilling an earlier non-overlapping term when a later term already exists", async () => {
+    const onClose = vi.fn();
+    render(
+      <TermCreationModal
+        isOpen={true}
+        sessionId="session-1"
+        sessionName="2026/2027"
+        sessionStartDate={sessionStartDate}
+        sessionEndDate={sessionEndDate}
+        existingTermCount={1}
+        existingTerms={[
+          {
+            name: "Second Term",
+            startDate: Date.UTC(2027, 0, 11, 12, 0, 0),
+            endDate: Date.UTC(2027, 3, 2, 12, 0, 0),
+          },
+        ]}
+        onClose={onClose}
+      />
+    );
+
+    expect(screen.getByRole("button", { name: "First Term" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Second Term" })).toBeDisabled();
+    expect(screen.getByDisplayValue("First Term")).toBeInTheDocument();
+
+    const dateInputs = document.querySelectorAll<HTMLInputElement>('input[type="date"]');
+    expect(dateInputs[0].min).toBe("2026-09-01");
+    expect(dateInputs[0].value).toBe("2026-09-01");
+    expect(dateInputs[1].value <= "2027-01-10").toBe(true);
+
+    fireEvent.submit(dateInputs[0].closest("form")!);
+
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(mocks.toastError).not.toHaveBeenCalled();
+    expect(mocks.createTerm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: "session-1",
+        name: "First Term",
+      })
+    );
+  });
+
+  it("leaves name blank when all presets exist and disables creation when no non-overlapping session dates remain", () => {
     render(
       <TermCreationModal
         isOpen={true}
@@ -88,8 +130,8 @@ describe("TermCreationModal", () => {
         sessionEndDate={sessionEndDate}
         existingTermCount={3}
         existingTerms={[
-          { name: "First Term", startDate: firstTermStart, endDate: firstTermEnd },
-          { name: "Second Term", startDate: Date.UTC(2027, 0, 11, 12), endDate: Date.UTC(2027, 3, 2, 12) },
+          { name: "First Term", startDate: firstTermStart, endDate: Date.UTC(2026, 11, 31, 12) },
+          { name: "Second Term", startDate: Date.UTC(2027, 0, 1, 12), endDate: Date.UTC(2027, 3, 19, 12) },
           { name: "Third Term", startDate: Date.UTC(2027, 3, 20, 12), endDate: sessionEndDate },
         ]}
         onClose={vi.fn()}
@@ -100,7 +142,7 @@ describe("TermCreationModal", () => {
     expect(screen.getByRole("button", { name: "Second Term" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Third Term" })).toBeDisabled();
     expect(screen.getByPlaceholderText("e.g., First Term")).toHaveValue("");
-    expect(screen.getByRole("alert")).toHaveTextContent(/No dates remain in this session/i);
+    expect(screen.getByRole("alert")).toHaveTextContent(/No non-overlapping dates remain in this session/i);
     expect(screen.getByRole("button", { name: "Add Term" })).toBeDisabled();
   });
 });

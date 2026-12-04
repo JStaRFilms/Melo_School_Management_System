@@ -6,7 +6,6 @@ import { appToast } from "@school/shared/toast";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import { useAuth } from "@/lib/AuthProvider";
 import type { Id } from "@school/convex/_generated/dataModel";
-import { UsagePreflight } from "../lesson-plans/components/UsagePreflight";
 import { 
   Plus, 
   Sparkles, 
@@ -512,7 +511,6 @@ export default function TeacherLibraryPage() {
                   Planning Library
                 </h1>
                 <p role="status" className="text-sm">Automatic text reading for scanned files is unavailable. Upload a text-based copy instead. Upload limits still apply, and you are not charged for text reading.</p>
-                {schoolId && activeMaterial && (activeMaterial.processingStatus === "ocr_needed" || activeMaterial.processingStatus === "failed") && <UsagePreflight schoolId={schoolId} task="provider_ocr" label="provider OCR" itemCount={activeMaterial.selectedPageNumbers?.length || 1} />}
               </div>
 
               <StatGroup
