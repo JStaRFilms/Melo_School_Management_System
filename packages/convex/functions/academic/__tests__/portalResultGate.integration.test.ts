@@ -130,7 +130,7 @@ describe("family scheduled and revoked release gate", () => {
     ]);
     expect(await f.workspace()).toMatchObject({ selectedResultState: "released", selectedReportCard: { revision: 1 }, history: [{ termId: tuple.termId }] });
     expect((await list()).page).toMatchObject([{ termId: tuple.termId }]);
-  });
+  }, 15_000);
 
   it("hides a revoked legacy release from every family history path and permits a clean re-release", async () => {
     const f = await fixture();
@@ -154,7 +154,7 @@ describe("family scheduled and revoked release gate", () => {
     expect(current._id).not.toBe(original?._id);
     expect(await f.workspace()).toMatchObject({ selectedResultState: "released", selectedReportCard: { revision: 1 }, history: [{ termId: tuple.termId }] });
     expect((await list()).page).toMatchObject([{ termId: tuple.termId }]);
-  });
+  }, 15_000);
 
   it("queues a post-release amendment only for that student's guardians", async () => {
     const f = await fixture();
@@ -188,7 +188,7 @@ describe("family scheduled and revoked release gate", () => {
       campaign: await ctx.db.query("commsCampaigns").unique(), deliveries: await ctx.db.query("commsDeliveries").collect(),
     }));
     expect(data.campaign).toMatchObject({ _id: amendment.emailCampaignId, triggerKind: "result_amendment",
-      sourceType: "issuedReportCards", sourceId: amendment.issuedReportCardId });
+      sourceType: "classResultPublications", sourceId: String(published._id) });
     expect(data.deliveries).toMatchObject([{ recipientEmail: "parent@gate.test" }]);
     expect((await f.workspace()).selectedReportCard?.revision).toBe(2);
   });

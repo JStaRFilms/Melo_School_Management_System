@@ -349,7 +349,7 @@ function CommunicationsOutbox({
             </dd>
           </div>
           <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-4 shadow-xs">
-            <dt className="text-xs font-semibold text-emerald-800">Emails delivered</dt>
+            <dt className="text-xs font-semibold text-emerald-800">Accepted by provider</dt>
             <dd className="mt-1 text-2xl font-extrabold tracking-tight text-emerald-950">
               {totals.sent}
             </dd>
