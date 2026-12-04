@@ -39,9 +39,13 @@ function selectedResultMessage(state: PortalWorkspaceData["selectedResultState"]
 }
 
 function visibleNotifications(workspace: PortalWorkspaceData) {
-  return selectedIssuedReport(workspace) || workspace.selectedNarrativeReport
-    ? workspace.notifications
-    : workspace.notifications.filter((notice) => !notice.href?.startsWith("/report-cards"));
+  const selectedReportAvailable = selectedIssuedReport(workspace) || workspace.selectedNarrativeReport;
+  return workspace.notifications.filter((notice) => {
+    if (notice.id.startsWith("report-available-")) {
+      return workspace.history.some(item => item.issued && item.mode === "graded" && item.href === notice.href);
+    }
+    return selectedReportAvailable || !notice.href?.startsWith("/report-cards");
+  });
 }
 
 function selectedIssuedReport(workspace: PortalWorkspaceData) {

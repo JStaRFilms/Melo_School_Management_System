@@ -636,11 +636,18 @@ export const getWorkspaceData = query({
     // Scan a bounded window of issued narrative snapshots and released graded
     // inclusions. Neither live scores nor unreleased graded issues enter history.
     const history: Array<Infer<typeof portalHistoryItemValidator>> = [];
+    const notifications: Array<{
+      id: string;
+      title: string;
+      body: string;
+      tone: "info" | "success" | "warning";
+      href: string | null;
+    }> = [];
     if (selectedStudent) {
       const narrativeIssues = await ctx.db.query("issuedNarrativeReports")
         .withIndex("by_studentId_and_sessionId_and_termId", q => q.eq("studentId", selectedStudent._id))
         .order("desc").take(48);
-      const tuples = new Map<string, { sessionId: Id<"academicSessions">; termId: Id<"academicTerms">; at: number }>();
+      const tuples = new Map<string, { sessionId: Id<"academicSessions">; termId: Id<"academicTerms">; at: number; noticeId?: string }>();
       const inclusions = ctx.db.query("classResultPublicationStudents")
         .withIndex("by_school_and_student_and_released_at", q => q
           .eq("schoolId", schoolId).eq("studentId", selectedStudent._id)).order("desc");
@@ -649,7 +656,10 @@ export const getWorkspaceData = query({
         if (++scanned > 512 || tuples.size === 48) break;
         if (!isReleasedPublication(await releaseForInclusion(ctx, row))) continue;
         const key = `${row.sessionId}:${row.termId}`;
-        if (!tuples.has(key)) tuples.set(key, { sessionId: row.sessionId, termId: row.termId, at: row.releasedAt });
+        if (!tuples.has(key)) tuples.set(key, {
+          sessionId: row.sessionId, termId: row.termId, at: row.releasedAt,
+          noticeId: row.individualRelease?.notifyFamily ? `report-available-${row._id}` : undefined,
+        });
       }
       for (const row of narrativeIssues) if (row.schoolId === schoolId) {
         const key = `${row.sessionId}:${row.termId}`;
@@ -684,16 +694,12 @@ export const getWorkspaceData = query({
           pendingSubjects: reportCard.summary.pendingSubjects, averageScore: reportCard.summary.averageScore,
           totalScore: reportCard.summary.totalScore, resultCalculationMode: reportCard.resultCalculationMode,
           href, note: null });
+        if (tuple.noticeId && notificationPreferences.showReportUpdates) {
+          notifications.push({ id: tuple.noticeId, title: "Report card is available",
+            body: `Open the report card for ${reportCard.termName}, ${reportCard.sessionName}.`, tone: "success", href });
+        }
       }
     }
-
-    const notifications: Array<{
-      id: string;
-      title: string;
-      body: string;
-      tone: "info" | "success" | "warning";
-      href: string | null;
-    }> = [];
 
     if (selectedReportCard) {
       if (

@@ -416,9 +416,10 @@ export function CertifyReportCard({
                       </div>
                     ) : (
                       <p className="text-xs leading-relaxed text-slate-600">
-                        Creates Rev. {nextRevision} before class release and supersedes Rev.{" "}
-                        {currentRevision} in audit history. Families still cannot see this
-                        report until Class result release.
+                        Creates Rev. {nextRevision} and keeps Rev. {currentRevision} in audit history.{" "}
+                        {publication
+                          ? "This report stays private until you release it to this student."
+                          : "This report stays private until the class results are released."}
                       </p>
                     )}
 

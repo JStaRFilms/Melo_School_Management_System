@@ -2445,6 +2445,12 @@ export default defineSchema({
     issuedReportCardId: v.id("issuedReportCards"),
     originalIssuedReportCardId: v.optional(v.id("issuedReportCards")),
     amendmentCount: v.optional(v.number()),
+    individualRelease: v.optional(v.object({
+      exclusionId: v.id("classResultExclusions"),
+      releasedBy: v.id("users"),
+      reason: v.string(),
+      notifyFamily: v.boolean(),
+    })),
   }).index("by_publication_and_student", ["publicationId", "studentId"])
     .index("by_school_and_student_and_session_and_term", ["schoolId", "studentId", "sessionId", "termId"])
     .index("by_school_and_student_and_released_at", ["schoolId", "studentId", "releasedAt"])

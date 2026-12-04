@@ -18,7 +18,7 @@ import { isCurrentEnrollment } from "./studentEnrollmentCounts";
 import { assertStudentParticipating } from "./studentLifecycle";
 import { pickMostRecentDoc } from "./docSelection";
 import { MAX_REVISIONS_PER_PERIOD, resolveStudentTermIssuedReports } from "./issuedReportRevisions";
-import { publicationFor, publicationInclusionFor, releaseControl, releasedInclusionsForStudent } from "./resultPublication";
+import { frozenManualExclusionFor, publicationFor, publicationInclusionFor, releaseControl, releasedInclusionsForStudent } from "./resultPublication";
 import { enqueueParentCampaignHelper } from "./comms";
 import { compareReportCardDrift } from "./reportCardDrift";
 import {
@@ -825,14 +825,17 @@ export const recertifyStudentReportCard = mutation({
     let inclusion: Doc<"classResultPublicationStudents"> | null = null;
     if (publication) {
       await assertAdminForSchool(ctx, userId, schoolId, role);
-      if (args.acknowledgeFamilyVisibility !== true)
-        throw new ConvexError("Confirm that this replacement will be visible to families");
-      if ((await releaseControl(ctx, schoolId))?.releasesPaused)
-        throw new ConvexError("Class result releases are paused for this school");
       inclusion = await publicationInclusionFor(ctx, publication, studentId);
-      if (!inclusion || periodInclusions.length !== 1 || periodInclusions[0]._id !== inclusion._id ||
-          inclusion.issuedReportCardId !== active._id)
+      if (inclusion) {
+        if (args.acknowledgeFamilyVisibility !== true)
+          throw new ConvexError("Confirm that this replacement will be visible to families");
+        if ((await releaseControl(ctx, schoolId))?.releasesPaused)
+          throw new ConvexError("Class result releases are paused for this school");
+        if (periodInclusions.length !== 1 || periodInclusions[0]._id !== inclusion._id || inclusion.issuedReportCardId !== active._id)
+          throw new ConvexError("The issued report is not included in this class release");
+      } else if (args.notifyParents || periodInclusions.length || !(await frozenManualExclusionFor(ctx, publication, studentId))) {
         throw new ConvexError("The issued report is not included in this class release");
+      }
     } else if (periodInclusions.length) {
       throw new ConvexError("Conflicting release inclusions require reconciliation");
     }
@@ -882,9 +885,9 @@ export const recertifyStudentReportCard = mutation({
     await recordAuditEventHelper(ctx, {
       schoolId, actorKind: "user", actorPersonId: actor.personId, actorMembershipId: actor.membershipId,
       actorEmailSnapshot: role, module: "academic",
-      action: publication ? "result_release.amend_report" : "report_card.recertify",
+      action: inclusion ? "result_release.amend_report" : "report_card.recertify",
       targetType: "students", targetId: studentId, outcome: "success", alertTier: "tier1_critical",
-      safeSummary: publication ? "Replaced a released report card" : "Re-certified a report card before release",
+      safeSummary: inclusion ? "Replaced a released report card" : "Re-certified a report card before release",
       beforeSummary: `issuedReportCardId=${active._id} revision=${previousRevision}`,
       afterSummary: `issuedReportCardId=${issuedReportCardId} revision=${revision}`,
     });
@@ -892,6 +895,6 @@ export const recertifyStudentReportCard = mutation({
       schoolId, createdBy: userId, triggerKind: "result_amendment", sourceType: "classResultPublications",
       sourceId: String(publication._id), studentIds: [studentId], scheduledFor: issuedAt,
     }) : undefined;
-    return { issuedReportCardId, revision, issuedAt, updatedPublishedRelease: publication !== null, emailCampaignId };
+    return { issuedReportCardId, revision, issuedAt, updatedPublishedRelease: inclusion !== null, emailCampaignId };
   },
 });

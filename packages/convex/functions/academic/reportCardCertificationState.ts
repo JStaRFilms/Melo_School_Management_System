@@ -5,7 +5,7 @@ import { reportCardResultValidator } from "../foundation/reportCardContract";
 import { resolveActiveMembership } from "./auth";
 import { getContextCapabilities, isPermissionManaged } from "./rbac";
 import { MAX_REVISIONS_PER_PERIOD, resolveStudentTermIssuedReports } from "./issuedReportRevisions";
-import { publicationFor, publicationInclusionFor, releaseControl, releasedInclusionsForStudent } from "./resultPublication";
+import { frozenManualExclusionFor, publicationFor, publicationInclusionFor, releaseControl, releasedInclusionsForStudent } from "./resultPublication";
 import { isSessionScoringLocked } from "./sessionScoring";
 import { getReadableUserName } from "./studentNameCompat";
 import { isReportCardCorrectionWindow, loadNarrativeReportGuards, loadReportCardClassPeriod, type ReportCardPeriod } from "./reportCardLiveContext";
@@ -73,6 +73,7 @@ export async function buildReportCardCertificationState(
   let conflict = reportConflict;
   let publication: ReportCardCertificationState["publication"] = null;
   let releasesPaused = true;
+  let canPrepareExcludedReport = false;
   try {
     const [control, release, periodInclusions] = await Promise.all([
       releaseControl(ctx, school._id),
@@ -84,8 +85,10 @@ export async function buildReportCardCertificationState(
       const inclusion = await publicationInclusionFor(ctx, release, studentId);
       const isIncluded = Boolean(inclusion && inclusion.issuedReportCardId === active?._id &&
         periodInclusions.length === 1 && periodInclusions[0]._id === inclusion._id);
+      canPrepareExcludedReport = !inclusion && !periodInclusions.length &&
+        Boolean(await frozenManualExclusionFor(ctx, release, studentId));
       publication = {
-        publicationId: release._id, releasedAt: release.releasedAt, isIncluded,
+        publicationId: release._id, releasedAt: inclusion?.releasedAt ?? release.releasedAt, isIncluded,
         amendmentCount: inclusion?.amendmentCount ?? 0,
         originalIssuedReportCardId: inclusion?.originalIssuedReportCardId ?? null,
       };
@@ -102,8 +105,8 @@ export async function buildReportCardCertificationState(
   if (historical) liveReadinessBlockers.push("historical_period");
   if (locked) liveReadinessBlockers.push("regrade_locked");
   if (publication) {
-    if (!publication.isIncluded) liveReadinessBlockers.push("not_included_in_release");
-    if (releasesPaused) liveReadinessBlockers.push("releases_paused");
+    if (!publication.isIncluded && !canPrepareExcludedReport) liveReadinessBlockers.push("not_included_in_release");
+    if (publication.isIncluded && releasesPaused) liveReadinessBlockers.push("releases_paused");
     if (!isSchoolAdmin) liveReadinessBlockers.push("post_release_admin_required");
   }
   if ((reports.status === "active" && reports.all.length >= MAX_REVISIONS_PER_PERIOD) ||

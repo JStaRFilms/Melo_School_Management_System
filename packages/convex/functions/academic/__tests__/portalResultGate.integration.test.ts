@@ -194,6 +194,158 @@ describe("family scheduled and revoked release gate", () => {
   });
 });
 
+const publicationApi = api.functions.academic.resultPublication;
+
+async function releaseWithExcludedStudent() {
+  const f = await fixture();
+  const tuple = { schoolId: f.ids.schoolId, classId: f.ids.classId, sessionId: f.ids.sessionId, termId: f.ids.oldTermId };
+  const peer = await f.t.run(async ctx => {
+    const userId = await ctx.db.insert("users", { schoolId: tuple.schoolId, authId: "released-peer",
+      authTokenIdentifier: "https://school.test|released-peer", name: "Classmate", email: "released-peer@test.invalid",
+      role: "student", createdAt: 1, updatedAt: 1 });
+    const studentId = await ctx.db.insert("students", { schoolId: tuple.schoolId, userId, classId: tuple.classId,
+      admissionNumber: "PEER", createdAt: 1, updatedAt: 1 });
+    const record = (await ctx.db.get(f.ids.recordId))!;
+    await ctx.db.insert("studentSubjectSelections", { schoolId: tuple.schoolId, studentId, classId: tuple.classId,
+      sessionId: tuple.sessionId, subjectId: record.subjectId, createdAt: 1, updatedAt: 1 });
+    const { _id, _creationTime, ...scores } = record;
+    await ctx.db.insert("assessmentRecords", { ...scores, studentId });
+    return studentId;
+  });
+  await f.certify(peer, "PEER");
+  await f.admin.mutation(publicationApi.excludeStudent, {
+    ...tuple, studentId: f.ids.studentId, reason: "Outstanding school fees",
+  });
+  const readiness = await f.admin.query(publicationApi.getClassReadiness, tuple);
+  const exclusionId = readiness.rows.find(row => row.studentId === f.ids.studentId)?.activeExclusionId;
+  if (!exclusionId || !readiness.reviewKey) throw new Error("Expected a reviewed exclusion");
+  const publication = await f.admin.mutation(publicationApi.releaseClassResults, {
+    ...tuple, reviewedKey: readiness.reviewKey,
+    confirmation: "I reviewed this roster and understand that releasing it makes these reports visible to families.",
+  });
+  const peerWorkspace = () => f.t.withIdentity({ subject: "released-peer", tokenIdentifier: "https://school.test|released-peer" })
+    .query(api.functions.portal.getWorkspaceData, { studentId: peer, sessionId: tuple.sessionId, termId: tuple.termId });
+  return { ...f, tuple, publication, reviewArgs: { ...tuple, exclusionId }, peerWorkspace };
+}
+
+// Release access is separate from billing and never depends on a provider callback.
+describe("individual release after class publication", () => {
+  it.each([true, false])("unlocks the pinned report for the student and linked parent (portal update: %s)", async notifyFamily => {
+    const f = await releaseWithExcludedStudent();
+    const before = await f.peerWorkspace();
+    expect(before.selectedResultState).toBe("released");
+    expect((await f.workspace()).selectedReportCard).toBeNull();
+    expect(await f.admin.query(publicationApi.getIndividualReleaseReview, f.reviewArgs)).toMatchObject({
+      unavailableReason: "Certify this student's report card before releasing it.",
+    });
+    await f.certify();
+    expect((await f.workspace()).selectedReportCard).toBeNull();
+    await f.t.run(async ctx => {
+      await ctx.db.patch(f.tuple.termId, { isActive: false });
+      await ctx.db.patch(f.ids.recentTermId, { isActive: true });
+    });
+    const review = await f.admin.query(publicationApi.getIndividualReleaseReview, f.reviewArgs);
+    if (!review.reviewedKey) throw new Error("Expected a certified report ready to release");
+    const args = { ...f.reviewArgs, reviewedKey: review.reviewedKey, reason: "  Payment confirmed by the bursar  ", notifyFamily, confirmation: true };
+    const releasedAt = await f.admin.mutation(publicationApi.releaseExcludedStudent, args);
+    await expect(f.admin.mutation(publicationApi.releaseExcludedStudent, args)).rejects.toThrow("already has a release");
+    const parentView = await f.workspace();
+    expect(parentView.selectedResultState).toBe("released");
+    expect(parentView.selectedReportCard?.summary.totalScore).toBe(70);
+    const selection = { studentId: f.ids.studentId, sessionId: f.tuple.sessionId, termId: f.tuple.termId };
+    const studentView = await f.student.query(api.functions.portal.getWorkspaceData, selection);
+    expect(studentView.selectedReportCard).toEqual(parentView.selectedReportCard);
+    const currentTerm = await f.workspace(f.ids.recentTermId);
+    expect(currentTerm.selectedReportCard).toBeNull();
+    expect(currentTerm.history).toEqual([expect.objectContaining({ termId: f.tuple.termId })]);
+    const reportNotices = currentTerm.notifications.filter(n => n.id.startsWith("report-available-"));
+    expect(reportNotices).toHaveLength(notifyFamily ? 1 : 0);
+    if (notifyFamily) expect(reportNotices[0]).toMatchObject({ title: "Report card is available", href: parentView.history[0].href });
+    expect(JSON.stringify(currentTerm)).not.toMatch(/school fees|bursar|payment confirmed/i);
+    await expect(f.t.withIdentity({ subject: "stranger", tokenIdentifier: "https://school.test|stranger" })
+      .query(api.functions.portal.getWorkspaceData, selection)).rejects.toThrow();
+    expect(await f.peerWorkspace()).toMatchObject({ selectedReportCard: before.selectedReportCard, history: before.history });
+    const frozen = await f.admin.query(publicationApi.getClassReadiness, f.tuple);
+    expect(frozen).toMatchObject({ released: f.publication, eligibleCount: 1, certifiedCount: 1, excludedCount: 1 });
+    expect(frozen.rows.find(row => row.studentId === f.ids.studentId)).toMatchObject({
+      status: "excluded", reason: "Outstanding school fees", individuallyReleasedAt: releasedAt,
+    });
+    const saved = await f.t.run(async ctx => ({
+      exclusion: await ctx.db.get(f.reviewArgs.exclusionId),
+      inclusions: await ctx.db.query("classResultPublicationStudents").collect(),
+      audits: await ctx.db.query("auditEvents").collect(),
+    }));
+    expect(saved.exclusion).not.toHaveProperty("restoredAt");
+    expect(saved.inclusions).toHaveLength(2);
+    expect(saved.inclusions.find(row => row.studentId === f.ids.studentId)?.individualRelease).toEqual({
+      exclusionId: f.reviewArgs.exclusionId, releasedBy: f.ids.adminId, reason: "Payment confirmed by the bursar", notifyFamily,
+    });
+    const releaseAudits = saved.audits.filter(event => event.action === "result_release.publish_student");
+    expect(releaseAudits).toHaveLength(1);
+    expect(releaseAudits[0].alertTier).toBeUndefined();
+  });
+
+  it("keeps a stale excluded report private through re-certification and follows recall and re-release", async () => {
+    const f = await releaseWithExcludedStudent();
+    const cards = api.functions.academic.reportCards;
+    const selection = { ...f.tuple, studentId: f.ids.studentId };
+    await f.certify();
+    const firstReview = await f.admin.query(publicationApi.getIndividualReleaseReview, f.reviewArgs);
+    if (!firstReview.reviewedKey) throw new Error("Expected a current report before edits");
+    const releaseArgs = { ...f.reviewArgs, reviewedKey: firstReview.reviewedKey, reason: "Payment confirmed by the bursar", confirmation: true, notifyFamily: true };
+    await f.admin.mutation(cards.saveStudentReportCardComments, { schoolId: f.tuple.schoolId,
+      sessionId: f.tuple.sessionId, termId: f.tuple.termId, studentId: f.ids.studentId,
+      classTeacherComment: null, headTeacherComment: "Ready for the next term." });
+    await expect(f.admin.mutation(publicationApi.releaseExcludedStudent, releaseArgs)).rejects.toThrow("Re-certify");
+    const state = await f.admin.query(cards.getStudentReportCardCertificationState, selection);
+    expect(state).toMatchObject({ canRecertify: true, requiresFamilyVisibilityAck: false, publication: { isIncluded: false } });
+    if (!state.issued || !state.liveReviewedKey) throw new Error("Expected re-certification details");
+    const correction = { ...selection, expectedPublicationId: f.publication._id, expectedIssuedReportCardId: state.issued.id,
+      liveReviewedKey: state.liveReviewedKey, confirmation: "STU-1", reason: "Updated the report comment" };
+    await expect(f.admin.mutation(cards.recertifyStudentReportCard, { ...correction, notifyParents: true })).rejects.toThrow("not included");
+    expect(await f.admin.mutation(cards.recertifyStudentReportCard, correction)).toMatchObject({ revision: 2, updatedPublishedRelease: false });
+    expect((await f.workspace()).selectedReportCard).toBeNull();
+    const freshReview = await f.admin.query(publicationApi.getIndividualReleaseReview, f.reviewArgs);
+    if (!freshReview.reviewedKey) throw new Error("Expected the re-certified report to be ready");
+    await f.admin.mutation(publicationApi.releaseExcludedStudent, { ...releaseArgs, reviewedKey: freshReview.reviewedKey });
+    expect((await f.workspace()).selectedReportCard).toMatchObject({ revision: 2, headTeacherComment: "Ready for the next term." });
+    await f.admin.mutation(publicationApi.revokeClassRelease, { ...f.tuple,
+      reason: "Recall the class for review", confirmation: "I understand that revoking this release hides these reports from families and cancels unsent parent emails." });
+    const revoked = await f.workspace();
+    expect(revoked).toMatchObject({ selectedResultState: "revoked", selectedReportCard: null, history: [] });
+    expect(revoked.notifications.some(n => n.id.startsWith("report-available-"))).toBe(false);
+    const readiness = await f.admin.query(publicationApi.getClassReadiness, f.tuple);
+    if (!readiness.reviewKey) throw new Error("Expected class re-release review");
+    await f.admin.mutation(publicationApi.releaseClassResults, { ...f.tuple, reviewedKey: readiness.reviewKey,
+      confirmation: "I reviewed this roster and understand that releasing it makes these reports visible to families." });
+    expect((await f.workspace()).selectedReportCard).toBeNull();
+    expect((await f.peerWorkspace()).selectedResultState).toBe("released");
+    const nextReview = await f.admin.query(publicationApi.getIndividualReleaseReview, f.reviewArgs);
+    if (!nextReview.reviewedKey) throw new Error("Expected a review on the new class release");
+    await f.admin.mutation(publicationApi.releaseExcludedStudent, { ...releaseArgs, reviewedKey: nextReview.reviewedKey });
+    expect((await f.workspace()).selectedReportCard?.revision).toBe(2);
+  });
+
+  it("rejects unauthorized, unconfirmed, stale or paused release requests without changing access", async () => {
+    const f = await releaseWithExcludedStudent();
+    await f.certify();
+    const review = await f.admin.query(publicationApi.getIndividualReleaseReview, f.reviewArgs);
+    if (!review.reviewedKey) throw new Error("Expected an individual release review");
+    const args = { ...f.reviewArgs, reviewedKey: review.reviewedKey, reason: "Payment confirmed by the bursar", confirmation: true, notifyFamily: true };
+    await expect(f.parent.query(publicationApi.getIndividualReleaseReview, f.reviewArgs)).rejects.toThrow();
+    await expect(f.parent.mutation(publicationApi.releaseExcludedStudent, args)).rejects.toThrow();
+    await expect(f.admin.mutation(publicationApi.releaseExcludedStudent, { ...args, schoolId: f.ids.otherSchoolId })).rejects.toThrow();
+    await expect(f.admin.mutation(publicationApi.releaseExcludedStudent, { ...args, confirmation: false })).rejects.toThrow("Confirm");
+    await expect(f.admin.mutation(publicationApi.releaseExcludedStudent, { ...args, reason: "Paid" })).rejects.toThrow("specific reason");
+    await f.t.run(ctx => ctx.db.patch(f.reviewArgs.exclusionId, { reason: "Corrected original exclusion reason" }));
+    await expect(f.admin.mutation(publicationApi.releaseExcludedStudent, args)).rejects.toThrow("changed");
+    await f.admin.mutation(publicationApi.setReleasesPaused, { schoolId: f.ids.schoolId, reason: "Pause for manual review", releasesPaused: true });
+    await expect(f.admin.mutation(publicationApi.releaseExcludedStudent, args)).rejects.toThrow("paused");
+    expect((await f.workspace()).selectedReportCard).toBeNull();
+    expect((await f.peerWorkspace()).selectedResultState).toBe("released");
+  });
+});
+
 describe("family graded release gate", () => {
   it("only exposes the active revision when the frozen inclusion points to it", async () => {
     const f = await fixture();
