@@ -9,7 +9,7 @@ import { recordAuditEventHelper } from "./audit";
 import { resolveStudentTermIssuedReports } from "./issuedReportRevisions";
 import { compareReportCardDrift, type ChangedArea } from "./reportCardDrift";
 import { calculateLiveReportCard } from "./reportCardLive";
-import { isReportCardCorrectionWindow, loadReportCardClassPeriod } from "./reportCardLiveContext";
+import { isReportCardCorrectionWindow, loadNarrativeReportGuards, loadReportCardClassPeriod } from "./reportCardLiveContext";
 import { withClassResultReadBudget } from "./resultReadBudget";
 import { enqueueParentCampaignHelper } from "./comms";
 import { cancelCampaignBySourceOrIdHelper } from "./commsQueue";
@@ -574,6 +574,32 @@ export function exclusionFrozenFor(exclusion: Doc<"classResultExclusions">, rele
     : exclusion.restoredAt === undefined && Number.isFinite(exclusion.approvedAt) && exclusion.approvedAt <= release.releasedAt;
 }
 
+export async function frozenManualExclusionFor(ctx: Ctx, release: Doc<"classResultPublications">, studentId: Id<"students">) {
+  const rows = await ctx.db.query("classResultExclusions")
+    .withIndex("by_school_and_student_and_session_and_term", q => q.eq("schoolId", release.schoolId)
+      .eq("studentId", studentId).eq("sessionId", release.sessionId).eq("termId", release.termId))
+    .take(MAX_EVIDENCE + 1);
+  if (rows.length > MAX_EVIDENCE || release.excludedCount < 1) return null;
+  let manual: Doc<"classResultExclusions"> | null = null;
+  for (const row of rows.filter(isActiveExclusion)) {
+    if (row.source === "archived_before_term" && isRevokedPolicyExclusion(row, await ctx.db.get(row.publicationId))) continue;
+    if (manual || row.source === "archived_before_term" || !exclusionFrozenFor(row, release)) return null;
+    manual = row;
+  }
+  return manual;
+}
+
+function matchesIndividualRelease(
+  inclusion: Doc<"classResultPublicationStudents">,
+  release: Doc<"classResultPublications">,
+  exclusion: Doc<"classResultExclusions"> | null | undefined,
+) {
+  return !!exclusion && inclusion.individualRelease?.exclusionId === exclusion._id &&
+    exclusion.studentId === inclusion.studentId && exclusion.source !== "archived_before_term" &&
+    release.excludedCount > 0 && exclusionFrozenFor(exclusion, release) &&
+    Number.isFinite(inclusion.releasedAt) && inclusion.releasedAt >= release.releasedAt;
+}
+
 export function validateExclusionReason(value: string) {
   const reason = value.trim();
   if (reason.length < 10 || reason.length > 500) throw new ConvexError("Provide a specific reason (10-500 characters)");
@@ -798,24 +824,27 @@ export const getClassReadiness = query({
       ]);
       bounded(included, MAX_ROSTER);
       const excluded = bounded(allExclusions.filter(isActiveExclusion), MAX_ROSTER);
-      const ids = [...included, ...excluded].map(row => row.studentId);
-      if (new Set(ids).size !== ids.length || included.some(i => i.schoolId !== schoolId ||
-          i.sessionId !== args.sessionId || i.termId !== args.termId || i.classId !== args.classId ||
-          i.releasedAt !== released.releasedAt) || excluded.some(e => !exclusionFrozenFor(e, released)))
+      const originalInclusions = included.filter(i => !i.individualRelease);
+      const exclusionsByStudent = new Map(excluded.map(e => [e.studentId, e]));
+      const ids = [...originalInclusions, ...excluded].map(row => row.studentId);
+      if (new Set(ids).size !== ids.length || new Set(included.map(i => i.studentId)).size !== included.length ||
+          included.some(i => !tupleMatches(i, released) || (i.individualRelease
+            ? !matchesIndividualRelease(i, released, exclusionsByStudent.get(i.studentId))
+            : i.releasedAt !== released.releasedAt)) || excluded.some(e => !exclusionFrozenFor(e, released)))
         throw new ConvexError("Frozen roster requires reconciliation");
       const frozenRows: Array<Pick<Row, "studentId" | "status" | "reason" | "reasonCode" | "canExclude" |
         "canRestore" | "activeExclusionId" | "approvedBy" | "exclusionSource" | "archivedAt" | "termStartDate">> = [
-        ...included.map(i => ({ studentId: i.studentId, status: "certified" as const,
+        ...originalInclusions.map(i => ({ studentId: i.studentId, status: "certified" as const,
           reason: null, reasonCode: null, canExclude: false, canRestore: false, activeExclusionId: null,
           approvedBy: null, exclusionSource: null, archivedAt: null, termStartDate: null })),
         ...excluded.map(e => ({ studentId: e.studentId, status: "excluded" as const,
           reason: e.reason, reasonCode: e.source === "archived_before_term" ? "archived_before_term" : "excluded",
-          canExclude: false, canRestore: false, activeExclusionId: null,
+          canExclude: false, canRestore: false, activeExclusionId: e.source === "archived_before_term" ? null : e._id,
           approvedBy: e.source === "archived_before_term" ? null : e.approvedBy,
           exclusionSource: e.source ?? "manual", archivedAt: e.source === "archived_before_term" ? e.archivedAt : null,
           termStartDate: e.source === "archived_before_term" ? e.termStartDate : null })),
       ];
-      if (included.length !== released.eligibleCount || included.length !== released.certifiedCount ||
+      if (originalInclusions.length !== released.eligibleCount || originalInclusions.length !== released.certifiedCount ||
           excluded.length !== released.excludedCount)
         throw new ConvexError("Frozen roster requires reconciliation");
       const releasedByName = await staffDisplayName(reader, schoolId, released.releasedBy);
@@ -848,6 +877,7 @@ export const getClassReadiness = query({
         const drift = inclusion ? await evaluateDrift(issued, student, user) : null;
         rows.push({ ...row, issuedRevision: issued ? issued.revision ?? 1 : null,
           issuedAt: issued?.issuedAt ?? null, amendmentCount,
+          individuallyReleasedAt: inclusion?.individualRelease ? inclusion.releasedAt : null,
           amendedAt: amendmentCount > 0 ? issued?.issuedAt ?? null : null,
           liveDrift: drift?.drift ?? null, changedAreas: drift?.changedAreas ?? [] });
       }
@@ -869,7 +899,7 @@ export const getClassReadiness = query({
     // The digest includes assessment and issued documents. Do not return that evidence.
     return { ...lifecycle, released, ...readiness, rows: await Promise.all(rows.map(async ({ evidence, issuedReportCardId, approvedBy, policy, ...row }) => ({
       ...row, approvedByName: approvedBy ? await staffDisplayName(ctx, schoolId, approvedBy) : null,
-      amendmentCount: 0, amendedAt: null, liveDrift: null,
+      amendmentCount: 0, amendedAt: null, liveDrift: null, individuallyReleasedAt: null,
     }))) };
   },
 });
@@ -963,6 +993,90 @@ export const restoreExcludedStudent = mutation({
       alertTier: "tier1_critical",
     });
     return restoredAt;
+  },
+});
+
+const individualReleaseArgs = { ...tupleArgs, exclusionId: v.id("classResultExclusions") };
+
+async function reviewIndividualRelease(ctx: Ctx, tuple: Tuple, exclusionId: Id<"classResultExclusions">) {
+  const reader = withClassResultReadBudget(ctx);
+  const period = await assertReadTuple(reader, tuple);
+  if (period.session.isArchived || period.term.isArchived || period.klass.isArchived) {
+    return { error: "Archived class, session or term." };
+  }
+  if ((await releaseControl(reader, tuple.schoolId))?.releasesPaused) return { error: "Result releases are paused for this school." };
+  const [publication, exclusion] = await Promise.all([publicationFor(reader, tuple), reader.db.get(exclusionId)]);
+  if (!publication || !exclusion || exclusion.source === "archived_before_term" ||
+      publication.excludedCount < 1 || !exclusionFrozenFor(exclusion, publication)) {
+    return { error: "Only students manually excluded from this live class release can be released individually." };
+  }
+  const { studentId } = exclusion;
+  const [student, inclusions, manual, reports, [narrativeMode, narrativeIssue]] = await Promise.all([
+    reader.db.get(studentId),
+    releasedInclusionsForStudent(reader, { ...tuple, studentId }),
+    frozenManualExclusionFor(reader, publication, studentId),
+    resolveStudentTermIssuedReports(reader, { ...tuple, studentId, expectedSchoolId: tuple.schoolId, expectedClassId: tuple.classId }),
+    loadNarrativeReportGuards(reader, { ...tuple, studentId }),
+  ]);
+  if (inclusions.length) return { error: "This student already has a release for this term." };
+  if (manual?._id !== exclusionId) return { error: "Conflicting exclusions require review." };
+  const user = student && await reader.db.get(student.userId);
+  if (!student || student.schoolId !== tuple.schoolId || student.isArchived ||
+      !user || user.schoolId !== tuple.schoolId || user.role !== "student" || user.isArchived) {
+    return { error: "The student or their account is archived or needs review." };
+  }
+  if (narrativeMode || narrativeIssue || reports.status === "conflict" ||
+      (reports.status === "active" && !validIssued(reports.active, tuple, studentId))) {
+    return { error: "The certified graded report for this class and term needs review." };
+  }
+  if (reports.status === "none") return { error: "Certify this student's report card before releasing it." };
+  const report = reports.active;
+  const { drift, liveReviewedKey } = await classDriftEvaluator(reader, period)(report, student, user);
+  if (drift === "outdated") return { error: "Scores or report details changed after certification. Re-certify the report before releasing it." };
+  if (drift === "unavailable") return { error: "The report could not be checked against the current records." };
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([
+    publication._id, exclusion, user._id, report, liveReviewedKey,
+  ])));
+  const reviewedKey = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+  return { reviewedKey, publicationId: publication._id, studentId, issuedReportCardId: report._id, certifiedAt: report.issuedAt };
+}
+
+export const getIndividualReleaseReview = query({
+  args: individualReleaseArgs,
+  handler: async (ctx, { schoolId: selectedSchool, exclusionId, ...period }) => {
+    const { schoolId, userId, role } = await getAuthenticatedSchoolMembership(ctx, { schoolId: selectedSchool });
+    await assertAdminForSchool(ctx, userId, schoolId, role);
+    await requireCapability(ctx, schoolId, "academic.report_cards.publish_final");
+    const review = await reviewIndividualRelease(ctx, { ...period, schoolId }, exclusionId);
+    return review.error !== undefined ? { unavailableReason: review.error } :
+      { reviewedKey: review.reviewedKey, certifiedAt: review.certifiedAt };
+  },
+});
+
+export const releaseExcludedStudent = mutation({
+  args: { ...individualReleaseArgs, reviewedKey: v.string(), reason: v.string(), notifyFamily: v.boolean(), confirmation: v.boolean() },
+  handler: async (ctx, args) => {
+    const { schoolId, userId, role } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId });
+    await assertAdminForSchool(ctx, userId, schoolId, role);
+    const actor = await requireCapability(ctx, schoolId, "academic.report_cards.publish_final");
+    if (!args.confirmation) throw new ConvexError("Confirm that this student is cleared for release.");
+    const reason = validateExclusionReason(args.reason);
+    const tuple = { schoolId, sessionId: args.sessionId, termId: args.termId, classId: args.classId };
+    const review = await reviewIndividualRelease(ctx, tuple, args.exclusionId);
+    if (review.error !== undefined) throw new ConvexError(review.error);
+    if (review.reviewedKey !== args.reviewedKey) throw new ConvexError("The report or exclusion changed. Review it again before releasing.");
+    const releasedAt = Date.now();
+    const id = await ctx.db.insert("classResultPublicationStudents", {
+      ...tuple, publicationId: review.publicationId, studentId: review.studentId,
+      issuedReportCardId: review.issuedReportCardId, releasedAt,
+      individualRelease: { exclusionId: args.exclusionId, releasedBy: userId, reason, notifyFamily: args.notifyFamily },
+    });
+    await recordAuditEventHelper(ctx, { schoolId, actorKind: "user", actorPersonId: actor.personId,
+      actorMembershipId: actor.membershipId, actorEmailSnapshot: role, module: "academic",
+      action: "result_release.publish_student", targetType: "classResultPublicationStudents", targetId: id,
+      outcome: "success", safeSummary: "Released one previously excluded student's report. The clearance reason is stored on the release record.",
+      afterSummary: `publicationId=${review.publicationId} exclusionId=${args.exclusionId} portalNotice=${args.notifyFamily}` });
+    return releasedAt;
   },
 });
 
@@ -1198,9 +1312,18 @@ export const recoverScheduledClassReleases = internalMutation({
   },
 });
 
+async function validPublicationInclusion(ctx: Ctx, publication: Doc<"classResultPublications">, inclusion: Doc<"classResultPublicationStudents">) {
+  if (!tupleMatches(publication, inclusion)) return false;
+  if (!inclusion.individualRelease) return publication.releasedAt === inclusion.releasedAt;
+  // Revoked pins prove no current access. The old exclusion may since have been restored.
+  if (publication.status === "revoked") return true;
+  return isReleasedPublication(publication) && matchesIndividualRelease(inclusion, publication,
+    await ctx.db.get(inclusion.individualRelease.exclusionId));
+}
+
 export async function releaseForInclusion(ctx: QueryCtx, inclusion: Doc<"classResultPublicationStudents">) {
   const publication = await ctx.db.get(inclusion.publicationId);
-  return publication && tupleMatches(publication, inclusion) && publication.releasedAt === inclusion.releasedAt ? publication : null;
+  return publication && await validPublicationInclusion(ctx, publication, inclusion) ? publication : null;
 }
 
 export async function releasedInclusionsForStudent(ctx: QueryCtx, args: Omit<Tuple, "classId"> & { studentId: Id<"students"> }) {
@@ -1224,7 +1347,7 @@ export async function publicationInclusionFor(ctx: Ctx, release: Doc<"classResul
     .withIndex("by_publication_and_student", q => q.eq("publicationId", release._id).eq("studentId", studentId)).take(2);
   if (!rows.length) return null;
   const [row] = rows;
-  if (rows.length !== 1 || !tupleMatches(row, release) || row.releasedAt !== release.releasedAt)
+  if (rows.length !== 1 || !(await validPublicationInclusion(ctx, release, row)))
     throw new ConvexError("Conflicting release inclusions require reconciliation");
   return row;
 }

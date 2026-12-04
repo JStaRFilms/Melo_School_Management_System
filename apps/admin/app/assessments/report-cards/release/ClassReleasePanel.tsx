@@ -49,6 +49,7 @@ type Context = {
   canRelease: boolean;
   canCancelScheduled?: boolean;
   canExclude: boolean;
+  canReleaseIndividual?: boolean;
   releasesPaused?: boolean;
   schoolTimezone?: string;
   defaultReleaseTime?: string;
@@ -200,13 +201,14 @@ export function ClassReleasePanel({
   );
   const exclude = useMutation(api.functions.academic.resultPublication.excludeStudent);
   const restore = useMutation(api.functions.academic.resultPublication.restoreExcludedStudent);
+  const releaseStudent = useMutation(api.functions.academic.resultPublication.releaseExcludedStudent);
 
   const schoolTimezone = context.schoolTimezone || "Africa/Lagos";
   const defaultReleaseTime = context.defaultReleaseTime || "08:00";
   const canSendParentEmails = context.canSendParentEmails ?? true;
   const canRevoke = Boolean(context.canRevokeRelease || readiness?.canRevokeRelease);
 
-  const [dialog, setDialog] = useState<"release" | "exclude" | "restore" | "revoke" | null>(null);
+  const [dialog, setDialog] = useState<"release" | "exclude" | "restore" | "revoke" | "individual" | null>(null);
   const [studentId, setStudentId] = useState<string | null>(null);
   const [openedExclusionId, setOpenedExclusionId] =
     useState<Id<"classResultExclusions"> | null>(null);
@@ -224,6 +226,11 @@ export function ClassReleasePanel({
   const [staleKey, setStaleKey] = useState<string | null>(null);
   const [savedRelease, setSavedRelease] = useState<Release | null>(null);
   const [openedKey, setOpenedKey] = useState<string | null>(null);
+  const [clearedKey, setClearedKey] = useState<string | null>(null);
+  const [notifyFamily, setNotifyFamily] = useState(false);
+  const individualReview = useQuery(api.functions.academic.resultPublication.getIndividualReleaseReview,
+    dialog === "individual" && openedExclusionId && context.canReleaseIndividual
+      ? { ...args, exclusionId: openedExclusionId } : "skip");
   const [searchQuery, setSearchQuery] = useState("");
   const [filterTab, setFilterTab] = useState<FilterTab>("all");
   const releasedHeading = useRef<HTMLHeadingElement>(null);
@@ -307,7 +314,7 @@ export function ClassReleasePanel({
     (r) => r.status === "blocked" && r.reasonCode === "certification_outdated",
   ).length;
   const postReleaseOutdatedCount = released
-    ? rows.filter((r) => r.status === "certified" && r.liveDrift === "outdated").length
+    ? rows.filter((r) => r.liveDrift === "outdated").length
     : 0;
   const outdatedCount = released ? postReleaseOutdatedCount : preReleaseOutdatedCount;
   const amendedCount = released
@@ -623,7 +630,7 @@ export function ClassReleasePanel({
                 </dd>
               </div>
               <div className="rounded-xl border border-slate-200/70 bg-slate-50/70 p-3.5">
-                <dt className="text-xs font-semibold text-slate-500">Excluded</dt>
+                <dt className="text-xs font-semibold text-slate-500">{released ? "Excluded at release" : "Excluded"}</dt>
                 <dd className="mt-1 text-2xl font-extrabold tracking-tight text-slate-950">
                   {excludedCount}
                 </dd>
@@ -858,14 +865,9 @@ export function ClassReleasePanel({
                   {filteredRows.map((row) => {
                     const isPreReleaseOutdated =
                       row.status === "blocked" && row.reasonCode === "certification_outdated";
-                    const isPostReleaseOutdated =
-                      Boolean(released) &&
-                      row.status === "certified" &&
-                      row.liveDrift === "outdated";
-                    const isPostReleaseUnavailable =
-                      Boolean(released) &&
-                      row.status === "certified" &&
-                      row.liveDrift === "unavailable";
+                    const hasReleasedReport = Boolean(released) && (row.status === "certified" || row.individuallyReleasedAt != null);
+                    const isPostReleaseOutdated = hasReleasedReport && row.liveDrift === "outdated";
+                    const isPostReleaseUnavailable = hasReleasedReport && row.liveDrift === "unavailable";
                     const changedAreas = row.changedAreas ?? [];
                     const revision = row.issuedRevision ?? null;
                     const rowAmendmentCount = row.amendmentCount ?? 0;
@@ -911,10 +913,10 @@ export function ClassReleasePanel({
                         {/* Status */}
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="sr-only">Status: </span>
-                          {row.status === "certified" ? (
+                          {row.status === "certified" || row.individuallyReleasedAt != null ? (
                             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-800">
                               <CheckCircle2 className="h-3.5 w-3.5" />
-                              Certified
+                              {row.individuallyReleasedAt != null ? "Released individually" : "Certified"}
                             </span>
                           ) : row.exclusionSource === "archived_before_term" ? (
                             <span className="inline-flex items-center gap-1 rounded-full bg-slate-200/80 px-2.5 py-1 text-xs font-bold text-slate-700">
@@ -1038,7 +1040,7 @@ export function ClassReleasePanel({
                               </Link>
                             ))}
 
-                          {row.status === "certified" && isPostReleaseOutdated && (
+                          {isPostReleaseOutdated && (
                             <Link
                               className={`w-full sm:w-auto ${amberLinkButton}`}
                               href={reviewHref(row.studentId, true)}
@@ -1048,7 +1050,7 @@ export function ClassReleasePanel({
                             </Link>
                           )}
 
-                          {row.status === "certified" && !isPostReleaseOutdated && (
+                          {(row.status === "certified" || row.individuallyReleasedAt != null) && !isPostReleaseOutdated && (
                             <Link
                               className="inline-flex min-h-11 items-center gap-1 rounded-xl px-2.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-950 focus-visible:outline-2 focus-visible:outline-slate-900"
                               href={reviewHref(row.studentId)}
@@ -1057,6 +1059,19 @@ export function ClassReleasePanel({
                               <ExternalLink className="h-3 w-3" />
                             </Link>
                           )}
+
+                          {context.canReleaseIndividual && released && row.exclusionSource === "manual" &&
+                            row.activeExclusionId && row.individuallyReleasedAt == null && (
+                              <button type="button" className={`w-full sm:w-auto ${secondaryButton}`} onClick={() => {
+                                setStudentId(row.studentId);
+                                setOpenedExclusionId(row.activeExclusionId);
+                                setReason("");
+                                setClearedKey(null);
+                                setNotifyFamily(false);
+                                setError("");
+                                setDialog("individual");
+                              }}>Release to this student</button>
+                            )}
 
                           {context.canExclude && !released && row.canExclude && (
                             <button
@@ -1110,6 +1125,63 @@ export function ClassReleasePanel({
             )}
           </div>
         </AdminSurface>
+      )}
+
+      {dialog === "individual" && selected && openedExclusionId && (
+        <ReviewDialog title="Release this student's report?" onClose={close}>
+          <p>{selected.name} ({selected.admissionNumber}) in {contextLabel}</p>
+          <p>Only this student&apos;s report will be released. Classmates keep their current access.</p>
+          <p className="rounded-lg bg-slate-50 p-3 text-sm">Original exclusion reason: {selected.reason}</p>
+          {!context.canReleaseIndividual || !released ? <p role="alert">Individual release is no longer available.</p>
+            : !individualReview ? <p role="status">Checking the certified report...</p>
+            : individualReview.unavailableReason ? <p role="alert">{individualReview.unavailableReason}</p> : null}
+          {individualReview?.reviewedKey && (
+            <>
+              <p>Certified {new Date(individualReview.certifiedAt).toLocaleString()}.</p>
+              <label className="flex gap-3">
+                <input type="checkbox" disabled={pending} checked={clearedKey === individualReview.reviewedKey}
+                  onChange={event => setClearedKey(event.target.checked ? individualReview.reviewedKey : null)} />
+                I confirmed this student is cleared for release. If unpaid fees held the report, I verified payment.
+              </label>
+              {clearedKey && clearedKey !== individualReview.reviewedKey && <p role="alert">The report or exclusion changed. Review it and confirm again.</p>}
+              <label className="block text-sm font-semibold">
+                Reason for release
+                <textarea className="mt-2 block w-full rounded-lg border p-2" value={reason}
+                  onChange={event => setReason(event.target.value)} disabled={pending}
+                  aria-describedby="individual-release-reason-help" maxLength={500} rows={3} />
+              </label>
+              <p id="individual-release-reason-help" className="text-sm">Use 10 to 500 characters. This reason stays private to staff.</p>
+              <label className="flex gap-3">
+                <input type="checkbox" checked={notifyFamily} disabled={pending} onChange={event => setNotifyFamily(event.target.checked)} />
+                Show a report update in the family portal
+              </label>
+            </>
+          )}
+          {error && <p role="alert" className="text-rose-700">{error}</p>}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={secondaryButton} disabled={pending} onClick={close}>Cancel</button>
+            {!pending && <Link className={subtleLinkButton} href={reviewHref(selected.studentId)}>Review report card</Link>}
+            <button type="button" className={primaryButton}
+              disabled={pending || !released || !context.canReleaseIndividual || !individualReview?.reviewedKey ||
+                clearedKey !== individualReview.reviewedKey || reason.trim().length < 10}
+              onClick={async () => {
+                if (!clearedKey) return;
+                setPending(true);
+                setError("");
+                try {
+                  await releaseStudent({ ...args, exclusionId: openedExclusionId, reviewedKey: clearedKey,
+                    reason: reason.trim(), notifyFamily, confirmation: true });
+                  setDialog(null);
+                  setNotice(`Report released to ${selected.name}'s family.`);
+                  window.setTimeout(() => releasedHeading.current?.focus(), 0);
+                } catch (error) {
+                  setError(error instanceof Error ? error.message : "Could not release the report.");
+                } finally {
+                  setPending(false);
+                }
+              }}>{pending ? "Releasing report..." : "Release report"}</button>
+          </div>
+        </ReviewDialog>
       )}
 
       {/* Exclude dialog */}

@@ -260,7 +260,7 @@ describe("graded report certification state", () => {
     await expect(recertify({ liveReviewedKey: live.liveReviewedKey! })).rejects.toThrow("The issued report changed since review");
   });
 
-  it("cannot add a certified excluded or late student to a released roster", async () => {
+  it("cannot add a late student to a released roster or publish an excluded student's report through re-certification", async () => {
     const f = await fixture();
     const releases = api.functions.academic.resultPublication;
     await f.certify();
@@ -294,16 +294,17 @@ describe("graded report certification state", () => {
     for (const [studentId, admissionNumber] of [[excluded.studentId, "POLICY"], [lateId, "LATE"]] as const) {
       await f.admin.mutation(reportCards.saveStudentReportCardComments, { studentId, sessionId, termId, classTeacherComment: "Later draft" });
       const reviewed = await f.admin.query(stateQuery, { ...f.tuple, studentId });
-      expect(reviewed).toMatchObject({ drift: "outdated", canRecertify: false,
-        publication: { isIncluded: false }, liveReadinessBlockers: ["not_included_in_release"] });
-      await expect(f.admin.mutation(reportCards.recertifyStudentReportCard, {
-        ...f.tuple, studentId, confirmation: admissionNumber, expectedPublicationId: release._id,
-        expectedIssuedReportCardId: reviewed.issued!.id, liveReviewedKey: reviewed.liveReviewedKey!,
-        acknowledgeFamilyVisibility: true, reason: "Reviewed the updated comment",
-      })).rejects.toThrow("not included in this class release");
+      const isLate = studentId === lateId;
+      expect(reviewed).toMatchObject({ drift: "outdated", canRecertify: !isLate, requiresFamilyVisibilityAck: false,
+        publication: { isIncluded: false }, liveReadinessBlockers: isLate ? ["not_included_in_release"] : [] });
+      const args = { ...f.tuple, studentId, confirmation: admissionNumber, expectedPublicationId: release._id,
+        expectedIssuedReportCardId: reviewed.issued!.id, liveReviewedKey: reviewed.liveReviewedKey!, reason: "Reviewed the updated comment" };
+      const recertify = f.admin.mutation(reportCards.recertifyStudentReportCard, args);
+      if (isLate) await expect(recertify).rejects.toThrow("not included in this class release");
+      else await expect(recertify).resolves.toMatchObject({ revision: 2, updatedPublishedRelease: false });
     }
     expect(await f.t.run(ctx => ctx.db.query("classResultPublicationStudents").collect())).toHaveLength(1);
-    expect(await f.t.run(ctx => ctx.db.query("issuedReportCards").collect())).toHaveLength(3);
+    expect(await f.t.run(ctx => ctx.db.query("issuedReportCards").collect())).toHaveLength(4);
     expect(await f.readiness()).toMatchObject({ ready: false, eligibleCount: 1, certifiedCount: 1, excludedCount: 1 });
   });
 
@@ -1119,7 +1120,7 @@ describe("archive and result release policy", () => {
       { ...f.tuple, reviewedKey: manual.reviewKey!, confirmation });
     await f.admin.mutation(api.functions.academic.studentEnrollment.restoreStudent, { studentId: pupil.studentId });
     expect((await f.readiness()).rows).toEqual(manual.rows.map(row => ({
-      ...row, canExclude: false, canRestore: false, activeExclusionId: null,
+      ...row, canExclude: false, canRestore: false,
       liveDrift: row.status === "certified" ? "current" : null,
     })));
   });

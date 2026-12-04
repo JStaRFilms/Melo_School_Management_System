@@ -69,6 +69,22 @@ describe("portal report dispatch", () => {
     expect(screen.getByRole("status").textContent).toBe("Historical report needs school review.");
     expect(screen.queryByText(/Graded results|Print issued report|Nursery|Private narrative draft/)).toBeNull();
   });
+  it("links an individual release notice to an issued older report while the selected term is withheld", () => {
+    const href = "/report-cards?studentId=child&sessionId=session&termId=earlier";
+    state.workspace = { ...base, selectedReportMode: "graded", selectedResultState: "withheld",
+      history: [{ ...base.history[0], mode: "graded", termId: "earlier", issued: true, href,
+        totalSubjects: 1, recordedSubjects: 1, pendingSubjects: 0, averageScore: 80, totalScore: 80, resultCalculationMode: "standalone" }],
+      notifications: [
+        { id: "report-available-1", title: "Report card is available", body: "Open the earlier report.", tone: "success", href },
+        { id: "report-available-2", title: "Unmatched report", body: "Should stay hidden.", tone: "success", href: "/report-cards?studentId=other" },
+        { id: "comment-child", title: "Withheld comment", body: "Should stay hidden.", tone: "info", href: "/report-cards" },
+      ],
+    };
+    render(<PortalWorkspaceContent mode="notifications" />);
+    expect(screen.getByRole("link", { name: /Report card is available/ }).getAttribute("href")).toBe(href);
+    expect(screen.queryByText("Unmatched report")).toBeNull();
+    expect(screen.queryByText("Withheld comment")).toBeNull();
+  });
   it("shows the issued narrative or graded results for the selected period", () => {
     state.workspace = { ...base, history: [{ ...base.history[0], issued: true }], selectedNarrativeReport: {
       issuedAt: 1750000000000, snapshot: { schoolName: "School", studentName: "Ada", admissionNumber: "A-01",

@@ -5584,12 +5584,22 @@
   },
   "classResultPublicationStudents": {
     "ownership": "direct-indexed",
-    "reason": "School-scoped child of a class publication linking one student to the current frozen report and optionally its original copy. Delete before publications and issued cards without treating either linked report as exclusively owned.",
+    "reason": "School-scoped child of a class publication linking one student to a frozen report. Individual releases also reference the original exclusion and approving user. These links do not confer ownership.",
     "references": [
       {
         "path": "classId",
         "target": "classes",
         "optional": false
+      },
+      {
+        "path": "individualRelease.exclusionId",
+        "target": "classResultExclusions",
+        "optional": true
+      },
+      {
+        "path": "individualRelease.releasedBy",
+        "target": "users",
+        "optional": true
       },
       {
         "path": "issuedReportCardId",
@@ -5629,7 +5639,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "861:6a3a65e4:1a3d7512"
+    "shape": "1235:3117a5f7:99cf1ba7"
   },
   "classResultPublications": {
     "ownership": "direct-indexed",
