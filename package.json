@@ -57,6 +57,7 @@
     "qa:explore": "node scripts/qa/cli.mjs explore",
     "qa:workflow": "node scripts/qa/cli.mjs workflow",
     "qa:report": "node scripts/qa/cli.mjs report",
+    "qa:evidence": "node scripts/qa/evidence.mjs",
     "qa:test": "node --test scripts/qa/*.test.mjs"
   },
   "dependencies": {
