@@ -46,6 +46,7 @@ import { usePersistentFormDraft } from "@/usePersistentFormDraft";
 import { GraduationConfirmationModal } from "./components/GraduationConfirmationModal";
 import { PromotionConfirmationModal } from "./components/PromotionConfirmationModal";
 import { StudentCreationForm } from "./components/StudentCreationForm";
+import { StudentEnrollmentDirectory } from "./components/StudentEnrollmentDirectory";
 import { StudentProfileEditor } from "./components/StudentProfileEditor";
 import { StudentPromotionPanel, type PromotionSubjectMode } from "./components/StudentPromotionPanel";
 import { StudentUnifiedEditorSheet } from "./components/StudentUnifiedEditorSheet";
@@ -137,6 +138,7 @@ function StudentsPageContent() {
   const [emergencyContactMode, setEmergencyContactMode] = useState<"primary" | "override" | "legacy">("primary");
   const [studentLastName, setStudentLastName] = useState("");
   const [admissionNumber, setAdmissionNumber] = useState("");
+  const [admissionDay, setAdmissionDay] = useState("");
   const [admissionNumberMode, setAdmissionNumberMode] = useState<
     "automatic" | "manual"
   >("automatic");
@@ -155,6 +157,18 @@ function StudentsPageContent() {
   const [studentPhotoFile, setStudentPhotoFile] = useState<File | null>(null);
   const [studentPhotoResetKey, setStudentPhotoResetKey] = useState(0);
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(urlStudentId);
+  const [directoryStatus, setDirectoryStatus] = useState<
+    "active" | "suspended" | "withdrawn" | "graduated" | "transferred_out"
+  >("active");
+  const selectedProfile = useQuery(
+    api.functions.academic.studentEnrollment.getStudentProfile,
+    selectedStudentId
+      ? {
+          studentId: selectedStudentId as Id<"students">,
+          ...(schoolId ? { schoolId } : {}),
+        }
+      : "skip",
+  );
   const [isMobile, setIsMobile] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isPromoting, setIsPromoting] = useState(false);
@@ -281,7 +295,7 @@ function StudentsPageContent() {
 
   const matrix = useQuery(
     "functions/academic/studentEnrollment:getClassStudentSubjectMatrix" as never,
-    selectedClassId && selectedSessionId
+    directoryStatus === "active" && selectedClassId && selectedSessionId
       ? ({ classId: selectedClassId, sessionId: selectedSessionId } as never)
       : ("skip" as never)
   ) as EnrollmentMatrix | undefined;
@@ -348,42 +362,20 @@ function StudentsPageContent() {
     }
   }, [promotionTargetSessionId, sessions]);
 
-  // Synchronize selected student with matrix data
+  // Matrix filters do not own the selected identity. Departures and filter changes keep its profile open.
   useEffect(() => {
-    // Keep a deep-link intact while its selected matrix is still loading.
-    if (matrix === undefined) {
-      return;
-    }
-
-    if (!matrix.students.length) {
-      if (selectedStudentId) {
-        setSelectedStudentId(null);
-        updateUrlParams({ studentId: null, tab: null });
-      }
-      setPromotionStudentIds([]);
-      return;
-    }
-
-    const visibleStudentIds = new Set(matrix.students.map((student) => student._id));
-    if (urlStudentId && visibleStudentIds.has(urlStudentId)) {
-      setSelectedStudentId(urlStudentId);
-      if (urlTab === "profile" || urlTab === "subjects") {
-        setUnifiedInitialTab(urlTab);
-        setIsUnifiedSheetOpen(true);
-      }
-    } else {
-      setSelectedStudentId((current) => {
-        if (current && visibleStudentIds.has(current)) {
-          return current;
-        }
-        return null;
-      });
-    }
-
+    const visibleStudentIds = new Set(matrix?.students.map((student) => student._id) ?? []);
     setPromotionStudentIds((current) =>
       current.filter((studentId) => visibleStudentIds.has(studentId))
     );
-  }, [matrix, selectedStudentId, urlStudentId, urlTab, updateUrlParams]);
+  }, [matrix]);
+
+  useEffect(() => {
+    if (urlStudentId && (urlTab === "profile" || urlTab === "subjects")) {
+      setUnifiedInitialTab(urlTab);
+      setIsUnifiedSheetOpen(true);
+    }
+  }, [urlStudentId, urlTab]);
 
   const cancelStudentPromotion = useMutation(
     "functions/academic/studentEnrollment:cancelStudentPromotion" as never
@@ -542,9 +534,17 @@ function StudentsPageContent() {
   };
 
   const activeStudentForSheet = useMemo(() => {
-    if (!matrix || !selectedStudentId) return null;
-    return matrix.students.find(s => s._id === selectedStudentId) ?? null;
-  }, [matrix, selectedStudentId]);
+    if (!selectedProfile) return null;
+    const matrixStudent = matrix?.students.find((s) => s._id === selectedProfile._id);
+    return {
+      _id: selectedProfile._id,
+      studentName: selectedProfile.displayName,
+      admissionNumber: selectedProfile.admissionNumber,
+      selectedSubjectIds: matrixStudent?.selectedSubjectIds ?? [],
+      photoUrl: selectedProfile.photoUrl,
+      enrollmentStatus: selectedProfile.enrollmentStatus,
+    };
+  }, [matrix, selectedProfile]);
 
   const selectedClassName =
     classes?.find((classDoc) => classDoc._id === selectedClassId)?.name ??
@@ -596,6 +596,7 @@ function StudentsPageContent() {
     setStudentFirstName("");
     setStudentLastName("");
     setAdmissionNumber("");
+    setAdmissionDay("");
     setAdmissionNumberMode("automatic");
     setOverrideReason("");
     setOverrideConfirmed(false);
@@ -782,6 +783,7 @@ function StudentsPageContent() {
     try {
       submittedAdmission.current ??= {
         requestKey: enrollmentRequestKey,
+        admissionDay: admissionDay || undefined,
         firstName: normalizedName.firstName,
         middleName: normalizedName.middleName || undefined,
         lastName: normalizedName.lastName,
@@ -1088,8 +1090,7 @@ function StudentsPageContent() {
   const handleClassChange = useCallback(
     (nextClassId: string | null) => {
       setSelectedClassId(nextClassId);
-      setSelectedStudentId(null);
-      updateUrlParams({ classId: nextClassId, studentId: null, tab: null });
+      updateUrlParams({ classId: nextClassId });
     },
     [updateUrlParams]
   );
@@ -1207,6 +1208,10 @@ function StudentsPageContent() {
         onNotice={showNotice}
         onViewAttestation={handleOpenAttestation}
         initialTab={unifiedInitialTab}
+        canEditSubjects={
+          selectedProfile?.enrollmentStatus === "active" &&
+          Boolean(matrix?.students.some((s) => s._id === selectedStudentId))
+        }
         onStudentArchived={() => handleSelectStudent(null)}
       />
 
@@ -1261,18 +1266,30 @@ function StudentsPageContent() {
                 }
               />
 
-              <EnrollmentFilters
-                classes={classes}
-                sessions={sessions}
-                selectedClassId={selectedClassId}
-                selectedSessionId={selectedSessionId}
-                onClassChange={handleClassChange}
-                onSessionChange={handleSessionChange}
+              <StudentEnrollmentDirectory
+                status={directoryStatus}
+                onStatusChange={setDirectoryStatus}
+                selectedStudentId={selectedStudentId}
+                onSelect={(studentId) => {
+                  handleSelectStudent(studentId);
+                  if (isMobile) openUnifiedEditor(studentId, "profile");
+                }}
               />
+
+              {directoryStatus === "active" && (
+                <EnrollmentFilters
+                  classes={classes}
+                  sessions={sessions}
+                  selectedClassId={selectedClassId}
+                  selectedSessionId={selectedSessionId}
+                  onClassChange={handleClassChange}
+                  onSessionChange={handleSessionChange}
+                />
+              )}
             </div>
 
             <div className="space-y-8">
-              {selectedClassId && selectedSessionId ? (
+              {directoryStatus !== "active" ? null : selectedClassId && selectedSessionId ? (
                 <>
                   {shouldShowPromotionPanel ? (
                     <StudentPromotionPanel
@@ -1369,6 +1386,8 @@ function StudentsPageContent() {
               <div className="space-y-6">
 <StudentCreationForm
                     selectedClassName={selectedClassName}
+                    admissionDay={admissionDay}
+                    onAdmissionDayChange={setAdmissionDay}
                     studentFirstName={studentFirstName}
                     studentMiddleName={studentMiddleName}
                     locked={submittedAdmission.current !== null}
@@ -1473,6 +1492,8 @@ function StudentsPageContent() {
             <div className="flex-1 overflow-y-auto p-6 pb-12 custom-scrollbar">
 <StudentCreationForm
                   selectedClassName={selectedClassName}
+                  admissionDay={admissionDay}
+                  onAdmissionDayChange={setAdmissionDay}
                   studentFirstName={studentFirstName}
                   studentMiddleName={studentMiddleName}
                   locked={submittedAdmission.current !== null}

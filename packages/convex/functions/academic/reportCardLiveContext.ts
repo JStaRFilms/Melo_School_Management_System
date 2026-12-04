@@ -12,7 +12,10 @@ import {
   classifySessionPhase,
   getStudentClassForSession,
   isStudentEnrolledInClassForSession,
+  isStudentPromotionSupersededByDeparture,
+  studentPeriodClasses,
 } from "./studentClassMembership";
+import { isCurrentEnrollment } from "./studentEnrollmentCounts";
 
 export async function loadReportCardPeriod(ctx: QueryCtx, args: {
   schoolId: Id<"schools">;
@@ -81,14 +84,34 @@ export async function resolveUnissuedReportClass(
   )[0];
   const currentClassTermRecord = termRecords.find(record => record.classId === student.classId);
   const selectionClasses = [...new Set(evidence.sessionSelectionDocs.map(selection => selection.classId))];
+  const currentTerm = phase === "active" && term.isActive && isCurrentEnrollment(student);
+  const reviewedHistory = student.enrollmentRevision !== undefined || !isCurrentEnrollment(student);
+  const periodClasses = !currentTerm && reviewedHistory && phase !== "upcoming"
+    ? await studentPeriodClasses(ctx, { student, sessionId: session._id, termId: term._id }) : [];
+  if (reviewedHistory && !currentTerm && !preferredClassId && !termRecords.length && !selectionClasses.length && phase !== "upcoming") {
+    if (periodClasses.length > 1) throw new ConvexError("Enrollment history requires a reviewed class selection");
+    if (!periodClasses.length) throw new ConvexError("Student has no report-card history in this period");
+  }
   const classId = preferredClassId ?? (phase === "upcoming"
     ? await getStudentClassForSession(ctx, { student, schoolId: school._id, sessionId: session._id })
     : currentClassTermRecord?.classId ?? latestTermRecord?.classId ??
-      (selectionClasses.length === 1 ? selectionClasses[0] : undefined) ?? student.classId);
-  if ((preferredClassId || phase === "upcoming") && !await isStudentEnrolledInClassForSession(ctx, {
+      (selectionClasses.length === 1 ? selectionClasses[0] : undefined) ??
+      (periodClasses.length === 1 ? periodClasses[0] : student.classId));
+  const hasExactHistory = !student.isArchived && !currentTerm && reviewedHistory && phase !== "upcoming" &&
+    (periodClasses.includes(classId) || termRecords.some(record => record.classId === classId));
+  if (!hasExactHistory && (preferredClassId || phase === "upcoming") && !await isStudentEnrolledInClassForSession(ctx, {
     student, schoolId: school._id, classId, sessionId: session._id, session, activeSession,
     allowGraduatedInSession: true, allowHistoricalNonActive: phase === "historical",
   })) throw new ConvexError("Student has no report-card history in this class");
+  if (student.enrollmentRevision !== undefined && !hasExactHistory && !termRecords.some(record => record.classId === classId)) {
+    const promotions = await ctx.db.query("studentPromotions").withIndex("by_student_and_to_session", q =>
+      q.eq("studentId", student._id).eq("toSessionId", session._id)).take(101);
+    if (promotions.length > 100) throw new ConvexError("Enrollment history requires review");
+    const latest = promotions.filter(row => row.schoolId === school._id)
+      .sort((a, b) => b.createdAt - a.createdAt || b._creationTime - a._creationTime)[0];
+    if (latest?.toClassId === classId && await isStudentPromotionSupersededByDeparture(ctx, latest))
+      throw new ConvexError("Student has no report-card history in this class");
+  }
   return classId;
 }
 

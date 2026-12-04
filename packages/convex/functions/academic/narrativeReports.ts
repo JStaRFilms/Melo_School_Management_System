@@ -1,6 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import { mutation, query, type MutationCtx, type QueryCtx } from "../../_generated/server";
-import type { Id } from "../../_generated/dataModel";
+import type { Doc, Id } from "../../_generated/dataModel";
+import { assertStudentParticipating } from "./studentLifecycle";
 import { getAuthenticatedSchoolMembership } from "./auth";
 import { assertTeacherAssignment, teacherHasClassAccess } from "./teacherAccess";
 import { listActiveClassSubjectAggregations } from "./subjectAggregationHelpers";
@@ -17,6 +18,8 @@ import {
   isGraduatedInClassForSession,
   isStudentEnrolledInClassForSession,
   listActiveStudentsInClassForSession,
+  isStudentPromotionSupersededByDeparture,
+  studentPeriodClasses,
 } from "./studentClassMembership";
 import { formatClassDisplayName } from "@school/shared/name-format";
 import schema from "../../schema";
@@ -80,11 +83,9 @@ async function assertAdmin(ctx: Context, schoolId: Id<"schools">) {
   if (!auth.isSchoolAdmin) throw new ConvexError("Admin access required");
   return auth;
 }
-async function assertStaff(
-  ctx: Context,
-  args: Selection,
-  options?: { allowIssuedHistory?: boolean; allowDepartureRead?: boolean }
-) {
+type StaffReportOptions = { allowIssuedHistory?: boolean; allowDepartureRead?: boolean; publishing?: boolean };
+
+async function assertStaff(ctx: Context, args: Selection, options?: StaffReportOptions) {
   const { classDoc, auth } = await schoolContext(ctx, args.classId);
   if (!auth.isSchoolAdmin) {
     if (auth.role !== "teacher") throw new ConvexError("Staff access required");
@@ -115,6 +116,12 @@ async function assertStaff(
       return { auth, classDoc, student, session, term };
     }
   }
+  const activeSession = await getActiveSession(ctx, auth.schoolId);
+  const sessionPhase = classifySessionPhase(session, activeSession);
+  if (sessionPhase !== "upcoming" && (!options?.allowIssuedHistory || options.publishing) &&
+      (student.enrollmentStatus === "withdrawn" || student.enrollmentStatus === "suspended")) {
+    assertStudentParticipating(student);
+  }
   // Promotion records are explicit enrollment history. A current class alone is
   // not evidence that the pupil belonged to it in an earlier session.
   const [to, from] = await Promise.all([
@@ -124,8 +131,6 @@ async function assertStaff(
       q.eq("studentId", student._id).eq("fromSessionId", session._id)).take(100),
   ]);
   if (to.length === 100 || from.length === 100) throw new ConvexError("Enrollment history requires review");
-  const activeSession = await getActiveSession(ctx, auth.schoolId);
-  const sessionPhase = classifySessionPhase(session, activeSession);
   const graduatedRow = await ctx.db
     .query("studentGraduations")
     .withIndex("by_student_and_session", q => q.eq("studentId", student._id).eq("sessionId", session._id))
@@ -158,19 +163,16 @@ async function assertStaff(
       }
     }
   } else {
-    const hasPromotionInClass = [...to, ...from].some(row => row.schoolId === auth.schoolId &&
-      (row.toSessionId === session._id && row.toClassId === args.classId ||
-       row.fromSessionId === session._id && row.fromClassId === args.classId));
-    enrolled = hasPromotionInClass || graduatedHere;
+    const fromClass = from.some(row => row.schoolId === auth.schoolId && row.fromClassId === args.classId);
+    const intoClass = await Promise.all(to.filter(row => row.schoolId === auth.schoolId && row.toClassId === args.classId)
+      .map(row => isStudentPromotionSupersededByDeparture(ctx, row)));
+    const periodClasses = await studentPeriodClasses(ctx, { student, sessionId: session._id, termId: term._id });
+    enrolled = graduatedHere || fromClass || intoClass.includes(false) || periodClasses.includes(args.classId);
   }
   if (!enrolled) throw new ConvexError("Student is not enrolled in this class and session");
   return { auth, classDoc, student, session, term };
 }
-async function assertNarrative(
-  ctx: Context,
-  args: Selection,
-  options?: { allowIssuedHistory?: boolean; allowDepartureRead?: boolean }
-) {
+async function assertNarrative(ctx: Context, args: Selection, options?: StaffReportOptions) {
   const context = await assertStaff(ctx, args, options);
   if (!(await modeFor(ctx, args.classId, args.sessionId)))
     throw new ConvexError("This class uses graded reports for this session");
@@ -506,7 +508,7 @@ export const publish = mutation({
   args: { ...selection, reviewedKey: v.string() },
   returns: issuedValidator,
   handler: async (ctx, args) => {
-    const { auth } = await assertNarrative(ctx, args, { allowIssuedHistory: true });
+    const { auth } = await assertNarrative(ctx, args, { allowIssuedHistory: true, publishing: true });
     if (!auth.isSchoolAdmin) throw new ConvexError("Admin access required");
     const actor = await requireCapability(ctx, auth.schoolId, "academic.report_cards.publish_final");
     const result = await preview(ctx, args);
@@ -562,7 +564,7 @@ async function resolvePeriodClass(ctx: QueryCtx, args: {
   schoolId: Id<"schools">; studentId: Id<"students">; sessionId: Id<"academicSessions">;
   termId: Id<"academicTerms">; currentClassId: Id<"classes">; isActive: boolean;
   graduatingClassId?: Id<"classes">; graduatingSessionId?: Id<"academicSessions">;
-  transferredOut?: boolean;
+  student: Doc<"students">;
 }) {
   const { schoolId, studentId, sessionId, termId } = args;
   const narrativeIssue = await issuedFor(ctx, { studentId, sessionId, termId });
@@ -589,14 +591,16 @@ async function resolvePeriodClass(ctx: QueryCtx, args: {
     throw new ConvexError("Enrollment history requires review");
   if ([...arrivals, ...departures, ...graduations, ...selections].some(row => row.schoolId !== schoolId))
     throw new ConvexError("Invalid enrollment history");
+  const periodClasses = await studentPeriodClasses(ctx, { student: args.student, sessionId, termId });
   const candidates = new Set([
+    ...periodClasses,
     ...arrivals.map(row => row.toClassId), ...departures.map(row => row.fromClassId),
     ...graduations.map(row => row.classId), ...records.map(row => row.classId),
     ...selections.map(row => row.classId),
     ...(args.graduatingSessionId === sessionId && args.graduatingClassId ? [args.graduatingClassId] : []),
   ]);
   if (candidates.size > 1) throw new ConvexError("Enrollment history requires review");
-  const classId = [...candidates][0] ?? ((args.isActive || args.transferredOut) ? args.currentClassId : null);
+  const classId = [...candidates][0] ?? ((args.isActive && isCurrentEnrollment(args.student) && args.student.enrollmentRevision === undefined) || args.student.enrollmentStatus === "transferred_out" ? args.currentClassId : null);
   return { classId, narrativeIssue, gradedIssue };
 }
 
@@ -625,7 +629,7 @@ export const getStaffPeriodReportMode = query({
       schoolId: auth.schoolId, studentId: student._id, sessionId: session._id, termId: term._id,
       currentClassId: student.classId, isActive: session.isActive,
       graduatingClassId: student.graduatingClassId, graduatingSessionId: student.graduatingSessionId,
-      transferredOut: student.enrollmentStatus === "transferred_out",
+      student,
     });
     if (!classId) return null;
     const classDoc = await ctx.db.get(classId);
@@ -650,7 +654,7 @@ export async function resolveAuthorizedPortalReportSelection(ctx: QueryCtx, args
       schoolId, studentId: student._id, sessionId: session._id, termId: args.termId,
       currentClassId: student.classId, isActive: session.isActive,
       graduatingClassId: student.graduatingClassId, graduatingSessionId: student.graduatingSessionId,
-      transferredOut: student.enrollmentStatus === "transferred_out",
+      student,
     });
     if (!classId) throw new ConvexError("Student has no enrollment in this session");
     const classDoc = await ctx.db.get(classId);

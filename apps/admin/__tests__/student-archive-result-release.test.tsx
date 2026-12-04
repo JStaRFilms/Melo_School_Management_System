@@ -19,7 +19,7 @@ vi.mock("../app/academic/students/components/StudentFamilyPanel", () => ({ Stude
 
 const offer = { sessionId: "active-session", sessionName: "2026-2027", termId: "active-term", termName: "First term", classId: "stored-class", className: "JSS 1", reviewedKey: "review-1" };
 const context = { schoolId: "branch-school", schoolName: "Branch School", studentId: "student", studentName: "Ada Cole", admissionNumber: "ADM-1", classId: "stored-class", className: "JSS 1", canArchiveAndExclude: true, unavailableReason: null, offer };
-const profile = { _id: "student", userId: "user", email: "ada@example.test", name: "Ada Cole", displayName: "Ada Cole", firstName: "Ada", lastName: "Cole", middleName: null, admissionNumber: "ADM-1", classId: "stored-class", className: "JSS 1", activeSessionId: "active-session", houseName: null, gender: null, dateOfBirth: null, guardianName: null, guardianPhone: null, address: null, storedAddress: null, addressMode: null, addressSource: "none", emergencyContactMode: null, emergencyContact: { source: "legacy", name: null, phone: null }, photoUrl: null, photoFileName: null, photoContentType: null };
+const profile = { _id: "student", userId: "user", email: "ada@example.test", name: "Ada Cole", displayName: "Ada Cole", firstName: "Ada", lastName: "Cole", middleName: null, admissionNumber: "ADM-1", classId: "stored-class", className: "JSS 1", activeSessionId: "active-session", enrollmentStatus: "active", enrollmentRevision: 0, houseName: null, gender: null, dateOfBirth: null, guardianName: null, guardianPhone: null, address: null, storedAddress: null, addressMode: null, addressSource: "none", emergencyContactMode: null, emergencyContact: { source: "legacy", name: null, phone: null }, photoUrl: null, photoFileName: null, photoContentType: null };
 const otherProfile = { ...profile, _id: "another-student" };
 const classes = [{ _id: "stored-class", name: "JSS 1", level: "JSS1" }, { _id: "unsaved-class", name: "JSS 2", level: "JSS2" }];
 function deferred<T>() {
@@ -43,8 +43,9 @@ async function chooseCombined() {
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.schoolId = "branch-school";
-  mocks.read.mockImplementation((ref: unknown, args: unknown) => {
-    if (typeof ref !== "string" || !ref.endsWith(":getStudentProfile") || !args || typeof args !== "object" || !("studentId" in args)) return undefined;
+  mocks.read.mockImplementation((ref: FunctionReference<"query"> | string, args: unknown) => {
+    const name = typeof ref === "string" ? ref : getFunctionName(ref);
+    if (!name.endsWith(":getStudentProfile") || !args || typeof args !== "object" || !("studentId" in args)) return undefined;
     return args.studentId === "student" ? profile : otherProfile;
   });
   mocks.query.mockResolvedValue(context);
@@ -56,7 +57,8 @@ describe("student profile archive and result exclusion", () => {
   it("passes the selected school, defaults to archive only and does not wait for calendar loading", async () => {
     mocks.query.mockReturnValue(new Promise(() => {}));
     const { onArchived, onNotice } = mount(); open();
-    expect(mocks.read).toHaveBeenCalledWith(expect.stringContaining(":getStudentProfile"), { studentId: "student", schoolId: "branch-school" });
+    expect(getFunctionName(mocks.read.mock.calls[0][0])).toMatch(/:getStudentProfile$/);
+    expect(mocks.read.mock.calls[0][1]).toEqual({ studentId: "student", schoolId: "branch-school" });
     expect(getFunctionName(mocks.query.mock.calls[0][0])).toMatch(/:getStudentArchiveContext$/);
     expect(mocks.query.mock.calls[0][1]).toEqual({ studentId: "student", schoolId: "branch-school" });
     expect(screen.getByRole("radio", { name: "Archive only" })).toBeChecked();
