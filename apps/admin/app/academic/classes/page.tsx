@@ -181,6 +181,10 @@ export default function ClassesPage() {
   }, [currentClass]);
 
   useEffect(() => {
+    if (!selectedClassId) setIsEditorDirty(false);
+  }, [selectedClassId]);
+
+  useEffect(() => {
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
       if (!isEditorDirty) return;
       event.preventDefault();
@@ -191,7 +195,7 @@ export default function ClassesPage() {
   }, [isEditorDirty]);
 
   const guardUnsavedAction = (action: () => void) => {
-    if (isEditorDirty) {
+    if (selectedClassId && isEditorDirty) {
       setPendingNavigation(() => action);
       setShowUnsavedModal(true);
     } else {
@@ -423,7 +427,7 @@ export default function ClassesPage() {
              onArchive={() => handleArchivePrompt(activeClass._id)}
              onClose={() => guardUnsavedAction(() => setSelectedClassId(null))}
              onAssignTeacher={(subId, teachId) => handleAssignTeacher(activeClass._id, subId, teachId)}
-             onDirtyChange={setIsEditorDirty}
+             onDirtyChange={selectedClassId ? setIsEditorDirty : undefined}
              isSaving={isSaving}
              variant="sheet"
              sessionName={selectedSessionName}
@@ -436,7 +440,7 @@ export default function ClassesPage() {
         <aside className="w-full lg:w-[400px] xl:w-[420px] lg:h-full lg:overflow-hidden flex flex-col justify-between border-t lg:border-t-0 lg:border-l border-slate-200/60 bg-white/40 backdrop-blur-xl p-4 md:p-5 z-10 shrink-0 gap-2">
           <div id="class-builder-section" className="flex-1 min-h-0 flex flex-col">
             <div className="hidden lg:flex lg:flex-col h-full min-h-0">
-              {selectedClassId && currentClass ? (
+              {!isMobile && selectedClassId && currentClass ? (
                 <ClassEditForm
                   key={currentClass._id}
                   classDoc={currentClass}

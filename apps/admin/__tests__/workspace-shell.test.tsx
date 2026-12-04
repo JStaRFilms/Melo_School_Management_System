@@ -6,6 +6,7 @@ import type { WorkspaceAccessSummary } from "@school/shared/workspace-access";
 import { StaffWorkspace } from "../lib/StaffWorkspace";
 import { BranchSwitcher, type BranchSummary } from "../../../packages/shared/src/components/BranchSwitcher";
 import { WorkspaceNavbar } from "../../../packages/shared/src/components/WorkspaceNavbar";
+import { DepartureGuardProvider, useDepartureGuard, useDirtyForm } from "../../../packages/shared/src/drafts/DepartureGuard";
 
 const mocks = vi.hoisted(() => ({ query: vi.fn(), replace: vi.fn(), push: vi.fn(), signOut: vi.fn(), departure: vi.fn() }));
 let access: WorkspaceAccessSummary | undefined;
@@ -245,6 +246,76 @@ describe("branch and departure seams", () => {
     expect(beforeUnload).toHaveBeenCalledTimes(1);
     expect(popState).toHaveBeenCalledTimes(1);
   });
+  it.each([true, false])("closes mobile navigation on the current page (departure guard: %s)", (guarded) => {
+    const requestDeparture = vi.fn().mockResolvedValue(false);
+    const navigate = vi.fn();
+    render(
+      <WorkspaceNavbar
+        workspace="admin"
+        currentPath="/admin/dashboard"
+        requestDeparture={guarded ? requestDeparture : undefined}
+        onNavigate={navigate}
+        renderLink={({ href, children }) => <a key={href} href={href}>{children}</a>}
+      >
+        <p>Open form</p>
+      </WorkspaceNavbar>
+    );
+    const dashboardLinks = screen.getAllByRole("link", { name: "Dashboard" });
+
+    const toggle = screen.getByRole("button", { name: "Open navigation" });
+    fireEvent.click(toggle);
+    const mobileLink = screen.getAllByRole("link", { name: "Dashboard" })
+      .find((link) => !dashboardLinks.includes(link));
+    if (!mobileLink) throw new Error("Dashboard link was not rendered in the mobile drawer");
+    fireEvent.click(mobileLink);
+
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: "Close navigation" })).not.toBeInTheDocument();
+    expect(requestDeparture).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("closes mobile navigation on the current page even with a real dirty form in DepartureGuardProvider", () => {
+    const previousPath = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    window.history.replaceState(null, "", "/admin/dashboard");
+    const navigate = vi.fn();
+    function DirtyPage() {
+      useDirtyForm({ name: "Class record", isDirty: true, discard: vi.fn() });
+      return <p>Dirty form</p>;
+    }
+    function GuardedShell() {
+      const { requestDeparture } = useDepartureGuard();
+      return (
+        <WorkspaceNavbar
+          workspace="admin"
+          currentPath="/admin/dashboard"
+          requestDeparture={requestDeparture}
+          onNavigate={navigate}
+          renderLink={({ href, children }) => <a key={href} href={href}>{children}</a>}
+        >
+          <DirtyPage />
+        </WorkspaceNavbar>
+      );
+    }
+    try {
+      render(<DepartureGuardProvider><GuardedShell /></DepartureGuardProvider>);
+      const dashboardLinks = screen.getAllByRole("link", { name: "Dashboard" });
+      const toggle = screen.getByRole("button", { name: "Open navigation" });
+      fireEvent.click(toggle);
+      const mobileLink = screen.getAllByRole("link", { name: "Dashboard" })
+        .find((link) => !dashboardLinks.includes(link));
+      if (!mobileLink) throw new Error("Dashboard link was not rendered in the mobile drawer");
+      fireEvent.click(mobileLink);
+
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      expect(screen.queryByRole("button", { name: "Close navigation" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(navigate).not.toHaveBeenCalled();
+    } finally {
+      window.history.replaceState(null, "", previousPath || "/");
+    }
+  });
+
   it("awaits the guard for links, stays on rejection, and exposes failure without departing", async () => {
     const requestDeparture = vi.fn().mockResolvedValue(false);
     const navigate = vi.fn();
