@@ -6,13 +6,18 @@ import { useMutation, useQuery } from "convex/react";
 import {
   AlertTriangle,
   Archive,
+  CalendarClock,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   ExternalLink,
+  Mail,
   RefreshCw,
   RotateCcw,
   Search,
   Send,
+  ShieldAlert,
   ShieldCheck,
   UserMinus,
   X,
@@ -21,11 +26,19 @@ import { api } from "../../../../../../packages/convex/_generated/api";
 import type { Id } from "../../../../../../packages/convex/_generated/dataModel";
 import { AdminSurface } from "@/components/ui/AdminSurface";
 import { formatChangedArea } from "../components/certificationLabels";
+import {
+  formatDateTimeInTimezone,
+  parseWallClockInTimezone,
+  suggestNextReleaseInput,
+  utcDateString,
+} from "@/commsSchedule";
 
 const confirmation =
   "I reviewed this roster and understand that releasing it makes these reports visible to families.";
 const restoreConfirmation =
   "I reviewed this student and want to restore them to the class release roster.";
+const revokeConfirmation =
+  "I understand that revoking this release hides these reports from families and cancels unsent parent emails.";
 
 type Selection = { sessionId: string; termId: string; classId: string };
 type Context = {
@@ -34,8 +47,13 @@ type Context = {
   term: string;
   klass: string;
   canRelease: boolean;
+  canCancelScheduled?: boolean;
   canExclude: boolean;
   releasesPaused?: boolean;
+  schoolTimezone?: string;
+  defaultReleaseTime?: string;
+  canRevokeRelease?: boolean;
+  canSendParentEmails?: boolean;
 };
 type Release = {
   releasedAt: number;
@@ -174,15 +192,32 @@ export function ClassReleasePanel({
   };
   const readiness = useQuery(api.functions.academic.resultPublication.getClassReadiness, args);
   const release = useMutation(api.functions.academic.resultPublication.releaseClassResults);
+  const cancelScheduled = useMutation(
+    api.functions.academic.resultPublication.cancelScheduledClassRelease,
+  );
+  const revokeRelease = useMutation(
+    api.functions.academic.resultPublication.revokeClassRelease,
+  );
   const exclude = useMutation(api.functions.academic.resultPublication.excludeStudent);
   const restore = useMutation(api.functions.academic.resultPublication.restoreExcludedStudent);
 
-  const [dialog, setDialog] = useState<"release" | "exclude" | "restore" | null>(null);
+  const schoolTimezone = context.schoolTimezone || "Africa/Lagos";
+  const defaultReleaseTime = context.defaultReleaseTime || "08:00";
+  const canSendParentEmails = context.canSendParentEmails ?? true;
+  const canRevoke = Boolean(context.canRevokeRelease || readiness?.canRevokeRelease);
+
+  const [dialog, setDialog] = useState<"release" | "exclude" | "restore" | "revoke" | null>(null);
   const [studentId, setStudentId] = useState<string | null>(null);
   const [openedExclusionId, setOpenedExclusionId] =
     useState<Id<"classResultExclusions"> | null>(null);
   const [reason, setReason] = useState("");
   const [checked, setChecked] = useState(false);
+  const [releaseMode, setReleaseMode] = useState<"immediate" | "cooldown" | "scheduled">(
+    "immediate",
+  );
+  const [scheduledDateTime, setScheduledDateTime] = useState("");
+  const [notifyParents, setNotifyParents] = useState(canSendParentEmails);
+  const [showMissingParents, setShowMissingParents] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -193,6 +228,29 @@ export function ClassReleasePanel({
   const [filterTab, setFilterTab] = useState<FilterTab>("all");
   const releasedHeading = useRef<HTMLHeadingElement>(null);
 
+  const certifiedStudentIds = useMemo(
+    () =>
+      (readiness?.rows ?? [])
+        .filter((row) => row.status === "certified")
+        .map((row) => row.studentId as Id<"students">),
+    [readiness?.rows],
+  );
+  const previewUtcDate = useMemo(() => utcDateString(), []);
+  const rawEmailPreview = useQuery(
+    api.functions.academic.comms.previewParentEmailAudience,
+    dialog === "release" && notifyParents && canSendParentEmails && certifiedStudentIds.length > 0
+      ? {
+          schoolId,
+          scope: { kind: "students", studentIds: certifiedStudentIds },
+          utcDate: previewUtcDate,
+        }
+      : "skip",
+  );
+  const emailPreview =
+    rawEmailPreview && typeof rawEmailPreview.uniqueEmailCount === "number"
+      ? rawEmailPreview
+      : null;
+
   const close = () => {
     if (!pending) {
       setDialog(null);
@@ -200,6 +258,7 @@ export function ClassReleasePanel({
       setChecked(false);
       setError("");
       setReason("");
+      setShowMissingParents(false);
     }
   };
 
@@ -214,7 +273,34 @@ export function ClassReleasePanel({
     }
   }, [dialog, openedKey, readiness]);
 
-  const released = readiness?.released ?? savedRelease;
+  const hadLoadedRelease = useRef(false);
+  useEffect(() => {
+    if (readiness?.released) {
+      hadLoadedRelease.current = true;
+      setSavedRelease(null);
+    } else if (
+      readiness?.latestRevokedRelease ||
+      readiness?.activePublication?.status === "scheduled"
+    ) {
+      setSavedRelease(null);
+    }
+  }, [readiness?.released, readiness?.latestRevokedRelease, readiness?.activePublication?.status]);
+
+  const released =
+    readiness?.released ??
+    (!hadLoadedRelease.current &&
+    !readiness?.latestRevokedRelease &&
+    !readiness?.activePublication
+      ? savedRelease
+      : null);
+  const scheduledPublication =
+    !released && readiness?.activePublication?.status === "scheduled"
+      ? readiness.activePublication
+      : null;
+  const latestBlockedScheduled =
+    !released && !scheduledPublication ? readiness?.latestBlockedScheduledRelease ?? null : null;
+  const latestRevoked =
+    !released && !scheduledPublication ? readiness?.latestRevokedRelease ?? null : null;
   const rows = useMemo(() => readiness?.rows ?? [], [readiness?.rows]);
   const blocked = rows.filter((r) => r.status === "blocked").length;
   const preReleaseOutdatedCount = rows.filter(
@@ -330,13 +416,17 @@ export function ClassReleasePanel({
                   className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${
                     released
                       ? "bg-emerald-100 text-emerald-800"
-                      : readiness?.ready && current
-                        ? "bg-emerald-100 text-emerald-800"
-                        : "bg-amber-100 text-amber-900"
+                      : scheduledPublication
+                        ? "bg-indigo-100 text-indigo-900"
+                        : readiness?.ready && current
+                          ? "bg-emerald-100 text-emerald-800"
+                          : "bg-amber-100 text-amber-900"
                   }`}
                 >
                   {released ? (
                     <ShieldCheck className="h-3.5 w-3.5" />
+                  ) : scheduledPublication ? (
+                    <CalendarClock className="h-3.5 w-3.5" />
                   ) : readiness?.ready && current ? (
                     <CheckCircle2 className="h-3.5 w-3.5" />
                   ) : (
@@ -345,9 +435,13 @@ export function ClassReleasePanel({
                   <span>
                     {released
                       ? "Published"
-                      : readiness?.ready && current
-                        ? "Ready"
-                        : "In review"}
+                      : scheduledPublication
+                        ? scheduledPublication.cooldownEndsAt
+                          ? "Cooldown"
+                          : "Scheduled"
+                        : readiness?.ready && current
+                          ? "Ready"
+                          : "In review"}
                   </span>
                 </span>
                 <h2
@@ -357,19 +451,26 @@ export function ClassReleasePanel({
                 >
                   {released
                     ? "Released to families"
-                    : readiness?.ready && current
-                      ? "Ready to release"
-                      : "Not published"}
+                    : scheduledPublication
+                      ? "Scheduled for release"
+                      : readiness?.ready && current
+                        ? "Ready to release"
+                        : "Not published"}
                 </h2>
               </div>
 
               <p className="text-sm leading-relaxed text-slate-600">
                 {released
                   ? `Original release: ${new Date(released.releasedAt).toLocaleString()} by ${released.releasedByName || "Staff member"}. The released roster is frozen.`
-                  : "Families cannot see these results until this class is released."}
+                  : scheduledPublication
+                    ? `Scheduled to go live ${formatDateTimeInTimezone(
+                        scheduledPublication.scheduledFor ?? scheduledPublication.releasedAt,
+                        schoolTimezone,
+                      )}. Reports remain hidden from families until go-live, and live drift is re-checked automatically.`
+                    : "Families cannot see these results until this class is released."}
               </p>
 
-              {!released && readiness && eligibleCount > 0 && (
+              {!released && !scheduledPublication && readiness && eligibleCount > 0 && (
                 <div className="max-w-md pt-1 space-y-1.5">
                   <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
                     <span>Up-to-date certified reports</span>
@@ -392,7 +493,53 @@ export function ClassReleasePanel({
               )}
             </div>
 
-            {(context.canRelease || context.releasesPaused) && !released && (
+            {released && canRevoke && (
+              <div className="flex flex-col items-stretch gap-2 lg:items-end shrink-0">
+                <button
+                  type="button"
+                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-rose-300 bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-900 shadow-xs transition hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-900 disabled:cursor-not-allowed disabled:opacity-45"
+                  disabled={pending}
+                  onClick={() => {
+                    setReason("");
+                    setChecked(false);
+                    setError("");
+                    setDialog("revoke");
+                  }}
+                >
+                  <ShieldAlert className="h-4 w-4" />
+                  <span>Recall / revoke release</span>
+                </button>
+              </div>
+            )}
+
+            {scheduledPublication && (context.canCancelScheduled ?? context.canRelease) && (
+              <div className="flex flex-col items-stretch gap-2 lg:items-end shrink-0">
+                <button
+                  type="button"
+                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-rose-300 bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-900 shadow-xs transition hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-900 disabled:cursor-not-allowed disabled:opacity-45"
+                  disabled={pending}
+                  onClick={async () => {
+                    setPending(true);
+                    setError("");
+                    try {
+                      await cancelScheduled(args);
+                      setNotice("Scheduled release cancelled. Families were not notified.");
+                    } catch (e) {
+                      setError(
+                        e instanceof Error ? e.message : "Could not cancel scheduled release.",
+                      );
+                    } finally {
+                      setPending(false);
+                    }
+                  }}
+                >
+                  <X className="h-4 w-4" />
+                  <span>{pending ? "Cancelling..." : "Cancel scheduled release"}</span>
+                </button>
+              </div>
+            )}
+
+            {(context.canRelease || context.releasesPaused) && !released && !scheduledPublication && (
               <div className="flex flex-col items-stretch gap-2 lg:items-end shrink-0">
                 <button
                   type="button"
@@ -407,6 +554,12 @@ export function ClassReleasePanel({
                   }
                   onClick={() => {
                     setOpenedKey(readiness?.reviewKey ?? null);
+                    setReleaseMode("immediate");
+                    setScheduledDateTime(
+                      suggestNextReleaseInput(schoolTimezone, defaultReleaseTime),
+                    );
+                    setNotifyParents(canSendParentEmails);
+                    setShowMissingParents(false);
                     setChecked(false);
                     setError("");
                     setDialog("release");
@@ -482,6 +635,80 @@ export function ClassReleasePanel({
             </p>
           )}
 
+          {/* Scheduled release details banner */}
+          {scheduledPublication && (
+            <div
+              role="status"
+              className="flex flex-col gap-3 rounded-xl border border-indigo-200 bg-indigo-50/70 p-4 text-sm text-indigo-950 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div className="flex items-start gap-3">
+                <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-indigo-700" />
+                <div className="space-y-1">
+                  <p className="font-bold">
+                    {scheduledPublication.cooldownEndsAt
+                      ? "10-minute cancelable cooldown active"
+                      : "Scheduled release pending go-live"}
+                  </p>
+                  <p className="text-xs leading-relaxed text-indigo-900/90">
+                    Scheduled for{" "}
+                    <span className="font-semibold">
+                      {formatDateTimeInTimezone(
+                        scheduledPublication.scheduledFor ?? scheduledPublication.releasedAt,
+                        schoolTimezone,
+                      )}
+                    </span>{" "}
+                    ({schoolTimezone}).{" "}
+                    {scheduledPublication.notifyParentsOnRelease
+                      ? "Parent email notifications will queue automatically at go-live."
+                      : "Parent email notifications are turned off for this release."}
+                  </p>
+                </div>
+              </div>
+              <Link
+                href="/admin/settings#communications"
+                className="shrink-0 text-xs font-bold text-indigo-900 underline underline-offset-2 hover:text-indigo-700"
+              >
+                Configure email &amp; timezone settings
+              </Link>
+            </div>
+          )}
+
+          {/* Auto-release blocked alert */}
+          {latestBlockedScheduled?.autoReleaseBlockedReason && (
+            <div
+              role="alert"
+              className="flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50/90 p-3.5 text-sm text-rose-950"
+            >
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+              <div className="space-y-0.5">
+                <p className="font-bold">Scheduled release was halted before go-live</p>
+                <p className="text-xs leading-relaxed text-rose-900">
+                  {latestBlockedScheduled.autoReleaseBlockedReason} No parent emails were sent and
+                  results remain hidden from families.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Previous revocation alert */}
+          {latestRevoked && (
+            <div
+              role="status"
+              className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/90 p-3.5 text-sm text-amber-950"
+            >
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+              <div className="space-y-0.5">
+                <p className="font-bold">Previous release was recalled</p>
+                <p className="text-xs leading-relaxed text-amber-900">
+                  {latestRevoked.revocationReason
+                    ? `Reason: ${latestRevoked.revocationReason}. `
+                    : ""}
+                  Reports are hidden from families while you make corrections and re-release.
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* Outdated certifications callout */}
           {readiness && outdatedCount > 0 && (
             <div
@@ -517,7 +744,7 @@ export function ClassReleasePanel({
       </AdminSurface>
 
       {/* Roster Section */}
-      {readiness && (
+      {readiness && !scheduledPublication && (
         <AdminSurface
           intensity="medium"
           rounded="2xl"
@@ -1102,6 +1329,204 @@ export function ClassReleasePanel({
             Excluded students will not receive this release. The released roster is frozen. Later
             report corrections require a reviewed re-certification.
           </p>
+
+          {/* Timing selector */}
+          <fieldset className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/50 p-3.5">
+            <legend className="px-1 text-xs font-bold uppercase tracking-wider text-slate-600">
+              Release timing ({schoolTimezone})
+            </legend>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {(
+                [
+                  { id: "immediate", label: "Release now", hint: "Live immediately" },
+                  { id: "cooldown", label: "In 10 minutes", hint: "Cancelable grace window" },
+                  { id: "scheduled", label: "Schedule", hint: `Default ${defaultReleaseTime}` },
+                ] as const
+              ).map((option) => {
+                const active = releaseMode === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      setReleaseMode(option.id);
+                      setError("");
+                      if (option.id === "scheduled" && !scheduledDateTime) {
+                        setScheduledDateTime(
+                          suggestNextReleaseInput(schoolTimezone, defaultReleaseTime),
+                        );
+                      }
+                    }}
+                    className={`rounded-xl border px-3 py-2 text-left transition ${
+                      active
+                        ? "border-slate-900 bg-slate-900 text-white shadow-xs"
+                        : "border-slate-200 bg-white text-slate-800 hover:border-slate-300"
+                    }`}
+                  >
+                    <p className="text-xs font-bold">{option.label}</p>
+                    <p
+                      className={`mt-0.5 text-[11px] ${
+                        active ? "text-slate-200" : "text-slate-500"
+                      }`}
+                    >
+                      {option.hint}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+
+            {releaseMode === "scheduled" && (
+              <div className="pt-2 space-y-1">
+                <label
+                  htmlFor="release-scheduled-datetime"
+                  className="block text-xs font-semibold text-slate-700"
+                >
+                  Go-live date &amp; time ({schoolTimezone})
+                </label>
+                <input
+                  id="release-scheduled-datetime"
+                  type="datetime-local"
+                  value={scheduledDateTime}
+                  onChange={(e) => {
+                    setScheduledDateTime(e.target.value);
+                    setError("");
+                  }}
+                  className="block min-h-10 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-slate-400"
+                />
+                <p className="text-[11px] text-slate-500">
+                  Reports stay hidden until this time. If any marks change before go-live, auto-release
+                  halts safely without emailing parents.
+                </p>
+              </div>
+            )}
+          </fieldset>
+
+          {/* Parent notification toggle & pre-send audience preview */}
+          {canSendParentEmails && (
+            <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-0.5">
+                  <p className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
+                    <Mail className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+                    <span>Notify parents by email</span>
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    Sends a Family Portal link to active linked guardians (never includes scores or
+                    grades).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={notifyParents}
+                  aria-label="Notify parents by email"
+                  onClick={() => setNotifyParents((prev) => !prev)}
+                  className={`relative mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-full transition ${
+                    notifyParents ? "bg-slate-900" : "bg-slate-200"
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-xs transition ${
+                      notifyParents ? "translate-x-4" : "translate-x-0.5"
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {notifyParents && emailPreview && (
+                <div className="rounded-lg border border-slate-200/80 bg-slate-50/80 p-3 text-xs space-y-2">
+                  <p className="font-semibold text-slate-800">
+                    {emailPreview.uniqueEmailCount}{" "}
+                    {emailPreview.uniqueEmailCount === 1 ? "parent email" : "parent emails"} across{" "}
+                    {emailPreview.deliverableGuardianCount}{" "}
+                    {emailPreview.deliverableGuardianCount === 1 ? "guardian" : "guardians"}
+                    {emailPreview.studentsWithoutEmail.length > 0 && (
+                      <>
+                        {" · "}
+                        <span className="text-amber-800">
+                          {emailPreview.studentsWithoutEmail.length}{" "}
+                          {emailPreview.studentsWithoutEmail.length === 1
+                            ? "student has"
+                            : "students have"}{" "}
+                          no linked parent email
+                        </span>
+                      </>
+                    )}
+                  </p>
+
+                  {emailPreview.studentsWithoutEmail.length > 0 && (
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => setShowMissingParents((prev) => !prev)}
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-700 underline underline-offset-2 hover:text-slate-950"
+                      >
+                        <span>
+                          {showMissingParents ? "Hide" : "Show"} students without linked parent email
+                        </span>
+                        {showMissingParents ? (
+                          <ChevronUp className="h-3 w-3" />
+                        ) : (
+                          <ChevronDown className="h-3 w-3" />
+                        )}
+                      </button>
+                      {showMissingParents && (
+                        <ul className="mt-1.5 max-h-28 overflow-y-auto space-y-1 rounded-lg border border-slate-200 bg-white p-2 text-[11px] text-slate-700">
+                          {emailPreview.studentsWithoutEmail.map((student) => (
+                            <li key={student.studentId}>
+                              {student.name} ({student.admissionNumber})
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+
+                  {emailPreview.willExceedDailyQuota && (
+                    <p className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-950">
+                      Daily email quota warning: {emailPreview.remainingDailyQuota} of{" "}
+                      {emailPreview.dailyQuotaLimit} sends remaining today (UTC). Overflow emails
+                      will pause automatically and resume after 00:05 UTC.
+                    </p>
+                  )}
+
+                  {!emailPreview.emailConfigured && (
+                    <p className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-950">
+                      Platform email sender is not configured yet. Emails will queue as failed until
+                      configured.
+                    </p>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px] text-slate-500">
+                    <span>
+                      Reply-To: {emailPreview.replyToEmail ?? "Not configured"}
+                    </span>
+                    <Link
+                      href="/admin/settings#communications"
+                      className="font-semibold text-slate-700 underline underline-offset-2 hover:text-slate-950"
+                    >
+                      Configure email &amp; timezone settings
+                    </Link>
+                  </div>
+                </div>
+              )}
+
+              {notifyParents && !emailPreview && (
+                <div className="flex items-center justify-between text-[11px] text-slate-500">
+                  <span>Checking parent email recipients...</span>
+                  <Link
+                    href="/admin/settings#communications"
+                    className="font-semibold text-slate-700 underline underline-offset-2 hover:text-slate-950"
+                  >
+                    Configure email &amp; timezone settings
+                  </Link>
+                </div>
+              )}
+            </div>
+          )}
+
           <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-sm text-slate-800">
             <input
               type="checkbox"
@@ -1146,10 +1571,20 @@ export function ClassReleasePanel({
                 !current ||
                 !readiness.ready ||
                 !readiness.reviewKey ||
+                (releaseMode === "scheduled" && !scheduledDateTime) ||
                 pending
               }
               onClick={async () => {
                 if (!readiness.reviewKey) return;
+                let scheduledFor: number | undefined;
+                if (releaseMode === "scheduled") {
+                  const parsed = parseWallClockInTimezone(scheduledDateTime, schoolTimezone);
+                  if (!parsed || parsed <= Date.now()) {
+                    setError("Choose a future release date and time.");
+                    return;
+                  }
+                  scheduledFor = parsed;
+                }
                 setPending(true);
                 setError("");
                 try {
@@ -1157,11 +1592,27 @@ export function ClassReleasePanel({
                     ...args,
                     reviewedKey: readiness.reviewKey,
                     confirmation,
+                    mode: releaseMode,
+                    ...(scheduledFor !== undefined ? { scheduledFor } : {}),
+                    notifyParents: canSendParentEmails && notifyParents,
                   });
-                  setSavedRelease(result);
+                  if (releaseMode === "immediate") {
+                    setSavedRelease(result);
+                    setNotice(
+                      "Released to families. The original release details are shown above.",
+                    );
+                    window.setTimeout(() => releasedHeading.current?.focus(), 0);
+                  } else {
+                    setNotice(
+                      releaseMode === "cooldown"
+                        ? "Release scheduled with a 10-minute cancelable cooldown."
+                        : `Release scheduled for ${formatDateTimeInTimezone(
+                            scheduledFor ?? Date.now(),
+                            schoolTimezone,
+                          )}.`,
+                    );
+                  }
                   setDialog(null);
-                  setNotice("Released to families. The original release details are shown above.");
-                  window.setTimeout(() => releasedHeading.current?.focus(), 0);
                 } catch (e) {
                   const message = e instanceof Error ? e.message : "Release failed.";
                   if (/roster changed|not ready|different review/i.test(message)) {
@@ -1176,7 +1627,114 @@ export function ClassReleasePanel({
                 }
               }}
             >
-              {pending ? "Releasing results..." : "Release class results"}
+              {pending
+                ? releaseMode === "immediate"
+                  ? "Releasing results..."
+                  : "Scheduling release..."
+                : releaseMode === "immediate"
+                  ? "Release class results"
+                  : releaseMode === "cooldown"
+                    ? "Schedule 10-min release"
+                    : "Schedule class release"}
+            </button>
+          </div>
+        </ReviewDialog>
+      )}
+
+      {/* Revoke / recall release dialog */}
+      {dialog === "revoke" && released && (
+        <ReviewDialog title="Recall / revoke class release?" onClose={close}>
+          <div className="rounded-xl border border-rose-200 bg-rose-50/80 p-3.5 space-y-1 text-sm text-rose-950">
+            <p className="font-bold">{contextLabel}</p>
+            <p className="text-xs leading-relaxed text-rose-900">
+              Revoking immediately hides these reports from the Family Portal and cancels any unsent
+              or paused parent emails. The release and revocation remain preserved in audit history,
+              and you can re-release after making corrections.
+            </p>
+          </div>
+
+          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-sm text-slate-800">
+            <input
+              type="checkbox"
+              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900"
+              checked={checked}
+              onChange={(e) => setChecked(e.target.checked)}
+            />
+            <span>{revokeConfirmation}</span>
+          </label>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label
+                htmlFor="revoke-reason-input"
+                className="text-sm font-semibold text-slate-800"
+              >
+                Reason for recalling this release
+              </label>
+              <span id="revoke-reason-count" className="text-xs text-slate-500">
+                {reasonLength}/500 (min 10)
+              </span>
+            </div>
+            <textarea
+              id="revoke-reason-input"
+              className="block w-full rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-sm font-normal text-slate-900 outline-none transition focus:border-slate-400 focus:bg-white focus:ring-2 focus:ring-slate-900/10"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              aria-invalid={!!error}
+              aria-describedby={error ? "revoke-error" : "revoke-reason-count"}
+              rows={4}
+              maxLength={500}
+              placeholder="Explain why this published class release must be recalled..."
+            />
+          </div>
+
+          {error && (
+            <p
+              id="revoke-error"
+              role="alert"
+              className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-medium text-rose-800"
+            >
+              {error}
+            </p>
+          )}
+
+          <div className="flex flex-col-reverse gap-2.5 pt-2 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              className={secondaryButton}
+              disabled={pending}
+              onClick={close}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-rose-700 px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-rose-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-900 disabled:cursor-not-allowed disabled:opacity-45"
+              disabled={pending || !checked || reasonLength < 10 || reasonLength > 500}
+              onClick={async () => {
+                setPending(true);
+                setError("");
+                try {
+                  await revokeRelease({
+                    ...args,
+                    reason: reason.trim(),
+                    confirmation: revokeConfirmation,
+                  });
+                  setSavedRelease(null);
+                  setDialog(null);
+                  setReason("");
+                  setChecked(false);
+                  setNotice(
+                    "Class release recalled. Reports are now hidden from families and unsent emails were cancelled.",
+                  );
+                } catch (e) {
+                  setError(e instanceof Error ? e.message : "Could not revoke release.");
+                } finally {
+                  setPending(false);
+                }
+              }}
+            >
+              {pending ? "Recalling release..." : "Confirm recall"}
             </button>
           </div>
         </ReviewDialog>

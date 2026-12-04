@@ -11,6 +11,7 @@ import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { BranchBrandingEditor } from "../group/GroupBranding";
 import { SettingsNavigationTabs } from "./components/SettingsNavigationTabs";
+import { CommunicationsSettingsCard } from "./components/CommunicationsSettingsCard";
 import { MAX_SCHOOL_IMAGE_BYTES, SCHOOL_IMAGE_TYPES, SchoolReportAssets } from "./components/SchoolReportAssets";
 import { SchoolReportTemplatePicker } from "./components/SchoolReportTemplatePicker";
 import { useAuth } from "@/AuthProvider";
@@ -50,15 +51,23 @@ export default function SchoolSettingsPage() {
   const { workspaceAccess } = useAuth();
   const schoolId = workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId as Id<"schools"> : null;
   if (!schoolId) return <p role="status" className="p-6 text-sm text-slate-600">Loading school settings...</p>;
+  const canViewCommsSettings =
+    hasEffectiveCapability(workspaceAccess, "settings.general.view") ||
+    hasEffectiveCapability(workspaceAccess, "settings.general.edit") ||
+    hasEffectiveCapability(workspaceAccess, "comms.parents.send") ||
+    hasEffectiveCapability(workspaceAccess, "comms.outbox.view") ||
+    hasEffectiveCapability(workspaceAccess, "academic.report_cards.publish_final");
   return <SchoolSettings key={schoolId} schoolId={schoolId}
     canEditProfile={hasEffectiveCapability(workspaceAccess, "settings.general.edit")}
-    canManageBranding={hasEffectiveCapability(workspaceAccess, "settings.branding.manage")} />;
+    canManageBranding={hasEffectiveCapability(workspaceAccess, "settings.branding.manage")}
+    canViewCommsSettings={canViewCommsSettings} />;
 }
 
-function SchoolSettings({ schoolId, canEditProfile, canManageBranding }: {
+function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCommsSettings }: {
   schoolId: Id<"schools">;
   canEditProfile: boolean;
   canManageBranding: boolean;
+  canViewCommsSettings: boolean;
 }) {
   const branding = useQuery(schoolBranding.getCurrentSchoolBranding, isConvexConfigured() ? { schoolId } : "skip");
   const updateProfile = useMutation(schoolBranding.updateSchoolProfile);
@@ -74,6 +83,7 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding }: {
   const [primaryColor, setPrimaryColor] = useState("#0f172a");
   const [accentColor, setAccentColor] = useState("#d97706");
   const [contactEmail, setContactEmail] = useState("");
+  const [contactEmailDirty, setContactEmailDirty] = useState(false);
   const [contactPhone, setContactPhone] = useState("");
   const [address, setAddress] = useState("");
 
@@ -123,6 +133,11 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding }: {
       brandingInitialized.current = true;
     }
   }, [branding]);
+
+  useEffect(() => {
+    if (!branding || contactEmailDirty) return;
+    setContactEmail(branding.contactEmail || "");
+  }, [branding, contactEmailDirty]);
 
   const normalizedPrimary = normalizeThemeColor(primaryColor);
   const normalizedAccent = normalizeThemeColor(accentColor);
@@ -204,12 +219,15 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding }: {
               accentColor: normalizedAccent,
             }
           : undefined,
-        contactEmail: canEditProfile ? contactEmail.trim() || undefined : branding.contactEmail,
+        ...(canEditProfile && contactEmailDirty
+          ? { contactEmail: contactEmail.trim() }
+          : {}),
         contactPhone: canEditProfile ? contactPhone.trim() || undefined : branding.contactPhone,
         address: canEditProfile ? address.trim() || undefined : branding.address,
       });
       setHeadTeacherName(undefined);
       setReportCardTemplateId(undefined);
+      setContactEmailDirty(false);
 
       appToast.success("Settings saved", {
         description: "School profile, branding, and contact info updated.",
@@ -693,7 +711,10 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding }: {
               <input
                 type="email"
                 value={contactEmail}
-                onChange={(e) => setContactEmail(e.target.value)}
+                onChange={(e) => {
+                  setContactEmail(e.target.value);
+                  setContactEmailDirty(true);
+                }}
                 disabled={!canEditProfile}
                 placeholder="e.g. info@meridiancrest.org"
                 className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
@@ -835,6 +856,10 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding }: {
           </div>
         </div>
       </form>
+
+      {canViewCommsSettings && (
+        <CommunicationsSettingsCard schoolId={schoolId} canEdit={canEditProfile} />
+      )}
 
       {branding.groupId && canManageBranding && (
         <BranchBrandingEditor

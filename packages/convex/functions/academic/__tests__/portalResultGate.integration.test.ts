@@ -1,8 +1,8 @@
 declare global { interface ImportMeta { glob(pattern: string): Record<string, () => Promise<unknown>> } }
 import { convexTest } from "convex-test";
 import type { FunctionReturnType } from "convex/server";
-import { describe, expect, it } from "vitest";
-import { api } from "../../../_generated/api";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api, internal } from "../../../_generated/api";
 import { reportCardReviewKey } from "@school/shared/exam-recording";
 import schema from "../../../schema";
 
@@ -39,16 +39,16 @@ async function fixture() {
     const strangerId = await ctx.db.insert("users", { schoolId, authId: "stranger", authTokenIdentifier: "https://school.test|stranger", name: "Stranger", email: "stranger@gate.test", role: "parent", createdAt: now, updatedAt: now });
     const otherFamilyId = await ctx.db.insert("families", { schoolId, name: "Unrelated", createdAt: now, updatedAt: now, createdBy: adminId, updatedBy: adminId });
     await ctx.db.insert("familyMembers", { schoolId, familyId: otherFamilyId, parentUserId: strangerId, isPrimaryContact: true, createdAt: now, updatedAt: now, createdBy: adminId, updatedBy: adminId });
-    return { schoolId, otherSchoolId, adminId, studentId, classId, nextClassId, sessionId, oldTermId, recentTermId, recordId };
+    return { schoolId, otherSchoolId, adminId, studentId, classId, nextClassId, sessionId, oldTermId, recentTermId, recordId, otherFamilyId };
   });
   const parent = t.withIdentity(parentIdentity);
   const student = t.withIdentity(studentIdentity);
   const admin = t.withIdentity(adminIdentity);
   const workspace = (termId = ids.oldTermId, historyLimit = 4) => parent.query(api.functions.portal.getWorkspaceData, { now: Date.now(), studentId: ids.studentId, sessionId: ids.sessionId, termId, historyLimit });
-  const certify = async () => {
-    const tuple = { studentId: ids.studentId, classId: ids.classId, sessionId: ids.sessionId, termId: ids.oldTermId };
+  const certify = async (studentId = ids.studentId, confirmation = "STU-1") => {
+    const tuple = { studentId, classId: ids.classId, sessionId: ids.sessionId, termId: ids.oldTermId };
     const report = await admin.query(api.functions.academic.reportCards.getStudentReportCard, tuple);
-    await admin.mutation(api.functions.academic.reportCards.certifyStudentReportCard, { ...tuple, reviewedKey: reportCardReviewKey(report), confirmation: "STU-1" });
+    await admin.mutation(api.functions.academic.reportCards.certifyStudentReportCard, { ...tuple, reviewedKey: reportCardReviewKey(report), confirmation });
   };
   const release = async () => {
     await t.run(async ctx => {
@@ -60,6 +60,139 @@ async function fixture() {
   };
   return { t, ids, parent, student, admin, workspace, certify, release };
 }
+
+describe("family scheduled and revoked release gate", () => {
+  const releases = api.functions.academic.resultPublication;
+  const reportCards = api.functions.academic.reportCards;
+  const confirmation = "I reviewed this roster and understand that releasing it makes these reports visible to families.";
+  const revokeConfirmation = "I understand that revoking this release hides these reports from families and cancels unsent parent emails.";
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubEnv("RESEND_API_KEY", "fake-token");
+    vi.stubEnv("MELO_EMAIL_FROM", "Melo <notices@school.test>");
+    vi.stubEnv("PORTAL_BASE_URL", "https://family.school.test");
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ data: [{ id: "mock-accepted" }] })));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  function select(f: Awaited<ReturnType<typeof fixture>>) {
+    const { schoolId, classId, sessionId, oldTermId: termId, studentId } = f.ids;
+    const tuple = { schoolId, classId, sessionId, termId };
+    const release = async (options: { mode?: "immediate" | "scheduled" | "cooldown"; scheduledFor?: number; notifyParents?: boolean } = {}) => {
+      const { reviewKey } = await f.admin.query(releases.getClassReadiness, tuple);
+      if (!reviewKey) throw new Error("Missing review key");
+      return f.admin.mutation(releases.releaseClassResults, { ...tuple, confirmation, reviewedKey: reviewKey, ...options });
+    };
+    const list = () => f.parent.query(api.functions.portal.listSessionResults, {
+      studentId, sessionId, resultKind: "end_of_term", paginationOpts: { cursor: null, numItems: 6 },
+    });
+    return { tuple, release, list };
+  }
+
+  it("keeps a scheduled release private and publishes its exact roster and notification when the job runs", async () => {
+    const f = await fixture();
+    const { tuple, release, list } = select(f);
+    await f.certify();
+    const scheduledFor = Date.now() + 30_000;
+    const scheduled = await release({ mode: "scheduled", scheduledFor, notifyParents: true });
+    expect(scheduled).toMatchObject({ status: "scheduled", scheduledFor, notifyParentsOnRelease: true,
+      scheduledBy: f.ids.adminId, scheduledJobId: expect.any(String) });
+    expect(await f.admin.query(releases.getClassReadiness, tuple)).toMatchObject({
+      activePublication: { _id: scheduled._id, status: "scheduled", scheduledFor }, released: null, canRevokeRelease: true,
+    });
+    expect((await f.admin.query(releases.listReleasedClasses, { paginationOpts: { cursor: null, numItems: 8 } })).page)
+      .toMatchObject([{ id: scheduled._id, status: "scheduled", scheduledFor }]);
+    expect(await f.workspace()).toMatchObject({ selectedResultState: "withheld", selectedReportCard: null, history: [] });
+    expect((await list()).page).toEqual([]);
+    expect(await f.t.run(ctx => ctx.db.query("classResultPublicationStudents").collect())).toEqual([]);
+    expect(await f.t.run(ctx => ctx.db.query("commsCampaigns").collect())).toEqual([]);
+    await f.t.mutation(internal.functions.academic.resultPublication.executeScheduledClassRelease, { publicationId: scheduled._id });
+    expect((await f.t.run(ctx => ctx.db.get(scheduled._id)))?.status).toBe("scheduled");
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    await f.t.finishInProgressScheduledFunctions();
+    const released = await f.t.run(ctx => ctx.db.get(scheduled._id));
+    expect(released).toMatchObject({ status: "released", releasedAt: scheduledFor, emailCampaignId: expect.any(String) });
+    expect(released?.scheduledJobId).toBeUndefined();
+    const { deliveries, audits } = await f.t.run(async ctx => ({
+      deliveries: await ctx.db.query("commsDeliveries").collect(),
+      audits: (await ctx.db.query("auditEvents").collect()).filter(row => row.targetId === scheduled._id),
+    }));
+    expect(deliveries).toMatchObject([{ campaignId: released?.emailCampaignId, recipientEmail: "parent@gate.test" }]);
+    expect(audits).toMatchObject([
+      { action: "result_release.schedule", alertTier: "tier1_critical" },
+      { action: "result_release.publish", alertTier: "tier1_critical", actorKind: "system" },
+    ]);
+    expect(await f.workspace()).toMatchObject({ selectedResultState: "released", selectedReportCard: { revision: 1 }, history: [{ termId: tuple.termId }] });
+    expect((await list()).page).toMatchObject([{ termId: tuple.termId }]);
+  }, 15_000);
+
+  it("hides a revoked legacy release from every family history path and permits a clean re-release", async () => {
+    const f = await fixture();
+    const { tuple, release, list } = select(f);
+    await f.certify();
+    await f.release();
+    const original = await f.t.run(ctx => ctx.db.query("classResultPublications").unique());
+    expect(original?.status).toBeUndefined();
+    await f.admin.mutation(releases.revokeClassRelease, { ...tuple, reason: "Private recall reason", confirmation: revokeConfirmation });
+    for (const viewer of [f.parent, f.student]) {
+      const workspace = await viewer.query(api.functions.portal.getWorkspaceData, { sessionId: tuple.sessionId, termId: tuple.termId, studentId: f.ids.studentId });
+      expect(workspace).toMatchObject({ selectedResultState: "revoked", selectedReportCard: null, history: [] });
+      expect(JSON.stringify(workspace)).not.toContain("Private recall reason");
+    }
+    expect((await list()).page).toEqual([]);
+    await release({ mode: "cooldown" });
+    expect(await f.workspace()).toMatchObject({ selectedResultState: "revoked", selectedReportCard: null, history: [] });
+    await f.admin.mutation(releases.cancelScheduledClassRelease, tuple);
+    const current = await release();
+    expect(current).toMatchObject({ status: "released", notifyParentsOnRelease: false });
+    expect(current._id).not.toBe(original?._id);
+    expect(await f.workspace()).toMatchObject({ selectedResultState: "released", selectedReportCard: { revision: 1 }, history: [{ termId: tuple.termId }] });
+    expect((await list()).page).toMatchObject([{ termId: tuple.termId }]);
+  }, 15_000);
+
+  it("queues a post-release amendment only for that student's guardians", async () => {
+    const f = await fixture();
+    const { tuple, release } = select(f);
+    const second = await f.t.run(async ctx => {
+      const userId = await ctx.db.insert("users", { schoolId: tuple.schoolId, authId: "another-pupil", role: "student",
+        name: "Another pupil", email: "child@gate.test", createdAt: 1, updatedAt: 1 });
+      const studentId = await ctx.db.insert("students", { schoolId: tuple.schoolId, classId: tuple.classId, userId,
+        familyId: f.ids.otherFamilyId, admissionNumber: "STU-2", createdAt: 1, updatedAt: 1 });
+      const record = await ctx.db.get(f.ids.recordId);
+      if (!record) throw new Error("Missing assessment fixture");
+      const { _id, _creationTime, ...marks } = record;
+      await ctx.db.insert("assessmentRecords", { ...marks, studentId });
+      await ctx.db.insert("studentSubjectSelections", { schoolId: tuple.schoolId, classId: tuple.classId, sessionId: tuple.sessionId, studentId,
+        subjectId: marks.subjectId, createdAt: 1, updatedAt: 1 });
+      return studentId;
+    });
+    await f.certify();
+    await f.certify(second, "STU-2");
+    const published = await release();
+    await f.t.run(ctx => ctx.db.patch(f.ids.recordId, { ca1: 11, total: 71 }));
+    const student = { ...tuple, studentId: f.ids.studentId };
+    const state = await f.admin.query(reportCards.getStudentReportCardCertificationState, student);
+    const amendment = await f.admin.mutation(reportCards.recertifyStudentReportCard, {
+      ...student, expectedPublicationId: published._id, expectedIssuedReportCardId: state.issued!.id,
+      liveReviewedKey: state.liveReviewedKey!, acknowledgeFamilyVisibility: true, notifyParents: true,
+      confirmation: "STU-1", reason: "Corrected this student's assessment score",
+    });
+    expect(amendment).toMatchObject({ revision: 2, updatedPublishedRelease: true, emailCampaignId: expect.any(String) });
+    const data = await f.t.run(async ctx => ({
+      campaign: await ctx.db.query("commsCampaigns").unique(), deliveries: await ctx.db.query("commsDeliveries").collect(),
+    }));
+    expect(data.campaign).toMatchObject({ _id: amendment.emailCampaignId, triggerKind: "result_amendment",
+      sourceType: "classResultPublications", sourceId: String(published._id) });
+    expect(data.deliveries).toMatchObject([{ recipientEmail: "parent@gate.test" }]);
+    expect((await f.workspace()).selectedReportCard?.revision).toBe(2);
+  });
+});
 
 describe("family graded release gate", () => {
   it("only exposes the active revision when the frozen inclusion points to it", async () => {

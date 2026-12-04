@@ -4224,7 +4224,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "1051:f237ed45:5a76a85"
+    "shape": "1122:eec5ec86:2f9b9082"
   },
   "schoolGroupBranches": {
     "ownership": "direct-indexed",
@@ -4353,7 +4353,7 @@
       "logoStorageId": "school-root",
       "schoolStampStorageId": "school-root"
     },
-    "shape": "2422:b43cc6f8:60f06f70"
+    "shape": "2776:8a0eeb7c:bbed6a28"
   },
   "schoolSiteAssets": {
     "ownership": "direct-indexed",
@@ -5641,6 +5641,11 @@
         "optional": false
       },
       {
+        "path": "emailCampaignId",
+        "target": "commsCampaigns",
+        "optional": true
+      },
+      {
         "path": "releasedBy",
         "target": "users",
         "optional": false
@@ -5653,6 +5658,21 @@
       {
         "path": "releasedByPersonId",
         "target": "persons",
+        "optional": true
+      },
+      {
+        "path": "revokedBy",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "scheduledBy",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "scheduledJobId",
+        "target": "_scheduled_functions",
         "optional": true
       },
       {
@@ -5673,7 +5693,40 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "937:4b9a214b:6df019e7"
+    "shape": "1901:6747d68d:8028c9ff"
+  },
+  "commsCampaigns": {
+    "ownership": "direct-indexed",
+    "reason": "School communications outbox; tenant purge and demo reset remove campaigns after deliveries",
+    "references": [
+      { "path": "cancelledBy", "target": "users", "optional": true },
+      { "path": "createdBy", "target": "users", "optional": false },
+      { "path": "scheduledJobId", "target": "_scheduled_functions", "optional": true },
+      { "path": "schoolId", "target": "schools", "optional": false }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "2465:4d8e2be7:70a17931"
+  },
+  "commsDeliveries": {
+    "ownership": "direct-indexed",
+    "reason": "School-scoped delivery history contains recipient contacts and is removed with the school",
+    "references": [
+      { "path": "campaignId", "target": "commsCampaigns", "optional": false },
+      { "path": "recipientUserId", "target": "users", "optional": true },
+      { "path": "schoolId", "target": "schools", "optional": false }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1342:c8bf358:d71f3692"
+  },
+  "commsProviderUsageDaily": {
+    "ownership": "shared-or-global",
+    "reason": "Resend UTC totals and quota reservations are deployment-wide and contain no school or recipient identifiers",
+    "references": [],
+    "bySchool": false,
+    "storage": {},
+    "shape": "1003:f9a40d25:4e64025f"
   },
   "resultReleaseControls": {
     "ownership": "direct-indexed",

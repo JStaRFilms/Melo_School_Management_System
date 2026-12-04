@@ -26,6 +26,10 @@ import { resolveSchoolModuleFeatures } from "@school/shared/product-modules";
 import { schoolThemeValidator as schoolBrandingThemeValidator } from "../foundation/brandingContract";
 import { hasActiveGroupBranding, resolveEffectiveTheme } from "./groupSettings";
 import { requireCapability } from "./rbac";
+import {
+  cleanEmailDisplayName, DEFAULT_RELEASE_TIME, DEFAULT_SCHOOL_TIMEZONE,
+  formatEmailFrom, normalizeDeliverableEmail, resolveConfiguredEmailSender, schoolSender,
+} from "./emailSender";
 
 export const schoolFeaturesValidator = v.object({
   familyPortal: v.boolean(),
@@ -56,6 +60,9 @@ export const schoolBrandingSummaryValidator = v.object({
   contactEmail: v.optional(v.string()),
   contactPhone: v.optional(v.string()),
   address: v.optional(v.string()),
+  timezone: v.string(),
+  defaultReleaseTime: v.string(),
+  commsSenderDisplayName: v.optional(v.string()),
   features: schoolFeaturesValidator,
 });
 
@@ -120,11 +127,77 @@ export const getCurrentSchoolBranding = query({
         contactEmail: school.contactEmail,
         contactPhone: school.contactPhone,
         address: school.address,
+        timezone: school.timezone ?? DEFAULT_SCHOOL_TIMEZONE,
+        defaultReleaseTime: school.defaultReleaseTime ?? DEFAULT_RELEASE_TIME,
+        commsSenderDisplayName: school.commsSenderDisplayName,
         features: resolveSchoolModuleFeatures(school.features),
       };
     } catch {
       return null;
     }
+  },
+});
+
+export const getSchoolCommsSettings = query({
+  args: { schoolId: v.optional(v.id("schools")) },
+  returns: v.object({
+    schoolId: v.id("schools"), schoolName: v.string(), timezone: v.string(), defaultReleaseTime: v.string(),
+    commsSenderDisplayName: v.optional(v.string()), contactEmail: v.optional(v.string()),
+    configuredFromEmail: v.union(v.string(), v.null()), configuredFromDomain: v.union(v.string(), v.null()),
+    emailConfigured: v.boolean(), effectiveFromPreview: v.union(v.string(), v.null()), effectiveReplyTo: v.union(v.string(), v.null()),
+  }),
+  handler: async (ctx, args) => {
+    const { schoolId } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId });
+    await requireCapability(ctx, schoolId, [
+      "settings.general.view", "settings.general.edit", "comms.parents.send", "comms.outbox.view", "academic.report_cards.publish_final",
+    ]);
+    const school = await ctx.db.get(schoolId);
+    if (!school) throw new ConvexError("School not found");
+    const { address, apiKey, portalBaseUrl } = resolveConfiguredEmailSender();
+    const { fromDisplayName, replyToEmail } = schoolSender(school);
+    return {
+      schoolId, schoolName: school.name,
+      timezone: school.timezone ?? DEFAULT_SCHOOL_TIMEZONE,
+      defaultReleaseTime: school.defaultReleaseTime ?? DEFAULT_RELEASE_TIME,
+      commsSenderDisplayName: school.commsSenderDisplayName, contactEmail: school.contactEmail,
+      configuredFromEmail: address ?? null,
+      configuredFromDomain: address?.split("@")[1] ?? null,
+      emailConfigured: Boolean(address && apiKey && portalBaseUrl),
+      effectiveFromPreview: address ? formatEmailFrom(address, fromDisplayName) : null,
+      effectiveReplyTo: replyToEmail ?? null,
+    };
+  },
+});
+
+export const updateSchoolCommsSettings = mutation({
+  args: {
+    schoolId: v.optional(v.id("schools")), timezone: v.string(), defaultReleaseTime: v.string(),
+    commsSenderDisplayName: v.optional(v.string()), contactEmail: v.optional(v.string()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { schoolId } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId });
+    await requireCapability(ctx, schoolId, "settings.general.edit");
+    const timezone = args.timezone.trim();
+    try {
+      // Some runtimes also accept fixed UTC offsets, which are not IANA names.
+      if (!/^[a-z]/i.test(timezone)) throw new RangeError("Expected an IANA timezone");
+      new Intl.DateTimeFormat("en", { timeZone: timezone });
+    } catch {
+      throw new ConvexError("Choose a valid IANA timezone, such as Africa/Lagos");
+    }
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(args.defaultReleaseTime)) {
+      throw new ConvexError("Enter the default release time in 24-hour HH:MM format");
+    }
+    const contactEmail = normalizeDeliverableEmail(args.contactEmail);
+    if (args.contactEmail?.trim() && !contactEmail) throw new ConvexError("Enter a valid contact email address");
+    await ctx.db.patch(schoolId, {
+      timezone, defaultReleaseTime: args.defaultReleaseTime,
+      ...(args.commsSenderDisplayName !== undefined && { commsSenderDisplayName: cleanEmailDisplayName(args.commsSenderDisplayName) || undefined }),
+      ...(args.contactEmail !== undefined && { contactEmail }),
+      updatedAt: Date.now(),
+    });
+    return null;
   },
 });
 
@@ -165,7 +238,8 @@ export const updateSchoolProfile = mutation({
     const profileChanged =
       name !== school.name ||
       (args.motto?.trim() || undefined) !== school.motto ||
-      (args.contactEmail?.trim() || undefined) !== school.contactEmail ||
+      (args.contactEmail !== undefined &&
+        (args.contactEmail.trim() || undefined) !== school.contactEmail) ||
       (args.contactPhone?.trim() || undefined) !== school.contactPhone ||
       (args.address?.trim() || undefined) !== school.address;
     if (profileChanged) {
@@ -201,7 +275,9 @@ export const updateSchoolProfile = mutation({
       ...(args.reportCardTemplateId !== undefined ? { reportCardTemplateId: args.reportCardTemplateId } : {}),
       motto: args.motto?.trim() || undefined,
       ...(args.theme && !groupBrandingControlled ? { theme: args.theme } : {}),
-      contactEmail: args.contactEmail?.trim() || undefined,
+      ...(args.contactEmail !== undefined
+        ? { contactEmail: args.contactEmail.trim() || undefined }
+        : {}),
       contactPhone: args.contactPhone?.trim() || undefined,
       address: args.address?.trim() || undefined,
       updatedAt: Date.now(),

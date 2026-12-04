@@ -152,4 +152,11 @@ describe("family graded publication states", () => {
     show("results", released());
     expect(screen.getByRole("link", { name: /Open report card/ })).toHaveAttribute("href", expect.stringContaining("termId=current-term"));
   });
+
+  it("hides reports and displays under-review copy when a class release has been revoked", () => {
+    show("report-cards", workspace({ selectedResultState: "revoked", selectedReportCard: null, history: [] }));
+    expect(screen.getByText("Results for this term are currently under review by the school.")).toBeInTheDocument();
+    expect(screen.queryByTestId("issued-results")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("print-toolbar")).not.toBeInTheDocument();
+  });
 });

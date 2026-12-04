@@ -291,6 +291,9 @@ export default defineSchema({
     reportCardTemplateId: v.optional(v.union(v.literal("classic"), v.literal("modern"))),
     motto: v.optional(v.string()),
     theme: v.optional(schoolThemeValidator),
+    timezone: v.optional(v.string()),
+    defaultReleaseTime: v.optional(v.string()),
+    commsSenderDisplayName: v.optional(v.string()),
     contactEmail: v.optional(v.string()),
     contactPhone: v.optional(v.string()),
     address: v.optional(v.string()),
@@ -1874,6 +1877,7 @@ export default defineSchema({
     startDate: v.number(),
     endDate: v.number(),
     isAllDay: v.boolean(),
+    notificationRevision: v.optional(v.number()),
     isArchived: v.optional(v.boolean()),
     archivedAt: v.optional(v.number()),
     archivedBy: v.optional(v.id("users")),
@@ -2206,8 +2210,106 @@ export default defineSchema({
     eligibleCount: v.number(),
     certifiedCount: v.number(),
     excludedCount: v.number(),
+    status: v.optional(v.union(v.literal("scheduled"), v.literal("released"), v.literal("revoked"), v.literal("cancelled"))),
+    scheduledFor: v.optional(v.number()),
+    scheduledBy: v.optional(v.id("users")),
+    scheduledJobId: v.optional(v.id("_scheduled_functions")),
+    cooldownEndsAt: v.optional(v.number()),
+    autoReleaseBlockedReason: v.optional(v.string()),
+    revokedAt: v.optional(v.number()),
+    revokedBy: v.optional(v.id("users")),
+    revocationReason: v.optional(v.string()),
+    emailCampaignId: v.optional(v.id("commsCampaigns")),
+    notifyParentsOnRelease: v.optional(v.boolean()),
   }).index("by_school_and_session_and_term_and_class", ["schoolId", "sessionId", "termId", "classId"])
-    .index("by_school", ["schoolId"]),
+    .index("by_school_and_session_and_term_and_class_and_status", ["schoolId", "sessionId", "termId", "classId", "status"])
+    .index("by_school", ["schoolId"])
+    .index("by_school_and_status", ["schoolId", "status"])
+    .index("by_status_and_scheduledFor", ["status", "scheduledFor"]),
+
+  commsCampaigns: defineTable({
+    schoolId: v.id("schools"),
+    audienceKind: v.union(v.literal("parents"), v.literal("staff")),
+    triggerKind: v.union(v.literal("result_release"), v.literal("result_amendment"), v.literal("calendar_event"), v.literal("broadcast"), v.literal("test")),
+    sourceType: v.optional(v.string()),
+    sourceId: v.optional(v.string()),
+    sourceRevision: v.optional(v.number()),
+    status: v.union(v.literal("scheduled"), v.literal("queued"), v.literal("sending"), v.literal("paused_quota"), v.literal("completed"), v.literal("completed_with_errors"), v.literal("cancelled")),
+    scheduledFor: v.number(),
+    scheduledJobId: v.optional(v.id("_scheduled_functions")),
+    fromDisplayName: v.string(),
+    replyToEmail: v.optional(v.string()),
+    subject: v.string(),
+    templateKey: v.string(),
+    templateDataJson: v.string(),
+    totalRecipients: v.number(),
+    sentCount: v.number(),
+    failedCount: v.number(),
+    pausedCount: v.number(),
+    skippedNoEmailCount: v.number(),
+    pauseResumeAt: v.optional(v.number()),
+    lastErrorCode: v.optional(v.string()),
+    // Fence a single in-flight batch and charge its reservation to the original UTC day.
+    dispatchUtcDate: v.optional(v.string()),
+    createdBy: v.id("users"),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    cancelledAt: v.optional(v.number()),
+    cancelledBy: v.optional(v.id("users")),
+    cancelReason: v.optional(v.string()),
+  })
+    .index("by_school", ["schoolId"])
+    .index("by_school_and_createdAt", ["schoolId", "createdAt"])
+    .index("by_school_and_status", ["schoolId", "status"])
+    .index("by_status_and_scheduledFor", ["status", "scheduledFor"])
+    .index("by_status_and_pauseResumeAt", ["status", "pauseResumeAt"])
+    .index("by_source", ["schoolId", "sourceType", "sourceId", "status", "sourceRevision"]),
+
+  commsDeliveries: defineTable({
+    campaignId: v.id("commsCampaigns"),
+    schoolId: v.id("schools"),
+    audienceKind: v.union(v.literal("parents"), v.literal("staff")),
+    recipientUserId: v.optional(v.id("users")),
+    recipientEmail: v.string(),
+    recipientName: v.string(),
+    dedupeKey: v.string(),
+    state: v.union(v.literal("pending"), v.literal("sending"), v.literal("sent"), v.literal("paused_quota"), v.literal("failed"), v.literal("cancelled")),
+    attemptCount: v.number(),
+    nextAttemptAt: v.number(),
+    providerMessageId: v.optional(v.string()),
+    lastErrorCode: v.optional(v.string()),
+    sentAt: v.optional(v.number()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_school", ["schoolId"])
+    .index("by_campaign_and_state", ["campaignId", "state"])
+    .index("by_campaign_and_dedupeKey", ["campaignId", "dedupeKey"])
+    .index("by_school_and_createdAt", ["schoolId", "createdAt"])
+    .index("by_state_and_nextAttemptAt", ["state", "nextAttemptAt"])
+    .index("by_state_and_sentAt", ["state", "sentAt"]),
+
+  commsProviderUsageDaily: defineTable({
+    provider: v.literal("resend"),
+    utcDate: v.string(),
+    utcMonth: v.string(),
+    sentCount: v.number(),
+    failedCount: v.number(),
+    rateLimitedCount: v.number(),
+    quotaPausedCount: v.number(),
+    reservedCount: v.optional(v.number()),
+    unconfirmedCount: v.optional(v.number()),
+    providerPauseUntil: v.optional(v.number()),
+    providerPauseCode: v.optional(v.string()),
+    lastErrorCode: v.optional(v.string()),
+    lastErrorAt: v.optional(v.number()),
+    lastSuccessAt: v.optional(v.number()),
+    updatedAt: v.number(),
+  })
+    .index("by_provider_and_utcDate", ["provider", "utcDate"])
+    .index("by_provider_and_utcMonth", ["provider", "utcMonth"])
+    .index("by_provider_and_lastSuccessAt", ["provider", "lastSuccessAt"])
+    .index("by_provider_and_lastErrorAt", ["provider", "lastErrorAt"]),
 
   classResultExclusions: defineTable(v.union(
     classResultExclusionFields.extend({

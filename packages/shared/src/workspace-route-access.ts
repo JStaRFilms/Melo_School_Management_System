@@ -81,6 +81,7 @@ const BRANCH_SCOPED_ROUTES = {
   admin: [
     "/admin/audit",
     "/admin/admissions",
+    "/admin/communications",
     "/admin/permissions",
     "/admin/assets",
     "/admin/settings/admission-numbering",

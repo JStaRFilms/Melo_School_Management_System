@@ -53,6 +53,12 @@ it("registers admissions and administrator-email records in tenant lifecycle bou
   expect(ALL_DUPLICATION_TABLES).toContain("classSessionReportModes");
   expect(ALL_DUPLICATION_TABLES).not.toContain("narrativeReportDrafts");
   expect(ALL_DUPLICATION_TABLES).not.toContain("issuedNarrativeReports");
+  for (const inventory of [TENANT_SCHOOL_TABLES, SCHOOL_PURGE_TABLES, DEMO_SCHOOL_TABLES]) {
+    expect(inventory).toEqual(expect.arrayContaining(["commsDeliveries", "commsCampaigns"]));
+    expect(inventory).not.toContain("commsProviderUsageDaily");
+  }
+  expect(ALL_DUPLICATION_TABLES).not.toContain("commsCampaigns");
+  expect(ALL_DUPLICATION_TABLES).not.toContain("commsDeliveries");
 });
 
 it("drains over 100 narrative drafts before deleting a wrong-branch class", async () => {
@@ -178,6 +184,7 @@ it("purges only the exact development tenant in bounded dependency order", async
       updatedAt: 1,
     });
     const narrativeIds = [];
+    const commsIds = [];
     for (const schoolId of [target, retained]) {
       const classId = await ctx.db.insert("classes", { schoolId, name: "Narrative", level: "Y2", createdAt: 1, updatedAt: 1 });
       const sessionId = await ctx.db.insert("academicSessions", { schoolId, name: "2025", startDate: 1, endDate: 2, isActive: true, createdAt: 1, updatedAt: 1 });
@@ -191,11 +198,26 @@ it("purges only the exact development tenant in bounded dependency order", async
         snapshot: { schoolName: "School", studentName: "Student", admissionNumber: "001", className: "Y2", sessionName: "2025", termName: "First",
           subjects: [{ subjectId, name: "Music", order: 0, comment: "Issued" }] } });
       narrativeIds.push({ modeId, draftId, issuedId });
+      const campaignId = await ctx.db.insert("commsCampaigns", {
+        schoolId, createdBy: actorId, audienceKind: "parents", triggerKind: "test", status: "completed", scheduledFor: 1,
+        fromDisplayName: "School", subject: "Test", templateKey: "test", templateDataJson: "{}", totalRecipients: 1,
+        sentCount: 1, failedCount: 0, pausedCount: 0, skippedNoEmailCount: 0, createdAt: 1, updatedAt: 1,
+      });
+      const deliveryId = await ctx.db.insert("commsDeliveries", {
+        schoolId, campaignId, audienceKind: "parents", recipientUserId: actorId, recipientEmail: "admin@test.invalid",
+        recipientName: "Admin", dedupeKey: `${campaignId}:admin@test.invalid`, state: "sent", attemptCount: 1,
+        sentAt: 1, nextAttemptAt: 1, createdAt: 1, updatedAt: 1,
+      });
+      commsIds.push({ campaignId, deliveryId });
     }
+    const usageId = await ctx.db.insert("commsProviderUsageDaily", { provider: "resend", utcDate: "2026-09-10",
+      utcMonth: "2026-09", sentCount: 2, failedCount: 0, rateLimitedCount: 0, quotaPausedCount: 0, updatedAt: 1 });
     return {
       target,
       retained,
       narrativeIds,
+      commsIds,
+      usageId,
       membershipId,
       reservationId,
       grantId,
@@ -230,6 +252,10 @@ it("purges only the exact development tenant in bounded dependency order", async
     narrative: await Promise.all(fixture.narrativeIds.map(async ids => ({
       mode: await ctx.db.get(ids.modeId), draft: await ctx.db.get(ids.draftId), issued: await ctx.db.get(ids.issuedId),
     }))),
+    comms: await Promise.all(fixture.commsIds.map(async ({ campaignId, deliveryId }) => ({
+      campaign: await ctx.db.get(campaignId), delivery: await ctx.db.get(deliveryId),
+    }))),
+    usage: await ctx.db.get(fixture.usageId),
   }));
   expect(state.target).toBeNull();
   expect(state.retained).not.toBeNull();
@@ -243,4 +269,8 @@ it("purges only the exact development tenant in bounded dependency order", async
   expect(state.grant).toBeNull();
   expect(state.targetFingerprint).toBeNull();
   expect(state.retainedFingerprint).not.toBeNull();
+  expect(state.comms[0]).toEqual({ campaign: null, delivery: null });
+  expect(state.comms[1].campaign).not.toBeNull();
+  expect(state.comms[1].delivery).not.toBeNull();
+  expect(state.usage?.sentCount).toBe(2);
 });
