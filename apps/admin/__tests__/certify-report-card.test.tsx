@@ -678,4 +678,80 @@ describe("CertifyReportCard", () => {
       ),
     );
   });
+
+  it("supports optional parent notification toggle when amending a published report", async () => {
+    mocks.query.mockReturnValue(true);
+    mocks.recertify.mockResolvedValue({
+      issuedReportCardId: "issued-3",
+      revision: 2,
+      issuedAt: 1700000020000,
+      updatedPublishedRelease: true,
+      emailCampaignId: "camp-amend-1",
+    });
+
+    const publishedState: ReportCardCertificationState = {
+      issued: {
+        id: "issued-1" as Id<"issuedReportCards">,
+        revision: 1,
+        issuedAt: 1700000000000,
+        issuedByName: "Ms Ada",
+        amendmentReason: null,
+      },
+      publication: {
+        publicationId: "pub-1" as Id<"classResultPublications">,
+        releasedAt: 1700000005000,
+        originalIssuedReportCardId: "issued-1" as Id<"issuedReportCards">,
+        isIncluded: true,
+        amendmentCount: 0,
+      },
+      livePreview: buildReportCard() as unknown as ReportCardCertificationState["livePreview"],
+      liveReviewedKey: "live-key-pub",
+      drift: "outdated",
+      driftUnavailableReason: null,
+      changedAreas: ["scores"],
+      liveReadinessBlockers: [],
+      canSaveDraftComments: true,
+      canRecertify: true,
+      requiresFamilyVisibilityAck: true,
+      releasesPaused: false,
+    };
+
+    render(
+      <CertifyReportCard
+        schoolId={schoolId}
+        reportCard={buildReportCard({ certifiedAt: 1700000000000, revision: 1 })}
+        sessionId="session-1"
+        termId="term-1"
+        certificationState={publishedState}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Review & publish Rev. 2" }));
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "Reason for re-certification" }),
+      { target: { value: "Corrected Mathematics exam total after remarking" } },
+    );
+    fireEvent.change(screen.getByLabelText(/Confirm admission number/i), {
+      target: { value: "ADM/001" },
+    });
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(
+      screen.getByRole("switch", {
+        name: "Notify this student's parents of the updated report",
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Confirm & publish Rev. 2" }));
+
+    await waitFor(() =>
+      expect(mocks.recertify).toHaveBeenCalledWith(
+        expect.objectContaining({
+          acknowledgeFamilyVisibility: true,
+          notifyParents: true,
+        }),
+      ),
+    );
+    expect(
+      await screen.findByText(/parent email notifications have been queued/i),
+    ).toBeInTheDocument();
+  });
 });

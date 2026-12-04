@@ -112,6 +112,7 @@ export const PLATFORM_CORE_AREAS: PlatformCoreAreaDefinition[] = [
       { group: "Governance", label: "Permissions", path: "/admin/permissions", workspace: "Admin" },
       { group: "Administration", label: "Admin Users", path: "/admin", workspace: "Admin", match: "exact" },
       { group: "Administration", label: "School Settings", path: "/admin/settings", workspace: "Admin" },
+      { group: "Administration", label: "Communications Outbox", path: "/admin/communications", workspace: "Admin" },
       { group: "Administration", label: "Institutional Email", path: "/admin/settings/email-domains", workspace: "Admin" },
       { group: "Administration", label: "Admission Numbering", path: "/admin/settings/admission-numbering", workspace: "Admin" },
       { group: "Records", label: "Assets", path: "/admin/assets", workspace: "Admin" },

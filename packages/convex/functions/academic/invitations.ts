@@ -1,4 +1,5 @@
 import { RateLimiter } from "@convex-dev/rate-limiter";
+import { resolveConfiguredEmailSender } from "./emailSender";
 import { ConvexError, v } from "convex/values";
 import { components, internal } from "../../_generated/api";
 import type { Id } from "../../_generated/dataModel";
@@ -1559,15 +1560,7 @@ export const processInvitationEmail = internalAction({
     inviteUrl: v.string(),
   },
   handler: async (ctx, args): Promise<null> => {
-    const apiKey = process.env.RESEND_API_KEY?.trim();
-    const configuredFrom = process.env.MELO_EMAIL_FROM?.trim();
-    const from =
-      apiKey &&
-      configuredFrom &&
-      /@jstarstudios\.com>?$/i.test(configuredFrom) &&
-      !/[\r\n]/.test(configuredFrom)
-        ? configuredFrom
-        : undefined;
+    const { apiKey, from } = resolveConfiguredEmailSender();
 
     const delivery = await ctx.runMutation(
       internal.functions.academic.invitations.claimInvitationDeliveryInternal,

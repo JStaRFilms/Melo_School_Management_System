@@ -5,7 +5,7 @@ import { reportCardResultValidator } from "../foundation/reportCardContract";
 import { resolveActiveMembership } from "./auth";
 import { getContextCapabilities, isPermissionManaged } from "./rbac";
 import { MAX_REVISIONS_PER_PERIOD, resolveStudentTermIssuedReports } from "./issuedReportRevisions";
-import { publicationFor, publicationInclusionFor, releaseControl } from "./resultPublication";
+import { publicationFor, publicationInclusionFor, releaseControl, releasedInclusionsForStudent } from "./resultPublication";
 import { isSessionScoringLocked } from "./sessionScoring";
 import { getReadableUserName } from "./studentNameCompat";
 import { isReportCardCorrectionWindow, loadNarrativeReportGuards, loadReportCardClassPeriod, type ReportCardPeriod } from "./reportCardLiveContext";
@@ -77,9 +77,7 @@ export async function buildReportCardCertificationState(
     const [control, release, periodInclusions] = await Promise.all([
       releaseControl(ctx, school._id),
       publicationFor(ctx, tuple),
-      ctx.db.query("classResultPublicationStudents")
-        .withIndex("by_school_and_student_and_session_and_term", q => q.eq("schoolId", school._id)
-          .eq("studentId", studentId).eq("sessionId", session._id).eq("termId", term._id)).take(2),
+      releasedInclusionsForStudent(ctx, { ...tuple, studentId }),
     ]);
     releasesPaused = control?.releasesPaused ?? false;
     if (release) {

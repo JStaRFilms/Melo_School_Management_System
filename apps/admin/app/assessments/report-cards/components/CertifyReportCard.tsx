@@ -107,6 +107,7 @@ export function CertifyReportCard({
   const [recertReason, setRecertReason] = useState("");
   const [recertConfirmation, setRecertConfirmation] = useState("");
   const [ackFamily, setAckFamily] = useState(false);
+  const [notifyParents, setNotifyParents] = useState(false);
   const [recertPending, setRecertPending] = useState(false);
   const [recertError, setRecertError] = useState("");
   const [recertSuccess, setRecertSuccess] = useState<string | null>(null);
@@ -354,6 +355,7 @@ export function CertifyReportCard({
                       setRecertOpen(true);
                       setRecertConfirmation("");
                       setAckFamily(false);
+                      setNotifyParents(false);
                       setRecertError("");
                       setRecertSuccess(null);
                       onPreviewModeChange?.("live");
@@ -467,18 +469,47 @@ export function CertifyReportCard({
                     </label>
 
                     {requiresFamilyAck && (
-                      <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-200 bg-white p-2.5 text-xs text-slate-800">
-                        <input
-                          type="checkbox"
-                          checked={ackFamily}
-                          onChange={(e) => setAckFamily(e.target.checked)}
-                          className="mt-0.5 h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900"
-                        />
-                        <span>
-                          I confirm this updated report (Rev. {nextRevision}) should replace
-                          what families see in the portal.
-                        </span>
-                      </label>
+                      <>
+                        <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-200 bg-white p-2.5 text-xs text-slate-800">
+                          <input
+                            type="checkbox"
+                            checked={ackFamily}
+                            onChange={(e) => setAckFamily(e.target.checked)}
+                            className="mt-0.5 h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900"
+                          />
+                          <span>
+                            I confirm this updated report (Rev. {nextRevision}) should replace
+                            what families see in the portal.
+                          </span>
+                        </label>
+                        <div className="flex items-start justify-between gap-3 rounded-xl border border-slate-200 bg-white p-2.5 text-xs text-slate-800">
+                          <div className="space-y-0.5">
+                            <p className="font-semibold text-slate-900">
+                              Notify this student&apos;s parents of the updated report
+                            </p>
+                            <p className="text-[11px] text-slate-500">
+                              Sends a portal link email only to this student&apos;s active linked
+                              guardians (no scores or grades in the email).
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={notifyParents}
+                            aria-label="Notify this student's parents of the updated report"
+                            onClick={() => setNotifyParents((prev) => !prev)}
+                            className={`relative mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-full transition ${
+                              notifyParents ? "bg-slate-900" : "bg-slate-200"
+                            }`}
+                          >
+                            <span
+                              className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-xs transition ${
+                                notifyParents ? "translate-x-4" : "translate-x-0.5"
+                              }`}
+                            />
+                          </button>
+                        </div>
+                      </>
                     )}
 
                     {recertError && (
@@ -500,6 +531,7 @@ export function CertifyReportCard({
                           setRecertReason("");
                           setRecertConfirmation("");
                           setAckFamily(false);
+                          setNotifyParents(false);
                           setRecertError("");
                         }}
                         className="flex-1 min-h-10 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-45"
@@ -526,7 +558,10 @@ export function CertifyReportCard({
                               confirmation: recertConfirmation,
                               reason: trimmedReason,
                               ...(requiresFamilyAck
-                                ? { acknowledgeFamilyVisibility: true }
+                                ? {
+                                    acknowledgeFamilyVisibility: true,
+                                    ...(notifyParents ? { notifyParents: true } : {}),
+                                  }
                                 : {}),
                             });
                             setRecertOpen(false);
@@ -534,10 +569,13 @@ export function CertifyReportCard({
                             setRecertReason("");
                             setRecertConfirmation("");
                             setAckFamily(false);
+                            setNotifyParents(false);
                             onPreviewModeChange?.("issued");
                             setRecertSuccess(
                               result.updatedPublishedRelease
-                                ? `Published Rev. ${result.revision}. Families now see the updated certified copy.`
+                                ? result.emailCampaignId
+                                  ? `Published Rev. ${result.revision}. Families now see the updated certified copy and parent email notifications have been queued.`
+                                  : `Published Rev. ${result.revision}. Families now see the updated certified copy.`
                                 : `Re-certified as Rev. ${result.revision}. Previous revision preserved in audit history.`,
                             );
                           } catch (e) {

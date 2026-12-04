@@ -10,6 +10,7 @@ import {
   CalendarDays,
   CheckCircle2,
   ChevronRight,
+  Clock,
   History,
   Info,
   Target,
@@ -339,8 +340,13 @@ function ReleasePageContent({
               term: currentTerm!.name,
               klass: currentClass!.name,
               canRelease: context.canRelease && !releasesPaused && !transitioning && eligiblePeriod,
+              canCancelScheduled: context.canPublishFinal ?? context.canRelease,
               canExclude: context.canExclude && eligiblePeriod,
               releasesPaused,
+              schoolTimezone: context.schoolTimezone,
+              defaultReleaseTime: context.defaultReleaseTime,
+              canRevokeRelease: context.canRevokeRelease,
+              canSendParentEmails: context.canSendParentEmails,
             }}
           />
         ) : (
@@ -414,14 +420,26 @@ function ReleasePageContent({
                       }
                     >
                       <span className="flex items-center gap-2 min-w-0">
-                        <CheckCircle2
-                          className={`h-3.5 w-3.5 shrink-0 ${
-                            isActiveRelease ? "text-emerald-300" : "text-emerald-600"
-                          }`}
-                          aria-hidden="true"
-                        />
+                        {r.status === "scheduled" ? (
+                          <Clock
+                            className={`h-3.5 w-3.5 shrink-0 ${
+                              isActiveRelease ? "text-amber-300" : "text-amber-600"
+                            }`}
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <CheckCircle2
+                            className={`h-3.5 w-3.5 shrink-0 ${
+                              isActiveRelease ? "text-emerald-300" : "text-emerald-600"
+                            }`}
+                            aria-hidden="true"
+                          />
+                        )}
                         <span className="truncate">
-                          {r.label} / {new Date(r.releasedAt).toLocaleDateString()}
+                          {r.label} /{" "}
+                          {r.status === "scheduled"
+                            ? `Scheduled ${new Date(r.scheduledFor ?? r.releasedAt).toLocaleDateString()}`
+                            : new Date(r.releasedAt).toLocaleDateString()}
                         </span>
                       </span>
                       <ChevronRight

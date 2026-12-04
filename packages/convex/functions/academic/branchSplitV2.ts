@@ -140,6 +140,8 @@ export const SCHOOL_PURGE_TABLES = [
   "classResultPublicationStudents",
   "classResultExclusions",
   "classResultPublications",
+  "commsDeliveries",
+  "commsCampaigns",
   "resultReleaseControls",
   "migrationFeatureSignals",
   "stagedImportRecords",

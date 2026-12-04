@@ -30,6 +30,9 @@ import { usePathname,useRouter,useSearchParams } from "next/navigation";
 import { useEffect,useMemo,useRef,useState } from "react";
 
 function selectedResultMessage(state: PortalWorkspaceData["selectedResultState"]) {
+  if (state === "revoked") {
+    return "Results for this term are currently under review by the school.";
+  }
   return state === "withheld"
     ? "Results for this term have not been published."
     : "No report card is available for this enrollment.";

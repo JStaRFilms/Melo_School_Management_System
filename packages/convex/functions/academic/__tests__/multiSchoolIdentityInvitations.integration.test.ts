@@ -658,7 +658,7 @@ describe("Cross-school Invite & Claim, concurrent multi-school teachers, and sam
 
   it("dispatches invitation email through Resend with idempotency key and marks provider-accepted state", async () => {
     vi.stubEnv("RESEND_API_KEY", "test-resend-key");
-    vi.stubEnv("MELO_EMAIL_FROM", "Melo <invites@jstarstudios.com>");
+    vi.stubEnv("MELO_EMAIL_FROM", "Melo <invites@verified.example>");
     vi.stubEnv("TEACHER_APP_URL", "https://teacher.meloschool.test");
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(JSON.stringify({ id: "re_invite_123" }), { status: 200 }),
@@ -682,7 +682,8 @@ describe("Cross-school Invite & Claim, concurrent multi-school teachers, and sam
     expect((init.headers as Record<string, string>)["Idempotency-Key"]).toBe(
       `school-invitation/${invite.invitationId}`,
     );
-    const payload = JSON.parse(String(init.body)) as { html?: string; text?: string };
+    const payload = JSON.parse(String(init.body)) as { from: string; html?: string; text?: string };
+    expect(payload.from).toBe("Melo <invites@verified.example>");
     expect(payload.html).toContain("Accept your invitation");
     expect(payload.html).toContain(invite.inviteUrl);
     expect(payload.text).toContain(invite.inviteUrl);

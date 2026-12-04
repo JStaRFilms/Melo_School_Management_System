@@ -1,0 +1,511 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getFunctionName, type FunctionReference } from "convex/server";
+import type { Id } from "../../../packages/convex/_generated/dataModel";
+import { ClassReleasePanel } from "../app/assessments/report-cards/release/ClassReleasePanel";
+import { CommunicationsSettingsCard } from "../app/admin/settings/components/CommunicationsSettingsCard";
+import { EventCreationForm } from "../app/academic/events/components/EventCreationForm";
+import CommunicationsPage from "../app/admin/communications/page";
+import SchoolSettingsPage from "../app/admin/settings/page";
+import { parseWallClockInTimezone } from "../lib/commsSchedule";
+
+const mocks = vi.hoisted(() => ({
+  query: vi.fn(),
+  paginatedQuery: vi.fn(),
+  loadMore: vi.fn(),
+  release: vi.fn(),
+  cancelScheduled: vi.fn(),
+  revokeRelease: vi.fn(),
+  exclude: vi.fn(),
+  restore: vi.fn(),
+  updateCommsSettings: vi.fn(),
+  cancelCampaign: vi.fn(),
+  retryFailed: vi.fn(),
+  sendTestEmail: vi.fn(),
+  toastSuccess: vi.fn(),
+  toastWarning: vi.fn(),
+  toastError: vi.fn(),
+  capabilities: [
+    "comms.outbox.view",
+    "comms.parents.send",
+    "settings.general.edit",
+    "academic.report_cards.publish_final",
+    "academic.report_cards.revoke_release",
+  ] as string[],
+}));
+
+vi.mock("convex/react", () => ({
+  useQuery: (ref: FunctionReference<"query">, args: unknown) => {
+    if (args === "skip") return undefined;
+    return mocks.query(getFunctionName(ref), args);
+  },
+  usePaginatedQuery: (ref: FunctionReference<"query">, args: unknown) => {
+    if (args === "skip") return { results: [], status: "LoadingFirstPage", loadMore: mocks.loadMore };
+    return mocks.paginatedQuery(getFunctionName(ref), args);
+  },
+  useMutation: (ref: FunctionReference<"mutation">) => {
+    const name = getFunctionName(ref);
+    if (name.endsWith(":cancelScheduledClassRelease")) return mocks.cancelScheduled;
+    if (name.endsWith(":revokeClassRelease")) return mocks.revokeRelease;
+    if (name.endsWith(":excludeStudent")) return mocks.exclude;
+    if (name.endsWith(":restoreExcludedStudent")) return mocks.restore;
+    if (name.endsWith(":updateSchoolCommsSettings")) return mocks.updateCommsSettings;
+    if (name.endsWith(":cancelCommsCampaign")) return mocks.cancelCampaign;
+    if (name.endsWith(":retryFailedCommsDeliveries")) return mocks.retryFailed;
+    return mocks.release;
+  },
+  useAction: () => mocks.sendTestEmail,
+}));
+
+vi.mock("@/convex-runtime", () => ({ isConvexConfigured: () => true }));
+vi.mock("@/AuthProvider", () => ({
+  useAuth: () => ({
+    workspaceAccess: {
+      state: "ready",
+      branch: { schoolId: "school-1", name: "Olive Blessed School" },
+      effectiveCapabilities: mocks.capabilities,
+    },
+  }),
+}));
+vi.mock("@school/shared/toast", () => ({
+  appToast: { success: mocks.toastSuccess, warning: mocks.toastWarning, error: mocks.toastError },
+  getErrorMessage: (_e: unknown, fallback: string) => fallback,
+}));
+vi.mock("../app/admin/settings/components/SettingsNavigationTabs", () => ({
+  SettingsNavigationTabs: () => <nav>Settings navigation</nav>,
+}));
+vi.mock("../app/admin/settings/components/SchoolReportAssets", () => ({
+  MAX_SCHOOL_IMAGE_BYTES: 768 * 1024,
+  SCHOOL_IMAGE_TYPES: ["image/png"],
+  SchoolReportAssets: () => null,
+}));
+vi.mock("../app/admin/settings/components/SchoolReportTemplatePicker", () => ({
+  SchoolReportTemplatePicker: () => null,
+}));
+vi.mock("../app/admin/group/GroupBranding", () => ({
+  BranchBrandingEditor: () => null,
+}));
+
+const schoolId = "school-1" as Id<"schools">;
+const selection = { sessionId: "session-1", termId: "term-1", classId: "class-1" };
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.capabilities = [
+    "comms.outbox.view",
+    "comms.parents.send",
+    "settings.general.edit",
+    "academic.report_cards.publish_final",
+    "academic.report_cards.revoke_release",
+  ];
+  mocks.paginatedQuery.mockReturnValue({
+    results: [],
+    status: "Exhausted",
+    loadMore: mocks.loadMore,
+  });
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe("Parent Comms & Scheduled Release UI", () => {
+  it("supports cooldown scheduling, live parent email preview, and settings link in ClassReleasePanel", async () => {
+    mocks.release.mockResolvedValue({ status: "scheduled", scheduledFor: Date.now() + 600_000 });
+    mocks.query.mockImplementation((name: string) => {
+      if (name.endsWith(":getClassReadiness")) {
+        return {
+          released: null,
+          activePublication: null,
+          latestBlockedScheduledRelease: null,
+          latestRevokedRelease: null,
+          canRevokeRelease: true,
+          eligibleCount: 2,
+          certifiedCount: 2,
+          excludedCount: 0,
+          ready: true,
+          reviewKey: "rev-key-1",
+          rows: [
+            { studentId: "s1", name: "Ada Obi", admissionNumber: "ADM-1", status: "certified", reason: null, reasonCode: null, canExclude: false, approvedBy: null },
+            { studentId: "s2", name: "Tunde Ade", admissionNumber: "ADM-2", status: "certified", reason: null, reasonCode: null, canExclude: false, approvedBy: null },
+          ],
+        };
+      }
+      if (name.endsWith(":previewParentEmailAudience")) {
+        return {
+          deliverableGuardianCount: 3,
+          uniqueEmailCount: 2,
+          studentsWithoutEmail: [{ studentId: "s2", name: "Tunde Ade", admissionNumber: "ADM-2" }],
+          remainingDailyQuota: 1,
+          dailyQuotaLimit: 100,
+          willExceedDailyQuota: true,
+          replyToEmail: "office@olive.edu",
+          senderDisplayName: "Olive Blessed School",
+          configuredFromEmail: "notices@melo.school",
+          emailConfigured: true,
+        };
+      }
+      return undefined;
+    });
+
+    render(
+      <ClassReleasePanel
+        schoolId={schoolId}
+        selection={selection}
+        context={{
+          school: "Olive Blessed School",
+          session: "2026/2027",
+          term: "First Term",
+          klass: "JSS 1",
+          canRelease: true,
+          canExclude: true,
+          schoolTimezone: "Africa/Lagos",
+          defaultReleaseTime: "08:00",
+          canRevokeRelease: true,
+          canSendParentEmails: true,
+        }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Review release" }));
+    expect(screen.getByText(/2 parent emails across 3 guardians/)).toBeInTheDocument();
+    expect(screen.getByText(/1 student has no linked parent email/)).toBeInTheDocument();
+    expect(screen.getByText(/Daily email quota warning/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Configure email & timezone settings" })).toHaveAttribute(
+      "href",
+      "/admin/settings#communications",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /In 10 minutes/ }));
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: "Schedule 10-min release" }));
+
+    await waitFor(() =>
+      expect(mocks.release).toHaveBeenCalledWith(
+        expect.objectContaining({
+          schoolId,
+          reviewedKey: "rev-key-1",
+          mode: "cooldown",
+          notifyParents: true,
+        }),
+      ),
+    );
+  });
+
+  it("allows cancelling a scheduled release and recalling a published release", async () => {
+    mocks.cancelScheduled.mockResolvedValue(null);
+    mocks.revokeRelease.mockResolvedValue(null);
+
+    mocks.query.mockReturnValue({
+      released: null,
+      activePublication: {
+        _id: "pub-1",
+        status: "scheduled",
+        scheduledFor: Date.parse("2026-09-12T07:00:00Z"),
+        releasedAt: Date.parse("2026-09-12T07:00:00Z"),
+        cooldownEndsAt: Date.parse("2026-09-12T07:00:00Z"),
+        notifyParentsOnRelease: true,
+      },
+      latestBlockedScheduledRelease: null,
+      latestRevokedRelease: null,
+      canRevokeRelease: true,
+      eligibleCount: 2,
+      certifiedCount: 2,
+      excludedCount: 0,
+      ready: false,
+      reviewKey: null,
+      rows: [],
+    });
+
+    const { rerender } = render(
+      <ClassReleasePanel
+        schoolId={schoolId}
+        selection={selection}
+        context={{
+          school: "Olive Blessed School",
+          session: "2026/2027",
+          term: "First Term",
+          klass: "JSS 1",
+          canRelease: false,
+          canCancelScheduled: true,
+          releasesPaused: true,
+          canExclude: true,
+          canRevokeRelease: true,
+        }}
+      />,
+    );
+
+    expect(screen.getByText("Scheduled for release")).toBeInTheDocument();
+    // Cancel scheduled release stays available even while new releases are paused.
+    fireEvent.click(screen.getByRole("button", { name: "Cancel scheduled release" }));
+    await waitFor(() => expect(mocks.cancelScheduled).toHaveBeenCalledTimes(1));
+
+    // Switch to released state and recall
+    mocks.query.mockReturnValue({
+      released: {
+        releasedAt: Date.parse("2026-09-12T07:00:00Z"),
+        releasedByName: "Principal Ada",
+        eligibleCount: 2,
+        certifiedCount: 2,
+        excludedCount: 0,
+      },
+      activePublication: { _id: "pub-2", status: "released" },
+      canRevokeRelease: true,
+      eligibleCount: 2,
+      certifiedCount: 2,
+      excludedCount: 0,
+      ready: false,
+      reviewKey: null,
+      rows: [],
+    });
+
+    rerender(
+      <ClassReleasePanel
+        key="released-view"
+        schoolId={schoolId}
+        selection={selection}
+        context={{
+          school: "Olive Blessed School",
+          session: "2026/2027",
+          term: "First Term",
+          klass: "JSS 1",
+          canRelease: true,
+          canExclude: true,
+          canRevokeRelease: true,
+        }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Recall / revoke release" }));
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.change(screen.getByLabelText("Reason for recalling this release"), {
+      target: { value: "Found grading scale error affecting Mathematics totals" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm recall" }));
+
+    await waitFor(() =>
+      expect(mocks.revokeRelease).toHaveBeenCalledWith(
+        expect.objectContaining({
+          schoolId,
+          reason: "Found grading scale error affecting Mathematics totals",
+        }),
+      ),
+    );
+  });
+
+  it("renders CommunicationsSettingsCard with live sender preview, empty Reply-To warning, and saves updates", async () => {
+    mocks.updateCommsSettings.mockResolvedValue(null);
+    mocks.query.mockReturnValue({
+      schoolId,
+      schoolName: "Olive Blessed School",
+      timezone: "Africa/Lagos",
+      defaultReleaseTime: "08:00",
+      commsSenderDisplayName: undefined,
+      contactEmail: undefined,
+      configuredFromEmail: "notices@melo.school",
+      configuredFromDomain: "melo.school",
+      emailConfigured: true,
+      effectiveFromPreview: "Olive Blessed School <notices@melo.school>",
+      effectiveReplyTo: null,
+    });
+
+    render(<CommunicationsSettingsCard schoolId={schoolId} canEdit={true} />);
+
+    expect(screen.getByText(/No Reply-To email is set/)).toBeInTheDocument();
+    expect(screen.getByText(/Olive Blessed School <notices@melo.school>/)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Reply-To contact email"), {
+      target: { value: "info@olive.edu" },
+    });
+    fireEvent.change(screen.getByLabelText("Default result release time"), {
+      target: { value: "09:30" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save communications settings" }));
+
+    await waitFor(() =>
+      expect(mocks.updateCommsSettings).toHaveBeenCalledWith({
+        schoolId,
+        timezone: "Africa/Lagos",
+        defaultReleaseTime: "09:30",
+        commsSenderDisplayName: "",
+        contactEmail: "info@olive.edu",
+      }),
+    );
+  });
+
+  it("shows teaser-only calendar event preview without event title and submits parentNotification", async () => {
+    const onProvision = vi.fn().mockResolvedValue(undefined);
+    mocks.query.mockReturnValue({
+      deliverableGuardianCount: 12,
+      uniqueEmailCount: 10,
+      studentsWithoutEmail: [],
+      remainingDailyQuota: 95,
+      dailyQuotaLimit: 100,
+      willExceedDailyQuota: false,
+      replyToEmail: "info@olive.edu",
+      senderDisplayName: "Olive Blessed School",
+      configuredFromEmail: "notices@melo.school",
+      emailConfigured: true,
+    });
+
+    render(
+      <EventCreationForm
+        schoolId={schoolId}
+        schoolName="Olive Blessed School"
+        timezone="Africa/Lagos"
+        canSendParentEmails={true}
+        onProvision={onProvision}
+        isSubmitting={false}
+      />,
+    );
+
+    const titleInput = screen.getAllByRole("textbox")[0];
+    fireEvent.change(titleInput, { target: { value: "Confidential Board Review" } });
+    const dateInputs = document.querySelectorAll('input[type="datetime-local"]');
+    fireEvent.change(dateInputs[0], { target: { value: "2026-10-15T09:00" } });
+    fireEvent.change(dateInputs[1], { target: { value: "2026-10-15T11:00" } });
+
+    fireEvent.click(screen.getByLabelText(/Notify parents by email/));
+    expect(screen.getByText(/10 parent emails across 12 guardians/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/There is a new event on the Olive Blessed School school calendar/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Email preview \(date & time only/).parentElement?.textContent,
+    ).not.toContain("Confidential Board Review");
+
+    fireEvent.click(screen.getByRole("button", { name: /Confirm Entry/ }));
+    await waitFor(() =>
+      expect(onProvision).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: "Confidential Board Review",
+          parentNotification: { enabled: true },
+        }),
+      ),
+    );
+  });
+
+  it("renders Communications Outbox campaigns, paginated recipients modal, cancel, retry, and test email status", async () => {
+    mocks.cancelCampaign.mockResolvedValue({ cancelledCount: 1 });
+    mocks.retryFailed.mockResolvedValue({ requeuedCount: 1, unconfirmedCount: 0 });
+    mocks.sendTestEmail.mockResolvedValue({
+      campaignId: "camp-test",
+      status: "paused_quota",
+      lastErrorCode: "daily_quota_limit",
+    });
+
+    mocks.paginatedQuery.mockReturnValue({
+      results: [
+        {
+          _id: "del-1",
+          recipientName: "Mrs. Obi",
+          recipientEmail: "parent@olive.edu",
+          state: "sent",
+          sentAt: Date.parse("2026-09-10T08:01:00Z"),
+        },
+      ],
+      status: "CanLoadMore",
+      loadMore: mocks.loadMore,
+    });
+
+    mocks.query.mockImplementation((name: string) => {
+      if (name.endsWith(":getSchoolCommsSettings")) {
+        return { timezone: "Africa/Lagos" };
+      }
+      if (name.endsWith(":listCommsCampaigns")) {
+        return [
+          {
+            _id: "camp-sched",
+            audienceKind: "parents",
+            triggerKind: "calendar_event",
+            status: "scheduled",
+            subject: "Olive Blessed School: New event on the school calendar",
+            scheduledFor: Date.parse("2026-10-15T08:00:00Z"),
+            totalRecipients: 10,
+            sentCount: 0,
+            failedCount: 0,
+            pausedCount: 0,
+            skippedNoEmailCount: 1,
+          },
+          {
+            _id: "camp-err",
+            audienceKind: "parents",
+            triggerKind: "result_release",
+            status: "completed_with_errors",
+            subject: "Olive Blessed School: Results are available in the Family Portal",
+            scheduledFor: Date.parse("2026-09-10T08:00:00Z"),
+            totalRecipients: 5,
+            sentCount: 4,
+            failedCount: 1,
+            pausedCount: 0,
+            skippedNoEmailCount: 0,
+            lastErrorCode: "resend_rejected",
+          },
+        ];
+      }
+      return undefined;
+    });
+
+    render(<CommunicationsPage />);
+
+    expect(screen.getByRole("heading", { name: "Communications Outbox" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Configure email & timezone settings" })).toHaveAttribute(
+      "href",
+      "/admin/settings#communications",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Send test email to me" }));
+    await waitFor(() =>
+      expect(mocks.sendTestEmail).toHaveBeenCalledWith({ schoolId, templateKey: "test" }),
+    );
+    expect(mocks.toastWarning).toHaveBeenCalledWith(
+      "Test email paused for quota",
+      expect.any(Object),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() =>
+      expect(mocks.cancelCampaign).toHaveBeenCalledWith(
+        expect.objectContaining({ schoolId, campaignId: "camp-sched" }),
+      ),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry failed" }));
+    await waitFor(() =>
+      expect(mocks.retryFailed).toHaveBeenCalledWith({ schoolId, campaignId: "camp-err" }),
+    );
+
+    fireEvent.click(screen.getAllByRole("button", { name: "View recipients" })[0]);
+    expect(screen.getByText("parent@olive.edu")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Load more recipients" }));
+    expect(mocks.loadMore).toHaveBeenCalledWith(50);
+  });
+
+  it("hides CommunicationsSettingsCard for branding-only users and rejects nonexistent DST wall-clock times", () => {
+    mocks.capabilities = ["settings.branding.manage"];
+    mocks.query.mockImplementation((name: string) => {
+      if (name.endsWith(":getCurrentSchoolBranding")) {
+        return {
+          schoolId,
+          name: "Olive Blessed School",
+          slug: "olive",
+          logoUrl: null,
+          headTeacherSignatureUrl: null,
+          schoolStampUrl: null,
+          theme: { primaryColor: "#0f172a", accentColor: "#d97706" },
+          timezone: "Africa/Lagos",
+          defaultReleaseTime: "08:00",
+          features: { familyPortal: true, billing: false, knowledgeLibrary: false },
+        };
+      }
+      if (name.endsWith(":getSchoolCommsSettings")) {
+        throw new Error("Should not query comms settings for branding-only user");
+      }
+      return undefined;
+    });
+
+    render(<SchoolSettingsPage />);
+    expect(screen.queryByRole("heading", { name: /Communications & Email/i })).not.toBeInTheDocument();
+    expect(parseWallClockInTimezone("2027-03-14T02:30", "America/New_York")).toBeNull();
+  });
+});

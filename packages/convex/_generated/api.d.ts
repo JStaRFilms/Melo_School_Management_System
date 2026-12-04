@@ -35,6 +35,12 @@ import type * as functions_academic_bootstrap from "../functions/academic/bootst
 import type * as functions_academic_branchSplitV2 from "../functions/academic/branchSplitV2.js";
 import type * as functions_academic_branchSplitV2Action from "../functions/academic/branchSplitV2Action.js";
 import type * as functions_academic_commercial from "../functions/academic/commercial.js";
+import type * as functions_academic_comms from "../functions/academic/comms.js";
+import type * as functions_academic_commsAudience from "../functions/academic/commsAudience.js";
+import type * as functions_academic_commsDispatch from "../functions/academic/commsDispatch.js";
+import type * as functions_academic_commsQueue from "../functions/academic/commsQueue.js";
+import type * as functions_academic_commsTemplates from "../functions/academic/commsTemplates.js";
+import type * as functions_academic_commsTransport from "../functions/academic/commsTransport.js";
 import type * as functions_academic_curriculumAdminRead from "../functions/academic/curriculumAdminRead.js";
 import type * as functions_academic_curriculumGeneration from "../functions/academic/curriculumGeneration.js";
 import type * as functions_academic_curriculumHelpers from "../functions/academic/curriculumHelpers.js";
@@ -57,6 +63,7 @@ import type * as functions_academic_demoResetStorage from "../functions/academic
 import type * as functions_academic_docSelection from "../functions/academic/docSelection.js";
 import type * as functions_academic_documentGeneration from "../functions/academic/documentGeneration.js";
 import type * as functions_academic_drafts from "../functions/academic/drafts.js";
+import type * as functions_academic_emailSender from "../functions/academic/emailSender.js";
 import type * as functions_academic_events from "../functions/academic/events.js";
 import type * as functions_academic_gradingBands from "../functions/academic/gradingBands.js";
 import type * as functions_academic_groupDefaultsResolver from "../functions/academic/groupDefaultsResolver.js";
@@ -173,6 +180,7 @@ import type * as functions_foundation_tenantScope from "../functions/foundation/
 import type * as functions_foundation_usageContract from "../functions/foundation/usageContract.js";
 import type * as functions_platform_auth from "../functions/platform/auth.js";
 import type * as functions_platform_bootstrap from "../functions/platform/bootstrap.js";
+import type * as functions_platform_commsObservability from "../functions/platform/commsObservability.js";
 import type * as functions_platform_index from "../functions/platform/index.js";
 import type * as functions_platform_provisioningHelpers from "../functions/platform/provisioningHelpers.js";
 import type * as functions_platform_schoolAdminEmailUpdate from "../functions/platform/schoolAdminEmailUpdate.js";
@@ -226,6 +234,12 @@ declare const fullApi: ApiFromModules<{
   "functions/academic/branchSplitV2": typeof functions_academic_branchSplitV2;
   "functions/academic/branchSplitV2Action": typeof functions_academic_branchSplitV2Action;
   "functions/academic/commercial": typeof functions_academic_commercial;
+  "functions/academic/comms": typeof functions_academic_comms;
+  "functions/academic/commsAudience": typeof functions_academic_commsAudience;
+  "functions/academic/commsDispatch": typeof functions_academic_commsDispatch;
+  "functions/academic/commsQueue": typeof functions_academic_commsQueue;
+  "functions/academic/commsTemplates": typeof functions_academic_commsTemplates;
+  "functions/academic/commsTransport": typeof functions_academic_commsTransport;
   "functions/academic/curriculumAdminRead": typeof functions_academic_curriculumAdminRead;
   "functions/academic/curriculumGeneration": typeof functions_academic_curriculumGeneration;
   "functions/academic/curriculumHelpers": typeof functions_academic_curriculumHelpers;
@@ -248,6 +262,7 @@ declare const fullApi: ApiFromModules<{
   "functions/academic/docSelection": typeof functions_academic_docSelection;
   "functions/academic/documentGeneration": typeof functions_academic_documentGeneration;
   "functions/academic/drafts": typeof functions_academic_drafts;
+  "functions/academic/emailSender": typeof functions_academic_emailSender;
   "functions/academic/events": typeof functions_academic_events;
   "functions/academic/gradingBands": typeof functions_academic_gradingBands;
   "functions/academic/groupDefaultsResolver": typeof functions_academic_groupDefaultsResolver;
@@ -364,6 +379,7 @@ declare const fullApi: ApiFromModules<{
   "functions/foundation/usageContract": typeof functions_foundation_usageContract;
   "functions/platform/auth": typeof functions_platform_auth;
   "functions/platform/bootstrap": typeof functions_platform_bootstrap;
+  "functions/platform/commsObservability": typeof functions_platform_commsObservability;
   "functions/platform/index": typeof functions_platform_index;
   "functions/platform/provisioningHelpers": typeof functions_platform_provisioningHelpers;
   "functions/platform/schoolAdminEmailUpdate": typeof functions_platform_schoolAdminEmailUpdate;

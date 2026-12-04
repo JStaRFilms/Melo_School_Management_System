@@ -493,6 +493,17 @@ describe("Task B-03 / M2: Capability RBAC and Append-Only Audit Kernel (H2/F1)",
     const owner = t.withIdentity({ tokenIdentifier: "https://auth.melo.test|proprietor-paula" });
     const workspace = await owner.query(api.functions.academic.rbac.getPermissionWorkspace, { schoolId });
     expect(workspace.factoryTemplates).toHaveLength(7);
+    const revokeRelease = "academic.report_cards.revoke_release";
+    expect(SENSITIVE_CAPABILITIES.has(revokeRelease)).toBe(true);
+    expect(await owner.query(api.functions.academic.rbac.hasViewerCapability, { schoolId, capability: revokeRelease })).toBe(true);
+    expect(await t.run((ctx) => evaluateEffectiveCapabilities(ctx, managerMembershipId)))
+      .not.toContain(revokeRelease);
+    expect(await t.run((ctx) => evaluateEffectiveCapabilities(ctx, managerMembershipId, { candidateDirectGrants: [revokeRelease] })))
+      .toContain(revokeRelease);
+    for (const role of ["principal", "academic_director", "exam_officer"]) {
+      expect(FACTORY_ROLE_DEFINITIONS[role].capabilities).toEqual(expect.arrayContaining(["comms.parents.send", "comms.outbox.view"]));
+      expect(FACTORY_ROLE_DEFINITIONS[role].capabilities).not.toContain(revokeRelease);
+    }
     const version = await owner.mutation(api.functions.academic.rbac.createRoleTemplateVersion, { schoolId, name: "Academic reviewer", capabilities: ["academic.classes.manage"], reason: "Reviewed branch template configuration" });
     await owner.mutation(api.functions.academic.rbac.assignRoleToMembership, { schoolId, targetMembershipId: managerMembershipId, roleTemplateId: version.templateId });
     await owner.mutation(api.functions.academic.rbac.setDelegationCeiling, { schoolId, targetMembershipId: managerMembershipId, allowedCapabilities: ["academic.classes.manage"] });
@@ -884,6 +895,8 @@ describe("Task B-03 / M2: Capability RBAC and Append-Only Audit Kernel (H2/F1)",
     expect(postBackfillCaps).toContain("academic.curriculum.manage");
     expect(postBackfillCaps).toContain("staff.onboard");
     expect(postBackfillCaps).toContain("audit.branch.view");
+    expect(postBackfillCaps).toEqual(expect.arrayContaining(["comms.parents.send", "comms.outbox.view"]));
+    expect(postBackfillCaps).not.toContain("academic.report_cards.revoke_release");
     expect(postBackfillCaps).not.toContain("enrollment.admissions.override_number");
   });
 });

@@ -41,6 +41,7 @@ import {
   ShieldCheck,
   Archive,
   History,
+  Mail,
 } from "lucide-react";
 import { DraftHeaderContext } from "../drafts/WorkspaceStatus";
 import { ChangePasswordModal } from "./ChangePasswordModal";
@@ -301,6 +302,7 @@ export function WorkspaceNavbar({
                   "/academic/classes",
                   "/academic/subjects",
                   "/students/import",
+                  "/admin/communications",
                   "/admin/settings/email-domains",
                   "/admin/settings",
                   "/admin",
@@ -1110,6 +1112,8 @@ function getSectionIcon(href: string) {
     case "/academic/subjects":
     case "/learning/topics":
       return <BookOpenText className="h-4 w-4 shrink-0" />;
+    case "/admin/communications":
+      return <Mail className="h-4 w-4 shrink-0" />;
     case "/admin/settings":
       return <Settings className="h-4 w-4 shrink-0" />;
     case "/admin":

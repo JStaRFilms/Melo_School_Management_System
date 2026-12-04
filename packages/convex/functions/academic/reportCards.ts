@@ -16,7 +16,8 @@ import { getActiveSession } from "./sessionScope";
 import { classifySessionPhase, isStudentEnrolledInClassForSession } from "./studentClassMembership";
 import { pickMostRecentDoc } from "./docSelection";
 import { MAX_REVISIONS_PER_PERIOD, resolveStudentTermIssuedReports } from "./issuedReportRevisions";
-import { publicationFor, publicationInclusionFor, releaseControl } from "./resultPublication";
+import { publicationFor, publicationInclusionFor, releaseControl, releasedInclusionsForStudent } from "./resultPublication";
+import { enqueueParentCampaignHelper } from "./comms";
 import { compareReportCardDrift } from "./reportCardDrift";
 import {
   isReportCardCorrectionWindow, loadNarrativeReportGuards,
@@ -763,10 +764,12 @@ export const recertifyStudentReportCard = mutation({
     confirmation: v.string(),
     reason: v.string(),
     acknowledgeFamilyVisibility: v.optional(v.boolean()),
+    notifyParents: v.optional(v.boolean()),
   },
   returns: v.object({
     issuedReportCardId: v.id("issuedReportCards"), revision: v.number(),
     issuedAt: v.number(), updatedPublishedRelease: v.boolean(),
+    emailCampaignId: v.optional(v.id("commsCampaigns")),
   }),
   handler: async (ctx, args) => {
     const membership = await getAuthenticatedSchoolMembership(ctx, {
@@ -809,10 +812,9 @@ export const recertifyStudentReportCard = mutation({
 
     const [publication, periodInclusions] = await Promise.all([
       publicationFor(ctx, tuple),
-      ctx.db.query("classResultPublicationStudents")
-        .withIndex("by_school_and_student_and_session_and_term", q => q.eq("schoolId", schoolId)
-          .eq("studentId", studentId).eq("sessionId", sessionId).eq("termId", termId)).take(2),
+      releasedInclusionsForStudent(ctx, { ...tuple, studentId }),
     ]);
+    if (args.notifyParents && !publication) throw new ConvexError("Release the class results before notifying parents about an amendment");
     if (args.expectedPublicationId !== (publication?._id ?? null))
       throw new ConvexError("The class release changed since review. Review the report again.");
     let inclusion: Doc<"classResultPublicationStudents"> | null = null;
@@ -881,6 +883,10 @@ export const recertifyStudentReportCard = mutation({
       beforeSummary: `issuedReportCardId=${active._id} revision=${previousRevision}`,
       afterSummary: `issuedReportCardId=${issuedReportCardId} revision=${revision}`,
     });
-    return { issuedReportCardId, revision, issuedAt, updatedPublishedRelease: publication !== null };
+    const emailCampaignId = inclusion && publication && args.notifyParents ? await enqueueParentCampaignHelper(ctx, {
+      schoolId, createdBy: userId, triggerKind: "result_amendment", sourceType: "classResultPublications",
+      sourceId: String(publication._id), studentIds: [studentId], scheduledFor: issuedAt,
+    }) : undefined;
+    return { issuedReportCardId, revision, issuedAt, updatedPublishedRelease: publication !== null, emailCampaignId };
   },
 });

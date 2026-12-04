@@ -4,7 +4,7 @@ declare global {
   }
 }
 import { convexTest } from "convex-test";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as auditBackend from "../audit";
 import { api, internal } from "../../../_generated/api";
 import { reportCardReviewKey } from "@school/shared/exam-recording";
@@ -692,6 +692,228 @@ async function futureCandidate(f: Awaited<ReturnType<typeof fixture>>, withSubje
   });
   return { ...pupil, archivedAt };
 }
+
+describe("class release lifecycle", () => {
+  const releases = api.functions.academic.resultPublication;
+  const jobs = internal.functions.academic.resultPublication;
+  const revokeConfirmation = "I understand that revoking this release hides these reports from families and cancels unsent parent emails.";
+
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  async function releaseArgs(f: Awaited<ReturnType<typeof fixture>>) {
+    const { reviewKey } = await f.readiness();
+    if (!reviewKey) throw new Error("Missing review key");
+    return { ...f.tuple, reviewedKey: reviewKey, confirmation };
+  }
+
+  it("validates scheduled times, cancels cooldown jobs without freezing or emailing, and allows a new release", async () => {
+    const f = await fixture();
+    await f.certify();
+    const archived = await futureCandidate(f);
+    const args = await releaseArgs(f);
+    for (const scheduledFor of [undefined, Date.now(), NaN, Date.now() + 366 * 86_400_000]) {
+      await expect(f.officer.mutation(releases.releaseClassResults, { ...args, mode: "scheduled", scheduledFor }))
+        .rejects.toThrow("Choose a release time in the future");
+    }
+    const endsAt = Date.now() + 10 * 60_000;
+    const scheduled = await f.officer.mutation(releases.releaseClassResults, { ...args, mode: "cooldown", notifyParents: true });
+    expect(scheduled).toMatchObject({ status: "scheduled", cooldownEndsAt: endsAt, scheduledFor: endsAt, excludedCount: 1 });
+    await expect(f.officer.mutation(releases.releaseClassResults, args)).rejects.toThrow("Cancel the existing scheduled release");
+    expect(await f.read()).toBeNull();
+    await f.officer.mutation(releases.cancelScheduledClassRelease, f.tuple);
+    vi.setSystemTime(endsAt);
+    await f.t.mutation(jobs.executeScheduledClassRelease, { publicationId: scheduled._id });
+    const data = await f.t.run(async ctx => ({
+      publication: await ctx.db.get(scheduled._id),
+      job: scheduled.scheduledJobId ? await ctx.db.system.get(scheduled.scheduledJobId) : null,
+      pins: await ctx.db.query("classResultPublicationStudents").collect(),
+      exclusions: await ctx.db.query("classResultExclusions").collect(),
+      campaigns: await ctx.db.query("commsCampaigns").collect(),
+      audits: (await ctx.db.query("auditEvents").collect()).filter(row => row.targetId === scheduled._id),
+    }));
+    expect(data).toMatchObject({ publication: { status: "cancelled" }, job: { state: { kind: "canceled" } },
+      pins: [], exclusions: [], campaigns: [] });
+    expect(data.publication?.scheduledJobId).toBeUndefined();
+    expect(data.audits).toMatchObject([
+      { action: "result_release.schedule", alertTier: "tier1_critical" },
+      { action: "result_release.cancel_schedule", alertTier: "tier1_critical" },
+    ]);
+    const active = await f.officer.mutation(releases.releaseClassResults, await releaseArgs(f));
+    expect(active).toMatchObject({ status: "released", excludedCount: 1 });
+    expect(await f.t.run(ctx => ctx.db.query("classResultExclusions").unique()))
+      .toMatchObject({ publicationId: active._id, studentId: archived.studentId });
+    expect((await f.officer.query(releases.listReleasedClasses, { paginationOpts: { cursor: null, numItems: 8 } })).page)
+      .toMatchObject([{ id: active._id, status: "released" }]);
+  });
+
+  it.each(["marks changed", "re-certified", "paused", "archived"] as const)("fails closed when the scheduled release is %s", async change => {
+    const f = await fixture();
+    await f.certify();
+    const scheduledFor = Date.now() + 30_000;
+    const scheduled = await f.officer.mutation(releases.releaseClassResults, {
+      ...await releaseArgs(f), mode: "scheduled", scheduledFor, notifyParents: true,
+    });
+    if (change === "marks changed" || change === "re-certified") await f.t.run(async ctx => {
+      const row = await ctx.db.query("assessmentRecords").unique();
+      if (!row) throw new Error("Missing assessment fixture");
+      await ctx.db.patch(row._id, { ca1: 11, total: 71 });
+    });
+    if (change === "re-certified") {
+      const reportCards = api.functions.academic.reportCards;
+      const student = { ...f.tuple, studentId: f.ids.studentId };
+      const state = await f.admin.query(reportCards.getStudentReportCardCertificationState, student);
+      await f.admin.mutation(reportCards.recertifyStudentReportCard, { ...student, expectedPublicationId: null,
+        expectedIssuedReportCardId: state.issued!.id, liveReviewedKey: state.liveReviewedKey!,
+        confirmation: "STU-1", reason: "Corrected the assessment before release" });
+    }
+    if (change === "paused") await f.admin.mutation(releases.setReleasesPaused, {
+      releasesPaused: true, reason: "Pause publication for review",
+    });
+    if (change === "archived") await f.t.run(ctx => ctx.db.patch(f.ids.termId, { isArchived: true }));
+    vi.setSystemTime(scheduledFor);
+    await f.t.mutation(jobs.executeScheduledClassRelease, { publicationId: scheduled._id });
+    const data = await f.t.run(async ctx => ({
+      publication: await ctx.db.get(scheduled._id), pins: await ctx.db.query("classResultPublicationStudents").collect(),
+      campaigns: await ctx.db.query("commsCampaigns").collect(), deliveries: await ctx.db.query("commsDeliveries").collect(),
+      audits: (await ctx.db.query("auditEvents").collect()).filter(row => row.targetId === scheduled._id),
+    }));
+    const reason = change === "paused" ? /paused/ : /changed or are no longer ready/;
+    expect(data).toMatchObject({ publication: { status: "cancelled", autoReleaseBlockedReason: expect.stringMatching(reason) },
+      pins: [], campaigns: [], deliveries: [] });
+    expect(data.publication?.scheduledJobId).toBeUndefined();
+    expect(data.audits).toContainEqual(expect.objectContaining({ action: "result_release.auto_release_blocked", outcome: "failed", alertTier: "tier1_critical" }));
+    expect(await f.readiness()).toMatchObject({ activePublication: null, released: null, ready: change === "paused" || change === "re-certified",
+      latestBlockedScheduledRelease: { _id: scheduled._id, autoReleaseBlockedReason: expect.stringMatching(reason) } });
+    expect(await f.read()).toBeNull();
+  });
+
+  it("requeues a missed due job once and does not enqueue a future release", async () => {
+    const f = await fixture();
+    await f.certify();
+    const scheduledFor = Date.now() + 30_000;
+    const scheduled = await f.officer.mutation(releases.releaseClassResults, {
+      ...await releaseArgs(f), mode: "scheduled", scheduledFor,
+    });
+    await f.t.run(async ctx => {
+      if (!scheduled.scheduledJobId) throw new Error("Missing release job");
+      await ctx.scheduler.cancel(scheduled.scheduledJobId);
+    });
+    await f.t.mutation(jobs.recoverScheduledClassReleases, {});
+    expect((await f.t.run(ctx => ctx.db.get(scheduled._id)))?.scheduledJobId).toBe(scheduled.scheduledJobId);
+    vi.setSystemTime(scheduledFor + 1);
+    await f.t.mutation(jobs.recoverScheduledClassReleases, {});
+    const recovered = await f.t.run(ctx => ctx.db.get(scheduled._id));
+    expect(recovered?.scheduledJobId).toEqual(expect.any(String));
+    expect(recovered?.scheduledJobId).not.toBe(scheduled.scheduledJobId);
+    await f.t.mutation(jobs.recoverScheduledClassReleases, {});
+    expect((await f.t.run(ctx => ctx.db.get(scheduled._id)))?.scheduledJobId).toBe(recovered?.scheduledJobId);
+    await vi.advanceTimersByTimeAsync(0);
+    await f.t.finishInProgressScheduledFunctions();
+    expect((await f.t.run(ctx => ctx.db.get(scheduled._id)))?.status).toBe("released");
+    expect(await f.read()).not.toBeNull();
+  });
+
+  it("checks revoke authority and confirmation, stops the linked email, and recertifies and freezes a new release", async () => {
+    const f = await fixture();
+    await f.certify();
+    const pupil = await futureCandidate(f);
+    await f.t.run(async ctx => {
+      const schoolId = f.ids.schoolId;
+      const actor = { schoolId, createdBy: f.ids.adminId, updatedBy: f.ids.adminId, createdAt: 1, updatedAt: 1 };
+      for (const [label, studentId] of [["included", f.ids.studentId], ["excluded", pupil.studentId]] as const) {
+        const familyId = await ctx.db.insert("families", { ...actor, name: label });
+        const parentUserId = await ctx.db.insert("users", { schoolId, createdAt: 1, updatedAt: 1, role: "parent",
+          authId: label, name: label, email: `${label}@school.test` });
+        await ctx.db.insert("familyMembers", { ...actor, familyId, parentUserId, isPrimaryContact: true });
+        await ctx.db.patch(studentId, { familyId });
+      }
+    });
+    const options = { ...f.tuple, reason: "  Marks require another review  ", confirmation: revokeConfirmation };
+    const previous = await f.officer.mutation(releases.releaseClassResults, { ...await releaseArgs(f), notifyParents: true });
+    expect(await f.officer.query(releases.getReleaseContext, {})).toMatchObject({
+      canRevokeRelease: false, canSendParentEmails: true, schoolTimezone: "Africa/Lagos", defaultReleaseTime: "08:00",
+    });
+    expect(await f.t.run(ctx => ctx.db.query("commsDeliveries").collect())).toMatchObject([
+      { recipientEmail: "included@school.test", campaignId: previous.emailCampaignId, state: "pending" },
+    ]);
+    await expect(f.officer.mutation(releases.revokeClassRelease, options)).rejects.toThrow("academic.report_cards.revoke_release");
+    await expect(f.admin.mutation(releases.revokeClassRelease, { ...options, reason: "short" })).rejects.toThrow("10-500 characters");
+    await expect(f.admin.mutation(releases.revokeClassRelease, { ...options, confirmation: "yes" })).rejects.toThrow("Confirm revoking");
+    await f.admin.mutation(releases.revokeClassRelease, options);
+    const data = await f.t.run(async ctx => ({
+      revoked: await ctx.db.get(previous._id), campaign: await ctx.db.query("commsCampaigns").unique(),
+      delivery: await ctx.db.query("commsDeliveries").unique(),
+      audit: (await ctx.db.query("auditEvents").collect()).find(row => row.action === "result_release.revoke"),
+    }));
+    expect(data).toMatchObject({
+      revoked: { status: "revoked", revokedBy: f.ids.adminId, revocationReason: "Marks require another review" },
+      campaign: { status: "cancelled" }, delivery: { state: "cancelled" },
+      audit: { alertTier: "tier1_critical", targetId: previous._id, outcome: "success" },
+    });
+    expect(await f.read()).toBeNull();
+    expect(await f.readiness()).toMatchObject({ latestRevokedRelease: { _id: previous._id }, activePublication: null, ready: true });
+
+    const reports = api.functions.academic.reportCards;
+    const student = { ...f.tuple, studentId: f.ids.studentId };
+    await f.admin.mutation(reports.saveStudentReportCardComments, { studentId: student.studentId,
+      sessionId: student.sessionId, termId: student.termId, classTeacherComment: "Updated after recall" });
+    const state = await f.admin.query(reports.getStudentReportCardCertificationState, student);
+    expect(state).toMatchObject({ publication: null, drift: "outdated", canRecertify: true });
+    const correction = { ...student, expectedPublicationId: null, expectedIssuedReportCardId: state.issued!.id,
+      liveReviewedKey: state.liveReviewedKey!, reason: "Corrected the teacher comment", confirmation: "STU-1" };
+    await expect(f.admin.mutation(reports.recertifyStudentReportCard, { ...correction, notifyParents: true }))
+      .rejects.toThrow("Release the class results before notifying parents");
+    const revision = await f.admin.mutation(reports.recertifyStudentReportCard, correction);
+    expect(revision).toMatchObject({ revision: 2, updatedPublishedRelease: false });
+    expect(revision.emailCampaignId).toBeUndefined();
+    const again = await f.officer.mutation(releases.releaseClassResults, await releaseArgs(f));
+    expect(again._id).not.toBe(previous._id);
+    expect(await f.read()).toMatchObject({ _id: revision.issuedReportCardId, revision: 2 });
+    expect(await f.readiness()).toMatchObject({ latestRevokedRelease: null, activePublication: { _id: again._id },
+      rows: expect.arrayContaining([expect.objectContaining({ studentId: pupil.studentId, status: "excluded" })]) });
+    const history = await f.t.run(async ctx => ({
+      previous: await ctx.db.get(previous._id), pins: await ctx.db.query("classResultPublicationStudents").collect(),
+      exclusions: await ctx.db.query("classResultExclusions").collect(),
+    }));
+    expect(history.previous).toEqual(data.revoked);
+    expect(history.pins).toMatchObject([{ publicationId: previous._id, issuedReportCardId: state.issued!.id },
+      { publicationId: again._id, issuedReportCardId: revision.issuedReportCardId }]);
+    expect(history.exclusions).toMatchObject([{ publicationId: previous._id }, { publicationId: again._id }]);
+
+    // Revoking a release also cancels queued post-release amendment emails and blocks retrying them.
+    await f.admin.mutation(reports.saveStudentReportCardComments, {
+      studentId: student.studentId, sessionId: student.sessionId, termId: student.termId,
+      classTeacherComment: "Post-release correction before recall",
+    });
+    const postState = await f.admin.query(reports.getStudentReportCardCertificationState, student);
+    const amended = await f.admin.mutation(reports.recertifyStudentReportCard, {
+      ...student,
+      expectedPublicationId: again._id,
+      expectedIssuedReportCardId: postState.issued!.id,
+      liveReviewedKey: postState.liveReviewedKey!,
+      reason: "Corrected remark after second release",
+      confirmation: "STU-1",
+      acknowledgeFamilyVisibility: true,
+      notifyParents: true,
+    });
+    expect(amended.emailCampaignId).toBeDefined();
+    await f.admin.mutation(releases.revokeClassRelease, options);
+    const amendmentCampaign = await f.t.run(ctx => ctx.db.get(amended.emailCampaignId!));
+    expect(amendmentCampaign).toMatchObject({
+      status: "cancelled",
+      sourceType: "classResultPublications",
+      sourceId: String(again._id),
+    });
+    await f.t.run(ctx => ctx.db.patch(amended.emailCampaignId!, { status: "completed_with_errors", failedCount: 1 }));
+    await expect(
+      f.admin.mutation(api.functions.academic.comms.retryFailedCommsDeliveries, {
+        schoolId: f.ids.schoolId,
+        campaignId: amended.emailCampaignId!,
+      }),
+    ).rejects.toThrow("released result");
+  });
+});
 
 const archiveContext = api.functions.academic.studentEnrollment.getStudentArchiveContext;
 const archiveStudent = api.functions.academic.studentEnrollment.archiveStudent;

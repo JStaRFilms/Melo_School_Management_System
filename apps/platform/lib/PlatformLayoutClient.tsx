@@ -7,7 +7,7 @@ import { useAuth } from "@/AuthProvider";
 import { isConvexConfigured } from "@/convex-runtime";
 import { MeloLoader, ChangePasswordModal } from "@school/shared";
 import { authClient } from "@/auth-client";
-import { School, Layers, ShieldCheck, KeyRound, LogOut, CreditCard, Menu, X, Plus } from "lucide-react";
+import { School, Layers, ShieldCheck, KeyRound, LogOut, CreditCard, Activity, Menu, X, Plus } from "lucide-react";
 
 export function PlatformLayoutClient({
   children,
@@ -100,6 +100,12 @@ export function PlatformLayoutClient({
       href: "/commercial",
       icon: CreditCard,
       active: pathname === "/commercial" || pathname.startsWith("/commercial/"),
+    },
+    {
+      label: "Services",
+      href: "/services",
+      icon: Activity,
+      active: pathname === "/services" || pathname.startsWith("/services/"),
     },
   ];
 

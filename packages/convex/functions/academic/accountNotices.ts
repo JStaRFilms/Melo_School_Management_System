@@ -1,4 +1,5 @@
 import { RateLimiter } from "@convex-dev/rate-limiter";
+import { resolveConfiguredEmailSender } from "./emailSender";
 import { ConvexError, v } from "convex/values";
 import { components, internal } from "../../_generated/api";
 import type { Doc, Id } from "../../_generated/dataModel";
@@ -190,9 +191,7 @@ export const finishNotice = internalMutation({
 export const processNotice = internalAction({
   args: { outboxId: v.id("accountNoticeOutbox") },
   handler: async (ctx, args): Promise<null> => {
-    const apiKey = process.env.RESEND_API_KEY?.trim();
-    const configuredFrom = process.env.MELO_EMAIL_FROM?.trim();
-    const from = apiKey && configuredFrom && /@jstarstudios\.com>?$/i.test(configuredFrom) && !/[\r\n]/.test(configuredFrom) ? configuredFrom : undefined;
+    const { apiKey, from } = resolveConfiguredEmailSender();
     const delivery = await ctx.runMutation(internal.functions.academic.accountNotices.claimNotice, { ...args, hasApiKey: Boolean(apiKey), ...(from ? { from } : {}) });
     if (!delivery) return null;
     let providerId: string | undefined;
