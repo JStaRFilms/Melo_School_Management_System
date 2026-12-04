@@ -1,4 +1,7 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { useState } from "react";
 import { describe, expect, it } from "vitest";
+import { InteractiveSheetEditor } from "../app/assessments/setup/report-card-bundles/components/InteractiveSheetEditor";
 import {
   STARTER_BUNDLE_PRESETS,
   getShortPresetName,
@@ -28,6 +31,37 @@ const mockScaleTemplates: ScaleTemplateRecord[] = [
 ];
 
 describe("Report Card Add-on Multi-Preset Bundles", () => {
+  it("shows an unavailable scale instead of preview ratings and lets an admin select the only local scale", () => {
+    const preset = STARTER_BUNDLE_PRESETS.find((entry) => entry.name === "Psychomotor & Practical Skills");
+    if (!preset) throw new Error("Missing psychomotor preset");
+    const initial = createBundleDraftFromPreset(preset, "other_branch_scale");
+    const section = initial.sections[0];
+    for (const field of section.fields) field.id = field.key;
+    const fieldIds = section.fields.map((field) => field.id).join(",");
+
+    function Editor() {
+      const [draft, setDraft] = useState(initial);
+      return (
+        <>
+          <InteractiveSheetEditor draft={draft} onChange={setDraft} scaleTemplates={mockScaleTemplates} />
+          <output aria-label="Saved field IDs">{draft.sections[0].fields.map((field) => field.id).join(",")}</output>
+        </>
+      );
+    }
+
+    render(<Editor />);
+    const picker = screen.getByRole("combobox", { name: `Evaluation scale for ${section.label}` });
+    const table = screen.getByRole("table");
+    expect(picker).toHaveValue("");
+    expect(screen.getByText(/no rating scale available in this branch/)).toBeInTheDocument();
+    expect(within(table).queryByRole("columnheader", { name: /Excellent/ })).not.toBeInTheDocument();
+
+    fireEvent.change(picker, { target: { value: "scale_1" } });
+    expect(picker).toHaveValue("scale_1");
+    expect(within(table).getByRole("columnheader", { name: /Excellent/ })).toBeInTheDocument();
+    expect(screen.queryByText(/no rating scale available in this branch/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Saved field IDs")).toHaveTextContent(fieldIds);
+  });
   it("provides all essential curriculum presets including Remarks & Resumption", () => {
     const names = STARTER_BUNDLE_PRESETS.map((p) => p.name);
     expect(names).toContain("Affective & Behavioral Traits");
