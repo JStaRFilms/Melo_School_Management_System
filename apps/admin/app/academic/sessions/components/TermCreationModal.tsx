@@ -55,6 +55,39 @@ function addDaysUtc(timestamp: number, days: number) {
   return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + days, 12, 0, 0);
 }
 
+interface DateRange {
+  start: number;
+  end: number;
+}
+
+function computeAvailableGaps(
+  sessionStartDate: number | undefined,
+  sessionEndDate: number | undefined,
+  existingTerms: ExistingTermSummary[]
+): DateRange[] | null {
+  if (sessionStartDate === undefined || sessionEndDate === undefined) return null;
+  const sorted = [...existingTerms].sort((a, b) =>
+    formatInputDate(a.startDate).localeCompare(formatInputDate(b.startDate))
+  );
+  const gaps: DateRange[] = [];
+  let cursor = sessionStartDate;
+  for (const term of sorted) {
+    const dayBeforeTerm = addDaysUtc(term.startDate, -1);
+    const gapEnd = Math.min(dayBeforeTerm, sessionEndDate);
+    if (formatInputDate(cursor) < formatInputDate(gapEnd)) {
+      gaps.push({ start: cursor, end: gapEnd });
+    }
+    const dayAfterTerm = addDaysUtc(term.endDate, 1);
+    if (formatInputDate(dayAfterTerm) > formatInputDate(cursor)) {
+      cursor = dayAfterTerm;
+    }
+  }
+  if (formatInputDate(cursor) < formatInputDate(sessionEndDate)) {
+    gaps.push({ start: cursor, end: sessionEndDate });
+  }
+  return gaps;
+}
+
 const EMPTY_TERMS: ExistingTermSummary[] = [];
 
 export function TermCreationModal({
@@ -113,54 +146,121 @@ export function TermCreationModal({
     [existingTerms]
   );
 
-  const minAllowedStartDate = useMemo(() => {
-    const afterPrevious = previousTerm ? addDaysUtc(previousTerm.endDate, 1) : undefined;
-    if (afterPrevious !== undefined && sessionStartDate !== undefined) {
-      return Math.max(sessionStartDate, afterPrevious);
-    }
-    return afterPrevious ?? sessionStartDate;
-  }, [previousTerm, sessionStartDate]);
+  const availableGaps = useMemo(
+    () => computeAvailableGaps(sessionStartDate, sessionEndDate, existingTerms),
+    [sessionStartDate, sessionEndDate, existingTerms]
+  );
 
-  const hasNoAvailableDateRange = useMemo(() => {
-    if (minAllowedStartDate === undefined || sessionEndDate === undefined) return false;
-    return formatInputDate(minAllowedStartDate) >= formatInputDate(sessionEndDate);
-  }, [minAllowedStartDate, sessionEndDate]);
+  const minAllowedStartDate = useMemo(() => {
+    if (availableGaps && availableGaps.length > 0) return availableGaps[0].start;
+    return sessionStartDate;
+  }, [availableGaps, sessionStartDate]);
+
+  const maxAllowedEndDate = useMemo(() => {
+    if (availableGaps && availableGaps.length > 0) return availableGaps[availableGaps.length - 1].end;
+    return sessionEndDate;
+  }, [availableGaps, sessionEndDate]);
+
+  const hasNoAvailableDateRange = useMemo(
+    () => availableGaps !== null && availableGaps.length === 0,
+    [availableGaps]
+  );
 
   const prefilledNextTermStart = useMemo(() => {
     const nextBegins = previousTerm?.nextTermBegins;
     if (!previousTerm || nextBegins === undefined) return null;
     const nextBeginsStr = formatInputDate(nextBegins);
     if (nextBeginsStr <= formatInputDate(previousTerm.endDate)) return null;
-    if (sessionStartDate !== undefined && nextBeginsStr < formatInputDate(sessionStartDate)) return null;
-    if (sessionEndDate !== undefined && nextBeginsStr > formatInputDate(sessionEndDate)) return null;
+    if (availableGaps !== null) {
+      const fitsGap = availableGaps.some(
+        (gap) =>
+          nextBeginsStr >= formatInputDate(gap.start) &&
+          nextBeginsStr < formatInputDate(gap.end)
+      );
+      if (!fitsGap) return null;
+    } else {
+      if (sessionStartDate !== undefined && nextBeginsStr < formatInputDate(sessionStartDate)) return null;
+      if (sessionEndDate !== undefined && nextBeginsStr >= formatInputDate(sessionEndDate)) return null;
+    }
     return nextBegins;
-  }, [previousTerm, sessionStartDate, sessionEndDate]);
+  }, [availableGaps, previousTerm, sessionStartDate, sessionEndDate]);
 
   const buildSuggestedDates = useCallback(
     (presetIndex: number, usePrefilledStart: boolean) => {
       if (!sessionStartDate || !sessionEndDate) return null;
+      const gaps = availableGaps ?? [{ start: sessionStartDate, end: sessionEndDate }];
+      if (gaps.length === 0) return null;
+
       const suggested = suggestTermDateRange(sessionStartDate, sessionEndDate, presetIndex);
       const durationMs = Math.max(24 * 60 * 60 * 1000, suggested.endDate - suggested.startDate);
-      let chosenStart = suggested.startDate;
+
       if (usePrefilledStart && prefilledNextTermStart !== null) {
-        chosenStart = prefilledNextTermStart;
-      } else if (
-        minAllowedStartDate !== undefined &&
-        formatInputDate(chosenStart) < formatInputDate(minAllowedStartDate)
-      ) {
-        chosenStart = minAllowedStartDate;
+        const prefilledStr = formatInputDate(prefilledNextTermStart);
+        const targetGap = gaps.find(
+          (gap) =>
+            prefilledStr >= formatInputDate(gap.start) &&
+            prefilledStr < formatInputDate(gap.end)
+        );
+        if (targetGap) {
+          const chosenStart = prefilledNextTermStart;
+          const rawEnd =
+            formatInputDate(suggested.endDate) > formatInputDate(chosenStart)
+              ? suggested.endDate
+              : chosenStart + durationMs;
+          const chosenEnd = Math.min(
+            targetGap.end,
+            Math.max(rawEnd, addDaysUtc(chosenStart, 1))
+          );
+          return {
+            start: formatInputDate(chosenStart),
+            end: formatInputDate(chosenEnd),
+          };
+        }
       }
-      let chosenEnd = suggested.endDate;
-      if (formatInputDate(chosenEnd) <= formatInputDate(chosenStart)) {
-        const shiftedEnd = chosenStart + durationMs;
-        chosenEnd = Math.min(sessionEndDate, Math.max(shiftedEnd, addDaysUtc(chosenStart, 1)));
-      }
+
+      const suggestedStartStr = formatInputDate(suggested.startDate);
+      const suggestedEndStr = formatInputDate(suggested.endDate);
+      const targetGap =
+        gaps.find(
+          (gap) =>
+            formatInputDate(gap.start) <= suggestedEndStr &&
+            formatInputDate(gap.end) > suggestedStartStr
+        ) ??
+        gaps.find((gap) => formatInputDate(gap.start) >= suggestedStartStr) ??
+        gaps[gaps.length - 1];
+
+      const chosenStart =
+        suggestedStartStr >= formatInputDate(targetGap.start) &&
+        suggestedStartStr < formatInputDate(targetGap.end)
+          ? suggested.startDate
+          : targetGap.start;
+      const rawEnd =
+        formatInputDate(suggested.endDate) > formatInputDate(chosenStart)
+          ? suggested.endDate
+          : chosenStart + durationMs;
+      const chosenEnd = Math.min(
+        targetGap.end,
+        Math.max(rawEnd, addDaysUtc(chosenStart, 1))
+      );
       return {
         start: formatInputDate(chosenStart),
         end: formatInputDate(chosenEnd),
       };
     },
-    [minAllowedStartDate, prefilledNextTermStart, sessionEndDate, sessionStartDate]
+    [availableGaps, prefilledNextTermStart, sessionEndDate, sessionStartDate]
+  );
+
+  const previousTermPresetIdx = useMemo(() => {
+    if (!previousTerm) return -1;
+    const normalizedPrev = previousTerm.name.trim().toLowerCase();
+    return TERM_PRESETS.findIndex((preset) => preset.name.toLowerCase() === normalizedPrev);
+  }, [previousTerm]);
+
+  const shouldUsePrefilledNextStart = useCallback(
+    (presetIndex: number) =>
+      prefilledNextTermStart !== null &&
+      (previousTermPresetIdx < 0 || presetIndex === previousTermPresetIdx + 1),
+    [prefilledNextTermStart, previousTermPresetIdx]
   );
 
   useEffect(() => {
@@ -171,9 +271,10 @@ export function TermCreationModal({
       const preset = firstAvailableIdx >= 0 ? TERM_PRESETS[firstAvailableIdx] : null;
       const defaultName = preset?.name ?? "";
       const defaultMode: ReportCardCalculationMode = preset?.defaultMode ?? "standalone";
+      const targetPresetIdx = firstAvailableIdx >= 0 ? firstAvailableIdx : 2;
       const suggested = hasNoAvailableDateRange
         ? null
-        : buildSuggestedDates(firstAvailableIdx >= 0 ? firstAvailableIdx : 2, true);
+        : buildSuggestedDates(targetPresetIdx, shouldUsePrefilledNextStart(targetPresetIdx));
       const nextStart = suggested?.start ?? "";
       const nextEnd = suggested?.end ?? "";
       setTermName(defaultName);
@@ -189,7 +290,7 @@ export function TermCreationModal({
         resultCalculationMode: defaultMode,
       });
     }
-  }, [isOpen, sessionStartDate, sessionEndDate, existingTermCount, existingTermNames, buildSuggestedDates, hasNoAvailableDateRange]);
+  }, [isOpen, sessionStartDate, sessionEndDate, existingTermCount, existingTermNames, buildSuggestedDates, hasNoAvailableDateRange, shouldUsePrefilledNextStart]);
 
   useEffect(() => {
     if (isOpen) {
@@ -240,10 +341,7 @@ export function TermCreationModal({
   ) => {
     setTermName(presetName);
     setResultCalculationMode(defaultMode);
-    const firstAvailableIdx = TERM_PRESETS.findIndex(
-      (preset) => !existingTermNames.has(preset.name.toLowerCase())
-    );
-    const suggested = buildSuggestedDates(presetIndex, presetIndex === firstAvailableIdx);
+    const suggested = buildSuggestedDates(presetIndex, shouldUsePrefilledNextStart(presetIndex));
     if (suggested) {
       setStartDate(suggested.start);
       setEndDate(suggested.end);
@@ -265,13 +363,6 @@ export function TermCreationModal({
 
     if (endTimestamp <= startTimestamp) {
       appToast.error("Invalid date range", { description: "End date must be after start date." });
-      return;
-    }
-
-    if (previousTerm && startDate <= formatInputDate(previousTerm.endDate)) {
-      appToast.error("Invalid start date", {
-        description: `Term start date must be after ${previousTerm.name} ends (${formatInputDate(previousTerm.endDate)}).`,
-      });
       return;
     }
 
@@ -421,7 +512,7 @@ export function TermCreationModal({
                   disabled={hasNoAvailableDateRange}
                   value={startDate}
                   min={minAllowedStartDate ? formatInputDate(minAllowedStartDate) : undefined}
-                  max={sessionEndDate ? formatInputDate(sessionEndDate) : undefined}
+                  max={maxAllowedEndDate ? formatInputDate(maxAllowedEndDate) : undefined}
                   onChange={(e) => setStartDate(e.target.value)}
                   className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2 text-xs font-medium text-slate-900 outline-none transition focus:border-slate-900 focus:bg-white disabled:opacity-50"
                 />
@@ -436,21 +527,23 @@ export function TermCreationModal({
                   disabled={hasNoAvailableDateRange}
                   value={endDate}
                   min={startDate || (minAllowedStartDate ? formatInputDate(minAllowedStartDate) : undefined)}
-                  max={sessionEndDate ? formatInputDate(sessionEndDate) : undefined}
+                  max={maxAllowedEndDate ? formatInputDate(maxAllowedEndDate) : undefined}
                   onChange={(e) => setEndDate(e.target.value)}
                   className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2 text-xs font-medium text-slate-900 outline-none transition focus:border-slate-900 focus:bg-white disabled:opacity-50"
                 />
               </div>
             </div>
-            {hasNoAvailableDateRange && previousTerm ? (
+            {hasNoAvailableDateRange ? (
               <p role="alert" className="text-[11px] font-semibold text-rose-700 pl-0.5">
-                No dates remain in this session after {previousTerm.name} ends ({formatInputDate(previousTerm.endDate)}). Extend the session end date before adding another term.
+                No non-overlapping dates remain in this session. Extend the session dates before adding another term.
               </p>
-            ) : previousTerm ? (
+            ) : previousTerm && prefilledNextTermStart !== null && startDate === formatInputDate(prefilledNextTermStart) ? (
               <p className="text-[11px] font-medium text-slate-500 pl-0.5">
-                {prefilledNextTermStart !== null
-                  ? `Start date prefilled from ${previousTerm.name}'s "Next term begins" date.`
-                  : `Start date must be after ${previousTerm.name} ends (${formatInputDate(previousTerm.endDate)}).`}
+                Start date prefilled from {previousTerm.name}&apos;s &quot;Next term begins&quot; date.
+              </p>
+            ) : existingTerms.length > 0 ? (
+              <p className="text-[11px] font-medium text-slate-500 pl-0.5">
+                Dates cannot overlap existing terms in this session.
               </p>
             ) : null}
 
