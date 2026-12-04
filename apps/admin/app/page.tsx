@@ -1,12 +1,12 @@
 "use client";
 
 import { redirect } from "next/navigation";
-import { useAuth } from "@/AuthProvider";
+import { useAdminLandingRoute } from "@/useAdminLandingRoute";
 import { isConvexConfigured } from "@/convex-runtime";
-import { MeloLoader } from "@school/shared";
+import { AuthoritativeForbiddenView, MeloLoader } from "@school/shared";
 
 export default function HomePage() {
-  const { isAuthenticated, isLoading, session } = useAuth();
+  const { isAuthenticated, isLoading, destination, selectedSchoolId, clearSelectedSchool } = useAdminLandingRoute();
 
   if (isLoading) {
     return (
@@ -24,9 +24,15 @@ export default function HomePage() {
     redirect("/sign-in");
   }
 
-  if (session?.user?.role !== "admin") {
-    redirect("/sign-in?error=unauthorized");
+  if (!destination && selectedSchoolId) {
+    return <AuthoritativeForbiddenView
+      moduleTitle="Admin workspace"
+      state="forbidden"
+      message="You cannot open this workspace in the selected branch."
+      returnLabel="Return to default branch"
+      onReturnToDashboard={clearSelectedSchool}
+    />;
   }
 
-  redirect("/admin/dashboard");
+  redirect(destination ?? "/sign-in?error=unauthorized");
 }

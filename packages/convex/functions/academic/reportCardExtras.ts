@@ -1,5 +1,5 @@
 import { getUnboundStorageUrl } from "./assetStorageBoundary";
-import { ACADEMIC_CONTEXT_CAPABILITIES } from "../../../shared/src/workspace-capability-matrix";
+import { ACADEMIC_CONTEXT_CAPABILITIES } from "../../../shared/src/capability-contract";
 import { mutation, query } from "../../_generated/server";
 import type { Id } from "../../_generated/dataModel";
 import { ConvexError, v } from "convex/values";

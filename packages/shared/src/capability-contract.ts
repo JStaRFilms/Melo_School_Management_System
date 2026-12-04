@@ -75,6 +75,15 @@ export const CAPABILITY_CATALOG = [
 
 export type PermissionCapability = (typeof CAPABILITY_CATALOG)[number];
 
+/** Broad context selectors omit child-derived counts and staff identities unless the caller also has their narrower capability. */
+export const ACADEMIC_CONTEXT_CAPABILITIES = [
+  "enrollment.intakes.manage", "academic.classes.manage", "academic.subjects.manage",
+  "academic.curriculum.manage", "academic.planning.use", "academic.assessments.enter", "academic.assessments.adjust",
+  "academic.report_cards.preview", "academic.report_cards.publish_final", "academic.grading_bands.manage",
+  "staff.assignments.manage", "finance.reports.view", "finance.fee_plans.manage", "finance.invoices.issue",
+  "system.migration.execute",
+] as const satisfies readonly PermissionCapability[];
+
 /**
  * Teacher planning is independently delegable from curriculum administration.
  * Curriculum managers retain access as an administrative superset without granting

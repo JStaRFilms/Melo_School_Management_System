@@ -29,10 +29,9 @@ const viewerAccessQuery = makeFunctionReference<"query", { schoolId?: Id<"school
 const userBranchesQuery = makeFunctionReference<"query", Record<string, never>, BranchSummary[]>("functions/academic/groups:listUserBranches");
 const selectedSchoolKey = (accountId: string) => `melo:selected-school:${accountId}`;
 
-export interface SignInResult {
-  success: boolean;
-  error: string | null;
-}
+type SignInResult =
+  | { success: true; sessionId: string }
+  | { success: false; error: string };
 
 type RawSession = {
   user?: {
@@ -83,6 +82,7 @@ function mapSession(
 
 interface AuthContextValue {
   session: AuthSession | null;
+  authSessionId: string | undefined;
   workspaceAccess: WorkspaceAccessSummary | undefined;
   availableBranches: BranchSummary[] | undefined;
   selectedSchoolId: string | null;
@@ -123,6 +123,7 @@ function AuthProviderInternal({
   const [selectionAccountId, setSelectionAccountId] = useState<string | null>(null);
   const { data: session, isPending, error: sessionError } = authClient.useSession();
   const accountId = session?.user?.id ?? null;
+  const authSessionId = session?.session?.id;
 
   useEffect(() => {
     if (!accountId) {
@@ -185,16 +186,18 @@ function AuthProviderInternal({
     resolvedWorkspaceAccess?.state !== "ready" ||
     resolvedWorkspaceAccess.branch.schoolId === selectedSchoolId;
   const workspaceAccess = useMemo<WorkspaceAccessSummary | undefined>(() => {
-    if (!canQueryConvex) return undefined;
+    if (!canQueryConvex || !resolvedWorkspaceAccess) return undefined;
+    if (resolvedWorkspaceAccess.authSessionId && resolvedWorkspaceAccess.authSessionId !== authSessionId) return undefined;
     if (!selectedIsValidated) {
       return {
         state: "reconciliation_required",
         message:
           "The saved branch is no longer an active membership. No branch data was opened. Return to your default branch or ask an administrator to review access.",
+        authSessionId: resolvedWorkspaceAccess.authSessionId,
       };
     }
     return resolvedMatchesSelection ? resolvedWorkspaceAccess : undefined;
-  }, [canQueryConvex, resolvedMatchesSelection, resolvedWorkspaceAccess, selectedIsValidated]);
+  }, [authSessionId, canQueryConvex, resolvedMatchesSelection, resolvedWorkspaceAccess, selectedIsValidated]);
 
   useEffect(() => {
     if (!accountId || !selectedSchoolId || availableBranches === undefined || selectedIsValidated) return;
@@ -294,7 +297,14 @@ function AuthProviderInternal({
         }
 
         if (result?.data) {
-          return { success: true, error: null };
+          // The sign-in response contains a token, not the new session ID.
+          const current = await authClient.getSession({ query: { disableCookieCache: true } });
+          const newSession = current.data?.session;
+          if (newSession && newSession.token === result.data.token) {
+            return { success: true, sessionId: newSession.id };
+          }
+          setAuthError(AUTH_ERROR_MESSAGES.retry);
+          return { success: false, error: AUTH_ERROR_MESSAGES.retry };
         }
 
         const message = AUTH_ERROR_MESSAGES.invalidCredentials;
@@ -336,6 +346,7 @@ function AuthProviderInternal({
 
   const value: AuthContextValue = {
     session: mappedSession,
+    authSessionId,
     workspaceAccess,
     availableBranches,
     selectedSchoolId,

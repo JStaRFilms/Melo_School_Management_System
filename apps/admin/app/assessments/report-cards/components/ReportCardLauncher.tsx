@@ -140,7 +140,7 @@ export function ReportCardLauncher({ schoolId }: { schoolId: Id<"schools"> }) {
         <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
           <div className="space-y-2">
             <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.15em] text-slate-400">
-              <Link href="/admin/dashboard" className="hover:text-slate-900 transition-colors">
+              <Link href="/" className="hover:text-slate-900 transition-colors">
                 Admin
               </Link>
               <ChevronRight size={10} className="opacity-50" />

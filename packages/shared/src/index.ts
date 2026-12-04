@@ -6,6 +6,7 @@ export * from "./workspace-navigation";
 export * from "./product-modules";
 export * from "./workspace-access";
 export * from "./workspace-route-access";
+export * from "./workspace-route-registry";
 export * from "./audit-export";
 export * from "./components/AuditExplorerView";
 export * from "./report-card-routes";

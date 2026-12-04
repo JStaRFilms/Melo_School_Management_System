@@ -8,6 +8,7 @@ import {
   getWorkspaceCapabilityDenial,
   isTeacherAssignmentRequiredRoute,
   isWorkspaceBranchScopedRoute,
+  resolvePostSignInRoute,
 } from "../workspace-route-access";
 import { getAccessibleWorkspaceSections, isWorkspaceSectionActive } from "../workspace-navigation";
 import {
@@ -89,8 +90,12 @@ describe("managed capability navigation and deep links", () => {
     }).state).toBe("forbidden");
   });
 
-  it("admits the managed-account landing shell without granting unreviewed routes", () => {
-    const access = { ...ready, compatibility: { ...ready.compatibility, permissionManaged: true } };
+  it("requires the dashboard capability even before legacy cutover", () => {
+    expect(getWorkspaceCapabilityDenial("admin", "/admin/dashboard", ready)?.state).toBe("forbidden");
+    const managed = { ...ready, compatibility: { ...ready.compatibility, permissionManaged: true } };
+    expect(getWorkspaceCapabilityDenial("admin", "/admin/dashboard", managed)?.state).toBe("forbidden");
+    expect(getAccessibleWorkspaceSections("admin", { access: managed })).toEqual([]);
+    const access = { ...managed, effectiveCapabilities: ["settings.general.view"] };
     expect(getWorkspaceCapabilityDenial("admin", "/admin/dashboard", access)).toBeNull();
     expect(getAccessibleWorkspaceSections("admin", { access }).map(section => section.href)).toEqual(["/admin/dashboard"]);
     expect(getWorkspaceCapabilityDenial("admin", "/unknown", access)?.state).toBe("forbidden");
@@ -143,6 +148,67 @@ describe("managed capability navigation and deep links", () => {
     const platform = { ...ready, compatibility: { ...ready.compatibility, mode: "platform" as const } };
     expect(getLegacyWorkspaceAccess("admin", platform).state).toBe("forbidden");
     expect(getAccessibleWorkspaceSections("admin", { access: platform })).toEqual([]);
+  });
+});
+
+describe("post-sign-in routing and isolated workspaces", () => {
+  const managed = {
+    ...ready,
+    membership: { personId: "person", membershipId: "membership", displayTitle: null, isProprietor: false },
+    compatibility: { ...ready.compatibility, mode: "canonical" as const, permissionManaged: true },
+  };
+  const admin = { ...managed, effectiveCapabilities: ["settings.general.view"] };
+  const standaloneOnly = (capability: string) => ({
+    ...managed,
+    effectiveCapabilities: [capability],
+    compatibility: { ...managed.compatibility, legacyRole: null, legacyUserId: null },
+  });
+
+  it.each([["gate", "gate.scan"], ["ops", "ops.inventory.manage"]] as const)(
+    "admits %s only with canonical managed membership and its explicit capability", (workspace, cap) => {
+      const path = `/${workspace}`;
+      const standalone = standaloneOnly(cap);
+      for (const access of [
+        { ...ready, effectiveCapabilities: [cap] },
+        { ...standalone, membership: null },
+        { ...standalone, effectiveCapabilities: [] },
+        { ...standalone, compatibility: { ...standalone.compatibility, permissionManaged: false } },
+        { ...standalone, compatibility: { ...standalone.compatibility, mode: "platform" as const } },
+      ]) {
+        expect(getWorkspaceCapabilityDenial(workspace, path, access)?.state).toBe("forbidden");
+        expect(resolvePostSignInRoute(access)).not.toBe(path);
+      }
+      expect(getWorkspaceCapabilityDenial("admin", path, ready)?.state).toBe("forbidden");
+      expect(getWorkspaceCapabilityDenial(workspace, path, standalone)).toBeNull();
+      expect(getBranchScopedWorkspaceAccess(workspace, `${path}/detail`, standalone).state).toBe("allowed");
+      expect(getWorkspaceCapabilityDenial("admin", "/admin/dashboard", standalone)?.state).toBe("forbidden");
+      expect(resolvePostSignInRoute(standalone, { callbackUrl: "/admin/dashboard" })).toBe(path);
+    },
+  );
+
+  it("prefers Admin Home, then a permitted staff route, and picks Gate before Ops for dual access", () => {
+    const dual = ["gate.scan", "ops.inventory.manage"];
+    expect(resolvePostSignInRoute({ ...admin, effectiveCapabilities: [...admin.effectiveCapabilities, ...dual] })).toBe("/admin/dashboard");
+    expect(resolvePostSignInRoute({ ...standaloneOnly(dual[0]), effectiveCapabilities: dual })).toBe("/gate");
+    expect(resolvePostSignInRoute({ ...managed, effectiveCapabilities: ["academic.assessments.enter"] })).toBe("/assessments/results/entry");
+    expect(resolvePostSignInRoute({
+      ...managed, effectiveCapabilities: ["finance.reports.view"],
+      compatibility: { ...managed.compatibility, legacyRole: "teacher" },
+    })).toBe("/billing");
+    expect(resolvePostSignInRoute({ ...managed, effectiveCapabilities: ["audit.branch.view"] }, { branchScopedOnly: true })).toBe("/admin/audit");
+    expect(resolvePostSignInRoute({ ...managed, effectiveCapabilities: [] })).toBeNull();
+    expect(resolvePostSignInRoute({ ...admin, branch: { ...admin.branch, status: "suspended" } })).toBeNull();
+  });
+
+  it("honors only registered authorized callback pages and keeps their query and fragment", () => {
+    const access = { ...admin, effectiveCapabilities: [...admin.effectiveCapabilities, "enrollment.applications.view_basic"] };
+    const callbackUrl = "/admin/admissions/application-1?tab=documents#review";
+    expect(resolvePostSignInRoute(access, { callbackUrl, features: { admissions: true } })).toBe(callbackUrl);
+    expect(resolvePostSignInRoute(access, { callbackUrl, features: { admissions: false } })).toBe("/admin/dashboard");
+    expect(resolvePostSignInRoute(admin, { callbackUrl })).toBe("/admin/dashboard");
+    for (const invalid of ["https://example.test/admin", "//example.test/admin", "admin", "/sign-in", "/admin/dashboard/unregistered", "/gate"]) {
+      expect(resolvePostSignInRoute(admin, { callbackUrl: invalid })).toBe("/admin/dashboard");
+    }
   });
 });
 

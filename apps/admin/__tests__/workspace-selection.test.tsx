@@ -7,6 +7,8 @@ import type { WorkspaceAccessSummary } from "@school/shared/workspace-access";
 const mocks = vi.hoisted(() => ({
   storedName: "Stored school name",
   query: vi.fn(),
+  signIn: vi.fn(),
+  getSession: vi.fn(),
   convexAuth: vi.fn(() => ({ isLoading: false, isAuthenticated: true })),
   isConvexConfigured: vi.fn(() => true),
 }));
@@ -28,7 +30,8 @@ vi.mock("@/auth-client", () => ({
       isPending: false,
       error: null,
     }),
-    signIn: { email: vi.fn() },
+    signIn: { email: mocks.signIn },
+    getSession: mocks.getSession,
     signOut: vi.fn(),
   },
 }));
@@ -91,6 +94,24 @@ beforeEach(() => {
     const schoolId = (args as { schoolId?: string }).schoolId ?? "default";
     return ready(schoolId);
   });
+});
+
+it("binds successful sign-in to the session created by those credentials", async () => {
+  const result = vi.fn();
+  function SignInProbe() {
+    const { signIn } = useAuth();
+    return <button onClick={async () => result(await signIn("owner@example.test", "test-password"))}>Sign in</button>;
+  }
+
+  mocks.signIn.mockResolvedValue({ data: { token: "new-token" } });
+  mocks.getSession.mockResolvedValueOnce({ data: { session: { id: "old-session", token: "old-token" } } });
+  mocks.getSession.mockResolvedValueOnce({ data: { session: { id: "new-session", token: "new-token" } } });
+  render(<AuthProvider><SignInProbe /></AuthProvider>);
+
+  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  await waitFor(() => expect(result).toHaveBeenNthCalledWith(1, { success: false, error: expect.any(String) }));
+  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  await waitFor(() => expect(result).toHaveBeenNthCalledWith(2, { success: true, sessionId: "new-session" }));
 });
 
 it("refreshes displayed names from the authorized school identity without changing the auth-session name", async () => {
