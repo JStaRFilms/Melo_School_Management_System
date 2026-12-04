@@ -69,7 +69,30 @@ pnpm qa:report --run qa-<run-id> --publish-reviewed
 
 This explicitly reviewed publication copies only HTML and listed PNG screenshots to `~/tailscale-share/melo-agent-qa/<run-id>/`. It does not publish raw videos, traces, logs, profile paths, credentials, or session state. The existing private Tailnet share serves the result. The Mac must remain awake and connected. A second publication refuses to overwrite an earlier report.
 
-Video sharing and PR attachment automation are later steps. A video being captured is not permission to publish it.
+### Public screenshots for GitHub PRs
+
+Use `qa:evidence` for reviewed screenshots that can be public. The command uploads to the private `melo-pr-evidence` R2 bucket; the read-only Pages app serves the images at `files.jstarstudios.com`. Anyone with an image URL can view it, even when the PR is private. Keep private evidence on the Tailnet.
+
+1. Run the changed user flow in isolated QA. Confirm the run passed and its clean checkout matches the PR's current full head SHA. Read the local report and check each screenshot for actual school data, credentials, personal details, and unrelated records.
+2. Put only the reviewed PNGs in `.qa/runs/<run-id>/approved/`. Keep the original filenames from the run's screenshot list. You can crop or redact a copy; inspect the final copy too. Never upload traces, recordings, reports, session data, or logs.
+3. Print the upload plan locally, then rerun the same command with `--publish-reviewed` when ready to publish:
+
+   ```sh
+   pnpm qa:evidence --run <run-id> --pr <number> --head <full-pr-head-sha> \
+     --image admin-after.png --image admin-fallback.png
+   ```
+
+4. Add the printed Markdown to one **Evidence** section in the PR. Describe what each image shows, what the browser asserted, and what was not tested. Confirm the images load in GitHub. For a user-visible change, include evidence or explain why you couldn't capture it. Repeat verification when the PR head changes.
+
+Publication verifies that each public URL returns the uploaded PNG before printing Markdown. A retry can reuse an identical upload but will not overwrite a different file under the same key. If a reviewed image needs replacing, capture a fresh run and use its new URLs. This command does not edit the PR, run browsers, change DNS, or deploy anything.
+
+#### One-time credential setup
+
+- **Cloudflare:** Create an R2 token with **Object Read & Write** scoped only to `melo-pr-evidence`. Store its **Access Key ID** as `R2_ACCESS_KEY_ID` and its **Secret Access Key** as `R2_SECRET_ACCESS_KEY` in Melo's **Development (`dev`) → `/qa`** folder. Don't store the Pages deploy token, the R2 Token value, or a Cloudflare account-wide key there.
+- **Infisical:** Grant a dedicated QA machine identity read access to Development `/qa` only. If that folder also holds Convex QA credentials, anyone with folder-wide read access can read those too. Give that identity only to agents authorized for isolated QA; don't reuse the broader app-development identity. On each authorized machine, set `QA_INFISICAL_CLIENT_ID`, `QA_INFISICAL_CLIENT_SECRET`, and `QA_INFISICAL_PROJECT_ID` in the shell or add them to the ignored `.env.qa.local`. Don't put those values in chat, PR text, or committed env files.
+- Install `curl` 7.75 or newer with AWS SigV4 support. The local plan needs no credentials. Publication requests only the two R2 keys. Browser QA still reads the isolated profile from disk; moving or copying its values to Infisical does not change browser startup. Neither app startup nor staging or production reads this folder through `qa:evidence`.
+
+Rotate the bucket-scoped token by replacing the two Infisical values together, then revoke the old token. Revoking a token does not break already published image URLs. Videos need a separate reviewed publishing workflow.
 
 ## Interrupted runs
 
