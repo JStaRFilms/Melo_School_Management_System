@@ -96,9 +96,8 @@ beforeEach(() => {
     if (args === "skip") return undefined;
     const functionName = getFunctionName(reference as Parameters<typeof getFunctionName>[0]);
     if (functionName.includes("listUserBranches")) return branches;
-    if (functionName.includes("getViewerContext")) return { name: mocks.storedName };
     const schoolId = (args as { schoolId?: string }).schoolId ?? "default";
-    return ready(schoolId);
+    return { ...ready(schoolId), viewerName: mocks.storedName };
   });
 });
 

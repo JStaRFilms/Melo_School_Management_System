@@ -12,7 +12,6 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { useConvexAuth, useQuery } from "convex/react";
-import { api } from "@school/convex/_generated/api";
 import { makeFunctionReference } from "convex/server";
 import type { WorkspaceAccessSummary } from "@school/shared/workspace-access";
 import type { BranchSummary } from "@school/shared";
@@ -313,8 +312,7 @@ function AuthProviderInternal({
     setSelectedSchoolId(null);
   }, [accountId, isSelectedDefaultSchool, selectedSchoolId]);
 
-  const storedIdentity = useQuery(api.functions.auth.getViewerContext,
-    workspaceAccess?.state === "ready" ? { schoolId: workspaceAccess.branch.schoolId as Id<"schools"> } : "skip");
+  const viewerName = workspaceAccess?.state === "ready" ? workspaceAccess.viewerName : undefined;
 
   const selectSchool = useCallback(
     (schoolId: string) => {
@@ -366,9 +364,9 @@ function AuthProviderInternal({
             schoolId: workspaceAccess.branch.schoolId,
           }
         : null,
-      storedIdentity?.name,
+      viewerName,
     );
-  }, [isConvexAuthPending, isConvexUnauthenticated, session, workspaceAccess, storedIdentity?.name]);
+  }, [isConvexAuthPending, isConvexUnauthenticated, session, workspaceAccess, viewerName]);
 
   const signIn = useCallback(
     async (email: string, password: string): Promise<SignInResult> => {

@@ -115,7 +115,9 @@ describe("portal selection ownership (consolidation P9)", () => {
     expect([f.active1, f.active2]).toContainEqual(def.selectedStudentId);
     expect(def.schoolId).toEqual(f.schoolA);
     const explicit = await f.parent.query(api.functions.portal.getPortalShellContext, { studentId: f.active2 });
-    expect(explicit.selectedStudentId).toEqual(f.active2);
+    expect(explicit).toMatchObject({ selectedStudentId: f.active2, viewerRole: "parent" });
+    const workspace = await f.parent.query(api.functions.portal.getWorkspaceData, { studentId: f.active2 });
+    expect(explicit.viewerName).toEqual(workspace.viewer.name);
     // Withdrawn but unarchived students stay accessible by explicit id.
     const withdrawn = await f.parent.query(api.functions.portal.getPortalShellContext, { studentId: f.inactive });
     expect(withdrawn.selectedStudentId).toEqual(f.inactive);

@@ -83,6 +83,31 @@ describe("family graded publication states", () => {
     expect(screen.getByText("School event")).toBeInTheDocument();
   });
 
+  it("refreshes events without changing academic query arguments and skips events on report pages", () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(120_000);
+    const notice = { id: "event-open", title: "Open day", body: "12 Dec", tone: "info", href: null };
+    const data = workspace({ notifications: [{ id: "portal-intro", title: "Placeholder", body: "", tone: "info", href: null }] });
+    mocks.query.mockImplementation((reference, args) => {
+      if (args === "skip") return undefined;
+      return getFunctionName(reference).endsWith(":listUpcomingEvents") ? [notice] : data;
+    });
+    try {
+      const view = render(<PortalWorkspaceContent mode="notifications" />);
+      expect(screen.getByText("Open day")).toBeInTheDocument();
+      expect(screen.queryByText("Placeholder")).not.toBeInTheDocument();
+      clock.mockReturnValue(180_000);
+      fireEvent.focus(window);
+      const calls = (suffix: string) => mocks.query.mock.calls
+        .filter(([reference]) => getFunctionName(reference).endsWith(suffix)).map(([, args]) => args);
+      expect(calls(":listUpcomingEvents").at(-1)).toEqual({ studentId: "child", now: 180_000 });
+      expect(calls(":getWorkspaceData").every(args => !Object.hasOwn(args, "now"))).toBe(true);
+      view.rerender(<PortalWorkspaceContent mode="report-cards" />);
+      expect(calls(":listUpcomingEvents").at(-1)).toBe("skip");
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("selects an older session and shows only its released history, without a current report action", () => {
     show("results");
     expect(screen.getByText("Results for this term have not been published.")).toBeInTheDocument();
