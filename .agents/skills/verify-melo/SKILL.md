@@ -26,7 +26,7 @@ Project-local command wrapper. Use the existing QA runner rather than constructi
 ## Evidence and cleanup
 
 8. Run `pnpm qa:report`. Review the HTML scope/effect claims, acceptance outcomes, and checkout metadata, and review PNGs for sensitive content, and keep authenticated traces/videos/session data private. A passing legacy journey does not attest the backend source revision or every newly merged feature.
-9. Publish reviewed screenshots and HTML with `pnpm qa:report --run <reported-run-id> --publish-reviewed`. Verify the returned Tailnet URL with HTTP 200. For PRs, link the report with its explicit scope and limits; publish raw video only through a separately reviewed path.
+9. For user-visible PRs, include evidence or explain why it could not be captured. For public disclosure of reviewed synthetic PNGs, follow the [`qa:evidence` procedure](../../../docs/testing/AgentQa.md#public-screenshots-for-github-prs), add the printed Markdown with scope and limits, and check that GitHub displays the images. For private evidence, use `pnpm qa:report --run <reported-run-id> --publish-reviewed`, check the Tailnet URL returns HTTP 200, and link it for authorized reviewers. Raw recordings, traces, and session data are not PR evidence.
 10. Run `pnpm qa:stop`, including after a failed attempt. Confirm owned ports/leases are released and the evidence remains. Keep run-marked inactive fixtures identifiable; preserve school data rather than calling generic cleanup. Completion means no owned process is stranded and proof survives teardown.
 
 ## Maintenance branches
