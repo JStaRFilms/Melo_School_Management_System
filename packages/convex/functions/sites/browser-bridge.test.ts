@@ -43,6 +43,8 @@ test("fresh Chromium drives actual Admin and Platform pages through authenticate
     await ctx.db.insert("schoolCapabilityGrants",{schoolId:id,userId:reviewer,capability:"privacy.approve",scope:"school",grantedByUserId:publisher,reason:"synthetic",isBreakGlass:false,createdAt:now});
     return id;
   });
+  // Load the public function module before the browser's five-second assertions start.
+  await t.action(api.functions.sites.public.resolvePublicSite,{hostname:"canonical.synthetic.edu",routeId:"home",gatewaySecret:secret});
   // The client supplies only a fixture session label. The server chooses the identity;
   // the browser never submits an auth token or an arbitrary user ID to a function.
   const sessions = {admin:t.withIdentity(identity("publisher")),reviewer:t.withIdentity(identity("reviewer")),platform:t.withIdentity(identity("operator"))};

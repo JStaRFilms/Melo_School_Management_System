@@ -665,11 +665,15 @@ describe("family graded release gate", () => {
     expect(result.notifications.filter(notice => notice.id.startsWith("event-")).map(notice => notice.id))
       .toEqual(upcomingIds.map(id => `event-${id}`));
     expect(JSON.stringify(result.notifications)).not.toMatch(/Archived|Other school|Past 269/);
-    const refreshed = await f.parent.query(api.functions.portal.getWorkspaceData, {
-      studentId: f.ids.studentId, now: now + 2_500,
-    });
-    expect(refreshed.notifications.filter(notice => notice.id.startsWith("event-")).map(notice => notice.id))
-      .toEqual([`event-${upcomingIds[1]}`]);
+    const eventArgs = { studentId: f.ids.studentId, now };
+    const events = api.functions.portal.listUpcomingEvents;
+    expect(await f.parent.query(events, eventArgs)).toEqual(result.notifications.filter(notice => notice.id.startsWith("event-")));
+    expect(await f.parent.query(events, { ...eventArgs, now: now + 2_500 })).toMatchObject([{ id: `event-${upcomingIds[1]}` }]);
+    await expect(f.parent.query(events, { ...eventArgs, now: -1 })).rejects.toThrow("Invalid current time");
+    await expect(f.t.withIdentity({ subject: "stranger", tokenIdentifier: "https://school.test|stranger" })
+      .query(events, eventArgs)).rejects.toThrow("Student record not found");
+    await f.t.run(ctx => ctx.db.patch(f.ids.studentId, { enrollmentStatus: "withdrawn" }));
+    expect(await f.parent.query(events, eventArgs)).toEqual([]);
   });
 
   it("finds a live school event after more than 64 archived future events", async () => {

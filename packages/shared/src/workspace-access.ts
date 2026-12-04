@@ -7,6 +7,7 @@ export type WorkspaceAccessSummary =
   | { state: "reconciliation_required" | "forbidden" | "suspended"; message: string }
   | {
       state: "ready";
+      viewerName?: string;
       branch: { schoolId: string; name: string; slug: string; status: string };
       membership: {
         membershipId: string;

@@ -1980,9 +1980,10 @@ describe("U6 Portal canonical identity continuity", () => {
     expect(await studentLogin.query(portalApi.canAccessPortal, {})).toBe(true);
     expect(
       await studentLogin.query(portalApi.getPortalShellContext, {}),
-    ).toEqual({
+    ).toMatchObject({
       schoolId: h.schoolB,
       selectedStudentId: accepted.destinationStudentId,
+      viewerRole: "student",
     });
     const current = await studentLogin.query(portalApi.getWorkspaceData, { now: Date.now() });
     expect(current.selectedStudentId).toBe(accepted.destinationStudentId);
@@ -2012,7 +2013,7 @@ describe("U6 Portal canonical identity continuity", () => {
       await studentLogin.query(portalApi.getPortalShellContext, {
         studentId: h.studentId,
       }),
-    ).toEqual({ schoolId: h.schoolA, selectedStudentId: h.studentId });
+    ).toMatchObject({ schoolId: h.schoolA, selectedStudentId: h.studentId, viewerRole: "student" });
     const sourceHistory = await studentLogin.query(portalApi.getWorkspaceData, {
       now: Date.now(),
       studentId: h.studentId,

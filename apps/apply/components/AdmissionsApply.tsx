@@ -11,7 +11,7 @@ import { SchoolThemeProvider } from "@school/shared/theme";
 import { appToast } from "@school/shared/toast";
 import type { Id } from "@school/convex/_generated/dataModel";
 import {
-  createAttemptRef, createOrResumeApplicationRef, finalizeUploadRef, getDraftRef, getOrCreateGuardianIdentityRef, getOwnedApplicationByPublicIdRef, getOwnDocumentAccessRef, getPublishedOfferingRef, initializeAttemptRef, listGuardianWorkspaceBySlugRef, listPublishedOfferingsRef, requestUploadIntentRef, saveDraftRef, submitApplicationRef, verifyReturnRef,
+  createAttemptRef, createOrResumeApplicationRef, finalizeUploadRef, getDraftRef, getOrCreateGuardianIdentityRef, getOwnedApplicationByPublicIdRef, getOwnDocumentAccessRef, getPublishedOfferingRef, getPublicSchoolHeaderRef, initializeAttemptRef, listGuardianWorkspaceBySlugRef, listPublishedOfferingsRef, requestUploadIntentRef, saveDraftRef, submitApplicationRef, verifyReturnRef,
   type OfferingSummary, type WorkspaceResult,
 } from "@school/convex/functions/admissions/refs";
 import { authClient } from "@/lib/auth-client";
@@ -50,8 +50,7 @@ function key() { return crypto.randomUUID().replaceAll("-", ""); }
 function useOfferingNow() { const [now, setNow] = useState(() => Date.now()); useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer); }, []); return now; }
 
 function Frame({ schoolSlug, children }: { schoolSlug: string; children: React.ReactNode }) {
-  const catalogue = useQuery(listPublishedOfferingsRef, { schoolSlug, now: useOfferingNow() });
-  const school = catalogue?.available ? catalogue.school : null;
+  const school = useQuery(getPublicSchoolHeaderRef, { schoolSlug });
   return <SchoolThemeProvider primaryColor={school?.primaryColor} accentColor={school?.accentColor} className="apply-theme"><div className="apply-shell"><header className="apply-header"><Link href={`/s/${encodeURIComponent(schoolSlug)}`}>{school?.name ?? "School applications"}</Link><Link href={`/s/${encodeURIComponent(schoolSlug)}/account`}>My applications</Link></header>{children}</div></SchoolThemeProvider>;
 }
 
@@ -109,7 +108,8 @@ export function CheckoutOffer({ offer, busy, confirmed, onConfirm, onCheckout }:
 export function GuardianAccount({ schoolSlug }: { schoolSlug: string }) {
   const guardian = useGuardianReady(); const router = useRouter();
   const workspace = useQuery(listGuardianWorkspaceBySlugRef, guardian.ready ? { schoolSlug, limit: 100 } : "skip");
-  const catalogue = useQuery(listPublishedOfferingsRef, { schoolSlug, now: useOfferingNow() });
+  const now = useOfferingNow();
+  const catalogue = useQuery(listPublishedOfferingsRef, guardian.session?.user ? { schoolSlug, now } : "skip");
   const createAttempt = useMutation(createAttemptRef), initialize = useAction(initializeAttemptRef), verify = useAction(verifyReturnRef), reserve = useMutation(createOrResumeApplicationRef);
   const [status, setStatus] = useState(""), [busy, setBusy] = useState(false), [confirmedProduct, setConfirmedProduct] = useState<string | null>(null), [confirmedAttemptTerms, setConfirmedAttemptTerms] = useState<string | null>(null), [createdAttempt, setCreatedAttempt] = useState<PaymentAttempt | null>(null);
   if (!guardian.session?.user) return <Frame schoolSlug={schoolSlug}><section className="apply-card"><AuthPanel schoolSlug={schoolSlug} /></section></Frame>;

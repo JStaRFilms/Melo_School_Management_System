@@ -86,6 +86,7 @@ async function resolveViewerAccess(ctx: QueryCtx, requestedSchoolId?: Id<"school
     const effectiveDefaultSchoolId = legacy?.schoolId ?? canonicalDefaultSchoolId;
     return {
       state: "ready",
+      ...(user && !context.isPlatformAdmin ? { viewerName: user.name } : {}),
       branch: { schoolId: school._id, name: school.name, slug: school.slug, status: school.status ?? "active" },
       membership: membership ? {
         membershipId: membership._id,

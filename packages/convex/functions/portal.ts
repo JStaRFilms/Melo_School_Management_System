@@ -243,13 +243,51 @@ function formatDateLabel(value: number) {
   }).format(new Date(value));
 }
 
+function validateEventTime(now: number) {
+  if (!Number.isFinite(now) || now < 0) throw new ConvexError("Invalid current time");
+}
+
+async function upcomingPortalEvents(ctx: QueryCtx, schoolId: Id<"schools">, studentId: Id<"students"> | null, now: number) {
+  const notices: Infer<typeof portalNotificationValidator>[] = [];
+  const events = ctx.db.query("schoolEvents")
+    .withIndex("by_school_and_start", q => q.eq("schoolId", schoolId).gte("startDate", now))
+    .order("asc");
+  let scanned = 0;
+  for await (const event of events) {
+    if (!event.isArchived) notices.push({
+      id: `event-${event._id}`,
+      title: normalizeHumanName(event.title),
+      body: `${formatDateLabel(event.startDate)}${event.location ? ` · ${normalizeHumanName(event.location)}` : ""}${event.description ? ` · ${normalizeHumanName(event.description)}` : ""}`,
+      tone: "info",
+      href: buildPortalHref("/notifications", { studentId }),
+    });
+    if (++scanned === 512 || notices.length === 3) break;
+  }
+  return notices;
+}
+
+export const listUpcomingEvents = query({
+  args: { studentId: v.id("students"), now: v.number() },
+  returns: v.array(portalNotificationValidator),
+  handler: async (ctx, { studentId, now }) => {
+    validateEventTime(now);
+    const { schoolId, student } = await resolvePortalStudentContext(ctx, { studentId });
+    if (!isCurrentEnrollment(student)) return [];
+    const setting = await resolveDomainSetting(ctx, schoolId, "notification_preferences");
+    return setting.value?.showUpcomingEvents === false ? [] : upcomingPortalEvents(ctx, schoolId, studentId, now);
+  },
+});
+
 function sortNewestFirst<T extends { startDate: number }>(items: T[]) {
   return [...items].sort((a, b) => b.startDate - a.startDate);
 }
 
 export const getPortalShellContext = query({
   args: { studentId: v.optional(v.union(v.id("students"), v.null())) },
-  returns: v.object({ schoolId: v.id("schools"), selectedStudentId: v.id("students") }),
+  returns: v.object({
+    schoolId: v.id("schools"), selectedStudentId: v.id("students"),
+    viewerName: v.string(), viewerRole: v.union(v.literal("parent"), v.literal("student")),
+  }),
   handler: async (ctx, args) => {
     // Selection (explicit id or active-first/default-branch-first) is owned
     // by portalIdentity; the shell only narrows the return shape. Only the
@@ -266,7 +304,9 @@ export const getPortalShellContext = query({
       }
       throw error;
     }
-    return { schoolId: context.schoolId, selectedStudentId: context.student._id };
+    const viewer = await ctx.db.get(context.userId);
+    return { schoolId: context.schoolId, selectedStudentId: context.student._id,
+      viewerName: viewer ? getReadableUserName(viewer).displayName || "Portal user" : "Portal user", viewerRole: context.role };
   },
 });
 
@@ -500,8 +540,7 @@ export const getWorkspaceData = query({
     // Explicit IDs use point reads. School-wide term counts do not gate a
     // student's issued card or its older history.
     const eventTime = args.now;
-    if (eventTime !== undefined && (!Number.isFinite(eventTime) || eventTime < 0))
-      throw new ConvexError("Invalid current time");
+    if (eventTime !== undefined) validateEventTime(eventTime);
     const [requestedTerm, requestedSession, activeSessions, notificationSetting] = await Promise.all([
       args.termId ? ctx.db.get(args.termId) : Promise.resolve(null),
       args.sessionId ? ctx.db.get(args.sessionId) : Promise.resolve(null),
@@ -739,34 +778,9 @@ export const getWorkspaceData = query({
       }
     }
 
-    const upcomingEvents: Doc<"schoolEvents">[] = [];
-    // Without a client clock, legacy bundles omit time-based notices. Iterate
-    // in start-date order so archived rows cannot consume the three live slots.
-    // Stop after 512 indexed rows to bound the workspace read transaction.
+    // Existing clients can still request notices in the workspace response.
     if (selectedStudent && isCurrentEnrollment(selectedStudent) && notificationPreferences.showUpcomingEvents && eventTime !== undefined) {
-      let scanned = 0;
-      const futureEvents = ctx.db.query("schoolEvents")
-        .withIndex("by_school_and_start", q => q.eq("schoolId", schoolId).gte("startDate", eventTime))
-        .order("asc");
-      for await (const event of futureEvents) {
-        scanned++;
-        if (!event.isArchived) upcomingEvents.push(event);
-        if (upcomingEvents.length === 3 || scanned === 512) break;
-      }
-    }
-
-    for (const event of upcomingEvents) {
-      notifications.push({
-        id: `event-${event._id}`,
-        title: normalizeHumanName(event.title),
-        body: `${formatDateLabel(event.startDate)}${
-          event.location ? ` · ${normalizeHumanName(event.location)}` : ""
-        }${event.description ? ` · ${normalizeHumanName(event.description)}` : ""}`,
-        tone: "info",
-        href: buildPortalHref("/notifications", {
-          studentId: String(selectedStudentId ?? ""),
-        }),
-      });
+      notifications.push(...await upcomingPortalEvents(ctx, schoolId, selectedStudent._id, eventTime));
     }
 
     if (notifications.length === 0) {
