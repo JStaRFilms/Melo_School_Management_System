@@ -47,6 +47,7 @@ export const DEMO_SCHOOL_TABLES = [
   "assetQuarantineLogs", "assetRetentionHolds", "assetStorageReconciliationIssues", "assetPurgeReceipts", "pdfCompressionCandidates", "assetUploadIntents", "schoolAssets", "assetPolicies",
   "settlementLegs", "settlementLedgers", "subscriptionInvoices", "commercialContracts", "paymentMandates", "schoolSubscriptions",
   "usageProviderCosts", "usageEvents", "usageQuotaReservations", "usageMeterAllocations",
+  "admissionsOpsRequests", "admissionsWaitlist", "classSeatCapacities", "opsProcurementLogs", "operatingExpenseEntries",
   "approvalRequests", "financeOperations", "unmatchedBillingTransfers", "sponsorCredits", "ledgerEntries",
   "paymentAllocations", "billingPaymentAttempts", "paymentGatewayEvents", "billingPayments", "studentInvoices", "feePlanLifecycleRuns", "feePlanApplications", "feePlans", "schoolPaymentProviderSecrets", "schoolPaymentProviders", "schoolBillingSettings",
   "classResultPublicationStudents", "classResultExclusions", "classResultPublications", "commsDeliveries", "commsCampaigns", "resultReleaseControls", "issuedNarrativeReports", "narrativeReportDrafts", "classSessionReportModes", "issuedReportCards", "reportCardManualAdjustmentEvents", "reportCardManualAdjustments", "reportCardExtraStudentValues", "reportCardExtraClassAssignments", "reportCardExtraBundles", "reportCardExtraScaleTemplates", "reportCardComments", "reportCardAttendanceStudentValues", "reportCardAttendanceClassValues", "reportCardTermSettingGroups",
@@ -73,6 +74,7 @@ export function storageIdsOnRow(row: object): Id<"_storage">[] {
     "storageId",
     "rollbackStorageId",
     "candidateStorageId",
+    "receiptStorageId",
   ].flatMap((key) =>
     typeof candidate[key] === "string" ? [candidate[key] as Id<"_storage">] : []
   );

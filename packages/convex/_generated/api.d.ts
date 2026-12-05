@@ -149,6 +149,7 @@ import type * as functions_academic_usageEntitlements from "../functions/academi
 import type * as functions_admissions_accessHttp from "../functions/admissions/accessHttp.js";
 import type * as functions_admissions_applications from "../functions/admissions/applications.js";
 import type * as functions_admissions_catalogue from "../functions/admissions/catalogue.js";
+import type * as functions_admissions_capacityPolicy from "../functions/admissions/capacityPolicy.js";
 import type * as functions_admissions_conversion from "../functions/admissions/conversion.js";
 import type * as functions_admissions_documents from "../functions/admissions/documents.js";
 import type * as functions_admissions_guardian from "../functions/admissions/guardian.js";
@@ -160,6 +161,8 @@ import type * as functions_admissions_shared from "../functions/admissions/share
 import type * as functions_admissions_staff from "../functions/admissions/staff.js";
 import type * as functions_admissions_uploadHttp from "../functions/admissions/uploadHttp.js";
 import type * as functions_admissions_validation from "../functions/admissions/validation.js";
+import type * as functions_admissionsCapacity from "../functions/admissionsCapacity.js";
+import type * as functions_admissionsOpsSupport from "../functions/admissionsOpsSupport.js";
 import type * as functions_auth from "../functions/auth.js";
 import type * as functions_billing from "../functions/billing.js";
 import type * as functions_billingApprovals from "../functions/billingApprovals.js";
@@ -194,6 +197,7 @@ import type * as functions_gate from "../functions/gate.js";
 import type * as functions_gateAccess from "../functions/gateAccess.js";
 import type * as functions_gateContact from "../functions/gateContact.js";
 import type * as functions_gateEvents from "../functions/gateEvents.js";
+import type * as functions_opsFinance from "../functions/opsFinance.js";
 import type * as functions_platform_auth from "../functions/platform/auth.js";
 import type * as functions_platform_bootstrap from "../functions/platform/bootstrap.js";
 import type * as functions_platform_commsObservability from "../functions/platform/commsObservability.js";
@@ -215,6 +219,7 @@ import type * as functions_sites_shared from "../functions/sites/shared.js";
 import type * as functions_portal from "../functions/portal.js";
 import type * as http from "../http.js";
 import type * as schemaCoverage from "../schemaCoverage.js";
+import type * as schema_v2AdmissionsOps from "../schema/v2AdmissionsOps.js";
 import type * as schema_v2Finance from "../schema/v2Finance.js";
 import type * as schema_v2Gate from "../schema/v2Gate.js";
 
@@ -366,6 +371,7 @@ declare const fullApi: ApiFromModules<{
   "functions/admissions/accessHttp": typeof functions_admissions_accessHttp;
   "functions/admissions/applications": typeof functions_admissions_applications;
   "functions/admissions/catalogue": typeof functions_admissions_catalogue;
+  "functions/admissions/capacityPolicy": typeof functions_admissions_capacityPolicy;
   "functions/admissions/conversion": typeof functions_admissions_conversion;
   "functions/admissions/documents": typeof functions_admissions_documents;
   "functions/admissions/guardian": typeof functions_admissions_guardian;
@@ -377,6 +383,8 @@ declare const fullApi: ApiFromModules<{
   "functions/admissions/staff": typeof functions_admissions_staff;
   "functions/admissions/uploadHttp": typeof functions_admissions_uploadHttp;
   "functions/admissions/validation": typeof functions_admissions_validation;
+  "functions/admissionsCapacity": typeof functions_admissionsCapacity;
+  "functions/admissionsOpsSupport": typeof functions_admissionsOpsSupport;
   "functions/auth": typeof functions_auth;
   "functions/billing": typeof functions_billing;
   "functions/billingApprovals": typeof functions_billingApprovals;
@@ -411,6 +419,7 @@ declare const fullApi: ApiFromModules<{
   "functions/gateAccess": typeof functions_gateAccess;
   "functions/gateContact": typeof functions_gateContact;
   "functions/gateEvents": typeof functions_gateEvents;
+  "functions/opsFinance": typeof functions_opsFinance;
   "functions/platform/auth": typeof functions_platform_auth;
   "functions/platform/bootstrap": typeof functions_platform_bootstrap;
   "functions/platform/commsObservability": typeof functions_platform_commsObservability;
@@ -432,6 +441,7 @@ declare const fullApi: ApiFromModules<{
   "functions/portal": typeof functions_portal;
   http: typeof http;
   schemaCoverage: typeof schemaCoverage;
+  "schema/v2AdmissionsOps": typeof schema_v2AdmissionsOps;
   "schema/v2Finance": typeof schema_v2Finance;
   "schema/v2Gate": typeof schema_v2Gate;
 }>;
