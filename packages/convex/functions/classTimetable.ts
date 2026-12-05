@@ -165,7 +165,7 @@ export const setTeacherAbsence = mutation({
   },
 });
 
-async function coverImpact(ctx: ReadCtx, args: { schoolId: Id<"schools">; slotId: Id<"classTimetableSlots">;
+export async function coverImpact(ctx: ReadCtx, args: { schoolId: Id<"schools">; slotId: Id<"classTimetableSlots">;
   expectedVersion: number; coverTeacherId: Id<"users"> | null }) {
   const current = await getSlot(ctx, args.schoolId, args.slotId);
   verifyVersion(current, args.expectedVersion);

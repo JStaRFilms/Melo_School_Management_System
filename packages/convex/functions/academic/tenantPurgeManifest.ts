@@ -5,6 +5,8 @@ import type { TableNames } from "../../_generated/dataModel";
 // must expose by_school so cleanup remains indexed and bounded.
 export const TENANT_SCHOOL_TABLES = [
   "admissionsOpsRequests",
+  "agentCoverProposals",
+  "agentCoverCredentials",
   "payrollObligations",
   "classTimetableSlots",
   "teacherAbsenceDays",
@@ -204,6 +206,8 @@ export type TenantSchoolTable = (typeof TENANT_SCHOOL_TABLES)[number];
 
 export const tenantSchoolTableValidator = v.union(
   v.literal("admissionsOpsRequests"),
+  v.literal("agentCoverProposals"),
+  v.literal("agentCoverCredentials"),
   v.literal("payrollObligations"),
   v.literal("classTimetableSlots"),
   v.literal("teacherAbsenceDays"),

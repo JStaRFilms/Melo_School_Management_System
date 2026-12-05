@@ -10,6 +10,7 @@ import {
   uploadAdmissionsDocument,
 } from "./functions/admissions/uploadHttp";
 import { streamAdmissionsDocument } from "./functions/admissions/accessHttp";
+import { handleAgentCoverHttp } from "./functions/agentCoverHttp";
 import { uploadWebsiteAsset, streamWebsiteAsset } from "./functions/sites/assets";
 
 const http = httpRouter();
@@ -49,5 +50,7 @@ http.route({
 
 http.route({ path: "/sites/asset-upload", method: "POST", handler: uploadWebsiteAsset });
 http.route({ path: "/sites/asset-bytes", method: "POST", handler: streamWebsiteAsset });
+
+http.route({ path: "/api/v2/agent/class-cover", method: "POST", handler: handleAgentCoverHttp });
 
 export default http;

@@ -9,6 +9,7 @@ import { collectionFunding, fundingSource, v2Finance } from "./schema/v2Finance"
 import { v2AdmissionsOps } from "./schema/v2AdmissionsOps";
 import { v2MondayOps } from "./schema/v2MondayOps";
 import { v2Payroll } from "./schema/v2Payroll";
+import { v2AgentCover } from "./schema/v2AgentCover";
 import { v } from "convex/values";
 import { v2Gate } from "./schema/v2Gate";
 import { schoolThemeValidator } from "./functions/foundation/brandingContract";
@@ -262,6 +263,7 @@ export default defineSchema({
   ...v2AdmissionsOps,
   ...v2MondayOps,
   ...v2Payroll,
+  ...v2AgentCover,
   ...v2Gate,
   // Platform super admin accounts (not school-scoped)
   platformAdmins: defineTable({

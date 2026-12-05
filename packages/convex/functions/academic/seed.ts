@@ -47,7 +47,7 @@ export const DEMO_SCHOOL_TABLES = [
   "assetQuarantineLogs", "assetRetentionHolds", "assetStorageReconciliationIssues", "assetPurgeReceipts", "pdfCompressionCandidates", "assetUploadIntents", "schoolAssets", "assetPolicies",
   "settlementLegs", "settlementLedgers", "subscriptionInvoices", "commercialContracts", "paymentMandates", "schoolSubscriptions",
   "usageProviderCosts", "usageEvents", "usageQuotaReservations", "usageMeterAllocations",
-  "admissionsOpsRequests", "payrollObligations", "classTimetableSlots", "teacherAbsenceDays",
+  "admissionsOpsRequests", "agentCoverProposals", "agentCoverCredentials", "payrollObligations", "classTimetableSlots", "teacherAbsenceDays",
   "maintenanceWorkOrderEvents", "maintenanceWorkOrders", "maintenanceVendors",
   "admissionsWaitlist", "classSeatCapacities", "opsProcurementLogs", "operatingExpenseEntries",
   "approvalRequests", "financeOperations", "unmatchedBillingTransfers", "sponsorCredits", "ledgerEntries",

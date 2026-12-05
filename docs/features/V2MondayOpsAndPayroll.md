@@ -26,4 +26,4 @@ Payroll records whole kobo for a period within one month. A submitter selects a 
 
 - Safeguarding reports need the counsel-approved access, escalation and retention process in [D01](D01_ComplianceControlDossier.md). Do not repurpose work orders or general audit text to store incident notes.
 - Bank disbursement, external payroll integrations and statutory calculations are not included. Live disbursement remains gated by legal and compliance review.
-- [Agent Control #151](https://github.com/JStaRFilms/Melo_School_Management_System/issues/151) can use these preview and version checks. External credentials, allowed operations, batch review and revocation are separate work. There is no MCP or HTTP endpoint on this branch.
+- The [Agent Control Class Cover pilot](V2AgentClassCover.md) uses these preview and version checks. It is off by default and covers a single proposal at a time, not general MCP access.

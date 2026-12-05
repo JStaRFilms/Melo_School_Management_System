@@ -1,6 +1,7 @@
 import { convexTest } from "convex-test";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
+import rateLimiterSchema from "../node_modules/@convex-dev/rate-limiter/src/component/schema";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
 import type { PermissionCapability } from "./academic/rbac";
@@ -16,6 +17,9 @@ const maintenance = api.functions.maintenance;
 const timetable = api.functions.classTimetable;
 const payroll = api.functions.payroll;
 const finance = api.functions.opsFinance;
+const agent = api.functions.agentCover;
+const credentials = api.functions.agentCoverCredentials;
+const rateModules = import.meta.glob("../node_modules/@convex-dev/rate-limiter/src/component/**/*.ts");
 const page = { paginationOpts: { cursor: null, numItems: 10 } };
 const day = "2026-12-07";
 const dates = { createdAt: 1, updatedAt: 1 };
@@ -153,4 +157,81 @@ test("payroll posts to OpEx once after separate review, and reverses without exp
     { amountMinor: -103_501, description: "Reversed payroll obligation", reversesEntryId: entryId },
   ]);
   await expect(submitter.query(payroll.previewSubmitObligation, obligation)).resolves.toMatchObject({ conflicts: [] });
+});
+
+test("the external Class Cover pilot is off by default and approved proposals use the current human's authority", async () => {
+  const f = await fixture();
+  f.t.registerComponent("rateLimiter", rateLimiterSchema, rateModules);
+  const scheduler = await f.actor("scheduler", ["academic.timetables.manage"]);
+  const reviewer = await f.actor("reviewer", ["academic.timetables.manage"]);
+  const tenantNeighbor = await f.actor("neighbor", ["academic.timetables.manage"], { schoolId: f.otherSchoolId });
+  const teacher = await f.actor("teacher", [], { role: "teacher" });
+  const substitute = await f.actor("substitute", [], { role: "teacher" });
+  const timetableScope = await f.classSubject("Primary 1");
+  const scope = { schoolId: f.schoolId };
+  const issue = { ...scope, label: "Class Cover pilot", idempotencyKey: "issue" };
+  const endpoint = "/api/v2/agent/class-cover";
+  vi.stubEnv("MELO_AGENT_COVER_ENABLED", "");
+  try {
+    await expect(scheduler.session.action(credentials.issueCredential, issue)).rejects.toThrow("not enabled");
+    expect((await f.t.fetch(endpoint, { method: "POST" })).status).toBe(404);
+    vi.stubEnv("MELO_AGENT_COVER_ENABLED", "true");
+    const { token, credentialId } = await scheduler.session.action(credentials.issueCredential, issue);
+    if (!token) throw new Error("Credential not issued");
+    expect(token).toMatch(/^melo_cover_[0-9a-f]{64}$/);
+    await expect(scheduler.session.action(credentials.issueCredential, issue)).resolves.toMatchObject({ credentialId, token: null });
+    const other = await tenantNeighbor.session.action(credentials.issueCredential, { ...issue, schoolId: f.otherSchoolId });
+    if (!other.token) throw new Error("Neighbor credential not issued");
+    const call = (data: unknown, secret = token) => f.t.fetch(endpoint, {
+      method: "POST", headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/json" }, body: JSON.stringify(data),
+    });
+    const { slotId } = await scheduler.session.mutation(timetable.saveSlot, { ...timetableScope, teacherId: teacher.userId,
+      expectedVersion: 0, startMinute: 540, endMinute: 600, cancelled: false, idempotencyKey: "slot" });
+    await scheduler.session.mutation(timetable.setTeacherAbsence, { ...scope, day, teacherId: teacher.userId, expectedVersion: 0, absent: true, idempotencyKey: "absent" });
+    const target = { slotId, expectedSlotVersion: 1, coverTeacherId: substitute.userId };
+    const preview = { ...target, kind: "preview" };
+    expect((await call(preview, other.token)).status).toBe(409);
+    expect((await call({ ...preview, schoolId: f.schoolId })).status).toBe(400);
+    expect((await call({ ...preview, slotId: "x".repeat(3_000) })).status).toBe(400);
+    const previewResponse = await call(preview);
+    expect(previewResponse.status).toBe(200);
+    expect(previewResponse.headers.get("Cache-Control")).toBe("no-store");
+    expect(await previewResponse.json()).toMatchObject({ status: "preview", conflictSlotIds: [] });
+    const proposal = { ...target, kind: "propose", idempotencyKey: "proposal" };
+    const result = await call(proposal);
+    expect(result.status).toBe(201);
+    const { proposalId } = await result.json();
+    expect((await call(proposal)).status).toBe(200);
+    expect((await call({ ...proposal, expectedSlotVersion: 2 })).status).toBe(409);
+    expect((await call({ ...preview, kind: "approve" })).status).toBe(400);
+    await expect(f.t.run((ctx) => ctx.db.get(slotId))).resolves.toMatchObject({ version: 1 });
+    const review = { ...scope, proposalId, decision: "approved", reason: "Verified availability" } as const;
+    await expect(teacher.session.mutation(agent.reviewProposal, { ...review, idempotencyKey: "decision" })).rejects.toThrow("permission");
+    const stale = await call({ ...proposal, idempotencyKey: "stale" });
+    const { proposalId: staleId } = await stale.json();
+    await expect(reviewer.session.query(agent.previewReviewProposal, review)).resolves.toMatchObject({ impact: { coverTeacherId: substitute.userId, conflicts: [] } });
+    await reviewer.session.mutation(agent.reviewProposal, { ...review, idempotencyKey: "decision" });
+    await expect(reviewer.session.mutation(agent.reviewProposal, { ...review, idempotencyKey: "decision" })).resolves.toMatchObject({ replayed: true });
+    await expect(reviewer.session.mutation(agent.reviewProposal, { ...review, proposalId: staleId, idempotencyKey: "outdated" })).rejects.toThrow("changed");
+    await expect(f.t.run((ctx) => ctx.db.get(slotId))).resolves.toMatchObject({ version: 2, coverTeacherId: substitute.userId });
+    const stored = await f.t.run((ctx) => ctx.db.get(credentialId));
+    expect(stored?.secretDigest).toMatch(/^[a-f0-9]{64}$/);
+    expect(stored?.secretDigest).not.toContain(token);
+    const audit = await f.t.run((ctx) => ctx.db.query("auditEvents").collect());
+    expect(audit.filter((event) => event.action === "agent_cover.proposal.approved")).toHaveLength(1);
+    expect(JSON.stringify(audit)).not.toContain(token);
+    await f.t.run((ctx) => ctx.db.patch(scheduler.membershipId, { status: "suspended" }));
+    expect((await call(proposal)).status).toBe(401);
+    await f.t.run((ctx) => ctx.db.patch(scheduler.membershipId, { status: "active" }));
+    for (let i = 0; i < 30; i++) await call(preview);
+    expect((await call(preview)).status).toBe(429);
+    await f.t.run((ctx) => ctx.db.patch(credentialId, { expiresAt: 1 }));
+    expect((await call(proposal)).status).toBe(401);
+    await f.t.run((ctx) => ctx.db.patch(credentialId, { expiresAt: Date.now() + 60_000 }));
+    await reviewer.session.mutation(credentials.revokeCredential, { ...scope, credentialId, idempotencyKey: "revoke" });
+    expect((await call(proposal)).status).toBe(401);
+    await expect(reviewer.session.mutation(agent.reviewProposal, { ...review, proposalId: staleId, idempotencyKey: "revoked" })).rejects.toThrow("no longer active");
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

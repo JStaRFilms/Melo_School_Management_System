@@ -167,6 +167,9 @@ import type * as functions_admissions_uploadHttp from "../functions/admissions/u
 import type * as functions_admissions_validation from "../functions/admissions/validation.js";
 import type * as functions_admissionsCapacity from "../functions/admissionsCapacity.js";
 import type * as functions_admissionsOpsSupport from "../functions/admissionsOpsSupport.js";
+import type * as functions_agentCover from "../functions/agentCover.js";
+import type * as functions_agentCoverCredentials from "../functions/agentCoverCredentials.js";
+import type * as functions_agentCoverHttp from "../functions/agentCoverHttp.js";
 import type * as functions_auth from "../functions/auth.js";
 import type * as functions_billing from "../functions/billing.js";
 import type * as functions_billingApprovals from "../functions/billingApprovals.js";
@@ -227,6 +230,7 @@ import type * as functions_portal from "../functions/portal.js";
 import type * as http from "../http.js";
 import type * as schemaCoverage from "../schemaCoverage.js";
 import type * as schema_v2AdmissionsOps from "../schema/v2AdmissionsOps.js";
+import type * as schema_v2AgentCover from "../schema/v2AgentCover.js";
 import type * as schema_v2Finance from "../schema/v2Finance.js";
 import type * as schema_v2Gate from "../schema/v2Gate.js";
 import type * as schema_v2MondayOps from "../schema/v2MondayOps.js";
@@ -398,6 +402,9 @@ declare const fullApi: ApiFromModules<{
   "functions/admissions/validation": typeof functions_admissions_validation;
   "functions/admissionsCapacity": typeof functions_admissionsCapacity;
   "functions/admissionsOpsSupport": typeof functions_admissionsOpsSupport;
+  "functions/agentCover": typeof functions_agentCover;
+  "functions/agentCoverCredentials": typeof functions_agentCoverCredentials;
+  "functions/agentCoverHttp": typeof functions_agentCoverHttp;
   "functions/auth": typeof functions_auth;
   "functions/billing": typeof functions_billing;
   "functions/billingApprovals": typeof functions_billingApprovals;
@@ -458,6 +465,7 @@ declare const fullApi: ApiFromModules<{
   http: typeof http;
   schemaCoverage: typeof schemaCoverage;
   "schema/v2AdmissionsOps": typeof schema_v2AdmissionsOps;
+  "schema/v2AgentCover": typeof schema_v2AgentCover;
   "schema/v2Finance": typeof schema_v2Finance;
   "schema/v2Gate": typeof schema_v2Gate;
   "schema/v2MondayOps": typeof schema_v2MondayOps;

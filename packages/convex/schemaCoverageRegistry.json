@@ -1282,6 +1282,69 @@
     "storage": {},
     "shape": "1549:aaf549c:a90a74ba"
   },
+  "agentCoverCredentials": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned revocable Class Cover credential hashes, with no plaintext secrets; indexed tenant purge and demo reset.",
+    "references": [
+      {
+        "path": "issuedForMembershipId",
+        "target": "branchMemberships",
+        "optional": false
+      },
+      {
+        "path": "issuedForPersonId",
+        "target": "persons",
+        "optional": false
+      },
+      {
+        "path": "revocation.personId",
+        "target": "persons",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "810:95ecd9bd:46b6b9a7"
+  },
+  "agentCoverProposals": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned, version-bound Class Cover proposals; purged before their credential and timetable slot references.",
+    "references": [
+      {
+        "path": "coverTeacherId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "credentialId",
+        "target": "agentCoverCredentials",
+        "optional": false
+      },
+      {
+        "path": "decision.personId",
+        "target": "persons",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "slotId",
+        "target": "classTimetableSlots",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1040:5b6a77f:8abd3ebb"
+  },
   "aiImportWorkspaces": {
     "ownership": "direct-indexed",
     "reason": "schoolId with by_school; indexed tenant purge candidate, demo reset needs separate review",
