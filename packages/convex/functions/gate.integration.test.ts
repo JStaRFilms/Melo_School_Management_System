@@ -17,7 +17,9 @@ const paging = { cursor: null, numItems: 10 };
 const issuer = "https://deployment-auth.test";
 const identity = (subject: string) => ({ subject, issuer, tokenIdentifier: `${issuer}|${subject}` });
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 async function fixture() {
   const t = convexTest(schema, modules);

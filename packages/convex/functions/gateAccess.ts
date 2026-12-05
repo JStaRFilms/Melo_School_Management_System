@@ -6,7 +6,7 @@ import { resolveActiveMembership } from "./academic/auth";
 import { getContextCapabilities, isPermissionManaged } from "./academic/rbac";
 import { isActiveEnrolledStudent } from "./academic/studentEnrollmentCounts";
 
-export const syncLeaseHours = 24;
+export const syncLeaseHours = 24 as const;
 export const leaseDurationMs = syncLeaseHours * 60 * 60 * 1000;
 
 export async function requireGateAccess(
