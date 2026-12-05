@@ -5,7 +5,7 @@ export { reportCardResultValidator } from "../foundation/reportCardContract";
 import { resolveSessionScoringPolicy, assertSessionScoringAvailable } from "./sessionScoring";
 import { requireCapability } from "./rbac";
 import { recordAuditEventHelper } from "./audit";
-import { mutation, query, type QueryCtx } from "../../_generated/server";
+import { mutation, query, type MutationCtx, type QueryCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { v, ConvexError, type Infer } from "convex/values";
 import { assertAdminForSchool, getAuthenticatedSchoolMembership } from "./auth";
@@ -712,49 +712,37 @@ export const certifyStudentReportCard = mutation({
       )
     )
       throw new ConvexError("Complete all scores before certification");
-    const now = Date.now();
-    const school = await ctx.db.get("schools", schoolId);
-    await ctx.db.insert("issuedReportCards", {
-      schoolId,
-      studentId: args.studentId,
-      sessionId: args.sessionId,
-      termId: args.termId,
-      classId: args.classId,
-      issuedAt: now,
-      issuedBy: userId,
-      revision: 1,
-      scoringPolicyVersion: (await resolveSessionScoringPolicy(ctx, schoolId, args.sessionId)).version,
-      schoolLogoStorageId: report.schoolLogoUrl ? school?.logoStorageId : undefined,
-      headTeacherSignatureStorageId: report.headTeacherSignatureUrl ? school?.headTeacherSignatureStorageId : undefined,
-      schoolStampStorageId: report.schoolStampUrl ? school?.schoolStampStorageId : undefined,
-      studentPhotoStorageId: report.student.photoUrl
-        ? student.photoStorageId
-        : undefined,
-      report: {
-        ...report,
-        certifiedAt: now,
-        headTeacherSignatureUrl: null,
-        schoolStampUrl: null,
-        gradingPolicy: { ...report.gradingPolicy, source: "snapshot" },
-      },
-    });
-    await recordAuditEventHelper(ctx, {
-      schoolId,
-      actorKind: "user",
-      actorPersonId: auth.personId,
-      actorMembershipId: auth.membershipId,
-      actorEmailSnapshot: role,
-      module: "academic",
-      action: "report_card.certify",
-      targetType: "students",
-      targetId: student._id,
-      outcome: "success",
-      safeSummary: "Certified immutable report card and grading policy",
-      alertTier: "tier1_critical",
-    });
-    return now;
+    return insertInitialCertification(ctx, { ...args, schoolId, userId, role, personId: auth.personId, membershipId: auth.membershipId, student, report });
   },
 });
+
+// Called only after checking permission, enrollment, review content and absence of an issued copy.
+export async function insertInitialCertification(ctx: MutationCtx, args: {
+  schoolId: Id<"schools">; sessionId: Id<"academicSessions">; termId: Id<"academicTerms">; classId: Id<"classes">;
+  userId: Id<"users">; role: string; personId?: Id<"persons">; membershipId?: Id<"branchMemberships">;
+  student: Doc<"students">; report: Awaited<ReturnType<typeof buildStudentReportCard>>;
+}) {
+  const { schoolId, userId, role, student, report, sessionId, termId, classId } = args;
+  if (report.gradingPolicy?.source !== "current") throw new ConvexError("A current grading policy is required for certification");
+  const now = Date.now();
+  const school = await ctx.db.get("schools", schoolId);
+  await ctx.db.insert("issuedReportCards", {
+    schoolId, studentId: student._id, sessionId, termId, classId, issuedAt: now, issuedBy: userId, revision: 1,
+    scoringPolicyVersion: (await resolveSessionScoringPolicy(ctx, schoolId, sessionId)).version,
+    schoolLogoStorageId: report.schoolLogoUrl ? school?.logoStorageId : undefined,
+    headTeacherSignatureStorageId: report.headTeacherSignatureUrl ? school?.headTeacherSignatureStorageId : undefined,
+    schoolStampStorageId: report.schoolStampUrl ? school?.schoolStampStorageId : undefined,
+    studentPhotoStorageId: report.student.photoUrl ? student.photoStorageId : undefined,
+    report: { ...report, certifiedAt: now, headTeacherSignatureUrl: null, schoolStampUrl: null,
+      gradingPolicy: { ...report.gradingPolicy, source: "snapshot" } },
+  });
+  await recordAuditEventHelper(ctx, {
+    schoolId, actorKind: "user", actorPersonId: args.personId, actorMembershipId: args.membershipId, actorEmailSnapshot: role,
+    module: "academic", action: "report_card.certify", targetType: "students", targetId: student._id, outcome: "success",
+    safeSummary: "Certified immutable report card and grading policy", alertTier: "tier1_critical",
+  });
+  return now;
+}
 
 export const recertifyStudentReportCard = mutation({
   args: {

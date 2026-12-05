@@ -184,7 +184,7 @@ async function readClassSubjectEvidence<T extends { studentId: Id<"students"> }>
   }
 }
 
-function validIssued(report: Doc<"issuedReportCards">, tuple: Tuple, studentId: Id<"students">) {
+export function validIssued(report: Doc<"issuedReportCards">, tuple: Tuple, studentId: Id<"students">) {
   const r = report.report;
   return report.supersededByReportCardId === undefined &&
     report.schoolId === tuple.schoolId && report.studentId === studentId &&

@@ -67,7 +67,7 @@ export async function isStudentPromotionSupersededByDeparture(
     !!(targetSession?.schoolId === promotion.schoolId && targetSession.startDate > departureSession.startDate);
 }
 
-async function studentPromotionContext(
+export async function studentPromotionContext(
   ctx: QueryCtx | MutationCtx,
   args: { student: Doc<"students">; schoolId: Id<"schools">; sessionId: Id<"academicSessions"> },
 ) {
