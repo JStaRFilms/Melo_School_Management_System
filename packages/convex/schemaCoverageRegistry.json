@@ -842,6 +842,45 @@
     "storage": {},
     "shape": "1001:4a034587:e0db7337"
   },
+  "admissionsOpsRequests": {
+    "ownership": "direct-indexed",
+    "reason": "Idempotency results belong to the school that executed the request.",
+    "references": [
+      {
+        "path": "actorPersonId",
+        "target": "persons",
+        "optional": false
+      },
+      {
+        "path": "resultId",
+        "target": "admissionsWaitlist",
+        "optional": false
+      },
+      {
+        "path": "resultId",
+        "target": "classSeatCapacities",
+        "optional": false
+      },
+      {
+        "path": "resultId",
+        "target": "operatingExpenseEntries",
+        "optional": false
+      },
+      {
+        "path": "resultId",
+        "target": "opsProcurementLogs",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "581:e3aabbe9:21ea6143"
+  },
   "admissionsPaymentEvents": {
     "ownership": "direct-indexed",
     "reason": "schoolId with by_school; indexed tenant purge candidate, demo reset needs separate review",
@@ -1163,6 +1202,60 @@
     "bySchool": true,
     "storage": {},
     "shape": "1137:aa9908bc:14cb813e"
+  },
+  "admissionsWaitlist": {
+    "ownership": "direct-indexed",
+    "reason": "Applicants and seat offers belong to one school.",
+    "references": [
+      {
+        "path": "academicSessionId",
+        "target": "academicSessions",
+        "optional": false
+      },
+      {
+        "path": "applicationId",
+        "target": "admissionsApplications",
+        "optional": true
+      },
+      {
+        "path": "branchId",
+        "target": "schools",
+        "optional": true
+      },
+      {
+        "path": "capacityOverride.capacityId",
+        "target": "classSeatCapacities",
+        "optional": true
+      },
+      {
+        "path": "classId",
+        "target": "classes",
+        "optional": false
+      },
+      {
+        "path": "offeredByPersonId",
+        "target": "persons",
+        "optional": true
+      },
+      {
+        "path": "offeredByUserId",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "studentId",
+        "target": "students",
+        "optional": true
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1549:aaf549c:a90a74ba"
   },
   "aiImportWorkspaces": {
     "ownership": "direct-indexed",
@@ -1815,6 +1908,50 @@
     "bySchool": true,
     "storage": {},
     "shape": "7735:67e964af:b81b02e7"
+  },
+  "classSeatCapacities": {
+    "ownership": "direct-indexed",
+    "reason": "Capacity settings belong to a school, session and class.",
+    "references": [
+      {
+        "path": "academicSessionId",
+        "target": "academicSessions",
+        "optional": false
+      },
+      {
+        "path": "branchId",
+        "target": "schools",
+        "optional": true
+      },
+      {
+        "path": "classId",
+        "target": "classes",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "termId",
+        "target": "academicTerms",
+        "optional": true
+      },
+      {
+        "path": "updatedByPersonId",
+        "target": "persons",
+        "optional": false
+      },
+      {
+        "path": "updatedByUserId",
+        "target": "users",
+        "optional": true
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "798:b8c5cfad:79f33597"
   },
   "classes": {
     "ownership": "direct-indexed",
@@ -3517,6 +3654,93 @@
     "bySchool": true,
     "storage": {},
     "shape": "709:ff81bb2a:eed8c33c"
+  },
+  "operatingExpenseEntries": {
+    "ownership": "direct-indexed",
+    "reason": "Operating expenses and their reversals belong to one school.",
+    "references": [
+      {
+        "path": "branchId",
+        "target": "schools",
+        "optional": true
+      },
+      {
+        "path": "receiptStorageId",
+        "target": "_storage",
+        "optional": true
+      },
+      {
+        "path": "recordedByPersonId",
+        "target": "persons",
+        "optional": false
+      },
+      {
+        "path": "recordedByUserId",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "reversesEntryId",
+        "target": "operatingExpenseEntries",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {
+      "receiptStorageId": "legacy-extractor"
+    },
+    "shape": "1307:d9a41f9b:778d01a9"
+  },
+  "opsProcurementLogs": {
+    "ownership": "direct-indexed",
+    "reason": "Purchase records and their reviews belong to one school.",
+    "references": [
+      {
+        "path": "approvedByUserId",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "branchId",
+        "target": "schools",
+        "optional": true
+      },
+      {
+        "path": "loggedByPersonId",
+        "target": "persons",
+        "optional": false
+      },
+      {
+        "path": "loggedByUserId",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "receiptStorageId",
+        "target": "_storage",
+        "optional": true
+      },
+      {
+        "path": "reviewedByPersonId",
+        "target": "persons",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {
+      "receiptStorageId": "legacy-extractor"
+    },
+    "shape": "1494:edb363fe:f8cdf03a"
   },
   "paymentAllocations": {
     "ownership": "direct-indexed",

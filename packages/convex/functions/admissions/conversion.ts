@@ -4,6 +4,7 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx } from "../../_generated/server";
 import { normalizeCapability } from "../academic/rbac";
 import { createCanonicalStudentEnrollmentHelper } from "../academic/studentEnrollment";
+import { checkEnrollmentCapacity } from "./capacityPolicy";
 import { resolveStoredUserNameFields } from "../academic/studentNameCompat";
 import { claimOnboardingDeliveryRef, conversionTransactionRef, finishOnboardingDeliveryRef, processConversionRef, processOnboardingRef, queueOnboardingRef } from "./refs";
 import { configuredApplicationOrigin } from "../foundation/applicationLinks";
@@ -114,6 +115,7 @@ export const executeAcceptedConversion = mutation({
     if (application.state !== "accepted" || application.financialHoldAt !== undefined || !decision || decision.state !== "accepted" || decision.applicationId !== application._id || decision.schoolId !== args.schoolId || !snapshot || snapshot.applicationId !== application._id || snapshot.schoolId !== args.schoolId || (decision.snapshotId !== undefined && decision.snapshotId !== snapshot._id) || !entitlement || entitlement.schoolId !== args.schoolId || entitlement.guardianId !== application.guardianId || entitlement.applicationId !== application._id || entitlement.state !== "consumed" || !purchase || purchase.schoolId !== args.schoolId || purchase.guardianId !== application.guardianId || purchase.state !== "paid" || (purchase.entitlementId !== undefined && purchase.entitlementId !== entitlement._id)) admissionsError("CONVERSION_RESOLUTION_REQUIRED", "Only the current accepted paid submission can be converted");
     if (existing && existing.state !== "failed_retryable") return pendingResult(existing, true);
     if (!selectedClass || selectedClass.schoolId !== args.schoolId || selectedClass.isArchived) admissionsError("NOT_FOUND_OR_DENIED", "Class not found");
+    await checkEnrollmentCapacity(ctx, { schoolId: args.schoolId, classId: selectedClass._id, sourceApplicationId: application._id });
     const requestedAdmissionNumber = args.admissionNumber.trim();
     if (numberingPolicy && requestedAdmissionNumber && !new Set(actor.capabilities.map(normalizeCapability)).has(normalizeCapability("enrollment.admissions.override_number"))) admissionsError("FORBIDDEN", "Manual admission numbering requires enrollment.admissions.override_number");
     const now = Date.now();
