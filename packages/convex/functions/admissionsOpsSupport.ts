@@ -28,7 +28,9 @@ export async function requireAdmissionsOpsCapability(ctx: ReadCtx, scope: Branch
 }
 
 type Actor = Awaited<ReturnType<typeof requireAdmissionsOpsCapability>>;
-export type OperationResultTable = "classSeatCapacities" | "admissionsWaitlist" | "operatingExpenseEntries" | "opsProcurementLogs";
+type OperationResultTable = "classSeatCapacities" | "admissionsWaitlist" | "operatingExpenseEntries" |
+  "opsProcurementLogs" | "maintenanceVendors" | "maintenanceWorkOrders" | "teacherAbsenceDays" | "classTimetableSlots" |
+  "payrollObligations";
 
 export async function startOperation<Table extends OperationResultTable>(
   ctx: MutationCtx, actor: Actor, table: Table, action: string,
@@ -66,6 +68,13 @@ export function requiredText(value: string, label: string, maxLength: number) {
   const trimmed = value.trim();
   if (!trimmed || trimmed.length > maxLength) throw new ConvexError(`${label} must be 1–${maxLength} characters.`);
   return trimmed;
+}
+
+export function checkSchoolDay(day: string) {
+  const date = new Date(`${day}T00:00:00.000Z`);
+  if (!/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== day) {
+    throw new ConvexError("Choose a valid school day.");
+  }
 }
 
 export function checkedInteger(value: number, label: string, min = 0) {

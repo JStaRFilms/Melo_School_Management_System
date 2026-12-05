@@ -1,7 +1,7 @@
 import { paginationOptsValidator } from "convex/server";
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
-import { mutation, query } from "../_generated/server";
+import { mutation, query, type MutationCtx } from "../_generated/server";
 import { admissionsOpsScope, expenseCategory, procurementDecision } from "../schema/v2AdmissionsOps";
 import { checkedInteger, countActiveEnrollment, finishOperation, requireAdmissionsOpsCapability, requiredText, startOperation, type ReadCtx } from "./admissionsOpsSupport";
 
@@ -18,7 +18,7 @@ const procurementInput = { ...admissionsOpsScope, itemName: v.string(), category
   supplier: v.string(), receiptStorageId: v.optional(v.id("_storage")), notes: v.optional(v.string()) };
 const reviewInput = { ...admissionsOpsScope, procurementLogId: v.id("opsProcurementLogs"), decision: procurementDecision, reason: v.string() };
 
-function checkMonth(monthKey: string) {
+export function checkMonth(monthKey: string) {
   if (!/^(?!0000)\d{4}-(0[1-9]|1[0-2])$/.test(monthKey)) throw new ConvexError("Choose a month in YYYY-MM format.");
 }
 
@@ -52,6 +52,16 @@ export const previewRecordOperatingExpense = query({
   },
 });
 
+type ExpenseActor = Awaited<ReturnType<typeof requireAdmissionsOpsCapability>>;
+
+export function postOperatingExpense(ctx: MutationCtx, actor: ExpenseActor, key: string, expense: Pick<Doc<"operatingExpenseEntries">,
+  "branchId" | "monthKey" | "category" | "amountMinor" | "description" | "supplier" | "receiptStorageId" | "source">) {
+  return ctx.db.insert("operatingExpenseEntries", {
+    ...expense, schoolId: actor.schoolId, currency: "NGN", status: "recorded", idempotencyKey: key,
+    recordedByPersonId: actor.personId, recordedByUserId: actor.userId, recordedAt: Date.now(),
+  });
+}
+
 export const recordOperatingExpense = mutation({
   args: { ...expenseInput, ...requestKey },
   handler: async (ctx, args) => {
@@ -60,10 +70,7 @@ export const recordOperatingExpense = mutation({
     const op = await startOperation(ctx, actor, "operatingExpenseEntries", "expense.record", args);
     if (op.resultId) return { entryId: op.resultId, replayed: true };
     const fields = await expenseFields(ctx, actor, args);
-    const entryId = await ctx.db.insert("operatingExpenseEntries", {
-      ...args, ...fields, idempotencyKey: op.key, status: "recorded", recordedByPersonId: actor.personId,
-      recordedByUserId: actor.userId, recordedAt: Date.now(),
-    });
+    const entryId = await postOperatingExpense(ctx, actor, op.key, { ...args, ...fields });
     await finishOperation(ctx, actor, op, "operatingExpenseEntries", entryId, "finance", "expense.record", "Recorded an operating expense.");
     return { entryId, replayed: false };
   },
@@ -73,18 +80,33 @@ function expenseReversal(ctx: ReadCtx, entryId: Id<"operatingExpenseEntries">) {
   return ctx.db.query("operatingExpenseEntries").withIndex("by_reverses_entry", (q) => q.eq("reversesEntryId", entryId)).unique();
 }
 
-async function voidImpact(ctx: ReadCtx, { schoolId, entryId, reason }: { schoolId: Id<"schools">; entryId: Id<"operatingExpenseEntries">; reason: string }) {
+export async function operatingExpenseVoidImpact(ctx: ReadCtx, { schoolId, entryId, reason, source }: {
+  schoolId: Id<"schools">; entryId: Id<"operatingExpenseEntries">; reason: string; source?: "payroll";
+}) {
   const entry = await ctx.db.get(entryId);
   if (!entry || entry.schoolId !== schoolId || entry.status !== "recorded") throw new ConvexError("Recorded expense not found in this school.");
+  if (entry.source !== source) throw new ConvexError("Payroll expenses must be reversed through payroll.");
   const reversal = await expenseReversal(ctx, entryId);
   return { entry, reason: requiredText(reason, "Void reason", 500), voidEntryId: reversal?._id ?? null };
+}
+
+export async function postOperatingExpenseVoid(ctx: MutationCtx, actor: ExpenseActor, key: string, args: {
+  entryId: Id<"operatingExpenseEntries">; reason: string; source?: "payroll";
+}) {
+  const { entry, reason, voidEntryId } = await operatingExpenseVoidImpact(ctx, { ...args, schoolId: actor.schoolId });
+  if (voidEntryId) throw new ConvexError("This expense has already been voided.");
+  return ctx.db.insert("operatingExpenseEntries", {
+    schoolId: entry.schoolId, branchId: entry.branchId, monthKey: entry.monthKey, category: entry.category,
+    amountMinor: -entry.amountMinor, currency: entry.currency, description: reason, status: "voided", reversesEntryId: entry._id,
+    source: entry.source, idempotencyKey: key, recordedByPersonId: actor.personId, recordedByUserId: actor.userId, recordedAt: Date.now(),
+  });
 }
 
 export const previewVoidOperatingExpense = query({
   args: voidInput,
   handler: async (ctx, args) => {
     await requireAdmissionsOpsCapability(ctx, args, expenseWrite);
-    const { entry, voidEntryId } = await voidImpact(ctx, args);
+    const { entry, voidEntryId } = await operatingExpenseVoidImpact(ctx, args);
     return { entryId: entry._id, monthKey: entry.monthKey, category: entry.category, currency: entry.currency,
       changeMinor: voidEntryId ? 0 : -entry.amountMinor, voidEntryId };
   },
@@ -96,14 +118,8 @@ export const voidOperatingExpense = mutation({
     const actor = await requireAdmissionsOpsCapability(ctx, args, expenseWrite);
     const op = await startOperation(ctx, actor, "operatingExpenseEntries", "expense.void", args);
     if (op.resultId) return { entryId: op.resultId, replayed: true };
-    const { entry, reason, voidEntryId } = await voidImpact(ctx, args);
-    if (voidEntryId) throw new ConvexError("This expense has already been voided.");
-    const entryId = await ctx.db.insert("operatingExpenseEntries", {
-      schoolId: entry.schoolId, branchId: entry.branchId, monthKey: entry.monthKey, category: entry.category,
-      amountMinor: -entry.amountMinor, currency: entry.currency, description: reason, status: "voided", reversesEntryId: entry._id,
-      idempotencyKey: op.key, recordedByPersonId: actor.personId, recordedByUserId: actor.userId, recordedAt: Date.now(),
-    });
-    await finishOperation(ctx, actor, op, "operatingExpenseEntries", entryId, "finance", "expense.void", `Voided operating expense ${entry._id}: ${reason}`);
+    const entryId = await postOperatingExpenseVoid(ctx, actor, op.key, args);
+    await finishOperation(ctx, actor, op, "operatingExpenseEntries", entryId, "finance", "expense.void", `Voided operating expense ${args.entryId}: ${args.reason.trim()}`);
     return { entryId, replayed: false };
   },
 });
@@ -116,8 +132,12 @@ function monthlyExpenses(ctx: ReadCtx, { schoolId, monthKey }: { schoolId: Id<"s
 export const listOperatingExpenseEntries = query({
   args: { ...monthly, paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {
-    await requireAdmissionsOpsCapability(ctx, args, expenseRead, expenseWrite);
-    const result = await monthlyExpenses(ctx, args).order("desc").paginate(args.paginationOpts);
+    const actor = await requireAdmissionsOpsCapability(ctx, args, expenseRead, expenseWrite);
+    const rows = monthlyExpenses(ctx, args).order("desc");
+    const canReadPayroll = actor.effective.includes("finance.payroll.manage") || actor.effective.includes("finance.payroll.approve");
+    const result = await (canReadPayroll ? rows : rows.filter((q) => q.neq(q.field("source"), "payroll"))).paginate({
+      ...args.paginationOpts, maximumRowsRead: 1_000,
+    });
     return { ...result, page: await Promise.all(result.page.map(async ({ idempotencyKey: _key, ...entry }) => ({
       ...entry, voidEntryId: entry.status === "recorded" ? (await expenseReversal(ctx, entry._id))?._id ?? null : null,
     }))) };

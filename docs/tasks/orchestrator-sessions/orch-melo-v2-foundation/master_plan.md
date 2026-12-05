@@ -53,6 +53,12 @@
 | `05` | Admissions Seat Capacity / Waitlists + Monthly OpEx & Inventory (`/ops`) | Phase 2 | Justina, Ifechukwude, Johanan | Pending | `pending/05_admissions_capacity_and_opex_inventory.task.md` |
 | `06` | Monday Morning Ops Pack, Payroll Ledger & Agent Control MCP (`#151`) | Phase 3 | John, Ifechukwude, Justina | Pending | `pending/06_phase3_ops_payroll_and_agent_control.task.md` |
 
+### Backend handoff
+
+- `02a`, `03a`, `02c-be`, `04a` and `05a` are on `origin/v2` through PRs `#183`, `#186`, `#202`, `#201` and `#203`. The remaining work in those slices is tracked separately from the merged backend.
+- `06a` timetable, absence, cover and maintenance, plus `06b` payroll obligations, are implemented locally on `feat/v2-ops-payroll-and-agent-mcp`. See the [backend task and handoff](in-progress/06a_monday_ops_and_payroll_backend.task.md). Safeguarding, external Agent Control and live payouts are still open.
+- Leave the current Admin and Collections worktree alone. `03c` follows the `03b` review; `getCollectionsPage` already pages invoice contributions, but the client must merge all pages by class and student before presenting a whole-term result. Do not treat the first page as a whole-term total.
+
 ## How Teammates & Agents Expand This Session
 1. Move a task file from `pending/` to `in-progress/` on your `feat/v2-<slice>` branch when claiming it.
 2. Break large slices into sub-tasks (`02a_...task.md`, `02b_...task.md`) whenever two developers want to parallelize cleanly.
