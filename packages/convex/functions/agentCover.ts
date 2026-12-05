@@ -1,13 +1,12 @@
 import { paginationOptsValidator } from "convex/server";
 import { ConvexError, v, type Infer } from "convex/values";
-import { api } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internalMutation, mutation, query } from "../_generated/server";
 import { agentCoverDecision, agentCoverState } from "../schema/v2AgentCover";
 import { admissionsOpsScope as scope } from "../schema/v2AdmissionsOps";
-import { requireAdmissionsOpsCapability, requiredText, type ReadCtx } from "./admissionsOpsSupport";
+import { finishOperation, requireAdmissionsOpsCapability, requiredText, startOperation, type ReadCtx } from "./admissionsOpsSupport";
 import { activeCredentialActor, auditCoverAgent, coverAgentEnabled, coverCapability, limitCoverCall } from "./agentCoverCredentials";
-import { coverImpact } from "./classTimetable";
+import { applyCover, coverImpact } from "./classTimetable";
 
 const input = { slotId: v.string(), coverTeacherId: v.string(), expectedSlotVersion: v.number() };
 const callInput = v.union(
@@ -111,23 +110,19 @@ export const reviewProposal = mutation({
   args: { ...review, idempotencyKey: v.string() },
   handler: async (ctx, args): Promise<{ proposalId: Id<"agentCoverProposals">; status: "approved" | "rejected"; replayed: boolean }> => {
     const actor = await requireAdmissionsOpsCapability(ctx, args, coverCapability);
+    const action = `agent_cover.proposal.${args.decision}`;
+    const operation = await startOperation(ctx, actor, "agentCoverProposals", action, args);
+    if (operation.resultId) return { proposalId: operation.resultId, status: args.decision, replayed: true };
     const row = await getProposal(ctx, args.schoolId, args.proposalId);
-    const idempotencyKey = requiredText(args.idempotencyKey, "Request key", 128);
     const reason = requiredText(args.reason, "Review reason", 500);
-    if (row.status !== "pending") {
-      if (row.status === args.decision && row.decision?.personId === actor.personId && row.decision.idempotencyKey === idempotencyKey &&
-          row.decision.reason === reason) return { proposalId: row._id, status: row.status, replayed: true };
-      throw new ConvexError("This proposal has already been reviewed.");
-    }
+    if (row.status !== "pending") throw new ConvexError("This proposal has already been reviewed.");
     if (args.decision === "approved") {
       await getProposalCredential(ctx, row, Date.now());
-      // The nested mutation uses the authenticated reviewer's authority and the proposal's immutable arguments.
-      const applied = await ctx.runMutation(api.functions.classTimetable.assignCover, { ...coverArgs(row), idempotencyKey: `agent-cover:${row._id}` });
-      if (applied.replayed) throw new ConvexError("This cover request was already applied outside the proposal. Review the current timetable.");
+      await applyCover(ctx, coverArgs(row));
     }
-    await ctx.db.patch(row._id, { status: args.decision, decision: { personId: actor.personId, at: Date.now(), reason, idempotencyKey } });
-    await auditCoverAgent(ctx, actor, { action: `agent_cover.proposal.${args.decision}`, targetType: "agentCoverProposals", targetId: row._id,
-      safeSummary: args.decision === "approved" ? "Approved and applied a Class Cover proposal." : "Rejected a Class Cover proposal.", outcome: "success" });
+    await ctx.db.patch(row._id, { status: args.decision, decision: { personId: actor.personId, at: Date.now(), reason } });
+    await finishOperation(ctx, actor, operation, "agentCoverProposals", row._id, "operations", action,
+      args.decision === "approved" ? "Approved and applied a Class Cover proposal." : "Rejected a Class Cover proposal.");
     return { proposalId: row._id, status: args.decision, replayed: false };
   },
 });

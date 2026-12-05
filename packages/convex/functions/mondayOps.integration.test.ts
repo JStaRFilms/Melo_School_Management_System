@@ -106,6 +106,10 @@ test("absence and cover previews find exact conflicts and stale slot commands ca
   await session.mutation(timetable.saveSlot, { ...otherSlot, slotId: otherSlotId, expectedVersion: 1, cancelled: true, idempotencyKey: "cancel" });
   await session.mutation(timetable.assignCover, { ...assignment, idempotencyKey: "cover" });
   await expect(session.mutation(timetable.saveSlot, { ...slot, slotId, expectedVersion: 1, cancelled: true, idempotencyKey: "stale" })).rejects.toThrow("changed");
+  await f.t.run((ctx) => ctx.db.patch(cover.userId, { employmentStatus: "departed" }));
+  await expect(session.query(timetable.listDaySlots, { schoolId: f.schoolId, day, ...page })).resolves.toMatchObject({
+    page: [{ _id: slotId, coverTeacherId: cover.userId, needsCover: true }, { _id: otherSlotId, cancelled: true }],
+  });
   const withdraw = { ...absence, expectedVersion: 1, absent: false };
   await expect(session.query(timetable.previewSetTeacherAbsence, withdraw)).resolves.toMatchObject({ conflicts: [slotId] });
   await expect(session.mutation(timetable.setTeacherAbsence, { ...withdraw, idempotencyKey: "withdraw" })).rejects.toThrow("Remove the affected cover");
@@ -120,7 +124,7 @@ test("absence and cover previews find exact conflicts and stale slot commands ca
 test("payroll posts to OpEx once after separate review, and reverses without exposing individual pay to expense readers", async () => {
   const f = await fixture();
   const submitter = (await f.actor("preparer", ["finance.payroll.manage", "finance.payroll.approve", "academic.timetables.manage"])).session;
-  const reviewer = (await f.actor("reviewer", ["finance.payroll.approve"])).session;
+  const reviewer = (await f.actor("reviewer", ["finance.payroll.approve", "finance.reports.view"])).session;
   const reports = (await f.actor("reports", ["finance.reports.view", "finance.operating_expenses.manage"])).session;
   const teacher = await f.actor("teacher", [], { role: "teacher" });
   const scope = { schoolId: f.schoolId };
@@ -141,7 +145,8 @@ test("payroll posts to OpEx once after separate review, and reverses without exp
     reviewer.mutation(payroll.reviewObligation, { ...review, idempotencyKey }),
   ));
   expect(decisions.map(({ replayed }) => replayed).sort()).toEqual([false, true]);
-  await expect(reports.query(finance.getUnitEconomicsSummary, monthly)).resolves.toMatchObject({ totalsMinor: { staff: 103_501 }, totalMinor: 103_501 });
+  await expect(reviewer.query(finance.getUnitEconomicsSummary, monthly)).resolves.toMatchObject({ includesPayroll: true, totalsMinor: { staff: 103_501 }, totalMinor: 103_501 });
+  await expect(reports.query(finance.getUnitEconomicsSummary, monthly)).resolves.toMatchObject({ includesPayroll: false, totalsMinor: { staff: 0 }, totalMinor: 0 });
   await expect(reports.query(finance.listOperatingExpenseEntries, { ...monthly, ...page })).resolves.toMatchObject({ page: [] });
   const entryId = await f.t.run(async (ctx) => (await ctx.db.get(obligationId))?.decision?.expenseEntryId);
   if (!entryId) throw new Error("Missing posted expense");
@@ -151,7 +156,7 @@ test("payroll posts to OpEx once after separate review, and reverses without exp
   await expect(reviewer.query(payroll.previewReverseObligation, reversal)).resolves.toMatchObject({ expenseChangeMinor: -103_501 });
   await reviewer.mutation(payroll.reverseObligation, { ...reversal, idempotencyKey: "reverse" });
   await expect(reviewer.mutation(payroll.reverseObligation, { ...reversal, idempotencyKey: "repeat" })).rejects.toThrow("changed");
-  await expect(reports.query(finance.getUnitEconomicsSummary, monthly)).resolves.toMatchObject({ totalMinor: 0 });
+  await expect(reviewer.query(finance.getUnitEconomicsSummary, monthly)).resolves.toMatchObject({ totalMinor: 0 });
   await expect(f.t.run(async (ctx) => (await ctx.db.query("operatingExpenseEntries").collect()).map(({ amountMinor, description, reversesEntryId }) => ({ amountMinor, description, reversesEntryId })))).resolves.toEqual([
     { amountMinor: 103_501, description: "Approved payroll obligation", reversesEntryId: undefined },
     { amountMinor: -103_501, description: "Reversed payroll obligation", reversesEntryId: entryId },
@@ -209,9 +214,19 @@ test("the external Class Cover pilot is off by default and approved proposals us
     await expect(teacher.session.mutation(agent.reviewProposal, { ...review, idempotencyKey: "decision" })).rejects.toThrow("permission");
     const stale = await call({ ...proposal, idempotencyKey: "stale" });
     const { proposalId: staleId } = await stale.json();
+    const platformId = await f.t.run((ctx) => ctx.db.insert("platformAdmins", {
+      authId: "scheduler", name: "Scheduler", email: "scheduler@test.invalid", isActive: true, ...dates,
+    }));
+    expect((await call(proposal)).status).toBe(401);
+    await expect(reviewer.session.mutation(agent.reviewProposal, { ...review, idempotencyKey: "platform" })).rejects.toThrow("no longer active");
+    await f.t.run((ctx) => ctx.db.delete(platformId));
+    await f.t.run((ctx) => ctx.db.patch(timetableScope.subjectId, { isArchived: true }));
+    await expect(reviewer.session.mutation(agent.reviewProposal, { ...review, idempotencyKey: "archived" })).rejects.toThrow("active subject");
+    await f.t.run((ctx) => ctx.db.patch(timetableScope.subjectId, { isArchived: false }));
     await expect(reviewer.session.query(agent.previewReviewProposal, review)).resolves.toMatchObject({ impact: { coverTeacherId: substitute.userId, conflicts: [] } });
     await reviewer.session.mutation(agent.reviewProposal, { ...review, idempotencyKey: "decision" });
     await expect(reviewer.session.mutation(agent.reviewProposal, { ...review, idempotencyKey: "decision" })).resolves.toMatchObject({ replayed: true });
+    await expect(reviewer.session.mutation(agent.reviewProposal, { ...review, proposalId: staleId, idempotencyKey: "decision" })).rejects.toThrow("different request");
     await expect(reviewer.session.mutation(agent.reviewProposal, { ...review, proposalId: staleId, idempotencyKey: "outdated" })).rejects.toThrow("changed");
     await expect(f.t.run((ctx) => ctx.db.get(slotId))).resolves.toMatchObject({ version: 2, coverTeacherId: substitute.userId });
     const stored = await f.t.run((ctx) => ctx.db.get(credentialId));
@@ -228,7 +243,10 @@ test("the external Class Cover pilot is off by default and approved proposals us
     await f.t.run((ctx) => ctx.db.patch(credentialId, { expiresAt: 1 }));
     expect((await call(proposal)).status).toBe(401);
     await f.t.run((ctx) => ctx.db.patch(credentialId, { expiresAt: Date.now() + 60_000 }));
+    const { credentialId: alternateCredentialId } = await reviewer.session.action(credentials.issueCredential, { ...issue, idempotencyKey: "alternate" });
     await reviewer.session.mutation(credentials.revokeCredential, { ...scope, credentialId, idempotencyKey: "revoke" });
+    await expect(reviewer.session.mutation(credentials.revokeCredential, { ...scope, credentialId, idempotencyKey: "revoke" })).resolves.toMatchObject({ replayed: true });
+    await expect(reviewer.session.mutation(credentials.revokeCredential, { ...scope, credentialId: alternateCredentialId, idempotencyKey: "revoke" })).rejects.toThrow("different request");
     expect((await call(proposal)).status).toBe(401);
     await expect(reviewer.session.mutation(agent.reviewProposal, { ...review, proposalId: staleId, idempotencyKey: "revoked" })).rejects.toThrow("no longer active");
   } finally {

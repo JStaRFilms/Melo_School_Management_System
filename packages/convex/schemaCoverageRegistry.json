@@ -858,6 +858,16 @@
       },
       {
         "path": "resultId",
+        "target": "agentCoverCredentials",
+        "optional": false
+      },
+      {
+        "path": "resultId",
+        "target": "agentCoverProposals",
+        "optional": false
+      },
+      {
+        "path": "resultId",
         "target": "classSeatCapacities",
         "optional": false
       },
@@ -904,7 +914,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "820:548b25cc:ee482cfa"
+    "shape": "918:d338e26d:418319fd"
   },
   "admissionsPaymentEvents": {
     "ownership": "direct-indexed",
@@ -1309,7 +1319,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "810:95ecd9bd:46b6b9a7"
+    "shape": "1004:2206887c:eb1a6b0e"
   },
   "agentCoverProposals": {
     "ownership": "direct-indexed",
@@ -1343,7 +1353,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "1040:5b6a77f:8abd3ebb"
+    "shape": "974:170ed569:a653857"
   },
   "aiImportWorkspaces": {
     "ownership": "direct-indexed",

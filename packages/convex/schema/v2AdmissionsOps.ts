@@ -94,7 +94,8 @@ export const v2AdmissionsOps = {
     intentDigest: v.string(),
     resultId: v.union(v.id("classSeatCapacities"), v.id("admissionsWaitlist"), v.id("operatingExpenseEntries"),
       v.id("opsProcurementLogs"), v.id("maintenanceVendors"), v.id("maintenanceWorkOrders"),
-      v.id("teacherAbsenceDays"), v.id("classTimetableSlots"), v.id("payrollObligations")),
+      v.id("teacherAbsenceDays"), v.id("classTimetableSlots"), v.id("payrollObligations"),
+      v.id("agentCoverCredentials"), v.id("agentCoverProposals")),
   }).index("by_school", ["schoolId"])
     .index("by_school_idempotency_key", ["schoolId", "idempotencyKey"]),
 };

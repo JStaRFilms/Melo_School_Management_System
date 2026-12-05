@@ -129,13 +129,18 @@ function monthlyExpenses(ctx: ReadCtx, { schoolId, monthKey }: { schoolId: Id<"s
   return ctx.db.query("operatingExpenseEntries").withIndex("by_school_month", (q) => q.eq("schoolId", schoolId).eq("monthKey", monthKey));
 }
 
+function visibleMonthlyExpenses(ctx: ReadCtx, args: { schoolId: Id<"schools">; monthKey: string }, actor: ExpenseActor) {
+  const includesPayroll = actor.effective.includes("finance.payroll.manage") || actor.effective.includes("finance.payroll.approve");
+  const rows = monthlyExpenses(ctx, args);
+  return { includesPayroll, rows: includesPayroll ? rows : rows.filter((q) => q.neq(q.field("source"), "payroll")) };
+}
+
 export const listOperatingExpenseEntries = query({
   args: { ...monthly, paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {
     const actor = await requireAdmissionsOpsCapability(ctx, args, expenseRead, expenseWrite);
-    const rows = monthlyExpenses(ctx, args).order("desc");
-    const canReadPayroll = actor.effective.includes("finance.payroll.manage") || actor.effective.includes("finance.payroll.approve");
-    const result = await (canReadPayroll ? rows : rows.filter((q) => q.neq(q.field("source"), "payroll"))).paginate({
+    const { rows } = visibleMonthlyExpenses(ctx, args, actor);
+    const result = await rows.order("desc").paginate({
       ...args.paginationOpts, maximumRowsRead: 1_000,
     });
     return { ...result, page: await Promise.all(result.page.map(async ({ idempotencyKey: _key, ...entry }) => ({
@@ -147,20 +152,23 @@ export const listOperatingExpenseEntries = query({
 export const getUnitEconomicsSummary = query({
   args: monthly,
   handler: async (ctx, args) => {
-    await requireAdmissionsOpsCapability(ctx, args, expenseRead);
+    const actor = await requireAdmissionsOpsCapability(ctx, args, expenseRead);
+    const { includesPayroll } = visibleMonthlyExpenses(ctx, args, actor);
     const limit = 3_000;
     const [entries, activeStudentCount] = await Promise.all([
       monthlyExpenses(ctx, args).take(limit + 1), countActiveEnrollment(ctx, args.schoolId),
     ]);
     if (entries.length > limit) throw new ConvexError("This month has too many expense entries to calculate a complete total.");
     const sums = { staff: 0n, facilities: 0n, other: 0n };
-    for (const entry of entries) sums[entry.category] += BigInt(entry.amountMinor);
+    for (const entry of entries) {
+      if (includesPayroll || entry.source !== "payroll") sums[entry.category] += BigInt(entry.amountMinor);
+    }
     const totalsMinor = { staff: checkedInteger(Number(sums.staff), "Staff total"),
       facilities: checkedInteger(Number(sums.facilities), "Facilities total"), other: checkedInteger(Number(sums.other), "Other total") };
     const total = sums.staff + sums.facilities + sums.other;
     const totalMinor = checkedInteger(Number(total), "Total expenses");
     const count = BigInt(activeStudentCount);
-    return { monthKey: args.monthKey, currency: "NGN" as const, totalsMinor, totalMinor, activeStudentCount,
+    return { monthKey: args.monthKey, currency: "NGN" as const, totalsMinor, totalMinor, activeStudentCount, includesPayroll,
       costPerStudentMinor: count === 0n ? null : Number((total + count / 2n) / count) };
   },
 });

@@ -9,11 +9,12 @@ export const v2AgentCover = {
     schoolId: v.id("schools"),
     issuedForMembershipId: v.id("branchMemberships"),
     issuedForPersonId: v.id("persons"),
+    issuerIdentity: v.object({ tokenIdentifier: v.string(), issuer: v.string(), subject: v.string() }),
     label: v.string(),
     secretDigest: v.string(),
     idempotencyKey: v.string(),
     expiresAt: v.number(),
-    revocation: v.optional(v.object({ personId: v.id("persons"), idempotencyKey: v.string(), at: v.number() })),
+    revocation: v.optional(v.object({ personId: v.id("persons"), at: v.number() })),
   }).index("by_school", ["schoolId"])
     .index("by_secret_digest", ["secretDigest"])
     .index("by_school_and_idempotency_key", ["schoolId", "idempotencyKey"]),
@@ -27,7 +28,7 @@ export const v2AgentCover = {
     idempotencyKey: v.string(),
     status: agentCoverState,
     decision: v.optional(v.object({
-      personId: v.id("persons"), at: v.number(), reason: v.string(), idempotencyKey: v.string(),
+      personId: v.id("persons"), at: v.number(), reason: v.string(),
     })),
   }).index("by_school", ["schoolId"])
     .index("by_school_and_status", ["schoolId", "status"])

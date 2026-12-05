@@ -5,7 +5,8 @@ import { components, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { action, internalMutation, mutation, query, type MutationCtx } from "../_generated/server";
 import { admissionsOpsScope as scope } from "../schema/v2AdmissionsOps";
-import { requireAdmissionsOpsCapability, requiredText, type ReadCtx } from "./admissionsOpsSupport";
+import { finishOperation, requireAdmissionsOpsCapability, requiredText, startOperation, type ReadCtx } from "./admissionsOpsSupport";
+import { resolveMembershipForVerifiedIdentity } from "./academic/auth";
 import { recordAuditEventHelper } from "./academic/audit";
 import { evaluateEffectiveCapabilities, isPermissionManaged } from "./academic/rbac";
 
@@ -39,13 +40,15 @@ export function auditCoverAgent(ctx: MutationCtx, actor: { schoolId: Id<"schools
 
 export async function activeCredentialActor(ctx: ReadCtx, credential: Doc<"agentCoverCredentials">, now?: number) {
   if (credential.revocation || (now !== undefined && credential.expiresAt <= now)) return null;
-  const membership = await ctx.db.get(credential.issuedForMembershipId);
-  if (!membership || membership.schoolId !== credential.schoolId || membership.personId !== credential.issuedForPersonId ||
-      membership.status !== "active") return null;
-  const actor = { schoolId: membership.schoolId, personId: membership.personId, membershipId: membership._id };
-  if (!await isPermissionManaged(ctx, { ...actor, role: "member", isPlatformAdmin: false }) ||
-      !(await evaluateEffectiveCapabilities(ctx, membership._id)).includes(coverCapability)) return null;
-  return actor;
+  try {
+    const actor = await resolveMembershipForVerifiedIdentity(ctx, credential.schoolId, credential.issuerIdentity);
+    if (actor.isPlatformAdmin || actor.membershipId !== credential.issuedForMembershipId || actor.personId !== credential.issuedForPersonId ||
+        !await isPermissionManaged(ctx, actor) || !(await evaluateEffectiveCapabilities(ctx, actor.membershipId)).includes(coverCapability)) return null;
+    return { schoolId: actor.schoolId, personId: actor.personId, membershipId: actor.membershipId };
+  } catch (error) {
+    if (!(error instanceof ConvexError)) throw error;
+    return null;
+  }
 }
 
 export async function limitCoverCall(ctx: MutationCtx, actor: NonNullable<Awaited<ReturnType<typeof activeCredentialActor>>>) {
@@ -66,6 +69,9 @@ export const registerCredential = internalMutation({
   handler: async (ctx, args) => {
     if (!coverAgentEnabled()) throw new ConvexError("External class cover requests are not enabled.");
     const actor = await requireAdmissionsOpsCapability(ctx, args, coverCapability);
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) throw new ConvexError("Sign in required.");
+    const { tokenIdentifier, issuer, subject } = identity;
     const label = requiredText(args.label, "Credential name", 80);
     const idempotencyKey = requiredText(args.idempotencyKey, "Request key", 128);
     const prior = await ctx.db.query("agentCoverCredentials").withIndex("by_school_and_idempotency_key", (q) =>
@@ -80,7 +86,7 @@ export const registerCredential = internalMutation({
     }
     const expiresAt = Date.now() + coverCredentialLifetime;
     const credentialId = await ctx.db.insert("agentCoverCredentials", { schoolId: actor.schoolId, issuedForMembershipId: actor.membershipId,
-      issuedForPersonId: actor.personId, label, expiresAt, secretDigest: args.secretDigest, idempotencyKey });
+      issuedForPersonId: actor.personId, issuerIdentity: { tokenIdentifier, issuer, subject }, label, expiresAt, secretDigest: args.secretDigest, idempotencyKey });
     await auditCoverAgent(ctx, actor, { action: "agent_cover.credential.issue", targetType: "agentCoverCredentials", targetId: credentialId,
       safeSummary: "Issued a Class Cover proposal credential.", outcome: "success" });
     return { credentialId, expiresAt, created: true };
@@ -117,15 +123,13 @@ export const revokeCredential = mutation({
   args: { ...revokeArgs, ...key },
   handler: async (ctx, args) => {
     const actor = await requireAdmissionsOpsCapability(ctx, args, coverCapability);
+    const action = "agent_cover.credential.revoke";
+    const operation = await startOperation(ctx, actor, "agentCoverCredentials", action, args);
+    if (operation.resultId) return { credentialId: operation.resultId, replayed: true };
     const row = await getCredential(ctx, args.schoolId, args.credentialId);
-    const idempotencyKey = requiredText(args.idempotencyKey, "Request key", 128);
-    if (row.revocation) {
-      if (row.revocation.personId !== actor.personId || row.revocation.idempotencyKey !== idempotencyKey) throw new ConvexError("This credential has already been revoked.");
-      return { credentialId: row._id, replayed: true };
-    }
-    await ctx.db.patch(row._id, { revocation: { personId: actor.personId, at: Date.now(), idempotencyKey } });
-    await auditCoverAgent(ctx, actor, { action: "agent_cover.credential.revoke", targetType: "agentCoverCredentials", targetId: row._id,
-      safeSummary: "Revoked a Class Cover proposal credential.", outcome: "success" });
+    if (row.revocation) throw new ConvexError("This credential has already been revoked.");
+    await ctx.db.patch(row._id, { revocation: { personId: actor.personId, at: Date.now() } });
+    await finishOperation(ctx, actor, operation, "agentCoverCredentials", row._id, "operations", action, "Revoked a Class Cover proposal credential.");
     return { credentialId: row._id, replayed: false };
   },
 });

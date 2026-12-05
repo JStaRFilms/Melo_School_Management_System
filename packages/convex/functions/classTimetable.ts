@@ -1,7 +1,7 @@
 import { paginationOptsValidator } from "convex/server";
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
-import { mutation, query } from "../_generated/server";
+import { mutation, query, type MutationCtx } from "../_generated/server";
 import { admissionsOpsScope as scope } from "../schema/v2AdmissionsOps";
 import { checkedInteger, checkSchoolDay, finishOperation, requireAdmissionsOpsCapability, startOperation, type ReadCtx } from "./admissionsOpsSupport";
 
@@ -32,6 +32,15 @@ async function checkTeacher(ctx: ReadCtx, schoolId: Id<"schools">, teacherId: Id
   if (!person || person.status !== "active" || person.identityReconciliationState === "reconciliation_required") {
     throw new ConvexError("Choose a teacher with an active school membership.");
   }
+}
+
+async function checkClassOffering(ctx: ReadCtx, { schoolId, classId, subjectId }: Pick<Slot, "schoolId" | "classId" | "subjectId">) {
+  const [classRow, subject, link] = await Promise.all([
+    ctx.db.get(classId), ctx.db.get(subjectId),
+    ctx.db.query("classSubjects").withIndex("by_class_and_subject", (q) => q.eq("classId", classId).eq("subjectId", subjectId)).first(),
+  ]);
+  if (!classRow || classRow.schoolId !== schoolId || classRow.isArchived || !subject || subject.schoolId !== schoolId ||
+      subject.isArchived || link?.schoolId !== schoolId) throw new ConvexError("Choose an active subject assigned to this class.");
 }
 
 async function getSlot(ctx: ReadCtx, schoolId: Id<"schools">, slotId: Id<"classTimetableSlots">) {
@@ -85,13 +94,7 @@ async function slotImpact(ctx: ReadCtx, args: Omit<Slot, "_id" | "_creationTime"
   checkedInteger(startMinute, "Start minute");
   checkedInteger(endMinute, "End minute", startMinute + 1);
   if (endMinute > 1_440) throw new ConvexError("Choose times within the school day.");
-  const [classRow, subject, link] = await Promise.all([
-    ctx.db.get(classId), ctx.db.get(subjectId),
-    ctx.db.query("classSubjects").withIndex("by_class_and_subject", (q) => q.eq("classId", classId).eq("subjectId", subjectId)).first(),
-    checkTeacher(ctx, schoolId, teacherId),
-  ]);
-  if (!classRow || classRow.schoolId !== schoolId || classRow.isArchived || !subject || subject.schoolId !== schoolId ||
-      subject.isArchived || link?.schoolId !== schoolId) throw new ConvexError("Choose an active subject assigned to this class.");
+  await Promise.all([checkClassOffering(ctx, args), checkTeacher(ctx, schoolId, teacherId)]);
   const [classSlots, lessons, covers] = await Promise.all([
     activeSlots(ctx.db.query("classTimetableSlots").withIndex("by_school_and_day_and_class_id", (q) =>
       q.eq("schoolId", schoolId).eq("day", day).eq("classId", classId))),
@@ -173,7 +176,7 @@ export async function coverImpact(ctx: ReadCtx, args: { schoolId: Id<"schools">;
   if (!args.coverTeacherId) return { current, conflicts: [] };
   if (args.coverTeacherId === current.teacherId || !(await getAbsence(ctx, current))?.absent) throw new ConvexError("Cover can only be assigned for an absent teacher.");
   const substitute = { schoolId: args.schoolId, day: current.day, teacherId: args.coverTeacherId };
-  await checkTeacher(ctx, args.schoolId, args.coverTeacherId);
+  await Promise.all([checkClassOffering(ctx, current), checkTeacher(ctx, args.schoolId, args.coverTeacherId)]);
   if ((await getAbsence(ctx, substitute))?.absent) throw new ConvexError("This cover teacher is absent that day.");
   const [lessons, covers] = await Promise.all([activeSlots(teacherSlots(ctx, substitute)), activeSlots(coverSlots(ctx, substitute))]);
   const conflicts = [...new Set([...lessons, ...covers].filter((slot) => overlaps(slot, { ...current, slotId: current._id })).map((slot) => slot._id))];
@@ -188,20 +191,38 @@ export const previewAssignCover = query({
   },
 });
 
+// Callers authorize the scheduler and bind the request before applying the shared timetable rules.
+export async function applyCover(ctx: MutationCtx, args: Parameters<typeof coverImpact>[1]) {
+  const { current, conflicts } = await coverImpact(ctx, args);
+  if (conflicts.length) throw new ConvexError("This cover teacher already has a slot at that time.");
+  await ctx.db.patch(current._id, { coverTeacherId: args.coverTeacherId ?? undefined, version: current.version + 1 });
+  return current._id;
+}
+
 export const assignCover = mutation({
   args: { ...coverInput, ...key },
   handler: async (ctx, args) => {
     const actor = await requireAdmissionsOpsCapability(ctx, args, capability);
     const op = await startOperation(ctx, actor, "classTimetableSlots", "timetable.cover.assign", args);
     if (op.resultId) return { slotId: op.resultId, replayed: true };
-    const { current, conflicts } = await coverImpact(ctx, args);
-    if (conflicts.length) throw new ConvexError("This cover teacher already has a slot at that time.");
-    await ctx.db.patch(current._id, { coverTeacherId: args.coverTeacherId ?? undefined, version: current.version + 1 });
-    await finishOperation(ctx, actor, op, "classTimetableSlots", current._id, "operations", "timetable.cover.assign",
+    const slotId = await applyCover(ctx, args);
+    await finishOperation(ctx, actor, op, "classTimetableSlots", slotId, "operations", "timetable.cover.assign",
       args.coverTeacherId ? "Assigned class cover." : "Removed class cover.");
-    return { slotId: current._id, replayed: false };
+    return { slotId, replayed: false };
   },
 });
+
+async function slotNeedsCover(ctx: ReadCtx, slot: Slot) {
+  if (slot.cancelled || !(await getAbsence(ctx, slot))?.absent) return false;
+  if (!slot.coverTeacherId) return true;
+  try {
+    await checkTeacher(ctx, slot.schoolId, slot.coverTeacherId);
+    return false;
+  } catch (error) {
+    if (!(error instanceof ConvexError)) throw error;
+    return true;
+  }
+}
 
 export const listDaySlots = query({
   args: { ...dayScope, paginationOpts: paginationOptsValidator },
@@ -209,10 +230,8 @@ export const listDaySlots = query({
     await requireAdmissionsOpsCapability(ctx, args, capability);
     checkSchoolDay(args.day);
     const result = await ctx.db.query("classTimetableSlots").withIndex("by_school_and_day_and_start_minute", (q) =>
-      q.eq("schoolId", args.schoolId).eq("day", args.day)).paginate(args.paginationOpts);
-    return { ...result, page: await Promise.all(result.page.map(async (slot) => ({
-      ...slot, needsCover: !slot.cancelled && !slot.coverTeacherId && (await getAbsence(ctx, slot))?.absent === true,
-    }))) };
+      q.eq("schoolId", args.schoolId).eq("day", args.day)).paginate({ ...args.paginationOpts, maximumRowsRead: 100 });
+    return { ...result, page: await Promise.all(result.page.map(async (slot) => ({ ...slot, needsCover: await slotNeedsCover(ctx, slot) }))) };
   },
 });
 

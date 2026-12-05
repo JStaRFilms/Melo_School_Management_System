@@ -152,8 +152,11 @@ export async function resolveLegacyViewer(
 ) {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity) return null;
-  const lookupIdentity = options?.exactTokenOnly ? { tokenIdentifier: identity.tokenIdentifier } : identity;
-  return resolveTokenFirstTrustedLegacyRow(lookupIdentity, {
+  return resolveLegacyViewerForIdentity(ctx, options?.exactTokenOnly ? { tokenIdentifier: identity.tokenIdentifier } : identity);
+}
+
+function resolveLegacyViewerForIdentity(ctx: QueryCtx | MutationCtx, identity: { tokenIdentifier: string; issuer?: string; subject?: string }) {
+  return resolveTokenFirstTrustedLegacyRow(identity, {
     byTokenIdentifier: async (token) => (await Promise.all([
       ctx.db.query("users").withIndex("by_auth_token_identifier_and_archived", (q) =>
         q.eq("authTokenIdentifier", token).eq("isArchived", undefined)).take(2),
@@ -272,6 +275,16 @@ export async function resolveActiveMembership(
 ): Promise<ActiveMembershipContext> {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity) throw new ConvexError({ code: "UNAUTHENTICATED", message: "Sign in required" });
+  return resolveMembershipForVerifiedIdentity(ctx, schoolId, identity, options);
+}
+
+// Only use a signed-in identity or one captured server-side when issuing a credential.
+export async function resolveMembershipForVerifiedIdentity(
+  ctx: QueryCtx | MutationCtx,
+  schoolId: Id<"schools">,
+  identity: { tokenIdentifier: string; issuer: string; subject: string },
+  options?: { allowSuspended?: boolean },
+): Promise<ActiveMembershipContext> {
   const deny = (message: string): never => {
     throw new ConvexError({ code: "FORBIDDEN", message });
   };
@@ -326,7 +339,7 @@ export async function resolveActiveMembership(
   }
   let user: Doc<"users"> | null;
   try {
-    user = await resolveLegacyViewer(ctx);
+    user = await resolveLegacyViewerForIdentity(ctx, identity);
   } catch (error) {
     if (!(error instanceof ConvexError)) throw error;
     return reconcile(`Not authorized: ${String(error.data)}`);

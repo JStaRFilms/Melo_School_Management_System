@@ -5,7 +5,7 @@
 ## Frontend handoff
 
 - Credential management uses `agentCoverCredentials.previewIssueCredential`, `issueCredential`, `listCredentials`, `previewRevokeCredential` and `revokeCredential`. It requires `academic.timetables.manage` in a managed membership. The server shows the bearer token only on first issue. A retry returns the credential ID and expiry but not the token. If the first response is lost, revoke that credential and issue a new one. Do not retain tokens in browser history, client telemetry or a conversation transcript.
-- The school review queue uses `agentCover.listProposals`, `previewReviewProposal` and `reviewProposal`. Show the exact slot and substitute, any conflicts, and credential expiry. Preview does not update the timetable. On approval, the server rechecks the credential, issuer's current permission, absence, conflicts and exact slot version. An expired or stale proposal can still be rejected. A rejected request never changes the timetable.
+- The school review queue uses `agentCover.listProposals`, `previewReviewProposal` and `reviewProposal`. Show the exact slot and substitute, any conflicts, and credential expiry. Preview does not update the timetable. On approval, the server rechecks the credential, the issuer's current identity and permission, the class's subject offering, absence, conflicts and exact slot version. An expired or stale proposal can still be rejected. A rejected request never changes the timetable.
 - Approval is not a permanent teaching assignment. Undo it with the existing `classTimetable.previewAssignCover` / `assignCover` flow, passing `coverTeacherId: null` and the current slot version.
 
 ## External request contract
@@ -14,7 +14,7 @@
 
 ## Data flow and schema
 
-`schema/v2AgentCover.ts` adds two school-owned tables. `agentCoverCredentials` stores a SHA-256 digest of a random 256-bit bearer token, the issuing membership and expiry, never the token itself. `agentCoverProposals` stores the credential reference, exact slot version and substitute, plus the human decision. Both tables are registered for tenant purge and demo reset. Approving a proposal applies the existing cover mutation and records the decision in one transaction.
+`schema/v2AgentCover.ts` adds two school-owned tables. `agentCoverCredentials` stores a SHA-256 digest of a random 256-bit bearer token, the issuing membership and expiry, never the token itself. `agentCoverProposals` stores the credential reference, exact slot version and substitute, plus the human decision. Both tables are registered for tenant purge and demo reset. Approving a proposal uses the same timetable checks and write as manual cover assignment. It records the decision and the timetable change in one transaction.
 
 Credentials expire after 24 hours. Issuing another credential does not reset rate limits. Calls that reach business validation with an active credential append an audit event, including denied or replayed requests. Unknown or revoked tokens get a generic unauthorized response. Rate-limited calls return `429` without growing the tenant audit log. Neither the raw token nor the request body is written to audit events.
 

@@ -30,7 +30,7 @@ export async function requireAdmissionsOpsCapability(ctx: ReadCtx, scope: Branch
 type Actor = Awaited<ReturnType<typeof requireAdmissionsOpsCapability>>;
 type OperationResultTable = "classSeatCapacities" | "admissionsWaitlist" | "operatingExpenseEntries" |
   "opsProcurementLogs" | "maintenanceVendors" | "maintenanceWorkOrders" | "teacherAbsenceDays" | "classTimetableSlots" |
-  "payrollObligations";
+  "payrollObligations" | "agentCoverCredentials" | "agentCoverProposals";
 
 export async function startOperation<Table extends OperationResultTable>(
   ctx: MutationCtx, actor: Actor, table: Table, action: string,
