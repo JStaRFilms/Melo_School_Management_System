@@ -1524,7 +1524,7 @@ const emergencyContactValidator = v.object({
   name: v.union(v.string(), v.null()), phone: v.union(v.string(), v.null()), email: v.union(v.string(), v.null()),
 });
 
-async function studentContactDetails(ctx: QueryCtx | MutationCtx, student: Doc<"students">) {
+export async function studentContactDetails(ctx: QueryCtx | MutationCtx, student: Doc<"students">) {
   const family = student.familyId ? await ctx.db.get(student.familyId) : null;
   const authorizedFamily = family?.schoolId === student.schoolId ? family : null;
   const address = student.addressMode === "residential" ? authorizedFamily?.residentialAddress ?? null : student.address ?? null;

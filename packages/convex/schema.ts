@@ -7,6 +7,7 @@ import { reportCardResultValidator } from "./functions/foundation/reportCardCont
 import { defineSchema, defineTable } from "convex/server";
 import { collectionFunding, fundingSource, v2Finance } from "./schema/v2Finance";
 import { v } from "convex/values";
+import { v2Gate } from "./schema/v2Gate";
 import { schoolThemeValidator } from "./functions/foundation/brandingContract";
 import {
   branchSettingChoiceValidator,
@@ -255,6 +256,7 @@ const rateLimitActionValidator = v.union(
 
 export default defineSchema({
   ...v2Finance,
+  ...v2Gate,
   // Platform super admin accounts (not school-scoped)
   platformAdmins: defineTable({
     authId: v.string(),

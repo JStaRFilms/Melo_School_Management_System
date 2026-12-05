@@ -32,6 +32,9 @@ export const CAPABILITY_CATALOG = [
   "finance.reports.view",
   "finance.settlements.view",
   "finance.bank_details.manage",
+  // Gate Workspace
+  "gate.scan",
+  "gate.reveal_contact",
   // Staff & User Domain
   "staff.list.view",
   "staff.onboard",

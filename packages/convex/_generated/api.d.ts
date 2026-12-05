@@ -190,6 +190,10 @@ import type * as functions_foundation_paymentDispatch from "../functions/foundat
 import type * as functions_foundation_reportCardContract from "../functions/foundation/reportCardContract.js";
 import type * as functions_foundation_tenantScope from "../functions/foundation/tenantScope.js";
 import type * as functions_foundation_usageContract from "../functions/foundation/usageContract.js";
+import type * as functions_gate from "../functions/gate.js";
+import type * as functions_gateAccess from "../functions/gateAccess.js";
+import type * as functions_gateContact from "../functions/gateContact.js";
+import type * as functions_gateEvents from "../functions/gateEvents.js";
 import type * as functions_platform_auth from "../functions/platform/auth.js";
 import type * as functions_platform_bootstrap from "../functions/platform/bootstrap.js";
 import type * as functions_platform_commsObservability from "../functions/platform/commsObservability.js";
@@ -212,6 +216,7 @@ import type * as functions_portal from "../functions/portal.js";
 import type * as http from "../http.js";
 import type * as schemaCoverage from "../schemaCoverage.js";
 import type * as schema_v2Finance from "../schema/v2Finance.js";
+import type * as schema_v2Gate from "../schema/v2Gate.js";
 
 import type {
   ApiFromModules,
@@ -402,6 +407,10 @@ declare const fullApi: ApiFromModules<{
   "functions/foundation/reportCardContract": typeof functions_foundation_reportCardContract;
   "functions/foundation/tenantScope": typeof functions_foundation_tenantScope;
   "functions/foundation/usageContract": typeof functions_foundation_usageContract;
+  "functions/gate": typeof functions_gate;
+  "functions/gateAccess": typeof functions_gateAccess;
+  "functions/gateContact": typeof functions_gateContact;
+  "functions/gateEvents": typeof functions_gateEvents;
   "functions/platform/auth": typeof functions_platform_auth;
   "functions/platform/bootstrap": typeof functions_platform_bootstrap;
   "functions/platform/commsObservability": typeof functions_platform_commsObservability;
@@ -424,6 +433,7 @@ declare const fullApi: ApiFromModules<{
   http: typeof http;
   schemaCoverage: typeof schemaCoverage;
   "schema/v2Finance": typeof schema_v2Finance;
+  "schema/v2Gate": typeof schema_v2Gate;
 }>;
 
 /**

@@ -4,6 +4,10 @@ import type { TableNames } from "../../_generated/dataModel";
 // Generated from top-level required schoolId fields in schema.ts. Every table
 // must expose by_school so cleanup remains indexed and bounded.
 export const TENANT_SCHOOL_TABLES = [
+  "attendanceDaily",
+  "gateEvents",
+  "gateParentNotices",
+  "gateRosterLeases",
   "approvalRequests",
   "financeOperations",
   "ledgerEntries",
