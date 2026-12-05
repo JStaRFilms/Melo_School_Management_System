@@ -122,29 +122,68 @@ describe("bulk initial report certification", () => {
     if (!previous) throw new Error("Missing reviewed key");
     await expect(f.officer.mutation(bulk.certifyClassReports, { ...tuple, selected: [previous], idempotencyKey: "after-issued" }))
       .resolves.toMatchObject({ outcomes: [{ studentId: f.ids.studentId, status: "already_certified" }] });
+    await f.t.run((ctx) => ctx.db.patch(issued[0]._id, { issuedAt: issued[0].issuedAt + 1 }));
+    expect((await f.officer.query(bulk.previewClassCertification, tuple)).rows).toContainEqual(expect.objectContaining({
+      studentId: f.ids.studentId, status: "blocked", blockers: ["report_conflict"],
+    }));
+    await f.t.run((ctx) => ctx.db.patch(tuple.termId, { isActive: false }));
+    await expect(f.officer.mutation(bulk.certifyClassReports, request)).resolves.toEqual({ replayed: true, outcomes: first.outcomes });
+    await expect(f.officer.mutation(bulk.certifyClassReports, { ...request, idempotencyKey: "closed" })).rejects.toThrow("active class");
   });
 
   it("pages the active roster without skipping rows and rejects an oversized or duplicate selection", async () => {
     const f = await fixture(true);
     const tuple = { ...f.tuple, schoolId: f.ids.schoolId };
-    await f.t.run(async (ctx) => {
-      for (let i = 0; i < 9; i++) {
+    const placed = await f.t.run(async (ctx) => {
+      const fromClassId = await ctx.db.insert("classes", { schoolId: tuple.schoolId, name: "Previous class", level: "Junior", createdAt: 1, updatedAt: 1 });
+      const fromSessionId = await ctx.db.insert("academicSessions", { schoolId: tuple.schoolId, name: "Previous", startDate: 0, endDate: 1, isActive: false, createdAt: 1, updatedAt: 1 });
+      let promotedId = f.ids.studentId;
+      for (let i = 0; i < 10; i++) {
         const name = `Roster ${i}`;
         const userId = await ctx.db.insert("users", { schoolId: tuple.schoolId, authId: name, name, email: `roster${i}@school.test`, role: "student", createdAt: 1, updatedAt: 1 });
-        await ctx.db.insert("students", { schoolId: tuple.schoolId, classId: tuple.classId, userId, admissionNumber: `R-${i}`, createdAt: 1, updatedAt: 1 });
+        const studentId = await ctx.db.insert("students", { schoolId: tuple.schoolId, classId: i === 9 ? fromClassId : tuple.classId, userId, admissionNumber: `R-${i}`, createdAt: 1, updatedAt: 1 });
+        if (i !== 9) continue;
+        promotedId = studentId;
+        for (const createdAt of [1, 2]) await ctx.db.insert("studentPromotions", {
+          schoolId: tuple.schoolId, studentId, fromClassId, toClassId: tuple.classId, fromSessionId, toSessionId: tuple.sessionId,
+          subjectEnrollmentMode: "none", subjectEnrollmentCount: 0, batchKey: `promotion-${createdAt}`, createdAt, createdBy: f.ids.adminId,
+        });
       }
+      return promotedId;
     });
     const first = await f.admin.query(bulk.previewClassCertification, tuple);
-    if (!first.nextAfterStudentId) throw new Error("Missing continuation cursor");
-    const second = await f.admin.query(bulk.previewClassCertification, { ...tuple, afterStudentId: first.nextAfterStudentId });
-    const rows = [...first.rows, ...second.rows];
+    const rows = [...first.rows];
+    let next = first.nextPage;
+    for (let i = 0; next && i < 5; i++) {
+      const page = await f.admin.query(bulk.previewClassCertification, { ...tuple, page: next });
+      rows.push(...page.rows);
+      next = page.nextPage;
+    }
     expect(first.rows).toHaveLength(first.maxBatchSize);
-    expect(second.nextAfterStudentId).toBeNull();
-    expect(new Set(rows.map(({ studentId }) => studentId)).size).toBe(10);
+    expect(next).toBeNull();
+    expect(rows).toHaveLength(11);
+    expect(new Set(rows.map(({ studentId }) => studentId)).size).toBe(11);
+    expect(rows).toContainEqual(expect.objectContaining({ studentId: placed }));
     const selection = rows.map(({ studentId }) => ({ studentId, reviewedKey: "1".repeat(64) }));
     for (const selected of [selection, [selection[0], selection[0]]]) {
       await expect(f.admin.mutation(bulk.certifyClassReports, { ...tuple, selected, idempotencyKey: "invalid-selection" })).rejects.toThrow("distinct reports");
     }
+  });
+
+  it("aborts a write on a read-budget error instead of returning or saving a student blocker", async () => {
+    const f = await fixture();
+    const tuple = { ...f.tuple, schoolId: f.ids.schoolId };
+    const [row] = (await f.officer.query(bulk.previewClassCertification, tuple)).rows;
+    if (row?.status !== "ready") throw new Error("Missing reviewed row");
+    const limit = CLASS_RESULT_READ_LIMITS.databaseQueries;
+    try {
+      CLASS_RESULT_READ_LIMITS.databaseQueries = 20;
+      await expect(f.officer.mutation(bulk.certifyClassReports, { ...tuple, idempotencyKey: "over-budget",
+        selected: [{ studentId: row.studentId, reviewedKey: row.reviewedKey }] })).rejects.toThrow("Retry with fewer reports");
+    } finally {
+      CLASS_RESULT_READ_LIMITS.databaseQueries = limit;
+    }
+    await expect(f.t.run(async (ctx) => [await ctx.db.query("issuedReportCards").first(), await ctx.db.query("reportCardCertificationBatches").first()])).resolves.toEqual([null, null]);
   });
 
   it("rejects foreign classes and rechecks the final certification capability on submit", async () => {
@@ -154,7 +193,14 @@ describe("bulk initial report certification", () => {
     await expect(f.officer.query(bulk.previewClassCertification, { ...tuple, classId: f.ids.otherClassId })).rejects.toThrow("Class not found");
     const [row] = (await f.officer.query(bulk.previewClassCertification, tuple)).rows;
     if (row?.status !== "ready") throw new Error("Missing reviewed row");
+    const request = { ...tuple, idempotencyKey: "denied", selected: [{ studentId: row.studentId, reviewedKey: row.reviewedKey }] };
+    for (const role of ["parent", "student"] as const) {
+      await f.t.run((ctx) => ctx.db.patch(f.ids.officerId, { role }));
+      await expect(f.officer.query(bulk.previewClassCertification, tuple)).rejects.toThrow("School staff access");
+      await expect(f.officer.mutation(bulk.certifyClassReports, request)).rejects.toThrow("School staff access");
+    }
     await f.t.run(async (ctx) => {
+      await ctx.db.patch(f.ids.officerId, { role: "staff" });
       const grant = (await ctx.db.query("membershipDirectGrants").collect()).find(({ capability }) => capability === "academic.report_cards.publish_final");
       if (!grant) throw new Error("Missing approver grant");
       await ctx.db.delete(grant._id);

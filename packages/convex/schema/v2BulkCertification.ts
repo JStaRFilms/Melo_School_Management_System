@@ -3,7 +3,8 @@ import { v } from "convex/values";
 
 export const bulkCertificationBlocker = v.union(
   v.literal("not_enrolled"), v.literal("narrative_report"), v.literal("report_conflict"),
-  v.literal("grading_policy"), v.literal("missing_scores"), v.literal("missing_prior_scores"), v.literal("report_unavailable"),
+  v.literal("grading_policy"), v.literal("missing_scores"), v.literal("missing_prior_scores"),
+  v.literal("cumulative_incomplete"), v.literal("report_unavailable"),
 );
 const student = { studentId: v.id("students") };
 export const bulkCertificationOutcome = v.union(

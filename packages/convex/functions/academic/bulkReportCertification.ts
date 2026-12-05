@@ -1,6 +1,6 @@
 import { ConvexError, v, type Infer } from "convex/values";
 import { reportCardReviewKey } from "@school/shared/exam-recording";
-import type { Id } from "../../_generated/dataModel";
+import type { Doc, Id } from "../../_generated/dataModel";
 import { mutation, query, type QueryCtx } from "../../_generated/server";
 import { bulkCertificationBlocker, bulkCertificationOutcome } from "../../schema/v2BulkCertification";
 import { requiredText } from "../admissionsOpsSupport";
@@ -11,10 +11,12 @@ import type { ReportImageUrlCache } from "./assetStorageBoundary";
 import { resolveStudentTermIssuedReports } from "./issuedReportRevisions";
 import { isReportCardCorrectionWindow, loadNarrativeReportGuards, loadReportCardClassPeriod, loadReportCardPeriod, type ReportCardClassPeriod } from "./reportCardLiveContext";
 import { getReadableUserName } from "./studentNameCompat";
-import { isStudentEnrolledInClassForSession, listActiveStudentsInClassForSession } from "./studentClassMembership";
+import { isStudentEnrolledInClassForSession, studentPromotionContext } from "./studentClassMembership";
+import { isActiveStudentUser, isCurrentEnrollment } from "./studentEnrollmentCounts";
+import { validIssued } from "./resultPublication";
 import { assertSessionScoringAvailable } from "./sessionScoring";
 import { teacherHasClassAccess } from "./teacherAccess";
-import { withClassResultReadBudget } from "./resultReadBudget";
+import { ClassResultReadBudgetExceeded, withClassResultReadBudget } from "./resultReadBudget";
 
 const MAX_BATCH = 8;
 const capability = "academic.report_cards.publish_final";
@@ -32,18 +34,24 @@ async function digest(content: string) {
 
 async function requireCertificationClass(ctx: QueryCtx, tuple: Tuple) {
   const viewer = await getAuthenticatedSchoolMembership(ctx, { schoolId: tuple.schoolId, capability });
+  if (viewer.role !== "admin" && viewer.role !== "staff" && viewer.role !== "teacher") {
+    throw new ConvexError("School staff access is required for certification");
+  }
   const authority = await requireCapability(ctx, tuple.schoolId, capability);
   const [period, classDoc] = await Promise.all([loadReportCardPeriod(ctx, tuple), ctx.db.get(tuple.classId)]);
   if (!classDoc || classDoc.schoolId !== tuple.schoolId) throw new ConvexError("Class not found in this school");
-  if (!isReportCardCorrectionWindow(period.session, period.term, classDoc)) throw new ConvexError("Choose an active class, session and term");
   if (viewer.role === "teacher" && !viewer.isSchoolAdmin && !await teacherHasClassAccess(ctx, viewer.userId, tuple.schoolId, tuple.classId)) {
     throw new ConvexError("Not assigned to this class");
   }
-  await assertSessionScoringAvailable(ctx, tuple.schoolId, tuple.sessionId);
-  return { viewer, authority, period };
+  return { viewer, authority, period, classDoc };
 }
 
 type CertificationClass = Awaited<ReturnType<typeof requireCertificationClass>>;
+
+async function requireOpenPeriod(ctx: QueryCtx, { period, classDoc }: CertificationClass) {
+  if (!isReportCardCorrectionWindow(period.session, period.term, classDoc)) throw new ConvexError("Choose an active class, session and term");
+  await assertSessionScoringAvailable(ctx, period.school._id, period.session._id);
+}
 
 function buildClassReview(ctx: QueryCtx, tuple: Tuple, scope: CertificationClass) {
   const imageUrlCache: ReportImageUrlCache = new Map();
@@ -62,7 +70,7 @@ function buildClassReview(ctx: QueryCtx, tuple: Tuple, scope: CertificationClass
       ]);
       if (issued.status === "conflict") return blocked("report_conflict");
       if (issued.status === "active") {
-        if (issuedNarrative || issued.active.report.student._id !== studentId || issued.active.report.classId !== tuple.classId) {
+        if (issuedNarrative || !validIssued(issued.active, tuple, studentId)) {
           return blocked("report_conflict");
         }
         return { status: "already_certified" as const, issued: issued.active };
@@ -75,11 +83,16 @@ function buildClassReview(ctx: QueryCtx, tuple: Tuple, scope: CertificationClass
       const blockers: Blocker[] = [];
       const policy = report.gradingPolicy;
       if (policy?.source !== "current" || !policy.bands.length || policy.version < 1) blockers.push("grading_policy");
-      const missingScores = report.results.filter((item) => !item.isRecorded).map(({ subjectId, subjectName }) => ({ subjectId, subjectName }));
-      const missingPrior = report.results.filter((item) => item.calculationMode === "cumulative_annual" && item.isCumulativeComplete === false)
-        .map(({ subjectId, subjectName, missingHistoricalTerms }) => ({ subjectId, subjectName, missingHistoricalTerms }));
+      const missingScores = report.results.flatMap(({ isRecorded, subjectId, subjectName, pendingComponentSubjects }) =>
+        isRecorded ? [] : pendingComponentSubjects?.length ? pendingComponentSubjects : [{ subjectId, subjectName }]);
+      const incomplete = report.results.filter((item) => item.calculationMode === "cumulative_annual" && !item.isCumulativeComplete);
+      const missingPrior = incomplete.flatMap(({ subjectId, subjectName, missingHistoricalTerms }) => {
+        const prior = missingHistoricalTerms.filter((term) => term === "first" || term === "second");
+        return prior.length ? [{ subjectId, subjectName, missingHistoricalTerms: prior }] : [];
+      });
       if (report.summary.pendingSubjects > 0 || missingScores.length) blockers.push("missing_scores");
       if (missingPrior.length) blockers.push("missing_prior_scores");
+      if (incomplete.length && !missingPrior.length && !missingScores.length) blockers.push("cumulative_incomplete");
       if (blockers.length) return { ...blocked(...blockers), missingScores, missingPrior };
       // Signed URLs change. The stable IDs of media that would enter the snapshot do not.
       const reviewedKey = await digest(JSON.stringify([tuple.schoolId, tuple.classId, tuple.sessionId, tuple.termId, studentId,
@@ -88,24 +101,44 @@ function buildClassReview(ctx: QueryCtx, tuple: Tuple, scope: CertificationClass
         report.schoolStampUrl ? scope.period.school.schoolStampStorageId : null, report.student.photoUrl ? student.photoStorageId : null]));
       return { status: "ready" as const, reviewedKey, student, report };
     } catch (error) {
-      if (!(error instanceof ConvexError)) throw error;
+      if (error instanceof ClassResultReadBudgetExceeded || !(error instanceof ConvexError)) throw error;
       return blocked("report_unavailable");
     }
   };
 }
 
+const rosterCursor = v.object({ source: v.union(v.literal("students"), v.literal("promotions")), cursor: v.union(v.string(), v.null()) });
+
 export const previewClassCertification = query({
-  args: { ...tupleValidator.fields, afterStudentId: v.optional(v.id("students")) },
-  handler: async (ctx, { afterStudentId, ...tuple }) => {
-    const reader = withClassResultReadBudget(ctx);
+  args: { ...tupleValidator.fields, page: v.optional(rosterCursor), pageSize: v.optional(v.number()) },
+  handler: async (ctx, { page, pageSize = MAX_BATCH, ...tuple }) => {
+    if (!Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > MAX_BATCH) throw new ConvexError(`Choose a page size from 1 to ${MAX_BATCH}`);
+    const reader = withClassResultReadBudget(ctx, "This page exceeds the report review read budget. Retry with a smaller page.");
     const scope = await requireCertificationClass(reader, tuple);
-    const roster = await listActiveStudentsInClassForSession(reader, { ...tuple, session: scope.period.session, activeSession: scope.period.session });
-    const selected = roster.filter(({ student }) => afterStudentId === undefined || student._id > afterStudentId)
-      .sort((a, b) => a.student._id < b.student._id ? -1 : 1).slice(0, MAX_BATCH + 1);
+    await requireOpenPeriod(reader, scope);
     const prepare = buildClassReview(reader, tuple, scope);
+    const source = page?.source ?? "students";
+    const pagination = { cursor: page?.cursor ?? null, numItems: pageSize, maximumRowsRead: pageSize };
+    const candidates = source === "students"
+      ? await ctx.db.query("students").withIndex("by_school_and_class", (q) => q.eq("schoolId", tuple.schoolId).eq("classId", tuple.classId)).paginate(pagination)
+      : await ctx.db.query("studentPromotions").withIndex("by_to_class_and_to_session", (q) => q.eq("toClassId", tuple.classId).eq("toSessionId", tuple.sessionId)).paginate(pagination);
     const rows = [];
-    for (const { student, user } of selected.slice(0, MAX_BATCH)) {
+    for (const candidate of candidates.page) {
+      let student: Doc<"students">;
+      if ("studentId" in candidate) {
+        if (candidate.schoolId !== tuple.schoolId) continue;
+        const promoted = await reader.db.get(candidate.studentId);
+        if (!promoted || promoted.classId === tuple.classId || promoted.schoolId !== tuple.schoolId || !isCurrentEnrollment(promoted)) continue;
+        const placement = await studentPromotionContext(reader, { ...tuple, student: promoted });
+        if (placement?._id !== candidate._id) continue;
+        student = promoted;
+      } else {
+        student = candidate;
+      }
+      const user = await reader.db.get(student.userId);
+      if (!user || !isActiveStudentUser(user, tuple.schoolId)) continue;
       const result = await prepare(student._id);
+      if (result.status === "blocked" && result.blockers.includes("not_enrolled")) continue;
       const identity = { studentId: student._id, studentName: getReadableUserName(user).displayName, admissionNumber: student.admissionNumber };
       if (result.status === "blocked") rows.push({ ...identity, ...result });
       else if (result.status === "ready") rows.push({ ...identity, status: result.status, reviewedKey: result.reviewedKey });
@@ -115,7 +148,9 @@ export const previewClassCertification = query({
           issuedByName: issuer?.schoolId === tuple.schoolId ? getReadableUserName(issuer).displayName : null });
       }
     }
-    return { rows, nextAfterStudentId: selected.length > MAX_BATCH ? selected[MAX_BATCH - 1].student._id : null, maxBatchSize: MAX_BATCH };
+    const nextPage: Infer<typeof rosterCursor> | null = !candidates.isDone ? { source, cursor: candidates.continueCursor }
+      : source === "students" ? { source: "promotions", cursor: null } : null;
+    return { rows, nextPage, maxBatchSize: MAX_BATCH };
   },
 });
 
@@ -124,7 +159,7 @@ export const certifyClassReports = mutation({
     selected: v.array(v.object({ studentId: v.id("students"), reviewedKey: v.string() })) },
   returns: v.object({ replayed: v.boolean(), outcomes: v.array(bulkCertificationOutcome) }),
   handler: async (ctx, { selected, idempotencyKey, ...tuple }) => {
-    const reader = withClassResultReadBudget(ctx);
+    const reader = withClassResultReadBudget(ctx, "This selection exceeds the report certification read budget. Retry with fewer reports.");
     const scope = await requireCertificationClass(reader, tuple);
     const key = requiredText(idempotencyKey, "Request key", 128);
     if (selected.length < 1 || selected.length > MAX_BATCH || new Set(selected.map(({ studentId }) => studentId)).size !== selected.length ||
@@ -139,6 +174,7 @@ export const certifyClassReports = mutation({
       if (prior.actorUserId !== scope.viewer.userId || prior.intentDigest !== intentDigest) throw new ConvexError("This request key has already been used for a different request");
       return { replayed: true, outcomes: prior.outcomes };
     }
+    await requireOpenPeriod(reader, scope);
     const prepare = buildClassReview(reader, tuple, scope);
     const outcomes: Outcome[] = [];
     for (const { studentId, reviewedKey } of selected) {
