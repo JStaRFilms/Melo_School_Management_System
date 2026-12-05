@@ -146,6 +146,10 @@ import type * as functions_academic_tenantPurgeAction from "../functions/academi
 import type * as functions_academic_tenantPurgeManifest from "../functions/academic/tenantPurgeManifest.js";
 import type * as functions_academic_transfers from "../functions/academic/transfers.js";
 import type * as functions_academic_usageEntitlements from "../functions/academic/usageEntitlements.js";
+import type * as functions_adminHome from "../functions/adminHome.js";
+import type * as functions_adminHomeActivity from "../functions/adminHomeActivity.js";
+import type * as functions_adminReadScope from "../functions/adminReadScope.js";
+import type * as functions_adminSearch from "../functions/adminSearch.js";
 import type * as functions_admissions_accessHttp from "../functions/admissions/accessHttp.js";
 import type * as functions_admissions_applications from "../functions/admissions/applications.js";
 import type * as functions_admissions_catalogue from "../functions/admissions/catalogue.js";
@@ -368,6 +372,10 @@ declare const fullApi: ApiFromModules<{
   "functions/academic/tenantPurgeManifest": typeof functions_academic_tenantPurgeManifest;
   "functions/academic/transfers": typeof functions_academic_transfers;
   "functions/academic/usageEntitlements": typeof functions_academic_usageEntitlements;
+  "functions/adminHome": typeof functions_adminHome;
+  "functions/adminHomeActivity": typeof functions_adminHomeActivity;
+  "functions/adminReadScope": typeof functions_adminReadScope;
+  "functions/adminSearch": typeof functions_adminSearch;
   "functions/admissions/accessHttp": typeof functions_admissions_accessHttp;
   "functions/admissions/applications": typeof functions_admissions_applications;
   "functions/admissions/catalogue": typeof functions_admissions_catalogue;
