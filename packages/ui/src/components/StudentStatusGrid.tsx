@@ -5,9 +5,9 @@ interface StudentTile {
   id: string;
   name: string;
   photoUrl: string | null;
-  status: UiPaymentStatus;
   statusLabel?: string;
   detail: string;
+  status: UiPaymentStatus | "neutral";
 }
 
 const statusColors = {
@@ -50,7 +50,7 @@ export function StudentStatusGrid({ students, selectedId, onSelect }: {
             <StudentStatusAvatar name={student.name} photoUrl={student.photoUrl} status={tone} className="size-9 min-[721px]:size-11" />
             <span className="grid min-w-0 gap-1 [overflow-wrap:anywhere]">
               <strong className="text-[13px] font-extrabold">{student.name}</strong>
-              <span className={`text-[11px] font-extrabold ${statusColors[tone]}`}>{student.statusLabel ?? PAYMENT_STATUS_META[student.status].label}</span>
+              <span className={`text-[11px] font-extrabold ${statusColors[tone]}`}>{student.statusLabel ?? (student.status === "neutral" ? "No balance" : PAYMENT_STATUS_META[student.status].label)}</span>
               <span className="text-xs font-[650] tabular-nums">{student.detail}</span>
             </span>
           </button>
