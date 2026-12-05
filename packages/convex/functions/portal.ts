@@ -22,6 +22,7 @@ import schema from "../schema";
 import { getReadableUserName } from "./academic/studentNameCompat";
 import { resolveDomainSetting } from "./academic/groupSettings";
 import { isCurrentEnrollment } from "./academic/studentEnrollmentCounts";
+import { DEFAULT_SCHOOL_TIMEZONE } from "./academic/emailSender";
 
 const portalStudentValidator = v.object({
   studentId: v.id("students"),
@@ -787,6 +788,23 @@ export const getWorkspaceData = query({
     // Existing clients can still request notices in the workspace response.
     if (selectedStudent && isCurrentEnrollment(selectedStudent) && notificationPreferences.showUpcomingEvents && eventTime !== undefined) {
       notifications.push(...await upcomingPortalEvents(ctx, schoolId, selectedStudent._id, eventTime));
+    }
+
+    if (selectedStudent && portalRole === "parent" && isCurrentEnrollment(selectedStudent)) {
+      const notices = await ctx.db.query("gateParentNotices")
+        .withIndex("by_school_student_recipient_and_captured_at", q =>
+          q.eq("schoolId", schoolId).eq("studentId", selectedStudent._id).eq("recipientUserId", userId))
+        .order("desc").take(12);
+      const dateTime = new Intl.DateTimeFormat("en-NG", {
+        timeZone: school.timezone || DEFAULT_SCHOOL_TIMEZONE, dateStyle: "medium", timeStyle: "short",
+      });
+      notifications.unshift(...notices.map(notice => ({
+        id: `gate-${notice._id}`,
+        title: notice.direction === "in" ? "Arrival recorded" : "Departure recorded",
+        body: dateTime.format(notice.capturedAt),
+        tone: "info" as const,
+        href: null,
+      })));
     }
 
     if (notifications.length === 0) {

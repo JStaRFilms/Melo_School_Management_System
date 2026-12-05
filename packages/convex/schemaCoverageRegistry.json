@@ -6676,5 +6676,111 @@
     "bySchool": true,
     "storage": {},
     "shape": "1340:d21626a6:381dab02"
+  },
+  "attendanceDaily": {
+    "ownership": "direct-indexed",
+    "reason": "School-scoped daily attendance projection. Tenant purge; no storage.",
+    "references": [
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "studentId",
+        "target": "students",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "375:272c16d5:9cd2d513"
+  },
+  "gateEvents": {
+    "ownership": "direct-indexed",
+    "reason": "School-scoped immutable gate movement log. Tenant purge; no storage.",
+    "references": [
+      {
+        "path": "actorMembershipId",
+        "target": "branchMemberships",
+        "optional": false
+      },
+      {
+        "path": "actorUserId",
+        "target": "persons",
+        "optional": false
+      },
+      {
+        "path": "actorUserId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "branchId",
+        "target": "schools",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "studentId",
+        "target": "students",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1233:cf2459c9:5162856d"
+  },
+  "gateParentNotices": {
+    "ownership": "direct-indexed",
+    "reason": "School-scoped in-app notices for linked parents. Tenant purge; no storage.",
+    "references": [
+      {
+        "path": "gateEventId",
+        "target": "gateEvents",
+        "optional": false
+      },
+      {
+        "path": "recipientUserId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "studentId",
+        "target": "students",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "549:d7e134fe:59a9b606"
+  },
+  "gateRosterLeases": {
+    "ownership": "direct-indexed",
+    "reason": "School-scoped roster expiry metadata. Tenant purge; no storage.",
+    "references": [
+      {
+        "path": "membershipId",
+        "target": "branchMemberships",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "378:1ef73f73:1192a7eb"
   }
 }

@@ -37,6 +37,9 @@ export const CAPABILITY_CATALOG = [
   "finance.procurement.review",
   // Operations Domain
   "ops.inventory.manage",
+  // Gate Workspace
+  "gate.scan",
+  "gate.reveal_contact",
   // Staff & User Domain
   "staff.list.view",
   "staff.onboard",

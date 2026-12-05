@@ -6,7 +6,11 @@ import type { TableNames } from "../../_generated/dataModel";
 export const TENANT_SCHOOL_TABLES = [
   "admissionsOpsRequests",
   "admissionsWaitlist",
+  "attendanceDaily",
   "classSeatCapacities",
+  "gateEvents",
+  "gateParentNotices",
+  "gateRosterLeases",
   "opsProcurementLogs",
   "operatingExpenseEntries",
   "approvalRequests",

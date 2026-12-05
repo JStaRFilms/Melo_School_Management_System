@@ -54,6 +54,7 @@ export const DEMO_SCHOOL_TABLES = [
   "assessmentRecords", "historicalTermTotals", "assessmentEditingPolicies", "sessionScoringRegradeJobs", "sessionScoringPolicyEvents", "sessionScoringPolicies", "schoolAssessmentSettings", "gradingBands",
   "staffServiceEvents", "staffServicePeriods", "studentEnrollmentEvents", "studentEnrollmentPeriods", "studentSubjectAggregationOptOuts", "studentSubjectSelections", "studentPromotions", "classSubjectAggregationComponents", "classSubjectAggregations", "teacherAssignments", "classSubjects",
   "academicTimelineAuditEvents", "academicTerms", "academicSessions", "schoolEvents",
+  "gateParentNotices", "attendanceDaily", "gateEvents", "gateRosterLeases",
   "familyMembers", "schoolEnrollmentCounts", "students", "schoolAdminLeadership", "adminLeadershipAuditEvents", "classes", "families", "users", "subjects",
 ] as const satisfies readonly TableNames[];
 
