@@ -35,6 +35,7 @@ import {
 } from "./auth";
 import { revokePendingInvitationsForTargetUser } from "./invitations";
 import { recordAuditEventHelper } from "./audit";
+import { checkEnrollmentCapacity } from "../admissions/capacityPolicy";
 import {
   insertManualResultExclusion,
   resolvePromotedClassForSession,
@@ -686,6 +687,7 @@ export async function createCanonicalStudentEnrollmentHelper(
       sourceDocumentId?: Id<"admissionsDocuments">;
     };
     sourceApplicationId?: Id<"admissionsApplications">;
+    waitlistEntryId?: Id<"admissionsWaitlist">;
     overrideReason?: string;
     overrideConfirmed?: boolean;
     overrideCounterDecision?: "keep" | "advance";
@@ -710,6 +712,7 @@ export async function createCanonicalStudentEnrollmentHelper(
       .take(2);
     if (existingOrigin.length) throw new ConvexError("Application is already linked to a student");
   }
+  const offer = await checkEnrollmentCapacity(ctx, args);
   let admissionNumber = args.admissionNumber.trim();
   if (admissionNumber) {
     const numberingPolicy = await ctx.db.query("admissionNumberPolicies")
@@ -800,6 +803,14 @@ export async function createCanonicalStudentEnrollmentHelper(
   // conversion) counts the new student here. adjust is a no-op until the
   // platform backfill initializes the school's counter row.
   await adjustSchoolEnrollmentCount(ctx, args.schoolId, 1);
+  if (offer) {
+    await ctx.db.patch(offer._id, { status: "enrolled", studentId });
+    await recordAuditEventHelper(ctx, {
+      schoolId: args.schoolId, actorKind: "system", actorEmailSnapshot: "",
+      module: "enrollment", action: "waitlist.enroll", targetType: "admissionsWaitlist", targetId: offer._id,
+      outcome: "success", safeSummary: "The reserved seat was used for enrollment.",
+    });
+  }
   const student = await ctx.db.get(studentId);
   if (!student) throw new ConvexError("Student creation failed");
   await recordStudentEnrollmentEvent(ctx, student, {
@@ -998,6 +1009,7 @@ export const createStudent = mutation({
       }),
     ),
     confirmDuplicateLink: v.optional(v.boolean()),
+    waitlistEntryId: v.optional(v.id("admissionsWaitlist")),
   },
   returns: v.id("students"),
   handler: async (ctx, args) => {
@@ -1086,6 +1098,7 @@ export const createStudent = mutation({
       numberingResetPeriod: args.numberingResetPeriod,
       requestedByUserId: userId,
       admissionDay: args.admissionDay,
+      waitlistEntryId: args.waitlistEntryId,
     });
     const studentId = enrollment.studentId;
     if (args.requestKey)

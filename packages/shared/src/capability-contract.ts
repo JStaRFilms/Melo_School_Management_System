@@ -23,6 +23,7 @@ export const CAPABILITY_CATALOG = [
   "enrollment.documents.review",
   "enrollment.decisions.record",
   "enrollment.admissions.override_number",
+  "enrollment.capacity.override",
   // Finance Domain
   "finance.fee_plans.manage",
   "finance.invoices.issue",
@@ -32,6 +33,10 @@ export const CAPABILITY_CATALOG = [
   "finance.reports.view",
   "finance.settlements.view",
   "finance.bank_details.manage",
+  "finance.operating_expenses.manage",
+  "finance.procurement.review",
+  // Operations Domain
+  "ops.inventory.manage",
   // Staff & User Domain
   "staff.list.view",
   "staff.onboard",
@@ -112,6 +117,9 @@ export const SENSITIVE_CAPABILITIES: ReadonlySet<string> = new Set([
   "academic.report_cards.publish_final",
   "academic.report_cards.revoke_release",
   "enrollment.admissions.override_number",
+  "enrollment.capacity.override",
+  "finance.operating_expenses.manage",
+  "finance.procurement.review",
   "audit.group.view",
   "audit.export.csv",
   "audit.export.pdf",
