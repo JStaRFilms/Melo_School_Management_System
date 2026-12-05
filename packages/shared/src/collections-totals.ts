@@ -67,8 +67,10 @@ export function summarizeCollections<ClassId extends string, StudentId extends s
   return {
     totals,
     classes: [...classes].map(([classId, group]) => ({ classId, className: group.className, studentCount: group.students.size, ...group.totals })),
-    students: [...students.values()].map((student) => ({
-      ...student, status: student.unpaidMinor === 0 ? "paid" as const : student.collectedMinor > 0 ? "part_paid" as const : "unpaid" as const,
-    })),
+    students: [...students.values()].map((student) => {
+      const status: "part_paid" | "unpaid" | "waived" | "paid" = student.unpaidMinor !== 0 ? (student.collectedMinor > 0 ? "part_paid" : "unpaid")
+        : student.expectedMinor === 0 && student.collectedMinor === 0 ? "waived" : "paid";
+      return { ...student, status };
+    }),
   };
 }
