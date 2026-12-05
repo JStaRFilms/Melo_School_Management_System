@@ -4,6 +4,10 @@ import { deriveSchoolTheme } from "../theme/themeDerivation";
 
 export type ReportCardSheetData = {
   certifiedAt?: number;
+  templateId?: "classic" | "modern";
+  headTeacherName?: string | null;
+  headTeacherSignatureUrl?: string | null;
+  schoolStampUrl?: string | null;
   /** Screen-only notice for an issued report predating a completed session regrade. */
   scoringPolicyWarning?: string;
   gradingPolicy?: { version: number; source: "current" | "snapshot" | "historical_missing"; bands: Array<{gradeLetter:string;minScore:number;maxScore:number;remark:string;colorHex?:string}> };

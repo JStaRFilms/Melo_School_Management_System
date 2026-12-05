@@ -9,7 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useConvexAuth, useQuery } from "convex/react";
+import { useConvexAuth, useQueries, useQuery, type RequestForQueries } from "convex/react";
 import { api } from "@school/convex/_generated/api";
 import { makeFunctionReference } from "convex/server";
 import type { WorkspaceAccessSummary } from "@school/shared/workspace-access";
@@ -172,23 +172,32 @@ function AuthProviderInternal({
         : {}
       : "skip",
   );
-  const availableBranches = useQuery(
-    userBranchesQuery,
-    canQueryConvex ? {} : "skip",
-  );
-
-  const selectedIsValidated =
-    !selectedSchoolId ||
-    availableBranches === undefined ||
-    availableBranches.some((branch) => branch.schoolId === selectedSchoolId);
+  const accessMatchesSession = !resolvedWorkspaceAccess?.authSessionId || resolvedWorkspaceAccess.authSessionId === authSessionId;
+  const canListBranches = canQueryConvex && accessMatchesSession && resolvedWorkspaceAccess?.state === "ready";
+  const branchQueries = useMemo((): RequestForQueries => {
+    if (!canListBranches) return {};
+    return { branches: { query: userBranchesQuery, args: {} } };
+  }, [canListBranches]);
+  const { branches: branchResult }: { branches?: BranchSummary[] | Error } = useQueries(branchQueries);
+  const directoryFailed = branchResult instanceof Error;
+  const availableBranches = directoryFailed ? undefined : branchResult;
+  const selectedIsInvalid = Boolean(selectedSchoolId && availableBranches && !availableBranches.some(branch => branch.schoolId === selectedSchoolId));
   const resolvedMatchesSelection =
     !selectedSchoolId ||
     resolvedWorkspaceAccess?.state !== "ready" ||
     resolvedWorkspaceAccess.branch.schoolId === selectedSchoolId;
   const workspaceAccess = useMemo<WorkspaceAccessSummary | undefined>(() => {
-    if (!canQueryConvex || !resolvedWorkspaceAccess) return undefined;
-    if (resolvedWorkspaceAccess.authSessionId && resolvedWorkspaceAccess.authSessionId !== authSessionId) return undefined;
-    if (!selectedIsValidated) {
+    if (!canQueryConvex || !resolvedWorkspaceAccess || !accessMatchesSession) return undefined;
+    if (resolvedWorkspaceAccess.state !== "ready") return resolvedWorkspaceAccess;
+    if (directoryFailed) {
+      return {
+        state: "reconciliation_required",
+        message: "We couldn’t verify your branch access. Try signing in again or ask your school administrator to review your account.",
+        authSessionId: resolvedWorkspaceAccess.authSessionId,
+      };
+    }
+    if (selectedSchoolId && availableBranches === undefined) return undefined;
+    if (selectedIsInvalid) {
       return {
         state: "reconciliation_required",
         message:
@@ -197,16 +206,16 @@ function AuthProviderInternal({
       };
     }
     return resolvedMatchesSelection ? resolvedWorkspaceAccess : undefined;
-  }, [authSessionId, canQueryConvex, resolvedMatchesSelection, resolvedWorkspaceAccess, selectedIsValidated]);
+  }, [accessMatchesSession, availableBranches, canQueryConvex, directoryFailed, resolvedMatchesSelection, resolvedWorkspaceAccess, selectedIsInvalid, selectedSchoolId]);
 
   useEffect(() => {
-    if (!accountId || !selectedSchoolId || availableBranches === undefined || selectedIsValidated) return;
+    if (!accountId || !selectedIsInvalid) return;
     try {
       window.localStorage.removeItem(selectedSchoolKey(accountId));
     } catch {
       // The invalid selection stays fail-closed for this session even if cleanup is unavailable.
     }
-  }, [accountId, availableBranches, selectedIsValidated, selectedSchoolId]);
+  }, [accountId, selectedIsInvalid]);
 
   const storedIdentity = useQuery(api.functions.auth.getViewerContext,
     workspaceAccess?.state === "ready" ? { schoolId: workspaceAccess.branch.schoolId as Id<"schools"> } : "skip");
@@ -337,9 +346,7 @@ function AuthProviderInternal({
     Boolean(session?.user) &&
     !convexAuth.isLoading &&
     convexAuth.isAuthenticated &&
-    (!selectionReady ||
-      workspaceAccess === undefined ||
-      (Boolean(selectedSchoolId) && availableBranches === undefined));
+    (!selectionReady || workspaceAccess === undefined);
 
   const isLoading =
     isPending || isConvexAuthLoading || isWaitingForConvexData;

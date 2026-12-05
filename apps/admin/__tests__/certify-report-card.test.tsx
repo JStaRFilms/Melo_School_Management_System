@@ -405,7 +405,7 @@ describe("CertifyReportCard", () => {
 
     await waitFor(() =>
       expect(
-        screen.getByText(/does not publish it to parents/i),
+        screen.getByText(/Certified copy saved\. Family access is managed through class release\./i),
       ).toBeInTheDocument(),
     );
     expect(

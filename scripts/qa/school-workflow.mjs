@@ -301,15 +301,18 @@ export const phases = [{ id: 'setup', role: 'admin', steps: [
     { id: 'certify', role: 'admin', dependsOn: ['withheld'], steps: [{ name: 'review total83 and certify the immutable pupil report', run: async ({ page, expect, capture, shared }) => {
                     const f = init(shared);
                     await page.goto('/assessments/report-cards?' + new URLSearchParams({ studentId: f.studentId, classId: f.classId, sessionId: f.sessionId, termId: f.termId }));
-                    const sheet = page.locator('.rc-sheet:visible');
-                    await expect(sheet).toContainText(f.studentName);
-                    await expect(sheet).toContainText('83.00');
-                    if (await page.getByText(/Certified copy\./).count() === 0) {
+                    await expect(page.getByRole('heading', { name: f.studentName, exact: true })).toBeVisible();
+                    await expect(page.getByRole('row', { name: /Mathematics/ }).getByRole('cell', { name: '83 / 100', exact: true })).toBeVisible();
+                    await page.getByRole('button', { name: 'Printable preview', exact: true }).click();
+                    await expect(page.locator('[aria-label="A4 PDF preview"] canvas').first()).toBeVisible();
+                    await page.getByRole('button', { name: 'Back to review', exact: true }).click();
+                    await expect(page.getByRole('heading', { name: f.studentName, exact: true })).toBeVisible();
+                    if (await page.getByText(/Certified copy saved\./).count() === 0) {
                         await page.getByText('Certify this report card', { exact: true }).click();
                         await page.getByRole('textbox', { name: new RegExp('Confirm admission number: ' + f.admission) }).fill(f.admission);
                         await page.getByRole('button', { name: 'Confirm certification', exact: true }).click();
                     }
-                    await expect(page.getByText(/Certified copy\./).first()).toBeVisible();
+                    await expect(page.getByText(/Certified copy saved\./).first()).toBeVisible();
                     f.certified = true;
                     save(shared);
                     await capture('certified83');
@@ -419,9 +422,12 @@ export const phases = [{ id: 'setup', role: 'admin', steps: [
     { id: 'admin-frozen', role: 'admin', dependsOn: ['correction'], steps: [{ name: 'Admin issued copy remains83 after Teacher draft correction', run: async ({ page, expect, capture, shared }) => {
                     const f = init(shared);
                     await page.goto('/assessments/report-cards?' + new URLSearchParams({ studentId: f.studentId, classId: f.classId, sessionId: f.sessionId, termId: f.termId }));
-                    await expect(page.getByText(/Certified copy\./).first()).toBeVisible();
-                    await expect(page.locator('.rc-sheet:visible')).toContainText('83.00');
-                    await expect(page.locator('.rc-sheet:visible')).not.toContainText('63.00');
+                    await expect(page.getByText(/Certified copy saved\./).first()).toBeVisible();
+                    const maths = page.getByRole('row', { name: /Mathematics/ });
+                    await expect(maths.getByRole('cell', { name: '83 / 100', exact: true })).toBeVisible();
+                    await expect(maths.getByRole('cell', { name: '63 / 100', exact: true })).toHaveCount(0);
+                    await page.getByRole('button', { name: 'Printable preview', exact: true }).click();
+                    await expect(page.locator('[aria-label="A4 PDF preview"] canvas').first()).toBeVisible();
                     await capture('admin-frozen83');
                 } }] },
     { id: 'cleanup', role: 'admin', alwaysRun: true, steps: [{ name: 'restore the original active session and term', run: async ({ page, expect, capture, shared }) => {

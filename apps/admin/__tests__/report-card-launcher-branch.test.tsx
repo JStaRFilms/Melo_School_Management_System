@@ -1,61 +1,113 @@
-import { render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { beforeEach, expect, it, vi } from "vitest";
+import { ConvexProvider, ConvexReactClient } from "convex/react";
+import { getFunctionName } from "convex/server";
+import type { Id } from "@school/convex/_generated/dataModel";
 import { ReportCardLauncher } from "../app/assessments/report-cards/components/ReportCardLauncher";
-import type { Id } from "../../../packages/convex/_generated/dataModel";
 
-const mocks = vi.hoisted(() => ({ query: vi.fn(), params: new URLSearchParams() }));
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  useSearchParams: () => mocks.params,
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }), useSearchParams: () => new URLSearchParams(window.location.search) }));
+
+const path = "/assessments/report-cards";
+const client = new ConvexReactClient("https://report-cards.invalid");
+const read = vi.fn();
+const students = [
+  { studentId: "ada", studentName: "Ada Cole", admissionNumber: "001" },
+  { studentId: "bola", studentName: "Bola Eze", admissionNumber: "002" },
+];
+let readinessFails = false;
+let canRelease = true;
+const watch = vi.spyOn(client, "watchQuery").mockImplementation((...[query, args]) => ({
+  localQueryResult: () => read(getFunctionName(query), args),
+  onUpdate: () => () => {},
+  localQueryLogs: () => undefined,
+  journal: () => undefined,
 }));
-vi.mock("convex/react", () => ({ useQuery: mocks.query }));
-vi.mock("@school/shared", () => ({ Avatar: () => null }));
+
+function launcher(schoolId = "a") {
+  return <ConvexProvider client={client}><ReportCardLauncher key={schoolId} schoolId={schoolId as Id<"schools">} branchName={`Branch ${schoolId.toUpperCase()}`} /></ConvexProvider>;
+}
 
 beforeEach(() => {
-  vi.clearAllMocks();
-  mocks.params = new URLSearchParams("schoolId=branch-a&sessionId=session-a&termId=term-a&classId=class-a");
+  readinessFails = false;
+  canRelease = true;
+  watch.mockClear();
+  window.history.replaceState(null, "", `${path}?schoolId=a&sessionId=session-a&termId=term-a&classId=class-a`);
+  read.mockReset().mockImplementation((ref: string, args: { schoolId?: string; sessionId?: string; classId?: string; termId?: string }) => {
+    const branch = args.schoolId ?? "a";
+    const option = (type: string, id = branch) => ({ id: `${type}-${id}`, name: `${type} ${id}`, isActive: true, isArchived: false });
+    const session = option("session"), term = option("term"), klass = option("class");
+    if (ref.endsWith(":getAdminSessions")) return [session, option("session", "previous")];
+    if (ref.endsWith(":getTermsBySession")) return [term, option("term", "second")];
+    if (ref.endsWith(":getAllClasses")) return [klass];
+    if (ref.endsWith(":getClassMode")) return "graded";
+    if (ref.endsWith(":getStudentsForReportCardBatch")) return students;
+    if (ref.endsWith(":getReleaseContext")) return { schoolId: branch, schoolName: `Branch ${branch}`, canRelease, canExclude: false, releasesPaused: false };
+    if (ref.endsWith(":getReleaseSelection")) return { session, term, klass, released: false };
+    if (ref.endsWith(":getClassReadiness")) {
+      if (readinessFails) throw new Error("Roster requires review");
+      return { eligibleCount: 2, certifiedCount: 1, excludedCount: 1, ready: false, released: null, reviewKey: "review",
+        rows: [
+          { studentId: "archived", name: "Zara Obi", admissionNumber: "003", status: "excluded", reason: "Archived before this term began.", exclusionSource: "archived_before_term", archivedAt: null, termStartDate: null },
+          { studentId: "bola", name: "Bola Eze", admissionNumber: "002", status: "blocked", reason: "Report not certified", reasonCode: "not_certified" },
+          { studentId: "ada", name: "Ada Cole", admissionNumber: "001", status: "certified", reason: null, reasonCode: null },
+        ] };
+    }
+  });
 });
 
-describe("report card launcher branch options", () => {
-  it("requests selected-branch selectors and never fetches or shows the old roster during a switch", async () => {
-    let ready = false;
-    mocks.query.mockImplementation((ref: string, args: { schoolId?: string; sessionId?: string } | "skip") => {
-      if (args === "skip") return undefined;
-      if (args.schoolId === "branch-a") {
-        if (ref.endsWith("getAdminSessions")) return [{ id: "session-a", name: "Session A" }];
-        if (ref.endsWith("getTermsBySession")) return [{ id: "term-a", name: "Term A" }];
-        if (ref.endsWith("getAllClasses")) return [{ id: "class-a", name: "Class A" }];
-        if (ref.endsWith("getStudentsForReportCardBatch")) return [{ studentId: "student-a", studentName: "Branch A Student", admissionNumber: "A-1" }];
-      }
-      if (args.schoolId !== "branch-b") return undefined;
-      if (ref.endsWith("getAdminSessions")) return ready ? [{ id: "session-b", name: "Session B" }] : undefined;
-      if (ref.endsWith("getTermsBySession")) return ready ? [{ id: "term-b", name: "Term B" }] : undefined;
-      if (ref.endsWith("getAllClasses")) return ready ? [{ id: "class-b", name: "Class B" }] : undefined;
-      if (ref.endsWith("getStudentsForReportCardBatch")) return [{ studentId: "student-b", studentName: "Branch B Student", admissionNumber: "B-1" }];
-    });
-    const schoolId = "branch-b" as Id<"schools">;
-    const view = render(<ReportCardLauncher key="branch-a" schoolId={"branch-a" as Id<"schools">} />);
-    expect(screen.getByText("Branch A Student")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Term Defaults & Remarks/ }).getAttribute("href"))
-      .toContain("schoolId=branch-a");
-    mocks.query.mockClear();
-    view.rerender(<ReportCardLauncher key={schoolId} schoolId={schoolId} />);
-    expect(screen.queryByText("Branch A Student")).not.toBeInTheDocument();
-    expect(screen.queryByText("Session A")).not.toBeInTheDocument();
-    expect(mocks.query).toHaveBeenCalledWith("functions/academic/adminSelectors:getAdminSessions", { schoolId });
-    expect(mocks.query).toHaveBeenCalledWith("functions/academic/adminSelectors:getAllClasses", { schoolId });
-    expect(mocks.query).toHaveBeenCalledWith("functions/academic/adminSelectors:getTermsBySession", "skip");
-    expect(mocks.query).toHaveBeenCalledWith("functions/academic/reportCards:getStudentsForReportCardBatch", "skip");
-    expect(screen.queryByText("Branch B Student")).not.toBeInTheDocument();
-    ready = true;
-    view.rerender(<ReportCardLauncher key={schoolId} schoolId={schoolId} />);
-    await waitFor(() => expect(mocks.query).toHaveBeenCalledWith("functions/academic/adminSelectors:getTermsBySession", { schoolId, sessionId: "session-b" }));
-    await waitFor(() => expect(mocks.query).toHaveBeenCalledWith("functions/academic/reportCards:getStudentsForReportCardBatch", {
-      schoolId, sessionId: "session-b", termId: "term-b", classId: "class-b",
-    }));
-    expect(screen.getByText("Branch B Student")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Term Defaults & Remarks/ }).getAttribute("href"))
-      .toContain("schoolId=branch-b");
-    expect(screen.queryByText("Session A")).not.toBeInTheDocument();
-  });
+it("shows the release roster in review order and keeps exclusions out of the eligible count", () => {
+  render(launcher());
+  const roster = within(screen.getByRole("region", { name: "class a roster" }));
+  expect(roster.getAllByRole("link", { name: /Open report/ }).map(link => link.getAttribute("aria-label"))).toEqual(["Open report for Ada Cole", "Open report for Bola Eze"]);
+  expect(roster.getByText("Archived before term")).toBeVisible();
+  expect(roster.getByText("Report not certified")).toBeVisible();
+  expect(screen.getByText("1 of 2 eligible students need attention before release.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Review release" })).toBeDisabled();
+  expect(roster.getByRole("link", { name: "Open report for Ada Cole" })).toHaveAttribute("href", `${path}?schoolId=a&sessionId=session-a&termId=term-a&classId=class-a&studentId=ada`);
+});
+
+it("keeps a cleared class empty and clears dependent selections when changing session or term", () => {
+  const view = render(launcher());
+  const klass = () => screen.getByRole("combobox", { name: "Class" });
+  fireEvent.change(klass(), { target: { value: "" } });
+  view.rerender(launcher());
+  expect(klass()).toHaveValue("");
+  expect(screen.queryByText("Ada Cole")).not.toBeInTheDocument();
+  fireEvent.change(klass(), { target: { value: "class-a" } });
+  view.rerender(launcher());
+  expect(screen.getByText("Ada Cole")).toBeVisible();
+  fireEvent.change(screen.getByRole("combobox", { name: "Term" }), { target: { value: "term-second" } });
+  view.rerender(launcher());
+  expect(klass()).toHaveValue("");
+  expect(screen.queryByText("Ada Cole")).not.toBeInTheDocument();
+  fireEvent.change(screen.getByRole("combobox", { name: "Session" }), { target: { value: "session-previous" } });
+  view.rerender(launcher());
+  expect(screen.getByRole("combobox", { name: "Term" })).toHaveValue("");
+  expect(klass()).toBeDisabled();
+});
+
+it("does not fetch an old period or roster while showing a different branch's options", () => {
+  const view = render(launcher());
+  expect(screen.getByText("Ada Cole")).toBeVisible();
+  read.mockClear();
+  view.rerender(launcher("b"));
+  expect(screen.getByText("Branch B")).toBeVisible();
+  expect(screen.queryByText("Ada Cole")).not.toBeInTheDocument();
+  expect(read).toHaveBeenCalledWith(expect.stringMatching(/:getAdminSessions$/), { schoolId: "b" });
+  expect(read).not.toHaveBeenCalledWith(expect.stringMatching(/:(getTermsBySession|getClassMode|getStudentsForReportCardBatch|getClassReadiness)$/), expect.anything());
+});
+
+it("shows authorized previews when readiness is unavailable and never claims the class is ready", () => {
+  readinessFails = true;
+  render(launcher());
+  expect(screen.getByText(/Class readiness is unavailable/)).toBeVisible();
+  expect(screen.getByRole("link", { name: "Open report for Ada Cole" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Review release" })).not.toBeInTheDocument();
+});
+
+it("lets a read-only reviewer open reports without showing release or exclusion controls", () => {
+  canRelease = false;
+  render(launcher());
+  expect(screen.getByRole("link", { name: "Open report for Bola Eze" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: /Review release|Exclude student/ })).not.toBeInTheDocument();
 });

@@ -12,9 +12,10 @@ export type LegacyNavGroup = "main" | "people" | "academics" | "finance" | "gove
 // Standalone capabilities are reserved here until their feature slices add server grants.
 type RouteCapability = PermissionCapability | "gate.scan" | "ops.inventory.manage";
 
-type CapabilityRule = {
-  requiredCapabilities: readonly RouteCapability[];
-  requiredAny?: readonly RouteCapability[];
+type CapabilityRule = (
+  | { requiredCapabilities: readonly RouteCapability[]; requiredAny?: readonly RouteCapability[] }
+  | { requiredCapabilities?: never; requiredAny: readonly [RouteCapability, ...RouteCapability[]] }
+) & {
   exact?: true;
   subpathCapabilities?: readonly RouteCapability[];
 };
@@ -42,7 +43,7 @@ export type WorkspaceRoute = WorkspaceRouteDefinition & { searchKeywords: readon
 
 // Keep the established navbar order until the V2 shell consumes the domain groups.
 const routes: readonly WorkspaceRouteDefinition[] = [
-  { id: "dashboard", workspace: "admin", path: "/admin/dashboard", domain: "home", group: "Overview", nav: { legacyGroup: "main", label: "Dashboard" }, requiresExplicitCapability: true, access: { requiredCapabilities: ["settings.general.view"] }, platform: { area: "operations", order: 1, group: "Overview", label: "Admin Dashboard" } },
+  { id: "dashboard", workspace: "admin", path: "/admin/dashboard", domain: "home", group: "Overview", nav: { legacyGroup: "main", label: "Home" }, requiresExplicitCapability: true, defaultSchoolDelegation: true, access: { exact: true, requiredAny: ["settings.general.view", "finance.reports.view"] }, platform: { area: "operations", order: 1, group: "Overview", label: "Admin Dashboard" } },
   { id: "students", workspace: "admin", path: "/academic/students", domain: "people", group: "Students", nav: { legacyGroup: "people", label: "Students", matchers: ["/academic/students$"] }, access: { requiredCapabilities: ["enrollment.intakes.manage"] }, platform: { area: "operations", order: 2, group: "People", label: "Students" } },
   { id: "admissions", workspace: "admin", path: "/admin/admissions", domain: "admissions", group: "Applications", nav: { legacyGroup: "people", label: "Admissions" }, branchScoped: true, access: { requiredCapabilities: [], requiredAny: ["enrollment.intakes.manage", "enrollment.applications.list"], subpathCapabilities: ["enrollment.applications.view_basic"] }, platform: { area: "admissions", order: 1, group: "Admissions office", label: "Campaigns & Applications" } },
   { id: "teachers", workspace: "admin", path: "/academic/teachers", domain: "people", group: "Staff", nav: { legacyGroup: "people", label: "Teachers" }, access: { requiredCapabilities: ["staff.list.view"] }, platform: { area: "operations", order: 6, group: "People", label: "Teachers" } },
@@ -59,6 +60,7 @@ const routes: readonly WorkspaceRouteDefinition[] = [
   { id: "lesson-templates", workspace: "admin", path: "/academic/knowledge/templates", domain: "academics", group: "Curriculum & resources", nav: { legacyGroup: "academics", label: "Lesson Templates" }, platform: { area: "curriculum", order: 3, group: "Planning setup", label: "Lesson Templates" } },
   { id: "assessment-profiles", workspace: "admin", path: "/academic/knowledge/assessment-profiles", domain: "academics", group: "Curriculum & resources", nav: { legacyGroup: "academics", label: "Assessment Profiles" }, platform: { area: "curriculum", order: 4, group: "Planning setup", label: "Assessment Profiles" } },
   { id: "billing-invoices", workspace: "admin", path: "/billing", domain: "finance", group: "Billing", nav: { legacyGroup: "finance", label: "Billing & Invoices", matchers: ["/billing$"] }, defaultSchoolDelegation: true, access: { requiredCapabilities: ["finance.reports.view"] }, platform: { area: "billing", order: 1, group: "Billing", label: "Billing & Invoices" } },
+  { id: "billing-collections", workspace: "admin", path: "/billing/collections", domain: "finance", group: "Billing", nav: { legacyGroup: "finance", label: "Collections" }, requiresExplicitCapability: true, defaultSchoolDelegation: true, access: { requiredCapabilities: ["finance.reports.view"] } },
   { id: "school-group", workspace: "admin", path: "/admin/group", domain: "operations", group: "Branches", nav: { legacyGroup: "governance", label: "School group" }, access: { requiredCapabilities: ["audit.group.view"] }, platform: { area: "administration", order: 1, group: "Governance", label: "School Group" } },
   { id: "audit", workspace: "admin", path: "/admin/audit", domain: "operations", group: "Governance", nav: { legacyGroup: "governance", label: "Audit" }, branchScoped: true, access: { requiredCapabilities: ["audit.branch.view"] }, platform: { area: "administration", order: 2, group: "Governance", label: "Audit" } },
   { id: "permissions", workspace: "admin", path: "/admin/permissions", domain: "operations", group: "Governance", nav: { legacyGroup: "governance", label: "Permissions" }, branchScoped: true, access: { requiredCapabilities: ["staff.permissions.manage"] }, platform: { area: "administration", order: 3, group: "Governance", label: "Permissions" } },

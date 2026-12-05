@@ -3,8 +3,9 @@
 import { useEffect, useRef } from "react";
 
 /** Warning stays outside the printed report; the issued payload is not modified. */
-export function ReportScoringPrintWarning({ message, onContinue, onCancel }: {
+export function ReportScoringPrintWarning({ message, onContinue, onCancel, action = "print" }: {
   message: string;
+  action?: "print" | "download";
   onContinue: () => void;
   onCancel: () => void;
 }) {
@@ -25,10 +26,10 @@ export function ReportScoringPrintWarning({ message, onContinue, onCancel }: {
     <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl space-y-4">
       <h2 id="scoring-print-title" className="text-lg font-bold text-slate-900">Issued report may be out of date</h2>
       <p className="text-sm text-slate-700">{message}</p>
-      <p className="text-sm text-slate-700">Printing uses the original issued copy without updating it. Ask an administrator to review whether updated results apply. Re-issuing a certified report is not currently available.</p>
+      <p className="text-sm text-slate-700">This uses the original issued copy without updating it. Ask an administrator to review whether updated results apply. Re-issuing a certified report is not currently available.</p>
       <div className="flex flex-wrap gap-3">
-        <button ref={cancelRef} type="button" onClick={onCancel} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-900">Cancel print</button>
-        <button type="button" onClick={onContinue} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white">Print issued copy anyway</button>
+        <button ref={cancelRef} type="button" onClick={onCancel} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-900">{action === "print" ? "Cancel print" : "Cancel"}</button>
+        <button type="button" onClick={onContinue} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white">{action === "print" ? "Print issued copy anyway" : "Download issued copy anyway"}</button>
       </div>
     </div>
   </div>;

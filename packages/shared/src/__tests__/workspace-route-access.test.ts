@@ -194,7 +194,7 @@ describe("post-sign-in routing and isolated workspaces", () => {
     expect(resolvePostSignInRoute({
       ...managed, effectiveCapabilities: ["finance.reports.view"],
       compatibility: { ...managed.compatibility, legacyRole: "teacher" },
-    })).toBe("/billing");
+    })).toBe("/admin/dashboard");
     expect(resolvePostSignInRoute({ ...managed, effectiveCapabilities: ["audit.branch.view"] }, { branchScopedOnly: true })).toBe("/admin/audit");
     expect(resolvePostSignInRoute({ ...managed, effectiveCapabilities: [] })).toBeNull();
     expect(resolvePostSignInRoute({ ...admin, branch: { ...admin.branch, status: "suspended" } })).toBeNull();

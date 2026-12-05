@@ -20,7 +20,7 @@ type ContractEntry = {
  * never be generated from the matrix at test time.
  */
 const EXPECTED_CONTRACT: readonly ContractEntry[] = [
-  { workspace: "admin", path: "/admin/dashboard", required: ["settings.general.view"], requiredAny: [] },
+  { workspace: "admin", path: "/admin/dashboard", exact: true, required: [], requiredAny: ["settings.general.view", "finance.reports.view"] },
   { workspace: "admin", path: "/admin", exact: true, required: ["staff.list.view"], requiredAny: [] },
   { workspace: "admin", path: "/academic/students", required: ["enrollment.intakes.manage"], requiredAny: [] },
   { workspace: "admin", path: "/admin/admissions/retention", required: ["enrollment.intakes.manage", "enrollment.decisions.record"], requiredAny: [] },
@@ -49,6 +49,7 @@ const EXPECTED_CONTRACT: readonly ContractEntry[] = [
   { workspace: "admin", path: "/admin/settings/admission-numbering", required: ["enrollment.intakes.manage"], requiredAny: [] },
   { workspace: "admin", path: "/admin/settings/email-domains", required: [], requiredAny: ["settings.domains.manage", "staff.onboard", "staff.account.suspend", "enrollment.intakes.manage"] },
   { workspace: "admin", path: "/billing", required: ["finance.reports.view"], requiredAny: [] },
+  { workspace: "admin", path: "/billing/collections", required: ["finance.reports.view"], requiredAny: [] },
   { workspace: "admin", path: "/billing/bank-accounts", required: ["finance.bank_details.manage"], requiredAny: [] },
   { workspace: "admin", path: "/billing/settlements", required: ["finance.settlements.view"], requiredAny: [] },
   { workspace: "admin", path: "/academic/knowledge", required: ["academic.curriculum.manage"], requiredAny: [] },
@@ -155,7 +156,7 @@ describe("client-vs-server route verdicts (consolidation P11, test only)", () =>
       const base = {
         workspace: row.workspace,
         path: row.path,
-        required: rule.requiredCapabilities,
+        required: rule.requiredCapabilities ?? [],
         requiredAny: rule.requiredAny ?? [],
       };
       return rule.subpathCapabilities

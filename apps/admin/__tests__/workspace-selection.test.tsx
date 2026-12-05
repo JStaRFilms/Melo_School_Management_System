@@ -7,6 +7,8 @@ import type { WorkspaceAccessSummary } from "@school/shared/workspace-access";
 const mocks = vi.hoisted(() => ({
   storedName: "Stored school name",
   query: vi.fn(),
+  branchQuery: vi.fn(),
+  viewerAccessOverride: undefined as WorkspaceAccessSummary | undefined,
   signIn: vi.fn(),
   getSession: vi.fn(),
   convexAuth: vi.fn(() => ({ isLoading: false, isAuthenticated: true })),
@@ -15,6 +17,10 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("convex/react", () => ({
   useQuery: (...args: unknown[]) => mocks.query(...args),
+  useQueries: (queries: { branches?: { query: Parameters<typeof getFunctionName>[0]; args: object } }) => {
+    const branch = queries.branches;
+    return branch ? { branches: mocks.branchQuery(branch.query, branch.args) } : {};
+  },
   useConvexAuth: () => mocks.convexAuth(),
 }));
 vi.mock("@/convex-runtime", () => ({
@@ -81,6 +87,8 @@ const branches = [
 beforeEach(() => {
   localStorage.clear();
   mocks.query.mockReset();
+  mocks.branchQuery.mockReset().mockReturnValue(branches);
+  mocks.viewerAccessOverride = undefined;
   mocks.storedName = "Stored school name";
   mocks.convexAuth.mockReset();
   mocks.convexAuth.mockReturnValue({ isLoading: false, isAuthenticated: true });
@@ -89,8 +97,8 @@ beforeEach(() => {
   mocks.query.mockImplementation((reference: unknown, args: unknown) => {
     if (args === "skip") return undefined;
     const functionName = getFunctionName(reference as Parameters<typeof getFunctionName>[0]);
-    if (functionName.includes("listUserBranches")) return branches;
     if (functionName.includes("getViewerContext")) return { name: mocks.storedName };
+    if (mocks.viewerAccessOverride) return mocks.viewerAccessOverride;
     const schoolId = (args as { schoolId?: string }).schoolId ?? "default";
     return ready(schoolId);
   });
@@ -146,6 +154,28 @@ describe("account-scoped selected school", () => {
 });
 
 describe("authentication synchronization and query gating", () => {
+  it("settles an identity mismatch without discovering branches or loading a profile", () => {
+    localStorage.setItem("melo:selected-school:account-1", "branch-two");
+    mocks.viewerAccessOverride = { state: "reconciliation_required", message: "Identity or branch mapping requires review", authSessionId: "session" };
+    render(<AuthProvider><Probe /></AuthProvider>);
+
+    expect(screen.getByTestId("access")).toHaveTextContent("reconciliation_required");
+    expect(screen.getByTestId("is-loading")).toHaveTextContent("false");
+    expect(screen.getByTestId("stored-name")).toBeEmptyDOMElement();
+    expect(mocks.branchQuery).not.toHaveBeenCalled();
+  });
+
+  it("fails closed without losing the saved selection if the branch directory rejects a ready session", () => {
+    localStorage.setItem("melo:selected-school:account-1", "branch-two");
+    mocks.branchQuery.mockReturnValue(new Error("Branch discovery failed"));
+    render(<AuthProvider><Probe /></AuthProvider>);
+
+    expect(screen.getByTestId("access")).toHaveTextContent("reconciliation_required");
+    expect(screen.getByTestId("is-loading")).toHaveTextContent("false");
+    expect(screen.getByTestId("stored-name")).toBeEmptyDOMElement();
+    expect(localStorage.getItem("melo:selected-school:account-1")).toBe("branch-two");
+  });
+
   it("passes skip to both Convex queries and exposes isLoading true while Convex auth is loading", async () => {
     mocks.convexAuth.mockReturnValue({ isLoading: true, isAuthenticated: false });
     render(<AuthProvider><Probe /></AuthProvider>);

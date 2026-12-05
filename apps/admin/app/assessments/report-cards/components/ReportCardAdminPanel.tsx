@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { CertifyReportCard } from "./CertifyReportCard";
-import Link from "next/link";
+import { workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { useMutation, useQuery } from "convex/react";
 import type { ReportCardSheetData } from "@school/shared";
 import type { Id } from "../../../../../../packages/convex/_generated/dataModel";
@@ -10,7 +9,6 @@ import {
   MessageSquare, 
   Calendar, 
   Users, 
-  Image as ImageIcon, 
   Save, 
   Trash2, 
   Plus,
@@ -61,6 +59,8 @@ type PanelProps = {
   termId: string;
   reportCard: ReportCardSheetData;
   schoolId: Id<"schools">;
+  canEditComments: boolean;
+  canManageGrading: boolean;
 };
 
 // Remount the form when the selected branch or report changes so edits and group selection cannot leak across previews.
@@ -68,10 +68,10 @@ export function ReportCardAdminPanel(props: PanelProps) {
   return <ReportCardAdminPanelContent key={`${props.schoolId}:${props.studentId}:${props.sessionId}:${props.termId}`} {...props} />;
 }
 
-function ReportCardAdminPanelContent({ studentId, sessionId, termId, reportCard, schoolId }: PanelProps) {
+function ReportCardAdminPanelContent({ studentId, sessionId, termId, reportCard, schoolId, canEditComments, canManageGrading }: PanelProps) {
   const termSettings = useQuery(
     "functions/academic/reportCardTermSettings:getTermReportCardSettings" as never,
-    termId ? ({ termId, schoolId } as never) : ("skip" as never)
+    canManageGrading && termId ? ({ termId, schoolId } as never) : ("skip" as never)
   ) as
     | {
         termId: string;
@@ -91,7 +91,7 @@ function ReportCardAdminPanelContent({ studentId, sessionId, termId, reportCard,
     | undefined;
   const classes = useQuery(
     "functions/academic/adminSelectors:getAllClasses" as never,
-    { schoolId } as never
+    canManageGrading ? ({ schoolId } as never) : "skip"
   ) as Array<{ id: string; name: string }> | undefined;
   const saveComments = useMutation(
     "functions/academic/reportCards:saveStudentReportCardComments" as never
@@ -336,59 +336,21 @@ function ReportCardAdminPanelContent({ studentId, sessionId, termId, reportCard,
     setGroupSuccess(null);
   };
 
-  const missingDataSubjects = reportCard.results.filter(
-    (r) => r.calculationMode === "cumulative_annual" && r.missingHistoricalTerms && r.missingHistoricalTerms.length > 0
-  );
-
   return (
-    <div className="rc-no-print space-y-10">
-      <CertifyReportCard key={`${schoolId}:${studentId}:${sessionId}:${termId}`} schoolId={schoolId} reportCard={reportCard} sessionId={sessionId} termId={termId} />
-      {reportCard.resultCalculationMode === "cumulative_annual" && missingDataSubjects.length > 0 && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50/50 p-4">
-          <div className="flex items-start gap-3">
-            <div className="mt-0.5 min-w-fit">
-              <svg className="h-5 w-5 text-rose-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
-            </div>
-            <div>
-              <h4 className="text-sm font-bold text-rose-900">Missing prior-term data</h4>
-              <p className="mt-1 text-xs text-rose-700/90 leading-relaxed font-medium">
-                Cumulative annual computation cannot complete because {missingDataSubjects.length} subject{missingDataSubjects.length === 1 ? " is" : "s are"} missing scores from previous terms.
-              </p>
-              <p className="mt-2 text-xs font-semibold text-rose-800">
-                Printing stays blocked until missing prior-term totals are entered or a manual calculation is approved.
-              </p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <Link
-                  href={`/assessments/report-cards/manual-adjustments?sessionId=${sessionId}&termId=${termId}&classId=${reportCard.classId}&studentId=${studentId}`}
-                  className="inline-flex h-9 items-center justify-center rounded-xl bg-rose-950 px-4 text-[10px] font-black uppercase tracking-[0.18em] text-white shadow-sm transition hover:bg-rose-800"
-                >
-                  Open manual adjustments
-                </Link>
-                <Link
-                  href={`/assessments/report-cards/backfill?sessionId=${sessionId}&classId=${reportCard.classId}`}
-                  className="inline-flex h-9 items-center justify-center rounded-xl border border-rose-200 bg-white px-4 text-[10px] font-black uppercase tracking-[0.18em] text-rose-800 transition hover:bg-rose-100"
-                >
-                  Historical backfill
-                </Link>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
+    <div className="rc-no-print space-y-4">
       {/* Student Specific Section */}
-      {!reportCard.certifiedAt && <section className="space-y-4">
+      {canEditComments && !reportCard.certifiedAt && <section className="space-y-4">
         <div className="flex items-center gap-2 px-1">
-          <MessageSquare className="h-4 w-4 text-slate-400" />
-          <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">
+          <MessageSquare className="h-4 w-4 text-ui-fg-muted" />
+          <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-ui-fg-muted">
             Student Performance
           </h3>
         </div>
 
         <div className="space-y-4">
           <div className="space-y-1.5">
-            <span className="text-[11px] font-bold text-slate-900 ml-1">Class Teacher Comment</span>
-            <textarea
+            <label htmlFor="class-teacher-comment" className="text-xs font-bold">Class teacher comment</label>
+            <textarea id="class-teacher-comment"
               value={classTeacherComment}
               onChange={(event) => {
                 setClassTeacherComment(event.target.value);
@@ -396,14 +358,13 @@ function ReportCardAdminPanelContent({ studentId, sessionId, termId, reportCard,
                 setCommentSuccess(null);
               }}
               rows={3}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-400 focus:ring-4 focus:ring-slate-950/5 resize-none"
-              placeholder="Observation on progress..."
+              className={`${workspaceInputClass} py-2`}
             />
           </div>
 
           <div className="space-y-1.5">
-            <span className="text-[11px] font-bold text-slate-900 ml-1">Head Teacher Comment</span>
-            <textarea
+            <label htmlFor="head-teacher-comment" className="text-xs font-bold">Head teacher comment</label>
+            <textarea id="head-teacher-comment"
               value={headTeacherComment}
               onChange={(event) => {
                 setHeadTeacherComment(event.target.value);
@@ -411,13 +372,12 @@ function ReportCardAdminPanelContent({ studentId, sessionId, termId, reportCard,
                 setCommentSuccess(null);
               }}
               rows={3}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-400 focus:ring-4 focus:ring-slate-950/5 resize-none"
-              placeholder="Final administrative remarks..."
+              className={`${workspaceInputClass} py-2`}
             />
           </div>
 
           {(commentError || commentSuccess) && (
-            <div className={`text-[11px] font-bold px-1 animate-in fade-in slide-in-from-top-1 ${commentError ? "text-rose-500" : "text-emerald-500"}`}>
+            <div className={`text-[11px] font-bold px-1 ${commentError ? "text-status-error-fg" : "text-status-success-fg"}`}>
               {commentError || commentSuccess}
             </div>
           )}
@@ -426,19 +386,20 @@ function ReportCardAdminPanelContent({ studentId, sessionId, termId, reportCard,
             type="button"
             onClick={handleSaveComments}
             disabled={isSavingComments}
-            className="w-full h-10 flex items-center justify-center gap-2 rounded-xl bg-slate-950 text-xs font-black uppercase tracking-widest text-white transition hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed shadow-md active:scale-[0.98]"
+            className={workspacePrimaryClass}
           >
-            <Save className="h-3.5 w-3.5" />
-            <span>{isSavingComments ? "Saving..." : "Save Comments"}</span>
+            <Save aria-hidden="true" className="h-3.5 w-3.5" />
+            <span>{isSavingComments ? "Saving…" : "Save comments"}</span>
           </button>
         </div>
       </section>}
 
+      {canManageGrading && <>
       {/* Global Term Settings */}
-      <section className="space-y-4 pt-6 border-t border-slate-100">
+      <section className="space-y-4 pt-6 border-t border-ui-border">
         <div className="flex items-center gap-2 px-1">
-          <Calendar className="h-4 w-4 text-slate-400" />
-          <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">
+          <Calendar className="h-4 w-4 text-ui-fg-muted" />
+          <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-ui-fg-muted">
             Term Defaults & Resumption
           </h3>
         </div>
@@ -446,9 +407,9 @@ function ReportCardAdminPanelContent({ studentId, sessionId, termId, reportCard,
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold text-slate-900 ml-1">Resumption</span>
+              <span className="text-[11px] font-bold text-ui-fg ml-1">Resumption</span>
               {termSettings?.linkedNextTermName && (
-                <span className="text-[9px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-100 px-1.5 py-0.5 rounded">
+                <span className="text-[9px] font-bold text-ui-accent-fg bg-ui-surface-subtle border border-ui-border px-1.5 py-0.5 rounded">
                   {termSettings.linkedNextTermName}
                 </span>
               )}
@@ -462,16 +423,16 @@ function ReportCardAdminPanelContent({ studentId, sessionId, termId, reportCard,
                 setTermDefaultsError(null);
                 setTermDefaultsSuccess(null);
               }}
-              className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3 text-[13px] font-medium text-slate-900 outline-none transition focus:border-slate-400"
+              className={workspaceInputClass}
             />
           </div>
           <div className="space-y-1.5">
-            <span className="text-[11px] font-bold text-slate-900 ml-1">Times Opened</span>
+            <span className="text-[11px] font-bold text-ui-fg ml-1">Times Opened</span>
             <input
               type="number"
               value={defaultTimesOpened}
               onChange={(event) => setDefaultTimesOpened(event.target.value)}
-              className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3 text-[13px] font-medium text-slate-900 outline-none transition focus:border-slate-400"
+              className={workspaceInputClass}
               placeholder="Total days"
             />
           </div>
@@ -481,8 +442,8 @@ function ReportCardAdminPanelContent({ studentId, sessionId, termId, reportCard,
           defaultNextTermBegins &&
           defaultNextTermBegins !==
             formatDateInputValue(termSettings.nextTermBegins) && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-2.5 text-[11px] font-medium text-amber-900 flex items-start gap-2">
-              <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+            <div className="rounded-xl border border-status-warning-border bg-status-warning-bg p-2.5 text-[11px] font-medium text-status-warning-fg flex items-start gap-2">
+              <AlertTriangle className="w-3.5 h-3.5 text-status-warning-fg shrink-0 mt-0.5" />
               <span>
                 <strong>Calendar Sync:</strong> Saving this date will update the start date of{" "}
                 <strong>{termSettings.linkedNextTermName}</strong> across your school calendar.
@@ -491,7 +452,7 @@ function ReportCardAdminPanelContent({ studentId, sessionId, termId, reportCard,
           )}
 
         {(termDefaultsError || termDefaultsSuccess) && (
-          <div className={`text-[11px] font-bold px-1 animate-in fade-in slide-in-from-top-1 ${termDefaultsError ? "text-rose-500" : "text-emerald-500"}`}>
+          <div className={`text-[11px] font-bold px-1 ${termDefaultsError ? "text-status-error-fg" : "text-status-success-fg"}`}>
             {termDefaultsError || termDefaultsSuccess}
           </div>
         )}
@@ -500,7 +461,7 @@ function ReportCardAdminPanelContent({ studentId, sessionId, termId, reportCard,
           type="button"
           onClick={handleSaveTermDefaults}
           disabled={isSavingTermDefaults || !termSettingsReady}
-          className="w-full h-10 flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white text-xs font-black uppercase tracking-widest text-slate-600 transition hover:bg-slate-50 disabled:opacity-30 shadow-sm active:scale-[0.98]"
+          className="w-full min-h-11 flex items-center justify-center gap-2 rounded-xl border border-ui-border bg-ui-surface text-xs font-black uppercase tracking-widest text-ui-fg-muted transition hover:bg-ui-surface-subtle disabled:opacity-30 shadow-sm active:scale-[0.98]"
         >
           <Save className="h-3.5 w-3.5 opacity-40" />
           <span>Save Defaults</span>
@@ -508,11 +469,11 @@ function ReportCardAdminPanelContent({ studentId, sessionId, termId, reportCard,
       </section>
 
       {/* Class Overrides / Groups */}
-      <section className="space-y-4 pt-6 border-t border-slate-100">
+      <section className="space-y-4 pt-6 border-t border-ui-border">
         <div className="flex items-center justify-between px-1">
           <div className="flex items-center gap-2">
-            <Users className="h-4 w-4 text-slate-400" />
-            <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">
+            <Users className="h-4 w-4 text-ui-fg-muted" />
+            <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-ui-fg-muted">
               Class Groups
             </h3>
           </div>
@@ -523,7 +484,7 @@ function ReportCardAdminPanelContent({ studentId, sessionId, termId, reportCard,
                 ? handleCancelGroupEditor
                 : handleStartCreateGroup
             }
-            className="px-2 py-1 hover:bg-slate-100 rounded-lg transition-colors group flex items-center gap-1 text-[11px] font-bold text-slate-500"
+            className="min-h-11 px-2 py-1 hover:bg-ui-surface-subtle rounded-lg transition-colors group flex items-center gap-1 text-[11px] font-bold text-ui-fg-muted"
             title={
               isCreatingGroup || selectedGroupId
                 ? "Close form"
@@ -532,12 +493,12 @@ function ReportCardAdminPanelContent({ studentId, sessionId, termId, reportCard,
           >
             {isCreatingGroup || selectedGroupId ? (
               <>
-                <X className="h-3.5 w-3.5 text-slate-400 group-hover:text-slate-900" />
+                <X className="h-3.5 w-3.5 text-ui-fg-muted group-hover:text-ui-fg" />
                 <span className="text-[10px] font-semibold">Close</span>
               </>
             ) : (
               <>
-                <Plus className="h-3.5 w-3.5 text-slate-400 group-hover:text-slate-900" />
+                <Plus className="h-3.5 w-3.5 text-ui-fg-muted group-hover:text-ui-fg" />
                 <span className="text-[10px] font-semibold">Add Group</span>
               </>
             )}
@@ -559,20 +520,20 @@ function ReportCardAdminPanelContent({ studentId, sessionId, termId, reportCard,
               }}
               className={`flex-none px-4 py-2 rounded-xl text-[11px] font-bold border transition-all ${
                 selectedGroupId === group._id
-                  ? "bg-slate-950 border-slate-950 text-white shadow-lg shadow-slate-950/20"
-                  : "bg-white border-slate-200 text-slate-600 hover:border-slate-300 hover:bg-slate-50"
+                  ? "bg-ui-accent border-slate-950 text-ui-accent-contrast shadow-lg shadow-slate-950/20"
+                  : "bg-ui-surface border-ui-border text-ui-fg-muted hover:border-ui-border hover:bg-ui-surface-subtle"
               }`}
             >
               {group.name}
             </button>
           ))}
           {(termSettings?.groups ?? []).length === 0 && !isCreatingGroup && (
-            <div className="flex items-center justify-between w-full p-2.5 rounded-xl border border-dashed border-slate-200 bg-slate-50/50">
-              <span className="text-[11px] font-medium text-slate-400 italic">No overrides set</span>
+            <div className="flex items-center justify-between w-full p-2.5 rounded-xl border border-dashed border-ui-border bg-ui-surface-subtle">
+              <span className="text-[11px] font-medium text-ui-fg-muted italic">No overrides set</span>
               <button
                 type="button"
                 onClick={handleStartCreateGroup}
-                className="text-[11px] font-bold text-slate-700 hover:text-slate-950 underline underline-offset-2"
+                className="inline-flex min-h-11 items-center text-xs font-bold text-ui-accent-fg underline underline-offset-2"
               >
                 + Create Override
               </button>
@@ -581,9 +542,9 @@ function ReportCardAdminPanelContent({ studentId, sessionId, termId, reportCard,
         </div>
 
         {(isCreatingGroup || selectedGroupId !== null) && (
-          <div className="space-y-4 animate-in fade-in slide-in-from-top-2 duration-300 rounded-2xl border border-slate-200/80 bg-slate-50/60 p-3.5">
+          <div className="space-y-4 rounded-2xl border border-ui-border bg-ui-surface-subtle p-3.5">
             <div className="flex items-center justify-between">
-              <h4 className="text-[11px] font-black uppercase tracking-wider text-slate-700">
+              <h4 className="text-[11px] font-black uppercase tracking-wider text-ui-fg-muted">
                 {selectedGroupId
                   ? `Edit "${groupName || "Group"}"`
                   : "New Class Group Override"}
@@ -591,26 +552,26 @@ function ReportCardAdminPanelContent({ studentId, sessionId, termId, reportCard,
               <button
                 type="button"
                 onClick={handleCancelGroupEditor}
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg"
+                className="grid min-h-11 min-w-11 place-items-center rounded-lg text-ui-fg-muted hover:bg-ui-surface-subtle"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
              <div className="space-y-1.5">
-              <span className="text-[11px] font-bold text-slate-900 ml-1">Group Name</span>
+              <span className="text-[11px] font-bold text-ui-fg ml-1">Group Name</span>
               <input
                 value={groupName}
                 onChange={(event) => setGroupName(event.target.value)}
-                className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-[13px] font-medium text-slate-900 outline-none transition focus:border-slate-400"
+                className={workspaceInputClass}
                 placeholder="e.g. Preschool"
               />
             </div>
 
             <div className="space-y-1.5">
-              <span className="text-[11px] font-bold text-slate-900 ml-1">Included Classes</span>
-              <div className="max-h-28 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2">
+              <span className="text-[11px] font-bold text-ui-fg ml-1">Included Classes</span>
+              <div className="max-h-28 overflow-y-auto rounded-xl border border-ui-border bg-ui-surface p-2">
                 {(classes ?? []).map((classOption) => (
-                  <label key={classOption.id} className="flex items-center gap-2 p-1.5 hover:bg-slate-50 rounded-lg cursor-pointer">
+                  <label key={classOption.id} className="flex min-h-11 items-center gap-2 p-1.5 hover:bg-ui-surface-subtle rounded-lg cursor-pointer">
                     <input
                       type="checkbox"
                       checked={groupClassIds.includes(classOption.id)}
@@ -619,9 +580,9 @@ function ReportCardAdminPanelContent({ studentId, sessionId, termId, reportCard,
                           event.target.checked ? [...cur, classOption.id] : cur.filter(id => id !== classOption.id)
                         );
                       }}
-                      className="rounded border-slate-300 text-slate-950 focus:ring-slate-950"
+                      className="rounded border-ui-border text-ui-fg focus:ring-ui-accent-fg"
                     />
-                    <span className="text-[12px] font-medium text-slate-600">{classOption.name}</span>
+                    <span className="text-[12px] font-medium text-ui-fg-muted">{classOption.name}</span>
                   </label>
                 ))}
               </div>
@@ -629,7 +590,7 @@ function ReportCardAdminPanelContent({ studentId, sessionId, termId, reportCard,
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <span className="text-[11px] font-bold text-slate-900 ml-1">Resumption</span>
+                <span className="text-[11px] font-bold text-ui-fg ml-1">Resumption</span>
                 <input
                   type="date"
                   value={groupNextTermBegins}
@@ -639,16 +600,16 @@ function ReportCardAdminPanelContent({ studentId, sessionId, termId, reportCard,
                     setGroupError(null);
                     setGroupSuccess(null);
                   }}
-                  className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-[12px] font-medium text-slate-900 outline-none"
+                  className={workspaceInputClass}
                 />
               </div>
               <div className="space-y-1.5">
-                <span className="text-[11px] font-bold text-slate-900 ml-1">Opened</span>
+                <span className="text-[11px] font-bold text-ui-fg ml-1">Opened</span>
                 <input
                   type="number"
                   value={groupTimesOpened}
                   onChange={(event) => setGroupTimesOpened(event.target.value)}
-                  className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-[12px] font-medium text-slate-900 outline-none"
+                  className={workspaceInputClass}
                   placeholder="Days"
                 />
               </div>
@@ -659,7 +620,7 @@ function ReportCardAdminPanelContent({ studentId, sessionId, termId, reportCard,
                 type="button"
                 onClick={handleSaveGroup}
                 disabled={isSavingGroup}
-                className="flex-1 h-9 flex items-center justify-center rounded-lg bg-slate-950 text-[10px] font-black uppercase tracking-widest text-white shadow-sm"
+                className="flex-1 min-h-11 flex items-center justify-center rounded-lg bg-ui-accent text-[10px] font-black uppercase tracking-widest text-ui-accent-contrast shadow-sm"
               >
                 {isSavingGroup ? "Saving..." : "Save Group"}
               </button>
@@ -669,7 +630,7 @@ function ReportCardAdminPanelContent({ studentId, sessionId, termId, reportCard,
                   onClick={handleDeleteGroup}
                   aria-label="Delete group"
                   disabled={isDeletingGroup}
-                  className="w-9 h-9 flex items-center justify-center rounded-lg border border-rose-100 bg-rose-50 text-rose-500 hover:bg-rose-100 transition-colors"
+                  className="w-11 min-h-11 flex items-center justify-center rounded-lg border border-status-error-border bg-status-error-bg text-status-error-fg hover:bg-status-error-bg transition-colors"
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>
@@ -677,7 +638,7 @@ function ReportCardAdminPanelContent({ studentId, sessionId, termId, reportCard,
             </div>
             
             {(groupError || groupSuccess) && (
-              <p className={`text-[10px] font-bold text-center ${groupError ? "text-rose-500" : "text-emerald-500"}`}>
+              <p className={`text-[10px] font-bold text-center ${groupError ? "text-status-error-fg" : "text-status-success-fg"}`}>
                 {groupError || groupSuccess}
               </p>
             )}
@@ -685,30 +646,7 @@ function ReportCardAdminPanelContent({ studentId, sessionId, termId, reportCard,
         )}
       </section>
 
-      {/* School Setup */}
-      <section className="space-y-3 pt-6 border-t border-slate-100">
-        <div className="flex items-center justify-between px-1">
-          <div className="flex items-center gap-2">
-            <ImageIcon className="h-4 w-4 text-slate-400" />
-            <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">
-              School Branding
-            </h3>
-          </div>
-          <Link
-            href="/admin/settings"
-            className="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 transition-colors"
-          >
-            Manage in Settings &rarr;
-          </Link>
-        </div>
-        <p className="text-[11px] text-slate-400 leading-relaxed px-1">
-          School crest, official motto, and brand colors are managed in{" "}
-          <Link href="/admin/settings" className="font-semibold text-slate-700 underline">
-            School Profile &amp; Branding Settings
-          </Link>
-          .
-        </p>
-      </section>
+      </>}
     </div>
   );
 }

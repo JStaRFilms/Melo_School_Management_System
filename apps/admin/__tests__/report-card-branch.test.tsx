@@ -15,14 +15,13 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/AuthProvider", () => ({
   useAuth: () => ({ workspaceAccess: mocks.branch
-    ? { state: "ready", branch: { schoolId: mocks.branch } }
+    ? { state: "ready", branch: { schoolId: mocks.branch }, effectiveCapabilities: ["academic.assessments.enter"] }
     : { state: "loading" } }),
 }));
 vi.mock("convex/react", () => ({ useQuery: mocks.query, useMutation: () => mocks.certify }));
 vi.mock("@school/shared", () => ({
-  ReportCardBatchNavigator: ({ extrasHref }: { extrasHref?: string }) => <span data-testid="extras-href">{extrasHref}</span>, ReportCardBatchPrintStackV2: () => null,
-  ReportCardPreview: () => null, ReportCardToolbar: () => null,
-  ReportCardPrintBlockedNotice: () => null, buildReportCardExtrasHref: () => "/assessments/report-card-extras?studentId=student-b",
+  ReportCardBatchNavigator: () => null, ReportCardBatchPrintStackV2: () => null,
+  ReportCardPreview: () => null, buildReportCardExtrasHref: () => "/assessments/report-card-extras?studentId=student-b",
 }));
 vi.mock("../app/assessments/report-cards/components/ReportCardLauncher", () => ({
   ReportCardLauncher: () => <p>Launcher</p>,
@@ -44,8 +43,8 @@ beforeEach(() => {
   mocks.branch = "branch-b";
   mocks.params = new URLSearchParams("schoolId=branch-b&studentId=student-b&classId=class-b&sessionId=session-b&termId=term-b");
   mocks.query.mockImplementation((ref, args) => args === "skip" ? undefined :
-    String(ref).includes("getClassMode") ? "graded" :
-    String(ref).includes("getClassReportCards") || String(ref).includes("getStudentsForReportCardBatch") ? [] : sheet);
+    typeof ref !== "string" ? false : ref.endsWith("getClassMode") ? "graded" :
+    ref.endsWith("getClassReportCards") || ref.endsWith("getStudentsForReportCardBatch") ? [] : sheet);
 });
 
 describe("report card branch handoff", () => {
@@ -63,7 +62,8 @@ describe("report card branch handoff", () => {
 
   it("includes the branch in the report-card extras link", () => {
     render(<ReportCardPage />);
-    expect(screen.getByTestId("extras-href")).toHaveTextContent("/assessments/report-card-extras?studentId=student-b&schoolId=branch-b");
+    fireEvent.click(screen.getByText("Report settings"));
+    expect(screen.getByRole("link", { name: "Edit report extras" })).toHaveAttribute("href", "/assessments/report-card-extras?studentId=student-b&schoolId=branch-b");
   });
 
   it("does not request or display a tuple from a link to another branch", () => {

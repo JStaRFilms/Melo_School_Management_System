@@ -25,6 +25,7 @@ export type { WorkspaceNavbarProps } from "./components/WorkspaceNavbar";
 export { ReportCardSheet } from "./components/ReportCardSheet";
 export type { ReportCardSheetData } from "./components/ReportCardSheet";
 export { ReportCardPreview } from "./components/ReportCardPreview";
+export { ReportCardPdfPrintView } from "./components/ReportCardPdfPrintView";
 export { ReportCardToolbar, ReportCardPrintBlockedNotice } from "./components/ReportCardToolbar";
 export { ReportScoringPrintWarning } from "./components/ReportScoringPrintWarning";
 export { ReportCardBatchNavigator } from "./components/ReportCardBatchNavigator";

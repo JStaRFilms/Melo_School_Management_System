@@ -19,7 +19,8 @@ export type UiPaymentStatus = "paid" | "part_paid" | "unpaid";
 export interface UiNavItem {
   id: string;
   label: string;
-  href: string;
+  href?: string;
+  onSelect?: () => void;
   domain?: UiDomainId;
   badgeCount?: number;
   icon?: ReactNode;

@@ -91,7 +91,7 @@ function getCapabilityRule(workspace: RouteWorkspace, path: string) {
 function hasRuleCapability(rule: ReturnType<typeof getCapabilityRule>, access: ReadyAccess) {
   if (!rule) return false;
   const caps = new Set(access.effectiveCapabilities.map(normalizeCapability));
-  return rule.requiredCapabilities.every(cap => caps.has(normalizeCapability(cap))) &&
+  return (!rule.requiredCapabilities || rule.requiredCapabilities.every(cap => caps.has(normalizeCapability(cap)))) &&
     (!rule.requiredAny || rule.requiredAny.some(cap => caps.has(normalizeCapability(cap))));
 }
 

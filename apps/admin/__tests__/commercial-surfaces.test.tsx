@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
 import Subscription from "../app/billing/subscription/page";
@@ -119,7 +119,10 @@ it("separates settlement legs, never presents historical next-day estimate as ev
   cleanup();
   mocks.populated = true;
   render(<Settlements />);
-  expect(screen.getByText(/-1000.*refund-proof/)).toBeTruthy();
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
+  fireEvent.click(screen.getByRole("button", { name: /synthetic-ref/ }));
+  expect(screen.getByText(/-₦\s*10(?:\.00)?.*refund-proof/)).toBeVisible();
   expect(
     screen.getByText(/Verified clearing evidence unavailable/),
   ).toBeTruthy();
