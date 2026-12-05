@@ -26,6 +26,7 @@
     "./server/proxyRoute": "./src/server/proxyRoute.ts",
     "./subject-aggregation": "./src/subject-aggregation.ts",
     "./cumulative-results": "./src/cumulative-results.ts",
+    "./collections-totals": "./src/collections-totals.ts",
     "./academic-timeline": "./src/academic-timeline.ts",
     "./admissions-foundation": "./src/admissions-foundation.ts",
     "./migration": "./src/migration/index.ts",

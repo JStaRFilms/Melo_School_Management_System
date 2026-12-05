@@ -1,11 +1,11 @@
 import { ConvexError, v } from "convex/values";
 import { paginationOptsValidator } from "convex/server";
-import type { Doc } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import { query, type QueryCtx } from "../_generated/server";
 import { getReadableUserName } from "./academic/studentNameCompat";
 import { getUnboundStorageUrl, isStorageOwnershipDenied } from "./academic/assetStorageBoundary";
 import { formatClassDisplayName } from "@school/shared/name-format";
-import { financeActor } from "./billingFinanceAccess";
+import { financeActor, financePage } from "./billingFinanceAccess";
 import { emptyCollectionFunding } from "./billingLedger";
 import { nairaToMinor } from "./billingShared";
 
@@ -97,5 +97,45 @@ export const getCollectionsPage = query({
       addInvoice(totals, invoice);
       return studentRow(ctx, invoice, totals);
     })) };
+  },
+});
+
+/** Lightweight invoice contributions; a class filter opts in to student labels and photos. */
+export const getCollectionsContributionPage = query({
+  args: { ...scope, classId: v.optional(v.id("classes")), paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { schoolId, sessionId, termId, currency, classId, paginationOpts }) => {
+    const actor = await financeActor(ctx, schoolId, "finance.reports.view");
+    if (actor.role !== "admin" && actor.role !== "staff" && actor.role !== "teacher") {
+      throw new ConvexError("School staff access is required for Collections.");
+    }
+    const [session, term, selectedClass] = await Promise.all([
+      ctx.db.get(sessionId), ctx.db.get(termId), classId ? ctx.db.get(classId) : null,
+    ]);
+    if (session?.schoolId !== schoolId || term?.schoolId !== schoolId || term.sessionId !== sessionId ||
+        (classId && selectedClass?.schoolId !== schoolId)) throw new ConvexError("Choose a class and term in this school.");
+    const result = await ctx.db.query("studentInvoices")
+      .withIndex("by_school_and_session_term", (q) => q.eq("schoolId", schoolId).eq("sessionId", sessionId).eq("termId", termId))
+      .paginate({ ...financePage(paginationOpts), maximumBytesRead: 2 * 1024 * 1024 });
+    const classNames = new Map<Id<"classes">, Promise<string | null>>();
+    const students = new Map<Id<"students">, Promise<{ displayName: string | null; photoUrl: string | null }>>();
+    const page = await Promise.all(result.page.filter((invoice) => invoice.currency === currency &&
+      invoice.status !== "cancelled" && invoice.status !== "draft" && (!classId || invoice.classId === classId)).map(async (invoice) => {
+      let className = classNames.get(invoice.classId);
+      if (!className) {
+        className = (selectedClass ? Promise.resolve(selectedClass) : ctx.db.get(invoice.classId)).then((row) =>
+          row?.schoolId === schoolId ? formatClassDisplayName(row) : null);
+        classNames.set(invoice.classId, className);
+      }
+      const totals = emptyTotals();
+      addInvoice(totals, invoice);
+      let student = students.get(invoice.studentId);
+      if (classId && !student) {
+        student = studentRow(ctx, invoice, totals).then(({ displayName, photoUrl }) => ({ displayName, photoUrl }));
+        students.set(invoice.studentId, student);
+      }
+      return { invoiceId: invoice._id, classId: invoice.classId, className: await className, studentId: invoice.studentId,
+        student: student ? await student : null, ...totals, subtotalMinor: nairaToMinor(invoice.subtotal) };
+    }));
+    return { ...result, page };
   },
 });
