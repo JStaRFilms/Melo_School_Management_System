@@ -234,6 +234,9 @@ test("the external Class Cover pilot is off by default and approved proposals us
     expect(stored?.secretDigest).not.toContain(token);
     const audit = await f.t.run((ctx) => ctx.db.query("auditEvents").collect());
     expect(audit.filter((event) => event.action === "agent_cover.proposal.approved")).toHaveLength(1);
+    expect(audit.filter((event) => event.action === "timetable.cover.assign")).toEqual([
+      expect.objectContaining({ targetType: "classTimetableSlots", targetId: slotId, actorMembershipId: reviewer.membershipId }),
+    ]);
     expect(JSON.stringify(audit)).not.toContain(token);
     await f.t.run((ctx) => ctx.db.patch(scheduler.membershipId, { status: "suspended" }));
     expect((await call(proposal)).status).toBe(401);

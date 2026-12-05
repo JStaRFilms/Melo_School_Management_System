@@ -7,6 +7,7 @@ import { admissionsOpsScope as scope } from "../schema/v2AdmissionsOps";
 import { finishOperation, requireAdmissionsOpsCapability, requiredText, startOperation, type ReadCtx } from "./admissionsOpsSupport";
 import { activeCredentialActor, auditCoverAgent, coverAgentEnabled, coverCapability, limitCoverCall } from "./agentCoverCredentials";
 import { applyCover, coverImpact } from "./classTimetable";
+import { recordAuditEventHelper } from "./academic/audit";
 
 const input = { slotId: v.string(), coverTeacherId: v.string(), expectedSlotVersion: v.number() };
 const callInput = v.union(
@@ -118,7 +119,12 @@ export const reviewProposal = mutation({
     if (row.status !== "pending") throw new ConvexError("This proposal has already been reviewed.");
     if (args.decision === "approved") {
       await getProposalCredential(ctx, row, Date.now());
-      await applyCover(ctx, coverArgs(row));
+      const slotId = await applyCover(ctx, coverArgs(row));
+      await recordAuditEventHelper(ctx, {
+        schoolId: actor.schoolId, actorKind: "user", actorPersonId: actor.personId, actorMembershipId: actor.membershipId,
+        actorEmailSnapshot: "", module: "operations", action: "timetable.cover.assign", targetType: "classTimetableSlots",
+        targetId: slotId, outcome: "success", safeSummary: "Assigned class cover through an approved proposal.",
+      });
     }
     await ctx.db.patch(row._id, { status: args.decision, decision: { personId: actor.personId, at: Date.now(), reason } });
     await finishOperation(ctx, actor, operation, "agentCoverProposals", row._id, "operations", action,
