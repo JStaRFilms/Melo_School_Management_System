@@ -34,6 +34,7 @@ import type * as functions_academic_bankAccounts from "../functions/academic/ban
 import type * as functions_academic_bootstrap from "../functions/academic/bootstrap.js";
 import type * as functions_academic_branchSplitV2 from "../functions/academic/branchSplitV2.js";
 import type * as functions_academic_branchSplitV2Action from "../functions/academic/branchSplitV2Action.js";
+import type * as functions_academic_bulkReportCertification from "../functions/academic/bulkReportCertification.js";
 import type * as functions_academic_commercial from "../functions/academic/commercial.js";
 import type * as functions_academic_comms from "../functions/academic/comms.js";
 import type * as functions_academic_commsAudience from "../functions/academic/commsAudience.js";
@@ -231,6 +232,7 @@ import type * as http from "../http.js";
 import type * as schemaCoverage from "../schemaCoverage.js";
 import type * as schema_v2AdmissionsOps from "../schema/v2AdmissionsOps.js";
 import type * as schema_v2AgentCover from "../schema/v2AgentCover.js";
+import type * as schema_v2BulkCertification from "../schema/v2BulkCertification.js";
 import type * as schema_v2Finance from "../schema/v2Finance.js";
 import type * as schema_v2Gate from "../schema/v2Gate.js";
 import type * as schema_v2MondayOps from "../schema/v2MondayOps.js";
@@ -269,6 +271,7 @@ declare const fullApi: ApiFromModules<{
   "functions/academic/bootstrap": typeof functions_academic_bootstrap;
   "functions/academic/branchSplitV2": typeof functions_academic_branchSplitV2;
   "functions/academic/branchSplitV2Action": typeof functions_academic_branchSplitV2Action;
+  "functions/academic/bulkReportCertification": typeof functions_academic_bulkReportCertification;
   "functions/academic/commercial": typeof functions_academic_commercial;
   "functions/academic/comms": typeof functions_academic_comms;
   "functions/academic/commsAudience": typeof functions_academic_commsAudience;
@@ -466,6 +469,7 @@ declare const fullApi: ApiFromModules<{
   schemaCoverage: typeof schemaCoverage;
   "schema/v2AdmissionsOps": typeof schema_v2AdmissionsOps;
   "schema/v2AgentCover": typeof schema_v2AgentCover;
+  "schema/v2BulkCertification": typeof schema_v2BulkCertification;
   "schema/v2Finance": typeof schema_v2Finance;
   "schema/v2Gate": typeof schema_v2Gate;
   "schema/v2MondayOps": typeof schema_v2MondayOps;

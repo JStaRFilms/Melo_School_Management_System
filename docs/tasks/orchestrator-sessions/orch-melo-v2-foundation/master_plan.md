@@ -57,7 +57,7 @@
 
 - `02a`, `03a`, `02c-be`, `04a` and `05a` are on `origin/v2` through PRs `#183`, `#186`, `#202`, `#201` and `#203`. The remaining work in those slices is tracked separately from the merged backend.
 - `06a` timetable, absence, cover and maintenance, plus `06b` payroll obligations, are implemented locally on `feat/v2-ops-payroll-and-agent-mcp`. See the [backend task and handoff](in-progress/06a_monday_ops_and_payroll_backend.task.md). `06c` has a local [Class Cover HTTP pilot](../../../features/V2AgentClassCover.md), disabled by default. Safeguarding, the approval UI, broader MCP access and live payouts are still open.
-- Keep the current Admin and Collections worktree separate. `02c` includes the 360° views and bulk certification (`#163`) after the `02b` Admin Shell handoff. The single-student certification API exists; a class readiness and bulk certification API still needs its own review.
+- Keep the current Admin and Collections worktree separate. The `02c` [bulk certification backend for #163](../../../features/BulkReportCardCertification.md) adds class readiness and submission APIs without touching Admin. The confirmation screen and 360° views are separate UI work.
 - `03c` follows the `03b` review; `getCollectionsPage` already pages invoice contributions, but the client must merge all pages by class and student before presenting a whole-term result. Do not treat the first page as a whole-term total.
 
 ## How Teammates & Agents Expand This Session

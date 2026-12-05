@@ -4193,6 +4193,30 @@
     "storage": {},
     "shape": "759:eb38f6d6:48602970"
   },
+  "reportCardCertificationBatches": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned exact replay receipts for report certification, purged with school academic records.",
+    "references": [
+      {
+        "path": "actorUserId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "outcomes[].studentId",
+        "target": "students",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "shape": "1693:9af0c7ff:841ebf63",
+    "storage": {}
+  },
   "reportCardComments": {
     "ownership": "direct-indexed",
     "reason": "schoolId with by_school; indexed tenant purge candidate, demo reset needs separate review",
