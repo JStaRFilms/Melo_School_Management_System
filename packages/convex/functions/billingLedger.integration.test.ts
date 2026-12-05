@@ -1,5 +1,6 @@
 import { convexTest } from "convex-test";
 import { expect, test, vi } from "vitest";
+import { summarizeCollections } from "@school/shared/collections-totals";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
@@ -450,4 +451,63 @@ test("a historical bank receipt cannot be reposted as a sponsor deposit", async 
   expect(await f.maker.query(finance.billingCredits.previewSponsorCredit, input)).toMatchObject({ conflict: expect.stringMatching(/already been recorded/) });
   await expect(f.maker.mutation(finance.billingCredits.recordSponsorCredit, { ...input, idempotencyKey: "duplicate" }))
     .rejects.toThrow(/already been recorded/);
+});
+
+test("Collections pages cover a term beyond 750 invoices without sharing student profiles in the term view", async () => {
+  const f = await fixture();
+  const [first, second] = f.studentIds;
+  const { otherClassId, otherTermId } = await f.t.run(async (ctx) => {
+    const invoice = await ctx.db.get(f.invoiceIds[0]);
+    const term = await ctx.db.get(f.termId);
+    if (!invoice || !term) throw new Error("Missing Collections fixture");
+    const { _id, _creationTime, ...fields } = invoice;
+    const otherClassId = await ctx.db.insert("classes", { schoolId: f.schoolId, level: "Primary", name: "Primary 2", createdAt: 1, updatedAt: 1 });
+    const otherSessionId = await ctx.db.insert("academicSessions", { schoolId: f.schoolId, name: "Next", startDate: 1, endDate: 2, isActive: false, createdAt: 1, updatedAt: 1 });
+    const otherTermId = await ctx.db.insert("academicTerms", { schoolId: f.schoolId, sessionId: otherSessionId,
+      name: "Next term", startDate: 1, endDate: 2, isActive: false, createdAt: 1, updatedAt: 1 });
+    for (let i = 0; i < 751; i++) {
+      await ctx.db.insert("studentInvoices", { ...fields, studentId: first, invoiceNumber: `Bulk-${i}` });
+    }
+    await ctx.db.insert("studentInvoices", { ...fields, invoiceNumber: "Sponsor", studentId: first, subtotal: 100,
+      waiverAmount: 20, discountAmount: 5, totalAmount: 75, amountPaid: 75, balanceDue: 0, status: "paid",
+      collectionFundingMinor: { family: 0, sponsor: 7500, grant: 0, loan: 0 } });
+    await ctx.db.insert("studentInvoices", { ...fields, invoiceNumber: "Other class", classId: otherClassId, studentId: second,
+      amountPaid: 10, balanceDue: 90, status: "partially_paid" });
+    for (const extra of [{ status: "draft" }, { status: "cancelled" }, { currency: "USD" }, { termId: otherTermId, sessionId: otherSessionId }] as const) {
+      await ctx.db.insert("studentInvoices", { ...fields, invoiceNumber: "Excluded", ...extra });
+    }
+    return { otherClassId, otherTermId };
+  });
+  const termScope = { schoolId: f.schoolId, sessionId: f.sessionId, termId: f.termId, currency: "NGN" };
+  const endpoint = finance.billingCollections.getCollectionsContributionPage;
+  await expect(f.maker.query(finance.billingCollections.getCollectionsOverview, termScope)).rejects.toThrow("overview limit");
+  await expect(f.parent.query(endpoint, { ...termScope, paginationOpts })).rejects.toThrow("Forbidden");
+  await expect(f.maker.query(endpoint, { ...termScope, termId: otherTermId, paginationOpts })).rejects.toThrow("Choose a class and term");
+  async function paginate(classId?: Id<"classes">) {
+    let page = await f.maker.query(endpoint, { ...termScope, classId, paginationOpts: { cursor: null, numItems: 50 } });
+    const rows = [...page.page];
+    expect(summarizeCollections(rows, "CanLoadMore", classId)).toBeNull();
+    for (let i = 0; i < 20 && !page.isDone; i++) {
+      page = await f.maker.query(endpoint, { ...termScope, classId, paginationOpts: { cursor: page.continueCursor, numItems: 50 } });
+      rows.push(...page.page);
+    }
+    expect(page.isDone).toBe(true);
+    return rows;
+  }
+  const rows = await paginate();
+  expect(rows).toHaveLength(755);
+  expect(rows.every((row) => row.student === null)).toBe(true);
+  expect(summarizeCollections(rows, "Exhausted")).toMatchObject({
+    totals: { subtotalMinor: 7_550_000, expectedMinor: 7_547_500, collectedMinor: 8_500, unpaidMinor: 7_539_000,
+      discountMinor: 500, fundingMinor: { sponsor: 7_500, waiver: 2_000, family: 0, legacyUnattributed: 1_000 } },
+    classes: expect.arrayContaining([{ classId: f.classId, studentCount: 2 }, { classId: otherClassId, studentCount: 1 }]
+      .map((group) => expect.objectContaining(group))),
+    students: [],
+  });
+  const roster = summarizeCollections(await paginate(f.classId), "Exhausted", f.classId);
+  expect(roster?.students).toHaveLength(2);
+  expect(roster?.students).toEqual(expect.arrayContaining([
+    expect.objectContaining({ studentId: first, classId: f.classId, status: "part_paid", collectedMinor: 7_500, displayName: "Student-One" }),
+    expect.objectContaining({ studentId: second, classId: f.classId, status: "unpaid" }),
+  ]));
 });
