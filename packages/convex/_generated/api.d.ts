@@ -167,6 +167,9 @@ import type * as functions_admissions_uploadHttp from "../functions/admissions/u
 import type * as functions_admissions_validation from "../functions/admissions/validation.js";
 import type * as functions_admissionsCapacity from "../functions/admissionsCapacity.js";
 import type * as functions_admissionsOpsSupport from "../functions/admissionsOpsSupport.js";
+import type * as functions_agentCover from "../functions/agentCover.js";
+import type * as functions_agentCoverCredentials from "../functions/agentCoverCredentials.js";
+import type * as functions_agentCoverHttp from "../functions/agentCoverHttp.js";
 import type * as functions_auth from "../functions/auth.js";
 import type * as functions_billing from "../functions/billing.js";
 import type * as functions_billingApprovals from "../functions/billingApprovals.js";
@@ -180,6 +183,7 @@ import type * as functions_billingProviders from "../functions/billingProviders.
 import type * as functions_billingReconciliation from "../functions/billingReconciliation.js";
 import type * as functions_billingShared from "../functions/billingShared.js";
 import type * as functions_billingWebhooks from "../functions/billingWebhooks.js";
+import type * as functions_classTimetable from "../functions/classTimetable.js";
 import type * as functions_foundation_applicationLinks from "../functions/foundation/applicationLinks.js";
 import type * as functions_foundation_auth from "../functions/foundation/auth.js";
 import type * as functions_foundation_bankInstructions from "../functions/foundation/bankInstructions.js";
@@ -201,7 +205,9 @@ import type * as functions_gate from "../functions/gate.js";
 import type * as functions_gateAccess from "../functions/gateAccess.js";
 import type * as functions_gateContact from "../functions/gateContact.js";
 import type * as functions_gateEvents from "../functions/gateEvents.js";
+import type * as functions_maintenance from "../functions/maintenance.js";
 import type * as functions_opsFinance from "../functions/opsFinance.js";
+import type * as functions_payroll from "../functions/payroll.js";
 import type * as functions_platform_auth from "../functions/platform/auth.js";
 import type * as functions_platform_bootstrap from "../functions/platform/bootstrap.js";
 import type * as functions_platform_commsObservability from "../functions/platform/commsObservability.js";
@@ -224,8 +230,11 @@ import type * as functions_portal from "../functions/portal.js";
 import type * as http from "../http.js";
 import type * as schemaCoverage from "../schemaCoverage.js";
 import type * as schema_v2AdmissionsOps from "../schema/v2AdmissionsOps.js";
+import type * as schema_v2AgentCover from "../schema/v2AgentCover.js";
 import type * as schema_v2Finance from "../schema/v2Finance.js";
 import type * as schema_v2Gate from "../schema/v2Gate.js";
+import type * as schema_v2MondayOps from "../schema/v2MondayOps.js";
+import type * as schema_v2Payroll from "../schema/v2Payroll.js";
 
 import type {
   ApiFromModules,
@@ -393,6 +402,9 @@ declare const fullApi: ApiFromModules<{
   "functions/admissions/validation": typeof functions_admissions_validation;
   "functions/admissionsCapacity": typeof functions_admissionsCapacity;
   "functions/admissionsOpsSupport": typeof functions_admissionsOpsSupport;
+  "functions/agentCover": typeof functions_agentCover;
+  "functions/agentCoverCredentials": typeof functions_agentCoverCredentials;
+  "functions/agentCoverHttp": typeof functions_agentCoverHttp;
   "functions/auth": typeof functions_auth;
   "functions/billing": typeof functions_billing;
   "functions/billingApprovals": typeof functions_billingApprovals;
@@ -406,6 +418,7 @@ declare const fullApi: ApiFromModules<{
   "functions/billingReconciliation": typeof functions_billingReconciliation;
   "functions/billingShared": typeof functions_billingShared;
   "functions/billingWebhooks": typeof functions_billingWebhooks;
+  "functions/classTimetable": typeof functions_classTimetable;
   "functions/foundation/applicationLinks": typeof functions_foundation_applicationLinks;
   "functions/foundation/auth": typeof functions_foundation_auth;
   "functions/foundation/bankInstructions": typeof functions_foundation_bankInstructions;
@@ -427,7 +440,9 @@ declare const fullApi: ApiFromModules<{
   "functions/gateAccess": typeof functions_gateAccess;
   "functions/gateContact": typeof functions_gateContact;
   "functions/gateEvents": typeof functions_gateEvents;
+  "functions/maintenance": typeof functions_maintenance;
   "functions/opsFinance": typeof functions_opsFinance;
+  "functions/payroll": typeof functions_payroll;
   "functions/platform/auth": typeof functions_platform_auth;
   "functions/platform/bootstrap": typeof functions_platform_bootstrap;
   "functions/platform/commsObservability": typeof functions_platform_commsObservability;
@@ -450,8 +465,11 @@ declare const fullApi: ApiFromModules<{
   http: typeof http;
   schemaCoverage: typeof schemaCoverage;
   "schema/v2AdmissionsOps": typeof schema_v2AdmissionsOps;
+  "schema/v2AgentCover": typeof schema_v2AgentCover;
   "schema/v2Finance": typeof schema_v2Finance;
   "schema/v2Gate": typeof schema_v2Gate;
+  "schema/v2MondayOps": typeof schema_v2MondayOps;
+  "schema/v2Payroll": typeof schema_v2Payroll;
 }>;
 
 /**

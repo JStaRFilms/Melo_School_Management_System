@@ -237,6 +237,7 @@ export const recordAuditEventInternal = internalMutation({
 
 export const AUDIT_MODULES = [
   "academic",
+  "operations",
   "enrollment",
   "finance",
   "staff",

@@ -858,7 +858,32 @@
       },
       {
         "path": "resultId",
+        "target": "agentCoverCredentials",
+        "optional": false
+      },
+      {
+        "path": "resultId",
+        "target": "agentCoverProposals",
+        "optional": false
+      },
+      {
+        "path": "resultId",
         "target": "classSeatCapacities",
+        "optional": false
+      },
+      {
+        "path": "resultId",
+        "target": "classTimetableSlots",
+        "optional": false
+      },
+      {
+        "path": "resultId",
+        "target": "maintenanceVendors",
+        "optional": false
+      },
+      {
+        "path": "resultId",
+        "target": "maintenanceWorkOrders",
         "optional": false
       },
       {
@@ -872,6 +897,16 @@
         "optional": false
       },
       {
+        "path": "resultId",
+        "target": "payrollObligations",
+        "optional": false
+      },
+      {
+        "path": "resultId",
+        "target": "teacherAbsenceDays",
+        "optional": false
+      },
+      {
         "path": "schoolId",
         "target": "schools",
         "optional": false
@@ -879,7 +914,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "581:e3aabbe9:21ea6143"
+    "shape": "918:d338e26d:418319fd"
   },
   "admissionsPaymentEvents": {
     "ownership": "direct-indexed",
@@ -1256,6 +1291,69 @@
     "bySchool": true,
     "storage": {},
     "shape": "1549:aaf549c:a90a74ba"
+  },
+  "agentCoverCredentials": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned revocable Class Cover credential hashes, with no plaintext secrets; indexed tenant purge and demo reset.",
+    "references": [
+      {
+        "path": "issuedForMembershipId",
+        "target": "branchMemberships",
+        "optional": false
+      },
+      {
+        "path": "issuedForPersonId",
+        "target": "persons",
+        "optional": false
+      },
+      {
+        "path": "revocation.personId",
+        "target": "persons",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1004:2206887c:eb1a6b0e"
+  },
+  "agentCoverProposals": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned, version-bound Class Cover proposals; purged before their credential and timetable slot references.",
+    "references": [
+      {
+        "path": "coverTeacherId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "credentialId",
+        "target": "agentCoverCredentials",
+        "optional": false
+      },
+      {
+        "path": "decision.personId",
+        "target": "persons",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "slotId",
+        "target": "classTimetableSlots",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "974:170ed569:a653857"
   },
   "aiImportWorkspaces": {
     "ownership": "direct-indexed",
@@ -1952,6 +2050,40 @@
     "bySchool": true,
     "storage": {},
     "shape": "798:b8c5cfad:79f33597"
+  },
+  "classTimetableSlots": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned dated timetable and cover assignments; indexed tenant purge and demo reset.",
+    "references": [
+      {
+        "path": "classId",
+        "target": "classes",
+        "optional": false
+      },
+      {
+        "path": "coverTeacherId",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "subjectId",
+        "target": "subjects",
+        "optional": false
+      },
+      {
+        "path": "teacherId",
+        "target": "users",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "720:ca1cce22:366bd86c"
   },
   "classes": {
     "ownership": "direct-indexed",
@@ -3503,6 +3635,63 @@
     "storage": {},
     "shape": "2883:bf549975:6278e567"
   },
+  "maintenanceVendors": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned maintenance directory; indexed tenant purge and demo reset.",
+    "references": [
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "398:733c833e:a5fc0200"
+  },
+  "maintenanceWorkOrderEvents": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned append-only work order history; removed before orders during tenant purge and demo reset.",
+    "references": [
+      {
+        "path": "actorPersonId",
+        "target": "persons",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "workOrderId",
+        "target": "maintenanceWorkOrders",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "519:49bde73e:9820577e"
+  },
+  "maintenanceWorkOrders": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned vendor work orders; removed before vendors during tenant purge and demo reset.",
+    "references": [
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "vendorId",
+        "target": "maintenanceVendors",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "495:3ccf3569:fa0457b9"
+  },
   "membershipDirectGrants": {
     "ownership": "indirect",
     "reason": "No direct schoolId; resolve typed references before touching this row, including shared owners",
@@ -3694,7 +3883,7 @@
     "storage": {
       "receiptStorageId": "legacy-extractor"
     },
-    "shape": "1307:d9a41f9b:778d01a9"
+    "shape": "1383:61991121:fc5cf6ed"
   },
   "opsProcurementLogs": {
     "ownership": "direct-indexed",
@@ -3813,6 +4002,50 @@
     "bySchool": true,
     "storage": {},
     "shape": "1034:aeab98d2:3f291fa2"
+  },
+  "payrollObligations": {
+    "ownership": "direct-indexed",
+    "reason": "Restricted school-owned payroll obligations; removed before operating expenses during tenant purge and demo reset.",
+    "references": [
+      {
+        "path": "decision.actorPersonId",
+        "target": "persons",
+        "optional": true
+      },
+      {
+        "path": "decision.expenseEntryId",
+        "target": "operatingExpenseEntries",
+        "optional": true
+      },
+      {
+        "path": "payeeUserId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "reversal.actorPersonId",
+        "target": "persons",
+        "optional": true
+      },
+      {
+        "path": "reversal.expenseEntryId",
+        "target": "operatingExpenseEntries",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "submittedByPersonId",
+        "target": "persons",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1884:cc637852:d2e152f8"
   },
   "pdfCompressionCandidates": {
     "ownership": "direct-indexed",
@@ -5574,6 +5807,25 @@
     "bySchool": false,
     "storage": {},
     "shape": "810:47ce6bd4:b221898"
+  },
+  "teacherAbsenceDays": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned daily teacher availability without medical reasons; indexed tenant purge and demo reset.",
+    "references": [
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "teacherId",
+        "target": "users",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "355:89865f4c:ca594774"
   },
   "teacherAssignments": {
     "ownership": "direct-indexed",

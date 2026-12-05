@@ -52,6 +52,7 @@ export const v2AdmissionsOps = {
     amountMinor: v.number(),
     currency: v.literal("NGN"),
     description: v.string(),
+    source: v.optional(v.literal("payroll")),
     supplier: v.optional(v.string()),
     receiptStorageId: v.optional(v.id("_storage")),
     status: v.union(v.literal("recorded"), v.literal("voided")),
@@ -91,7 +92,10 @@ export const v2AdmissionsOps = {
     idempotencyKey: v.string(),
     actorPersonId: v.id("persons"),
     intentDigest: v.string(),
-    resultId: v.union(v.id("classSeatCapacities"), v.id("admissionsWaitlist"), v.id("operatingExpenseEntries"), v.id("opsProcurementLogs")),
+    resultId: v.union(v.id("classSeatCapacities"), v.id("admissionsWaitlist"), v.id("operatingExpenseEntries"),
+      v.id("opsProcurementLogs"), v.id("maintenanceVendors"), v.id("maintenanceWorkOrders"),
+      v.id("teacherAbsenceDays"), v.id("classTimetableSlots"), v.id("payrollObligations"),
+      v.id("agentCoverCredentials"), v.id("agentCoverProposals")),
   }).index("by_school", ["schoolId"])
     .index("by_school_idempotency_key", ["schoolId", "idempotencyKey"]),
 };

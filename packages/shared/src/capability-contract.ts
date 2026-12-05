@@ -35,8 +35,11 @@ export const CAPABILITY_CATALOG = [
   "finance.bank_details.manage",
   "finance.operating_expenses.manage",
   "finance.procurement.review",
+  "finance.payroll.manage",
+  "finance.payroll.approve",
   // Operations Domain
   "ops.inventory.manage",
+  "ops.maintenance.manage",
   // Gate Workspace
   "gate.scan",
   "gate.reveal_contact",
@@ -123,6 +126,8 @@ export const SENSITIVE_CAPABILITIES: ReadonlySet<string> = new Set([
   "enrollment.capacity.override",
   "finance.operating_expenses.manage",
   "finance.procurement.review",
+  "finance.payroll.manage",
+  "finance.payroll.approve",
   "audit.group.view",
   "audit.export.csv",
   "audit.export.pdf",
