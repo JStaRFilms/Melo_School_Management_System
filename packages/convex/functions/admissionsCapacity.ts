@@ -177,8 +177,12 @@ async function getEntry(ctx: ReadCtx, args: { schoolId: Id<"schools">; waitlistE
 
 async function assertWaitlistLink(ctx: ReadCtx, entry: Doc<"admissionsWaitlist">, applicationId: Id<"admissionsApplications">) {
   if (entry.applicationId) throw new ConvexError("This waitlist entry is already linked to an application.");
+  if (entry.status !== "waiting" && entry.status !== "offered")
+    throw new ConvexError("Only waiting applicants or applicants with an open offer can be linked.");
   const { schoolId, classId } = entry;
   await assertSubmittedWaitlistApplication(ctx, { schoolId, classId, applicationId });
+  const enrolled = await ctx.db.query("students").withIndex("by_source_application", (q) => q.eq("sourceApplicationId", applicationId)).first();
+  if (enrolled) throw new ConvexError("This application has already been used to enroll a student.");
   if (await findActiveApplicationWaitlist(ctx, { schoolId, applicationId }))
     throw new ConvexError("This application is already linked to an active waitlist entry.");
 }

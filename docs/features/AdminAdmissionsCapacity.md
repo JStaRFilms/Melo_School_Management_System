@@ -16,7 +16,7 @@ No new tables, fields, indexes, or application records are created by this featu
 
 Walk-ins can join the waitlist without an application. When a link is provided, the backend verifies the application and its latest submission belong to the same school and checks the intake's target class, if set.
 
-Staff with `enrollment.decisions.record` can use `previewLinkWaitlistApplication` to validate a late link without saving it, then call `linkWaitlistApplication` with an idempotency key. The mutation checks the link again, rejects an application already on a waiting or offered entry in any session, and records the link in `auditEvents`. Linking doesn't change the waitlist status or reserve a seat. The existing close operation can withdraw a waiting or offered entry without erasing the link. There is no Admin screen for late linking.
+Staff with `enrollment.decisions.record` can use `previewLinkWaitlistApplication` to validate a late link without saving it, then call `linkWaitlistApplication` with an idempotency key. Only waiting entries or entries with an open offer can be linked. The mutation checks the link again, rejects an application already linked to a student or to an active waitlist entry in any session, and records the link in `auditEvents`. Linking doesn't change the waitlist status or reserve a seat. The existing close operation can withdraw a waiting or offered entry without erasing the link. There is no Admin screen for late linking.
 
 The staff application detail response includes the submitted form version number separately from the submission revision, plus the intake and programme names. Each new value is `null` if its source cannot be verified in the same school.
 

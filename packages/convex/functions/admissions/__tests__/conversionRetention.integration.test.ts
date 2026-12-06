@@ -224,6 +224,31 @@ it("previews and audits late links, replays exact requests, and rejects duplicat
   await expect(f.staff.mutation(capacity.linkWaitlistApplication, { ...secondLink, idempotencyKey: "second-link" })).rejects.toThrow("already linked to an active waitlist entry");
 });
 
+it.each(["enrolled", "expired", "declined"] as const)("rejects new links on %s waitlist entries", async (status) => {
+  const f = await waitlistFixture();
+  await f.t.run((ctx) => ctx.db.patch(f.link.waitlistEntryId, { status }));
+  const message = "Only waiting applicants or applicants with an open offer can be linked.";
+  await expect(f.staff.query(capacity.previewLinkWaitlistApplication, f.link)).rejects.toThrow(message);
+  await expect(f.staff.mutation(capacity.linkWaitlistApplication, { ...f.link, idempotencyKey: "closed-link" })).rejects.toThrow(message);
+  expect(await f.t.run((ctx) => ctx.db.get(f.link.waitlistEntryId))).not.toHaveProperty("applicationId");
+});
+
+it("rejects linking an application that already has a student record", async () => {
+  const f = await waitlistFixture();
+  await f.t.run(async (ctx) => {
+    const userId = await ctx.db.insert("users", {
+      schoolId: f.schoolId, authId: "enrolled-student", name: "Enrolled Student", email: "student@example.test", role: "student", createdAt: 1, updatedAt: 1,
+    });
+    await ctx.db.insert("students", {
+      schoolId: f.schoolId, classId: f.classId, userId, sourceApplicationId: f.applicationId, admissionNumber: "ADM/001", createdAt: 1, updatedAt: 1,
+    });
+  });
+  const message = "This application has already been used to enroll a student.";
+  await expect(f.staff.query(capacity.previewLinkWaitlistApplication, f.link)).rejects.toThrow(message);
+  await expect(f.staff.mutation(capacity.linkWaitlistApplication, { ...f.link, idempotencyKey: "enrolled-link" })).rejects.toThrow(message);
+  expect(await f.t.run((ctx) => ctx.db.get(f.link.waitlistEntryId))).not.toHaveProperty("applicationId");
+});
+
 it("blocks decision reopening while conversion work is active", async () => {
   const f = await fixture();
   await f.t.run(async (ctx) => {
@@ -242,8 +267,9 @@ it("converts one accepted application transactionally, reuses canonical admissio
   const f = await waitlistFixture();
   const { waitlistEntryId: historicalId } = await f.staff.mutation(capacity.addWaitlistEntry, { ...f.entry, applicationId: f.applicationId, idempotencyKey: "earlier-entry" });
   await f.staff.mutation(capacity.closeWaitlistEntry, { schoolId: f.schoolId, waitlistEntryId: historicalId, status: "expired", idempotencyKey: "close-earlier-entry" });
-  await f.staff.mutation(capacity.linkWaitlistApplication, { ...f.link, idempotencyKey: "conversion-link" });
   await f.staff.mutation(capacity.promoteWaitlistOffer, { schoolId: f.schoolId, waitlistEntryId: f.link.waitlistEntryId, idempotencyKey: "conversion-offer" });
+  const linkRequest = { ...f.link, idempotencyKey: "conversion-link" };
+  await f.staff.mutation(capacity.linkWaitlistApplication, linkRequest);
   await f.t.run(async (ctx) => {
     const application = await ctx.db.get(f.applicationId);
     if (!application?.latestSnapshotId) throw new Error("accepted snapshot missing");
@@ -266,6 +292,7 @@ it("converts one accepted application transactionally, reuses canonical admissio
   expect(await f.t.run((ctx) => ctx.db.query("students").withIndex("by_source_application", (q) => q.eq("sourceApplicationId", f.applicationId)).unique())).toMatchObject({ _id: converted.studentId, admissionNumber: "ADM/2026/001", familyId: converted.familyId, photoProvenance: "application_upload", photoSourceDocumentId: f.photoDocumentId, photoRetentionHold: true });
   const convertedStudentId = converted.studentId;
   expect(await f.t.run((ctx) => ctx.db.get(f.link.waitlistEntryId))).toMatchObject({ status: "enrolled", studentId: convertedStudentId });
+  await expect(f.staff.mutation(capacity.linkWaitlistApplication, linkRequest)).resolves.toEqual({ waitlistEntryId: f.link.waitlistEntryId, replayed: true });
   expect(await f.t.run((ctx) => ctx.db.get(historicalId))).toMatchObject({ status: "expired" });
   const reopened = await f.staff.query(api.functions.academic.studentEnrollment.getStudentProfile, { studentId: convertedStudentId });
   expect(reopened).toMatchObject({ name: "Ada Grace Van Okafor", firstName: "Ada", middleName: "Grace", lastName: "Van Okafor", gender: "Female", dateOfBirth: Date.UTC(2018, 1, 1), address: "Home road", addressSource: "residential", emergencyContact: { source: "primary", name: "Grace Okafor" }, photoUrl: expect.any(String) });
