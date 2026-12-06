@@ -47,13 +47,14 @@ function SelectedBranchReportCardPage() {
         branchName={workspaceAccess?.state === "ready" ? workspaceAccess.branch.name : ""}
         canEnterScores={workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities?.includes("academic.assessments.enter")}
         canManageGrading={workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities?.includes("academic.grading_bands.manage")}
-        canAdjustScores={workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities?.includes("academic.assessments.adjust")} />
+        canAdjustScores={workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities?.includes("academic.assessments.adjust")}
+        canCertify={workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities?.includes("academic.report_cards.publish_final")} />
     : <ReportCardPageFallback message="Loading report card workspace..." />;
 }
 
-function AdminReportCardPageContent({ schoolId, resetTuple, branchName, canEnterScores = false, canManageGrading = false, canAdjustScores = false }: {
+function AdminReportCardPageContent({ schoolId, resetTuple, branchName, canEnterScores = false, canManageGrading = false, canAdjustScores = false, canCertify }:  {
   schoolId: Id<"schools">; resetTuple: boolean; branchName: string;
-  canEnterScores?: boolean; canManageGrading?: boolean; canAdjustScores?: boolean;
+  canEnterScores?: boolean; canManageGrading?: boolean; canAdjustScores?: boolean; canCertify?: boolean;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -208,7 +209,7 @@ function AdminReportCardPageContent({ schoolId, resetTuple, branchName, canEnter
   }
 
   if (!studentId || !sessionId || !termId) {
-    return <ReportCardLauncher schoolId={schoolId} branchName={branchName} />;
+    return <ReportCardLauncher schoolId={schoolId} branchName={branchName} canCertify={canCertify} />;
   }
 
   if (!classIdParam && inferred === undefined) return <ReportCardPageFallback message="Checking reporting mode..." />;
