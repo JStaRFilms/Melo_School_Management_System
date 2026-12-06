@@ -110,6 +110,29 @@ it("does not show zero totals when the term is loading or unavailable", () => {
   expect(screen.getByText("No invoices issued for this term")).toBeVisible();
 });
 
+it("keeps focus on All classes when the class read fails and can retry the class in place", () => {
+  const initial = readPage.getMockImplementation();
+  if (!initial) throw new Error("Missing Collections fixture");
+  renderCollections();
+  fireEvent.click(screen.getByRole("button", { name: /Primary 4/ }));
+  const back = screen.getByRole("button", { name: "All classes" });
+  expect(back).toHaveFocus();
+
+  readPage.mockImplementation((args) => {
+    if (args.classId === "p4") throw new Error("Unavailable");
+    return initial(args);
+  });
+  act(() => { listeners.forEach(callback => callback()); });
+  expect(screen.getByRole("alert")).toHaveTextContent("Student balances unavailable");
+  expect(screen.getByRole("button", { name: "All classes" })).toBe(back);
+  expect(back).toHaveFocus();
+
+  readPage.mockImplementation(initial);
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(screen.getByRole("button", { name: "All classes" })).toBe(back);
+  expect(screen.getByRole("button", { name: /Ada Cole.*Part-paid/i })).toBeVisible();
+});
+
 it("loads beyond 750 invoices and through an empty page before showing totals", () => {
   let finalReady = false;
   readPage.mockImplementation(({ classId, paginationOpts }) => {

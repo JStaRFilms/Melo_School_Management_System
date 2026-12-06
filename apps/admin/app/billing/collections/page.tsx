@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ArrowLeft, ArrowRight, CalendarDays, ChevronDown, ChevronRight, CircleAlert, FileText, LoaderCircle, TrendingUp } from "lucide-react";
 import { useQueries, type RequestForQueries } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -78,8 +78,14 @@ function TermCollections({ schoolId, term, periods, onTermChange }: { schoolId: 
     if (openClassId) backButton.current?.focus();
     else if (previousClass) (lastClassButton.current ?? termPicker.current)?.focus();
   }, [openClassId, previousClass]);
+  const updateClassName = useCallback((className: string | null) => {
+    setClassSelection(current => current?.scopeKey === scopeKey && current.classId === openClassId && current.className !== className
+      ? { ...current, className }
+      : current);
+  }, [scopeKey, openClassId]);
+  const className = selectedClass ? selectedClass.className ?? "Unnamed class" : undefined;
 
-  const renderHeader = (className?: string) => <>
+  return <>
     <CollectionsHeading className={className} />
     <div className={`flex items-center gap-1.5 min-[721px]:gap-2 ${className ? "" : "flex-wrap"}`}>
       {className ? <>
@@ -97,17 +103,13 @@ function TermCollections({ schoolId, term, periods, onTermChange }: { schoolId: 
       </label>}
       <span className={`${chip} shrink-0`}>{currency}</span>
     </div>
-  </>;
-
-  return <>
-    {!selectedClass && renderHeader()}
     <CollectionsReadBoundary key={scopeKey} fallback={retry => selectedClass ? null : <CollectionsState kind="error" title="Totals unavailable for this term" onRetry={retry}>You can also check individual invoices in Billing &amp; Invoices.</CollectionsState>}>
       <TermResults scope={scope} hidden={!!selectedClass} money={money} previousClass={previousClass} lastClassButton={lastClassButton}
         onSelect={({ classId, className }) => setClassSelection({ scopeKey, classId, className, open: true })} />
     </CollectionsReadBoundary>
     {selectedClass && <CollectionsReadBoundary key={`${scopeKey}:${selectedClass.classId}`}
-      fallback={retry => <>{renderHeader(selectedClass.className ?? "Unnamed class")}<CollectionsState kind="error" title="Student balances unavailable" onRetry={retry} /></>}>
-      <ClassResults scope={scope} classId={selectedClass.classId} initialClassName={selectedClass.className} renderHeader={renderHeader} term={term} money={money} />
+      fallback={retry => <CollectionsState kind="error" title="Student balances unavailable" onRetry={retry} />}>
+      <ClassResults scope={scope} classId={selectedClass.classId} fallbackClassName={selectedClass.className} onClassNameChange={updateClassName} term={term} money={money} />
     </CollectionsReadBoundary>}
   </>;
 }
@@ -129,24 +131,25 @@ function TermResults({ scope, hidden, money, previousClass, lastClassButton, onS
   </>;
 }
 
-function ClassResults({ scope, classId, initialClassName, renderHeader, term, money }: {
-  scope: CollectionsScope; classId: Id<"classes">; initialClassName: string | null;
-  renderHeader: (className: string) => ReactNode; term: Term; money: (minor: number) => string;
+function ClassResults({ scope, classId, fallbackClassName, onClassNameChange, term, money }: {
+  scope: CollectionsScope; classId: Id<"classes">; fallbackClassName: string | null;
+  onClassNameChange: (name: string | null) => void; term: Term; money: (minor: number) => string;
 }) {
   const [studentId, setStudentId] = useState<string>();
   const roster = useCollectionsSummary(scope, classId);
-  const currentClass = roster?.classes[0];
-  const className = (currentClass ? currentClass.className : initialClassName) ?? "Unnamed class";
-  const student = roster?.students.find(item => item.studentId === studentId);
+  const liveClassName = roster?.classes[0]?.className;
+  useEffect(() => {
+    if (liveClassName !== undefined && liveClassName !== fallbackClassName) onClassNameChange(liveClassName);
+  }, [liveClassName, fallbackClassName, onClassNameChange]);
+  if (!roster) return <CollectionsState kind="loading" title="Loading student balances" />;
+  const className = (liveClassName === undefined ? fallbackClassName : liveClassName) ?? "Unnamed class";
+  const student = roster.students.find(item => item.studentId === studentId);
   return <>
-    {renderHeader(className)}
-    {!roster ? <CollectionsState kind="loading" title="Loading student balances" /> : <>
-      <CollectionTotals totals={roster.totals} className={className} owing={roster.students.filter(item => item.unpaidMinor > 0).length} money={money} />
-      <ClassStudents students={roster.students} studentId={studentId} onSelect={setStudentId} money={money} />
-      {student && <WorkspaceDialog title="Student balance" description={`${className} · ${termText(term)} · ${scope.currency}`} placement="right" onClose={() => setStudentId(undefined)}>
-        <StudentBalance student={student} className={className} money={money} />
-      </WorkspaceDialog>}
-    </>}
+    <CollectionTotals totals={roster.totals} className={className} owing={roster.students.filter(item => item.unpaidMinor > 0).length} money={money} />
+    <ClassStudents students={roster.students} studentId={studentId} onSelect={setStudentId} money={money} />
+    {student && <WorkspaceDialog title="Student balance" description={`${className} · ${termText(term)} · ${scope.currency}`} placement="right" onClose={() => setStudentId(undefined)}>
+      <StudentBalance student={student} className={className} money={money} />
+    </WorkspaceDialog>}
   </>;
 }
 
