@@ -80,6 +80,43 @@ function mockOnboardingEmailDelivery() {
   };
 }
 
+it("only projects submitted applications in the same school for authorized waitlist readers", async () => {
+  const f = await fixture();
+  const { scope, linked, statusOnly } = await f.t.run(async ctx => {
+    await seedReviewedTenantOperatorWithCapabilities(ctx, [f.schoolId], "test|waitlist", ["enrollment.applications.view_sensitive"]);
+    await seedReviewedTenantOperatorWithCapabilities(ctx, [f.schoolId], "test|waitlist-with-apps", ["enrollment.applications.view_sensitive", "enrollment.applications.view_basic"]);
+    const academicSessionId = await ctx.db.insert("academicSessions", {
+      schoolId: f.schoolId, name: "Current session", startDate: 1, endDate: 2, isActive: true, createdAt: 1, updatedAt: 1,
+    });
+    const scope = { schoolId: f.schoolId, classId: f.classId, academicSessionId };
+    const app = await ctx.db.get(f.applicationId);
+    if (!app) throw new Error("Missing application fixture");
+    const { _id, _creationTime, ...fields } = app;
+    const draft = await ctx.db.insert("admissionsApplications", { ...fields, publicId: "draft", state: "draft", latestSnapshotId: undefined });
+    const foreign = await ctx.db.insert("admissionsApplications", { ...fields, publicId: "foreign", schoolId: f.otherSchoolId });
+    const add = (name: string, applicationId: Id<"admissionsApplications">, priority: number) => ctx.db.insert("admissionsWaitlist", {
+      ...scope, status: "waiting", applicantName: name, guardianContact: "private@example.test", notes: "private note", applicationId, priority,
+    });
+    await add("Unsubmitted", draft, 1);
+    await add("Outside school", foreign, 2);
+    const linked = await add("Linked", f.applicationId, 3);
+    const statusOnly = await ctx.db.insert("admissionsWaitlist", { ...scope, status: "offered", applicantName: "Other filter", guardianContact: "private@example.test", priority: 4 });
+    return { scope, linked, statusOnly };
+  });
+  const list = api.functions.admissionsCapacity.listWaitlistEntries;
+  const args = { ...scope, status: "waiting" as const, paginationOpts: { cursor: null, numItems: 2 }, selectedEntryId: linked };
+  const reader = f.t.withIdentity({ tokenIdentifier: "test|waitlist", subject: "waitlist", issuer: "test" });
+  const reviewer = f.t.withIdentity({ tokenIdentifier: "test|waitlist-with-apps", subject: "waitlist-with-apps", issuer: "test" });
+  await expect(f.staff.query(list, args)).rejects.toThrow("permission");
+  expect((await reader.query(list, args)).selectedEntry?.linkedApplication).toBeNull();
+  const result = await reviewer.query(list, args);
+  expect(result.page.map(row => row.linkedApplication)).toEqual([null, null]);
+  expect(result.selectedEntry).toEqual({ id: linked, addedAt: expect.any(Number), applicantName: "Linked", status: "waiting", linkedApplication: {
+    publicId: "conversion-app", state: "accepted", hasSubmission: true,
+  } });
+  expect((await reviewer.query(list, { ...args, selectedEntryId: statusOnly })).selectedEntry).toBeNull();
+});
+
 it("blocks decision reopening while conversion work is active", async () => {
   const f = await fixture();
   await f.t.run(async (ctx) => {

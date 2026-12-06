@@ -90,6 +90,18 @@ describe("managed capability navigation and deep links", () => {
     }).state).toBe("forbidden");
   });
 
+  it("allows class capacity without granting application review", () => {
+    const path = "/admin/admissions/capacity";
+    const access = { ...ready, compatibility: { ...ready.compatibility, permissionManaged: true },
+      effectiveCapabilities: ["enrollment.applications.list"] };
+    expect(getWorkspaceCapabilityDenial("admin", path, ready)?.state).toBe("forbidden");
+    expect(getWorkspaceCapabilityDenial("admin", path, access)).toBeNull();
+    expect(getWorkspaceCapabilityDenial("admin", "/admin/admissions/AP-demo", access)?.state).toBe("forbidden");
+    expect(getWorkspaceCapabilityDenial("admin", "/admin/admissions/AP-demo", {
+      ...access, effectiveCapabilities: ["enrollment.applications.view_basic"],
+    })).toBeNull();
+  });
+
   it("requires the dashboard capability even before legacy cutover", () => {
     expect(getWorkspaceCapabilityDenial("admin", "/admin/dashboard", ready)?.state).toBe("forbidden");
     const managed = { ...ready, compatibility: { ...ready.compatibility, permissionManaged: true } };
