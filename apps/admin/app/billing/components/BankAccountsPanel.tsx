@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { StatusBadge, WorkspacePanel, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { useMutation, useQuery } from "convex/react";
 import { useAuth } from "@/AuthProvider";
 import { api } from "../../../../../packages/convex/_generated/api";
@@ -17,6 +18,11 @@ const empty = {
   swift: "",
   transferNote: "",
 };
+const fieldLabel: Record<keyof typeof empty, string> = {
+  bankName: "Bank name", accountName: "Account name", accountNumber: "Account number", currency: "Currency",
+  label: "Label", branch: "Branch", sortCode: "Sort code", iban: "IBAN", swift: "SWIFT", transferNote: "Transfer note",
+};
+
 export function BankAccountsPanel() {
   const { workspaceAccess } = useAuth();
   const schoolId =
@@ -31,6 +37,7 @@ export function BankAccountsPanel() {
     bank.listBankAccounts,
     schoolId && allowed ? { schoolId } : "skip",
   );
+  const [editing, setEditing] = useState(false);
   const [selected, setSelected] = useState<Id<"schoolBankAccounts"> | null>(
     null,
   );
@@ -87,6 +94,9 @@ export function BankAccountsPanel() {
       setConfirmation("");
       setDraft(null);
       setVersion(null);
+      setEditing(false);
+      setSelected(null);
+      setReplacement(undefined);
     } catch (error) {
       setMessage(
         error instanceof Error ? error.message : "Bank change failed; retry.",
@@ -95,54 +105,36 @@ export function BankAccountsPanel() {
       setPending(false);
     }
   }
+  function openForm(accountId: Id<"schoolBankAccounts"> | null) {
+    setSelected(accountId);
+    setDraft(null);
+    setVersion(null);
+    setConfirmation("");
+    setReplacement(undefined);
+    setEditing(true);
+  }
+
   return (
-    <section className="space-y-3 rounded border p-4">
-      <h2 className="text-lg font-semibold">School bank accounts</h2>
-      <p>
-        Active / School-confirmed, not provider verified. Changes are audited
-        and alert leadership.
-      </p>
-      {!accounts.length && (
-        <p>No accounts. The first active account becomes the default.</p>
-      )}
-      <ul className="space-y-2">
-        {accounts.map((a) => (
-          <li key={a._id} className="flex flex-wrap gap-2">
-            <span>
-              {a.label || a.bankName} · {a.accountNumber} · {a.status}
-              {a.isDefault ? " · Default" : ""}
-            </span>
-            <button
-              type="button"
-              className="underline"
-              onClick={() => {
-                setSelected(a._id);
-                setDraft(null);
-                setVersion(null);
-                setConfirmation("");
-              }}
-            >
-              Review / edit
-            </button>
-          </li>
-        ))}
-      </ul>
-      <button
-        type="button"
-        onClick={() => {
-          setSelected(null);
-          setDraft(null);
-          setVersion(null);
-          setConfirmation("");
-        }}
-      >
-        New account
-      </button>
-      {selected && !full ? (
-        <p>Loading account metadata…</p>
-      ) : (
+    <WorkspacePanel compact title="Invoice bank accounts" action={<button type="button" className={workspacePrimaryClass} disabled={pending} onClick={() => openForm(null)}>Add bank account</button>}>
+      <div className="space-y-3 border-t border-ui-border p-3.5 text-sm">
+      {!accounts.length ? <div><p className="font-extrabold">No bank accounts added</p>
+        <p className="text-xs text-ui-fg-muted">The first active account becomes the default for invoice payment instructions.</p></div>
+        : <>
+        <p className="text-xs text-ui-fg-muted">The school confirms these accounts. The payment provider does not verify them.</p>
+        <ul className="divide-y divide-ui-border">
+          {accounts.map(account => <li key={account._id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+            <div className="flex flex-wrap items-center gap-2"><strong>{account.label || account.bankName}</strong>
+              <span className="text-xs text-ui-fg-muted">{account.accountNumber}</span>
+              <StatusBadge label={account.status === "active" ? "Active" : "Archived"} />
+              {account.isDefault && <StatusBadge label="Default" />}
+            </div>
+            <button type="button" className={workspaceControlClass} disabled={pending} onClick={() => openForm(account._id)}>Review / edit</button>
+          </li>)}
+        </ul>
+        </>}
+      {editing && (selected && !full ? <p role="status">Loading account details…</p> : (
         <form
-          className="space-y-3"
+          className="grid gap-3 border-t border-ui-border pt-3"
           onSubmit={(e) => {
             e.preventDefault();
             void perform(() =>
@@ -162,7 +154,7 @@ export function BankAccountsPanel() {
             disabled={pending || full?.status === "archived"}
             className="grid gap-3 sm:grid-cols-2"
           >
-            <legend>{selected ? "Edit active account" : "Add account"}</legend>
+            <legend className="mb-2 font-extrabold">{selected ? "Bank account details" : "Add a bank account"}</legend>
             {selected && full && (
               <p className="sm:col-span-2">
                 Stored number: {full.maskedAccountNumber}. Re-enter the complete
@@ -171,10 +163,10 @@ export function BankAccountsPanel() {
               </p>
             )}
             {(Object.keys(empty) as (keyof typeof empty)[]).map((field) => (
-              <label key={field}>
-                {field}
+              <label key={field} className="grid gap-1 text-xs font-extrabold">
+                {fieldLabel[field]}
                 <input
-                  className="block w-full rounded border p-2"
+                  className={workspaceInputClass}
                   required={[
                     "bankName",
                     "accountName",
@@ -190,16 +182,17 @@ export function BankAccountsPanel() {
               </label>
             ))}
           </fieldset>
-          <label className="block">
-            Type CONFIRM for the reviewed change
+          <label className="grid gap-1 text-xs font-extrabold">
+            Type CONFIRM to save these changes
             <input
-              className="block rounded border p-2"
+              className={workspaceInputClass}
+              disabled={pending || full?.status === "archived"}
               value={confirmation}
               onChange={(e) => setConfirmation(e.target.value)}
             />
           </label>
           <button
-            className="rounded border px-3 py-2"
+            className={`${workspacePrimaryClass} justify-self-start`}
             disabled={
               pending ||
               full?.status === "archived" ||
@@ -212,7 +205,7 @@ export function BankAccountsPanel() {
             <div className="space-y-2">
               <button
                 type="button"
-                className="border p-2"
+                className={workspaceControlClass}
                 disabled={pending || confirmation !== "CONFIRM"}
                 onClick={() =>
                   void perform(() =>
@@ -229,7 +222,7 @@ export function BankAccountsPanel() {
               <label className="block">
                 Replacement default before archive
                 <select
-                  className="block border p-2"
+                  className={workspaceInputClass}
                   value={replacementId ?? ""}
                   onChange={(e) =>
                     setReplacement(
@@ -249,7 +242,7 @@ export function BankAccountsPanel() {
               </label>
               <button
                 type="button"
-                className="border p-2"
+                className={workspaceControlClass}
                 disabled={pending || confirmation !== "CONFIRM"}
                 onClick={() =>
                   void perform(() =>
@@ -268,18 +261,16 @@ export function BankAccountsPanel() {
           )}
           <button
             type="button"
+            className={`${workspaceControlClass} justify-self-start`}
             disabled={pending}
-            onClick={() => {
-              setDraft(null);
-              setVersion(null);
-              setConfirmation("");
-            }}
+            onClick={() => { setEditing(false); setSelected(null); setDraft(null); setVersion(null); setConfirmation(""); setReplacement(undefined); }}
           >
-            Discard / load latest
+            Close form
           </button>
         </form>
-      )}
-      <p role="status">{message}</p>
-    </section>
+      ))}
+      {message && <p role="status" className="text-xs text-ui-fg-muted">{message}</p>}
+      </div>
+    </WorkspacePanel>
   );
 }

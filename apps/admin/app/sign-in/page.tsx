@@ -43,9 +43,11 @@ function SignInForm() {
       router.replace(destination);
     } else if (!canReturnToDefault) {
       setExpectedSessionId(null);
-      setLocalError(AUTH_ERROR_MESSAGES.unauthorizedArea);
+      setLocalError(workspaceAccess?.state === "reconciliation_required"
+        ? "We couldn’t verify your school access. Ask your school administrator to review your account."
+        : AUTH_ERROR_MESSAGES.unauthorizedArea);
     }
-  }, [attemptSettled, destination, canReturnToDefault, router]);
+  }, [attemptSettled, destination, canReturnToDefault, router, workspaceAccess?.state]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

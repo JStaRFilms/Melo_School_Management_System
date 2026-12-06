@@ -4,16 +4,18 @@ import type {
   FeePlanDraftItem,
   FeePlanDraft,
   FeePlanApplicationDraft,
-  InvoiceDraft,
-  PaymentDraft,
   BillingSettingsDraft,
   PaystackProviderModeState,
   SortDirection,
 } from "./types";
-import { formatDateTimeNG, formatMoneyMajor } from "@school/shared/format";
+import { formatDateTimeNG } from "@school/shared/format";
 
 export function formatMoney(amount: number, currency: string) {
-  return formatMoneyMajor(amount, currency);
+  return new Intl.NumberFormat("en-NG", { style: "currency", currency, minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(amount);
+}
+
+export function formatBillingMinor(amount: number, currency: string) {
+  return formatMoney(amount / 100, currency);
 }
 
 export function formatDateTime(value: number) {
@@ -150,7 +152,7 @@ export function sortPaymentRows(
       case "identifier":
         return applyDirection(compareText(left.invoiceNumber, right.invoiceNumber), sort.direction);
       case "recipient":
-        return applyDirection(compareText(left.payment.payerName ?? left.studentName, right.payment.payerName ?? right.studentName), sort.direction);
+        return applyDirection(compareText(left.studentName, right.studentName), sort.direction);
       case "settlement":
         return applyDirection(compareNumber(left.payment.amountReceived, right.payment.amountReceived), sort.direction);
       case "date":
@@ -225,32 +227,6 @@ export function initialFeePlanApplicationDraft(): FeePlanApplicationDraft {
   };
 }
 
-export function initialInvoiceDraft(): InvoiceDraft {
-  return {
-    feePlanId: "",
-    classId: "",
-    sessionId: "",
-    termId: "",
-    studentId: "",
-    waiverAmount: "0",
-    discountAmount: "0",
-    dueDate: "",
-    notes: "",
-  };
-}
-
-export function initialPaymentDraft(): PaymentDraft {
-  return {
-    invoiceId: "",
-    reference: "",
-    amountReceived: "",
-    paymentMethod: "cash",
-    payerName: "",
-    payerEmail: "",
-    notes: "",
-  };
-}
-
 export function initialBillingSettingsDraft(schoolSlug = ""): BillingSettingsDraft {
   const normalizedPrefix = schoolSlug.trim().toUpperCase();
 
@@ -305,29 +281,4 @@ export function paymentGatewayStatusLabel(status: PaystackProviderModeState["sta
     default:
       return "Not configured";
   }
-}
-
-export function paymentGatewayStatusClasses(status: PaystackProviderModeState["status"]) {
-  switch (status) {
-    case "ready":
-      return "bg-emerald-50 text-emerald-700";
-    case "rotation_pending":
-      return "bg-amber-50 text-amber-700";
-    case "invalid":
-      return "bg-rose-50 text-rose-700";
-    case "disabled":
-      return "bg-slate-100 text-slate-600";
-    default:
-      return "bg-slate-100 text-slate-600";
-  }
-}
-
-export function initialPaymentLinkDraft(): any { // Using any for simplicity in this extraction step
-  return {
-    invoiceId: "",
-    amount: "",
-    email: "",
-    description: "",
-    callbackUrl: "",
-  };
 }

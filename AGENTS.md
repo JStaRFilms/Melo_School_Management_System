@@ -16,6 +16,8 @@ This branch (`v2`, bootstrapped from `v2/foundation` / `v2-foundation-v0`) is th
 - [Team & Agent Onboarding](docs/v2/TEAM_ONBOARDING.md)
 - [Takomi Master Plan](docs/tasks/orchestrator-sessions/orch-melo-v2-foundation/master_plan.md)
 
+For V2 Admin UI, use the approved [Doop — Home · First Bell](https://doop.design/c/yDCUiwC-AF?page=7n8BlCdzqZ) as the design reference. It supersedes Page 5 — C · Calm hierarchy and Page 3 — Version B. Follow the [design handoff](docs/v2/design-explorations/README.md). For each new or redesigned Admin page, brief the designer in [Melo V2 Design Thread](t3-thread://v2/523736d1-4feb-4a1f-b38b-47f78188c73e/409dc34b-0236-4d20-9a5f-7d224e13e01b), share the mockup with the user, and wait for an explicit go-ahead before implementation. At approval, recheck the latest mockups and user feedback in that thread before building.
+
 ## Shared UI System (`@school/ui`) & Cross-App Unification
 
 - **Reuse before creating:** All reusable V2 UI primitives, layout shells, cards, metric tiles, badges, tables, drawers, and design tokens belong in `packages/ui` (`@school/ui`). Never create bespoke, one-off component duplicates inside a single app (`apps/*`) when a shared primitive exists or should be extracted.

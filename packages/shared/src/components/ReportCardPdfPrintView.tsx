@@ -29,7 +29,7 @@ const layouts: { value: ReportCardPrintLayoutMode; label: string }[] = [
   { value: "compact", label: "Compact" },
   { value: "split_remarks", label: "Separate results & remarks" },
 ];
-const button = "rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50";
+const button = "inline-flex min-h-11 items-center justify-center rounded-lg border border-ui-border bg-ui-surface px-2.5 text-xs font-extrabold text-ui-accent-fg hover:bg-ui-surface-subtle disabled:opacity-50";
 
 export function ReportCardPdfPrintView(props: ReportCardPdfPrintViewProps) {
   const { reportCards, mode, sessionKey } = props;
@@ -110,9 +110,9 @@ function PrintSession({
       (result.blankPages ? ` · includes ${result.blankPages} duplex blank ${result.blankPages === 1 ? "back" : "backs"}` : "") + ")" : "")
   );
   return <section aria-label={title ?? "Report card PDF"} className="space-y-3">
-    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-white p-3">
+    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-ui-border bg-ui-surface p-2.5">
       {onBack && <button type="button" className={button} onClick={onBack}>{backLabel}</button>}
-      {title && <h2 className="text-sm font-bold text-slate-900">{title}</h2>}
+      {title && <h2 className="text-sm font-bold text-ui-fg">{title}</h2>}
       {allowLayoutControls && <>
         <label className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-800">
           Template
@@ -142,12 +142,12 @@ function PrintSession({
             {layouts.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
           </select>
         </label>
-        {mode === "batch" && <label className="flex items-center gap-2 text-sm text-slate-700">
+        {mode === "batch" && <label className="flex items-center gap-2 text-sm text-ui-fg-muted">
           <input type="checkbox" checked={duplex} onChange={(event) => setDuplex(event.target.checked)} />
           Start each student on a new sheet (duplex printing)
         </label>}
       </>}
-      <span role="status" className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
+      <span role="status" className="rounded-full bg-ui-surface-subtle px-2.5 py-1 text-xs font-semibold text-ui-fg-muted">
         {summary ?? (!reportCards.length ? "No report cards" : build?.run === run ? "PDF unavailable" : "Building PDF…")}
       </span>
       <div role="group" aria-label="Zoom" className="flex items-center gap-1">
@@ -161,7 +161,7 @@ function PrintSession({
     </div>
     <div ref={viewport} className="min-w-0">
       {result && <ReportCardPdfCanvasPreview bytes={result.bytes} pageCount={result.totalPages} zoom={actualZoom} />}
-      {build?.run === run && !result && <p role="alert" className="p-3 text-sm text-rose-900">Could not build the report card PDF.</p>}
+      {build?.run === run && !result && <p role="alert" className="p-3 text-sm text-status-error-fg">Could not build the report card PDF.</p>}
     </div>
   </section>;
 }
@@ -219,8 +219,8 @@ function PdfActions({ result, cards, mode, onPrintRequest }: {
   };
   return <div className="ml-auto flex flex-wrap items-center gap-2">
     <button type="button" className={button} onClick={() => request("download")}>Download PDF</button>
-    <button type="button" className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-semibold text-white" onClick={() => request("print")}>Print</button>
-    {exportFailed && <p role="alert" className="text-sm text-rose-900">Could not open the PDF.</p>}
+    <button type="button" className="inline-flex min-h-11 items-center rounded-lg bg-ui-accent px-3 text-xs font-extrabold text-ui-accent-contrast" onClick={() => request("print")}>Print</button>
+    {exportFailed && <p role="alert" className="text-sm text-status-error-fg">Could not open the PDF.</p>}
     {fallbackUrl && <a className={button} href={fallbackUrl} target="_blank" rel="noopener noreferrer">Open PDF to print</a>}
     {pending && warning && <ReportScoringPrintWarning message={warning} action={pending.action}
       onCancel={() => setPending(undefined)} onContinue={() => {

@@ -1,9 +1,14 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FeePlanList } from "../app/billing/components/FeePlanList";
 import { BillingTabs } from "../app/billing/components/BillingTabs";
 import { PaymentTable } from "../app/billing/components/PaymentTable";
 import type { BillingDashboardData } from "../app/billing/types";
+
+beforeEach(() => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
+});
 
 type FeePlan = BillingDashboardData["feePlans"][number];
 
@@ -51,13 +56,13 @@ describe("delegated billing navigation", () => {
       />,
     );
 
-    expect(screen.getByRole("button", { name: "Plans" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Config" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Fee plans" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Settings" })).not.toBeInTheDocument();
   });
 });
 
 describe("payment reconciliation status", () => {
-  it("marks unapplied gateway funds for review instead of confirming them", () => {
+  it("shows confirmation and unapplied gateway funds as separate facts", () => {
     const payments: BillingDashboardData["payments"] = [{
       payment: {
         _id: "payment-1",
@@ -88,13 +93,18 @@ describe("payment reconciliation status", () => {
     render(
       <PaymentTable
         payments={payments}
+        invoices={new Map()}
         sortKey="date"
         sortDirection="desc"
+        onSortChange={vi.fn()}
+        onSelect={vi.fn()}
+        searching={false}
       />,
     );
 
-    expect(screen.getByText("Unapplied — review")).toBeInTheDocument();
-    expect(screen.queryByText("Confirmed")).not.toBeInTheDocument();
+    const record = within(screen.getByRole("button", { name: /late-payment/ }));
+    expect(record.getByText("Unapplied · review")).toBeVisible();
+    expect(record.getByText("Confirmed")).toBeVisible();
   });
 });
 

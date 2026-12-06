@@ -57,6 +57,23 @@ async function fixture() {
   return { t, ...ids, maker, checker, parent, invoice, ledger };
 }
 
+test("Collections term selection is school-scoped and requires finance access", async () => {
+  const f = await fixture();
+  const otherSchoolId = await f.t.run(async ctx => {
+    const term = await ctx.db.get("academicTerms", f.termId);
+    if (!term) throw new Error("Missing fixture term");
+    const { _id, _creationTime, ...fields } = term;
+    await ctx.db.insert("academicTerms", { ...fields, name: "Archived term", isArchived: true });
+    return ctx.db.insert("schools", { name: "Other School", slug: "other-school", status: "active", createdAt: 1, updatedAt: 1 });
+  });
+  await expect(f.maker.query(finance.billingCollections.listCollectionTerms, { schoolId: f.schoolId })).resolves.toEqual({
+    currency: "NGN",
+    terms: [{ sessionId: f.sessionId, sessionName: "2026/2027", termId: f.termId, termName: "First Term", active: true }],
+  });
+  await expect(f.parent.query(finance.billingCollections.listCollectionTerms, { schoolId: f.schoolId })).rejects.toThrow();
+  await expect(f.maker.query(finance.billingCollections.listCollectionTerms, { schoolId: otherSchoolId })).rejects.toThrow();
+});
+
 type FinanceFixture = Awaited<ReturnType<typeof fixture>>;
 const paystackKey = (mode: "test" | "live") => `sk_${mode}_synthetic_finance_fixture`;
 
@@ -178,7 +195,8 @@ test("ad-hoc itemized billing and sibling previews are read-only until posting; 
   const portal = await f.parent.query(finance.portal.getBillingData, { studentId: studentIds[0] });
   const collections = await f.maker.query(finance.billingCollections.getCollectionsOverview, { schoolId, classId, sessionId, termId, currency: "NGN" });
   expect(collections.totals).toMatchObject({ expectedMinor: 22010, collectedMinor: 0, unpaidMinor: 22010 });
-  expect(collections.students.find(row => row.studentId === studentIds[0])).toMatchObject({ status: "unpaid", unpaidMinor: 11005 });
+  expect(collections.classes).toEqual([expect.objectContaining({ classId, studentCount: 2 })]);
+  expect(collections.students.find(row => row.studentId === studentIds[0])).toMatchObject({ status: "unpaid", subtotalMinor: 11005, unpaidMinor: 11005 });
   expect(portal.studentSummary.outstandingBalance).toBe(110.05);
   const dashboard = await f.maker.query(finance.billing.getBillingDashboard, {});
   expect(dashboard.invoices.filter(row => row.invoice.origin === "adhoc")).toHaveLength(2);

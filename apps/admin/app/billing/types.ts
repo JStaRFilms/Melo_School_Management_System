@@ -1,5 +1,3 @@
-import { paymentMethods } from "./constants";
-
 export type DashboardFilters = {
   classId: string;
   sessionId: string;
@@ -60,28 +58,6 @@ export type FeePlanApplicationDraft = {
   notes: string;
 };
 
-export type InvoiceDraft = {
-  feePlanId: string;
-  classId: string;
-  sessionId: string;
-  termId: string;
-  studentId: string;
-  waiverAmount: string;
-  discountAmount: string;
-  dueDate: string;
-  notes: string;
-};
-
-export type PaymentDraft = {
-  invoiceId: string;
-  reference: string;
-  amountReceived: string;
-  paymentMethod: (typeof paymentMethods)[number]["value"];
-  payerName: string;
-  payerEmail: string;
-  notes: string;
-};
-
 export type BillingSettingsDraft = {
   invoicePrefix: string;
   defaultCurrency: string;
@@ -126,14 +102,6 @@ export type PaystackGatewayConfigDraft = {
   secretKey: string;
 };
 
-export type PaymentLinkDraft = {
-  invoiceId: string;
-  amount: string;
-  email: string;
-  description: string;
-  callbackUrl: string;
-};
-
 export type PaymentLinkResult = {
   provider: string;
   reference: string;
@@ -157,12 +125,6 @@ export type SessionOption = {
 export type TermOption = {
   _id: string;
   name: string;
-};
-
-export type StudentOption = {
-  _id: string;
-  studentName: string;
-  admissionNumber: string;
 };
 
 export type BillingDashboardData = {
