@@ -524,6 +524,16 @@ it("proprietor scope changes are explicit, optimistic and do not grant audit cap
       scope: { kind: "branch", schoolId: f.schoolId },
     }),
   ).toMatchObject({ scopeConfigured: false, modules: [] });
+  await f.t.run((ctx) => recordAuditEventHelper(ctx, {
+    schoolId: f.schoolId, actorKind: "system", actorEmailSnapshot: "", module: "operations",
+    action: "timetable.cover.assign", targetType: "classTimetableSlots", targetId: "slot_1", outcome: "success", safeSummary: "Assigned class cover.",
+  }));
+  const query = { scope: { kind: "branch", schoolId: f.schoolId } as const, paginationOpts: { numItems: 10, cursor: null } };
+  expect((await f.reader.query(audit.queryAuditPage, query)).page).toEqual([]);
+  const updated = (await f.owner.query(audit.getAuditScopeConfiguration, { schoolId: f.schoolId })).find((row) => row.membershipId === f.readerMembershipId);
+  if (!updated) throw new Error("Missing auditor membership");
+  await f.owner.mutation(audit.setAuditModuleScope, { ...args, modules: ["operations"], expectedRevision: updated.revision, reason: "Delegate operations audit access" });
+  expect((await f.reader.query(audit.queryAuditPage, query)).page).toEqual([expect.objectContaining({ module: "operations", action: "timetable.cover.assign" })]);
   expect(sanitizeAuditSummary('password="two word secret"')).not.toContain(
     "word secret",
   );

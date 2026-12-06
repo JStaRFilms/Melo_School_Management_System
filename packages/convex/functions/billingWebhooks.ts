@@ -1,8 +1,10 @@
-import { httpAction } from "../_generated/server";
+import { reportConvexError } from "@school/observability/convex";
+import type { Id } from "../_generated/dataModel";
+import { httpAction, type ActionCtx } from "../_generated/server";
+import { minorToNaira } from "./billingShared";
 import { internal } from "../_generated/api";
 import { matchesPaymentDispatchProviderModeV1 } from "./foundation/paymentDispatch";
 import { recordVerifiedPaymentRef } from "./admissions/refs";
-import { minorToNaira } from "./billingShared";
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -119,7 +121,12 @@ async function verifyPaystackSignature(
   return actual === provided;
 }
 
-export const handlePaymentWebhook = httpAction(async (ctx, request) => {
+const paystackOperations = new Set([
+  "charge.success", "charge.dispute.create", "charge.dispute.remind", "charge.dispute.resolve",
+  "refund.pending", "refund.processing", "refund.processed", "refund.failed",
+]);
+
+export async function handlePaymentWebhookRequest(ctx: ActionCtx, request: Request): Promise<Response> {
   if (request.method !== "POST") {
     return jsonResponse({ ok: false, message: "Method not allowed" }, 405);
   }
@@ -139,143 +146,179 @@ export const handlePaymentWebhook = httpAction(async (ctx, request) => {
     );
   }
 
-  const rawBody = await request.text();
-  let payload: unknown;
+  let schoolId: Id<"schools"> | undefined;
+  let operation = "payment.webhook";
   try {
-    payload = JSON.parse(rawBody) as unknown;
-  } catch {
-    return jsonResponse({ ok: false, message: "Webhook body must be valid JSON." }, 400);
-  }
-
-  const metadata = extractPayloadMetadata(payload);
-  const eventType = normalizeWebhookText(objectValue(payload).event) ?? "payment.webhook";
-  // Paystack sends disbursements (including outbound transfer.success) to this same URL.
-  if (eventType.startsWith("transfer.")) return jsonResponse({ ok: true });
-  const reference = metadata.gatewayReference ?? buildPaystackEventId(payload);
-
-  let referenceContext = await ctx.runQuery(
-    internal.functions.foundation.paymentDispatch.resolvePaymentDispatchContextInternal,
-    { reference }
-  );
-
-  // A merchant configures its school/mode URL in Paystack. The path chooses the
-  // credential to verify; no invoice or school metadata is trusted for settlement.
-  const merchant = /^\/webhooks\/payment\/([^/]+)\/(test|live)$/.exec(new URL(request.url).pathname);
-  const merchantMode = merchant?.[2] === "live" ? "live" : merchant?.[2] === "test" ? "test" : null;
-  const merchantSchoolId = merchant?.[1] && merchantMode
-    ? await ctx.runQuery(internal.functions.billing.resolveUnmatchedWebhookSchoolInternal, { schoolId: merchant[1] }) : null;
-  const canQueue = merchantSchoolId && eventType === "charge.success" && !reference.startsWith("adm_") &&
-    metadata.gatewayReference && metadata.amountMinor && metadata.amountMinor > 0 && metadata.currency;
-  if (canQueue && referenceContext?.domain === "billing" && referenceContext.schoolId === merchantSchoolId &&
-      referenceContext.provider === provider && referenceContext.providerMode !== merchantMode) {
-    // The merchant URL selects the signing key, not an opposite-mode checkout.
-    referenceContext = null;
-  }
-  const schoolId = referenceContext?.schoolId ?? (canQueue ? merchantSchoolId : null);
-  const mode = referenceContext?.providerMode ?? merchantMode;
-  if (merchant && (merchantSchoolId !== schoolId || merchantMode !== mode)) {
-    return jsonResponse({ ok: false, message: "Payment does not match the merchant webhook URL." }, 400);
-  }
-  if (!schoolId || !mode) {
-    return jsonResponse(
-      {
-        ok: false,
-        message: "Webhook payload must include a resolvable payment reference.",
-      },
-      400
-    );
-  }
-
-  if (metadata.schoolId && metadata.schoolId !== schoolId) {
-    return jsonResponse(
-      { ok: false, message: "Webhook invoice reference does not belong to the resolved school." },
-      400
-    );
-  }
-
-  if (!matchesPaymentDispatchProviderModeV1(referenceContext ?? { provider, providerMode: mode }, provider, metadata.providerMode)) {
-    return jsonResponse(
-      { ok: false, message: "Webhook payment reference does not match the resolved provider or merchant mode." },
-      400
-    );
-  }
-
-  const gatewayContext = await ctx.runQuery(
-    internal.functions.billingProviders.resolveSchoolPaystackGatewaySecretContextInternal,
-    {
-      schoolId,
-      mode,
-      purpose: "webhook_verification",
+    const rawBody = await request.text();
+    let payload: unknown;
+    try {
+      payload = JSON.parse(rawBody) as unknown;
+    } catch {
+      return jsonResponse({ ok: false, message: "Webhook body must be valid JSON." }, 400);
     }
-  );
 
-  if (!gatewayContext || !gatewayContext.activeSecretKey) {
-    return jsonResponse(
-      {
-        ok: false,
-        message: "Paystack credentials are not configured for the resolved school and mode.",
-      },
-      400
+    const eventType = normalizeWebhookText(objectValue(payload).event) ?? "payment.webhook";
+    const normalizedEventType = eventType.toLowerCase();
+    // Event names come from request JSON. Only send known code labels to telemetry.
+    if (paystackOperations.has(normalizedEventType)) operation = normalizedEventType;
+
+    const metadata = extractPayloadMetadata(payload);
+    // Paystack sends disbursements (including outbound transfer.success) to this same URL.
+    if (eventType.startsWith("transfer.")) return jsonResponse({ ok: true });
+    const reference = metadata.gatewayReference ?? buildPaystackEventId(payload);
+
+    let referenceContext = await ctx.runQuery(
+      internal.functions.foundation.paymentDispatch.resolvePaymentDispatchContextInternal,
+      { reference }
     );
-  }
 
-  const signatureValid = await verifyPaystackSignature(rawBody, paystackSignature, gatewayContext.activeSecretKey);
-  if (!signatureValid) {
-    return jsonResponse({ ok: false, message: "Invalid payment signature." }, 401);
-  }
+    // A merchant configures its school/mode URL in Paystack. The path chooses the
+    // credential to verify; no invoice or school metadata is trusted for settlement.
+    const merchant = /^\/webhooks\/payment\/([^/]+)\/(test|live)$/.exec(new URL(request.url).pathname);
+    const merchantMode = merchant?.[2] === "live" ? "live" : merchant?.[2] === "test" ? "test" : null;
+    const merchantSchoolId = merchant?.[1] && merchantMode
+      ? await ctx.runQuery(internal.functions.billing.resolveUnmatchedWebhookSchoolInternal, { schoolId: merchant[1] }) : null;
+    const canQueue = merchantSchoolId && eventType === "charge.success" && !reference.startsWith("adm_") &&
+      metadata.gatewayReference && metadata.amountMinor && metadata.amountMinor > 0 && metadata.currency;
+    if (canQueue && referenceContext?.domain === "billing" && referenceContext.schoolId === merchantSchoolId &&
+        referenceContext.provider === provider && referenceContext.providerMode !== merchantMode) {
+      // The merchant URL selects the signing key, not an opposite-mode checkout.
+      referenceContext = null;
+    }
+    schoolId = referenceContext?.schoolId ?? (canQueue ? merchantSchoolId : undefined);
+    const mode = referenceContext?.providerMode ?? merchantMode;
+    if (merchant && (merchantSchoolId !== schoolId || merchantMode !== mode)) {
+      return jsonResponse({ ok: false, message: "Payment does not match the merchant webhook URL." }, 400);
+    }
+    if (!schoolId || !mode) {
+      return jsonResponse(
+        {
+          ok: false,
+          message: "Webhook payload must include a resolvable payment reference.",
+        },
+        400
+      );
+    }
 
-  const eventId = buildPaystackEventId(payload);
-  const admissionsFinancialOutcome = paystackAdmissionsFinancialOutcome(payload, eventType);
+    if (metadata.schoolId && metadata.schoolId !== schoolId) {
+      return jsonResponse(
+        { ok: false, message: "Webhook invoice reference does not belong to the resolved school." },
+        400
+      );
+    }
 
-  const receivedAt = Date.now();
-  if (!referenceContext || referenceContext.domain === "billing") {
-    await ctx.runMutation(
-      internal.functions.billing.recordVerifiedGatewayEventInternal,
+    if (!matchesPaymentDispatchProviderModeV1(referenceContext ?? { provider, providerMode: mode }, provider, metadata.providerMode)) {
+      return jsonResponse(
+        { ok: false, message: "Webhook payment reference does not match the resolved provider or merchant mode." },
+        400
+      );
+    }
+
+    const gatewayContext = await ctx.runQuery(
+      internal.functions.billingProviders.resolveSchoolPaystackGatewaySecretContextInternal,
       {
         schoolId,
-        provider: "paystack",
-        providerMode: mode,
-        eventId,
-        eventType,
-        reference,
-        invoiceId: referenceContext?.invoiceId,
-        invoiceNumber: referenceContext?.invoiceNumber,
-        gatewayReference: metadata.gatewayReference ?? reference,
-        amountMinor: metadata.amountMinor,
-        currency: metadata.currency,
-        payerName: metadata.payerName,
-        payerEmail: metadata.payerEmail,
-        rawBody,
-        payload,
-        signatureValid: true,
-        verificationMessage: "Paystack signature verified",
-        attemptReconciliationSource: "webhook",
-        receivedAt,
+        mode,
+        purpose: "webhook_verification",
       }
     );
-  } else {
-    // Admissions payloads never persist raw webhook bodies. The signed,
-    // merchant-resolved envelope is fulfilled transactionally and replay-safe.
-    if (metadata.amountMinor === undefined || !metadata.currency) {
-      return jsonResponse({ ok: false, message: "Verified admissions payment metadata is incomplete." }, 400);
-    }
-    await ctx.runMutation(
-      recordVerifiedPaymentRef,
-      {
-        schoolId: referenceContext.schoolId,
-        purchaseAttemptId: referenceContext.purchaseAttemptId,
-        provider: "paystack",
-        providerMode: referenceContext.providerMode,
-        providerEventId: eventId,
-        eventType,
-        bodyDigest: await sha256Hex(rawBody),
-        amountMinor: metadata.amountMinor,
-        currency: metadata.currency,
-        ...(admissionsFinancialOutcome ? { financialOutcome: admissionsFinancialOutcome } : {}),
-        receivedAt,
-      }
-    );
-  }
 
-  return jsonResponse({ ok: true });
-});
+    if (!gatewayContext || !gatewayContext.activeSecretKey) {
+      await reportConvexError(new Error("Paystack webhook verification secret is not configured"), {
+        surface: "billing_webhook",
+        functionName: "handlePaymentWebhook",
+        provider,
+        operation,
+        schoolId,
+        statusCode: 400,
+        errorCode: "missing_gateway_secret",
+        safeMessage: "Paystack webhook verification secret is not configured",
+        handled: true,
+        operational: true,
+      });
+      return jsonResponse(
+        {
+          ok: false,
+          message: "Paystack credentials are not configured for the resolved school and mode.",
+        },
+        400
+      );
+    }
+
+    const signatureValid = await verifyPaystackSignature(rawBody, paystackSignature, gatewayContext.activeSecretKey);
+    if (!signatureValid) {
+      return jsonResponse({ ok: false, message: "Invalid payment signature." }, 401);
+    }
+
+    const eventId = buildPaystackEventId(payload);
+    const admissionsFinancialOutcome = paystackAdmissionsFinancialOutcome(payload, eventType);
+
+    const receivedAt = Date.now();
+    if (!referenceContext || referenceContext.domain === "billing") {
+      await ctx.runMutation(
+        internal.functions.billing.recordVerifiedGatewayEventInternal,
+        {
+          schoolId,
+          provider: "paystack",
+          providerMode: mode,
+          eventId,
+          eventType,
+          reference,
+          invoiceId: referenceContext?.invoiceId,
+          invoiceNumber: referenceContext?.invoiceNumber,
+          gatewayReference: metadata.gatewayReference ?? reference,
+          amountMinor: metadata.amountMinor,
+          currency: metadata.currency,
+          payerName: metadata.payerName,
+          payerEmail: metadata.payerEmail,
+          rawBody,
+          payload,
+          signatureValid: true,
+          verificationMessage: "Paystack signature verified",
+          attemptReconciliationSource: "webhook",
+          receivedAt,
+        }
+      );
+    } else {
+      // Admissions payloads never persist raw webhook bodies. The signed,
+      // merchant-resolved envelope is fulfilled transactionally and replay-safe.
+      if (metadata.amountMinor === undefined || !metadata.currency) {
+        return jsonResponse({ ok: false, message: "Verified admissions payment metadata is incomplete." }, 400);
+      }
+      await ctx.runMutation(
+        recordVerifiedPaymentRef,
+        {
+          schoolId: referenceContext.schoolId,
+          purchaseAttemptId: referenceContext.purchaseAttemptId,
+          provider: "paystack",
+          providerMode: referenceContext.providerMode,
+          providerEventId: eventId,
+          eventType,
+          bodyDigest: await sha256Hex(rawBody),
+          amountMinor: metadata.amountMinor,
+          currency: metadata.currency,
+          ...(admissionsFinancialOutcome ? { financialOutcome: admissionsFinancialOutcome } : {}),
+          receivedAt,
+        }
+      );
+    }
+
+    return jsonResponse({ ok: true });
+  } catch (error) {
+    // The original exception can contain mutation arguments or payment data.
+    await reportConvexError(new Error("Unexpected payment webhook failure"), {
+      surface: "billing_webhook",
+      functionName: "handlePaymentWebhook",
+      provider,
+      operation,
+      schoolId,
+      statusCode: 500,
+      safeMessage: "Unexpected payment webhook failure",
+      handled: false,
+      operational: true,
+    });
+    throw error;
+  }
+}
+
+export const handlePaymentWebhook = httpAction(handlePaymentWebhookRequest);

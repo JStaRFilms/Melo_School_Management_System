@@ -36,6 +36,69 @@ export async function assertSessionScoringAvailable(ctx: Context, schoolId: Id<"
     throw new ConvexError("Session scoring regrade is in progress or awaiting administrator action. Scores, reports and certification are unavailable. An administrator can resume a failed job or cancel an unfinished scan.");
 }
 
+export async function seedSessionScoringPolicyFromPriorSession(
+  ctx: MutationCtx,
+  args: {
+    schoolId: Id<"schools">;
+    sessionId: Id<"academicSessions">;
+    startDate: number;
+    userId: Id<"users">;
+  },
+) {
+  const effective = await resolveEffectiveAcademicPolicy(ctx, args.schoolId);
+  if (effective.governance.mode !== "legacy" && !effective.governance.allowBranchOverride) {
+    return null;
+  }
+
+  // Only carry forward when the new session is strictly later than every existing
+  // session for this school; backfill sessions inserted before or between existing
+  // sessions must not inherit another session's policy.
+  const latestSessions = await ctx.db
+    .query("academicSessions")
+    .withIndex("by_schoolId_and_startDate", (q) => q.eq("schoolId", args.schoolId))
+    .order("desc")
+    .take(2);
+  const latestExisting = latestSessions.find((session) => session._id !== args.sessionId);
+  if (!latestExisting || latestExisting.startDate >= args.startDate) {
+    return null;
+  }
+
+  let chosen: { policy: Doc<"sessionScoringPolicies">; startDate: number } | null = null;
+  for await (const priorPolicy of ctx.db
+    .query("sessionScoringPolicies")
+    .withIndex("by_school", (q) => q.eq("schoolId", args.schoolId))) {
+    if (priorPolicy.sessionId === args.sessionId) continue;
+    const session = await ctx.db.get(priorPolicy.sessionId);
+    if (!session || session.schoolId !== args.schoolId || session.startDate >= args.startDate) {
+      continue;
+    }
+    if (
+      !chosen ||
+      priorPolicy.updatedAt > chosen.policy.updatedAt ||
+      (priorPolicy.updatedAt === chosen.policy.updatedAt && session.startDate > chosen.startDate)
+    ) {
+      chosen = { policy: priorPolicy, startDate: session.startDate };
+    }
+  }
+
+  if (!chosen) return null;
+
+  return ctx.db.insert("sessionScoringPolicies", {
+    schoolId: args.schoolId,
+    sessionId: args.sessionId,
+    version: 1,
+    ca1Max: chosen.policy.ca1Max,
+    ca2Max: chosen.policy.ca2Max,
+    ca3Max: chosen.policy.ca3Max,
+    examRawMax: chosen.policy.examRawMax,
+    examContributionMax: chosen.policy.examContributionMax,
+    // Preserve the source policy's save timestamp so inherited copies do not
+    // outrank a more recent explicit save on another eligible session.
+    updatedAt: chosen.policy.updatedAt,
+    updatedBy: args.userId,
+  });
+}
+
 export async function resolveSessionScoringPolicy(
   ctx: Context, schoolId: Id<"schools">, sessionId: Id<"academicSessions">,
   allowLocked = false,
@@ -156,7 +219,7 @@ export const previewSessionScoringChange = query({
         : job.phase === "regrading" ? "Regrade in progress. Scores and reports are blocked; resume if stalled."
         : job.phase === "invalid" ? "Raw scores exceed the new maxima. Cancel this scan to unlock entry, correct them, then start a new scan."
         : !bands.length && job.scanned ? "Configure grading bands before regrading this session."
-        : `${job.mixedLegacyCount ? `${job.mixedLegacyCount} historical rows have different recorded policy snapshots. Applying this explicit policy will reconcile them; their original snapshots remain on issued reports. ` : ""}Issued reports remain unchanged. Replacement certification is not available for already issued reports; review current scores separately.`,
+        : `${job.mixedLegacyCount ? `${job.mixedLegacyCount} historical rows have different recorded policy snapshots. Applying this explicit policy will reconcile them; their original snapshots remain on issued reports. ` : ""}Issued reports remain unchanged until staff review live changes and re-certify them.`,
     };
   },
 });

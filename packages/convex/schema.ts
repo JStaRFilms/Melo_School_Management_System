@@ -6,7 +6,13 @@ import { bankMetadata, paymentInstructionsValidator } from "./functions/foundati
 import { reportCardResultValidator } from "./functions/foundation/reportCardContract";
 import { defineSchema, defineTable } from "convex/server";
 import { collectionFunding, fundingSource, v2Finance } from "./schema/v2Finance";
+import { v2AdmissionsOps } from "./schema/v2AdmissionsOps";
+import { v2MondayOps } from "./schema/v2MondayOps";
+import { v2Payroll } from "./schema/v2Payroll";
+import { v2AgentCover } from "./schema/v2AgentCover";
+import { v2BulkCertification } from "./schema/v2BulkCertification";
 import { v } from "convex/values";
+import { v2Gate } from "./schema/v2Gate";
 import { schoolThemeValidator } from "./functions/foundation/brandingContract";
 import {
   branchSettingChoiceValidator,
@@ -24,6 +30,8 @@ import {
   siteRevisionContentValidator,
 } from "./functions/foundation/contracts";
 
+import { studentEnrollmentStatus, studentEnrollmentEventType, studentLifecycleContext } from "./functions/academic/studentLifecycleContract";
+import { staffEmploymentStatus, staffRole, staffPermissionDecision, staffPermissionConfiguration, staffServiceContext } from "./functions/academic/staffServiceContract";
 const classResultExclusionFields = v.object({
   schoolId: v.id("schools"),
   sessionId: v.id("academicSessions"),
@@ -253,6 +261,12 @@ const rateLimitActionValidator = v.union(
 
 export default defineSchema({
   ...v2Finance,
+  ...v2AdmissionsOps,
+  ...v2MondayOps,
+  ...v2Payroll,
+  ...v2AgentCover,
+  ...v2BulkCertification,
+  ...v2Gate,
   // Platform super admin accounts (not school-scoped)
   platformAdmins: defineTable({
     authId: v.string(),
@@ -281,8 +295,21 @@ export default defineSchema({
     logoFileName: v.optional(v.string()),
     logoContentType: v.optional(v.string()),
     logoUpdatedAt: v.optional(v.number()),
+    headTeacherName: v.optional(v.string()),
+    headTeacherSignatureStorageId: v.optional(v.id("_storage")),
+    headTeacherSignatureFileName: v.optional(v.string()),
+    headTeacherSignatureContentType: v.optional(v.string()),
+    headTeacherSignatureUpdatedAt: v.optional(v.number()),
+    schoolStampStorageId: v.optional(v.id("_storage")),
+    schoolStampFileName: v.optional(v.string()),
+    schoolStampContentType: v.optional(v.string()),
+    schoolStampUpdatedAt: v.optional(v.number()),
+    reportCardTemplateId: v.optional(v.union(v.literal("classic"), v.literal("modern"))),
     motto: v.optional(v.string()),
     theme: v.optional(schoolThemeValidator),
+    timezone: v.optional(v.string()),
+    defaultReleaseTime: v.optional(v.string()),
+    commsSenderDisplayName: v.optional(v.string()),
     contactEmail: v.optional(v.string()),
     contactPhone: v.optional(v.string()),
     address: v.optional(v.string()),
@@ -300,7 +327,9 @@ export default defineSchema({
   })
     .index("by_slug", ["slug"])
     .index("by_status", ["status"])
-    .index("by_logo_storage", ["logoStorageId"]),
+    .index("by_logo_storage", ["logoStorageId"])
+    .index("by_head_teacher_signature_storage", ["headTeacherSignatureStorageId"])
+    .index("by_school_stamp_storage", ["schoolStampStorageId"]),
 
   schoolEnrollmentCounts: defineTable({
     schoolId: v.id("schools"),
@@ -1211,6 +1240,7 @@ export default defineSchema({
     auditModules: v.optional(v.array(v.string())),
     // Terminal RBAC cutover: deleting assignments must not restore legacy authority.
     permissionsManagedAt: v.optional(v.number()),
+    lifecycleSuspendedByEventId: v.optional(v.id("staffServiceEvents")),
     isDefaultBranch: v.boolean(),
     legacyUserId: v.optional(v.id("users")),
     joinedAt: v.number(),
@@ -1568,6 +1598,15 @@ export default defineSchema({
     ),
     isSchoolAdmin: v.optional(v.boolean()),
     managerUserId: v.optional(v.union(v.id("users"), v.null())),
+    employmentStatus: v.optional(staffEmploymentStatus),
+    serviceRevision: v.optional(v.number()),
+    serviceEffectiveDay: v.optional(v.string()),
+    currentServicePeriodId: v.optional(v.id("staffServicePeriods")),
+    reviewedRehireEventId: v.optional(v.id("staffServiceEvents")),
+    staffArchiveAccess: v.optional(v.object({
+      membershipId: v.id("branchMemberships"), membershipRevision: v.number(),
+      personRevision: v.optional(v.number()),
+    })),
     isArchived: v.optional(v.boolean()),
     archivedAt: v.optional(v.number()),
     archivedBy: v.optional(v.id("users")),
@@ -1585,6 +1624,39 @@ export default defineSchema({
     .index("by_person", ["personId"])
     .searchIndex("search_name_and_school", { searchField: "name", filterFields: ["schoolId"] })
     .searchIndex("search_email_and_school", { searchField: "email", filterFields: ["schoolId"] }),
+
+  staffServiceEvents: defineTable({
+    schoolId: v.id("schools"), userId: v.id("users"),
+    personId: v.optional(v.id("persons")), membershipId: v.optional(v.id("branchMemberships")),
+    type: v.union(v.literal("joined"), v.literal("departed"), v.literal("rehired"), v.literal("access_reviewed"), v.literal("archive"), v.literal("restore")),
+    role: staffRole, beforeStatus: v.optional(staffEmploymentStatus), afterStatus: staffEmploymentStatus,
+    revision: v.number(), effectiveDay: v.optional(v.string()), recordedAt: v.number(),
+    reason: v.string(), actorUserId: v.optional(v.id("users")),
+    operationKey: v.string(), intentFingerprint: v.optional(v.string()),
+    periodId: v.optional(v.id("staffServicePeriods")),
+    suspendedMembershipRevision: v.optional(v.number()),
+    reviewedEventId: v.optional(v.id("staffServiceEvents")),
+    permissionState: v.optional(v.string()),
+    permissionDecision: v.optional(staffPermissionDecision),
+    previousPermissions: v.optional(staffPermissionConfiguration),
+    proposedPermissions: v.optional(staffPermissionConfiguration),
+    ...staffServiceContext,
+  })
+    .index("by_school", ["schoolId"])
+    .index("by_schoolId_and_userId_and_revision", ["schoolId", "userId", "revision"])
+    .index("by_schoolId_and_userId_and_operationKey", ["schoolId", "userId", "operationKey"]),
+
+  staffServicePeriods: defineTable({
+    schoolId: v.id("schools"), userId: v.id("users"),
+    personId: v.optional(v.id("persons")), membershipId: v.optional(v.id("branchMemberships")),
+    roleAtStart: v.optional(staffRole), startDay: v.optional(v.string()),
+    startProvenance: v.union(v.literal("recorded"), v.literal("legacy_unknown")),
+    endDay: v.optional(v.string()), recordedAt: v.number(),
+    openedByEventId: v.optional(v.id("staffServiceEvents")), closedByEventId: v.optional(v.id("staffServiceEvents")),
+    ...staffServiceContext,
+  })
+    .index("by_school", ["schoolId"])
+    .index("by_schoolId_and_userId_and_recordedAt", ["schoolId", "userId", "recordedAt"]),
 
   schoolAdminEmailUpdateReservations: defineTable({
     schoolId: v.id("schools"),
@@ -1681,14 +1753,10 @@ export default defineSchema({
     ),
     photoSourceDocumentId: v.optional(v.id("admissionsDocuments")),
     photoRetentionHold: v.optional(v.boolean()),
-    enrollmentStatus: v.optional(
-      v.union(
-        v.literal("active"),
-        v.literal("graduated"),
-        v.literal("withdrawn"),
-        v.literal("transferred_out")
-      )
-    ),
+    enrollmentStatus: v.optional(studentEnrollmentStatus),
+    enrollmentRevision: v.optional(v.number()),
+    enrollmentEffectiveDay: v.optional(v.string()),
+    currentEnrollmentPeriodId: v.optional(v.id("studentEnrollmentPeriods")),
     graduatedAt: v.optional(v.number()),
     graduatingSessionId: v.optional(v.id("academicSessions")),
     graduatingClassId: v.optional(v.id("classes")),
@@ -1712,6 +1780,50 @@ export default defineSchema({
     .index("by_photo_storage", ["photoStorageId"])
     .index("by_school_and_user", ["schoolId", "userId"])
     .index("by_source_application", ["sourceApplicationId"]),
+
+  studentEnrollmentEvents: defineTable({
+    schoolId: v.id("schools"),
+    studentId: v.id("students"),
+    type: studentEnrollmentEventType,
+    beforeStatus: v.optional(studentEnrollmentStatus),
+    afterStatus: studentEnrollmentStatus,
+    revision: v.number(),
+    effectiveDay: v.optional(v.string()),
+    recordedAt: v.number(),
+    reason: v.string(),
+    actorUserId: v.optional(v.id("users")),
+    operationKey: v.string(),
+    intentFingerprint: v.optional(v.string()),
+    periodId: v.optional(v.id("studentEnrollmentPeriods")),
+    transferId: v.optional(v.id("studentTransfers")),
+    subjectIds: v.optional(v.array(v.id("subjects"))),
+    graduation: v.optional(v.object({
+      graduationDate: v.number(), certificateNumber: v.optional(v.string()), honorsOrRemarks: v.optional(v.string()),
+    })),
+    promotionFromClassId: v.optional(v.id("classes")),
+    promotionFromSessionId: v.optional(v.id("academicSessions")),
+    promotionToClassId: v.optional(v.id("classes")),
+    promotionToSessionId: v.optional(v.id("academicSessions")),
+    ...studentLifecycleContext,
+  })
+    .index("by_school", ["schoolId"])
+    .index("by_student_revision", ["studentId", "revision"])
+    .index("by_student_key", ["studentId", "operationKey"]),
+
+  studentEnrollmentPeriods: defineTable({
+    schoolId: v.id("schools"),
+    studentId: v.id("students"),
+    startDay: v.optional(v.string()),
+    endDay: v.optional(v.string()),
+    startProvenance: v.union(v.literal("recorded"), v.literal("legacy_unknown"), v.literal("import_unknown")),
+    openedByEventId: v.optional(v.id("studentEnrollmentEvents")),
+    closedByEventId: v.optional(v.id("studentEnrollmentEvents")),
+    recordedAt: v.number(),
+    subjectIds: v.optional(v.array(v.id("subjects"))),
+    ...studentLifecycleContext,
+  })
+    .index("by_school", ["schoolId"])
+    .index("by_student", ["studentId"]),
 
   // --- Within-Group Branch-to-Branch Student Transfers (F4 / MX-15) ---
   studentTransfers: defineTable({
@@ -1755,6 +1867,8 @@ export default defineSchema({
     destinationMembershipPriorLegacyUserId: v.optional(v.id("users")),
     destinationAcceptedByUserId: v.optional(v.id("users")),
     destinationAcceptedAt: v.optional(v.number()),
+    sourceEnrollmentRevision: v.optional(v.number()),
+    destinationEnrollmentRevision: v.optional(v.number()),
     portableRecordPackage: v.optional(
       v.object({
         studentName: v.string(),
@@ -1864,6 +1978,7 @@ export default defineSchema({
     startDate: v.number(),
     endDate: v.number(),
     isAllDay: v.boolean(),
+    notificationRevision: v.optional(v.number()),
     isArchived: v.optional(v.boolean()),
     archivedAt: v.optional(v.number()),
     archivedBy: v.optional(v.id("users")),
@@ -1986,6 +2101,7 @@ export default defineSchema({
       v.literal("none")
     ),
     subjectEnrollmentCount: v.number(),
+    enrollmentRevision: v.optional(v.number()),
     batchKey: v.string(),
     createdAt: v.number(),
     createdBy: v.id("users"),
@@ -2004,6 +2120,7 @@ export default defineSchema({
     classId: v.id("classes"),
     sessionId: v.id("academicSessions"),
     graduationDate: v.number(),
+    enrollmentRevision: v.optional(v.number()),
     certificateNumber: v.optional(v.string()),
     honorsOrRemarks: v.optional(v.string()),
     createdAt: v.number(),
@@ -2196,8 +2313,106 @@ export default defineSchema({
     eligibleCount: v.number(),
     certifiedCount: v.number(),
     excludedCount: v.number(),
+    status: v.optional(v.union(v.literal("scheduled"), v.literal("released"), v.literal("revoked"), v.literal("cancelled"))),
+    scheduledFor: v.optional(v.number()),
+    scheduledBy: v.optional(v.id("users")),
+    scheduledJobId: v.optional(v.id("_scheduled_functions")),
+    cooldownEndsAt: v.optional(v.number()),
+    autoReleaseBlockedReason: v.optional(v.string()),
+    revokedAt: v.optional(v.number()),
+    revokedBy: v.optional(v.id("users")),
+    revocationReason: v.optional(v.string()),
+    emailCampaignId: v.optional(v.id("commsCampaigns")),
+    notifyParentsOnRelease: v.optional(v.boolean()),
   }).index("by_school_and_session_and_term_and_class", ["schoolId", "sessionId", "termId", "classId"])
-    .index("by_school", ["schoolId"]),
+    .index("by_school_and_session_and_term_and_class_and_status", ["schoolId", "sessionId", "termId", "classId", "status"])
+    .index("by_school", ["schoolId"])
+    .index("by_school_and_status", ["schoolId", "status"])
+    .index("by_status_and_scheduledFor", ["status", "scheduledFor"]),
+
+  commsCampaigns: defineTable({
+    schoolId: v.id("schools"),
+    audienceKind: v.union(v.literal("parents"), v.literal("staff")),
+    triggerKind: v.union(v.literal("result_release"), v.literal("result_amendment"), v.literal("calendar_event"), v.literal("broadcast"), v.literal("test")),
+    sourceType: v.optional(v.string()),
+    sourceId: v.optional(v.string()),
+    sourceRevision: v.optional(v.number()),
+    status: v.union(v.literal("scheduled"), v.literal("queued"), v.literal("sending"), v.literal("paused_quota"), v.literal("completed"), v.literal("completed_with_errors"), v.literal("cancelled")),
+    scheduledFor: v.number(),
+    scheduledJobId: v.optional(v.id("_scheduled_functions")),
+    fromDisplayName: v.string(),
+    replyToEmail: v.optional(v.string()),
+    subject: v.string(),
+    templateKey: v.string(),
+    templateDataJson: v.string(),
+    totalRecipients: v.number(),
+    sentCount: v.number(),
+    failedCount: v.number(),
+    pausedCount: v.number(),
+    skippedNoEmailCount: v.number(),
+    pauseResumeAt: v.optional(v.number()),
+    lastErrorCode: v.optional(v.string()),
+    // Fence a single in-flight batch and charge its reservation to the original UTC day.
+    dispatchUtcDate: v.optional(v.string()),
+    createdBy: v.id("users"),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    cancelledAt: v.optional(v.number()),
+    cancelledBy: v.optional(v.id("users")),
+    cancelReason: v.optional(v.string()),
+  })
+    .index("by_school", ["schoolId"])
+    .index("by_school_and_createdAt", ["schoolId", "createdAt"])
+    .index("by_school_and_status", ["schoolId", "status"])
+    .index("by_status_and_scheduledFor", ["status", "scheduledFor"])
+    .index("by_status_and_pauseResumeAt", ["status", "pauseResumeAt"])
+    .index("by_source", ["schoolId", "sourceType", "sourceId", "status", "sourceRevision"]),
+
+  commsDeliveries: defineTable({
+    campaignId: v.id("commsCampaigns"),
+    schoolId: v.id("schools"),
+    audienceKind: v.union(v.literal("parents"), v.literal("staff")),
+    recipientUserId: v.optional(v.id("users")),
+    recipientEmail: v.string(),
+    recipientName: v.string(),
+    dedupeKey: v.string(),
+    state: v.union(v.literal("pending"), v.literal("sending"), v.literal("sent"), v.literal("paused_quota"), v.literal("failed"), v.literal("cancelled")),
+    attemptCount: v.number(),
+    nextAttemptAt: v.number(),
+    providerMessageId: v.optional(v.string()),
+    lastErrorCode: v.optional(v.string()),
+    sentAt: v.optional(v.number()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_school", ["schoolId"])
+    .index("by_campaign_and_state", ["campaignId", "state"])
+    .index("by_campaign_and_dedupeKey", ["campaignId", "dedupeKey"])
+    .index("by_school_and_createdAt", ["schoolId", "createdAt"])
+    .index("by_state_and_nextAttemptAt", ["state", "nextAttemptAt"])
+    .index("by_state_and_sentAt", ["state", "sentAt"]),
+
+  commsProviderUsageDaily: defineTable({
+    provider: v.literal("resend"),
+    utcDate: v.string(),
+    utcMonth: v.string(),
+    sentCount: v.number(),
+    failedCount: v.number(),
+    rateLimitedCount: v.number(),
+    quotaPausedCount: v.number(),
+    reservedCount: v.optional(v.number()),
+    unconfirmedCount: v.optional(v.number()),
+    providerPauseUntil: v.optional(v.number()),
+    providerPauseCode: v.optional(v.string()),
+    lastErrorCode: v.optional(v.string()),
+    lastErrorAt: v.optional(v.number()),
+    lastSuccessAt: v.optional(v.number()),
+    updatedAt: v.number(),
+  })
+    .index("by_provider_and_utcDate", ["provider", "utcDate"])
+    .index("by_provider_and_utcMonth", ["provider", "utcMonth"])
+    .index("by_provider_and_lastSuccessAt", ["provider", "lastSuccessAt"])
+    .index("by_provider_and_lastErrorAt", ["provider", "lastErrorAt"]),
 
   classResultExclusions: defineTable(v.union(
     classResultExclusionFields.extend({
@@ -2218,6 +2433,17 @@ export default defineSchema({
       archivedUserId: v.id("users"),
       termStartDate: v.number(),
     }),
+    classResultExclusionFields.extend({
+      source: v.literal("departed_before_term"),
+      policyVersion: v.literal(1),
+      publicationId: v.id("classResultPublications"),
+      frozenAt: v.number(),
+      departureStatus: v.union(v.literal("withdrawn"), v.literal("suspended")),
+      departureDay: v.string(),
+      departurePeriodId: v.optional(v.id("studentEnrollmentPeriods")),
+      departureEventId: v.optional(v.id("studentEnrollmentEvents")),
+      termStartDate: v.number(),
+    }),
   )).index("by_school_and_session_and_term_and_class", ["schoolId", "sessionId", "termId", "classId"])
     .index("by_school_and_student_and_session_and_term", ["schoolId", "studentId", "sessionId", "termId"])
     .index("by_school", ["schoolId"]),
@@ -2231,6 +2457,14 @@ export default defineSchema({
     classId: v.id("classes"),
     releasedAt: v.number(),
     issuedReportCardId: v.id("issuedReportCards"),
+    originalIssuedReportCardId: v.optional(v.id("issuedReportCards")),
+    amendmentCount: v.optional(v.number()),
+    individualRelease: v.optional(v.object({
+      exclusionId: v.id("classResultExclusions"),
+      releasedBy: v.id("users"),
+      reason: v.string(),
+      notifyFamily: v.boolean(),
+    })),
   }).index("by_publication_and_student", ["publicationId", "studentId"])
     .index("by_school_and_student_and_session_and_term", ["schoolId", "studentId", "sessionId", "termId"])
     .index("by_school_and_student_and_released_at", ["schoolId", "studentId", "releasedAt"])
@@ -2298,7 +2532,13 @@ export default defineSchema({
     issuedBy: v.id("users"),
     scoringPolicyVersion: v.optional(v.number()),
     schoolLogoStorageId: v.optional(v.id("_storage")),
+    headTeacherSignatureStorageId: v.optional(v.id("_storage")),
+    schoolStampStorageId: v.optional(v.id("_storage")),
     studentPhotoStorageId: v.optional(v.id("_storage")),
+    revision: v.optional(v.number()),
+    supersedesReportCardId: v.optional(v.id("issuedReportCards")),
+    supersededByReportCardId: v.optional(v.id("issuedReportCards")),
+    amendmentReason: v.optional(v.string()),
     report: reportCardResultValidator,
   })
     .index("by_student_session_term", ["studentId", "sessionId", "termId"])
@@ -2308,6 +2548,10 @@ export default defineSchema({
     // Separate narrative mode-lock backfill. No query uses this index yet.
     .index("by_classId_and_sessionId", { fields: ["classId", "sessionId"], staged: true })
     .index("by_school_logo_storage", ["schoolLogoStorageId"])
+    .index("by_head_teacher_signature_storage", ["headTeacherSignatureStorageId"])
+    .index("by_school_stamp_storage", ["schoolStampStorageId"])
+    .index("by_head_teacher_signature_storage_id_and_school_id", ["headTeacherSignatureStorageId", "schoolId"])
+    .index("by_school_stamp_storage_id_and_school_id", ["schoolStampStorageId", "schoolId"])
     .index("by_student_photo_storage", ["studentPhotoStorageId"])
     .index("by_school", ["schoolId"])
     .index("by_school_and_issued_at", ["schoolId", "issuedAt"]),

@@ -15,11 +15,12 @@ vi.mock("convex/react", () => ({ useQuery: (name: string, args: unknown) => {
   if (args === "skip") return undefined;
   if (name.endsWith("getStaffPeriodReportMode")) return state.inferred;
   if (name.endsWith("getClassMode")) return state.explicitMode;
-  if (name.endsWith("getStudentReportCard")) return { classId: "class", className: "Nursery", sessionName: "2025", termName: "First", student: { _id: "student", name: "Ada" }, results: [] };
+  if (name.endsWith("getStudentReportCard")) return { classId: "class", className: "Nursery", sessionName: "2025", termName: "First", student: { _id: "student", name: "Ada" }, summary: { pendingSubjects: 0 }, results: [] };
   return [];
 }, useMutation: () => vi.fn() }));
-vi.mock("@school/shared", () => ({ ReportCardBatchNavigator: () => null, ReportCardBatchPrintStackV2: () => null,
-  ReportCardPreview: () => null,
+vi.mock("@school/shared", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@school/shared")>(),
+  ReportCardBatchNavigator: () => null, ReportCardPdfPrintView: () => null,
   buildReportCardExtrasHref: () => "#" }));
 vi.mock("../app/assessments/report-cards/components/NarrativeReview", () => ({ NarrativeReview: () => <p>Narrative review</p> }));
 vi.mock("../app/assessments/report-cards/components/ReportCardAdminPanel", () => ({ ReportCardAdminPanel: () => null }));

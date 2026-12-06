@@ -161,7 +161,7 @@ it("configuration loss preserves a consumed uncertain attempt and its original p
   expect(fetch).toHaveBeenCalledTimes(1);
   vi.advanceTimersByTime(5 * 60_000);
   vi.stubEnv("RESEND_API_KEY", "mock-key-never-sent");
-  vi.stubEnv("MELO_EMAIL_FROM", "Changed <other@jstarstudios.com>");
+  vi.stubEnv("MELO_EMAIL_FROM", "Changed <other@verified.example>");
   await f.staff.mutation(notices.retryAccountNotice, { outboxId: id });
   await f.t.finishAllScheduledFunctions(vi.runAllTimers);
   expect(await f.row(id)).toMatchObject({ state: "accepted", attemptCount: 2, firstAttemptAt: original?.firstAttemptAt, providerFrom: original?.providerFrom });
@@ -331,6 +331,9 @@ it("records admin credential operations but queues only canonical linked account
     schoolId: f.schoolId, adminName: "New Admin", adminEmail: "newadmin@example.test", adminAuthId: "new-admin-auth",
     credentialOperationId: "admin-ready", managerUserId: f.adminId, makeLead: false, createdBy: f.adminId,
   });
+  expect(await f.staff.query(notices.getAccountNoticeState, { userId: unlinked.adminUserId })).toMatchObject({ operationId: "admin-ready", linked: true, notice: null });
+  // New admins are canonical. A separately broken linkage must still block delivery.
+  await f.t.run(ctx => ctx.db.patch(unlinked.adminUserId, { authTokenIdentifier: undefined }));
   const state = await f.staff.query(notices.getAccountNoticeState, { userId: unlinked.adminUserId });
   expect(state).toMatchObject({ operationId: "admin-ready", linked: false, notice: null });
   await expect(f.staff.mutation(workers.enqueueAccountNoticeInternal, { userId: unlinked.adminUserId, operationId: "admin-ready" })).rejects.toThrow("Committed linked-account");

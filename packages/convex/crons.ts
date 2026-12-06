@@ -21,4 +21,9 @@ crons.interval(
   {},
 );
 
+crons.interval("recover the email queue", { minutes: 15 }, internal.functions.academic.commsQueue.recoverCommsQueue, {});
+
+crons.interval("recover scheduled class releases", { minutes: 15 },
+  internal.functions.academic.resultPublication.recoverScheduledClassReleases, {});
+
 export default crons;

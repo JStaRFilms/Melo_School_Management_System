@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calculateDynamicTermSchedule } from "@school/shared";
+import { calculateDynamicTermSchedule } from "@school/shared/academic-timeline";
 
 describe("createSession dynamic term generation", () => {
   it("generates 3 bounded terms for custom edited dates matching user screenshot scenario", () => {

@@ -23,7 +23,7 @@ vi.mock("@school/shared", async (importOriginal) => {
   return {
     ...original,
     ReportCardToolbar: () => <div data-testid="print-toolbar">Print controls</div>,
-    ReportCardPreview: () => <div data-testid="print-sheet">Issued sheet</div>,
+    ReportCardDigitalView: () => <div data-testid="issued-results">Issued results</div>,
   };
 });
 
@@ -83,6 +83,31 @@ describe("family graded publication states", () => {
     expect(screen.getByText("School event")).toBeInTheDocument();
   });
 
+  it("refreshes events without changing academic query arguments and skips events on report pages", () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(120_000);
+    const notice = { id: "event-open", title: "Open day", body: "12 Dec", tone: "info", href: null };
+    const data = workspace({ notifications: [{ id: "portal-intro", title: "Placeholder", body: "", tone: "info", href: null }] });
+    mocks.query.mockImplementation((reference, args) => {
+      if (args === "skip") return undefined;
+      return getFunctionName(reference).endsWith(":listUpcomingEvents") ? [notice] : data;
+    });
+    try {
+      const view = render(<PortalWorkspaceContent mode="notifications" />);
+      expect(screen.getByText("Open day")).toBeInTheDocument();
+      expect(screen.queryByText("Placeholder")).not.toBeInTheDocument();
+      clock.mockReturnValue(180_000);
+      fireEvent.focus(window);
+      const calls = (suffix: string) => mocks.query.mock.calls
+        .filter(([reference]) => getFunctionName(reference).endsWith(suffix)).map(([, args]) => args);
+      expect(calls(":listUpcomingEvents").at(-1)).toEqual({ studentId: "child", now: 180_000 });
+      expect(calls(":getWorkspaceData").every(args => !Object.hasOwn(args, "now"))).toBe(true);
+      view.rerender(<PortalWorkspaceContent mode="report-cards" />);
+      expect(calls(":listUpcomingEvents").at(-1)).toBe("skip");
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("selects an older session and shows only its released history, without a current report action", () => {
     show("results");
     expect(screen.getByText("Results for this term have not been published.")).toBeInTheDocument();
@@ -95,24 +120,24 @@ describe("family graded publication states", () => {
     expect(screen.queryByRole("link", { name: /First term/ })).not.toBeInTheDocument();
   });
 
-  it("does not render a sheet or print controls for withheld or no-eligible states", () => {
+  it("does not render results or print controls for withheld or no-eligible states", () => {
     const view = show("report-cards");
     expect(screen.getByText("Results for this term have not been published.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /2025 · First term/ })).toBeInTheDocument();
-    expect(screen.queryByTestId("print-sheet")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("issued-results")).not.toBeInTheDocument();
     mocks.query.mockReturnValue(workspace({ selectedResultState: "no_eligible_record", history: [] }));
     view.rerender(<PortalWorkspaceContent mode="report-cards" />);
     expect(screen.getByText("No report card is available for this enrollment.")).toBeInTheDocument();
     expect(screen.queryByTestId("print-toolbar")).not.toBeInTheDocument();
   });
 
-  it("renders the matching issued sheet but rejects a different student's cached sheet", () => {
+  it("renders the matching issued results but rejects a different student's cached report", () => {
     const view = show("report-cards", released());
-    expect(screen.getByTestId("print-sheet")).toBeInTheDocument();
+    expect(screen.getByTestId("issued-results")).toBeInTheDocument();
     mocks.query.mockReturnValue(released(workspace({ selectedStudentId: "other" })));
     view.rerender(<PortalWorkspaceContent mode="report-cards" />);
     expect(screen.getByRole("status")).toHaveTextContent("Loading results...");
-    expect(screen.queryByTestId("print-sheet")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("issued-results")).not.toBeInTheDocument();
   });
 
   it("clears prior child results and result notifications before navigation resolves", () => {
@@ -130,10 +155,10 @@ describe("family graded publication states", () => {
     expect(screen.getByRole("status")).toBeInTheDocument();
   });
 
-  it("opens the older issued sheet only after the URL and response select that term", () => {
+  it("opens older issued results only after the URL and response select that term", () => {
     const view = show("report-cards");
     fireEvent.click(screen.getByRole("button", { name: /2025 · First term/ }));
-    expect(screen.queryByTestId("print-sheet")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("issued-results")).not.toBeInTheDocument();
     mocks.params = new URLSearchParams("studentId=child&sessionId=older&termId=older-term");
     view.rerender(<PortalWorkspaceContent mode="report-cards" />);
     expect(screen.getByRole("status")).toHaveTextContent("Loading results...");
@@ -145,11 +170,18 @@ describe("family graded publication states", () => {
       activeSession: { id: "current", name: "2026" }, activeTerm: { id: "current-term", name: "Second term" },
     }));
     view.rerender(<PortalWorkspaceContent mode="report-cards" />);
-    expect(screen.getByTestId("print-sheet")).toBeInTheDocument();
+    expect(screen.getByTestId("issued-results")).toBeInTheDocument();
   });
 
   it("offers the selected report link only for a matching released result", () => {
     show("results", released());
     expect(screen.getByRole("link", { name: /Open report card/ })).toHaveAttribute("href", expect.stringContaining("termId=current-term"));
+  });
+
+  it("hides reports and displays under-review copy when a class release has been revoked", () => {
+    show("report-cards", workspace({ selectedResultState: "revoked", selectedReportCard: null, history: [] }));
+    expect(screen.getByText("Results for this term are currently under review by the school.")).toBeInTheDocument();
+    expect(screen.queryByTestId("issued-results")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("print-toolbar")).not.toBeInTheDocument();
   });
 });

@@ -1,0 +1,244 @@
+import { convexTest } from "convex-test";
+import { expect, test } from "vitest";
+import { api } from "../_generated/api";
+import type { Doc, Id } from "../_generated/dataModel";
+import type { MutationCtx } from "../_generated/server";
+import schema from "../schema";
+import { paymentLedgerEntry } from "./billingLedger";
+import {
+  seedReviewedTenantOperator, seedReviewedTenantOperatorWithCapabilities,
+} from "./academic/__tests__/securityFixtures";
+
+const convexRoot = new URL("../", import.meta.url).pathname;
+const modules = Object.fromEntries(Object.entries(import.meta.glob("../**/*.ts")).map(([path, load]) =>
+  [`./${new URL(path, import.meta.url).pathname.slice(convexRoot.length)}`, load]));
+const { searchAdminRecords } = api.functions.adminSearch;
+const { getAdminHomeSummary, listAdminNotifications } = api.functions.adminHome;
+const emptySearch = { students: [], staff: [], classes: [] };
+const identity = (subject: string) => ({ subject, tokenIdentifier: `test|${subject}` });
+const stamp = { createdAt: 100, updatedAt: 100 };
+
+async function seedApplication(ctx: MutationCtx, schoolId: Id<"schools">) {
+  const tenant = { schoolId, ...stamp };
+  const programmeId = await ctx.db.insert("admissionsProgrammes", {
+    ...tenant, slug: "primary", name: "Primary", status: "published",
+  });
+  const intakeId = await ctx.db.insert("admissionsIntakes", {
+    ...tenant, programmeId, slug: "current", name: "Current", cycleLabel: "2026",
+    opensAt: 100, closesAt: 1000, status: "open",
+  });
+  const formVersionId = await ctx.db.insert("admissionsFormVersions", {
+    ...tenant, programmeId, intakeId, version: 1, schemaVersion: "1", status: "published",
+  });
+  const declarationVersionId = await ctx.db.insert("admissionsDeclarationVersions", {
+    ...tenant, programmeId, version: 1, title: "Declaration", body: "Fixture", bodyDigest: "fixture",
+    purpose: "Application", status: "published",
+  });
+  const productId = await ctx.db.insert("admissionsProducts", {
+    ...tenant, intakeId, slug: "apply", name: "Application", slotCount: 1, status: "active",
+  });
+  const price = { amountMinor: 500, currency: "NGN" };
+  const priceId = await ctx.db.insert("admissionsProductPrices", {
+    ...tenant, ...price, productId, version: 1, refundPolicyKey: "fixture", feeDisclosure: "Application",
+    effectiveFrom: 100, status: "published",
+  });
+  const guardianId = await ctx.db.insert("admissionsGuardians", {
+    ...stamp, authTokenIdentifier: "test|guardian", normalizedEmail: "guardian@example.test", status: "active",
+  });
+  const sourcePurchaseAttemptId = await ctx.db.insert("admissionsPurchaseAttempts", {
+    ...tenant, ...price, guardianId, productId, priceId, reference: "application-fee", idempotencyKey: "purchase",
+    provider: "paystack", providerMode: "test", state: "paid", feeDisclosureSnapshot: "Application",
+  });
+  const entitlementId = await ctx.db.insert("admissionsEntitlements", {
+    ...tenant, guardianId, productId, intakeId, sourcePurchaseAttemptId, state: "consumed",
+  });
+  return ctx.db.insert("admissionsApplications", {
+    ...tenant, guardianId, productId, priceId, intakeId, programmeId, entitlementId, formVersionId,
+    declarationVersionId, state: "submitted", publicId: "AP-123", currentRevision: 1, draftVersion: 1,
+  });
+}
+
+async function fixture() {
+  const t = convexTest(schema, modules);
+  const ids = await t.run(async ctx => {
+    const features = { admissions: true, billing: true, curriculum: true, knowledgeLibrary: true };
+    const schoolId = await ctx.db.insert("schools", { ...stamp, name: "North", slug: "north", status: "active", features });
+    const south = await ctx.db.insert("schools", { ...stamp, name: "South", slug: "south", status: "active" });
+    const owner = await seedReviewedTenantOperator(ctx, [schoolId, south], identity("owner").tokenIdentifier);
+    const ownerId = owner.memberships[0].userId;
+    const finance = await seedReviewedTenantOperatorWithCapabilities(ctx, [schoolId], identity("finance").tokenIdentifier,
+      ["finance.reports.view", "finance.payments.record_manual", "finance.waivers.request"]);
+    await seedReviewedTenantOperatorWithCapabilities(ctx, [schoolId], identity("academic").tokenIdentifier,
+      ["academic.classes.manage", "academic.report_cards.preview", "enrollment.intakes.manage"]);
+    await seedReviewedTenantOperatorWithCapabilities(ctx, [schoolId], identity("restricted").tokenIdentifier, ["settings.general.view"]);
+    await seedReviewedTenantOperatorWithCapabilities(ctx, [schoolId], identity("staff-directory").tokenIdentifier, ["staff.list.view"]);
+    await seedReviewedTenantOperatorWithCapabilities(ctx, [schoolId], identity("registrar").tokenIdentifier,
+      ["enrollment.applications.list", "enrollment.applications.view_basic"]);
+    await seedReviewedTenantOperatorWithCapabilities(ctx, [schoolId], identity("teacher").tokenIdentifier,
+      ["enrollment.intakes.manage"], { role: "teacher" });
+
+    const classId = await ctx.db.insert("classes", { schoolId, ...stamp, name: "Primary 4 Orchid", level: "Primary" });
+    const southClass = await ctx.db.insert("classes", { schoolId: south, ...stamp, name: "Primary 4 Cedar", level: "Primary" });
+    await ctx.db.insert("classes", { schoolId, ...stamp, name: "Primary 4 Archive", level: "Primary", isArchived: true });
+    const dates = { ...stamp, startDate: 100, endDate: 1000, isActive: true };
+    const sessionId = await ctx.db.insert("academicSessions", { schoolId, ...dates, name: "2026" });
+    const termId = await ctx.db.insert("academicTerms", { schoolId, sessionId, ...dates, name: "First term" });
+
+    async function addStudent(name: string, email: string, flags: Pick<Doc<"students">, "isArchived" | "enrollmentStatus"> = {}) {
+      const userId = await ctx.db.insert("users", { schoolId, ...stamp, authId: email, role: "student", name, email });
+      return ctx.db.insert("students", { schoolId, ...stamp, classId, userId, admissionNumber: email, ...flags });
+    }
+    const studentId = await addStudent("Ada Okafor", "private-student@example.test");
+    await addStudent("Ada Archived", "archived@example.test", { isArchived: true });
+    await addStudent("Ada Suspended", "suspended@example.test", { enrollmentStatus: "suspended" });
+
+    async function addStaff(name: string, email: string, status: "active" | "suspended", branch: Id<"schools">) {
+      const personId = await ctx.db.insert("persons", { ...stamp, name, email, status: "active" });
+      return ctx.db.insert("branchMemberships", {
+        schoolId: branch, personId, status, displayTitle: "Year lead", isDefaultBranch: false, joinedAt: 100, updatedAt: 100,
+      });
+    }
+    const canonicalStaff = await addStaff("Amina Stone", "private-staff@example.test", "active", schoolId);
+    await addStaff("Amina Suspended", "suspended-staff@example.test", "suspended", schoolId);
+    const southStaff = await addStaff("Amina Reed", "south-staff@example.test", "active", south);
+    const legacyStaff = await ctx.db.insert("users", {
+      schoolId, ...stamp, name: "Amina Moss", email: "legacy-staff@example.test", authId: "legacy-staff", role: "teacher",
+    });
+    const archivedUser = await ctx.db.insert("users", {
+      schoolId, ...stamp, name: "Amina Archived", email: "archived-staff@example.test", authId: "archived-staff",
+      role: "teacher", isArchived: true,
+    });
+    const personId = await ctx.db.insert("persons", {
+      ...stamp, name: "Amina Archived", email: "archived-staff@example.test", status: "active",
+    });
+    await ctx.db.insert("branchMemberships", {
+      schoolId, personId, legacyUserId: archivedUser, status: "active", isDefaultBranch: true, joinedAt: 100, updatedAt: 100,
+    });
+
+    const invoiceId = await ctx.db.insert("studentInvoices", {
+      schoolId, classId, studentId, sessionId, termId, ...stamp, invoiceNumber: "INV-1", feePlanNameSnapshot: "Fees",
+      currency: "NGN", lineItems: [], installmentSchedule: [], subtotal: 100, totalAmount: 100,
+      discountAmount: 0, waiverAmount: 0, amountPaid: 0, balanceDue: 100, status: "issued",
+      dueDate: 1000, issuedAt: 100, issuedBy: ownerId,
+    });
+    const approvalId = await ctx.db.insert("approvalRequests", {
+      schoolId, kind: "waiver", targets: [{ invoiceId, amountMinor: 100, version: "fixture" }],
+      requestedAt: 120, requestedBy: finance.memberships[0].userId, reason: "Private reason", idempotencyKey: "review",
+    });
+    await ctx.db.insert("approvalRequests", {
+      schoolId, kind: "discount", targets: [{ invoiceId, amountMinor: 100, version: "fixture" }],
+      requestedAt: 130, requestedBy: ownerId, requestedByPersonId: owner.personId, reason: "Own request", idempotencyKey: "own",
+    });
+    const timelineId = await ctx.db.insert("academicTimelineAuditEvents", {
+      schoolId, eventType: "term_activated", entityType: "term", entityId: termId, entityName: "First term",
+      before: "false", after: "true", actorLabel: "Principal", createdAt: 140,
+    });
+    const publication = {
+      schoolId, classId, sessionId, termId, releasedBy: ownerId, reviewKey: "review", eligibleCount: 1, certifiedCount: 1, excludedCount: 0,
+    };
+    const releaseId = await ctx.db.insert("classResultPublications", { ...publication, releasedAt: 160, status: "released" });
+    await ctx.db.insert("classResultPublications", { ...publication, releasedAt: 1000, status: "scheduled", scheduledFor: 1000 });
+    const applicationId = await seedApplication(ctx, schoolId);
+    return { schoolId, south, classId, southClass, sessionId, studentId, canonicalStaff, southStaff, legacyStaff,
+      invoiceId, approvalId, timelineId, releaseId, applicationId };
+  });
+  const viewer = (subject: string) => t.withIdentity(identity(subject));
+  return { t, ...ids, viewer };
+}
+
+test("search matches partial names, authorized email, classes and canonical branch staff", async () => {
+  const f = await fixture();
+  const search = (value: string) => f.viewer("owner").query(searchAdminRecords, { schoolId: f.schoolId, search: value });
+  const students = (await search("Okaf")).students;
+  expect(students).toEqual([expect.objectContaining({
+    id: f.studentId, label: "Ada Okafor", branchId: f.schoolId, classId: f.classId, sessionId: f.sessionId,
+    href: expect.stringContaining(`/academic/students?studentId=${f.studentId}`),
+  })]);
+  expect((await search("private-student@example.test")).students.map(row => row.id)).toEqual([f.studentId]);
+  expect((await search("Amina")).staff.map(row => row.id)).toEqual([f.legacyStaff, f.canonicalStaff]);
+  expect((await search("private-staff@example.test")).staff.map(row => row.id)).toEqual([f.canonicalStaff]);
+  expect((await search("orch")).classes.map(row => row.id)).toEqual([f.classId]);
+  expect((await search("Ada")).students.map(row => row.id)).toEqual([f.studentId]);
+  expect(await search("Archive")).toEqual(emptySearch);
+  expect(await search("Suspended")).toEqual(emptySearch);
+});
+
+test("search never matches records or email outside the viewer's record permissions", async () => {
+  const f = await fixture();
+  for (const role of ["finance", "restricted"] as const) {
+    for (const search of ["Ada", "private-student@example.test", "Amina", "private-staff@example.test", "Orchid"]) {
+      expect(await f.viewer(role).query(searchAdminRecords, { schoolId: f.schoolId, search })).toEqual(emptySearch);
+    }
+  }
+  expect((await f.viewer("academic").query(searchAdminRecords, { schoolId: f.schoolId, search: "Ada" })).students).toHaveLength(1);
+  expect(await f.viewer("academic").query(searchAdminRecords, { schoolId: f.schoolId, search: "private-staff@example.test" })).toEqual(emptySearch);
+  expect((await f.viewer("staff-directory").query(searchAdminRecords, { schoolId: f.schoolId, search: "private-staff@example.test" })).staff).toHaveLength(1);
+  expect(await f.viewer("staff-directory").query(searchAdminRecords, { schoolId: f.schoolId, search: "private-student@example.test" })).toEqual(emptySearch);
+  expect(await f.viewer("teacher").query(searchAdminRecords, { schoolId: f.schoolId, search: "private-student@example.test" })).toEqual(emptySearch);
+});
+
+test("branch switching uses only the requested active school membership", async () => {
+  const f = await fixture();
+  const search = (value: string) => f.viewer("owner").query(searchAdminRecords, {
+    schoolId: f.south, branchId: f.south, search: value,
+  });
+  expect((await search("Amina")).staff.map(row => row.id)).toEqual([f.southStaff]);
+  expect((await search("Primary")).classes.map(row => row.id)).toEqual([f.southClass]);
+  expect(await search("private-student@example.test")).toEqual(emptySearch);
+  await expect(f.viewer("owner").query(searchAdminRecords, { schoolId: f.schoolId, branchId: f.south, search: "Amina" })).rejects.toThrow("FORBIDDEN");
+  await expect(f.viewer("finance").query(getAdminHomeSummary, { schoolId: f.south })).rejects.toThrow();
+  await expect(f.t.query(listAdminNotifications, { schoolId: f.schoolId })).rejects.toThrow("Sign in required");
+  expect(await f.viewer("owner").query(listAdminNotifications, { schoolId: f.south })).toEqual([]);
+});
+
+test("home and notifications show only authorized live decisions and confirmed activity", async () => {
+  const f = await fixture();
+  const { payment } = await f.viewer("finance").mutation(api.functions.billing.recordManualPayment, {
+    invoiceId: f.invoiceId, amountReceived: 25.25, paymentMethod: "cash", reference: "home-confirmed", receivedAt: 110,
+  });
+  const scope = { schoolId: f.schoolId, lastVisitedAt: 145 };
+  const ownerHome = await f.viewer("owner").query(getAdminHomeSummary, scope);
+  expect(ownerHome).toMatchObject({
+    people: { activeStudentCount: 1 }, academics: { activeClassCount: 1, timelineChanges: [] },
+    finance: { pendingApprovalCount: 2, collections: { status: "available", totals: [
+      { currency: "NGN", expectedMinor: 10000, collectedMinor: 2525, unpaidMinor: 7475 },
+    ] }, recentPayments: [expect.objectContaining({ id: payment._id, amountMinor: 2525 })] },
+    admissions: { pendingApplicationCount: 1 },
+  });
+  expect(ownerHome.decisionQueue.map(row => row.id)).toEqual([f.approvalId, f.applicationId]);
+
+  const financeHome = await f.viewer("finance").query(getAdminHomeSummary, scope);
+  expect(financeHome.finance?.recentPayments).toHaveLength(1);
+  expect(financeHome.finance).not.toHaveProperty("pendingApprovalCount");
+  expect(financeHome).not.toHaveProperty("academics");
+  expect(financeHome).not.toHaveProperty("people");
+  expect(financeHome).not.toHaveProperty("admissions");
+  expect(financeHome.decisionQueue).toEqual([]);
+  const academicHome = await f.viewer("academic").query(getAdminHomeSummary, { ...scope, lastVisitedAt: 130 });
+  expect(academicHome.academics?.timelineChanges.map(row => row.id)).toEqual([f.timelineId]);
+  expect(academicHome).not.toHaveProperty("finance");
+  expect(academicHome).not.toHaveProperty("admissions");
+  expect(await f.viewer("restricted").query(getAdminHomeSummary, scope)).toEqual({ branchId: f.schoolId, decisionQueue: [] });
+  const registrar = await f.viewer("registrar").query(getAdminHomeSummary, scope);
+  expect(registrar.decisionQueue).toEqual([expect.objectContaining({
+    id: f.applicationId, href: "/admin/admissions/AP-123",
+  })]);
+
+  const notifications = (role: string) => f.viewer(role).query(listAdminNotifications, scope);
+  expect(await notifications("restricted")).toEqual([]);
+  expect(await notifications("finance")).toEqual([expect.objectContaining({ id: payment._id, unread: true })]);
+  expect(await notifications("academic")).toEqual([
+    expect.objectContaining({ id: f.releaseId, unread: true }), expect.objectContaining({ id: f.timelineId, unread: false }),
+  ]);
+  expect(await notifications("owner")).toContainEqual(expect.objectContaining({ id: f.approvalId, unread: false }));
+
+  const posted = await f.t.run(ctx => paymentLedgerEntry(ctx, payment._id));
+  if (!posted) throw new Error("Missing posted payment");
+  await f.viewer("owner").mutation(api.functions.billingCredits.reverseLedgerEntry, {
+    schoolId: f.schoolId, entryId: posted._id, idempotencyKey: "home-reversal", reason: "Duplicate payment",
+  });
+  expect(await notifications("finance")).toEqual([]);
+  expect((await f.viewer("finance").query(getAdminHomeSummary, scope)).finance).toMatchObject({
+    recentPayments: [], collections: { status: "available", totals: [{ collectedMinor: 0, unpaidMinor: 10000 }] },
+  });
+});

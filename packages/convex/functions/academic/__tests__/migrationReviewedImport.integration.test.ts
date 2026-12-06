@@ -447,7 +447,7 @@ describe("R1 reviewed import remediation", () => {
     await approveAll(f, workspaceId);
     await commitAll(f, workspaceId);
     const users = await f.t.run(ctx => ctx.db.query("users").withIndex("by_school", q => q.eq("schoolId", f.schoolId)).collect());
-    expect(users.find(user => user.name === "Mary Anne Helen Van Dyke")).toMatchObject({ firstName: "Mary Anne", middleName: "Helen", lastName: "Van Dyke", email: expect.stringContaining(".students.local") });
+    expect(users.find(user => user.name === "Mary Anne Helen Van Dyke")).toMatchObject({ firstName: "Mary Anne", middleName: "Helen", lastName: "Van Dyke", email: expect.stringMatching(/@review-school\.students\.local$/) });
     const legacy = users.find(user => user.name === "Legacy Full Name With No Guessed Parts");
     expect(legacy).toBeDefined();
     expect(legacy?.firstName).toBeUndefined();
@@ -716,6 +716,11 @@ describe("R1 reviewed import remediation", () => {
       { schoolId: f.schoolId, workspaceId },
     );
     expect(replay.alreadyCommitted).toBe(true);
+    const importedPeriods = await f.t.run(ctx => ctx.db.query("studentEnrollmentPeriods").withIndex("by_school", q => q.eq("schoolId", f.schoolId)).collect());
+    expect(importedPeriods).toHaveLength(2);
+    expect(importedPeriods.every(period => period.startProvenance === "import_unknown" && period.startDay === undefined)).toBe(true);
+    const importEvents = await f.t.run(ctx => ctx.db.query("studentEnrollmentEvents").withIndex("by_school", q => q.eq("schoolId", f.schoolId)).collect());
+    expect(importEvents.map(event => event.type)).toEqual(["imported", "imported"]);
     expect(
       await f.t.run((ctx) =>
         ctx.db

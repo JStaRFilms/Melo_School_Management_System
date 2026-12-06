@@ -1,5 +1,8 @@
 "use client";
-export default function NumberingError({ reset }: { reset: () => void }) {
+
+import { useReportErrorBoundary } from "@school/observability/react";
+export default function NumberingError({ error, reset }: { error: Error; reset: () => void }) {
+  useReportErrorBoundary(error, { app: "admin", boundary: "admin/settings/admission-numbering" });
   return (
     <section className="space-y-3 p-4" role="alert">
       <h1>Numbering settings unavailable</h1>

@@ -1,11 +1,20 @@
+import { reportConvexError } from "@school/observability/convex";
 import { ConvexError } from "convex/values";
 import { internal } from "../../_generated/api";
 import type { Id } from "../../_generated/dataModel";
 import { httpAction } from "../../_generated/server";
+import { isUnexpectedHttpActionError } from "../foundation/httpActionErrors";
 import {
   assertKnowledgeMaterialBytesMatchContentType,
   normalizeKnowledgeMaterialContentType,
 } from "./lessonKnowledgeIngestionHelpers";
+
+const uploadReport = {
+  surface: "knowledge_material_upload",
+  functionName: "uploadKnowledgeMaterial",
+  handled: true,
+  operational: true,
+} as const;
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -76,6 +85,7 @@ export const uploadKnowledgeMaterial = httpAction(async (ctx, request) => {
     storageRecorded = true;
     return jsonResponse(200, { uploaded: true });
   } catch (error) {
+    let runtimeFailure = isUnexpectedHttpActionError(error);
     if (uploadBegan) {
       if (storageId && !storageRecorded) {
         try {
@@ -85,11 +95,15 @@ export const uploadKnowledgeMaterial = httpAction(async (ctx, request) => {
             { uploadIntentId, uploadToken, uploadAttemptId, storageId },
           );
           storageRecorded = true;
-        } catch {
+        } catch (recoveryError) {
+          runtimeFailure ||= isUnexpectedHttpActionError(recoveryError);
           try {
             await ctx.storage.delete(storageId);
           } catch {
-            // The storage provider will need operational orphan reconciliation.
+            await reportConvexError(new Error("Knowledge material orphan cleanup failed"), {
+              ...uploadReport, operation: "delete_orphan", errorCode: "orphan_cleanup_failed",
+              safeMessage: "Knowledge material orphan cleanup failed",
+            });
           }
         }
       }
@@ -105,9 +119,20 @@ export const uploadKnowledgeMaterial = httpAction(async (ctx, request) => {
               error instanceof Error ? error.message : "Secure upload failed",
           },
         );
-      } catch {
-        // The scheduled expiry handler is the final cleanup backstop.
+      } catch (cleanupError) {
+        if (isUnexpectedHttpActionError(cleanupError)) {
+          await reportConvexError(new Error("Knowledge material upload failure could not be recorded"), {
+            ...uploadReport, operation: "fail_upload",
+            safeMessage: "Knowledge material upload failure could not be recorded",
+          });
+        }
       }
+    }
+    if (runtimeFailure) {
+      await reportConvexError(new Error("Knowledge material upload failed unexpectedly"), {
+        ...uploadReport, operation: "upload", statusCode: 400,
+        safeMessage: "Knowledge material upload failed unexpectedly",
+      });
     }
     return jsonResponse(400, { error: "The secure material upload was rejected" });
   }

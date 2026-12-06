@@ -110,12 +110,16 @@ describe("U1a selected workspace contract", () => {
     expect(await f.viewer.query(accessQuery, { schoolId: f.schoolB })).toMatchObject({ state: "reconciliation_required" });
   });
 
-  it.each(["suspended", "archived"] as const)("canonical %s cannot fall through to the legacy admin", async (status) => {
+  it.each([
+    ["archived", "This account has been archived and can no longer access Melo. Sign out to switch to another account, or contact your school administrator."],
+    ["suspended", "This account has been suspended. Sign out or contact your school administrator."],
+  ] as const)("canonical %s reports the account status and cannot fall through to the legacy admin", async (status, message) => {
     const f = await fixture();
     const personId = f.personId;
     if (!personId) throw new Error("Missing fixture person");
     await f.t.run((ctx) => ctx.db.patch(personId, { status }));
-    expect(await f.viewer.query(accessQuery, {})).toMatchObject({ state: "forbidden" });
+    await expect(f.viewer.query(accessQuery, {})).resolves.toEqual({ state: "forbidden", message });
+    await expect(f.viewer.query(accessQuery, { schoolId: f.schoolB })).resolves.toEqual({ state: "forbidden", message });
     await expect(f.viewer.run((ctx) => getAuthenticatedSchoolMembership(ctx))).rejects.toThrow();
     expect(await f.viewer.query(api.functions.auth.getViewerContext, {})).toBeNull();
   });

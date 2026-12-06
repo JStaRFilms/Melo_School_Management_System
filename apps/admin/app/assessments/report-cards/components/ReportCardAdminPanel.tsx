@@ -5,6 +5,7 @@ import { workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { useMutation, useQuery } from "convex/react";
 import type { ReportCardSheetData } from "@school/shared";
 import type { Id } from "../../../../../../packages/convex/_generated/dataModel";
+import type { ReportCardCertificationState } from "../../../../../../packages/convex/functions/academic/reportCardCertificationState";
 import { 
   MessageSquare, 
   Calendar, 
@@ -59,8 +60,11 @@ type PanelProps = {
   termId: string;
   reportCard: ReportCardSheetData;
   schoolId: Id<"schools">;
-  canEditComments: boolean;
-  canManageGrading: boolean;
+  canEditComments?: boolean;
+  canManageGrading?: boolean;
+  certificationState?: ReportCardCertificationState | null;
+  previewMode?: "issued" | "live";
+  onPreviewModeChange?: (mode: "issued" | "live") => void;
 };
 
 // Remount the form when the selected branch or report changes so edits and group selection cannot leak across previews.
@@ -68,7 +72,16 @@ export function ReportCardAdminPanel(props: PanelProps) {
   return <ReportCardAdminPanelContent key={`${props.schoolId}:${props.studentId}:${props.sessionId}:${props.termId}`} {...props} />;
 }
 
-function ReportCardAdminPanelContent({ studentId, sessionId, termId, reportCard, schoolId, canEditComments, canManageGrading }: PanelProps) {
+function ReportCardAdminPanelContent({
+  studentId,
+  sessionId,
+  termId,
+  reportCard,
+  schoolId,
+  canEditComments = true,
+  canManageGrading = true,
+  certificationState,
+}: PanelProps) {
   const termSettings = useQuery(
     "functions/academic/reportCardTermSettings:getTermReportCardSettings" as never,
     canManageGrading && termId ? ({ termId, schoolId } as never) : ("skip" as never)
@@ -106,11 +119,23 @@ function ReportCardAdminPanelContent({ studentId, sessionId, termId, reportCard,
     "functions/academic/reportCardTermSettings:deleteTermReportCardSettingGroup" as never
   );
 
+  const hasLiveDraftPreview = Boolean(certificationState?.livePreview);
+  const effectiveClassTeacherComment = reportCard.certifiedAt
+    ? hasLiveDraftPreview
+      ? certificationState?.livePreview?.classTeacherComment ?? ""
+      : ""
+    : reportCard.classTeacherComment ?? "";
+  const effectiveHeadTeacherComment = reportCard.certifiedAt
+    ? hasLiveDraftPreview
+      ? certificationState?.livePreview?.headTeacherComment ?? ""
+      : ""
+    : reportCard.headTeacherComment ?? "";
+
   const [classTeacherComment, setClassTeacherComment] = useState(
-    reportCard.classTeacherComment ?? ""
+    effectiveClassTeacherComment
   );
   const [headTeacherComment, setHeadTeacherComment] = useState(
-    reportCard.headTeacherComment ?? ""
+    effectiveHeadTeacherComment
   );
   const [defaultNextTermBegins, setDefaultNextTermBegins] = useState(
     formatDateInputValue(reportCard.student.nextTermBegins)
@@ -136,12 +161,12 @@ function ReportCardAdminPanelContent({ studentId, sessionId, termId, reportCard,
   const [isSavingComments, setIsSavingComments] = useState(false);
 
   useEffect(() => {
-    setClassTeacherComment(reportCard.classTeacherComment ?? "");
-  }, [reportCard.classTeacherComment, studentId, sessionId, termId]);
+    setClassTeacherComment(effectiveClassTeacherComment);
+  }, [effectiveClassTeacherComment, studentId, sessionId, termId]);
 
   useEffect(() => {
-    setHeadTeacherComment(reportCard.headTeacherComment ?? "");
-  }, [reportCard.headTeacherComment, studentId, sessionId, termId]);
+    setHeadTeacherComment(effectiveHeadTeacherComment);
+  }, [effectiveHeadTeacherComment, studentId, sessionId, termId]);
 
   useEffect(() => {
     setDefaultNextTermBegins(formatDateInputValue(reportCard.student.nextTermBegins));
@@ -336,16 +361,33 @@ function ReportCardAdminPanelContent({ studentId, sessionId, termId, reportCard,
     setGroupSuccess(null);
   };
 
+  const showCommentEditor =
+    canEditComments &&
+    (!reportCard.certifiedAt ||
+      Boolean(certificationState?.canSaveDraftComments && certificationState.livePreview));
+
   return (
     <div className="rc-no-print space-y-4">
       {/* Student Specific Section */}
-      {canEditComments && !reportCard.certifiedAt && <section className="space-y-4">
-        <div className="flex items-center gap-2 px-1">
-          <MessageSquare className="h-4 w-4 text-ui-fg-muted" />
-          <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-ui-fg-muted">
-            Student Performance
-          </h3>
+      {showCommentEditor && <section className="space-y-4">
+        <div className="flex items-center justify-between gap-2 px-1">
+          <div className="flex items-center gap-2">
+            <MessageSquare className="h-4 w-4 text-ui-fg-muted" />
+            <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-ui-fg-muted">
+              Student Performance
+            </h3>
+          </div>
+          {reportCard.certifiedAt && (
+            <span className="rounded-full border border-status-warning-border bg-status-warning-bg px-2 py-0.5 text-[10px] font-bold text-status-warning-fg">
+              Draft edits
+            </span>
+          )}
         </div>
+        {reportCard.certifiedAt && (
+          <p className="rounded-xl border border-amber-200/80 bg-amber-50/70 px-3 py-2 text-[11px] leading-relaxed text-amber-950">
+            Saving comments updates the live draft only. Re-certify the report card above to update the certified copy.
+          </p>
+        )}
 
         <div className="space-y-4">
           <div className="space-y-1.5">

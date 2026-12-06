@@ -148,6 +148,7 @@ function ExtrasInput({ field, draft, disabled, onChange }: { field: ExtrasField;
   if (field.type === "text") return <textarea rows={4} value={draft?.textValue ?? ""} onChange={(event) => onChange({ textValue: event.target.value })} disabled={disabled} className={className} />;
   if (field.type === "number") return <input type="number" value={draft?.numberValue ?? ""} onChange={(event) => onChange({ numberValue: event.target.value })} disabled={disabled} className={className} />;
   if (field.type === "boolean") return <select value={draft?.booleanValue ?? ""} onChange={(event) => onChange({ booleanValue: event.target.value as DraftValue["booleanValue"] })} disabled={disabled} className={`${className} h-11 py-0`}><option value="">Not set</option><option value="true">Yes</option><option value="false">No</option></select>;
+  if (field.scaleOptions.length === 0) return <p className="text-sm text-slate-600">Rating scale unavailable. Ask a school admin to check this add-on.</p>;
   return <select value={draft?.scaleOptionId ?? ""} onChange={(event) => onChange({ scaleOptionId: event.target.value })} disabled={disabled} className={`${className} h-11 py-0`}><option value="">Select option</option>{field.scaleOptions.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</select>;
 }
 

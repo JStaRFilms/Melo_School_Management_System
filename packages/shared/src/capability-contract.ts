@@ -10,6 +10,11 @@ export const CAPABILITY_CATALOG = [
   "academic.assessments.adjust",
   "academic.report_cards.preview",
   "academic.report_cards.publish_final",
+  "academic.report_cards.revoke_release",
+  // Communications Domain
+  "comms.parents.send",
+  "comms.outbox.view",
+  "comms.staff.send",
   // Enrollment Domain
   "enrollment.intakes.manage",
   "enrollment.applications.list",
@@ -18,6 +23,7 @@ export const CAPABILITY_CATALOG = [
   "enrollment.documents.review",
   "enrollment.decisions.record",
   "enrollment.admissions.override_number",
+  "enrollment.capacity.override",
   // Finance Domain
   "finance.fee_plans.manage",
   "finance.invoices.issue",
@@ -27,6 +33,16 @@ export const CAPABILITY_CATALOG = [
   "finance.reports.view",
   "finance.settlements.view",
   "finance.bank_details.manage",
+  "finance.operating_expenses.manage",
+  "finance.procurement.review",
+  "finance.payroll.manage",
+  "finance.payroll.approve",
+  // Operations Domain
+  "ops.inventory.manage",
+  "ops.maintenance.manage",
+  // Gate Workspace
+  "gate.scan",
+  "gate.reveal_contact",
   // Staff & User Domain
   "staff.list.view",
   "staff.onboard",
@@ -105,7 +121,13 @@ export const SENSITIVE_CAPABILITIES: ReadonlySet<string> = new Set([
   "bank.manage",
   "finance.bank.manage",
   "academic.report_cards.publish_final",
+  "academic.report_cards.revoke_release",
   "enrollment.admissions.override_number",
+  "enrollment.capacity.override",
+  "finance.operating_expenses.manage",
+  "finance.procurement.review",
+  "finance.payroll.manage",
+  "finance.payroll.approve",
   "audit.group.view",
   "audit.export.csv",
   "audit.export.pdf",

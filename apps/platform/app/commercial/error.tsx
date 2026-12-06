@@ -1,5 +1,8 @@
 "use client";
-export default function CommercialError({ reset }: { reset: () => void }) {
+import { useReportErrorBoundary } from "@school/observability/react";
+
+export default function CommercialError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+  useReportErrorBoundary(error, { app: "platform", boundary: "commercial" });
   return (
     <section role="alert" className="bg-white rounded-xl border border-rose-200 p-6 text-center shadow-xs space-y-3">
       <h1 className="text-base font-bold text-slate-900">Commercial access unavailable</h1>

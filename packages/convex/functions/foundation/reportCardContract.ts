@@ -1,5 +1,33 @@
 import { v } from "convex/values";
-import { reportCardExtraPrintableValidator } from "../academic/reportCardExtrasModel";
+
+export const reportCardExtraFieldTypeValidator = v.union(
+  v.literal("text"),
+  v.literal("number"),
+  v.literal("boolean"),
+  v.literal("scale"),
+);
+
+export const reportCardExtraPrintableValidator = v.array(
+  v.object({
+    bundleId: v.id("reportCardExtraBundles"),
+    bundleName: v.string(),
+    sections: v.array(
+      v.object({
+        sectionId: v.string(),
+        sectionLabel: v.string(),
+        items: v.array(
+          v.object({
+            fieldId: v.string(),
+            label: v.string(),
+            type: reportCardExtraFieldTypeValidator,
+            printValue: v.union(v.string(), v.null()),
+          }),
+        ),
+      }),
+    ),
+  }),
+);
+
 export const reportCardResultValidator = v.object({
   gradingPolicy: v.optional(
     v.object({
@@ -21,10 +49,15 @@ export const reportCardResultValidator = v.object({
     }),
   ),
   certifiedAt: v.optional(v.number()),
+  revision: v.optional(v.number()),
   scoringPolicyWarning: v.optional(v.string()),
   sessionScoringPolicyVersion: v.optional(v.number()),
   schoolName: v.string(),
   schoolLogoUrl: v.union(v.string(), v.null()),
+  headTeacherName: v.optional(v.union(v.string(), v.null())),
+  headTeacherSignatureUrl: v.optional(v.union(v.string(), v.null())),
+  schoolStampUrl: v.optional(v.union(v.string(), v.null())),
+  templateId: v.optional(v.union(v.literal("classic"), v.literal("modern"))),
   schoolAddress: v.optional(v.union(v.string(), v.null())),
   schoolContact: v.optional(v.union(v.string(), v.null())),
   schoolMotto: v.optional(v.union(v.string(), v.null())),

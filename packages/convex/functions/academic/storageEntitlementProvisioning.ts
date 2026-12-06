@@ -183,7 +183,7 @@ export async function schoolHasExistingStorageClaims(
   ctx: MutationCtx | QueryCtx,
   school: Doc<"schools">,
 ): Promise<boolean> {
-  if (school.logoStorageId) return true;
+  if (school.logoStorageId || school.headTeacherSignatureStorageId || school.schoolStampStorageId) return true;
 
   const storageOwners = await Promise.all([
     ctx.db
@@ -245,6 +245,8 @@ export async function schoolHasExistingStorageClaims(
       .filter((q) =>
         q.or(
           q.neq(q.field("schoolLogoStorageId"), undefined),
+          q.neq(q.field("headTeacherSignatureStorageId"), undefined),
+          q.neq(q.field("schoolStampStorageId"), undefined),
           q.neq(q.field("studentPhotoStorageId"), undefined),
         ),
       )
@@ -332,6 +334,8 @@ export async function inspectSchoolStorageForReconciliation(
   };
 
   add(school.logoStorageId, "active", "school_logo");
+  add(school.headTeacherSignatureStorageId, "active", "school_signature");
+  add(school.schoolStampStorageId, "active", "school_stamp");
   for (const row of admissions.slice(0, STORAGE_RECONCILIATION_ROW_LIMIT)) add(row.storageId, ["deleted", "superseded", "archived"].includes(row.state) ? "trash" : "active", "admissions_document");
   for (const row of admissionsIntents.slice(0, STORAGE_RECONCILIATION_ROW_LIMIT)) add(row.storageId, "temp", "admissions_upload_intent");
   for (const row of siteAssets.slice(0, STORAGE_RECONCILIATION_ROW_LIMIT)) add(row.storageId, "active", "site_asset");
@@ -348,6 +352,8 @@ export async function inspectSchoolStorageForReconciliation(
   for (const row of cleanup.slice(0, STORAGE_RECONCILIATION_ROW_LIMIT)) add(row.storageId, "temp", "seed_cleanup");
   for (const row of reports.slice(0, STORAGE_RECONCILIATION_ROW_LIMIT)) {
     add(row.schoolLogoStorageId, "active", "issued_report_logo");
+    add(row.headTeacherSignatureStorageId, "active", "issued_report_signature");
+    add(row.schoolStampStorageId, "active", "issued_report_stamp");
     add(row.studentPhotoStorageId, "active", "issued_report_photo");
   }
   for (const row of demoRuns.slice(0, STORAGE_RECONCILIATION_ROW_LIMIT)) {
@@ -377,13 +383,13 @@ export async function inspectSchoolStorageForReconciliation(
   const inspected = candidates.map((candidate, index) => {
     const claims = claimInventory.get(String(candidate.storageId)) ?? [];
     const crossSchool = claims.some((claim) => claim.schoolId !== schoolId);
-    const primaryClaims = claims.filter((claim) => !["admissionsDocumentUploadIntent", "knowledgeMaterialUploadIntent", "knowledgeOcrJobReference", "assetUploadIntent", "demoSeedRunLogoReference", "demoSeedRunPortraitReference", "issuedReportLogoReference", "issuedReportPhotoReference"].includes(claim.purpose));
+    const primaryClaims = claims.filter((claim) => !["admissionsDocumentUploadIntent", "knowledgeMaterialUploadIntent", "knowledgeOcrJobReference", "assetUploadIntent", "demoSeedRunLogoReference", "demoSeedRunPortraitReference", "issuedReportLogoReference", "issuedReportPhotoReference", "issuedReportSignatureReference", "issuedReportStampReference"].includes(claim.purpose));
     const conflicting = crossSchool || new Set(primaryClaims.map((claim) => `${claim.purpose}:${claim.ownerId}`)).size > 1;
     const unresolvedUploadIntent = claims.some((claim) => {
       if (!["admissionsDocumentUploadIntent", "knowledgeMaterialUploadIntent", "assetUploadIntent"].includes(claim.purpose)) return false;
       return !claim.linkedOwnerId || !claims.some((owner) => owner.ownerId === claim.linkedOwnerId);
     });
-    const historicalReferenceWithoutOwner = primaryClaims.length === 0 && claims.some((claim) => ["knowledgeOcrJobReference", "demoSeedRunLogoReference", "demoSeedRunPortraitReference", "issuedReportLogoReference", "issuedReportPhotoReference"].includes(claim.purpose));
+    const historicalReferenceWithoutOwner = primaryClaims.length === 0 && claims.some((claim) => ["knowledgeOcrJobReference", "demoSeedRunLogoReference", "demoSeedRunPortraitReference", "issuedReportLogoReference", "issuedReportPhotoReference", "issuedReportSignatureReference", "issuedReportStampReference"].includes(claim.purpose));
     const unresolvedTemporary = unresolvedUploadIntent || historicalReferenceWithoutOwner || candidate.sources.has("pdf_candidate") || candidate.sources.has("seed_cleanup") || candidate.sources.has("demo_seed_incomplete");
     return { candidate, metadata: metadata[index] ?? null, conflicting, unresolvedTemporary };
   });

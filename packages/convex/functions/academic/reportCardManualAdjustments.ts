@@ -6,7 +6,11 @@ import {
   assertAdminForSchool,
   getAuthenticatedSchoolMembership,
 } from "./auth";
-import { buildStudentReportCard } from "./reportCards";
+import { calculateLiveReportCard } from "./reportCardLive";
+import {
+  loadReportCardPeriod, loadReportCardClassPeriod, loadReportCardStudentEvidence, resolveUnissuedReportClass,
+} from "./reportCardLiveContext";
+import { resolveStudentTermIssuedReports } from "./issuedReportRevisions";
 
 const cumulativeTermKeyValidator = v.union(
   v.literal("first"),
@@ -79,6 +83,7 @@ async function assertAdjustmentContext(
   if (String(orderedTerms[2]?._id) !== String(args.termId)) {
     throw new ConvexError("Manual annual adjustments can only be saved for the third term");
   }
+  return student;
 }
 
 export const listManualAdjustmentsForStudent = query({
@@ -157,7 +162,7 @@ export const saveManualAdjustmentsBulk = mutation({
   handler: async (ctx, args) => {
     const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { capability: "academic.assessments.adjust" });
     await assertAdminForSchool(ctx, userId, schoolId, role);
-    await assertAdjustmentContext(ctx, { ...args, schoolId });
+    const student = await assertAdjustmentContext(ctx, { ...args, schoolId });
     const narrativeMode = await ctx.db.query("classSessionReportModes")
       .withIndex("by_classId_and_sessionId", q => q.eq("classId", args.classId).eq("sessionId", args.sessionId)).unique();
     if (narrativeMode) throw new ConvexError("This class uses narrative reports for this session; numeric adjustments cannot be saved");
@@ -169,16 +174,15 @@ export const saveManualAdjustmentsBulk = mutation({
       throw new ConvexError("Save at most 200 subject adjustments at a time");
     }
 
-    const reportCard = await buildStudentReportCard(ctx, {
-      userId,
-      schoolId,
-      role,
-      studentId: args.studentId,
-      sessionId: args.sessionId,
-      termId: args.termId,
-      preferredClassId: args.classId,
-      skipRoleCheck: true,
-    });
+    const [period, issued] = await Promise.all([
+      loadReportCardPeriod(ctx, { ...args, schoolId }),
+      resolveStudentTermIssuedReports(ctx, { ...args, expectedSchoolId: schoolId, expectedClassId: args.classId }),
+    ]);
+    if (issued.status === "conflict") throw new ConvexError("Conflicting report records");
+    const evidence = await loadReportCardStudentEvidence(ctx, period, student._id);
+    if (issued.status === "none") await resolveUnissuedReportClass(ctx, period, student, evidence, args.classId);
+    const context = await loadReportCardClassPeriod(ctx, period, args.classId);
+    const { report: reportCard } = await calculateLiveReportCard(ctx, context, student, evidence);
     const reportRowBySubjectId = new Map(
       reportCard.results.map((row) => [String(row.subjectId), row] as const)
     );

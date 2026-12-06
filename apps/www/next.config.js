@@ -1,6 +1,9 @@
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- This Next config uses CommonJS.
+const { withObservabilityNextConfig } = require("@school/observability/next-config");
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  transpilePackages: ["@school/ui"],
+  transpilePackages: ["@school/observability", "@school/ui"],
   images: {
     remotePatterns: [
       {
@@ -20,4 +23,4 @@ const nextConfig = {
   },
 };
 
-module.exports = nextConfig;
+module.exports = withObservabilityNextConfig(nextConfig, { app: "www" });

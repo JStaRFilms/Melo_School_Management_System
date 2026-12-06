@@ -544,15 +544,13 @@ const InteractiveSectionCard = memo(function InteractiveSectionCard({
   const otherFields = section.fields.filter((f) => f.type !== "scale");
   const isSectionEmpty = section.fields.length === 0;
 
-  const currentScaleId = scaleFields[0]?.scaleTemplateId ?? scaleTemplates[0]?._id ?? "";
-  const activeScale = currentScaleId ? scaleMap[currentScaleId] : null;
-  const scaleOptions = activeScale?.options ?? [
-    { id: "5", label: "Excellent", shortLabel: "5", order: 0 },
-    { id: "4", label: "Good", shortLabel: "4", order: 1 },
-    { id: "3", label: "Fair", shortLabel: "3", order: 2 },
-    { id: "2", label: "Poor", shortLabel: "2", order: 3 },
-    { id: "1", label: "Very Poor", shortLabel: "1", order: 4 },
-  ];
+  const hasUnavailableScale = scaleFields.some(
+    (field) => !field.scaleTemplateId || !scaleMap[field.scaleTemplateId]
+  );
+  const firstScaleId = scaleFields[0]?.scaleTemplateId;
+  const hasMixedScales = scaleFields.some((field) => field.scaleTemplateId !== firstScaleId);
+  const currentScaleId = hasUnavailableScale || hasMixedScales ? "" : firstScaleId ?? "";
+  const scaleOptions = scaleMap[currentScaleId]?.options ?? [];
 
   return (
     <div className="rounded-2xl border border-slate-200 bg-white overflow-visible shadow-sm space-y-4 p-5 sm:p-6 transition-all hover:border-slate-300">
@@ -733,8 +731,12 @@ const InteractiveSectionCard = memo(function InteractiveSectionCard({
                 <select
                   className="bg-white border border-slate-200 rounded-lg px-2.5 py-1 text-xs font-bold text-slate-800 outline-none focus:border-slate-400 shadow-2xs cursor-pointer"
                   onChange={(e) => onUpdateSectionScale(e.target.value)}
+                  aria-label={`Evaluation scale for ${section.label}`}
                   value={currentScaleId}
                 >
+                  <option value="" disabled>
+                    {hasMixedScales && !hasUnavailableScale ? "Multiple rating scales" : "Select a rating scale"}
+                  </option>
                   {scaleTemplates.map((template) => (
                     <option key={template._id} value={template._id}>
                       {template.name} ({template.options.length} levels)
@@ -747,6 +749,12 @@ const InteractiveSectionCard = memo(function InteractiveSectionCard({
                 {scaleFields.length} {scaleFields.length === 1 ? "trait" : "traits"}
               </div>
             </div>
+          )}
+
+          {hasUnavailableScale && (
+            <p className="text-xs text-slate-700">
+              Some traits have no rating scale available in this branch. Select a branch rating scale for this section, then save the add-on.
+            </p>
           )}
 
           {/* Scale Ratings Table */}

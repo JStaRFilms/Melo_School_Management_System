@@ -1,15 +1,16 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import React, { useEffect, useRef } from "react";
 
 /** Warning stays outside the printed report; the issued payload is not modified. */
 export function ReportScoringPrintWarning({ message, onContinue, onCancel, action = "print" }: {
   message: string;
-  action?: "print" | "download";
+  action?: "print" | "download" | "preview";
   onContinue: () => void;
   onCancel: () => void;
 }) {
   const cancelRef = useRef<HTMLButtonElement>(null);
+  const continueLabel = action === "download" ? "Download issued copy anyway" : action === "preview" ? "Open Print View" : "Print issued copy anyway";
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     cancelRef.current?.focus();
@@ -29,7 +30,7 @@ export function ReportScoringPrintWarning({ message, onContinue, onCancel, actio
       <p className="text-sm text-slate-700">This uses the original issued copy without updating it. Ask an administrator to review whether updated results apply. Re-issuing a certified report is not currently available.</p>
       <div className="flex flex-wrap gap-3">
         <button ref={cancelRef} type="button" onClick={onCancel} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-900">{action === "print" ? "Cancel print" : "Cancel"}</button>
-        <button type="button" onClick={onContinue} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white">{action === "print" ? "Print issued copy anyway" : "Download issued copy anyway"}</button>
+        <button type="button" onClick={onContinue} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white">{continueLabel}</button>
       </div>
     </div>
   </div>;

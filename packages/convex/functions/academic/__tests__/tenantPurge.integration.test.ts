@@ -53,6 +53,12 @@ it("registers admissions and administrator-email records in tenant lifecycle bou
   expect(ALL_DUPLICATION_TABLES).toContain("classSessionReportModes");
   expect(ALL_DUPLICATION_TABLES).not.toContain("narrativeReportDrafts");
   expect(ALL_DUPLICATION_TABLES).not.toContain("issuedNarrativeReports");
+  for (const inventory of [TENANT_SCHOOL_TABLES, SCHOOL_PURGE_TABLES, DEMO_SCHOOL_TABLES]) {
+    expect(inventory).toEqual(expect.arrayContaining(["commsDeliveries", "commsCampaigns"]));
+    expect(inventory).not.toContain("commsProviderUsageDaily");
+  }
+  expect(ALL_DUPLICATION_TABLES).not.toContain("commsCampaigns");
+  expect(ALL_DUPLICATION_TABLES).not.toContain("commsDeliveries");
 });
 
 it("drains over 100 narrative drafts before deleting a wrong-branch class", async () => {
@@ -85,6 +91,47 @@ it("drains over 100 narrative drafts before deleting a wrong-branch class", asyn
   expect(done).toBe(true);
   expect(await t.run(ctx => ctx.db.get(ids.classId))).toBeNull();
   expect(await t.run(ctx => ctx.db.query("narrativeReportDrafts").withIndex("by_school", q => q.eq("schoolId", ids.ruga)).take(1))).toEqual([]);
+});
+
+it("drains duplicated lifecycle rows before deleting wrong-branch students without touching retained history", async () => {
+  const t = convexTest(schema, modules);
+  const ids = await t.run(async ctx => {
+    const ruga = await ctx.db.insert("schools", { name: "Ruga", slug: "obhis-ruga", status: "active", createdAt: 1, updatedAt: 1 });
+    const fedrah = await ctx.db.insert("schools", { name: "Fedrah", slug: "obhis-fedrah", status: "active", createdAt: 1, updatedAt: 1 });
+    const classId = await ctx.db.insert("classes", { schoolId: ruga, name: "Wrong branch", level: "Y1", createdAt: 1, updatedAt: 1 });
+    const retainedClassId = await ctx.db.insert("classes", { schoolId: fedrah, name: "Retained", level: "Y1", createdAt: 1, updatedAt: 1 });
+    const userId = await ctx.db.insert("users", { schoolId: ruga, authId: "student", email: "student@test.invalid", name: "Student", role: "student", createdAt: 1, updatedAt: 1 });
+    const studentId = await ctx.db.insert("students", { schoolId: ruga, classId, userId, admissionNumber: "001", createdAt: 1, updatedAt: 1 });
+    const retainedStudentId = await ctx.db.insert("students", { schoolId: fedrah, classId: retainedClassId, userId, admissionNumber: "002", createdAt: 1, updatedAt: 1 });
+    for (const [schoolId, childId, entryClassId, count] of [[ruga, studentId, classId, 30], [fedrah, retainedStudentId, retainedClassId, 1]] as const) {
+      for (let i = 0; i < count; i++) {
+        await ctx.db.insert("studentEnrollmentEvents", { schoolId, studentId: childId, classId: entryClassId, type: "admitted", afterStatus: "active", revision: i + 1, recordedAt: 1, reason: "Duplicated lifecycle history", operationKey: `event-${i}` });
+        await ctx.db.insert("studentEnrollmentPeriods", { schoolId, studentId: childId, classId: entryClassId, startProvenance: "legacy_unknown", recordedAt: 1 });
+      }
+    }
+    return { classId, studentId, retainedClassId, retainedStudentId };
+  });
+  await t.mutation(cascadeClass, { target: "ruga" });
+  expect(await t.run(ctx => ctx.db.get(ids.studentId))).not.toBeNull();
+  expect(await t.run(ctx => ctx.db.get(ids.classId))).not.toBeNull();
+  let done = false;
+  for (let retry = 0; retry < 5 && !done; retry++) {
+    const result = await t.mutation(cascadeClass, { target: "ruga" }) as { done: boolean };
+    done = result.done;
+  }
+  expect(done).toBe(true);
+  expect(await t.run(ctx => ctx.db.get(ids.studentId))).toBeNull();
+  expect(await t.run(ctx => ctx.db.get(ids.classId))).toBeNull();
+  for (const studentId of [ids.studentId, ids.retainedStudentId]) {
+    const history = await t.run(async ctx => ({
+      events: await ctx.db.query("studentEnrollmentEvents").withIndex("by_student_revision", q => q.eq("studentId", studentId)).take(31),
+      periods: await ctx.db.query("studentEnrollmentPeriods").withIndex("by_student", q => q.eq("studentId", studentId)).take(31),
+    }));
+    expect(history.events).toHaveLength(studentId === ids.studentId ? 0 : 1);
+    expect(history.periods).toHaveLength(studentId === ids.studentId ? 0 : 1);
+  }
+  expect(await t.run(ctx => ctx.db.get(ids.retainedClassId))).not.toBeNull();
+  expect(await t.run(ctx => ctx.db.get(ids.retainedStudentId))).not.toBeNull();
 });
 
 it("purges only the exact development tenant in bounded dependency order", async () => {
@@ -178,6 +225,7 @@ it("purges only the exact development tenant in bounded dependency order", async
       updatedAt: 1,
     });
     const narrativeIds = [];
+    const commsIds = [];
     for (const schoolId of [target, retained]) {
       const classId = await ctx.db.insert("classes", { schoolId, name: "Narrative", level: "Y2", createdAt: 1, updatedAt: 1 });
       const sessionId = await ctx.db.insert("academicSessions", { schoolId, name: "2025", startDate: 1, endDate: 2, isActive: true, createdAt: 1, updatedAt: 1 });
@@ -191,11 +239,26 @@ it("purges only the exact development tenant in bounded dependency order", async
         snapshot: { schoolName: "School", studentName: "Student", admissionNumber: "001", className: "Y2", sessionName: "2025", termName: "First",
           subjects: [{ subjectId, name: "Music", order: 0, comment: "Issued" }] } });
       narrativeIds.push({ modeId, draftId, issuedId });
+      const campaignId = await ctx.db.insert("commsCampaigns", {
+        schoolId, createdBy: actorId, audienceKind: "parents", triggerKind: "test", status: "completed", scheduledFor: 1,
+        fromDisplayName: "School", subject: "Test", templateKey: "test", templateDataJson: "{}", totalRecipients: 1,
+        sentCount: 1, failedCount: 0, pausedCount: 0, skippedNoEmailCount: 0, createdAt: 1, updatedAt: 1,
+      });
+      const deliveryId = await ctx.db.insert("commsDeliveries", {
+        schoolId, campaignId, audienceKind: "parents", recipientUserId: actorId, recipientEmail: "admin@test.invalid",
+        recipientName: "Admin", dedupeKey: `${campaignId}:admin@test.invalid`, state: "sent", attemptCount: 1,
+        sentAt: 1, nextAttemptAt: 1, createdAt: 1, updatedAt: 1,
+      });
+      commsIds.push({ campaignId, deliveryId });
     }
+    const usageId = await ctx.db.insert("commsProviderUsageDaily", { provider: "resend", utcDate: "2026-09-10",
+      utcMonth: "2026-09", sentCount: 2, failedCount: 0, rateLimitedCount: 0, quotaPausedCount: 0, updatedAt: 1 });
     return {
       target,
       retained,
       narrativeIds,
+      commsIds,
+      usageId,
       membershipId,
       reservationId,
       grantId,
@@ -230,6 +293,10 @@ it("purges only the exact development tenant in bounded dependency order", async
     narrative: await Promise.all(fixture.narrativeIds.map(async ids => ({
       mode: await ctx.db.get(ids.modeId), draft: await ctx.db.get(ids.draftId), issued: await ctx.db.get(ids.issuedId),
     }))),
+    comms: await Promise.all(fixture.commsIds.map(async ({ campaignId, deliveryId }) => ({
+      campaign: await ctx.db.get(campaignId), delivery: await ctx.db.get(deliveryId),
+    }))),
+    usage: await ctx.db.get(fixture.usageId),
   }));
   expect(state.target).toBeNull();
   expect(state.retained).not.toBeNull();
@@ -243,4 +310,8 @@ it("purges only the exact development tenant in bounded dependency order", async
   expect(state.grant).toBeNull();
   expect(state.targetFingerprint).toBeNull();
   expect(state.retainedFingerprint).not.toBeNull();
+  expect(state.comms[0]).toEqual({ campaign: null, delivery: null });
+  expect(state.comms[1].campaign).not.toBeNull();
+  expect(state.comms[1].delivery).not.toBeNull();
+  expect(state.usage?.sentCount).toBe(2);
 });

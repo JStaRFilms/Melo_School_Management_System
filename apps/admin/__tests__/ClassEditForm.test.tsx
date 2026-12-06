@@ -32,6 +32,17 @@ describe("ClassEditForm", () => {
     { _id: "off-2", subjectId: "subj-2", subjectName: "English Language", subjectCode: "ENG" },
   ];
 
+  const formProps = {
+    classDoc: mockClassDoc,
+    allSubjects: mockSubjects,
+    allTeachers: mockTeachers,
+    onUpdate: vi.fn(),
+    onArchive: vi.fn(),
+    onClose: vi.fn(),
+    onAssignTeacher: vi.fn(),
+    isSaving: false,
+  };
+
   it("initializes subjectIds from currentOfferings and preserves them when updating scalar fields", async () => {
     const onUpdate = vi.fn().mockResolvedValue(undefined);
     const onArchive = vi.fn();
@@ -114,5 +125,82 @@ describe("ClassEditForm", () => {
 
     // Now 2 selected after offerings resolved
     expect(screen.getByText("2 Selected")).toBeInTheDocument();
+  });
+
+  it("does not report dirty when loaded offerings become unavailable", () => {
+    const onDirtyChange = vi.fn();
+    const props = { ...formProps, onDirtyChange };
+    const { rerender } = render(<ClassEditForm {...props} currentOfferings={mockOfferings} />);
+
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+    onDirtyChange.mockClear();
+    rerender(<ClassEditForm {...props} currentOfferings={undefined} />);
+
+    expect(screen.getByText("2 Selected")).toBeInTheDocument();
+    expect(onDirtyChange).not.toHaveBeenCalledWith(true);
+  });
+
+  it("preserves subject edits when offerings were initially empty", () => {
+    const { rerender } = render(<ClassEditForm {...formProps} currentOfferings={[]} />);
+
+    expect(screen.getByText("0 Selected")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Basic Science/ }));
+    expect(screen.getByText("1 Selected")).toBeInTheDocument();
+
+    rerender(<ClassEditForm {...formProps} currentOfferings={mockOfferings} />);
+
+    expect(screen.getByText("1 Selected")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save Blueprint Changes" })).toBeInTheDocument();
+  });
+
+  it("clears dirty state when an unblurred name edit is saved and the record updates", () => {
+    const onUpdate = vi.fn().mockResolvedValue(undefined);
+    const onDirtyChange = vi.fn();
+    const props = { ...formProps, onUpdate, onDirtyChange, currentOfferings: mockOfferings };
+    const { rerender } = render(<ClassEditForm {...props} />);
+
+    const gradeInput = screen.getByDisplayValue("JSS 1A");
+    const labelInput = screen.getByDisplayValue("Olive Treasure");
+    fireEvent.change(gradeInput, { target: { value: "JSS  2B " } });
+    fireEvent.change(labelInput, { target: { value: "olive  blossom " } });
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+    fireEvent.click(screen.getByRole("button", { name: "Save Blueprint Changes" }));
+
+    expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({
+      gradeName: "JSS 2B",
+      classLabel: "Olive Blossom",
+    }));
+    rerender(<ClassEditForm {...props} classDoc={{
+      ...mockClassDoc,
+      gradeName: "JSS 2B",
+      classLabel: "Olive Blossom",
+    }} />);
+
+    expect(gradeInput).toHaveValue("JSS 2B");
+    expect(labelInput).toHaveValue("Olive Blossom");
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it("disables subject selection and blueprint save until offerings resolve", () => {
+    const onUpdate = vi.fn().mockResolvedValue(undefined);
+    const props = { ...formProps, onUpdate };
+    const { rerender } = render(<ClassEditForm {...props} currentOfferings={undefined} />);
+
+    const mathButton = screen.getByRole("button", { name: /Mathematics/ });
+    const selectAllButton = screen.getByRole("button", { name: "Select All" });
+    const saveButton = screen.getByRole("button", { name: "Update Blueprint" });
+    expect(mathButton).toBeDisabled();
+    expect(selectAllButton).toBeDisabled();
+    expect(saveButton).toBeDisabled();
+
+    fireEvent.click(mathButton);
+    fireEvent.click(saveButton);
+    expect(screen.getByText("0 Selected")).toBeInTheDocument();
+    expect(onUpdate).not.toHaveBeenCalled();
+
+    rerender(<ClassEditForm {...props} currentOfferings={[]} />);
+    expect(mathButton).toBeEnabled();
+    expect(selectAllButton).toBeEnabled();
+    expect(saveButton).toBeEnabled();
   });
 });

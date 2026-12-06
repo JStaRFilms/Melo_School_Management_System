@@ -3,6 +3,7 @@ import Link from "next/link";
 import { FileText, Printer } from "lucide-react";
 import type { ReportCardSheetData } from "@school/shared";
 import type { Id } from "@school/convex/_generated/dataModel";
+import type { ReportCardCertificationState } from "../../../../../../packages/convex/functions/academic/reportCardCertificationState";
 import { StatusBadge, workspaceControlClass } from "@school/ui";
 import { ReportResults } from "./ReportResults";
 import { ReportCardAdminPanel } from "./ReportCardAdminPanel";
@@ -12,14 +13,18 @@ const panel = "min-w-0 space-y-2 rounded-[14px] border border-ui-border bg-ui-su
 const heading = "text-base font-extrabold leading-tight tracking-tight";
 
 export function LearnerReportReview({ reportCard, schoolId, branchName, sessionId, termId, extrasHref, canEnterScores, canManageGrading, canAdjustScores,
+  certificationState, previewMode = "issued", onPreviewModeChange,
   showCaBreakdown, onToggleCaBreakdown, previewAction, onPrintClass }: {
   reportCard: ReportCardSheetData; schoolId: Id<"schools">; branchName: string; sessionId: string; termId: string;
   extrasHref?: string; canEnterScores: boolean; canManageGrading: boolean; canAdjustScores: boolean;
+  certificationState?: ReportCardCertificationState | null; previewMode?: "issued" | "live"; onPreviewModeChange?: (mode: "issued" | "live") => void;
   showCaBreakdown: boolean; onToggleCaBreakdown: () => void; previewAction: ReactNode; onPrintClass?: () => void;
 }) {
   const { student } = reportCard;
-  const canEditComments = canEnterScores && !reportCard.certifiedAt;
-  const editorProps = { schoolId, studentId: student._id, sessionId, termId, reportCard };
+  const canEditComments =
+    canEnterScores &&
+    (!reportCard.certifiedAt || Boolean(certificationState?.canSaveDraftComments && certificationState.livePreview));
+  const editorProps = { schoolId, studentId: student._id, sessionId, termId, reportCard, certificationState, previewMode, onPreviewModeChange };
   return <div className="space-y-3 pb-3.5">
     <header className="flex flex-wrap items-end justify-between gap-2 pt-1">
       <div className="min-w-0">
@@ -58,7 +63,8 @@ export function LearnerReportReview({ reportCard, schoolId, branchName, sessionI
         <div className="order-3 min-w-0 space-y-3">
           <ReportDetails reportCard={reportCard} />
           <CertifyReportCard key={student._id} schoolId={schoolId} sessionId={sessionId} termId={termId} reportCard={reportCard}
-            canEnterScores={canEnterScores} canManageGrading={canManageGrading} canAdjustScores={canAdjustScores} />
+            canEnterScores={canEnterScores} canManageGrading={canManageGrading} canAdjustScores={canAdjustScores}
+            certificationState={certificationState} previewMode={previewMode} onPreviewModeChange={onPreviewModeChange} />
           {canAdjustScores && reportCard.results.some(row => row.calculationMode === "cumulative_annual" && row.isCumulativeComplete === false) && <div className="flex flex-wrap gap-2">
             <Link className={workspaceControlClass} href={`/assessments/report-cards/backfill?${new URLSearchParams({ sessionId, classId: reportCard.classId })}`}>Historical backfill</Link>
             <Link className={workspaceControlClass} href={`/assessments/report-cards/manual-adjustments?${new URLSearchParams({ sessionId, termId, classId: reportCard.classId, studentId: student._id })}`}>Manual adjustments</Link>

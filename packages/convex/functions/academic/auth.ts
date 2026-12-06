@@ -1,6 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import { query, type QueryCtx, type MutationCtx } from "../../_generated/server";
-import { Doc, Id } from "../../_generated/dataModel";
+import type { Doc, Id } from "../../_generated/dataModel";
+import { revokeBetterAuthSessions } from "../../betterAuth";
 import { getDerivedUmbrellaSubjectIdsForClass } from "./subjectAggregationHelpers";
 import { isTrustedLegacySubjectIssuer, resolveTokenFirstTrustedLegacyRow } from "./identityResolver";
 import { getContextCapabilities, isPermissionManaged, normalizeCapability, type PermissionCapability } from "./rbac";
@@ -145,9 +146,16 @@ export interface ActiveMembershipContext {
 }
 
 /** Exact token / trusted historical subject only. Never match contact data. */
-export async function resolveLegacyViewer(ctx: QueryCtx | MutationCtx) {
+export async function resolveLegacyViewer(
+  ctx: QueryCtx | MutationCtx,
+  options?: { exactTokenOnly?: boolean },
+) {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity) return null;
+  return resolveLegacyViewerForIdentity(ctx, options?.exactTokenOnly ? { tokenIdentifier: identity.tokenIdentifier } : identity);
+}
+
+function resolveLegacyViewerForIdentity(ctx: QueryCtx | MutationCtx, identity: { tokenIdentifier: string; issuer?: string; subject?: string }) {
   return resolveTokenFirstTrustedLegacyRow(identity, {
     byTokenIdentifier: async (token) => (await Promise.all([
       ctx.db.query("users").withIndex("by_auth_token_identifier_and_archived", (q) =>
@@ -164,6 +172,102 @@ export async function resolveLegacyViewer(ctx: QueryCtx | MutationCtx) {
   });
 }
 
+async function isActiveSchool(
+  ctx: QueryCtx | MutationCtx,
+  schoolId: Id<"schools">,
+): Promise<boolean> {
+  const school = await ctx.db.get(schoolId);
+  return school !== null && (school.status ?? "active") === "active";
+}
+
+export async function isUsableActiveMembership(
+  ctx: QueryCtx | MutationCtx,
+  membership: Doc<"branchMemberships">,
+  options?: { requireActiveSchool?: boolean },
+): Promise<boolean> {
+  if (options?.requireActiveSchool && !(await isActiveSchool(ctx, membership.schoolId))) {
+    return false;
+  }
+  if (!membership.legacyUserId) return true;
+  const linkedUser = await ctx.db.get(membership.legacyUserId);
+  return linkedUser !== null && linkedUser.isArchived !== true && linkedUser.employmentStatus !== "departed";
+}
+
+/** Call after archiving the user row. A supplied person was archived with their final membership. */
+export async function revokeArchivedStaffSessions(
+  ctx: MutationCtx,
+  user: Doc<"users">,
+  archivedPerson?: Doc<"persons">,
+) {
+  const person = archivedPerson ?? (user.personId ? await ctx.db.get(user.personId) : null);
+  const authIds = new Set<string>();
+  const tokenIdentifiers = new Set<string>();
+  if (user.authTokenIdentifier?.trim()) tokenIdentifiers.add(user.authTokenIdentifier.trim());
+  if (person?.authTokenIdentifier?.trim()) tokenIdentifiers.add(person.authTokenIdentifier.trim());
+  for (const token of tokenIdentifiers) {
+    const separator = token.lastIndexOf("|");
+    const subject = separator === -1 ? "" : token.slice(separator + 1).trim();
+    if (subject) authIds.add(subject);
+  }
+  if (user.authId?.trim()) authIds.add(user.authId.trim());
+
+  const hasActivePlatformAdmin = async () => {
+    for (const token of tokenIdentifiers) {
+      const platformAdmin = await ctx.db.query("platformAdmins")
+        .withIndex("by_auth_token_identifier", (q) => q.eq("authTokenIdentifier", token))
+        .filter((q) => q.eq(q.field("isActive"), true)).first();
+      if (platformAdmin) return true;
+    }
+    for (const authId of authIds) {
+      const platformAdmin = await ctx.db.query("platformAdmins")
+        .withIndex("by_auth", (q) => q.eq("authId", authId))
+        .filter((q) => q.eq(q.field("isActive"), true)).first();
+      if (platformAdmin) return true;
+    }
+    return false;
+  };
+  if (await hasActivePlatformAdmin()) return;
+
+  if (!archivedPerson) {
+    if (user.personId) {
+      const personId = user.personId;
+      const otherMemberships = await ctx.db.query("branchMemberships")
+        .withIndex("by_person_and_status", (q) => q.eq("personId", personId).eq("status", "active"))
+        .filter((q) => q.neq(q.field("schoolId"), user.schoolId))
+        .take(101);
+      for (const membership of otherMemberships) {
+        if (await isUsableActiveMembership(ctx, membership, { requireActiveSchool: true })) return;
+      }
+    }
+
+    const hasUsableLegacyUser = async (candidates: Doc<"users">[]) => {
+      for (const candidate of candidates) {
+        if (candidate._id === user._id || candidate.employmentStatus === "departed") continue;
+        if (user.personId && candidate.personId === user.personId) continue;
+        if (await isActiveSchool(ctx, candidate.schoolId)) return true;
+      }
+      return false;
+    };
+
+    for (const token of tokenIdentifiers) {
+      const activeUsers = await ctx.db.query("users")
+        .withIndex("by_auth_token_identifier_and_archived", (q) =>
+          q.eq("authTokenIdentifier", token).lt("isArchived", true))
+        .take(101);
+      if (await hasUsableLegacyUser(activeUsers)) return;
+    }
+    for (const authId of authIds) {
+      const activeUsers = await ctx.db.query("users")
+        .withIndex("by_auth_and_archived", (q) =>
+          q.eq("authId", authId).lt("isArchived", true))
+        .take(101);
+      if (await hasUsableLegacyUser(activeUsers)) return;
+    }
+  }
+
+  await revokeBetterAuthSessions(ctx, authIds);
+}
+
 export async function resolveActiveMembership(
   ctx: QueryCtx | MutationCtx,
   schoolId: Id<"schools">,
@@ -171,6 +275,16 @@ export async function resolveActiveMembership(
 ): Promise<ActiveMembershipContext> {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity) throw new ConvexError({ code: "UNAUTHENTICATED", message: "Sign in required" });
+  return resolveMembershipForVerifiedIdentity(ctx, schoolId, identity, options);
+}
+
+// Only use a signed-in identity or one captured server-side when issuing a credential.
+export async function resolveMembershipForVerifiedIdentity(
+  ctx: QueryCtx | MutationCtx,
+  schoolId: Id<"schools">,
+  identity: { tokenIdentifier: string; issuer: string; subject: string },
+  options?: { allowSuspended?: boolean },
+): Promise<ActiveMembershipContext> {
   const deny = (message: string): never => {
     throw new ConvexError({ code: "FORBIDDEN", message });
   };
@@ -216,18 +330,21 @@ export async function resolveActiveMembership(
         (user.authTokenIdentifier && user.authTokenIdentifier !== identity.tokenIdentifier))) {
       return reconcile("Not authorized: mismatched legacy identity link");
     }
-    if (user?.isArchived) return deny("Your account has been archived");
+    if (user?.isArchived) {
+      throw new ConvexError({ code: "ACCOUNT_ARCHIVED", message: "Your account has been archived" });
+    }
+    if (user?.employmentStatus === "departed") return deny("Staff member has departed from this school");
     return { personId: person._id, membershipId: membership._id, schoolId,
       userId: user?._id, role: user?.role ?? "member", isPlatformAdmin: false };
   }
   let user: Doc<"users"> | null;
   try {
-    user = await resolveLegacyViewer(ctx);
+    user = await resolveLegacyViewerForIdentity(ctx, identity);
   } catch (error) {
     if (!(error instanceof ConvexError)) throw error;
     return reconcile(`Not authorized: ${String(error.data)}`);
   }
-  if (!user || user.schoolId !== schoolId || user.isArchived) {
+  if (!user || user.schoolId !== schoolId || user.isArchived || user.employmentStatus === "departed") {
     return deny("Not authorized: User does not have an active membership in this branch");
   }
   if (user.personId) {

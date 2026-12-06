@@ -25,6 +25,7 @@ interface AdminRosterGridRowProps {
   gradingBands: GradingBandResponse[];
   draftScores: DraftScores;
   validationErrors: ValidationErrors;
+  recordError?: string;
   sessionId: string;
   termId: string;
   classId: string;
@@ -45,6 +46,7 @@ export function AdminRosterGridRow({
   gradingBands,
   draftScores,
   validationErrors,
+  recordError,
   sessionId,
   termId,
   classId,
@@ -87,6 +89,11 @@ export function AdminRosterGridRow({
   );
 
   const studentErrors = validationErrors.get(student.studentId) ?? {};
+  const rowErrors = [
+    ...Object.values(studentErrors).filter((message): message is string => Boolean(message)),
+    ...(recordError ? [recordError] : []),
+  ];
+  const hasRowError = rowErrors.length > 0;
 
   const renderScoreInput = (field: ScoreField, value: number | null, max: number, isExam = false) => {
     const error = studentErrors[field];
@@ -114,12 +121,23 @@ export function AdminRosterGridRow({
   };
 
   return (
-    <tr id={`student-${student.studentId}`} className="group hover:bg-slate-50/50 transition-all cursor-pointer">
+    <tr
+      id={`student-${student.studentId}`}
+      data-row-error={hasRowError ? "true" : undefined}
+      className={`group transition-all cursor-pointer ${
+        hasRowError ? "score-row-error bg-rose-50/80 hover:bg-rose-50" : "hover:bg-slate-50/50"
+      }`}
+    >
       <td className="sticky-column pl-6">
         <div className="flex flex-col">
           <span className="font-bold text-slate-950 text-sm tracking-tight">
             {displayStudentName}
           </span>
+          {hasRowError && (
+            <p role="alert" className="mt-0.5 text-[11px] font-semibold text-rose-700">
+              {rowErrors[0]}
+            </p>
+          )}
           <div className="flex gap-2.5 mt-1 opacity-0 group-hover:opacity-100 transition-opacity">
             {reportCardHref && (
               <Link
@@ -159,7 +177,7 @@ export function AdminRosterGridRow({
           {showRowLimits && <span className="block text-[10px]">/{rowPolicy.examContributionMax}</span>}
         </td>
       )}
-      <td className="text-center font-black text-white bg-slate-950 border-r border-white/10 tabular-nums">
+      <td className="score-total-cell text-center font-black text-white bg-slate-950 border-r border-white/10 tabular-nums">
         {derived.total !== null ? derived.total.toFixed(2) : "--"}
       </td>
       <td className="text-center">

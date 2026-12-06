@@ -19,9 +19,11 @@ vi.mock("@/AuthProvider", () => ({
     : { state: "loading" } }),
 }));
 vi.mock("convex/react", () => ({ useQuery: mocks.query, useMutation: () => mocks.certify }));
-vi.mock("@school/shared", () => ({
-  ReportCardBatchNavigator: () => null, ReportCardBatchPrintStackV2: () => null,
-  ReportCardPreview: () => null, buildReportCardExtrasHref: () => "/assessments/report-card-extras?studentId=student-b",
+vi.mock("@school/shared", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@school/shared")>(),
+  ReportCardBatchNavigator: () => null,
+  ReportCardPdfPrintView: () => <p>Batch PDF</p>,
+  buildReportCardExtrasHref: () => "/assessments/report-card-extras?studentId=student-b",
 }));
 vi.mock("../app/assessments/report-cards/components/ReportCardLauncher", () => ({
   ReportCardLauncher: () => <p>Launcher</p>,
@@ -34,7 +36,7 @@ vi.mock("@school/shared/exam-recording", () => ({ reportCardReviewKey: () => "re
 const sheet = {
   student: { _id: "student-b", admissionNumber: "B-100", name: "Student B" },
   classId: "class-b", className: "Class B", sessionName: "2026", termName: "First",
-  summary: { pendingSubjects: 0 }, gradingPolicy: { source: "current" }, results: [],
+  summary: { pendingSubjects: 0 }, gradingPolicy: { source: "current", version: 1, bands: [{ gradeLetter: "A", minScore: 0, maxScore: 100, remark: "Pass" }] }, results: [],
 } as unknown as ReportCardSheetData;
 const selectedSchool = "branch-b" as Id<"schools">;
 
@@ -48,16 +50,19 @@ beforeEach(() => {
 });
 
 describe("report card branch handoff", () => {
-  it("passes the selected school to preview, batch and class-print queries", async () => {
-    mocks.params.set("printClass", "1");
-    render(<ReportCardPage />);
+  it("passes the selected school to preview, roster and class-print queries", async () => {
+    const view = render(<ReportCardPage />);
     await waitFor(() => expect(mocks.query).toHaveBeenCalledWith(
       "functions/academic/reportCards:getStudentReportCard", expect.objectContaining({ schoolId: selectedSchool, studentId: "student-b" }),
     ));
     expect(mocks.query).toHaveBeenCalledWith("functions/academic/reportCards:getStudentsForReportCardBatch",
       expect.objectContaining({ schoolId: selectedSchool, classId: "class-b" }));
+    mocks.query.mockClear();
+    mocks.params.set("printClass", "1");
+    view.rerender(<ReportCardPage />);
     expect(mocks.query).toHaveBeenCalledWith("functions/academic/reportCards:getClassReportCards",
       expect.objectContaining({ schoolId: selectedSchool, classId: "class-b" }));
+    expect(mocks.query).toHaveBeenCalledWith("functions/academic/reportCards:getStudentReportCard", "skip");
   });
 
   it("includes the branch in the report-card extras link", () => {
@@ -68,10 +73,13 @@ describe("report card branch handoff", () => {
 
   it("does not request or display a tuple from a link to another branch", () => {
     mocks.params.set("schoolId", "branch-a");
+    mocks.params.set("printClass", "1");
     render(<ReportCardPage />);
     expect(screen.getByText(/different branch/)).toBeInTheDocument();
     expect(mocks.query).not.toHaveBeenCalledWith("functions/academic/reportCards:getStudentReportCard", expect.any(Object));
     expect(screen.queryByText("Student B")).not.toBeInTheDocument();
+    expect(mocks.query).not.toHaveBeenCalledWith("functions/academic/reportCards:getClassReportCards", expect.any(Object));
+    expect(screen.queryByText("Batch PDF")).not.toBeInTheDocument();
   });
 
   it("removes the old tuple and skips requests on a branch change", () => {
