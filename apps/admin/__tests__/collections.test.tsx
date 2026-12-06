@@ -103,7 +103,9 @@ it("does not show zero totals when the term is loading or unavailable", () => {
   act(() => { listeners.forEach(callback => callback()); });
   expect(screen.getByRole("alert")).toHaveTextContent("Totals unavailable for this term");
   expect(screen.queryByText("Outstanding")).not.toBeInTheDocument();
-  fireEvent.change(screen.getByRole("combobox", { name: "Term" }), { target: { value: "second" } });
+  readPage.mockReturnValue(page([]));
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(screen.getByRole("combobox", { name: "Term" })).toHaveValue("first");
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   expect(screen.getByText("No invoices issued for this term")).toBeVisible();
 });
@@ -141,4 +143,24 @@ it("loads beyond 750 invoices and through an empty page before showing totals", 
   act(() => { listeners.forEach(callback => callback()); });
   expect(within(screen.getByRole("region", { name: "Primary 4 totals" })).getByText(expected)).toBeVisible();
   expect(screen.getByRole("button", { name: /Ada Cole.*Part-paid/i })).toBeVisible();
+});
+
+it("updates the open class and inspector after a rename, then focuses the term picker if the class is gone", () => {
+  const initial = readPage.getMockImplementation();
+  if (!initial) throw new Error("Missing Collections fixture");
+  renderCollections();
+  fireEvent.click(screen.getByRole("button", { name: /Primary 4/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Ada Cole.*Part-paid/i }));
+  readPage.mockImplementation((args) => page(initial(args).page.map((row: { classId: string; className: string }) =>
+    row.classId === "p4" ? { ...row, className: "Year 4" } : row)));
+  act(() => { listeners.forEach(callback => callback()); });
+  expect(screen.getByRole("heading", { level: 1, name: "Year 4" })).toBeVisible();
+  const dialog = screen.getByRole("dialog", { name: "Student balance" });
+  expect(dialog).toHaveAccessibleDescription(/Year 4/);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+
+  readPage.mockReturnValue(page([]));
+  act(() => { listeners.forEach(callback => callback()); });
+  fireEvent.click(screen.getByRole("button", { name: "All classes" }));
+  expect(screen.getByRole("combobox", { name: "Term" })).toHaveFocus();
 });

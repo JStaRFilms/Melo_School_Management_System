@@ -64,6 +64,7 @@ function CollectionsHeading({ className }: { className?: string }) {
 function TermCollections({ schoolId, term, periods, onTermChange }: { schoolId: Id<"schools">; term: Term; periods: Periods; onTermChange: (id: string) => void }) {
   const [classSelection, setClassSelection] = useState<{ scopeKey: string; classId: Id<"classes">; className: string | null; open: boolean }>();
   const backButton = useRef<HTMLButtonElement>(null);
+  const termPicker = useRef<HTMLSelectElement>(null);
   const lastClassButton = useRef<HTMLButtonElement>(null);
   const { currency } = periods;
   const scope = { schoolId, sessionId: term.sessionId, termId: term.termId, currency };
@@ -72,13 +73,13 @@ function TermCollections({ schoolId, term, periods, onTermChange }: { schoolId: 
   const selectedClass = selection?.open ? selection : undefined;
   const previousClass = selection?.classId;
   const money = (minor: number) => formatBillingMinor(minor, currency);
-  const className = selectedClass && (selectedClass.className ?? "Unnamed class");
+  const openClassId = selectedClass?.classId;
   useEffect(() => {
-    if (className) backButton.current?.focus();
-    else if (previousClass) lastClassButton.current?.focus();
-  }, [className, previousClass]);
+    if (openClassId) backButton.current?.focus();
+    else if (previousClass) (lastClassButton.current ?? termPicker.current)?.focus();
+  }, [openClassId, previousClass]);
 
-  return <>
+  const renderHeader = (className?: string) => <>
     <CollectionsHeading className={className} />
     <div className={`flex items-center gap-1.5 min-[721px]:gap-2 ${className ? "" : "flex-wrap"}`}>
       {className ? <>
@@ -89,20 +90,24 @@ function TermCollections({ schoolId, term, periods, onTermChange }: { schoolId: 
         <span className={`${chip} min-w-0`}><CalendarDays aria-hidden="true" className="size-3.5 shrink-0" /><span className="min-w-0 [overflow-wrap:anywhere]">{termText(term)}</span></span>
       </> : <label className="relative inline-flex min-w-0 max-w-full items-center">
         <CalendarDays aria-hidden="true" className="pointer-events-none absolute left-2.5 size-3.5 text-ui-accent-fg" />
-        <select aria-label="Term" value={term.termId} onChange={event => { setClassSelection(undefined); onTermChange(event.target.value); }} className={`${workspaceControlClass} min-w-0 max-w-full appearance-none pl-8 pr-8 text-ui-fg`}>
+        <select ref={termPicker} aria-label="Term" value={term.termId} onChange={event => { setClassSelection(undefined); onTermChange(event.target.value); }} className={`${workspaceControlClass} min-w-0 max-w-full appearance-none pl-8 pr-8 text-ui-fg`}>
           {periods.terms.map(item => <option key={item.termId} value={item.termId}>{termText(item)}</option>)}
         </select>
         <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-2.5 size-3.5 text-ui-accent-fg" />
       </label>}
       <span className={`${chip} shrink-0`}>{currency}</span>
     </div>
-    <CollectionsReadBoundary key={scopeKey} fallback={selectedClass ? null : <CollectionsState kind="error" title="Totals unavailable for this term">Choose another term or check individual invoices in Billing &amp; Invoices.</CollectionsState>}>
+  </>;
+
+  return <>
+    {!selectedClass && renderHeader()}
+    <CollectionsReadBoundary key={scopeKey} fallback={retry => selectedClass ? null : <CollectionsState kind="error" title="Totals unavailable for this term" onRetry={retry}>You can also check individual invoices in Billing &amp; Invoices.</CollectionsState>}>
       <TermResults scope={scope} hidden={!!selectedClass} money={money} previousClass={previousClass} lastClassButton={lastClassButton}
         onSelect={({ classId, className }) => setClassSelection({ scopeKey, classId, className, open: true })} />
     </CollectionsReadBoundary>
-    {selectedClass && className && <CollectionsReadBoundary key={`${scopeKey}:${selectedClass.classId}`}
-      fallback={<CollectionsState kind="error" title="Student balances unavailable">Go back to see totals by class.</CollectionsState>}>
-      <ClassResults scope={scope} classId={selectedClass.classId} className={className} term={term} money={money} />
+    {selectedClass && <CollectionsReadBoundary key={`${scopeKey}:${selectedClass.classId}`}
+      fallback={retry => <>{renderHeader(selectedClass.className ?? "Unnamed class")}<CollectionsState kind="error" title="Student balances unavailable" onRetry={retry} /></>}>
+      <ClassResults scope={scope} classId={selectedClass.classId} initialClassName={selectedClass.className} renderHeader={renderHeader} term={term} money={money} />
     </CollectionsReadBoundary>}
   </>;
 }
@@ -124,19 +129,24 @@ function TermResults({ scope, hidden, money, previousClass, lastClassButton, onS
   </>;
 }
 
-function ClassResults({ scope, classId, className, term, money }: {
-  scope: CollectionsScope; classId: Id<"classes">; className: string; term: Term; money: (minor: number) => string;
+function ClassResults({ scope, classId, initialClassName, renderHeader, term, money }: {
+  scope: CollectionsScope; classId: Id<"classes">; initialClassName: string | null;
+  renderHeader: (className: string) => ReactNode; term: Term; money: (minor: number) => string;
 }) {
   const [studentId, setStudentId] = useState<string>();
   const roster = useCollectionsSummary(scope, classId);
-  if (!roster) return <CollectionsState kind="loading" title="Loading student balances" />;
-  const student = roster.students.find(item => item.studentId === studentId);
+  const currentClass = roster?.classes[0];
+  const className = (currentClass ? currentClass.className : initialClassName) ?? "Unnamed class";
+  const student = roster?.students.find(item => item.studentId === studentId);
   return <>
-    <CollectionTotals totals={roster.totals} className={className} owing={roster.students.filter(item => item.unpaidMinor > 0).length} money={money} />
-    <ClassStudents students={roster.students} studentId={studentId} onSelect={setStudentId} money={money} />
-    {student && <WorkspaceDialog title="Student balance" description={`${className} · ${termText(term)} · ${scope.currency}`} placement="right" onClose={() => setStudentId(undefined)}>
-      <StudentBalance student={student} className={className} money={money} />
-    </WorkspaceDialog>}
+    {renderHeader(className)}
+    {!roster ? <CollectionsState kind="loading" title="Loading student balances" /> : <>
+      <CollectionTotals totals={roster.totals} className={className} owing={roster.students.filter(item => item.unpaidMinor > 0).length} money={money} />
+      <ClassStudents students={roster.students} studentId={studentId} onSelect={setStudentId} money={money} />
+      {student && <WorkspaceDialog title="Student balance" description={`${className} · ${termText(term)} · ${scope.currency}`} placement="right" onClose={() => setStudentId(undefined)}>
+        <StudentBalance student={student} className={className} money={money} />
+      </WorkspaceDialog>}
+    </>}
   </>;
 }
 
@@ -221,10 +231,14 @@ function ClassStudents({ students, studentId, onSelect, money }: { students: Col
   </section>;
 }
 
-function CollectionsState({ kind, title, children }: { kind: "loading" | "empty" | "error"; title: string; children?: ReactNode }) {
+function CollectionsState({ kind, title, children, onRetry }: { kind: "loading" | "empty" | "error"; title: string; children?: ReactNode; onRetry?: () => void }) {
   const Icon = kind === "loading" ? LoaderCircle : kind === "empty" ? FileText : CircleAlert;
   return <section role={kind === "error" ? "alert" : "status"} className="flex items-start gap-3 rounded-[14px] border border-ui-border bg-ui-surface p-4 min-[721px]:p-5">
     <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-ui-border bg-ui-surface-subtle text-ui-accent-fg"><Icon aria-hidden="true" className={`size-[18px] ${kind === "loading" ? "motion-safe:animate-spin" : ""}`} /></span>
-    <div><h2 className="text-base font-extrabold min-[721px]:text-[17px]">{title}</h2>{children && <p className="mt-1 text-xs text-ui-fg-muted">{children}</p>}</div>
+    <div>
+      <h2 className="text-base font-extrabold min-[721px]:text-[17px]">{title}</h2>
+      {children && <p className="mt-1 text-xs text-ui-fg-muted">{children}</p>}
+      {onRetry && <button type="button" className={`${workspaceControlClass} mt-2`} onClick={onRetry}>Retry</button>}
+    </div>
   </section>;
 }

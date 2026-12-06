@@ -30,7 +30,7 @@ export function useCollectionsSummary(scope: CollectionsScope, classId?: Id<"cla
 export type CollectionsSummary = NonNullable<ReturnType<typeof useCollectionsSummary>>;
 export type CollectionStudent = CollectionsSummary["students"][number];
 
-export class CollectionsReadBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, { failed: boolean }> {
+export class CollectionsReadBoundary extends Component<{ children: ReactNode; fallback: (retry: () => void) => ReactNode }, { failed: boolean }> {
   state = { failed: false };
 
   static getDerivedStateFromError() {
@@ -38,6 +38,6 @@ export class CollectionsReadBoundary extends Component<{ children: ReactNode; fa
   }
 
   render() {
-    return this.state.failed ? this.props.fallback : this.props.children;
+    return this.state.failed ? this.props.fallback(() => this.setState({ failed: false })) : this.props.children;
   }
 }
