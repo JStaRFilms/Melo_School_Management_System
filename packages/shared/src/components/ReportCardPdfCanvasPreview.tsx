@@ -20,8 +20,10 @@ export function ReportCardPdfCanvasPreview({ bytes, pageCount, zoom }: {
     async function load() {
       try {
         if (typeof CanvasRenderingContext2D === "undefined") throw new Error("Canvas is unavailable");
-        // The legacy bundle's polyfills fail when nested in Next's Webpack bundle.
-        const { getDocument, GlobalWorkerOptions } = await import("pdfjs-dist");
+        // PDF.js is already bundled. Load the emitted module without bundling it again in Next.
+        const moduleUrl = new URL("pdfjs-dist/build/pdf.mjs", import.meta.url);
+        const { getDocument, GlobalWorkerOptions }: typeof import("pdfjs-dist") =
+          await import(/* webpackIgnore: true */ moduleUrl.href);
         if (!active) return;
         if (!GlobalWorkerOptions.workerSrc) {
           GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
