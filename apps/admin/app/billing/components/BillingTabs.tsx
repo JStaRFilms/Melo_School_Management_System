@@ -1,47 +1,23 @@
-import React from "react";
-import { 
-  FileText, 
-  Banknote, 
-  Settings2, 
-  ClipboardList, 
-  History 
-} from "lucide-react";
+import { Banknote, ClipboardList, FileText, Layers, Settings2 } from "lucide-react";
 
 export type BillingTab = "overview" | "invoices" | "payments" | "plans" | "settings";
 
-interface BillingTabsProps {
-  activeTab: BillingTab;
-  onTabChange: (tab: BillingTab) => void;
-  showSettings?: boolean;
-}
+const tabs = [
+  { id: "overview", label: "Overview", icon: ClipboardList },
+  { id: "invoices", label: "Invoices", icon: FileText },
+  { id: "payments", label: "Payments", icon: Banknote },
+  { id: "plans", label: "Fee plans", icon: Layers },
+  { id: "settings", label: "Settings", icon: Settings2 },
+] as const;
 
-const tabs: { id: BillingTab; label: string; icon: React.ReactNode }[] = [
-  { id: "overview", label: "Overview", icon: <ClipboardList className="h-4 w-4" /> },
-  { id: "invoices", label: "Invoices", icon: <FileText className="h-4 w-4" /> },
-  { id: "payments", label: "Payments", icon: <Banknote className="h-4 w-4" /> },
-  { id: "plans", label: "Plans", icon: <History className="h-4 w-4" /> },
-  { id: "settings", label: "Config", icon: <Settings2 className="h-4 w-4" /> },
-];
-
-export function BillingTabs({ activeTab, onTabChange, showSettings = true }: BillingTabsProps) {
-  return (
-    <div className="flex items-center gap-1.5 overflow-x-auto custom-scrollbar pb-0.5">
-      {tabs.filter((tab) => showSettings || tab.id !== "settings").map((tab) => (
-        <button
-          key={tab.id}
-          onClick={() => onTabChange(tab.id)}
-          className={`group flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition-all whitespace-nowrap ${
-            activeTab === tab.id
-              ? "bg-slate-900 text-white shadow-sm shadow-slate-900/10"
-              : "text-slate-500 hover:bg-slate-100 hover:text-slate-900"
-          }`}
-        >
-          <span className={`transition-colors ${activeTab === tab.id ? "text-white" : "text-slate-400 group-hover:text-slate-900"}`}>
-            {tab.icon}
-          </span>
-          {tab.label}
-        </button>
-      ))}
-    </div>
-  );
+export function BillingTabs({ activeTab, onTabChange, showSettings }: {
+  activeTab: BillingTab; onTabChange: (tab: BillingTab) => void; showSettings: boolean;
+}) {
+  return <nav aria-label="Billing views" className="flex min-w-0 items-center gap-0.5 overflow-x-auto border-b border-ui-border">
+    {tabs.filter(tab => showSettings || tab.id !== "settings").map(({ id, label, icon: Icon }) => <button
+      key={id} type="button" aria-current={activeTab === id ? "page" : undefined} onClick={() => onTabChange(id)}
+      className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-2 text-xs font-extrabold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ui-accent-fg min-[721px]:px-3 ${activeTab === id ? "border-ui-accent-fg text-ui-accent-fg" : "border-transparent text-ui-fg-muted hover:bg-ui-surface-subtle"}`}>
+      <Icon aria-hidden="true" className="hidden size-3.5 min-[721px]:block" />{label}
+    </button>)}
+  </nav>;
 }

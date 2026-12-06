@@ -159,7 +159,9 @@ export const getUnitEconomicsSummary = query({
       monthlyExpenses(ctx, args).take(limit + 1), countActiveEnrollment(ctx, args.schoolId),
     ]);
     if (entries.length > limit) throw new ConvexError("This month has too many expense entries to calculate a complete total.");
-    const sums = { staff: 0n, facilities: 0n, other: 0n };
+    const zero = BigInt(0);
+    const two = BigInt(2);
+    const sums = { staff: zero, facilities: zero, other: zero };
     for (const entry of entries) {
       if (includesPayroll || entry.source !== "payroll") sums[entry.category] += BigInt(entry.amountMinor);
     }
@@ -169,7 +171,7 @@ export const getUnitEconomicsSummary = query({
     const totalMinor = checkedInteger(Number(total), "Total expenses");
     const count = BigInt(activeStudentCount);
     return { monthKey: args.monthKey, currency: "NGN" as const, totalsMinor, totalMinor, activeStudentCount, includesPayroll,
-      costPerStudentMinor: count === 0n ? null : Number((total + count / 2n) / count) };
+      costPerStudentMinor: count === zero ? null : Number((total + count / two) / count) };
   },
 });
 

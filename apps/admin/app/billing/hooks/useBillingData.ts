@@ -1,12 +1,11 @@
 import { useQuery } from "convex/react";
 import { useMemo } from "react";
-import type { BillingDashboardData, DashboardFilters, ClassOption, SessionOption, TermOption, StudentOption } from "../types";
+import type { BillingDashboardData, DashboardFilters, ClassOption, SessionOption, TermOption, FeePlanApplicationDraft } from "../types";
 import { toQueryArgs } from "../utils";
 
 export function useBillingData(
   filters: DashboardFilters,
-  invoiceDraft: any,
-  feePlanApplicationDraft: any,
+  feePlanApplicationDraft: Pick<FeePlanApplicationDraft, "sessionId">,
   canLoadAcademicOptions: boolean,
   canManageFeePlans: boolean,
 ) {
@@ -37,35 +36,10 @@ export function useBillingData(
     canLoadAcademicOptions ? ({} as never) : "skip",
   ) as SessionOption[] | undefined;
 
-  const filterTerms = useQuery(
-    "functions/academic/academicSetup:listTermsBySession" as never,
-    toQueryArgs("sessionId", filters.sessionId)
-  ) as TermOption[] | undefined;
-
-  const invoiceTerms = useQuery(
-    "functions/academic/academicSetup:listTermsBySession" as never,
-    toQueryArgs("sessionId", invoiceDraft.sessionId)
-  ) as TermOption[] | undefined;
-
-  const invoiceStudents = useQuery(
-    "functions/academic/studentEnrollment:listStudentsByClass" as never,
-    invoiceDraft.classId
-      ? ({
-          classId: invoiceDraft.classId,
-          ...(invoiceDraft.sessionId ? { sessionId: invoiceDraft.sessionId } : {}),
-        } as never)
-      : ("skip" as never)
-  ) as StudentOption[] | undefined;
-
   const applicationTerms = useQuery(
     "functions/academic/academicSetup:listTermsBySession" as never,
-    toQueryArgs("sessionId", feePlanApplicationDraft.sessionId)
+    canLoadAcademicOptions ? toQueryArgs("sessionId", feePlanApplicationDraft.sessionId) : "skip"
   ) as TermOption[] | undefined;
-
-  const schoolPaymentAttemptRows = useQuery(
-    "functions/billing:listBillingPaymentAttempts" as never,
-    { status: null, limit: 50 } as never
-  ) as BillingDashboardData["paymentAttempts"] | undefined;
 
   const availableClasses = classes ?? feePlanClasses;
   const classNameById = useMemo(
@@ -77,11 +51,7 @@ export function useBillingData(
     data,
     classes: availableClasses,
     sessions,
-    filterTerms,
-    invoiceTerms,
-    invoiceStudents,
     applicationTerms,
-    schoolPaymentAttemptRows,
     classNameById,
   };
 }

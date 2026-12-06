@@ -8,6 +8,7 @@
 
 :root {
   color-scheme: light;
+  --melo-scrim: rgb(5 20 16 / 0.48);
 
   /* Melo Brand — Forest & Cream */
   --melo-forest: #173731;
@@ -78,4 +79,52 @@
   --melo-status-info-bg: #112a3d;
   --melo-status-info-fg: #7dd3fc;
   --melo-status-info-border: #38bdf8;
+}
+
+@font-face {
+  font-family: "Manrope";
+  src: url("./fonts/manrope-latin-ext.woff2") format("woff2");
+  font-weight: 400 800;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Manrope";
+  src: url("./fonts/manrope-latin.woff2") format("woff2");
+  font-weight: 400 800;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url("./fonts/ibm-plex-mono-semibold.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+}
+
+/* First Bell is scoped to the shared Admin shell, not legacy workspaces. */
+.melo-first-bell {
+  --melo-bg: var(--melo-cream);
+  --melo-surface: #fffdf6;
+  --melo-surface-subtle: #f1ebdd;
+  --melo-fg-muted: #566862;
+  --melo-border: #dcd8ca;
+  --melo-nav-selected: #e4eedc;
+  --melo-hero: var(--melo-forest);
+  --melo-hero-fg: var(--melo-cream);
+  --melo-hero-muted: #c2d3c4;
+  --melo-font-ui: "Manrope", system-ui, sans-serif;
+  --melo-font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+.melo-first-bell.dark {
+  --melo-bg: #10231f;
+  --melo-surface: #192e28;
+  --melo-surface-subtle: #203831;
+  --melo-fg: var(--melo-cream);
+  --melo-fg-muted: #b4c7bc;
+  --melo-border: #3c5349;
+  --melo-nav-selected: #2b4238;
 }

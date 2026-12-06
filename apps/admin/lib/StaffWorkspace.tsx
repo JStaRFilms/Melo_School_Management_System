@@ -1,15 +1,14 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useQuery } from "convex/react";
 import { api } from "@school/convex/_generated/api";
-import { LeadershipAlerts } from "../app/admin/audit/LeadershipAlerts";
 import {
   AuthoritativeForbiddenView, BranchSwitcher, MeloLoader, WorkspaceNavbar,
   getAdminWorkspaceAccess, getWorkspaceModuleDenial,
-  isWorkspaceBranchScopedRoute, LEGACY_BRANCH_SWITCH_REASON,
+  isWorkspaceBranchScopedRoute, LEGACY_BRANCH_SWITCH_REASON, type ThemeMode,
 } from "@school/shared";
 import { useDepartureGuard, WorkspaceConnectionStatus } from "@school/shared/drafts";
 import { useDraftConnection } from "@/useDraftConnection";
@@ -17,6 +16,9 @@ import { useAuth } from "@/AuthProvider";
 import { authClient } from "@/auth-client";
 import { isConvexConfigured } from "@/convex-runtime";
 import type { Id } from "@school/convex/_generated/dataModel";
+import { AdminWorkspaceFrame, getAdminHomeFocus, getAdminRoleLabel } from "./AdminWorkspaceFrame";
+
+const themePreferenceKey = "melo:admin-theme";
 
 /** Selected-school context is mounted only for the audited branch-scoped route allowlist. */
 export function StaffWorkspace({ children, fullBleed = false }: { children: ReactNode; fullBleed?: boolean }) {
@@ -28,6 +30,17 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
   const pathname = usePathname();
   const router = useRouter();
   const configured = isConvexConfigured();
+  const [themeMode, setThemeMode] = useState<ThemeMode>("light");
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(themePreferenceKey) === "dark") setThemeMode("dark");
+    } catch { /* The toggle still works for this visit. */ }
+  }, []);
+  const toggleTheme = () => {
+    const next = themeMode === "light" ? "dark" : "light";
+    setThemeMode(next);
+    try { localStorage.setItem(themePreferenceKey, next); } catch { /* In-memory preference is enough. */ }
+  };
   const access = !isLoading && !isAuthenticated ? { state: "unauthenticated" as const } : workspaceAccess;
   const branchScopedRoute = isWorkspaceBranchScopedRoute("admin", pathname);
   const decision = getAdminWorkspaceAccess(pathname, access, Boolean(selectedSchoolId));
@@ -67,15 +80,27 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
     return <AuthoritativeForbiddenView moduleTitle="Admin workspace" state="reconciliation_required" message="The default-school context could not be verified. No workspace data has been opened. Retry after your school administrator reviews access." returnLabel="Retry access check" onReturnToDashboard={() => window.location.reload()} onSignOut={() => void handleSignOut()} />;
   }
   const moduleDenial = getWorkspaceModuleDenial("admin", pathname, schoolBranding?.features);
+  const branchSwitcher = access?.state === "ready" ? <BranchSwitcher
+    currentBranch={availableBranches?.find(branch => branch.schoolId === access.branch.schoolId) ?? { ...access.branch, status: "active", isHeadquarters: false }}
+    availableBranches={availableBranches ?? []}
+    onSelectBranch={branchScopedRoute ? async target => {
+      if (!await requestDeparture({ kind: "branch", schoolId: target.schoolId })) return false;
+      selectSchool(target.schoolId);
+      return true;
+    } : undefined}
+    disabled={!branchScopedRoute}
+    disabledReason={branchScopedRoute ? undefined : LEGACY_BRANCH_SWITCH_REASON}
+  /> : undefined;
   return (
     <WorkspaceNavbar
       key={`${session?.user.id ?? "demo"}:${access?.state === "ready" ? access.branch.schoolId : "default"}`}
       workspace="admin"
       currentPath={pathname}
       fullBleed={fullBleed}
-      connectionStatus={configured ? <LiveConnectionStatus /> : undefined}
       userName={session?.user.name}
       userRole={session?.user.role}
+      themeMode={themeMode}
+      accountTitle={getAdminRoleLabel(access)}
       workspaceAccess={access}
       branchScopedOnly={Boolean(selectedSchoolId)}
       schoolBranding={schoolBranding ?? null}
@@ -83,18 +108,20 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
       requestDeparture={requestDeparture}
       onNavigate={href => router.push(href)}
       onChangePassword={authClient.changePassword}
-      leadershipAlerts={configured && schoolBranding && access?.state === "ready" && (access.effectiveCapabilities.includes("audit.branch.view") || access.effectiveCapabilities.includes("audit.view")) ? <LeadershipAlerts schoolId={schoolBranding.schoolId} compact /> : undefined}
-      branchSwitcher={access?.state === "ready" ? <BranchSwitcher
-        currentBranch={availableBranches?.find(branch => branch.schoolId === access.branch.schoolId) ?? { ...access.branch, status: "active", isHeadquarters: false }}
-        availableBranches={availableBranches ?? []}
-        onSelectBranch={branchScopedRoute ? async target => {
-          if (!await requestDeparture({ kind: "branch", schoolId: target.schoolId })) return false;
-          selectSchool(target.schoolId);
-          return true;
-        } : undefined}
-        disabled={!branchScopedRoute}
-        disabledReason={branchScopedRoute ? undefined : LEGACY_BRANCH_SWITCH_REASON}
-      /> : undefined}
+      renderShell={slots => <AdminWorkspaceFrame
+        {...slots}
+        key={pathname}
+        pathname={pathname}
+        schoolName={schoolBranding?.name ?? "Melo Admin"}
+        fullBleed={fullBleed}
+        focus={getAdminHomeFocus(access)}
+        branchSwitcher={branchSwitcher}
+        branchName={access?.state === "ready" && access.branch.name !== schoolBranding?.name ? access.branch.name : undefined}
+        themeMode={themeMode}
+        onToggleTheme={toggleTheme}
+        connectionStatus={configured ? <LiveConnectionStatus /> : undefined}
+        notificationSchoolId={configured && access?.state === "ready" && (access.effectiveCapabilities.includes("audit.branch.view") || access.effectiveCapabilities.includes("audit.view")) ? activeSchoolId : undefined}
+      />}
       renderLink={props => <Link key={props.href} href={props.href} className={props.className}>{props.children}</Link>}
     >
       {moduleDenial?.state === "module_disabled" ? <AuthoritativeForbiddenView moduleTitle="This module" state="module_disabled" message={moduleDenial.message} onReturnToDashboard={() => router.push("/")} /> : children}
@@ -103,5 +130,5 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
 }
 
 function LiveConnectionStatus() {
-  return <WorkspaceConnectionStatus {...useDraftConnection()} />;
+  return <WorkspaceConnectionStatus {...useDraftConnection()} compact />;
 }

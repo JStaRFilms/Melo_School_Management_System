@@ -191,22 +191,19 @@ it("prevents submitting when the next sequence is set below the active counter",
 it("requires bank confirmation, sends full values only to authorized save and retains errors", async () => {
   mocks.save.mockRejectedValue(new Error("Save unavailable"));
   render(<BankAccountsPanel />);
-  expect(
-    screen.getByText(
-      "No accounts. The first active account becomes the default.",
-    ),
-  ).toBeTruthy();
+  expect(screen.getByText("No bank accounts added")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Add bank account" }));
   for (const [label, value] of [
-    ["bankName", "Synthetic Bank"],
-    ["accountName", "School"],
-    ["accountNumber", "1234567890"],
+    ["Bank name", "Synthetic Bank"],
+    ["Account name", "School"],
+    ["Account number", "1234567890"],
   ])
     fireEvent.change(screen.getByLabelText(label), { target: { value } });
   expect(
     (screen.getByText("Save bank details") as HTMLButtonElement).disabled,
   ).toBe(true);
   fireEvent.change(
-    screen.getByLabelText("Type CONFIRM for the reviewed change"),
+    screen.getByLabelText("Type CONFIRM to save these changes"),
     { target: { value: "CONFIRM" } },
   );
   fireEvent.click(screen.getByText("Save bank details"));
@@ -224,6 +221,6 @@ it("requires bank confirmation, sends full values only to authorized save and re
     ),
   );
   expect(
-    (screen.getByLabelText("accountNumber") as HTMLInputElement).value,
+    (screen.getByLabelText("Account number") as HTMLInputElement).value,
   ).toBe("1234567890");
 });
