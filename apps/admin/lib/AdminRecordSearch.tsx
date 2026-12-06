@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useQueries } from "convex/react";
+import { useQueries, type RequestForQueries } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
@@ -23,8 +23,10 @@ export function AdminRecordSearch({ search, schoolId, access, branchScopedOnly, 
     const timer = setTimeout(() => setSettled(value), 200);
     return () => clearTimeout(timer);
   }, [value]);
-  const sent = schoolId && searchable && !tooManyTerms && settled === value;
-  const { records } = useQueries(sent ? { records: { query: searchRecords, args: { schoolId, search: value } } } : {}) as { records?: Hits | Error };
+  const sent = Boolean(schoolId) && searchable && !tooManyTerms && settled === value;
+  const queries = useMemo((): RequestForQueries => schoolId && sent
+    ? { records: { query: searchRecords, args: { schoolId, search: value } } } : {}, [schoolId, sent, value]);
+  const { records } = useQueries(queries) as { records?: Hits | Error };
   if (!schoolId || !searchable) return !hasPages && value ? <p role="status" className="py-2 text-sm text-ui-fg-muted">No pages match your search.</p> : null;
   if (tooManyTerms) return <p role="status" className="py-2 text-sm text-ui-fg-muted">Use up to 16 search terms.</p>;
   if (records instanceof Error) return <p role="alert" className="py-2 text-sm text-ui-fg-muted">Couldn’t search school records. Close search and try again.</p>;

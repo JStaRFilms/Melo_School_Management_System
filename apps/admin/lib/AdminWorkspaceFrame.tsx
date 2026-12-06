@@ -88,7 +88,13 @@ export function AdminWorkspaceFrame({
   const openSearch = () => { setSearch(""); setDialog("search"); };
 
   useEffect(() => {
-    if (dialog === "search") searchInput.current?.focus();
+    if (dialog !== "search") return;
+    // Native showModal assigns focus before the search field can take it.
+    const frame = requestAnimationFrame(() => searchInput.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [dialog]);
+
+  useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
       const command = (event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "k";
       const editable = event.target instanceof HTMLElement && (event.target.isContentEditable || Boolean(event.target.closest("input, textarea, select, [role='textbox']")));
@@ -102,7 +108,7 @@ export function AdminWorkspaceFrame({
     };
     window.addEventListener("keydown", handleShortcut);
     return () => window.removeEventListener("keydown", handleShortcut);
-  }, [dialog]);
+  }, []);
 
   const renderResults = (links: WorkspaceSection[]) => (
     <ul className="divide-y divide-ui-border">

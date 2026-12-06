@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useMutation, useQueries } from "convex/react";
+import { useMutation, useQueries, type RequestForQueries } from "convex/react";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { api } from "@school/convex/_generated/api";
 import { StatusBadge, WorkspaceDialog, workspaceControlClass, workspacePrimaryClass } from "@school/ui";
@@ -42,10 +42,10 @@ function CertificationDialog({ scope, context, onClose }: { scope: Scope; contex
   const [writeFailed, setWriteFailed] = useState(false);
   const inFlight = useRef(false);
   const commit = useMutation(certifyClassReports);
-  const queries = useMemo(() => ({ preview: { query: previewClassCertification,
-    args: { schoolId, classId, sessionId, termId, pageSize, ...(page ? { page } : {}) } } }), [schoolId, classId, sessionId, termId, pageSize, page]);
-  const result = useQueries(retry % 2 === 0 ? queries : { retry: queries.preview }) as { preview?: Preview | Error; retry?: Preview | Error };
-  const preview = retry % 2 === 0 ? result.preview : result.retry;
+  const previewKey = retry % 2 === 0 ? "preview" : "retry";
+  const queries = useMemo((): RequestForQueries => ({ [previewKey]: { query: previewClassCertification,
+    args: { schoolId, classId, sessionId, termId, pageSize, ...(page ? { page } : {}) } } }), [schoolId, classId, sessionId, termId, pageSize, page, previewKey]);
+  const preview = useQueries(queries)[previewKey] as Preview | Error | undefined;
   const rows = preview && !(preview instanceof Error) ? preview.rows : [];
   const ready = rows.filter(row => row.status === "ready");
   const chosenRows = ready.filter(row => chosen[row.studentId] === row.reviewedKey);

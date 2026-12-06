@@ -155,7 +155,7 @@ describe("default-school shell", () => {
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
     const search = within(screen.getByRole("dialog", { name: "Search pages and records" }));
     const input = search.getByRole("searchbox", { name: "Find a page or record" });
-    expect(input).toHaveFocus();
+    await waitFor(() => expect(input).toHaveFocus());
     fireEvent.change(input, { target: { value: "students" } });
     expect(search.queryByRole("link", { name: "Students" })).not.toBeInTheDocument();
     fireEvent.change(input, { target: { value: "invoices" } });
