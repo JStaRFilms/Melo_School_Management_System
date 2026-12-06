@@ -14,11 +14,11 @@ const heading = "text-base font-extrabold leading-tight tracking-tight";
 
 export function LearnerReportReview({ reportCard, schoolId, branchName, sessionId, termId, extrasHref, canEnterScores, canManageGrading, canAdjustScores,
   certificationState, previewMode = "issued", onPreviewModeChange,
-  showCaBreakdown, onToggleCaBreakdown, previewAction, onPrintClass }: {
+  showCaBreakdown, onToggleCaBreakdown, previewAction, onPrintClass, profileHref }: {
   reportCard: ReportCardSheetData; schoolId: Id<"schools">; branchName: string; sessionId: string; termId: string;
   extrasHref?: string; canEnterScores: boolean; canManageGrading: boolean; canAdjustScores: boolean;
   certificationState?: ReportCardCertificationState | null; previewMode?: "issued" | "live"; onPreviewModeChange?: (mode: "issued" | "live") => void;
-  showCaBreakdown: boolean; onToggleCaBreakdown: () => void; previewAction: ReactNode; onPrintClass?: () => void;
+  showCaBreakdown: boolean; onToggleCaBreakdown: () => void; previewAction: ReactNode; onPrintClass?: () => void; profileHref?: string;
 }) {
   const { student } = reportCard;
   const canEditComments =
@@ -36,6 +36,7 @@ export function LearnerReportReview({ reportCard, schoolId, branchName, sessionI
         </div>
       </div>
       <div className="flex flex-wrap gap-2">
+        {profileHref && <Link className={workspaceControlClass} href={profileHref}>Student profile</Link>}
         {onPrintClass && <button type="button" className={workspaceControlClass} onClick={onPrintClass}><Printer aria-hidden="true" size={14} />Print class batch</button>}
         {previewAction}
       </div>

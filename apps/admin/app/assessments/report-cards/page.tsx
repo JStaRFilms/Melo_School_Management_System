@@ -19,6 +19,7 @@ import { LearnerReportReview } from "./components/LearnerReportReview";
 import { ReportCardLauncher } from "./components/ReportCardLauncher";
 import { formatChangedArea } from "./components/certificationLabels";
 import { useAuth } from "@/AuthProvider";
+import { recordProfileHref } from "@/admin-record-links";
 import type { Id } from "../../../../../packages/convex/_generated/dataModel";
 import type { ReportCardCertificationState } from "../../../../../packages/convex/functions/academic/reportCardCertificationState";
 import { NarrativeReview } from "./components/NarrativeReview";
@@ -341,6 +342,7 @@ function AdminReportCardPageContent({ schoolId, resetTuple, branchName, canEnter
         )}
         <div hidden={isPrintable} className="rc-no-print min-w-0">
           <LearnerReportReview key={batchContext} reportCard={displayedReportCard ?? reportCard} schoolId={schoolId} branchName={branchName}
+            profileHref={resolvedClassId ? recordProfileHref("student", { studentId, classId: resolvedClassId, sessionId, termId, tab: "results", returnTo: `/assessments/report-cards?${searchParams}` }) : undefined}
             sessionId={sessionId} termId={termId} extrasHref={branchExtrasHref} canEnterScores={canEnterScores} canManageGrading={canManageGrading} canAdjustScores={canAdjustScores}
             certificationState={certificationState} previewMode={activePreviewMode} onPreviewModeChange={handlePreviewModeChange}
             showCaBreakdown={showCaBreakdown} onToggleCaBreakdown={() => setShowCaBreakdown(value => !value)}

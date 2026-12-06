@@ -12,7 +12,7 @@ import {
 const convexRoot = new URL("../", import.meta.url).pathname;
 const modules = Object.fromEntries(Object.entries(import.meta.glob("../**/*.ts")).map(([path, load]) =>
   [`./${new URL(path, import.meta.url).pathname.slice(convexRoot.length)}`, load]));
-const { searchAdminRecords } = api.functions.adminSearch;
+const { getAdminStaffRecord, searchAdminRecords } = api.functions.adminSearch;
 const { getAdminHomeSummary, listAdminNotifications } = api.functions.adminHome;
 const emptySearch = { students: [], staff: [], classes: [] };
 const identity = (subject: string) => ({ subject, tokenIdentifier: `test|${subject}` });
@@ -175,6 +175,16 @@ test("search never matches records or email outside the viewer's record permissi
   expect((await f.viewer("staff-directory").query(searchAdminRecords, { schoolId: f.schoolId, search: "private-staff@example.test" })).staff).toHaveLength(1);
   expect(await f.viewer("staff-directory").query(searchAdminRecords, { schoolId: f.schoolId, search: "private-student@example.test" })).toEqual(emptySearch);
   expect(await f.viewer("teacher").query(searchAdminRecords, { schoolId: f.schoolId, search: "private-student@example.test" })).toEqual(emptySearch);
+});
+
+test("staff profiles verify directory capability and the record's school on direct open", async () => {
+  const f = await fixture();
+  const read = (viewer: string, recordId: typeof f.canonicalStaff | typeof f.legacyStaff) =>
+    f.viewer(viewer).query(getAdminStaffRecord, { schoolId: f.schoolId, recordId });
+  expect(await read("staff-directory", f.canonicalStaff)).toMatchObject({ email: "private-staff@example.test" });
+  expect(await read("staff-directory", f.legacyStaff)).toMatchObject({ title: "Teacher" });
+  expect(await read("staff-directory", f.southStaff)).toBeNull();
+  await expect(read("finance", f.canonicalStaff)).rejects.toThrow("Staff directory access is required");
 });
 
 test("branch switching uses only the requested active school membership", async () => {

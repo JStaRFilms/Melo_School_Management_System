@@ -113,6 +113,25 @@ async function searchClasses(ctx: QueryCtx, schoolId: Id<"schools">, search: str
     }));
 }
 
+export const getAdminStaffRecord = query({
+  args: { ...adminScopeArgs, recordId: v.union(v.id("users"), v.id("branchMemberships")) },
+  handler: async (ctx, { recordId, ...scope }) => {
+    const { can } = await resolveAdminReadScope(ctx, scope);
+    if (!can("staff.list.view")) throw new ConvexError("Staff directory access is required");
+    const membershipId = ctx.db.normalizeId("branchMemberships", recordId);
+    if (membershipId) {
+      const membership = await ctx.db.get("branchMemberships", membershipId);
+      if (membership?.schoolId !== scope.schoolId || membership.status !== "active" || membership.legacyUserId) return null;
+      const person = await ctx.db.get("persons", membership.personId);
+      return isActivePerson(person) ? { name: getReadableUserName(person).displayName, title: membership.displayTitle ?? "Staff", email: person.email } : null;
+    }
+    const userId = ctx.db.normalizeId("users", recordId);
+    const user = userId ? await ctx.db.get("users", userId) : null;
+    if (user?.schoolId !== scope.schoolId || (user.role !== "staff" && user.role !== "teacher" && user.role !== "admin") || !await activeUser(ctx, user)) return null;
+    return { name: getReadableUserName(user).displayName, title: user.role === "teacher" ? "Teacher" : user.role === "admin" ? "Administrator" : "Staff", email: user.email };
+  },
+});
+
 export const searchAdminRecords = query({
   args: { ...adminScopeArgs, search: v.string() },
   handler: async (ctx, args) => {
