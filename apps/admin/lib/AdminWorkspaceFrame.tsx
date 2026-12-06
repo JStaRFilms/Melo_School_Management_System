@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Banknote, Bell, ClipboardList, GraduationCap, House, LayoutGrid, Moon, Search, Settings, Sun, Users } from "lucide-react";
 import { useQueries } from "convex/react";
@@ -169,7 +169,8 @@ export function AdminWorkspaceFrame({
 }
 
 function AdminNotifications({ schoolId, canOpenAudit }: { schoolId: Id<"schools">; canOpenAudit: boolean }) {
-  const { alerts } = useQueries({ alerts: { query: api.functions.academic.audit.listAuditAlerts, args: { schoolId } } });
+  const queries = useMemo(() => ({ alerts: { query: api.functions.academic.audit.listAuditAlerts, args: { schoolId } } }), [schoolId]);
+  const { alerts } = useQueries(queries);
   if (alerts instanceof Error) return <p role="alert" className="py-2 text-sm text-ui-fg-muted">Couldn’t load leadership alerts. Close this panel and try again.</p>;
   if (alerts === undefined) return <p role="status" className="py-2 text-sm text-ui-fg-muted">Loading leadership alerts…</p>;
   type Alerts = FunctionReturnType<typeof api.functions.academic.audit.listAuditAlerts>;

@@ -50,6 +50,8 @@ async function studentRow(ctx: QueryCtx, invoice: Doc<"studentInvoices">, totals
     ...totals };
 }
 
+const COLLECTION_PERIOD_LIMIT = 500;
+
 export const listCollectionTerms = query({
   args: { schoolId: v.id("schools") },
   returns: v.object({
@@ -62,10 +64,13 @@ export const listCollectionTerms = query({
   handler: async (ctx, { schoolId }) => {
     await financeActor(ctx, schoolId, "finance.reports.view");
     const [sessions, terms, settings] = await Promise.all([
-      ctx.db.query("academicSessions").withIndex("by_school", q => q.eq("schoolId", schoolId)).collect(),
-      ctx.db.query("academicTerms").withIndex("by_school_and_start_date", q => q.eq("schoolId", schoolId)).order("desc").collect(),
+      ctx.db.query("academicSessions").withIndex("by_school", q => q.eq("schoolId", schoolId)).take(COLLECTION_PERIOD_LIMIT + 1),
+      ctx.db.query("academicTerms").withIndex("by_school_and_start_date", q => q.eq("schoolId", schoolId)).order("desc").take(COLLECTION_PERIOD_LIMIT + 1),
       ctx.db.query("schoolBillingSettings").withIndex("by_school", q => q.eq("schoolId", schoolId)).unique(),
     ]);
+    if (sessions.length > COLLECTION_PERIOD_LIMIT || terms.length > COLLECTION_PERIOD_LIMIT) {
+      throw new ConvexError("Too many academic periods to show a complete term list.");
+    }
     const byId = new Map(sessions.filter(session => !session.isArchived).map(session => [session._id, session]));
     return {
       currency: normalizeCurrencyCode(settings?.defaultCurrency),
