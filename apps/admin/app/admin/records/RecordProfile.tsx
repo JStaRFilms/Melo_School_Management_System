@@ -47,7 +47,7 @@ function StaffRecord({ schoolId, recordId }: { schoolId: Id<"schools">; recordId
   if (!profile) return message("This staff record isn’t available.");
   return <>
     <PageHeader tone="first-bell" eyebrow="People / Staff profile" title={profile.name} description={profile.title} />
-    <WorkspacePanel title="Staff details" compact><dl className="text-sm"><dt className="text-ui-fg-muted">Work email</dt><dd className="break-all font-semibold">{profile.email}</dd></dl></WorkspacePanel>
+    <WorkspacePanel title="Staff details" compact><dl className="px-3.5 pb-3.5 text-sm"><dt className="text-ui-fg-muted">Work email</dt><dd className="break-all font-semibold">{profile.email}</dd></dl></WorkspacePanel>
   </>;
 }
 
@@ -81,7 +81,7 @@ function AcademicRecord({ kind, schoolId, tabs, canViewEnrollment, canViewResult
   const className = kind === "student" ? (requestedClass && requestedClass !== student?.classId ? report?.className : student?.className) : undefined;
   const details = [kind === "student" ? student?.admissionNumber ?? report?.student.admissionNumber : undefined, className,
     term?.name ?? report?.termName, session?.name ?? report?.sessionName].filter(Boolean).join(" · ");
-  const stableScope = { classId, sessionId: sessionId ?? undefined, termId: termId ?? undefined };
+  const stableScope = { classId, sessionId: sessionId ?? requestedSession ?? undefined, termId: termId ?? requestedTerm ?? undefined };
   let content: ReactNode;
   if (tab === "overview") content = <><p>{details || "No academic period selected."}</p>{student?.enrollmentStatus && <p className="mt-1 text-ui-fg-muted">Enrollment: {student.enrollmentStatus.replaceAll("_", " ")}</p>}</>;
   else if (tab === "roster" && classId && sessionId) content = <ProfileRoster {...{ schoolId, classId, sessionId }} termId={termId ?? undefined} />;
@@ -105,7 +105,7 @@ function AcademicRecord({ kind, schoolId, tabs, canViewEnrollment, canViewResult
     <nav className="flex flex-wrap gap-2" aria-label="Profile sections">{tabs.map(item =>
       <Link key={item} aria-current={tab === item ? "page" : undefined} href={profileHrefWith(params, { ...stableScope, tab: item })} scroll={false}
         className={`${workspaceControlClass} ${tab === item ? "border-ui-accent-fg bg-ui-surface-subtle" : ""}`}>{profileTabLabels[item]}</Link>)}</nav>
-    <WorkspacePanel title={tab === "overview" ? "Record details" : profileTabLabels[tab]} compact><div className="text-sm">{content}</div></WorkspacePanel>
+    <WorkspacePanel title={tab === "overview" ? "Record details" : profileTabLabels[tab]} compact><div className="px-3.5 pb-3.5 text-sm">{content}</div></WorkspacePanel>
   </>;
 }
 
