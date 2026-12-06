@@ -25,6 +25,7 @@
     "./components/ProfileCorrectionChanges": "./src/components/ProfileCorrectionChanges.tsx",
     "./server/proxyRoute": "./src/server/proxyRoute.ts",
     "./subject-aggregation": "./src/subject-aggregation.ts",
+    "./collections-totals": "./src/collections-totals.ts",
     "./migration": "./src/migration/index.ts",
     "./theme": "./src/theme/index.ts",
     "./site-manifests": "./src/site-manifests.ts",

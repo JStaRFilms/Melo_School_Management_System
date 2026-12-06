@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ArrowLeft, ArrowRight, CalendarDays, ChevronDown, ChevronRight, CircleAlert, FileText, LoaderCircle, TrendingUp } from "lucide-react";
 import { useQueries, type RequestForQueries } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -10,10 +10,10 @@ import type { Id } from "@school/convex/_generated/dataModel";
 import { formatBillingMinor } from "../utils";
 import { MetricCard, PageHeader, PAYMENT_STATUS_META, StudentStatusGrid, WorkspaceDialog, WorkspacePanel, workspaceContentClass, workspaceControlClass } from "@school/ui";
 import { useAuth } from "@/AuthProvider";
-import { StudentBalance, zeroBalanceLabel, type CollectionStudent } from "./StudentBalance";
+import { StudentBalance, zeroBalanceLabel } from "./StudentBalance";
+import { CollectionsReadBoundary, useCollectionsSummary, type CollectionsScope, type CollectionsSummary, type CollectionStudent } from "./collections-data";
 
 const reports = api.functions.billingCollections;
-type Overview = FunctionReturnType<typeof reports.getCollectionsOverview>;
 type Periods = FunctionReturnType<typeof reports.listCollectionTerms>;
 type Term = Periods["terms"][number];
 const termText = (term: Term) => `${term.termName} · ${term.sessionName}`;
@@ -62,75 +62,98 @@ function CollectionsHeading({ className }: { className?: string }) {
 }
 
 function TermCollections({ schoolId, term, periods, onTermChange }: { schoolId: Id<"schools">; term: Term; periods: Periods; onTermChange: (id: string) => void }) {
-  const [classId, setClassId] = useState<Id<"classes">>();
-  const [studentId, setStudentId] = useState<string>();
-  const [previousClass, setPreviousClass] = useState<Id<"classes">>();
+  const [classSelection, setClassSelection] = useState<{ scopeKey: string; classId: Id<"classes">; className: string | null; open: boolean }>();
   const backButton = useRef<HTMLButtonElement>(null);
+  const termPicker = useRef<HTMLSelectElement>(null);
   const lastClassButton = useRef<HTMLButtonElement>(null);
-  function changeTerm(id: string) {
-    setPreviousClass(undefined);
-    setStudentId(undefined);
-    setClassId(undefined);
-    onTermChange(id);
-  }
   const { currency } = periods;
-  const { sessionId, termId } = term;
-  const collectionQueries = useMemo(() => {
-    const args = { schoolId, sessionId, termId, currency };
-    return {
-      overview: { query: reports.getCollectionsOverview, args },
-      ...(classId && { roster: { query: reports.getCollectionsOverview, args: { ...args, classId } } }),
-    };
-  }, [schoolId, sessionId, termId, currency, classId]);
-  const { overview, roster }: { overview?: Overview | Error; roster?: Overview | Error } = useQueries(collectionQueries);
+  const scope = { schoolId, sessionId: term.sessionId, termId: term.termId, currency };
+  const scopeKey = `${term.sessionId}:${term.termId}:${currency}`;
+  const selection = classSelection?.scopeKey === scopeKey ? classSelection : undefined;
+  const selectedClass = selection?.open ? selection : undefined;
+  const previousClass = selection?.classId;
   const money = (minor: number) => formatBillingMinor(minor, currency);
-  const selectedClass = overview instanceof Error ? undefined : overview?.classes.find(item => item.classId === classId);
-  const className = selectedClass && (selectedClass.className ?? "Unnamed class");
-  const students = roster instanceof Error ? undefined : roster?.students;
-  const student = students?.find(item => item.studentId === studentId);
+  const openClassId = selectedClass?.classId;
   useEffect(() => {
-    if (className) backButton.current?.focus();
-    else if (previousClass) lastClassButton.current?.focus();
-  }, [className, previousClass]);
+    if (openClassId) backButton.current?.focus();
+    else if (previousClass) (lastClassButton.current ?? termPicker.current)?.focus();
+  }, [openClassId, previousClass]);
+  const updateClassName = useCallback((className: string | null) => {
+    setClassSelection(current => current?.scopeKey === scopeKey && current.classId === openClassId && current.className !== className
+      ? { ...current, className }
+      : current);
+  }, [scopeKey, openClassId]);
+  const className = selectedClass ? selectedClass.className ?? "Unnamed class" : undefined;
 
   return <>
     <CollectionsHeading className={className} />
     <div className={`flex items-center gap-1.5 min-[721px]:gap-2 ${className ? "" : "flex-wrap"}`}>
       {className ? <>
-        <button ref={backButton} type="button" className={`${workspaceControlClass} w-11 shrink-0 min-[420px]:w-auto`} onClick={() => { setClassId(undefined); setStudentId(undefined); }}>
+        <button ref={backButton} type="button" className={`${workspaceControlClass} w-11 shrink-0 min-[420px]:w-auto`} onClick={() => setClassSelection(current => current && { ...current, open: false })}>
           <ArrowLeft aria-hidden="true" className="size-4 shrink-0" />
           <span className="sr-only min-[420px]:not-sr-only">All classes</span>
         </button>
         <span className={`${chip} min-w-0`}><CalendarDays aria-hidden="true" className="size-3.5 shrink-0" /><span className="min-w-0 [overflow-wrap:anywhere]">{termText(term)}</span></span>
       </> : <label className="relative inline-flex min-w-0 max-w-full items-center">
         <CalendarDays aria-hidden="true" className="pointer-events-none absolute left-2.5 size-3.5 text-ui-accent-fg" />
-        <select aria-label="Term" value={term.termId} onChange={event => changeTerm(event.target.value)} className={`${workspaceControlClass} min-w-0 max-w-full appearance-none pl-8 pr-8 text-ui-fg`}>
+        <select ref={termPicker} aria-label="Term" value={term.termId} onChange={event => { setClassSelection(undefined); onTermChange(event.target.value); }} className={`${workspaceControlClass} min-w-0 max-w-full appearance-none pl-8 pr-8 text-ui-fg`}>
           {periods.terms.map(item => <option key={item.termId} value={item.termId}>{termText(item)}</option>)}
         </select>
         <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-2.5 size-3.5 text-ui-accent-fg" />
       </label>}
       <span className={`${chip} shrink-0`}>{currency}</span>
     </div>
-    {overview instanceof Error ? <CollectionsState kind="error" title="Totals unavailable for this term">Choose another term or check individual invoices in Billing &amp; Invoices.</CollectionsState>
-      : !overview ? <CollectionsState kind="loading" title="Loading collections">Getting the issued invoices for this term.</CollectionsState>
-      : !overview.classes.length ? <CollectionsState kind="empty" title="No invoices issued for this term">Choose another term. Draft and cancelled invoices don’t appear here.</CollectionsState>
-      : <>
-        <CollectionTotals totals={selectedClass ?? overview.totals} className={className} owing={students?.filter(item => item.unpaidMinor > 0).length} money={money} />
-        {className ? roster instanceof Error ? <CollectionsState kind="error" title="Student balances unavailable">Go back to see totals by class.</CollectionsState>
-          : !students ? <CollectionsState kind="loading" title="Loading student balances" />
-          : <ClassStudents students={students} studentId={studentId} onSelect={setStudentId} money={money} />
-          : <div className="grid items-start gap-3.5 min-[721px]:grid-cols-[minmax(0,2.52fr)_minmax(170px,1fr)]">
-            <ClassProgress classes={overview.classes} previousClass={previousClass} lastClassButton={lastClassButton} money={money} onSelect={id => { setPreviousClass(id); setClassId(id); }} />
-            <TermProgress totals={overview.totals} money={money} />
-          </div>}
-      </>}
-    {className && student && <WorkspaceDialog title="Student balance" description={`${className} · ${termText(term)} · ${currency}`} placement="right" onClose={() => setStudentId(undefined)}>
+    <CollectionsReadBoundary key={scopeKey} fallback={retry => selectedClass ? null : <CollectionsState kind="error" title="Totals unavailable for this term" onRetry={retry}>You can also check individual invoices in Billing &amp; Invoices.</CollectionsState>}>
+      <TermResults scope={scope} hidden={!!selectedClass} money={money} previousClass={previousClass} lastClassButton={lastClassButton}
+        onSelect={({ classId, className }) => setClassSelection({ scopeKey, classId, className, open: true })} />
+    </CollectionsReadBoundary>
+    {selectedClass && <CollectionsReadBoundary key={`${scopeKey}:${selectedClass.classId}`}
+      fallback={retry => <CollectionsState kind="error" title="Student balances unavailable" onRetry={retry} />}>
+      <ClassResults scope={scope} classId={selectedClass.classId} fallbackClassName={selectedClass.className} onClassNameChange={updateClassName} term={term} money={money} />
+    </CollectionsReadBoundary>}
+  </>;
+}
+
+function TermResults({ scope, hidden, money, previousClass, lastClassButton, onSelect }: {
+  scope: CollectionsScope; hidden: boolean; money: (minor: number) => string; previousClass?: Id<"classes">;
+  lastClassButton: RefObject<HTMLButtonElement>; onSelect: (item: CollectionsSummary["classes"][number]) => void;
+}) {
+  const overview = useCollectionsSummary(scope);
+  if (hidden) return null;
+  if (!overview) return <CollectionsState kind="loading" title="Loading collections">Getting the issued invoices for this term.</CollectionsState>;
+  if (!overview.classes.length) return <CollectionsState kind="empty" title="No invoices issued for this term">Choose another term. Draft and cancelled invoices don’t appear here.</CollectionsState>;
+  return <>
+    <CollectionTotals totals={overview.totals} money={money} />
+    <div className="grid items-start gap-3.5 min-[721px]:grid-cols-[minmax(0,2.52fr)_minmax(170px,1fr)]">
+      <ClassProgress classes={overview.classes} previousClass={previousClass} lastClassButton={lastClassButton} money={money} onSelect={onSelect} />
+      <TermProgress totals={overview.totals} money={money} />
+    </div>
+  </>;
+}
+
+function ClassResults({ scope, classId, fallbackClassName, onClassNameChange, term, money }: {
+  scope: CollectionsScope; classId: Id<"classes">; fallbackClassName: string | null;
+  onClassNameChange: (name: string | null) => void; term: Term; money: (minor: number) => string;
+}) {
+  const [studentId, setStudentId] = useState<string>();
+  const roster = useCollectionsSummary(scope, classId);
+  const liveClassName = roster?.classes[0]?.className;
+  useEffect(() => {
+    if (liveClassName !== undefined && liveClassName !== fallbackClassName) onClassNameChange(liveClassName);
+  }, [liveClassName, fallbackClassName, onClassNameChange]);
+  if (!roster) return <CollectionsState kind="loading" title="Loading student balances" />;
+  const className = (liveClassName === undefined ? fallbackClassName : liveClassName) ?? "Unnamed class";
+  const student = roster.students.find(item => item.studentId === studentId);
+  return <>
+    <CollectionTotals totals={roster.totals} className={className} owing={roster.students.filter(item => item.unpaidMinor > 0).length} money={money} />
+    <ClassStudents students={roster.students} studentId={studentId} onSelect={setStudentId} money={money} />
+    {student && <WorkspaceDialog title="Student balance" description={`${className} · ${termText(term)} · ${scope.currency}`} placement="right" onClose={() => setStudentId(undefined)}>
       <StudentBalance student={student} className={className} money={money} />
     </WorkspaceDialog>}
   </>;
 }
 
-function CollectionTotals({ totals, className, owing, money }: { totals: Overview["totals"]; className?: string; owing?: number; money: (minor: number) => string }) {
+function CollectionTotals({ totals, className, owing, money }: { totals: CollectionsSummary["totals"]; className?: string; owing?: number; money: (minor: number) => string }) {
   const percent = percentCollected(totals);
   const hint = className && owing !== undefined ? `${owing} ${owing === 1 ? "student still owes" : "students still owe"} fees`
     : percent !== null ? `${percent}% of net billed collected` : undefined;
@@ -150,7 +173,8 @@ function ProgressTrack({ label, percent }: { label: string; percent: number }) {
 }
 
 function ClassProgress({ classes, previousClass, lastClassButton, money, onSelect }: {
-  classes: Overview["classes"]; previousClass?: string; lastClassButton: RefObject<HTMLButtonElement>; money: (minor: number) => string; onSelect: (id: Id<"classes">) => void;
+  classes: CollectionsSummary["classes"]; previousClass?: string; lastClassButton: RefObject<HTMLButtonElement>; money: (minor: number) => string;
+  onSelect: (item: CollectionsSummary["classes"][number]) => void;
 }) {
   const sorted = [...classes].sort((a, b) => b.unpaidMinor - a.unpaidMinor || (a.className ?? "").localeCompare(b.className ?? "", undefined, { numeric: true }));
   return <WorkspacePanel compact title="Collections by class" description={`${classes.length} ${classes.length === 1 ? "class" : "classes"} with issued invoices`} action={<span className={`${mono} text-right text-ui-fg-muted`}>Highest due first</span>}>
@@ -159,13 +183,13 @@ function ClassProgress({ classes, previousClass, lastClassButton, money, onSelec
       {sorted.map(item => {
         const name = item.className ?? "Unnamed class";
         const percent = percentCollected(item);
-        const billed = item.studentCount === undefined ? null : `${item.studentCount} ${item.studentCount === 1 ? "student" : "students"} billed`;
+        const billed = `${item.studentCount} ${item.studentCount === 1 ? "student" : "students"} billed`;
         return <li key={item.classId}>
-          <button type="button" ref={previousClass === item.classId ? lastClassButton : undefined} onClick={() => onSelect(item.classId)}
-            aria-label={`${name}, ${billed ? `${billed}, ` : ""}${percent === null ? "nothing billed" : `${percent}% collected`}, ${money(item.unpaidMinor)} due`}
+          <button type="button" ref={previousClass === item.classId ? lastClassButton : undefined} onClick={() => onSelect(item)}
+            aria-label={`${name}, ${billed}, ${percent === null ? "nothing billed" : `${percent}% collected`}, ${money(item.unpaidMinor)} due`}
             className={`${classColumns} min-h-[61px] w-full py-1.5 text-left text-xs leading-tight hover:bg-[color:var(--melo-nav-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ui-accent-fg min-[721px]:min-h-[58px] min-[721px]:text-[13px]`}>
             <span className="[overflow-wrap:anywhere]"><strong className="font-extrabold">{name}</strong>
-              {billed && <small className="mt-0.5 block text-[10px] font-semibold text-ui-fg-muted min-[721px]:text-[11px]">{billed}</small>}
+              <small className="mt-0.5 block text-[10px] font-semibold text-ui-fg-muted min-[721px]:text-[11px]">{billed}</small>
             </span>
             {percent === null ? <span className="text-[10px] text-ui-fg-muted">Nothing billed</span> : <span className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1 min-[721px]:gap-2">
               <ProgressTrack label={`${name} fees collected`} percent={percent} /><span className={`${mono} text-right tracking-normal text-ui-fg-muted`}>{percent}%</span>
@@ -179,7 +203,7 @@ function ClassProgress({ classes, previousClass, lastClassButton, money, onSelec
   </WorkspacePanel>;
 }
 
-function TermProgress({ totals, money }: { totals: Overview["totals"]; money: (minor: number) => string }) {
+function TermProgress({ totals, money }: { totals: CollectionsSummary["totals"]; money: (minor: number) => string }) {
   const percent = percentCollected(totals);
   return <aside aria-label="Term progress" className="hidden rounded-[14px] border border-ui-border bg-ui-surface min-[721px]:block">
     <div className="grid gap-3.5 px-4 pb-3.5 pt-4">
@@ -196,10 +220,10 @@ function TermProgress({ totals, money }: { totals: Overview["totals"]; money: (m
 function ClassStudents({ students, studentId, onSelect, money }: { students: CollectionStudent[]; studentId?: string; onSelect: (id: string) => void; money: (minor: number) => string }) {
   const counts = new Map<string, number>([["Paid", 0], ["Part-paid", 0], ["Unpaid", 0], ["Fully reduced", 0], ["No balance", 0]]);
   const tiles = [...students].sort((a, b) => (a.displayName ?? "").localeCompare(b.displayName ?? "")).map(item => {
-    const statusLabel = zeroBalanceLabel(item);
-    const label = statusLabel ?? PAYMENT_STATUS_META[item.status].label;
+    const status = item.status === "waived" ? "neutral" as const : item.status;
+    const label = item.status === "waived" ? zeroBalanceLabel(item) ?? "No balance" : PAYMENT_STATUS_META[item.status].label;
     counts.set(label, (counts.get(label) ?? 0) + 1);
-    return { id: item.studentId, name: item.displayName ?? "Unnamed student", photoUrl: item.photoUrl, status: item.status, statusLabel, detail: `${money(item.unpaidMinor)} due` };
+    return { id: item.studentId, name: item.displayName ?? "Unnamed student", photoUrl: item.photoUrl, status, statusLabel: status === "neutral" ? label : undefined, detail: `${money(item.unpaidMinor)} due` };
   });
   const breakdown = [...counts].filter(([, count]) => count > 0).map(([label, count]) => `${count} ${label.toLowerCase()}`).join(", ");
   return <section aria-label="Students with issued invoices" className="space-y-2">
@@ -210,10 +234,14 @@ function ClassStudents({ students, studentId, onSelect, money }: { students: Col
   </section>;
 }
 
-function CollectionsState({ kind, title, children }: { kind: "loading" | "empty" | "error"; title: string; children?: ReactNode }) {
+function CollectionsState({ kind, title, children, onRetry }: { kind: "loading" | "empty" | "error"; title: string; children?: ReactNode; onRetry?: () => void }) {
   const Icon = kind === "loading" ? LoaderCircle : kind === "empty" ? FileText : CircleAlert;
   return <section role={kind === "error" ? "alert" : "status"} className="flex items-start gap-3 rounded-[14px] border border-ui-border bg-ui-surface p-4 min-[721px]:p-5">
     <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-ui-border bg-ui-surface-subtle text-ui-accent-fg"><Icon aria-hidden="true" className={`size-[18px] ${kind === "loading" ? "motion-safe:animate-spin" : ""}`} /></span>
-    <div><h2 className="text-base font-extrabold min-[721px]:text-[17px]">{title}</h2>{children && <p className="mt-1 text-xs text-ui-fg-muted">{children}</p>}</div>
+    <div>
+      <h2 className="text-base font-extrabold min-[721px]:text-[17px]">{title}</h2>
+      {children && <p className="mt-1 text-xs text-ui-fg-muted">{children}</p>}
+      {onRetry && <button type="button" className={`${workspaceControlClass} mt-2`} onClick={onRetry}>Retry</button>}
+    </div>
   </section>;
 }
