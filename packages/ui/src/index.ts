@@ -6,3 +6,8 @@ export * from "./components/DomainNav";
 export * from "./components/MetricCard";
 export * from "./components/PageHeader";
 export * from "./components/StatusBadge";
+export * from "./components/StudentStatusGrid";
+export * from "./components/WorkspaceDialog";
+export * from "./components/WorkspaceRecords";
+export * from "./components/WorkspacePanel";
+export * from "./components/WorkspacePriority";

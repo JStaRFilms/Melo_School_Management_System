@@ -7,18 +7,19 @@ import { getUnboundStorageUrl, isStorageOwnershipDenied } from "./academic/asset
 import { formatClassDisplayName } from "@school/shared/name-format";
 import { financeActor, financePage } from "./billingFinanceAccess";
 import { emptyCollectionFunding } from "./billingLedger";
-import { nairaToMinor } from "./billingShared";
+import { nairaToMinor, normalizeCurrencyCode } from "./billingShared";
 
 const scope = {
   schoolId: v.id("schools"), sessionId: v.id("academicSessions"), termId: v.id("academicTerms"),
   currency: v.string(),
 };
 
-const emptyTotals = () => ({ expectedMinor: 0, collectedMinor: 0, unpaidMinor: 0, discountMinor: 0,
+const emptyTotals = () => ({ subtotalMinor: 0, expectedMinor: 0, collectedMinor: 0, unpaidMinor: 0, discountMinor: 0,
   fundingMinor: { ...emptyCollectionFunding, waiver: 0, legacyUnattributed: 0 } });
 
 function addInvoice(totals: ReturnType<typeof emptyTotals>, invoice: Doc<"studentInvoices">) {
   const collectedMinor = nairaToMinor(invoice.amountPaid);
+  totals.subtotalMinor += nairaToMinor(invoice.subtotal);
   totals.expectedMinor += nairaToMinor(invoice.totalAmount);
   totals.collectedMinor += collectedMinor;
   totals.unpaidMinor += nairaToMinor(invoice.balanceDue);
@@ -49,6 +50,39 @@ async function studentRow(ctx: QueryCtx, invoice: Doc<"studentInvoices">, totals
     ...totals };
 }
 
+const COLLECTION_PERIOD_LIMIT = 500;
+
+export const listCollectionTerms = query({
+  args: { schoolId: v.id("schools") },
+  returns: v.object({
+    currency: v.string(),
+    terms: v.array(v.object({
+      sessionId: v.id("academicSessions"), sessionName: v.string(),
+      termId: v.id("academicTerms"), termName: v.string(), active: v.boolean(),
+    })),
+  }),
+  handler: async (ctx, { schoolId }) => {
+    await financeActor(ctx, schoolId, "finance.reports.view");
+    const [sessions, terms, settings] = await Promise.all([
+      ctx.db.query("academicSessions").withIndex("by_school", q => q.eq("schoolId", schoolId)).take(COLLECTION_PERIOD_LIMIT + 1),
+      ctx.db.query("academicTerms").withIndex("by_school_and_start_date", q => q.eq("schoolId", schoolId)).order("desc").take(COLLECTION_PERIOD_LIMIT + 1),
+      ctx.db.query("schoolBillingSettings").withIndex("by_school", q => q.eq("schoolId", schoolId)).unique(),
+    ]);
+    if (sessions.length > COLLECTION_PERIOD_LIMIT || terms.length > COLLECTION_PERIOD_LIMIT) {
+      throw new ConvexError("Too many academic periods to show a complete term list.");
+    }
+    const byId = new Map(sessions.filter(session => !session.isArchived).map(session => [session._id, session]));
+    return {
+      currency: normalizeCurrencyCode(settings?.defaultCurrency),
+      terms: terms.flatMap(term => {
+        const session = byId.get(term.sessionId);
+        if (!session || term.isArchived) return [];
+        return [{ sessionId: session._id, sessionName: session.name, termId: term._id, termName: term.name, active: session.isActive && term.isActive }];
+      }),
+    };
+  },
+});
+
 /** An exact summary for the requested slice. Page larger terms with getCollectionsPage. */
 export const getCollectionsOverview = query({
   args: { ...scope, classId: v.optional(v.id("classes")) },
@@ -59,13 +93,14 @@ export const getCollectionsOverview = query({
       .take(751);
     if (invoices.length > 750) throw new ConvexError("This term exceeds the overview limit. Use paged collections instead.");
     const totals = emptyTotals();
-    const classes = new Map<string, { invoice: Doc<"studentInvoices">; totals: ReturnType<typeof emptyTotals> }>();
+    const classes = new Map<string, { invoice: Doc<"studentInvoices">; totals: ReturnType<typeof emptyTotals>; studentIds: Set<Doc<"studentInvoices">["studentId"]> }>();
     const students = new Map<string, { invoice: Doc<"studentInvoices">; totals: ReturnType<typeof emptyTotals> }>();
     for (const invoice of invoices) {
       if (invoice.currency !== args.currency || invoice.status === "cancelled" || invoice.status === "draft") continue;
       addInvoice(totals, invoice);
       let group = classes.get(invoice.classId);
-      if (!group) classes.set(invoice.classId, group = { invoice, totals: emptyTotals() });
+      if (!group) classes.set(invoice.classId, group = { invoice, totals: emptyTotals(), studentIds: new Set() });
+      group.studentIds.add(invoice.studentId);
       addInvoice(group.totals, invoice);
       if (invoice.classId !== args.classId) continue;
       let student = students.get(invoice.studentId);
@@ -74,9 +109,9 @@ export const getCollectionsOverview = query({
     }
     return {
       currency: args.currency, totals,
-      classes: await Promise.all([...classes.values()].map(async ({ invoice, totals }) => {
+      classes: await Promise.all([...classes.values()].map(async ({ invoice, totals, studentIds }) => {
         const classDoc = await ctx.db.get("classes", invoice.classId);
-        return { classId: invoice.classId, className: classDoc?.schoolId === args.schoolId ? formatClassDisplayName(classDoc) : null, ...totals };
+        return { classId: invoice.classId, className: classDoc?.schoolId === args.schoolId ? formatClassDisplayName(classDoc) : null, studentCount: studentIds.size, ...totals };
       })),
       students: await Promise.all([...students.values()].map(({ invoice, totals }) => studentRow(ctx, invoice, totals))),
     };

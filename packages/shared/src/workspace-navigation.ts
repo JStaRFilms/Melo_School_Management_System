@@ -1,6 +1,6 @@
 import type { WorkspaceAccessSummary } from "./workspace-access";
 import { getAdminWorkspaceAccess, getBranchScopedWorkspaceAccess, getLegacyWorkspaceAccess, getWorkspaceModuleDenial, getWorkspaceCapabilityDenial, isTeacherAssignmentRequiredRoute, isWorkspaceBranchScopedRoute, type WorkspaceFeatures } from "./workspace-route-access";
-import { WORKSPACE_ROUTE_REGISTRY, type LegacyNavGroup } from "./workspace-route-registry";
+import { WORKSPACE_ROUTE_REGISTRY, type AdminDomain, type LegacyNavGroup } from "./workspace-route-registry";
 
 export type WorkspaceKey = "admin" | "teacher" | "portal";
 
@@ -9,6 +9,8 @@ export interface WorkspaceSection {
   label: string;
   matchers: string[];
   legacyGroup?: LegacyNavGroup;
+  domain?: AdminDomain;
+  searchKeywords?: readonly string[];
 }
 
 export interface WorkspaceDefinition {
@@ -45,9 +47,9 @@ function resolveTailscaleWorkspaceOrigin(currentOrigin: string, workspace: Works
 }
 
 function registeredSections(workspace: "admin" | "teacher"): WorkspaceSection[] {
-  return WORKSPACE_ROUTE_REGISTRY.flatMap(({ workspace: owner, path, nav }) =>
+  return WORKSPACE_ROUTE_REGISTRY.flatMap(({ workspace: owner, path, nav, domain, searchKeywords }) =>
     owner === workspace && nav
-      ? [{ href: path, label: nav.label, matchers: nav.matchers ?? [path], legacyGroup: nav.legacyGroup }]
+      ? [{ href: path, label: nav.label, matchers: nav.matchers ?? [path], legacyGroup: nav.legacyGroup, domain, searchKeywords }]
       : [],
   );
 }

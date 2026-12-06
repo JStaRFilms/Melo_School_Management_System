@@ -1,0 +1,51 @@
+"use client";
+
+import { useMemo, type ReactNode } from "react";
+import { useQueries, type RequestForQueries } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
+import { api } from "@school/convex/_generated/api";
+import type { Id } from "@school/convex/_generated/dataModel";
+import type { ReportCardBatchStudent } from "@school/shared";
+import { ClassReleaseReview } from "../release/ClassReleasePanel";
+
+const publication = api.functions.academic.resultPublication;
+
+type Selection = { sessionId: Id<"academicSessions">; termId: Id<"academicTerms">; classId: Id<"classes"> };
+
+export function GradedClassRoster({ schoolId, selection, className, students, matches, studentHref, children }: {
+  schoolId: Id<"schools">; selection: Selection; className: string; students: ReportCardBatchStudent[] | undefined;
+  matches: (name: string, number: string) => boolean; studentHref: (studentId: string) => string;
+  children: ReactNode;
+}) {
+  const { sessionId, termId, classId } = selection;
+  const scopeQueries = useMemo(() => ({
+    context: { query: publication.getReleaseContext, args: { schoolId } },
+    period: { query: publication.getReleaseSelection, args: { schoolId, sessionId, termId, classId } },
+  }), [schoolId, sessionId, termId, classId]);
+  const { context, period } = useQueries(scopeQueries) as {
+    context?: FunctionReturnType<typeof publication.getReleaseContext> | Error;
+    period?: FunctionReturnType<typeof publication.getReleaseSelection> | Error;
+  };
+  const verifiedPeriod = period instanceof Error ? undefined : period;
+  const verifiedContext = context instanceof Error || context?.schoolId !== schoolId ? undefined : context;
+  const isActive = !!verifiedPeriod && verifiedPeriod.session.isActive && verifiedPeriod.term.isActive &&
+    !verifiedPeriod.session.isArchived && !verifiedPeriod.term.isArchived && !verifiedPeriod.klass.isArchived;
+  const canRead = !!verifiedContext && (isActive || verifiedPeriod?.released === true);
+  const requests = useMemo((): RequestForQueries => {
+    if (!canRead) return {};
+    return { readiness: { query: publication.getClassReadiness, args: { schoolId, sessionId, termId, classId } } };
+  }, [canRead, schoolId, sessionId, termId, classId]);
+  // Readiness can be unavailable even when individual report previews are still readable.
+  const { readiness } = useQueries(requests) as { readiness?: FunctionReturnType<typeof publication.getClassReadiness> | Error };
+  if (readiness instanceof Error || !verifiedPeriod || !verifiedContext || !canRead || !readiness || !students) {
+    const unavailable = readiness instanceof Error || context instanceof Error || period instanceof Error;
+    return <>
+      <p role="status" className="px-2 text-sm text-ui-fg-muted">{unavailable ? "Class readiness is unavailable. You can still open individual reports." : verifiedPeriod === null ? "This class or term is unavailable." : verifiedPeriod && !isActive && !verifiedPeriod.released ? "New releases require an active session and term and a class that has not been archived." : "Checking class readiness…"}</p>
+      {verifiedPeriod !== null && children}
+    </>;
+  }
+  return <ClassReleaseReview schoolId={schoolId} selection={selection} readiness={readiness}
+    context={{ school: verifiedContext.schoolName, session: verifiedPeriod.session.name, term: verifiedPeriod.term.name, klass: className,
+      canRelease: verifiedContext.canRelease && isActive, canExclude: verifiedContext.canExclude && isActive, releasesPaused: verifiedContext.releasesPaused }}
+    workspace={{ students, matches, studentHref }} />;
+}

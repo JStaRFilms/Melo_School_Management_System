@@ -245,7 +245,8 @@ function AuthProviderInternal({
         : {}
       : "skip",
   );
-  const shouldQueryBranches = canQueryConvex && resolvedWorkspaceAccess?.state === "ready";
+  const accessMatchesSession = !resolvedWorkspaceAccess?.authSessionId || resolvedWorkspaceAccess.authSessionId === authSessionId;
+  const shouldQueryBranches = canQueryConvex && accessMatchesSession && resolvedWorkspaceAccess?.state === "ready";
   const branchQueryKey = `${accountId ?? ""}:${selectedSchoolId ?? ""}:${shouldQueryBranches ? "1" : "0"}`;
   const activeBranchDirectory =
     shouldQueryBranches && branchDirectory.key === branchQueryKey ? branchDirectory : null;
@@ -283,8 +284,16 @@ function AuthProviderInternal({
     resolvedWorkspaceAccess?.state !== "ready" ||
     resolvedWorkspaceAccess.branch.schoolId === selectedSchoolId;
   const workspaceAccess = useMemo<WorkspaceAccessSummary | undefined>(() => {
-    if (!canQueryConvex || !resolvedWorkspaceAccess) return undefined;
-    if (resolvedWorkspaceAccess.authSessionId && resolvedWorkspaceAccess.authSessionId !== authSessionId) return undefined;
+    if (!canQueryConvex || !resolvedWorkspaceAccess || !accessMatchesSession) return undefined;
+    if (resolvedWorkspaceAccess.state !== "ready") return resolvedWorkspaceAccess;
+    if (selectedSchoolId && branchesUnavailable) {
+      return {
+        state: "reconciliation_required",
+        message: "We couldn’t verify your branch access. Try signing in again or ask your school administrator to review your account.",
+        authSessionId: resolvedWorkspaceAccess.authSessionId,
+      };
+    }
+    if (selectedSchoolId && availableBranches === undefined) return undefined;
     if (!selectedIsValidated) {
       return {
         state: "reconciliation_required",
@@ -294,7 +303,7 @@ function AuthProviderInternal({
       };
     }
     return resolvedMatchesSelection ? resolvedWorkspaceAccess : undefined;
-  }, [authSessionId, canQueryConvex, resolvedMatchesSelection, resolvedWorkspaceAccess, selectedIsValidated]);
+  }, [accessMatchesSession, availableBranches, branchesUnavailable, canQueryConvex, resolvedMatchesSelection, resolvedWorkspaceAccess, selectedIsValidated, selectedSchoolId]);
 
   useEffect(() => {
     if (!accountId || !selectedSchoolId || (availableBranches === undefined && !branchesUnavailable) || selectedIsValidated) return;

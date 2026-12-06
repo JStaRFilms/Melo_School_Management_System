@@ -1,6 +1,7 @@
 "use client";
 import { reportCardReviewKey } from "@school/shared/exam-recording";
 import Link from "next/link";
+import { workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { useRef, useState } from "react";
 import { useQuery, useMutation } from "convex/react";
 import {
@@ -67,6 +68,9 @@ export function CertifyReportCard({
   sessionId,
   termId,
   schoolId,
+  canEnterScores = true,
+  canManageGrading = true,
+  canAdjustScores = true,
   certificationState,
   previewMode = "issued",
   onPreviewModeChange,
@@ -75,6 +79,9 @@ export function CertifyReportCard({
   sessionId: string;
   termId: string;
   schoolId: Id<"schools">;
+  canEnterScores?: boolean;
+  canManageGrading?: boolean;
+  canAdjustScores?: boolean;
   certificationState?: ReportCardCertificationState | null;
   previewMode?: "issued" | "live";
   onPreviewModeChange?: (mode: "issued" | "live") => void;
@@ -657,21 +664,15 @@ export function CertifyReportCard({
     !admissionMatches;
 
   return (
-    <details className="rounded-2xl border border-slate-200 bg-slate-50/50 p-4 text-sm space-y-3">
-      <summary className="cursor-pointer font-bold text-slate-950">
+    <section aria-label="Certification" className="space-y-2 rounded-[14px] border border-ui-border bg-ui-surface p-3.5 text-sm">
+      <h2 className="text-base font-extrabold">Certification</h2>
+      <p className="text-xs leading-relaxed text-ui-fg-muted">Review the scores, comments and report details before certifying. Certification saves a fixed copy; it does not release the report to families.</p>
+      <details className="space-y-3">
+      <summary className={`${workspacePrimaryClass} w-fit cursor-pointer`}>
         Certify this report card
       </summary>
-      <p className="text-xs leading-relaxed text-slate-600">
-        Save and review all scores, extras and comments first. Certification saves a fixed copy
-        for staff review and printing, but does not publish it to parents. Families can see it
-        only after Class result release. Later edits require a reviewed re-certification to
-        update the certified copy.
-      </p>
       {!isCurrentPolicy ? (
-        <div
-          role="status"
-          className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-950 space-y-1 text-xs"
-        >
+        <div role="status" className="space-y-1 rounded border border-status-warning-border bg-status-warning-bg p-3 text-status-warning-fg">
           <p className="font-semibold">
             Certification blocked: historical grading policy unavailable
           </p>
@@ -694,15 +695,19 @@ export function CertifyReportCard({
               ref={inputRef}
               value={confirmation}
               onChange={(e) => setConfirmation(e.target.value)}
-              aria-describedby={isDisabled && !pending ? "certify-blockers" : undefined}
-              className="mt-1.5 block min-h-10 w-full max-w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-slate-400"
+              aria-describedby={
+                isDisabled && !pending ? "certify-blockers" : undefined
+              }
+              className={`${workspaceInputClass} mt-1 block`}
             />
           </label>
           <button
             type="button"
             disabled={isDisabled}
-            aria-describedby={isDisabled && !pending ? "certify-blockers" : undefined}
-            className="flex min-h-11 w-full items-center justify-center rounded-xl bg-slate-950 px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+            aria-describedby={
+              isDisabled && !pending ? "certify-blockers" : undefined
+            }
+            className={workspacePrimaryClass}
             onClick={async () => {
               setPending(true);
               setError("");
@@ -732,26 +737,26 @@ export function CertifyReportCard({
             {pending ? "Certifying…" : "Confirm certification"}
           </button>
           {pending ? (
-            <p role="status" className="text-xs font-medium text-slate-700">
+            <p role="status" className="text-ui-fg-muted">
               Saving certified report card...
             </p>
           ) : isDisabled ? (
             <div
               id="certify-blockers"
               role="status"
-              className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950 space-y-2"
+              className="space-y-2 rounded border border-status-warning-border bg-status-warning-bg p-3 text-status-warning-fg"
             >
               <p className="font-semibold">Why certification is currently disabled</p>
               <ul className="list-disc pl-5 space-y-1.5">
                 {hasUnversionedPolicy && (
                   <li>
                     No saved grading policy version is active for this school.{" "}
-                    <Link
+                    {canManageGrading && <Link
                       href="/assessments/setup/grading-bands"
                       className="font-semibold underline"
                     >
                       Open grading bands setup
-                    </Link>
+                    </Link>}
                   </li>
                 )}
                 {incompleteScoreSubjects.length > 0 ? (
@@ -770,12 +775,12 @@ export function CertifyReportCard({
                               {pendingComponents.map((component, index) => (
                                 <span key={component.subjectId}>
                                   {index > 0 ? ", " : ""}
-                                  <Link
+                                  {canEnterScores ? <Link
                                     href={scoreEntryHref(component.subjectId)}
                                     className="font-semibold underline"
                                   >
                                     {component.subjectName}
-                                  </Link>
+                                  </Link> : component.subjectName}
                                 </span>
                               ))}
                               )
@@ -792,12 +797,12 @@ export function CertifyReportCard({
                             {missing.length > 0
                               ? ` (missing ${missing.join(", ")})`
                               : " (scores not saved)"}{" "}
-                            <Link
+                            {canEnterScores && <Link
                               href={scoreEntryHref(result.subjectId)}
                               className="font-semibold underline"
                             >
                               Complete scores
-                            </Link>
+                            </Link>}
                           </li>
                         );
                       })}
@@ -806,11 +811,14 @@ export function CertifyReportCard({
                 ) : hasPendingScores ? (
                   <li>
                     {reportCard.summary.pendingSubjects} subject
-                    {reportCard.summary.pendingSubjects === 1 ? "" : "s"} still need scores
-                    saved.{" "}
-                    <Link href={scoreEntryHref()} className="font-semibold underline">
+                    {reportCard.summary.pendingSubjects === 1 ? "" : "s"} still
+                    need scores saved.{" "}
+                    {canEnterScores && <Link
+                      href={scoreEntryHref()}
+                      className="font-semibold underline"
+                    >
                       Open score entry
-                    </Link>
+                    </Link>}
                   </li>
                 ) : null}
                 {missingPriorTermSubjects.length > 0 && (
@@ -836,14 +844,17 @@ export function CertifyReportCard({
                         );
                       })}
                     </ul>
-                    <span className="mt-1 flex flex-wrap gap-3">
-                      <Link href={backfillHref} className="font-semibold underline">
+                    {canAdjustScores && <span className="mt-1 flex flex-wrap gap-3">
+                      <Link
+                        href={backfillHref}
+                        className="font-semibold underline"
+                      >
                         Historical backfill
                       </Link>
                       <Link href={manualAdjustmentsHref} className="font-semibold underline">
                         Manual adjustments
                       </Link>
-                    </span>
+                    </span>}
                   </li>
                 )}
                 {otherIncompleteCumulativeSubjects.length > 0 && (
@@ -853,9 +864,12 @@ export function CertifyReportCard({
                       .map((result) => result.subjectName)
                       .join(", ")}
                     .{" "}
-                    <Link href={manualAdjustmentsHref} className="font-semibold underline">
+                    {canAdjustScores && <Link
+                      href={manualAdjustmentsHref}
+                      className="font-semibold underline"
+                    >
                       Manual adjustments
-                    </Link>
+                    </Link>}
                   </li>
                 )}
                 {!admissionMatches && (
@@ -878,10 +892,11 @@ export function CertifyReportCard({
         </>
       )}
       {error && (
-        <p role="alert" className="text-xs font-medium text-rose-700">
+        <p role="alert" className="text-status-error-fg">
           {error}
         </p>
       )}
-    </details>
+      </details>
+    </section>
   );
 }
