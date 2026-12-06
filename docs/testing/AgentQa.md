@@ -2,7 +2,7 @@
 
 ## Purpose and current scope
 
-These commands start this worktree against the verified synthetic school on `dev:content-poodle-172`. They do not call a seed, reset, purge, deployment, or environment-update command. Normal development and production are refused.
+These commands start this worktree against `dev:content-poodle-172`. QA inspection verifies that the Demo Academy baseline is preserved and permits other synthetic schools to coexist. Destructive reset (`demo:reset`) remains blocked when any additional school exists. These commands do not call a seed, reset, purge, deployment, or environment-update command. Normal development and production are refused.
 
 The supported origins are Admin `3102`, Teacher `3101`, and Portal `3103`. Startup selects these attested apps; the built-in role journey covers Admin, Teacher, and Parent. There is no claim of all-seven-app, provider, complete feature, or cross-tenant coverage. Standing isolated-development authority is recorded in [AgentQaAuthority.md](AgentQaAuthority.md). For agent execution, use the project-local [verify-melo skill](../../.agents/skills/verify-melo/SKILL.md).
 

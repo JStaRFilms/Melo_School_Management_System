@@ -18,9 +18,9 @@ export const inspectQaFixtureInternal = internalQuery({
     baselineJson: v.string(), retainedQaClaims: v.number(),
   }),
   handler: async ctx => {
-    const schools = await ctx.db.query('schools').take(2);
-    const school = schools.find(row => row.slug === DEMO_SCHOOL_SLUG);
-    if (schools.length !== 1 || !school || school.name !== 'Demo Academy') throw new ConvexError('QA requires the isolated synthetic school only');
+    const demoSchools = await ctx.db.query('schools').withIndex('by_slug', q => q.eq('slug', DEMO_SCHOOL_SLUG)).take(2);
+    const school = demoSchools[0];
+    if (demoSchools.length !== 1 || !school || school.name !== 'Demo Academy') throw new ConvexError('QA requires one verified Demo Academy baseline school');
     const schoolId = school._id;
     const runs = await ctx.db.query('demoSeedRuns').withIndex('by_school', q => q.eq('schoolId', schoolId)).take(2);
     const run = runs[0];
@@ -48,7 +48,7 @@ export const inspectQaFixtureInternal = internalQuery({
       ctx.db.query('issuedReportCards').withIndex('by_school', q => q.eq('schoolId', schoolId)).take(LIMIT),
       ctx.db.query('academicSessions').withIndex('by_school', q => q.eq('schoolId', schoolId)).take(LIMIT),
       ctx.db.query('academicTerms').withIndex('by_school', q => q.eq('schoolId', schoolId)).take(LIMIT),
-      ctx.db.query('admissionNumberClaims').take(LIMIT),
+      ctx.db.query('admissionNumberClaims').withIndex('by_school_number', q => q.eq('schoolId', schoolId)).take(LIMIT),
       ctx.db.query('users').withIndex('by_school', q => q.eq('schoolId', schoolId)).take(LIMIT),
       ctx.db.query('branchMemberships').withIndex('by_school', q => q.eq('schoolId', schoolId)).take(LIMIT),
     ]);
@@ -86,7 +86,7 @@ export const inspectQaFixtureInternal = internalQuery({
         (user.authId !== `student:${schoolId}:${student.admissionNumber.trim().toLowerCase()}` &&
           user.authId !== `student:${schoolId}:${user._id}`)) throw new ConvexError('Additional pupil is not a school-owned placeholder QA fixture');
     }
-    for (const claim of claims) if (claim.schoolId !== schoolId || !claim.number.startsWith('QA-RC-') || !students.some(student => student.admissionNumber === claim.number)) throw new ConvexError('Admission claim is not retained run-tagged QA data');
+    for (const claim of claims) if (!claim.number.startsWith('QA-RC-') || !students.some(student => student.admissionNumber === claim.number)) throw new ConvexError('Admission claim is not retained run-tagged QA data');
     const originalClassSubjects = [];
     const originalTeacherAssignments = [];
     for (const klass of baseClasses) {
