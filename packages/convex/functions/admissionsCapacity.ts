@@ -1,7 +1,8 @@
 import { paginationOptsValidator } from "convex/server";
 import { ConvexError, v } from "convex/values";
 import { mutation, query } from "../_generated/server";
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
+import { formatClassDisplayName } from "@school/shared/name-format";
 import { admissionsOpsScope, capacityScope, waitlistStatus } from "../schema/v2AdmissionsOps";
 import { getActiveSession } from "./academic/sessionScope";
 import { activeTermId, assertSeatContext, effectiveCapacity, findApplicationWaitlist, findCapacity, seatUsage, waitlistForStatus } from "./admissions/capacityPolicy";
@@ -52,10 +53,33 @@ export const setClassSeatCapacity = mutation({
   },
 });
 
+const capacityReadCapabilities = ["enrollment.applications.list", "enrollment.intakes.manage"] as const;
+
+export const getCapacityWorkspaceContext = query({
+  args: admissionsOpsScope,
+  handler: async (ctx, args) => {
+    await requireAdmissionsOpsCapability(ctx, args, ...capacityReadCapabilities);
+    const session = await getActiveSession(ctx, args.schoolId);
+    if (!session) return null;
+    const termId = await activeTermId(ctx, args.schoolId, session._id);
+    const [term, classes] = await Promise.all([
+      termId ? ctx.db.get(termId) : null,
+      ctx.db.query("classes").withIndex("by_school", q => q.eq("schoolId", args.schoolId)).take(501),
+    ]);
+    if (classes.length > 500) throw new ConvexError("There are too many classes to show a complete list.");
+    return {
+      session: { id: session._id, name: session.name },
+      term: term ? { id: term._id, name: term.name } : null,
+      classes: classes.filter(row => !row.isArchived).map(row => ({ id: row._id, name: formatClassDisplayName(row) }))
+        .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })),
+    };
+  },
+});
+
 export const getClassCapacityOverview = query({
   args: seatScope,
   handler: async (ctx, args) => {
-    await requireAdmissionsOpsCapability(ctx, args, "enrollment.applications.list", "enrollment.intakes.manage");
+    await requireAdmissionsOpsCapability(ctx, args, ...capacityReadCapabilities);
     await assertSeatContext(ctx, args);
     const termId = args.termId ?? await activeTermId(ctx, args.schoolId, args.academicSessionId);
     const [capacity, usage] = await Promise.all([effectiveCapacity(ctx, { ...args, termId }), seatUsage(ctx, args, true)]);
@@ -69,11 +93,30 @@ export const getClassCapacityOverview = query({
 });
 
 export const listWaitlistEntries = query({
-  args: { ...capacityScope, status: waitlistStatus, paginationOpts: paginationOptsValidator },
+  args: { ...capacityScope, status: waitlistStatus, paginationOpts: paginationOptsValidator, selectedEntryId: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    await requireAdmissionsOpsCapability(ctx, args, "enrollment.applications.view_sensitive");
+    const actor = await requireAdmissionsOpsCapability(ctx, args, "enrollment.applications.view_sensitive");
     await assertSeatContext(ctx, args);
-    return waitlistForStatus(ctx, args, args.status).paginate(args.paginationOpts);
+    if (args.paginationOpts.numItems > 100) throw new ConvexError("Choose a smaller waitlist page.");
+    const canOpenApplication = actor.effective.includes("enrollment.applications.view_basic");
+    const projection = async (entry: Doc<"admissionsWaitlist">) => {
+      const application = canOpenApplication && entry.applicationId ? await ctx.db.get(entry.applicationId) : null;
+      const linked = application?.schoolId === args.schoolId && application.state !== "draft" ? application : null;
+      const snapshot = linked?.latestSnapshotId ? await ctx.db.get(linked.latestSnapshotId) : null;
+      return {
+        id: entry._id, addedAt: entry._creationTime, applicantName: entry.applicantName, status: entry.status,
+        linkedApplication: linked && snapshot?.schoolId === args.schoolId && snapshot.applicationId === linked._id
+          ? { publicId: linked.publicId, state: linked.state, hasSubmission: true }
+          : null,
+      };
+    };
+    const selectedId = args.selectedEntryId ? ctx.db.normalizeId("admissionsWaitlist", args.selectedEntryId) : null;
+    const result = await waitlistForStatus(ctx, args, args.status).paginate(args.paginationOpts);
+    const selected = selectedId ? result.page.find(entry => entry._id === selectedId) ?? await ctx.db.get(selectedId) : null;
+    const page = await Promise.all(result.page.map(projection));
+    return { ...result, page, selectedEntry: selected?.schoolId === args.schoolId && selected.classId === args.classId &&
+      selected.academicSessionId === args.academicSessionId && selected.status === args.status
+      ? page.find(entry => entry.id === selectedId) ?? await projection(selected) : null };
   },
 });
 
@@ -123,7 +166,8 @@ async function offerImpact(ctx: ReadCtx, args: { schoolId: Id<"schools">; waitli
 }
 
 export const previewWaitlistOfferPromotion = query({
-  args: waitlistTarget,
+  // Each review uses a new subscription so returning from the application cannot reuse a cached preview.
+  args: { ...waitlistTarget, reviewRequestId: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const actor = await requireAdmissionsOpsCapability(ctx, args, "enrollment.decisions.record");
     const { impact } = await offerImpact(ctx, args);

@@ -15,6 +15,7 @@ import {
   type DocumentMetadata,
 } from "@school/convex/functions/admissions/refs";
 import { admissionsAdminErrorMessage } from "../admissions-errors";
+import { admissionsPath, validatedWaitlistReturn } from "../capacity/navigation";
 import { DecisionWorkflowSection } from "./DecisionWorkflowSection";
 export { admissionsAdminErrorMessage } from "../admissions-errors";
 
@@ -56,10 +57,12 @@ function detailStateBadge(state: string) {
   }
 }
 
-export function ApplicationDetail({ publicId }: { publicId: string }) {
+export function ApplicationDetail({ publicId, returnTo }: { publicId: string; returnTo?: string }) {
   const { workspaceAccess } = useAuth();
   const ready = workspaceAccess?.state === "ready" ? workspaceAccess : null;
   const schoolId = ready?.branch.schoolId as Id<"schools"> | undefined;
+  const waitlistReturn = validatedWaitlistReturn(returnTo);
+  const backToWaitlist = waitlistReturn && waitlistReturn.school === schoolId ? waitlistReturn.href : null;
   const canSensitive = hasEffectiveCapability(workspaceAccess, "enrollment.applications.view_sensitive");
   const canReviewDocuments = hasEffectiveCapability(workspaceAccess, "enrollment.documents.review");
   const canManage = hasEffectiveCapability(workspaceAccess, "enrollment.intakes.manage");
@@ -106,11 +109,11 @@ export function ApplicationDetail({ publicId }: { publicId: string }) {
   const manualNumberingReady = Boolean(admissionNumber.trim()) && (!numberingPolicyConfigured || (canOverrideNumber && overrideReason.trim().length >= 8 && overrideConfirmed && keepCounterConfirmed));
   const automaticNumberingReady = numberingPolicyConfigured && !admissionNumber.trim() && Boolean(admissionNumbering?.preview && admissionNumbering.formatVersion && admissionNumbering.counter && admissionNumbering.activeSessionId && admissionNumbering.resetPeriod);
   const conversionNumberingReady = admissionNumbering !== undefined && (manualNumberingReady || automaticNumberingReady);
-  if (resolved === null) return <main className="p-6"><AdminHeader title="Application unavailable" description="The reference was not found or is outside this school." /><Link className={secondaryButtonClass} href="/admin/admissions">Return to admissions</Link></main>;
+  if (resolved === null) return <main className="p-6"><AdminHeader title="Application unavailable" description="The reference was not found or is outside this school." /><Link className={secondaryButtonClass} href={backToWaitlist ?? admissionsPath}>{backToWaitlist ? "Back to waitlist" : "Return to admissions"}</Link></main>;
   if (!detail || !workflow || !decisionWorkflow || !resolved || !schoolId) return <main className="p-6"><p role="status">Loading application…</p></main>;
   const documents = [...detail.documents, ...(sensitive?.documents ?? [])];
   return <main className="mx-auto w-full max-w-6xl space-y-6 p-4 sm:p-6">
-    <AdminHeader label="Admissions review" title={`Application ${detail.context.publicId}`} description={`Immutable submitted revision ${detail.context.currentRevision}`} actions={<Link className={secondaryButtonClass} href="/admin/admissions">Queue</Link>} />
+    <AdminHeader label="Admissions review" title={`Application ${detail.context.publicId}`} description={`Immutable submitted revision ${detail.context.currentRevision}`} actions={<Link className={secondaryButtonClass} href={backToWaitlist ?? admissionsPath}>{backToWaitlist ? "Back to waitlist" : "Queue"}</Link>} />
     <div role="status" aria-live="polite" className="rounded-lg border border-slate-200 bg-slate-50/80 px-3.5 py-2.5 text-sm font-medium text-slate-700 shadow-sm">
       {feedback}
     </div>
