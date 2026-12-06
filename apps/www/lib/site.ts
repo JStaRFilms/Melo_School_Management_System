@@ -22,8 +22,20 @@ export const siteNavigation: SiteNavigationItem[] = [
   { href: "/", label: "Home" },
   { href: "/features", label: "Features" },
   { href: "/pricing", label: "Pricing" },
+  { href: "/result-week", label: "Result Week" },
   { href: "/contact", label: "Contact" },
 ];
+
+export function getPhoneHref(): string {
+  return `tel:${siteBrand.phone.replace(/\s+/g, "")}`;
+}
+
+export function getWhatsAppHref(
+  message = "Hello Melo team, I'd like to request a demo for my school.",
+): string {
+  const digits = siteBrand.phone.replace(/\D/g, "");
+  return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
+}
 
 /* ─── Features Page Data ─── */
 export const featureGroups = [

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowRight, CheckCircle } from "lucide-react";
-import { siteBrand } from "@/site";
+import { getPhoneHref, getWhatsAppHref, siteBrand } from "@/site";
 
 interface ContactFormProps {
   campaign?: string;
@@ -51,11 +51,11 @@ export function ContactForm({
     setStatus("error");
   };
 
-  const phone = siteBrand.phone.replace(/\s+/g, "");
+  const phoneHref = getPhoneHref();
   const whatsappText = campaign
     ? "Hello Melo team, I'd like to request a result-week walkthrough."
     : "Hello Melo team, I'd like to request a demo for my school.";
-  const whatsappLink = `https://wa.me/${phone.slice(1)}?text=${encodeURIComponent(whatsappText)}`;
+  const whatsappLink = getWhatsAppHref(whatsappText);
   const emailLink = `mailto:${siteBrand.email}?subject=${encodeURIComponent("Melo demo request")}`;
 
   return (
@@ -126,7 +126,7 @@ export function ContactForm({
         <p className="text-ui-fg-muted">Prefer to contact Melo directly?</p>
         <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2 font-semibold underline underline-offset-4">
           <a href={whatsappLink} target="_blank" rel="noopener noreferrer">WhatsApp</a>
-          <a href={`tel:${phone}`}>{siteBrand.phone}</a>
+          <a href={phoneHref}>{siteBrand.phone}</a>
           <a href={emailLink}>Email Melo</a>
         </div>
       </div>

@@ -108,14 +108,6 @@ a {
   animation: grain 8s steps(10) infinite;
 }
 
-/* ─── Gold accent bar ─── */
-.gold-bar {
-  width: 48px;
-  height: 3px;
-  background: var(--melo-brand-primary);
-  border-radius: 999px;
-}
-
 /* ─── Reduced motion ─── */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
