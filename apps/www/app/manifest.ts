@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { MELO_V2_BRAND } from "@school/ui/tokens";
 import { siteBrand } from "@/site";
 
 export default function manifest(): MetadataRoute.Manifest {
@@ -9,8 +10,8 @@ export default function manifest(): MetadataRoute.Manifest {
     start_url: siteBrand.siteUrl,
     scope: `${siteBrand.siteUrl}/`,
     display: "browser",
-    background_color: "#F7F1E8",
-    theme_color: "#173B72",
+    background_color: MELO_V2_BRAND.cream,
+    theme_color: MELO_V2_BRAND.forest,
     icons: [
       { src: "/melo-favicon.png", sizes: "512x512", type: "image/png" },
       { src: "/apple-icon.png", sizes: "180x180", type: "image/png" },

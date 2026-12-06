@@ -9,14 +9,13 @@ export type SiteNavigationItem = {
 /* ─── Brand ─── */
 export const siteBrand = {
   name: "Melo",
-  tagline: "School management, simplified.",
+  tagline: "School fees and parent payments",
   description:
-    "Melo brings academics, billing, and parent communication into one place, built for how Nigerian schools actually run.",
+    "Melo helps Nigerian schools set fees, collect parent payments and check who is cleared after payment is confirmed.",
   siteUrl: process.env.NEXT_PUBLIC_SITE_URL ?? "https://meloschool.com",
   phone: "+234 815 265 7887",
   email: "melo@jstarstudios.com",
   address: "Abuja, Nigeria",
-  hours: "Monday – Friday, 9 am – 5 pm",
 } as const;
 
 export const siteNavigation: SiteNavigationItem[] = [
@@ -25,56 +24,6 @@ export const siteNavigation: SiteNavigationItem[] = [
   { href: "/pricing", label: "Pricing" },
   { href: "/contact", label: "Contact" },
 ];
-
-/* ─── Homepage Data ─── */
-export const capabilities = [
-  {
-    title: "Student Records",
-    description: "Automated enrollment, class placement, and session-aware academic histories that follow every student.",
-  },
-  {
-    title: "Academic Command",
-    description: "Grade entry, broadsheet compilation, and professional report cards that reflect your school's standards.",
-  },
-  {
-    title: "Billing Clarity",
-    description: "Invoice generation, Paystack collection, and real-time debt tracking built for the school bursary.",
-  },
-  {
-    title: "Staff Coordination",
-    description: "Attendance, approval chains, and teacher-subject mapping that keeps your academic team in sync.",
-  },
-  {
-    title: "Family Visibility",
-    description: "A secure portal where parents track performance and clear fees without needing to visit the office.",
-  },
-  {
-    title: "Public Presence",
-    description: "A professional school website that syncs your admissions and results directly from the dashboard.",
-  },
-];
-
-export const operationalProof = [
-  { value: "Draft to Publish", label: "Academic results workflow" },
-  { value: "Session-Aware", label: "Automated term management" },
-  { value: "Audit-Ready", label: "Fee, invoice & balance tracking" },
-];
-
-export const workflowMarkers = [
-  "Session synchronization",
-  "Broadsheet automated compilation",
-  "Billing hierarchy tracking",
-  "Parent visibility control",
-  "Teacher-subject mapping",
-  "Academic approval chains",
-  "Debt tracking & reconciliation",
-  "Attendance trend flagging",
-  "Cumulative GPA reporting",
-  "Digital payment receipting",
-];
-
-
-
 
 /* ─── Features Page Data ─── */
 export const featureGroups = [
@@ -179,28 +128,6 @@ export const pricingTiers = [
     ],
     cta: "Talk to sales",
     highlighted: false,
-  },
-];
-
-/* ─── Contact Page Data ─── */
-export const contactMethods = [
-  {
-    label: "Email",
-    value: siteBrand.email,
-    href: `mailto:${siteBrand.email}`,
-    description: "For general inquiries and support",
-  },
-  {
-    label: "Phone",
-    value: siteBrand.phone,
-    href: `tel:${siteBrand.phone.replace(/\s+/g, "")}`,
-    description: "Speak to someone directly",
-  },
-  {
-    label: "Office",
-    value: siteBrand.address,
-    href: "#",
-    description: siteBrand.hours,
   },
 ];
 

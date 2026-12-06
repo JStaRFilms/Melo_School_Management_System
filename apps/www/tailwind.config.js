@@ -1,6 +1,7 @@
 /** @type {import('tailwindcss').Config} */
 module.exports = {
-  presets: [require("../../packages/ui/tailwind-preset")],
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- This Tailwind config uses CommonJS.
+  presets: [require("@school/ui/tailwind-preset")],
   content: [
     "./app/**/*.{js,ts,jsx,tsx,mdx}",
     "./components/**/*.{js,ts,jsx,tsx,mdx}",

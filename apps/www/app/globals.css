@@ -4,20 +4,6 @@
 @tailwind components;
 @tailwind utilities;
 
-/* ─── Melo Design Tokens ─── */
-:root {
-  --melo-ink: #0a0a0a;
-  --melo-paper: #fafaf8;
-  --melo-stone: #1c1917;
-  --melo-ash: #44403c;
-  --melo-muted: #78716c;
-  --melo-gold: #ca8a04;
-  --melo-gold-light: #fef3c7;
-  --melo-surface: #ffffff;
-  --melo-border: #e7e5e4;
-  --melo-border-subtle: #f5f5f4;
-}
-
 /* ─── Base ─── */
 html {
   scroll-behavior: smooth;
@@ -27,8 +13,6 @@ html {
 body {
   min-height: 100vh;
   overflow-x: hidden;
-  background: var(--melo-paper);
-  color: var(--melo-stone);
   font-family: 'DM Sans', sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -44,12 +28,17 @@ h2 { letter-spacing: -0.025em; }
 h3 { letter-spacing: -0.015em; }
 
 ::selection {
-  background: rgba(202, 138, 4, 0.18);
-  color: var(--melo-ink);
+  background: var(--melo-brand-accent);
+  color: var(--melo-forest);
 }
 
 a {
   text-underline-offset: 0.2em;
+}
+
+:focus-visible {
+  outline: 2px solid var(--melo-brand-primary);
+  outline-offset: 3px;
 }
 
 /* ─── Animations ─── */
@@ -123,7 +112,7 @@ a {
 .gold-bar {
   width: 48px;
   height: 3px;
-  background: var(--melo-gold);
+  background: var(--melo-brand-primary);
   border-radius: 999px;
 }
 
