@@ -296,10 +296,10 @@ export function ClassReleaseReview({
     }
   }, [dialog, openedKey, readiness]);
 
-  const hadLoadedRelease = useRef(false);
+  const [hadLoadedRelease, setHadLoadedRelease] = useState(false);
   useEffect(() => {
     if (readiness?.released) {
-      hadLoadedRelease.current = true;
+      setHadLoadedRelease(true);
       setSavedRelease(null);
     } else if (
       readiness?.latestRevokedRelease ||
@@ -311,7 +311,7 @@ export function ClassReleaseReview({
 
   const released =
     readiness?.released ??
-    (!hadLoadedRelease.current &&
+    (!hadLoadedRelease &&
     !readiness?.latestRevokedRelease &&
     !readiness?.activePublication
       ? savedRelease
