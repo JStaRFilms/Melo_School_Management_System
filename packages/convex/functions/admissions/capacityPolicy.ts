@@ -38,9 +38,21 @@ export function waitlistForStatus(ctx: ReadCtx, scope: SeatScope, status: Doc<"a
     q.eq("schoolId", scope.schoolId).eq("academicSessionId", scope.academicSessionId).eq("classId", scope.classId).eq("status", status));
 }
 
-export function findApplicationWaitlist(ctx: ReadCtx, scope: { schoolId: Id<"schools">; academicSessionId: Id<"academicSessions"> }, applicationId: Id<"admissionsApplications">) {
-  return ctx.db.query("admissionsWaitlist").withIndex("by_school_application_session", (q) =>
-    q.eq("schoolId", scope.schoolId).eq("applicationId", applicationId).eq("academicSessionId", scope.academicSessionId)).unique();
+export async function findActiveApplicationWaitlist(ctx: ReadCtx, scope: {
+  schoolId: Id<"schools">;
+  applicationId: Id<"admissionsApplications">;
+  academicSessionId?: Id<"academicSessions">;
+}) {
+  const { schoolId, applicationId, academicSessionId } = scope;
+  const rows = await ctx.db.query("admissionsWaitlist").withIndex("by_school_application_session", (q) => {
+    const application = q.eq("schoolId", schoolId).eq("applicationId", applicationId);
+    return academicSessionId === undefined ? application : application.eq("academicSessionId", academicSessionId);
+  }).take(101);
+  if (rows.length > 100) throw new ConvexError("This application's waitlist history needs review before continuing.");
+  const active = rows.filter((entry) => entry.status === "waiting" || entry.status === "offered");
+  if (academicSessionId !== undefined && active.length > 1)
+    throw new ConvexError("This application has multiple active waitlist entries for this session.");
+  return active[0] ?? null;
 }
 
 const maxWaitlist = 2_000;
@@ -77,27 +89,25 @@ export async function checkEnrollmentCapacity(ctx: ReadCtx, args: {
   }
   const scope = { schoolId: args.schoolId, classId: args.classId, academicSessionId: session._id };
   const entry = args.waitlistEntryId ? await ctx.db.get(args.waitlistEntryId)
-    : args.sourceApplicationId ? await findApplicationWaitlist(ctx, scope, args.sourceApplicationId) : null;
-  const useOffer = entry && (args.waitlistEntryId || entry.status === "offered" || entry.status === "waiting");
-  if ((args.waitlistEntryId && !entry) || (useOffer && (
+    : args.sourceApplicationId ? await findActiveApplicationWaitlist(ctx, { ...scope, applicationId: args.sourceApplicationId }) : null;
+  if ((args.waitlistEntryId && !entry) || (entry && (
     entry.schoolId !== args.schoolId || entry.classId !== args.classId || entry.academicSessionId !== session._id ||
     entry.applicationId !== args.sourceApplicationId || entry.status !== "offered"
   ))) throw new ConvexError("An open offer for this applicant and class is required.");
 
-  const offer = useOffer ? entry : null;
   const hasCapacity = await ctx.db.query("classSeatCapacities").withIndex("by_school_session_class_term", (q) =>
     q.eq("schoolId", scope.schoolId).eq("academicSessionId", scope.academicSessionId).eq("classId", scope.classId)).first();
-  if (!hasCapacity) return offer;
+  if (!hasCapacity) return entry;
   const capacity = await effectiveCapacity(ctx, { ...scope, termId: await activeTermId(ctx, args.schoolId, session._id) });
-  if (!capacity) return offer;
+  if (!capacity) return entry;
   const [activeEnrolled, offered] = await Promise.all([
     countActiveEnrollment(ctx, scope.schoolId, scope.classId),
     offeredSeats(ctx, scope),
   ]);
   const matchesOverride = (entry: Doc<"admissionsWaitlist">) =>
     entry.capacityOverride?.capacityId === capacity._id && entry.capacityOverride.seatLimit === capacity.seatLimit;
-  const seatsAfter = activeEnrolled + (offer ? 0 : offered.length) + 1;
-  if (offer && matchesOverride(offer)) {
+  const seatsAfter = activeEnrolled + (entry ? 0 : offered.length) + 1;
+  if (entry && matchesOverride(entry)) {
     // An overflow offer must leave room for every standard offer already made.
     const standardReservations = offered.filter((entry) => !matchesOverride(entry)).length;
     if (standardReservations > 0 && seatsAfter + standardReservations > capacity.seatLimit)
@@ -105,5 +115,5 @@ export async function checkEnrollmentCapacity(ctx: ReadCtx, args: {
   } else if (seatsAfter > capacity.seatLimit) {
     throw new ConvexError("This class is full. Review the waitlist and authorize a capacity override before enrolling.");
   }
-  return offer;
+  return entry;
 }

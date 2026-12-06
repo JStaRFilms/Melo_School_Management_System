@@ -5,12 +5,13 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { formatClassDisplayName } from "@school/shared/name-format";
 import { admissionsOpsScope, capacityScope, waitlistStatus } from "../schema/v2AdmissionsOps";
 import { getActiveSession } from "./academic/sessionScope";
-import { activeTermId, assertSeatContext, effectiveCapacity, findApplicationWaitlist, findCapacity, seatUsage, waitlistForStatus } from "./admissions/capacityPolicy";
+import { activeTermId, assertSeatContext, effectiveCapacity, findActiveApplicationWaitlist, findCapacity, seatUsage, waitlistForStatus } from "./admissions/capacityPolicy";
 import { checkedInteger, finishOperation, requireAdmissionsOpsCapability, requiredText, startOperation, type ReadCtx } from "./admissionsOpsSupport";
 
 const seatScope = { ...capacityScope, termId: v.optional(v.id("academicTerms")) };
 const capacityInput = { ...seatScope, seatLimit: v.number(), expectedTuitionMinor: v.optional(v.number()) };
 const waitlistTarget = { ...admissionsOpsScope, waitlistEntryId: v.id("admissionsWaitlist") };
+const waitlistLinkInput = { ...waitlistTarget, applicationId: v.id("admissionsApplications") };
 const requestKey = { idempotencyKey: v.string() };
 
 function forecast(seatLimit: number, tuition?: number) {
@@ -120,6 +121,26 @@ export const listWaitlistEntries = query({
   },
 });
 
+async function assertSubmittedWaitlistApplication(ctx: ReadCtx, { schoolId, classId, applicationId }: {
+  schoolId: Id<"schools">;
+  classId: Id<"classes">;
+  applicationId: Id<"admissionsApplications">;
+}) {
+  const application = await ctx.db.get("admissionsApplications", applicationId);
+  if (!application || application.schoolId !== schoolId) throw new ConvexError("Application not found in this school.");
+  if (application.state === "draft" || !application.latestSnapshotId)
+    throw new ConvexError("The application must be submitted before it can be linked to the waitlist.");
+  const [snapshot, intake] = await Promise.all([
+    ctx.db.get("admissionsSubmissionSnapshots", application.latestSnapshotId),
+    ctx.db.get("admissionsIntakes", application.intakeId),
+  ]);
+  if (!snapshot || snapshot.schoolId !== schoolId || snapshot.applicationId !== applicationId)
+    throw new ConvexError("The application's submission could not be verified.");
+  if (!intake || intake.schoolId !== schoolId) throw new ConvexError("The application's intake could not be verified.");
+  if (intake.targetClassId && intake.targetClassId !== classId)
+    throw new ConvexError("The waitlist class does not match the class set for this intake.");
+}
+
 export const addWaitlistEntry = mutation({
   args: { ...capacityScope, ...requestKey, applicantName: v.string(), guardianContact: v.string(),
     applicationId: v.optional(v.id("admissionsApplications")), priority: v.number(), notes: v.optional(v.string()) },
@@ -134,10 +155,12 @@ export const addWaitlistEntry = mutation({
     if (op.resultId) return { waitlistEntryId: op.resultId, replayed: true };
     await assertSeatContext(ctx, args);
     if (args.applicationId) {
-      const application = await ctx.db.get(args.applicationId);
-      if (!application || application.schoolId !== args.schoolId) throw new ConvexError("Application not found in this school.");
-      const enrolled = await ctx.db.query("students").withIndex("by_source_application", (q) => q.eq("sourceApplicationId", application._id)).first();
-      if (enrolled || await findApplicationWaitlist(ctx, args, application._id))
+      const { schoolId, applicationId, academicSessionId } = args;
+      await assertSubmittedWaitlistApplication(ctx, { ...args, applicationId });
+      const enrolled = await ctx.db.query("students").withIndex("by_source_application", (q) => q.eq("sourceApplicationId", applicationId)).first();
+      const existing = await ctx.db.query("admissionsWaitlist").withIndex("by_school_application_session", (q) =>
+        q.eq("schoolId", schoolId).eq("applicationId", applicationId).eq("academicSessionId", academicSessionId)).first();
+      if (enrolled || existing || await findActiveApplicationWaitlist(ctx, { schoolId, applicationId }))
         throw new ConvexError("This application is already linked to an enrollment or waitlist entry.");
     }
     const waitlistEntryId = await ctx.db.insert("admissionsWaitlist", { ...fields, applicantName, guardianContact, priority, notes, status: "waiting" });
@@ -151,6 +174,44 @@ async function getEntry(ctx: ReadCtx, args: { schoolId: Id<"schools">; waitlistE
   if (!entry || entry.schoolId !== args.schoolId) throw new ConvexError("Waitlist entry not found in this school.");
   return entry;
 }
+
+async function assertWaitlistLink(ctx: ReadCtx, entry: Doc<"admissionsWaitlist">, applicationId: Id<"admissionsApplications">) {
+  if (entry.applicationId) throw new ConvexError("This waitlist entry is already linked to an application.");
+  const { schoolId, classId } = entry;
+  await assertSubmittedWaitlistApplication(ctx, { schoolId, classId, applicationId });
+  if (await findActiveApplicationWaitlist(ctx, { schoolId, applicationId }))
+    throw new ConvexError("This application is already linked to an active waitlist entry.");
+}
+
+export const previewLinkWaitlistApplication = query({
+  args: waitlistLinkInput,
+  returns: v.object({ waitlistEntryId: v.id("admissionsWaitlist"), applicationId: v.id("admissionsApplications") }),
+  handler: async (ctx, args) => {
+    await requireAdmissionsOpsCapability(ctx, args, "enrollment.decisions.record");
+    const entry = await getEntry(ctx, args);
+    await assertWaitlistLink(ctx, entry, args.applicationId);
+    return { waitlistEntryId: entry._id, applicationId: args.applicationId };
+  },
+});
+
+export const linkWaitlistApplication = mutation({
+  args: { ...waitlistLinkInput, ...requestKey },
+  returns: v.object({ waitlistEntryId: v.id("admissionsWaitlist"), replayed: v.boolean() }),
+  handler: async (ctx, args) => {
+    const actor = await requireAdmissionsOpsCapability(ctx, args, "enrollment.decisions.record");
+    const entry = await getEntry(ctx, args);
+    const op = await startOperation(ctx, actor, "admissionsWaitlist", "waitlist.link_application", args);
+    if (op.resultId) {
+      if (op.resultId !== entry._id || entry.applicationId !== args.applicationId)
+        throw new ConvexError("This waitlist entry no longer matches the original link.");
+      return { waitlistEntryId: entry._id, replayed: true };
+    }
+    await assertWaitlistLink(ctx, entry, args.applicationId);
+    await ctx.db.patch("admissionsWaitlist", entry._id, { applicationId: args.applicationId });
+    await finishOperation(ctx, actor, op, "admissionsWaitlist", entry._id, "enrollment", "waitlist.link_application", "Linked a submitted application to the waitlist entry.");
+    return { waitlistEntryId: entry._id, replayed: false };
+  },
+});
 
 async function offerImpact(ctx: ReadCtx, args: { schoolId: Id<"schools">; waitlistEntryId: Id<"admissionsWaitlist"> }) {
   const entry = await getEntry(ctx, args);
