@@ -1,21 +1,16 @@
-"use client";
-
-import { siteBrand,siteNavigation } from "@/site";
-import { ArrowRight,Mail,MapPin,Phone } from "lucide-react";
+import { ArrowRight, Mail, MapPin, MessageCircle, Phone } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { cn } from "@/cn";
+import { getPhoneHref, getWhatsAppHref, siteBrand, siteNavigation } from "@/site";
+import { SiteHeaderNav } from "../components/public/site-header-nav";
 
-/* ─── Utilities ─── */
-export function cn(...parts: Array<string | false | null | undefined>): string {
-  return parts.filter(Boolean).join(" ");
-}
+export { cn };
 
-/* ─── Container ─── */
 export function Container({ children, className }: { children: ReactNode; className?: string }) {
   return <div className={cn("mx-auto w-full max-w-content px-5 sm:px-8 lg:px-12", className)}>{children}</div>;
 }
 
-/* ─── Button Link ─── */
 export function ButtonLink({
   href,
   children,
@@ -25,248 +20,159 @@ export function ButtonLink({
 }: {
   href: string;
   children: ReactNode;
-  variant?: "solid" | "outline" | "ghost";
-  className?: string;
-  size?: "default" | "lg";
-}) {
-  const base =
-    "inline-flex items-center justify-center gap-2 font-medium transition-all duration-300 cursor-pointer";
-
-  const sizes = {
-    default: "px-6 py-3 text-sm rounded-full",
-    lg: "px-8 py-4 text-base rounded-full",
-  };
-
-  const variants = {
-    solid:
-      "bg-melo-ink text-white hover:bg-melo-ash shadow-soft hover:shadow-lift hover:-translate-y-px active:translate-y-0",
-    outline:
-      "border border-melo-border bg-transparent text-melo-stone hover:border-melo-stone hover:bg-melo-stone hover:text-white",
-    ghost:
-      "bg-transparent text-melo-muted hover:text-melo-stone hover:bg-stone-100",
-  };
-
-  return (
-    <Link href={href} className={cn(base, sizes[size], variants[variant], className)}>
-      {children}
-      {variant === "solid" && <ArrowRight className="h-4 w-4" />}
-    </Link>
-  );
-}
-
-/* ─── Gold Button ─── */
-export function GoldButton({
-  href,
-  children,
-  className,
-  size = "default",
-}: {
-  href: string;
-  children: ReactNode;
+  variant?: "solid" | "highlight" | "outline" | "outline-on-dark" | "ghost";
   className?: string;
   size?: "default" | "lg";
 }) {
   const sizes = {
-    default: "px-6 py-3 text-sm",
+    default: "px-5 py-3 text-sm",
     lg: "px-8 py-4 text-base",
+  };
+  const variants = {
+    solid: "bg-ui-accent text-ui-accent-contrast hover:brightness-95",
+    highlight: "bg-[var(--melo-lime)] text-[var(--melo-forest)] hover:brightness-95",
+    outline: "border border-ui-border bg-transparent text-ui-fg hover:bg-ui-surface-subtle",
+    "outline-on-dark":
+      "border border-[var(--melo-cream)]/30 bg-transparent text-[var(--melo-cream)] hover:border-[var(--melo-lime)] hover:bg-[var(--melo-pine)]/40",
+    ghost: "text-ui-fg-muted hover:bg-ui-surface-subtle hover:text-ui-fg",
   };
 
   return (
     <Link
       href={href}
       className={cn(
-        "inline-flex items-center justify-center gap-2 rounded-full font-medium transition-all duration-300 cursor-pointer",
-        "bg-melo-gold text-white hover:bg-amber-600 shadow-glow hover:shadow-[0_0_64px_rgba(202,138,4,0.25)] hover:-translate-y-px active:translate-y-0",
+        "inline-flex min-h-11 items-center justify-center gap-2 rounded-full font-semibold transition-colors",
         sizes[size],
+        variants[variant],
         className,
       )}
     >
       {children}
-      <ArrowRight className="h-4 w-4" />
+      {(variant === "solid" || variant === "highlight") && <ArrowRight className="h-4 w-4" aria-hidden="true" />}
     </Link>
   );
 }
 
-/* ─── Section Label ─── */
-export function SectionLabel({ children }: { children: ReactNode }) {
+export function SectionLabel({
+  children,
+  tone = "default",
+  className,
+}: {
+  children: ReactNode;
+  tone?: "default" | "on-dark";
+  className?: string;
+}) {
   return (
-    <span className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.2em] text-melo-gold">
-      <span className="inline-block h-px w-6 bg-melo-gold" />
+    <span
+      className={cn(
+        "inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em]",
+        tone === "on-dark" ? "text-[var(--melo-lime)]" : "text-ui-accent-fg",
+        className,
+      )}
+    >
+      <span
+        className={cn("h-px w-5", tone === "on-dark" ? "bg-[var(--melo-lime)]" : "bg-ui-accent")}
+        aria-hidden="true"
+      />
       {children}
     </span>
   );
 }
 
-/* ─── Site Header ─── */
-import { motion,useMotionValueEvent,useScroll } from "framer-motion";
-import { CreditCard,Home,Zap } from "lucide-react";
-import { useEffect, useState } from "react";
-import { AnimatedDock } from "../components/ui/animated-dock";
-
 export function SiteHeader() {
-  const { scrollY } = useScroll();
-  const [hidden, setHidden] = useState(false);
-  const [scrolled, setScrolled] = useState(false);
-  const [canAutoHide, setCanAutoHide] = useState(false);
-
-  useEffect(() => {
-    const query = window.matchMedia("(min-width: 640px)");
-    const syncAutoHide = () => {
-      setCanAutoHide(query.matches);
-      if (!query.matches) {
-        setHidden(false);
-      }
-    };
-
-    syncAutoHide();
-    query.addEventListener("change", syncAutoHide);
-
-    return () => query.removeEventListener("change", syncAutoHide);
-  }, []);
-
-  useMotionValueEvent(scrollY, "change", (latest) => {
-    const previous = scrollY.getPrevious() ?? 0;
-    setScrolled(latest > 20);
-
-    if (!canAutoHide) {
-      setHidden(false);
-      return;
-    }
-
-    if (latest > previous && latest > 150) {
-      setHidden(true);
-    } else {
-      setHidden(false);
-    }
-  });
-
-  const dockItems = [
-    {
-      link: "/",
-      label: "Home",
-      Icon: <Home size={22} className="text-white drop-shadow-md" />,
-    },
-    {
-      link: "/features",
-      label: "Features",
-      Icon: <Zap size={22} className="text-white drop-shadow-md" />,
-    },
-    {
-      link: "/pricing",
-      label: "Pricing",
-      Icon: <CreditCard size={22} className="text-white drop-shadow-md" />,
-    },
-    {
-      link: "/contact",
-      label: "Contact",
-      Icon: <Mail size={22} className="text-white drop-shadow-md" />,
-    }
-  ];
-
-  return (
-    <motion.header
-      variants={{
-        visible: { y: 0, opacity: 1 },
-        hidden: { y: 120, opacity: 0 }
-      }}
-      animate={hidden ? "hidden" : "visible"}
-      transition={{ duration: 0.35, ease: "easeInOut" }}
-      className={cn(
-        "fixed left-0 right-0 z-50 transition-all duration-300 px-4 pointer-events-none flex justify-center",
-        "bottom-4 sm:bottom-auto",
-        scrolled ? "sm:top-6" : "sm:top-10"
-      )}
-    >
-      <div className="flex justify-center items-center relative w-full max-w-7xl pointer-events-auto">
-        <div className="absolute left-0 sm:left-4 top-1/2 -translate-y-1/2 hidden md:flex items-center justify-center p-2 group hover:scale-105 transition-transform duration-300">
-          <Link href="/">
-            <div className="flex bg-white text-melo-ink h-10 w-10 items-center justify-center rounded-full text-base font-bold shadow-lg border border-melo-border/20">
-              M
-            </div>
-          </Link>
-        </div>
-
-        <AnimatedDock items={dockItems} className="sm:mx-auto" />
-
-        <div className="absolute right-0 sm:right-4 top-1/2 -translate-y-1/2 hidden md:flex items-center gap-2 pr-1">
-          <Link
-            href="/contact"
-            className="flex items-center justify-center h-12 px-6 rounded-full bg-melo-gold text-white text-sm font-medium hover:bg-amber-600 transition-colors shadow-[0_0_20px_rgba(202,138,4,0.15)] hover:shadow-[0_0_25px_rgba(202,138,4,0.3)]"
-          >
-            Demo
-          </Link>
-        </div>
-      </div>
-    </motion.header>
-  );
+  return <SiteHeaderNav />;
 }
 
-/* ─── Site Footer ─── */
 export function SiteFooter() {
+  const phoneHref = getPhoneHref();
+  const whatsappHref = getWhatsAppHref();
+
   return (
-    <footer className="border-t border-melo-border bg-melo-ink text-white">
-      <Container className="py-16 sm:py-20">
-        <div className="grid gap-12 lg:grid-cols-[1.3fr_0.7fr_0.7fr_0.8fr]">
+    <footer className="border-t border-ui-border bg-[var(--melo-forest)] text-[var(--melo-cream)]">
+      <Container className="py-14 sm:py-16">
+        <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-[1.35fr_0.75fr_0.95fr_0.95fr]">
           {/* Brand */}
-          <div className="space-y-5">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-melo-gold text-white text-sm font-bold">
+          <div className="space-y-4">
+            <Link href="/" className="inline-flex items-center gap-2.5">
+              <span
+                aria-hidden="true"
+                className="grid h-9 w-9 place-items-center rounded-lg bg-[var(--melo-lime)] font-sans text-sm font-bold text-[var(--melo-forest)]"
+              >
                 M
-              </div>
-              <span className="font-serif text-2xl">Melo</span>
-            </div>
-            <p className="max-w-sm text-sm leading-relaxed text-stone-400">
+              </span>
+              <span className="font-serif text-3xl leading-none text-[var(--melo-cream)]">Melo</span>
+            </Link>
+            <p className="max-w-sm text-sm leading-relaxed text-[var(--melo-cream)]/80">
               {siteBrand.description}
             </p>
           </div>
 
-          {/* Nav */}
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-stone-500">Navigate</p>
-            <div className="mt-5 flex flex-col gap-3">
+          {/* Navigation */}
+          <nav aria-label="Footer">
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--melo-lime)]">Navigate</p>
+            <div className="mt-4 flex flex-col gap-2.5">
               {siteNavigation.map((item) => (
                 <Link
                   key={item.href}
                   href={item.href}
-                  className="text-sm text-stone-400 transition-colors duration-200 hover:text-white cursor-pointer"
+                  className="text-sm text-[var(--melo-cream)]/80 transition-colors hover:text-[var(--melo-cream)] hover:underline"
                 >
                   {item.label}
                 </Link>
               ))}
             </div>
-          </div>
+          </nav>
 
           {/* Contact */}
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-stone-500">Contact</p>
-            <div className="mt-5 flex flex-col gap-3">
-              <a href={`mailto:${siteBrand.email}`} className="flex items-center gap-2 text-sm text-stone-400 transition-colors duration-200 hover:text-white cursor-pointer">
-                <Mail className="h-3.5 w-3.5" />
-                {siteBrand.email}
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--melo-lime)]">Contact</p>
+            <div className="mt-4 flex flex-col gap-3">
+              <a
+                href={`mailto:${siteBrand.email}`}
+                className="inline-flex items-center gap-2 text-sm text-[var(--melo-cream)]/80 transition-colors hover:text-[var(--melo-cream)] hover:underline"
+              >
+                <Mail className="h-4 w-4 shrink-0 text-[var(--melo-lime)]" aria-hidden="true" />
+                <span>{siteBrand.email}</span>
               </a>
-              <a href={`tel:${siteBrand.phone.replace(/\s+/g, "")}`} className="flex items-center gap-2 text-sm text-stone-400 transition-colors duration-200 hover:text-white cursor-pointer">
-                <Phone className="h-3.5 w-3.5" />
-                {siteBrand.phone}
+              <a
+                href={phoneHref}
+                className="inline-flex items-center gap-2 text-sm text-[var(--melo-cream)]/80 transition-colors hover:text-[var(--melo-cream)] hover:underline"
+              >
+                <Phone className="h-4 w-4 shrink-0 text-[var(--melo-lime)]" aria-hidden="true" />
+                <span>{siteBrand.phone}</span>
               </a>
-              <span className="flex items-center gap-2 text-sm text-stone-400">
-                <MapPin className="h-3.5 w-3.5" />
-                {siteBrand.address}
+              <a
+                href={whatsappHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 text-sm text-[var(--melo-cream)]/80 transition-colors hover:text-[var(--melo-cream)] hover:underline"
+              >
+                <MessageCircle className="h-4 w-4 shrink-0 text-[var(--melo-lime)]" aria-hidden="true" />
+                <span>WhatsApp</span>
+              </a>
+              <span className="inline-flex items-center gap-2 text-sm text-[var(--melo-cream)]/80">
+                <MapPin className="h-4 w-4 shrink-0 text-[var(--melo-lime)]" aria-hidden="true" />
+                <span>{siteBrand.address}</span>
               </span>
             </div>
           </div>
 
-          {/* CTA */}
+          {/* Demo CTA */}
           <div className="space-y-4">
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-stone-500">Ready?</p>
-            <p className="text-sm text-stone-400">See Melo in action. Book a 15-minute walkthrough with our team.</p>
-            <GoldButton href="/contact">Book a demo</GoldButton>
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--melo-lime)]">Walkthrough</p>
+            <p className="text-sm leading-relaxed text-[var(--melo-cream)]/80">
+              See how Melo handles term fees, parent payments, and school workflows for your team.
+            </p>
+            <ButtonLink href="/contact" variant="highlight">
+              Request a demo
+            </ButtonLink>
           </div>
         </div>
 
         {/* Bottom bar */}
-        <div className="mt-16 flex flex-col items-center justify-between gap-4 border-t border-stone-800 pt-8 text-xs text-stone-500 sm:flex-row">
+        <div className="mt-12 flex flex-col items-center justify-between gap-3 border-t border-[var(--melo-pine)]/60 pt-7 text-xs text-[var(--melo-cream)]/70 sm:flex-row">
           <p>© {new Date().getFullYear()} Melo. Built by J StaR Films Studios.</p>
-          <p>Built in Abuja, Nigeria 🇳🇬</p>
+          <p>Built in {siteBrand.address}</p>
         </div>
       </Container>
     </footer>

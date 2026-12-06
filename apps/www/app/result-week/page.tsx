@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { CheckCircle2, ClipboardEdit, Sliders, FileSpreadsheet } from "lucide-react";
+import { ArrowDown, Check, CheckCircle2, ClipboardEdit, FileSpreadsheet, Info, Sliders } from "lucide-react";
+import { StatusBadge } from "@school/ui";
 import { Container, SectionLabel } from "@/site-ui";
 import { buildPageMetadata } from "@/site";
 import { ContactForm } from "../../components/public/contact/contact-form";
@@ -11,184 +12,195 @@ export const metadata: Metadata = buildPageMetadata({
   path: "/result-week",
 });
 
-export default function ResultWeekPage() {
-  const sections = [
-    {
-      title: "Score entry without the friction",
-      description:
-        "Give teachers a clean, structured interface to input scores, featuring validation checks to help catch and prevent entry errors.",
-      Icon: ClipboardEdit,
-      bullets: [
-        "Validation checks to ensure scores stay within set limits",
-        "Draft saving to help secure entered marks as you go",
-        "Progress indicators to track completed score entries",
-      ],
-    },
-    {
-      title: "Grading rules that run themselves",
-      description:
-        "Define your school's custom grading tiers, weightings, and remarks in one place, allowing Melo to apply them consistently across all students.",
-      Icon: Sliders,
-      bullets: [
-        "Support for standard primary and secondary grading scales",
-        "Systematic calculation of class averages and cumulative performance",
-        "Structured calculations for pass/fail and promotion metrics",
-      ],
-    },
-    {
-      title: "Real-time report card previewing",
-      description:
-        "Preview draft report cards to check layout and formatting before finalizing your school's records.",
-      Icon: FileSpreadsheet,
-      bullets: [
-        "PDF drafts generated for preview within the workspace",
-        "Flexible configuration for attendance, principal comments, and school logos",
-        "Compilation helpers to view multi-term academic results",
-      ],
-    },
-  ];
+const workflowSections = [
+  {
+    title: "Score entry without the friction",
+    description:
+      "Give teachers a clean, structured interface to enter scores, with validation checks that flag out-of-range marks before approval.",
+    Icon: ClipboardEdit,
+    bullets: [
+      "Validation checks to keep CA and exam scores within configured limits",
+      "Draft saving so teachers can continue score entry without losing work",
+      "Progress indicators to track completed score entries per class",
+    ],
+  },
+  {
+    title: "Grading rules applied consistently",
+    description:
+      "Define your school's grading tiers, weightings, and remarks in one place so Melo applies them consistently across students.",
+    Icon: Sliders,
+    bullets: [
+      "Support for Nigerian primary and secondary grading scales",
+      "Consistent calculation of class averages and cumulative performance",
+      "Structured rules for pass/fail and promotion summaries",
+    ],
+  },
+  {
+    title: "Report card previews before release",
+    description:
+      "Preview draft report cards to verify layout, comments, and scores before publishing records to parents.",
+    Icon: FileSpreadsheet,
+    bullets: [
+      "Printable draft report cards previewed inside the workspace",
+      "Configurable attendance summaries, principal remarks, and school branding",
+      "Multi-term compilation helpers for cumulative academic reviews",
+    ],
+  },
+];
 
+const exampleGrades = [
+  { grade: "A1", range: "75–100" },
+  { grade: "B2", range: "70–74" },
+  { grade: "B3", range: "65–69" },
+  { grade: "C4", range: "60–64" },
+  { grade: "F9", range: "0–39" },
+];
+
+export default function ResultWeekPage() {
   return (
     <>
-      {/* ═══════════════ HERO ═══════════════ */}
-      <section className="relative overflow-hidden bg-stone-900 text-white rounded-b-[40px] sm:rounded-b-[60px]">
-        {/* Visual elements */}
-        <div className="pointer-events-none absolute inset-0 grain opacity-20" />
-        <div className="pointer-events-none absolute -top-40 left-1/4 h-[600px] w-[600px] rounded-full bg-gradient-to-b from-amber-500/10 to-transparent blur-3xl" />
-        
-        <Container className="relative pb-24 pt-28 sm:pb-32 sm:pt-40">
-          <div className="mx-auto max-w-4xl text-center stagger">
+      <section className="relative isolate overflow-hidden bg-[var(--melo-forest)] text-[var(--melo-cream)]">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-40 -top-40 -z-10 h-[28rem] w-[28rem] rounded-full border border-[var(--melo-pine)] shadow-[0_0_0_2.5rem_var(--melo-forest),0_0_0_calc(2.5rem+1px)_var(--melo-pine),0_0_0_5rem_var(--melo-forest),0_0_0_calc(5rem+1px)_var(--melo-pine)]"
+        />
+        <Container className="relative py-20 sm:py-28">
+          <div className="mx-auto max-w-3xl text-center stagger">
             <div className="animate-fade-up">
-              <span className="inline-flex items-center gap-3 rounded-full border border-stone-800 bg-stone-950/80 px-4 py-1.5 text-xs font-medium tracking-wide text-melo-gold backdrop-blur-sm shadow-sm ring-1 ring-white/5 mb-8">
-                <span className="flex h-2 w-2 rounded-full bg-melo-gold animate-pulse" />
-                Result-week workflow
-              </span>
+              <SectionLabel tone="on-dark">Result-week workflow</SectionLabel>
             </div>
-            <h1 className="mt-4 font-serif text-5xl leading-[1.05] tracking-tight text-white sm:text-6xl md:text-7xl lg:text-[5.5rem] animate-fade-up">
+            <h1 className="mt-5 font-serif text-5xl leading-[1.05] text-[var(--melo-cream)] sm:text-6xl lg:text-7xl animate-fade-up">
               Result week doesn&apos;t have to scatter your school.
             </h1>
-            <p className="mx-auto mt-8 max-w-2xl text-lg font-light leading-relaxed text-stone-300 sm:text-xl animate-fade-up">
-              Melo helps teachers enter scores, apply your school&apos;s grading rules, and preview report cards from one clean workflow.
+            <p className="mx-auto mt-6 max-w-2xl text-base leading-relaxed text-[var(--melo-cream)]/80 sm:text-lg animate-fade-up">
+              Melo helps teachers enter scores, apply your school&apos;s grading rules, and preview report cards from one calm workflow.
             </p>
-            <div className="mt-12 animate-fade-up">
+            <div className="mt-9 animate-fade-up">
               <a
                 href="#book-walkthrough"
-                className="inline-flex items-center justify-center gap-2 rounded-full font-medium transition-all duration-300 cursor-pointer h-14 px-8 text-[15px] bg-melo-gold text-white hover:bg-amber-600 shadow-glow hover:shadow-[0_0_64px_rgba(202,138,4,0.25)] hover:-translate-y-px active:translate-y-0"
+                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-[var(--melo-lime)] px-7 py-3.5 text-sm font-semibold text-[var(--melo-forest)] transition-colors hover:brightness-95"
               >
                 Book a result-week walkthrough
+                <ArrowDown className="h-4 w-4" aria-hidden="true" />
               </a>
             </div>
           </div>
         </Container>
       </section>
 
-      {/* ═══════════════ DETAILED SECTIONS ═══════════════ */}
-      <section className="py-24 sm:py-32 bg-stone-50">
+      <section className="bg-ui-bg py-16 sm:py-24">
         <Container>
-          <div className="space-y-24 sm:space-y-32">
-            {sections.map((section, idx) => {
+          <div className="space-y-16 sm:space-y-24">
+            {workflowSections.map((section, idx) => {
               const Icon = section.Icon;
               const isEven = idx % 2 === 0;
               return (
                 <div
                   key={section.title}
-                  className="grid gap-12 lg:grid-cols-2 lg:items-center"
+                  className="grid gap-10 lg:grid-cols-2 lg:items-center lg:gap-14"
                 >
-                  {/* Text Content */}
-                  <div className={isEven ? "lg:pr-8" : "lg:pl-8"}>
-                    <div className="h-12 w-12 rounded-xl bg-melo-gold/10 flex items-center justify-center mb-6 border border-melo-gold/20">
-                      <Icon className="w-6 h-6 text-melo-gold" />
+                  <div className={isEven ? "lg:pr-6" : "lg:order-2 lg:pl-6"}>
+                    <div className="mb-5 flex h-12 w-12 items-center justify-center rounded-xl border border-ui-border bg-ui-surface text-ui-accent-fg">
+                      <Icon className="h-6 w-6" aria-hidden="true" />
                     </div>
-                    <h2 className="font-serif text-3xl sm:text-4xl text-melo-ink leading-tight">
+                    <h2 className="font-serif text-3xl leading-tight text-ui-fg sm:text-4xl">
                       {section.title}
                     </h2>
-                    <p className="mt-4 text-base leading-relaxed text-melo-muted font-light">
+                    <p className="mt-3 text-base leading-relaxed text-ui-fg-muted">
                       {section.description}
                     </p>
-                    <ul className="mt-8 space-y-3">
+                    <ul className="mt-6 space-y-3">
                       {section.bullets.map((bullet) => (
-                        <li key={bullet} className="flex items-start gap-3 text-sm text-melo-stone font-medium">
-                          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-melo-gold" />
+                        <li key={bullet} className="flex items-start gap-3 text-sm font-medium text-ui-fg">
+                          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-ui-accent-fg" aria-hidden="true" />
                           {bullet}
                         </li>
                       ))}
                     </ul>
                   </div>
 
-                  {/* Visual card placeholder resembling app UI */}
-                  <div className="rounded-2xl border border-melo-border bg-white p-8 shadow-sm flex flex-col justify-center min-h-[300px] border-stone-200">
+                  <div
+                    className={`flex min-h-[280px] flex-col justify-center rounded-2xl border border-ui-border bg-ui-surface p-6 shadow-soft sm:p-8 ${
+                      isEven ? "" : "lg:order-1"
+                    }`}
+                  >
                     <div className="w-full space-y-4">
                       {idx === 0 && (
                         <div className="space-y-3">
-                          <div className="flex justify-between items-center text-xs font-semibold text-stone-400 uppercase tracking-widest">
-                            <span>Score Entry Status</span>
-                            <span className="text-melo-gold">85% Completed</span>
+                          <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-widest text-ui-fg-muted">
+                            <span>Example score entry</span>
+                            <span className="tabular-nums text-ui-accent-fg">85% completed</span>
                           </div>
-                          <div className="h-2 bg-stone-100 rounded-full overflow-hidden">
-                            <div className="h-full bg-melo-gold rounded-full w-[85%]" />
+                          <div className="h-2 overflow-hidden rounded-full bg-ui-surface-subtle">
+                            <div className="h-full w-[85%] rounded-full bg-ui-accent" />
                           </div>
-                          <div className="space-y-2 mt-4 pt-4 border-t border-stone-100">
-                            <div className="flex justify-between items-center text-sm p-2 bg-stone-50 rounded-lg">
-                              <span className="font-medium text-stone-800">CA 1 (15 Marks)</span>
-                              <span className="text-xs font-bold px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded">Valid</span>
+                          <div className="mt-4 space-y-2 border-t border-ui-border pt-4">
+                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-ui-surface-subtle p-2.5 text-sm">
+                              <span className="font-medium text-ui-fg">CA 1 (15 marks)</span>
+                              <StatusBadge label="Valid" tone="success" borderStyle="solid" icon={<Check className="h-3 w-3" />} />
                             </div>
-                            <div className="flex justify-between items-center text-sm p-2 bg-stone-50 rounded-lg">
-                              <span className="font-medium text-stone-800">CA 2 (15 Marks)</span>
-                              <span className="text-xs font-bold px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded">Valid</span>
+                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-ui-surface-subtle p-2.5 text-sm">
+                              <span className="font-medium text-ui-fg">CA 2 (15 marks)</span>
+                              <StatusBadge label="Valid" tone="success" borderStyle="solid" icon={<Check className="h-3 w-3" />} />
                             </div>
-                            <div className="flex justify-between items-center text-sm p-2 bg-stone-50 rounded-lg border-2 border-red-200">
-                              <span className="font-medium text-stone-800">Exam (70 Marks)</span>
-                              <span className="text-xs font-bold px-2 py-0.5 bg-red-100 text-red-800 rounded">Out of bounds (85/70)</span>
+                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dotted border-status-error-border bg-status-error-bg p-2.5 text-sm">
+                              <span className="font-medium text-ui-fg">Exam (70 marks)</span>
+                              <StatusBadge label="Out of bounds (85/70)" tone="error" borderStyle="dotted" />
                             </div>
                           </div>
                         </div>
                       )}
+
                       {idx === 1 && (
                         <div className="space-y-3">
-                          <div className="text-xs font-semibold text-stone-400 uppercase tracking-widest">Grading Scale Preview</div>
-                          <div className="grid grid-cols-5 gap-2 text-center text-xs">
-                            <div className="p-2 bg-stone-50 border border-stone-100 rounded">
-                              <div className="font-bold text-stone-800">A1</div>
-                              <div className="text-stone-400">75-100</div>
-                            </div>
-                            <div className="p-2 bg-stone-50 border border-stone-100 rounded">
-                              <div className="font-bold text-stone-800">B2</div>
-                              <div className="text-stone-400">70-74</div>
-                            </div>
-                            <div className="p-2 bg-stone-50 border border-stone-100 rounded">
-                              <div className="font-bold text-stone-800">B3</div>
-                              <div className="text-stone-400">65-69</div>
-                            </div>
-                            <div className="p-2 bg-stone-50 border border-stone-100 rounded">
-                              <div className="font-bold text-stone-800">C4</div>
-                              <div className="text-stone-400">60-64</div>
-                            </div>
-                            <div className="p-2 bg-stone-50 border border-stone-100 rounded">
-                              <div className="font-bold text-stone-800">F9</div>
-                              <div className="text-stone-400">0-39</div>
-                            </div>
+                          <div className="text-xs font-semibold uppercase tracking-widest text-ui-fg-muted">
+                            Example grading scale
                           </div>
-                          <div className="p-4 bg-amber-50/60 border border-amber-200/60 rounded-xl mt-4">
-                            <p className="text-xs text-amber-800 leading-relaxed">
-                              💡 Changing the scale backfills statistics, averages, and ranks across all classes instantly.
+                          <div className="grid grid-cols-5 gap-2 text-center text-xs">
+                            {exampleGrades.map(({ grade, range }) => (
+                              <div key={grade} className="rounded-lg border border-ui-border bg-ui-surface-subtle p-2.5">
+                                <div className="font-bold text-ui-fg">{grade}</div>
+                                <div className="mt-0.5 tabular-nums text-ui-fg-muted">{range}</div>
+                              </div>
+                            ))}
+                          </div>
+                          <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-dashed border-status-info-border bg-status-info-bg p-3.5 text-xs leading-relaxed text-status-info-fg">
+                            <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                            <p>
+                              Your school&apos;s configured grading scale applies consistently when computing subject grades and class summaries.
                             </p>
                           </div>
                         </div>
                       )}
+
                       {idx === 2 && (
-                        <div className="space-y-3 border-2 border-stone-100 rounded-xl p-4 bg-stone-50/50">
-                          <div className="flex justify-between items-center pb-2 border-b border-stone-200">
+                        <div className="space-y-3 rounded-xl border border-ui-border bg-ui-surface-subtle p-5">
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ui-border pb-3">
                             <div className="flex items-center gap-2">
-                              <div className="h-6 w-6 rounded bg-melo-gold flex items-center justify-center text-white text-[10px] font-bold">M</div>
-                              <span className="text-xs font-bold text-stone-800">Melo Report Card Draft</span>
+                              <div className="grid h-6 w-6 place-items-center rounded bg-[var(--melo-forest)] text-[10px] font-bold text-[var(--melo-lime)]">
+                                M
+                              </div>
+                              <span className="text-xs font-semibold text-ui-fg">Example report card draft</span>
                             </div>
-                            <span className="text-[10px] bg-stone-200 px-2 py-0.5 rounded font-bold text-stone-600">PREVIEW</span>
+                            <StatusBadge label="Draft preview" tone="info" borderStyle="dashed" />
                           </div>
-                          <div className="text-[10px] text-stone-500 space-y-1">
-                            <div className="flex justify-between"><span>Student:</span> <span className="font-semibold text-stone-800">Chidi Obi</span></div>
-                            <div className="flex justify-between"><span>Class:</span> <span className="font-semibold text-stone-800">JSS 2 Gold</span></div>
-                            <div className="flex justify-between"><span>Cumulative Average:</span> <span className="font-semibold text-stone-800">82.4%</span></div>
-                            <div className="flex justify-between"><span>Rank:</span> <span className="font-semibold text-stone-800">3rd of 28</span></div>
+                          <div className="space-y-2 text-xs text-ui-fg-muted">
+                            <div className="flex justify-between gap-4">
+                              <span>Student</span>
+                              <span className="font-semibold text-ui-fg">Chidi Obi</span>
+                            </div>
+                            <div className="flex justify-between gap-4">
+                              <span>Class</span>
+                              <span className="font-semibold text-ui-fg">JSS 2 Gold</span>
+                            </div>
+                            <div className="flex justify-between gap-4">
+                              <span>Cumulative average</span>
+                              <span className="font-semibold tabular-nums text-ui-fg">82.4%</span>
+                            </div>
+                            <div className="flex justify-between gap-4">
+                              <span>Class position</span>
+                              <span className="font-semibold text-ui-fg">3rd of 28</span>
+                            </div>
                           </div>
                         </div>
                       )}
@@ -201,24 +213,24 @@ export default function ResultWeekPage() {
         </Container>
       </section>
 
-      {/* ═══════════════ CONTACT SECTION ═══════════════ */}
-      <section id="book-walkthrough" className="relative overflow-hidden border-t border-melo-border bg-white py-24 sm:py-32">
-        <div className="pointer-events-none absolute inset-0 grain opacity-5" />
-        <div className="pointer-events-none absolute bottom-0 right-1/4 h-[500px] w-[500px] rounded-full bg-gradient-to-t from-amber-100/30 to-transparent blur-3xl" />
-        
+      <section id="book-walkthrough" className="scroll-mt-20 border-t border-ui-border bg-ui-surface-subtle py-16 sm:py-24">
         <Container>
           <div className="mx-auto max-w-3xl">
-            <div className="text-center mb-12">
-              <SectionLabel>Get Started</SectionLabel>
-              <h2 className="mt-4 font-serif text-4xl text-melo-ink leading-tight">
-                Say goodbye to result-week chaos.
+            <div className="mb-10 text-center">
+              <SectionLabel>Get started</SectionLabel>
+              <h2 className="mt-4 font-serif text-4xl leading-tight text-ui-fg sm:text-5xl">
+                Bring order to result week.
               </h2>
-              <p className="mt-4 text-melo-muted text-base leading-relaxed font-light">
-                Leave your details below. We&apos;ll schedule a walkthrough showing you how Melo runs result-week with absolute clarity.
+              <p className="mx-auto mt-3 max-w-xl text-base leading-relaxed text-ui-fg-muted">
+                Leave your school details below and we&apos;ll arrange a walkthrough of score entry, grading rules, and report card previews.
               </p>
             </div>
-            
-            <ContactForm campaign="result-week" title="Book a walkthrough" subtitle="Tell us about your school to customize your walkthrough." />
+
+            <ContactForm
+              campaign="result-week"
+              title="Book a walkthrough"
+              subtitle="Tell us about your school so we can tailor your walkthrough."
+            />
           </div>
         </Container>
       </section>

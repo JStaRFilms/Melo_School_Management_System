@@ -1,92 +1,46 @@
 import type { Metadata } from "next";
-import { Mail, MapPin, Phone } from "lucide-react";
+import { Check } from "lucide-react";
 import { Container, SectionLabel } from "@/site-ui";
-import { buildPageMetadata, contactMethods, siteBrand } from "@/site";
+import { buildPageMetadata } from "@/site";
 import { ContactForm } from "../../components/public/contact/contact-form";
 
 export const metadata: Metadata = buildPageMetadata({
-  title: "Contact",
-  description:
-    "Book a demo, ask a question, or get in touch with the Melo team. We respond within 24 hours.",
+  title: "Request a demo",
+  description: "Request a walkthrough of school fees, parent payments and clearance in Melo.",
   path: "/contact",
 });
 
-const contactIcons = { Email: Mail, Phone: Phone, Office: MapPin } as const;
+const walkthroughTopics = [
+  "Setting term fee plans and approving student bills",
+  "How parents check bills and pay from their phones",
+  "Checking confirmed payment clearance and report-card workflows",
+];
 
 export default function ContactPage() {
   return (
-    <>
-      {/* ═══════════════ HERO ═══════════════ */}
-      <section className="relative overflow-hidden">
-        <div className="pointer-events-none absolute inset-0 grain" />
-        <div className="pointer-events-none absolute -top-32 left-1/3 h-[500px] w-[500px] rounded-full bg-gradient-to-b from-amber-100/50 to-transparent blur-3xl" />
+    <Container className="grid items-start gap-10 py-14 sm:py-20 lg:grid-cols-[0.85fr_1.15fr] lg:gap-16">
+      <div>
+        <SectionLabel>Demo & walkthrough</SectionLabel>
+        <h1 className="mt-4 text-5xl leading-none text-ui-fg sm:text-6xl">Request a Melo demo</h1>
+        <p className="mt-4 max-w-[35ch] text-base leading-relaxed text-ui-fg-muted sm:text-lg">
+          See how your school can set fees, how parents pay, and where staff check clearance after payment is confirmed.
+        </p>
 
-        <Container className="relative pb-16 pt-20 sm:pb-20 sm:pt-28">
-          <div className="mx-auto max-w-3xl text-center stagger">
-            <div className="animate-fade-up">
-              <SectionLabel>Get in touch</SectionLabel>
-            </div>
-            <h1 className="mt-6 font-serif text-5xl leading-[1.08] text-melo-ink sm:text-6xl lg:text-7xl animate-fade-up">
-              Let&apos;s get your school running on Melo.
-            </h1>
-            <p className="mx-auto mt-6 max-w-2xl text-lg leading-relaxed text-melo-muted animate-fade-up">
-              Book a 15-minute demo, ask about pricing, or just say hello. 
-              We respond within 24 hours.
-            </p>
-          </div>
-        </Container>
-      </section>
-
-      {/* ═══════════════ CONTACT GRID ═══════════════ */}
-      <section className="border-t border-melo-border py-20 sm:py-28">
-        <Container>
-          <div className="mx-auto grid max-w-5xl gap-8 lg:grid-cols-[1.2fr_1fr] lg:gap-16">
-            {/* Left: Contact Form */}
-            <ContactForm />
-
-            {/* Right: Contact Info */}
-            <div className="space-y-10 lg:pt-4">
-              <div>
-                <h3 className="font-serif text-2xl text-melo-ink">Other ways to reach us</h3>
-                <p className="mt-2 text-sm leading-relaxed text-melo-muted">
-                  Prefer a direct conversation? We&apos;re always happy to hear from school owners.
-                </p>
-              </div>
-
-              <div className="space-y-6">
-                {contactMethods.map((method) => {
-                  const Icon = contactIcons[method.label as keyof typeof contactIcons] ?? Mail;
-                  return (
-                    <a
-                      key={method.label}
-                      href={method.href}
-                      className="group flex items-start gap-4 rounded-xl border border-melo-border bg-white p-5 transition-all duration-300 hover:border-melo-gold/30 hover:shadow-soft cursor-pointer"
-                    >
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-melo-gold/10 text-melo-gold transition-colors duration-300 group-hover:bg-melo-gold group-hover:text-white">
-                        <Icon className="h-5 w-5" />
-                      </div>
-                      <div>
-                        <p className="text-xs font-semibold uppercase tracking-wider text-melo-muted">{method.label}</p>
-                        <p className="mt-1 text-base font-medium text-melo-ink">{method.value}</p>
-                        <p className="mt-0.5 text-xs text-melo-muted">{method.description}</p>
-                      </div>
-                    </a>
-                  );
-                })}
-              </div>
-
-              {/* Office hours note */}
-              <div className="rounded-xl border border-dashed border-melo-border bg-stone-50 p-5">
-                <p className="text-sm font-medium text-melo-ink">Response time</p>
-                <p className="mt-1 text-sm leading-relaxed text-melo-muted">
-                  We respond to demo requests within 24 hours. 
-                  Phone calls are answered during business hours ({siteBrand.hours}).
-                </p>
-              </div>
-            </div>
-          </div>
-        </Container>
-      </section>
-    </>
+        <div className="mt-8 border-t border-ui-border pt-6">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-ui-fg-muted">
+            What we&apos;ll cover
+          </p>
+          <ul className="mt-4 space-y-3">
+            {walkthroughTopics.map((topic) => (
+              <li key={topic} className="flex items-start gap-2.5 text-sm text-ui-fg">
+                <Check className="mt-0.5 h-4 w-4 shrink-0 text-ui-accent-fg" aria-hidden="true" />
+                <span>{topic}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+      <ContactForm />
+    </Container>
   );
 }
