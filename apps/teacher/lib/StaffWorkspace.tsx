@@ -150,6 +150,7 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
       branchScopedOnly={Boolean(selectedSchoolId)}
       teacherHasAssignments={!assignmentDenied}
       schoolBranding={schoolBranding ?? null}
+      syncSchoolFavicon
       onSignOut={handleSignOut}
       requestDeparture={requestDeparture}
       onNavigate={href => router.push(href)}
