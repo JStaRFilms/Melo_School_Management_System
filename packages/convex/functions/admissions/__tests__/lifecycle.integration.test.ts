@@ -789,6 +789,7 @@ it("returns separate immutable basic and audited sensitive staff detail without 
   const { application } = await paidApplication(f, "staff-detail");
   const definitions = await f.t.run(async (ctx) => {
     const now = Date.now();
+    await ctx.db.patch(f.campaign.formVersionId, { version: 7 });
     await ctx.db.insert("admissionsFormFields", { schoolId: f.schoolId, formVersionId: f.campaign.formVersionId, fieldKey: "medical-note", sectionKey: "health", kind: "text", label: "Medical note", requiredMode: "optional", dataClass: "highly_sensitive", purpose: "Applicant support", validationJson: "{}", order: 2, status: "active", createdAt: now, updatedAt: now });
     const basicRequirementId = await ctx.db.insert("admissionsDocumentRequirements", { schoolId: f.schoolId, formVersionId: f.campaign.formVersionId, requirementKey: "school-report", category: "academic", label: "School report", requiredMode: "optional", acceptedMimeTypes: ["application/pdf"], maxBytes: 100_000, maxFiles: 1, sensitivity: "personal", purpose: "Academic review", order: 1, createdAt: now, updatedAt: now });
     const sensitiveRequirementId = await ctx.db.insert("admissionsDocumentRequirements", { schoolId: f.schoolId, formVersionId: f.campaign.formVersionId, requirementKey: "medical-report", category: "medical", label: "Medical report", requiredMode: "optional", acceptedMimeTypes: ["application/pdf"], maxBytes: 100_000, maxFiles: 1, sensitivity: "highly_sensitive", purpose: "Applicant support", order: 2, createdAt: now, updatedAt: now });
@@ -806,7 +807,7 @@ it("returns separate immutable basic and audited sensitive staff detail without 
   });
   await f.guardian.mutation(submitRef, { applicationId: application.applicationId, expectedVersion: 1, submissionKey: "staff-detail-submit", signerName: "Musa Bello", signerRelationship: "Father", declarationAccepted: true });
   const basic = await f.limited.query(getApplicationDetailRef, { schoolId: f.schoolId, applicationId: application.applicationId });
-  expect(basic).toMatchObject({ profile: { firstName: "Zara", lastName: "Bello" }, primaryContact: { fullName: "Musa Bello", email: "musa@example.test" }, requestedEntryLabel: "Primary 1", answers: [{ fieldKey: "reason", serializedValue: "School community" }], documents: [{ documentKey: "opaque-basic-document", fileName: "report.pdf" }] });
+  expect(basic).toMatchObject({ context: { currentRevision: 1, formVersionNumber: 7, intakeName: "2026 Intake", programmeName: "Primary" }, profile: { firstName: "Zara", lastName: "Bello" }, primaryContact: { fullName: "Musa Bello", email: "musa@example.test" }, requestedEntryLabel: "Primary 1", answers: [{ fieldKey: "reason", serializedValue: "School community" }], documents: [{ documentKey: "opaque-basic-document", fileName: "report.pdf" }] });
   expect(JSON.stringify(basic)).not.toContain("storageId");
   expect(JSON.stringify(basic)).not.toContain("basic-digest");
   expect(JSON.stringify(basic)).not.toContain("Sensitive note");
@@ -845,6 +846,15 @@ it("returns separate immutable basic and audited sensitive staff detail without 
   const sensitiveGrant = await freshStaff.mutation(documentAccessRef, { schoolId: f.schoolId, documentKey: "opaque-sensitive-document", action: "download", reason: "Sensitive application review" }) as { status: "available"; url: string };
   expect(await freshStaff.mutation(consumeStaffDocumentAccessGrantRef, { token: sensitiveGrant.url.split("/").at(-1) ?? "" })).toMatchObject({ status: "available", fileName: "medical.pdf", action: "download" });
   expect(await f.t.run((ctx) => ctx.db.query("admissionsAuditEvents").withIndex("by_school_and_action_and_created_at", (q) => q.eq("schoolId", f.schoolId).eq("action", "application.reveal_sensitive")).unique())).toMatchObject({ applicationId: application.applicationId, actorUserId: f.staffUserId });
+
+  await f.t.run(async (ctx) => {
+    await ctx.db.patch(f.campaign.intakeId, { schoolId: f.otherSchoolId, name: "Private intake" });
+    await ctx.db.patch(f.campaign.programmeId, { schoolId: f.otherSchoolId, name: "Private programme" });
+    await ctx.db.patch(f.campaign.formVersionId, { schoolId: f.otherSchoolId, version: 99 });
+  });
+  await expect(f.limited.query(getApplicationDetailRef, { schoolId: f.schoolId, applicationId: application.applicationId })).resolves.toMatchObject({
+    context: { currentRevision: 1, formVersionNumber: null, intakeName: null, programmeName: null },
+  });
 });
 
 it("versions evaluations and enforces ready, waitlist, resume, and manager reopen transitions", async () => {

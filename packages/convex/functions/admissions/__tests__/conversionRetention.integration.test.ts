@@ -117,6 +117,138 @@ it("only projects submitted applications in the same school for authorized waitl
   expect((await reviewer.query(list, { ...args, selectedEntryId: statusOnly })).selectedEntry).toBeNull();
 });
 
+const capacity = api.functions.admissionsCapacity;
+
+async function waitlistFixture() {
+  const f = await fixture();
+  const academicSessionId = await f.t.run((ctx) => ctx.db.insert("academicSessions", {
+    schoolId: f.schoolId, name: "Current session", startDate: 1, endDate: 2, isActive: true, createdAt: 1, updatedAt: 1,
+  }));
+  const scope = { schoolId: f.schoolId, classId: f.classId, academicSessionId };
+  const entry = { ...scope, applicantName: "Walk-in", guardianContact: "guardian@example.test", priority: 1 };
+  const { waitlistEntryId } = await f.staff.mutation(capacity.addWaitlistEntry, { ...entry, idempotencyKey: "walk-in" });
+  const link = { schoolId: f.schoolId, applicationId: f.applicationId, waitlistEntryId };
+  return { ...f, entry, link };
+}
+
+it("validates submitted applications and intake classes without requiring a form for walk-ins", async () => {
+  const f = await waitlistFixture();
+  const walkIn = await f.t.run((ctx) => ctx.db.get(f.link.waitlistEntryId));
+  expect(walkIn).toMatchObject({ status: "waiting" });
+  expect(walkIn).not.toHaveProperty("applicationId");
+  const ids = await f.t.run(async (ctx) => {
+    const application = await ctx.db.get(f.applicationId);
+    if (!application?.latestSnapshotId) throw new Error("Missing application fixture");
+    const { _id, _creationTime, ...fields } = application;
+    const draftId = await ctx.db.insert("admissionsApplications", { ...fields, publicId: "draft", state: "draft", latestSnapshotId: undefined });
+    const missingSnapshotId = await ctx.db.insert("admissionsApplications", { ...fields, publicId: "missing-snapshot", latestSnapshotId: undefined });
+    const wrongSnapshotId = await ctx.db.insert("admissionsApplications", { ...fields, publicId: "wrong-snapshot" });
+    const foreignId = await ctx.db.insert("admissionsApplications", { ...fields, publicId: "foreign", schoolId: f.otherSchoolId });
+    const classId = await ctx.db.insert("classes", { schoolId: f.schoolId, name: "Primary 2", level: "primary", createdAt: 1, updatedAt: 1 });
+    return { draftId, missingSnapshotId, wrongSnapshotId, foreignId, classId, snapshotId: application.latestSnapshotId, intakeId: application.intakeId };
+  });
+  const checkLinkRejection = async (applicationId: Id<"admissionsApplications">, message: string) => {
+    const args = { ...f.link, applicationId };
+    await expect(f.staff.query(capacity.previewLinkWaitlistApplication, args)).rejects.toThrow(message);
+    await expect(f.staff.mutation(capacity.linkWaitlistApplication, { ...args, idempotencyKey: "link" })).rejects.toThrow(message);
+  };
+  const add = { ...f.entry, idempotencyKey: "linked-add" };
+  for (const [applicationId, message] of [
+    [ids.draftId, "must be submitted"],
+    [ids.missingSnapshotId, "must be submitted"],
+    [ids.wrongSnapshotId, "submission could not be verified"],
+    [ids.foreignId, "Application not found in this school"],
+  ] as const) {
+    await expect(f.staff.mutation(capacity.addWaitlistEntry, { ...add, applicationId })).rejects.toThrow(message);
+    await checkLinkRejection(applicationId, message);
+  }
+  await f.t.run((ctx) => ctx.db.patch(ids.snapshotId, { schoolId: f.otherSchoolId }));
+  await expect(f.staff.mutation(capacity.addWaitlistEntry, { ...add, applicationId: f.applicationId })).rejects.toThrow("submission could not be verified");
+  await checkLinkRejection(f.applicationId, "submission could not be verified");
+  await f.t.run(async (ctx) => {
+    await ctx.db.patch(ids.snapshotId, { schoolId: f.schoolId });
+    await ctx.db.patch(ids.intakeId, { targetClassId: ids.classId });
+  });
+  await expect(f.staff.mutation(capacity.addWaitlistEntry, { ...add, applicationId: f.applicationId })).rejects.toThrow("does not match the class");
+  await checkLinkRejection(f.applicationId, "does not match the class");
+  await f.t.run((ctx) => ctx.db.patch(ids.intakeId, { targetClassId: undefined }));
+  const { waitlistEntryId } = await f.staff.mutation(capacity.addWaitlistEntry, { ...add, applicationId: f.applicationId });
+  expect(await f.t.run((ctx) => ctx.db.get(waitlistEntryId))).toMatchObject({ applicationId: f.applicationId, classId: f.classId });
+});
+
+it("previews and audits late links, replays exact requests, and rejects duplicate or unauthorized links", async () => {
+  const f = await waitlistFixture();
+  const { waitlistEntryId, applicationId } = f.link;
+  const readEntry = () => f.t.run((ctx) => ctx.db.get(waitlistEntryId));
+  const original = await readEntry();
+  const { tokenIdentifier, foreignEntryId, otherSessionId, otherApplicationId } = await f.t.run(async (ctx) => {
+    const tokenIdentifier = "test|waitlist-read-only";
+    await seedReviewedTenantOperatorWithCapabilities(ctx, [f.schoolId], tokenIdentifier, ["enrollment.applications.view_basic"]);
+    const foreignEntryId = await ctx.db.insert("admissionsWaitlist", {
+      schoolId: f.otherSchoolId, classId: f.classId, academicSessionId: f.entry.academicSessionId,
+      applicantName: "Another school", guardianContact: "guardian@example.test", priority: 1, status: "waiting",
+    });
+    const otherSessionId = await ctx.db.insert("academicSessions", {
+      schoolId: f.schoolId, name: "Next session", startDate: 3, endDate: 4, isActive: false, createdAt: 1, updatedAt: 1,
+    });
+    const app = await ctx.db.get(applicationId);
+    if (!app) throw new Error("Missing application fixture");
+    const { _id, _creationTime, ...fields } = app;
+    const otherApplicationId = await ctx.db.insert("admissionsApplications", { ...fields, publicId: "other-app" });
+    return { tokenIdentifier, foreignEntryId, otherSessionId, otherApplicationId };
+  });
+  const denied = f.t.withIdentity({ tokenIdentifier, subject: "waitlist-read-only", issuer: "test" });
+  const request = { ...f.link, idempotencyKey: "link" };
+  const foreign = { ...f.link, waitlistEntryId: foreignEntryId };
+  await expect(denied.query(capacity.previewLinkWaitlistApplication, f.link)).rejects.toThrow("permission");
+  await expect(denied.mutation(capacity.linkWaitlistApplication, request)).rejects.toThrow("permission");
+  await expect(f.staff.query(capacity.previewLinkWaitlistApplication, foreign)).rejects.toThrow("Waitlist entry not found in this school");
+  await expect(f.staff.mutation(capacity.linkWaitlistApplication, { ...foreign, idempotencyKey: "link" })).rejects.toThrow("Waitlist entry not found in this school");
+  const audits = () => f.t.run(async (ctx) => (await ctx.db.query("auditEvents").collect()).filter(
+    (row) => row.action === "waitlist.link_application" && row.targetId === waitlistEntryId,
+  ));
+  await expect(f.staff.query(capacity.previewLinkWaitlistApplication, f.link)).resolves.toEqual({ waitlistEntryId, applicationId });
+  expect(await readEntry()).toEqual(original);
+  expect(await audits()).toEqual([]);
+  await expect(f.staff.mutation(capacity.linkWaitlistApplication, request)).resolves.toEqual({ waitlistEntryId, replayed: false });
+  await expect(f.staff.mutation(capacity.linkWaitlistApplication, request)).resolves.toEqual({ waitlistEntryId, replayed: true });
+  await expect(denied.mutation(capacity.linkWaitlistApplication, request)).rejects.toThrow("permission");
+  expect(await readEntry()).toEqual({ ...original, applicationId });
+  expect(await audits()).toEqual([expect.objectContaining({ schoolId: f.schoolId, actorMembershipId: expect.any(String), module: "enrollment", outcome: "success" })]);
+  await expect(f.staff.mutation(capacity.linkWaitlistApplication, { ...request, applicationId: otherApplicationId })).rejects.toThrow("different request");
+  await expect(f.staff.mutation(capacity.linkWaitlistApplication, { ...request, idempotencyKey: "different-key" })).rejects.toThrow("entry is already linked");
+
+  const { waitlistEntryId: secondEntryId } = await f.staff.mutation(capacity.addWaitlistEntry, { ...f.entry, academicSessionId: otherSessionId, idempotencyKey: "second-entry" });
+  const secondLink = { ...f.link, waitlistEntryId: secondEntryId };
+  await expect(f.staff.query(capacity.previewLinkWaitlistApplication, secondLink)).rejects.toThrow("already linked to an active waitlist entry");
+  await expect(f.staff.mutation(capacity.linkWaitlistApplication, { ...secondLink, idempotencyKey: "second-link" })).rejects.toThrow("already linked to an active waitlist entry");
+});
+
+it.each(["enrolled", "expired", "declined"] as const)("rejects new links on %s waitlist entries", async (status) => {
+  const f = await waitlistFixture();
+  await f.t.run((ctx) => ctx.db.patch(f.link.waitlistEntryId, { status }));
+  const message = "Only waiting applicants or applicants with an open offer can be linked.";
+  await expect(f.staff.query(capacity.previewLinkWaitlistApplication, f.link)).rejects.toThrow(message);
+  await expect(f.staff.mutation(capacity.linkWaitlistApplication, { ...f.link, idempotencyKey: "closed-link" })).rejects.toThrow(message);
+  expect(await f.t.run((ctx) => ctx.db.get(f.link.waitlistEntryId))).not.toHaveProperty("applicationId");
+});
+
+it("rejects linking an application that already has a student record", async () => {
+  const f = await waitlistFixture();
+  await f.t.run(async (ctx) => {
+    const userId = await ctx.db.insert("users", {
+      schoolId: f.schoolId, authId: "enrolled-student", name: "Enrolled Student", email: "student@example.test", role: "student", createdAt: 1, updatedAt: 1,
+    });
+    await ctx.db.insert("students", {
+      schoolId: f.schoolId, classId: f.classId, userId, sourceApplicationId: f.applicationId, admissionNumber: "ADM/001", createdAt: 1, updatedAt: 1,
+    });
+  });
+  const message = "This application has already been used to enroll a student.";
+  await expect(f.staff.query(capacity.previewLinkWaitlistApplication, f.link)).rejects.toThrow(message);
+  await expect(f.staff.mutation(capacity.linkWaitlistApplication, { ...f.link, idempotencyKey: "enrolled-link" })).rejects.toThrow(message);
+  expect(await f.t.run((ctx) => ctx.db.get(f.link.waitlistEntryId))).not.toHaveProperty("applicationId");
+});
+
 it("blocks decision reopening while conversion work is active", async () => {
   const f = await fixture();
   await f.t.run(async (ctx) => {
@@ -132,7 +264,12 @@ it("blocks decision reopening while conversion work is active", async () => {
 it("converts one accepted application transactionally, reuses canonical admission helpers, and queues onboarding after commit", async () => {
   vi.useFakeTimers();
   const restoreEmail = mockOnboardingEmailDelivery();
-  const f = await fixture();
+  const f = await waitlistFixture();
+  const { waitlistEntryId: historicalId } = await f.staff.mutation(capacity.addWaitlistEntry, { ...f.entry, applicationId: f.applicationId, idempotencyKey: "earlier-entry" });
+  await f.staff.mutation(capacity.closeWaitlistEntry, { schoolId: f.schoolId, waitlistEntryId: historicalId, status: "expired", idempotencyKey: "close-earlier-entry" });
+  await f.staff.mutation(capacity.promoteWaitlistOffer, { schoolId: f.schoolId, waitlistEntryId: f.link.waitlistEntryId, idempotencyKey: "conversion-offer" });
+  const linkRequest = { ...f.link, idempotencyKey: "conversion-link" };
+  await f.staff.mutation(capacity.linkWaitlistApplication, linkRequest);
   await f.t.run(async (ctx) => {
     const application = await ctx.db.get(f.applicationId);
     if (!application?.latestSnapshotId) throw new Error("accepted snapshot missing");
@@ -154,6 +291,9 @@ it("converts one accepted application transactionally, reuses canonical admissio
   expect(replay).toMatchObject({ conversionId: converted._id, studentId: converted.studentId, familyId: converted.familyId, admissionNumber: "ADM/2026/001", replayed: true, state: "succeeded" });
   expect(await f.t.run((ctx) => ctx.db.query("students").withIndex("by_source_application", (q) => q.eq("sourceApplicationId", f.applicationId)).unique())).toMatchObject({ _id: converted.studentId, admissionNumber: "ADM/2026/001", familyId: converted.familyId, photoProvenance: "application_upload", photoSourceDocumentId: f.photoDocumentId, photoRetentionHold: true });
   const convertedStudentId = converted.studentId;
+  expect(await f.t.run((ctx) => ctx.db.get(f.link.waitlistEntryId))).toMatchObject({ status: "enrolled", studentId: convertedStudentId });
+  await expect(f.staff.mutation(capacity.linkWaitlistApplication, linkRequest)).resolves.toEqual({ waitlistEntryId: f.link.waitlistEntryId, replayed: true });
+  expect(await f.t.run((ctx) => ctx.db.get(historicalId))).toMatchObject({ status: "expired" });
   const reopened = await f.staff.query(api.functions.academic.studentEnrollment.getStudentProfile, { studentId: convertedStudentId });
   expect(reopened).toMatchObject({ name: "Ada Grace Van Okafor", firstName: "Ada", middleName: "Grace", lastName: "Van Okafor", gender: "Female", dateOfBirth: Date.UTC(2018, 1, 1), address: "Home road", addressSource: "residential", emergencyContact: { source: "primary", name: "Grace Okafor" }, photoUrl: expect.any(String) });
   expect(await f.t.run(ctx => ctx.db.get(convertedStudentId))).toMatchObject({ photoFileName: "photo.jpg", photoContentType: "image/jpeg", familyId: converted.familyId });
