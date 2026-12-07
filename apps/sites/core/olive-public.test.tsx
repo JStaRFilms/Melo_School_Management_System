@@ -30,19 +30,24 @@ describe("Olive public renderer", () => {
     if (admitted.status !== "available") throw Error("Old config rejected");
     const logo = base.fields.find(f => f.fieldId === "school_logo")?.value;
     if (logo?.kind !== "asset_ref") throw Error("Missing logo");
-    expect(publishedSiteIcon(admitted.site)).toBe(logo.asset.src);
-    expect(seo(admitted.site,"home").icons).toEqual({icon:logo.asset.src,apple:logo.asset.src});
+    const originalIcon = `${logo.asset.src}?v=${base.publishedAt}`;
+    expect(publishedSiteIcon(admitted.site)).toBe(originalIcon);
+    expect(seo(admitted.site,"home").icons).toEqual({icon:originalIcon,apple:originalIcon});
     gateway.mockResolvedValue(admitted);
-    expect((await manifest()).icons).toEqual([{src:logo.asset.src,purpose:"any"}]);
+    expect((await manifest()).icons).toEqual([{src:originalIcon,purpose:"any"}]);
+    const republished = admitSite({status:"available",site:{...base,publishedAt:base.publishedAt + 1}},"home",base.activeHostname);
+    if (republished.status !== "available") throw Error("Republished config rejected");
+    expect(publishedSiteIcon(republished.site)).toBe(`${logo.asset.src}?v=${base.publishedAt + 1}`);
     const override = {fieldId:"site_favicon",value:{kind:"asset_ref" as const,asset:{id:"favicon_00000001",src:"/api/site-assets/favicon_00000001",kind:"favicon" as const,decorative:true}}};
     const newer = {...base,fields:[...base.fields,override]};
     const withIcon = admitSite({status:"available",site:newer},"home",base.activeHostname);
     expect(withIcon.status).toBe("available");
     if (withIcon.status !== "available") throw Error("Favicon rejected");
-    expect(seo(withIcon.site,"home").icons).toEqual({icon:override.value.asset.src,apple:override.value.asset.src});
+    const customIcon = `${override.value.asset.src}?v=${newer.publishedAt}`;
+    expect(seo(withIcon.site,"home").icons).toEqual({icon:customIcon,apple:customIcon});
     gateway.mockResolvedValue(withIcon);
-    expect((await manifest()).icons).toEqual([{src:override.value.asset.src,purpose:"any"}]);
-    expect(publishedSiteIcon(admitted.site)).toBe(logo.asset.src); // No live draft/Admin mutation.
+    expect((await manifest()).icons).toEqual([{src:customIcon,purpose:"any"}]);
+    expect(publishedSiteIcon(admitted.site)).toBe(originalIcon); // No live draft/Admin mutation.
     expect(admitSite({status:"available",site:newer},"home","other.example.edu").status).toBe("unavailable");
     const bad = {...override,value:{...override.value,asset:{...override.value.asset,src:"https://private-storage.test/logo"}}};
     expect(admitSite({status:"available",site:{...base,fields:[...base.fields,bad]}},"home",base.activeHostname).status).toBe("unavailable");
