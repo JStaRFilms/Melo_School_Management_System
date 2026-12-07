@@ -3,6 +3,7 @@ import { mutation, query, type MutationCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { buildApplicationLinkV1 } from "@school/shared/admissions-foundation";
 import { resolveEffectiveTheme } from "../academic/groupSettings";
+import { getUnboundStorageUrl } from "../academic/assetStorageBoundary";
 import { admissionsDataClassValidator, applicationLinkV1Validator } from "../foundation/contracts";
 import { configuredApplicationOrigin } from "../foundation/applicationLinks";
 import {
@@ -784,12 +785,15 @@ const offeringSummaryValidator = v.object({ intakeSlug: v.string(), intakeName: 
 
 export const getPublicSchoolHeader = query({
   args: { schoolSlug: v.string() },
-  returns: v.union(v.null(), v.object({ name: v.string(), primaryColor: v.string(), accentColor: v.string() })),
+  returns: v.union(v.null(), v.object({ name: v.string(), primaryColor: v.string(), accentColor: v.string(), logoUrl: v.optional(v.string()), logoUpdatedAt: v.optional(v.number()) })),
   handler: async (ctx, { schoolSlug }) => {
     const school = await ctx.db.query("schools").withIndex("by_slug", q => q.eq("slug", normalizeSlug(schoolSlug, "School slug"))).unique();
     if (!school || school.status !== "active" || school.features?.admissions !== true) return null;
     const { theme } = await resolveEffectiveTheme(ctx, school);
-    return { name: school.name, primaryColor: theme.primaryColor, accentColor: theme.accentColor };
+    const logoUrl = school.logoStorageId ? await getUnboundStorageUrl(ctx, school.logoStorageId).catch(() => null) : null;
+    return { name: school.name, primaryColor: theme.primaryColor, accentColor: theme.accentColor,
+      ...(logoUrl ? { logoUrl, logoUpdatedAt: school.logoUpdatedAt ?? school.updatedAt } : {}) };
+
   },
 });
 
