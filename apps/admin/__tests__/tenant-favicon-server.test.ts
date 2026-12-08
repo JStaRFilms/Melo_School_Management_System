@@ -14,7 +14,9 @@ beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_CONVEX_URL", "https://qa.example.test");
   query.mockReset();
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 describe("server tenant favicon resolution", () => {
   it("checks a staff branch hint with the current token before reading its branding", async () => {
