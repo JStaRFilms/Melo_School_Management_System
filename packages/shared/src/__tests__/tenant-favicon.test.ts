@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from "vitest";
-import { fallbackFavicon, faviconBranchForSession, syncTenantFavicon, tenantFaviconHref } from "../tenant-favicon";
+import { describe, expect, it, vi } from "vitest";
+import { fallbackFavicon, faviconBranchCookie, faviconBranchForSession, persistFaviconBranch, syncTenantFavicon, tenantFaviconHref } from "../tenant-favicon";
 
 const logoUrl = "https://qa.example.test/api/storage/school-logo?existing=1";
 
@@ -29,5 +29,25 @@ describe("tenant favicon", () => {
     expect(dom.querySelector('link[rel="icon"]')?.hasAttribute("sizes")).toBe(false);
     syncTenantFavicon(dom, tenantFaviconHref({ logoUrl: null }));
     expect(Array.from(dom.head.querySelectorAll("link"), link => [link.rel, link.getAttribute("href")])).toEqual([["icon", fallbackFavicon]]);
+  });
+
+  it("persists the branch hint across restarts for the session lifetime and clears on reset", () => {
+    const cookies: string[] = [];
+    const spy = vi.spyOn(document, "cookie", "set").mockImplementation(value => { cookies.push(value); });
+    const now = 1_700_000_000_000;
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(now);
+    try {
+      persistFaviconBranch("session_1", "schoola", new Date(now + 7 * 24 * 60 * 60 * 1000));
+      persistFaviconBranch("session_1", "schoola");
+      persistFaviconBranch("session_1", null);
+    } finally {
+      spy.mockRestore();
+      nowSpy.mockRestore();
+    }
+    expect(cookies[0]).toContain(`${faviconBranchCookie}=session_1.schoola;`);
+    expect(cookies[0]).toContain("Max-Age=604800");
+    expect(cookies[1]).toContain("Max-Age=2592000");
+    expect(cookies[2]).toContain(`${faviconBranchCookie}=;`);
+    expect(cookies[2]).toContain("Max-Age=0");
   });
 });

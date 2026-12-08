@@ -302,10 +302,15 @@ function AuthProviderInternal({
   }, [accountId, isSelectedDefaultSchool, selectedSchoolId]);
 
   const faviconSessionId = session?.session?.id;
+  const faviconSessionExpiresAt = session?.session?.expiresAt;
   useEffect(() => {
     if (!workspaceAccess) return;
-    persistFaviconBranch(faviconSessionId, workspaceAccess.state === "ready" ? effectiveSelectedSchoolId : null);
-  }, [effectiveSelectedSchoolId, faviconSessionId, workspaceAccess]);
+    persistFaviconBranch(
+      faviconSessionId,
+      workspaceAccess.state === "ready" ? effectiveSelectedSchoolId : null,
+      faviconSessionExpiresAt,
+    );
+  }, [effectiveSelectedSchoolId, faviconSessionExpiresAt, faviconSessionId, workspaceAccess]);
 
   const viewerName = workspaceAccess?.state === "ready" ? workspaceAccess.viewerName : undefined;
 

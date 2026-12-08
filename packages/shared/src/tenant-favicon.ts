@@ -20,10 +20,30 @@ export function faviconBranchForSession(hint: string | undefined, sessionId: str
   return match && match[1] === sessionId ? match[2] : undefined;
 }
 
-export function persistFaviconBranch(sessionId: string | undefined, schoolId: string | null) {
+const fallbackBranchHintMaxAge = 60 * 60 * 24 * 30;
+
+export function persistFaviconBranch(
+  sessionId: string | undefined,
+  schoolId: string | null,
+  expiresAt?: Date | string | number,
+) {
   const hint = sessionId && schoolId ? `${sessionId}.${schoolId}` : "";
   const value = faviconBranchForSession(hint, sessionId) ? hint : "";
-  document.cookie = `${faviconBranchCookie}=${value}; Path=/; SameSite=Lax${location.protocol === "https:" ? "; Secure" : ""}${value ? "" : "; Max-Age=0"}`;
+  const parsedExpiry =
+    expiresAt instanceof Date
+      ? expiresAt.getTime()
+      : typeof expiresAt === "number"
+        ? expiresAt
+        : typeof expiresAt === "string"
+          ? Date.parse(expiresAt)
+          : Number.NaN;
+  const maxAge = !value
+    ? 0
+    : Number.isFinite(parsedExpiry)
+      ? Math.max(0, Math.ceil((parsedExpiry - Date.now()) / 1000))
+      : fallbackBranchHintMaxAge;
+  const cookieValue = maxAge > 0 ? value : "";
+  document.cookie = `${faviconBranchCookie}=${cookieValue}; Path=/; SameSite=Lax${location.protocol === "https:" ? "; Secure" : ""}; Max-Age=${maxAge}`;
 }
 
 export function syncTenantFavicon(target: Document, href: string) {

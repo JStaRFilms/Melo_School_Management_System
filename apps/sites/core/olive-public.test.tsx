@@ -55,6 +55,22 @@ describe("Olive public renderer", () => {
     expect((await manifest()).icons).toBeUndefined();
     gateway.mockResolvedValue({status:"available",site:{...withIcon.site,redirectToCanonical:true}});
     expect((await manifest()).icons).toBeUndefined();
+    const withoutAssets = admitSite({
+      status: "available",
+      site: {
+        ...base,
+        rendererKey: "school-core-synthetic-v1",
+        routeIds: ["home", "about", "contact"],
+        fields: [
+          { fieldId: "school_name", value: { kind: "text", value: "Synthetic School" } },
+          { fieldId: "intro", value: { kind: "text", value: "Published intro" } },
+        ],
+      },
+    }, "home", base.activeHostname);
+    expect(withoutAssets.status).toBe("available");
+    if (withoutAssets.status !== "available") throw Error("Assetless site rejected");
+    expect(publishedSiteIcon(withoutAssets.site)).toBeUndefined();
+    expect(seo(withoutAssets.site, "home").icons).toEqual({ icon: "/melo-favicon.png" });
   });
   it("renders published copy, contact, captions and first-party assets, never private routes", () => {
     const html = output(base)!;
