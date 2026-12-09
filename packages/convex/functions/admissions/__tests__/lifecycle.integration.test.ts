@@ -136,6 +136,12 @@ it("returns public school branding without opening a catalogue or an unavailable
   const { name, primaryColor, accentColor } = catalogue.school;
   expect(await f.t.query(getPublicSchoolHeaderRef, { schoolSlug })).toEqual({ name, primaryColor, accentColor });
   expect(await f.t.query(getPublicSchoolHeaderRef, { schoolSlug: "other-school" })).toBeNull();
+  const logoUpdatedAt = Date.now();
+  await f.t.run(async ctx => {
+    const logoStorageId = await ctx.storage.store(new Blob(["fixture"], { type: "image/png" }));
+    await ctx.db.patch(f.schoolId, { logoStorageId, logoUpdatedAt });
+  });
+  expect(await f.t.query(getPublicSchoolHeaderRef, { schoolSlug })).toEqual({ name, primaryColor, accentColor, logoUrl: expect.stringMatching(/^https?:\/\//), logoUpdatedAt });
   await f.t.run(ctx => ctx.db.patch(f.schoolId, { status: "suspended" }));
   expect(await f.t.query(getPublicSchoolHeaderRef, { schoolSlug })).toBeNull();
 });

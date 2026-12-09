@@ -108,6 +108,7 @@ function PortalLayoutContent({ children }: { children: ReactNode }) {
       userName={shellContext?.viewerName}
       userRole={shellContext?.viewerRole}
       schoolBranding={schoolBranding ?? null}
+      syncSchoolFavicon
       onSignOut={handleSignOut}
       onNavigate={href => router.push(href)}
       onChangePassword={authClient.changePassword}

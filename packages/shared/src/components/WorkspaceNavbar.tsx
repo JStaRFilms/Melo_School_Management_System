@@ -8,6 +8,7 @@ import {
   type WorkspaceKey,
   type WorkspaceSection,
 } from "../workspace-navigation";
+import { syncTenantFavicon, tenantFaviconHref } from "../tenant-favicon";
 import { 
   ChevronDown,
   LogOut,
@@ -69,6 +70,7 @@ export interface WorkspaceSchoolFeatures {
 export interface WorkspaceSchoolBranding {
   name: string;
   logoUrl?: string | null;
+  logoUpdatedAt?: number;
   theme?: {
     primaryColor: string;
     accentColor: string;
@@ -84,6 +86,7 @@ export interface WorkspaceNavbarProps {
   userRole?: string | null;
   accountTitle?: string;
   schoolBranding?: WorkspaceSchoolBranding | null;
+  syncSchoolFavicon?: boolean;
   branchSwitcher?: ReactNode;
   leadershipAlerts?: ReactNode;
   connectionStatus?: ReactNode;
@@ -127,6 +130,7 @@ export function WorkspaceNavbar({
   userRole,
   accountTitle,
   schoolBranding,
+  syncSchoolFavicon = false,
   branchSwitcher,
   leadershipAlerts,
   connectionStatus,
@@ -194,22 +198,14 @@ export function WorkspaceNavbar({
   const toggleRef = useRef<HTMLButtonElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
 
-  // Dynamically synchronize document tab title and school logo favicon
   useEffect(() => {
-    if (typeof document === "undefined") return;
-    if (schoolName) {
-      document.title = `${def.label} · ${schoolName}`;
-    }
-    if (schoolBranding?.logoUrl) {
-      let iconLink = document.querySelector<HTMLLinkElement>("link[rel*='icon']");
-      if (!iconLink) {
-        iconLink = document.createElement("link");
-        iconLink.rel = "shortcut icon";
-        document.head.appendChild(iconLink);
-      }
-      iconLink.href = schoolBranding.logoUrl;
-    }
-  }, [schoolName, def.label, schoolBranding?.logoUrl]);
+    if (schoolName) document.title = `${def.label} · ${schoolName}`;
+  }, [schoolName, def.label]);
+
+  const faviconHref = syncSchoolFavicon && schoolBranding ? tenantFaviconHref(schoolBranding) : null;
+  useEffect(() => {
+    if (faviconHref) syncTenantFavicon(document, faviconHref);
+  }, [faviconHref]);
 
   const isStudentPortalUser = userRole === "student";
 
