@@ -26,8 +26,8 @@ function PeriodSelect({ label, value, options, disabled, onChange }: {
   </label>;
 }
 
-export function ReportCardLauncher({ schoolId, branchName = "Default branch" }: {
-  schoolId: Id<"schools">; branchName?: string;
+export function ReportCardLauncher({ schoolId, branchName = "Default branch", canCertify }: {
+  schoolId: Id<"schools">; branchName?: string; canCertify?: boolean;
 }) {
   const router = useRouter();
   const params = useSearchParams();
@@ -87,7 +87,7 @@ export function ReportCardLauncher({ schoolId, branchName = "Default branch" }: 
       {tools}
       {mode === undefined ? <p role="status" className="px-2 py-4 text-sm text-ui-fg-muted">Checking report type…</p>
         : mode === "graded" ? <GradedClassRoster key={`${selection.sessionId}:${selection.termId}:${selection.classId}`} schoolId={schoolId} selection={selection}
-          className={klass.name} students={students} matches={matches} studentHref={studentHref}>
+          className={klass.name} students={students} matches={matches} studentHref={studentHref} canCertify={canCertify}>
           <ReportStudentList title={`${klass.name} roster`} students={students} matches={matches} studentHref={studentHref} />
         </GradedClassRoster> : <ReportStudentList title={`${klass.name} roster`} students={students} matches={matches} studentHref={studentHref} narrative />}
     </> : <WorkspacePanel compact title="Choose a class">

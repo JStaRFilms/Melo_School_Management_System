@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { WorkspaceAccessSummary } from "../workspace-access";
 import {
+  getAdminWorkspaceAccess,
   getBranchScopedWorkspaceAccess,
   getDefaultSchoolWorkspaceAccess,
   getLegacyWorkspaceAccess,
@@ -10,6 +11,7 @@ import {
   isWorkspaceBranchScopedRoute,
   resolvePostSignInRoute,
 } from "../workspace-route-access";
+import { findAdminWorkspacePage } from "../workspace-route-registry";
 import { getAccessibleWorkspaceSections, isWorkspaceSectionActive } from "../workspace-navigation";
 import {
   NEW_SCHOOL_MODULE_DEFAULTS,
@@ -22,6 +24,19 @@ const ready: Extract<WorkspaceAccessSummary, { state: "ready" }> = {
   compatibility: { mode: "legacy_default", permissionManaged: false, legacyUserId: "user", legacyRole: "admin", legacyIsSchoolAdmin: false, adminParity: "review_required", legacyDefaultSchoolId: "default" },
   teacherAssignments: { source: "domain_checks_required", legacyTeacherId: null },
 };
+
+describe("record profile routes", () => {
+  it.each([
+    ["student", "academic.report_cards.preview"],
+    ["staff", "staff.list.view"],
+    ["class", "academic.classes.manage"],
+  ] as const)("registers the %s profile with explicit access, including for legacy accounts", (kind, capability) => {
+    const path = `/admin/records/${kind}`;
+    expect(findAdminWorkspacePage(path)?.id).toBe(`${kind}-profile`);
+    expect(getAdminWorkspaceAccess(path, ready).state).toBe("forbidden");
+    expect(getAdminWorkspaceAccess(path, { ...ready, effectiveCapabilities: [capability] }).state).toBe("allowed");
+  });
+});
 
 describe("selected branch session scoring route", () => {
   it("admits only a member with grading policy capability", () => {

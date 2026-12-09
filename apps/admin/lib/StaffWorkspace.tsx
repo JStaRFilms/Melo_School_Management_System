@@ -121,6 +121,9 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
         themeMode={themeMode}
         onToggleTheme={toggleTheme}
         connectionStatus={configured ? <LiveConnectionStatus /> : undefined}
+        access={access}
+        branchScopedOnly={Boolean(selectedSchoolId)}
+        searchSchoolId={configured ? activeSchoolId : undefined}
         notificationSchoolId={configured && access?.state === "ready" && (access.effectiveCapabilities.includes("audit.branch.view") || access.effectiveCapabilities.includes("audit.view")) ? activeSchoolId : undefined}
       />}
       renderLink={props => <Link key={props.href} href={props.href} className={props.className}>{props.children}</Link>}

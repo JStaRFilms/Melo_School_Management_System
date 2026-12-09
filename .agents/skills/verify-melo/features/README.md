@@ -17,6 +17,7 @@ Read this index before driving the app. These recipes cover the current syntheti
 - [Teacher roster](teacher-roster.md): dependent academic selectors, assigned pupils, reload context, and mobile rendering without score writes.
 - [Parent learning](parent-learning.md): linked pupil, topic filtering, empty/clear state, detail navigation, and mobile list.
 - [Workspace access](workspace-access.md): unsigned protected-route redirect and Teacher rejection from Admin editing. UI checks are not full endpoint authorization coverage.
+- [Admin record search, profiles and bulk certification](../../../../docs/features/AdminRecordProfiles.md#browser-acceptance): search shortcuts, permitted records, profile context, report round trip and read-only bulk review.
 - [Admin Home · First Bell](../../../../docs/features/AdminCalmHome.md#browser-acceptance): role-aware Home, search, alerts, theme persistence, phone navigation, and connection/draft states.
 - [Billing & Invoices · First Bell](../../../../docs/features/Billing_Redesign.md#browser-acceptance): payment and invoice inspection, permissions, payment recording and links on synthetic fixtures only, fee plans, settings, and read-only settlement evidence.
 - [Admissions seat capacity and waitlists](../../../../docs/features/AdminAdmissionsCapacity.md#browser-acceptance): seat counts, scoped application round trip, fresh offer preview, reservation, and override checks on isolated fixtures.

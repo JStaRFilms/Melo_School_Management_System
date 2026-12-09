@@ -1,8 +1,16 @@
 # Bulk report-card certification
 
-The backend for [#163](https://github.com/JStaRFilms/Melo_School_Management_System/issues/163) lets authorized school staff review the active roster of a class and save fixed copies of the graded reports that are ready. Certification does not publish to families. Existing single-student certification, recertification and Class Result Release remain separate.
+[Bulk certification][issue] lets authorized school staff preview an active class roster and save final copies of the graded reports that are ready. Certification does not publish to families. Existing single-student certification, recertification and Class Result Release remain separate.
 
-## Frontend handoff
+[issue]: https://github.com/JStaRFilms/Melo_School_Management_System/issues/163
+
+## In Admin
+
+Open **Academics → Report Cards**, choose an active class, session and term, then open **Review bulk certification**. The preview shows eligibility, blockers and reports that are already certified. Check the reports on the current page and choose **Review selected**. No report is certified until you confirm and the server returns an outcome. If confirmation fails, **Retry confirmation** sends the same reviewed selection. If a report changed during review, return to the preview and review it again.
+
+The preview counts only its current page. Go to the next page to review more students, even if a page has no reports. Each confirmation covers at most eight reports. Open a blocked learner’s report to check what needs attention.
+
+## API contract
 
 Use `api.functions.academic.bulkReportCertification` in Admin. Both APIs require a school staff account with `academic.report_cards.publish_final` and the selected school, class, session and term. Teachers also need access to the class. The first release handles only an active, unarchived class, session and term; use existing workflows for historical reports, narrative reports and corrections.
 

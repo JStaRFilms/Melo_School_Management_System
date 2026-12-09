@@ -60,6 +60,7 @@ beforeEach(() => {
   selectSchool.mockReset();
   clearSelectedSchool.mockReset();
   mocks.departure.mockResolvedValue(true);
+  mocks.queries.mockReturnValue({});
   mocks.query.mockImplementation((_query: unknown, args: unknown) => args === "skip" ? undefined : {
     schoolId: "default", name: "Default School", status: "active", features: { billing: false },
   });
@@ -152,18 +153,41 @@ describe("default-school shell", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
 
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
-    const search = within(screen.getByRole("dialog", { name: "Search pages" }));
-    const input = search.getByRole("searchbox", { name: "Find a page" });
-    expect(input).toHaveFocus();
+    const search = within(screen.getByRole("dialog", { name: "Search pages and records" }));
+    const input = search.getByRole("searchbox", { name: "Find a page or record" });
+    await waitFor(() => expect(input).toHaveFocus());
     fireEvent.change(input, { target: { value: "students" } });
-    expect(search.getByText("No pages match your search.")).toBeVisible();
+    expect(search.queryByRole("link", { name: "Students" })).not.toBeInTheDocument();
     fireEvent.change(input, { target: { value: "invoices" } });
     fireEvent.click(search.getByRole("link", { name: "Billing & Invoices" }));
     await waitFor(() => expect(mocks.push).toHaveBeenCalledWith("/billing"));
     expect(mocks.departure).toHaveBeenCalledWith({ kind: "link", href: new URL("/billing", window.location.href).href });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
+  it("scopes record search to the school and omits inaccessible profile links", async () => {
+    access = { ...ready, effectiveCapabilities: ["settings.general.view", "enrollment.intakes.manage"], compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true } };
+    mocks.queries.mockImplementation(request => request.records ? { records: {
+      students: [
+        { id: "ada", label: "Ada Learner", subtitle: "JSS 1", branchId: "default", classId: "jss1", sessionId: "2026" },
+        { id: "other", label: "Other School Learner", branchId: "another", classId: "jss1" },
+      ],
+      staff: [{ id: "teacher", label: "Staff record", href: "/academic/teachers?userId=teacher", branchId: "default" }], classes: [],
+    } } : {});
+    render(<StaffWorkspace><input aria-label="Another field" /></StaffWorkspace>);
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "/" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "/" });
+    const search = within(screen.getByRole("dialog", { name: "Search pages and records" }));
+    fireEvent.change(search.getByRole("searchbox"), { target: { value: "Ada" } });
+    expect(await search.findByRole("link", { name: /Ada Learner/ })).toHaveAttribute("href", "/admin/records/student?studentId=ada&classId=jss1&sessionId=2026");
+    expect(mocks.queries).toHaveBeenCalledWith({ records: { query: expect.anything(), args: { schoolId: "default", search: "Ada" } } });
+    expect(search.queryByText("Staff record")).not.toBeInTheDocument();
+    expect(search.queryByText("Other School Learner")).not.toBeInTheDocument();
+  });
   it.each([
+    ["/admin/records/student", "enrollment.intakes.manage"],
+    ["/admin/records/staff", "staff.list.view"],
+    ["/admin/records/class", "academic.classes.manage"],
     ["/academic/students/onboarding", "enrollment.intakes.manage"],
     ["/students/import", "system.migration.execute"],
     ["/billing/bank-accounts", "finance.bank_details.manage"],
@@ -191,7 +215,7 @@ describe("default-school shell", () => {
       effectiveCapabilities: ["settings.general.view", capability],
     };
     render(<StaffWorkspace><p>Dashboard overview</p></StaffWorkspace>);
-    fireEvent.click(screen.getByRole("button", { name: "Search pages" }));
+    fireEvent.click(screen.getByRole("button", { name: "Search pages and records" }));
     expect(within(screen.getByRole("dialog")).getByRole("link", { name: label })).toBeInTheDocument();
   });
   it("does not mount domain content or request branding during loading or denied access", () => {
@@ -214,7 +238,7 @@ describe("default-school shell", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Module disabled");
     expect(screen.queryByText("Private invoices")).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Billing & Invoices" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Search pages" }));
+    fireEvent.click(screen.getByRole("button", { name: "Search pages and records" }));
     expect(within(screen.getByRole("dialog")).getByRole("link", { name: "Import Students" })).toHaveAttribute("href", "/students/import");
     expect(screen.queryByText(/Branch switching is unavailable/)).not.toBeInTheDocument();
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();

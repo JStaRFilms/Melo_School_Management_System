@@ -12,6 +12,7 @@ import {
   type AdminDomain, type ThemeMode, type WorkspaceAccessSummary, type WorkspaceNavbarProps, type WorkspaceSection,
 } from "@school/shared";
 import { AppShell, WorkspaceDialog, type UiNavItem } from "@school/ui";
+import { AdminRecordSearch } from "./AdminRecordSearch";
 
 const domainLabels = { home: "Home", finance: "Finance", academics: "Academics", people: "People", admissions: "Admissions", operations: "Operations" } satisfies Record<AdminDomain, string>;
 const domainIcons = { home: House, finance: Banknote, academics: GraduationCap, people: Users, admissions: ClipboardList, operations: Settings };
@@ -46,11 +47,15 @@ type FrameProps = Parameters<NonNullable<WorkspaceNavbarProps["renderShell"]>>[0
   onToggleTheme: () => void;
   connectionStatus?: ReactNode;
   notificationSchoolId?: Id<"schools">;
+  searchSchoolId?: Id<"schools">;
+  access?: WorkspaceAccessSummary;
+  branchScopedOnly?: boolean;
 };
 
 export function AdminWorkspaceFrame({
   pathname, schoolName, brandMark, accountMenu, status, content, sections, style, onClickCapture,
   fullBleed, focus, branchSwitcher, branchName, themeMode, onToggleTheme, connectionStatus, notificationSchoolId,
+  searchSchoolId, access, branchScopedOnly = false,
 }: FrameProps) {
   const [dialog, setDialog] = useState<AdminDomain | "more" | "search" | "notifications" | null>(null);
   const [search, setSearch] = useState("");
@@ -83,9 +88,18 @@ export function AdminWorkspaceFrame({
   const openSearch = () => { setSearch(""); setDialog("search"); };
 
   useEffect(() => {
-    if (dialog === "search") searchInput.current?.focus();
+    if (dialog !== "search") return;
+    // Native showModal assigns focus before the search field can take it.
+    const frame = requestAnimationFrame(() => searchInput.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [dialog]);
+
+  useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
-      if (searchTrigger.current && (event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "k" &&
+      const command = (event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "k";
+      const editable = event.target instanceof HTMLElement && (event.target.isContentEditable || Boolean(event.target.closest("input, textarea, select, [role='textbox']")));
+      const slash = event.key === "/" && !event.metaKey && !event.ctrlKey && !event.altKey && !editable;
+      if (searchTrigger.current && (command || slash) && !event.isComposing &&
           !event.defaultPrevented && !document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) {
         event.preventDefault();
         searchTrigger.current.focus();
@@ -94,7 +108,7 @@ export function AdminWorkspaceFrame({
     };
     window.addEventListener("keydown", handleShortcut);
     return () => window.removeEventListener("keydown", handleShortcut);
-  }, [dialog]);
+  }, []);
 
   const renderResults = (links: WorkspaceSection[]) => (
     <ul className="divide-y divide-ui-border">
@@ -135,8 +149,8 @@ export function AdminWorkspaceFrame({
         headerTitle={activeDomain ? domainLabels[activeDomain] : "Admin"}
         headerCenter={<>
           {connectionStatus}
-          {sections.length > 0 && <button type="button" ref={searchTrigger} onClick={openSearch} aria-label="Search pages" aria-haspopup="dialog" className={`${utilityButton} gap-2 text-xs font-[650] min-[721px]:w-[216px] min-[721px]:justify-start min-[721px]:px-2.5`}>
-            <Search aria-hidden="true" className="h-4 w-4" /><span className="hidden min-[721px]:inline">Search pages</span><kbd aria-hidden="true" className="ml-auto hidden rounded border border-ui-border px-1 py-0.5 font-[family-name:var(--melo-font-mono)] text-[10px] min-[721px]:inline">{shortcut}</kbd>
+          {(sections.length > 0 || searchSchoolId) && <button type="button" ref={searchTrigger} onClick={openSearch} aria-label="Search pages and records" aria-haspopup="dialog" className={`${utilityButton} gap-2 text-xs font-[650] min-[721px]:w-[216px] min-[721px]:justify-start min-[721px]:px-2.5`}>
+            <Search aria-hidden="true" className="h-4 w-4" /><span className="hidden min-[721px]:inline">Search</span><kbd aria-hidden="true" className="ml-auto hidden rounded border border-ui-border px-1 py-0.5 font-[family-name:var(--melo-font-mono)] text-[10px] min-[721px]:inline">{shortcut}</kbd>
           </button>}
           <button type="button" aria-label="Notifications" aria-haspopup="dialog" className={utilityButton} onClick={() => setDialog("notifications")}><Bell aria-hidden="true" className="h-4 w-4" /></button>
           <button type="button" aria-label={themeMode === "dark" ? "Switch to light mode" : "Switch to dark mode"} className={utilityButton} onClick={onToggleTheme}>
@@ -149,10 +163,12 @@ export function AdminWorkspaceFrame({
         mobileNavItems={mobileNavItems}
         railFooter={<div className="min-h-[57px] pb-[57px]">{branchSwitcher}</div>}
         renderLink={props => <Link {...props} />}
-        overlay={dialog && <WorkspaceDialog key={dialog} title={dialog === "search" ? "Search pages" : dialog === "notifications" ? "Notifications" : dialog === "more" ? "More" : domainLabels[dialog]} onClose={() => setDialog(null)}>
+        overlay={dialog && <WorkspaceDialog key={dialog} title={dialog === "search" ? "Search pages and records" : dialog === "notifications" ? "Notifications" : dialog === "more" ? "More" : domainLabels[dialog]} onClose={() => setDialog(null)}>
           {dialog === "search" ? <>
-            <input ref={searchInput} type="search" value={search} onChange={event => setSearch(event.target.value)} aria-label="Find a page" placeholder="Find a page" className="mb-3 min-h-11 w-full rounded-lg border border-ui-border bg-ui-surface-subtle px-3 text-sm text-ui-fg" />
-            {results.length ? renderResults(results) : <p role="status" className="px-2 py-3 text-sm text-ui-fg-muted">No pages match your search.</p>}
+            <input ref={searchInput} type="search" value={search} onChange={event => setSearch(event.target.value)} maxLength={100} aria-label="Find a page or record" placeholder="Name, class or page" className="mb-3 min-h-11 w-full rounded-lg border border-ui-border bg-ui-surface-subtle px-3 text-sm text-ui-fg" />
+            {searchSchoolId ? <AdminRecordSearch search={search} schoolId={searchSchoolId} access={access} branchScopedOnly={branchScopedOnly} hasPages={results.length > 0} /> : null}
+            {results.length ? <section className="mt-3"><h3 className="px-2 text-xs font-semibold text-ui-fg-muted">Pages</h3>{renderResults(results)}</section>
+              : !searchSchoolId && <p role="status" className="px-2 py-3 text-sm text-ui-fg-muted">No pages match your search.</p>}
           </> : dialog === "notifications" ? notificationSchoolId
             ? <AdminNotifications schoolId={notificationSchoolId} canOpenAudit={sections.some(section => section.href === "/admin/audit")} />
             : <p className="py-2 text-sm text-ui-fg-muted">Notifications aren’t available for this account.</p>

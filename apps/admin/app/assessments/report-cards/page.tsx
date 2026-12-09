@@ -19,6 +19,7 @@ import { LearnerReportReview } from "./components/LearnerReportReview";
 import { ReportCardLauncher } from "./components/ReportCardLauncher";
 import { formatChangedArea } from "./components/certificationLabels";
 import { useAuth } from "@/AuthProvider";
+import { recordProfileHref } from "@/admin-record-links";
 import type { Id } from "../../../../../packages/convex/_generated/dataModel";
 import type { ReportCardCertificationState } from "../../../../../packages/convex/functions/academic/reportCardCertificationState";
 import { NarrativeReview } from "./components/NarrativeReview";
@@ -46,13 +47,14 @@ function SelectedBranchReportCardPage() {
         branchName={workspaceAccess?.state === "ready" ? workspaceAccess.branch.name : ""}
         canEnterScores={workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities?.includes("academic.assessments.enter")}
         canManageGrading={workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities?.includes("academic.grading_bands.manage")}
-        canAdjustScores={workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities?.includes("academic.assessments.adjust")} />
+        canAdjustScores={workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities?.includes("academic.assessments.adjust")}
+        canCertify={workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities?.includes("academic.report_cards.publish_final")} />
     : <ReportCardPageFallback message="Loading report card workspace..." />;
 }
 
-function AdminReportCardPageContent({ schoolId, resetTuple, branchName, canEnterScores = false, canManageGrading = false, canAdjustScores = false }: {
+function AdminReportCardPageContent({ schoolId, resetTuple, branchName, canEnterScores = false, canManageGrading = false, canAdjustScores = false, canCertify }:  {
   schoolId: Id<"schools">; resetTuple: boolean; branchName: string;
-  canEnterScores?: boolean; canManageGrading?: boolean; canAdjustScores?: boolean;
+  canEnterScores?: boolean; canManageGrading?: boolean; canAdjustScores?: boolean; canCertify?: boolean;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -207,7 +209,7 @@ function AdminReportCardPageContent({ schoolId, resetTuple, branchName, canEnter
   }
 
   if (!studentId || !sessionId || !termId) {
-    return <ReportCardLauncher schoolId={schoolId} branchName={branchName} />;
+    return <ReportCardLauncher schoolId={schoolId} branchName={branchName} canCertify={canCertify} />;
   }
 
   if (!classIdParam && inferred === undefined) return <ReportCardPageFallback message="Checking reporting mode..." />;
@@ -341,6 +343,7 @@ function AdminReportCardPageContent({ schoolId, resetTuple, branchName, canEnter
         )}
         <div hidden={isPrintable} className="rc-no-print min-w-0">
           <LearnerReportReview key={batchContext} reportCard={displayedReportCard ?? reportCard} schoolId={schoolId} branchName={branchName}
+            profileHref={resolvedClassId ? recordProfileHref("student", { studentId, classId: resolvedClassId, sessionId, termId, tab: "results", returnTo: `/assessments/report-cards?${searchParams}` }) : undefined}
             sessionId={sessionId} termId={termId} extrasHref={branchExtrasHref} canEnterScores={canEnterScores} canManageGrading={canManageGrading} canAdjustScores={canAdjustScores}
             certificationState={certificationState} previewMode={activePreviewMode} onPreviewModeChange={handlePreviewModeChange}
             showCaBreakdown={showCaBreakdown} onToggleCaBreakdown={() => setShowCaBreakdown(value => !value)}
