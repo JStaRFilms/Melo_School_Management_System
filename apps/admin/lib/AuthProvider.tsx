@@ -14,6 +14,7 @@ import { flushSync } from "react-dom";
 import { useConvexAuth, useQuery } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import type { WorkspaceAccessSummary } from "@school/shared/workspace-access";
+import { persistFaviconBranch } from "@school/shared/tenant-favicon";
 import type { BranchSummary } from "@school/shared";
 import type { Id } from "@school/convex/_generated/dataModel";
 
@@ -323,6 +324,17 @@ function AuthProviderInternal({
     }
     setSelectedSchoolId(null);
   }, [accountId, isSelectedDefaultSchool, selectedSchoolId]);
+
+  const faviconSessionId = session?.session?.id;
+  const faviconSessionExpiresAt = session?.session?.expiresAt;
+  useEffect(() => {
+    if (!workspaceAccess) return;
+    persistFaviconBranch(
+      faviconSessionId,
+      workspaceAccess.state === "ready" ? effectiveSelectedSchoolId : null,
+      faviconSessionExpiresAt,
+    );
+  }, [effectiveSelectedSchoolId, faviconSessionExpiresAt, faviconSessionId, workspaceAccess]);
 
   const viewerName = workspaceAccess?.state === "ready" ? workspaceAccess.viewerName : undefined;
 
