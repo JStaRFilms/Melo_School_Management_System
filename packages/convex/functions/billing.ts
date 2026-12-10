@@ -2880,6 +2880,9 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
         currency,
         gatewayEventId: eventId,
         receivedAt: now,
+        ...(!modeBAttemptMatches && args.provider === "paystack" && args.actualPaystackFeeKobo !== undefined
+          ? { actualPaystackFeeKobo: args.actualPaystackFeeKobo }
+          : {}),
         ...(isModeBMismatch
           ? { modeBMismatchReason: "MODE_B_QUOTE_MISMATCH" }
           : {}),

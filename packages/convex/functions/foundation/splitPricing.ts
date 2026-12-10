@@ -290,8 +290,9 @@ export function calculateSplitPricing(input: SplitPricingInput): SplitPricingBre
 
       if (meloSaasRemainingKobo > 0) {
         // Proportional Melo-first slice taken from inside requestedAmountKobo.
-        const rawSlice = Math.round(
-          (meloSaasRemainingKobo * requestedAmountKobo) / balanceDueKobo,
+        const balance = BigInt(balanceDueKobo);
+        const rawSlice = Number(
+          (BigInt(meloSaasRemainingKobo) * BigInt(requestedAmountKobo) + balance / BigInt(2)) / balance,
         );
         const maxAllowedMeloSlice = Math.min(
           meloSaasRemainingKobo,

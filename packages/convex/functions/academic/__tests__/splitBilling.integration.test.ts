@@ -1840,6 +1840,7 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
       gatewayReference: "modea_queued_ref_1",
       amountMinor: 2_000_000,
       amountReceived: 20_000,
+      actualPaystackFeeKobo: 40_000,
       currency: "NGN",
       rawBody: "{}",
       payload: {},
@@ -1883,6 +1884,16 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     });
     const invoiceBAfterModeA = await t.run((ctx) => ctx.db.get(invoiceB));
     expect(invoiceBAfterModeA?.balanceDue).toBe(20_000); // Reversed immediately on match!
+    const modeASettlement = await t.run((ctx) =>
+      ctx.db.query("settlementLedgers").withIndex("by_school_and_ref", (q) =>
+        q.eq("schoolId", ids.schoolId).eq("transactionRef", "modea_queued_ref_1"),
+      ).unique(),
+    );
+    expect(modeASettlement).toMatchObject({
+      grossAmountKobo: 2_000_000,
+      actualPaystackFeeKobo: 40_000,
+      netPayoutKobo: 1_960_000,
+    });
 
     // S21: Non-Paystack transfer match with colliding reference MUST NOT consume a pending Paystack reversal!
     const collidingRef = "shared_ref_999";

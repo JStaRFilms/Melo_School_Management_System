@@ -45,7 +45,7 @@ Parents see a single merged **"Portal service fee"** line alongside the school f
 - **Invoice accounting isolation:** Only `schoolAmountKobo` is applied to `studentInvoices`, preventing portal service fees from over-crediting tuition balances.
 - **Manual matching:** Enable the "Billing" and "Collections and ledger" modules for schools that need staff to match queued transfers. Staff also need the relevant finance permissions.
 - **Concurrent double-pay protection:** If two simultaneous checkouts both collect a student's SaaS fee, the excess beyond `targetKobo` is atomically stored in `studentPlatformFeeLedger.overcollectedKobo` and `settlementLedgers.duplicateSaasCreditKobo`, automatically crediting the school's Melo balance.
-- **Refunds & disputes:** Verified `refund.processed` and merchant-accepted `charge.dispute.resolve` events append idempotent negative `settlementLegs` records and reopen `studentPlatformFeeLedger` on full reversals.
+- **Refunds & disputes:** Paystack refunds and merchant-accepted disputes are recorded as negative settlement entries. A full reversal reopens the invoice and reverses the related fee credit. Partial refunds are reflected in settlement records but do not automatically reopen the invoice.
 
 ## Programmatic Paystack Subaccounts
 

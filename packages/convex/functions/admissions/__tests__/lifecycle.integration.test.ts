@@ -547,15 +547,13 @@ it("persists safe initialization and verification recovery states", async () => 
   const priorKey = process.env.BILLING_PROVIDER_SECRET_ENCRYPTION_KEY;
   process.env.BILLING_PROVIDER_SECRET_ENCRYPTION_KEY = "admissions-recovery-encryption-key";
   const f = await fixture();
-  const unavailable = await f.guardian.mutation(createAttemptRef, { schoolSlug: "admissions-school", productSlug: "application-slot", idempotencyKey: "initialization-unavailable" });
-  await expect(f.guardian.action(initializeAttemptRef, { reference: unavailable.reference, confirmedTermsDigest: unavailable.terms.termsDigest })).rejects.toThrow("requires review");
-  expect(await f.t.run((ctx) => ctx.db.get(unavailable.attemptId))).toMatchObject({ state: "manual_attention", failureCode: "PAYMENT_INITIALIZATION_REVIEW_REQUIRED" });
-  await f.t.run((ctx) => ctx.db.patch(unavailable.attemptId, { state: "failed", failureCode: "TEST_RESOLVED" }));
+  const ambiguous = await f.guardian.mutation(createAttemptRef, { schoolSlug: "admissions-school", productSlug: "application-slot", idempotencyKey: "initialization-unavailable" });
+  await expect(f.guardian.action(initializeAttemptRef, { reference: ambiguous.reference, confirmedTermsDigest: ambiguous.terms.termsDigest })).rejects.toThrow("Checkout is unavailable");
+  expect(await f.t.run((ctx) => ctx.db.get(ambiguous.attemptId))).toMatchObject({ state: "created" });
 
   await f.t.run((ctx) => ctx.db.insert("schoolBillingSettings", { schoolId: f.schoolId, invoicePrefix: "INV", defaultCurrency: "NGN", defaultDueDays: 7, preferredProvider: "paystack", paymentProviderMode: "test", allowManualPayments: true, allowOnlinePayments: true, createdAt: Date.now(), updatedAt: Date.now(), updatedBy: f.staffUserId }));
   await f.t.mutation(internal.functions.billingProviders.saveSchoolPaystackGatewayConfigInternal, { schoolId: f.schoolId, userId: f.staffUserId, mode: "test", publicKey: "pk_test", secretKey: "sk_test_secret" });
   await f.t.mutation(internal.functions.billingProviders.markSchoolPaystackGatewayConfigReadyInternal, { schoolId: f.schoolId, mode: "test", userId: f.staffUserId, successMessage: "ready" });
-  const ambiguous = await f.guardian.mutation(createAttemptRef, { schoolSlug: "admissions-school", productSlug: "application-slot", idempotencyKey: "initialization-ambiguous" });
   const initializationFailure = vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new Error("raw provider transport detail"));
   await expect(f.guardian.action(initializeAttemptRef, { reference: ambiguous.reference, confirmedTermsDigest: ambiguous.terms.termsDigest })).rejects.toThrow("requires review");
   initializationFailure.mockRestore();

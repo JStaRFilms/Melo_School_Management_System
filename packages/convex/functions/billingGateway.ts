@@ -211,14 +211,23 @@ function buildPaystackGateway(secretKey: string, mode: "test" | "live" = "test")
       if (!response.ok || root?.status !== true) throwGatewayFailure(response, payload, "verify");
       const data = recordValue(root.data);
       const verifiedReference = typeof data?.reference === "string" ? data.reference.trim() : "";
-      if (!verifiedReference) throw new BillingGatewayError("transient", "Payment verification response was incomplete");
-      const amountMinor = typeof data?.amount === "number" && Number.isSafeInteger(data.amount) ? data.amount : 0;
+      const status = String(data?.status ?? "unknown");
+      const amountMinor = data?.amount;
+      if (
+        !verifiedReference ||
+        typeof amountMinor !== "number" ||
+        !Number.isSafeInteger(amountMinor) ||
+        amountMinor < 0 ||
+        (amountMinor === 0 && status.trim().toLowerCase() === "success")
+      ) {
+        throw new BillingGatewayError("transient", "Payment verification response was incomplete");
+      }
       const feesMinor = typeof data?.fees === "number" && Number.isSafeInteger(data.fees) ? data.fees : null;
       const channel = typeof data?.channel === "string" && data.channel.trim() ? data.channel.trim() : null;
       return {
         provider: "paystack",
         reference: verifiedReference,
-        status: String(data?.status ?? "unknown"),
+        status,
         amount: minorToNaira(amountMinor),
         amountMinor,
         feesMinor,

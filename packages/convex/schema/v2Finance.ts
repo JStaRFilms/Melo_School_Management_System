@@ -96,6 +96,7 @@ export const v2Finance = {
     externalSettlementRef: v.string(), amountMinor: v.number(), currency: v.string(),
     gatewayEventId: v.id("paymentGatewayEvents"),
     receivedAt: v.number(),
+    actualPaystackFeeKobo: v.optional(v.number()),
     splitBreakdown: v.optional(v.object({
       routingMode: v.union(v.literal("mode_a_direct"), v.literal("mode_b_split")),
       schoolAmountKobo: v.number(),

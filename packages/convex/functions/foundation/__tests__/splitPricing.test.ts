@@ -140,6 +140,17 @@ describe("splitPricing — Paystack NGN local gross-up & split math", () => {
     expect(s3.meloSaasRemainingAfterKobo).toBe(0);
   });
 
+  it("rounds an exact half-kobo share up even when the intermediate product is too large for a number", () => {
+    const quote = calculateSplitPricing({
+      routingMode: "mode_b_split",
+      transactionKind: "tuition_invoice",
+      balanceDueKobo: 200_000_002,
+      requestedAmountKobo: 100_000_001,
+      meloSaasRemainingKobo: 99_999_989,
+    });
+    expect(quote.meloSaasFeeKobo).toBe(49_999_995);
+  });
+
   it("charges 1% convenience fee capped at ₦500 on settled-student follow-up invoices and admissions", () => {
     // 1% of ₦10,000 = ₦100
     expect(calculateConvenienceFeeKobo(1_000_000)).toBe(10_000);

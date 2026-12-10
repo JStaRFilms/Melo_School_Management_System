@@ -310,8 +310,7 @@ export const initializeAttempt = action({
       activeSecretKey = gatewayContext?.activeSecretKey ?? null;
     }
     if (!activeSecretKey) {
-      await ctx.runMutation(markAttemptRecoveryOutcomeRef, { attemptId: attempt.attemptId, outcome: "manual_attention", failureCode: "PAYMENT_INITIALIZATION_REVIEW_REQUIRED" });
-      throw new ConvexError("Payment initialization requires review");
+      throw new ConvexError("Checkout is unavailable right now. Try again later.");
     }
     try {
       const gateway = createBillingGatewayAdapter({ provider: "paystack", secretKey: activeSecretKey, mode: attempt.providerMode });

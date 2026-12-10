@@ -183,7 +183,7 @@ export const matchUnmatchedTransfer = mutation({
         meloSaasFeeKobo: 0,
         meloConvenienceFeeKobo: 0,
         estimatedPaystackFeeKobo: 0,
-        actualPaystackFeeKobo: null,
+        actualPaystackFeeKobo: transfer.actualPaystackFeeKobo ?? null,
         currency: invoice.currency,
         now,
       });

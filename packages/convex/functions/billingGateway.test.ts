@@ -24,3 +24,16 @@ it.each([
     fetchMock.mockRestore();
   }
 });
+
+it.each([undefined, 1.5, 0])("treats a successful Paystack verification with invalid amount %j as incomplete", async (amount) => {
+  const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({
+    status: true,
+    data: { reference: "test-payment", status: "success", amount },
+  })));
+  try {
+    const gateway = createBillingGatewayAdapter({ provider: "paystack", secretKey: "fixture" });
+    await expect(gateway.verifyPayment("test-payment")).rejects.toMatchObject({ failureKind: "transient" });
+  } finally {
+    fetchMock.mockRestore();
+  }
+});

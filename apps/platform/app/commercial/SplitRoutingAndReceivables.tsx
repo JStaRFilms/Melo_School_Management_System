@@ -88,6 +88,7 @@ export function SplitRoutingAndReceivables({
   const [reverseConfirm, setReverseConfirm] = useState("");
   const [reversePending, setReversePending] = useState(false);
   const [reverseStatus, setReverseStatus] = useState("");
+  const [reverseSuccess, setReverseSuccess] = useState<{ schoolId: Id<"schools">; message: string }>();
 
   const parsedClearAmountKobo = Math.round(Number(clearAmountNaira) * 100);
   const clearPreview = useQuery(
@@ -200,6 +201,7 @@ export function SplitRoutingAndReceivables({
     if (!reversingPayment) return;
     setReversePending(true);
     setReverseStatus("");
+    setReverseSuccess(undefined);
     try {
       await reverseManualPayment({
         schoolId: reversingPayment.schoolId,
@@ -208,11 +210,10 @@ export function SplitRoutingAndReceivables({
         idempotencyKey: `reverse:${reversingPayment.paymentId}:${reversingPayment.reference}`,
         confirmation: reverseConfirm,
       });
-      setClearStatus(
-        `Reversed manual transfer ${reversingPayment.reference} (${formatNgnKobo(
-          reversingPayment.amountKobo,
-        )}).`,
-      );
+      setReverseSuccess({
+        schoolId: reversingPayment.schoolId,
+        message: `Reversed transfer ${reversingPayment.reference} (${formatNgnKobo(reversingPayment.amountKobo)}).`,
+      });
       setReversingPayment(null);
       setReverseReason("");
       setReverseConfirm("");
@@ -618,6 +619,11 @@ export function SplitRoutingAndReceivables({
               Cleared manual bank transfers can be reversed with an audited compensating entry if
               recorded against the wrong period or amount.
             </p>
+          </div>
+          <div role="status">
+            {reverseSuccess && reverseSuccess.schoolId === selectedSchoolId && (
+              <p className="mb-3 text-xs font-semibold text-ui-fg">{reverseSuccess.message}</p>
+            )}
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
