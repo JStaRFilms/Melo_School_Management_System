@@ -4,13 +4,15 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { TARGET } from './core.mjs';
-import { evidenceOptions, loadEvidenceCredentials, prepareEvidence, publishEvidence } from './evidence.mjs';
+import { COMMENT_MARKER, evidenceOptions, loadEvidenceCredentials, prepareEvidence, publishAndComment, publishEvidence, renderEvidenceMarkdown, resolveRepoSlug, upsertPrComment, verifyPullRequestTarget } from './evidence.mjs';
 
 const run = 'qa-123-abcd';
 const head = 'a'.repeat(40);
 const image = 'admin-after.png';
+const gif = 'admin.gif';
 const args = ['--run', run, '--pr', '183', '--head', head, '--image', image];
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg==', 'base64');
+const gifBytes = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qa-evidence-test-'));
@@ -19,22 +21,29 @@ function fixture(t) {
   const approved = path.join(directory, 'approved');
   fs.mkdirSync(approved, { recursive: true });
   fs.writeFileSync(path.join(approved, image), png);
+  fs.writeFileSync(path.join(approved, gif), gifBytes);
   const result = {
     id: run, deployment: TARGET.deployment, status: 'passed',
     inspection: { deployment: TARGET.deployment, school: 'Demo Academy', originsTrusted: true },
-    workspace: { checkoutRevision: head, sourceDirty: false }, checks: [{ status: 'passed' }], screenshots: [image],
+    workspace: { checkoutRevision: head, sourceDirty: false }, checks: [{ status: 'passed' }],
+    screenshots: [image], gifs: [gif],
   };
   const writeResult = (overrides = {}) => fs.writeFileSync(path.join(directory, 'result.json'), JSON.stringify({ ...result, ...overrides }));
   writeResult();
-  return { root, directory, approved, result, writeResult, plan: () => prepareEvidence(evidenceOptions(args), root) };
+  return { root, directory, approved, result, writeResult, plan: (overrideArgs = args) => prepareEvidence(evidenceOptions(overrideArgs), root) };
 }
 
-test('requires an exact run, PR head and individual PNG names; defaults to a local plan', () => {
-  assert.deepEqual(evidenceOptions(args), { run, pr: '183', head, names: [image], publish: false });
-  assert.equal(evidenceOptions([...args, '--image', 'other.png', '--publish-reviewed']).publish, true);
-  for (const invalid of [args.slice(0, -2), [...args, '--image', image], [...args, '--image', '../secrets.png'],
-    [...args, '--image', 'trace.zip'], [...args, '--image', 'recording.webm'], [...args, '--pr=0'],
-    [...args, '--head=abc'], [...args, '--run=../qa-123'], [...args, '--bucket=other']]) {
+test('requires an exact run, PR head and at least one PNG or GIF; defaults to a local plan', () => {
+  assert.deepEqual(evidenceOptions(args), { run, pr: '183', head, names: [image], gifs: [], publish: false, comment: false });
+  assert.deepEqual(evidenceOptions(['--run', run, '--pr', '183', '--head', head, '--gif', gif, '--publish-reviewed', '--comment', '--repo', 'JStaRFilms/Melo']), {
+    run, pr: '183', head, names: [], gifs: [gif], publish: true, comment: true, repo: 'JStaRFilms/Melo',
+  });
+  for (const invalid of [
+    args.slice(0, -2), [...args, '--image', image], [...args, '--image', '../secrets.png'],
+    [...args, '--image', 'trace.zip'], [...args, '--image', 'recording.webm'], [...args, '--gif', 'bad.png'],
+    [...args, '--comment'], [...args, '--publish-reviewed', '--comment', '--repo', 'bad repo'],
+    [...args, '--pr=0'], [...args, '--head=abc'], [...args, '--run=../qa-123'], [...args, '--bucket=other'],
+  ]) {
     assert.throws(() => evidenceOptions(invalid), /^Error: Usage:/);
   }
 });
@@ -50,14 +59,17 @@ test('rejects run metadata for dirty, stale, untrusted or non-passing evidence',
   assert.throws(plan, /passing QA runs/);
 });
 
-test('rejects unlisted, missing, non-PNG and symlinked files before publication', t => {
+test('rejects unlisted, missing, invalid magic-header, and symlinked PNG/GIF files before publication', t => {
   const { directory, approved, writeResult, plan } = fixture(t);
-  writeResult({ screenshots: [] });
+  writeResult({ screenshots: [], gifs: [] });
   assert.throws(plan, /not listed/);
+  assert.throws(() => plan(['--run', run, '--pr', '183', '--head', head, '--gif', gif]), /not listed/);
   writeResult();
   const filename = path.join(approved, image);
   fs.writeFileSync(filename, 'not a PNG');
   assert.throws(plan, /must be a PNG/);
+  fs.writeFileSync(path.join(approved, gif), 'not a GIF');
+  assert.throws(() => plan(['--run', run, '--pr', '183', '--head', head, '--gif', gif]), /must be a GIF/);
   fs.unlinkSync(filename);
   fs.writeFileSync(path.join(directory, image), png);
   assert.throws(plan, /regular file in approved/);
@@ -87,23 +99,109 @@ test('uses the local QA profile to read only the two R2 credentials from Infisic
   await assert.rejects(loadEvidenceCredentials({ root, env, client: denied }), { message: 'Could not read the two Infisical secrets in dev /qa. Check the identity and folder permissions.' });
 });
 
-test('publishes the selected file and returns Markdown only after exact public PNG verification', async t => {
-  const plan = fixture(t).plan();
-  const key = `melo/pr-183/${head}/${run}/${image}`;
-  const url = `https://files.jstarstudios.com/${key}`;
+test('publishes reviewed PNGs and GIFs and returns Markdown only after exact public verification', async t => {
+  const plan = fixture(t).plan([...args, '--gif', gif]);
+  const gifUrl = `https://files.jstarstudios.com/melo/pr-183/${head}/${run}/${gif}`;
+  const pngUrl = `https://files.jstarstudios.com/melo/pr-183/${head}/${run}/${image}`;
   const requests = [];
-  const pngResponse = bytes => new Response(bytes, { headers: { 'Content-Type': 'image/png', 'Content-Length': String(bytes.length) } });
-  const dependencies = (status, bytes) => ({
+  const responseFor = (bytes, type) => new Response(bytes, { headers: { 'Content-Type': type, 'Content-Length': String(bytes.length) } });
+  const dependencies = (status, mismatch = false) => ({
     loadCredentials: async () => ({ accessKey: 'unused', secretKey: 'unused' }),
-    put: async item => { assert.equal(item.key, key); return status; },
-    request: async (target, options) => { requests.push(target); assert.equal(options.redirect, 'error'); return pngResponse(bytes); },
+    put: async item => { assert.ok(item.key.startsWith(`melo/pr-183/${head}/${run}/`)); return status; },
+    request: async (target, options) => {
+      requests.push(target);
+      assert.equal(options.redirect, 'error');
+      const isGif = target.endsWith('.gif');
+      const bytes = isGif ? gifBytes : png;
+      return responseFor(mismatch ? Buffer.alloc(bytes.length) : bytes, isGif ? 'image/gif' : 'image/png');
+    },
   });
   for (const status of [200, 412]) {
-    const markdown = await publishEvidence(plan, dependencies(status, png));
+    const markdown = await publishEvidence(plan, dependencies(status));
+    assert.ok(markdown.includes(COMMENT_MARKER));
     assert.ok(markdown.includes('**1/1 checks passed**'));
-    assert.ok(markdown.includes(`![admin after](${url})`));
+    assert.ok(markdown.includes('#### Flow recordings (GIFs)'));
+    assert.ok(markdown.includes(`![admin](${gifUrl})`));
+    assert.ok(markdown.includes(`![admin after](${pngUrl})`));
   }
-  await assert.rejects(publishEvidence(plan, dependencies(412, Buffer.alloc(png.length))), /Existing objects were not overwritten/);
-  await assert.rejects(publishEvidence(plan, dependencies(403, png)), /HTTP 403/);
-  assert.deepEqual(requests, [url, url, url]);
+  await assert.rejects(publishEvidence(plan, dependencies(412, true)), /Existing objects were not overwritten/);
+  await assert.rejects(publishEvidence(plan, dependencies(403)), /HTTP 403/);
+  assert.deepEqual(requests, [gifUrl, pngUrl, gifUrl, pngUrl, gifUrl]);
+});
+
+test('renders collapsible screenshot gallery above 3 images, handles multi-page slurped comments, and verifies PR head before uploading', async t => {
+  const markdown = renderEvidenceMarkdown({
+    head, run, checks: 4, gifs: [{ name: 'admin.gif', url: 'https://files.jstarstudios.com/a.gif' }],
+    images: ['a.png', 'b.png', 'c.png', 'd.png'].map(name => ({ name, url: `https://files.jstarstudios.com/${name}` })),
+  });
+  assert.ok(markdown.includes('<details>'));
+  assert.ok(markdown.includes('Screenshots</strong> (4)'));
+
+  assert.equal(resolveRepoSlug({ exec: () => 'git@github.com:JStaRFilms/Melo_School_Management_System.git\n' }), 'JStaRFilms/Melo_School_Management_System');
+
+  const calls = [];
+  const created = upsertPrComment({
+    repoSlug: 'JStaRFilms/Melo', pr: '183', body: markdown,
+    exec: (cmd, cliArgs) => {
+      calls.push([cmd, cliArgs]);
+      if (cliArgs.includes('--slurp')) return '[[], []]';
+      return JSON.stringify({ html_url: 'https://github.com/JStaRFilms/Melo/pull/183#issuecomment-1' });
+    },
+  });
+  assert.equal(created.action, 'created');
+  assert.ok(calls[0][1].includes('--paginate') && calls[0][1].includes('--slurp'));
+  assert.ok(calls[1][1].includes('POST'));
+
+  const updatedCalls = [];
+  const updated = upsertPrComment({
+    repoSlug: 'JStaRFilms/Melo', pr: '183', body: markdown,
+    exec: (cmd, cliArgs) => {
+      updatedCalls.push([cmd, cliArgs]);
+      if (cliArgs.includes('--slurp')) {
+        return JSON.stringify([[{ id: 1, body: 'unrelated page 1' }], [{ id: 77, body: `${COMMENT_MARKER}\nold page 2` }]]);
+      }
+      return JSON.stringify({ html_url: 'https://github.com/JStaRFilms/Melo/pull/183#issuecomment-77' });
+    },
+  });
+  assert.equal(updated.action, 'updated');
+  assert.ok(updatedCalls[1][1].includes('PATCH'));
+  assert.ok(updatedCalls[1][1].includes('repos/JStaRFilms/Melo/issues/comments/77'));
+
+  assert.throws(
+    () => verifyPullRequestTarget({ repoSlug: 'JStaRFilms/Melo', pr: '183', head, exec: () => { throw new Error('HTTP 404'); } }),
+    /not an issue/,
+  );
+  assert.throws(
+    () => verifyPullRequestTarget({ repoSlug: 'JStaRFilms/Melo', pr: '183', head, exec: () => JSON.stringify({ number: 183, head: { sha: 'b'.repeat(40) } }) }),
+    /No files were uploaded/,
+  );
+
+  const plan = fixture(t).plan();
+  let uploadCalled = false;
+  await assert.rejects(
+    publishAndComment(plan, {
+      repo: 'JStaRFilms/Melo',
+      exec: () => JSON.stringify({ number: 183, head: { sha: 'c'.repeat(40) } }),
+      publish: async () => { uploadCalled = true; return markdown; },
+    }),
+    /No files were uploaded/,
+  );
+  assert.equal(uploadCalled, false);
+
+  const order = [];
+  const commentResult = await publishAndComment(plan, {
+    repo: 'JStaRFilms/Melo',
+    exec: (cmd, cliArgs) => {
+      if (cliArgs[1] === 'repos/JStaRFilms/Melo/pulls/183') {
+        order.push('verify-pr');
+        return JSON.stringify({ number: 183, head: { sha: head } });
+      }
+      if (cliArgs.includes('--slurp')) { order.push('list-comments'); return '[[]]'; }
+      order.push('post-comment');
+      return JSON.stringify({ html_url: 'https://github.com/JStaRFilms/Melo/pull/183#issuecomment-99' });
+    },
+    publish: async () => { order.push('upload'); return markdown; },
+  });
+  assert.equal(commentResult.action, 'created');
+  assert.deepEqual(order, ['verify-pr', 'upload', 'list-comments', 'post-comment']);
 });
