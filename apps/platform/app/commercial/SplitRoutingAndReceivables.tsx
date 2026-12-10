@@ -763,6 +763,12 @@ export function SplitRoutingAndReceivables({
                       Exact replay of an already-cleared transfer. Submitting will return the
                       existing record without double-crediting.
                     </p>
+                  ) : clearPreview.currentOwedKobo === null ? (
+                    <p className="font-semibold text-amber-800">
+                      Historical roster count is unavailable for {clearPreview.periodLabel}. You
+                      can still record this transfer against {clearPreview.periodLabel}, but
+                      before/after balance preview is unavailable.
+                    </p>
                   ) : (
                     <>
                       <div className="flex justify-between">
@@ -774,14 +780,14 @@ export function SplitRoutingAndReceivables({
                       <div className="flex justify-between">
                         <span>Balance owed after clearing</span>
                         <span className="font-bold text-emerald-700 tabular-nums">
-                          {formatNgnKobo(clearPreview.afterOwedKobo)}
+                          {formatNgnKobo(clearPreview.afterOwedKobo ?? 0)}
                         </span>
                       </div>
-                      {clearPreview.overpaymentCreditKobo > 0 && (
+                      {(clearPreview.overpaymentCreditKobo ?? 0) > 0 && (
                         <div className="flex justify-between text-amber-800">
                           <span>Overpayment credit</span>
                           <span className="font-semibold tabular-nums">
-                            {formatNgnKobo(clearPreview.overpaymentCreditKobo)}
+                            {formatNgnKobo(clearPreview.overpaymentCreditKobo!)}
                           </span>
                         </div>
                       )}

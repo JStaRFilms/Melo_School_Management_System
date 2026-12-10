@@ -314,6 +314,7 @@ async function countActiveBillableStudents(
   ctx: QueryCtx | MutationCtx,
   schoolId: Id<"schools">,
   maxStudents = 1000,
+  maxClasses = 250,
 ): Promise<{ count: number; excludedCount: number; truncated: boolean }> {
   const [students, classes] = await Promise.all([
     ctx.db
@@ -323,12 +324,13 @@ async function countActiveBillableStudents(
     ctx.db
       .query("classes")
       .withIndex("by_school", (q) => q.eq("schoolId", schoolId))
-      .take(250),
+      .take(maxClasses + 1),
   ]);
-  const truncated = students.length > maxStudents;
+  const truncated = students.length > maxStudents || classes.length > maxClasses;
   const rows = students.slice(0, maxStudents);
+  const classRows = classes.slice(0, maxClasses);
   const activeClassIds = new Set<Id<"classes">>(
-    classes
+    classRows
       .filter((c) => c.schoolId === schoolId && !c.isArchived)
       .map((c) => c._id),
   );
@@ -378,6 +380,7 @@ async function computePeriodAggregateBaseline(
     providerMode: ProviderMode;
   },
 ): Promise<{
+  complete: boolean;
   autoCollectedSplitsKobo: number;
   overcollectedCreditKobo: number;
   settledStudentCount: number;
@@ -386,43 +389,64 @@ async function computePeriodAggregateBaseline(
   paystackFeeVarianceKobo: number;
   directPaymentsPaidKobo: number;
 }> {
-  const [modeLedgers, legacyLedgers, settlements, paidDirectPayments] = await Promise.all([
-    ctx.db
-      .query("studentPlatformFeeLedger")
-      .withIndex("by_school_and_period_and_mode", (q) =>
-        q
-          .eq("schoolId", args.schoolId)
-          .eq("billingPeriodKey", args.billingPeriodKey)
-          .eq("providerMode", args.providerMode),
-      )
-      .take(1000),
-    args.providerMode === "test"
-      ? ctx.db
-          .query("studentPlatformFeeLedger")
-          .withIndex("by_school_and_period", (q) =>
-            q.eq("schoolId", args.schoolId).eq("billingPeriodKey", args.billingPeriodKey),
-          )
-          .take(1000)
-      : Promise.resolve([] as Doc<"studentPlatformFeeLedger">[]),
-    ctx.db
-      .query("settlementLedgers")
-      .withIndex("by_school", (q) => q.eq("schoolId", args.schoolId))
-      .take(1000),
-    ctx.db
-      .query("platformSchoolPayments")
-      .withIndex("by_school_and_status", (q) =>
-        q.eq("schoolId", args.schoolId).eq("status", "paid"),
-      )
-      .take(500),
-  ]);
+  const CAP = 1000;
+  const [modeLedgers, legacyLedgers, settlements, periodPaidPayments, unscopedPaidPayments] =
+    await Promise.all([
+      ctx.db
+        .query("studentPlatformFeeLedger")
+        .withIndex("by_school_and_period_and_mode", (q) =>
+          q
+            .eq("schoolId", args.schoolId)
+            .eq("billingPeriodKey", args.billingPeriodKey)
+            .eq("providerMode", args.providerMode),
+        )
+        .take(CAP + 1),
+      args.providerMode === "test"
+        ? ctx.db
+            .query("studentPlatformFeeLedger")
+            .withIndex("by_school_and_period", (q) =>
+              q.eq("schoolId", args.schoolId).eq("billingPeriodKey", args.billingPeriodKey),
+            )
+            .take(CAP + 1)
+        : Promise.resolve([] as Doc<"studentPlatformFeeLedger">[]),
+      ctx.db
+        .query("settlementLedgers")
+        .withIndex("by_school", (q) => q.eq("schoolId", args.schoolId))
+        .take(CAP + 1),
+      ctx.db
+        .query("platformSchoolPayments")
+        .withIndex("by_school_and_status_and_period", (q) =>
+          q
+            .eq("schoolId", args.schoolId)
+            .eq("status", "paid")
+            .eq("billingPeriodKey", args.billingPeriodKey),
+        )
+        .take(CAP + 1),
+      ctx.db
+        .query("platformSchoolPayments")
+        .withIndex("by_school_and_status_and_period", (q) =>
+          q
+            .eq("schoolId", args.schoolId)
+            .eq("status", "paid")
+            .eq("billingPeriodKey", undefined),
+        )
+        .take(CAP + 1),
+    ]);
+
+  const complete =
+    modeLedgers.length <= CAP &&
+    legacyLedgers.length <= CAP &&
+    settlements.length <= CAP &&
+    periodPaidPayments.length <= CAP &&
+    unscopedPaidPayments.length <= CAP;
 
   const seenLedgerIds = new Set<string>();
   const periodLedgers: Doc<"studentPlatformFeeLedger">[] = [];
-  for (const row of modeLedgers) {
+  for (const row of modeLedgers.slice(0, CAP)) {
     seenLedgerIds.add(String(row._id));
     periodLedgers.push(row);
   }
-  for (const row of legacyLedgers) {
+  for (const row of legacyLedgers.slice(0, CAP)) {
     if (row.providerMode === undefined && !seenLedgerIds.has(String(row._id))) {
       seenLedgerIds.add(String(row._id));
       periodLedgers.push(row);
@@ -442,11 +466,12 @@ async function computePeriodAggregateBaseline(
 
   let convenienceMarginKobo = 0;
   let paystackFeeVarianceKobo = 0;
-  for (const row of settlements) {
+  for (const row of settlements.slice(0, CAP)) {
     const rowMode: ProviderMode = row.providerMode ?? "test";
     if (rowMode !== args.providerMode) continue;
-    if (row.billingPeriodKey && row.billingPeriodKey !== args.billingPeriodKey) continue;
-    if (!row.billingPeriodKey && row.transactionKind === "school_fee") continue;
+    // Attribute settlements strictly to their persisted billingPeriodKey so rollover never
+    // carries prior periods' admissions margin or fee variance into a new period.
+    if (row.billingPeriodKey !== args.billingPeriodKey) continue;
     convenienceMarginKobo += row.meloConvenienceFeeKobo ?? 0;
     if (row.routingMode === "mode_b_split" && row.feeVarianceKobo !== undefined) {
       paystackFeeVarianceKobo += row.feeVarianceKobo;
@@ -454,12 +479,16 @@ async function computePeriodAggregateBaseline(
   }
 
   let directPaymentsPaidKobo = 0;
-  for (const payment of paidDirectPayments) {
+  for (const payment of [
+    ...periodPaidPayments.slice(0, CAP),
+    ...unscopedPaidPayments.slice(0, CAP),
+  ]) {
     if (!directPaymentMatchesScope(payment, args.providerMode, args.billingPeriodKey)) continue;
     directPaymentsPaidKobo += Math.max(0, payment.amountKobo - (payment.refundedAmountKobo ?? 0));
   }
 
   return {
+    complete,
     autoCollectedSplitsKobo,
     overcollectedCreditKobo,
     settledStudentCount,
@@ -497,7 +526,7 @@ async function upsertPeriodAggregateDelta(
     directPaymentsPaidDelta?: number;
     refreshBillableSnapshot?: boolean;
   },
-): Promise<Doc<"schoolReceivablesPeriodAggregates">> {
+): Promise<Doc<"schoolReceivablesPeriodAggregates"> | null> {
   const existing = await ctx.db
     .query("schoolReceivablesPeriodAggregates")
     .withIndex("by_school_and_period_and_mode", (q) =>
@@ -566,12 +595,16 @@ async function upsertPeriodAggregateDelta(
     return { ...existing, ...patch };
   }
 
-  // Seed brand-new aggregate from full committed state (historical rows + earlier writes in this tx).
+  // Seed brand-new aggregate from full committed state ONLY when the baseline scan is complete
+  // so a truncated baseline is never persisted as an authoritative aggregate.
   const baseline = await computePeriodAggregateBaseline(ctx, {
     schoolId: args.schoolId,
     billingPeriodKey: args.billingPeriodKey,
     providerMode: args.providerMode,
   });
+  if (!baseline.complete) {
+    return null;
+  }
 
   const inserted = {
     schoolId: args.schoolId,
@@ -763,32 +796,50 @@ async function computeSchoolReceivablesMetrics(
   });
 
   // Fallback to baseline ledger/payment totals when no aggregate exists yet (never drop prior credits).
-  const totalsSource =
-    aggregate ??
-    (period.billingPeriodKey
+  const baseline =
+    !aggregate && period.billingPeriodKey
       ? await computePeriodAggregateBaseline(ctx, {
           schoolId,
           billingPeriodKey: period.billingPeriodKey,
           providerMode: activeMode,
         })
-      : {
-          autoCollectedSplitsKobo: 0,
-          overcollectedCreditKobo: 0,
-          settledStudentCount: 0,
-          partiallySettledStudentCount: 0,
-          convenienceMarginKobo: 0,
-          paystackFeeVarianceKobo: 0,
-          directPaymentsPaidKobo: 0,
-        });
+      : null;
+  const totalsSource =
+    aggregate ??
+    baseline ?? {
+      complete: true,
+      autoCollectedSplitsKobo: 0,
+      overcollectedCreditKobo: 0,
+      settledStudentCount: 0,
+      partiallySettledStudentCount: 0,
+      convenienceMarginKobo: 0,
+      paystackFeeVarianceKobo: 0,
+      directPaymentsPaidKobo: 0,
+    };
 
-  const billable =
-    options?.preferCachedBillableCount && aggregate?.billableStudentCount !== undefined
+  const isHistoricalPeriod = Boolean(
+    options?.billingPeriodKeyOverride &&
+      options.billingPeriodKeyOverride !== activePeriod.billingPeriodKey,
+  );
+
+  // For historical periods, ONLY use the period's saved roster snapshot; never substitute today's live roster.
+  const historicalRosterUnavailable =
+    isHistoricalPeriod && aggregate?.billableStudentCount === undefined;
+  const billable = historicalRosterUnavailable
+    ? { count: 0, excludedCount: 0, truncated: true }
+    : (isHistoricalPeriod || options?.preferCachedBillableCount) &&
+        aggregate?.billableStudentCount !== undefined
       ? {
           count: aggregate.billableStudentCount,
           excludedCount: aggregate.excludedStudentCount ?? 0,
           truncated: false,
         }
       : await countActiveBillableStudents(ctx, schoolId);
+
+  const balanceComplete =
+    !historicalRosterUnavailable &&
+    !billable.truncated &&
+    (aggregate !== null || (baseline?.complete ?? true));
 
   const recentPayments =
     options?.includeRecentPayments === false
@@ -835,6 +886,8 @@ async function computeSchoolReceivablesMetrics(
     activeBillableStudents: billable.count,
     excludedStudents: billable.excludedCount,
     rosterTruncated: billable.truncated,
+    balanceComplete,
+    historicalRosterUnavailable,
     expectedSaasKobo,
     autoCollectedSplitsKobo,
     overcollectedCreditKobo,
@@ -1205,23 +1258,28 @@ export const getPlatformReceivablesSummary = query({
         }
       }
 
-      const totalsSource =
-        aggregate ??
-        (period.billingPeriodKey
+      const baseline =
+        !aggregate && period.billingPeriodKey
           ? await computePeriodAggregateBaseline(ctx, {
               schoolId: school._id,
               billingPeriodKey: period.billingPeriodKey,
               providerMode: activeMode,
             })
-          : {
-              autoCollectedSplitsKobo: 0,
-              overcollectedCreditKobo: 0,
-              settledStudentCount: 0,
-              partiallySettledStudentCount: 0,
-              convenienceMarginKobo: 0,
-              paystackFeeVarianceKobo: 0,
-              directPaymentsPaidKobo: 0,
-            });
+          : null;
+      const totalsSource =
+        aggregate ??
+        baseline ?? {
+          complete: true,
+          autoCollectedSplitsKobo: 0,
+          overcollectedCreditKobo: 0,
+          settledStudentCount: 0,
+          partiallySettledStudentCount: 0,
+          convenienceMarginKobo: 0,
+          paystackFeeVarianceKobo: 0,
+          directPaymentsPaidKobo: 0,
+        };
+      const balanceComplete =
+        rosterCountComplete && (aggregate !== null || (baseline?.complete ?? true));
 
       const autoCollectedSplitsKobo = totalsSource.autoCollectedSplitsKobo;
       const overcollectedCreditKobo = totalsSource.overcollectedCreditKobo;
@@ -1229,7 +1287,7 @@ export const getPlatformReceivablesSummary = query({
       const paystackFeeVarianceKobo = totalsSource.paystackFeeVarianceKobo;
       const directPaymentsPaidKobo = totalsSource.directPaymentsPaidKobo;
       const expectedSaasKobo =
-        rosterCountComplete && billableCount !== null ? billableCount * effectiveRateKobo : null;
+        balanceComplete && billableCount !== null ? billableCount * effectiveRateKobo : null;
       const netBalanceOwedKobo =
         expectedSaasKobo !== null
           ? Math.max(
@@ -1251,8 +1309,8 @@ export const getPlatformReceivablesSummary = query({
         activeMode,
         periodLabel: period.periodLabel,
         billingPeriodKey: period.billingPeriodKey,
-        activeBillableStudents: billableCount,
-        rosterCountComplete,
+        activeBillableStudents: balanceComplete ? billableCount : null,
+        rosterCountComplete: balanceComplete,
         expectedSaasKobo,
         autoCollectedSplitsKobo,
         overcollectedCreditKobo,
@@ -1366,11 +1424,20 @@ export const previewManualSchoolSaasPayment = query({
       }
     }
 
-    const currentOwedKobo = metrics.netBalanceOwedKobo;
+    const balanceUnavailable = !metrics.balanceComplete;
+    const currentOwedKobo = balanceUnavailable ? null : metrics.netBalanceOwedKobo;
     const afterOwedKobo =
-      conflict || isReplay ? currentOwedKobo : Math.max(0, currentOwedKobo - args.amountKobo);
+      currentOwedKobo === null
+        ? null
+        : conflict || isReplay
+          ? currentOwedKobo
+          : Math.max(0, currentOwedKobo - args.amountKobo);
     const overpaymentCreditKobo =
-      conflict || isReplay ? 0 : Math.max(0, args.amountKobo - currentOwedKobo);
+      currentOwedKobo === null
+        ? null
+        : conflict || isReplay
+          ? 0
+          : Math.max(0, args.amountKobo - currentOwedKobo);
 
     return {
       schoolId: args.schoolId,
@@ -1382,6 +1449,7 @@ export const previewManualSchoolSaasPayment = query({
       amountKobo: args.amountKobo,
       afterOwedKobo,
       overpaymentCreditKobo,
+      balanceUnavailable,
       conflict,
       isReplay,
     };
@@ -2812,6 +2880,13 @@ export async function applyVerifiedSplitLedgerEffects(
       ? args.schoolAmountKobo
       : args.grossAmountKobo - effectivePaystackFeeKobo;
 
+  // Resolve the effective billing period BEFORE inserting the settlement so admissions and
+  // non-invoice settlements persist their exact period and never bleed across future rollovers.
+  const aggregatePeriodKey =
+    args.billingPeriodKey ??
+    (await resolveActiveBillingPeriod(ctx, args.schoolId, routing.billingCadence)).billingPeriodKey ??
+    undefined;
+
   const settlementId = await ctx.db.insert("settlementLedgers", {
     schoolId: args.schoolId,
     transactionRef: args.transactionRef,
@@ -2827,7 +2902,7 @@ export async function applyVerifiedSplitLedgerEffects(
     estimatedPaystackFeeKobo: args.estimatedPaystackFeeKobo,
     ...(hasActualFee ? { actualPaystackFeeKobo: args.actualPaystackFeeKobo! } : {}),
     ...(feeVarianceKobo !== undefined ? { feeVarianceKobo } : {}),
-    billingPeriodKey: args.billingPeriodKey,
+    billingPeriodKey: aggregatePeriodKey,
     studentId: args.studentId,
     transactionKind: args.transactionKind,
     duplicateSaasCreditKobo: duplicateSaasCreditKobo > 0 ? duplicateSaasCreditKobo : undefined,
@@ -2837,11 +2912,6 @@ export async function applyVerifiedSplitLedgerEffects(
     status: "pending_clearing",
     createdAt: args.now,
   });
-
-  // Update per-period aggregate (resolve active period for non-invoice / admissions convenience fees too).
-  const aggregatePeriodKey =
-    args.billingPeriodKey ??
-    (await resolveActiveBillingPeriod(ctx, args.schoolId, routing.billingCadence)).billingPeriodKey;
 
   if (aggregatePeriodKey) {
     await upsertPeriodAggregateDelta(ctx, {

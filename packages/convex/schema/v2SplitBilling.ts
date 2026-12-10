@@ -102,7 +102,8 @@ export const v2SplitBilling = {
   })
     .index("by_school", ["schoolId"])
     .index("by_reference", ["reference"])
-    .index("by_school_and_status", ["schoolId", "status"]),
+    .index("by_school_and_status", ["schoolId", "status"])
+    .index("by_school_and_status_and_period", ["schoolId", "status", "billingPeriodKey"]),
 
   schoolReceivablesPeriodAggregates: defineTable({
     schoolId: v.id("schools"),

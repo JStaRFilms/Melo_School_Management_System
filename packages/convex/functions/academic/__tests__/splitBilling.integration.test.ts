@@ -1480,17 +1480,121 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
         updatedAt: now,
       });
     });
-    const histPreview = await platform.query(splitApi.previewManualSchoolSaasPayment, {
+    const histPreviewNoSnapshot = await platform.query(splitApi.previewManualSchoolSaasPayment, {
       schoolId: ids.schoolId,
       amountKobo: 100_000,
       reference: "HIST-TERM-REF",
       billingPeriodKey: `term:${historicalTermId}`,
       providerMode: "live",
     });
-    expect(histPreview.conflict).toBeNull();
-    // Active term had 225k already collected; historical term has 0 collected -> full 2*100k = 200k owed!
-    expect(histPreview.currentOwedKobo).toBe(200_000);
-    expect(histPreview.afterOwedKobo).toBe(100_000);
+    expect(histPreviewNoSnapshot.conflict).toBeNull();
+    // S16: Historical term without saved roster snapshot reports unavailable instead of substituting today's live roster!
+    expect(histPreviewNoSnapshot.balanceUnavailable).toBe(true);
+    expect(histPreviewNoSnapshot.currentOwedKobo).toBeNull();
+    expect(histPreviewNoSnapshot.afterOwedKobo).toBeNull();
+
+    // S16: Historical term WITH a saved roster snapshot (5 students @ ₦1,000, distinct from today's 2 students) uses that snapshot!
+    await t.run(async (ctx) => {
+      await ctx.db.insert("schoolReceivablesPeriodAggregates", {
+        schoolId: ids.schoolId,
+        billingPeriodKey: `term:${historicalTermId}`,
+        providerMode: "live",
+        cadence: "termly",
+        saasFeePerStudentKobo: 100_000,
+        billableStudentCount: 5,
+        excludedStudentCount: 0,
+        autoCollectedSplitsKobo: 0,
+        overcollectedCreditKobo: 0,
+        settledStudentCount: 0,
+        partiallySettledStudentCount: 0,
+        convenienceMarginKobo: 0,
+        paystackFeeVarianceKobo: 0,
+        directPaymentsPaidKobo: 0,
+        updatedAt: Date.now(),
+      });
+    });
+    const histPreviewWithSnapshot = await platform.query(splitApi.previewManualSchoolSaasPayment, {
+      schoolId: ids.schoolId,
+      amountKobo: 100_000,
+      reference: "HIST-TERM-REF",
+      billingPeriodKey: `term:${historicalTermId}`,
+      providerMode: "live",
+    });
+    expect(histPreviewWithSnapshot.balanceUnavailable).toBe(false);
+    expect(histPreviewWithSnapshot.currentOwedKobo).toBe(500_000);
+    expect(histPreviewWithSnapshot.afterOwedKobo).toBe(400_000);
+
+    // S20: Legacy admissions settlement without billingPeriodKey MUST NOT bleed into another period's baseline
+    await t.run(async (ctx) => {
+      await ctx.db.insert("settlementLedgers", {
+        schoolId: ids.schoolId,
+        transactionRef: "adm_legacy_unscoped",
+        providerMode: "live",
+        routingMode: "mode_b_split",
+        grossAmountKobo: 105_000,
+        paystackFeeKobo: 4_000,
+        platformFeeKobo: 1_000,
+        netPayoutKobo: 100_000,
+        meloSaasFeeKobo: 0,
+        meloConvenienceFeeKobo: 1_000,
+        estimatedPaystackFeeKobo: 4_000,
+        actualPaystackFeeKobo: 4_000,
+        feeVarianceKobo: 0,
+        transactionKind: "admissions",
+        currency: "NGN",
+        clearingCycle: "unavailable",
+        status: "pending_clearing",
+        createdAt: Date.now(),
+      });
+    });
+    const nextTermId = await t.run(async (ctx) => {
+      const now = Date.now();
+      return await ctx.db.insert("academicTerms", {
+        schoolId: ids.schoolId,
+        sessionId: ids.sessionId,
+        name: "Second Term",
+        startDate: now + 70 * 86_400_000,
+        endDate: now + 140 * 86_400_000,
+        isActive: false,
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
+    const newPeriodMetrics = await t.run(async (ctx) => {
+      // Ensure no aggregate for nextTermId yet -> baseline should NOT absorb unscoped admissions margin
+      const agg = await ctx.db
+        .query("schoolReceivablesPeriodAggregates")
+        .withIndex("by_school_and_period_and_mode", (q) =>
+          q
+            .eq("schoolId", ids.schoolId)
+            .eq("billingPeriodKey", `term:${nextTermId}`)
+            .eq("providerMode", "live"),
+        )
+        .unique();
+      return agg;
+    });
+    expect(newPeriodMetrics).toBeNull();
+    // Clearing a manual transfer on nextTermId seeds its aggregate from baseline -> convenienceMarginKobo must be 0, NOT 1_000!
+    await platform.mutation(splitApi.recordManualSchoolSaasPayment, {
+      schoolId: ids.schoolId,
+      amountKobo: 10_000,
+      reference: "NEXT-TERM-SEED-001",
+      billingPeriodKey: `term:${nextTermId}`,
+      providerMode: "live",
+      confirmation: "CONFIRM",
+    });
+    const nextTermAgg = await t.run((ctx) =>
+      ctx.db
+        .query("schoolReceivablesPeriodAggregates")
+        .withIndex("by_school_and_period_and_mode", (q) =>
+          q
+            .eq("schoolId", ids.schoolId)
+            .eq("billingPeriodKey", `term:${nextTermId}`)
+            .eq("providerMode", "live"),
+        )
+        .unique(),
+    );
+    expect(nextTermAgg?.convenienceMarginKobo).toBe(0);
 
     // S13: Unlocked test aggregate updates when routing rate changes (even when created before rate change)
     const school2 = await t.run(async (ctx) => {
@@ -1757,6 +1861,73 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     });
     const invoiceBAfterModeA = await t.run((ctx) => ctx.db.get(invoiceB));
     expect(invoiceBAfterModeA?.balanceDue).toBe(20_000); // Reversed immediately on match!
+
+    // S21: Non-Paystack transfer match with colliding reference MUST NOT consume a pending Paystack reversal!
+    const collidingRef = "shared_ref_999";
+    await t.run(async (ctx) => {
+      const now = Date.now();
+      await ctx.db.insert("pendingSettlementReversals", {
+        schoolId: ids.schoolId,
+        transactionRef: collidingRef,
+        providerMode: "test",
+        kind: "refund",
+        refundedAmountKobo: 2_000_000,
+        evidenceReference: "paystack:refund:shared-999",
+        status: "pending",
+        createdAt: now,
+      });
+      const flwEventId = await ctx.db.insert("paymentGatewayEvents", {
+        schoolId: ids.schoolId,
+        provider: "flutterwave",
+        providerMode: "test",
+        eventId: "flw:charge.success:shared-999",
+        eventType: "charge.success",
+        reference: collidingRef,
+        signatureValid: true,
+        verificationStatus: "verified",
+        rawBody: "{}",
+        payload: {},
+        receivedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      });
+      await ctx.db.insert("unmatchedBillingTransfers", {
+        schoolId: ids.schoolId,
+        provider: "flutterwave",
+        providerMode: "test",
+        externalSettlementRef: collidingRef,
+        amountMinor: 2_000_000,
+        currency: "NGN",
+        gatewayEventId: flwEventId,
+        receivedAt: now,
+      });
+    });
+    const flwTransfer = (
+      await t.run((ctx) =>
+        ctx.db
+          .query("unmatchedBillingTransfers")
+          .withIndex("by_school", (q) => q.eq("schoolId", ids.schoolId))
+          .collect(),
+      )
+    ).find((u) => u.provider === "flutterwave" && u.externalSettlementRef === collidingRef);
+    await admin.mutation(api.functions.billingReconciliation.matchUnmatchedTransfer, {
+      schoolId: ids.schoolId,
+      transferId: flwTransfer!._id,
+      invoiceId: invoiceB,
+      idempotencyKey: "flw-match-s21",
+      reason: "Match Flutterwave transfer",
+    });
+    const invoiceBAfterFlw = await t.run((ctx) => ctx.db.get(invoiceB));
+    expect(invoiceBAfterFlw?.balanceDue).toBe(0); // Flutterwave payment stays paid!
+    const pendingPaystackStillPending = await t.run((ctx) =>
+      ctx.db
+        .query("pendingSettlementReversals")
+        .withIndex("by_school_and_evidence", (q) =>
+          q.eq("schoolId", ids.schoolId).eq("evidenceReference", "paystack:refund:shared-999"),
+        )
+        .unique(),
+    );
+    expect(pendingPaystackStillPending?.status).toBe("pending"); // Untouched!
 
     // S4: Archiving a verified bank account clears its verification and subaccount fields on the record
     await admin.mutation(api.functions.academic.bankAccounts.archiveBankAccount, {
