@@ -1043,7 +1043,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "2061:1303d0d4:83d52e70"
+    "shape": "2563:81b25e5e:ed37a080"
   },
   "admissionsPurchaseGuards": {
     "ownership": "direct-indexed",
@@ -1918,7 +1918,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "2461:44de25eb:8767e871"
+    "shape": "3164:3b5b746b:5dd76867"
   },
   "billingPayments": {
     "ownership": "direct-indexed",
@@ -1947,7 +1947,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "2604:6b2961cf:9f75bb41"
+    "shape": "3102:7d2b0ea2:520f218e"
   },
   "branchMemberships": {
     "ownership": "direct-indexed",
@@ -4683,7 +4683,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "1202:fa3af97a:3e183ad2"
+    "shape": "1546:6ae86df5:29a60b73"
   },
   "schoolBillingSettings": {
     "ownership": "direct-indexed",
@@ -5123,11 +5123,16 @@
         "path": "schoolId",
         "target": "schools",
         "optional": false
+      },
+      {
+        "path": "studentId",
+        "target": "students",
+        "optional": true
       }
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "1625:e1c84dac:a60bfb1e"
+    "shape": "2393:70b23085:463bda39"
   },
   "settlementLegs": {
     "ownership": "direct-indexed",
@@ -7058,5 +7063,67 @@
     "bySchool": true,
     "storage": {},
     "shape": "378:1ef73f73:1192a7eb"
+  },
+  "schoolCommercialRouting": {
+    "ownership": "direct-indexed",
+    "reason": "schoolId with by_school; indexed tenant purge and demo reset candidate for per-school commercial routing",
+    "references": [
+      {
+        "path": "payoutBankAccountId",
+        "target": "schoolBankAccounts",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1442:4e928f22:f0df8d80"
+  },
+  "studentPlatformFeeLedger": {
+    "ownership": "direct-indexed",
+    "reason": "schoolId with by_school; indexed tenant purge and demo reset candidate for per-student Melo SaaS fee ledger",
+    "references": [
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "sessionId",
+        "target": "academicSessions",
+        "optional": false
+      },
+      {
+        "path": "studentId",
+        "target": "students",
+        "optional": false
+      },
+      {
+        "path": "termId",
+        "target": "academicTerms",
+        "optional": true
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1204:620c6d54:7d631aae"
+  },
+  "platformSchoolPayments": {
+    "ownership": "direct-indexed",
+    "reason": "schoolId with by_school; indexed tenant purge and demo reset candidate for direct school-to-Melo SaaS payments",
+    "references": [
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1286:1e4acc82:92095b64"
   }
 }

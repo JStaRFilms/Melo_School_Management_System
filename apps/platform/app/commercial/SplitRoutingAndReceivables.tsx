@@ -1,0 +1,611 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useMutation, useQuery } from "convex/react";
+import { api } from "../../../../packages/convex/_generated/api";
+import type { Id } from "../../../../packages/convex/_generated/dataModel";
+
+const splitApi = api.functions.academic.splitBilling;
+
+const inputCls =
+  "block w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-600 font-medium placeholder:text-slate-400";
+const primaryBtn =
+  "inline-flex items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-slate-800 disabled:opacity-50 transition-colors";
+const secondaryBtn =
+  "inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 transition-colors";
+const cardCls = "bg-white rounded-xl border border-slate-200 shadow-xs p-5 sm:p-6";
+
+function formatNgnKobo(kobo: number): string {
+  const naira = kobo / 100;
+  return `₦${naira.toLocaleString("en-NG", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+export function SplitRoutingAndReceivables({
+  selectedSchoolId,
+  onSelectSchool,
+}: {
+  selectedSchoolId?: Id<"schools">;
+  onSelectSchool?: (schoolId: Id<"schools">) => void;
+}) {
+  const summary = useQuery(splitApi.getPlatformReceivablesSummary, { limit: 100 });
+  const schoolRouting = useQuery(
+    splitApi.getSchoolCommercialRouting,
+    selectedSchoolId ? { schoolId: selectedSchoolId } : "skip",
+  );
+  const updateRouting = useMutation(splitApi.updateSchoolCommercialRouting);
+  const recordManualPayment = useMutation(splitApi.recordManualSchoolSaasPayment);
+
+  const [routingMode, setRoutingMode] = useState<"mode_b_split" | "mode_a_direct">("mode_b_split");
+  const [billingCadence, setBillingCadence] = useState<"termly" | "annually">("termly");
+  const [saasFeeNaira, setSaasFeeNaira] = useState("1000");
+  const [convenienceFeePercent, setConvenienceFeePercent] = useState("1");
+  const [convenienceFeeCapNaira, setConvenienceFeeCapNaira] = useState("500");
+  const [allowPartialPayments, setAllowPartialPayments] = useState(true);
+  const [meloBankName, setMeloBankName] = useState("");
+  const [meloAccountNumber, setMeloAccountNumber] = useState("");
+  const [meloAccountName, setMeloAccountName] = useState("");
+  const [meloBankNote, setMeloBankNote] = useState("");
+  const [routingConfirm, setRoutingConfirm] = useState("");
+  const [routingPending, setRoutingPending] = useState(false);
+  const [routingStatus, setRoutingStatus] = useState("");
+
+  // Manual bank-transfer clearance modal state
+  const [clearingSchool, setClearingSchool] = useState<{
+    schoolId: Id<"schools">;
+    schoolName: string;
+    suggestedKobo: number;
+    billingPeriodKey: string | null;
+  } | null>(null);
+  const [clearAmountNaira, setClearAmountNaira] = useState("");
+  const [clearReference, setClearReference] = useState("");
+  const [clearNotes, setClearNotes] = useState("");
+  const [clearConfirm, setClearConfirm] = useState("");
+  const [clearPending, setClearPending] = useState(false);
+  const [clearStatus, setClearStatus] = useState("");
+
+  useEffect(() => {
+    if (!schoolRouting) return;
+    setRoutingMode(schoolRouting.routingMode);
+    setBillingCadence(schoolRouting.billingCadence);
+    setSaasFeeNaira(String(schoolRouting.saasFeePerStudentKobo / 100));
+    setConvenienceFeePercent(String(schoolRouting.convenienceFeeBps / 100));
+    setConvenienceFeeCapNaira(String(schoolRouting.convenienceFeeCapKobo / 100));
+    setAllowPartialPayments(schoolRouting.allowPartialPayments);
+    setMeloBankName(schoolRouting.meloBankDetails?.bankName ?? "");
+    setMeloAccountNumber(schoolRouting.meloBankDetails?.accountNumber ?? "");
+    setMeloAccountName(schoolRouting.meloBankDetails?.accountName ?? "");
+    setMeloBankNote(schoolRouting.meloBankDetails?.note ?? "");
+    setRoutingConfirm("");
+    setRoutingStatus("");
+  }, [schoolRouting]);
+
+  async function handleSaveRouting(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedSchoolId) return;
+    setRoutingPending(true);
+    setRoutingStatus("");
+    try {
+      const saasFeePerStudentKobo = Math.round(Number(saasFeeNaira) * 100);
+      const convenienceFeeBps = Math.round(Number(convenienceFeePercent) * 100);
+      const convenienceFeeCapKobo = Math.round(Number(convenienceFeeCapNaira) * 100);
+      const hasBankDetails =
+        meloBankName.trim() && meloAccountNumber.trim() && meloAccountName.trim();
+
+      await updateRouting({
+        schoolId: selectedSchoolId,
+        routingMode,
+        billingCadence,
+        saasFeePerStudentKobo,
+        convenienceFeeBps,
+        convenienceFeeCapKobo,
+        allowPartialPayments,
+        meloBankDetails: hasBankDetails
+          ? {
+              bankName: meloBankName.trim(),
+              accountNumber: meloAccountNumber.trim(),
+              accountName: meloAccountName.trim(),
+              ...(meloBankNote.trim() ? { note: meloBankNote.trim() } : {}),
+            }
+          : null,
+        confirmation: routingConfirm,
+      });
+      setRoutingConfirm("");
+      setRoutingStatus("Commercial routing and split pricing saved.");
+    } catch (error) {
+      setRoutingStatus(
+        error instanceof Error ? error.message : "Failed to save routing configuration.",
+      );
+    } finally {
+      setRoutingPending(false);
+    }
+  }
+
+  async function handleClearManualPayment(e: React.FormEvent) {
+    e.preventDefault();
+    if (!clearingSchool) return;
+    setClearPending(true);
+    setClearStatus("");
+    try {
+      const amountKobo = Math.round(Number(clearAmountNaira) * 100);
+      await recordManualPayment({
+        schoolId: clearingSchool.schoolId,
+        amountKobo,
+        reference: clearReference.trim(),
+        billingPeriodKey: clearingSchool.billingPeriodKey ?? undefined,
+        notes: clearNotes.trim() || undefined,
+        confirmation: clearConfirm,
+      });
+      setClearStatus(`Cleared ${formatNgnKobo(amountKobo)} for ${clearingSchool.schoolName}.`);
+      setClearingSchool(null);
+      setClearAmountNaira("");
+      setClearReference("");
+      setClearNotes("");
+      setClearConfirm("");
+    } catch (error) {
+      setClearStatus(
+        error instanceof Error ? error.message : "Could not record manual SaaS payment.",
+      );
+    } finally {
+      setClearPending(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6 min-w-0">
+      {/* Platform-wide totals */}
+      {summary && (
+        <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              Expected SaaS
+            </div>
+            <div className="mt-1 text-base font-bold text-slate-900 tabular-nums">
+              {formatNgnKobo(summary.totals.expectedSaasKobo)}
+            </div>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              Auto-Collected Splits
+            </div>
+            <div className="mt-1 text-base font-bold text-emerald-700 tabular-nums">
+              {formatNgnKobo(summary.totals.autoCollectedSplitsKobo)}
+            </div>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              Convenience Margin
+            </div>
+            <div className="mt-1 text-base font-bold text-indigo-700 tabular-nums">
+              {formatNgnKobo(summary.totals.convenienceMarginKobo)}
+            </div>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              Direct School Paid
+            </div>
+            <div className="mt-1 text-base font-bold text-slate-900 tabular-nums">
+              {formatNgnKobo(summary.totals.directPaymentsPaidKobo)}
+            </div>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              Paystack Fee Variance
+            </div>
+            <div className="mt-1 text-base font-bold text-slate-700 tabular-nums">
+              {formatNgnKobo(summary.totals.paystackFeeVarianceKobo)}
+            </div>
+          </div>
+          <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 shadow-2xs">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-amber-700">
+              Net Owed to Melo
+            </div>
+            <div className="mt-1 text-base font-bold text-amber-900 tabular-nums">
+              {formatNgnKobo(summary.totals.netBalanceOwedKobo)}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Selected school routing control (Platform-only) */}
+      {selectedSchoolId && schoolRouting && (
+        <div className={cardCls}>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                School Payment Routing &amp; Split Terms
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Platform-controlled only. Mode B routes parent payments through Melo&apos;s master
+                Paystack account with automatic school subaccount splits. Mode A lets the school use
+                their own Paystack keys or manual bank transfers while Melo tracks what they owe.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2 text-[11px] font-bold">
+              <span
+                className={`rounded-full px-2.5 py-1 ${
+                  schoolRouting.testSubaccountCode
+                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                    : "bg-slate-100 text-slate-500"
+                }`}
+              >
+                Test subaccount: {schoolRouting.testSubaccountCode ?? "Not linked"}
+              </span>
+              <span
+                className={`rounded-full px-2.5 py-1 ${
+                  schoolRouting.liveSubaccountCode
+                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                    : "bg-slate-100 text-slate-500"
+                }`}
+              >
+                Live subaccount: {schoolRouting.liveSubaccountCode ?? "Not linked"}
+              </span>
+            </div>
+          </div>
+
+          <form onSubmit={handleSaveRouting} className="mt-4 space-y-4 border-t border-slate-100 pt-4">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <label className="block text-xs font-bold text-slate-700">
+                <span className="mb-1 block">Routing mode</span>
+                <select
+                  className={inputCls}
+                  value={routingMode}
+                  onChange={(e) =>
+                    setRoutingMode(e.target.value as "mode_b_split" | "mode_a_direct")
+                  }
+                >
+                  <option value="mode_b_split">Mode B — Melo Split (Default)</option>
+                  <option value="mode_a_direct">Mode A — School Paystack / Manual</option>
+                </select>
+              </label>
+
+              <label className="block text-xs font-bold text-slate-700">
+                <span className="mb-1 block">SaaS billing cadence</span>
+                <select
+                  className={inputCls}
+                  value={billingCadence}
+                  onChange={(e) =>
+                    setBillingCadence(e.target.value as "termly" | "annually")
+                  }
+                >
+                  <option value="termly">Termly (per term)</option>
+                  <option value="annually">Annually (full session)</option>
+                </select>
+              </label>
+
+              <label className="block text-xs font-bold text-slate-700">
+                <span className="mb-1 block">Per-student SaaS fee (₦)</span>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  className={inputCls}
+                  value={saasFeeNaira}
+                  onChange={(e) => setSaasFeeNaira(e.target.value)}
+                  required
+                />
+              </label>
+
+              <label className="block text-xs font-bold text-slate-700">
+                <span className="mb-1 block">Convenience fee (%)</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={25}
+                  step="0.05"
+                  className={inputCls}
+                  value={convenienceFeePercent}
+                  onChange={(e) => setConvenienceFeePercent(e.target.value)}
+                  required
+                />
+              </label>
+
+              <label className="block text-xs font-bold text-slate-700">
+                <span className="mb-1 block">Convenience fee cap (₦)</span>
+                <input
+                  type="number"
+                  min={0}
+                  step="1"
+                  className={inputCls}
+                  value={convenienceFeeCapNaira}
+                  onChange={(e) => setConvenienceFeeCapNaira(e.target.value)}
+                  required
+                />
+              </label>
+
+              <label className="flex items-center gap-2.5 self-end rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={allowPartialPayments}
+                  onChange={(e) => setAllowPartialPayments(e.target.checked)}
+                />
+                Allow proportional partial payments
+              </label>
+            </div>
+
+            <fieldset className="grid gap-3 rounded-xl border border-slate-100 bg-slate-50/70 p-4 sm:grid-cols-2 lg:grid-cols-4">
+              <legend className="text-[11px] font-bold uppercase tracking-wider text-slate-500 px-1">
+                Melo bank transfer details (optional, shown on school statement)
+              </legend>
+              <input
+                className={inputCls}
+                placeholder="Melo bank name"
+                value={meloBankName}
+                onChange={(e) => setMeloBankName(e.target.value)}
+              />
+              <input
+                className={inputCls}
+                placeholder="Account number"
+                value={meloAccountNumber}
+                onChange={(e) => setMeloAccountNumber(e.target.value)}
+              />
+              <input
+                className={inputCls}
+                placeholder="Account name"
+                value={meloAccountName}
+                onChange={(e) => setMeloAccountName(e.target.value)}
+              />
+              <input
+                className={inputCls}
+                placeholder="Transfer note (optional)"
+                value={meloBankNote}
+                onChange={(e) => setMeloBankNote(e.target.value)}
+              />
+            </fieldset>
+
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="block text-xs font-bold text-slate-700">
+                <span className="mb-1 block">Type CONFIRM to save</span>
+                <input
+                  className={inputCls}
+                  value={routingConfirm}
+                  onChange={(e) => setRoutingConfirm(e.target.value)}
+                  placeholder="CONFIRM"
+                  required
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={routingPending || routingConfirm !== "CONFIRM"}
+                className={primaryBtn}
+              >
+                {routingPending ? "Saving…" : "Save routing & split config"}
+              </button>
+            </div>
+
+            {routingStatus && (
+              <p role="status" className="text-xs font-semibold text-slate-700">
+                {routingStatus}
+              </p>
+            )}
+          </form>
+        </div>
+      )}
+
+      {/* School-by-school receivables & margin table */}
+      <div className={cardCls}>
+        <div className="mb-4">
+          <h2 className="text-base font-bold text-slate-900">
+            School-by-School SaaS Receivables &amp; Margin
+          </h2>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Live active-period obligation across Mode B (auto-split) and Mode A (direct/manual)
+            schools. Offline parent payments automatically show up under Net Owed to Melo.
+          </p>
+        </div>
+
+        {clearStatus && (
+          <div
+            role="status"
+            className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-800"
+          >
+            {clearStatus}
+          </div>
+        )}
+
+        {!summary ? (
+          <p className="text-sm text-slate-500">Loading receivables…</p>
+        ) : summary.rows.length === 0 ? (
+          <p className="text-sm text-slate-500">No active schools found.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  <th className="py-2.5 pr-3">School</th>
+                  <th className="py-2.5 pr-3">Mode</th>
+                  <th className="py-2.5 pr-3 text-right">Students</th>
+                  <th className="py-2.5 pr-3 text-right">Expected SaaS</th>
+                  <th className="py-2.5 pr-3 text-right">Auto-Splits</th>
+                  <th className="py-2.5 pr-3 text-right">Conv. Margin</th>
+                  <th className="py-2.5 pr-3 text-right">Fee Variance</th>
+                  <th className="py-2.5 pr-3 text-right">Direct Paid</th>
+                  <th className="py-2.5 pr-3 text-right">Net Owed</th>
+                  <th className="py-2.5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {summary.rows.map((row) => (
+                  <tr key={row.schoolId} className="hover:bg-slate-50/70">
+                    <td className="py-3 pr-3">
+                      <button
+                        type="button"
+                        onClick={() => onSelectSchool?.(row.schoolId)}
+                        className="text-left font-bold text-slate-900 hover:text-indigo-600"
+                      >
+                        {row.schoolName}
+                      </button>
+                      <div className="text-[11px] text-slate-400">
+                        {row.periodLabel} · {row.billingCadence}
+                      </div>
+                    </td>
+                    <td className="py-3 pr-3">
+                      <span
+                        className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          row.routingMode === "mode_b_split"
+                            ? "bg-indigo-50 text-indigo-700"
+                            : "bg-slate-100 text-slate-600"
+                        }`}
+                      >
+                        {row.routingMode === "mode_b_split" ? "Mode B Split" : "Mode A Direct"}
+                      </span>
+                    </td>
+                    <td className="py-3 pr-3 text-right font-semibold tabular-nums">
+                      {row.activeBillableStudents}
+                    </td>
+                    <td className="py-3 pr-3 text-right font-semibold tabular-nums">
+                      {formatNgnKobo(row.expectedSaasKobo)}
+                    </td>
+                    <td className="py-3 pr-3 text-right font-semibold text-emerald-700 tabular-nums">
+                      {formatNgnKobo(row.autoCollectedSplitsKobo)}
+                    </td>
+                    <td className="py-3 pr-3 text-right font-semibold text-indigo-700 tabular-nums">
+                      {formatNgnKobo(row.convenienceMarginKobo)}
+                    </td>
+                    <td className="py-3 pr-3 text-right text-slate-600 tabular-nums">
+                      {formatNgnKobo(row.paystackFeeVarianceKobo)}
+                    </td>
+                    <td className="py-3 pr-3 text-right font-semibold tabular-nums">
+                      {formatNgnKobo(row.directPaymentsPaidKobo)}
+                    </td>
+                    <td className="py-3 pr-3 text-right font-bold text-amber-800 tabular-nums">
+                      {formatNgnKobo(row.netBalanceOwedKobo)}
+                    </td>
+                    <td className="py-3 text-right">
+                      <button
+                        type="button"
+                        className={secondaryBtn}
+                        onClick={() => {
+                          setClearingSchool({
+                            schoolId: row.schoolId,
+                            schoolName: row.schoolName,
+                            suggestedKobo: row.netBalanceOwedKobo,
+                            billingPeriodKey: row.billingPeriodKey,
+                          });
+                          setClearAmountNaira(
+                            row.netBalanceOwedKobo > 0
+                              ? String(row.netBalanceOwedKobo / 100)
+                              : "",
+                          );
+                          setClearReference("");
+                          setClearNotes("");
+                          setClearConfirm("");
+                          setClearStatus("");
+                        }}
+                      >
+                        Clear transfer
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Audited "Record / Clear Manual Payment" Modal */}
+      {clearingSchool && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Record manual SaaS bank transfer"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Clear Manual SaaS Transfer
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {clearingSchool.schoolName} · Current balance:{" "}
+                  {formatNgnKobo(clearingSchool.suggestedKobo)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setClearingSchool(null)}
+                className="text-xs font-bold text-slate-400 hover:text-slate-700"
+              >
+                Close
+              </button>
+            </div>
+
+            <form onSubmit={handleClearManualPayment} className="space-y-3">
+              <label className="block text-xs font-bold text-slate-700">
+                <span className="mb-1 block">Amount received (₦)</span>
+                <input
+                  type="number"
+                  min={1}
+                  step="0.01"
+                  className={inputCls}
+                  value={clearAmountNaira}
+                  onChange={(e) => setClearAmountNaira(e.target.value)}
+                  required
+                />
+              </label>
+
+              <label className="block text-xs font-bold text-slate-700">
+                <span className="mb-1 block">Bank transfer reference</span>
+                <input
+                  className={inputCls}
+                  value={clearReference}
+                  onChange={(e) => setClearReference(e.target.value)}
+                  placeholder="e.g. NIP-2026-0412-9921"
+                  required
+                />
+              </label>
+
+              <label className="block text-xs font-bold text-slate-700">
+                <span className="mb-1 block">Audit note (optional)</span>
+                <input
+                  className={inputCls}
+                  value={clearNotes}
+                  onChange={(e) => setClearNotes(e.target.value)}
+                  placeholder="Verified on Melo bank statement"
+                />
+              </label>
+
+              <label className="block text-xs font-bold text-slate-700">
+                <span className="mb-1 block">Type CONFIRM to clear</span>
+                <input
+                  className={inputCls}
+                  value={clearConfirm}
+                  onChange={(e) => setClearConfirm(e.target.value)}
+                  placeholder="CONFIRM"
+                  required
+                />
+              </label>
+
+              {clearStatus && (
+                <p role="alert" className="text-xs font-semibold text-rose-700">
+                  {clearStatus}
+                </p>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setClearingSchool(null)}
+                  className={secondaryBtn}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={clearPending || clearConfirm !== "CONFIRM"}
+                  className={primaryBtn}
+                >
+                  {clearPending ? "Recording…" : "Record cleared transfer"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

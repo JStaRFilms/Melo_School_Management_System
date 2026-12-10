@@ -5,11 +5,14 @@ import {
   paymentProviderModeValidator,
 } from "./contracts";
 
+const routingModeValidator = v.union(v.literal("mode_a_direct"), v.literal("mode_b_split"));
+
 const billingDispatchContextValidator = v.object({
   domain: v.literal("billing"),
   schoolId: v.id("schools"),
   provider: admissionsProviderValidator,
   providerMode: paymentProviderModeValidator,
+  routingMode: v.optional(routingModeValidator),
   invoiceId: v.id("studentInvoices"),
   invoiceNumber: v.string(),
 });
@@ -19,7 +22,17 @@ const admissionsDispatchContextValidator = v.object({
   schoolId: v.id("schools"),
   provider: admissionsProviderValidator,
   providerMode: paymentProviderModeValidator,
+  routingMode: v.optional(routingModeValidator),
   purchaseAttemptId: v.id("admissionsPurchaseAttempts"),
+});
+
+const meloSaasDispatchContextValidator = v.object({
+  domain: v.literal("melo_saas"),
+  schoolId: v.id("schools"),
+  provider: admissionsProviderValidator,
+  providerMode: paymentProviderModeValidator,
+  routingMode: v.literal("mode_b_split"),
+  platformPaymentId: v.id("platformSchoolPayments"),
 });
 
 export function matchesPaymentDispatchProviderModeV1(
@@ -33,10 +46,31 @@ export function matchesPaymentDispatchProviderModeV1(
 /** Resolves the payment domain from a persisted reference, not webhook metadata. */
 export const resolvePaymentDispatchContextInternal = internalQuery({
   args: { reference: v.string() },
-  returns: v.union(v.null(), billingDispatchContextValidator, admissionsDispatchContextValidator),
+  returns: v.union(
+    v.null(),
+    billingDispatchContextValidator,
+    admissionsDispatchContextValidator,
+    meloSaasDispatchContextValidator,
+  ),
   handler: async (ctx, args) => {
     const reference = args.reference.trim();
     if (!reference) return null;
+
+    if (reference.startsWith("melo_")) {
+      const payment = await ctx.db
+        .query("platformSchoolPayments")
+        .withIndex("by_reference", (q) => q.eq("reference", reference))
+        .unique();
+      if (!payment || payment.provider !== "paystack") return null;
+      return {
+        domain: "melo_saas" as const,
+        schoolId: payment.schoolId,
+        provider: "paystack" as const,
+        providerMode: payment.providerMode ?? "test",
+        routingMode: "mode_b_split" as const,
+        platformPaymentId: payment._id,
+      };
+    }
 
     if (reference.startsWith("adm_")) {
       const attempt = await ctx.db
@@ -49,6 +83,7 @@ export const resolvePaymentDispatchContextInternal = internalQuery({
         schoolId: attempt.schoolId,
         provider: attempt.provider,
         providerMode: attempt.providerMode,
+        routingMode: attempt.routingMode ?? "mode_a_direct",
         purchaseAttemptId: attempt._id,
       };
     }
@@ -66,6 +101,7 @@ export const resolvePaymentDispatchContextInternal = internalQuery({
       schoolId: attempt.schoolId,
       provider: attempt.provider,
       providerMode: attempt.providerMode ?? "test",
+      routingMode: attempt.routingMode ?? "mode_a_direct",
       invoiceId: invoice._id,
       invoiceNumber: invoice.invoiceNumber,
     };

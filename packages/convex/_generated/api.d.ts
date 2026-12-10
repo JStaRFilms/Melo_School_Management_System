@@ -124,6 +124,7 @@ import type * as functions_academic_seedRunner from "../functions/academic/seedR
 import type * as functions_academic_seedRunnerSecurity from "../functions/academic/seedRunnerSecurity.js";
 import type * as functions_academic_sessionScope from "../functions/academic/sessionScope.js";
 import type * as functions_academic_sessionScoring from "../functions/academic/sessionScoring.js";
+import type * as functions_academic_splitBilling from "../functions/academic/splitBilling.js";
 import type * as functions_academic_settings from "../functions/academic/settings.js";
 import type * as functions_academic_staffService from "../functions/academic/staffService.js";
 import type * as functions_academic_staffServiceContract from "../functions/academic/staffServiceContract.js";
@@ -199,6 +200,7 @@ import type * as functions_foundation_groupDefaultsContract from "../functions/f
 import type * as functions_foundation_normalize from "../functions/foundation/normalize.js";
 import type * as functions_foundation_paidUsageGate from "../functions/foundation/paidUsageGate.js";
 import type * as functions_foundation_paymentDispatch from "../functions/foundation/paymentDispatch.js";
+import type * as functions_foundation_splitPricing from "../functions/foundation/splitPricing.js";
 import type * as functions_foundation_reportCardContract from "../functions/foundation/reportCardContract.js";
 import type * as functions_foundation_tenantScope from "../functions/foundation/tenantScope.js";
 import type * as functions_foundation_usageContract from "../functions/foundation/usageContract.js";
@@ -361,6 +363,7 @@ declare const fullApi: ApiFromModules<{
   "functions/academic/seedRunnerSecurity": typeof functions_academic_seedRunnerSecurity;
   "functions/academic/sessionScope": typeof functions_academic_sessionScope;
   "functions/academic/sessionScoring": typeof functions_academic_sessionScoring;
+  "functions/academic/splitBilling": typeof functions_academic_splitBilling;
   "functions/academic/settings": typeof functions_academic_settings;
   "functions/academic/staffService": typeof functions_academic_staffService;
   "functions/academic/staffServiceContract": typeof functions_academic_staffServiceContract;
@@ -436,6 +439,7 @@ declare const fullApi: ApiFromModules<{
   "functions/foundation/normalize": typeof functions_foundation_normalize;
   "functions/foundation/paidUsageGate": typeof functions_foundation_paidUsageGate;
   "functions/foundation/paymentDispatch": typeof functions_foundation_paymentDispatch;
+  "functions/foundation/splitPricing": typeof functions_foundation_splitPricing;
   "functions/foundation/reportCardContract": typeof functions_foundation_reportCardContract;
   "functions/foundation/tenantScope": typeof functions_foundation_tenantScope;
   "functions/foundation/usageContract": typeof functions_foundation_usageContract;

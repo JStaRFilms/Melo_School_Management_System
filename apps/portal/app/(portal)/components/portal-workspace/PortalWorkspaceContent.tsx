@@ -23,6 +23,7 @@ import { buildPortalHref, formatDate, formatMoney, formatScore, getGreeting } fr
 import { NarrativeReport } from "./NarrativeReport";
 import { PublishedResults } from "./PublishedResults";
 import { ProfileCorrections } from "./ProfileCorrections";
+import { PortalInvoiceCheckoutCard } from "./PortalInvoiceCheckoutCard";
 import { useAction,useQuery } from "convex/react";
 import { ArrowRight,ChevronRight,ExternalLink } from "lucide-react";
 import Link from "next/link";
@@ -198,7 +199,10 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
     router.replace(`${pathname}?${params.toString()}`);
   };
 
-  const handleStartPortalPayment = async (invoice: PortalBillingInvoice) => {
+  const handleStartPortalPayment = async (
+    invoice: PortalBillingInvoice,
+    requestedAmount?: number,
+  ) => {
     if (paymentInitializingRef.current || payingInvoiceId !== null) {
       return;
     }
@@ -210,6 +214,7 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
       const callbackUrl = `${window.location.origin}/payments/paystack/return?studentId=${encodeURIComponent(invoice.studentId)}`;
       const result = (await initializePortalPayment({
         invoiceId: invoice.invoiceId as Id<"studentInvoices">,
+        ...(requestedAmount !== undefined ? { requestedAmount } : {}),
         callbackUrl,
       })) as {
         authorizationUrl: string | null;
@@ -719,7 +724,7 @@ function BillingView({
   billing: PortalBillingData | undefined;
   billingNotice: string | null;
   payingInvoiceId: string | null;
-  onPayNow: (invoice: PortalBillingInvoice) => Promise<void>;
+  onPayNow: (invoice: PortalBillingInvoice, requestedAmount?: number) => Promise<void>;
 }) {
   if (billing === undefined) {
     return (
@@ -831,22 +836,16 @@ function BillingView({
                 </div>
               </div>
 
-              {/* Pay button */}
+              {/* Pay button & split checkout preview */}
               <InvoicePaymentInstructions instructions={invoice.paymentInstructions} reference={invoice.invoiceNumber} payable={invoice.balanceDue > 0 && ["issued", "overdue", "partially_paid"].includes(invoice.status)} />
               {invoice.canPayOnline && invoice.balanceDue > 0 && (
-                <div className="border-t border-slate-100 px-5 py-4">
-                  <button
-                    type="button"
-                    onClick={() => void onPayNow(invoice)}
-                    disabled={payingInvoiceId !== null}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-3 text-sm font-semibold text-white transition-colors hover:bg-slate-800 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
-                  >
-                    <ExternalLink className="h-4 w-4" />
-                    {payingInvoiceId === invoice.invoiceId
-                      ? "Opening Paystack..."
-                      : `Pay ${formatMoney(invoice.balanceDue, invoice.currency)} now`}
-                  </button>
-                </div>
+                <PortalInvoiceCheckoutCard
+                  invoice={invoice}
+                  allowPartialPayments={billing.settings.allowPartialPayments !== false}
+                  isPaying={payingInvoiceId === invoice.invoiceId}
+                  disabled={payingInvoiceId !== null}
+                  onPayNow={onPayNow}
+                />
               )}
             </div>
           ))}
@@ -874,7 +873,26 @@ function BillingView({
               <tbody className="divide-y divide-slate-100">
                 {billing.payments.map((payment) => (
                   <tr key={payment.paymentId}>
-                    <td className="px-4 py-3 font-medium text-slate-700">{payment.invoiceNumber}</td>
+                    <td className="px-4 py-3 font-medium text-slate-700">
+                      <div>{payment.invoiceNumber}</div>
+                      {payment.routingMode === "mode_b_split" &&
+                        payment.portalServiceFeeKobo !== undefined &&
+                        payment.portalServiceFeeKobo !== null &&
+                        payment.portalServiceFeeKobo > 0 && (
+                          <div className="mt-0.5 text-[11px] font-normal text-slate-500">
+                            Paid{" "}
+                            {formatMoney(
+                              (payment.grossAmountKobo ?? Math.round(payment.amountApplied * 100) + payment.portalServiceFeeKobo) /
+                                100,
+                              summaryCurrency,
+                            )}{" "}
+                            · Portal service fee:{" "}
+                            {formatMoney(payment.portalServiceFeeKobo / 100, summaryCurrency)} ·
+                            Applied to school fees:{" "}
+                            {formatMoney(payment.amountApplied, summaryCurrency)}
+                          </div>
+                        )}
+                    </td>
                     <td className="px-4 py-3 text-slate-500">{payment.provider ?? payment.paymentMethod}</td>
                     <td className="px-4 py-3 text-slate-500 tabular-nums">{formatDate(payment.receivedAt)}</td>
                     <td className="px-4 py-3 text-right font-bold text-emerald-600 tabular-nums">

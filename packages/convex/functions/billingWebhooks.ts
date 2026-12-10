@@ -5,6 +5,7 @@ import { minorToNaira } from "./billingShared";
 import { internal } from "../_generated/api";
 import { matchesPaymentDispatchProviderModeV1 } from "./foundation/paymentDispatch";
 import { recordVerifiedPaymentRef } from "./admissions/refs";
+import { getMeloMasterPaystackSecretKey } from "./billingGateway";
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -44,6 +45,7 @@ export function extractPayloadMetadata(payload: unknown) {
   const eventType = normalizeWebhookText(root.event)?.toLowerCase();
   const merchantAcceptedDispute = eventType === "charge.dispute.resolve" && normalizeWebhookText(data.resolution)?.toLowerCase() === "merchant-accepted";
   const amount = merchantAcceptedDispute && typeof data.refund_amount === "number" ? data.refund_amount : typeof data.amount === "number" ? data.amount : typeof transaction.amount === "number" ? transaction.amount : undefined;
+  const feesRaw = typeof data.fees === "number" ? data.fees : typeof transaction.fees === "number" ? transaction.fees : undefined;
   return {
     schoolId: normalizeWebhookText(metadata.schoolId ?? root.schoolId),
     invoiceId: normalizeWebhookText(metadata.invoiceId),
@@ -52,6 +54,7 @@ export function extractPayloadMetadata(payload: unknown) {
     providerMode: normalizeWebhookText(data.domain ?? transaction.domain ?? metadata.paymentProviderMode ?? root.paymentProviderMode),
     amountReceived: amount === undefined ? typeof root.amount === "number" ? root.amount : undefined : Number.isSafeInteger(amount) ? minorToNaira(amount) : undefined,
     amountMinor: amount !== undefined && Number.isSafeInteger(amount) ? amount : undefined,
+    actualFeesMinor: feesRaw !== undefined && Number.isSafeInteger(feesRaw) ? feesRaw : undefined,
     currency: normalizeWebhookText(data.currency ?? transaction.currency)?.toUpperCase(),
     payerEmail: normalizeWebhookText(customer.email ?? authorization.customer_email ?? metadata.email),
     payerName: normalizeWebhookText(customer.name ?? metadata.payerName ?? customer.first_name),
@@ -214,16 +217,26 @@ export async function handlePaymentWebhookRequest(ctx: ActionCtx, request: Reque
       );
     }
 
-    const gatewayContext = await ctx.runQuery(
-      internal.functions.billingProviders.resolveSchoolPaystackGatewaySecretContextInternal,
-      {
-        schoolId,
-        mode,
-        purpose: "webhook_verification",
-      }
-    );
+    const usesMeloMasterKey =
+      referenceContext?.domain === "melo_saas" ||
+      referenceContext?.routingMode === "mode_b_split";
 
-    if (!gatewayContext || !gatewayContext.activeSecretKey) {
+    let verificationSecret: string | null = null;
+    if (usesMeloMasterKey) {
+      verificationSecret = getMeloMasterPaystackSecretKey(mode);
+    } else {
+      const gatewayContext = await ctx.runQuery(
+        internal.functions.billingProviders.resolveSchoolPaystackGatewaySecretContextInternal,
+        {
+          schoolId,
+          mode,
+          purpose: "webhook_verification",
+        }
+      );
+      verificationSecret = gatewayContext?.activeSecretKey ?? null;
+    }
+
+    if (!verificationSecret) {
       await reportConvexError(new Error("Paystack webhook verification secret is not configured"), {
         surface: "billing_webhook",
         functionName: "handlePaymentWebhook",
@@ -245,7 +258,7 @@ export async function handlePaymentWebhookRequest(ctx: ActionCtx, request: Reque
       );
     }
 
-    const signatureValid = await verifyPaystackSignature(rawBody, paystackSignature, gatewayContext.activeSecretKey);
+    const signatureValid = await verifyPaystackSignature(rawBody, paystackSignature, verificationSecret);
     if (!signatureValid) {
       return jsonResponse({ ok: false, message: "Invalid payment signature." }, 401);
     }
@@ -254,7 +267,22 @@ export async function handlePaymentWebhookRequest(ctx: ActionCtx, request: Reque
     const admissionsFinancialOutcome = paystackAdmissionsFinancialOutcome(payload, eventType);
 
     const receivedAt = Date.now();
-    if (!referenceContext || referenceContext.domain === "billing") {
+    if (referenceContext?.domain === "melo_saas") {
+      await ctx.runMutation(
+        internal.functions.academic.splitBilling.recordVerifiedMeloDirectPaymentInternal,
+        {
+          platformPaymentId: referenceContext.platformPaymentId,
+          schoolId: referenceContext.schoolId,
+          reference,
+          eventType,
+          amountKobo: metadata.amountMinor ?? 0,
+          ...(metadata.actualFeesMinor !== undefined
+            ? { actualPaystackFeeKobo: metadata.actualFeesMinor }
+            : {}),
+          receivedAt,
+        }
+      );
+    } else if (!referenceContext || referenceContext.domain === "billing") {
       await ctx.runMutation(
         internal.functions.billing.recordVerifiedGatewayEventInternal,
         {
@@ -268,7 +296,12 @@ export async function handlePaymentWebhookRequest(ctx: ActionCtx, request: Reque
           invoiceNumber: referenceContext?.invoiceNumber,
           gatewayReference: metadata.gatewayReference ?? reference,
           amountMinor: metadata.amountMinor,
+          amountReceived: metadata.amountReceived,
           currency: metadata.currency,
+          ...(metadata.actualFeesMinor !== undefined
+            ? { actualPaystackFeeKobo: metadata.actualFeesMinor }
+            : {}),
+          ...(admissionsFinancialOutcome ? { financialOutcome: admissionsFinancialOutcome } : {}),
           payerName: metadata.payerName,
           payerEmail: metadata.payerEmail,
           rawBody,
@@ -296,6 +329,9 @@ export async function handlePaymentWebhookRequest(ctx: ActionCtx, request: Reque
           eventType,
           bodyDigest: await sha256Hex(rawBody),
           amountMinor: metadata.amountMinor,
+          ...(metadata.actualFeesMinor !== undefined
+            ? { actualPaystackFeeKobo: metadata.actualFeesMinor }
+            : {}),
           currency: metadata.currency,
           ...(admissionsFinancialOutcome ? { financialOutcome: admissionsFinancialOutcome } : {}),
           receivedAt,

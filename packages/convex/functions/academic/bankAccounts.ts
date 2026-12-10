@@ -19,6 +19,7 @@ export function maskAccountNumber(number: string) {
 }
 const accountFields = {
   bankName: v.string(),
+  bankCode: v.optional(v.string()),
   accountName: v.string(),
   accountNumber: v.string(),
   currency: v.string(),
@@ -124,12 +125,17 @@ export const listBankAccounts = query({
     return accounts.map((account) => ({
       _id: account._id,
       bankName: account.bankName,
+      bankCode: account.bankCode,
       accountName: account.accountName,
       accountNumber: maskAccountNumber(account.accountNumber),
       currency: account.currency,
       label: account.label,
       isDefault: account.isDefault,
       status: account.status,
+      verifiedAccountName: account.verifiedAccountName,
+      verifiedAt: account.verifiedAt,
+      paystackTestSubaccountCode: account.paystackTestSubaccountCode,
+      paystackLiveSubaccountCode: account.paystackLiveSubaccountCode,
       isMasked: true,
     }));
   },
@@ -147,6 +153,7 @@ export const getBankAccount = query({
     return {
       _id: account._id,
       bankName: account.bankName,
+      bankCode: account.bankCode,
       accountName: account.accountName,
       accountNumber: "",
       maskedAccountNumber: maskAccountNumber(account.accountNumber),
@@ -159,6 +166,10 @@ export const getBankAccount = query({
       swift: account.swift,
       isDefault: account.isDefault,
       status: account.status,
+      verifiedAccountName: account.verifiedAccountName,
+      verifiedAt: account.verifiedAt,
+      paystackTestSubaccountCode: account.paystackTestSubaccountCode,
+      paystackLiveSubaccountCode: account.paystackLiveSubaccountCode,
       updatedAt: account.updatedAt,
       isMasked: true,
     };

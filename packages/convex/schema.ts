@@ -11,6 +11,7 @@ import { v2MondayOps } from "./schema/v2MondayOps";
 import { v2Payroll } from "./schema/v2Payroll";
 import { v2AgentCover } from "./schema/v2AgentCover";
 import { v2BulkCertification } from "./schema/v2BulkCertification";
+import { v2SplitBilling } from "./schema/v2SplitBilling";
 import { v } from "convex/values";
 import { v2Gate } from "./schema/v2Gate";
 import { schoolThemeValidator } from "./functions/foundation/brandingContract";
@@ -267,6 +268,7 @@ export default defineSchema({
   ...v2AgentCover,
   ...v2BulkCertification,
   ...v2Gate,
+  ...v2SplitBilling,
   // Platform super admin accounts (not school-scoped)
   platformAdmins: defineTable({
     authId: v.string(),
@@ -534,6 +536,12 @@ export default defineSchema({
     verifiedAt: v.optional(v.number()),
     failureCode: v.optional(v.string()),
     entitlementId: v.optional(v.id("admissionsEntitlements")),
+    routingMode: v.optional(v.union(v.literal("mode_a_direct"), v.literal("mode_b_split"))),
+    subaccountCode: v.optional(v.string()),
+    schoolAmountKobo: v.optional(v.number()),
+    meloConvenienceFeeKobo: v.optional(v.number()),
+    estimatedPaystackFeeKobo: v.optional(v.number()),
+    grossAmountKobo: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -3114,6 +3122,7 @@ export default defineSchema({
     schoolId: v.id("schools"),
     ...bankMetadata,
     bankName: v.string(),
+    bankCode: v.optional(v.string()),
     accountNumber: v.string(),
     accountName: v.string(),
     sortCode: v.optional(v.string()),
@@ -3121,6 +3130,10 @@ export default defineSchema({
     isDefault: v.boolean(),
     status: v.union(v.literal("active"), v.literal("archived"), v.literal("suspended")),
     transferNote: v.optional(v.string()),
+    paystackTestSubaccountCode: v.optional(v.string()),
+    paystackLiveSubaccountCode: v.optional(v.string()),
+    verifiedAccountName: v.optional(v.string()),
+    verifiedAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
     updatedBy: v.optional(v.union(v.id("users"), v.id("persons"))),
@@ -3139,6 +3152,15 @@ export default defineSchema({
       v.literal("manual")
     ),
     providerMode: v.optional(v.union(v.literal("test"), v.literal("live"))),
+    routingMode: v.optional(v.union(v.literal("mode_a_direct"), v.literal("mode_b_split"))),
+    subaccountCode: v.optional(v.string()),
+    schoolAmountKobo: v.optional(v.number()),
+    meloSaasFeeKobo: v.optional(v.number()),
+    meloConvenienceFeeKobo: v.optional(v.number()),
+    estimatedPaystackFeeKobo: v.optional(v.number()),
+    grossAmountKobo: v.optional(v.number()),
+    isPartialPayment: v.optional(v.boolean()),
+    billingPeriodKey: v.optional(v.string()),
     reference: v.string(),    gatewayReference: v.union(v.string(), v.null()),
     authorizationUrl: v.union(v.string(), v.null()),
     accessCode: v.union(v.string(), v.null()),
@@ -3198,6 +3220,12 @@ export default defineSchema({
     amountReceived: v.number(),
     amountApplied: v.number(),
     unappliedAmount: v.number(),
+    routingMode: v.optional(v.union(v.literal("mode_a_direct"), v.literal("mode_b_split"))),
+    grossAmountKobo: v.optional(v.number()),
+    portalServiceFeeKobo: v.optional(v.number()),
+    meloSaasFeeKobo: v.optional(v.number()),
+    meloConvenienceFeeKobo: v.optional(v.number()),
+    paystackFeeKobo: v.optional(v.number()),
     applicationStatus: v.union(
       v.literal("applied"),
       v.literal("partial"),
@@ -4622,6 +4650,21 @@ export default defineSchema({
     paystackFeeKobo: v.number(),
     platformFeeKobo: v.number(),
     netPayoutKobo: v.number(),
+    meloSaasFeeKobo: v.optional(v.number()),
+    meloConvenienceFeeKobo: v.optional(v.number()),
+    estimatedPaystackFeeKobo: v.optional(v.number()),
+    actualPaystackFeeKobo: v.optional(v.number()),
+    feeVarianceKobo: v.optional(v.number()),
+    billingPeriodKey: v.optional(v.string()),
+    studentId: v.optional(v.id("students")),
+    transactionKind: v.optional(
+      v.union(
+        v.literal("school_fee"),
+        v.literal("admissions"),
+        v.literal("saas_direct")
+      )
+    ),
+    duplicateSaasCreditKobo: v.optional(v.number()),
     currency: v.string(),
     // Historical NIBSS values remain readable; new records are either backed by
     // provider evidence or explicitly unavailable.
