@@ -1,5 +1,6 @@
 import { convexTest } from "convex-test";
 import { expect, test, vi } from "vitest";
+import { ALL_SCHOOL_MODULE_FEATURES } from "@school/shared/product-modules";
 import { summarizeCollections } from "@school/shared/collections-totals";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
@@ -17,7 +18,7 @@ async function fixture() {
   const ids = await t.run(async ctx => {
     const now = Date.now();
     const times = { createdAt: now, updatedAt: now };
-    const schoolId = await ctx.db.insert("schools", { name: "Ledger School", slug: "ledger-school", status: "active", ...times });
+    const schoolId = await ctx.db.insert("schools", { name: "Ledger School", slug: "ledger-school", status: "active", features: ALL_SCHOOL_MODULE_FEATURES, ...times });
     async function addUser(subject: string, role: "admin" | "student" | "parent") {
       return ctx.db.insert("users", { schoolId, ...times, role, name: subject, email: `${subject}@example.test`,
         authId: subject, authTokenIdentifier: identity(subject).tokenIdentifier });
@@ -528,4 +529,18 @@ test("Collections pages cover a term beyond 750 invoices without sharing student
     expect.objectContaining({ studentId: first, classId: f.classId, status: "part_paid", collectedMinor: 7_500, displayName: "Student-One" }),
     expect.objectContaining({ studentId: second, classId: f.classId, status: "unpaid" }),
   ]));
+});
+
+test("Collections and ledger endpoints reject calls when collectionsV2 or billing is disabled", async () => {
+  const f = await fixture();
+  await f.t.run(async (ctx) => {
+    await ctx.db.patch(f.schoolId, { features: { ...ALL_SCHOOL_MODULE_FEATURES, collectionsV2: false } });
+  });
+  await expect(f.maker.query(finance.billingCollections.listCollectionTerms, { schoolId: f.schoolId }))
+    .rejects.toThrow("Collections and ledger is not enabled");
+  await f.t.run(async (ctx) => {
+    await ctx.db.patch(f.schoolId, { features: { ...ALL_SCHOOL_MODULE_FEATURES, billing: false, collectionsV2: true } });
+  });
+  await expect(f.maker.query(finance.billingCollections.listCollectionTerms, { schoolId: f.schoolId }))
+    .rejects.toThrow("Finance and collections is not enabled");
 });

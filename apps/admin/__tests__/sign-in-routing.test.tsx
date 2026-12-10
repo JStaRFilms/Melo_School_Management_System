@@ -129,3 +129,26 @@ it("offers a retry if Convex cannot verify the new session before the deadline",
   expect(screen.getByRole("button", { name: "Sign In" })).toBeEnabled();
   expect(mocks.replace).not.toHaveBeenCalled();
 });
+
+it("applies school feature flags before routing standalone gate accounts", async () => {
+  callbackUrl = "/gate";
+  const gateAccess: WorkspaceAccessSummary = {
+    ...admin,
+    membership: { membershipId: "m-gate", personId: "p-gate", displayTitle: "Security", isProprietor: false },
+    effectiveCapabilities: ["gate.scan"],
+    compatibility: { ...admin.compatibility, mode: "canonical", permissionManaged: true, legacyRole: "staff", legacyIsSchoolAdmin: false },
+  };
+  let gateAttendance = false;
+  mocks.query.mockImplementation((_query: unknown, args: unknown) => args === "skip" ? undefined : {
+    schoolId: "school", status: "active", features: { gateAttendance },
+  });
+  authSessionId = admin.authSessionId;
+  access = gateAccess;
+  const view = render(<SignInPage />);
+  await submitSignIn();
+  expect(mocks.replace).not.toHaveBeenCalled();
+
+  gateAttendance = true;
+  view.rerender(<SignInPage />);
+  await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/gate"));
+});

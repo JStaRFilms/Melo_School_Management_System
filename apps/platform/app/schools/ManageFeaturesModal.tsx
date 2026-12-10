@@ -4,16 +4,23 @@ import { useEffect, useMemo, useState } from "react";
 import { useMutation } from "convex/react";
 import {
   BookOpenText,
+  CalendarClock,
   Check,
   ChevronDown,
+  ClipboardCheck,
+  Coins,
+  FileCheck2,
   GraduationCap,
   Landmark,
   Loader2,
   LockKeyhole,
+  Receipt,
   Settings2,
+  ShieldCheck,
   Sparkles,
   UserPlus,
   UsersRound,
+  Wallet,
 } from "lucide-react";
 import { appToast, getErrorMessage } from "@school/shared/toast";
 import {
@@ -63,6 +70,20 @@ function getModuleIcon(iconName: PlatformModuleDefinition["iconName"]) {
       return <UserPlus aria-hidden="true" className={`${className} text-blue-700`} />;
     case "UsersRound":
       return <UsersRound aria-hidden="true" className={`${className} text-violet-700`} />;
+    case "Coins":
+      return <Coins aria-hidden="true" className={`${className} text-emerald-700`} />;
+    case "FileCheck2":
+      return <FileCheck2 aria-hidden="true" className={`${className} text-teal-700`} />;
+    case "ClipboardCheck":
+      return <ClipboardCheck aria-hidden="true" className={`${className} text-blue-700`} />;
+    case "ShieldCheck":
+      return <ShieldCheck aria-hidden="true" className={`${className} text-slate-700`} />;
+    case "Receipt":
+      return <Receipt aria-hidden="true" className={`${className} text-amber-700`} />;
+    case "CalendarClock":
+      return <CalendarClock aria-hidden="true" className={`${className} text-sky-700`} />;
+    case "Wallet":
+      return <Wallet aria-hidden="true" className={`${className} text-emerald-700`} />;
   }
 }
 
@@ -71,6 +92,8 @@ function WorkspaceBadge({ workspace }: { workspace: ControlledRoute["workspace"]
     Admin: "border-blue-200 bg-blue-50 text-blue-700",
     Teacher: "border-purple-200 bg-purple-50 text-purple-700",
     Portal: "border-emerald-200 bg-emerald-50 text-emerald-700",
+    Gate: "border-slate-300 bg-slate-100 text-slate-700",
+    Ops: "border-teal-200 bg-teal-50 text-teal-700",
     Public: "border-amber-200 bg-amber-50 text-amber-700",
   }[workspace];
 
@@ -327,18 +350,24 @@ export function ManageFeaturesModal({
                       </div>
                     </div>
 
-                    <details className="group border-t border-slate-200/80 px-4 py-2.5">
-                      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-[11px] font-semibold text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
-                        <span>View affected pages</span>
-                        <span className="flex items-center gap-2 text-slate-400">
-                          {module.controlledRoutes.length} pages
-                          <ChevronDown aria-hidden="true" className="h-4 w-4 transition-transform group-open:rotate-180 motion-reduce:transition-none" />
-                        </span>
-                      </summary>
-                      <div className="pb-1 pt-3">
-                        <RouteGroups routes={module.controlledRoutes} />
-                      </div>
-                    </details>
+                    {module.controlledRoutes.length > 0 ? (
+                      <details className="group border-t border-slate-200/80 px-4 py-2.5">
+                        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-[11px] font-semibold text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+                          <span>View affected pages</span>
+                          <span className="flex items-center gap-2 text-slate-400">
+                            {module.controlledRoutes.length} {module.controlledRoutes.length === 1 ? "page" : "pages"}
+                            <ChevronDown aria-hidden="true" className="h-4 w-4 transition-transform group-open:rotate-180 motion-reduce:transition-none" />
+                          </span>
+                        </summary>
+                        <div className="pb-1 pt-3">
+                          <RouteGroups routes={module.controlledRoutes} />
+                        </div>
+                      </details>
+                    ) : (
+                      <p className="border-t border-slate-200/80 px-4 py-2.5 text-[11px] text-slate-500">
+                        Controlled inside existing workspace screens and school actions.
+                      </p>
+                    )}
                   </article>
                 );
               })}

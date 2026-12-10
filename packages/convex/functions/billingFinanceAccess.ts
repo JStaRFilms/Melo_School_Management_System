@@ -4,6 +4,7 @@ import type { Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { requireCapability } from "./academic/rbac";
 import { financeOperationByKey } from "./billingLedger";
+import { requireSchoolModule } from "./foundation/moduleAccess";
 
 export const financeBatchSize = 50;
 
@@ -17,6 +18,7 @@ export function financePage(options: PaginationOptions) {
 export async function financeActor(ctx: QueryCtx, schoolId: Id<"schools">, capability: string) {
   const actor = await requireCapability(ctx, schoolId, capability);
   if (!actor.userId || actor.isPlatformAdmin) throw new ConvexError("School finance access required");
+  await requireSchoolModule(ctx, schoolId, "billing", "collectionsV2");
   return { userId: actor.userId, personId: actor.personId, membershipId: actor.membershipId, role: actor.role };
 }
 

@@ -1,10 +1,12 @@
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import type { ProductModuleKey } from "@school/shared/product-modules";
 import { recordAuditEventHelper } from "./academic/audit";
 import { resolveActiveMembership } from "./academic/auth";
 import { evaluateEffectiveCapabilities, isPermissionManaged, type PermissionCapability } from "./academic/rbac";
 import { isActiveEnrolledStudent, isCurrentEnrollment } from "./academic/studentEnrollmentCounts";
+import { requireSchoolModule } from "./foundation/moduleAccess";
 
 export type ReadCtx = QueryCtx | MutationCtx;
 export type BranchScope = { schoolId: Id<"schools">; branchId?: Id<"schools"> };
@@ -25,6 +27,17 @@ export async function requireAdmissionsOpsCapability(ctx: ReadCtx, scope: Branch
   if (!capabilities.some((capability) => effective.includes(capability)))
     throw new ConvexError("You don’t have permission to do this.");
   return { ...actor, personId, membershipId, effective };
+}
+
+export async function requireAdmissionsOpsModule(
+  ctx: ReadCtx,
+  scope: BranchScope,
+  modules: readonly ProductModuleKey[],
+  ...capabilities: PermissionCapability[]
+) {
+  const actor = await requireAdmissionsOpsCapability(ctx, scope, ...capabilities);
+  await requireSchoolModule(ctx, scope.schoolId, ...modules);
+  return actor;
 }
 
 type Actor = Awaited<ReturnType<typeof requireAdmissionsOpsCapability>>;

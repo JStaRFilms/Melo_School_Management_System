@@ -1,13 +1,20 @@
-import { WORKSPACE_ROUTE_REGISTRY, type PlatformRouteArea } from "./workspace-route-registry";
+import { WORKSPACE_ROUTE_REGISTRY, type PlatformRouteArea, type RouteWorkspace } from "./workspace-route-registry";
 
 export type ProductModuleKey =
   | "familyPortal"
   | "billing"
   | "curriculum"
   | "knowledgeLibrary"
-  | "admissions";
+  | "admissions"
+  | "collectionsV2"
+  | "bulkCertification"
+  | "admissionsCapacity"
+  | "gateAttendance"
+  | "opsFinance"
+  | "mondayOps"
+  | "payroll";
 
-export type ModuleWorkspace = "Admin" | "Teacher" | "Portal" | "Public";
+export type ModuleWorkspace = "Admin" | "Teacher" | "Portal" | "Gate" | "Ops" | "Public";
 
 export interface SchoolModuleFeatures {
   familyPortal?: boolean;
@@ -15,6 +22,13 @@ export interface SchoolModuleFeatures {
   curriculum?: boolean;
   knowledgeLibrary?: boolean;
   admissions?: boolean;
+  collectionsV2?: boolean;
+  bulkCertification?: boolean;
+  admissionsCapacity?: boolean;
+  gateAttendance?: boolean;
+  opsFinance?: boolean;
+  mondayOps?: boolean;
+  payroll?: boolean;
 }
 
 export type ResolvedSchoolModuleFeatures = Record<ProductModuleKey, boolean>;
@@ -28,6 +42,20 @@ export interface ControlledRoute {
   requires?: ProductModuleKey;
 }
 
+export type ModuleIconName =
+  | "Landmark"
+  | "BookOpenText"
+  | "Sparkles"
+  | "UserPlus"
+  | "UsersRound"
+  | "Coins"
+  | "FileCheck2"
+  | "ClipboardCheck"
+  | "ShieldCheck"
+  | "Receipt"
+  | "CalendarClock"
+  | "Wallet";
+
 export interface PlatformModuleDefinition {
   key: ProductModuleKey;
   title: string;
@@ -35,7 +63,7 @@ export interface PlatformModuleDefinition {
   description: string;
   badge: string;
   availability: "available" | "preview";
-  iconName: "Landmark" | "BookOpenText" | "Sparkles" | "UserPlus" | "UsersRound";
+  iconName: ModuleIconName;
   workspaceWide?: "portal";
   controlledRoutes: ControlledRoute[];
 }
@@ -53,6 +81,28 @@ export const NEW_SCHOOL_MODULE_DEFAULTS: ResolvedSchoolModuleFeatures = {
   curriculum: false,
   knowledgeLibrary: false,
   admissions: false,
+  collectionsV2: false,
+  bulkCertification: false,
+  admissionsCapacity: false,
+  gateAttendance: false,
+  opsFinance: false,
+  mondayOps: false,
+  payroll: false,
+};
+
+export const ALL_SCHOOL_MODULE_FEATURES: ResolvedSchoolModuleFeatures = {
+  familyPortal: true,
+  billing: true,
+  curriculum: true,
+  knowledgeLibrary: true,
+  admissions: true,
+  collectionsV2: true,
+  bulkCertification: true,
+  admissionsCapacity: true,
+  gateAttendance: true,
+  opsFinance: true,
+  mondayOps: true,
+  payroll: true,
 };
 
 export function resolveSchoolModuleFeatures(
@@ -65,18 +115,40 @@ export function resolveSchoolModuleFeatures(
     curriculum: features?.curriculum ?? true,
     knowledgeLibrary: features?.knowledgeLibrary ?? true,
     admissions: features?.admissions ?? false,
+    collectionsV2: features?.collectionsV2 ?? false,
+    bulkCertification: features?.bulkCertification ?? false,
+    admissionsCapacity: features?.admissionsCapacity ?? false,
+    gateAttendance: features?.gateAttendance ?? false,
+    opsFinance: features?.opsFinance ?? false,
+    mondayOps: features?.mondayOps ?? false,
+    payroll: features?.payroll ?? false,
   };
 }
 
+export function isSchoolModuleEnabled(
+  features: SchoolModuleFeatures | null | undefined,
+  module: ProductModuleKey,
+): boolean {
+  return resolveSchoolModuleFeatures(features)[module];
+}
+
+const WORKSPACE_LABELS: Record<RouteWorkspace, Exclude<ModuleWorkspace, "Portal" | "Public">> = {
+  admin: "Admin",
+  teacher: "Teacher",
+  gate: "Gate",
+  ops: "Ops",
+};
+
 function platformRoutes(area: PlatformRouteArea): ControlledRoute[] {
   return WORKSPACE_ROUTE_REGISTRY.flatMap(({ path, workspace, platform }) => {
-    if (platform?.area !== area || (workspace !== "admin" && workspace !== "teacher")) return [];
+    if (platform?.area !== area) return [];
     const route: ControlledRoute = {
       path,
-      workspace: workspace === "admin" ? "Admin" : "Teacher",
+      workspace: WORKSPACE_LABELS[workspace],
       label: platform.label,
       group: platform.group,
       ...(platform.match && { match: platform.match }),
+      ...(platform.requires && { requires: platform.requires }),
     };
     return [{ route, order: platform.order }];
   }).sort((a, b) => a.order - b.order).map(({ route }) => route);
@@ -174,6 +246,76 @@ export const PLATFORM_MODULE_DEFINITIONS: PlatformModuleDefinition[] = [
       { group: "Applicant experience", label: "Application Status", path: "/s/[schoolSlug]/applications/[publicId]", workspace: "Public" },
     ],
   },
+  {
+    key: "collectionsV2",
+    title: "Collections and ledger",
+    shortTitle: "Collections",
+    description: "Term collections overview, sponsor credits, waiver approvals, ad-hoc class bills, and transfer reconciliation.",
+    badge: "Finance",
+    availability: "preview",
+    iconName: "Coins",
+    controlledRoutes: platformRoutes("collectionsV2"),
+  },
+  {
+    key: "bulkCertification",
+    title: "Bulk report certification",
+    shortTitle: "Bulk Certification",
+    description: "Class-level preflight review and batch certification inside the report-card workspace.",
+    badge: "Reporting",
+    availability: "preview",
+    iconName: "FileCheck2",
+    controlledRoutes: platformRoutes("bulkCertification"),
+  },
+  {
+    key: "admissionsCapacity",
+    title: "Seat capacity and waitlists",
+    shortTitle: "Seat Capacity",
+    description: "Class seat limits, waitlist offers, capacity overrides, and term tuition forecasts.",
+    badge: "Admissions",
+    availability: "preview",
+    iconName: "ClipboardCheck",
+    controlledRoutes: platformRoutes("admissionsCapacity"),
+  },
+  {
+    key: "gateAttendance",
+    title: "Gate attendance",
+    shortTitle: "Gate",
+    description: "Standalone security desk check-in, arrival and departure logs, and audited guardian contact lookup.",
+    badge: "Operations",
+    availability: "preview",
+    iconName: "ShieldCheck",
+    controlledRoutes: platformRoutes("gateAttendance"),
+  },
+  {
+    key: "opsFinance",
+    title: "Operating costs and inventory",
+    shortTitle: "Ops & Costs",
+    description: "Monthly school operating expenses, cost-per-student tracking, and procurement logging.",
+    badge: "Operations",
+    availability: "preview",
+    iconName: "Receipt",
+    controlledRoutes: platformRoutes("opsFinance"),
+  },
+  {
+    key: "mondayOps",
+    title: "Timetables, cover and maintenance",
+    shortTitle: "Daily Ops",
+    description: "Class timetables, teacher absence cover, vendor directory, and maintenance work orders.",
+    badge: "Operations",
+    availability: "preview",
+    iconName: "CalendarClock",
+    controlledRoutes: platformRoutes("mondayOps"),
+  },
+  {
+    key: "payroll",
+    title: "Staff payroll",
+    shortTitle: "Payroll",
+    description: "Staff and driver pay obligations, approval trails, and payroll expense posting.",
+    badge: "Finance",
+    availability: "preview",
+    iconName: "Wallet",
+    controlledRoutes: platformRoutes("payroll"),
+  },
 ];
 
 function pathMatches(path: string, route: ControlledRoute) {
@@ -182,7 +324,7 @@ function pathMatches(path: string, route: ControlledRoute) {
 }
 
 export function getDisabledProductModule(
-  workspace: "admin" | "teacher" | "portal",
+  workspace: "admin" | "teacher" | "portal" | "gate" | "ops",
   path: string,
   features?: SchoolModuleFeatures | null,
 ): PlatformModuleDefinition | null {

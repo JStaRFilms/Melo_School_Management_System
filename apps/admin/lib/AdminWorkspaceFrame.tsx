@@ -9,7 +9,7 @@ import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
 import {
   ADMIN_DOMAINS, findAdminWorkspacePage, hasEffectiveCapability,
-  type AdminDomain, type ThemeMode, type WorkspaceAccessSummary, type WorkspaceNavbarProps, type WorkspaceSection,
+  type AdminDomain, type ResolvedSchoolModuleFeatures, type ThemeMode, type WorkspaceAccessSummary, type WorkspaceNavbarProps, type WorkspaceSection,
 } from "@school/shared";
 import { AppShell, WorkspaceDialog, type UiNavItem } from "@school/ui";
 import { AdminRecordSearch } from "./AdminRecordSearch";
@@ -19,6 +19,8 @@ const domainIcons = { home: House, finance: Banknote, academics: GraduationCap, 
 
 const SectionsContext = createContext<WorkspaceSection[]>([]);
 export function useAdminSections() { return useContext(SectionsContext); }
+const FeaturesContext = createContext<ResolvedSchoolModuleFeatures | undefined>(undefined);
+export function useAdminFeatures() { return useContext(FeaturesContext); }
 
 export function getAdminHomeFocus(access: WorkspaceAccessSummary | undefined) {
   if (access?.state === "ready" && access.membership?.isProprietor) return "school";
@@ -49,13 +51,14 @@ type FrameProps = Parameters<NonNullable<WorkspaceNavbarProps["renderShell"]>>[0
   notificationSchoolId?: Id<"schools">;
   searchSchoolId?: Id<"schools">;
   access?: WorkspaceAccessSummary;
+  features?: ResolvedSchoolModuleFeatures;
   branchScopedOnly?: boolean;
 };
 
 export function AdminWorkspaceFrame({
   pathname, schoolName, brandMark, accountMenu, status, content, sections, style, onClickCapture,
   fullBleed, focus, branchSwitcher, branchName, themeMode, onToggleTheme, connectionStatus, notificationSchoolId,
-  searchSchoolId, access, branchScopedOnly = false,
+  searchSchoolId, access, features, branchScopedOnly = false,
 }: FrameProps) {
   const [dialog, setDialog] = useState<AdminDomain | "more" | "search" | "notifications" | null>(null);
   const [search, setSearch] = useState("");
@@ -125,6 +128,7 @@ export function AdminWorkspaceFrame({
     return keywords.every(word => haystack.includes(word));
   }) : [];
   return (
+    <FeaturesContext.Provider value={features}>
     <SectionsContext.Provider value={sections}>
       <AppShell
         style={style}
@@ -181,6 +185,7 @@ export function AdminWorkspaceFrame({
         {content}
       </AppShell>
     </SectionsContext.Provider>
+    </FeaturesContext.Provider>
   );
 }
 

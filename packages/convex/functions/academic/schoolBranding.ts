@@ -23,6 +23,7 @@ import {
 } from "./auth";
 import { normalizeHumanName } from "@school/shared/name-format";
 import { resolveSchoolModuleFeatures } from "@school/shared/product-modules";
+import { schoolModuleFeaturesValidator } from "../foundation/moduleAccess";
 import { schoolThemeValidator as schoolBrandingThemeValidator } from "../foundation/brandingContract";
 import { hasActiveGroupBranding, resolveEffectiveTheme } from "./groupSettings";
 import { requireCapability } from "./rbac";
@@ -31,13 +32,7 @@ import {
   formatEmailFrom, normalizeDeliverableEmail, resolveConfiguredEmailSender, schoolSender,
 } from "./emailSender";
 
-export const schoolFeaturesValidator = v.object({
-  familyPortal: v.boolean(),
-  billing: v.boolean(),
-  curriculum: v.boolean(),
-  knowledgeLibrary: v.boolean(),
-  admissions: v.boolean(),
-});
+export const schoolFeaturesValidator = schoolModuleFeaturesValidator;
 
 export const reportCardTemplateIdValidator = v.union(
   v.literal("classic"),

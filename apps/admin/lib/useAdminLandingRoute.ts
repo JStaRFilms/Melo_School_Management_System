@@ -1,7 +1,7 @@
 import { useQuery } from "convex/react";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
-import { getAdminWorkspaceAccess, resolvePostSignInRoute } from "@school/shared";
+import { resolvePostSignInRoute } from "@school/shared";
 import { useAuth } from "@/AuthProvider";
 
 export function useAdminLandingRoute(callbackUrl?: string | null, expectedSessionId?: string | null) {
@@ -16,15 +16,13 @@ export function useAdminLandingRoute(callbackUrl?: string | null, expectedSessio
     ? resolvePostSignInRoute(workspaceAccess, options)
     : null;
   const schoolId = workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId : undefined;
-  const adminCandidate = candidate && getAdminWorkspaceAccess(
-    candidate.split(/[?#]/, 1)[0], workspaceAccess, branchScopedOnly,
-  ).state === "allowed";
+  const needsFeatures = Boolean(candidate && schoolId);
   const branding = useQuery(
     api.functions.academic.schoolBranding.getCurrentSchoolBranding,
-    adminCandidate && schoolId ? { schoolId: schoolId as Id<"schools"> } : "skip",
+    needsFeatures ? { schoolId: schoolId as Id<"schools"> } : "skip",
   );
-  const isLoading = auth.isLoading || Boolean(adminCandidate && branding === undefined);
-  const destination = adminCandidate
+  const isLoading = auth.isLoading || Boolean(needsFeatures && branding === undefined);
+  const destination = needsFeatures
     ? branding?.status === "active" && branding.schoolId === schoolId
       ? resolvePostSignInRoute(workspaceAccess, { ...options, features: branding.features ?? null })
       : null

@@ -1,7 +1,9 @@
 import { ConvexError } from "convex/values";
+import { resolveSchoolModuleFeatures } from "@school/shared/product-modules";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { getActiveSession } from "../academic/sessionScope";
 import { countActiveEnrollment, type ReadCtx } from "../admissionsOpsSupport";
+import { requireSchoolModule } from "../foundation/moduleAccess";
 
 export type SeatScope = Pick<Doc<"classSeatCapacities">, "schoolId" | "academicSessionId" | "classId" | "termId">;
 
@@ -81,6 +83,14 @@ export async function checkEnrollmentCapacity(ctx: ReadCtx, args: {
   sourceApplicationId?: Id<"admissionsApplications">;
   waitlistEntryId?: Id<"admissionsWaitlist">;
 }) {
+  const school = await ctx.db.get("schools", args.schoolId);
+  const features = resolveSchoolModuleFeatures(school?.features);
+  if (!features.admissions || !features.admissionsCapacity) {
+    if (args.waitlistEntryId) {
+      await requireSchoolModule(ctx, args.schoolId, "admissions", "admissionsCapacity");
+    }
+    return null;
+  }
   const session = await getActiveSession(ctx, args.schoolId);
   if (!session) {
     if (args.waitlistEntryId || await ctx.db.query("classSeatCapacities").withIndex("by_school", (q) => q.eq("schoolId", args.schoolId)).first())

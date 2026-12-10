@@ -61,7 +61,7 @@ async function seedApplication(ctx: MutationCtx, schoolId: Id<"schools">) {
 async function fixture() {
   const t = convexTest(schema, modules);
   const ids = await t.run(async ctx => {
-    const features = { admissions: true, billing: true, curriculum: true, knowledgeLibrary: true };
+    const features = { admissions: true, billing: true, collectionsV2: true, curriculum: true, knowledgeLibrary: true };
     const schoolId = await ctx.db.insert("schools", { ...stamp, name: "North", slug: "north", status: "active", features });
     const south = await ctx.db.insert("schools", { ...stamp, name: "South", slug: "south", status: "active" });
     const owner = await seedReviewedTenantOperator(ctx, [schoolId, south], identity("owner").tokenIdentifier);
