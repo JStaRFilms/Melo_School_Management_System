@@ -1,10 +1,14 @@
-import { paginationOptsValidator } from "convex/server";
+import { paginationOptsValidator, paginationResultValidator } from "convex/server";
+import { formatClassDisplayName, normalizeHumanName } from "@school/shared/name-format";
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import { mutation, query, type MutationCtx } from "../_generated/server";
 import { admissionsOpsScope as scope } from "../schema/v2AdmissionsOps";
+import { v2MondayOps } from "../schema/v2MondayOps";
 import { checkedInteger, checkSchoolDay, finishOperation, requireAdmissionsOpsModule, startOperation, type BranchScope, type ReadCtx } from "./admissionsOpsSupport";
 import type { PermissionCapability } from "./academic/rbac";
+import { getReadableUserName } from "./academic/studentNameCompat";
+import { DEFAULT_SCHOOL_TIMEZONE } from "./academic/emailSender";
 
 const requireTimetableAccess = (ctx: ReadCtx, scope: BranchScope, ...capabilities: PermissionCapability[]) =>
   requireAdmissionsOpsModule(ctx, scope, ["mondayOps"], ...capabilities);
@@ -228,23 +232,136 @@ async function slotNeedsCover(ctx: ReadCtx, slot: Slot) {
   }
 }
 
-export const listDaySlots = query({
-  args: { ...dayScope, paginationOpts: paginationOptsValidator },
+const byLabel = (a: { label: string }, b: { label: string }) => a.label.localeCompare(b.label, undefined, { numeric: true });
+const optionLimit = 500;
+
+export const getTimetableOptions = query({
+  args: scope,
+  returns: v.object({
+    timezone: v.string(),
+    classes: v.array(v.object({ id: v.id("classes"), label: v.string() })),
+    teachers: v.array(v.object({ id: v.id("users"), label: v.string() })),
+    limits: v.object({ classes: v.boolean(), teachers: v.boolean() }),
+  }),
+  handler: async (ctx, args) => {
+    await requireTimetableAccess(ctx, args, capability);
+    const { schoolId } = args;
+    const [school, classes, memberships] = await Promise.all([
+      ctx.db.get(schoolId),
+      ctx.db.query("classes").withIndex("by_school_and_archived", q => q.eq("schoolId", schoolId).lt("isArchived", true)).take(optionLimit + 1),
+      ctx.db.query("branchMemberships").withIndex("by_school_and_status", q => q.eq("schoolId", schoolId).eq("status", "active")).take(optionLimit + 1),
+    ]);
+    const teachers = await Promise.all(memberships.slice(0, optionLimit).map(async member => {
+      if (!member.legacyUserId) return null;
+      const teacher = await ctx.db.get(member.legacyUserId);
+      if (!teacher || teacher.schoolId !== schoolId || teacher.role !== "teacher" || teacher.isArchived || teacher.employmentStatus === "departed") return null;
+      try {
+        await checkTeacher(ctx, schoolId, teacher._id);
+      } catch (error) {
+        if (!(error instanceof ConvexError)) throw error;
+        return null;
+      }
+      return { id: teacher._id, label: getReadableUserName(teacher).displayName };
+    }));
+    let timezone = school?.timezone || DEFAULT_SCHOOL_TIMEZONE;
+    try { new Intl.DateTimeFormat("en", { timeZone: timezone }); } catch { timezone = DEFAULT_SCHOOL_TIMEZONE; }
+    return {
+      timezone,
+      classes: classes.slice(0, optionLimit).map(row => ({ id: row._id, label: formatClassDisplayName(row) })).sort(byLabel),
+      teachers: teachers.filter(row => row !== null).sort(byLabel),
+      limits: { classes: classes.length > optionLimit, teachers: memberships.length > optionLimit },
+    };
+  },
+});
+
+export const listTimetableSubjects = query({
+  args: { ...scope, classId: v.id("classes") },
+  returns: v.object({ options: v.array(v.object({ id: v.id("subjects"), label: v.string() })), limitReached: v.boolean() }),
+  handler: async (ctx, args) => {
+    await requireTimetableAccess(ctx, args, capability);
+    const klass = await ctx.db.get(args.classId);
+    if (!klass || klass.schoolId !== args.schoolId || klass.isArchived) throw new ConvexError("Choose an active class in this school.");
+    const offerings = await ctx.db.query("classSubjects").withIndex("by_class", q => q.eq("classId", args.classId)).take(optionLimit + 1);
+    const ids = [...new Set(offerings.slice(0, optionLimit).filter(row => row.schoolId === args.schoolId).map(row => row.subjectId))];
+    const subjects = await Promise.all(ids.map(id => ctx.db.get(id)));
+    return {
+      options: subjects.flatMap(row => row && row.schoolId === args.schoolId && !row.isArchived ? [{ id: row._id, label: normalizeHumanName(row.name) }] : []).sort(byLabel),
+      limitReached: offerings.length > optionLimit,
+    };
+  },
+});
+
+function teacherLabel(ctx: ReadCtx, schoolId: Id<"schools">, id: Id<"users">) {
+  return ctx.db.get(id).then(row => row?.schoolId === schoolId && row.role === "teacher" ? getReadableUserName(row).displayName : null);
+}
+
+const slotOutput = v.object({
+  ...v2MondayOps.classTimetableSlots.validator.fields, _id: v.id("classTimetableSlots"), _creationTime: v.number(),
+  needsCover: v.boolean(), classLabel: v.union(v.string(), v.null()), subjectLabel: v.union(v.string(), v.null()),
+  teacherLabel: v.union(v.string(), v.null()), coverTeacherLabel: v.union(v.string(), v.null()),
+});
+
+async function displaySlot(ctx: ReadCtx, slot: Slot) {
+  const { schoolId } = slot;
+  const [klass, subject, teacher, cover, needsCover] = await Promise.all([
+    ctx.db.get(slot.classId), ctx.db.get(slot.subjectId), teacherLabel(ctx, schoolId, slot.teacherId),
+    slot.coverTeacherId ? teacherLabel(ctx, schoolId, slot.coverTeacherId) : null, slotNeedsCover(ctx, slot),
+  ]);
+  return { ...slot, needsCover,
+    classLabel: klass?.schoolId === schoolId ? formatClassDisplayName(klass) : null,
+    subjectLabel: subject?.schoolId === schoolId ? normalizeHumanName(subject.name) : null,
+    teacherLabel: teacher, coverTeacherLabel: cover };
+}
+
+export const getTimetableSlot = query({
+  args: { ...dayScope, slotId: v.string() },
+  returns: v.union(slotOutput, v.null()),
   handler: async (ctx, args) => {
     await requireTimetableAccess(ctx, args, capability);
     checkSchoolDay(args.day);
+    const id = ctx.db.normalizeId("classTimetableSlots", args.slotId);
+    const slot = id ? await ctx.db.get(id) : null;
+    return slot?.schoolId === args.schoolId && slot.day === args.day && !slot.cancelled ? displaySlot(ctx, slot) : null;
+  },
+});
+
+export const listDaySlots = query({
+  args: { ...dayScope, paginationOpts: paginationOptsValidator },
+  returns: paginationResultValidator(slotOutput),
+  handler: async (ctx, args) => {
+    await requireTimetableAccess(ctx, args, capability);
+    checkSchoolDay(args.day);
+    const { schoolId } = args;
     const result = await ctx.db.query("classTimetableSlots").withIndex("by_school_and_day_and_start_minute", (q) =>
-      q.eq("schoolId", args.schoolId).eq("day", args.day)).paginate({ ...args.paginationOpts, maximumRowsRead: 100 });
-    return { ...result, page: await Promise.all(result.page.map(async (slot) => ({ ...slot, needsCover: await slotNeedsCover(ctx, slot) }))) };
+      q.eq("schoolId", schoolId).eq("day", args.day)).paginate({ ...args.paginationOpts, maximumRowsRead: 100 });
+    return { ...result, page: await Promise.all(result.page.map(slot => displaySlot(ctx, slot))) };
+  },
+});
+
+const absenceOutput = v.object({
+  ...v2MondayOps.teacherAbsenceDays.validator.fields, _id: v.id("teacherAbsenceDays"), _creationTime: v.number(),
+  teacherLabel: v.union(v.string(), v.null()),
+});
+
+export const getTeacherDayAbsence = query({
+  args: { ...dayScope, teacherId: v.id("users") },
+  returns: v.union(absenceOutput, v.null()),
+  handler: async (ctx, args) => {
+    await requireTimetableAccess(ctx, args, capability);
+    checkSchoolDay(args.day);
+    const row = await getAbsence(ctx, args);
+    return row ? { ...row, teacherLabel: await teacherLabel(ctx, args.schoolId, row.teacherId) } : null;
   },
 });
 
 export const listDayAbsences = query({
   args: { ...dayScope, paginationOpts: paginationOptsValidator },
+  returns: paginationResultValidator(absenceOutput),
   handler: async (ctx, args) => {
     await requireTimetableAccess(ctx, args, capability);
     checkSchoolDay(args.day);
-    return ctx.db.query("teacherAbsenceDays").withIndex("by_school_and_day_and_teacher_id", (q) =>
-      q.eq("schoolId", args.schoolId).eq("day", args.day)).paginate(args.paginationOpts);
+    const result = await ctx.db.query("teacherAbsenceDays").withIndex("by_school_and_day_and_teacher_id", (q) =>
+      q.eq("schoolId", args.schoolId).eq("day", args.day)).paginate({ ...args.paginationOpts, maximumRowsRead: 100 });
+    return { ...result, page: await Promise.all(result.page.map(async row => ({ ...row, teacherLabel: await teacherLabel(ctx, args.schoolId, row.teacherId) }))) };
   },
 });

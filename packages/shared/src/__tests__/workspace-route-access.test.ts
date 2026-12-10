@@ -38,6 +38,25 @@ describe("record profile routes", () => {
   });
 });
 
+describe("dated timetable and cover desk access", () => {
+  it("uses managed branch authority even for a scheduler without a legacy admin row", () => {
+    const scheduler: typeof ready = { ...ready,
+      membership: { personId: "scheduler", membershipId: "schedule-membership", displayTitle: null, isProprietor: false },
+      compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true, legacyUserId: null, legacyRole: null },
+      effectiveCapabilities: ["academic.timetables.manage"],
+    };
+    for (const path of ["/academic/timetable", "/academic/timetable/cover"]) {
+      expect(findAdminWorkspacePage(path)).toBeDefined();
+      expect(getAdminWorkspaceAccess(path, scheduler).state).toBe("allowed");
+      expect(getAdminWorkspaceAccess(path, scheduler, true).state).toBe("allowed");
+      expect(getAdminWorkspaceAccess(path, { ...ready, effectiveCapabilities: scheduler.effectiveCapabilities }).state).toBe("forbidden");
+      expect(getAdminWorkspaceAccess(path, { ...scheduler, effectiveCapabilities: ["staff.list.view", "academic.classes.manage"] }).state).toBe("forbidden");
+      expect(getWorkspaceModuleDenial("admin", path, { mondayOps: false })?.state).toBe("module_disabled");
+      expect(getWorkspaceModuleDenial("admin", path, { mondayOps: true })).toBeNull();
+    }
+  });
+});
+
 describe("selected branch session scoring route", () => {
   it("admits only a member with grading policy capability", () => {
     const access = { ...ready, branch: { ...ready.branch, schoolId: "branch" },

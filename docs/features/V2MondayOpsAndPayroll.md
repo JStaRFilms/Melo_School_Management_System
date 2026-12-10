@@ -1,6 +1,6 @@
 # V2 timetable, maintenance and payroll backend
 
-These APIs cover dated class schedules, teacher absence and cover, maintenance history, and payroll obligations. They do not add Admin pages, send messages, grant teaching permissions, or send money.
+These APIs cover dated class schedules, teacher absence and cover, maintenance history, and payroll obligations. The Admin timetable uses the scheduling APIs below. None of these workflows sends messages, grants teaching permissions, or moves money.
 
 ## Frontend handoff
 
@@ -14,6 +14,14 @@ These APIs cover dated class schedules, teacher absence and cover, maintenance h
 Every write takes an `idempotencyKey`. Keep the same key when retrying the same request after a connection loss. If a reviewed record changed, refresh the preview and ask for confirmation again. Do not retry a different request with the old key. No preview writes data.
 
 Payroll records whole kobo for a period within one month. A submitter selects a staff record and enters the amount; Melo does not calculate salary or deductions. For teachers, the preview and submitted record include the days marked absent at submission. An empty list means no recorded absence, not verified attendance. The existing model has no bus-driver attendance feed. A driver must have a school staff record.
+
+## Admin timetable and manual cover
+
+The approved [Timetable & Cover design](https://doop.design/c/yDCUiwC-AF?page=e658_5Gbq-) lives under Academics at `/academic/timetable`. Week, Day and By teacher show dated lessons in the school’s timezone. On phones the week becomes a day picker and agenda. The calendar links to `/academic/timetable/cover` for a selected school date and can open directly to one lesson’s cover review. Back to timetable restores the date, view, class and teacher filters.
+
+Both routes and all timetable reads and writes require an active, permission-managed school membership with `academic.timetables.manage` and the school’s Timetable, Cover and Maintenance module enabled. Option queries return only the school timezone and display IDs and labels. They use the class’s existing subject offerings and the same active-teacher eligibility check as the writer. Existing lesson and absence rows include the labels for their references. Options report when their read limit is reached. Week makes up to seven bounded day reads and refers the scheduler to Day view for more lessons rather than showing partial counts as complete.
+
+Schedulers can add, edit and cancel one dated lesson, record or withdraw one full-day teacher absence, and assign or remove cover for one lesson. The client previews each change, rechecks before confirming, and reuses the request key if the same save needs a retry. The server still checks authorization, current versions and conflicts in the write transaction. Changing a covered lesson or withdrawing an absence with cover requires removing cover first. This UI does not change `classTimetableSlots`, `teacherAbsenceDays`, or the existing mutation contracts. It does not generate recurring schedules, assign cover automatically, record staff arrivals, or change results permissions.
 
 ## Data flow and schema
 

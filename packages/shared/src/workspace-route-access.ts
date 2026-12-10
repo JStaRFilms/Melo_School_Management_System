@@ -90,6 +90,8 @@ function getCapabilityRule(workspace: RouteWorkspace, path: string) {
 
 function hasRuleCapability(rule: ReturnType<typeof getCapabilityRule>, access: ReadyAccess) {
   if (!rule) return false;
+  if ("requiresManagedMembership" in rule && rule.requiresManagedMembership &&
+      (!access.membership || access.compatibility.mode !== "canonical" || access.compatibility.permissionManaged !== true)) return false;
   const caps = new Set(access.effectiveCapabilities.map(normalizeCapability));
   return (!rule.requiredCapabilities || rule.requiredCapabilities.every(cap => caps.has(normalizeCapability(cap)))) &&
     (!rule.requiredAny || rule.requiredAny.some(cap => caps.has(normalizeCapability(cap))));
@@ -184,7 +186,10 @@ export function getAdminWorkspaceAccess(
   access?: WorkspaceAccessSummary,
   branchScopedOnly = false,
 ): WorkspaceRouteDecision {
-  if (branchScopedOnly) return getBranchScopedWorkspaceAccess("admin", path, access);
+  const rule = getCapabilityRule("admin", normalizePath(path));
+  if (branchScopedOnly || (rule && "requiresManagedMembership" in rule && rule.requiresManagedMembership)) {
+    return getBranchScopedWorkspaceAccess("admin", path, access);
+  }
   const decision = getDefaultSchoolWorkspaceAccess("admin", path, access);
   return decision.state === "allowed"
     ? getWorkspaceCapabilityDenial("admin", path, access) ?? decision

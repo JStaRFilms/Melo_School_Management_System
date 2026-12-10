@@ -78,6 +78,34 @@ test("vendor history survives archive, work-order changes are versioned, and rev
   await expect(session.mutation(maintenance.openWorkOrder, request)).rejects.toThrow("active membership");
 });
 
+test("a timetable-only scheduler gets scoped display labels without staff directory access", async () => {
+  const f = await fixture();
+  const { session } = await f.actor("scheduler", ["academic.timetables.manage"]);
+  const teacher = await f.actor("teacher", [], { role: "teacher" });
+  await f.actor("foreign-teacher", [], { schoolId: f.otherSchoolId, role: "teacher" });
+  const { schoolId, classId, subjectId } = await f.classSubject("Primary 1");
+  await f.t.run(ctx => ctx.db.patch(schoolId, { timezone: "Africa/Accra" }));
+  expect(await session.query(timetable.getTimetableOptions, { schoolId })).toEqual({
+    timezone: "Africa/Accra", classes: [{ id: classId, label: "Primary 1" }],
+    teachers: [{ id: teacher.userId, label: "Reviewed Operator" }], limits: { classes: false, teachers: false },
+  });
+  expect(await session.query(timetable.listTimetableSubjects, { schoolId, classId })).toEqual({
+    options: [{ id: subjectId, label: "Mathematics" }], limitReached: false,
+  });
+  await expect(session.query(api.functions.academic.academicSetup.listTeachers, { schoolId })).rejects.toThrow();
+  await expect(teacher.session.query(timetable.getTimetableOptions, { schoolId })).rejects.toThrow("permission");
+  await expect(teacher.session.query(timetable.listTimetableSubjects, { schoolId, classId })).rejects.toThrow("permission");
+  const slot = { schoolId, day, classId, subjectId, teacherId: teacher.userId, expectedVersion: 0, startMinute: 540, endMinute: 600, cancelled: false };
+  const { slotId } = await session.mutation(timetable.saveSlot, { ...slot, idempotencyKey: "scoped-label-slot" });
+  await session.mutation(timetable.setTeacherAbsence, { schoolId, day, teacherId: teacher.userId, expectedVersion: 0, absent: true, idempotencyKey: "scoped-label-absence" });
+  expect((await session.query(timetable.listDaySlots, { schoolId, day, ...page })).page).toMatchObject([{
+    _id: slotId, classLabel: "Primary 1", subjectLabel: "Mathematics", teacherLabel: "Reviewed Operator", coverTeacherLabel: null, needsCover: true,
+  }]);
+  expect((await session.query(timetable.listDayAbsences, { schoolId, day, ...page })).page).toMatchObject([{
+    teacherLabel: "Reviewed Operator", absent: true,
+  }]);
+});
+
 test("absence and cover previews find exact conflicts and stale slot commands cannot overwrite newer decisions", async () => {
   const f = await fixture();
   const { session } = await f.actor("scheduler", ["academic.timetables.manage"]);
