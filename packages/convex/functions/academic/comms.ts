@@ -126,6 +126,161 @@ export const listCommsCampaigns = query({
   },
 });
 
+const MAX_COMMS_HEALTH_CAMPAIGNS = 200;
+const DEFAULT_COMMS_HEALTH_WINDOW_DAYS = 14;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+export type SchoolCommsHealthLatestIssue = {
+  campaignId: Id<"commsCampaigns">;
+  subject: string;
+  status: Doc<"commsCampaigns">["status"];
+  updatedAt: number;
+};
+
+export type SchoolCommsHealthCampaignSummary = {
+  campaignId: Id<"commsCampaigns">;
+  triggerKind: Doc<"commsCampaigns">["triggerKind"];
+  subject: string;
+  status: Doc<"commsCampaigns">["status"];
+  totalRecipients: number;
+  sentCount: number;
+  failedCount: number;
+  pausedCount: number;
+  skippedNoEmailCount: number;
+  lastErrorCode: string | null;
+  createdAt: number;
+  updatedAt: number;
+};
+
+export type SchoolCommsHealthSummary = {
+  status: "available" | "limit_reached";
+  windowDays: number;
+  recentCampaignCount: number;
+  failedCampaignCount: number;
+  pausedQuotaCount: number;
+  failedDeliveryCount: number;
+  skippedRecipientCount: number;
+  latestIssue: SchoolCommsHealthLatestIssue | null;
+};
+
+export async function computeSchoolCommsHealthHelper(
+  ctx: QueryCtx,
+  schoolId: Id<"schools">,
+  opts: { now: number; windowDays?: number; recentLimit?: number },
+): Promise<SchoolCommsHealthSummary & { recentCampaigns: SchoolCommsHealthCampaignSummary[] }> {
+  const windowDays = opts.windowDays ?? DEFAULT_COMMS_HEALTH_WINDOW_DAYS;
+  if (!Number.isSafeInteger(windowDays) || windowDays < 1 || windowDays > 90) {
+    throw new ConvexError("Provide a window between 1 and 90 days.");
+  }
+  const { now } = opts;
+  if (!Number.isFinite(now) || now < 0 || !Number.isFinite(new Date(now).getTime())) {
+    throw new ConvexError("Provide a valid timestamp.");
+  }
+  const cutoff = now - windowDays * MS_PER_DAY;
+
+  const campaigns = await ctx.db
+    .query("commsCampaigns")
+    .withIndex("by_school_and_createdAt", (q) =>
+      q.eq("schoolId", schoolId).gte("createdAt", cutoff),
+    )
+    .order("desc")
+    .take(MAX_COMMS_HEALTH_CAMPAIGNS + 1);
+
+  if (campaigns.length > MAX_COMMS_HEALTH_CAMPAIGNS) {
+    return {
+      status: "limit_reached",
+      windowDays,
+      recentCampaignCount: 0,
+      failedCampaignCount: 0,
+      pausedQuotaCount: 0,
+      failedDeliveryCount: 0,
+      skippedRecipientCount: 0,
+      latestIssue: null,
+      recentCampaigns: [],
+    };
+  }
+
+  let failedCampaignCount = 0;
+  let pausedQuotaCount = 0;
+  let failedDeliveryCount = 0;
+  let skippedRecipientCount = 0;
+  let latestUrgentIssue: SchoolCommsHealthLatestIssue | null = null;
+  let latestSkippedIssue: SchoolCommsHealthLatestIssue | null = null;
+
+  for (const campaign of campaigns) {
+    if (campaign.status === "cancelled") continue;
+    const hasFailure = campaign.status === "completed_with_errors" || campaign.failedCount > 0;
+    const isPausedQuota = campaign.status === "paused_quota" || campaign.pausedCount > 0;
+    if (hasFailure) failedCampaignCount += 1;
+    if (isPausedQuota) pausedQuotaCount += 1;
+    failedDeliveryCount += campaign.failedCount;
+    skippedRecipientCount += campaign.skippedNoEmailCount;
+
+    if (hasFailure || isPausedQuota) {
+      if (!latestUrgentIssue || campaign.updatedAt > latestUrgentIssue.updatedAt) {
+        latestUrgentIssue = {
+          campaignId: campaign._id,
+          subject: campaign.subject,
+          status: campaign.status,
+          updatedAt: campaign.updatedAt,
+        };
+      }
+    } else if (campaign.skippedNoEmailCount > 0) {
+      if (!latestSkippedIssue || campaign.updatedAt > latestSkippedIssue.updatedAt) {
+        latestSkippedIssue = {
+          campaignId: campaign._id,
+          subject: campaign.subject,
+          status: campaign.status,
+          updatedAt: campaign.updatedAt,
+        };
+      }
+    }
+  }
+  const latestIssue = latestUrgentIssue ?? latestSkippedIssue;
+
+  const recentLimit = Math.min(Math.max(opts.recentLimit ?? 25, 0), 50);
+  const recentCampaigns: SchoolCommsHealthCampaignSummary[] = campaigns
+    .slice(0, recentLimit)
+    .map((campaign) => ({
+      campaignId: campaign._id,
+      triggerKind: campaign.triggerKind,
+      subject: campaign.subject,
+      status: campaign.status,
+      totalRecipients: campaign.totalRecipients,
+      sentCount: campaign.sentCount,
+      failedCount: campaign.failedCount,
+      pausedCount: campaign.pausedCount,
+      skippedNoEmailCount: campaign.skippedNoEmailCount,
+      lastErrorCode: campaign.lastErrorCode ?? null,
+      createdAt: campaign.createdAt,
+      updatedAt: campaign.updatedAt,
+    }));
+
+  return {
+    status: "available",
+    windowDays,
+    recentCampaignCount: campaigns.length,
+    failedCampaignCount,
+    pausedQuotaCount,
+    failedDeliveryCount,
+    skippedRecipientCount,
+    latestIssue,
+    recentCampaigns,
+  };
+}
+
+export const getSchoolCommsHealth = query({
+  args: {
+    schoolId: v.id("schools"),
+    now: v.number(),
+    windowDays: v.optional(v.number()),
+  },
+  handler: async (ctx, { schoolId, now, windowDays }) => {
+    await requireCapability(ctx, schoolId, "comms.outbox.view");
+    return computeSchoolCommsHealthHelper(ctx, schoolId, { now, windowDays, recentLimit: 25 });
+  },
+});
+
 const campaignArgs = { schoolId: v.id("schools"), campaignId: v.id("commsCampaigns") };
 
 export const getCommsCampaignDeliveries = query({
