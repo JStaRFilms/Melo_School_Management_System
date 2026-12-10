@@ -1,5 +1,6 @@
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ALL_SCHOOL_MODULE_FEATURES } from "@school/shared/product-modules";
 import schema from "../../../schema";
 import { api, internal } from "../../../_generated/api";
 import type { Id } from "../../../_generated/dataModel";
@@ -49,6 +50,7 @@ async function seedSplitFixture() {
       name: "Melo Split Academy",
       slug: "melo-split-academy",
       status: "active",
+      features: ALL_SCHOOL_MODULE_FEATURES,
       createdAt: now,
       updatedAt: now,
     });

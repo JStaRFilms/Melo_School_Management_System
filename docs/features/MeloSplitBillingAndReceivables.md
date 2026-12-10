@@ -43,6 +43,7 @@ Parents see a single merged **"Portal service fee"** line alongside the school f
 
 - **Webhook routing (`packages/convex/functions/billingWebhooks.ts` & `paymentDispatch.ts`):** References resolve to `billing`, `admissions`, or `melo_saas` along with their snapshotted `routingMode`. `mode_b_split` and `melo_` references verify HMAC-SHA512 using `MELO_PAYSTACK_TEST_SECRET_KEY` / `MELO_PAYSTACK_LIVE_SECRET_KEY`; `mode_a_direct` keeps using the school's encrypted Paystack secret.
 - **Invoice accounting isolation:** Only `schoolAmountKobo` is applied to `studentInvoices`, preventing portal service fees from over-crediting tuition balances.
+- **Manual matching:** Enable the "Billing" and "Collections and ledger" modules for schools that need staff to match queued transfers. Staff also need the relevant finance permissions.
 - **Concurrent double-pay protection:** If two simultaneous checkouts both collect a student's SaaS fee, the excess beyond `targetKobo` is atomically stored in `studentPlatformFeeLedger.overcollectedKobo` and `settlementLedgers.duplicateSaasCreditKobo`, automatically crediting the school's Melo balance.
 - **Refunds & disputes:** Verified `refund.processed` and merchant-accepted `charge.dispute.resolve` events append idempotent negative `settlementLegs` records and reopen `studentPlatformFeeLedger` on full reversals.
 
