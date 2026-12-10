@@ -117,8 +117,8 @@ const routes: readonly WorkspaceRouteDefinition[] = [
   { id: "teacher-report-extras", workspace: "teacher", path: "/assessments/report-card-extras", domain: "academics", group: "Report cards", requiresTeacherAssignment: true, access: { requiredCapabilities: ["academic.report_cards.preview"] } },
   { id: "teacher-lesson-plans", workspace: "teacher", path: "/planning/lesson-plans", domain: "academics", group: "Planning", branchScoped: true, platform: { area: "curriculum", order: 6, group: "Teacher planning", label: "Lesson Plans" } },
   { id: "teacher-question-bank", workspace: "teacher", path: "/planning/question-bank", domain: "academics", group: "Planning", platform: { area: "knowledgeLibrary", order: 3, group: "Teacher resources", label: "Question Bank" } },
-  { id: "gate", workspace: "gate", path: "/gate", domain: "operations", group: "Attendance", branchScoped: true, access: { requiredCapabilities: ["gate.scan"] }, platform: { area: "gateAttendance", order: 1, group: "Gate desk", label: "Gate Attendance" } },
-  { id: "ops", workspace: "ops", path: "/ops", domain: "operations", group: "Inventory", branchScoped: true, access: { requiredCapabilities: ["ops.inventory.manage"] }, platform: { area: "opsFinance", order: 1, group: "Operations desk", label: "Operating Costs & Inventory" } },
+  { id: "gate", workspace: "gate", path: "/gate", domain: "operations", group: "Attendance", branchScoped: true, access: { requiredCapabilities: ["gate.scan"] } },
+  { id: "ops", workspace: "ops", path: "/ops", domain: "operations", group: "Inventory", branchScoped: true, access: { requiredCapabilities: ["ops.inventory.manage"] } },
 ];
 
 export const WORKSPACE_ROUTE_REGISTRY: readonly WorkspaceRoute[] = routes.map(route => ({

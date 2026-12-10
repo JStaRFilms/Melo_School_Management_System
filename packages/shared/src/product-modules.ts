@@ -64,7 +64,7 @@ export interface PlatformModuleDefinition {
   badge: string;
   availability: "available" | "preview";
   iconName: ModuleIconName;
-  workspaceWide?: "portal";
+  workspaceWide?: "portal" | "gate" | "ops";
   controlledRoutes: ControlledRoute[];
 }
 
@@ -284,7 +284,8 @@ export const PLATFORM_MODULE_DEFINITIONS: PlatformModuleDefinition[] = [
     badge: "Operations",
     availability: "preview",
     iconName: "ShieldCheck",
-    controlledRoutes: platformRoutes("gateAttendance"),
+    workspaceWide: "gate",
+    controlledRoutes: [],
   },
   {
     key: "opsFinance",
@@ -294,7 +295,8 @@ export const PLATFORM_MODULE_DEFINITIONS: PlatformModuleDefinition[] = [
     badge: "Operations",
     availability: "preview",
     iconName: "Receipt",
-    controlledRoutes: platformRoutes("opsFinance"),
+    workspaceWide: "ops",
+    controlledRoutes: [],
   },
   {
     key: "mondayOps",

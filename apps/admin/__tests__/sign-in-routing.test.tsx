@@ -130,7 +130,7 @@ it("offers a retry if Convex cannot verify the new session before the deadline",
   expect(mocks.replace).not.toHaveBeenCalled();
 });
 
-it("applies school feature flags before routing standalone gate accounts", async () => {
+it("does not redirect standalone gate accounts to unshipped pages even when gateAttendance is enabled", async () => {
   callbackUrl = "/gate";
   const gateAccess: WorkspaceAccessSummary = {
     ...admin,
@@ -138,17 +138,28 @@ it("applies school feature flags before routing standalone gate accounts", async
     effectiveCapabilities: ["gate.scan"],
     compatibility: { ...admin.compatibility, mode: "canonical", permissionManaged: true, legacyRole: "staff", legacyIsSchoolAdmin: false },
   };
-  let gateAttendance = false;
   mocks.query.mockImplementation((_query: unknown, args: unknown) => args === "skip" ? undefined : {
-    schoolId: "school", status: "active", features: { gateAttendance },
+    schoolId: "school", status: "active", features: { gateAttendance: true },
   });
   authSessionId = admin.authSessionId;
   access = gateAccess;
-  const view = render(<SignInPage />);
+  render(<SignInPage />);
   await submitSignIn();
   expect(mocks.replace).not.toHaveBeenCalled();
+});
 
-  gateAttendance = true;
-  view.rerender(<SignInPage />);
-  await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/gate"));
+it("falls back to an admin page when a dual admin+gate user signs in with an unshipped /gate callback", async () => {
+  callbackUrl = "/gate";
+  const dualAccess: WorkspaceAccessSummary = {
+    ...admin,
+    effectiveCapabilities: [...admin.effectiveCapabilities, "gate.scan"],
+  };
+  mocks.query.mockImplementation((_query: unknown, args: unknown) => args === "skip" ? undefined : {
+    schoolId: "school", status: "active", features: { gateAttendance: true },
+  });
+  authSessionId = admin.authSessionId;
+  access = dualAccess;
+  render(<SignInPage />);
+  await submitSignIn();
+  await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/admin/dashboard"));
 });

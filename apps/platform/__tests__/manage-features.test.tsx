@@ -48,11 +48,13 @@ describe("school module access", () => {
     expect(screen.getByRole("switch", { name: "Online admissions: disabled" })).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "Collections and ledger: disabled" })).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "Gate attendance: disabled" })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Operating costs and inventory: disabled" })).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "Bulk report certification: disabled" })).toBeInTheDocument();
     expect(screen.getByText("Campaigns & Applications")).toBeInTheDocument();
     expect(screen.getByText("Applicant Account")).toBeInTheDocument();
     expect(screen.getByText("Seat Capacity & Waitlists")).toBeInTheDocument();
-    expect(screen.getByText("Gate Attendance")).toBeInTheDocument();
+    expect(screen.queryByText("/gate")).not.toBeInTheDocument();
+    expect(screen.queryByText("/ops")).not.toBeInTheDocument();
     expect(screen.queryByText("New-student onboarding and reviewed student imports.")).not.toBeInTheDocument();
   });
 
