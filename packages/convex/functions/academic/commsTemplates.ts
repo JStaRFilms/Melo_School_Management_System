@@ -3,12 +3,27 @@ import type { Doc } from "../../_generated/dataModel";
 import { cleanEmailDisplayName } from "./emailSender";
 
 export const commsTemplateKey = v.union(
-  v.literal("result_release"), v.literal("result_amendment"), v.literal("calendar_event"), v.literal("test"),
+  v.literal("result_release"),
+  v.literal("result_amendment"),
+  v.literal("result_reminder"),
+  v.literal("calendar_event"),
+  v.literal("test"),
 );
 export type CommsTemplateKey = Infer<typeof commsTemplateKey>;
 
+export type ResultReminderContext = {
+  sessionId: string;
+  termId: string;
+  classId: string;
+  studentIds: string[];
+};
+
 export function prepareCommsTemplate(
-  school: Doc<"schools">, key: CommsTemplateKey, isTest: boolean, eventStartsAt?: number,
+  school: Doc<"schools">,
+  key: CommsTemplateKey,
+  isTest: boolean,
+  eventStartsAt?: number,
+  reminderContext?: ResultReminderContext,
 ) {
   const schoolName = cleanEmailDisplayName(school.name) || "Your school";
   let eventDateTime: string | undefined;
@@ -29,6 +44,7 @@ export function prepareCommsTemplate(
   const titles = {
     result_release: "Results are available in the Family Portal",
     result_amendment: "An updated report card is available",
+    result_reminder: "Quick reminder: report card is available in the Family Portal",
     calendar_event: "New event on the school calendar",
     test: "Family Portal email preview",
   };
@@ -38,9 +54,46 @@ export function prepareCommsTemplate(
     templateDataJson: JSON.stringify(
       key === "calendar_event"
         ? { schoolName, eventDateTime, eventStartsAt }
-        : { schoolName, eventDateTime },
+        : key === "result_reminder" && reminderContext
+          ? {
+              schoolName,
+              sessionId: reminderContext.sessionId,
+              termId: reminderContext.termId,
+              classId: reminderContext.classId,
+              studentIds: reminderContext.studentIds,
+            }
+          : { schoolName, eventDateTime },
     ),
   };
+}
+
+export function extractResultReminderContext(templateDataJson: string): ResultReminderContext | null {
+  try {
+    const data: unknown = JSON.parse(templateDataJson);
+    if (
+      data &&
+      typeof data === "object" &&
+      "sessionId" in data &&
+      typeof data.sessionId === "string" &&
+      "termId" in data &&
+      typeof data.termId === "string" &&
+      "classId" in data &&
+      typeof data.classId === "string" &&
+      "studentIds" in data &&
+      Array.isArray(data.studentIds) &&
+      data.studentIds.every((id) => typeof id === "string")
+    ) {
+      return {
+        sessionId: data.sessionId,
+        termId: data.termId,
+        classId: data.classId,
+        studentIds: data.studentIds,
+      };
+    }
+  } catch {
+    // Malformed template JSON falls back to null.
+  }
+  return null;
 }
 
 export function extractCalendarEventStartsAt(templateDataJson: string): number | null {
@@ -76,6 +129,10 @@ export function renderCommsTemplate(campaign: Doc<"commsCampaigns">, portalBaseU
       break;
     case "result_amendment":
       body = "An updated report card is now available in the Family Portal. Sign in to view it.";
+      break;
+    case "result_reminder":
+      body = "Just a quick reminder that your child's report card is available in the Family Portal. Sign in to view it.";
+      path = "/report-cards";
       break;
     case "calendar_event":
       if (!data || typeof data !== "object" || !("schoolName" in data) || typeof data.schoolName !== "string" ||
