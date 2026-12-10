@@ -5,7 +5,7 @@ import { getFunctionName } from "convex/server";
 import type { PortalWorkspaceData } from "@/portal-types";
 
 const state = vi.hoisted(() => ({ workspace: null as unknown }));
-vi.mock("convex/react", () => ({ useQuery: () => state.workspace, useAction: () => vi.fn(), usePaginatedQuery: (reference: Parameters<typeof getFunctionName>[0]) => ({ results: getFunctionName(reference).endsWith(":listResultSessions") ? [{ sessionId: "session", name: "2025" }] : (state.workspace as PortalWorkspaceData).history.filter(item => item.issued), status: "Exhausted", loadMore: vi.fn() }) }));
+vi.mock("convex/react", () => ({ useMutation: () => vi.fn().mockResolvedValue(undefined), useQuery: () => state.workspace, useAction: () => vi.fn(), usePaginatedQuery: (reference: Parameters<typeof getFunctionName>[0]) => ({ results: getFunctionName(reference).endsWith(":listResultSessions") ? [{ sessionId: "session", name: "2025" }] : (state.workspace as PortalWorkspaceData).history.filter(item => item.issued), status: "Exhausted", loadMore: vi.fn() }) }));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/report-cards", useRouter: () => ({ replace: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
@@ -84,6 +84,20 @@ describe("portal report dispatch", () => {
     expect(screen.getByRole("link", { name: /Report card is available/ }).getAttribute("href")).toBe(href);
     expect(screen.queryByText("Unmatched report")).toBeNull();
     expect(screen.queryByText("Withheld comment")).toBeNull();
+  });
+  it("shows the reminder for an older issued report until the server clears it", () => {
+    const href = "/report-cards?studentId=child&sessionId=session&termId=earlier";
+    state.workspace = { ...base, selectedResultState: "withheld",
+      history: [{ ...base.history[0], issued: true, termId: "earlier", href }],
+      notifications: [{ id: "result-reminder-1", title: "Quick reminder: report card available", body: "Open the earlier report.", tone: "warning", href }],
+    };
+    const view = render(<PortalWorkspaceContent mode="dashboard" />);
+    expect(screen.getByRole("link", { name: "Report reminder" }).getAttribute("href")).toBe("/notifications?studentId=child");
+    view.rerender(<PortalWorkspaceContent mode="notifications" />);
+    expect(screen.getByRole("link", { name: /Quick reminder/ }).getAttribute("href")).toBe(href);
+    state.workspace = { ...(state.workspace as PortalWorkspaceData), notifications: [] };
+    view.rerender(<PortalWorkspaceContent mode="dashboard" />);
+    expect(screen.queryByRole("link", { name: "Report reminder" })).toBeNull();
   });
   it("shows the issued narrative or graded results for the selected period", () => {
     state.workspace = { ...base, history: [{ ...base.history[0], issued: true }], selectedNarrativeReport: {
