@@ -4693,6 +4693,7 @@ export default defineSchema({
   })
     .index("by_school_and_ref", ["schoolId", "transactionRef"])
     .index("by_school_and_status", ["schoolId", "status"])
+    .index("by_school_and_period", ["schoolId", "billingPeriodKey"])
     .index("by_school", ["schoolId"]),
 
   paymentMandates: defineTable({

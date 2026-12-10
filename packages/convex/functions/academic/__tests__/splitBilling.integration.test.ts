@@ -1595,6 +1595,17 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
         .unique(),
     );
     expect(nextTermAgg?.convenienceMarginKobo).toBe(0);
+    // S16: Writing a manual transfer against a non-active period MUST NOT stamp today's live roster onto its aggregate!
+    expect(nextTermAgg?.billableStudentCount).toBeUndefined();
+    const nextTermPreview = await platform.query(splitApi.previewManualSchoolSaasPayment, {
+      schoolId: ids.schoolId,
+      amountKobo: 10_000,
+      reference: "NEXT-TERM-PREVIEW-002",
+      billingPeriodKey: `term:${nextTermId}`,
+      providerMode: "live",
+    });
+    expect(nextTermPreview.balanceUnavailable).toBe(true);
+    expect(nextTermPreview.currentOwedKobo).toBeNull();
 
     // S13: Unlocked test aggregate updates when routing rate changes (even when created before rate change)
     const school2 = await t.run(async (ctx) => {
@@ -1928,6 +1939,26 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
         .unique(),
     );
     expect(pendingPaystackStillPending?.status).toBe("pending"); // Untouched!
+
+    // S22: When balanceComplete is false (e.g. >250 classes truncating roster), default Pay Melo Balance checkout MUST reject
+    await t.run(async (ctx) => {
+      const now = Date.now();
+      for (let i = 0; i < 251; i += 1) {
+        await ctx.db.insert("classes", {
+          schoolId: ids.schoolId,
+          name: `Extra Class ${i}`,
+          gradeName: `Extra ${i}`,
+          level: "Junior Secondary",
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+    });
+    await expect(
+      admin.action(splitApi.initializeSchoolMeloBalancePayment, {
+        schoolId: ids.schoolId,
+      }),
+    ).rejects.toThrow(/cannot be computed completely/);
 
     // S4: Archiving a verified bank account clears its verification and subaccount fields on the record
     await admin.mutation(api.functions.academic.bankAccounts.archiveBankAccount, {

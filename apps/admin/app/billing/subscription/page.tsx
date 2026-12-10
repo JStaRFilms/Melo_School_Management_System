@@ -150,7 +150,11 @@ export default function SubscriptionPage() {
                 {statement.routing.billingCadence})
               </p>
             </div>
-            {statement.netBalanceOwedKobo > 0 ? (
+            {!statement.balanceComplete ? (
+              <span className="rounded-full bg-amber-50 border border-amber-200 px-3 py-1 text-xs font-bold text-amber-800">
+                Balance unavailable — refresh required
+              </span>
+            ) : statement.netBalanceOwedKobo > 0 ? (
               <button
                 type="button"
                 disabled={payBusy}

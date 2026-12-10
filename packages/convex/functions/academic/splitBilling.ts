@@ -411,7 +411,9 @@ async function computePeriodAggregateBaseline(
         : Promise.resolve([] as Doc<"studentPlatformFeeLedger">[]),
       ctx.db
         .query("settlementLedgers")
-        .withIndex("by_school", (q) => q.eq("schoolId", args.schoolId))
+        .withIndex("by_school_and_period", (q) =>
+          q.eq("schoolId", args.schoolId).eq("billingPeriodKey", args.billingPeriodKey),
+        )
         .take(CAP + 1),
       ctx.db
         .query("platformSchoolPayments")
@@ -537,8 +539,13 @@ async function upsertPeriodAggregateDelta(
     )
     .unique();
 
+  const activePeriod = await resolveActiveBillingPeriod(ctx, args.schoolId, args.cadence);
+  const isActivePeriod = activePeriod.billingPeriodKey === args.billingPeriodKey;
+  // Restrict live roster snapshots strictly to the active period so writes against a
+  // historical period never overwrite or fabricate its historical roster count.
   const shouldRefreshBillable =
-    args.refreshBillableSnapshot === true || existing?.billableStudentCount === undefined;
+    isActivePeriod &&
+    (args.refreshBillableSnapshot === true || existing?.billableStudentCount === undefined);
   const billableSnapshot = shouldRefreshBillable
     ? await countActiveBillableStudents(ctx, args.schoolId)
     : null;
@@ -1720,7 +1727,8 @@ export const getMeloDirectPaymentContextInternal = internalQuery({
       schoolSlug: school.slug,
       activeMode: metrics.activeMode,
       billingPeriodKey: metrics.period.billingPeriodKey,
-      netBalanceOwedKobo: metrics.netBalanceOwedKobo,
+      balanceComplete: metrics.balanceComplete,
+      netBalanceOwedKobo: metrics.balanceComplete ? metrics.netBalanceOwedKobo : null,
     };
   },
 });
@@ -1991,7 +1999,8 @@ export const initializeSchoolMeloBalancePayment = action({
       schoolSlug: string;
       activeMode: ProviderMode;
       billingPeriodKey: string | null;
-      netBalanceOwedKobo: number;
+      balanceComplete: boolean;
+      netBalanceOwedKobo: number | null;
     } | null = await ctx.runQuery(
       internal.functions.academic.splitBilling.getMeloDirectPaymentContextInternal,
       { schoolId: args.schoolId },
@@ -2000,7 +2009,16 @@ export const initializeSchoolMeloBalancePayment = action({
       throw new ConvexError("School commercial context unavailable");
     }
 
-    const amountKobo = args.amountKobo ?? context.netBalanceOwedKobo;
+    if (
+      args.amountKobo === undefined &&
+      (!context.balanceComplete || context.netBalanceOwedKobo === null)
+    ) {
+      throw new ConvexError(
+        "Current balance owed to Melo cannot be computed completely; specify an explicit payment amount or contact Melo support",
+      );
+    }
+
+    const amountKobo = args.amountKobo ?? context.netBalanceOwedKobo!;
     if (!Number.isSafeInteger(amountKobo) || amountKobo <= 0) {
       throw new ConvexError("There is no positive balance owed to Melo to pay");
     }
