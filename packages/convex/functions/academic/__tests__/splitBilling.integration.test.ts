@@ -1940,7 +1940,14 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     );
     expect(pendingPaystackStillPending?.status).toBe("pending"); // Untouched!
 
-    // S22: When balanceComplete is false (e.g. >250 classes truncating roster), default Pay Melo Balance checkout MUST reject
+    // S22: Stale displayed balance quote rejects with BALANCE_CHANGED; incomplete balance rejects even when expectedBalanceOwedKobo is sent
+    await expect(
+      admin.action(splitApi.initializeSchoolMeloBalancePayment, {
+        schoolId: ids.schoolId,
+        expectedBalanceOwedKobo: 999_999,
+      }),
+    ).rejects.toThrow(/BALANCE_CHANGED/);
+
     await t.run(async (ctx) => {
       const now = Date.now();
       for (let i = 0; i < 251; i += 1) {
@@ -1954,6 +1961,12 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
         });
       }
     });
+    await expect(
+      admin.action(splitApi.initializeSchoolMeloBalancePayment, {
+        schoolId: ids.schoolId,
+        expectedBalanceOwedKobo: 100_000,
+      }),
+    ).rejects.toThrow(/cannot be computed completely/);
     await expect(
       admin.action(splitApi.initializeSchoolMeloBalancePayment, {
         schoolId: ids.schoolId,

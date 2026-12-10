@@ -82,7 +82,7 @@ export default function SubscriptionPage() {
   }, [schoolId, allowed, verifyMeloPayment]);
 
   async function handlePayMeloBalance() {
-    if (!schoolId || !statement || statement.netBalanceOwedKobo <= 0) return;
+    if (!schoolId || !statement || !statement.balanceComplete || statement.netBalanceOwedKobo <= 0) return;
     setPayBusy(true);
     setPayStatus("");
     try {
@@ -92,7 +92,7 @@ export default function SubscriptionPage() {
           : undefined;
       const result = await startMeloPayment({
         schoolId,
-        amountKobo: statement.netBalanceOwedKobo,
+        expectedBalanceOwedKobo: statement.netBalanceOwedKobo,
         callbackUrl,
       });
       if (result.authorizationUrl && typeof window !== "undefined") {
@@ -152,7 +152,7 @@ export default function SubscriptionPage() {
             </div>
             {!statement.balanceComplete ? (
               <span className="rounded-full bg-amber-50 border border-amber-200 px-3 py-1 text-xs font-bold text-amber-800">
-                Balance unavailable — refresh required
+                Balance unavailable
               </span>
             ) : statement.netBalanceOwedKobo > 0 ? (
               <button

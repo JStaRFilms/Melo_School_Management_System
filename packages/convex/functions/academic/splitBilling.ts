@@ -1980,6 +1980,7 @@ export const initializeSchoolMeloBalancePayment = action({
   args: {
     schoolId: v.id("schools"),
     amountKobo: v.optional(v.number()),
+    expectedBalanceOwedKobo: v.optional(v.number()),
     callbackUrl: v.optional(v.string()),
   },
   handler: async (
@@ -2009,12 +2010,22 @@ export const initializeSchoolMeloBalancePayment = action({
       throw new ConvexError("School commercial context unavailable");
     }
 
+    const usesDisplayedBalanceQuote =
+      args.amountKobo === undefined || args.expectedBalanceOwedKobo !== undefined;
     if (
-      args.amountKobo === undefined &&
+      usesDisplayedBalanceQuote &&
       (!context.balanceComplete || context.netBalanceOwedKobo === null)
     ) {
       throw new ConvexError(
         "Current balance owed to Melo cannot be computed completely; specify an explicit payment amount or contact Melo support",
+      );
+    }
+    if (
+      args.expectedBalanceOwedKobo !== undefined &&
+      context.netBalanceOwedKobo !== args.expectedBalanceOwedKobo
+    ) {
+      throw new ConvexError(
+        "BALANCE_CHANGED: Current balance owed to Melo has changed; review the updated statement before paying",
       );
     }
 
