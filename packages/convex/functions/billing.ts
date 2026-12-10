@@ -2864,6 +2864,12 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
     const eventId = existingEvent ? existingEvent._id : await ctx.db.insert("paymentGatewayEvents", eventRecord);
     if (existingEvent) await ctx.db.patch("paymentGatewayEvents", existingEvent._id, { ...eventRecord, createdAt: existingEvent.createdAt });
     if (queueTransfer) {
+      const attemptInvoice =
+        attemptForEvent?.invoiceId
+          ? await ctx.db.get("studentInvoices", attemptForEvent.invoiceId)
+          : null;
+      const isModeBMismatch =
+        attemptForEvent?.routingMode === "mode_b_split" && !modeBAttemptMatches;
       await ctx.db.insert("unmatchedBillingTransfers", {
         schoolId,
         provider: args.provider,
@@ -2873,6 +2879,9 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
         currency,
         gatewayEventId: eventId,
         receivedAt: now,
+        ...(isModeBMismatch
+          ? { modeBMismatchReason: "MODE_B_QUOTE_MISMATCH" }
+          : {}),
         ...(modeBAttemptMatches && attemptForEvent
           ? {
               splitBreakdown: {
@@ -2890,6 +2899,14 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
                   : {}),
                 ...(attemptForEvent.subaccountCode
                   ? { destinationAccount: attemptForEvent.subaccountCode }
+                  : {}),
+                invoiceId: attemptForEvent.invoiceId,
+                ...(attemptInvoice
+                  ? {
+                      studentId: attemptInvoice.studentId,
+                      sessionId: attemptInvoice.sessionId,
+                      termId: attemptInvoice.termId,
+                    }
                   : {}),
               },
             }

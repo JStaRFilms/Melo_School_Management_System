@@ -399,6 +399,10 @@ export const archiveBankAccount = mutation({
     await ctx.db.patch(account._id, {
       status: "archived",
       isDefault: false,
+      verifiedAccountName: undefined,
+      verifiedAt: undefined,
+      paystackTestSubaccountCode: undefined,
+      paystackLiveSubaccountCode: undefined,
       updatedAt: Date.now(),
     });
     const routing = await ctx.db

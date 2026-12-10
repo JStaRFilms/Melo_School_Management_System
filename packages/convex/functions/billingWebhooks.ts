@@ -65,9 +65,7 @@ export function extractPayloadMetadata(payload: unknown) {
     eventType === "charge.dispute.resolve" &&
     normalizeWebhookText(data.resolution)?.toLowerCase() === "merchant-accepted";
   const amount = merchantAcceptedDispute
-    ? (parseIntegerMinor(data.refund_amount) ??
-      parseIntegerMinor(data.amount) ??
-      parseIntegerMinor(transaction.amount))
+    ? parseIntegerMinor(data.refund_amount)
     : isRefundEvent
       ? (parseIntegerMinor(data.amount) ?? parseIntegerMinor(data.refund_amount))
       : (parseIntegerMinor(data.amount) ?? parseIntegerMinor(transaction.amount));

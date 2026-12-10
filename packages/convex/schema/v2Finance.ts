@@ -106,7 +106,12 @@ export const v2Finance = {
       grossAmountKobo: v.number(),
       billingPeriodKey: v.optional(v.string()),
       destinationAccount: v.optional(v.string()),
+      invoiceId: v.optional(v.id("studentInvoices")),
+      studentId: v.optional(v.id("students")),
+      sessionId: v.optional(v.id("academicSessions")),
+      termId: v.optional(v.id("academicTerms")),
     })),
+    modeBMismatchReason: v.optional(v.string()),
     resolution: v.optional(v.object({
       paymentId: v.id("billingPayments"), idempotencyKey: v.string(), reason: v.string(),
       replaceEntryId: v.optional(v.id("ledgerEntries")),

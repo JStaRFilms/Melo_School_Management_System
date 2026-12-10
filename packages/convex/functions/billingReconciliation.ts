@@ -51,7 +51,23 @@ async function previewMatch(ctx: QueryCtx, args: {
     payment.paymentMethod === "bank_transfer" ? entry ?? await paymentLedgerEntry(ctx, payment._id) : null;
   let conflict: string | null = null;
   if (transfer.resolution) conflict = "Transfer has already been matched";
-  else if (transfer.provider === "paystack" && (!transfer.providerMode ||
+  else if (transfer.modeBMismatchReason) {
+    conflict =
+      "Mode B payment amount or metadata did not match checkout quote; manual split verification required before matching";
+  } else if (
+    transfer.splitBreakdown?.routingMode === "mode_b_split" &&
+    transfer.splitBreakdown.studentId &&
+    invoice.studentId !== transfer.splitBreakdown.studentId
+  ) {
+    conflict = "Mode B split transfer can only be matched to an invoice for the original checkout student";
+  } else if (
+    transfer.splitBreakdown?.routingMode === "mode_b_split" &&
+    transfer.splitBreakdown.billingPeriodKey &&
+    transfer.splitBreakdown.billingPeriodKey !== `term:${invoice.termId}` &&
+    transfer.splitBreakdown.billingPeriodKey !== `session:${invoice.sessionId}`
+  ) {
+    conflict = "Mode B split transfer can only be matched to an invoice in the original checkout billing period";
+  } else if (transfer.provider === "paystack" && (!transfer.providerMode ||
       transfer.providerMode !== await activeBillingProviderMode(ctx, args.schoolId))) {
     conflict = "This transfer is for a different Paystack mode";
   } else if (invoice.currency !== transfer.currency) conflict = "Transfer and invoice currencies do not match";
@@ -123,8 +139,9 @@ export const matchUnmatchedTransfer = mutation({
                 split.estimatedPaystackFeeKobo,
               meloSaasFeeKobo: split.meloSaasFeeKobo,
               meloConvenienceFeeKobo: split.meloConvenienceFeeKobo,
-              paystackFeeKobo:
-                split.actualPaystackFeeKobo ?? split.estimatedPaystackFeeKobo,
+              ...(split.actualPaystackFeeKobo !== undefined
+                ? { paystackFeeKobo: split.actualPaystackFeeKobo }
+                : {}),
             },
           }
         : {}),
@@ -133,9 +150,9 @@ export const matchUnmatchedTransfer = mutation({
     if (isModeBSplit && split) {
       await applyVerifiedSplitLedgerEffects(ctx, {
         schoolId: args.schoolId,
-        studentId: invoice.studentId,
-        sessionId: invoice.sessionId,
-        termId: invoice.termId,
+        studentId: split.studentId ?? invoice.studentId,
+        sessionId: split.sessionId ?? invoice.sessionId,
+        termId: split.termId ?? invoice.termId,
         transactionRef: transfer.externalSettlementRef,
         providerMode: transfer.providerMode ?? "test",
         routingMode: "mode_b_split",
@@ -151,25 +168,44 @@ export const matchUnmatchedTransfer = mutation({
         currency: invoice.currency,
         now,
       });
-      const drained = await applyPendingSettlementReversalsForRef(ctx, {
+    } else if (transfer.provider === "paystack") {
+      await applyVerifiedSplitLedgerEffects(ctx, {
         schoolId: args.schoolId,
+        studentId: invoice.studentId,
+        sessionId: invoice.sessionId,
+        termId: invoice.termId,
         transactionRef: transfer.externalSettlementRef,
         providerMode: transfer.providerMode ?? "test",
+        routingMode: "mode_a_direct",
+        transactionKind: "school_fee",
+        grossAmountKobo: transfer.amountMinor,
+        schoolAmountKobo: transfer.amountMinor,
+        meloSaasFeeKobo: 0,
+        meloConvenienceFeeKobo: 0,
+        estimatedPaystackFeeKobo: 0,
+        actualPaystackFeeKobo: null,
+        currency: invoice.currency,
         now,
       });
-      if (drained.anyFullReversal) {
-        const postedEntry = await paymentLedgerEntry(ctx, payment._id);
-        if (postedEntry && !(await paymentReversal(ctx, payment._id))) {
-          await postLedgerEntry(ctx, {
-            kind: "reversal",
-            schoolId: args.schoolId,
-            actor,
-            reason: "Applied prior verified refund/dispute reversal on manual transfer match",
-            reversesEntryId: postedEntry._id,
-            idempotencyKey: `gateway:reversal:${transfer.provider}:${transfer.providerMode ?? "unknown"}:${transfer.externalSettlementRef}`,
-            request: JSON.stringify([postedEntry._id, "pending_reversal_drain_manual_match"]),
-          });
-        }
+    }
+    const drained = await applyPendingSettlementReversalsForRef(ctx, {
+      schoolId: args.schoolId,
+      transactionRef: transfer.externalSettlementRef,
+      providerMode: transfer.providerMode ?? "test",
+      now,
+    });
+    if (drained.anyFullReversal) {
+      const postedEntry = await paymentLedgerEntry(ctx, payment._id);
+      if (postedEntry && !(await paymentReversal(ctx, payment._id))) {
+        await postLedgerEntry(ctx, {
+          kind: "reversal",
+          schoolId: args.schoolId,
+          actor,
+          reason: "Applied prior verified refund/dispute reversal on manual transfer match",
+          reversesEntryId: postedEntry._id,
+          idempotencyKey: `gateway:reversal:${transfer.provider}:${transfer.providerMode ?? "unknown"}:${transfer.externalSettlementRef}`,
+          request: JSON.stringify([postedEntry._id, "pending_reversal_drain_manual_match"]),
+        });
       }
     }
     await ctx.db.patch("unmatchedBillingTransfers", transfer._id, {

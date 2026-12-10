@@ -5908,11 +5908,31 @@
         "path": "schoolId",
         "target": "schools",
         "optional": false
+      },
+      {
+        "path": "splitBreakdown.invoiceId",
+        "target": "studentInvoices",
+        "optional": true
+      },
+      {
+        "path": "splitBreakdown.sessionId",
+        "target": "academicSessions",
+        "optional": true
+      },
+      {
+        "path": "splitBreakdown.studentId",
+        "target": "students",
+        "optional": true
+      },
+      {
+        "path": "splitBreakdown.termId",
+        "target": "academicTerms",
+        "optional": true
       }
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "1983:20be5a9:1b7a7147"
+    "shape": "2386:8f4afe96:d3cf46a0"
   },
   "usageAllowanceGrants": {
     "ownership": "direct-indexed",

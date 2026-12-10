@@ -277,6 +277,12 @@ export function SplitRoutingAndReceivables({
             <div className="mt-1 text-base font-bold text-amber-900 tabular-nums">
               {formatNgnKobo(summary.totals.netBalanceOwedKobo)}
             </div>
+            {summary.totals.incompleteSchoolCount > 0 && (
+              <div className="mt-0.5 text-[10px] font-medium text-amber-700">
+                Excludes {summary.totals.incompleteSchoolCount} school
+                {summary.totals.incompleteSchoolCount === 1 ? "" : "s"} pending roster snapshot
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -536,10 +542,18 @@ export function SplitRoutingAndReceivables({
                       </span>
                     </td>
                     <td className="py-3 pr-3 text-right font-semibold tabular-nums">
-                      {row.activeBillableStudents}
+                      {row.activeBillableStudents !== null ? (
+                        row.activeBillableStudents
+                      ) : (
+                        <span className="text-[11px] font-medium text-amber-700">Unavailable</span>
+                      )}
                     </td>
                     <td className="py-3 pr-3 text-right font-semibold tabular-nums">
-                      {formatNgnKobo(row.expectedSaasKobo)}
+                      {row.expectedSaasKobo !== null ? (
+                        formatNgnKobo(row.expectedSaasKobo)
+                      ) : (
+                        <span className="text-[11px] font-medium text-amber-700">Unavailable</span>
+                      )}
                     </td>
                     <td className="py-3 pr-3 text-right font-semibold text-emerald-700 tabular-nums">
                       {formatNgnKobo(row.autoCollectedSplitsKobo)}
@@ -554,7 +568,11 @@ export function SplitRoutingAndReceivables({
                       {formatNgnKobo(row.directPaymentsPaidKobo)}
                     </td>
                     <td className="py-3 pr-3 text-right font-bold text-amber-800 tabular-nums">
-                      {formatNgnKobo(row.netBalanceOwedKobo)}
+                      {row.netBalanceOwedKobo !== null ? (
+                        formatNgnKobo(row.netBalanceOwedKobo)
+                      ) : (
+                        <span className="text-[11px] font-medium text-amber-700">Unavailable</span>
+                      )}
                     </td>
                     <td className="py-3 text-right">
                       <button
@@ -564,12 +582,12 @@ export function SplitRoutingAndReceivables({
                           setClearingSchool({
                             schoolId: row.schoolId,
                             schoolName: row.schoolName,
-                            suggestedKobo: row.netBalanceOwedKobo,
+                            suggestedKobo: row.netBalanceOwedKobo ?? 0,
                             billingPeriodKey: row.billingPeriodKey,
                           });
                           setClearAmountNaira(
-                            row.netBalanceOwedKobo > 0
-                              ? String(row.netBalanceOwedKobo / 100)
+                            (row.netBalanceOwedKobo ?? 0) > 0
+                              ? String((row.netBalanceOwedKobo ?? 0) / 100)
                               : "",
                           );
                           setClearReference("");
