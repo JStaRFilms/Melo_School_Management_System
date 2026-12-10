@@ -6,7 +6,11 @@ import { formatClassDisplayName } from "@school/shared/name-format";
 import { admissionsOpsScope, capacityScope, waitlistStatus } from "../schema/v2AdmissionsOps";
 import { getActiveSession } from "./academic/sessionScope";
 import { activeTermId, assertSeatContext, effectiveCapacity, findActiveApplicationWaitlist, findCapacity, seatUsage, waitlistForStatus } from "./admissions/capacityPolicy";
-import { checkedInteger, finishOperation, requireAdmissionsOpsCapability, requiredText, startOperation, type ReadCtx } from "./admissionsOpsSupport";
+import { checkedInteger, finishOperation, requireAdmissionsOpsModule, requiredText, startOperation, type BranchScope, type ReadCtx } from "./admissionsOpsSupport";
+import type { PermissionCapability } from "./academic/rbac";
+
+const requireCapacityAccess = (ctx: ReadCtx, scope: BranchScope, ...capabilities: PermissionCapability[]) =>
+  requireAdmissionsOpsModule(ctx, scope, ["admissions", "admissionsCapacity"], ...capabilities);
 
 const seatScope = { ...capacityScope, termId: v.optional(v.id("academicTerms")) };
 const capacityInput = { ...seatScope, seatLimit: v.number(), expectedTuitionMinor: v.optional(v.number()) };
@@ -22,7 +26,7 @@ function forecast(seatLimit: number, tuition?: number) {
 export const previewSetClassSeatCapacity = query({
   args: capacityInput,
   handler: async (ctx, args) => {
-    await requireAdmissionsOpsCapability(ctx, args, "enrollment.intakes.manage");
+    await requireCapacityAccess(ctx, args, "enrollment.intakes.manage");
     await assertSeatContext(ctx, args);
     const termRevenueForecastMinor = forecast(args.seatLimit, args.expectedTuitionMinor);
     const [existing, usage] = await Promise.all([findCapacity(ctx, args), seatUsage(ctx, args)]);
@@ -35,7 +39,7 @@ export const previewSetClassSeatCapacity = query({
 export const setClassSeatCapacity = mutation({
   args: { ...capacityInput, ...requestKey },
   handler: async (ctx, args) => {
-    const actor = await requireAdmissionsOpsCapability(ctx, args, "enrollment.intakes.manage");
+    const actor = await requireCapacityAccess(ctx, args, "enrollment.intakes.manage");
     forecast(args.seatLimit, args.expectedTuitionMinor);
     const op = await startOperation(ctx, actor, "classSeatCapacities", "capacity.set", args);
     if (op.resultId) return { capacityId: op.resultId, replayed: true };
@@ -59,7 +63,7 @@ const capacityReadCapabilities = ["enrollment.applications.list", "enrollment.in
 export const getCapacityWorkspaceContext = query({
   args: admissionsOpsScope,
   handler: async (ctx, args) => {
-    await requireAdmissionsOpsCapability(ctx, args, ...capacityReadCapabilities);
+    await requireCapacityAccess(ctx, args, ...capacityReadCapabilities);
     const session = await getActiveSession(ctx, args.schoolId);
     if (!session) return null;
     const termId = await activeTermId(ctx, args.schoolId, session._id);
@@ -80,7 +84,7 @@ export const getCapacityWorkspaceContext = query({
 export const getClassCapacityOverview = query({
   args: seatScope,
   handler: async (ctx, args) => {
-    await requireAdmissionsOpsCapability(ctx, args, ...capacityReadCapabilities);
+    await requireCapacityAccess(ctx, args, ...capacityReadCapabilities);
     await assertSeatContext(ctx, args);
     const termId = args.termId ?? await activeTermId(ctx, args.schoolId, args.academicSessionId);
     const [capacity, usage] = await Promise.all([effectiveCapacity(ctx, { ...args, termId }), seatUsage(ctx, args, true)]);
@@ -96,7 +100,7 @@ export const getClassCapacityOverview = query({
 export const listWaitlistEntries = query({
   args: { ...capacityScope, status: waitlistStatus, paginationOpts: paginationOptsValidator, selectedEntryId: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const actor = await requireAdmissionsOpsCapability(ctx, args, "enrollment.applications.view_sensitive");
+    const actor = await requireCapacityAccess(ctx, args, "enrollment.applications.view_sensitive");
     await assertSeatContext(ctx, args);
     if (args.paginationOpts.numItems > 100) throw new ConvexError("Choose a smaller waitlist page.");
     const canOpenApplication = actor.effective.includes("enrollment.applications.view_basic");
@@ -145,7 +149,7 @@ export const addWaitlistEntry = mutation({
   args: { ...capacityScope, ...requestKey, applicantName: v.string(), guardianContact: v.string(),
     applicationId: v.optional(v.id("admissionsApplications")), priority: v.number(), notes: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const actor = await requireAdmissionsOpsCapability(ctx, args, "enrollment.decisions.record");
+    const actor = await requireCapacityAccess(ctx, args, "enrollment.decisions.record");
     const { idempotencyKey: _key, ...fields } = args;
     const applicantName = requiredText(args.applicantName, "Applicant name", 160);
     const guardianContact = requiredText(args.guardianContact, "Guardian contact", 240);
@@ -191,7 +195,7 @@ export const previewLinkWaitlistApplication = query({
   args: waitlistLinkInput,
   returns: v.object({ waitlistEntryId: v.id("admissionsWaitlist"), applicationId: v.id("admissionsApplications") }),
   handler: async (ctx, args) => {
-    await requireAdmissionsOpsCapability(ctx, args, "enrollment.decisions.record");
+    await requireCapacityAccess(ctx, args, "enrollment.decisions.record");
     const entry = await getEntry(ctx, args);
     await assertWaitlistLink(ctx, entry, args.applicationId);
     return { waitlistEntryId: entry._id, applicationId: args.applicationId };
@@ -202,7 +206,7 @@ export const linkWaitlistApplication = mutation({
   args: { ...waitlistLinkInput, ...requestKey },
   returns: v.object({ waitlistEntryId: v.id("admissionsWaitlist"), replayed: v.boolean() }),
   handler: async (ctx, args) => {
-    const actor = await requireAdmissionsOpsCapability(ctx, args, "enrollment.decisions.record");
+    const actor = await requireCapacityAccess(ctx, args, "enrollment.decisions.record");
     const entry = await getEntry(ctx, args);
     const op = await startOperation(ctx, actor, "admissionsWaitlist", "waitlist.link_application", args);
     if (op.resultId) {
@@ -234,7 +238,7 @@ export const previewWaitlistOfferPromotion = query({
   // Each review uses a new subscription so returning from the application cannot reuse a cached preview.
   args: { ...waitlistTarget, reviewRequestId: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const actor = await requireAdmissionsOpsCapability(ctx, args, "enrollment.decisions.record");
+    const actor = await requireCapacityAccess(ctx, args, "enrollment.decisions.record");
     const { impact } = await offerImpact(ctx, args);
     return { ...impact, canOverride: actor.effective.includes("enrollment.capacity.override") };
   },
@@ -243,7 +247,7 @@ export const previewWaitlistOfferPromotion = query({
 export const promoteWaitlistOffer = mutation({
   args: { ...waitlistTarget, ...requestKey, overrideReason: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const actor = await requireAdmissionsOpsCapability(ctx, args, "enrollment.decisions.record");
+    const actor = await requireCapacityAccess(ctx, args, "enrollment.decisions.record");
     const overrideReason = args.overrideReason === undefined ? undefined : requiredText(args.overrideReason, "Override reason", 500);
     if (overrideReason && !actor.effective.includes("enrollment.capacity.override"))
       throw new ConvexError("You don’t have permission to override class capacity.");
@@ -266,7 +270,7 @@ export const promoteWaitlistOffer = mutation({
 export const closeWaitlistEntry = mutation({
   args: { ...waitlistTarget, ...requestKey, status: v.union(v.literal("declined"), v.literal("expired")) },
   handler: async (ctx, args) => {
-    const actor = await requireAdmissionsOpsCapability(ctx, args, "enrollment.decisions.record");
+    const actor = await requireCapacityAccess(ctx, args, "enrollment.decisions.record");
     const op = await startOperation(ctx, actor, "admissionsWaitlist", "waitlist.close", args);
     if (op.resultId) return { waitlistEntryId: op.resultId, replayed: true };
     const entry = await getEntry(ctx, args);

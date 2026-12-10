@@ -1,5 +1,6 @@
 import { convexTest } from "convex-test";
 import { describe, expect, it } from "vitest";
+import { ALL_SCHOOL_MODULE_FEATURES } from "@school/shared/product-modules";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
@@ -20,7 +21,7 @@ const page = { paginationOpts: { cursor: null, numItems: 10 } };
 async function fixture() {
   const t = convexTest(schema, modules);
   const scope = await t.run(async (ctx) => {
-    const schoolId = await ctx.db.insert("schools", { name: "Melo", slug: "melo", status: "active", ...dates });
+    const schoolId = await ctx.db.insert("schools", { name: "Melo", slug: "melo", status: "active", features: ALL_SCHOOL_MODULE_FEATURES, ...dates });
     const classId = await ctx.db.insert("classes", { schoolId, name: "Primary 1", level: "Primary", ...dates });
     const academicSessionId = await ctx.db.insert("academicSessions", {
       schoolId, name: "2026/27", startDate: 1, endDate: 100, isActive: true, ...dates,
@@ -201,5 +202,61 @@ describe("OpEx and procurement", () => {
 
     await f.t.run((ctx) => ctx.db.patch(support.membershipId, { status: "suspended" }));
     await expect(support.session.mutation(finance.logOpsProcurement, purchase)).rejects.toThrow("active membership");
+  });
+
+  it("enforces admissionsCapacity and opsFinance module flags on the server", async () => {
+    const f = await fixture();
+    const operator = await f.actor("operator", ["enrollment.intakes.manage", "finance.operating_expenses.manage"]);
+    await f.t.run((ctx) => ctx.db.patch(f.schoolId, {
+      features: { ...ALL_SCHOOL_MODULE_FEATURES, admissionsCapacity: false, opsFinance: false },
+    }));
+    await expect(operator.session.query(admissions.getClassCapacityOverview, f.scope))
+      .rejects.toThrow("Seat capacity and waitlists is not enabled");
+    await expect(operator.session.query(finance.listOperatingExpenseEntries, { schoolId: f.schoolId, monthKey: "2026-12", ...page }))
+      .rejects.toThrow("Operating costs and inventory is not enabled");
+    await f.t.run((ctx) => ctx.db.patch(f.schoolId, {
+      features: { ...ALL_SCHOOL_MODULE_FEATURES, admissions: false, admissionsCapacity: true },
+    }));
+    await expect(operator.session.query(admissions.getClassCapacityOverview, f.scope))
+      .rejects.toThrow("Online admissions is not enabled");
+  });
+
+  it("preserves stored seat limits and atomic offer consumption when admissionsCapacity is later disabled", async () => {
+    const f = await fixture();
+    const admin = await f.actor("enroller", ["enrollment.intakes.manage", "enrollment.decisions.record"]);
+    await admin.session.mutation(admissions.setClassSeatCapacity, {
+      ...f.scope, seatLimit: 1, idempotencyKey: "cap-1",
+    });
+    const { waitlistEntryId } = await admin.session.mutation(admissions.addWaitlistEntry, {
+      ...f.waitlistScope, applicantName: "Waiting Student", guardianContact: "waiting@melo.test", priority: 1, idempotencyKey: "wait-1",
+    });
+    await admin.session.mutation(admissions.promoteWaitlistOffer, {
+      schoolId: f.schoolId, waitlistEntryId, idempotencyKey: "offer-1",
+    });
+
+    await f.t.run((ctx) => ctx.db.patch(f.schoolId, {
+      features: { ...ALL_SCHOOL_MODULE_FEATURES, admissionsCapacity: false },
+    }));
+    await expect(admin.session.query(admissions.getClassCapacityOverview, f.scope))
+      .rejects.toThrow("Seat capacity and waitlists is not enabled");
+
+    // Seat limit and reserved offer remain enforced so disabling the UI/endpoints cannot create stale reservations.
+    await expect(admin.session.mutation(createStudent, {
+      name: "Unreserved Student",
+      admissionNumber: "ADM-unreserved",
+      classId: f.classId,
+      gender: "female",
+    })).rejects.toThrow("This class is full");
+
+    await expect(admin.session.mutation(createStudent, {
+      name: "Offered Student",
+      admissionNumber: "ADM-offered",
+      classId: f.classId,
+      gender: "female",
+      waitlistEntryId,
+    })).resolves.toEqual(expect.any(String));
+
+    const consumed = await f.t.run((ctx) => ctx.db.get(waitlistEntryId));
+    expect(consumed?.status).toBe("enrolled");
   });
 });

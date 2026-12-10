@@ -129,3 +129,39 @@ it("offers a retry if Convex cannot verify the new session before the deadline",
   expect(screen.getByRole("button", { name: "Sign In" })).toBeEnabled();
   expect(mocks.replace).not.toHaveBeenCalled();
 });
+
+it("does not redirect standalone gate accounts to unshipped pages even when gateAttendance is enabled", async () => {
+  callbackUrl = "/gate";
+  const gateAccess: WorkspaceAccessSummary = {
+    ...admin,
+    membership: { membershipId: "m-gate", personId: "p-gate", displayTitle: "Security", isProprietor: false },
+    effectiveCapabilities: ["gate.scan"],
+    compatibility: { ...admin.compatibility, mode: "canonical", permissionManaged: true, legacyRole: "staff", legacyIsSchoolAdmin: false },
+  };
+  mocks.query.mockImplementation((_query: unknown, args: unknown) => args === "skip" ? undefined : {
+    schoolId: "school", status: "active", features: { gateAttendance: true },
+  });
+  authSessionId = admin.authSessionId;
+  access = gateAccess;
+  render(<SignInPage />);
+  await submitSignIn();
+  expect(mocks.replace).not.toHaveBeenCalled();
+});
+
+it("falls back to an admin page when a dual admin+gate user signs in with an unshipped /gate callback", async () => {
+  callbackUrl = "/gate";
+  const dualAccess: WorkspaceAccessSummary = {
+    ...admin,
+    membership: { membershipId: "m-dual", personId: "p-dual", displayTitle: "Principal", isProprietor: false },
+    effectiveCapabilities: [...admin.effectiveCapabilities, "gate.scan"],
+    compatibility: { ...admin.compatibility, mode: "canonical", permissionManaged: true },
+  };
+  mocks.query.mockImplementation((_query: unknown, args: unknown) => args === "skip" ? undefined : {
+    schoolId: "school", status: "active", features: { gateAttendance: true },
+  });
+  authSessionId = admin.authSessionId;
+  access = dualAccess;
+  render(<SignInPage />);
+  await submitSignIn();
+  await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/admin/dashboard"));
+});

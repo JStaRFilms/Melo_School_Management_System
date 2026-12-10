@@ -1,5 +1,6 @@
 import { convexTest } from "convex-test";
 import { expect, test, vi } from "vitest";
+import { ALL_SCHOOL_MODULE_FEATURES } from "@school/shared/product-modules";
 import { api } from "../_generated/api";
 import rateLimiterSchema from "../node_modules/@convex-dev/rate-limiter/src/component/schema";
 import type { Id } from "../_generated/dataModel";
@@ -26,8 +27,8 @@ const dates = { createdAt: 1, updatedAt: 1 };
 
 async function fixture() {
   const t = convexTest(schema, modules);
-  const schoolId = await t.run((ctx) => ctx.db.insert("schools", { name: "School", slug: "school", status: "active", ...dates }));
-  const otherSchoolId = await t.run((ctx) => ctx.db.insert("schools", { name: "Other School", slug: "other", status: "active", ...dates }));
+  const schoolId = await t.run((ctx) => ctx.db.insert("schools", { name: "School", slug: "school", status: "active", features: ALL_SCHOOL_MODULE_FEATURES, ...dates }));
+  const otherSchoolId = await t.run((ctx) => ctx.db.insert("schools", { name: "Other School", slug: "other", status: "active", features: ALL_SCHOOL_MODULE_FEATURES, ...dates }));
   async function actor(subject: string, capabilities: PermissionCapability[], options?: { role?: "teacher"; schoolId?: Id<"schools"> }) {
     const issuer = "https://legacy-auth.test";
     const tokenIdentifier = `${issuer}|${subject}`;
@@ -255,4 +256,20 @@ test("the external Class Cover pilot is off by default and approved proposals us
   } finally {
     vi.unstubAllEnvs();
   }
+});
+
+test("mondayOps and payroll module flags gate timetable, maintenance, cover credentials, and payroll", async () => {
+  const f = await fixture();
+  const operator = await f.actor("ops-operator", ["ops.maintenance.manage", "academic.timetables.manage", "finance.payroll.manage"]);
+  await f.t.run((ctx) => ctx.db.patch(f.schoolId, {
+    features: { ...ALL_SCHOOL_MODULE_FEATURES, mondayOps: false, payroll: false },
+  }));
+  await expect(operator.session.query(maintenance.listVendors, { schoolId: f.schoolId, archived: false, ...page }))
+    .rejects.toThrow("Timetables, cover and maintenance is not enabled");
+  await expect(operator.session.query(timetable.listDaySlots, { schoolId: f.schoolId, day, ...page }))
+    .rejects.toThrow("Timetables, cover and maintenance is not enabled");
+  await expect(operator.session.query(credentials.listCredentials, { schoolId: f.schoolId, ...page }))
+    .rejects.toThrow("Timetables, cover and maintenance is not enabled");
+  await expect(operator.session.query(payroll.listObligations, { schoolId: f.schoolId, monthKey: "2026-12", ...page }))
+    .rejects.toThrow("Staff payroll is not enabled");
 });

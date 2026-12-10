@@ -34,6 +34,10 @@ import {
   NEW_SCHOOL_MODULE_DEFAULTS,
   resolveSchoolModuleFeatures,
 } from "@school/shared/product-modules";
+import {
+  schoolModuleFeaturesInputValidator,
+  schoolModuleFeaturesValidator,
+} from "../foundation/moduleAccess";
 import { recordAuditEventHelper } from "../academic/audit";
 import { applySchoolAdminEmailUpdate } from "./schoolAdminEmailUpdate";
 import { recordStaffServiceEvent } from "../academic/staffServiceHistory";
@@ -182,14 +186,6 @@ async function assignedSchoolAdmin(ctx: QueryCtx, schoolId: Id<"schools">) {
   return ctx.db.query("users").withIndex("by_school", q => q.eq("schoolId", schoolId))
     .filter(q => q.and(q.eq(q.field("role"), "admin"), q.neq(q.field("isArchived"), true))).first();
 }
-
-const schoolModuleFeaturesValidator = v.object({
-  familyPortal: v.boolean(),
-  billing: v.boolean(),
-  curriculum: v.boolean(),
-  knowledgeLibrary: v.boolean(),
-  admissions: v.boolean(),
-});
 
 export const getSchoolForAdminAssignment = query({
   args: { schoolId: v.string() },
@@ -866,7 +862,7 @@ export const provisionSchoolAdmin = action({
 export const updateSchoolFeatures = mutation({
   args: {
     schoolId: v.id("schools"),
-    features: schoolModuleFeaturesValidator,
+    features: schoolModuleFeaturesInputValidator,
   },
   handler: async (ctx, args) => {
     await getAuthenticatedPlatformAdmin(ctx);
@@ -876,8 +872,14 @@ export const updateSchoolFeatures = mutation({
       throw new ConvexError("School not found");
     }
 
+    const existing = resolveSchoolModuleFeatures(school.features);
     await ctx.db.patch(args.schoolId, {
-      features: args.features,
+      features: resolveSchoolModuleFeatures({
+        ...existing,
+        ...Object.fromEntries(
+          Object.entries(args.features).filter(([, value]) => value !== undefined),
+        ),
+      }),
       updatedAt: Date.now(),
     });
 

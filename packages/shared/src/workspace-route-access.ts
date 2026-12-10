@@ -217,10 +217,10 @@ export function resolvePostSignInRoute(
 ): string | null {
   if (access?.state !== "ready" || access.branch.status !== "active") return null;
   const canOpen = (workspace: RouteWorkspace, path: string) =>
-    workspace === "admin"
-      ? getAdminWorkspaceAccess(path, access, branchScopedOnly).state === "allowed" &&
-        (features === undefined || !getWorkspaceModuleDenial("admin", path, features))
-      : getWorkspaceCapabilityDenial(workspace, path, access) === null;
+    (workspace === "admin"
+      ? getAdminWorkspaceAccess(path, access, branchScopedOnly).state === "allowed"
+      : getWorkspaceCapabilityDenial(workspace, path, access) === null) &&
+    (features === undefined || !getWorkspaceModuleDenial(workspace, path, features));
 
   if (callbackUrl) {
     const url = parseCallback(callbackUrl);
@@ -239,7 +239,7 @@ export function resolvePostSignInRoute(
 
 /** The same module contract hides navigation and blocks direct routes before child content mounts. */
 export function getWorkspaceModuleDenial(
-  workspace: WorkspaceKey,
+  workspace: AccessWorkspace,
   path: string,
   features?: WorkspaceFeatures | null,
 ): WorkspaceRouteDecision | null {

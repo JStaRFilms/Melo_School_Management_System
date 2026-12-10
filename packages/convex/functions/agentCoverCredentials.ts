@@ -5,10 +5,14 @@ import { components, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { action, internalMutation, mutation, query, type MutationCtx } from "../_generated/server";
 import { admissionsOpsScope as scope } from "../schema/v2AdmissionsOps";
-import { finishOperation, requireAdmissionsOpsCapability, requiredText, startOperation, type ReadCtx } from "./admissionsOpsSupport";
+import { finishOperation, requireAdmissionsOpsModule, requiredText, startOperation, type BranchScope, type ReadCtx } from "./admissionsOpsSupport";
 import { resolveMembershipForVerifiedIdentity } from "./academic/auth";
 import { recordAuditEventHelper } from "./academic/audit";
-import { evaluateEffectiveCapabilities, isPermissionManaged } from "./academic/rbac";
+import { evaluateEffectiveCapabilities, isPermissionManaged, type PermissionCapability } from "./academic/rbac";
+import { isSchoolModuleEnabledForSchool } from "./foundation/moduleAccess";
+
+const requireCoverCredentialAccess = (ctx: ReadCtx, scope: BranchScope, ...capabilities: PermissionCapability[]) =>
+  requireAdmissionsOpsModule(ctx, scope, ["mondayOps"], ...capabilities);
 
 export const coverCapability = "academic.timetables.manage";
 export const coverCredentialLifetime = 24 * 60 * MINUTE;
@@ -40,6 +44,7 @@ export function auditCoverAgent(ctx: MutationCtx, actor: { schoolId: Id<"schools
 
 export async function activeCredentialActor(ctx: ReadCtx, credential: Doc<"agentCoverCredentials">, now?: number) {
   if (credential.revocation || (now !== undefined && credential.expiresAt <= now)) return null;
+  if (!await isSchoolModuleEnabledForSchool(ctx, credential.schoolId, "mondayOps")) return null;
   try {
     const actor = await resolveMembershipForVerifiedIdentity(ctx, credential.schoolId, credential.issuerIdentity);
     if (actor.isPlatformAdmin || actor.membershipId !== credential.issuedForMembershipId || actor.personId !== credential.issuedForPersonId ||
@@ -59,7 +64,7 @@ export async function limitCoverCall(ctx: MutationCtx, actor: NonNullable<Awaite
 export const previewIssueCredential = query({
   args: issueArgs,
   handler: async (ctx, args) => {
-    await requireAdmissionsOpsCapability(ctx, args, coverCapability);
+    await requireCoverCredentialAccess(ctx, args, coverCapability);
     return { label: requiredText(args.label, "Credential name", 80), expiresAfterHours: 24, enabled: coverAgentEnabled() };
   },
 });
@@ -68,7 +73,7 @@ export const registerCredential = internalMutation({
   args: { ...issueArgs, ...key, secretDigest: v.string() },
   handler: async (ctx, args) => {
     if (!coverAgentEnabled()) throw new ConvexError("External class cover requests are not enabled.");
-    const actor = await requireAdmissionsOpsCapability(ctx, args, coverCapability);
+    const actor = await requireCoverCredentialAccess(ctx, args, coverCapability);
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Sign in required.");
     const { tokenIdentifier, issuer, subject } = identity;
@@ -113,7 +118,7 @@ async function getCredential(ctx: ReadCtx, schoolId: Id<"schools">, credentialId
 export const previewRevokeCredential = query({
   args: revokeArgs,
   handler: async (ctx, args) => {
-    await requireAdmissionsOpsCapability(ctx, args, coverCapability);
+    await requireCoverCredentialAccess(ctx, args, coverCapability);
     const row = await getCredential(ctx, args.schoolId, args.credentialId);
     return { credentialId: row._id, label: row.label, revoked: Boolean(row.revocation) };
   },
@@ -122,7 +127,7 @@ export const previewRevokeCredential = query({
 export const revokeCredential = mutation({
   args: { ...revokeArgs, ...key },
   handler: async (ctx, args) => {
-    const actor = await requireAdmissionsOpsCapability(ctx, args, coverCapability);
+    const actor = await requireCoverCredentialAccess(ctx, args, coverCapability);
     const action = "agent_cover.credential.revoke";
     const operation = await startOperation(ctx, actor, "agentCoverCredentials", action, args);
     if (operation.resultId) return { credentialId: operation.resultId, replayed: true };
@@ -137,7 +142,7 @@ export const revokeCredential = mutation({
 export const listCredentials = query({
   args: { ...scope, paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {
-    await requireAdmissionsOpsCapability(ctx, args, coverCapability);
+    await requireCoverCredentialAccess(ctx, args, coverCapability);
     const result = await ctx.db.query("agentCoverCredentials").withIndex("by_school", (q) => q.eq("schoolId", args.schoolId)).order("desc").paginate(args.paginationOpts);
     return { ...result, page: result.page.map((row) => ({ credentialId: row._id, label: row.label, expiresAt: row.expiresAt,
       issuedAt: row._creationTime, revokedAt: row.revocation?.at ?? null })) };
