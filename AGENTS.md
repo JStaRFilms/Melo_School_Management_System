@@ -60,6 +60,8 @@ For V2 Admin UI, use the approved [Doop — Home · First Bell](https://doop.des
 All core team skills are permanently bundled in `.agents/skills/` (`melo-v2-guard`, `delivery-loops`, `unslop-gpt-ui`, `frontend-ui`, `convex`, `engineering-principles`, `code-review`, `grill-me`, `sync-docs`, `takomi`, `security-audit`, `verify-melo`).
 - **Mandatory before opening or merging any PR into `v2`:** Run [melo-v2-guard](.agents/skills/melo-v2-guard/SKILL.md) against `git diff origin/v2...HEAD` and include its verdict table in the PR description.
 - **Git Flow A:** Branch feature work as `feat/v2-<slice>` from `origin/v2` (avoid `v2/<slice>` because Git cannot hold both `v2` and `v2/*` refs), test on your own personal Convex dev deployment (`pnpm convex:dev` + `pnpm demo:seed`), and open PRs targeting `v2`. Never push directly to `v2`, `preview`, or `master`.
+- **Vercel builds:** Always append `[skip vercel]` to feature, chore, and fix commit messages on V2 branches unless a Vercel Preview deployment is explicitly requested.
+- **Review and worker routing:** Prefer the `takomi` harness with `openai/gpt-6.2-sol` for `sol-loop` and delegated code reviews or implementation work.
 
 ## Local development configuration
 

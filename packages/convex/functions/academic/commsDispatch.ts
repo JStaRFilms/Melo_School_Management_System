@@ -184,17 +184,24 @@ async function filterUnopenedReminderDeliveries(
   candidates: Doc<"commsDeliveries">[],
   now: number,
 ) {
+  if (!candidates.length) return [];
+  const skipUnverified = async () => {
+    for (const { _id } of candidates) {
+      await ctx.db.patch(_id, { state: "skipped", lastErrorCode: "reminder_context_unavailable", updatedAt: now });
+    }
+    return [];
+  };
   const reminderContext = extractResultReminderContext(campaign.templateDataJson);
-  if (!reminderContext || !candidates.length) return candidates;
+  if (!reminderContext) return skipUnverified();
   const sessionId = ctx.db.normalizeId("academicSessions", reminderContext.sessionId);
   const termId = ctx.db.normalizeId("academicTerms", reminderContext.termId);
   const classId = ctx.db.normalizeId("classes", reminderContext.classId);
-  if (!sessionId || !termId || !classId) return candidates;
+  if (!sessionId || !termId || !classId) return skipUnverified();
 
   const targetStudentIds = reminderContext.studentIds
     .map((id) => ctx.db.normalizeId("students", id))
     .filter((id): id is Id<"students"> => id !== null);
-  if (!targetStudentIds.length) return candidates;
+  if (!targetStudentIds.length) return skipUnverified();
 
   const receipts = await ctx.db
     .query("resultViewReceipts")
@@ -202,7 +209,7 @@ async function filterUnopenedReminderDeliveries(
       q.eq("schoolId", campaign.schoolId).eq("classId", classId).eq("sessionId", sessionId).eq("termId", termId),
     )
     .take(1001);
-  if (receipts.length > 1000) return candidates;
+  if (receipts.length > 1000) return skipUnverified();
 
   const openedStudents = new Set<Id<"students">>();
   for (const receipt of receipts) {
@@ -221,6 +228,8 @@ async function filterUnopenedReminderDeliveries(
     }
     const parentIds = new Set<Id<"users">>();
     for (const familyId of familyIds) {
+      const family = await ctx.db.get(familyId);
+      if (family?.schoolId !== campaign.schoolId) continue;
       const links = await ctx.db
         .query("familyMembers")
         .withIndex("by_family", (q) => q.eq("familyId", familyId))
@@ -240,11 +249,14 @@ async function filterUnopenedReminderDeliveries(
   const remaining: Doc<"commsDeliveries">[] = [];
   for (const row of candidates) {
     const email = normalizeDeliverableEmail(row.recipientEmail);
-    const stillNeeded =
-      (row.recipientUserId && unopenedParentUserIds.has(row.recipientUserId)) ||
-      (email !== undefined && unopenedParentEmails.has(email));
-    if (!stillNeeded) {
-      await ctx.db.patch(row._id, { state: "skipped", lastErrorCode: "already_opened", updatedAt: now });
+    if (!email || !unopenedParentEmails.has(email)) {
+      // A linked guardian's ID explains the skip; only a current email can authorize delivery.
+      const stillLinked = row.recipientUserId && unopenedParentUserIds.has(row.recipientUserId);
+      await ctx.db.patch(row._id, {
+        state: "skipped",
+        lastErrorCode: stillLinked ? "recipient_no_longer_eligible" : "already_opened",
+        updatedAt: now,
+      });
       continue;
     }
     remaining.push(row);

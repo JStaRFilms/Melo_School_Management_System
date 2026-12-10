@@ -916,6 +916,68 @@ describe("Slice A: result opens, reminders, closeout, score progress & reachabil
     expect(previewWithoutNow.skippedCounts.capReached).toBe(1);
   }, 30_000);
 
+  it.each(["new-address@oakridge.test", ""])("skips a queued reminder when its guardian email changes to %j", async (email) => {
+    const f = await setupFixture();
+    const validEmail = "parent2@oakridge.test";
+    await f.certifyAndReleaseGraded();
+    const queuedEmail = await f.t.run(async (ctx) => {
+      await ctx.db.patch(f.ids.parent2Id, { email: validEmail });
+      return (await ctx.db.get(f.ids.parent1Id))?.email;
+    });
+    const { emailCampaignId } = await f.admin.mutation(obs.sendResultReminders, {
+      schoolId: f.ids.schoolId,
+      classId: f.ids.gradedClassId,
+      sessionId: f.ids.sessionId,
+      termId: f.ids.termId,
+      studentIds: [f.ids.student1Id, f.ids.student2Id],
+      idempotencyKey: "rem-guardian-email-changed",
+    });
+    if (!emailCampaignId) throw new Error("Expected a queued campaign");
+    await f.t.run((ctx) => ctx.db.patch(f.ids.parent1Id, { email }));
+
+    await f.t.action(commsWorker, { campaignId: emailCampaignId });
+
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    const request = vi.mocked(globalThis.fetch).mock.calls[0]?.[1];
+    expect(JSON.parse(String(request?.body))).toEqual([expect.objectContaining({ to: [validEmail] })]);
+    const deliveries = await f.t.run((ctx) =>
+      ctx.db.query("commsDeliveries")
+        .withIndex("by_campaign_and_dedupeKey", (q) => q.eq("campaignId", emailCampaignId))
+        .collect(),
+    );
+    expect(deliveries.find((row) => row.recipientEmail === queuedEmail)).toMatchObject({
+      state: "skipped",
+      attemptCount: 0,
+      lastErrorCode: "recipient_no_longer_eligible",
+    });
+    expect(deliveries.find((row) => row.recipientEmail === validEmail)?.state).toBe("sent");
+  });
+
+  it("counts a student graduating in the active class session, as on the entry sheet", async () => {
+    const f = await setupFixture();
+    const { schoolId, sessionId, termId, gradedClassId: classId, mathId: subjectId, student1Id } = f.ids;
+    await f.t.run((ctx) => ctx.db.patch(student1Id, {
+      enrollmentStatus: "graduated",
+      graduatingClassId: classId,
+      graduatingSessionId: sessionId,
+    }));
+
+    const scope = { schoolId, sessionId, termId, classId };
+    const sheet = await f.admin.query(api.functions.academic.assessmentRecords.getExamEntrySheet, {
+      ...scope, subjectId,
+    });
+    expect(sheet.roster.find((row) => row.studentId === student1Id)?.assessmentRecord).toBeTruthy();
+    const progress = await f.admin.query(obs.getScoreEntryCompletionProgress, {
+      ...scope,
+      paginationOpts: { cursor: null, numItems: 10 },
+    });
+    expect(progress.page.find((row) => row.subjectId === subjectId)).toMatchObject({
+      expectedStudentCount: sheet.roster.length,
+      recordedScoreCount: sheet.roster.filter((row) => row.assessmentRecord !== null).length,
+      missingScoreCount: 0,
+    });
+  });
+
   it("returns school-wide closeout summary, paginated score-entry progress, and portal reachability with RBAC enforcement", async () => {
     const f = await setupFixture();
 
@@ -1197,6 +1259,20 @@ describe("Slice A: result opens, reminders, closeout, score progress & reachabil
     });
     expect(teacherProgress.page).toHaveLength(1);
     expect(teacherProgress.page[0]?.subjectId).toBe(f.ids.mathId);
+
+    // A form teacher can open offered sheets without a subject assignment.
+    await f.t.run((ctx) => ctx.db.patch(f.ids.gradedClassId, { formTeacherId: f.ids.teacherId }));
+    const formTeacherScope = { schoolId: f.ids.schoolId, sessionId: f.ids.sessionId, termId: f.ids.termId };
+    const englishSheet = await teacher.query(api.functions.academic.assessmentRecords.getExamEntrySheet, {
+      ...formTeacherScope, classId: f.ids.gradedClassId, subjectId: f.ids.engId,
+    });
+    expect(englishSheet.roster.length).toBeGreaterThan(0);
+    const formTeacherProgress = await teacher.query(obs.getScoreEntryCompletionProgress, {
+      ...formTeacherScope, paginationOpts: { cursor: null, numItems: 20 },
+    });
+    expect(formTeacherProgress.page.map((row) => row.subjectId)).toEqual([
+      f.ids.mathId, f.ids.engId, extra.electiveId,
+    ]);
 
     // S5: Closeout summary does not double-count promoted student3 across JSS 1A and JSS 1B
     const closeout = await f.admin.query(obs.getSchoolResultCloseoutSummary, {

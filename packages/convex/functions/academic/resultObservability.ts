@@ -19,6 +19,7 @@ import {
 import { getActiveSession } from "./sessionScope";
 import {
   classifySessionPhase,
+  isGraduatedInClassForSession,
   isStudentPromotionSupersededByDeparture,
   studentPromotionContext,
   type SessionPhase,
@@ -239,6 +240,7 @@ async function resolveActiveClassStudents(
     session: Doc<"academicSessions">;
     sessionPhase: SessionPhase;
     termId?: Id<"academicTerms">;
+    allowGraduatedInSession?: boolean;
   },
 ): Promise<{ status: "available"; students: Doc<"students">[] } | { status: "limit_reached" }> {
   if (args.sessionPhase === "historical") {
@@ -398,13 +400,20 @@ async function resolveActiveClassStudents(
   for (const student of await Promise.all(missingIds.map((id) => ctx.db.get(id)))) {
     if (student && student.schoolId === args.schoolId) byId.set(student._id, student);
   }
-  const enrolled = [...byId.values()].filter(isCurrentEnrollment);
-  const users = await Promise.all(enrolled.map((student) => ctx.db.get(student.userId)));
+  const eligible = [...byId.values()].flatMap((student) => {
+    const graduatedInSession = args.allowGraduatedInSession === true && args.sessionPhase === "active" &&
+      !student.isArchived && isGraduatedInClassForSession(student, args.classId, args.session._id);
+    return isCurrentEnrollment(student) || graduatedInSession ? [{ student, graduatedInSession }] : [];
+  });
+  const users = await Promise.all(eligible.map(({ student }) => ctx.db.get(student.userId)));
   const active: Doc<"students">[] = [];
-  for (let i = 0; i < enrolled.length; i += 1) {
-    const student = enrolled[i];
+  for (const [i, { student, graduatedInSession }] of eligible.entries()) {
     const user = users[i];
     if (!user || !isActiveStudentUser(user, args.schoolId)) continue;
+    if (graduatedInSession) {
+      active.push(student);
+      continue;
+    }
     const latestPromo = await studentPromotionContext(ctx, {
       student,
       schoolId: args.schoolId,
@@ -1552,8 +1561,9 @@ export const getScoreEntryCompletionProgress = query({
           teacherIdSet.add(assignment.teacherId);
         }
       }
-      if (!canViewAllClasses) {
-        if (!actor.userId || !teacherIdSet.has(actor.userId)) continue;
+      if (!canViewAllClasses &&
+          (!actor.userId || (klass.formTeacherId !== actor.userId && !teacherIdSet.has(actor.userId)))) {
+        continue;
       }
 
       let activeStudentIds = rosterCache.get(cs.classId);
@@ -1564,6 +1574,7 @@ export const getScoreEntryCompletionProgress = query({
           session,
           sessionPhase,
           termId: args.termId,
+          allowGraduatedInSession: true,
         });
         activeStudentIds =
           roster.status === "available"
