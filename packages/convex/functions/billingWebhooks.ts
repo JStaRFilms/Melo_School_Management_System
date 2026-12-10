@@ -35,6 +35,20 @@ function objectValue(value: unknown): Record<string, unknown> {
     : {};
 }
 
+function parseIntegerMinor(value: unknown): number | undefined {
+  if (typeof value === "number") {
+    return Number.isSafeInteger(value) ? value : undefined;
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (/^\d+$/.test(trimmed)) {
+      const parsed = Number(trimmed);
+      return Number.isSafeInteger(parsed) ? parsed : undefined;
+    }
+  }
+  return undefined;
+}
+
 export function extractPayloadMetadata(payload: unknown) {
   const root = objectValue(payload);
   const data = objectValue(root.data);
@@ -43,18 +57,47 @@ export function extractPayloadMetadata(payload: unknown) {
   const customer = objectValue(data.customer ?? transaction.customer);
   const authorization = objectValue(data.authorization ?? transaction.authorization);
   const eventType = normalizeWebhookText(root.event)?.toLowerCase();
-  const merchantAcceptedDispute = eventType === "charge.dispute.resolve" && normalizeWebhookText(data.resolution)?.toLowerCase() === "merchant-accepted";
-  const amount = merchantAcceptedDispute && typeof data.refund_amount === "number" ? data.refund_amount : typeof data.amount === "number" ? data.amount : typeof transaction.amount === "number" ? transaction.amount : undefined;
-  const feesRaw = typeof data.fees === "number" ? data.fees : typeof transaction.fees === "number" ? transaction.fees : undefined;
+  const isRefundEvent = Boolean(eventType && eventType.includes("refund"));
+  const isReversalEvent = Boolean(
+    eventType && (eventType.includes("refund") || eventType.includes("dispute")),
+  );
+  const merchantAcceptedDispute =
+    eventType === "charge.dispute.resolve" &&
+    normalizeWebhookText(data.resolution)?.toLowerCase() === "merchant-accepted";
+  const amount = merchantAcceptedDispute
+    ? (parseIntegerMinor(data.refund_amount) ??
+      parseIntegerMinor(data.amount) ??
+      parseIntegerMinor(transaction.amount))
+    : isRefundEvent
+      ? (parseIntegerMinor(data.amount) ?? parseIntegerMinor(data.refund_amount))
+      : (parseIntegerMinor(data.amount) ?? parseIntegerMinor(transaction.amount));
+  const feesRaw = parseIntegerMinor(data.fees) ?? parseIntegerMinor(transaction.fees);
+  // For refund/dispute events, resolve the original charge reference explicitly
+  // before falling back to generic `data.reference`.
+  const gatewayReference = isReversalEvent
+    ? normalizeWebhookText(
+        data.transaction_reference ??
+          transaction.reference ??
+          data.gateway_reference ??
+          data.reference ??
+          root.reference,
+      )
+    : normalizeWebhookText(
+        data.reference ??
+          data.gateway_reference ??
+          data.transaction_reference ??
+          transaction.reference ??
+          root.reference,
+      );
   return {
     schoolId: normalizeWebhookText(metadata.schoolId ?? root.schoolId),
     invoiceId: normalizeWebhookText(metadata.invoiceId),
     invoiceNumber: normalizeWebhookText(metadata.invoiceNumber),
-    gatewayReference: normalizeWebhookText(data.reference ?? data.gateway_reference ?? data.transaction_reference ?? transaction.reference ?? root.reference),
+    gatewayReference,
     providerMode: normalizeWebhookText(data.domain ?? transaction.domain ?? metadata.paymentProviderMode ?? root.paymentProviderMode),
-    amountReceived: amount === undefined ? typeof root.amount === "number" ? root.amount : undefined : Number.isSafeInteger(amount) ? minorToNaira(amount) : undefined,
-    amountMinor: amount !== undefined && Number.isSafeInteger(amount) ? amount : undefined,
-    actualFeesMinor: feesRaw !== undefined && Number.isSafeInteger(feesRaw) ? feesRaw : undefined,
+    amountReceived: amount === undefined ? typeof root.amount === "number" ? root.amount : undefined : minorToNaira(amount),
+    amountMinor: amount,
+    actualFeesMinor: feesRaw,
     currency: normalizeWebhookText(data.currency ?? transaction.currency)?.toUpperCase(),
     payerEmail: normalizeWebhookText(customer.email ?? authorization.customer_email ?? metadata.email),
     payerName: normalizeWebhookText(customer.name ?? metadata.payerName ?? customer.first_name),
@@ -274,11 +317,15 @@ export async function handlePaymentWebhookRequest(ctx: ActionCtx, request: Reque
           platformPaymentId: referenceContext.platformPaymentId,
           schoolId: referenceContext.schoolId,
           reference,
+          providerMode: mode,
+          eventId,
           eventType,
-          amountKobo: metadata.amountMinor ?? 0,
+          amountKobo: metadata.amountMinor,
+          ...(metadata.currency ? { currency: metadata.currency } : {}),
           ...(metadata.actualFeesMinor !== undefined
             ? { actualPaystackFeeKobo: metadata.actualFeesMinor }
             : {}),
+          ...(admissionsFinancialOutcome ? { financialOutcome: admissionsFinancialOutcome } : {}),
           receivedAt,
         }
       );

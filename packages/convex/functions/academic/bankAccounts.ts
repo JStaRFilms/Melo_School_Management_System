@@ -274,10 +274,37 @@ export const editBankAccount = mutation({
     } = args;
     void _confirmation;
     void _version;
+    const detailsChanged =
+      account.bankName !== fields.bankName ||
+      (account.bankCode ?? undefined) !== (fields.bankCode ?? undefined) ||
+      account.accountNumber !== fields.accountNumber ||
+      account.accountName !== fields.accountName ||
+      account.currency !== fields.currency;
     await ctx.db.patch(account._id, {
       ...fields,
+      ...(detailsChanged
+        ? {
+            verifiedAccountName: undefined,
+            verifiedAt: undefined,
+            paystackTestSubaccountCode: undefined,
+            paystackLiveSubaccountCode: undefined,
+          }
+        : {}),
       updatedAt: Math.max(Date.now(), account.updatedAt + 1),
     });
+    if (detailsChanged) {
+      const routing = await ctx.db
+        .query("schoolCommercialRouting")
+        .withIndex("by_school", (q) => q.eq("schoolId", schoolId))
+        .unique();
+      if (routing && routing.payoutBankAccountId === account._id) {
+        await ctx.db.patch(routing._id, {
+          testSubaccountCode: undefined,
+          liveSubaccountCode: undefined,
+          updatedAt: Date.now(),
+        });
+      }
+    }
     await auditBank(
       ctx,
       schoolId,
@@ -374,6 +401,18 @@ export const archiveBankAccount = mutation({
       isDefault: false,
       updatedAt: Date.now(),
     });
+    const routing = await ctx.db
+      .query("schoolCommercialRouting")
+      .withIndex("by_school", (q) => q.eq("schoolId", args.schoolId))
+      .unique();
+    if (routing && routing.payoutBankAccountId === account._id) {
+      await ctx.db.patch(routing._id, {
+        payoutBankAccountId: undefined,
+        testSubaccountCode: undefined,
+        liveSubaccountCode: undefined,
+        updatedAt: Date.now(),
+      });
+    }
     await auditBank(
       ctx,
       args.schoolId,

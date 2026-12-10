@@ -201,7 +201,7 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
 
   const handleStartPortalPayment = async (
     invoice: PortalBillingInvoice,
-    requestedAmount?: number,
+    options?: { requestedAmount?: number; expectedGrossAmountKobo?: number },
   ) => {
     if (paymentInitializingRef.current || payingInvoiceId !== null) {
       return;
@@ -214,7 +214,12 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
       const callbackUrl = `${window.location.origin}/payments/paystack/return?studentId=${encodeURIComponent(invoice.studentId)}`;
       const result = (await initializePortalPayment({
         invoiceId: invoice.invoiceId as Id<"studentInvoices">,
-        ...(requestedAmount !== undefined ? { requestedAmount } : {}),
+        ...(options?.requestedAmount !== undefined
+          ? { requestedAmount: options.requestedAmount }
+          : {}),
+        ...(options?.expectedGrossAmountKobo !== undefined
+          ? { expectedGrossAmountKobo: options.expectedGrossAmountKobo }
+          : {}),
         callbackUrl,
       })) as {
         authorizationUrl: string | null;
@@ -227,7 +232,12 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
       window.location.href = result.authorizationUrl;
     } catch (error) {
       paymentInitializingRef.current = false;
-      setBillingNotice(getUserFacingErrorMessage(error, "Unable to start online payment."));
+      const rawMessage = error instanceof Error ? error.message : "";
+      setBillingNotice(
+        rawMessage.includes("QUOTE_CHANGED")
+          ? "The checkout total changed. Review the refreshed total below and click Pay again to continue."
+          : getUserFacingErrorMessage(error, "Unable to start online payment."),
+      );
       setPayingInvoiceId(null);
     }
   };
@@ -724,7 +734,10 @@ function BillingView({
   billing: PortalBillingData | undefined;
   billingNotice: string | null;
   payingInvoiceId: string | null;
-  onPayNow: (invoice: PortalBillingInvoice, requestedAmount?: number) => Promise<void>;
+  onPayNow: (
+    invoice: PortalBillingInvoice,
+    options?: { requestedAmount?: number; expectedGrossAmountKobo?: number },
+  ) => Promise<void>;
 }) {
   if (billing === undefined) {
     return (

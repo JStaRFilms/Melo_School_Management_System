@@ -71,9 +71,21 @@ export default function SettlementsPage() {
 
 function SettlementDetails({ row }: { row: Settlement }) {
   const money = (minor: number) => formatBillingMinor(minor, row.currency);
+  const feeLabel =
+    row.actualPaystackFeeKobo !== undefined
+      ? "Provider fee"
+      : row.routingMode === "mode_b_split"
+        ? "Provider fee (estimated)"
+        : "Provider fee (unavailable)";
+  const feeDisplay =
+    row.actualPaystackFeeKobo !== undefined
+      ? money(row.actualPaystackFeeKobo)
+      : row.routingMode === "mode_b_split"
+        ? money(row.paystackFeeKobo)
+        : "Unavailable";
   const amountRows: Array<[string, string]> = [
     ["Gross transaction", money(row.grossAmountKobo)],
-    ["Provider fee", money(row.actualPaystackFeeKobo ?? row.paystackFeeKobo)],
+    [feeLabel, feeDisplay],
     ["Melo collection fee", money(row.platformFeeKobo)],
     ["Recorded net payout", money(row.netPayoutKobo)],
   ];

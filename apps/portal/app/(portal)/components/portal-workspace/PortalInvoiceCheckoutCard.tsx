@@ -34,7 +34,10 @@ export function PortalInvoiceCheckoutCard({
   allowPartialPayments: boolean;
   isPaying: boolean;
   disabled: boolean;
-  onPayNow: (invoice: PortalBillingInvoice, requestedAmount?: number) => Promise<void>;
+  onPayNow: (
+    invoice: PortalBillingInvoice,
+    options?: { requestedAmount?: number; expectedGrossAmountKobo?: number },
+  ) => Promise<void>;
 }) {
   const [paymentMode, setPaymentMode] = useState<"full" | "partial">("full");
   const [customAmountInput, setCustomAmountInput] = useState("");
@@ -52,6 +55,11 @@ export function PortalInvoiceCheckoutCard({
       ? parsedCustomAmount
       : undefined;
 
+  const targetRequestedAmountKobo =
+    paymentMode === "partial" && validCustomNumber !== undefined
+      ? Math.round(validCustomNumber * 100)
+      : Math.round(invoice.balanceDue * 100);
+
   const preview = useQuery(api.functions.academic.splitBilling.getInvoiceSplitPreview, {
     invoiceId: invoice.invoiceId as Id<"studentInvoices">,
     ...(paymentMode === "partial" && validCustomNumber !== undefined
@@ -67,6 +75,12 @@ export function PortalInvoiceCheckoutCard({
 
   const isModeB = preview?.routingMode === "mode_b_split";
   const breakdown = preview?.breakdown;
+  const isQuoteLoading =
+    preview === undefined ||
+    (preview !== null &&
+      !preview.error &&
+      preview.requestedAmountKobo !== targetRequestedAmountKobo);
+  const quoteUnavailable = preview === null;
   const validationError =
     paymentMode === "partial"
       ? customAmountInput.trim() === ""
@@ -74,19 +88,23 @@ export function PortalInvoiceCheckoutCard({
         : !validCustomNumber
           ? "Enter a valid positive amount."
           : preview?.error ?? null
-      : null;
+      : preview?.error ?? null;
+
+  const hasValidQuote = Boolean(
+    preview &&
+      breakdown &&
+      !isQuoteLoading &&
+      !validationError &&
+      preview.payoutReady,
+  );
 
   const payButtonDisabled =
     disabled ||
     isPaying ||
-    (paymentMode === "partial" && Boolean(validationError)) ||
-    (isModeB && preview?.subaccountCode === null);
+    quoteUnavailable ||
+    !hasValidQuote;
 
-  const chargeAmountNaira = breakdown
-    ? breakdown.grossAmountKobo / 100
-    : paymentMode === "partial" && validCustomNumber
-      ? validCustomNumber
-      : invoice.balanceDue;
+  const chargeAmountNaira = hasValidQuote && breakdown ? breakdown.grossAmountKobo / 100 : null;
 
   return (
     <div className="border-t border-slate-100 px-5 py-4 space-y-4">
@@ -168,7 +186,7 @@ export function PortalInvoiceCheckoutCard({
       )}
 
       {/* Clean 2-line checkout breakdown for Mode B Split */}
-      {isModeB && breakdown && !validationError && (
+      {isModeB && breakdown && !validationError && !isQuoteLoading && (
         <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2 text-xs">
           <div className="flex items-center justify-between">
             <span className="text-slate-600">
@@ -244,30 +262,41 @@ export function PortalInvoiceCheckoutCard({
         </div>
       )}
 
-      {isModeB && preview?.subaccountCode === null && (
+      {isModeB && preview?.payoutReady === false && (
         <p className="text-xs font-medium text-amber-700">
           Online checkout is awaiting school payout bank setup. You can still use the bank transfer
           instructions above.
         </p>
       )}
 
+      {quoteUnavailable && (
+        <p className="text-xs font-medium text-slate-600">
+          Online payment quote is unavailable for this invoice right now.
+        </p>
+      )}
+
       <button
         type="button"
-        onClick={() =>
-          void onPayNow(
-            invoice,
-            paymentMode === "partial" && validCustomNumber !== undefined
-              ? validCustomNumber
-              : undefined,
-          )
-        }
+        onClick={() => {
+          if (!hasValidQuote || !breakdown) return;
+          void onPayNow(invoice, {
+            ...(paymentMode === "partial" && validCustomNumber !== undefined
+              ? { requestedAmount: validCustomNumber }
+              : {}),
+            expectedGrossAmountKobo: breakdown.grossAmountKobo,
+          });
+        }}
         disabled={payButtonDisabled}
         className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-3 text-sm font-semibold text-white transition-colors hover:bg-slate-800 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
       >
         <ExternalLink className="h-4 w-4" />
         {isPaying
           ? "Opening Paystack..."
-          : `Pay ${formatMoney(chargeAmountNaira, invoice.currency)} now`}
+          : isQuoteLoading
+            ? "Calculating total..."
+            : chargeAmountNaira !== null
+              ? `Pay ${formatMoney(chargeAmountNaira, invoice.currency)} now`
+              : "Online payment unavailable"}
       </button>
     </div>
   );

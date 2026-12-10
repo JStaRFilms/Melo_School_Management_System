@@ -512,7 +512,9 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
       invoiceId: ids.invoiceA,
       invoiceNumber: "MSA-001",
       gatewayReference: link.reference,
+      amountMinor: 1_025_381,
       amountReceived: 10_253.81,
+      currency: "NGN",
       actualPaystackFeeKobo: 25_381,
       rawBody: "{}",
       payload: {},
@@ -548,11 +550,13 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     expect(statement.netBalanceOwedKobo).toBe(300_000);
     expect(statement.partiallySettledStudentCount).toBe(1);
 
-    // Platform clears school's ₦3,000 bank transfer -> Net Owed drops to ₦0
+    // Platform clears school's ₦3,000 bank transfer -> live receivables stay isolated from test splits,
+    // while clearing in test mode drops test owed balance to ₦0.
     await platform.mutation(splitApi.recordManualSchoolSaasPayment, {
       schoolId: ids.schoolId,
       amountKobo: 300_000,
       reference: "NIP-BANK-CLEAR-01",
+      providerMode: "test",
       notes: "Cleared offline balance",
       confirmation: "CONFIRM",
     });
@@ -611,7 +615,9 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
       invoiceId: ids.invoiceA,
       invoiceNumber: "MSA-001",
       gatewayReference: tab1.reference,
+      amountMinor: 2_243_655,
       amountReceived: 22_436.55,
+      currency: "NGN",
       actualPaystackFeeKobo: 43_655,
       rawBody: "{}",
       payload: {},
@@ -631,7 +637,9 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
       invoiceId: ids.invoiceA,
       invoiceNumber: "MSA-001",
       gatewayReference: tab2.reference,
+      amountMinor: 2_243_655,
       amountReceived: 22_436.55,
+      currency: "NGN",
       actualPaystackFeeKobo: 43_655,
       rawBody: "{}",
       payload: {},
@@ -656,7 +664,68 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     expect(statementAfterRace.overcollectedCreditKobo).toBe(200_000);
     expect(statementAfterRace.netBalanceOwedKobo).toBe(0);
 
-    // Now full refund webhook arrives for Tab 1 -> appends refund leg AND reopens student SaaS ledger!
+    // Refunding Tab 2 (the duplicate) via two cumulative partial refunds reverses ONLY overcollectedKobo
+    // and keeps studentA settled (S9).
+    await t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal, {
+      schoolId: ids.schoolId,
+      provider: "paystack",
+      providerMode: "test",
+      eventId: "paystack:refund.processed:tab2-part1",
+      eventType: "refund.processed",
+      reference: tab2.reference,
+      invoiceId: ids.invoiceA,
+      invoiceNumber: "MSA-001",
+      gatewayReference: tab2.reference,
+      amountMinor: 1_000_000,
+      amountReceived: 10_000,
+      currency: "NGN",
+      financialOutcome: "refunded",
+      rawBody: "{}",
+      payload: {},
+      signatureValid: true,
+      attemptReconciliationSource: "webhook",
+      receivedAt: Date.now(),
+    });
+    const midRefundLedger = await t.run((ctx) =>
+      ctx.db
+        .query("studentPlatformFeeLedger")
+        .withIndex("by_school", (q) => q.eq("schoolId", ids.schoolId))
+        .unique(),
+    );
+    expect(midRefundLedger?.overcollectedKobo).toBe(200_000);
+
+    await t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal, {
+      schoolId: ids.schoolId,
+      provider: "paystack",
+      providerMode: "test",
+      eventId: "paystack:refund.processed:tab2-part2",
+      eventType: "refund.processed",
+      reference: tab2.reference,
+      invoiceId: ids.invoiceA,
+      invoiceNumber: "MSA-001",
+      gatewayReference: tab2.reference,
+      amountMinor: 1_243_655,
+      amountReceived: 12_436.55,
+      currency: "NGN",
+      financialOutcome: "refunded",
+      rawBody: "{}",
+      payload: {},
+      signatureValid: true,
+      attemptReconciliationSource: "webhook",
+      receivedAt: Date.now(),
+    });
+
+    const ledgerAfterDupRefund = await t.run((ctx) =>
+      ctx.db
+        .query("studentPlatformFeeLedger")
+        .withIndex("by_school", (q) => q.eq("schoolId", ids.schoolId))
+        .unique(),
+    );
+    expect(ledgerAfterDupRefund?.collectedViaSplitKobo).toBe(200_000);
+    expect(ledgerAfterDupRefund?.overcollectedKobo).toBe(0);
+    expect(ledgerAfterDupRefund?.status).toBe("settled");
+
+    // Now full refund webhook arrives for Tab 1 -> appends refund leg, reverses invoice ledger, AND reopens student SaaS ledger!
     await t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal, {
       schoolId: ids.schoolId,
       provider: "paystack",
@@ -667,7 +736,9 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
       invoiceId: ids.invoiceA,
       invoiceNumber: "MSA-001",
       gatewayReference: tab1.reference,
+      amountMinor: 2_243_655,
       amountReceived: 22_436.55,
+      currency: "NGN",
       financialOutcome: "refunded",
       rawBody: "{}",
       payload: {},
@@ -683,6 +754,7 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
         .unique(),
     );
     expect(ledgerAfterRefund?.collectedViaSplitKobo).toBe(0);
+    expect(ledgerAfterRefund?.overcollectedKobo).toBe(0);
     expect(ledgerAfterRefund?.remainingKobo).toBe(200_000);
     expect(ledgerAfterRefund?.status).toBe("unpaid");
 
@@ -692,11 +764,10 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
         .withIndex("by_school", (q) => q.eq("schoolId", ids.schoolId))
         .collect(),
     );
-    expect(legs).toHaveLength(1);
-    expect(legs[0]).toMatchObject({
+    expect(legs).toHaveLength(3);
+    expect(legs.find((l) => l.evidenceReference === "paystack:refund.processed:tab1-refund")).toMatchObject({
       kind: "refund",
       amountMinor: -2_243_655,
-      evidenceReference: "paystack:refund.processed:tab1-refund",
     });
   }, 30_000);
 
@@ -779,5 +850,537 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     });
     expect(afterPay.directPaymentsPaidKobo).toBe(300_000);
     expect(afterPay.netBalanceOwedKobo).toBe(0);
+
+    // S3: Test-mode Melo payment MUST NOT reduce live receivables!
+    const liveStatement = await admin.query(splitApi.getSchoolReceivablesStatement, {
+      schoolId: ids.schoolId,
+      providerMode: "live",
+    });
+    expect(liveStatement.directPaymentsPaidKobo).toBe(0);
+    expect(liveStatement.netBalanceOwedKobo).toBe(300_000);
+
+    // S10: Failed refund and merchant-won dispute must NOT reverse a paid Melo payment;
+    // verified refund reverses monotonically and blocks subsequent charge.success replay.
+    const failedRefundBody = JSON.stringify({
+      event: "refund.failed",
+      data: {
+        id: 7772,
+        transaction_reference: checkout.reference,
+        domain: "test",
+        amount: "300000",
+        currency: "NGN",
+      },
+    });
+    const failedSig = await signPaystackBody(failedRefundBody, "sk_test_melo_master_789");
+    await handlePaymentWebhookRequest(
+      {
+        runQuery: (ref: any, args: any) => t.query(ref, args),
+        runMutation: (ref: any, args: any) => t.mutation(ref, args),
+      } as any,
+      new Request("https://melo.convex.site/webhooks/payment", {
+        method: "POST",
+        headers: { "x-paystack-signature": failedSig },
+        body: failedRefundBody,
+      }),
+    );
+    const afterFailedRefund = await admin.query(splitApi.getSchoolReceivablesStatement, {
+      schoolId: ids.schoolId,
+    });
+    expect(afterFailedRefund.netBalanceOwedKobo).toBe(0);
+
+    const wonDisputeBody = JSON.stringify({
+      event: "charge.dispute.resolve",
+      data: {
+        id: 7773,
+        resolution: "declined",
+        transaction: { reference: checkout.reference, domain: "test", amount: 300_000, currency: "NGN" },
+      },
+    });
+    const wonSig = await signPaystackBody(wonDisputeBody, "sk_test_melo_master_789");
+    await handlePaymentWebhookRequest(
+      {
+        runQuery: (ref: any, args: any) => t.query(ref, args),
+        runMutation: (ref: any, args: any) => t.mutation(ref, args),
+      } as any,
+      new Request("https://melo.convex.site/webhooks/payment", {
+        method: "POST",
+        headers: { "x-paystack-signature": wonSig },
+        body: wonDisputeBody,
+      }),
+    );
+    const afterWonDispute = await admin.query(splitApi.getSchoolReceivablesStatement, {
+      schoolId: ids.schoolId,
+    });
+    expect(afterWonDispute.netBalanceOwedKobo).toBe(0);
+
+    // Verified refund (with string amount per Paystack docs) reverses the payment monotonically
+    const realRefundBody = JSON.stringify({
+      event: "refund.processed",
+      data: {
+        id: 7774,
+        transaction_reference: checkout.reference,
+        domain: "test",
+        amount: "300000",
+        currency: "NGN",
+      },
+    });
+    const realRefundSig = await signPaystackBody(realRefundBody, "sk_test_melo_master_789");
+    await handlePaymentWebhookRequest(
+      {
+        runQuery: (ref: any, args: any) => t.query(ref, args),
+        runMutation: (ref: any, args: any) => t.mutation(ref, args),
+      } as any,
+      new Request("https://melo.convex.site/webhooks/payment", {
+        method: "POST",
+        headers: { "x-paystack-signature": realRefundSig },
+        body: realRefundBody,
+      }),
+    );
+    const afterRealRefund = await admin.query(splitApi.getSchoolReceivablesStatement, {
+      schoolId: ids.schoolId,
+    });
+    expect(afterRealRefund.directPaymentsPaidKobo).toBe(0);
+    expect(afterRealRefund.netBalanceOwedKobo).toBe(300_000);
+
+    // Replaying charge.success after verified refund MUST NOT re-credit the school
+    await handlePaymentWebhookRequest(
+      {
+        runQuery: (ref: any, args: any) => t.query(ref, args),
+        runMutation: (ref: any, args: any) => t.mutation(ref, args),
+      } as any,
+      new Request("https://melo.convex.site/webhooks/payment", {
+        method: "POST",
+        headers: { "x-paystack-signature": sig },
+        body,
+      }),
+    );
+    const afterReplay = await admin.query(splitApi.getSchoolReceivablesStatement, {
+      schoolId: ids.schoolId,
+    });
+    expect(afterReplay.netBalanceOwedKobo).toBe(300_000);
+  }, 30_000);
+
+  it("enforces S1 preview authz, S2 legacy Mode A preservation, S4 bank invalidation, S5 mismatch guard, S6 manual match split, S8 out-of-order refund, S11 non-tuition pricing, S13 period lock, S15 fee variance, and S16 preview/reversal", async () => {
+    const { t, ids, platform, admin, parent } = await seedSplitFixture();
+    process.env.MELO_PAYSTACK_TEST_SECRET_KEY = "sk_test_melo_master_hardening";
+
+    // S1: Unrelated authenticated caller gets null from getInvoiceSplitPreview; authorized parent gets payoutReady without subaccountCode
+    const stranger = t.withIdentity({
+      subject: "stranger-parent",
+      issuer: "test",
+      tokenIdentifier: "test|stranger-parent",
+      email: "stranger@other.test",
+    });
+    const strangerPreview = await stranger.query(splitApi.getInvoiceSplitPreview, {
+      invoiceId: ids.invoiceA,
+    });
+    expect(strangerPreview).toBeNull();
+
+    const authorizedPreview = await parent.query(splitApi.getInvoiceSplitPreview, {
+      invoiceId: ids.invoiceA,
+    });
+    expect(authorizedPreview).not.toBeNull();
+    expect(authorizedPreview?.payoutReady).toBe(true);
+    expect("subaccountCode" in (authorizedPreview ?? {})).toBe(false);
+
+    // S11: Non-tuition invoice (transport only) uses 1% convenience fee capped at ₦500, NOT per-student SaaS fee
+    const transportInvoiceId = await t.run(async (ctx) => {
+      const now = Date.now();
+      return await ctx.db.insert("studentInvoices", {
+        schoolId: ids.schoolId,
+        feePlanId: ids.feePlanId,
+        studentId: ids.studentA,
+        classId: ids.classId,
+        sessionId: ids.sessionId,
+        termId: ids.termId,
+        invoiceNumber: "MSA-BUS-001",
+        feePlanNameSnapshot: "School Bus",
+        currency: "NGN",
+        lineItems: [
+          { id: "bus-1", label: "School Bus", amount: 15_000, category: "transport", order: 0 },
+        ],
+        installmentSchedule: [],
+        subtotal: 15_000,
+        waiverAmount: 0,
+        discountAmount: 0,
+        totalAmount: 15_000,
+        amountPaid: 0,
+        balanceDue: 15_000,
+        status: "issued",
+        dueDate: now + 86_400_000,
+        issuedAt: now,
+        issuedBy: ids.adminUserId,
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
+    const busPreview = await parent.query(splitApi.getInvoiceSplitPreview, {
+      invoiceId: transportInvoiceId,
+    });
+    expect(busPreview?.transactionKind).toBe("non_tuition");
+    expect(busPreview?.breakdown.meloSaasFeeKobo).toBe(0);
+    expect(busPreview?.breakdown.meloConvenienceFeeKobo).toBe(15_000); // 1% of ₦15,000 = ₦150
+
+    // S2: Legacy Mode A school stays mode_a_direct even after saving a Paystack subaccount on its bank account
+    const bankBefore = await t.run((ctx) => ctx.db.get(ids.bankAccountId));
+    await t.run(async (ctx) => {
+      await ctx.db.insert("schoolPaymentProviders", {
+        schoolId: ids.schoolId,
+        provider: "paystack",
+        mode: "test",
+        isEnabled: true,
+        status: "ready",
+        publicKey: "pk_test_legacy",
+        publicKeyMasked: "pk_test_***",
+        publicKeyFingerprint: "fp-pub",
+        activeSecretMasked: "sk_test_***",
+        pendingSecretMasked: null,
+        activeSecretId: null,
+        pendingSecretId: null,
+        activeSecretFingerprint: "fp-sec",
+        pendingSecretFingerprint: null,
+        lastValidatedAt: Date.now(),
+        lastValidationMessage: "Valid",
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        createdBy: ids.adminUserId,
+        updatedBy: ids.adminUserId,
+      });
+    });
+    await t.mutation(internal.functions.academic.splitBilling.saveBankAccountSubaccountInternal, {
+      schoolId: ids.schoolId,
+      bankAccountId: ids.bankAccountId,
+      expectedUpdatedAt: bankBefore!.updatedAt,
+      expectedAccountNumber: bankBefore!.accountNumber,
+      bankCode: "058",
+      verifiedAccountName: "MELO SPLIT ACADEMY",
+      testSubaccountCode: "ACCT_test_school_01",
+      actorEmail: "bursar@split.test",
+    });
+    const legacyRouting = await admin.query(splitApi.getSchoolCommercialRouting, {
+      schoolId: ids.schoolId,
+    });
+    expect(legacyRouting.routingMode).toBe("mode_a_direct");
+
+    // S4: Editing bank details invalidates subaccount codes; stale expectedUpdatedAt fails version check
+    const bankAfterLink = await t.run((ctx) => ctx.db.get(ids.bankAccountId));
+    await admin.mutation(api.functions.academic.bankAccounts.editBankAccount, {
+      schoolId: ids.schoolId,
+      bankAccountId: ids.bankAccountId,
+      bankName: "Access Bank",
+      bankCode: "044",
+      accountName: "Melo Split Academy",
+      accountNumber: "0987654321",
+      currency: "NGN",
+      expectedUpdatedAt: bankAfterLink!.updatedAt,
+      confirmation: "CONFIRM",
+    });
+    const routingAfterBankEdit = await admin.query(splitApi.getSchoolCommercialRouting, {
+      schoolId: ids.schoolId,
+    });
+    expect(routingAfterBankEdit.testSubaccountCode).toBeNull();
+    await expect(
+      t.mutation(internal.functions.academic.splitBilling.saveBankAccountSubaccountInternal, {
+        schoolId: ids.schoolId,
+        bankAccountId: ids.bankAccountId,
+        expectedUpdatedAt: bankAfterLink!.updatedAt, // stale!
+        expectedAccountNumber: bankAfterLink!.accountNumber,
+        bankCode: "058",
+        verifiedAccountName: "MELO SPLIT ACADEMY",
+        testSubaccountCode: "ACCT_stale",
+        actorEmail: "bursar@split.test",
+      }),
+    ).rejects.toThrow(/changed while linking/);
+
+    // Re-verify bank account & switch explicitly to Mode B via Platform
+    const bankEdited = await t.run((ctx) => ctx.db.get(ids.bankAccountId));
+    await t.mutation(internal.functions.academic.splitBilling.saveBankAccountSubaccountInternal, {
+      schoolId: ids.schoolId,
+      bankAccountId: ids.bankAccountId,
+      expectedUpdatedAt: bankEdited!.updatedAt,
+      expectedAccountNumber: bankEdited!.accountNumber,
+      bankCode: "044",
+      verifiedAccountName: "MELO SPLIT ACADEMY",
+      testSubaccountCode: "ACCT_test_school_02",
+      actorEmail: "bursar@split.test",
+    });
+    await platform.mutation(splitApi.updateSchoolCommercialRouting, {
+      schoolId: ids.schoolId,
+      routingMode: "mode_b_split",
+      billingCadence: "termly",
+      saasFeePerStudentKobo: 200_000,
+      convenienceFeeBps: 100,
+      convenienceFeeCapKobo: 50_000,
+      allowPartialPayments: true,
+      confirmation: "CONFIRM",
+    });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            status: true,
+            data: { authorization_url: "https://checkout.paystack.com/hardening", access_code: "HARD" },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      ),
+    );
+
+    // S14 server guard: stale expectedGrossAmountKobo is rejected with QUOTE_CHANGED
+    await expect(
+      parent.action(billingApi.initializePortalOnlinePayment, {
+        invoiceId: ids.invoiceA,
+        expectedGrossAmountKobo: 2_000_000,
+      }),
+    ).rejects.toThrow(/QUOTE_CHANGED/);
+
+    // S5: Mismatched gross amount on Mode B webhook is queued instead of auto-crediting the invoice
+    const attemptMismatch = await parent.action(billingApi.initializePortalOnlinePayment, {
+      invoiceId: ids.invoiceA,
+      expectedGrossAmountKobo: 2_243_655,
+    });
+    await t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal, {
+      schoolId: ids.schoolId,
+      provider: "paystack",
+      providerMode: "test",
+      eventId: "paystack:charge.success:mismatch-1",
+      eventType: "charge.success",
+      reference: attemptMismatch.reference,
+      invoiceId: ids.invoiceA,
+      invoiceNumber: "MSA-001",
+      gatewayReference: attemptMismatch.reference,
+      amountMinor: 1_500_000, // wrong gross!
+      amountReceived: 15_000,
+      currency: "NGN",
+      rawBody: "{}",
+      payload: {},
+      signatureValid: true,
+      attemptReconciliationSource: "webhook",
+      receivedAt: Date.now(),
+    });
+    const invoiceAfterMismatch = await t.run((ctx) => ctx.db.get(ids.invoiceA));
+    expect(invoiceAfterMismatch?.amountPaid).toBe(0);
+
+    // S6 + S15:
+    // Mode B payment enters manual matching (e.g. webhook arrived without invoice linkage)
+    // and preserves splitBreakdown; matching credits ONLY schoolAmountKobo and reconciles SaaS ledger with signed variance.
+    const attemptQueued = await parent.action(billingApi.initializePortalOnlinePayment, {
+      invoiceId: ids.invoiceA,
+      expectedGrossAmountKobo: 2_243_655,
+    });
+    await t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal, {
+      schoolId: ids.schoolId,
+      provider: "paystack",
+      providerMode: "test",
+      eventId: "paystack:charge.success:queued-modeb",
+      eventType: "charge.success",
+      reference: attemptQueued.reference,
+      gatewayReference: attemptQueued.reference,
+      amountMinor: 2_243_655,
+      amountReceived: 22_436.55,
+      currency: "NGN",
+      // S15: higher actual Paystack fee (e.g. international card ₦2,600) creates positive variance & negative Melo net
+      actualPaystackFeeKobo: 260_000,
+      rawBody: "{}",
+      payload: {},
+      signatureValid: true,
+      attemptReconciliationSource: "webhook",
+      receivedAt: Date.now(),
+    });
+    const unmatched = await t.run((ctx) =>
+      ctx.db
+        .query("unmatchedBillingTransfers")
+        .withIndex("by_school", (q) => q.eq("schoolId", ids.schoolId))
+        .collect(),
+    );
+    const modeBTransfer = unmatched.find((u) => u.externalSettlementRef === attemptQueued.reference);
+    expect(modeBTransfer?.splitBreakdown?.schoolAmountKobo).toBe(2_000_000);
+
+    await admin.mutation(api.functions.billingReconciliation.matchUnmatchedTransfer, {
+      schoolId: ids.schoolId,
+      transferId: modeBTransfer!._id,
+      invoiceId: ids.invoiceA,
+      idempotencyKey: "match-modeb-s6",
+      reason: "Matched in-flight test split payment",
+    });
+
+    const invoiceAfterMatch = await t.run((ctx) => ctx.db.get(ids.invoiceA));
+    expect(invoiceAfterMatch?.amountPaid).toBe(20_000); // school share only, NOT 22,436.55!
+    const settlementAfterMatch = await t.run((ctx) =>
+      ctx.db
+        .query("settlementLedgers")
+        .withIndex("by_school_and_ref", (q) =>
+          q.eq("schoolId", ids.schoolId).eq("transactionRef", attemptQueued.reference),
+        )
+        .unique(),
+    );
+    expect(settlementAfterMatch?.feeVarianceKobo).toBe(260_000 - 43_655);
+    expect(settlementAfterMatch?.platformFeeKobo).toBe(2_243_655 - 260_000 - 2_000_000); // negative preserved!
+
+    // S13: Mid-period rate/cadence change after verified activity defers to next billing period
+    const updatedRouting = await platform.mutation(splitApi.updateSchoolCommercialRouting, {
+      schoolId: ids.schoolId,
+      routingMode: "mode_b_split",
+      billingCadence: "annually",
+      saasFeePerStudentKobo: 500_000,
+      convenienceFeeBps: 100,
+      convenienceFeeCapKobo: 50_000,
+      allowPartialPayments: true,
+      confirmation: "CONFIRM",
+    });
+    expect(updatedRouting.billingCadence).toBe("termly");
+    expect(updatedRouting.saasFeePerStudentKobo).toBe(200_000);
+    expect(updatedRouting.pendingPeriodTerms).toMatchObject({
+      billingCadence: "annually",
+      saasFeePerStudentKobo: 500_000,
+    });
+
+    // S16: Preview manual clearance, detect conflict on different period, clear, and reverse with audit
+    const previewManual = await platform.query(splitApi.previewManualSchoolSaasPayment, {
+      schoolId: ids.schoolId,
+      amountKobo: 400_000,
+      reference: "NIP-S16-001",
+      providerMode: "live",
+    });
+    expect(previewManual.conflict).toBeNull();
+    expect(previewManual.currentOwedKobo).toBe(400_000);
+    expect(previewManual.afterOwedKobo).toBe(0);
+
+    const manualPaymentId = await platform.mutation(splitApi.recordManualSchoolSaasPayment, {
+      schoolId: ids.schoolId,
+      amountKobo: 400_000,
+      reference: "NIP-S16-001",
+      providerMode: "live",
+      confirmation: "CONFIRM",
+    });
+    // Conflicting billingPeriodKey on same reference must fail
+    await expect(
+      platform.mutation(splitApi.recordManualSchoolSaasPayment, {
+        schoolId: ids.schoolId,
+        amountKobo: 400_000,
+        reference: "NIP-S16-001",
+        billingPeriodKey: "term:different",
+        providerMode: "live",
+        confirmation: "CONFIRM",
+      }),
+    ).rejects.toThrow(/different clearing details/);
+
+    // Reverse cleared manual payment -> restores owed balance
+    await platform.mutation(splitApi.reverseManualSchoolSaasPayment, {
+      schoolId: ids.schoolId,
+      paymentId: manualPaymentId,
+      reason: "Cleared against wrong period",
+      idempotencyKey: "rev-s16-001",
+      confirmation: "CONFIRM",
+    });
+    const liveAfterReverse = await admin.query(splitApi.getSchoolReceivablesStatement, {
+      schoolId: ids.schoolId,
+      providerMode: "live",
+    });
+    expect(liveAfterReverse.directPaymentsPaidKobo).toBe(0);
+    expect(liveAfterReverse.netBalanceOwedKobo).toBe(400_000);
+
+    // S8: Out-of-order refund arriving BEFORE charge.success drains when charge.success arrives and reverses invoice
+    await t.run(async (ctx) => {
+      const s = await ctx.db
+        .query("schoolBillingSettings")
+        .withIndex("by_school", (q) => q.eq("schoolId", ids.schoolId))
+        .unique();
+      await ctx.db.patch(s!._id, { paymentProviderMode: "test" });
+    });
+    const invoiceB = await t.run(async (ctx) => {
+      const now = Date.now();
+      return await ctx.db.insert("studentInvoices", {
+        schoolId: ids.schoolId,
+        feePlanId: ids.feePlanId,
+        studentId: ids.studentB,
+        classId: ids.classId,
+        sessionId: ids.sessionId,
+        termId: ids.termId,
+        invoiceNumber: "MSA-002",
+        feePlanNameSnapshot: "Term 1 Tuition",
+        currency: "NGN",
+        lineItems: [
+          { id: "tuition-1", label: "Tuition", amount: 20_000, category: "tuition", order: 0 },
+        ],
+        installmentSchedule: [],
+        subtotal: 20_000,
+        waiverAmount: 0,
+        discountAmount: 0,
+        totalAmount: 20_000,
+        amountPaid: 0,
+        balanceDue: 20_000,
+        status: "issued",
+        dueDate: now + 86_400_000,
+        issuedAt: now,
+        issuedBy: ids.adminUserId,
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
+    const attemptOutOfOrder = await admin.action(billingApi.initializeOnlinePayment, {
+      schoolId: ids.schoolId,
+      invoiceId: invoiceB,
+      amount: 20_000,
+      email: "chidi@split.test",
+      description: "Term 1 Tuition for Chidi",
+    });
+    // Refund arrives FIRST
+    await t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal, {
+      schoolId: ids.schoolId,
+      provider: "paystack",
+      providerMode: "test",
+      eventId: "paystack:refund.processed:ooo-1",
+      eventType: "refund.processed",
+      reference: attemptOutOfOrder.reference,
+      invoiceId: invoiceB,
+      invoiceNumber: "MSA-002",
+      gatewayReference: attemptOutOfOrder.reference,
+      amountMinor: 2_243_655,
+      amountReceived: 22_436.55,
+      currency: "NGN",
+      financialOutcome: "refunded",
+      rawBody: "{}",
+      payload: {},
+      signatureValid: true,
+      attemptReconciliationSource: "webhook",
+      receivedAt: Date.now(),
+    });
+    // Delayed charge.success arrives AFTER -> posts payment, drains pending reversal, reverses invoice & reopens studentB SaaS!
+    await t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal, {
+      schoolId: ids.schoolId,
+      provider: "paystack",
+      providerMode: "test",
+      eventId: "paystack:charge.success:ooo-1",
+      eventType: "charge.success",
+      reference: attemptOutOfOrder.reference,
+      invoiceId: invoiceB,
+      invoiceNumber: "MSA-002",
+      gatewayReference: attemptOutOfOrder.reference,
+      amountMinor: 2_243_655,
+      amountReceived: 22_436.55,
+      currency: "NGN",
+      rawBody: "{}",
+      payload: {},
+      signatureValid: true,
+      attemptReconciliationSource: "webhook",
+      receivedAt: Date.now(),
+    });
+    const invoiceBAfterOoo = await t.run((ctx) => ctx.db.get(invoiceB));
+    expect(invoiceBAfterOoo?.balanceDue).toBe(20_000); // reversed!
+    expect(invoiceBAfterOoo?.status).toBe("issued");
+    // S15: Missing actualPaystackFeeKobo stays unset
+    const settlementB = await t.run((ctx) =>
+      ctx.db
+        .query("settlementLedgers")
+        .withIndex("by_school_and_ref", (q) =>
+          q.eq("schoolId", ids.schoolId).eq("transactionRef", attemptOutOfOrder.reference),
+        )
+        .unique(),
+    );
+    expect(settlementB?.actualPaystackFeeKobo).toBeUndefined();
+    expect(settlementB?.feeVarianceKobo).toBeUndefined();
   }, 30_000);
 });

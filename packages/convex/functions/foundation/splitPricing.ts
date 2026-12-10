@@ -376,3 +376,31 @@ export function buildBillingPeriodKey(args: {
   }
   return `term:${args.termId}`;
 }
+
+/**
+ * Classifies an invoice as `"tuition_invoice"` vs `"non_tuition"` based on its active line items.
+ * - Any invoice containing an active `"tuition"` line item (or untagged legacy invoice with no items)
+ *   carries the per-student period SaaS fee when unpaid.
+ * - Strictly non-tuition invoices (e.g., transport, books, uniform, excursion, levies) carry only
+ *   the small convenience fee + processing so families are never billed tuition SaaS on an add-on invoice.
+ */
+export function classifyInvoiceTransactionKind(
+  lineItems: ReadonlyArray<{
+    category?: string;
+    isOptional?: boolean;
+    isSelected?: boolean;
+    amount?: number;
+  }> | null | undefined,
+): "tuition_invoice" | "non_tuition" {
+  if (!lineItems || lineItems.length === 0) {
+    return "tuition_invoice";
+  }
+  const activeItems = lineItems.filter(
+    (item) => (!item.isOptional || item.isSelected !== false) && (item.amount ?? 0) > 0,
+  );
+  const candidates = activeItems.length > 0 ? activeItems : lineItems;
+  const hasTuition = candidates.some(
+    (item) => !item.category || item.category.trim().toLowerCase() === "tuition",
+  );
+  return hasTuition ? "tuition_invoice" : "non_tuition";
+}

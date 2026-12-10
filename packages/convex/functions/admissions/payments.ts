@@ -463,6 +463,7 @@ export const recordVerifiedPayment = internalMutation({
       await applyVerifiedRefundOrDisputeToSplitLedger(ctx, {
         schoolId: args.schoolId,
         transactionRef: attempt.reference,
+        providerMode: attempt.providerMode,
         kind: financialState === "refunded" ? "refund" : "dispute",
         refundedAmountKobo: args.amountMinor,
         evidenceReference: args.providerEventId,
@@ -494,6 +495,7 @@ export const recordVerifiedPayment = internalMutation({
     await applyVerifiedSplitLedgerEffects(ctx, {
       schoolId: args.schoolId,
       transactionRef: attempt.reference,
+      providerMode: attempt.providerMode,
       routingMode: attempt.routingMode ?? "mode_a_direct",
       transactionKind: "admissions",
       grossAmountKobo: args.amountMinor,

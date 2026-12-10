@@ -8,15 +8,17 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "../../_generated/server";
-import type { Id } from "../../_generated/dataModel";
+import type { Doc, Id } from "../../_generated/dataModel";
 import { api, internal } from "../../_generated/api";
 import { isGroupPlatformOperator } from "./groups";
 import { requireCapability } from "./rbac";
 import { recordAuditEventHelper } from "./audit";
+import { getPortalStudentAccess, resolvePortalMemberships } from "./portalIdentity";
 import { isBillableStudent } from "../foundation/commercialContract";
 import {
   buildBillingPeriodKey,
   calculateSplitPricing,
+  classifyInvoiceTransactionKind,
   DEFAULT_CONVENIENCE_FEE_BPS,
   DEFAULT_CONVENIENCE_FEE_CAP_KOBO,
   DEFAULT_SAAS_FEE_PER_STUDENT_KOBO,
@@ -56,6 +58,8 @@ const FALLBACK_NIGERIAN_BANKS = [
   { name: "PalmPay", code: "999991", slug: "palmpay", active: true },
 ];
 
+export type ProviderMode = "test" | "live";
+
 export interface EffectiveSchoolRouting {
   schoolId: Id<"schools">;
   routingMode: RoutingMode;
@@ -68,6 +72,13 @@ export interface EffectiveSchoolRouting {
   testSubaccountCode: string | null;
   liveSubaccountCode: string | null;
   payoutBankAccountId: Id<"schoolBankAccounts"> | null;
+  lockedPeriodKey: string | null;
+  pendingPeriodTerms: {
+    billingCadence: BillingCadence;
+    saasFeePerStudentKobo: number;
+    scheduledAt: number;
+    scheduledByEmail: string;
+  } | null;
   meloBankDetails: {
     bankName: string;
     accountNumber: string;
@@ -79,104 +90,8 @@ export interface EffectiveSchoolRouting {
 }
 
 /**
- * Resolves a school's effective commercial routing config.
- *
- * - Explicit `schoolCommercialRouting` record always wins (Platform-controlled).
- * - If no explicit routing exists yet:
- *   - Schools that already have an active school-owned Paystack secret (`schoolPaymentProviders`)
- *     and no Paystack subaccount continue seamlessly on `mode_a_direct` (zero breakage).
- *   - All new schools default to `mode_b_split` with termly billing and 1% convenience fee capped at ₦500.
+ * Resolves a school's active academic billing period for a given cadence.
  */
-export async function resolveEffectiveSchoolRouting(
-  ctx: QueryCtx | MutationCtx,
-  schoolId: Id<"schools">,
-): Promise<EffectiveSchoolRouting> {
-  const [explicit, bankAccounts, providerRows] = await Promise.all([
-    ctx.db
-      .query("schoolCommercialRouting")
-      .withIndex("by_school", (q) => q.eq("schoolId", schoolId))
-      .unique(),
-    ctx.db
-      .query("schoolBankAccounts")
-      .withIndex("by_school", (q) => q.eq("schoolId", schoolId))
-      .take(50),
-    ctx.db
-      .query("schoolPaymentProviders")
-      .withIndex("by_school_and_provider", (q) =>
-        q.eq("schoolId", schoolId).eq("provider", "paystack"),
-      )
-      .take(2),
-  ]);
-
-  const activeBanks = bankAccounts.filter((b) => b.status === "active");
-  const linkedBank =
-    (explicit?.payoutBankAccountId
-      ? activeBanks.find((b) => b._id === explicit.payoutBankAccountId)
-      : undefined) ??
-    activeBanks.find((b) => b.isDefault) ??
-    activeBanks.find((b) => Boolean(b.paystackTestSubaccountCode || b.paystackLiveSubaccountCode)) ??
-    null;
-
-  const testSubaccountCode =
-    explicit?.testSubaccountCode ?? linkedBank?.paystackTestSubaccountCode ?? null;
-  const liveSubaccountCode =
-    explicit?.liveSubaccountCode ?? linkedBank?.paystackLiveSubaccountCode ?? null;
-
-  if (explicit) {
-    return {
-      schoolId,
-      routingMode: explicit.routingMode,
-      isExplicitConfig: true,
-      billingCadence: explicit.billingCadence,
-      saasFeePerStudentKobo: explicit.saasFeePerStudentKobo,
-      convenienceFeeBps: explicit.convenienceFeeBps,
-      convenienceFeeCapKobo: explicit.convenienceFeeCapKobo,
-      allowPartialPayments: explicit.allowPartialPayments,
-      testSubaccountCode,
-      liveSubaccountCode,
-      payoutBankAccountId: explicit.payoutBankAccountId ?? linkedBank?._id ?? null,
-      meloBankDetails: explicit.meloBankDetails ?? null,
-      updatedAt: explicit.updatedAt,
-      updatedByEmail: explicit.updatedByEmail ?? null,
-    };
-  }
-
-  const hasLegacySchoolOwnedPaystack = providerRows.some((row) =>
-    Boolean(
-      row.activeSecretId ||
-        row.pendingSecretId ||
-        (row.isEnabled && (row.status === "ready" || row.status === "rotation_pending")),
-    ),
-  );
-  const hasAnySubaccount = Boolean(testSubaccountCode || liveSubaccountCode);
-  const defaultRoutingMode: RoutingMode =
-    hasLegacySchoolOwnedPaystack && !hasAnySubaccount ? "mode_a_direct" : "mode_b_split";
-
-  return {
-    schoolId,
-    routingMode: defaultRoutingMode,
-    isExplicitConfig: false,
-    billingCadence: "termly",
-    saasFeePerStudentKobo: DEFAULT_SAAS_FEE_PER_STUDENT_KOBO,
-    convenienceFeeBps: DEFAULT_CONVENIENCE_FEE_BPS,
-    convenienceFeeCapKobo: DEFAULT_CONVENIENCE_FEE_CAP_KOBO,
-    allowPartialPayments: true,
-    testSubaccountCode,
-    liveSubaccountCode,
-    payoutBankAccountId: linkedBank?._id ?? null,
-    meloBankDetails: null,
-    updatedAt: null,
-    updatedByEmail: null,
-  };
-}
-
-export function getSubaccountForMode(
-  routing: Pick<EffectiveSchoolRouting, "testSubaccountCode" | "liveSubaccountCode">,
-  mode: "test" | "live",
-): string | null {
-  return mode === "live" ? routing.liveSubaccountCode : routing.testSubaccountCode;
-}
-
 async function resolveActiveBillingPeriod(
   ctx: QueryCtx | MutationCtx,
   schoolId: Id<"schools">,
@@ -248,27 +163,182 @@ async function resolveActiveBillingPeriod(
   };
 }
 
+/**
+ * Resolves a school's effective commercial routing config.
+ *
+ * - Explicit `schoolCommercialRouting` record always wins (Platform-controlled).
+ * - If no explicit routing exists yet:
+ *   - Schools that already have an active school-owned Paystack secret (`schoolPaymentProviders`)
+ *     ALWAYS stay on `mode_a_direct` regardless of linked subaccounts until Platform explicitly
+ *     migrates them (zero silent merchant switching).
+ *   - All new schools default to `mode_b_split` with termly billing and 1% convenience fee capped at ₦500.
+ * - Subaccount codes resolve strictly from an active, verified bank account record (`status === "active"`
+ *   and `verifiedAt !== undefined`) so archived or edited/unverified accounts can never receive payouts.
+ * - Pending period-boundary term changes (`pendingPeriodTerms`) automatically activate once the
+ *   school's active academic period moves past `lockedPeriodKey`.
+ */
+export async function resolveEffectiveSchoolRouting(
+  ctx: QueryCtx | MutationCtx,
+  schoolId: Id<"schools">,
+): Promise<EffectiveSchoolRouting> {
+  const [explicit, bankAccounts, providerRows] = await Promise.all([
+    ctx.db
+      .query("schoolCommercialRouting")
+      .withIndex("by_school", (q) => q.eq("schoolId", schoolId))
+      .unique(),
+    ctx.db
+      .query("schoolBankAccounts")
+      .withIndex("by_school", (q) => q.eq("schoolId", schoolId))
+      .take(50),
+    ctx.db
+      .query("schoolPaymentProviders")
+      .withIndex("by_school_and_provider", (q) =>
+        q.eq("schoolId", schoolId).eq("provider", "paystack"),
+      )
+      .take(2),
+  ]);
+
+  const activeBanks = bankAccounts.filter((b) => b.status === "active");
+  const linkedBank = explicit?.payoutBankAccountId
+    ? activeBanks.find((b) => b._id === explicit.payoutBankAccountId) ?? null
+    : (activeBanks.find(
+        (b) =>
+          b.isDefault &&
+          Boolean(b.verifiedAt) &&
+          Boolean(b.paystackTestSubaccountCode || b.paystackLiveSubaccountCode),
+      ) ??
+        activeBanks.find(
+          (b) =>
+            Boolean(b.verifiedAt) &&
+            Boolean(b.paystackTestSubaccountCode || b.paystackLiveSubaccountCode),
+        ) ??
+        activeBanks.find((b) => b.isDefault) ??
+        null);
+
+  const bankIsVerified = Boolean(linkedBank && linkedBank.status === "active" && linkedBank.verifiedAt);
+  const testSubaccountCode = bankIsVerified
+    ? (linkedBank?.paystackTestSubaccountCode ?? null)
+    : null;
+  const liveSubaccountCode = bankIsVerified
+    ? (linkedBank?.paystackLiveSubaccountCode ?? null)
+    : null;
+
+  if (explicit) {
+    let billingCadence: BillingCadence = explicit.billingCadence;
+    let saasFeePerStudentKobo = explicit.saasFeePerStudentKobo;
+    let pendingPeriodTerms = explicit.pendingPeriodTerms ?? null;
+    let lockedPeriodKey = explicit.lockedPeriodKey ?? null;
+
+    if (explicit.pendingPeriodTerms && explicit.lockedPeriodKey) {
+      const currentLockedCadencePeriod = await resolveActiveBillingPeriod(
+        ctx,
+        schoolId,
+        explicit.billingCadence,
+      );
+      if (
+        currentLockedCadencePeriod.billingPeriodKey &&
+        currentLockedCadencePeriod.billingPeriodKey !== explicit.lockedPeriodKey
+      ) {
+        billingCadence = explicit.pendingPeriodTerms.billingCadence;
+        saasFeePerStudentKobo = explicit.pendingPeriodTerms.saasFeePerStudentKobo;
+        pendingPeriodTerms = null;
+        lockedPeriodKey = null;
+      }
+    }
+
+    return {
+      schoolId,
+      routingMode: explicit.routingMode,
+      isExplicitConfig: true,
+      billingCadence,
+      saasFeePerStudentKobo,
+      convenienceFeeBps: explicit.convenienceFeeBps,
+      convenienceFeeCapKobo: explicit.convenienceFeeCapKobo,
+      allowPartialPayments: explicit.allowPartialPayments,
+      testSubaccountCode,
+      liveSubaccountCode,
+      payoutBankAccountId: linkedBank?._id ?? null,
+      lockedPeriodKey,
+      pendingPeriodTerms,
+      meloBankDetails: explicit.meloBankDetails ?? null,
+      updatedAt: explicit.updatedAt,
+      updatedByEmail: explicit.updatedByEmail ?? null,
+    };
+  }
+
+  const hasLegacySchoolOwnedPaystack = providerRows.some((row) =>
+    Boolean(
+      row.activeSecretId ||
+        row.pendingSecretId ||
+        (row.isEnabled && (row.status === "ready" || row.status === "rotation_pending")),
+    ),
+  );
+  // Preserve legacy school-owned Paystack routing regardless of linked bank subaccounts
+  // until Platform explicitly assigns Mode B.
+  const defaultRoutingMode: RoutingMode = hasLegacySchoolOwnedPaystack
+    ? "mode_a_direct"
+    : "mode_b_split";
+
+  return {
+    schoolId,
+    routingMode: defaultRoutingMode,
+    isExplicitConfig: false,
+    billingCadence: "termly",
+    saasFeePerStudentKobo: DEFAULT_SAAS_FEE_PER_STUDENT_KOBO,
+    convenienceFeeBps: DEFAULT_CONVENIENCE_FEE_BPS,
+    convenienceFeeCapKobo: DEFAULT_CONVENIENCE_FEE_CAP_KOBO,
+    allowPartialPayments: true,
+    testSubaccountCode,
+    liveSubaccountCode,
+    payoutBankAccountId: linkedBank?._id ?? null,
+    lockedPeriodKey: null,
+    pendingPeriodTerms: null,
+    meloBankDetails: null,
+    updatedAt: null,
+    updatedByEmail: null,
+  };
+}
+
+export function getSubaccountForMode(
+  routing: Pick<EffectiveSchoolRouting, "testSubaccountCode" | "liveSubaccountCode">,
+  mode: ProviderMode,
+): string | null {
+  return mode === "live" ? routing.liveSubaccountCode : routing.testSubaccountCode;
+}
+
+/**
+ * Counts active billable students for a single school, preloading classes once
+ * to halve read amplification and returning a clear truncation indicator if > cap.
+ */
 async function countActiveBillableStudents(
   ctx: QueryCtx | MutationCtx,
   schoolId: Id<"schools">,
+  maxStudents = 1000,
 ): Promise<{ count: number; excludedCount: number; truncated: boolean }> {
-  const students = await ctx.db
-    .query("students")
-    .withIndex("by_school", (q) => q.eq("schoolId", schoolId))
-    .take(1001);
-  const truncated = students.length > 1000;
-  const rows = students.slice(0, 1000);
+  const [students, classes] = await Promise.all([
+    ctx.db
+      .query("students")
+      .withIndex("by_school", (q) => q.eq("schoolId", schoolId))
+      .take(maxStudents + 1),
+    ctx.db
+      .query("classes")
+      .withIndex("by_school", (q) => q.eq("schoolId", schoolId))
+      .take(250),
+  ]);
+  const truncated = students.length > maxStudents;
+  const rows = students.slice(0, maxStudents);
+  const activeClassIds = new Set<Id<"classes">>(
+    classes
+      .filter((c) => c.schoolId === schoolId && !c.isArchived)
+      .map((c) => c._id),
+  );
   const seen = new Set<Id<"users">>();
   let count = 0;
 
   for (const student of rows) {
-    const [user, classroom] = await Promise.all([
-      ctx.db.get(student.userId),
-      ctx.db.get(student.classId),
-    ]);
+    if (!activeClassIds.has(student.classId)) continue;
+    const user = await ctx.db.get(student.userId);
     if (
-      classroom?.schoolId === schoolId &&
-      !classroom.isArchived &&
       user?.schoolId === schoolId &&
       isBillableStudent(student, user) &&
       !seen.has(student.userId)
@@ -281,77 +351,225 @@ async function countActiveBillableStudents(
   return { count, excludedCount: rows.length - count, truncated };
 }
 
+/**
+ * Atomically maintains the per-(school, billingPeriodKey, providerMode) receivables aggregate
+ * so school statements and Platform receivables summaries read O(1) complete balances without
+ * truncating at 100 direct payments or 1,000 student ledger rows.
+ */
+async function upsertPeriodAggregateDelta(
+  ctx: MutationCtx,
+  args: {
+    schoolId: Id<"schools">;
+    billingPeriodKey: string;
+    providerMode: ProviderMode;
+    cadence: BillingCadence;
+    saasFeePerStudentKobo: number;
+    now: number;
+    autoCollectedSplitsDelta?: number;
+    overcollectedCreditDelta?: number;
+    settledStudentCountDelta?: number;
+    partiallySettledStudentCountDelta?: number;
+    convenienceMarginDelta?: number;
+    paystackFeeVarianceDelta?: number;
+    directPaymentsPaidDelta?: number;
+    refreshBillableSnapshot?: boolean;
+  },
+): Promise<Doc<"schoolReceivablesPeriodAggregates">> {
+  const existing = await ctx.db
+    .query("schoolReceivablesPeriodAggregates")
+    .withIndex("by_school_and_period_and_mode", (q) =>
+      q
+        .eq("schoolId", args.schoolId)
+        .eq("billingPeriodKey", args.billingPeriodKey)
+        .eq("providerMode", args.providerMode),
+    )
+    .unique();
+
+  const shouldRefreshBillable =
+    args.refreshBillableSnapshot === true || existing?.billableStudentCount === undefined;
+  const billableSnapshot = shouldRefreshBillable
+    ? await countActiveBillableStudents(ctx, args.schoolId)
+    : null;
+
+  if (existing) {
+    const patch = {
+      autoCollectedSplitsKobo: Math.max(
+        0,
+        existing.autoCollectedSplitsKobo + (args.autoCollectedSplitsDelta ?? 0),
+      ),
+      overcollectedCreditKobo: Math.max(
+        0,
+        existing.overcollectedCreditKobo + (args.overcollectedCreditDelta ?? 0),
+      ),
+      settledStudentCount: Math.max(
+        0,
+        existing.settledStudentCount + (args.settledStudentCountDelta ?? 0),
+      ),
+      partiallySettledStudentCount: Math.max(
+        0,
+        existing.partiallySettledStudentCount + (args.partiallySettledStudentCountDelta ?? 0),
+      ),
+      convenienceMarginKobo:
+        existing.convenienceMarginKobo + (args.convenienceMarginDelta ?? 0),
+      paystackFeeVarianceKobo:
+        existing.paystackFeeVarianceKobo + (args.paystackFeeVarianceDelta ?? 0),
+      directPaymentsPaidKobo: Math.max(
+        0,
+        existing.directPaymentsPaidKobo + (args.directPaymentsPaidDelta ?? 0),
+      ),
+      ...(billableSnapshot
+        ? {
+            billableStudentCount: billableSnapshot.count,
+            excludedStudentCount: billableSnapshot.excludedCount,
+          }
+        : {}),
+      updatedAt: args.now,
+    };
+    await ctx.db.patch(existing._id, patch);
+    return { ...existing, ...patch };
+  }
+
+  const inserted = {
+    schoolId: args.schoolId,
+    billingPeriodKey: args.billingPeriodKey,
+    providerMode: args.providerMode,
+    cadence: args.cadence,
+    saasFeePerStudentKobo: args.saasFeePerStudentKobo,
+    ...(billableSnapshot
+      ? {
+          billableStudentCount: billableSnapshot.count,
+          excludedStudentCount: billableSnapshot.excludedCount,
+        }
+      : {}),
+    autoCollectedSplitsKobo: Math.max(0, args.autoCollectedSplitsDelta ?? 0),
+    overcollectedCreditKobo: Math.max(0, args.overcollectedCreditDelta ?? 0),
+    settledStudentCount: Math.max(0, args.settledStudentCountDelta ?? 0),
+    partiallySettledStudentCount: Math.max(0, args.partiallySettledStudentCountDelta ?? 0),
+    convenienceMarginKobo: args.convenienceMarginDelta ?? 0,
+    paystackFeeVarianceKobo: args.paystackFeeVarianceDelta ?? 0,
+    directPaymentsPaidKobo: Math.max(0, args.directPaymentsPaidDelta ?? 0),
+    updatedAt: args.now,
+  };
+  const id = await ctx.db.insert("schoolReceivablesPeriodAggregates", inserted);
+  return { _id: id, _creationTime: args.now, ...inserted };
+}
+
+/**
+ * Helper to resolve effective period terms (cadence & per-student rate) consistently across
+ * pricing, settlement, and receivables statements. When an aggregate exists for the active
+ * period, its locked `saasFeePerStudentKobo` is authoritative for that period.
+ */
+async function resolvePeriodAggregateAndRate(
+  ctx: QueryCtx,
+  args: {
+    schoolId: Id<"schools">;
+    billingPeriodKey: string | null;
+    providerMode: ProviderMode;
+    routing: EffectiveSchoolRouting;
+  },
+) {
+  if (!args.billingPeriodKey) {
+    return {
+      aggregate: null as Doc<"schoolReceivablesPeriodAggregates"> | null,
+      effectiveRateKobo: args.routing.saasFeePerStudentKobo,
+    };
+  }
+  const aggregate = await ctx.db
+    .query("schoolReceivablesPeriodAggregates")
+    .withIndex("by_school_and_period_and_mode", (q) =>
+      q
+        .eq("schoolId", args.schoolId)
+        .eq("billingPeriodKey", args.billingPeriodKey!)
+        .eq("providerMode", args.providerMode),
+    )
+    .unique();
+  return {
+    aggregate,
+    effectiveRateKobo: aggregate?.saasFeePerStudentKobo ?? args.routing.saasFeePerStudentKobo,
+  };
+}
+
+/**
+ * Returns whether a direct payment row applies to the given `(activeMode, billingPeriodKey)`.
+ * - Paystack direct payments apply strictly to their matching `providerMode` (`test` vs `live`).
+ * - Verified manual `bank_transfer` credits default to `"live"` receivables so test checkouts
+ *   and live manual transfers stay strictly isolated.
+ */
+function directPaymentMatchesScope(
+  payment: Doc<"platformSchoolPayments">,
+  activeMode: ProviderMode,
+  billingPeriodKey: string | null,
+): boolean {
+  const effectiveMode: ProviderMode =
+    payment.provider === "bank_transfer"
+      ? (payment.providerMode ?? "live")
+      : (payment.providerMode ?? "test");
+  if (effectiveMode !== activeMode) return false;
+  if (!billingPeriodKey) return true;
+  return !payment.billingPeriodKey || payment.billingPeriodKey === billingPeriodKey;
+}
+
 async function computeSchoolReceivablesMetrics(
   ctx: QueryCtx,
   schoolId: Id<"schools">,
+  options?: {
+    modeOverride?: ProviderMode;
+    preferCachedBillableCount?: boolean;
+    includeRecentPayments?: boolean;
+  },
 ) {
-  const routing = await resolveEffectiveSchoolRouting(ctx, schoolId);
-  const period = await resolveActiveBillingPeriod(ctx, schoolId, routing.billingCadence);
-  const billable = await countActiveBillableStudents(ctx, schoolId);
-
-  const [ledgerRows, settlementRows, directPayments, settings] = await Promise.all([
-    period.billingPeriodKey
-      ? ctx.db
-          .query("studentPlatformFeeLedger")
-          .withIndex("by_school_and_period", (q) =>
-            q.eq("schoolId", schoolId).eq("billingPeriodKey", period.billingPeriodKey!),
-          )
-          .take(1000)
-      : Promise.resolve([]),
-    ctx.db
-      .query("settlementLedgers")
-      .withIndex("by_school", (q) => q.eq("schoolId", schoolId))
-      .order("desc")
-      .take(500),
-    ctx.db
-      .query("platformSchoolPayments")
-      .withIndex("by_school", (q) => q.eq("schoolId", schoolId))
-      .order("desc")
-      .take(100),
+  const [routing, settings] = await Promise.all([
+    resolveEffectiveSchoolRouting(ctx, schoolId),
     ctx.db
       .query("schoolBillingSettings")
       .withIndex("by_school", (q) => q.eq("schoolId", schoolId))
       .unique(),
   ]);
+  const activeMode: ProviderMode =
+    options?.modeOverride ?? ((settings?.paymentProviderMode ?? "test") as ProviderMode);
+  const period = await resolveActiveBillingPeriod(ctx, schoolId, routing.billingCadence);
 
-  const expectedSaasKobo = billable.count * routing.saasFeePerStudentKobo;
-  let autoCollectedSplitsKobo = 0;
-  let overcollectedCreditKobo = 0;
-  let settledStudentCount = 0;
-  let partiallySettledStudentCount = 0;
+  const { aggregate, effectiveRateKobo } = await resolvePeriodAggregateAndRate(ctx, {
+    schoolId,
+    billingPeriodKey: period.billingPeriodKey,
+    providerMode: activeMode,
+    routing,
+  });
 
-  for (const row of ledgerRows) {
-    autoCollectedSplitsKobo += row.collectedViaSplitKobo;
-    overcollectedCreditKobo += row.overcollectedKobo;
-    if (row.status === "settled") {
-      settledStudentCount += 1;
-    } else if (row.status === "partially_paid") {
-      partiallySettledStudentCount += 1;
-    }
-  }
+  const billable =
+    options?.preferCachedBillableCount && aggregate?.billableStudentCount !== undefined
+      ? {
+          count: aggregate.billableStudentCount,
+          excludedCount: aggregate.excludedStudentCount ?? 0,
+          truncated: false,
+        }
+      : await countActiveBillableStudents(ctx, schoolId);
+
+  const recentPayments =
+    options?.includeRecentPayments === false
+      ? []
+      : (
+          await ctx.db
+            .query("platformSchoolPayments")
+            .withIndex("by_school", (q) => q.eq("schoolId", schoolId))
+            .order("desc")
+            .take(50)
+        )
+          .filter((p) => directPaymentMatchesScope(p, activeMode, period.billingPeriodKey))
+          .slice(0, 25);
+
+  const expectedSaasKobo = billable.count * effectiveRateKobo;
+  const autoCollectedSplitsKobo = aggregate?.autoCollectedSplitsKobo ?? 0;
+  const overcollectedCreditKobo = aggregate?.overcollectedCreditKobo ?? 0;
+  const settledStudentCount = aggregate?.settledStudentCount ?? 0;
+  const partiallySettledStudentCount = aggregate?.partiallySettledStudentCount ?? 0;
+  const convenienceMarginKobo = aggregate?.convenienceMarginKobo ?? 0;
+  const paystackFeeVarianceKobo = aggregate?.paystackFeeVarianceKobo ?? 0;
+  const directPaymentsPaidKobo = aggregate?.directPaymentsPaidKobo ?? 0;
 
   const offlineOrUnpaidStudentCount = Math.max(
     0,
     billable.count - settledStudentCount - partiallySettledStudentCount,
-  );
-
-  let convenienceMarginKobo = 0;
-  let paystackFeeVarianceKobo = 0;
-  for (const s of settlementRows) {
-    convenienceMarginKobo += s.meloConvenienceFeeKobo ?? 0;
-    paystackFeeVarianceKobo += s.feeVarianceKobo ?? 0;
-  }
-
-  const paidDirectPayments = directPayments.filter(
-    (p) =>
-      p.status === "paid" &&
-      (!period.billingPeriodKey ||
-        !p.billingPeriodKey ||
-        p.billingPeriodKey === period.billingPeriodKey),
-  );
-  const directPaymentsPaidKobo = paidDirectPayments.reduce(
-    (sum, p) => sum + p.amountKobo,
-    0,
   );
 
   const netBalanceOwedKobo = Math.max(
@@ -363,9 +581,12 @@ async function computeSchoolReceivablesMetrics(
   );
 
   return {
-    routing,
+    routing: {
+      ...routing,
+      saasFeePerStudentKobo: effectiveRateKobo,
+    },
     period,
-    activeMode: (settings?.paymentProviderMode ?? "test") as "test" | "live",
+    activeMode,
     activeBillableStudents: billable.count,
     excludedStudents: billable.excludedCount,
     rosterTruncated: billable.truncated,
@@ -379,7 +600,7 @@ async function computeSchoolReceivablesMetrics(
     paystackFeeVarianceKobo,
     directPaymentsPaidKobo,
     netBalanceOwedKobo,
-    recentPayments: directPayments.slice(0, 25),
+    recentPayments,
   };
 }
 
@@ -410,7 +631,7 @@ export const getSchoolCommercialRouting = query({
       .query("schoolBillingSettings")
       .withIndex("by_school", (q) => q.eq("schoolId", args.schoolId))
       .unique();
-    const activeMode = (settings?.paymentProviderMode ?? "test") as "test" | "live";
+    const activeMode = (settings?.paymentProviderMode ?? "test") as ProviderMode;
     return {
       ...routing,
       activeMode,
@@ -475,6 +696,87 @@ export const updateSchoolCommercialRouting = mutation({
       .withIndex("by_school", (q) => q.eq("schoolId", args.schoolId))
       .unique();
 
+    const currentEffective = await resolveEffectiveSchoolRouting(ctx, args.schoolId);
+    const currentPeriod = await resolveActiveBillingPeriod(
+      ctx,
+      args.schoolId,
+      currentEffective.billingCadence,
+    );
+
+    // Check whether the current active billing period already has verified SaaS activity.
+    // If so, cadence and per-student rate changes take effect at the next billing-period boundary
+    // so mid-period statements, pricing, and already-settled students never diverge.
+    let hasActivePeriodActivity = false;
+    if (currentPeriod.billingPeriodKey) {
+      const [existingLedgerRow, testAgg, liveAgg] = await Promise.all([
+        ctx.db
+          .query("studentPlatformFeeLedger")
+          .withIndex("by_school_and_period", (q) =>
+            q.eq("schoolId", args.schoolId).eq("billingPeriodKey", currentPeriod.billingPeriodKey!),
+          )
+          .first(),
+        ctx.db
+          .query("schoolReceivablesPeriodAggregates")
+          .withIndex("by_school_and_period_and_mode", (q) =>
+            q
+              .eq("schoolId", args.schoolId)
+              .eq("billingPeriodKey", currentPeriod.billingPeriodKey!)
+              .eq("providerMode", "test"),
+          )
+          .unique(),
+        ctx.db
+          .query("schoolReceivablesPeriodAggregates")
+          .withIndex("by_school_and_period_and_mode", (q) =>
+            q
+              .eq("schoolId", args.schoolId)
+              .eq("billingPeriodKey", currentPeriod.billingPeriodKey!)
+              .eq("providerMode", "live"),
+          )
+          .unique(),
+      ]);
+      hasActivePeriodActivity = Boolean(
+        existingLedgerRow ||
+          (testAgg && (testAgg.autoCollectedSplitsKobo > 0 || testAgg.directPaymentsPaidKobo > 0)) ||
+          (liveAgg && (liveAgg.autoCollectedSplitsKobo > 0 || liveAgg.directPaymentsPaidKobo > 0)),
+      );
+    }
+
+    const termsChanging =
+      args.billingCadence !== currentEffective.billingCadence ||
+      args.saasFeePerStudentKobo !== currentEffective.saasFeePerStudentKobo;
+    const deferTermsToNextPeriod = Boolean(
+      hasActivePeriodActivity && termsChanging && currentPeriod.billingPeriodKey,
+    );
+
+    const preserveExistingPending = Boolean(
+      !termsChanging &&
+        existing?.pendingPeriodTerms &&
+        existing.lockedPeriodKey &&
+        existing.lockedPeriodKey === currentPeriod.billingPeriodKey,
+    );
+
+    const appliedCadence: BillingCadence = deferTermsToNextPeriod
+      ? currentEffective.billingCadence
+      : args.billingCadence;
+    const appliedSaasFeeKobo = deferTermsToNextPeriod
+      ? currentEffective.saasFeePerStudentKobo
+      : args.saasFeePerStudentKobo;
+    const lockedPeriodKey = deferTermsToNextPeriod
+      ? currentPeriod.billingPeriodKey!
+      : preserveExistingPending
+        ? existing!.lockedPeriodKey
+        : undefined;
+    const pendingPeriodTerms = deferTermsToNextPeriod
+      ? {
+          billingCadence: args.billingCadence,
+          saasFeePerStudentKobo: args.saasFeePerStudentKobo,
+          scheduledAt: now,
+          scheduledByEmail: actorEmail,
+        }
+      : preserveExistingPending
+        ? existing!.pendingPeriodTerms
+        : undefined;
+
     const meloBankDetails =
       args.meloBankDetails === undefined
         ? existing?.meloBankDetails
@@ -493,11 +795,13 @@ export const updateSchoolCommercialRouting = mutation({
     if (existing) {
       await ctx.db.patch(existing._id, {
         routingMode: args.routingMode,
-        billingCadence: args.billingCadence,
-        saasFeePerStudentKobo: args.saasFeePerStudentKobo,
+        billingCadence: appliedCadence,
+        saasFeePerStudentKobo: appliedSaasFeeKobo,
         convenienceFeeBps: args.convenienceFeeBps,
         convenienceFeeCapKobo: args.convenienceFeeCapKobo,
         allowPartialPayments: args.allowPartialPayments,
+        lockedPeriodKey,
+        pendingPeriodTerms,
         meloBankDetails,
         updatedByEmail: actorEmail,
         updatedAt: now,
@@ -507,15 +811,56 @@ export const updateSchoolCommercialRouting = mutation({
       recordId = await ctx.db.insert("schoolCommercialRouting", {
         schoolId: args.schoolId,
         routingMode: args.routingMode,
-        billingCadence: args.billingCadence,
-        saasFeePerStudentKobo: args.saasFeePerStudentKobo,
+        billingCadence: appliedCadence,
+        saasFeePerStudentKobo: appliedSaasFeeKobo,
         convenienceFeeBps: args.convenienceFeeBps,
         convenienceFeeCapKobo: args.convenienceFeeCapKobo,
         allowPartialPayments: args.allowPartialPayments,
+        lockedPeriodKey,
+        pendingPeriodTerms,
         meloBankDetails,
         updatedByEmail: actorEmail,
         createdAt: now,
         updatedAt: now,
+      });
+    }
+
+    // Seed/refresh period aggregate billable snapshot for current active mode so Platform summary reads O(1).
+    const activePeriodForApplied = await resolveActiveBillingPeriod(
+      ctx,
+      args.schoolId,
+      appliedCadence,
+    );
+    if (activePeriodForApplied.billingPeriodKey) {
+      const settings = await ctx.db
+        .query("schoolBillingSettings")
+        .withIndex("by_school", (q) => q.eq("schoolId", args.schoolId))
+        .unique();
+      const activeMode = (settings?.paymentProviderMode ?? "test") as ProviderMode;
+      const existingAgg = await ctx.db
+        .query("schoolReceivablesPeriodAggregates")
+        .withIndex("by_school_and_period_and_mode", (q) =>
+          q
+            .eq("schoolId", args.schoolId)
+            .eq("billingPeriodKey", activePeriodForApplied.billingPeriodKey!)
+            .eq("providerMode", activeMode),
+        )
+        .unique();
+      if (existingAgg && !hasActivePeriodActivity) {
+        await ctx.db.patch(existingAgg._id, {
+          cadence: appliedCadence,
+          saasFeePerStudentKobo: appliedSaasFeeKobo,
+          updatedAt: now,
+        });
+      }
+      await upsertPeriodAggregateDelta(ctx, {
+        schoolId: args.schoolId,
+        billingPeriodKey: activePeriodForApplied.billingPeriodKey,
+        providerMode: activeMode,
+        cadence: appliedCadence,
+        saasFeePerStudentKobo: appliedSaasFeeKobo,
+        now,
+        refreshBillableSnapshot: true,
       });
     }
 
@@ -528,11 +873,15 @@ export const updateSchoolCommercialRouting = mutation({
       targetType: "schoolCommercialRouting",
       targetId: recordId,
       outcome: "success",
-      safeSummary: `Updated commercial routing to ${args.routingMode} (${args.billingCadence}, ₦${(
-        args.saasFeePerStudentKobo / 100
-      ).toLocaleString()}/student, ${args.convenienceFeeBps / 100}% convenience cap ₦${(
-        args.convenienceFeeCapKobo / 100
-      ).toLocaleString()})`,
+      safeSummary: deferTermsToNextPeriod
+        ? `Updated routing to ${args.routingMode}; scheduled ${args.billingCadence} (₦${(
+            args.saasFeePerStudentKobo / 100
+          ).toLocaleString()}/student) for next billing period`
+        : `Updated commercial routing to ${args.routingMode} (${appliedCadence}, ₦${(
+            appliedSaasFeeKobo / 100
+          ).toLocaleString()}/student, ${args.convenienceFeeBps / 100}% convenience cap ₦${(
+            args.convenienceFeeCapKobo / 100
+          ).toLocaleString()})`,
       retentionClass: "permanent_statutory",
       alertTier: "tier1_critical",
     });
@@ -542,51 +891,102 @@ export const updateSchoolCommercialRouting = mutation({
 });
 
 export const getSchoolReceivablesStatement = query({
-  args: { schoolId: v.id("schools") },
+  args: {
+    schoolId: v.id("schools"),
+    providerMode: v.optional(v.union(v.literal("test"), v.literal("live"))),
+  },
   handler: async (ctx, args) => {
     const platform = await isGroupPlatformOperator(ctx);
     if (!platform) {
       await requireCapability(ctx, args.schoolId, "finance.reports.view");
     }
-    return await computeSchoolReceivablesMetrics(ctx, args.schoolId);
+    return await computeSchoolReceivablesMetrics(ctx, args.schoolId, {
+      modeOverride: args.providerMode,
+      preferCachedBillableCount: false,
+      includeRecentPayments: true,
+    });
   },
 });
 
 export const getPlatformReceivablesSummary = query({
-  args: { limit: v.optional(v.number()) },
+  args: {
+    limit: v.optional(v.number()),
+    providerMode: v.optional(v.union(v.literal("test"), v.literal("live"))),
+  },
   handler: async (ctx, args) => {
     if (!(await isGroupPlatformOperator(ctx))) {
       throw new ConvexError("Forbidden: active Platform authority required");
     }
-    const limit = Math.min(Math.max(args.limit ?? 50, 1), 100);
+    // Cap schools per summary call and read from per-period aggregates (O(1) per school)
+    // so Platform summary never approaches Convex's 4,096 index-range transaction limit.
+    const limit = Math.min(Math.max(args.limit ?? 25, 1), 50);
     const schools = await ctx.db.query("schools").order("desc").take(limit);
     const activeSchools = schools.filter((s) => s.status === "active");
 
-    const rows = await Promise.all(
-      activeSchools.map(async (school) => {
-        const metrics = await computeSchoolReceivablesMetrics(ctx, school._id);
-        return {
-          schoolId: school._id,
-          schoolName: school.name,
-          schoolSlug: school.slug,
-          routingMode: metrics.routing.routingMode,
-          billingCadence: metrics.routing.billingCadence,
-          saasFeePerStudentKobo: metrics.routing.saasFeePerStudentKobo,
-          periodLabel: metrics.period.periodLabel,
-          billingPeriodKey: metrics.period.billingPeriodKey,
-          activeBillableStudents: metrics.activeBillableStudents,
-          expectedSaasKobo: metrics.expectedSaasKobo,
-          autoCollectedSplitsKobo: metrics.autoCollectedSplitsKobo,
-          overcollectedCreditKobo: metrics.overcollectedCreditKobo,
-          convenienceMarginKobo: metrics.convenienceMarginKobo,
-          paystackFeeVarianceKobo: metrics.paystackFeeVarianceKobo,
-          directPaymentsPaidKobo: metrics.directPaymentsPaidKobo,
-          netBalanceOwedKobo: metrics.netBalanceOwedKobo,
-          hasLiveSubaccount: Boolean(metrics.routing.liveSubaccountCode),
-          hasTestSubaccount: Boolean(metrics.routing.testSubaccountCode),
-        };
-      }),
-    );
+    let uncachedBudgetRemaining = 300;
+    const rows = [];
+    for (const school of activeSchools) {
+      const [routing, settings] = await Promise.all([
+        resolveEffectiveSchoolRouting(ctx, school._id),
+        ctx.db
+          .query("schoolBillingSettings")
+          .withIndex("by_school", (q) => q.eq("schoolId", school._id))
+          .unique(),
+      ]);
+      const activeMode: ProviderMode =
+        args.providerMode ?? ((settings?.paymentProviderMode ?? "test") as ProviderMode);
+      const period = await resolveActiveBillingPeriod(ctx, school._id, routing.billingCadence);
+      const { aggregate, effectiveRateKobo } = await resolvePeriodAggregateAndRate(ctx, {
+        schoolId: school._id,
+        billingPeriodKey: period.billingPeriodKey,
+        providerMode: activeMode,
+        routing,
+      });
+
+      let billableCount = aggregate?.billableStudentCount ?? 0;
+      if (aggregate?.billableStudentCount === undefined && uncachedBudgetRemaining > 0) {
+        const cap = Math.min(50, uncachedBudgetRemaining);
+        const counted = await countActiveBillableStudents(ctx, school._id, cap);
+        billableCount = counted.count;
+        uncachedBudgetRemaining -= Math.min(cap, counted.count + counted.excludedCount);
+      }
+
+      const expectedSaasKobo = billableCount * effectiveRateKobo;
+      const autoCollectedSplitsKobo = aggregate?.autoCollectedSplitsKobo ?? 0;
+      const overcollectedCreditKobo = aggregate?.overcollectedCreditKobo ?? 0;
+      const convenienceMarginKobo = aggregate?.convenienceMarginKobo ?? 0;
+      const paystackFeeVarianceKobo = aggregate?.paystackFeeVarianceKobo ?? 0;
+      const directPaymentsPaidKobo = aggregate?.directPaymentsPaidKobo ?? 0;
+      const netBalanceOwedKobo = Math.max(
+        0,
+        expectedSaasKobo -
+          autoCollectedSplitsKobo -
+          overcollectedCreditKobo -
+          directPaymentsPaidKobo,
+      );
+
+      rows.push({
+        schoolId: school._id,
+        schoolName: school.name,
+        schoolSlug: school.slug,
+        routingMode: routing.routingMode,
+        billingCadence: routing.billingCadence,
+        saasFeePerStudentKobo: effectiveRateKobo,
+        activeMode,
+        periodLabel: period.periodLabel,
+        billingPeriodKey: period.billingPeriodKey,
+        activeBillableStudents: billableCount,
+        expectedSaasKobo,
+        autoCollectedSplitsKobo,
+        overcollectedCreditKobo,
+        convenienceMarginKobo,
+        paystackFeeVarianceKobo,
+        directPaymentsPaidKobo,
+        netBalanceOwedKobo,
+        hasLiveSubaccount: Boolean(routing.liveSubaccountCode),
+        hasTestSubaccount: Boolean(routing.testSubaccountCode),
+      });
+    }
 
     const totals = rows.reduce(
       (acc, row) => ({
@@ -611,12 +1011,89 @@ export const getPlatformReceivablesSummary = query({
   },
 });
 
+export const previewManualSchoolSaasPayment = query({
+  args: {
+    schoolId: v.id("schools"),
+    amountKobo: v.number(),
+    reference: v.string(),
+    billingPeriodKey: v.optional(v.string()),
+    providerMode: v.optional(v.union(v.literal("test"), v.literal("live"))),
+    notes: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    if (!(await isGroupPlatformOperator(ctx))) {
+      throw new ConvexError("Forbidden: active Platform authority required");
+    }
+    const school = await ctx.db.get(args.schoolId);
+    if (!school) {
+      throw new ConvexError("School not found");
+    }
+    const providerMode: ProviderMode = args.providerMode ?? "live";
+    const metrics = await computeSchoolReceivablesMetrics(ctx, args.schoolId, {
+      modeOverride: providerMode,
+      includeRecentPayments: false,
+    });
+    const targetPeriodKey =
+      args.billingPeriodKey?.trim() || metrics.period.billingPeriodKey || undefined;
+    const reference = args.reference.trim();
+    const normalizedNotes = args.notes?.trim() || undefined;
+
+    let conflict: string | null = null;
+    let isReplay = false;
+    if (!Number.isSafeInteger(args.amountKobo) || args.amountKobo <= 0) {
+      conflict = "Amount must be a positive integer in kobo";
+    } else if (!reference || reference.length > 120) {
+      conflict = "A unique payment reference (1–120 characters) is required";
+    } else {
+      const existing = await ctx.db
+        .query("platformSchoolPayments")
+        .withIndex("by_reference", (q) => q.eq("reference", reference))
+        .unique();
+      if (existing) {
+        const matches =
+          existing.schoolId === args.schoolId &&
+          existing.provider === "bank_transfer" &&
+          existing.amountKobo === args.amountKobo &&
+          (existing.billingPeriodKey ?? undefined) === targetPeriodKey &&
+          (existing.providerMode ?? "live") === providerMode &&
+          (existing.notes ?? undefined) === normalizedNotes;
+        if (matches) {
+          isReplay = true;
+        } else {
+          conflict = "This payment reference is already recorded with different clearing details";
+        }
+      }
+    }
+
+    const currentOwedKobo = metrics.netBalanceOwedKobo;
+    const afterOwedKobo =
+      conflict || isReplay ? currentOwedKobo : Math.max(0, currentOwedKobo - args.amountKobo);
+    const overpaymentCreditKobo =
+      conflict || isReplay ? 0 : Math.max(0, args.amountKobo - currentOwedKobo);
+
+    return {
+      schoolId: args.schoolId,
+      schoolName: school.name,
+      providerMode,
+      billingPeriodKey: targetPeriodKey ?? null,
+      periodLabel: metrics.period.periodLabel,
+      currentOwedKobo,
+      amountKobo: args.amountKobo,
+      afterOwedKobo,
+      overpaymentCreditKobo,
+      conflict,
+      isReplay,
+    };
+  },
+});
+
 export const recordManualSchoolSaasPayment = mutation({
   args: {
     schoolId: v.id("schools"),
     amountKobo: v.number(),
     reference: v.string(),
     billingPeriodKey: v.optional(v.string()),
+    providerMode: v.optional(v.union(v.literal("test"), v.literal("live"))),
     notes: v.optional(v.string()),
     confirmation: v.string(),
   },
@@ -639,23 +1116,38 @@ export const recordManualSchoolSaasPayment = mutation({
       throw new ConvexError("School not found");
     }
 
-    const existing = await ctx.db
-      .query("platformSchoolPayments")
-      .withIndex("by_reference", (q) => q.eq("reference", reference))
-      .unique();
-    if (existing) {
-      if (existing.schoolId !== args.schoolId || existing.amountKobo !== args.amountKobo) {
-        throw new ConvexError("This payment reference is already recorded with different details");
-      }
-      return existing._id;
-    }
-
     const routing = await resolveEffectiveSchoolRouting(ctx, args.schoolId);
     const activePeriod = await resolveActiveBillingPeriod(
       ctx,
       args.schoolId,
       routing.billingCadence,
     );
+    const targetPeriodKey =
+      args.billingPeriodKey?.trim() || activePeriod.billingPeriodKey || undefined;
+    // Verified manual bank transfers apply to live receivables by default.
+    const providerMode: ProviderMode = args.providerMode ?? "live";
+    const normalizedNotes = args.notes?.trim() || undefined;
+
+    const existing = await ctx.db
+      .query("platformSchoolPayments")
+      .withIndex("by_reference", (q) => q.eq("reference", reference))
+      .unique();
+    if (existing) {
+      const exactReplay =
+        existing.schoolId === args.schoolId &&
+        existing.provider === "bank_transfer" &&
+        existing.amountKobo === args.amountKobo &&
+        (existing.billingPeriodKey ?? undefined) === targetPeriodKey &&
+        (existing.providerMode ?? "live") === providerMode &&
+        (existing.notes ?? undefined) === normalizedNotes;
+      if (!exactReplay) {
+        throw new ConvexError(
+          "This payment reference is already recorded with different clearing details",
+        );
+      }
+      return existing._id;
+    }
+
     const identity = await ctx.auth.getUserIdentity();
     const actorEmail = identity?.email ?? "platform-operator@melo.internal";
     const now = Date.now();
@@ -664,16 +1156,29 @@ export const recordManualSchoolSaasPayment = mutation({
       schoolId: args.schoolId,
       reference,
       provider: "bank_transfer",
-      billingPeriodKey: args.billingPeriodKey?.trim() || activePeriod.billingPeriodKey || undefined,
+      providerMode,
+      billingPeriodKey: targetPeriodKey,
       amountKobo: args.amountKobo,
       currency: "NGN",
       status: "paid",
       recordedByEmail: actorEmail,
-      notes: args.notes?.trim() || undefined,
+      notes: normalizedNotes,
       paidAt: now,
       createdAt: now,
       updatedAt: now,
     });
+
+    if (targetPeriodKey) {
+      await upsertPeriodAggregateDelta(ctx, {
+        schoolId: args.schoolId,
+        billingPeriodKey: targetPeriodKey,
+        providerMode,
+        cadence: routing.billingCadence,
+        saasFeePerStudentKobo: routing.saasFeePerStudentKobo,
+        now,
+        directPaymentsPaidDelta: args.amountKobo,
+      });
+    }
 
     await recordAuditEventHelper(ctx, {
       schoolId: args.schoolId,
@@ -684,14 +1189,104 @@ export const recordManualSchoolSaasPayment = mutation({
       targetType: "platformSchoolPayments",
       targetId: paymentId,
       outcome: "success",
-      safeSummary: `Cleared manual SaaS bank transfer ${reference} for ₦${(
-        args.amountKobo / 100
-      ).toLocaleString()}`,
+      safeSummary: `Cleared manual SaaS bank transfer ${reference} (${providerMode}, period ${
+        targetPeriodKey ?? "unscoped"
+      }) for ₦${(args.amountKobo / 100).toLocaleString()}`,
       retentionClass: "permanent_statutory",
       alertTier: "tier1_critical",
     });
 
     return paymentId;
+  },
+});
+
+export const reverseManualSchoolSaasPayment = mutation({
+  args: {
+    schoolId: v.id("schools"),
+    paymentId: v.id("platformSchoolPayments"),
+    reason: v.string(),
+    idempotencyKey: v.string(),
+    confirmation: v.string(),
+  },
+  handler: async (ctx, args) => {
+    if (!(await isGroupPlatformOperator(ctx))) {
+      throw new ConvexError("Forbidden: active Platform authority required");
+    }
+    if (args.confirmation !== "CONFIRM") {
+      throw new ConvexError("Type CONFIRM to reverse a cleared manual SaaS payment");
+    }
+    const reason = args.reason.trim();
+    if (!reason || reason.length > 500) {
+      throw new ConvexError("A reversal reason (1–500 characters) is required");
+    }
+    const idempotencyKey = args.idempotencyKey.trim();
+    if (!idempotencyKey || idempotencyKey.length > 160) {
+      throw new ConvexError("A valid idempotencyKey is required");
+    }
+
+    const payment = await ctx.db.get(args.paymentId);
+    if (!payment || payment.schoolId !== args.schoolId) {
+      throw new ConvexError("Manual SaaS payment not found");
+    }
+    if (payment.provider !== "bank_transfer") {
+      throw new ConvexError("Only manually cleared bank transfer credits can be reversed here");
+    }
+    if (payment.status === "reversed") {
+      if (payment.reversalIdempotencyKey === idempotencyKey && payment.reversalReason === reason) {
+        return { paymentId: payment._id, status: "reversed" as const, replayed: true };
+      }
+      throw new ConvexError("This manual SaaS payment has already been reversed");
+    }
+    if (payment.status !== "paid") {
+      throw new ConvexError("Only paid manual SaaS credits can be reversed");
+    }
+
+    const identity = await ctx.auth.getUserIdentity();
+    const actorEmail = identity?.email ?? "platform-operator@melo.internal";
+    const now = Date.now();
+    const providerMode: ProviderMode = payment.providerMode ?? "live";
+    const routing = await resolveEffectiveSchoolRouting(ctx, args.schoolId);
+
+    await ctx.db.patch(payment._id, {
+      status: "reversed",
+      refundedAmountKobo: payment.amountKobo,
+      reversedAt: now,
+      reversalReason: reason,
+      reversedByEmail: actorEmail,
+      reversalIdempotencyKey: idempotencyKey,
+      updatedAt: now,
+    });
+
+    if (payment.billingPeriodKey) {
+      await upsertPeriodAggregateDelta(ctx, {
+        schoolId: args.schoolId,
+        billingPeriodKey: payment.billingPeriodKey,
+        providerMode,
+        cadence: routing.billingCadence,
+        saasFeePerStudentKobo: routing.saasFeePerStudentKobo,
+        now,
+        directPaymentsPaidDelta: -payment.amountKobo,
+      });
+    }
+
+    await recordAuditEventHelper(ctx, {
+      schoolId: args.schoolId,
+      actorKind: "platform_admin",
+      actorEmailSnapshot: actorEmail,
+      module: "commercial",
+      action: "commercial.manual_saas_payment_reversed",
+      targetType: "platformSchoolPayments",
+      targetId: payment._id,
+      correlationId: idempotencyKey,
+      outcome: "success",
+      safeSummary: `Reversed manual SaaS bank transfer ${payment.reference} for ₦${(
+        payment.amountKobo / 100
+      ).toLocaleString()} (${reason})`,
+      retentionClass: "permanent_statutory",
+      alertTier: "tier1_critical",
+    });
+
+    return { paymentId: payment._id, status: "reversed" as const, replayed: false };
   },
 });
 
@@ -733,7 +1328,9 @@ export const getMeloDirectPaymentContextInternal = internalQuery({
   handler: async (ctx, args) => {
     const [school, metrics] = await Promise.all([
       ctx.db.get(args.schoolId),
-      computeSchoolReceivablesMetrics(ctx, args.schoolId),
+      computeSchoolReceivablesMetrics(ctx, args.schoolId, {
+        includeRecentPayments: false,
+      }),
     ]);
     if (!school) return null;
     return {
@@ -762,9 +1359,13 @@ export const recordVerifiedMeloDirectPaymentInternal = internalMutation({
     platformPaymentId: v.id("platformSchoolPayments"),
     schoolId: v.id("schools"),
     reference: v.string(),
+    providerMode: v.optional(v.union(v.literal("test"), v.literal("live"))),
+    eventId: v.optional(v.string()),
     eventType: v.string(),
-    amountKobo: v.number(),
+    amountKobo: v.optional(v.number()),
+    currency: v.optional(v.string()),
     actualPaystackFeeKobo: v.optional(v.number()),
+    financialOutcome: v.optional(v.union(v.literal("refunded"), v.literal("reversed"))),
     receivedAt: v.number(),
   },
   handler: async (ctx, args) => {
@@ -772,38 +1373,181 @@ export const recordVerifiedMeloDirectPaymentInternal = internalMutation({
     if (!record || record.schoolId !== args.schoolId) {
       throw new ConvexError("Melo SaaS payment record not found");
     }
-    const normalizedEvent = args.eventType.toLowerCase();
-    const isReversal =
-      normalizedEvent.includes("refund") ||
-      normalizedEvent.includes("reversed") ||
-      normalizedEvent === "charge.dispute.resolve";
+    if (record.reference !== args.reference.trim()) {
+      throw new ConvexError("Melo SaaS payment reference mismatch");
+    }
+    const recordMode: ProviderMode = record.providerMode ?? "test";
+    if (args.providerMode && args.providerMode !== recordMode) {
+      throw new ConvexError("Melo SaaS payment provider mode mismatch");
+    }
+    if (args.currency && args.currency.toUpperCase() !== record.currency.toUpperCase()) {
+      throw new ConvexError("Melo SaaS payment currency mismatch");
+    }
+
+    const normalizedEvent = args.eventType.trim().toLowerCase();
+    const isVerifiedReversal =
+      args.financialOutcome === "refunded" || args.financialOutcome === "reversed";
     const isSuccess =
       normalizedEvent === "charge.success" || normalizedEvent === "payment.success";
-
     const now = args.receivedAt;
-    if (isReversal) {
-      if (record.status !== "reversed") {
-        await ctx.db.patch(record._id, {
-          status: "reversed",
-          updatedAt: now,
+    const routing = await resolveEffectiveSchoolRouting(ctx, args.schoolId);
+
+    if (isVerifiedReversal) {
+      if (
+        args.amountKobo === undefined ||
+        !Number.isSafeInteger(args.amountKobo) ||
+        args.amountKobo <= 0
+      ) {
+        return { status: record.status, ignored: true };
+      }
+      const evidenceRef =
+        args.eventId ?? `melo:${normalizedEvent}:${record.reference}:${args.amountKobo}`;
+      const reversalKind: "refund" | "dispute" =
+        args.financialOutcome === "reversed" ? "dispute" : "refund";
+
+      let settlement = await ctx.db
+        .query("settlementLedgers")
+        .withIndex("by_school_and_ref", (q) =>
+          q.eq("schoolId", args.schoolId).eq("transactionRef", record.reference),
+        )
+        .first();
+
+      if (!settlement) {
+        // Out-of-order reversal before charge.success: anchor a ledger row so reversal leg is preserved monotonically.
+        const settlementId = await ctx.db.insert("settlementLedgers", {
+          schoolId: args.schoolId,
+          transactionRef: record.reference,
+          providerMode: recordMode,
+          routingMode: "mode_b_split",
+          grossAmountKobo: record.amountKobo,
+          paystackFeeKobo: 0,
+          platformFeeKobo: record.amountKobo,
+          netPayoutKobo: 0,
+          meloSaasFeeKobo: record.amountKobo,
+          meloConvenienceFeeKobo: 0,
+          billingPeriodKey: record.billingPeriodKey,
+          transactionKind: "saas_direct",
+          currency: record.currency,
+          clearingCycle: "unavailable",
+          status: reversalKind === "dispute" ? "held_dispute" : "pending_clearing",
+          createdAt: now,
+        });
+        settlement = await ctx.db.get(settlementId);
+      }
+
+      let legAdded = false;
+      let cumulativeRefundedKobo = record.refundedAmountKobo ?? 0;
+      if (settlement) {
+        const existingLegs = await ctx.db
+          .query("settlementLegs")
+          .withIndex("by_settlementId", (q) => q.eq("settlementId", settlement._id))
+          .take(100);
+        const alreadyRecorded = existingLegs.some((leg) => leg.evidenceReference === evidenceRef);
+        if (!alreadyRecorded) {
+          await ctx.db.insert("settlementLegs", {
+            schoolId: args.schoolId,
+            settlementId: settlement._id,
+            kind: reversalKind,
+            amountMinor: -Math.abs(args.amountKobo),
+            evidenceReference: evidenceRef,
+            createdAt: now,
+          });
+          legAdded = true;
+          if (reversalKind === "dispute") {
+            await ctx.db.patch(settlement._id, { status: "held_dispute" });
+          }
+          const previousLegTotal = existingLegs
+            .filter((leg) => leg.kind === "refund" || leg.kind === "dispute")
+            .reduce((sum, leg) => sum + Math.abs(leg.amountMinor), 0);
+          cumulativeRefundedKobo = Math.min(
+            record.amountKobo,
+            previousLegTotal + Math.abs(args.amountKobo),
+          );
+        }
+      }
+
+      if (!legAdded) {
+        return { status: record.status };
+      }
+
+      const prevRefunded = record.refundedAmountKobo ?? 0;
+      const effectiveDeltaReversed = Math.max(0, cumulativeRefundedKobo - prevRefunded);
+      const isFullReversal = cumulativeRefundedKobo >= record.amountKobo;
+      const nextStatus = isFullReversal ? ("reversed" as const) : record.status;
+
+      await ctx.db.patch(record._id, {
+        status: nextStatus,
+        refundedAmountKobo: cumulativeRefundedKobo,
+        ...(isFullReversal ? { reversedAt: now } : {}),
+        updatedAt: now,
+      });
+
+      // Only decrement receivables if this payment had already credited receivables (`paid`).
+      if (record.status === "paid" && record.billingPeriodKey && effectiveDeltaReversed > 0) {
+        await upsertPeriodAggregateDelta(ctx, {
+          schoolId: args.schoolId,
+          billingPeriodKey: record.billingPeriodKey,
+          providerMode: recordMode,
+          cadence: routing.billingCadence,
+          saasFeePerStudentKobo: routing.saasFeePerStudentKobo,
+          now,
+          directPaymentsPaidDelta: -effectiveDeltaReversed,
         });
       }
-      return { status: "reversed" as const };
+
+      return { status: nextStatus };
     }
 
     if (!isSuccess) {
       return { status: record.status };
     }
 
+    // Require explicit providerMode, currency, and gross amount match against the persisted checkout attempt.
+    if (args.providerMode !== recordMode) {
+      throw new ConvexError("Melo SaaS payment provider mode is required and must match checkout attempt");
+    }
+    if (!args.currency || args.currency.trim().toUpperCase() !== record.currency.trim().toUpperCase()) {
+      throw new ConvexError("Melo SaaS payment currency is required and must match checkout attempt");
+    }
+    if (
+      args.amountKobo === undefined ||
+      !Number.isSafeInteger(args.amountKobo) ||
+      args.amountKobo !== record.amountKobo
+    ) {
+      throw new ConvexError(
+        `Verified Paystack amount (${args.amountKobo ?? "missing"} kobo) does not match Melo checkout total (${record.amountKobo} kobo)`,
+      );
+    }
+
+    // Monotonicity: a reversed payment (including out-of-order reversal) can NEVER be marked paid again.
+    if (record.status === "reversed" || (record.refundedAmountKobo ?? 0) >= record.amountKobo) {
+      return { status: "reversed" as const };
+    }
+
     if (record.status === "paid") {
       return { status: "paid" as const };
     }
+
+    const alreadyRefunded = record.refundedAmountKobo ?? 0;
+    const netCreditKobo = Math.max(0, record.amountKobo - alreadyRefunded);
 
     await ctx.db.patch(record._id, {
       status: "paid",
       paidAt: now,
       updatedAt: now,
     });
+
+    if (record.billingPeriodKey && netCreditKobo > 0) {
+      await upsertPeriodAggregateDelta(ctx, {
+        schoolId: args.schoolId,
+        billingPeriodKey: record.billingPeriodKey,
+        providerMode: recordMode,
+        cadence: routing.billingCadence,
+        saasFeePerStudentKobo: routing.saasFeePerStudentKobo,
+        now,
+        directPaymentsPaidDelta: netCreditKobo,
+      });
+    }
 
     const existingLedger = await ctx.db
       .query("settlementLedgers")
@@ -813,21 +1557,22 @@ export const recordVerifiedMeloDirectPaymentInternal = internalMutation({
       .first();
 
     if (!existingLedger) {
-      const actualFee = args.actualPaystackFeeKobo ?? 0;
-      const platformNet = Math.max(0, args.amountKobo - actualFee);
+      const hasActualFee =
+        args.actualPaystackFeeKobo !== undefined && args.actualPaystackFeeKobo !== null;
+      const recordedFee = hasActualFee ? args.actualPaystackFeeKobo! : 0;
+      const platformNet = args.amountKobo - recordedFee;
       await ctx.db.insert("settlementLedgers", {
         schoolId: args.schoolId,
         transactionRef: args.reference,
+        providerMode: recordMode,
         routingMode: "mode_b_split",
         grossAmountKobo: args.amountKobo,
-        paystackFeeKobo: actualFee,
+        paystackFeeKobo: recordedFee,
         platformFeeKobo: platformNet,
         netPayoutKobo: 0,
         meloSaasFeeKobo: platformNet,
         meloConvenienceFeeKobo: 0,
-        estimatedPaystackFeeKobo: actualFee,
-        actualPaystackFeeKobo: actualFee,
-        feeVarianceKobo: 0,
+        ...(hasActualFee ? { actualPaystackFeeKobo: args.actualPaystackFeeKobo } : {}),
         billingPeriodKey: record.billingPeriodKey,
         transactionKind: "saas_direct",
         currency: record.currency,
@@ -863,7 +1608,7 @@ export const initializeSchoolMeloBalancePayment = action({
       schoolId: Id<"schools">;
       schoolName: string;
       schoolSlug: string;
-      activeMode: "test" | "live";
+      activeMode: ProviderMode;
       billingPeriodKey: string | null;
       netBalanceOwedKobo: number;
     } | null = await ctx.runQuery(
@@ -961,11 +1706,11 @@ export const verifySchoolMeloBalancePayment = action({
     if (!payment || String(payment.schoolId) !== String(args.schoolId)) {
       throw new ConvexError("Melo payment reference not found");
     }
-    if (payment.status === "paid") {
-      return { reference: payment.reference, status: "paid", amountKobo: payment.amountKobo };
+    if (payment.status === "paid" || payment.status === "reversed") {
+      return { reference: payment.reference, status: payment.status, amountKobo: payment.amountKobo };
     }
 
-    const mode = payment.providerMode ?? "test";
+    const mode: ProviderMode = payment.providerMode ?? "test";
     const secretKey = getMeloMasterPaystackSecretKey(mode);
     if (!secretKey) {
       throw new ConvexError(`Melo master Paystack (${mode}) credentials are not configured`);
@@ -985,20 +1730,32 @@ export const verifySchoolMeloBalancePayment = action({
       };
     }
 
-    await ctx.runMutation(
+    if (
+      verification.reference !== payment.reference ||
+      verification.currency.toUpperCase() !== payment.currency.toUpperCase() ||
+      verification.amountMinor !== payment.amountKobo
+    ) {
+      throw new ConvexError(
+        "Paystack verification details did not match the pending Melo payment attempt",
+      );
+    }
+
+    const result = await ctx.runMutation(
       internal.functions.academic.splitBilling.recordVerifiedMeloDirectPaymentInternal,
       {
         platformPaymentId: payment._id,
         schoolId: args.schoolId,
         reference: payment.reference,
+        providerMode: mode,
         eventType: "charge.success",
-        amountKobo: verification.amountMinor || payment.amountKobo,
+        amountKobo: verification.amountMinor,
+        currency: verification.currency,
         actualPaystackFeeKobo: verification.feesMinor ?? undefined,
         receivedAt: Date.now(),
       },
     );
 
-    return { reference: payment.reference, status: "paid", amountKobo: payment.amountKobo };
+    return { reference: payment.reference, status: result.status, amountKobo: payment.amountKobo };
   },
 });
 
@@ -1030,6 +1787,7 @@ export const getBankAccountForSubaccountInternal = internalQuery({
         accountNumber: account.accountNumber,
         accountName: account.accountName,
         currency: account.currency,
+        updatedAt: account.updatedAt,
         paystackTestSubaccountCode: account.paystackTestSubaccountCode ?? null,
         paystackLiveSubaccountCode: account.paystackLiveSubaccountCode ?? null,
       },
@@ -1043,6 +1801,8 @@ export const saveBankAccountSubaccountInternal = internalMutation({
   args: {
     schoolId: v.id("schools"),
     bankAccountId: v.id("schoolBankAccounts"),
+    expectedUpdatedAt: v.number(),
+    expectedAccountNumber: v.string(),
     bankCode: v.string(),
     bankName: v.optional(v.string()),
     verifiedAccountName: v.string(),
@@ -1055,7 +1815,16 @@ export const saveBankAccountSubaccountInternal = internalMutation({
     if (!account || account.schoolId !== args.schoolId || account.status !== "active") {
       throw new ConvexError("Active bank account not found");
     }
-    const now = Date.now();
+    if (
+      account.updatedAt !== args.expectedUpdatedAt ||
+      account.accountNumber !== args.expectedAccountNumber
+    ) {
+      throw new ConvexError(
+        "Bank account changed while linking Paystack subaccount; reload and link again",
+      );
+    }
+
+    const now = Math.max(Date.now(), account.updatedAt + 1);
     await ctx.db.patch(account._id, {
       bankCode: args.bankCode,
       ...(args.bankName ? { bankName: args.bankName } : {}),
@@ -1070,6 +1839,9 @@ export const saveBankAccountSubaccountInternal = internalMutation({
       updatedAt: now,
     });
 
+    // Bank linking stays independent of Platform routing assignment:
+    // NEVER auto-create a `schoolCommercialRouting` row here (preserves legacy Mode A schools).
+    // If Platform already assigned a routing row, point `payoutBankAccountId` to this verified account.
     const existingRouting = await ctx.db
       .query("schoolCommercialRouting")
       .withIndex("by_school", (q) => q.eq("schoolId", args.schoolId))
@@ -1078,25 +1850,9 @@ export const saveBankAccountSubaccountInternal = internalMutation({
     if (existingRouting) {
       await ctx.db.patch(existingRouting._id, {
         payoutBankAccountId: account._id,
-        ...(args.testSubaccountCode ? { testSubaccountCode: args.testSubaccountCode } : {}),
-        ...(args.liveSubaccountCode ? { liveSubaccountCode: args.liveSubaccountCode } : {}),
+        testSubaccountCode: undefined,
+        liveSubaccountCode: undefined,
         updatedByEmail: args.actorEmail,
-        updatedAt: now,
-      });
-    } else {
-      await ctx.db.insert("schoolCommercialRouting", {
-        schoolId: args.schoolId,
-        routingMode: "mode_b_split",
-        billingCadence: "termly",
-        saasFeePerStudentKobo: DEFAULT_SAAS_FEE_PER_STUDENT_KOBO,
-        convenienceFeeBps: DEFAULT_CONVENIENCE_FEE_BPS,
-        convenienceFeeCapKobo: DEFAULT_CONVENIENCE_FEE_CAP_KOBO,
-        allowPartialPayments: true,
-        payoutBankAccountId: account._id,
-        ...(args.testSubaccountCode ? { testSubaccountCode: args.testSubaccountCode } : {}),
-        ...(args.liveSubaccountCode ? { liveSubaccountCode: args.liveSubaccountCode } : {}),
-        updatedByEmail: args.actorEmail,
-        createdAt: now,
         updatedAt: now,
       });
     }
@@ -1244,7 +2000,7 @@ export const linkBankAccountPaystackSubaccount = action({
     let liveSubaccountCode = context.account.paystackLiveSubaccountCode ?? undefined;
 
     if (testKey) {
-      const existingTest = context.account.paystackTestSubaccountCode ?? context.routingTestSubaccountCode;
+      const existingTest = context.account.paystackTestSubaccountCode;
       const res = existingTest
         ? await updatePaystackSubaccount(testKey, {
             subaccountCode: existingTest,
@@ -1262,7 +2018,7 @@ export const linkBankAccountPaystackSubaccount = action({
     }
 
     if (liveKey) {
-      const existingLive = context.account.paystackLiveSubaccountCode ?? context.routingLiveSubaccountCode;
+      const existingLive = context.account.paystackLiveSubaccountCode;
       const res = existingLive
         ? await updatePaystackSubaccount(liveKey, {
             subaccountCode: existingLive,
@@ -1284,6 +2040,8 @@ export const linkBankAccountPaystackSubaccount = action({
       {
         schoolId: args.schoolId,
         bankAccountId: args.bankAccountId,
+        expectedUpdatedAt: context.account.updatedAt,
+        expectedAccountNumber: context.account.accountNumber,
         bankCode: args.bankCode,
         bankName: args.bankName,
         verifiedAccountName: resolved.accountName,
@@ -1299,6 +2057,45 @@ export const linkBankAccountPaystackSubaccount = action({
 // Student Split Pricing Resolution & Atomic Ledger Reconciliation
 // ---------------------------------------------------------------------------
 
+async function loadStudentPeriodLedger(
+  ctx: QueryCtx | MutationCtx,
+  args: {
+    schoolId: Id<"schools">;
+    studentId: Id<"students">;
+    billingPeriodKey: string;
+    providerMode: ProviderMode;
+  },
+): Promise<Doc<"studentPlatformFeeLedger"> | null> {
+  const exact = await ctx.db
+    .query("studentPlatformFeeLedger")
+    .withIndex("by_school_and_student_and_period_and_mode", (q) =>
+      q
+        .eq("schoolId", args.schoolId)
+        .eq("studentId", args.studentId)
+        .eq("billingPeriodKey", args.billingPeriodKey)
+        .eq("providerMode", args.providerMode),
+    )
+    .unique();
+  if (exact) return exact;
+
+  // Backward compatibility for pre-migration test rows without providerMode:
+  // ONLY apply when operating in `test` mode (never leak test rows into `live`).
+  if (args.providerMode === "test") {
+    const legacyRows = await ctx.db
+      .query("studentPlatformFeeLedger")
+      .withIndex("by_school_and_student_and_period", (q) =>
+        q
+          .eq("schoolId", args.schoolId)
+          .eq("studentId", args.studentId)
+          .eq("billingPeriodKey", args.billingPeriodKey),
+      )
+      .take(4);
+    return legacyRows.find((r) => r.providerMode === undefined) ?? null;
+  }
+
+  return null;
+}
+
 async function computeInvoiceSplitPricingContext(
   ctx: QueryCtx,
   args: {
@@ -1309,7 +2106,7 @@ async function computeInvoiceSplitPricingContext(
     balanceDueKobo: number;
     requestedAmountKobo: number;
     currency: string;
-    mode: "test" | "live";
+    mode: ProviderMode;
     transactionKind?: SplitTransactionKind;
   },
 ): Promise<{
@@ -1322,6 +2119,8 @@ async function computeInvoiceSplitPricingContext(
   convenienceFeeCapKobo: number;
   meloSaasTargetKobo: number;
   meloSaasRemainingKobo: number;
+  requestedAmountKobo: number;
+  transactionKind: SplitTransactionKind;
   breakdown: SplitPricingBreakdown;
 }> {
   const routing = await resolveEffectiveSchoolRouting(ctx, args.schoolId);
@@ -1331,25 +2130,29 @@ async function computeInvoiceSplitPricingContext(
     termId: String(args.termId),
   });
 
-  const ledger = await ctx.db
-    .query("studentPlatformFeeLedger")
-    .withIndex("by_school_and_student_and_period", (q) =>
-      q
-        .eq("schoolId", args.schoolId)
-        .eq("studentId", args.studentId)
-        .eq("billingPeriodKey", billingPeriodKey),
-    )
-    .unique();
+  const [ledger, periodRate] = await Promise.all([
+    loadStudentPeriodLedger(ctx, {
+      schoolId: args.schoolId,
+      studentId: args.studentId,
+      billingPeriodKey,
+      providerMode: args.mode,
+    }),
+    resolvePeriodAggregateAndRate(ctx, {
+      schoolId: args.schoolId,
+      billingPeriodKey,
+      providerMode: args.mode,
+      routing,
+    }),
+  ]);
 
-  const meloSaasTargetKobo = ledger?.targetKobo ?? routing.saasFeePerStudentKobo;
+  const meloSaasTargetKobo = ledger?.targetKobo ?? periodRate.effectiveRateKobo;
   const meloSaasRemainingKobo =
-    ledger !== null
-      ? Math.max(0, ledger.remainingKobo)
-      : routing.saasFeePerStudentKobo;
+    ledger !== null ? Math.max(0, ledger.remainingKobo) : periodRate.effectiveRateKobo;
+  const transactionKind = args.transactionKind ?? "tuition_invoice";
 
   const breakdown = calculateSplitPricing({
     routingMode: routing.routingMode,
-    transactionKind: args.transactionKind ?? "tuition_invoice",
+    transactionKind,
     balanceDueKobo: args.balanceDueKobo,
     requestedAmountKobo: args.requestedAmountKobo,
     meloSaasRemainingKobo,
@@ -1368,6 +2171,8 @@ async function computeInvoiceSplitPricingContext(
     convenienceFeeCapKobo: routing.convenienceFeeCapKobo,
     meloSaasTargetKobo,
     meloSaasRemainingKobo,
+    requestedAmountKobo: args.requestedAmountKobo,
+    transactionKind,
     breakdown,
   };
 }
@@ -1395,6 +2200,44 @@ export const resolveStudentSplitPricingContextInternal = internalQuery({
   },
 });
 
+async function canViewerPreviewInvoice(
+  ctx: QueryCtx,
+  invoice: Doc<"studentInvoices">,
+): Promise<boolean> {
+  const identity = await ctx.auth.getUserIdentity();
+  if (!identity) return false;
+
+  if (await isGroupPlatformOperator(ctx)) {
+    return true;
+  }
+
+  // Authorized school finance staff
+  try {
+    await requireCapability(ctx, invoice.schoolId, "finance.invoices.issue");
+    return true;
+  } catch {
+    try {
+      await requireCapability(ctx, invoice.schoolId, "finance.reports.view");
+      return true;
+    } catch {
+      // Fall through to portal household check
+    }
+  }
+
+  // Portal parent/student household access check (matches `resolvePortalInvoicePaymentContext`)
+  try {
+    const portalAuth = await resolvePortalMemberships(ctx);
+    const accessible = await getPortalStudentAccess(ctx, portalAuth);
+    return accessible.some(
+      (entry) =>
+        entry.student._id === invoice.studentId &&
+        entry.student.schoolId === invoice.schoolId,
+    );
+  } catch {
+    return false;
+  }
+}
+
 export const getInvoiceSplitPreview = query({
   args: {
     invoiceId: v.id("studentInvoices"),
@@ -1406,8 +2249,7 @@ export const getInvoiceSplitPreview = query({
       return null;
     }
 
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) {
+    if (!(await canViewerPreviewInvoice(ctx, invoice))) {
       return null;
     }
 
@@ -1415,13 +2257,26 @@ export const getInvoiceSplitPreview = query({
       .query("schoolBillingSettings")
       .withIndex("by_school", (q) => q.eq("schoolId", invoice.schoolId))
       .unique();
-    const mode = (settings?.paymentProviderMode ?? "test") as "test" | "live";
+    const mode = (settings?.paymentProviderMode ?? "test") as ProviderMode;
 
     const balanceDueKobo = nairaToKobo(invoice.balanceDue);
     const requestedAmountKobo =
       args.requestedAmount !== undefined
         ? nairaToKobo(args.requestedAmount)
         : balanceDueKobo;
+    const transactionKind = classifyInvoiceTransactionKind(invoice.lineItems);
+
+    const toPublicPreview = (
+      result: Awaited<ReturnType<typeof computeInvoiceSplitPricingContext>>,
+      error: string | null,
+    ) => {
+      const { subaccountCode, ...safeResult } = result;
+      return {
+        ...safeResult,
+        payoutReady: result.routingMode === "mode_a_direct" || Boolean(subaccountCode),
+        error,
+      };
+    };
 
     try {
       const result = await computeInvoiceSplitPricingContext(ctx, {
@@ -1433,9 +2288,9 @@ export const getInvoiceSplitPreview = query({
         requestedAmountKobo,
         currency: invoice.currency,
         mode,
-        transactionKind: "tuition_invoice",
+        transactionKind,
       });
-      return { ...result, error: null as string | null };
+      return toPublicPreview(result, null);
     } catch (error) {
       const fallback = await computeInvoiceSplitPricingContext(ctx, {
         schoolId: invoice.schoolId,
@@ -1446,23 +2301,27 @@ export const getInvoiceSplitPreview = query({
         requestedAmountKobo: balanceDueKobo,
         currency: invoice.currency,
         mode,
-        transactionKind: "tuition_invoice",
+        transactionKind,
       });
-      return {
-        ...fallback,
-        error: error instanceof Error ? error.message : "Invalid payment amount",
-      };
+      return toPublicPreview(
+        fallback,
+        error instanceof Error ? error.message : "Invalid payment amount",
+      );
     }
   },
 });
 
 /**
- * Atomically updates `studentPlatformFeeLedger` and appends a double-entry
- * `settlementLedgers` row inside the SAME Convex transaction as payment allocation.
+ * Atomically updates `studentPlatformFeeLedger`, appends a balanced `settlementLedgers` row,
+ * and increments `schoolReceivablesPeriodAggregates` inside the SAME Convex transaction as
+ * payment allocation.
  *
- * Handles concurrent double-payment race conditions by recording any overcollection
- * beyond `targetKobo` in `overcollectedKobo` (which automatically credits the school's
- * net Melo balance).
+ * - Strictly isolates `test` vs `live` provider modes.
+ * - Handles concurrent double-payment race conditions by recording any overcollection beyond
+ *   `targetKobo` in `overcollectedKobo` (and storing exact `appliedSaasFeeKobo` + `duplicateSaasCreditKobo`
+ *   on `settlementLedgers` so refunds reverse the exact applied vs duplicate slices).
+ * - Keeps unavailable `actualPaystackFeeKobo` unset, computes `feeVarianceKobo` only for comparable
+ *   Mode B settlements, and preserves signed `platformFeeKobo` (no clamping negative variance to 0).
  */
 export async function applyVerifiedSplitLedgerEffects(
   ctx: MutationCtx,
@@ -1472,6 +2331,7 @@ export async function applyVerifiedSplitLedgerEffects(
     sessionId?: Id<"academicSessions">;
     termId?: Id<"academicTerms">;
     transactionRef: string;
+    providerMode?: ProviderMode;
     routingMode: RoutingMode;
     transactionKind: "school_fee" | "admissions" | "saas_direct";
     billingPeriodKey?: string;
@@ -1485,35 +2345,67 @@ export async function applyVerifiedSplitLedgerEffects(
     currency: string;
     now: number;
   },
-): Promise<{ duplicateSaasCreditKobo: number }> {
+): Promise<{
+  duplicateSaasCreditKobo: number;
+  appliedSaasFeeKobo: number;
+  settlementId: Id<"settlementLedgers">;
+}> {
+  const providerMode: ProviderMode = args.providerMode ?? "test";
+  const routing = await resolveEffectiveSchoolRouting(ctx, args.schoolId);
+
+  // Check settlement idempotency first so retries never double-update ledgers or aggregates.
+  const existingSettlement = await ctx.db
+    .query("settlementLedgers")
+    .withIndex("by_school_and_ref", (q) =>
+      q.eq("schoolId", args.schoolId).eq("transactionRef", args.transactionRef),
+    )
+    .first();
+
+  if (existingSettlement) {
+    return {
+      duplicateSaasCreditKobo: existingSettlement.duplicateSaasCreditKobo ?? 0,
+      appliedSaasFeeKobo:
+        existingSettlement.appliedSaasFeeKobo ??
+        Math.max(
+          0,
+          (existingSettlement.meloSaasFeeKobo ?? 0) -
+            (existingSettlement.duplicateSaasCreditKobo ?? 0),
+        ),
+      settlementId: existingSettlement._id,
+    };
+  }
+
+  let appliedSaasFeeKobo = 0;
   let duplicateSaasCreditKobo = 0;
+  let settledCountDelta = 0;
+  let partialCountDelta = 0;
 
   if (
     args.routingMode === "mode_b_split" &&
     args.transactionKind === "school_fee" &&
     args.studentId &&
     args.sessionId &&
-    args.billingPeriodKey
+    args.billingPeriodKey &&
+    args.meloSaasFeeKobo > 0
   ) {
-    const routing = await resolveEffectiveSchoolRouting(ctx, args.schoolId);
-    const existingLedger = await ctx.db
-      .query("studentPlatformFeeLedger")
-      .withIndex("by_school_and_student_and_period", (q) =>
-        q
-          .eq("schoolId", args.schoolId)
-          .eq("studentId", args.studentId!)
-          .eq("billingPeriodKey", args.billingPeriodKey!),
-      )
-      .unique();
+    const existingLedger = await loadStudentPeriodLedger(ctx, {
+      schoolId: args.schoolId,
+      studentId: args.studentId,
+      billingPeriodKey: args.billingPeriodKey,
+      providerMode,
+    });
 
     if (existingLedger) {
-      // Idempotency guard: if this exact payment ref already updated the ledger, skip.
-      if (existingLedger.lastPaymentRef !== args.transactionRef && args.meloSaasFeeKobo > 0) {
-        const remainingBefore = Math.max(0, existingLedger.targetKobo - existingLedger.collectedViaSplitKobo);
-        const appliedToTarget = Math.min(remainingBefore, args.meloSaasFeeKobo);
-        duplicateSaasCreditKobo = Math.max(0, args.meloSaasFeeKobo - appliedToTarget);
+      if (existingLedger.lastPaymentRef !== args.transactionRef) {
+        const prevStatus = existingLedger.status;
+        const remainingBefore = Math.max(
+          0,
+          existingLedger.targetKobo - existingLedger.collectedViaSplitKobo,
+        );
+        appliedSaasFeeKobo = Math.min(remainingBefore, args.meloSaasFeeKobo);
+        duplicateSaasCreditKobo = Math.max(0, args.meloSaasFeeKobo - appliedSaasFeeKobo);
 
-        const nextCollected = existingLedger.collectedViaSplitKobo + appliedToTarget;
+        const nextCollected = existingLedger.collectedViaSplitKobo + appliedSaasFeeKobo;
         const nextRemaining = Math.max(0, existingLedger.targetKobo - nextCollected);
         const nextOvercollected = existingLedger.overcollectedKobo + duplicateSaasCreditKobo;
         const nextStatus =
@@ -1523,7 +2415,15 @@ export async function applyVerifiedSplitLedgerEffects(
               ? ("partially_paid" as const)
               : ("unpaid" as const);
 
+        if (prevStatus !== nextStatus) {
+          if (prevStatus === "settled") settledCountDelta -= 1;
+          if (prevStatus === "partially_paid") partialCountDelta -= 1;
+          if (nextStatus === "settled") settledCountDelta += 1;
+          if (nextStatus === "partially_paid") partialCountDelta += 1;
+        }
+
         await ctx.db.patch(existingLedger._id, {
+          providerMode,
           collectedViaSplitKobo: nextCollected,
           remainingKobo: nextRemaining,
           overcollectedKobo: nextOvercollected,
@@ -1532,27 +2432,40 @@ export async function applyVerifiedSplitLedgerEffects(
           updatedAt: args.now,
         });
       }
-    } else if (args.meloSaasFeeKobo > 0 || routing.saasFeePerStudentKobo > 0) {
-      const targetKobo = routing.saasFeePerStudentKobo;
-      const appliedToTarget = Math.min(targetKobo, args.meloSaasFeeKobo);
-      duplicateSaasCreditKobo = Math.max(0, args.meloSaasFeeKobo - appliedToTarget);
-      const remainingKobo = Math.max(0, targetKobo - appliedToTarget);
+    } else {
+      const existingAgg = await ctx.db
+        .query("schoolReceivablesPeriodAggregates")
+        .withIndex("by_school_and_period_and_mode", (q) =>
+          q
+            .eq("schoolId", args.schoolId)
+            .eq("billingPeriodKey", args.billingPeriodKey!)
+            .eq("providerMode", providerMode),
+        )
+        .unique();
+      const targetKobo = existingAgg?.saasFeePerStudentKobo ?? routing.saasFeePerStudentKobo;
+      appliedSaasFeeKobo = Math.min(targetKobo, args.meloSaasFeeKobo);
+      duplicateSaasCreditKobo = Math.max(0, args.meloSaasFeeKobo - appliedSaasFeeKobo);
+      const remainingKobo = Math.max(0, targetKobo - appliedSaasFeeKobo);
       const status =
         remainingKobo === 0
           ? ("settled" as const)
-          : appliedToTarget > 0
+          : appliedSaasFeeKobo > 0
             ? ("partially_paid" as const)
             : ("unpaid" as const);
+
+      if (status === "settled") settledCountDelta += 1;
+      if (status === "partially_paid") partialCountDelta += 1;
 
       await ctx.db.insert("studentPlatformFeeLedger", {
         schoolId: args.schoolId,
         studentId: args.studentId,
         billingPeriodKey: args.billingPeriodKey,
+        providerMode,
         cadence: routing.billingCadence,
         sessionId: args.sessionId,
         termId: routing.billingCadence === "termly" ? args.termId : undefined,
         targetKobo,
-        collectedViaSplitKobo: appliedToTarget,
+        collectedViaSplitKobo: appliedSaasFeeKobo,
         remainingKobo,
         overcollectedKobo: duplicateSaasCreditKobo,
         status,
@@ -1563,79 +2476,109 @@ export async function applyVerifiedSplitLedgerEffects(
     }
   }
 
-  // Record balanced settlement ledger row (idempotent by schoolId + transactionRef).
-  const existingSettlement = await ctx.db
-    .query("settlementLedgers")
-    .withIndex("by_school_and_ref", (q) =>
-      q.eq("schoolId", args.schoolId).eq("transactionRef", args.transactionRef),
-    )
-    .first();
+  const hasActualFee =
+    args.actualPaystackFeeKobo !== undefined && args.actualPaystackFeeKobo !== null;
+  const effectivePaystackFeeKobo = hasActualFee
+    ? args.actualPaystackFeeKobo!
+    : args.estimatedPaystackFeeKobo;
+  // Compute variance ONLY for Mode B splits where both an estimate and provider-reported actual exist.
+  const feeVarianceKobo =
+    args.routingMode === "mode_b_split" && hasActualFee
+      ? args.actualPaystackFeeKobo! - args.estimatedPaystackFeeKobo
+      : undefined;
+  // Preserve signed Melo net proceeds (negative when provider fee exceeds set-aside).
+  const platformFeeKobo =
+    args.routingMode === "mode_b_split"
+      ? args.grossAmountKobo - effectivePaystackFeeKobo - args.schoolAmountKobo
+      : 0;
+  const recordedNetPayoutKobo =
+    args.routingMode === "mode_b_split"
+      ? args.schoolAmountKobo
+      : args.grossAmountKobo - effectivePaystackFeeKobo;
 
-  if (!existingSettlement) {
-    const actualPaystackFeeKobo =
-      args.actualPaystackFeeKobo !== undefined && args.actualPaystackFeeKobo !== null
-        ? args.actualPaystackFeeKobo
-        : args.estimatedPaystackFeeKobo;
-    const feeVarianceKobo = actualPaystackFeeKobo - args.estimatedPaystackFeeKobo;
-    const netPayoutKobo = args.schoolAmountKobo;
-    const platformFeeKobo =
-      args.routingMode === "mode_b_split"
-        ? Math.max(0, args.grossAmountKobo - actualPaystackFeeKobo - netPayoutKobo)
-        : 0;
-    const recordedPaystackFeeKobo =
-      args.routingMode === "mode_b_split"
-        ? args.grossAmountKobo - netPayoutKobo - platformFeeKobo
-        : actualPaystackFeeKobo;
-    const recordedNetPayoutKobo =
-      args.routingMode === "mode_b_split"
-        ? netPayoutKobo
-        : Math.max(0, args.grossAmountKobo - recordedPaystackFeeKobo);
+  const settlementId = await ctx.db.insert("settlementLedgers", {
+    schoolId: args.schoolId,
+    transactionRef: args.transactionRef,
+    providerMode,
+    routingMode: args.routingMode,
+    grossAmountKobo: args.grossAmountKobo,
+    paystackFeeKobo: effectivePaystackFeeKobo,
+    platformFeeKobo,
+    netPayoutKobo: recordedNetPayoutKobo,
+    meloSaasFeeKobo: args.meloSaasFeeKobo,
+    appliedSaasFeeKobo,
+    meloConvenienceFeeKobo: args.meloConvenienceFeeKobo,
+    estimatedPaystackFeeKobo: args.estimatedPaystackFeeKobo,
+    ...(hasActualFee ? { actualPaystackFeeKobo: args.actualPaystackFeeKobo! } : {}),
+    ...(feeVarianceKobo !== undefined ? { feeVarianceKobo } : {}),
+    billingPeriodKey: args.billingPeriodKey,
+    studentId: args.studentId,
+    transactionKind: args.transactionKind,
+    duplicateSaasCreditKobo: duplicateSaasCreditKobo > 0 ? duplicateSaasCreditKobo : undefined,
+    currency: args.currency,
+    clearingCycle: "unavailable",
+    destinationAccount: args.destinationAccount,
+    status: "pending_clearing",
+    createdAt: args.now,
+  });
 
-    await ctx.db.insert("settlementLedgers", {
+  // Update per-period aggregate (resolve active period for non-invoice / admissions convenience fees too).
+  const aggregatePeriodKey =
+    args.billingPeriodKey ??
+    (await resolveActiveBillingPeriod(ctx, args.schoolId, routing.billingCadence)).billingPeriodKey;
+
+  if (aggregatePeriodKey) {
+    await upsertPeriodAggregateDelta(ctx, {
       schoolId: args.schoolId,
-      transactionRef: args.transactionRef,
-      routingMode: args.routingMode,
-      grossAmountKobo: args.grossAmountKobo,
-      paystackFeeKobo: recordedPaystackFeeKobo,
-      platformFeeKobo,
-      netPayoutKobo: recordedNetPayoutKobo,
-      meloSaasFeeKobo: args.meloSaasFeeKobo,
-      meloConvenienceFeeKobo: args.meloConvenienceFeeKobo,
-      estimatedPaystackFeeKobo: args.estimatedPaystackFeeKobo,
-      actualPaystackFeeKobo,
-      feeVarianceKobo,
-      billingPeriodKey: args.billingPeriodKey,
-      studentId: args.studentId,
-      transactionKind: args.transactionKind,
-      duplicateSaasCreditKobo: duplicateSaasCreditKobo > 0 ? duplicateSaasCreditKobo : undefined,
-      currency: args.currency,
-      clearingCycle: "unavailable",
-      destinationAccount: args.destinationAccount,
-      status: "pending_clearing",
-      createdAt: args.now,
+      billingPeriodKey: aggregatePeriodKey,
+      providerMode,
+      cadence: routing.billingCadence,
+      saasFeePerStudentKobo: routing.saasFeePerStudentKobo,
+      now: args.now,
+      autoCollectedSplitsDelta: appliedSaasFeeKobo,
+      overcollectedCreditDelta: duplicateSaasCreditKobo,
+      settledStudentCountDelta: settledCountDelta,
+      partiallySettledStudentCountDelta: partialCountDelta,
+      convenienceMarginDelta: args.meloConvenienceFeeKobo,
+      paystackFeeVarianceDelta: feeVarianceKobo ?? 0,
     });
   }
 
-  return { duplicateSaasCreditKobo };
+  return { duplicateSaasCreditKobo, appliedSaasFeeKobo, settlementId };
 }
 
 /**
  * Handles verified `refund.processed` and merchant-accepted `charge.dispute.resolve` events:
- * 1. Appends an idempotent negative `settlementLegs` entry (`refund` | `dispute`).
- * 2. If a full refund/dispute reverses a payment that settled a student's Melo SaaS fee,
- *    reopens `studentPlatformFeeLedger` so SaaS receivables remain accurate.
+ * 1. If the original settlement has not arrived yet (out-of-order webhook), persists the reversal
+ *    in `pendingSettlementReversals` so delayed `charge.success` applies it atomically.
+ * 2. Appends an idempotent negative `settlementLegs` entry (`refund` | `dispute`).
+ * 3. Detects full reversal from CUMULATIVE verified refund/dispute legs (`>= grossAmountKobo`).
+ * 4. Reverses ONLY the refunded settlement's exact `appliedSaasFeeKobo` from `collectedViaSplitKobo`
+ *    and `duplicateSaasCreditKobo` from `overcollectedKobo`, and updates `schoolReceivablesPeriodAggregates`.
  */
 export async function applyVerifiedRefundOrDisputeToSplitLedger(
   ctx: MutationCtx,
   args: {
     schoolId: Id<"schools">;
     transactionRef: string;
+    providerMode?: ProviderMode;
     kind: "refund" | "dispute";
     refundedAmountKobo: number;
     evidenceReference: string;
     now: number;
   },
-): Promise<boolean> {
+): Promise<{
+  reconciled: boolean;
+  isFullReversal: boolean;
+  pendingRecorded: boolean;
+  settlementId: Id<"settlementLedgers"> | null;
+}> {
+  const providerMode: ProviderMode = args.providerMode ?? "test";
+  const absRefunded = Math.abs(args.refundedAmountKobo);
+  if (!Number.isSafeInteger(absRefunded) || absRefunded <= 0) {
+    return { reconciled: false, isFullReversal: false, pendingRecorded: false, settlementId: null };
+  }
+
   const settlement = await ctx.db
     .query("settlementLedgers")
     .withIndex("by_school_and_ref", (q) =>
@@ -1644,7 +2587,26 @@ export async function applyVerifiedRefundOrDisputeToSplitLedger(
     .first();
 
   if (!settlement) {
-    return false;
+    // Out-of-order refund/dispute before charge.success: persist idempotently for deferred reconciliation.
+    const existingPending = await ctx.db
+      .query("pendingSettlementReversals")
+      .withIndex("by_school_and_evidence", (q) =>
+        q.eq("schoolId", args.schoolId).eq("evidenceReference", args.evidenceReference),
+      )
+      .first();
+    if (!existingPending) {
+      await ctx.db.insert("pendingSettlementReversals", {
+        schoolId: args.schoolId,
+        transactionRef: args.transactionRef,
+        providerMode,
+        kind: args.kind,
+        refundedAmountKobo: absRefunded,
+        evidenceReference: args.evidenceReference,
+        status: "pending",
+        createdAt: args.now,
+      });
+    }
+    return { reconciled: false, isFullReversal: false, pendingRecorded: true, settlementId: null };
   }
 
   const existingLegs = await ctx.db
@@ -1655,14 +2617,18 @@ export async function applyVerifiedRefundOrDisputeToSplitLedger(
     (leg) => leg.evidenceReference === args.evidenceReference,
   );
   if (alreadyRecorded) {
-    return false;
+    const cumulativeExisting = existingLegs
+      .filter((leg) => leg.kind === "refund" || leg.kind === "dispute")
+      .reduce((sum, leg) => sum + Math.abs(leg.amountMinor), 0);
+    return {
+      reconciled: false,
+      isFullReversal: cumulativeExisting >= settlement.grossAmountKobo,
+      pendingRecorded: false,
+      settlementId: settlement._id,
+    };
   }
 
-  const signedAmount = -Math.abs(args.refundedAmountKobo);
-  if (signedAmount === 0) {
-    return false;
-  }
-
+  const signedAmount = -absRefunded;
   await ctx.db.insert("settlementLegs", {
     schoolId: args.schoolId,
     settlementId: settlement._id,
@@ -1676,39 +2642,79 @@ export async function applyVerifiedRefundOrDisputeToSplitLedger(
     await ctx.db.patch(settlement._id, { status: "held_dispute" });
   }
 
-  // Reopen student's Melo SaaS fee ledger when a full refund/dispute reverses a settled payment.
-  const isFullReversal = Math.abs(args.refundedAmountKobo) >= settlement.grossAmountKobo;
-  const collectedSaas = settlement.meloSaasFeeKobo ?? 0;
-  if (
-    isFullReversal &&
-    collectedSaas > 0 &&
-    settlement.studentId &&
-    settlement.billingPeriodKey
-  ) {
-    const ledger = await ctx.db
-      .query("studentPlatformFeeLedger")
-      .withIndex("by_school_and_student_and_period", (q) =>
-        q
-          .eq("schoolId", args.schoolId)
-          .eq("studentId", settlement.studentId!)
-          .eq("billingPeriodKey", settlement.billingPeriodKey!),
-      )
-      .unique();
+  const previousRefundedKobo = existingLegs
+    .filter((leg) => leg.kind === "refund" || leg.kind === "dispute")
+    .reduce((sum, leg) => sum + Math.abs(leg.amountMinor), 0);
+  const cumulativeRefundedKobo = previousRefundedKobo + absRefunded;
+  const isFullReversal = cumulativeRefundedKobo >= settlement.grossAmountKobo;
 
-    if (ledger) {
-      const nextCollected = Math.max(0, ledger.collectedViaSplitKobo - collectedSaas);
-      const nextRemaining = Math.max(0, ledger.targetKobo - nextCollected);
-      const nextStatus =
-        nextRemaining === 0
-          ? ("settled" as const)
-          : nextCollected > 0
-            ? ("partially_paid" as const)
-            : ("unpaid" as const);
-      await ctx.db.patch(ledger._id, {
-        collectedViaSplitKobo: nextCollected,
-        remainingKobo: nextRemaining,
-        status: nextStatus,
-        updatedAt: args.now,
+  if (isFullReversal && !settlement.saasReopenedAt) {
+    const duplicateToReverse = settlement.duplicateSaasCreditKobo ?? 0;
+    const appliedToReverse =
+      settlement.appliedSaasFeeKobo !== undefined
+        ? settlement.appliedSaasFeeKobo
+        : Math.max(0, (settlement.meloSaasFeeKobo ?? 0) - duplicateToReverse);
+    const settlementMode: ProviderMode = settlement.providerMode ?? providerMode;
+    const routing = await resolveEffectiveSchoolRouting(ctx, args.schoolId);
+
+    let settledCountDelta = 0;
+    let partialCountDelta = 0;
+
+    if (
+      (appliedToReverse > 0 || duplicateToReverse > 0) &&
+      settlement.studentId &&
+      settlement.billingPeriodKey
+    ) {
+      const ledger = await loadStudentPeriodLedger(ctx, {
+        schoolId: args.schoolId,
+        studentId: settlement.studentId,
+        billingPeriodKey: settlement.billingPeriodKey,
+        providerMode: settlementMode,
+      });
+
+      if (ledger) {
+        const prevStatus = ledger.status;
+        const nextCollected = Math.max(0, ledger.collectedViaSplitKobo - appliedToReverse);
+        const nextOvercollected = Math.max(0, ledger.overcollectedKobo - duplicateToReverse);
+        const nextRemaining = Math.max(0, ledger.targetKobo - nextCollected);
+        const nextStatus =
+          nextRemaining === 0
+            ? ("settled" as const)
+            : nextCollected > 0
+              ? ("partially_paid" as const)
+              : ("unpaid" as const);
+
+        if (prevStatus !== nextStatus) {
+          if (prevStatus === "settled") settledCountDelta -= 1;
+          if (prevStatus === "partially_paid") partialCountDelta -= 1;
+          if (nextStatus === "settled") settledCountDelta += 1;
+          if (nextStatus === "partially_paid") partialCountDelta += 1;
+        }
+
+        await ctx.db.patch(ledger._id, {
+          collectedViaSplitKobo: nextCollected,
+          overcollectedKobo: nextOvercollected,
+          remainingKobo: nextRemaining,
+          status: nextStatus,
+          updatedAt: args.now,
+        });
+      }
+    }
+
+    await ctx.db.patch(settlement._id, { saasReopenedAt: args.now });
+
+    if (settlement.billingPeriodKey && (appliedToReverse > 0 || duplicateToReverse > 0)) {
+      await upsertPeriodAggregateDelta(ctx, {
+        schoolId: args.schoolId,
+        billingPeriodKey: settlement.billingPeriodKey,
+        providerMode: settlementMode,
+        cadence: routing.billingCadence,
+        saasFeePerStudentKobo: routing.saasFeePerStudentKobo,
+        now: args.now,
+        autoCollectedSplitsDelta: -appliedToReverse,
+        overcollectedCreditDelta: -duplicateToReverse,
+        settledStudentCountDelta: settledCountDelta,
+        partiallySettledStudentCountDelta: partialCountDelta,
       });
     }
   }
@@ -1726,5 +2732,57 @@ export async function applyVerifiedRefundOrDisputeToSplitLedger(
     retentionClass: "permanent_statutory",
   });
 
-  return true;
+  return {
+    reconciled: true,
+    isFullReversal,
+    pendingRecorded: false,
+    settlementId: settlement._id,
+  };
+}
+
+/**
+ * Drains any verified out-of-order reversals that arrived BEFORE `charge.success` for a reference.
+ * Returns `{ anyFullReversal: boolean, appliedCount: number }`.
+ */
+export async function applyPendingSettlementReversalsForRef(
+  ctx: MutationCtx,
+  args: {
+    schoolId: Id<"schools">;
+    transactionRef: string;
+    providerMode: ProviderMode;
+    now: number;
+  },
+): Promise<{ anyFullReversal: boolean; appliedCount: number }> {
+  const pending = await ctx.db
+    .query("pendingSettlementReversals")
+    .withIndex("by_school_and_ref", (q) =>
+      q.eq("schoolId", args.schoolId).eq("transactionRef", args.transactionRef),
+    )
+    .take(50);
+
+  const matching = pending.filter(
+    (row) => row.status === "pending" && row.providerMode === args.providerMode,
+  );
+  if (matching.length === 0) {
+    return { anyFullReversal: false, appliedCount: 0 };
+  }
+
+  let anyFullReversal = false;
+  let appliedCount = 0;
+  for (const row of matching) {
+    const res = await applyVerifiedRefundOrDisputeToSplitLedger(ctx, {
+      schoolId: args.schoolId,
+      transactionRef: args.transactionRef,
+      providerMode: args.providerMode,
+      kind: row.kind,
+      refundedAmountKobo: row.refundedAmountKobo,
+      evidenceReference: row.evidenceReference,
+      now: args.now,
+    });
+    await ctx.db.patch(row._id, { status: "applied", appliedAt: args.now });
+    appliedCount += 1;
+    if (res.isFullReversal) anyFullReversal = true;
+  }
+
+  return { anyFullReversal, appliedCount };
 }

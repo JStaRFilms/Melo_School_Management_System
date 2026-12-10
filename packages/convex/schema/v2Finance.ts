@@ -96,6 +96,17 @@ export const v2Finance = {
     externalSettlementRef: v.string(), amountMinor: v.number(), currency: v.string(),
     gatewayEventId: v.id("paymentGatewayEvents"),
     receivedAt: v.number(),
+    splitBreakdown: v.optional(v.object({
+      routingMode: v.union(v.literal("mode_a_direct"), v.literal("mode_b_split")),
+      schoolAmountKobo: v.number(),
+      meloSaasFeeKobo: v.number(),
+      meloConvenienceFeeKobo: v.number(),
+      estimatedPaystackFeeKobo: v.number(),
+      actualPaystackFeeKobo: v.optional(v.number()),
+      grossAmountKobo: v.number(),
+      billingPeriodKey: v.optional(v.string()),
+      destinationAccount: v.optional(v.string()),
+    })),
     resolution: v.optional(v.object({
       paymentId: v.id("billingPayments"), idempotencyKey: v.string(), reason: v.string(),
       replaceEntryId: v.optional(v.id("ledgerEntries")),

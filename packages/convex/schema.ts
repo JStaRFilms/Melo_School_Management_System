@@ -4651,10 +4651,12 @@ export default defineSchema({
     platformFeeKobo: v.number(),
     netPayoutKobo: v.number(),
     meloSaasFeeKobo: v.optional(v.number()),
+    appliedSaasFeeKobo: v.optional(v.number()),
     meloConvenienceFeeKobo: v.optional(v.number()),
     estimatedPaystackFeeKobo: v.optional(v.number()),
     actualPaystackFeeKobo: v.optional(v.number()),
     feeVarianceKobo: v.optional(v.number()),
+    providerMode: v.optional(v.union(v.literal("test"), v.literal("live"))),
     billingPeriodKey: v.optional(v.string()),
     studentId: v.optional(v.id("students")),
     transactionKind: v.optional(
@@ -4665,6 +4667,7 @@ export default defineSchema({
       )
     ),
     duplicateSaasCreditKobo: v.optional(v.number()),
+    saasReopenedAt: v.optional(v.number()),
     currency: v.string(),
     // Historical NIBSS values remain readable; new records are either backed by
     // provider evidence or explicitly unavailable.

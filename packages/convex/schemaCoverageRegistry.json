@@ -5132,7 +5132,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "2393:70b23085:463bda39"
+    "shape": "2667:6d097d2:5f326c98"
   },
   "settlementLegs": {
     "ownership": "direct-indexed",
@@ -5912,7 +5912,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "1191:66c4a592:3f19fdd0"
+    "shape": "1983:20be5a9:1b7a7147"
   },
   "usageAllowanceGrants": {
     "ownership": "direct-indexed",
@@ -7081,7 +7081,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "1442:4e928f22:f0df8d80"
+    "shape": "1940:5bcb9965:1feb678d"
   },
   "studentPlatformFeeLedger": {
     "ownership": "direct-indexed",
@@ -7110,7 +7110,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "1204:620c6d54:7d631aae"
+    "shape": "1344:572799ce:fc219192"
   },
   "platformSchoolPayments": {
     "ownership": "direct-indexed",
@@ -7124,6 +7124,34 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "1286:1e4acc82:92095b64"
+    "shape": "1620:450b1671:54c232af"
+  },
+  "schoolReceivablesPeriodAggregates": {
+    "ownership": "direct-indexed",
+    "reason": "schoolId with by_school; indexed tenant purge and demo reset candidate for per-period school SaaS receivables aggregates",
+    "references": [
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1255:fb1dc1e1:5b6aeba7"
+  },
+  "pendingSettlementReversals": {
+    "ownership": "direct-indexed",
+    "reason": "schoolId with by_school; indexed tenant purge and demo reset candidate for out-of-order verified payment reversals",
+    "references": [
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "851:d913e284:ea217640"
   }
 }

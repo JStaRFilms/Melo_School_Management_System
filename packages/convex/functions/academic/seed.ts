@@ -45,7 +45,7 @@ export const DEMO_SCHOOL_TABLES = [
   "curriculumUnits", "curriculumImports",
   "knowledgeOcrJobs", "knowledgeMaterialChunks", "knowledgeMaterialClassBindings", "knowledgeMaterialFileFingerprints", "knowledgeMaterialUploadIntents", "knowledgeMaterials", "knowledgeTopics",
   "assetQuarantineLogs", "assetRetentionHolds", "assetStorageReconciliationIssues", "assetPurgeReceipts", "pdfCompressionCandidates", "assetUploadIntents", "schoolAssets", "assetPolicies",
-  "settlementLegs", "settlementLedgers", "platformSchoolPayments", "studentPlatformFeeLedger", "schoolCommercialRouting", "subscriptionInvoices", "commercialContracts", "paymentMandates", "schoolSubscriptions",
+  "settlementLegs", "settlementLedgers", "pendingSettlementReversals", "schoolReceivablesPeriodAggregates", "platformSchoolPayments", "studentPlatformFeeLedger", "schoolCommercialRouting", "subscriptionInvoices", "commercialContracts", "paymentMandates", "schoolSubscriptions",
   "usageProviderCosts", "usageEvents", "usageQuotaReservations", "usageMeterAllocations",
   "admissionsOpsRequests", "agentCoverProposals", "agentCoverCredentials", "payrollObligations", "classTimetableSlots", "teacherAbsenceDays",
   "maintenanceWorkOrderEvents", "maintenanceWorkOrders", "maintenanceVendors",

@@ -16,11 +16,17 @@ const secondaryBtn =
 const cardCls = "bg-white rounded-xl border border-slate-200 shadow-xs p-5 sm:p-6";
 
 function formatNgnKobo(kobo: number): string {
-  const naira = kobo / 100;
-  return `₦${naira.toLocaleString("en-NG", {
+  const sign = kobo < 0 ? "-" : "";
+  const naira = Math.abs(kobo) / 100;
+  return `${sign}₦${naira.toLocaleString("en-NG", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
+}
+
+function formatSignedNgnKobo(kobo: number): string {
+  if (kobo === 0) return formatNgnKobo(0);
+  return kobo > 0 ? `+${formatNgnKobo(kobo)}` : formatNgnKobo(kobo);
 }
 
 export function SplitRoutingAndReceivables({
@@ -30,13 +36,18 @@ export function SplitRoutingAndReceivables({
   selectedSchoolId?: Id<"schools">;
   onSelectSchool?: (schoolId: Id<"schools">) => void;
 }) {
-  const summary = useQuery(splitApi.getPlatformReceivablesSummary, { limit: 100 });
+  const summary = useQuery(splitApi.getPlatformReceivablesSummary, { limit: 50 });
   const schoolRouting = useQuery(
     splitApi.getSchoolCommercialRouting,
     selectedSchoolId ? { schoolId: selectedSchoolId } : "skip",
   );
+  const selectedStatement = useQuery(
+    splitApi.getSchoolReceivablesStatement,
+    selectedSchoolId ? { schoolId: selectedSchoolId, providerMode: "live" } : "skip",
+  );
   const updateRouting = useMutation(splitApi.updateSchoolCommercialRouting);
   const recordManualPayment = useMutation(splitApi.recordManualSchoolSaasPayment);
+  const reverseManualPayment = useMutation(splitApi.reverseManualSchoolSaasPayment);
 
   const [routingMode, setRoutingMode] = useState<"mode_b_split" | "mode_a_direct">("mode_b_split");
   const [billingCadence, setBillingCadence] = useState<"termly" | "annually">("termly");
@@ -65,6 +76,36 @@ export function SplitRoutingAndReceivables({
   const [clearConfirm, setClearConfirm] = useState("");
   const [clearPending, setClearPending] = useState(false);
   const [clearStatus, setClearStatus] = useState("");
+
+  // Reversal modal state for manually cleared bank transfers
+  const [reversingPayment, setReversingPayment] = useState<{
+    paymentId: Id<"platformSchoolPayments">;
+    schoolId: Id<"schools">;
+    reference: string;
+    amountKobo: number;
+  } | null>(null);
+  const [reverseReason, setReverseReason] = useState("");
+  const [reverseConfirm, setReverseConfirm] = useState("");
+  const [reversePending, setReversePending] = useState(false);
+  const [reverseStatus, setReverseStatus] = useState("");
+
+  const parsedClearAmountKobo = Math.round(Number(clearAmountNaira) * 100);
+  const clearPreview = useQuery(
+    splitApi.previewManualSchoolSaasPayment,
+    clearingSchool &&
+      Number.isSafeInteger(parsedClearAmountKobo) &&
+      parsedClearAmountKobo > 0 &&
+      clearReference.trim().length > 0
+      ? {
+          schoolId: clearingSchool.schoolId,
+          amountKobo: parsedClearAmountKobo,
+          reference: clearReference.trim(),
+          billingPeriodKey: clearingSchool.billingPeriodKey ?? undefined,
+          providerMode: "live",
+          notes: clearNotes.trim() || undefined,
+        }
+      : "skip",
+  );
 
   useEffect(() => {
     if (!schoolRouting) return;
@@ -135,6 +176,7 @@ export function SplitRoutingAndReceivables({
         amountKobo,
         reference: clearReference.trim(),
         billingPeriodKey: clearingSchool.billingPeriodKey ?? undefined,
+        providerMode: "live",
         notes: clearNotes.trim() || undefined,
         confirmation: clearConfirm,
       });
@@ -150,6 +192,36 @@ export function SplitRoutingAndReceivables({
       );
     } finally {
       setClearPending(false);
+    }
+  }
+
+  async function handleReverseManualPayment(e: React.FormEvent) {
+    e.preventDefault();
+    if (!reversingPayment) return;
+    setReversePending(true);
+    setReverseStatus("");
+    try {
+      await reverseManualPayment({
+        schoolId: reversingPayment.schoolId,
+        paymentId: reversingPayment.paymentId,
+        reason: reverseReason.trim(),
+        idempotencyKey: `reverse:${reversingPayment.paymentId}:${reversingPayment.reference}`,
+        confirmation: reverseConfirm,
+      });
+      setClearStatus(
+        `Reversed manual transfer ${reversingPayment.reference} (${formatNgnKobo(
+          reversingPayment.amountKobo,
+        )}).`,
+      );
+      setReversingPayment(null);
+      setReverseReason("");
+      setReverseConfirm("");
+    } catch (error) {
+      setReverseStatus(
+        error instanceof Error ? error.message : "Could not reverse manual SaaS payment.",
+      );
+    } finally {
+      setReversePending(false);
     }
   }
 
@@ -195,7 +267,7 @@ export function SplitRoutingAndReceivables({
               Paystack Fee Variance
             </div>
             <div className="mt-1 text-base font-bold text-slate-700 tabular-nums">
-              {formatNgnKobo(summary.totals.paystackFeeVarianceKobo)}
+              {formatSignedNgnKobo(summary.totals.paystackFeeVarianceKobo)}
             </div>
           </div>
           <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 shadow-2xs">
@@ -244,6 +316,17 @@ export function SplitRoutingAndReceivables({
               </span>
             </div>
           </div>
+
+          {schoolRouting.pendingPeriodTerms && (
+            <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+              Scheduled for next billing period:{" "}
+              <strong>
+                {schoolRouting.pendingPeriodTerms.billingCadence} ·{" "}
+                {formatNgnKobo(schoolRouting.pendingPeriodTerms.saasFeePerStudentKobo)}/student
+              </strong>{" "}
+              (current period terms remain locked while activity is in progress).
+            </div>
+          )}
 
           <form onSubmit={handleSaveRouting} className="mt-4 space-y-4 border-t border-slate-100 pt-4">
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -465,7 +548,7 @@ export function SplitRoutingAndReceivables({
                       {formatNgnKobo(row.convenienceMarginKobo)}
                     </td>
                     <td className="py-3 pr-3 text-right text-slate-600 tabular-nums">
-                      {formatNgnKobo(row.paystackFeeVarianceKobo)}
+                      {formatSignedNgnKobo(row.paystackFeeVarianceKobo)}
                     </td>
                     <td className="py-3 pr-3 text-right font-semibold tabular-nums">
                       {formatNgnKobo(row.directPaymentsPaidKobo)}
@@ -505,6 +588,73 @@ export function SplitRoutingAndReceivables({
           </div>
         )}
       </div>
+
+      {/* Selected school recent live manual bank transfers with audited reversal path */}
+      {selectedSchoolId && selectedStatement && selectedStatement.recentPayments.length > 0 && (
+        <div className={cardCls}>
+          <div className="mb-3">
+            <h2 className="text-base font-bold text-slate-900">
+              Selected School Live Direct Payments ({selectedStatement.period.periodLabel})
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Cleared manual bank transfers can be reversed with an audited compensating entry if
+              recorded against the wrong period or amount.
+            </p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  <th className="py-2 pr-3">Reference</th>
+                  <th className="py-2 pr-3">Channel</th>
+                  <th className="py-2 pr-3">Status</th>
+                  <th className="py-2 pr-3 text-right">Amount</th>
+                  <th className="py-2 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {selectedStatement.recentPayments.map((payment) => (
+                  <tr key={payment._id}>
+                    <td className="py-2.5 pr-3 font-mono text-[11px] text-slate-800">
+                      {payment.reference}
+                    </td>
+                    <td className="py-2.5 pr-3 text-slate-600">
+                      {payment.provider === "bank_transfer" ? "Manual bank transfer" : "Paystack"}
+                    </td>
+                    <td className="py-2.5 pr-3 font-semibold text-slate-700">{payment.status}</td>
+                    <td className="py-2.5 pr-3 text-right font-semibold tabular-nums">
+                      {formatNgnKobo(payment.amountKobo)}
+                    </td>
+                    <td className="py-2.5 text-right">
+                      {payment.provider === "bank_transfer" && payment.status === "paid" ? (
+                        <button
+                          type="button"
+                          className={secondaryBtn}
+                          onClick={() => {
+                            setReversingPayment({
+                              paymentId: payment._id,
+                              schoolId: selectedSchoolId,
+                              reference: payment.reference,
+                              amountKobo: payment.amountKobo,
+                            });
+                            setReverseReason("");
+                            setReverseConfirm("");
+                            setReverseStatus("");
+                          }}
+                        >
+                          Reverse
+                        </button>
+                      ) : (
+                        <span className="text-[11px] text-slate-400">—</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* Audited "Record / Clear Manual Payment" Modal */}
       {clearingSchool && (
@@ -580,6 +730,48 @@ export function SplitRoutingAndReceivables({
                 />
               </label>
 
+              {clearPreview && (
+                <div
+                  className={`rounded-lg border p-3 text-xs space-y-1 ${
+                    clearPreview.conflict
+                      ? "border-rose-200 bg-rose-50 text-rose-800"
+                      : "border-slate-200 bg-slate-50 text-slate-700"
+                  }`}
+                >
+                  {clearPreview.conflict ? (
+                    <p className="font-semibold">{clearPreview.conflict}</p>
+                  ) : clearPreview.isReplay ? (
+                    <p className="font-semibold text-amber-800">
+                      Exact replay of an already-cleared transfer. Submitting will return the
+                      existing record without double-crediting.
+                    </p>
+                  ) : (
+                    <>
+                      <div className="flex justify-between">
+                        <span>Current live owed ({clearPreview.periodLabel})</span>
+                        <span className="font-semibold tabular-nums">
+                          {formatNgnKobo(clearPreview.currentOwedKobo)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>Balance owed after clearing</span>
+                        <span className="font-bold text-emerald-700 tabular-nums">
+                          {formatNgnKobo(clearPreview.afterOwedKobo)}
+                        </span>
+                      </div>
+                      {clearPreview.overpaymentCreditKobo > 0 && (
+                        <div className="flex justify-between text-amber-800">
+                          <span>Overpayment credit</span>
+                          <span className="font-semibold tabular-nums">
+                            {formatNgnKobo(clearPreview.overpaymentCreditKobo)}
+                          </span>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+
               {clearStatus && (
                 <p role="alert" className="text-xs font-semibold text-rose-700">
                   {clearStatus}
@@ -596,10 +788,95 @@ export function SplitRoutingAndReceivables({
                 </button>
                 <button
                   type="submit"
-                  disabled={clearPending || clearConfirm !== "CONFIRM"}
+                  disabled={
+                    clearPending ||
+                    clearConfirm !== "CONFIRM" ||
+                    Boolean(clearPreview?.conflict)
+                  }
                   className={primaryBtn}
                 >
                   {clearPending ? "Recording…" : "Record cleared transfer"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Audited "Reverse Manual SaaS Transfer" Modal */}
+      {reversingPayment && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Reverse manual SaaS transfer"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Reverse Manual SaaS Transfer
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Reference {reversingPayment.reference} ·{" "}
+                  {formatNgnKobo(reversingPayment.amountKobo)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReversingPayment(null)}
+                className="text-xs font-bold text-slate-400 hover:text-slate-700"
+              >
+                Close
+              </button>
+            </div>
+
+            <form onSubmit={handleReverseManualPayment} className="space-y-3">
+              <label className="block text-xs font-bold text-slate-700">
+                <span className="mb-1 block">Reason for reversal</span>
+                <input
+                  className={inputCls}
+                  value={reverseReason}
+                  onChange={(e) => setReverseReason(e.target.value)}
+                  placeholder="e.g. Cleared against wrong billing period"
+                  required
+                />
+              </label>
+              <label className="block text-xs font-bold text-slate-700">
+                <span className="mb-1 block">Type CONFIRM to reverse</span>
+                <input
+                  className={inputCls}
+                  value={reverseConfirm}
+                  onChange={(e) => setReverseConfirm(e.target.value)}
+                  placeholder="CONFIRM"
+                  required
+                />
+              </label>
+
+              {reverseStatus && (
+                <p role="alert" className="text-xs font-semibold text-rose-700">
+                  {reverseStatus}
+                </p>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setReversingPayment(null)}
+                  className={secondaryBtn}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={
+                    reversePending ||
+                    reverseConfirm !== "CONFIRM" ||
+                    reverseReason.trim().length === 0
+                  }
+                  className={primaryBtn}
+                >
+                  {reversePending ? "Reversing…" : "Reverse cleared transfer"}
                 </button>
               </div>
             </form>

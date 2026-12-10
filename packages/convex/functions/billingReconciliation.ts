@@ -9,6 +9,10 @@ import {
   paymentLedgerEntry, paymentReversal, postLedgerEntry, reconcileInvoiceOpening,
 } from "./billingLedger";
 import { activeBillingProviderMode, nairaToMinor } from "./billingShared";
+import {
+  applyPendingSettlementReversalsForRef,
+  applyVerifiedSplitLedgerEffects,
+} from "./academic/splitBilling";
 
 const scope = { schoolId: v.id("schools") };
 const matchArgs = { ...scope, transferId: v.id("unmatchedBillingTransfers"), invoiceId: v.id("studentInvoices"),
@@ -36,8 +40,12 @@ async function previewMatch(ctx: QueryCtx, args: {
   const payment = entry ? entry.paymentId ? await ctx.db.get("billingPayments", entry.paymentId) : null
     : await findCompatibleReceipt(ctx, args.schoolId, transfer.provider, transfer.externalSettlementRef);
   const reversed = payment?.fundingSource ? await paymentReversal(ctx, payment._id) : null;
+  const creditMinor =
+    transfer.splitBreakdown?.routingMode === "mode_b_split"
+      ? transfer.splitBreakdown.schoolAmountKobo
+      : transfer.amountMinor;
   const compatible = payment && !reversed && payment.invoiceId === invoice._id &&
-    transfer.amountMinor === nairaToMinor(payment.amountReceived) &&
+    creditMinor === nairaToMinor(payment.amountReceived) &&
     (payment.status === "successful" || payment.status === "reconciled");
   const correctable = payment && !compatible && payment.reconciliationStatus === "unreconciled" &&
     payment.paymentMethod === "bank_transfer" ? entry ?? await paymentLedgerEntry(ctx, payment._id) : null;
@@ -61,18 +69,18 @@ async function previewMatch(ctx: QueryCtx, args: {
   const beforeMinor = nairaToMinor(invoice.balanceDue);
   const reopenedMinor = !reversed && correctable?.invoiceId === invoice._id ? correctable.effect?.paidMinor ?? 0 : 0;
   const appliedMinor = conflict ? 0 : compatible ? nairaToMinor(payment.amountApplied)
-    : Math.min(transfer.amountMinor, beforeMinor + reopenedMinor);
-  return { transfer, invoice, conflict, correctable, reversed, beforeMinor,
+    : Math.min(creditMinor, beforeMinor + reopenedMinor);
+  return { transfer, invoice, conflict, correctable, reversed, beforeMinor, creditMinor,
     afterMinor: conflict || compatible ? beforeMinor : beforeMinor + reopenedMinor - appliedMinor,
-    appliedMinor, unappliedMinor: transfer.amountMinor - appliedMinor };
+    appliedMinor, unappliedMinor: creditMinor - appliedMinor };
 }
 
 export const previewUnmatchedTransfer = query({
   args: matchArgs,
   handler: async (ctx, args) => {
     await financeActor(ctx, args.schoolId, "finance.payments.record_manual");
-    const { transfer, invoice, conflict, correctable, beforeMinor, afterMinor, appliedMinor, unappliedMinor } = await previewMatch(ctx, args);
-    return { transferId: transfer._id, invoiceId: invoice._id, amountMinor: transfer.amountMinor, currency: transfer.currency,
+    const { transfer, invoice, conflict, correctable, beforeMinor, afterMinor, appliedMinor, unappliedMinor, creditMinor } = await previewMatch(ctx, args);
+    return { transferId: transfer._id, invoiceId: invoice._id, amountMinor: creditMinor, currency: transfer.currency,
       beforeMinor, afterMinor, appliedMinor, unappliedMinor, conflict, replaceableEntryId: correctable?._id ?? null };
   },
 });
@@ -84,7 +92,7 @@ export const matchUnmatchedTransfer = mutation({
     if (args.replaceEntryId) await financeActor(ctx, args.schoolId, "finance.waivers.approve");
     const reason = financeReason(args.reason);
     const idempotencyKey = `match:${args.transferId}:${financeKey(args.idempotencyKey)}`;
-    const { transfer, invoice, conflict, correctable, reversed } = await previewMatch(ctx, args);
+    const { transfer, invoice, conflict, correctable, reversed, creditMinor } = await previewMatch(ctx, args);
     if (transfer.resolution) {
       const payment = await ctx.db.get("billingPayments", transfer.resolution.paymentId);
       if (transfer.resolution.idempotencyKey === idempotencyKey && transfer.resolution.reason === reason &&
@@ -98,15 +106,75 @@ export const matchUnmatchedTransfer = mutation({
         idempotencyKey: `${idempotencyKey}:reverse`, request: JSON.stringify([correctable._id, reason]),
       });
     }
+    const split = transfer.splitBreakdown;
+    const isModeBSplit = split?.routingMode === "mode_b_split";
     const { payment } = await createPaymentAndAllocation(ctx, {
       invoice, provider: transfer.provider, providerMode: transfer.providerMode, reference: transfer.externalSettlementRef,
-      amountMinor: transfer.amountMinor, idempotencyKey, paymentMethod: "bank_transfer",
+      amountMinor: creditMinor, idempotencyKey, paymentMethod: "bank_transfer",
       receivedAt: transfer.receivedAt, actor, notes: reason, reconciled: true, supersedesEntryId: args.replaceEntryId,
+      ...(isModeBSplit && split
+        ? {
+            splitPaymentMetadata: {
+              routingMode: "mode_b_split" as const,
+              grossAmountKobo: split.grossAmountKobo,
+              portalServiceFeeKobo:
+                split.meloSaasFeeKobo +
+                split.meloConvenienceFeeKobo +
+                split.estimatedPaystackFeeKobo,
+              meloSaasFeeKobo: split.meloSaasFeeKobo,
+              meloConvenienceFeeKobo: split.meloConvenienceFeeKobo,
+              paystackFeeKobo:
+                split.actualPaystackFeeKobo ?? split.estimatedPaystackFeeKobo,
+            },
+          }
+        : {}),
     });
+    const now = Date.now();
+    if (isModeBSplit && split) {
+      await applyVerifiedSplitLedgerEffects(ctx, {
+        schoolId: args.schoolId,
+        studentId: invoice.studentId,
+        sessionId: invoice.sessionId,
+        termId: invoice.termId,
+        transactionRef: transfer.externalSettlementRef,
+        providerMode: transfer.providerMode ?? "test",
+        routingMode: "mode_b_split",
+        transactionKind: "school_fee",
+        billingPeriodKey: split.billingPeriodKey,
+        grossAmountKobo: split.grossAmountKobo,
+        schoolAmountKobo: split.schoolAmountKobo,
+        meloSaasFeeKobo: split.meloSaasFeeKobo,
+        meloConvenienceFeeKobo: split.meloConvenienceFeeKobo,
+        estimatedPaystackFeeKobo: split.estimatedPaystackFeeKobo,
+        actualPaystackFeeKobo: split.actualPaystackFeeKobo ?? null,
+        destinationAccount: split.destinationAccount,
+        currency: invoice.currency,
+        now,
+      });
+      const drained = await applyPendingSettlementReversalsForRef(ctx, {
+        schoolId: args.schoolId,
+        transactionRef: transfer.externalSettlementRef,
+        providerMode: transfer.providerMode ?? "test",
+        now,
+      });
+      if (drained.anyFullReversal) {
+        const postedEntry = await paymentLedgerEntry(ctx, payment._id);
+        if (postedEntry && !(await paymentReversal(ctx, payment._id))) {
+          await postLedgerEntry(ctx, {
+            kind: "reversal",
+            schoolId: args.schoolId,
+            actor,
+            reason: "Applied prior verified refund/dispute reversal on manual transfer match",
+            reversesEntryId: postedEntry._id,
+            idempotencyKey: `gateway:reversal:${transfer.provider}:${transfer.providerMode ?? "unknown"}:${transfer.externalSettlementRef}`,
+            request: JSON.stringify([postedEntry._id, "pending_reversal_drain_manual_match"]),
+          });
+        }
+      }
+    }
     await ctx.db.patch("unmatchedBillingTransfers", transfer._id, {
       resolution: { paymentId: payment._id, idempotencyKey, reason, replaceEntryId: args.replaceEntryId },
     });
-    const now = Date.now();
     const message = "Verified payment matched to invoice";
     await ctx.db.patch("paymentGatewayEvents", transfer.gatewayEventId, {
       invoiceId: invoice._id, invoiceNumber: invoice.invoiceNumber, paymentId: payment._id,
