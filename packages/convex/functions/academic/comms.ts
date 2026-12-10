@@ -6,7 +6,7 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import { action, internalAction, internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "../../_generated/server";
 import { parentScope, resolveParentAudience, type CommsRecipient } from "./commsAudience";
 import { assertUtcDate, campaignDeliveries, cancelCampaignBySourceOrIdHelper, getResendUsage, remainingDailyQuota, scheduleCommsBatch } from "./commsQueue";
-import { commsTemplateKey, extractCalendarEventStartsAt, prepareCommsTemplate, type CommsTemplateKey } from "./commsTemplates";
+import { commsTemplateKey, extractCalendarEventStartsAt, prepareCommsTemplate, type CommsTemplateKey, type ResultReminderContext } from "./commsTemplates";
 import { dispatchCommsCampaign } from "./commsTransport";
 import { normalizeDeliverableEmail, resolveConfiguredEmailSender, schoolSender } from "./emailSender";
 import { requireCapability } from "./rbac";
@@ -33,6 +33,7 @@ async function enqueueCampaign(ctx: MutationCtx, school: Doc<"schools">, args: {
   scheduledFor: number;
   templateKey: CommsTemplateKey;
   eventStartsAt?: number;
+  reminderContext?: ResultReminderContext;
   recipients: CommsRecipient[];
   skippedNoEmailCount: number;
 }) {
@@ -43,7 +44,7 @@ async function enqueueCampaign(ctx: MutationCtx, school: Doc<"schools">, args: {
     schoolId: school._id, createdBy: args.createdBy, audienceKind: args.audienceKind, triggerKind: args.triggerKind,
     sourceType: args.sourceType, sourceId: args.sourceId, sourceRevision: args.sourceRevision ?? 0,
     scheduledFor: args.scheduledFor, ...schoolSender(school),
-    ...prepareCommsTemplate(school, args.templateKey, args.triggerKind === "test", args.eventStartsAt),
+    ...prepareCommsTemplate(school, args.templateKey, args.triggerKind === "test", args.eventStartsAt, args.reminderContext),
     status: !args.recipients.length ? "completed" : args.scheduledFor > now ? "scheduled" : "queued",
     totalRecipients: args.recipients.length, skippedNoEmailCount: args.skippedNoEmailCount,
     sentCount: 0, failedCount: 0, pausedCount: 0, createdAt: now, updatedAt: now,
@@ -72,7 +73,7 @@ export async function enqueueParentCampaignHelper(ctx: MutationCtx, args: {
   sourceRevision?: number;
   studentIds?: Id<"students">[] | "all_active";
   scheduledFor: number;
-  templateData?: { eventStartsAt?: number };
+  templateData?: { eventStartsAt?: number; reminderContext?: ResultReminderContext };
 }) {
   const [school, actor] = await Promise.all([ctx.db.get(args.schoolId), ctx.db.get(args.createdBy)]);
   if (!school || school.status === "suspended" || !actor || actor.schoolId !== school._id || actor.isArchived) {
@@ -86,8 +87,10 @@ export async function enqueueParentCampaignHelper(ctx: MutationCtx, args: {
   const audience = await resolveParentAudience(ctx, school._id, scope);
   return enqueueCampaign(ctx, school, {
     ...args, audienceKind: "parents", templateKey: args.triggerKind,
-    // Copy only date/time. Never serialize caller-supplied template data wholesale.
-    eventStartsAt: args.templateData?.eventStartsAt, recipients: audience.recipients,
+    // Copy only allowlisted structured metadata. Never serialize caller-supplied template data wholesale.
+    eventStartsAt: args.templateData?.eventStartsAt,
+    reminderContext: args.templateData?.reminderContext,
+    recipients: audience.recipients,
     skippedNoEmailCount: audience.studentsWithoutEmail.length,
   });
 }
