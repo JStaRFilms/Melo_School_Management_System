@@ -1,17 +1,38 @@
 "use client";
 
 import { useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowRight, Menu, X } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Menu, X } from "lucide-react";
 import { siteNavigation } from "@/site";
 import { cn } from "@/cn";
+import invoiceStyles from "./invoice-story/invoice-story.module.css";
 
 const headerLinks = siteNavigation.filter(({ href }) => href !== "/");
 
 export function SiteHeaderNav() {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  if (pathname === "/") {
+    return (
+      <header className={invoiceStyles.mast}>
+        <div className={invoiceStyles.mastInner}>
+          <Link href="/" aria-label="Melo home" className={invoiceStyles.wordmark}>
+            <Image src="/melo-favicon.png" width={32} height={32} alt="" />
+            Melo
+          </Link>
+          <nav aria-label="Main">
+            <a href="#what-melo-does">Skip to what Melo does</a>
+            <Link href="/contact" className={invoiceStyles.demo}>
+              Request a demo <ArrowUpRight size={14} aria-hidden="true" />
+            </Link>
+          </nav>
+        </div>
+      </header>
+    );
+  }
 
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
