@@ -2,6 +2,150 @@ const teacherSelections = [
   ['Session', '2025/2026'], ['Term', 'First Term'], ['Class', 'JSS 1 - A'], ['Subject', 'Mathematics'],
 ];
 
+export function templateJourney(mode, runId) {
+  const title = `QA ${runId}`;
+  const selectSaved = async (page, expect) => {
+    await page.getByRole('textbox', { name: 'Search saved templates' }).fill(title);
+    await page.getByRole('button').filter({ has: page.getByRole('heading', { name: title, exact: true }) }).click();
+    await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue(title);
+  };
+  const beforeAuth = [
+    { name: 'protected route redirects an unsigned visitor', run: async ({ page, expect }) => {
+      await page.goto('/academic/knowledge/templates');
+      await page.waitForURL('**/sign-in*');
+      await expect(page.locator('#email')).toBeVisible();
+    } },
+  ];
+  const steps = [
+    { name: 'template workspace loads from the test backend', run: async ({ page, expect, capture }) => {
+      await page.goto('/academic/knowledge/templates');
+      await expect(page.getByRole('button', { name: 'New Template', exact: true })).toBeVisible();
+      await expect(page.getByRole('textbox', { name: 'Search saved templates' })).toBeVisible();
+      await capture('workspace-desktop');
+    } },
+  ];
+  if (mode === 'layout' || mode === 'feature') {
+    steps.push(
+      { name: 'starter gallery previews without saving', run: async ({ page, expect, capture }) => {
+        await page.getByRole('button', { name: 'Choose Starter / Template Gallery', exact: true }).click();
+        const gallery = page.getByRole('region', { name: 'Template Gallery' });
+        await expect(gallery).toBeVisible();
+        await gallery.getByRole('button', { name: 'Preview', exact: true }).first().click();
+        await expect(gallery.getByRole('button', { name: 'Use Template', exact: true })).toBeVisible();
+        await capture('starter-preview');
+        await gallery.getByRole('button', { name: 'Use Template', exact: true }).click();
+        await expect(page.getByRole('button', { name: 'Inactive', exact: true })).toBeVisible();
+        // No active or school-default fixture is ever saved by this workflow.
+        await page.getByRole('combobox', { name: /^Scope Mode/i }).selectOption('subject_only');
+        await expect(page.getByRole('button', { name: 'Inactive', exact: true })).toBeVisible();
+        await expect(page.getByRole('combobox', { name: /^Subject/i })).not.toHaveValue('');
+      } },
+      { name: 'desktop editor controls fit the available viewport', run: async ({ page, expect, capture }) => {
+        const bounds = await page.getByRole('combobox', { name: /^Scope Mode/i }).boundingBox();
+        expect(bounds).not.toBeNull();
+        expect(bounds.x + bounds.width).toBeLessThanOrEqual(1441);
+        await capture('editor-desktop');
+      } },
+      { name: 'invalid title prevents save', run: async ({ page, expect, capture }) => {
+        await page.getByRole('textbox', { name: 'Title', exact: true }).fill('');
+        await expect(page.getByRole('button', { name: 'Commit Changes', exact: true }).first()).toBeDisabled();
+        await capture('title-validation');
+      } },
+    );
+  }
+  if (mode === 'layout') {
+    steps.push({ name: 'mobile draft editor has usable controls and no horizontal page overflow', run: async ({ page, expect, capture }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Commit Changes', exact: true })).toBeDisabled();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
+      await capture('draft-mobile');
+    } });
+  }
+  if (mode === 'feature') {
+    steps.push(
+      { name: 'create a run-marked inactive non-default template', run: async ({ page, expect, capture, result }) => {
+        await page.getByRole('textbox', { name: 'Title', exact: true }).fill(title);
+        await page.getByRole('textbox', { name: /^Guidance for AI, Previous Knowledge/i }).fill('Use a concrete everyday example appropriate to the class.');
+        await page.getByRole('combobox', { name: /^Format, Previous Knowledge/i }).selectOption('bullets');
+        await expect(page.getByRole('button', { name: 'Inactive', exact: true })).toBeVisible();
+        await expect(page.getByRole('combobox', { name: /^Scope Mode/i })).toHaveValue('subject_only');
+        await page.getByRole('button', { name: 'Commit Changes', exact: true }).first().click();
+        await expect(page.getByText('Template saved', { exact: true }).first()).toBeVisible();
+        result.fixtureTitle = title;
+        await capture('saved-desktop');
+      } },
+      { name: 'reload preserves title, guidance, format, and inactive status', run: async ({ page, expect }) => {
+        await page.reload();
+        await selectSaved(page, expect);
+        await expect(page.getByRole('textbox', { name: /^Guidance for AI, Previous Knowledge/i })).toHaveValue('Use a concrete everyday example appropriate to the class.');
+        await expect(page.getByRole('combobox', { name: /^Format, Previous Knowledge/i })).toHaveValue('bullets');
+        await expect(page.getByRole('button', { name: 'Inactive', exact: true })).toBeVisible();
+      } },
+      { name: 'edit then cancel discard keeps the draft; confirmed discard restores it', run: async ({ page, expect, capture }) => {
+        await page.getByRole('textbox', { name: 'Title', exact: true }).fill(`${title} unsaved`);
+        await page.getByRole('button', { name: 'Discard', exact: true }).click();
+        await page.getByRole('button', { name: 'Keep editing', exact: true }).click();
+        await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue(`${title} unsaved`);
+        await page.getByRole('button', { name: 'Discard', exact: true }).click();
+        await page.getByRole('button', { name: 'Discard and continue', exact: true }).click();
+        await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue(title);
+        await capture('discard-restored');
+      } },
+      { name: 'edit and save persists after reload', run: async ({ page, expect }) => {
+        await page.getByRole('textbox', { name: /^Internal Description/i }).fill('Synthetic QA fixture. Inactive; not a school default.');
+        await page.getByRole('button', { name: 'Commit Changes', exact: true }).first().click();
+        await expect(page.getByText('Template saved', { exact: true }).first()).toBeVisible();
+        await page.reload();
+        await selectSaved(page, expect);
+        await expect(page.getByRole('textbox', { name: /^Internal Description/i })).toHaveValue('Synthetic QA fixture. Inactive; not a school default.');
+      } },
+      { name: 'mobile editor has usable controls and no horizontal page overflow', run: async ({ page, expect, capture }) => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.reload();
+        await selectSaved(page, expect);
+        await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toBeVisible();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
+        await capture('saved-mobile');
+      } },
+    );
+  }
+  const scope = mode === 'feature'
+    ? 'Admin inactive instruction-template editor lifecycle. This run does not test activation, teacher resolution, live generation, or provider calls.'
+    : mode === 'layout'
+      ? 'Admin template gallery, validation, and desktop/mobile draft layout. No template writes are performed.'
+      : 'Unauthenticated Admin protection and authenticated template workspace availability.';
+  return { scope, beforeAuth, steps };
+}
+
+export function quickCheckSteps({ checkPath, mobile = false, expectText }) {
+  const normalizePath = pathname => pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+  const steps = [
+    { name: `open ${checkPath} and verify clean desktop render`, run: async ({ page, origin, expect, capture }) => {
+      const response = await page.goto(checkPath, { waitUntil: 'networkidle' });
+      expect(response).not.toBeNull();
+      expect(response.status()).toBeLessThan(400);
+      const expected = new URL(checkPath, origin);
+      const actual = new URL(page.url());
+      expect(actual.origin).toBe(expected.origin);
+      expect(normalizePath(actual.pathname)).toBe(normalizePath(expected.pathname));
+      expect(actual.search).toBe(expected.search);
+      if (expectText) await expect(page.getByText(expectText).first()).toBeVisible();
+      expect(await page.evaluate(() => document.body.innerText.trim().length)).toBeGreaterThan(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
+      await capture('desktop');
+    } },
+  ];
+  if (mobile) {
+    steps.push({ name: `verify ${checkPath} fits mobile 390px viewport`, run: async ({ page, expect, capture }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
+      await capture('mobile');
+    } });
+  }
+  return steps;
+}
+
 export const roleJourneys = {
   admin: [
     { name: 'protected workspace shows the synthetic school', run: async ({ page, expect, capture }) => {

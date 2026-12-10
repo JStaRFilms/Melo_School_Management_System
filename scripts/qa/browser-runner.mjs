@@ -2,8 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { BrowserHarness, ownedRequest, validateExploration, validateWorkflow } from './browser-harness.mjs';
-import { roleJourneys } from './role-journeys.mjs';
-import { explorationScript, readDeclaredEffects, validateDeclaredModulePermission } from './exploration.mjs';
+import { quickCheckSteps, roleJourneys, templateJourney } from './role-journeys.mjs';
+import { explorationScript, validateModuleEffects } from './exploration.mjs';
 import { writeJson, ROOT, backendRecoveryFile, isEntryModule } from './core.mjs';
 
 export function createRunnerLifecycle({ request, harness, signals = process, writeRecovery = writeJson, exit = process.exit }) {
@@ -45,13 +45,27 @@ export function createRunnerLifecycle({ request, harness, signals = process, wri
 }
 
 export async function runBrowser(runDirectory = process.argv[2]) {
-  const { directory, request, state } = ownedRequest(runDirectory, ['roles', 'explore', 'workflow']);
-  const harness = new BrowserHarness(directory, request, state, request.mode === 'roles'
+  const { directory, request, state } = ownedRequest(runDirectory, ['smoke', 'layout', 'feature', 'roles', 'explore', 'workflow', 'check']);
+  const defaultScope = request.mode === 'roles'
     ? 'Admin policy draft/discard, Teacher assigned roster selection/reload/mobile and UI denial from Admin, Parent linked-pupil learning search/detail/mobile. No scores, results, billing, providers, or cross-tenant behavior verified.'
-    : 'Exploratory scope has not loaded.');
+    : request.mode === 'check'
+      ? `Targeted read-only page check on ${request.role} (${request.checkPath})${request.mobile ? ' including mobile 390px viewport' : ''}.`
+      : 'Exploratory scope has not loaded.';
+  const harness = new BrowserHarness(directory, request, state, defaultScope);
   const lifecycle = createRunnerLifecycle({ request, harness });
   try {
-    if (request.mode === 'roles') {
+    if (['smoke', 'layout', 'feature'].includes(request.mode)) {
+      const journey = templateJourney(request.mode, request.id);
+      harness.result.scope = journey.scope;
+      harness.declareSteps('admin', journey.steps, '', { beforeAuth: journey.beforeAuth });
+      await harness.begin();
+      if (!lifecycle.interrupted) await harness.runSteps('admin', journey.steps, { beforeAuth: journey.beforeAuth });
+    } else if (request.mode === 'check') {
+      const steps = quickCheckSteps({ checkPath: request.checkPath, mobile: request.mobile, expectText: request.expectText });
+      harness.declareSteps(request.role, steps);
+      await harness.begin();
+      if (!lifecycle.interrupted) await harness.runSteps(request.role, steps);
+    } else if (request.mode === 'roles') {
       for (const role of request.roles) harness.declareSteps(role, roleJourneys[role]);
       await harness.begin();
       for (const role of request.roles) {
@@ -60,15 +74,11 @@ export async function runBrowser(runDirectory = process.argv[2]) {
       }
     } else {
       const script = explorationScript(request.script.filename);
-      if (script.sha256 !== request.script.sha256) throw new Error('Exploratory module changed after its run was prepared.');
-      const declaredEffects = readDeclaredEffects(script.filename);
-      validateDeclaredModulePermission(declaredEffects, { allowTrustedModule: request.allowTrustedModule, allowSyntheticWrites: request.allowSyntheticWrites });
-      // This is trusted agent-authored code, not a Node.js or filesystem sandbox.
       const module = await import(pathToFileURL(script.filename));
       if (request.mode === 'workflow') validateWorkflow(module); else validateExploration(module);
-      if (module.effects !== declaredEffects) throw new Error('Imported effect declaration differs from the pre-import source check.');
+      validateModuleEffects(module.effects, { allowSyntheticWrites: request.allowSyntheticWrites });
       harness.result.scope = module.scope;
-      harness.result.effects = declaredEffects;
+      harness.result.effects = module.effects;
       if (module.restorationTarget) {
         if (typeof module.restorationTarget.session !== 'string' || typeof module.restorationTarget.term !== 'string') throw new Error('Restoration target requires explicit session/term names.');
         harness.result.restorationTarget = module.restorationTarget;
@@ -102,6 +112,6 @@ export async function runBrowser(runDirectory = process.argv[2]) {
 if (isEntryModule(process.argv[1], import.meta.url)) {
   runBrowser().catch(error => {
     console.error(error.message);
-    process.exit(1);
+    process.exitCode = 1;
   });
 }

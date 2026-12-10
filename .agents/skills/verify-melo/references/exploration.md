@@ -1,6 +1,6 @@
 # Exploratory feature modules
 
-Use the owned runner for agent-authored feature checks. It supplies a real, separately authenticated synthetic role session, captures evidence after authentication, and holds the backend lease. Scripts are trusted code with Node/filesystem access, not a security sandbox.
+Use the owned runner for agent-authored feature checks. It auto-starts only the selected role's app (or reuses an owned `qa:start` server), supplies a real authenticated synthetic role session, records post-auth screenshots and click-ripple GIFs, checks browser errors/5xx responses/origin guards, and holds the backend lease. Scripts are trusted code with Node/filesystem access, not a security sandbox.
 
 ## Start with the working example
 
@@ -8,10 +8,10 @@ From the project root:
 
 ```sh
 cp scripts/qa/explore-example.mjs .qa/feature-check.mjs
-pnpm qa:explore --role parent --script .qa/feature-check.mjs --run-trusted-module
+pnpm qa:explore --role parent --script .qa/feature-check.mjs
 ```
 
-The [working module](../../../../scripts/qa/explore-example.mjs) proves Parent learning search matching and clear behavior. Running agent-authored modules requires `--run-trusted-module`; review the source first because it has normal Node and filesystem access. A static literal effect declaration is checked before import, and declared writes additionally require `--allow-synthetic-writes`. Adapt its scope and assertions to the actual task before calling another feature verified. The module path must resolve to a regular `.mjs` file inside this worktree; sibling paths and outside symlinks are refused. Its digest is checked before execution.
+The [working module](../../../../scripts/qa/explore-example.mjs) proves Parent learning search matching and clear behavior. Adapt its scope and assertions to the actual task before calling another feature verified. The module path must resolve to a regular `.mjs` file inside this worktree; sibling paths and outside symlinks are refused.
 
 ## Contract
 
@@ -25,16 +25,16 @@ Each callback receives `page`, `expect`, `capture`, `role`, and `origin`. `page`
 
 Every step should assert a concrete acceptance result. For a write, capture the action, reload/reopen through the UI, and assert the stored value. Include validation, cancellation, errors, role restrictions, and mobile/keyboard behavior relevant to the task. Add separate steps for alternate entry points listed in the feature map.
 
-Declared synthetic writes also require the CLI flag:
+Declared synthetic writes require the confirmation flag:
 
 ```sh
-pnpm qa:explore --role admin --script .qa/feature-check.mjs --run-trusted-module --allow-synthetic-writes
+pnpm qa:explore --role admin --script .qa/feature-check.mjs --allow-synthetic-writes
 ```
 
-This declaration is a cooperative scope guard, not proof that arbitrary script code is harmless. Review the module before running it. The browser request guard permits owned app origins, the isolated Convex hosts, and read-only Google font CSS/files; it does not grant permission to invoke every backend action. Confirm provider sandbox mode, recipients, and budget before external-provider behavior. The initial module contract does not support a separate external-provider effect class.
+This flag is a cooperative scope guard against unintended writes, not a security sandbox. The browser request guard permits owned app origins, the isolated Convex hosts, and read-only Google font CSS/files; it does not grant permission to invoke every backend action. Confirm provider sandbox mode, recipients, and budget before external-provider behavior.
 
 ## Outcomes and evidence
 
 A failed criterion blocks later steps; other built-in role journeys can continue in their own contexts. Empty or malformed modules are blocked, not passed. Runner time limits and interruption are blocked, and an ambiguous write needs a fresh read before retrying.
 
-Use `qa:report` to inspect scope, checkout revision, dirty-source flag, and each criterion. Backend revision remains unverified by the ordinary preflight. Raw failures, traces, videos, and session/network data stay private; publication copies only reviewed HTML/PNG evidence. Keep evidence through `qa:stop`.
+Inspect `.qa/runs/<run-id>/index.html` (or run `pnpm qa:report`) to review scope, checkout revision, dirty-source flag, criteria, GIFs, and screenshots. Raw failures, traces, `.webm` videos, and session/network data stay private; stage reviewed PNGs/GIFs in `approved/` before running `pnpm qa:evidence`.

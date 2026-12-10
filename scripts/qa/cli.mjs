@@ -7,6 +7,7 @@ import {
   doctor, acquireLease, releaseLease, ownsSupervisor, processCommand, requestSupervisorStop, workspaceRevision, appEnvironment, withLease, evidenceStatus, preservationExpectation, isCleanStoppedState, backendRecoveryFile,
 } from './core.mjs';
 import { workflowRequirements } from './exploration.mjs';
+import { convertWebmToGif, hasFfmpeg } from './media.mjs';
 import { generateReport, publishReviewed } from './report.mjs';
 
 const stateFile = path.join(QA_DIR, 'state.json');
@@ -18,10 +19,10 @@ export function options(args) {
     const key = args[index];
     if (key === '--publish-reviewed') { values.publish = true; continue; }
     if (key === '--allow-synthetic-writes') { values.allowWrites = true; continue; }
-    if (key === '--run-trusted-module') { values.allowTrustedModule = true; continue; }
     if (key === '--recovery') { values.recovery = true; continue; }
-    if (!['--env-file', '--apps', '--run', '--roles', '--role', '--script'].includes(key) || !args[index + 1] || args[index + 1].startsWith('--') || values[key]) {
-      throw new Error('Use the documented env/apps/run/roles/role/script flags; unsupported or missing values are refused.');
+    if (key === '--mobile') { values.mobile = true; continue; }
+    if (!['--env-file', '--apps', '--run', '--roles', '--role', '--script', '--path', '--expect-text'].includes(key) || !args[index + 1] || args[index + 1].startsWith('--') || values[key]) {
+      throw new Error('Use the documented QA flags; unsupported, duplicate, or missing values are refused.');
     }
     values[key] = args[++index];
   }
@@ -29,8 +30,20 @@ export function options(args) {
 }
 
 export function validateOptions(command, opts) {
-  const allowed = command === 'doctor' || command === 'start' ? ['--env-file', '--apps'] : command === 'report' ? ['--run', 'publish'] :
-    command === 'roles' ? ['--roles'] : command === 'explore' ? ['--role', '--script', 'allowWrites', 'allowTrustedModule'] : command === 'workflow' ? ['--script', 'allowWrites', 'allowTrustedModule', 'recovery'] : [];
+  const allowedByCommand = {
+    doctor: ['--env-file', '--apps'],
+    start: ['--env-file', '--apps'],
+    stop: [],
+    smoke: ['--env-file'],
+    layout: ['--env-file'],
+    feature: ['--env-file'],
+    roles: ['--env-file', '--roles'],
+    explore: ['--env-file', '--role', '--script', 'allowWrites'],
+    workflow: ['--env-file', '--apps', '--script', 'allowWrites', 'recovery'],
+    check: ['--env-file', '--role', '--path', 'mobile', '--expect-text'],
+    report: ['--run', 'publish'],
+  };
+  const allowed = allowedByCommand[command] ?? [];
   if (Object.keys(opts).some(key => !allowed.includes(key))) throw new Error(`Unsupported option for qa:${command}. No option is silently ignored.`);
 }
 
@@ -65,71 +78,106 @@ export function waitForChild(child, signals = process) {
   });
 }
 
-function ownedState() {
+function ownedState(expectedId = null) {
   if (!fs.existsSync(stateFile)) throw new Error('Run qa:start first.');
   const state = readJson(stateFile);
+  if (expectedId && state.id !== expectedId) {
+    throw new Error('QA state owner changed; refusing to signal another supervisor.');
+  }
   if (state.root !== ROOT || !ownsSupervisor(state, processCommand(state.pid))) {
     throw new Error('Recorded server owner is not running. No unrelated PID will be signalled or server borrowed. Inspect .qa/state.json and its port leases privately.');
   }
   return state;
 }
 
-async function start(opts) {
-  if (fs.existsSync(stateFile)) {
-    const state = readJson(stateFile);
-    if (['starting', 'ready'].includes(state.status)) throw new Error('This worktree already has an active QA state. Run qa:stop first.');
+export function hasWorktreeBackendLease(root = ROOT, lockDir = LOCK_DIR) {
+  const filename = path.join(lockDir, 'backend-content-poodle-172.json');
+  if (!fs.existsSync(filename)) return false;
+  try { return readJson(filename).root === root; } catch { return true; }
+}
+
+export function resolveServerReuse({ state, root = ROOT, supervisorAlive = false, requiredApps, requestedProfile }) {
+  if (!state || isCleanStoppedState(state, root)) return { action: 'auto-start' };
+  if (state.root !== root || !supervisorAlive) {
+    throw new Error('Recorded server owner is not running. No unrelated PID will be signalled or server borrowed. Inspect .qa/state.json and its port leases privately.');
   }
-  const { profile, apps } = config(opts);
-  const inspection = await doctor(profile, apps);
-  const id = `qa-${Date.now()}-${randomUUID().slice(0, 8)}`;
-  const leases = [];
+  if (state.ephemeral) {
+    throw new Error('Another QA command auto-started these servers for its own run. Wait for it to finish, or use qa:start for a shared server session.');
+  }
+  if (state.status !== 'ready') throw new Error('QA servers are not ready.');
+  if (requestedProfile && state.profile !== requestedProfile) {
+    throw new Error('Running QA servers use a different profile. Run qa:stop before switching --env-file.');
+  }
+  const missing = requiredApps.filter(app => !state.apps.includes(app));
+  if (missing.length) {
+    throw new Error(`Running QA servers do not include ${missing.join(', ')}. Run qa:stop and rerun (servers auto-start for needed apps), or start with qa:start --apps ${requiredApps.join(',')}.`);
+  }
+  return { action: 'reuse' };
+}
+
+export async function waitForSupervisorReady({
+  id,
+  readState = () => readJson(stateFile),
+  hasSpawnFailure = () => false,
+  isAlive = state => ownsSupervisor(state, processCommand(state.pid)),
+  requestStop = state => requestSupervisorStop(state),
+  signals = process,
+  timeoutMs = 190_000,
+  pollMs = 500,
+  stopWaitMs = 20_000,
+} = {}) {
+  let interrupted = false;
+  const onSignal = () => { interrupted = true; };
+  signals.on('SIGINT', onSignal);
+  signals.on('SIGTERM', onSignal);
   try {
-    for (const name of apps) leases.push(acquireLease(`port-${APPS[name].port}`, { id, root: ROOT }));
-    writeJson(configFile, { profile: profile.filename, apps });
-    writeJson(stateFile, { id, root: ROOT, profile: profile.filename, apps, leases, status: 'starting', inspection });
-    const log = fs.openSync(path.join(QA_DIR, 'supervisor.log'), 'a', 0o600);
-    const child = spawn(process.execPath, [path.join(ROOT, 'scripts/qa/supervisor.mjs'), '--id', id], {
-      cwd: ROOT, stdio: ['ignore', log, log], detached: true, windowsHide: true,
-    });
-    fs.closeSync(log);
-    child.unref();
-    let spawnFailure;
-    child.on('error', error => { spawnFailure = error; });
-    const deadline = Date.now() + 190_000;
+    const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
-      if (spawnFailure) throw new Error('QA supervisor could not start.');
-      const state = readJson(stateFile);
+      if (interrupted) break;
+      if (hasSpawnFailure()) throw new Error('QA supervisor could not start.');
+      const state = readState();
       if (state.id !== id) throw new Error('QA state owner changed.');
-      if (state.status === 'ready') {
-        console.log(`QA ready in ${ROOT}`);
-        for (const name of apps) console.log(`${name}: http://localhost:${APPS[name].port}`);
-        console.log('Use qa:stop to stop only these owned servers.');
-        return;
-      }
+      if (state.status === 'ready') return state;
       if (['failed', 'stopped'].includes(state.status)) throw new Error('QA startup failed. Logs are private under .qa/.');
-      await new Promise(resolve => setTimeout(resolve, 500));
+      await new Promise(resolve => setTimeout(resolve, pollMs));
     }
-    const state = readJson(stateFile);
-    if (ownsSupervisor(state, processCommand(state.pid))) requestSupervisorStop(state);
-    throw new Error('QA startup timed out; owned supervisor was asked to stop.');
-  } catch (error) {
-    const state = fs.existsSync(stateFile) ? readJson(stateFile) : {};
-    // A live supervisor owns cleanup. Never release reservations beneath it.
-    if (!ownsSupervisor(state, processCommand(state.pid))) {
-      for (const lease of leases) releaseLease(lease, id);
-      if (state.id === id) writeJson(stateFile, { ...state, status: 'failed' });
+    // Wait briefly if supervisor.mjs just spawned and has not recorded its PID yet.
+    const pidWaitDeadline = Date.now() + 2_000;
+    let state = readState();
+    while (state.id === id && !isAlive(state) && !['failed', 'stopped'].includes(state.status) && Date.now() < pidWaitDeadline) {
+      await new Promise(resolve => setTimeout(resolve, Math.min(pollMs, 100)));
+      state = readState();
     }
-    throw error;
+    if (state.id === id && isAlive(state)) {
+      requestStop(state);
+      const stopDeadline = Date.now() + stopWaitMs;
+      while (Date.now() < stopDeadline) {
+        const current = readState();
+        if (current.id !== id || ['stopped', 'failed'].includes(current.status)) break;
+        await new Promise(resolve => setTimeout(resolve, Math.min(pollMs, 200)));
+      }
+    }
+    throw new Error(interrupted
+      ? 'QA startup interrupted; owned supervisor was asked to stop.'
+      : 'QA startup timed out; owned supervisor was asked to stop.');
+  } finally {
+    signals.off('SIGINT', onSignal);
+    signals.off('SIGTERM', onSignal);
   }
 }
 
-async function stop() {
+async function stopSupervisor({ expectedId = null, checkBackendLease = true } = {}) {
   if (fs.existsSync(stateFile)) {
     const recorded = readJson(stateFile);
-    if (isCleanStoppedState(recorded)) { console.log('QA servers are already stopped; no ports or leases remain.'); return; }
+    if ((!expectedId || recorded.id === expectedId) && isCleanStoppedState(recorded)) {
+      if (!expectedId) console.log('QA servers are already stopped; no ports or leases remain.');
+      return;
+    }
   }
-  const state = ownedState();
-  if (fs.existsSync(path.join(LOCK_DIR, 'backend-content-poodle-172.json'))) throw new Error('A browser run holds the backend lease. Let it finish before stopping servers.');
+  const state = ownedState(expectedId);
+  if (checkBackendLease && hasWorktreeBackendLease()) {
+    throw new Error('A browser run in this worktree holds the backend lease. Let it finish before stopping servers.');
+  }
   requestSupervisorStop(state);
   const deadline = Date.now() + 20_000;
   while (Date.now() < deadline) {
@@ -141,76 +189,194 @@ async function stop() {
   throw new Error('Supervisor did not acknowledge shutdown. No other process was killed.');
 }
 
-async function browserRun(mode, opts) {
-  const requirements = workflowRequirements(mode, opts);
-  const state = ownedState();
-  if (state.status !== 'ready') throw new Error('QA servers are not ready.');
-  const profile = loadProfile(state.profile);
-  const inspection = await doctor(profile, state.apps, { requireFreePorts: false, allowRecovery: mode === 'workflow' && opts.recovery === true });
-  for (const app of requirements.apps) if (!state.apps.includes(app)) throw new Error(`${mode} requires an owned ${app} server. Use qa:start --apps with the required apps.`);
-  const recoveryFile = backendRecoveryFile(TARGET.deployment);
-  let recovery;
+async function start(opts, { allowRecovery = false, ephemeral = false } = {}) {
+  if (fs.existsSync(stateFile)) {
+    const state = readJson(stateFile);
+    if (['starting', 'ready'].includes(state.status)) throw new Error('This worktree already has an active QA state. Run qa:stop first.');
+  }
+  const { profile, apps } = config(opts);
+  const inspection = await doctor(profile, apps, { allowRecovery });
   const id = `qa-${Date.now()}-${randomUUID().slice(0, 8)}`;
-  await withLease('backend-content-poodle-172', { id, root: ROOT, pid: process.pid }, async () => {
-    // Marker handling is inside the exclusive lease: a concurrent reader must
-    // not clear an in-flight workflow's journal before its first activation.
-    if (fs.existsSync(recoveryFile)) {
-      recovery = readJson(recoveryFile);
-      if (recovery.deployment !== TARGET.deployment) throw new Error('Recovery marker belongs to another environment.');
-      const verified = JSON.stringify(inspection.backend.activePeriod) === JSON.stringify(recovery.activePeriod) && inspection.backend.baseline.digest === recovery.baselineDigest;
-      if (verified) { fs.unlinkSync(recoveryFile); recovery = null; }
-      else if (!opts.recovery || mode !== 'workflow') throw new Error('A prior interrupted workflow needs calendar recovery. Restore it through UI, then doctor verifies it, or use an explicit recovery workflow.');
+  const leases = [];
+  try {
+    for (const name of apps) leases.push(acquireLease(`port-${APPS[name].port}`, { id, root: ROOT }));
+    writeJson(configFile, { profile: profile.filename, apps });
+    writeJson(stateFile, { id, root: ROOT, profile: profile.filename, apps, leases, status: 'starting', ephemeral: Boolean(ephemeral), inspection });
+    const log = fs.openSync(path.join(QA_DIR, 'supervisor.log'), 'a', 0o600);
+    const child = spawn(process.execPath, [path.join(ROOT, 'scripts/qa/supervisor.mjs'), '--id', id], {
+      cwd: ROOT, stdio: ['ignore', log, log], detached: true, windowsHide: true,
+    });
+    fs.closeSync(log);
+    child.unref();
+    let spawnFailure;
+    child.on('error', error => { spawnFailure = error; });
+    const ready = await waitForSupervisorReady({ id, hasSpawnFailure: () => Boolean(spawnFailure) });
+    console.log(`QA ready in ${ROOT}`);
+    for (const name of apps) console.log(`${name}: http://localhost:${APPS[name].port}`);
+    return ready;
+  } catch (error) {
+    const state = fs.existsSync(stateFile) ? readJson(stateFile) : {};
+    // A live supervisor owns cleanup. Never release reservations beneath it.
+    if (!ownsSupervisor(state, processCommand(state.pid))) {
+      for (const lease of leases) releaseLease(lease, id);
+      if (state.id === id) writeJson(stateFile, { ...state, status: 'failed' });
     }
-    if (mode === 'workflow') writeJson(recoveryFile, recovery ?? { root: ROOT, deployment: TARGET.deployment, activePeriod: inspection.backend.activePeriod, baselineDigest: inspection.backend.baseline.digest, runId: id });
-    const directory = path.join(QA_DIR, 'runs', id);
-    fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-    writeJson(path.join(directory, 'request.json'), { id, mode, apps: state.apps, deployment: TARGET.deployment, ...requirements, workspace: workspaceRevision(), inspection: inspection.backend, recovery });
-    writeJson(path.join(QA_DIR, 'latest-run.json'), { id });
-    const runner = ['roles', 'explore', 'workflow'].includes(mode) ? 'browser-runner.mjs' : 'journey.mjs';
-    const child = spawn(process.execPath, [path.join(ROOT, 'scripts/qa', runner), directory], {
-      cwd: ROOT, stdio: 'inherit', env: { ...appEnvironment(profile),
-        QA_ADMIN_PASSWORD: profile.values.E2E_ADMIN_PASSWORD ?? 'Admin123!Pass',
-        QA_TEACHER_PASSWORD: profile.values.E2E_TEACHER_PASSWORD ?? 'Teacher123!Pass',
-        QA_PARENT_PASSWORD: profile.values.E2E_PORTAL_PASSWORD ?? 'Portal123!Pass',
-      },
-    });
-    const limit = setTimeout(() => {
-      try { child.kill('SIGTERM'); } catch { /* Exit callback releases the lease. */ }
-      force = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* Already exited. */ } }, 10_000);
-    }, (mode === 'workflow' ? 30 : 15) * 60_000);
-    let force;
-    let code;
-    try { code = await waitForChild(child); }
-    finally { clearTimeout(limit); clearTimeout(force); }
-    if (!fs.existsSync(path.join(directory, 'result.json'))) writeJson(path.join(directory, 'result.json'), {
-      ...readJson(path.join(directory, 'request.json')), status: 'blocked', scope: 'Runner did not finish; feature criteria were not verified.',
-      checks: [{ name: 'Browser runner completion', status: 'blocked', note: 'Process exit or time limit prevented completion. Inspect any ambiguous writes before retrying.' }], screenshots: [],
-    });
-    if (mode === 'workflow') {
-      const result = readJson(path.join(directory, 'result.json'));
-      try {
-        const after = await doctor(profile, state.apps, { requireFreePorts: false, allowRecovery: true });
-        const preserved = after.backend.baseline.digest === inspection.backend.baseline.digest;
-        const expected = preservationExpectation(inspection.backend, recovery);
-        const restored = JSON.stringify(after.backend.activePeriod) === JSON.stringify(expected.activePeriod) && after.backend.baseline.digest === expected.baselineDigest;
-        result.checks.push({ name: 'original cohort scores, reports, pupils and classes preserved', status: preserved ? 'passed' : 'failed' });
-        result.checks.push({ name: 'original active session and term restored', status: restored ? 'passed' : 'failed' });
-        result.inspectionAfter = after.backend;
-        if (!preserved || !restored) writeJson(recoveryFile, recovery ?? { root: ROOT, deployment: TARGET.deployment, activePeriod: expected.activePeriod, baselineDigest: expected.baselineDigest, runId: id });
-        else if (fs.existsSync(recoveryFile)) fs.unlinkSync(recoveryFile);
-      } catch {
-        writeJson(recoveryFile, recovery ?? { root: ROOT, deployment: TARGET.deployment, activePeriod: inspection.backend.activePeriod, baselineDigest: inspection.backend.baseline.digest, runId: id });
-        result.checks.push({ name: 'post-workflow preservation inspection', status: 'blocked', note: 'Readonly inspection did not complete; no preservation or restoration claim.' });
+    throw error;
+  }
+}
+
+export async function finalizePendingGifs(directory, {
+  ffmpegAvailable = hasFfmpeg(),
+  convert = convertWebmToGif,
+  signals = process,
+} = {}) {
+  const pendingFile = path.join(directory, 'private-pending-gifs.json');
+  if (!fs.existsSync(pendingFile)) return [];
+  const pending = readJson(pendingFile);
+  const resultPath = path.join(directory, 'result.json');
+  const result = fs.existsSync(resultPath) ? readJson(resultPath) : null;
+  const controller = new AbortController();
+  const onSignal = () => controller.abort();
+  signals.on('SIGINT', onSignal);
+  signals.on('SIGTERM', onSignal);
+  const generated = [];
+  try {
+    if (ffmpegAvailable && Array.isArray(pending)) {
+      for (const { gifName, webmPath } of pending) {
+        if (controller.signal.aborted) break;
+        if (!/^[a-z0-9-]+\.gif$/.test(gifName ?? '') || !webmPath || !fs.existsSync(webmPath)) continue;
+        try {
+          await convert(webmPath, path.join(directory, gifName), { signal: controller.signal });
+          generated.push(gifName);
+        } catch { /* GIF conversion is best-effort; raw private video remains available locally. */ }
       }
-      result.status = evidenceStatus(result.checks);
-      if (result.status !== 'passed') process.exitCode = 1;
-      writeJson(path.join(directory, 'result.json'), result);
     }
-    generateReport(directory);
-    console.log(`Private report: ${path.join(directory, 'index.html')}`);
-    console.log(`Run: ${id}. Review screenshots before qa:report --run ${id} --publish-reviewed.`);
-    process.exitCode = process.exitCode || code;
-  });
+    if (result && generated.length) {
+      result.gifs = [...new Set([...(result.gifs ?? []), ...generated])];
+      writeJson(resultPath, result);
+    }
+    return generated;
+  } finally {
+    signals.off('SIGINT', onSignal);
+    signals.off('SIGTERM', onSignal);
+    fs.rmSync(pendingFile, { force: true });
+  }
+}
+
+export async function browserRun(mode, opts, {
+  signals = process,
+  runDoctor = doctor,
+  acquireBackend = withLease,
+  readProfile = loadProfile,
+  getExistingState = () => (fs.existsSync(stateFile) ? readJson(stateFile) : null),
+  isSupervisorAlive = existing => ownsSupervisor(existing, processCommand(existing.pid)),
+  startServers = start,
+  stopServers = stopSupervisor,
+} = {}) {
+  const requirements = workflowRequirements(mode, opts);
+  const allowRecovery = mode === 'workflow' && opts.recovery === true;
+  const existing = getExistingState();
+  const supervisorAlive = existing ? isSupervisorAlive(existing) : false;
+  const requestedProfile = opts['--env-file'] ? readProfile(opts['--env-file']).filename : null;
+  const { action } = resolveServerReuse({ state: existing, supervisorAlive, requiredApps: requirements.apps, requestedProfile });
+
+  let autoStarted = false;
+  let state;
+  if (action === 'auto-start') {
+    console.log(`Auto-starting required QA app(s): ${requirements.apps.join(', ')}`);
+    state = await startServers({ ...(opts['--env-file'] ? { '--env-file': opts['--env-file'] } : {}), '--apps': requirements.apps.join(',') }, { allowRecovery, ephemeral: true });
+    autoStarted = true;
+  } else {
+    state = existing;
+  }
+
+  let runDirectory = null;
+  let interrupted = false;
+  const markInterrupted = () => { interrupted = true; };
+  signals.on('SIGINT', markInterrupted);
+  signals.on('SIGTERM', markInterrupted);
+  try {
+    const profile = readProfile(state.profile);
+    const inspection = await runDoctor(profile, state.apps, { requireFreePorts: false, allowRecovery });
+    if (interrupted) throw new Error('QA run interrupted before browser launch.');
+    const recoveryFile = backendRecoveryFile(TARGET.deployment);
+    let recovery;
+    const id = `qa-${Date.now()}-${randomUUID().slice(0, 8)}`;
+    await acquireBackend('backend-content-poodle-172', { id, root: ROOT, pid: process.pid }, async () => {
+      if (interrupted) throw new Error('QA run interrupted before browser launch.');
+      // Marker handling is inside the exclusive lease: a concurrent reader must
+      // not clear an in-flight workflow's journal before its first activation.
+      if (fs.existsSync(recoveryFile)) {
+        recovery = readJson(recoveryFile);
+        if (recovery.deployment !== TARGET.deployment) throw new Error('Recovery marker belongs to another environment.');
+        const verified = JSON.stringify(inspection.backend.activePeriod) === JSON.stringify(recovery.activePeriod) && inspection.backend.baseline.digest === recovery.baselineDigest;
+        if (verified) { fs.unlinkSync(recoveryFile); recovery = null; }
+        else if (!opts.recovery || mode !== 'workflow') throw new Error('A prior interrupted workflow needs calendar recovery. Restore it through UI, then doctor verifies it, or use an explicit recovery workflow.');
+      }
+      if (mode === 'workflow') writeJson(recoveryFile, recovery ?? { root: ROOT, deployment: TARGET.deployment, activePeriod: inspection.backend.activePeriod, baselineDigest: inspection.backend.baseline.digest, runId: id });
+      const directory = path.join(QA_DIR, 'runs', id);
+      runDirectory = directory;
+      fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+      writeJson(path.join(directory, 'request.json'), { id, mode, apps: state.apps, deployment: TARGET.deployment, ...requirements, workspace: workspaceRevision(), inspection: inspection.backend, recovery });
+      writeJson(path.join(QA_DIR, 'latest-run.json'), { id });
+      const child = spawn(process.execPath, [path.join(ROOT, 'scripts/qa/browser-runner.mjs'), directory], {
+        cwd: ROOT, stdio: 'inherit', env: { ...appEnvironment(profile),
+          QA_ADMIN_PASSWORD: profile.values.E2E_ADMIN_PASSWORD ?? 'Admin123!Pass',
+          QA_TEACHER_PASSWORD: profile.values.E2E_TEACHER_PASSWORD ?? 'Teacher123!Pass',
+          QA_PARENT_PASSWORD: profile.values.E2E_PORTAL_PASSWORD ?? 'Portal123!Pass',
+        },
+      });
+      let force;
+      const limit = setTimeout(() => {
+        try { child.kill('SIGTERM'); } catch { /* Exit callback releases the lease. */ }
+        force = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* Already exited. */ } }, 10_000);
+      }, (mode === 'workflow' ? 30 : 15) * 60_000);
+      let code;
+      try { code = await waitForChild(child); }
+      finally { clearTimeout(limit); clearTimeout(force); }
+      if (!fs.existsSync(path.join(directory, 'result.json'))) writeJson(path.join(directory, 'result.json'), {
+        ...readJson(path.join(directory, 'request.json')), status: 'blocked', scope: 'Runner did not finish; feature criteria were not verified.',
+        checks: [{ name: 'Browser runner completion', status: 'blocked', note: 'Process exit or time limit prevented completion. Inspect any ambiguous writes before retrying.' }], screenshots: [], gifs: [],
+      });
+      if (mode === 'workflow') {
+        const result = readJson(path.join(directory, 'result.json'));
+        try {
+          const after = await doctor(profile, state.apps, { requireFreePorts: false, allowRecovery: true });
+          const preserved = after.backend.baseline.digest === inspection.backend.baseline.digest;
+          const expected = preservationExpectation(inspection.backend, recovery);
+          const restored = JSON.stringify(after.backend.activePeriod) === JSON.stringify(expected.activePeriod) && after.backend.baseline.digest === expected.baselineDigest;
+          result.checks.push({ name: 'original cohort scores, reports, pupils and classes preserved', status: preserved ? 'passed' : 'failed' });
+          result.checks.push({ name: 'original active session and term restored', status: restored ? 'passed' : 'failed' });
+          result.inspectionAfter = after.backend;
+          if (!preserved || !restored) writeJson(recoveryFile, recovery ?? { root: ROOT, deployment: TARGET.deployment, activePeriod: expected.activePeriod, baselineDigest: expected.baselineDigest, runId: id });
+          else if (fs.existsSync(recoveryFile)) fs.unlinkSync(recoveryFile);
+        } catch {
+          writeJson(recoveryFile, recovery ?? { root: ROOT, deployment: TARGET.deployment, activePeriod: inspection.backend.activePeriod, baselineDigest: inspection.backend.baseline.digest, runId: id });
+          result.checks.push({ name: 'post-workflow preservation inspection', status: 'blocked', note: 'Readonly inspection did not complete; no preservation or restoration claim.' });
+        }
+        result.status = evidenceStatus(result.checks);
+        if (result.status !== 'passed') process.exitCode = 1;
+        writeJson(path.join(directory, 'result.json'), result);
+      }
+      process.exitCode = process.exitCode || code;
+    });
+    // Convert post-auth recordings outside the backend lease and after preservation checks.
+    if (runDirectory && !interrupted) await finalizePendingGifs(runDirectory);
+    if (runDirectory) {
+      generateReport(runDirectory);
+      console.log(`Private report: ${path.join(runDirectory, 'index.html')}`);
+      console.log(`Run: ${path.basename(runDirectory)}. Stage reviewed PNGs/GIFs in .qa/runs/${path.basename(runDirectory)}/approved/ and run pnpm qa:evidence to publish for a PR.`);
+    }
+  } finally {
+    signals.off('SIGINT', markInterrupted);
+    signals.off('SIGTERM', markInterrupted);
+    if (autoStarted) {
+      try { await stopServers({ expectedId: state.id, checkBackendLease: false }); } catch (stopError) {
+        console.error(`Auto-stop failed: ${stopError.message}`);
+        process.exitCode = process.exitCode || 1;
+      }
+    }
+  }
 }
 
 export async function main(command, opts) {
@@ -231,9 +397,11 @@ export async function main(command, opts) {
     writeJson(configFile, { profile: profile.filename, apps });
     writeJson(path.join(QA_DIR, 'doctor.json'), result);
     console.log(JSON.stringify(result, null, 2));
-  } else if (command === 'start') await start(opts);
-  else if (command === 'stop') await stop();
-  else if (['smoke', 'feature', 'layout', 'roles', 'explore', 'workflow'].includes(command)) await browserRun(command, opts);
+  } else if (command === 'start') {
+    await start(opts);
+    console.log('Use qa:stop to stop only these owned servers.');
+  } else if (command === 'stop') await stopSupervisor();
+  else if (['smoke', 'feature', 'layout', 'roles', 'explore', 'workflow', 'check'].includes(command)) await browserRun(command, opts);
   else if (command === 'report') {
     const id = opts['--run'] ?? readJson(path.join(QA_DIR, 'latest-run.json')).id;
     if (!/^qa-[a-z0-9-]+$/.test(id)) throw new Error('Invalid run ID.');
@@ -241,7 +409,7 @@ export async function main(command, opts) {
     const result = generateReport(directory);
     console.log(`Status: ${result.status}; local report: ${path.join(directory, 'index.html')}`);
     if (opts.publish) console.log(publishReviewed(directory));
-  } else throw new Error('Use doctor, start, stop, smoke, layout, feature, roles, explore, workflow, or report.');
+  } else throw new Error('Use doctor, start, stop, smoke, layout, feature, roles, check, explore, workflow, or report.');
 }
 
 if (isEntryModule(process.argv[1], import.meta.url)) {
