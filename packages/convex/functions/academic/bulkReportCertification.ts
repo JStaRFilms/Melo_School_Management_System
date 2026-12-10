@@ -4,6 +4,7 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import { mutation, query, type QueryCtx } from "../../_generated/server";
 import { bulkCertificationBlocker, bulkCertificationOutcome } from "../../schema/v2BulkCertification";
 import { requiredText } from "../admissionsOpsSupport";
+import { requireSchoolModule } from "../foundation/moduleAccess";
 import { getAuthenticatedSchoolMembership } from "./auth";
 import { requireCapability } from "./rbac";
 import { buildStudentReportCard, insertInitialCertification } from "./reportCards";
@@ -38,6 +39,7 @@ async function requireCertificationClass(ctx: QueryCtx, tuple: Tuple) {
     throw new ConvexError("School staff access is required for certification");
   }
   const authority = await requireCapability(ctx, tuple.schoolId, capability);
+  await requireSchoolModule(ctx, tuple.schoolId, "bulkCertification");
   const [period, classDoc] = await Promise.all([loadReportCardPeriod(ctx, tuple), ctx.db.get(tuple.classId)]);
   if (!classDoc || classDoc.schoolId !== tuple.schoolId) throw new ConvexError("Class not found in this school");
   if (viewer.role === "teacher" && !viewer.isSchoolAdmin && !await teacherHasClassAccess(ctx, viewer.userId, tuple.schoolId, tuple.classId)) {

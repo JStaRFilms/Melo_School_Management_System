@@ -3,7 +3,11 @@ import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import { mutation, query, type MutationCtx } from "../_generated/server";
 import { admissionsOpsScope, expenseCategory, procurementDecision } from "../schema/v2AdmissionsOps";
-import { checkedInteger, countActiveEnrollment, finishOperation, requireAdmissionsOpsCapability, requiredText, startOperation, type ReadCtx } from "./admissionsOpsSupport";
+import { checkedInteger, countActiveEnrollment, finishOperation, requireAdmissionsOpsModule, requiredText, startOperation, type BranchScope, type ReadCtx } from "./admissionsOpsSupport";
+import type { PermissionCapability } from "./academic/rbac";
+
+const requireOpsFinanceAccess = (ctx: ReadCtx, scope: BranchScope, ...capabilities: PermissionCapability[]) =>
+  requireAdmissionsOpsModule(ctx, scope, ["opsFinance"], ...capabilities);
 
 const expenseWrite = "finance.operating_expenses.manage";
 const expenseRead = "finance.reports.view";
@@ -23,7 +27,7 @@ export function checkMonth(monthKey: string) {
 }
 
 // A storage ID alone is not proof of tenant ownership. Receipts attach only to existing, clean school assets.
-async function checkReceipt(ctx: ReadCtx, actor: Awaited<ReturnType<typeof requireAdmissionsOpsCapability>>, receiptStorageId?: Id<"_storage">) {
+async function checkReceipt(ctx: ReadCtx, actor: Awaited<ReturnType<typeof requireOpsFinanceAccess>>, receiptStorageId?: Id<"_storage">) {
   if (!receiptStorageId) return;
   const asset = await ctx.db.query("schoolAssets").withIndex("by_storage", (q) => q.eq("storageId", receiptStorageId)).unique();
   if (!asset || asset.schoolId !== actor.schoolId || asset.isTrashed || asset.archivedAt !== undefined ||
@@ -33,7 +37,7 @@ async function checkReceipt(ctx: ReadCtx, actor: Awaited<ReturnType<typeof requi
   }
 }
 
-async function expenseFields(ctx: ReadCtx, actor: Awaited<ReturnType<typeof requireAdmissionsOpsCapability>>, args: Pick<Doc<"operatingExpenseEntries">,
+async function expenseFields(ctx: ReadCtx, actor: Awaited<ReturnType<typeof requireOpsFinanceAccess>>, args: Pick<Doc<"operatingExpenseEntries">,
   "monthKey" | "description" | "supplier" | "receiptStorageId" | "amountMinor">) {
   checkMonth(args.monthKey);
   checkedInteger(args.amountMinor, "Amount in kobo", 1);
@@ -46,13 +50,13 @@ async function expenseFields(ctx: ReadCtx, actor: Awaited<ReturnType<typeof requ
 export const previewRecordOperatingExpense = query({
   args: expenseInput,
   handler: async (ctx, args) => {
-    const actor = await requireAdmissionsOpsCapability(ctx, args, expenseWrite);
+    const actor = await requireOpsFinanceAccess(ctx, args, expenseWrite);
     await expenseFields(ctx, actor, args);
     return { monthKey: args.monthKey, category: args.category, changeMinor: args.amountMinor, currency: args.currency };
   },
 });
 
-type ExpenseActor = Awaited<ReturnType<typeof requireAdmissionsOpsCapability>>;
+type ExpenseActor = Awaited<ReturnType<typeof requireOpsFinanceAccess>>;
 
 export function postOperatingExpense(ctx: MutationCtx, actor: ExpenseActor, key: string, expense: Pick<Doc<"operatingExpenseEntries">,
   "branchId" | "monthKey" | "category" | "amountMinor" | "description" | "supplier" | "receiptStorageId" | "source">) {
@@ -65,7 +69,7 @@ export function postOperatingExpense(ctx: MutationCtx, actor: ExpenseActor, key:
 export const recordOperatingExpense = mutation({
   args: { ...expenseInput, ...requestKey },
   handler: async (ctx, args) => {
-    const actor = await requireAdmissionsOpsCapability(ctx, args, expenseWrite);
+    const actor = await requireOpsFinanceAccess(ctx, args, expenseWrite);
     checkedInteger(args.amountMinor, "Amount in kobo", 1);
     const op = await startOperation(ctx, actor, "operatingExpenseEntries", "expense.record", args);
     if (op.resultId) return { entryId: op.resultId, replayed: true };
@@ -105,7 +109,7 @@ export async function postOperatingExpenseVoid(ctx: MutationCtx, actor: ExpenseA
 export const previewVoidOperatingExpense = query({
   args: voidInput,
   handler: async (ctx, args) => {
-    await requireAdmissionsOpsCapability(ctx, args, expenseWrite);
+    await requireOpsFinanceAccess(ctx, args, expenseWrite);
     const { entry, voidEntryId } = await operatingExpenseVoidImpact(ctx, args);
     return { entryId: entry._id, monthKey: entry.monthKey, category: entry.category, currency: entry.currency,
       changeMinor: voidEntryId ? 0 : -entry.amountMinor, voidEntryId };
@@ -115,7 +119,7 @@ export const previewVoidOperatingExpense = query({
 export const voidOperatingExpense = mutation({
   args: { ...voidInput, ...requestKey },
   handler: async (ctx, args) => {
-    const actor = await requireAdmissionsOpsCapability(ctx, args, expenseWrite);
+    const actor = await requireOpsFinanceAccess(ctx, args, expenseWrite);
     const op = await startOperation(ctx, actor, "operatingExpenseEntries", "expense.void", args);
     if (op.resultId) return { entryId: op.resultId, replayed: true };
     const entryId = await postOperatingExpenseVoid(ctx, actor, op.key, args);
@@ -138,7 +142,7 @@ function visibleMonthlyExpenses(ctx: ReadCtx, args: { schoolId: Id<"schools">; m
 export const listOperatingExpenseEntries = query({
   args: { ...monthly, paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {
-    const actor = await requireAdmissionsOpsCapability(ctx, args, expenseRead, expenseWrite);
+    const actor = await requireOpsFinanceAccess(ctx, args, expenseRead, expenseWrite);
     const { rows } = visibleMonthlyExpenses(ctx, args, actor);
     const result = await rows.order("desc").paginate({
       ...args.paginationOpts, maximumRowsRead: 1_000,
@@ -152,7 +156,7 @@ export const listOperatingExpenseEntries = query({
 export const getUnitEconomicsSummary = query({
   args: monthly,
   handler: async (ctx, args) => {
-    const actor = await requireAdmissionsOpsCapability(ctx, args, expenseRead);
+    const actor = await requireOpsFinanceAccess(ctx, args, expenseRead);
     const { includesPayroll } = visibleMonthlyExpenses(ctx, args, actor);
     const limit = 3_000;
     const [entries, activeStudentCount] = await Promise.all([
@@ -175,7 +179,7 @@ export const getUnitEconomicsSummary = query({
   },
 });
 
-async function procurementFields(ctx: ReadCtx, actor: Awaited<ReturnType<typeof requireAdmissionsOpsCapability>>, args: Pick<Doc<"opsProcurementLogs">,
+async function procurementFields(ctx: ReadCtx, actor: Awaited<ReturnType<typeof requireOpsFinanceAccess>>, args: Pick<Doc<"opsProcurementLogs">,
   "itemName" | "category" | "supplier" | "quantity" | "unitPriceMinor" | "receiptStorageId" | "notes">) {
   const itemName = requiredText(args.itemName, "Item name", 160);
   const category = requiredText(args.category, "Category", 80);
@@ -189,7 +193,7 @@ async function procurementFields(ctx: ReadCtx, actor: Awaited<ReturnType<typeof 
 export const previewLogOpsProcurement = query({
   args: procurementInput,
   handler: async (ctx, args) => {
-    const actor = await requireAdmissionsOpsCapability(ctx, args, inventory);
+    const actor = await requireOpsFinanceAccess(ctx, args, inventory);
     const { totalMinor } = await procurementFields(ctx, actor, args);
     return { totalMinor, approvalStatus: "pending" as const };
   },
@@ -198,7 +202,7 @@ export const previewLogOpsProcurement = query({
 export const logOpsProcurement = mutation({
   args: { ...procurementInput, ...requestKey },
   handler: async (ctx, args) => {
-    const actor = await requireAdmissionsOpsCapability(ctx, args, inventory);
+    const actor = await requireOpsFinanceAccess(ctx, args, inventory);
     checkedInteger(args.quantity, "Quantity", 1);
     checkedInteger(args.unitPriceMinor, "Unit price in kobo");
     const op = await startOperation(ctx, actor, "opsProcurementLogs", "procurement.log", args);
@@ -213,7 +217,7 @@ export const logOpsProcurement = mutation({
   },
 });
 
-async function reviewImpact(ctx: ReadCtx, actor: Awaited<ReturnType<typeof requireAdmissionsOpsCapability>>, args: { procurementLogId: Id<"opsProcurementLogs">; reason: string }) {
+async function reviewImpact(ctx: ReadCtx, actor: Awaited<ReturnType<typeof requireOpsFinanceAccess>>, args: { procurementLogId: Id<"opsProcurementLogs">; reason: string }) {
   const row = await ctx.db.get(args.procurementLogId);
   if (!row || row.schoolId !== actor.schoolId) throw new ConvexError("Purchase not found in this school.");
   return { row, reason: requiredText(args.reason, "Review reason", 500), isOwnLog: row.loggedByPersonId === actor.personId };
@@ -222,7 +226,7 @@ async function reviewImpact(ctx: ReadCtx, actor: Awaited<ReturnType<typeof requi
 export const previewReviewOpsProcurement = query({
   args: reviewInput,
   handler: async (ctx, args) => {
-    const actor = await requireAdmissionsOpsCapability(ctx, args, review);
+    const actor = await requireOpsFinanceAccess(ctx, args, review);
     const { row, isOwnLog } = await reviewImpact(ctx, actor, args);
     return { procurementLogId: row._id, currentStatus: row.approvalStatus, decision: args.decision, totalMinor: row.totalMinor,
       canReview: row.approvalStatus === "pending" && !isOwnLog, isOwnLog };
@@ -232,7 +236,7 @@ export const previewReviewOpsProcurement = query({
 export const reviewOpsProcurement = mutation({
   args: { ...reviewInput, ...requestKey },
   handler: async (ctx, args) => {
-    const actor = await requireAdmissionsOpsCapability(ctx, args, review);
+    const actor = await requireOpsFinanceAccess(ctx, args, review);
     const op = await startOperation(ctx, actor, "opsProcurementLogs", "procurement.review", args);
     if (op.resultId) return { procurementLogId: op.resultId, replayed: true };
     const { row, reason, isOwnLog } = await reviewImpact(ctx, actor, args);
@@ -248,7 +252,7 @@ export const reviewOpsProcurement = mutation({
 export const listOpsProcurementLogs = query({
   args: { ...admissionsOpsScope, approvalStatus: v.optional(v.union(v.literal("pending"), procurementDecision)), paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {
-    await requireAdmissionsOpsCapability(ctx, args, inventory, review);
+    await requireOpsFinanceAccess(ctx, args, inventory, review);
     const approvalStatus = args.approvalStatus;
     const rows = approvalStatus === undefined
       ? ctx.db.query("opsProcurementLogs").withIndex("by_school", (q) => q.eq("schoolId", args.schoolId))

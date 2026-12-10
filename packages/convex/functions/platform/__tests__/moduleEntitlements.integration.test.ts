@@ -50,6 +50,13 @@ it("starts new schools with core access only and preserves legacy module default
     curriculum: true,
     knowledgeLibrary: true,
     admissions: false,
+    collectionsV2: false,
+    bulkCertification: false,
+    admissionsCapacity: false,
+    gateAttendance: false,
+    opsFinance: false,
+    mondayOps: false,
+    payroll: false,
   });
   const newSchool = schools.find((school) => school.slug === "new-school");
   expect(newSchool?.features).toEqual({
@@ -58,9 +65,51 @@ it("starts new schools with core access only and preserves legacy module default
     curriculum: false,
     knowledgeLibrary: false,
     admissions: false,
+    collectionsV2: false,
+    bulkCertification: false,
+    admissionsCapacity: false,
+    gateAttendance: false,
+    opsFinance: false,
+    mondayOps: false,
+    payroll: false,
   });
   if (!newSchool) throw new Error("New school missing");
 
+  await platform.mutation(api.functions.platform.index.updateSchoolFeatures, {
+    schoolId: newSchool._id,
+    features: {
+      familyPortal: true,
+      billing: true,
+      curriculum: false,
+      knowledgeLibrary: true,
+      admissions: true,
+      collectionsV2: true,
+      bulkCertification: true,
+      admissionsCapacity: true,
+      gateAttendance: false,
+      opsFinance: true,
+      mondayOps: false,
+      payroll: false,
+    },
+  });
+
+  const stored = await t.run((ctx) => ctx.db.get(newSchool._id));
+  expect(stored?.features).toEqual({
+    familyPortal: true,
+    billing: true,
+    curriculum: false,
+    knowledgeLibrary: true,
+    admissions: true,
+    collectionsV2: true,
+    bulkCertification: true,
+    admissionsCapacity: true,
+    gateAttendance: false,
+    opsFinance: true,
+    mondayOps: false,
+    payroll: false,
+  });
+
+  // A rolling platform client submitting only the original 5 keys preserves existing V2 flags.
   await platform.mutation(api.functions.platform.index.updateSchoolFeatures, {
     schoolId: newSchool._id,
     features: {
@@ -72,12 +121,19 @@ it("starts new schools with core access only and preserves legacy module default
     },
   });
 
-  const stored = await t.run((ctx) => ctx.db.get(newSchool._id));
-  expect(stored?.features).toEqual({
+  const afterLegacyPatch = await t.run((ctx) => ctx.db.get(newSchool._id));
+  expect(afterLegacyPatch?.features).toEqual({
     familyPortal: true,
     billing: false,
     curriculum: false,
     knowledgeLibrary: true,
     admissions: true,
+    collectionsV2: true,
+    bulkCertification: true,
+    admissionsCapacity: true,
+    gateAttendance: false,
+    opsFinance: true,
+    mondayOps: false,
+    payroll: false,
   });
 }, 20_000);

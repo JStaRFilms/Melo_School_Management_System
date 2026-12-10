@@ -31,6 +31,7 @@ import { FeePlanForm } from "./components/forms/FeePlanForm";
 // Hooks & Utils
 import { useBillingActions } from "./hooks/useBillingActions";
 import { useAuth } from "@/AuthProvider";
+import { useAdminFeatures } from "@/AdminWorkspaceFrame";
 import { useBillingData } from "./hooks/useBillingData";
 import { useBillingSortPreferences } from "./hooks/useBillingSortPreferences";
 import type { BillingSettingsDraft, DashboardFilters, FeePlanApplicationDraft, FeePlanDraft, FeePlanSortKey, InvoiceSortKey, PaymentLinkResult, PaymentSortKey, PaystackGatewayConfigDraft } from "./types";
@@ -87,6 +88,7 @@ export default function BillingPage() {
   const [emptyFeePlanSignature] = useState(() => feePlanSignature(initialFeePlanDraft()));
   const feePlanDirty = feePlanSignature(feePlanDraft) !== emptyFeePlanSignature;
   const { session, workspaceAccess } = useAuth();
+  const features = useAdminFeatures();
   const canUseLegacyBillingOperations = session?.user.role === "admin" &&
     workspaceAccess?.state === "ready" &&
     workspaceAccess.compatibility.permissionManaged === false;
@@ -98,7 +100,9 @@ export default function BillingPage() {
   const schoolId = workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId as Id<"schools"> : undefined;
   const draftConnection = useDraftConnection();
   const canViewSettlements = workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities.includes("finance.settlements.view");
-  const canViewCollections = workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities.includes("finance.reports.view");
+  const canViewCollections = workspaceAccess?.state === "ready" &&
+    workspaceAccess.effectiveCapabilities.includes("finance.reports.view") &&
+    features?.collectionsV2 === true;
   const canManageBankAccounts = workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities.includes("finance.bank_details.manage");
   useEffect(() => {
     if (window.location.hash === "#settings") setActiveTab("settings");

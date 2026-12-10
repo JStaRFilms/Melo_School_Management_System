@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   pathname: "/results",
   data: undefined as PortalWorkspaceData | undefined,
 }));
-vi.mock("convex/react", () => ({ useQuery: mocks.query, useAction: () => mocks.action, usePaginatedQuery: (reference: Parameters<typeof getFunctionName>[0], args: { sessionId?: string }) => ({ results: getFunctionName(reference).endsWith(":listResultSessions") ? [{ sessionId: "current", name: "2026" }, { sessionId: "older", name: "2025" }] : mocks.data?.history.filter(item => item.sessionId === args.sessionId && item.issued) ?? [], status: "Exhausted", loadMore: vi.fn() }) }));
+vi.mock("convex/react", () => ({ useMutation: () => vi.fn().mockResolvedValue(undefined), useQuery: mocks.query, useAction: () => mocks.action, usePaginatedQuery: (reference: Parameters<typeof getFunctionName>[0], args: { sessionId?: string }) => ({ results: getFunctionName(reference).endsWith(":listResultSessions") ? [{ sessionId: "current", name: "2026" }, { sessionId: "older", name: "2025" }] : mocks.data?.history.filter(item => item.sessionId === args.sessionId && item.issued) ?? [], status: "Exhausted", loadMore: vi.fn() }) }));
 vi.mock("next/navigation", () => ({
   usePathname: () => mocks.pathname,
   useRouter: () => ({ replace: mocks.replace }),

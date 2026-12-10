@@ -22,6 +22,8 @@ import type { Id } from "@school/convex/_generated/dataModel";
 import { buildPortalHref, formatDate, formatMoney, formatScore, getGreeting } from "./format";
 import { NarrativeReport } from "./NarrativeReport";
 import { PublishedResults } from "./PublishedResults";
+import { useResultView } from "./useResultView";
+import { StatusBadge } from "@school/ui";
 import { ProfileCorrections } from "./ProfileCorrections";
 import { PortalInvoiceCheckoutCard } from "./PortalInvoiceCheckoutCard";
 import { useAction,useQuery } from "convex/react";
@@ -39,9 +41,16 @@ function selectedResultMessage(state: PortalWorkspaceData["selectedResultState"]
     : "No report card is available for this enrollment.";
 }
 
+function isResultReminder(notice: PortalNotificationItem) {
+  return notice.id.startsWith("result-reminder-");
+}
+
 function visibleNotifications(workspace: PortalWorkspaceData) {
   const selectedReportAvailable = selectedIssuedReport(workspace) || workspace.selectedNarrativeReport;
   return workspace.notifications.filter((notice) => {
+    if (isResultReminder(notice)) {
+      return workspace.history.some(item => item.issued && item.href === notice.href);
+    }
     if (notice.id.startsWith("report-available-")) {
       return workspace.history.some(item => item.issued && item.mode === "graded" && item.href === notice.href);
     }
@@ -381,6 +390,8 @@ function DashboardView({
   const reportCard = selectedIssuedReport(workspace);
   const summary = reportCard?.summary;
   const studentFirstName = workspace.selectedStudent?.name.split(" ")[0] ?? "Your child";
+  const notifications = visibleNotifications(workspace);
+  const hasReminder = notifications.some(isResultReminder);
   const [correctionTarget, setCorrectionTarget] = useState<"own" | "child" | null>(null);
 
   return (
@@ -516,20 +527,18 @@ function DashboardView({
         <section className="space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-bold text-slate-900">Updates</h2>
-            {visibleNotifications(workspace).length > 3 && (
-              <Link
-                href={buildPortalHref("/notifications", { studentId: workspace.selectedStudentId })}
-                className="text-sm font-semibold text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
-              >
-                See all →
+            {(hasReminder || notifications.length > 3) && (
+              <Link href={buildPortalHref("/notifications", { studentId: workspace.selectedStudentId })}
+                className="inline-flex min-h-11 items-center rounded-md text-sm font-semibold text-ui-accent-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg">
+                {hasReminder ? <StatusBadge label="Report reminder" tone="warning" /> : "See all →"}
               </Link>
             )}
           </div>
           <div className="space-y-3">
-            {visibleNotifications(workspace).slice(0, 3).map((n) => (
+            {notifications.slice(0, 3).map((n) => (
               <NotificationRow key={n.id} notification={n} />
             ))}
-            {visibleNotifications(workspace).length === 0 && (
+            {notifications.length === 0 && (
               <p className="py-4 text-sm text-slate-400 text-center">No updates yet.</p>
             )}
           </div>
@@ -553,6 +562,17 @@ export function PortalReportCardLayout({
   onSelectStudent: (studentId: string) => void;
 }) {
   const selectedReportCard = selectedIssuedReport(workspace);
+  const { selectedStudentId, selectedSessionId, selectedTermId, selectedReportMode } = workspace;
+  const trackable = !workspace.selectedReportNeedsReview && workspace.selectedResultState === "released" &&
+    (selectedReportMode === "narrative" ? workspace.selectedNarrativeReport : selectedReportCard);
+  const schoolId = workspace.school?.id;
+  const recordExport = useResultView(trackable && schoolId && selectedStudentId && selectedSessionId && selectedTermId && selectedReportMode ? {
+    schoolId: schoolId as Id<"schools">,
+    studentId: selectedStudentId as Id<"students">,
+    sessionId: selectedSessionId as Id<"academicSessions">,
+    termId: selectedTermId as Id<"academicTerms">,
+    reportKind: selectedReportMode,
+  } : null);
 
   return (
     <div className="portal-report-layout lg:h-full lg:min-h-0 lg:overflow-hidden print:h-auto print:overflow-visible flex flex-col bg-surface-200">
@@ -651,13 +671,14 @@ export function PortalReportCardLayout({
               <div className="mx-auto" style={{ maxWidth: "210mm" }}><HistoricalReviewNotice /></div>
             ) : workspace.selectedReportMode === "narrative" ? (
               workspace.selectedNarrativeReport ? <>
-                <div className="rc-no-print mx-auto mb-4 flex justify-end print:hidden" style={{ maxWidth: "210mm" }}><button type="button" className="rounded-lg bg-slate-900 px-4 py-2 text-white" onClick={() => window.print()}>Print issued report</button></div>
+                <div className="rc-no-print mx-auto mb-4 flex justify-end print:hidden" style={{ maxWidth: "210mm" }}><button type="button" className="rounded-lg bg-slate-900 px-4 py-2 text-white" onClick={() => { recordExport(); window.print(); }}>Print issued report</button></div>
                 <NarrativeReport report={workspace.selectedNarrativeReport} />
               </> : <div className="mx-auto rounded-xl border border-slate-200 bg-white p-6 text-slate-700" style={{ maxWidth: "210mm" }}><h2 className="font-bold">Report not ready</h2><p className="mt-2">The school has not published this term&apos;s progress report yet.</p></div>
             ) : selectedReportCard ? (
               <IssuedReportCard
                 key={`${selectedReportCard.student._id}:${workspace.selectedSessionId}:${workspace.selectedTermId}`}
                 reportCard={selectedReportCard}
+                onExport={recordExport}
                 backHref={buildPortalHref("/results", { studentId: workspace.selectedStudentId })}
               />
             ) : (
@@ -674,7 +695,7 @@ export function PortalReportCardLayout({
   );
 }
 
-function IssuedReportCard({ reportCard, backHref }: { reportCard: ReportCardSheetData; backHref: string }) {
+function IssuedReportCard({ reportCard, backHref, onExport }: { reportCard: ReportCardSheetData; backHref: string; onExport: () => void }) {
   const [viewMode, setViewMode] = useState<"digital" | "print">("digital");
   const [printWarning, setPrintWarning] = useState(false);
   const reportCards = useMemo(() => [reportCard], [reportCard]);
@@ -705,7 +726,7 @@ function IssuedReportCard({ reportCard, backHref }: { reportCard: ReportCardShee
       {viewMode === "digital" ? (
         <ReportCardDigitalView reportCard={reportCard} />
       ) : (
-        <ReportCardPdfPrintView reportCards={reportCards} mode="single" allowLayoutControls={false} />
+        <ReportCardPdfPrintView reportCards={reportCards} mode="single" allowLayoutControls={false} onExport={onExport} />
       )}
     </>
   );

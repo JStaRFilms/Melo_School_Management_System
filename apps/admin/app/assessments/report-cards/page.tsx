@@ -19,6 +19,7 @@ import { LearnerReportReview } from "./components/LearnerReportReview";
 import { ReportCardLauncher } from "./components/ReportCardLauncher";
 import { formatChangedArea } from "./components/certificationLabels";
 import { useAuth } from "@/AuthProvider";
+import { useAdminFeatures } from "@/AdminWorkspaceFrame";
 import { recordProfileHref } from "@/admin-record-links";
 import type { Id } from "../../../../../packages/convex/_generated/dataModel";
 import type { ReportCardCertificationState } from "../../../../../packages/convex/functions/academic/reportCardCertificationState";
@@ -36,6 +37,7 @@ export default function AdminReportCardPage() {
 
 function SelectedBranchReportCardPage() {
   const { workspaceAccess } = useAuth();
+  const features = useAdminFeatures();
   const schoolId = workspaceAccess?.state === "ready"
     ? workspaceAccess.branch.schoolId as Id<"schools"> : null;
   const [branch, setBranch] = useState<{ schoolId: Id<"schools"> | null; switched: boolean }>({ schoolId: null, switched: false });
@@ -48,7 +50,7 @@ function SelectedBranchReportCardPage() {
         canEnterScores={workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities?.includes("academic.assessments.enter")}
         canManageGrading={workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities?.includes("academic.grading_bands.manage")}
         canAdjustScores={workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities?.includes("academic.assessments.adjust")}
-        canCertify={workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities?.includes("academic.report_cards.publish_final")} />
+        canCertify={workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities?.includes("academic.report_cards.publish_final") && features?.bulkCertification === true} />
     : <ReportCardPageFallback message="Loading report card workspace..." />;
 }
 

@@ -20,6 +20,7 @@ import { populateJudgeLessonFixture } from "./judgeLessonSeed";
 import { assertStorageClaimedOnlyBy, assertStorageUnclaimed } from "./assetStorageBoundary";
 import { validateResetStorage } from "./demoResetStorage";
 import { resetSeal, subtleSha256 } from "./demoResetDigest";
+import { ALL_SCHOOL_MODULE_FEATURES } from "@school/shared/product-modules";
 import { postLedgerEntry } from "../billingLedger";
 import { nairaToMinor } from "../billingShared";
 import {
@@ -381,7 +382,7 @@ export const startDemoSeedRunInternal = internalMutation({
         }
       }
       await validateResetStorage(ctx, op, storageIds);
-      const schoolId = await ctx.db.insert("schools", { name: profile.schoolName, slug: profile.schoolSlug, status: "active", logoStorageId: args.logoStorageId, logoFileName: `${profile.schoolSlug}-crest.png`, logoContentType: "image/png", logoUpdatedAt: profile.createdAt, createdAt: profile.createdAt, updatedAt: profile.createdAt });
+      const schoolId = await ctx.db.insert("schools", { name: profile.schoolName, slug: profile.schoolSlug, status: "active", features: ALL_SCHOOL_MODULE_FEATURES, logoStorageId: args.logoStorageId, logoFileName: `${profile.schoolSlug}-crest.png`, logoContentType: "image/png", logoUpdatedAt: profile.createdAt, createdAt: profile.createdAt, updatedAt: profile.createdAt });
       await initializeSchoolEnrollmentCount(ctx, schoolId);
       const runId = await ctx.db.insert("demoSeedRuns", { schoolId, status: "running", phase: "foundation", studentCursor: 0, assessmentCursor: 0, billingCursor: 0, authIssuer: issuer.origin, adminAuthId: args.adminAuthId, teacherAuthId: args.teacherAuthId, portalAuthId: args.portalAuthId, logoStorageId: args.logoStorageId, portraitStorageIds: args.portraitStorageIds, seedProfile: profile.key, createdAt: Date.now(), updatedAt: Date.now() });
       await ctx.db.patch(op._id, { status: "seeding", newSchoolId: schoolId, newRunId: runId });
@@ -390,7 +391,7 @@ export const startDemoSeedRunInternal = internalMutation({
     await Promise.all(storageIds.map((storageId) => assertStorageUnclaimed(ctx, storageId)));
     const existing = await ctx.db.query("schools").withIndex("by_slug", (q) => q.eq("slug", profile.schoolSlug)).unique();
     if (existing) throw new ConvexError(`${profile.schoolSlug} must be reset before a new seed run starts.`);
-    const schoolId = await ctx.db.insert("schools", { name: profile.schoolName, slug: profile.schoolSlug, status: "active", logoStorageId: args.logoStorageId, logoFileName: `${profile.schoolSlug}-crest.png`, logoContentType: "image/png", logoUpdatedAt: profile.createdAt, createdAt: profile.createdAt, updatedAt: profile.createdAt });
+    const schoolId = await ctx.db.insert("schools", { name: profile.schoolName, slug: profile.schoolSlug, status: "active", features: ALL_SCHOOL_MODULE_FEATURES, logoStorageId: args.logoStorageId, logoFileName: `${profile.schoolSlug}-crest.png`, logoContentType: "image/png", logoUpdatedAt: profile.createdAt, createdAt: profile.createdAt, updatedAt: profile.createdAt });
     await initializeSchoolEnrollmentCount(ctx, schoolId);
     return await ctx.db.insert("demoSeedRuns", { schoolId, status: "running", phase: "foundation", studentCursor: 0, assessmentCursor: 0, billingCursor: 0, ...args, authIssuer: issuer.origin, seedProfile: profile.key, createdAt: Date.now(), updatedAt: Date.now() });
   },

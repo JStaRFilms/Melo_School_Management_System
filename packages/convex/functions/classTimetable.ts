@@ -3,7 +3,11 @@ import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import { mutation, query, type MutationCtx } from "../_generated/server";
 import { admissionsOpsScope as scope } from "../schema/v2AdmissionsOps";
-import { checkedInteger, checkSchoolDay, finishOperation, requireAdmissionsOpsCapability, startOperation, type ReadCtx } from "./admissionsOpsSupport";
+import { checkedInteger, checkSchoolDay, finishOperation, requireAdmissionsOpsModule, startOperation, type BranchScope, type ReadCtx } from "./admissionsOpsSupport";
+import type { PermissionCapability } from "./academic/rbac";
+
+const requireTimetableAccess = (ctx: ReadCtx, scope: BranchScope, ...capabilities: PermissionCapability[]) =>
+  requireAdmissionsOpsModule(ctx, scope, ["mondayOps"], ...capabilities);
 
 const capability = "academic.timetables.manage";
 const key = { idempotencyKey: v.string() };
@@ -107,7 +111,7 @@ async function slotImpact(ctx: ReadCtx, args: Omit<Slot, "_id" | "_creationTime"
 export const previewSaveSlot = query({
   args: slotInput,
   handler: async (ctx, args) => {
-    await requireAdmissionsOpsCapability(ctx, args, capability);
+    await requireTimetableAccess(ctx, args, capability);
     return slotImpact(ctx, args);
   },
 });
@@ -115,7 +119,7 @@ export const previewSaveSlot = query({
 export const saveSlot = mutation({
   args: { ...slotInput, ...key },
   handler: async (ctx, args) => {
-    const actor = await requireAdmissionsOpsCapability(ctx, args, capability);
+    const actor = await requireTimetableAccess(ctx, args, capability);
     const op = await startOperation(ctx, actor, "classTimetableSlots", "timetable.slot.save", args);
     if (op.resultId) return { slotId: op.resultId, replayed: true };
     const { current, next, conflicts } = await slotImpact(ctx, args);
@@ -144,7 +148,7 @@ async function absenceImpact(ctx: ReadCtx, args: TeacherDay & { expectedVersion:
 export const previewSetTeacherAbsence = query({
   args: absenceInput,
   handler: async (ctx, args) => {
-    await requireAdmissionsOpsCapability(ctx, args, capability);
+    await requireTimetableAccess(ctx, args, capability);
     return absenceImpact(ctx, args);
   },
 });
@@ -152,7 +156,7 @@ export const previewSetTeacherAbsence = query({
 export const setTeacherAbsence = mutation({
   args: { ...absenceInput, ...key },
   handler: async (ctx, args) => {
-    const actor = await requireAdmissionsOpsCapability(ctx, args, capability);
+    const actor = await requireTimetableAccess(ctx, args, capability);
     const op = await startOperation(ctx, actor, "teacherAbsenceDays", "timetable.absence.set", args);
     if (op.resultId) return { absenceId: op.resultId, replayed: true };
     const { current, conflicts } = await absenceImpact(ctx, args);
@@ -186,7 +190,7 @@ export async function coverImpact(ctx: ReadCtx, args: { schoolId: Id<"schools">;
 export const previewAssignCover = query({
   args: coverInput,
   handler: async (ctx, args) => {
-    await requireAdmissionsOpsCapability(ctx, args, capability);
+    await requireTimetableAccess(ctx, args, capability);
     return { ...await coverImpact(ctx, args), coverTeacherId: args.coverTeacherId };
   },
 });
@@ -202,7 +206,7 @@ export async function applyCover(ctx: MutationCtx, args: Parameters<typeof cover
 export const assignCover = mutation({
   args: { ...coverInput, ...key },
   handler: async (ctx, args) => {
-    const actor = await requireAdmissionsOpsCapability(ctx, args, capability);
+    const actor = await requireTimetableAccess(ctx, args, capability);
     const op = await startOperation(ctx, actor, "classTimetableSlots", "timetable.cover.assign", args);
     if (op.resultId) return { slotId: op.resultId, replayed: true };
     const slotId = await applyCover(ctx, args);
@@ -227,7 +231,7 @@ async function slotNeedsCover(ctx: ReadCtx, slot: Slot) {
 export const listDaySlots = query({
   args: { ...dayScope, paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {
-    await requireAdmissionsOpsCapability(ctx, args, capability);
+    await requireTimetableAccess(ctx, args, capability);
     checkSchoolDay(args.day);
     const result = await ctx.db.query("classTimetableSlots").withIndex("by_school_and_day_and_start_minute", (q) =>
       q.eq("schoolId", args.schoolId).eq("day", args.day)).paginate({ ...args.paginationOpts, maximumRowsRead: 100 });
@@ -238,7 +242,7 @@ export const listDaySlots = query({
 export const listDayAbsences = query({
   args: { ...dayScope, paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {
-    await requireAdmissionsOpsCapability(ctx, args, capability);
+    await requireTimetableAccess(ctx, args, capability);
     checkSchoolDay(args.day);
     return ctx.db.query("teacherAbsenceDays").withIndex("by_school_and_day_and_teacher_id", (q) =>
       q.eq("schoolId", args.schoolId).eq("day", args.day)).paginate(args.paginationOpts);

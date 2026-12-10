@@ -5,6 +5,7 @@ import { recordAuditEventHelper } from "./academic/audit";
 import { resolveActiveMembership } from "./academic/auth";
 import { getContextCapabilities, isPermissionManaged } from "./academic/rbac";
 import { isActiveEnrolledStudent } from "./academic/studentEnrollmentCounts";
+import { requireSchoolModule } from "./foundation/moduleAccess";
 
 export const syncLeaseHours = 24 as const;
 export const leaseDurationMs = syncLeaseHours * 60 * 60 * 1000;
@@ -26,6 +27,7 @@ export async function requireGateAccess(
   if (!capabilities.includes("gate.scan") || (reveal && !capabilities.includes("gate.reveal_contact"))) {
     throw new ConvexError({ code: "FORBIDDEN", message: "You do not have permission for this Gate operation." });
   }
+  await requireSchoolModule(ctx, schoolId, "gateAttendance");
   return {
     schoolId,
     membershipId: access.membershipId,

@@ -1,6 +1,7 @@
 import { hashPassword } from "better-auth/crypto";
 import { convexTest } from "convex-test";
 import { afterEach, expect, test, vi } from "vitest";
+import { ALL_SCHOOL_MODULE_FEATURES } from "@school/shared/product-modules";
 import { api, components } from "../_generated/api";
 import schema from "../schema";
 import { registerBetterAuth } from "./academic/__tests__/betterAuth.fixture";
@@ -27,7 +28,7 @@ async function fixture() {
   const stamp = { createdAt: now, updatedAt: now };
   const ids = await t.run(async ctx => {
     const schoolId = await ctx.db.insert("schools", {
-      name: "Gate School", slug: "gate-test", status: "active", timezone: "Africa/Lagos", ...stamp,
+      name: "Gate School", slug: "gate-test", status: "active", timezone: "Africa/Lagos", features: ALL_SCHOOL_MODULE_FEATURES, ...stamp,
     });
     const foreignSchoolId = await ctx.db.insert("schools", { name: "Other", slug: "other", status: "active", ...stamp });
     const guardDetails = { ...stamp, name: "Gate Guard", email: "guard@example.test" };
@@ -235,3 +236,13 @@ test("re-verifies the real Better Auth credential before narrowly revealing and 
   await expect(guard.action(gate.revealGateStudentContact, { ...request, password })).rejects.toThrow("do not have permission");
   expect(await f.t.run(ctx => ctx.db.query("auditEvents").collect())).toEqual(audit);
 }, 30_000);
+
+test("gate operations fail closed when gateAttendance module is disabled", async () => {
+  const f = await fixture();
+  const guard = f.t.withIdentity(identity("guard"));
+  await f.t.run((ctx) => ctx.db.patch(f.schoolId, { features: { ...ALL_SCHOOL_MODULE_FEATURES, gateAttendance: false } }));
+  await expect(guard.mutation(gate.startGateRosterLease, { schoolId: f.schoolId, deviceId }))
+    .rejects.toThrow("Gate attendance is not enabled");
+  await expect(guard.query(gate.getGateRoster, { schoolId: f.schoolId, deviceId, paginationOpts: paging }))
+    .rejects.toThrow("Gate attendance is not enabled");
+});

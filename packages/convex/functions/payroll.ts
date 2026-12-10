@@ -4,7 +4,11 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { mutation, query } from "../_generated/server";
 import { admissionsOpsScope as scope } from "../schema/v2AdmissionsOps";
 import { payrollPayeeKind, payrollReviewDecision } from "../schema/v2Payroll";
-import { checkedInteger, checkSchoolDay, finishOperation, requireAdmissionsOpsCapability, requiredText, startOperation, type ReadCtx } from "./admissionsOpsSupport";
+import { checkedInteger, checkSchoolDay, finishOperation, requireAdmissionsOpsModule, requiredText, startOperation, type BranchScope, type ReadCtx } from "./admissionsOpsSupport";
+import type { PermissionCapability } from "./academic/rbac";
+
+const requirePayrollAccess = (ctx: ReadCtx, scope: BranchScope, ...capabilities: PermissionCapability[]) =>
+  requireAdmissionsOpsModule(ctx, scope, ["payroll"], ...capabilities);
 import { checkMonth, operatingExpenseVoidImpact, postOperatingExpense, postOperatingExpenseVoid } from "./opsFinance";
 
 const manage = "finance.payroll.manage";
@@ -18,7 +22,7 @@ const reversal = { ...target, reason: v.string() };
 
 type Obligation = Doc<"payrollObligations">;
 type Target = { schoolId: Id<"schools">; obligationId: Id<"payrollObligations">; expectedVersion: number };
-type Actor = Awaited<ReturnType<typeof requireAdmissionsOpsCapability>>;
+type Actor = Awaited<ReturnType<typeof requirePayrollAccess>>;
 
 async function getPayee(ctx: ReadCtx, { schoolId, payeeUserId, payeeKind }: Pick<Obligation, "schoolId" | "payeeUserId" | "payeeKind">) {
   const payee = await ctx.db.get(payeeUserId);
@@ -56,7 +60,7 @@ async function submitImpact(ctx: ReadCtx, args: Pick<Obligation, "schoolId" | "p
 export const previewSubmitObligation = query({
   args: submission,
   handler: async (ctx, args) => {
-    await requireAdmissionsOpsCapability(ctx, args, manage);
+    await requirePayrollAccess(ctx, args, manage);
     return submitImpact(ctx, args);
   },
 });
@@ -64,7 +68,7 @@ export const previewSubmitObligation = query({
 export const submitObligation = mutation({
   args: { ...submission, ...key },
   handler: async (ctx, args) => {
-    const actor = await requireAdmissionsOpsCapability(ctx, args, manage);
+    const actor = await requirePayrollAccess(ctx, args, manage);
     const op = await startOperation(ctx, actor, "payrollObligations", "payroll.submit", args);
     if (op.resultId) return { obligationId: op.resultId, replayed: true };
     const { fields, conflicts } = await submitImpact(ctx, args);
@@ -93,13 +97,13 @@ async function reviewImpact(ctx: ReadCtx, actor: Actor, args: Target & { decisio
 
 export const previewReviewObligation = query({
   args: review,
-  handler: async (ctx, args) => reviewImpact(ctx, await requireAdmissionsOpsCapability(ctx, args, approve), args),
+  handler: async (ctx, args) => reviewImpact(ctx, await requirePayrollAccess(ctx, args, approve), args),
 });
 
 export const reviewObligation = mutation({
   args: { ...review, ...key },
   handler: async (ctx, args) => {
-    const actor = await requireAdmissionsOpsCapability(ctx, args, approve);
+    const actor = await requirePayrollAccess(ctx, args, approve);
     const op = await startOperation(ctx, actor, "payrollObligations", "payroll.review", args);
     if (op.resultId) return { obligationId: op.resultId, replayed: true };
     const { obligation, reason, decision, expenseChangeMinor } = await reviewImpact(ctx, actor, args);
@@ -123,13 +127,13 @@ async function cancelImpact(ctx: ReadCtx, actor: Actor, args: Target) {
 
 export const previewWithdrawObligation = query({
   args: target,
-  handler: async (ctx, args) => cancelImpact(ctx, await requireAdmissionsOpsCapability(ctx, args, manage), args),
+  handler: async (ctx, args) => cancelImpact(ctx, await requirePayrollAccess(ctx, args, manage), args),
 });
 
 export const withdrawObligation = mutation({
   args: { ...target, ...key },
   handler: async (ctx, args) => {
-    const actor = await requireAdmissionsOpsCapability(ctx, args, manage);
+    const actor = await requirePayrollAccess(ctx, args, manage);
     const op = await startOperation(ctx, actor, "payrollObligations", "payroll.withdraw", args);
     if (op.resultId) return { obligationId: op.resultId, replayed: true };
     const row = await cancelImpact(ctx, actor, args);
@@ -149,7 +153,7 @@ async function reverseImpact(ctx: ReadCtx, args: Target & { reason: string }) {
 export const previewReverseObligation = query({
   args: reversal,
   handler: async (ctx, args) => {
-    await requireAdmissionsOpsCapability(ctx, args, approve);
+    await requirePayrollAccess(ctx, args, approve);
     const { obligation, reason, entryId } = await reverseImpact(ctx, args);
     const { entry, voidEntryId } = await operatingExpenseVoidImpact(ctx, { schoolId: args.schoolId, entryId, reason, source: "payroll" });
     if (voidEntryId) throw new ConvexError("This payroll expense has already been reversed.");
@@ -160,7 +164,7 @@ export const previewReverseObligation = query({
 export const reverseObligation = mutation({
   args: { ...reversal, ...key },
   handler: async (ctx, args) => {
-    const actor = await requireAdmissionsOpsCapability(ctx, args, approve);
+    const actor = await requirePayrollAccess(ctx, args, approve);
     const op = await startOperation(ctx, actor, "payrollObligations", "payroll.reverse", args);
     if (op.resultId) return { obligationId: op.resultId, replayed: true };
     const { obligation, reason, entryId } = await reverseImpact(ctx, args);
@@ -176,7 +180,7 @@ export const reverseObligation = mutation({
 export const listObligations = query({
   args: { ...scope, monthKey: v.string(), paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {
-    await requireAdmissionsOpsCapability(ctx, args, manage, approve);
+    await requirePayrollAccess(ctx, args, manage, approve);
     checkMonth(args.monthKey);
     return ctx.db.query("payrollObligations").withIndex("by_school_and_month_key", (q) =>
       q.eq("schoolId", args.schoolId).eq("monthKey", args.monthKey)).order("desc").paginate(args.paginationOpts);

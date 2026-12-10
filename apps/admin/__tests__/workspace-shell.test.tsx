@@ -140,7 +140,7 @@ describe("default-school shell", () => {
 
   it("keeps the bursar’s phone navigation and keyboard search limited to permitted pages", async () => {
     access = { ...ready, effectiveCapabilities: ["finance.reports.view"], compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true } };
-    mocks.query.mockReturnValue({ schoolId: "default", name: "Default School", status: "active", features: { billing: true } });
+    mocks.query.mockReturnValue({ schoolId: "default", name: "Default School", status: "active", features: { billing: true, collectionsV2: true } });
     render(<StaffWorkspace><p>Home content</p></StaffWorkspace>);
 
     const mobile = within(screen.getByRole("navigation", { name: "Mobile workspace navigation" }));
@@ -163,6 +163,16 @@ describe("default-school shell", () => {
     await waitFor(() => expect(mocks.push).toHaveBeenCalledWith("/billing"));
     expect(mocks.departure).toHaveBeenCalledWith({ kind: "link", href: new URL("/billing", window.location.href).href });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("hides Collections when billing is enabled but collectionsV2 is disabled", () => {
+    access = { ...ready, effectiveCapabilities: ["finance.reports.view"], compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true } };
+    mocks.query.mockReturnValue({ schoolId: "default", name: "Default School", status: "active", features: { billing: true, collectionsV2: false } });
+    render(<StaffWorkspace><p>Home content</p></StaffWorkspace>);
+
+    const mobile = within(screen.getByRole("navigation", { name: "Mobile workspace navigation" }));
+    expect(mobile.getByRole("link", { name: "Finance" })).toHaveAttribute("href", "/billing");
+    expect(screen.queryByRole("link", { name: "Collections" })).not.toBeInTheDocument();
   });
   it("scopes record search to the school and omits inaccessible profile links", async () => {
     access = { ...ready, effectiveCapabilities: ["settings.general.view", "enrollment.intakes.manage"], compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true } };

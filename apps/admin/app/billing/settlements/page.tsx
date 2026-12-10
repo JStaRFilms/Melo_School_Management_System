@@ -10,6 +10,7 @@ import type { Id } from "@school/convex/_generated/dataModel";
 import { formatBillingMinor } from "../utils";
 import { PageHeader, StatusBadge, WorkspaceDetail, WorkspaceDialog, WorkspaceRecordCell, WorkspaceRecordList, workspaceContentClass, workspaceControlClass } from "@school/ui";
 import { useAuth } from "@/AuthProvider";
+import { useAdminFeatures } from "@/AdminWorkspaceFrame";
 import { billingTime } from "../components/BillingRecordDetails";
 
 
@@ -20,10 +21,12 @@ const hasClearingEvidence = (row: Settlement) => row.clearingCycle === "provider
 
 export default function SettlementsPage() {
   const { workspaceAccess } = useAuth();
+  const features = useAdminFeatures();
   const [picked, setPicked] = useState<string>();
   const [showExplainer, setShowExplainer] = useState(false);
   const schoolId = workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId as Id<"schools"> : undefined;
   const canViewBillingReports = workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities.includes("finance.reports.view");
+  const canViewCollections = canViewBillingReports && features?.collectionsV2 === true;
   const allowed = useQuery(api.functions.academic.rbac.hasViewerCapability, schoolId ? { schoolId, capability: "finance.settlements.view" } : "skip");
   const rows = useQuery(api.functions.academic.commercial.getSettlementLedger, schoolId && allowed ? { schoolId, limit: 100 } : "skip");
   const selected = rows?.find(row => row._id === picked);
@@ -61,7 +64,7 @@ export default function SettlementsPage() {
           <WorkspaceRecordCell key="payout" value={formatBillingMinor(row.netPayoutKobo, row.currency)} detail={row.destinationAccount ?? "Payout not confirmed here"} />,
           <span key="recorded" className="text-[11px] text-ui-fg-muted">{row.createdAt ? billingTime(row.createdAt) : "Date unavailable"}</span>,
         ] }))} />
-      {canViewBillingReports && <Link href="/billing/collections" className="inline-flex min-h-11 items-center justify-self-end text-xs font-extrabold text-ui-accent-fg hover:underline">Collections</Link>}
+      {canViewCollections && <Link href="/billing/collections" className="inline-flex min-h-11 items-center justify-self-end text-xs font-extrabold text-ui-accent-fg hover:underline">Collections</Link>}
       {selected && <WorkspaceDialog title="Settlement details" description={selected.transactionRef} placement="right" wide onClose={() => setPicked(undefined)}>
         <SettlementDetails row={selected} />
       </WorkspaceDialog>}

@@ -6,6 +6,7 @@ declare global {
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as auditBackend from "../audit";
+import { ALL_SCHOOL_MODULE_FEATURES } from "@school/shared/product-modules";
 import { api, internal } from "../../../_generated/api";
 import { reportCardReviewKey } from "@school/shared/exam-recording";
 import schema from "../../../schema";
@@ -26,7 +27,7 @@ async function fixture(transactionLimits?: true | typeof CLASS_RESULT_READ_LIMIT
   const t = convexTest({ schema, modules: mapped, transactionLimits });
   const ids = await t.run(async ctx => {
     const now = 1;
-    const schoolId = await ctx.db.insert("schools", { name: "School", slug: "release-test", status: "active", createdAt: now, updatedAt: now });
+    const schoolId = await ctx.db.insert("schools", { name: "School", slug: "release-test", status: "active", features: ALL_SCHOOL_MODULE_FEATURES, createdAt: now, updatedAt: now });
     const otherSchoolId = await ctx.db.insert("schools", { name: "Other", slug: "other-release", status: "active", createdAt: now, updatedAt: now });
     const adminId = await ctx.db.insert("users", { schoolId, authId: adminIdentity.subject,
       authTokenIdentifier: adminIdentity.tokenIdentifier, name: "Admin", email: "release-admin@test.invalid", role: "admin", isSchoolAdmin: true, createdAt: now, updatedAt: now });
@@ -2834,5 +2835,18 @@ describe("session-scoped release roster boundaries", () => {
       status: "excluded",
       exclusionSource: "manual",
     });
+  });
+
+  it("blocks bulk report certification when the bulkCertification module is disabled", async () => {
+    const f = await fixture();
+    await f.t.run((ctx) => ctx.db.patch(f.ids.schoolId, {
+      features: { ...ALL_SCHOOL_MODULE_FEATURES, bulkCertification: false },
+    }));
+    await expect(f.officer.query(api.functions.academic.bulkReportCertification.previewClassCertification, {
+      schoolId: f.ids.schoolId,
+      classId: f.ids.classId,
+      sessionId: f.ids.sessionId,
+      termId: f.ids.termId,
+    })).rejects.toThrow("Bulk report certification is not enabled");
   });
 });

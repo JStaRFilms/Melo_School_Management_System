@@ -79,3 +79,56 @@ it("does not persist invalid timezone, time, or contact email updates", async ()
   }
   expect(await admin.query(branding.getSchoolCommsSettings, { schoolId })).toMatchObject({ ...defaults, effectiveReplyTo: null });
 });
+
+it("returns school branding and module features for canonical-only standalone staff without a legacy users row", async () => {
+  const t = convexTest(schema, modules);
+  const stamp = { createdAt: 1, updatedAt: 1 };
+  const { schoolId, membershipId } = await t.run(async (ctx) => {
+    const schoolId = await ctx.db.insert("schools", {
+      ...stamp,
+      name: "Gate Pilot School",
+      slug: "gate-pilot-school",
+      status: "active",
+      features: {
+        familyPortal: false,
+        billing: false,
+        curriculum: false,
+        knowledgeLibrary: false,
+        admissions: false,
+        gateAttendance: true,
+      },
+    });
+    const personId = await ctx.db.insert("persons", {
+      ...stamp,
+      authTokenIdentifier: identity("gate-guard").tokenIdentifier,
+      email: "gate-guard@school.test",
+      name: "Gate Officer",
+      status: "active",
+      primarySchoolId: schoolId,
+    });
+    const membershipId = await ctx.db.insert("branchMemberships", {
+      personId,
+      schoolId,
+      status: "active",
+      isDefaultBranch: true,
+      joinedAt: 1,
+      updatedAt: 1,
+    });
+    await ctx.db.insert("membershipDirectGrants", {
+      membershipId,
+      capability: "gate.scan",
+      grantedAt: 1,
+    });
+    return { schoolId, membershipId };
+  });
+
+  const guard = t.withIdentity(identity("gate-guard"));
+  expect(await guard.query(branding.getCurrentSchoolBranding, { schoolId })).toMatchObject({
+    schoolId,
+    status: "active",
+    features: { gateAttendance: true, opsFinance: false, collectionsV2: false },
+  });
+
+  await t.run((ctx) => ctx.db.patch(membershipId, { status: "suspended" }));
+  expect(await guard.query(branding.getCurrentSchoolBranding, { schoolId })).toBeNull();
+});

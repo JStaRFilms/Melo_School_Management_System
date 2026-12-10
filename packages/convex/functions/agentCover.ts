@@ -4,7 +4,11 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { internalMutation, mutation, query } from "../_generated/server";
 import { agentCoverDecision, agentCoverState } from "../schema/v2AgentCover";
 import { admissionsOpsScope as scope } from "../schema/v2AdmissionsOps";
-import { finishOperation, requireAdmissionsOpsCapability, requiredText, startOperation, type ReadCtx } from "./admissionsOpsSupport";
+import { finishOperation, requireAdmissionsOpsModule, requiredText, startOperation, type BranchScope, type ReadCtx } from "./admissionsOpsSupport";
+import type { PermissionCapability } from "./academic/rbac";
+
+const requireCoverAccess = (ctx: ReadCtx, scope: BranchScope, ...capabilities: PermissionCapability[]) =>
+  requireAdmissionsOpsModule(ctx, scope, ["mondayOps"], ...capabilities);
 import { activeCredentialActor, auditCoverAgent, coverAgentEnabled, coverCapability, limitCoverCall } from "./agentCoverCredentials";
 import { applyCover, coverImpact } from "./classTimetable";
 import { recordAuditEventHelper } from "./academic/audit";
@@ -95,7 +99,7 @@ async function getProposalCredential(ctx: ReadCtx, row: Doc<"agentCoverProposals
 export const previewReviewProposal = query({
   args: review,
   handler: async (ctx, args) => {
-    await requireAdmissionsOpsCapability(ctx, args, coverCapability);
+    await requireCoverAccess(ctx, args, coverCapability);
     const row = await getProposal(ctx, args.schoolId, args.proposalId);
     const reason = requiredText(args.reason, "Review reason", 500);
     if (row.status !== "pending") throw new ConvexError("This proposal has already been reviewed.");
@@ -110,7 +114,7 @@ export const previewReviewProposal = query({
 export const reviewProposal = mutation({
   args: { ...review, idempotencyKey: v.string() },
   handler: async (ctx, args): Promise<{ proposalId: Id<"agentCoverProposals">; status: "approved" | "rejected"; replayed: boolean }> => {
-    const actor = await requireAdmissionsOpsCapability(ctx, args, coverCapability);
+    const actor = await requireCoverAccess(ctx, args, coverCapability);
     const action = `agent_cover.proposal.${args.decision}`;
     const operation = await startOperation(ctx, actor, "agentCoverProposals", action, args);
     if (operation.resultId) return { proposalId: operation.resultId, status: args.decision, replayed: true };
@@ -136,7 +140,7 @@ export const reviewProposal = mutation({
 export const listProposals = query({
   args: { ...scope, status: agentCoverState, paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {
-    await requireAdmissionsOpsCapability(ctx, args, coverCapability);
+    await requireCoverAccess(ctx, args, coverCapability);
     const result = await ctx.db.query("agentCoverProposals").withIndex("by_school_and_status", (q) =>
       q.eq("schoolId", args.schoolId).eq("status", args.status)).order("desc").paginate(args.paginationOpts);
     return { ...result, page: result.page.map(({ idempotencyKey: _key, decision, ...row }) => ({ ...row,

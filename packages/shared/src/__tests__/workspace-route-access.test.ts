@@ -327,13 +327,20 @@ describe("selected branch route adapters", () => {
 });
 
 describe("module defaults", () => {
-  it("preserves legacy access while new schools start with optional modules disabled", () => {
+  it("preserves legacy access while new schools and V2 modules start disabled", () => {
     expect(resolveSchoolModuleFeatures(undefined)).toEqual({
       familyPortal: true,
       billing: true,
       curriculum: true,
       knowledgeLibrary: true,
       admissions: false,
+      collectionsV2: false,
+      bulkCertification: false,
+      admissionsCapacity: false,
+      gateAttendance: false,
+      opsFinance: false,
+      mondayOps: false,
+      payroll: false,
     });
     expect(NEW_SCHOOL_MODULE_DEFAULTS).toEqual({
       familyPortal: false,
@@ -341,7 +348,52 @@ describe("module defaults", () => {
       curriculum: false,
       knowledgeLibrary: false,
       admissions: false,
+      collectionsV2: false,
+      bulkCertification: false,
+      admissionsCapacity: false,
+      gateAttendance: false,
+      opsFinance: false,
+      mondayOps: false,
+      payroll: false,
     });
+  });
+});
+
+describe("V2 module route gating", () => {
+  it("gates Collections, Seat Capacity, Gate, and Ops routes independently from legacy defaults", () => {
+    expect(getWorkspaceModuleDenial("admin", "/billing", undefined)).toBeNull();
+    expect(getWorkspaceModuleDenial("admin", "/billing/collections", undefined)?.state).toBe("module_disabled");
+    expect(getWorkspaceModuleDenial("admin", "/billing/collections", { billing: false, collectionsV2: true })?.state).toBe("module_disabled");
+    expect(getWorkspaceModuleDenial("admin", "/billing/collections", { billing: true, collectionsV2: true })).toBeNull();
+
+    expect(getWorkspaceModuleDenial("admin", "/admin/admissions/capacity", { admissions: true })?.state).toBe("module_disabled");
+    expect(getWorkspaceModuleDenial("admin", "/admin/admissions/capacity", { admissions: false, admissionsCapacity: true })?.state).toBe("module_disabled");
+    expect(getWorkspaceModuleDenial("admin", "/admin/admissions/capacity", { admissions: true, admissionsCapacity: true })).toBeNull();
+
+    expect(getWorkspaceModuleDenial("gate", "/gate", undefined)?.state).toBe("module_disabled");
+    expect(getWorkspaceModuleDenial("gate", "/gate", { gateAttendance: true })).toBeNull();
+    expect(getWorkspaceModuleDenial("ops", "/ops", undefined)?.state).toBe("module_disabled");
+    expect(getWorkspaceModuleDenial("ops", "/ops", { opsFinance: true })).toBeNull();
+
+    expect(getWorkspaceModuleDenial("admin", "/assessments/report-cards", { bulkCertification: false })).toBeNull();
+
+    const gateOnly = {
+      ...ready,
+      membership: { membershipId: "m-gate", personId: "p-gate", displayTitle: "Security", isProprietor: false },
+      effectiveCapabilities: ["gate.scan"],
+      compatibility: { ...ready.compatibility, mode: "canonical" as const, permissionManaged: true, legacyRole: "staff" },
+    };
+    expect(resolvePostSignInRoute(gateOnly, { features: { gateAttendance: false } })).toBeNull();
+    expect(resolvePostSignInRoute(gateOnly, { features: { gateAttendance: true } })).toBe("/gate");
+
+    const opsOnly = {
+      ...ready,
+      membership: { membershipId: "m-ops", personId: "p-ops", displayTitle: "Operations", isProprietor: false },
+      effectiveCapabilities: ["ops.inventory.manage"],
+      compatibility: { ...ready.compatibility, mode: "canonical" as const, permissionManaged: true, legacyRole: "staff" },
+    };
+    expect(resolvePostSignInRoute(opsOnly, { features: { opsFinance: false } })).toBeNull();
+    expect(resolvePostSignInRoute(opsOnly, { features: { opsFinance: true } })).toBe("/ops");
   });
 });
 

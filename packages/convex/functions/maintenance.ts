@@ -4,7 +4,11 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { mutation, query } from "../_generated/server";
 import { admissionsOpsScope as scope } from "../schema/v2AdmissionsOps";
 import { workOrderStatus } from "../schema/v2MondayOps";
-import { finishOperation, requireAdmissionsOpsCapability, requiredText, startOperation, type ReadCtx } from "./admissionsOpsSupport";
+import { finishOperation, requireAdmissionsOpsModule, requiredText, startOperation, type BranchScope, type ReadCtx } from "./admissionsOpsSupport";
+import type { PermissionCapability } from "./academic/rbac";
+
+const requireMaintenanceAccess = (ctx: ReadCtx, scope: BranchScope, ...capabilities: PermissionCapability[]) =>
+  requireAdmissionsOpsModule(ctx, scope, ["mondayOps"], ...capabilities);
 
 const capability = "ops.maintenance.manage";
 const key = { idempotencyKey: v.string() };
@@ -40,7 +44,7 @@ async function vendorImpact(ctx: ReadCtx, args: Pick<Doc<"maintenanceVendors">, 
 export const previewSaveVendor = query({
   args: vendorInput,
   handler: async (ctx, args) => {
-    await requireAdmissionsOpsCapability(ctx, args, capability);
+    await requireMaintenanceAccess(ctx, args, capability);
     return vendorImpact(ctx, args);
   },
 });
@@ -48,7 +52,7 @@ export const previewSaveVendor = query({
 export const saveVendor = mutation({
   args: { ...vendorInput, ...key },
   handler: async (ctx, args) => {
-    const actor = await requireAdmissionsOpsCapability(ctx, args, capability);
+    const actor = await requireMaintenanceAccess(ctx, args, capability);
     const op = await startOperation(ctx, actor, "maintenanceVendors", "maintenance.vendor.save", args);
     if (op.resultId) return { vendorId: op.resultId, replayed: true };
     const { current, next } = await vendorImpact(ctx, args);
@@ -63,7 +67,7 @@ export const saveVendor = mutation({
 export const listVendors = query({
   args: { ...scope, archived: v.boolean(), paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {
-    await requireAdmissionsOpsCapability(ctx, args, capability);
+    await requireMaintenanceAccess(ctx, args, capability);
     return ctx.db.query("maintenanceVendors").withIndex("by_school_and_archived_and_name", (q) =>
       q.eq("schoolId", args.schoolId).eq("archived", args.archived)).paginate(args.paginationOpts);
   },
@@ -78,7 +82,7 @@ async function workOrderImpact(ctx: ReadCtx, args: Pick<Doc<"maintenanceWorkOrde
 export const previewOpenWorkOrder = query({
   args: orderInput,
   handler: async (ctx, args) => {
-    await requireAdmissionsOpsCapability(ctx, args, capability);
+    await requireMaintenanceAccess(ctx, args, capability);
     return { vendorId: args.vendorId, ...await workOrderImpact(ctx, args) };
   },
 });
@@ -86,7 +90,7 @@ export const previewOpenWorkOrder = query({
 export const openWorkOrder = mutation({
   args: { ...orderInput, ...key },
   handler: async (ctx, args) => {
-    const actor = await requireAdmissionsOpsCapability(ctx, args, capability);
+    const actor = await requireMaintenanceAccess(ctx, args, capability);
     const op = await startOperation(ctx, actor, "maintenanceWorkOrders", "maintenance.work_order.open", args);
     if (op.resultId) return { workOrderId: op.resultId, replayed: true };
     const next = await workOrderImpact(ctx, args);
@@ -115,7 +119,7 @@ async function statusImpact(ctx: ReadCtx, args: { schoolId: Id<"schools">; workO
 export const previewChangeWorkOrderStatus = query({
   args: statusInput,
   handler: async (ctx, args) => {
-    await requireAdmissionsOpsCapability(ctx, args, capability);
+    await requireMaintenanceAccess(ctx, args, capability);
     return statusImpact(ctx, args);
   },
 });
@@ -123,7 +127,7 @@ export const previewChangeWorkOrderStatus = query({
 export const changeWorkOrderStatus = mutation({
   args: { ...statusInput, ...key },
   handler: async (ctx, args) => {
-    const actor = await requireAdmissionsOpsCapability(ctx, args, capability);
+    const actor = await requireMaintenanceAccess(ctx, args, capability);
     const op = await startOperation(ctx, actor, "maintenanceWorkOrders", "maintenance.work_order.status", args);
     if (op.resultId) return { workOrderId: op.resultId, replayed: true };
     const { current, reason, nextStatus } = await statusImpact(ctx, args);
@@ -139,7 +143,7 @@ export const changeWorkOrderStatus = mutation({
 export const listVendorWorkOrders = query({
   args: { ...scope, vendorId: v.id("maintenanceVendors"), paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {
-    await requireAdmissionsOpsCapability(ctx, args, capability);
+    await requireMaintenanceAccess(ctx, args, capability);
     await getVendor(ctx, args.schoolId, args.vendorId);
     return ctx.db.query("maintenanceWorkOrders").withIndex("by_school_and_vendor_id", (q) =>
       q.eq("schoolId", args.schoolId).eq("vendorId", args.vendorId)).order("desc").paginate(args.paginationOpts);
@@ -149,7 +153,7 @@ export const listVendorWorkOrders = query({
 export const listWorkOrderHistory = query({
   args: { ...scope, workOrderId: v.id("maintenanceWorkOrders"), paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {
-    await requireAdmissionsOpsCapability(ctx, args, capability);
+    await requireMaintenanceAccess(ctx, args, capability);
     await getWorkOrder(ctx, args.schoolId, args.workOrderId);
     return ctx.db.query("maintenanceWorkOrderEvents").withIndex("by_school_and_work_order_id", (q) =>
       q.eq("schoolId", args.schoolId).eq("workOrderId", args.workOrderId)).order("desc").paginate(args.paginationOpts);

@@ -1,5 +1,6 @@
 import { convexTest } from "convex-test";
 import { describe, expect, it } from "vitest";
+import { ALL_SCHOOL_MODULE_FEATURES } from "@school/shared/product-modules";
 import schema from "../../../schema";
 import { api } from "../../../_generated/api";
 import { resolveEffectiveTheme } from "../groupSettings";
@@ -676,6 +677,7 @@ describe("U1g bounded operational aggregates", () => {
     const entry = await f.t.run(ctx => ctx.db.query("ledgerEntries").withIndex("by_payment_id_and_kind", q =>
       q.eq("paymentId", payment._id).eq("kind", "payment")).unique());
     if (!entry) throw new Error("Missing ledger payment");
+    await f.t.run(ctx => ctx.db.patch(f.schoolId, { features: ALL_SCHOOL_MODULE_FEATURES }));
     await f.owner.mutation(api.functions.billingCredits.reverseLedgerEntry, {
       schoolId: f.schoolId, entryId: entry._id, idempotencyKey: "reverse-group-report", reason: "Receipt was entered in error",
     });

@@ -324,6 +324,13 @@ export default defineSchema({
         knowledgeLibrary: v.boolean(),
         admissions: v.boolean(),
         familyPortal: v.optional(v.boolean()),
+        collectionsV2: v.optional(v.boolean()),
+        bulkCertification: v.optional(v.boolean()),
+        admissionsCapacity: v.optional(v.boolean()),
+        gateAttendance: v.optional(v.boolean()),
+        opsFinance: v.optional(v.boolean()),
+        mondayOps: v.optional(v.boolean()),
+        payroll: v.optional(v.boolean()),
       })
     ),
     createdAt: v.number(),
