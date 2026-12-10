@@ -927,6 +927,7 @@ describe("Slice A: result opens, reminders, closeout, score progress & reachabil
       classId: f.ids.gradedClassId,
       paginationOpts: { cursor: null, numItems: 10 },
     });
+    expect(progress.status).toBe("available");
     expect(progress.isDone).toBe(true);
     expect(progress.summary.pageIncompleteCount).toBe(1);
     const mathRow = progress.page.find((r) => r.subjectId === f.ids.mathId);

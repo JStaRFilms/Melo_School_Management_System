@@ -117,6 +117,8 @@ function validateOptionalNow(now: number | undefined): number | undefined {
 }
 
 function hasActivePortalCredentials(user: Doc<"users">) {
+  // Placeholder authIds prefixed with student:/parent:/migration: represent unprovisioned
+  // legacy records rather than real provider-backed portal logins.
   return Boolean(
     user.authTokenIdentifier ||
       (!user.personId && user.authId && !/^(student:|parent:|migration:)/.test(user.authId)),
@@ -327,29 +329,40 @@ async function resolveActiveClassStudents(
 
     const docs = await Promise.all([...candidateIds].map((id) => ctx.db.get(id)));
     const students: Doc<"students">[] = [];
+    const incomingOnly: Doc<"students">[] = [];
     for (const student of docs) {
       if (!student || student.schoolId !== args.schoolId || student.isArchived) continue;
       if (directEvidenceIds.has(student._id)) {
         students.push(student);
-        continue;
+      } else {
+        incomingOnly.push(student);
       }
-      const promosToSession = await ctx.db
-        .query("studentPromotions")
-        .withIndex("by_student_and_to_session", (q) =>
-          q.eq("studentId", student._id).eq("toSessionId", args.session._id),
-        )
-        .take(101);
-      if (promosToSession.length > 100) return { status: "limit_reached" };
-      const latest = promosToSession
-        .filter((p) => p.schoolId === args.schoolId)
-        .sort((a, b) => b.createdAt - a.createdAt)[0];
-      if (
-        latest &&
-        latest.toClassId === args.classId &&
-        !(await isStudentPromotionSupersededByDeparture(ctx, latest))
-      ) {
-        students.push(student);
-      }
+    }
+    const promoChecks = await Promise.all(
+      incomingOnly.map(async (student) => {
+        const promosToSession = await ctx.db
+          .query("studentPromotions")
+          .withIndex("by_student_and_to_session", (q) =>
+            q.eq("studentId", student._id).eq("toSessionId", args.session._id),
+          )
+          .take(101);
+        if (promosToSession.length > 100) return "limit_reached" as const;
+        const latest = promosToSession
+          .filter((p) => p.schoolId === args.schoolId)
+          .sort((a, b) => b.createdAt - a.createdAt)[0];
+        if (
+          latest &&
+          latest.toClassId === args.classId &&
+          !(await isStudentPromotionSupersededByDeparture(ctx, latest))
+        ) {
+          return student;
+        }
+        return null;
+      }),
+    );
+    for (const result of promoChecks) {
+      if (result === "limit_reached") return { status: "limit_reached" };
+      if (result) students.push(result);
     }
     return { status: "available", students };
   }
@@ -1462,6 +1475,15 @@ export const getScoreEntryCompletionProgress = query({
       completionPercent: number | null;
       status: "complete" | "in_progress" | "not_started";
     }> = [];
+    const limitReachedPage = () => ({
+      ...pageResult,
+      status: "limit_reached" as const,
+      page: [] as typeof page,
+      isDone: true,
+      summary: {
+        pageIncompleteCount: 0,
+      },
+    });
 
     for (const cs of pageResult.page) {
       if (cs.schoolId !== args.schoolId) continue;
@@ -1511,7 +1533,7 @@ export const getScoreEntryCompletionProgress = query({
         umbrellaSubjectCache.set(cs.classId, umbrellaSubjects);
       }
       if (!umbrellaSubjects) {
-        throw new ConvexError("Class subject aggregations exceed score-entry progress read budget.");
+        return limitReachedPage();
       }
       if (umbrellaSubjects.has(cs.subjectId)) continue;
 
@@ -1550,7 +1572,7 @@ export const getScoreEntryCompletionProgress = query({
         rosterCache.set(cs.classId, activeStudentIds);
       }
       if (!activeStudentIds) {
-        throw new ConvexError("Class roster exceeds score-entry progress read budget.");
+        return limitReachedPage();
       }
 
       let selectionsInfo = selectionCache.get(cs.classId);
@@ -1581,7 +1603,7 @@ export const getScoreEntryCompletionProgress = query({
         selectionCache.set(cs.classId, selectionsInfo);
       }
       if (!selectionsInfo) {
-        throw new ConvexError("Class subject selections exceed score-entry progress read budget.");
+        return limitReachedPage();
       }
 
       const explicitlySelected = selectionsInfo.bySubject.get(cs.subjectId);
@@ -1607,7 +1629,7 @@ export const getScoreEntryCompletionProgress = query({
         )
         .take(MAX_SHEET_RECORDS + 1);
       if (records.length > MAX_SHEET_RECORDS) {
-        throw new ConvexError("Assessment sheet exceeds score-entry progress read budget.");
+        return limitReachedPage();
       }
 
       const recordedStudents = new Set<Id<"students">>();
@@ -1655,6 +1677,7 @@ export const getScoreEntryCompletionProgress = query({
 
     return {
       ...pageResult,
+      status: "available" as const,
       page,
       summary: {
         pageIncompleteCount,
