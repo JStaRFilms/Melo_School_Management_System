@@ -145,11 +145,16 @@ async function absenceImpact(ctx: ReadCtx, args: TeacherDay & { expectedVersion:
   return { current, affectedSlotIds: slots.map((slot) => slot._id), conflicts };
 }
 
+function timetableAbsence({ _id, _creationTime, schoolId, teacherId, day, absent, version }: Doc<"teacherAbsenceDays">) {
+  return { _id, _creationTime, schoolId, teacherId, day, absent, version };
+}
+
 export const previewSetTeacherAbsence = query({
   args: absenceInput,
   handler: async (ctx, args) => {
     await requireTimetableAccess(ctx, args, capability);
-    return absenceImpact(ctx, args);
+    const { current, ...impact } = await absenceImpact(ctx, args);
+    return { ...impact, current: current ? timetableAbsence(current) : null };
   },
 });
 
@@ -165,7 +170,9 @@ export const setTeacherAbsence = mutation({
     const absenceId = current?._id ?? await ctx.db.insert("teacherAbsenceDays", {
       schoolId: args.schoolId, day: args.day, teacherId: args.teacherId, ...fields,
     });
-    if (current) await ctx.db.patch(absenceId, fields);
+    if (current) await ctx.db.patch(absenceId, {
+      ...fields, startMinute: undefined, endMinute: undefined, reasonCategory: undefined, reasonNote: undefined,
+    });
     await finishOperation(ctx, actor, op, "teacherAbsenceDays", absenceId, "operations", "timetable.absence.set",
       args.absent ? "Recorded a teacher absence." : "Withdrew a teacher absence.");
     return { absenceId, replayed: false };
@@ -244,7 +251,8 @@ export const listDayAbsences = query({
   handler: async (ctx, args) => {
     await requireTimetableAccess(ctx, args, capability);
     checkSchoolDay(args.day);
-    return ctx.db.query("teacherAbsenceDays").withIndex("by_school_and_day_and_teacher_id", (q) =>
+    const result = await ctx.db.query("teacherAbsenceDays").withIndex("by_school_and_day_and_teacher_id", (q) =>
       q.eq("schoolId", args.schoolId).eq("day", args.day)).paginate(args.paginationOpts);
+    return { ...result, page: result.page.map(timetableAbsence) };
   },
 });

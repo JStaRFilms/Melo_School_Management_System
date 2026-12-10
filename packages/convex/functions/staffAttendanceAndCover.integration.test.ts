@@ -106,6 +106,40 @@ test("previews exact overlapping lessons and saves or withdraws an entire range 
   }
 }, 45_000);
 
+test("keeps absence reasons out of timetable reads and clears a partial window on a manual change", async () => {
+  const { scope, admin, actor, slot } = await fixture();
+  const teacher = await actor("Teacher");
+  const scheduler = (await actor("Scheduler", ["academic.timetables.manage"], "admin")).session;
+  const lesson = await slot(teacher.userId, 660);
+  const teacherDay = { ...scope, day, teacherId: teacher.userId };
+  const range = { ...scope, teacherId: teacher.userId, startDay: day, endDay: day,
+    startMinute: 540, endMinute: 600, reasonCategory: "sick", reasonNote: "Private note" } as const;
+  await admin.mutation(absences.recordTeacherAbsenceRange, { ...range, idempotencyKey: "partial" });
+
+  const timetable = api.functions.classTimetable;
+  const withdraw = { ...teacherDay, absent: false, expectedVersion: 1 };
+  const { current } = await scheduler.query(timetable.previewSetTeacherAbsence, withdraw);
+  const { page: [listed] } = await scheduler.query(timetable.listDayAbsences, { ...scope, day, paginationOpts: firstPage });
+  const { days: [preview] } = await scheduler.query(absences.previewTeacherAbsenceRange, range);
+  expect(current).toMatchObject({ absent: true, version: 1 });
+  expect(listed).toEqual(current);
+  expect(preview.existing).toMatchObject({ absent: true, startMinute: 540, endMinute: 600 });
+  for (const result of [current, listed, preview.existing]) {
+    expect(result).not.toHaveProperty("reasonCategory");
+    expect(result).not.toHaveProperty("reasonNote");
+  }
+  await expect(scheduler.query(cover.previewAutoCoverSuggestions, { ...scope, day, slotIds: [lesson] })).resolves.toMatchObject({ unassignableSlots: [] });
+
+  await scheduler.mutation(timetable.setTeacherAbsence, { ...withdraw, idempotencyKey: "manual-withdraw" });
+  await scheduler.mutation(timetable.setTeacherAbsence, { ...teacherDay, absent: true, expectedVersion: 2, idempotencyKey: "manual-full-day" });
+  const { page: [staff] } = await admin.query(arrivals.listStaffDailyArrivals, { ...scope, day, search: "Teacher", paginationOpts: firstPage });
+  expect(staff).toMatchObject({ status: "absent" });
+  expect(staff).not.toHaveProperty("reasonNote");
+  await expect(scheduler.query(cover.previewAutoCoverSuggestions, { ...scope, day, slotIds: [lesson] })).resolves.toMatchObject({
+    unassignableSlots: [{ slotId: lesson, reason: "no_eligible_teacher" }],
+  });
+}, 45_000);
+
 test("uses school-local clock time, keeps missing clock-ins distinct, and versions admin overrides", async () => {
   const { t, scope, admin, actor } = await fixture();
   const onTime = await actor("On time");
@@ -176,6 +210,26 @@ test("paginates and filters a 320-person roster without duplicate rows or mistak
   expect(seen.size).toBe(320);
   expect(done).toBe(true);
 });
+
+test("reports when cover ranking has more lesson history than it can read", async () => {
+  const { t, scope, admin, actor, slot } = await fixture();
+  const teacher = await actor("Teacher");
+  const lesson = await slot(teacher.userId, 540);
+  await admin.mutation(absences.recordTeacherAbsenceRange, { ...scope, teacherId: teacher.userId, startDay: day, endDay: day,
+    reasonCategory: "other", idempotencyKey: "absent" });
+  const args = { ...scope, day, slotIds: [lesson] };
+  await t.run(async (ctx) => {
+    const row = await ctx.db.get(lesson);
+    if (!row) throw new Error("Missing test lesson");
+    const { _id, _creationTime, ...fields } = row;
+    for (let count = 0; count < 1500; count++) {
+      await ctx.db.insert("classTimetableSlots", { ...fields, day: "2026-12-06" });
+    }
+  });
+  await expect(admin.query(cover.previewAutoCoverSuggestions, args)).resolves.toMatchObject({ limitReached: false });
+  await slot(teacher.userId, 540, { day: "2026-12-06" });
+  await expect(admin.query(cover.previewAutoCoverSuggestions, args)).resolves.toMatchObject({ limitReached: true });
+}, 45_000);
 
 test("ranks eligible cover, keeps manual picks, and rejects stale or conflicting batches without writes", async () => {
   const { t, scope, admin, actor, slot, subjectId, otherSubjectId } = await fixture();

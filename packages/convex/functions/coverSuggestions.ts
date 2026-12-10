@@ -86,7 +86,7 @@ export const previewAutoCoverSuggestions = query({
     const [users, history, subjectAssignments] = await Promise.all([
       ctx.db.query("users").withIndex("by_school", (q) => q.eq("schoolId", schoolId)).take(maxSchoolUsers + 1),
       ctx.db.query("classTimetableSlots").withIndex("by_school_and_day_and_start_minute", (q) => q.eq("schoolId", schoolId).lt("day", day))
-        .order("desc").take(maxHistory),
+        .order("desc").take(maxHistory + 1),
       ctx.db.query("teacherAssignments").withIndex("by_school", (q) => q.eq("schoolId", schoolId)).take(maxHistory + 1),
     ]);
     const teachers = users.slice(0, maxSchoolUsers).filter((user) => user.role === "teacher" && isActiveStaff(user));
@@ -101,7 +101,7 @@ export const previewAutoCoverSuggestions = query({
       knownSubjects.set(teacherId, subjects);
     }
     for (const row of subjectAssignments.slice(0, maxHistory)) taught(row.teacherId, row.subjectId);
-    for (const slot of history) {
+    for (const slot of history.slice(0, maxHistory)) {
       if (!slot.cancelled) taught(slot.coverTeacherId ?? slot.teacherId, slot.subjectId);
     }
     for (const slot of schedule.slots) {
@@ -127,7 +127,7 @@ export const previewAutoCoverSuggestions = query({
       schedule.book(top.coverTeacherId, slot);
     }
     return { suggestions, unassignableSlots, preservedManualCount,
-      limitReached: rosterLimited || uncovered.length > maxBatch || subjectAssignments.length > maxHistory };
+      limitReached: rosterLimited || uncovered.length > maxBatch || subjectAssignments.length > maxHistory || history.length > maxHistory };
   },
 });
 

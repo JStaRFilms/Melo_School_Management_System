@@ -70,9 +70,14 @@ async function rangeImpact(ctx: ReadCtx, args: Infer<typeof input>) {
 export const previewTeacherAbsenceRange = query({
   args: input.fields,
   handler: async (ctx, args) => {
-    await requireMondayOps(ctx, args.schoolId, "academic.timetables.manage");
+    const actor = await requireMondayOps(ctx, args.schoolId, "academic.timetables.manage");
     const { results } = await rangeImpact(ctx, args);
-    return { days: results };
+    const canReadReasons = actor.effective.includes("staff.profiles.edit");
+    return { days: results.map(({ existing, ...impact }) => {
+      if (!existing) return { ...impact, existing: null };
+      const { reasonCategory, reasonNote, ...availability } = existing;
+      return { ...impact, existing: canReadReasons ? { ...availability, reasonCategory, reasonNote } : availability };
+    }) };
   },
 });
 
