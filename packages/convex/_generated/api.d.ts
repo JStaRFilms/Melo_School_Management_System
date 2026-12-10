@@ -117,6 +117,7 @@ import type * as functions_academic_reportCardExtrasModel from "../functions/aca
 import type * as functions_academic_reportCardManualAdjustments from "../functions/academic/reportCardManualAdjustments.js";
 import type * as functions_academic_reportCardTermSettings from "../functions/academic/reportCardTermSettings.js";
 import type * as functions_academic_reportCards from "../functions/academic/reportCards.js";
+import type * as functions_academic_resultObservability from "../functions/academic/resultObservability.js";
 import type * as functions_academic_resultPublication from "../functions/academic/resultPublication.js";
 import type * as functions_academic_schoolBranding from "../functions/academic/schoolBranding.js";
 import type * as functions_academic_seed from "../functions/academic/seed.js";
@@ -150,6 +151,7 @@ import type * as functions_academic_transfers from "../functions/academic/transf
 import type * as functions_academic_usageEntitlements from "../functions/academic/usageEntitlements.js";
 import type * as functions_adminHome from "../functions/adminHome.js";
 import type * as functions_adminHomeActivity from "../functions/adminHomeActivity.js";
+import type * as functions_adminHomePulse from "../functions/adminHomePulse.js";
 import type * as functions_adminReadScope from "../functions/adminReadScope.js";
 import type * as functions_adminSearch from "../functions/adminSearch.js";
 import type * as functions_admissions_accessHttp from "../functions/admissions/accessHttp.js";
@@ -230,6 +232,7 @@ import type * as functions_sites_public from "../functions/sites/public.js";
 import type * as functions_sites_reads from "../functions/sites/reads.js";
 import type * as functions_sites_shared from "../functions/sites/shared.js";
 import type * as functions_portal from "../functions/portal.js";
+import type * as functions_portalResultViews from "../functions/portalResultViews.js";
 import type * as http from "../http.js";
 import type * as schemaCoverage from "../schemaCoverage.js";
 import type * as schema_v2AdmissionsOps from "../schema/v2AdmissionsOps.js";
@@ -356,6 +359,7 @@ declare const fullApi: ApiFromModules<{
   "functions/academic/reportCardManualAdjustments": typeof functions_academic_reportCardManualAdjustments;
   "functions/academic/reportCardTermSettings": typeof functions_academic_reportCardTermSettings;
   "functions/academic/reportCards": typeof functions_academic_reportCards;
+  "functions/academic/resultObservability": typeof functions_academic_resultObservability;
   "functions/academic/resultPublication": typeof functions_academic_resultPublication;
   "functions/academic/schoolBranding": typeof functions_academic_schoolBranding;
   "functions/academic/seed": typeof functions_academic_seed;
@@ -389,6 +393,7 @@ declare const fullApi: ApiFromModules<{
   "functions/academic/usageEntitlements": typeof functions_academic_usageEntitlements;
   "functions/adminHome": typeof functions_adminHome;
   "functions/adminHomeActivity": typeof functions_adminHomeActivity;
+  "functions/adminHomePulse": typeof functions_adminHomePulse;
   "functions/adminReadScope": typeof functions_adminReadScope;
   "functions/adminSearch": typeof functions_adminSearch;
   "functions/admissions/accessHttp": typeof functions_admissions_accessHttp;
@@ -469,6 +474,7 @@ declare const fullApi: ApiFromModules<{
   "functions/sites/reads": typeof functions_sites_reads;
   "functions/sites/shared": typeof functions_sites_shared;
   "functions/portal": typeof functions_portal;
+  "functions/portalResultViews": typeof functions_portalResultViews;
   http: typeof http;
   schemaCoverage: typeof schemaCoverage;
   "schema/v2AdmissionsOps": typeof schema_v2AdmissionsOps;

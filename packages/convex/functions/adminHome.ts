@@ -5,11 +5,27 @@ import { adminPath, adminScopeArgs, resolveAdminReadScope } from "./adminReadSco
 import {
   activityLimit, approvalCountLimit, approvalTitle, confirmedPayments, pendingApprovals, resultReleases, timelineChanges,
 } from "./adminHomeActivity";
+import {
+  activeTermAcademicsPulse,
+  activeTermResultHoldCount,
+  gateAttendancePulse,
+  pendingProfileCorrections,
+  pendingStudentTransfers,
+  pendingUsageExceptions,
+  resolveOptionalDateKey,
+  schoolCommsHealthPulse,
+} from "./adminHomePulse";
+import { listVisibleBranchAuditAlertsHelper } from "./academic/audit";
 import { getActiveSession } from "./academic/sessionScope";
 import { isActiveEnrolledStudent } from "./academic/studentEnrollmentCounts";
 import { nairaToMinor } from "./billingShared";
 
-const homeArgs = { ...adminScopeArgs, lastVisitedAt: v.optional(v.number()) };
+const notificationArgs = { ...adminScopeArgs, lastVisitedAt: v.optional(v.number()) };
+const homeArgs = {
+  ...notificationArgs,
+  now: v.optional(v.number()),
+  dateKey: v.optional(v.string()),
+};
 const countLimit = 750;
 const queueLimit = 10;
 
@@ -57,7 +73,17 @@ async function termCollections(ctx: QueryCtx, term: Doc<"academicTerms">) {
     total.unpaidMinor += nairaToMinor(invoice.balanceDue);
     totals.set(invoice.currency, total);
   }
-  return { ...scope, status: "available" as const, totals: [...totals.values()] };
+  return {
+    ...scope,
+    status: "available" as const,
+    totals: [...totals.values()].map(total => ({
+      ...total,
+      collectionRatePercent:
+        total.expectedMinor > 0
+          ? Math.round((total.collectedMinor / total.expectedMinor) * 100)
+          : null,
+    })),
+  };
 }
 
 async function pendingApplications(ctx: QueryCtx, schoolId: Id<"schools">) {
@@ -81,28 +107,73 @@ export const getAdminHomeSummary = query({
     const canViewStudents = isSchoolAdmin && can("enrollment.intakes.manage");
     const canViewFinance = Boolean(actor.userId) && can("finance.reports.view");
     const canApprove = Boolean(actor.userId) && can("finance.waivers.approve");
-    const school = actor.userId && actor.membershipId && can("enrollment.applications.list")
+    const canViewReportCards =
+      isSchoolAdmin &&
+      Boolean(actor.userId) &&
+      (can("academic.report_cards.preview") || can("academic.report_cards.publish_final"));
+    const canViewAcademics = canManageClasses || canViewReportCards;
+    const canViewAudit = can("audit.branch.view");
+    const canViewAttendance = canManageClasses || canViewStudents;
+    const canViewCommsHealth = can("comms.outbox.view");
+    const wantsApplications = Boolean(actor.userId && actor.membershipId && can("enrollment.applications.list"));
+    const school = wantsApplications || canViewAttendance
       ? await ctx.db.get("schools", schoolId) : null;
-    const canListApplications = school?.status === "active" && school.features?.admissions === true;
-    const session = canManageClasses || canViewFinance ? await getActiveSession(ctx, schoolId) : null;
+    const canListApplications = wantsApplications && school?.status === "active" && school.features?.admissions === true;
+    const session = canViewAcademics || canViewFinance ? await getActiveSession(ctx, schoolId) : null;
     const term = session ? await currentTerm(ctx, schoolId, session._id) : null;
-    const [students, classes, collections, payments, approvals, timeline, applications] = await Promise.all([
-      canViewStudents ? activeStudents(ctx, schoolId) : undefined,
+    const attendanceDateKey = canViewAttendance
+      ? resolveOptionalDateKey({ dateKey: args.dateKey, now: args.now }, school?.timezone)
+      : null;
+
+    const [
+      studentCount,
+      classes,
+      collections,
+      resultHoldCount,
+      payments,
+      approvals,
+      timeline,
+      applications,
+      profileCorrections,
+      studentTransfers,
+      leadershipAlerts,
+      usageExceptions,
+      academicsPulse,
+      commsHealth,
+    ] = await Promise.all([
+      canViewStudents || canViewAttendance ? activeStudents(ctx, schoolId) : undefined,
       canManageClasses ? activeClasses(ctx, schoolId) : undefined,
       canViewFinance && term ? termCollections(ctx, term) : null,
+      canViewFinance && term ? activeTermResultHoldCount(ctx, schoolId, term) : null,
       canViewFinance ? confirmedPayments(ctx, schoolId) : [],
       canApprove ? pendingApprovals(ctx, schoolId, approvalCountLimit + 1) : [],
       canManageClasses ? timelineChanges(ctx, schoolId, since) : [],
       canListApplications ? pendingApplications(ctx, schoolId) : null,
+      canViewStudents ? pendingProfileCorrections(ctx, schoolId, { countLimit, queueLimit }) : null,
+      canViewStudents ? pendingStudentTransfers(ctx, schoolId, { countLimit, queueLimit }) : null,
+      canViewAudit ? listVisibleBranchAuditAlertsHelper(ctx, schoolId, { countLimit, recentLimit: queueLimit }) : null,
+      canViewFinance ? pendingUsageExceptions(ctx, schoolId, { countLimit, queueLimit }) : null,
+      canViewReportCards ? activeTermAcademicsPulse(ctx, schoolId, term) : null,
+      canViewCommsHealth && args.now !== undefined
+        ? schoolCommsHealthPulse(ctx, schoolId, args.now)
+        : undefined,
     ]);
+
+    const attendance = canViewAttendance
+      ? await gateAttendancePulse(ctx, schoolId, {
+          dateKey: attendanceDateKey,
+          expectedCount: studentCount ?? null,
+        })
+      : undefined;
 
     const setup = canManageClasses && !term ? [{
       kind: "academic_setup" as const, id: session?._id ?? schoolId,
       title: session ? "Set an active term" : "Set an active academic session",
       href: adminPath("sessions-terms"),
     }] : [];
-    const approvalQueue = approvals.filter(approval =>
-      approval.requestedBy !== actor.userId && (!actor.personId || approval.requestedByPersonId !== actor.personId))
+    const actionableApprovals = approvals.filter(approval =>
+      approval.requestedBy !== actor.userId && (!actor.personId || approval.requestedByPersonId !== actor.personId));
+    const approvalQueue = actionableApprovals
       .slice(0, queueLimit).map(approval => ({
         kind: "finance_approval" as const, id: approval._id, title: approvalTitle(approval),
         timestamp: approval.requestedAt, href: `${adminPath("billing-invoices")}?approvalRequestId=${approval._id}`,
@@ -115,26 +186,69 @@ export const getAdminHomeSummary = query({
         ? adminPath("application-review").replace("[publicId]", encodeURIComponent(application.publicId))
         : adminPath("admissions"),
     })) ?? [];
+    const leadershipAlertQueue = leadershipAlerts?.recent.map(alert => ({
+      kind: "leadership_alert" as const,
+      id: alert._id,
+      title: alert.title,
+      subtitle: alert.tier,
+      timestamp: alert.createdAt,
+      href: adminPath("audit"),
+    })) ?? [];
+    const mergedTimedQueue = [
+      ...approvalQueue,
+      ...admissionsQueue,
+      ...(profileCorrections?.items ?? []),
+      ...(studentTransfers?.items ?? []),
+      ...leadershipAlertQueue,
+      ...(usageExceptions?.items ?? []),
+    ].sort((a, b) => b.timestamp - a.timestamp);
+
+    const hasAnyQueueAccess =
+      canApprove || canListApplications || canViewStudents || canViewAudit || canViewFinance;
+    const queueCounts = hasAnyQueueAccess
+      ? {
+          financeApprovals: canApprove
+            ? approvals.length > approvalCountLimit
+              ? null
+              : actionableApprovals.length
+            : null,
+          admissions: applications ? applications.count : null,
+          profileCorrections: profileCorrections ? profileCorrections.count : null,
+          studentTransfers: studentTransfers ? studentTransfers.count : null,
+          leadershipAlerts: leadershipAlerts ? leadershipAlerts.count : null,
+          usageExceptions: usageExceptions ? usageExceptions.count : null,
+        }
+      : undefined;
 
     return {
       branchId: schoolId,
-      people: students === undefined ? undefined : { activeStudentCount: students },
-      academics: classes === undefined ? undefined : {
-        activeClassCount: classes, sessionId: session?._id ?? null, termId: term?._id ?? null, timelineChanges: timeline,
-      },
+      people: canViewStudents ? { activeStudentCount: studentCount ?? null } : undefined,
+      academics: canViewAcademics ? {
+        activeClassCount: canManageClasses ? (classes ?? null) : null,
+        sessionId: session?._id ?? null,
+        termId: term?._id ?? null,
+        timelineChanges: timeline,
+        ...(academicsPulse ?? {}),
+      } : undefined,
       finance: canViewFinance || canApprove ? {
-        ...(canViewFinance ? { collections, recentPayments: payments.filter(payment => payment.timestamp > since) } : {}),
+        ...(canViewFinance ? {
+          collections,
+          resultHoldCount,
+          recentPayments: payments.filter(payment => payment.timestamp > since),
+        } : {}),
         ...(canApprove ? { pendingApprovalCount: approvals.length > approvalCountLimit ? null : approvals.length } : {}),
       } : undefined,
       admissions: applications ? { pendingApplicationCount: applications.count } : undefined,
-      decisionQueue: [...setup, ...[...approvalQueue, ...admissionsQueue]
-        .sort((a, b) => b.timestamp - a.timestamp)].slice(0, queueLimit),
+      attendance,
+      commsHealth,
+      queueCounts,
+      decisionQueue: [...setup, ...mergedTimedQueue].slice(0, queueLimit),
     };
   },
 });
 
 export const listAdminNotifications = query({
-  args: homeArgs,
+  args: notificationArgs,
   handler: async (ctx, args) => {
     const { schoolId } = args;
     const { actor, isSchoolAdmin, can } = await resolveAdminReadScope(ctx, args);

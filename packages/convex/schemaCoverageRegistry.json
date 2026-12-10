@@ -6462,7 +6462,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "2465:4d8e2be7:70a17931"
+    "shape": "2510:158c186f:d22c5d97"
   },
   "commsDeliveries": {
     "ownership": "direct-indexed",
@@ -6486,7 +6486,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "1342:c8bf358:d71f3692"
+    "shape": "1379:c6f17b6a:6a01013c"
   },
   "commsProviderUsageDaily": {
     "ownership": "shared-or-global",
@@ -7083,6 +7083,133 @@
     "bySchool": true,
     "storage": {},
     "shape": "378:1ef73f73:1192a7eb"
+  },
+  "resultViewReceipts": {
+    "ownership": "direct-indexed",
+    "reason": "School-scoped parent and student result open receipts, purged with school academic records.",
+    "references": [
+      {
+        "path": "classId",
+        "target": "classes",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "sessionId",
+        "target": "academicSessions",
+        "optional": false
+      },
+      {
+        "path": "studentId",
+        "target": "students",
+        "optional": false
+      },
+      {
+        "path": "termId",
+        "target": "academicTerms",
+        "optional": false
+      },
+      {
+        "path": "viewerUserId",
+        "target": "users",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1183:7d570b18:caade0ac"
+  },
+  "resultReminderNotices": {
+    "ownership": "direct-indexed",
+    "reason": "School-scoped result reminder state and portal nudge badges, purged with school academic records.",
+    "references": [
+      {
+        "path": "classId",
+        "target": "classes",
+        "optional": false
+      },
+      {
+        "path": "lastCampaignId",
+        "target": "commsCampaigns",
+        "optional": true
+      },
+      {
+        "path": "lastSentByPersonId",
+        "target": "persons",
+        "optional": true
+      },
+      {
+        "path": "lastSentByUserId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "sessionId",
+        "target": "academicSessions",
+        "optional": false
+      },
+      {
+        "path": "studentId",
+        "target": "students",
+        "optional": false
+      },
+      {
+        "path": "termId",
+        "target": "academicTerms",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1100:f3302dab:46fe3969"
+  },
+  "resultReminderBatches": {
+    "ownership": "direct-indexed",
+    "reason": "School-scoped idempotent replay records for result reminder batches, purged with school academic records.",
+    "references": [
+      {
+        "path": "actorUserId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "classId",
+        "target": "classes",
+        "optional": false
+      },
+      {
+        "path": "emailCampaignId",
+        "target": "commsCampaigns",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "sessionId",
+        "target": "academicSessions",
+        "optional": false
+      },
+      {
+        "path": "termId",
+        "target": "academicTerms",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1176:90e6b1d:5b2d56d7"
   },
   "schoolCommercialRouting": {
     "ownership": "direct-indexed",
