@@ -509,6 +509,49 @@ export const listSessionResults = query({
   },
 });
 
+async function activeResultReminderNotification(
+  ctx: QueryCtx,
+  args: {
+    schoolId: Id<"schools">;
+    studentId: Id<"students">;
+    sessionId: Id<"academicSessions">;
+    termId: Id<"academicTerms">;
+    termName: string;
+    sessionName: string;
+    href: string;
+  },
+): Promise<Infer<typeof portalNotificationValidator> | null> {
+  const reminder = await ctx.db
+    .query("resultReminderNotices")
+    .withIndex("by_school_term_student", (q) =>
+      q
+        .eq("schoolId", args.schoolId)
+        .eq("sessionId", args.sessionId)
+        .eq("termId", args.termId)
+        .eq("studentId", args.studentId),
+    )
+    .unique();
+  if (!reminder || reminder.clearedAt !== undefined) return null;
+  const receipts = await ctx.db
+    .query("resultViewReceipts")
+    .withIndex("by_school_term_student_viewer", (q) =>
+      q
+        .eq("schoolId", args.schoolId)
+        .eq("sessionId", args.sessionId)
+        .eq("termId", args.termId)
+        .eq("studentId", args.studentId),
+    )
+    .take(20);
+  if (receipts.some((receipt) => receipt.viewerRole === "parent")) return null;
+  return {
+    id: `result-reminder-${reminder._id}`,
+    title: "Quick reminder: report card available",
+    body: `Your child's report card for ${args.termName}, ${args.sessionName} is ready to view.`,
+    tone: "warning",
+    href: args.href,
+  };
+}
+
 export const getWorkspaceData = query({
   args: {
     studentId: v.optional(v.union(v.id("students"), v.null())),
@@ -727,6 +770,18 @@ export const getWorkspaceData = query({
           history.push({ resultKind: "end_of_term", mode: "narrative", issued: true, sessionId: tuple.sessionId, termId: tuple.termId,
             sessionName: snapshot.sessionName, termName: snapshot.termName, classId: selection.classId,
             className: snapshot.className, generatedAt: selection.issued.issuedAt, href, note: null });
+          if (notificationPreferences.showReportUpdates && portalRole === "parent") {
+            const reminderNotice = await activeResultReminderNotification(ctx, {
+              schoolId,
+              studentId: selectedStudent._id,
+              sessionId: tuple.sessionId,
+              termId: tuple.termId,
+              termName: snapshot.termName,
+              sessionName: snapshot.sessionName,
+              href,
+            });
+            if (reminderNotice) notifications.push(reminderNotice);
+          }
           continue;
         }
         const reportCard = selectedSessionId === tuple.sessionId && selectedTermId === tuple.termId
@@ -743,6 +798,18 @@ export const getWorkspaceData = query({
         if (tuple.noticeId && notificationPreferences.showReportUpdates) {
           notifications.push({ id: tuple.noticeId, title: "Report card is available",
             body: `Open the report card for ${reportCard.termName}, ${reportCard.sessionName}.`, tone: "success", href });
+        }
+        if (notificationPreferences.showReportUpdates && portalRole === "parent") {
+          const reminderNotice = await activeResultReminderNotification(ctx, {
+            schoolId,
+            studentId: selectedStudent._id,
+            sessionId: tuple.sessionId,
+            termId: tuple.termId,
+            termName: reportCard.termName,
+            sessionName: reportCard.sessionName,
+            href,
+          });
+          if (reminderNotice) notifications.push(reminderNotice);
         }
       }
     }

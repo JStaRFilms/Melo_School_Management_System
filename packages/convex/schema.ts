@@ -11,6 +11,7 @@ import { v2MondayOps } from "./schema/v2MondayOps";
 import { v2Payroll } from "./schema/v2Payroll";
 import { v2AgentCover } from "./schema/v2AgentCover";
 import { v2BulkCertification } from "./schema/v2BulkCertification";
+import { v2Observability } from "./schema/v2Observability";
 import { v } from "convex/values";
 import { v2Gate } from "./schema/v2Gate";
 import { schoolThemeValidator } from "./functions/foundation/brandingContract";
@@ -266,6 +267,7 @@ export default defineSchema({
   ...v2Payroll,
   ...v2AgentCover,
   ...v2BulkCertification,
+  ...v2Observability,
   ...v2Gate,
   // Platform super admin accounts (not school-scoped)
   platformAdmins: defineTable({
@@ -2333,7 +2335,7 @@ export default defineSchema({
   commsCampaigns: defineTable({
     schoolId: v.id("schools"),
     audienceKind: v.union(v.literal("parents"), v.literal("staff")),
-    triggerKind: v.union(v.literal("result_release"), v.literal("result_amendment"), v.literal("calendar_event"), v.literal("broadcast"), v.literal("test")),
+    triggerKind: v.union(v.literal("result_release"), v.literal("result_amendment"), v.literal("result_reminder"), v.literal("calendar_event"), v.literal("broadcast"), v.literal("test")),
     sourceType: v.optional(v.string()),
     sourceId: v.optional(v.string()),
     sourceRevision: v.optional(v.number()),
@@ -2376,7 +2378,7 @@ export default defineSchema({
     recipientEmail: v.string(),
     recipientName: v.string(),
     dedupeKey: v.string(),
-    state: v.union(v.literal("pending"), v.literal("sending"), v.literal("sent"), v.literal("paused_quota"), v.literal("failed"), v.literal("cancelled")),
+    state: v.union(v.literal("pending"), v.literal("sending"), v.literal("sent"), v.literal("paused_quota"), v.literal("failed"), v.literal("cancelled"), v.literal("skipped")),
     attemptCount: v.number(),
     nextAttemptAt: v.number(),
     providerMessageId: v.optional(v.string()),
