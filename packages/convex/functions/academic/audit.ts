@@ -836,6 +836,60 @@ function recipientCanRead(alert: Doc<"auditAlerts">, auth: AuditAuthority) {
     )
   );
 }
+
+export async function listVisibleBranchAuditAlertsHelper(
+  ctx: QueryCtx,
+  schoolId: Id<"schools">,
+  opts: { countLimit: number; recentLimit: number },
+): Promise<{
+  count: number | null;
+  recent: Array<{
+    _id: Id<"auditAlerts">;
+    tier: Doc<"auditAlerts">["tier"];
+    title: string;
+    createdAt: number;
+  }>;
+} | null> {
+  let auth: AuditAuthority;
+  try {
+    auth = await auditAuthority(ctx, { kind: "branch", schoolId });
+  } catch (error) {
+    if (error instanceof ConvexError) return null;
+    throw error;
+  }
+  const alerts = await ctx.db
+    .query("auditAlerts")
+    .withIndex("by_school_and_dismissed", (q) =>
+      q.eq("schoolId", schoolId).eq("isDismissed", false),
+    )
+    .order("desc")
+    .take(opts.countLimit + 1);
+  const overflowed = alerts.length > opts.countLimit;
+  const bounded = overflowed ? alerts.slice(0, opts.countLimit) : alerts;
+  const events = await Promise.all(bounded.map((alert) => ctx.db.get(alert.eventId)));
+  const visible: Array<{
+    _id: Id<"auditAlerts">;
+    tier: Doc<"auditAlerts">["tier"];
+    title: string;
+    createdAt: number;
+  }> = [];
+  for (let i = 0; i < bounded.length; i += 1) {
+    const alert = bounded[i];
+    const event = events[i];
+    if (event && visibleEvent(event, auth) && recipientCanRead(alert, auth)) {
+      visible.push({
+        _id: alert._id,
+        tier: alert.tier,
+        title: sanitizeAuditSummary(alert.title),
+        createdAt: alert.createdAt,
+      });
+    }
+  }
+  return {
+    count: overflowed ? null : visible.length,
+    recent: visible.slice(0, opts.recentLimit),
+  };
+}
 export const listAuditAlerts = query({
   args: {
     schoolId: v.id("schools"),

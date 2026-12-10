@@ -150,6 +150,7 @@ import type * as functions_academic_transfers from "../functions/academic/transf
 import type * as functions_academic_usageEntitlements from "../functions/academic/usageEntitlements.js";
 import type * as functions_adminHome from "../functions/adminHome.js";
 import type * as functions_adminHomeActivity from "../functions/adminHomeActivity.js";
+import type * as functions_adminHomePulse from "../functions/adminHomePulse.js";
 import type * as functions_adminReadScope from "../functions/adminReadScope.js";
 import type * as functions_adminSearch from "../functions/adminSearch.js";
 import type * as functions_admissions_accessHttp from "../functions/admissions/accessHttp.js";
@@ -389,6 +390,7 @@ declare const fullApi: ApiFromModules<{
   "functions/academic/usageEntitlements": typeof functions_academic_usageEntitlements;
   "functions/adminHome": typeof functions_adminHome;
   "functions/adminHomeActivity": typeof functions_adminHomeActivity;
+  "functions/adminHomePulse": typeof functions_adminHomePulse;
   "functions/adminReadScope": typeof functions_adminReadScope;
   "functions/adminSearch": typeof functions_adminSearch;
   "functions/admissions/accessHttp": typeof functions_admissions_accessHttp;
