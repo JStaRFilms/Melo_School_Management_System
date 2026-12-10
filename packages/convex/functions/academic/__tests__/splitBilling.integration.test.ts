@@ -1713,22 +1713,30 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
       });
     });
 
-    // S17: Mismatched Mode B quote enters unmatched queue with modeBMismatchReason and blocks ordinary match
+    // S17: Even with the exact quoted amount, a different invoice requires reconciliation.
     const mismatchAttempt = await parent.action(billingApi.initializePortalOnlinePayment, {
       invoiceId: ids.invoiceA,
     });
-    await t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal, {
+    const quotedGross = await t.run(async (ctx) => {
+      const attempt = await ctx.db.query("billingPaymentAttempts")
+        .withIndex("by_school_and_reference", (q) =>
+          q.eq("schoolId", ids.schoolId).eq("reference", mismatchAttempt.reference),
+        ).unique();
+      if (attempt?.grossAmountKobo === undefined) throw new Error("Missing split checkout quote");
+      return attempt.grossAmountKobo;
+    });
+    const mismatchResult = await t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal, {
       schoolId: ids.schoolId,
       provider: "paystack",
       providerMode: "test",
       eventId: "paystack:charge.success:s17-mismatch",
       eventType: "charge.success",
       reference: mismatchAttempt.reference,
-      invoiceId: ids.invoiceA,
-      invoiceNumber: "MSA-001",
+      invoiceId: invoiceB,
+      invoiceNumber: "MSA-R2-B",
       gatewayReference: mismatchAttempt.reference,
-      amountMinor: 1_900_000, // wrong!
-      amountReceived: 19_000,
+      amountMinor: quotedGross,
+      amountReceived: quotedGross / 100,
       currency: "NGN",
       rawBody: "{}",
       payload: {},
@@ -1736,6 +1744,7 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
       attemptReconciliationSource: "webhook",
       receivedAt: Date.now(),
     });
+    expect(mismatchResult.payment).toBeNull();
     const transfersAfterS17 = await t.run((ctx) =>
       ctx.db
         .query("unmatchedBillingTransfers")

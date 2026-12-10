@@ -2637,6 +2637,7 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
         attemptForEvent.schoolAmountKobo !== undefined &&
         attemptForEvent.grossAmountKobo !== undefined &&
         attemptForEvent.reference === paymentReference &&
+        (!invoiceCandidate || attemptForEvent.invoiceId === invoiceCandidate._id) &&
         Boolean(providerMode) &&
         (attemptForEvent.providerMode ?? "test") === providerMode &&
         Boolean(args.currency) &&

@@ -126,9 +126,15 @@ export const createAttempt = mutation({
       ctx.db.query("schoolBillingSettings").withIndex("by_school", (q) => q.eq("schoolId", school._id)).unique(),
       ctx.db.query("schoolPaymentProviders").withIndex("by_school_and_provider", (q) => q.eq("schoolId", school._id).eq("provider", "paystack")).take(2),
     ]);
-    const configuredMode = (billingSettings?.paymentProviderMode ?? "test") as "test" | "live";
-    const modeBSubaccount = routing.routingMode === "mode_b_split" ? getSubaccountForMode(routing, configuredMode) : null;
-    const readyModeAProvider = providerRows.find((row) => row.isEnabled && (row.status === "ready" || row.status === "rotation_pending"));
+    const configuredMode = billingSettings?.paymentProviderMode;
+    const mode = configuredMode ?? "test";
+    const modeBSubaccount = routing.routingMode === "mode_b_split" ? getSubaccountForMode(routing, mode) : null;
+    const readyModeAProvider = providerRows.find(
+      (row) =>
+        (configuredMode === undefined || row.mode === configuredMode) &&
+        row.isEnabled &&
+        (row.status === "ready" || row.status === "rotation_pending"),
+    );
 
     let attemptProviderMode: "test" | "live";
     let splitFields: {
@@ -141,7 +147,7 @@ export const createAttempt = mutation({
     };
 
     if (routing.routingMode === "mode_b_split" && modeBSubaccount) {
-      attemptProviderMode = configuredMode;
+      attemptProviderMode = mode;
       const breakdown = calculateSplitPricing({
         routingMode: "mode_b_split",
         transactionKind: "admissions",

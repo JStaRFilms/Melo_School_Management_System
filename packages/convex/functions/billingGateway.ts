@@ -137,10 +137,10 @@ function buildPaystackGateway(secretKey: string, mode: "test" | "live" = "test")
   return {
     async createPaymentLink(input: PaymentLinkInput) {
       const reference = normalizeGatewayReference(input.reference);
-      const amountKobo =
-        input.grossAmountKobo !== undefined && Number.isSafeInteger(input.grossAmountKobo)
-          ? input.grossAmountKobo
-          : nairaToMinor(input.amount);
+      const amountKobo = input.grossAmountKobo ?? nairaToMinor(input.amount);
+      if (!Number.isSafeInteger(amountKobo) || amountKobo <= 0) {
+        throw new BillingGatewayError("definitive_rejection", "Payment amount is invalid");
+      }
 
       const requestBody: Record<string, unknown> = {
         amount: amountKobo,
