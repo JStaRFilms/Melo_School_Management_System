@@ -17,6 +17,8 @@ export interface ReportCardPdfPrintViewProps {
   draftNoticesByStudentId?: Record<string, string[]>;
   /** Optional confirmation gate for both printing and downloading. */
   onPrintRequest?: (proceed: () => void) => void;
+  /** Fires when a requested export starts, after any confirmation. */
+  onExport?: () => void;
   onBack?: () => void;
   backLabel?: string;
   title?: string;
@@ -45,7 +47,7 @@ export function ReportCardPdfPrintView(props: ReportCardPdfPrintViewProps) {
 
 function PrintSession({
   reportCards, mode, allowLayoutControls = false, initialTemplateId, draftNoticesByStudentId,
-  onPrintRequest, onBack, backLabel = "Back", title,
+  onPrintRequest, onExport, onBack, backLabel = "Back", title,
 }: ReportCardPdfPrintViewProps) {
   const templates = useMemo(() => listReportCardPdfTemplates(), []);
   const [templateChoice, setTemplateChoice] = useState<BatchTemplateChoice>();
@@ -156,7 +158,7 @@ function PrintSession({
         <button type="button" aria-label="Zoom in" className={button} onClick={() => adjustZoom(0.1)}>+</button>
         <button type="button" className={button} onClick={() => setZoom(null)}>Fit</button>
       </div>
-      {result ? <PdfActions result={result} cards={reportCards} mode={mode} onPrintRequest={onPrintRequest} />
+      {result ? <PdfActions result={result} cards={reportCards} mode={mode} onPrintRequest={onPrintRequest} onExport={onExport} />
         : <div className="ml-auto flex gap-2"><button type="button" className={button} disabled>Download PDF</button><button type="button" className={button} disabled>Print</button></div>}
     </div>
     <div ref={viewport} className="min-w-0">
@@ -166,9 +168,10 @@ function PrintSession({
   </section>;
 }
 
-function PdfActions({ result, cards, mode, onPrintRequest }: {
+function PdfActions({ result, cards, mode, onPrintRequest, onExport }: {
   result: ReportCardPdfBuildResult; cards: ReportCardSheetData[]; mode: "single" | "batch";
   onPrintRequest?: (proceed: () => void) => void;
+  onExport?: () => void;
 }) {
   const output = useRef<{ url?: string; cancelPrint?: () => void } | null>(null);
   const [pending, setPending] = useState<{ action: "print" | "download"; proceed: () => void }>();
@@ -211,7 +214,9 @@ function PdfActions({ result, cards, mode, onPrintRequest }: {
         }
       } catch {
         setExportFailed(true);
+        return;
       }
+      onExport?.();
     };
     if (onPrintRequest) onPrintRequest(proceed);
     else if (warning) setPending({ action, proceed });
