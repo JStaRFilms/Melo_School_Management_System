@@ -186,6 +186,30 @@ test("uses school-local clock time, keeps missing clock-ins distinct, and versio
   await expect(onTime.session.mutation(arrivals.recordStaffClockIn, onTimeRequest)).rejects.toThrow("active membership");
 });
 
+test("a scheduler can save and withdraw a full-day absence without replacing a staff correction", async () => {
+  const { t, scope, admin, actor, slot } = await fixture();
+  const teacher = await actor("Teacher");
+  const scheduler = (await actor("Scheduler", ["academic.timetables.manage"], "admin")).session;
+  const lesson = await slot(teacher.userId, 540);
+  const { attendanceId } = await admin.mutation(arrivals.annotateStaffAttendanceDay, {
+    ...scope, day, staffUserId: teacher.userId, expectedVersion: 0, status: "present",
+    reasonCategory: "official_duty", reasonNote: "Confirmed by staff administrator", idempotencyKey: "correction",
+  });
+  const correction = await t.run((ctx) => ctx.db.get(attendanceId));
+  expect(correction).toMatchObject({ source: "admin_override", status: "present" });
+
+  const range = { ...scope, teacherId: teacher.userId, startDay: day, endDay: day, reasonCategory: "training" } as const;
+  const { absenceId } = await scheduler.mutation(absences.recordTeacherAbsenceRange, { ...range, idempotencyKey: "save" });
+  await expect(scheduler.query(cover.previewAutoCoverSuggestions, { ...scope, day, slotIds: [lesson] })).resolves.toMatchObject({
+    unassignableSlots: [{ slotId: lesson, reason: "no_eligible_teacher" }],
+  });
+  await expect(t.run((ctx) => ctx.db.get(attendanceId))).resolves.toEqual(correction);
+
+  await scheduler.mutation(absences.recordTeacherAbsenceRange, { ...range, withdraw: true, idempotencyKey: "withdraw" });
+  await expect(t.run((ctx) => ctx.db.get(absenceId))).resolves.toMatchObject({ absent: false });
+  await expect(t.run((ctx) => ctx.db.get(attendanceId))).resolves.toEqual(correction);
+}, 45_000);
+
 test("paginates and filters a 320-person roster without duplicate rows or mistaking missing records for absence", async () => {
   const { t, scope, admin } = await fixture();
   await t.run(async (ctx) => {

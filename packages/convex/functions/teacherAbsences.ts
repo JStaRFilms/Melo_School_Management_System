@@ -106,6 +106,7 @@ export const recordTeacherAbsenceRange = mutation({
         absenceId ??= inserted;
       }
       const current = await getStaffDay(ctx, schoolId, day, teacherId);
+      if (current?.source === "admin_override") continue;
       if (!withdraw && fullDay) {
         await saveStaffDay(ctx, current, { schoolId, day, staffUserId: teacherId }, {
           staffMembershipId: membershipId, status: "absent", source: "absence", reasonCategory, reasonNote: note,
