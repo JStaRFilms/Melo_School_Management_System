@@ -152,7 +152,9 @@ it("falls back to an admin page when a dual admin+gate user signs in with an uns
   callbackUrl = "/gate";
   const dualAccess: WorkspaceAccessSummary = {
     ...admin,
+    membership: { membershipId: "m-dual", personId: "p-dual", displayTitle: "Principal", isProprietor: false },
     effectiveCapabilities: [...admin.effectiveCapabilities, "gate.scan"],
+    compatibility: { ...admin.compatibility, mode: "canonical", permissionManaged: true },
   };
   mocks.query.mockImplementation((_query: unknown, args: unknown) => args === "skip" ? undefined : {
     schoolId: "school", status: "active", features: { gateAttendance: true },

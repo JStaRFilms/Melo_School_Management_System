@@ -365,7 +365,9 @@ export function ManageFeaturesModal({
                       </details>
                     ) : (
                       <p className="border-t border-slate-200/80 px-4 py-2.5 text-[11px] text-slate-500">
-                        Controlled inside existing workspace screens and school actions.
+                        {module.workspaceWide === "gate" || module.workspaceWide === "ops"
+                          ? "Access can be configured now. Standalone workspace screens are pending release."
+                          : "Controlled inside existing workspace screens and school actions."}
                       </p>
                     )}
                   </article>

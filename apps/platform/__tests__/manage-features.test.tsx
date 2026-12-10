@@ -55,6 +55,7 @@ describe("school module access", () => {
     expect(screen.getByText("Seat Capacity & Waitlists")).toBeInTheDocument();
     expect(screen.queryByText("/gate")).not.toBeInTheDocument();
     expect(screen.queryByText("/ops")).not.toBeInTheDocument();
+    expect(screen.getAllByText("Access can be configured now. Standalone workspace screens are pending release.")).toHaveLength(2);
     expect(screen.queryByText("New-student onboarding and reviewed student imports.")).not.toBeInTheDocument();
   });
 
