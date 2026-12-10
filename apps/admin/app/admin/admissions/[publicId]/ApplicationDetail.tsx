@@ -4,9 +4,10 @@ import Link from "next/link";
 import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { Id } from "@school/convex/_generated/dataModel";
-import { hasEffectiveCapability } from "@school/shared";
+import { getAdminWorkspaceAccess, getWorkspaceModuleDenial, hasEffectiveCapability } from "@school/shared";
 import { appToast } from "@school/shared/toast";
 import { useAuth } from "@/AuthProvider";
+import { useAdminFeatures } from "@/AdminWorkspaceFrame";
 import { AdminHeader } from "@/components/ui/AdminHeader";
 import { AdminSurface } from "@/components/ui/AdminSurface";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -59,10 +60,16 @@ function detailStateBadge(state: string) {
 
 export function ApplicationDetail({ publicId, returnTo }: { publicId: string; returnTo?: string }) {
   const { workspaceAccess } = useAuth();
+  const features = useAdminFeatures();
   const ready = workspaceAccess?.state === "ready" ? workspaceAccess : null;
   const schoolId = ready?.branch.schoolId as Id<"schools"> | undefined;
   const waitlistReturn = validatedWaitlistReturn(returnTo);
-  const backToWaitlist = waitlistReturn && waitlistReturn.school === schoolId ? waitlistReturn.href : null;
+  const canOpenCapacity = Boolean(
+    ready &&
+    getAdminWorkspaceAccess("/admin/admissions/capacity", workspaceAccess, true).state === "allowed" &&
+    !getWorkspaceModuleDenial("admin", "/admin/admissions/capacity", features),
+  );
+  const backToWaitlist = canOpenCapacity && waitlistReturn && waitlistReturn.school === schoolId ? waitlistReturn.href : null;
   const canSensitive = hasEffectiveCapability(workspaceAccess, "enrollment.applications.view_sensitive");
   const canReviewDocuments = hasEffectiveCapability(workspaceAccess, "enrollment.documents.review");
   const canManage = hasEffectiveCapability(workspaceAccess, "enrollment.intakes.manage");

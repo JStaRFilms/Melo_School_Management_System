@@ -221,32 +221,42 @@ describe("OpEx and procurement", () => {
       .rejects.toThrow("Online admissions is not enabled");
   });
 
-  it("stops enforcing stored seat limits on student enrollment once admissionsCapacity is disabled", async () => {
+  it("preserves stored seat limits and atomic offer consumption when admissionsCapacity is later disabled", async () => {
     const f = await fixture();
     const admin = await f.actor("enroller", ["enrollment.intakes.manage", "enrollment.decisions.record"]);
-    await addActiveStudent(f, "first");
     await admin.session.mutation(admissions.setClassSeatCapacity, {
       ...f.scope, seatLimit: 1, idempotencyKey: "cap-1",
     });
     const { waitlistEntryId } = await admin.session.mutation(admissions.addWaitlistEntry, {
       ...f.waitlistScope, applicantName: "Waiting Student", guardianContact: "waiting@melo.test", priority: 1, idempotencyKey: "wait-1",
     });
-    const enroll = (suffix: string, extra?: { waitlistEntryId?: Id<"admissionsWaitlist"> }) =>
-      admin.session.mutation(createStudent, {
-        name: `Student ${suffix}`,
-        admissionNumber: `ADM-${suffix}`,
-        classId: f.classId,
-        gender: "female",
-        ...extra,
-      });
-
-    await expect(enroll("blocked")).rejects.toThrow("This class is full");
+    await admin.session.mutation(admissions.promoteWaitlistOffer, {
+      schoolId: f.schoolId, waitlistEntryId, idempotencyKey: "offer-1",
+    });
 
     await f.t.run((ctx) => ctx.db.patch(f.schoolId, {
       features: { ...ALL_SCHOOL_MODULE_FEATURES, admissionsCapacity: false },
     }));
-    await expect(enroll("explicit-waitlist", { waitlistEntryId }))
+    await expect(admin.session.query(admissions.getClassCapacityOverview, f.scope))
       .rejects.toThrow("Seat capacity and waitlists is not enabled");
-    await expect(enroll("allowed-after-disable")).resolves.toEqual(expect.any(String));
+
+    // Seat limit and reserved offer remain enforced so disabling the UI/endpoints cannot create stale reservations.
+    await expect(admin.session.mutation(createStudent, {
+      name: "Unreserved Student",
+      admissionNumber: "ADM-unreserved",
+      classId: f.classId,
+      gender: "female",
+    })).rejects.toThrow("This class is full");
+
+    await expect(admin.session.mutation(createStudent, {
+      name: "Offered Student",
+      admissionNumber: "ADM-offered",
+      classId: f.classId,
+      gender: "female",
+      waitlistEntryId,
+    })).resolves.toEqual(expect.any(String));
+
+    const consumed = await f.t.run((ctx) => ctx.db.get(waitlistEntryId));
+    expect(consumed?.status).toBe("enrolled");
   });
 });

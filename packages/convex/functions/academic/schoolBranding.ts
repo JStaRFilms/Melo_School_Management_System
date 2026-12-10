@@ -20,6 +20,9 @@ import { internal } from "../../_generated/api";
 import { ConvexError, v } from "convex/values";
 import {
   getAuthenticatedSchoolMembership,
+  resolveActiveMembership,
+  resolveCanonicalDefaultSchoolId,
+  resolveLegacyViewer,
 } from "./auth";
 import { normalizeHumanName } from "@school/shared/name-format";
 import { resolveSchoolModuleFeatures } from "@school/shared/product-modules";
@@ -74,10 +77,33 @@ export const getCurrentSchoolBranding = query({
   returns: v.union(schoolBrandingSummaryValidator, v.null()),
   handler: async (ctx, args) => {
     try {
-      const { schoolId } = await getAuthenticatedSchoolMembership(ctx, {
-        allowSuspended: true,
-        schoolId: args.schoolId,
+      if (!(await ctx.auth.getUserIdentity())) {
+        return null;
+      }
+      const canonicalDefaultSchoolId = args.schoolId
+        ? null
+        : await resolveCanonicalDefaultSchoolId(ctx);
+      const defaultUser =
+        args.schoolId || canonicalDefaultSchoolId
+          ? null
+          : await resolveLegacyViewer(ctx);
+      const schoolId =
+        args.schoolId ?? canonicalDefaultSchoolId ?? defaultUser?.schoolId;
+      if (!schoolId) {
+        return null;
+      }
+      const context = await resolveActiveMembership(ctx, schoolId, {
+        allowSuspended: !args.schoolId,
       });
+      if (context.isPlatformAdmin) {
+        return null;
+      }
+      if (context.userId) {
+        const user = await ctx.db.get(context.userId);
+        if (user?.isArchived) {
+          return null;
+        }
+      }
       const school = await ctx.db.get(schoolId);
       if (!school) {
         return null;
