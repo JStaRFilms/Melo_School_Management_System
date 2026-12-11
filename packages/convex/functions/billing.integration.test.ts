@@ -85,8 +85,12 @@ describe("billing registered functions", () => {
     expect(await actor.query(api.functions.academic.drafts.getFormDraft, scope)).toMatchObject({ draftId: stale.draftId, revision: 1 });
   });
 
-  it("snapshots overdue fee-plan issuance and skips fully waived invoices", async () => {
+  it("shows issued invoice snapshots to parents and skips snapshots for fully waived invoices", async () => {
     const t = convexTest(schema, modules);
+    const parentIdentity = {
+      subject: "snapshot-parent",
+      tokenIdentifier: "https://auth.school.test|snapshot-parent",
+    };
     const ids = await t.run(async (ctx) => {
       const now = Date.now();
       const schoolId = await ctx.db.insert("schools", {
@@ -162,6 +166,24 @@ describe("billing registered functions", () => {
           })
         );
       }
+      const parentUserId = await ctx.db.insert("users", {
+        schoolId,
+        authId: parentIdentity.subject,
+        authTokenIdentifier: parentIdentity.tokenIdentifier,
+        name: "Billing Parent",
+        email: "parent@snapshot-billing.test",
+        role: "parent",
+        createdAt: now,
+        updatedAt: now,
+      });
+      const familyId = await ctx.db.insert("families", {
+        schoolId, name: "Billing Family", createdAt: now, updatedAt: now, createdBy: adminId, updatedBy: adminId,
+      });
+      await ctx.db.insert("familyMembers", {
+        schoolId, familyId, parentUserId, isPrimaryContact: true, createdAt: now, updatedAt: now, createdBy: adminId, updatedBy: adminId,
+      });
+      await ctx.db.patch("students", studentIds[0], { familyId });
+
       const directFeePlanId = await ctx.db.insert("feePlans", {
         schoolId,
         name: "Direct Tuition",
@@ -264,6 +286,19 @@ describe("billing registered functions", () => {
       bankName: "First Bank",
       accountNumber: "0123456789",
     });
+
+    const parentBilling = await t.withIdentity(parentIdentity).query(
+      api.functions.portal.getBillingData,
+      { studentId: ids.studentIds[0] },
+    );
+    expect(parentBilling.invoices).toHaveLength(1);
+    expect(parentBilling.invoices[0]).toMatchObject({
+      invoiceId: directInvoice._id,
+      paymentInstructions: { bankAccountId: ids.firstBankId },
+    });
+    expect(parentBilling.invoices[0]?.lineItems).toEqual([
+      { id: "tuition", label: "Tuition", amount: 5000, category: "tuition", order: 0 },
+    ]);
 
     const draftInvoiceId = await t.run((ctx) =>
       ctx.db.insert("studentInvoices", {
