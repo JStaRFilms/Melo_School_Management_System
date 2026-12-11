@@ -24,7 +24,7 @@ const questions = [
   },
   {
     question: "When does the separate service fee apply?",
-    answer: "On Melo-managed checkout, admissions and other non-tuition payments, and tuition payments after the student’s Melo fee is settled, may carry a service fee. The standard rate is 1%, capped at ₦500, plus Paystack processing. Families see what they’ll pay before confirming.",
+    answer: "With Melo Managed Collections, a service fee may apply to admissions and other payments that aren’t for tuition. For tuition, it can apply only after the student’s Melo software fee has been paid. Melo’s standard service fee is 1%, capped at ₦500. Paystack processing fees are separate. Families see the total before they confirm.",
   },
 ];
 
