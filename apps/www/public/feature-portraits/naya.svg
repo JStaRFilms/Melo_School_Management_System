@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 140" aria-hidden="true" focusable="false" style="width:100%;height:auto;display:block;background:#F0CFAF"><circle cx="70" cy="67" r="56" fill="color-mix(in srgb, #F0CFAF 72%, #FAF6EB)"/>
+<path d="M0 128 140 89v51H0Z" fill="color-mix(in srgb, #F0CFAF 91%, #173731)"/>
+<circle cx="38" cy="28" r="21" fill="#252020"/>
+<circle cx="29" cy="31" r="16" fill="#252020"/>
+<circle cx="97" cy="26" r="22" fill="#252020"/>
+<circle cx="107" cy="33" r="15" fill="#252020"/>
+<path d="M34 45c2-18 20-30 39-29 21 0 38 12 38 39l-9 27-66 6Z" fill="#252020"/>
+<path d="M53 88h32l-2 17 10 5-18 25-35-20 13-9Z" fill="color-mix(in srgb, #A96546 65%, #252020)"/>
+<path d="M51 104c-16 4-29 10-35 22l-7 14h122l-7-17c-4-10-18-15-40-20l-14 15Z" fill="#146D59"/>
+<path d="m49 102 21 15-14 13-15-22zm35 0-14 15 12 13 13-24z" fill="#FAF6EB"/>
+<circle cx="69" cy="132" r="2" fill="#D5EC7D"/>
+<ellipse cx="38" cy="67" rx="6" ry="9" fill="color-mix(in srgb, #A96546 65%, #252020)"/>
+<ellipse cx="103" cy="67" rx="6" ry="9" fill="color-mix(in srgb, #A96546 65%, #252020)"/>
+<path d="M37 50c2-20 17-31 34-28 21 1 32 19 33 37l-4 18c-6 15-16 26-31 25-16-1-26-12-30-30Z" fill="#A96546"/>
+<path d="M42 60c4 20 9 33 26 40-12 0-25-10-29-24Z" fill="color-mix(in srgb, #A96546 65%, #252020)"/>
+<ellipse cx="52" cy="74" rx="5" ry="2.5" fill="color-mix(in srgb, #A96546 83%, #FAF6EB)"/>
+<ellipse cx="84" cy="74" rx="5" ry="2.5" fill="color-mix(in srgb, #A96546 83%, #FAF6EB)"/>
+<path d="M36 58c-4-26 13-42 34-43 22-3 40 14 41 32l-6 20-7-19c-10-2-26-12-31-21-5 10-15 18-26 23l-3 20Z" fill="#252020"/>
+<path d="M68 28c-6 10-17 16-27 19m29-20c7 10 22 17 30 18M26 19c-5 2-9 6-10 12m100 2c1-5-2-10-7-12" fill="none" stroke="color-mix(in srgb, #252020 83%, #FAF6EB)" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M33 53c0 11 0 19 4 29l6-3-3-27zm68-3 5 4c1 11-1 20-3 27l-6-2z" fill="#252020"/>
+<circle cx="39" cy="81" r="3" fill="#D5EC7D"/>
+<circle cx="100" cy="81" r="3" fill="#D5EC7D"/>
+<path d="M48 56q6 -3 12 -1" fill="none" stroke="color-mix(in srgb, #252020 70%, #A96546)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M49 63q5 -4.5 10 0-5 5-10 0Z" fill="#FAF6EB"/>
+<ellipse cx="54.25" cy="63" rx="2.4" ry="2.85" fill="#252020"/>
+<circle cx="55.1" cy="62.1" r="0.7" fill="#FAF6EB"/>
+<path d="M76 56q6 -2 12 -1" fill="none" stroke="color-mix(in srgb, #252020 70%, #A96546)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M77 63q5 -4.5 10 0-5 5-10 0Z" fill="#FAF6EB"/>
+<ellipse cx="82.25" cy="63" rx="2.4" ry="2.85" fill="#252020"/>
+<circle cx="83.1" cy="62.1" r="0.7" fill="#FAF6EB"/>
+<path d="M68 65l-2 9 4 1" fill="none" stroke="color-mix(in srgb, #A96546 65%, #252020)" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M60 83c7 8 14 5 21-1" fill="none" stroke="color-mix(in srgb, #252020 70%, #A96546)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M65 86c4 1 9 1 12-1" fill="none" stroke="#FAF6EB" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

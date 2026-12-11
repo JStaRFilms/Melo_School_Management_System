@@ -1,0 +1,57 @@
+.stage { background: var(--melo-forest); color: var(--melo-cream); border-radius: 9px; padding: clamp(14px, 2.4vw, 29px); box-shadow: 0 6px var(--melo-border) }
+.stageHead { display: flex; justify-content: space-between; align-items: end; gap: 8px; border-bottom: 1px solid var(--feature-dark-rule); padding-bottom: 12px }
+.stageHead h3 { font-size: clamp(25px, 3vw, 36px); letter-spacing: -.05em; line-height: 1.1 }
+.stageHead > p { text-align: right; color: var(--feature-dark-muted) }
+.school { color: var(--melo-lime); font: 650 .69rem/1.35 'IBM Plex Mono', ui-monospace, monospace; letter-spacing: .075em; text-transform: uppercase; margin-bottom: 5px }
+.roster { list-style: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(6px, 1.7vw, 17px); margin-block: 18px }
+.student { display: grid; justify-items: center; grid-template-rows: auto auto minmax(16px, auto); align-content: start; gap: 7px; padding: 11px 4px 7px; width: 100%; height: 100%; text-align: center; border: 1px solid transparent; border-radius: 8px; font-size: .94rem }
+.student small { color: var(--melo-lime); font-size: .7rem; font-weight: 800; display: flex; align-items: center; gap: 3px }
+.portrait { display: block; width: min(100%, 150px); border: 2px solid var(--feature-dark-muted); border-radius: 50%; padding: 4px }
+.portrait img { display: block; width: 100%; height: auto; border-radius: 50% }
+.open { background: color-mix(in srgb, var(--melo-lime) 9%, var(--melo-forest)); border-color: var(--melo-lime); cursor: pointer }
+.open .portrait, [data-selected] .portrait { border-color: var(--melo-lime) }
+.stage button:focus-visible { outline-color: var(--melo-lime) }
+.staticNaya { display: none }
+@media (scripting: none) { .staticNaya { display: grid } .open { display: none } }
+.caption { border-top: 1px solid var(--feature-dark-rule); padding-top: 11px; color: var(--feature-dark-muted); font-size: .74rem }
+
+.selected { display: grid; grid-template-columns: minmax(168px, .34fr) minmax(0, 1fr); gap: 20px; align-items: center; padding-block: 16px }
+.selected .roster { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; margin: 0 }
+.selected .student { gap: 3px; padding-block: 4px; font-size: .68rem }
+.selected .portrait { max-width: 62px; padding: 3px }
+.selected [data-selected] { border-color: var(--feature-dark-rule) }
+.back { color: var(--melo-lime); background: transparent; display: inline-flex; gap: 7px; align-items: center; min-height: 44px; font-weight: 800; font-size: .84rem; text-decoration: underline }
+.profile { display: grid; grid-template-columns: minmax(115px, .65fr) minmax(0, 1fr); gap: clamp(15px, 3vw, 41px); align-items: center; border-left: 1px solid var(--feature-dark-rule); padding: 12px 0 12px 22px }
+.profile h3 { font-size: clamp(32px, 4vw, 54px); line-height: 1.02; letter-spacing: -.065em }
+.selected .largePortrait { max-width: 184px; width: 100%; border-color: var(--melo-lime); padding: 6px; outline: 1px solid var(--feature-dark-rule); outline-offset: 5px }
+.scope { font-size: .85rem; color: var(--feature-dark-muted); margin: 7px 0 13px }
+.details { display: flex; align-items: center; gap: 10px }
+.guardian { flex: 1; background: var(--feature-night); border-left: 2px solid var(--melo-lime); padding: 9px 10px; min-width: 0 }
+.guardian span { color: var(--melo-lime) }
+.guardian strong, .guardian small { display: block }
+.guardian small { color: var(--feature-dark-muted) }
+.status { flex: none; display: grid; justify-items: center; gap: 3px; text-align: center; font-size: .69rem }
+.status b { display: grid; place-items: center; width: 53px; aspect-ratio: 1; border: 2px solid var(--feature-dark-muted); border-radius: 50% }
+
+@media (max-width: 760px) {
+  .stageHead > p { max-width: 14ch; font-size: .61rem }
+  .roster { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-block: 12px }
+  .student { font-size: .78rem; padding-block: 8px 5px }
+  .student .portrait { width: min(100%, 97px) }
+  .selected { display: block }
+  .selected .roster { display: none }
+  .profile { display: block; text-align: center; border: 0; padding: 4px 0 }
+  .selected .largePortrait { width: 132px; margin: 0 auto 15px }
+  .details { text-align: left }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .profile { animation: open-record .32s cubic-bezier(.16, 1, .3, 1) both }
+  @keyframes open-record { from { opacity: .5; transform: translateX(10px) } }
+  @media (hover: hover) and (pointer: fine) {
+    .open { transition: background-color .22s ease-out }
+    .open .portrait { transition: scale .24s ease-out }
+    .open:hover { background: color-mix(in srgb, var(--melo-lime) 17%, var(--melo-forest)) }
+    .open:hover .portrait { scale: 1.055 }
+  }
+}

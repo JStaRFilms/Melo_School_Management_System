@@ -1,0 +1,48 @@
+.stage { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(220px, .7fr); gap: 16px 21px; align-items: end }
+.month { --cell: clamp(48px, 5vw, 61px); --weekdays: 28px; position: relative; overflow: hidden; border-radius: 8px; border: 1px solid var(--feature-dark-rule); background: var(--feature-night); box-shadow: 0 11px 22px color-mix(in srgb, var(--feature-night) 45%, transparent) }
+.monthHead { display: flex; padding: 12px 16px; justify-content: space-between; align-items: center; gap: 8px; border-bottom: 1px solid var(--feature-dark-rule); color: var(--melo-lime) }
+.monthHead h3 { font-size: clamp(35px, 4vw, 59px); line-height: 1.12; color: var(--melo-cream); letter-spacing: -.065em }
+.monthHead h3 span { color: var(--feature-dark-muted); font: 550 .42em/1 'IBM Plex Mono', ui-monospace, monospace; letter-spacing: -.05em }
+.monthHead svg { flex: none }
+.grid { width: 100%; table-layout: fixed; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: .88rem }
+.grid th { height: var(--weekdays); color: var(--feature-dark-muted); font: 650 .67rem/1.2 'IBM Plex Mono', ui-monospace, monospace; text-transform: uppercase; text-align: left; padding-left: 8px }
+.grid td { height: var(--cell); vertical-align: top; padding: 5px 8px; border: 1px solid var(--feature-dark-rule); font-weight: 800 }
+.grid td:first-child { border-left: none }
+.grid td:last-child { border-right: none }
+.grid tr:last-child td { border-bottom: 0 }
+.grid [data-outside] { color: var(--feature-dark-muted); font-weight: 500 }
+.grid [data-range] { background: color-mix(in srgb, var(--melo-lime) 14%, var(--feature-night)) }
+.grid [data-meeting] { color: var(--melo-lime) }
+.band { position: absolute; bottom: calc(var(--cell) + 8px); left: 5px; width: calc(500% / 7 - 10px); display: flex; justify-content: space-between; gap: 5px; align-items: center; padding: 4px 6px; border-radius: 3px; font-size: .73rem; font-weight: 800; background: var(--melo-lime); color: var(--melo-forest); pointer-events: none }
+.band span { white-space: nowrap; font-size: .86em }
+.meeting { position: absolute; left: calc(100% / 7); bottom: 0; width: calc(100% / 7); height: var(--cell); pointer-events: none; color: var(--melo-lime) }
+.meeting svg { position: absolute; top: 0; left: 1px }
+.meeting span { position: absolute; left: 8px; top: 33px; color: var(--melo-cream); font-size: .64rem; line-height: 1.12 }
+.month[data-moved] .meeting { translate: 200% 0 }
+.edit { padding: clamp(13px, 2vw, 22px); border-radius: 7px; background: var(--feature-paper-tint); color: var(--melo-forest); box-shadow: 0 10px 24px color-mix(in srgb, var(--feature-night) 42%, transparent) }
+.edit > p:first-child { color: var(--melo-pine) }
+.edit h3 { font-size: clamp(25px, 2.45vw, 35px); letter-spacing: -.05em; line-height: 1.13; margin-block: 4px 7px }
+.current { font-size: .84rem; font-weight: 700 }
+.dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin-block: 11px; font-size: .72rem; font-weight: 800 }
+.dates dd { padding: 5px; background: var(--feature-paper); border: 1px solid var(--feature-paper-rule); border-radius: 4px; margin-top: 3px }
+.save { min-height: 44px; margin-top: 9px; padding: 7px 12px; border-radius: 4px; background: var(--melo-lime); color: var(--melo-forest); font-weight: 800; font-size: .81rem; cursor: pointer }
+.save:hover { filter: brightness(.92) }
+.edit .save:focus-visible { outline-color: var(--melo-forest) }
+.caption { grid-column: 1 / -1; color: var(--feature-dark-muted); font-size: .74rem }
+
+@media (scripting: none) { .demoControls { display: none } }
+@media (max-width: 760px) {
+  .stage { display: block }
+  .month { --cell: 47px; --weekdays: 26px }
+  .monthHead { padding: 8px }
+  .monthHead p { font-size: .6rem }
+  .grid th { text-align: center; padding: 0; font-size: .57rem }
+  .grid td { padding: 4px; font-size: .75rem }
+  .band { font-size: .62rem; bottom: calc(var(--cell) + 4px) }
+  .meeting svg { width: 28px; height: 28px; left: -1px }
+  .meeting span { display: none }
+  .edit, .caption { margin-top: 11px }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .meeting { transition: translate .4s cubic-bezier(.22, 1, .34, 1) }
+}

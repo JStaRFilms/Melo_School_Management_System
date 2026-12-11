@@ -12,7 +12,51 @@
 .intro { text-align: center; margin-bottom: clamp(20px, 4vw, 34px) }
 .intro h3 { margin: 8px auto 10px; font: 800 clamp(34px, 5.9vw, 74px)/1.01 Manrope, system-ui, sans-serif; letter-spacing: -.062em; text-wrap: balance }
 .intro p { font-size: clamp(14px, 1.65vw, 18px); text-wrap: balance; color: var(--melo-fg-muted) }
-.intro mark { background: linear-gradient(transparent 16%, var(--melo-lime) 16% 90%, transparent 90%); color: var(--ink); padding-inline: .09em; white-space: nowrap }
+.intro mark {
+  background:
+    linear-gradient(transparent 16%, var(--melo-lime) 16% 90%, transparent 90%) left center / 100% 100% no-repeat,
+    linear-gradient(transparent 16%, var(--melo-cream) 16% 90%, transparent 90%) left center / 100% 100% no-repeat;
+  color: var(--ink);
+  padding-inline: .09em;
+  white-space: nowrap;
+}
+@keyframes mark-sweep {
+  from { background-size: 0% 100%, 100% 100% }
+}
+@keyframes illustration-arrival {
+  from { opacity: .48; transform: translateY(14px) }
+}
+@keyframes trace-flow {
+  to { stroke-dashoffset: -104 }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .intro { view-timeline-name: --results-intro }
+    .intro mark {
+      animation: mark-sweep 1ms ease-out both;
+      animation-timeline: --results-intro;
+      animation-range: entry 5% entry 100%;
+    }
+    .illustration {
+      animation: illustration-arrival 1ms ease-out both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 85%;
+    }
+    .scene { view-timeline-name: --results-scene }
+    .trail {
+      animation: trace-flow 1ms linear both;
+      animation-timeline: --results-scene;
+      animation-range: entry 0% exit 100%;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+  .illustration > * { transition: translate .24s ease-out }
+  .step:hover .illustration > * { translate: 0 -7px }
+  .scene:has(.step:hover) .trail { animation: trace-flow 4s linear }
+}
 
 .scene { position: relative; isolation: isolate }
 .route { position: absolute; z-index: -1; inset: 0 0 auto; width: 100%; height: var(--scene-height); border-radius: 22px; background: var(--roadside); overflow: hidden }
