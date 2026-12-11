@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { Check } from "lucide-react";
-import { Container, SectionLabel } from "@/site-ui";
 import { buildPageMetadata } from "@/site";
 import { ContactForm } from "../../components/public/contact/contact-form";
+import shared from "../../components/public/supporting-pages.module.css";
+import styles from "./contact.module.css";
 
 export const metadata: Metadata = buildPageMetadata({
   title: "Request a demo",
@@ -11,36 +11,35 @@ export const metadata: Metadata = buildPageMetadata({
 });
 
 const walkthroughTopics = [
-  "Setting term fee plans and approving student bills",
-  "How parents check bills and pay from their phones",
-  "Checking confirmed payment clearance and report-card workflows",
+  "Set fee plans and approve bills",
+  "See how parents check bills and pay",
+  "Check clearance or review reports",
 ];
 
 export default function ContactPage() {
   return (
-    <Container className="grid items-start gap-10 py-14 sm:py-20 lg:grid-cols-[0.85fr_1.15fr] lg:gap-16">
-      <div>
-        <SectionLabel>Demo & walkthrough</SectionLabel>
-        <h1 className="mt-4 text-5xl leading-none text-ui-fg sm:text-6xl">Request a Melo demo</h1>
-        <p className="mt-4 max-w-[35ch] text-base leading-relaxed text-ui-fg-muted sm:text-lg">
-          See how your school can set fees, how parents pay, and where staff check clearance after payment is confirmed.
+    <div className={`${shared.page} ${styles.contact}`}>
+      <section className={styles.overview} aria-labelledby="contact-title">
+        <p className={shared.kicker}>Contact Melo</p>
+        <h1 id="contact-title" className={`${shared.title} ${styles.title}`}>Request a Melo demo.</h1>
+        <p className={shared.intro}>
+          See how your school can set term fees, check confirmed payments and send reports home.
         </p>
+      </section>
 
-        <div className="mt-8 border-t border-ui-border pt-6">
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-ui-fg-muted">
-            What we&apos;ll cover
-          </p>
-          <ul className="mt-4 space-y-3">
-            {walkthroughTopics.map((topic) => (
-              <li key={topic} className="flex items-start gap-2.5 text-sm text-ui-fg">
-                <Check className="mt-0.5 h-4 w-4 shrink-0 text-ui-accent-fg" aria-hidden="true" />
-                <span>{topic}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+      <div className={styles.form}>
+        <ContactForm />
       </div>
-      <ContactForm />
-    </Container>
+
+      <section className={styles.next} aria-labelledby="contact-next-title">
+        <h2 id="contact-next-title" className={styles.nextTitle}>What happens next?</h2>
+        <p>
+          The Melo team will contact you to arrange a time. Tell us which part of the school day you’d like to see in the demo.
+        </p>
+        <ul className={styles.topics} aria-label="Demo topics" role="list">
+          {walkthroughTopics.map((topic) => <li key={topic}>{topic}</li>)}
+        </ul>
+      </section>
+    </div>
   );
 }

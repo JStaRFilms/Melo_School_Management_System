@@ -1,0 +1,130 @@
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  align-items: center;
+  gap: clamp(28px, 5vw, 73px);
+  padding-top: 57px;
+}
+
+.title {
+  max-width: 500px;
+}
+
+.walkthroughLink {
+  margin-top: 20px;
+}
+
+.reportHead {
+  padding: 18px 23px;
+}
+
+.reportTitle {
+  margin-top: 4px;
+  font-size: 1.6875rem;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.035em;
+}
+
+.reportBody {
+  padding: 20px 23px;
+}
+
+.learner,
+.certification {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.learner {
+  justify-content: space-between;
+}
+
+.marks {
+  width: 100%;
+  margin-top: 11px;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.marks :is(th, td) {
+  padding: 6px 0 6px 6px;
+  border-bottom: 1px solid var(--melo-border);
+  text-align: right;
+}
+
+.marks th:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+.marks thead th {
+  color: var(--melo-fg-muted);
+  font-size: 0.6875rem;
+}
+
+.marks abbr {
+  text-decoration: none;
+}
+
+.comment {
+  display: grid;
+  margin-top: 10px;
+  font-size: 0.8125rem;
+}
+
+.certification {
+  flex-wrap: wrap;
+  margin-top: 13px;
+}
+
+.certification .certifiedBadge {
+  padding: 3px 7px;
+  border-radius: 0;
+  font: 600 0.6875rem/1.45 "IBM Plex Mono", ui-monospace, monospace;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.learner small,
+.certification small,
+.comment span {
+  color: var(--melo-fg-muted);
+}
+
+.workflow {
+  margin-top: 42px;
+  padding-bottom: 24px;
+}
+
+.workflow h2 {
+  margin: 6px 0 15px;
+}
+
+.request {
+  display: grid;
+  grid-template-columns: minmax(0, 0.73fr) minmax(0, 1.27fr);
+  align-items: start;
+  gap: clamp(24px, 6vw, 86px);
+  padding-block: 42px 45px;
+  border-top: 1px solid var(--melo-border);
+  scroll-margin-top: 80px;
+}
+
+.request h2 { margin-top: 7px; }
+
+@media (max-width: 720px) {
+  .hero,
+  .request {
+    grid-template-columns: 1fr;
+    gap: 22px;
+    padding-top: 29px;
+  }
+
+  .reportHead,
+  .reportBody { padding: 13px 15px; }
+  .reportTitle { font-size: 1.4375rem; }
+  .request { padding-bottom: 32px; }
+}

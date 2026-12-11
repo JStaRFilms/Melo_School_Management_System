@@ -2,6 +2,12 @@
 
 **Status:** Implemented. Current pages: /features, /pricing, /contact, /result-week.
 
+## V2 supporting pages
+
+The [Doop paper-register designs](https://doop.design/c/yDCUiwC-AF?page=ig_PIsOFUw) cover `/features`, `/result-week`, and `/contact`. Features uses a fictional Primary 4 register to introduce school fees, results, and school records. Result Week follows one sample report from score entry to certification and separate release. Contact puts the existing demo form before the walkthrough topics on phones.
+
+The three routes in `apps/www/app/` render their copy and examples on the server under the existing public header and footer. Only the shared `ContactForm` handles submission on these pages: it sends the same fields to `/api/contact`, with `campaign: "result-week"` for the walkthrough. The existing `/result-week#book-walkthrough` link still reaches the request section. With JavaScript disabled, the form is hidden and the WhatsApp, phone, and email links remain available. No server, database, homepage, or Pricing changes are needed.
+
 ## Goal
 
 Provide a polished public marketing site for SchoolOS in `apps/www` that explains the product, stays mobile-first, and leaves school public websites for the later T20-T23 public-web work.
