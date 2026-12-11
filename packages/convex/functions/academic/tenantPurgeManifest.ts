@@ -10,6 +10,8 @@ export const TENANT_SCHOOL_TABLES = [
   "payrollObligations",
   "classTimetableSlots",
   "teacherAbsenceDays",
+  "staffAttendanceDaily",
+  "staffArrivalRules",
   "maintenanceWorkOrderEvents",
   "maintenanceWorkOrders",
   "maintenanceVendors",
