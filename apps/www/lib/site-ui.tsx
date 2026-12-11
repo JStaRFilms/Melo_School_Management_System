@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { cn } from "@/cn";
 import { getPhoneHref, getWhatsAppHref, siteBrand, siteNavigation } from "@/site";
+import { MeloWordmark } from "../components/public/melo-wordmark";
 import { SiteHeaderNav } from "../components/public/site-header-nav";
 
 export { cn };
@@ -88,22 +89,14 @@ export function SiteFooter() {
   const whatsappHref = getWhatsAppHref();
 
   return (
-    <footer className="border-t border-ui-border bg-[var(--melo-forest)] text-[var(--melo-cream)]">
+    <footer className="border-t border-ui-border bg-[var(--melo-forest)] text-[var(--melo-cream)] [font-family:Manrope,system-ui,sans-serif]">
       <Container className="py-14 sm:py-16">
         <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-[1.35fr_0.75fr_0.95fr_0.95fr]">
           {/* Brand */}
           <div className="space-y-4">
-            <Link href="/" className="inline-flex items-center gap-2.5">
-              <span
-                aria-hidden="true"
-                className="grid h-9 w-9 place-items-center rounded-lg bg-[var(--melo-lime)] font-sans text-sm font-bold text-[var(--melo-forest)]"
-              >
-                M
-              </span>
-              <span className="font-serif text-3xl leading-none text-[var(--melo-cream)]">Melo</span>
-            </Link>
+            <MeloWordmark />
             <p className="max-w-sm text-sm leading-relaxed text-[var(--melo-cream)]/80">
-              {siteBrand.description}
+              Manage school fees, student records, attendance and report cards with Melo.
             </p>
           </div>
 
@@ -161,7 +154,7 @@ export function SiteFooter() {
           <div className="space-y-4">
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--melo-lime)]">Walkthrough</p>
             <p className="text-sm leading-relaxed text-[var(--melo-cream)]/80">
-              See how Melo handles term fees, parent payments, and school workflows for your team.
+              See the school and parent views with your team.
             </p>
             <ButtonLink href="/contact" variant="highlight">
               Request a demo

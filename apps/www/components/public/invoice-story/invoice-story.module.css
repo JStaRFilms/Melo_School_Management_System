@@ -14,9 +14,7 @@
 .mast nav { display: flex; align-items: center; gap: clamp(8px, 2.4vw, 36px); font-size: 13px; font-weight: 750 }
 .mast a { display: inline-flex; align-items: center; min-height: 44px }
 .mast a:focus-visible { outline-color: var(--melo-lime) }
-.mast a:not(.wordmark):not(.demo) { text-decoration: underline }
-.wordmark { gap: 9px; font-size: 26px; font-weight: 800; letter-spacing: -.06em }
-.wordmark img { border-radius: 7px }
+.mast nav a:not(.demo) { text-decoration: underline }
 .demo { gap: 8px; padding-inline: 19px; border-radius: 999px; background: var(--melo-lime); color: var(--night); white-space: nowrap }
 .demo:hover { background: color-mix(in srgb, var(--melo-lime) 85%, var(--melo-cream)) }
 
@@ -208,8 +206,6 @@
 
 @media (max-width:900px) {
   .mast, .story { --header:64px }
-  .wordmark { gap:6px; font-size:21px }
-  .wordmark img { width:24px; height:24px }
   .mast nav { font-size:11px; gap:8px }
   .demo { padding-inline:11px }
   .demo svg { display:none }

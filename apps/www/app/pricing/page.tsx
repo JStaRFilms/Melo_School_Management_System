@@ -1,163 +1,109 @@
 import type { Metadata } from "next";
-import { Check } from "lucide-react";
 import { ButtonLink, Container, SectionLabel } from "@/site-ui";
-import { buildPageMetadata, pricingTiers } from "@/site";
+import { buildPageMetadata } from "@/site";
 
 export const metadata: Metadata = buildPageMetadata({
   title: "Pricing",
-  description:
-    "Simple, transparent pricing for Melo — choose the plan that fits your school size and grow from there.",
+  description: "Melo costs ₦2,000 per active student per term or ₦5,000 per active student per year. See how each way of collecting school fees works.",
   path: "/pricing",
 });
 
-const pricingFaqs = [
+const rates = [
+  { name: "Termly", price: "₦2,000", period: "per active student per term" },
+  { name: "Annual", price: "₦5,000", period: "per active student per year" },
+];
+
+const questions = [
   {
-    q: "What's included in setup?",
-    a: "We help configure your school's sessions, terms, classes, subjects, and student records, and onboard your staff accounts.",
+    question: "What if a family pays part of a tuition bill online?",
+    answer: "With Melo Managed Collections, if the school allows part payments, Melo takes a proportional share of its unpaid student fee from the payment amount. The rest goes toward the school bill. Paystack adds its processing charge on top.",
   },
   {
-    q: "Can we switch plans later?",
-    a: "Yes. Contact us and we will move your school to the plan that matches your current student count.",
+    question: "What if a family pays the school outside the Parent portal?",
+    answer: "Record the payment in Melo. Any remaining Melo software fee stays on the school’s statement for the school to pay separately.",
   },
   {
-    q: "Is our school's data kept separate?",
-    a: "Yes. Every school's records are isolated with role-based access control and encrypted connections.",
-  },
-  {
-    q: "Do parents need to install an app?",
-    a: "No. The parent portal works in any mobile or desktop browser with no app download required.",
-  },
-  {
-    q: "How do online payments work?",
-    a: "Melo integrates with Paystack so parents can pay by card, bank transfer, or USSD. Payments are reconciled and receipts are recorded once payment is confirmed.",
+    question: "When does the separate service fee apply?",
+    answer: "On Melo-managed checkout, admissions and other non-tuition payments, and tuition payments after the student’s Melo fee is settled, may carry a service fee. The standard rate is 1%, capped at ₦500, plus Paystack processing. Families see what they’ll pay before confirming.",
   },
 ];
 
 export default function PricingPage() {
   return (
-    <>
-      <section className="relative overflow-hidden">
-        <div className="pointer-events-none absolute inset-0 grain" />
-        <Container className="relative pb-14 pt-16 sm:pb-20 sm:pt-24">
-          <div className="mx-auto max-w-3xl text-center stagger">
-            <div className="animate-fade-up">
-              <SectionLabel>Pricing</SectionLabel>
-            </div>
-            <h1 className="mt-5 font-serif text-5xl leading-[1.06] text-ui-fg sm:text-6xl lg:text-7xl animate-fade-up">
-              Simple plans. Clear value.
-            </h1>
-            <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-ui-fg-muted sm:text-lg animate-fade-up">
-              Every plan includes the core school workspace. Pick the tier that matches your school size and upgrade as you grow.
-            </p>
-          </div>
-        </Container>
-      </section>
-
-      <section className="border-t border-ui-border bg-ui-surface-subtle py-16 sm:py-24">
-        <Container>
-          <div className="mx-auto grid max-w-5xl gap-6 lg:grid-cols-3">
-            {pricingTiers.map((tier) => (
-              <div
-                key={tier.name}
-                className={`relative flex flex-col rounded-2xl border p-8 transition-shadow duration-200 ${
-                  tier.highlighted
-                    ? "border-ui-accent bg-ui-surface shadow-lift ring-1 ring-ui-accent/25"
-                    : "border-ui-border bg-ui-surface hover:shadow-soft"
-                }`}
-              >
-                {tier.highlighted && (
-                  <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 rounded-full bg-ui-accent px-4 py-1 text-xs font-semibold text-ui-accent-contrast">
-                    Most popular
-                  </div>
-                )}
-
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-ui-fg-muted">{tier.name}</p>
-                  <div className="mt-4 flex items-baseline gap-1">
-                    <span className="font-serif text-4xl tabular-nums text-ui-fg sm:text-5xl">{tier.price}</span>
-                    {tier.period && <span className="text-sm text-ui-fg-muted">{tier.period}</span>}
-                  </div>
-                  <p className="mt-3 text-sm leading-relaxed text-ui-fg-muted">{tier.description}</p>
-                </div>
-
-                <div className="my-6 h-px bg-ui-border" />
-
-                <ul className="flex-1 space-y-3">
-                  {tier.features.map((feature) => (
-                    <li key={feature} className="flex items-start gap-3 text-sm text-ui-fg">
-                      <Check className="mt-0.5 h-4 w-4 shrink-0 text-ui-accent-fg" aria-hidden="true" />
-                      {feature}
-                    </li>
-                  ))}
-                </ul>
-
-                <div className="mt-8">
-                  {tier.highlighted ? (
-                    <ButtonLink href="/contact" className="w-full justify-center">
-                      {tier.cta}
-                    </ButtonLink>
-                  ) : (
-                    <ButtonLink href="/contact" variant="outline" className="w-full justify-center">
-                      {tier.cta}
-                    </ButtonLink>
-                  )}
-                </div>
+    <div className="[font-family:Manrope,system-ui,sans-serif]">
+      <section aria-labelledby="price-heading">
+        <Container className="py-10 sm:py-16">
+          <SectionLabel>Pricing</SectionLabel>
+          <h1 id="price-heading" className="mt-3 max-w-3xl font-[inherit] text-5xl font-extrabold leading-none tracking-tight text-ui-fg sm:text-6xl">
+            Pay by the term or the year.
+          </h1>
+          <p className="mt-4 max-w-xl text-ui-fg-muted sm:text-lg">
+            One price per active student for the school workspace. How you collect school fees is a separate choice.
+          </p>
+          <dl className="mt-8 grid max-w-4xl gap-px overflow-hidden rounded-xl border border-ui-border bg-ui-border sm:grid-cols-2">
+            {rates.map(({ name, price, period }) => (
+              <div key={name} className="bg-ui-surface px-5 py-5 sm:px-7">
+                <dt className="text-sm font-bold text-ui-accent-fg">{name}</dt>
+                <dd className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <strong className="text-4xl font-extrabold tracking-tight text-ui-fg tabular-nums">{price}</strong>
+                  <span className="text-sm text-ui-fg-muted">{period}</span>
+                </dd>
               </div>
             ))}
+          </dl>
+          <p className="mt-3 text-sm text-ui-fg-muted">If setup is needed and there’s a charge, we’ll quote it separately.</p>
+        </Container>
+      </section>
+
+      <section aria-labelledby="collection-heading" className="border-y border-ui-border bg-ui-surface-subtle">
+        <Container className="py-10 sm:py-14">
+          <h2 id="collection-heading" className="font-[inherit] text-3xl font-extrabold tracking-tight text-ui-fg sm:text-4xl">Who collects the school fees?</h2>
+          <div className="mt-6 grid gap-5 md:grid-cols-2">
+            <article className="rounded-xl border border-ui-border bg-ui-surface p-5 sm:p-7">
+              <h3 className="font-[inherit] text-2xl font-extrabold text-ui-fg">School Direct</h3>
+              <p className="mt-3 text-ui-fg">Your school collects fees and pays Melo separately.</p>
+              <ul className="mt-4 list-disc space-y-3 pl-5 text-sm leading-relaxed text-ui-fg-muted">
+                <li>Collect fees yourself and record them in the bursary, or connect your own Paystack account for online payments.</li>
+                <li>Melo doesn’t add a transaction fee. If you use your own Paystack account, its processing fees still apply.</li>
+                <li>Your Melo statement shows what the school owes for the software.</li>
+              </ul>
+            </article>
+            <article className="rounded-xl border border-ui-border bg-ui-surface p-5 sm:p-7">
+              <h3 className="font-[inherit] text-2xl font-extrabold text-ui-fg">Melo Managed Collections</h3>
+              <p className="mt-3 text-ui-fg">When Managed Collections is available and enabled for your school, families can pay in the Parent portal. Paystack sends the school’s share to its verified bank account.</p>
+              <ul className="mt-4 list-disc space-y-3 pl-5 text-sm leading-relaxed text-ui-fg-muted">
+                <li>No separate Paystack account to manage. Ask about availability for your school.</li>
+                <li>When a parent pays the tuition balance in full, any unpaid Melo student fee and Paystack processing are added on top of tuition.</li>
+                <li>Software fees collected at checkout reduce what the school still owes Melo.</li>
+              </ul>
+            </article>
           </div>
         </Container>
       </section>
 
-      <section className="border-t border-ui-border bg-ui-surface py-16 sm:py-24">
-        <Container>
-          <div className="mx-auto max-w-3xl">
-            <div className="text-center">
-              <SectionLabel>Questions</SectionLabel>
-              <h2 className="mt-4 font-serif text-4xl leading-tight text-ui-fg sm:text-5xl">
-                Common questions, straight answers.
-              </h2>
+      <section aria-labelledby="payment-questions" className="border-b border-ui-border">
+        <Container className="py-10 sm:py-14">
+          <h2 id="payment-questions" className="font-[inherit] text-3xl font-extrabold tracking-tight text-ui-fg">Payment questions</h2>
+          <div className="mt-5 max-w-3xl divide-y divide-ui-border border-y border-ui-border">
+            {questions.map(({ question, answer }) => (
+              <details key={question} className="group">
+                <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-4 py-3 font-semibold text-ui-fg marker:content-none [&::-webkit-details-marker]:hidden">
+                  {question}
+                  <span aria-hidden="true" className="text-ui-accent-fg group-open:rotate-45">+</span>
+                </summary>
+                <p className="pb-4 pr-6 text-sm leading-relaxed text-ui-fg-muted">{answer}</p>
+              </details>
+            ))}
+          </div>
+          <div className="mt-9 flex flex-wrap items-center justify-between gap-4 rounded-xl bg-[var(--melo-forest)] p-5 text-[var(--melo-cream)] sm:p-7">
+            <div>
+              <h2 className="font-[inherit] text-2xl font-extrabold">See how it works for your school.</h2>
+              <p className="mt-1 text-sm">We’ll walk through both collection options with your team.</p>
             </div>
-
-            <div className="mt-12 space-y-0">
-              {pricingFaqs.map((faq) => (
-                <details
-                  key={faq.q}
-                  className="group border-b border-ui-border py-5 first:border-t"
-                >
-                  <summary className="flex cursor-pointer items-center justify-between text-base font-medium text-ui-fg marker:content-none [&::-webkit-details-marker]:hidden">
-                    {faq.q}
-                    <span
-                      aria-hidden="true"
-                      className="ml-4 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-ui-border text-xs text-ui-fg-muted transition-transform duration-200 group-open:rotate-45 group-open:border-ui-accent group-open:text-ui-accent-fg"
-                    >
-                      +
-                    </span>
-                  </summary>
-                  <p className="mt-3 max-w-2xl text-sm leading-relaxed text-ui-fg-muted">{faq.a}</p>
-                </details>
-              ))}
-            </div>
+            <ButtonLink href="/contact" variant="highlight">Request a demo</ButtonLink>
           </div>
         </Container>
       </section>
-
-      <section className="border-t border-ui-border bg-ui-bg py-16 sm:py-24">
-        <Container>
-          <div className="mx-auto max-w-3xl text-center">
-            <h2 className="font-serif text-4xl leading-tight text-ui-fg sm:text-5xl">
-              Still deciding? <em className="text-ui-accent-fg">Let&apos;s talk.</em>
-            </h2>
-            <p className="mx-auto mt-4 max-w-xl text-base leading-relaxed text-ui-fg-muted">
-              We&apos;ll walk you through Melo, answer your questions, and help you pick the right plan for your school.
-            </p>
-            <div className="mt-8">
-              <ButtonLink href="/contact" size="lg">
-                Request a demo
-              </ButtonLink>
-            </div>
-          </div>
-        </Container>
-      </section>
-    </>
+    </div>
   );
 }

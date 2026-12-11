@@ -1,6 +1,6 @@
 # Public Landing Page Redesign
 
-**Status:** The V2 homepage follows the invoice direction below. The rest of this document records the earlier design.
+**Status:** The V2 homepage opens with the invoice story and follows with a report-card chapter. The later sections of this document record the earlier design.
 
 ## V2: Follow the invoice
 
@@ -13,6 +13,29 @@ The homepage leads with a school fee question and describes Melo as school manag
 - Cold-load `/` on desktop and a phone with JavaScript and the laptop WebP delayed. The headline, Skip and Request a demo are available immediately. The laptop appears in its opening position after its artwork decodes, without shifting the headline. If the image fails, the invoice remains readable. At widths up to 600px, the full-screen Parent portal needs no phone frame; confirm the browser does not request `phone.webp`.
 - Scroll from the opening through the invoice, the full-screen mobile Parent portal, and the laptop’s return. The site masthead leaves during the mobile portal, and payment actions stay above the portal navigation. Scroll back to restore the previous scene.
 - With reduced motion or JavaScript disabled, read the invoice story without waiting for artwork. Check that Skip, Features and Request a demo still reach their destinations. The story sends no data and makes no payment requests.
+
+## V2: Are the reports ready to go home?
+
+Under **What Melo does**, a short Results chapter follows the same fictional learner, Naya Kuro. The principal finds a missing Mathematics mark, reviews and certifies Naya’s First Term report once the mark is entered, then separately releases the class results. The last illustration shows Naya’s report in the Parent portal. The chapter does not read or write student records, send messages, or call a backend.
+
+The [desktop reference](https://doop.design/c/yDCUiwC-AF/proto?frame=TqAOmgEZWU) puts the roster, report and phone inside one illustrated route. The mobile version gives each step a full-width band with copy on the left and a cropped illustration on the right, using cream, pale green and lime in order. Both use server-rendered text, CSS and an inline SVG. The Parent portal shows the opened report inside a portrait phone frame, a smaller version of the invoice story’s artwork that loads below the fold. The roster and school report are HTML, and there is no second pinned sequence.
+
+### Results chapter browser acceptance
+
+- Use **Skip to what Melo does** and read the Results chapter. Check that the missing mark, certification and release are distinct, and that **Request a demo** still links to `/contact`.
+- At desktop widths, check that the dotted route ties all three illustrations together and the captions sit underneath. On narrow phones, check that the three bands keep their text beside their illustrations without clipping at 320px. The phone retains its 1:2 proportions and shows the results table, teacher comment and Results tab above the device’s bottom edge.
+- Check the same content with JavaScript disabled and reduced motion enabled. The invoice sequence and Features link must still work as before.
+
+## V2: Pricing and public navigation
+
+The homepage masthead stays focused on Skip and Request a demo. **See pricing** lives under **What Melo does** and leads to `/pricing`. The public header and footer use the same Melo mark and Manrope wordmark on every route.
+
+Pricing shows the confirmed public software rates: ₦2,000 per active student per term or ₦5,000 per active student per year. Any setup charge is quoted separately. The page compares **School Direct**, where the school collects and pays Melo separately, and **Melo Managed Collections**, where eligible schools can use Melo’s checkout. Managed availability is not promised. The published rates are marketing copy, not a change to school contracts, the backend catalog, or payment settings.
+
+### Pricing browser acceptance
+
+- Use **See pricing** from the homepage on desktop and phone. Confirm both rates and both ways to collect fees, then open the part-payment and service-fee explanations.
+- Follow **Request a demo** to Contact without submitting the form. Confirm the same Melo mark and type in the header and footer on Home, Pricing, and Contact, then check the remaining public routes.
 
 ## Goal
 

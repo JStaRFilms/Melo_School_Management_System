@@ -1,12 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ArrowRight, ArrowUpRight, Menu, X } from "lucide-react";
 import { siteNavigation } from "@/site";
 import { cn } from "@/cn";
+import { MeloWordmark } from "./melo-wordmark";
 import invoiceStyles from "./invoice-story/invoice-story.module.css";
 
 const headerLinks = siteNavigation.filter(({ href }) => href !== "/");
@@ -19,10 +19,7 @@ export function SiteHeaderNav() {
     return (
       <header className={invoiceStyles.mast}>
         <div className={invoiceStyles.mastInner}>
-          <Link href="/" aria-label="Melo home" className={invoiceStyles.wordmark}>
-            <Image src="/melo-favicon.png" width={32} height={32} alt="" />
-            Melo
-          </Link>
+          <MeloWordmark />
           <nav aria-label="Main">
             <a href="#what-melo-does">Skip to what Melo does</a>
             <Link href="/contact" className={invoiceStyles.demo}>
@@ -38,22 +35,9 @@ export function SiteHeaderNav() {
     href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
 
   return (
-    <header className="sticky top-0 z-40 border-b border-ui-border bg-ui-bg/95 backdrop-blur-sm">
+    <header className="sticky top-0 z-40 border-b border-ui-border bg-ui-bg/95 backdrop-blur-sm [font-family:Manrope,system-ui,sans-serif]">
       <div className="mx-auto flex w-full max-w-content items-center justify-between gap-x-4 px-5 py-3 sm:px-8 sm:py-4 lg:px-12">
-        <Link
-          href="/"
-          aria-label="Melo home"
-          onClick={() => setMobileOpen(false)}
-          className="inline-flex min-h-11 items-center gap-2.5 font-serif text-3xl leading-none text-ui-fg sm:text-4xl"
-        >
-          <span
-            aria-hidden="true"
-            className="grid h-8 w-8 place-items-center rounded-lg bg-[var(--melo-forest)] font-sans text-sm font-bold text-[var(--melo-lime)]"
-          >
-            M
-          </span>
-          Melo
-        </Link>
+        <MeloWordmark className="text-ui-fg" onClick={() => setMobileOpen(false)} />
 
         <nav aria-label="Main" className="hidden items-center gap-x-1 md:flex">
           {headerLinks.map(({ href, label }) => {
