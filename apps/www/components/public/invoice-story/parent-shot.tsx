@@ -6,7 +6,10 @@ import styles from "./invoice-story.module.css";
 export function ParentShot() {
   return (
     <div className={styles.phone} aria-hidden="true">
-      <Image className={styles.hardware} src="/invoice-story/phone.webp" width={720} height={1440} alt="" loading="eager" unoptimized />
+      <picture>
+        <source media="(width > 600px)" srcSet="/invoice-story/phone.webp" />
+        <Image className={styles.hardware} src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E" width={887} height={1774} alt="" loading="eager" unoptimized />
+      </picture>
       <div className={styles["phone-screen"]}>
         <header className={styles["app-bar"]}>
           <div className={styles["app-brand"]}><span>JS</span><div><b>{sample.school}</b><small className={styles["parent-label"]}>Parent portal</small></div></div><span className={styles["app-avatar"]}>NK</span>

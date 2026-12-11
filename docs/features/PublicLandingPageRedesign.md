@@ -10,7 +10,7 @@ The homepage leads with a school fee question and describes Melo as school manag
 
 ### Browser acceptance
 
-- Cold-load `/` on desktop and a phone with JavaScript and the laptop WebP delayed. The headline, Skip and Request a demo are available immediately. The laptop appears in its opening position after its artwork decodes, without shifting the headline. If the image fails, the invoice remains readable.
+- Cold-load `/` on desktop and a phone with JavaScript and the laptop WebP delayed. The headline, Skip and Request a demo are available immediately. The laptop appears in its opening position after its artwork decodes, without shifting the headline. If the image fails, the invoice remains readable. At widths up to 600px, the full-screen Parent portal needs no phone frame; confirm the browser does not request `phone.webp`.
 - Scroll from the opening through the invoice, the full-screen mobile Parent portal, and the laptop’s return. The site masthead leaves during the mobile portal, and payment actions stay above the portal navigation. Scroll back to restore the previous scene.
 - With reduced motion or JavaScript disabled, read the invoice story without waiting for artwork. Check that Skip, Features and Request a demo still reach their destinations. The story sends no data and makes no payment requests.
 
