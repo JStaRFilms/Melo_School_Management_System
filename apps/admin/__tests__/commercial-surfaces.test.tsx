@@ -19,6 +19,7 @@ vi.mock("@/AuthProvider", () => ({
   }),
 }));
 vi.mock("convex/react", () => ({
+  useAction: () => vi.fn(),
   useMutation: () => vi.fn(),
   useQuery: (
     reference: Parameters<typeof getFunctionName>[0],

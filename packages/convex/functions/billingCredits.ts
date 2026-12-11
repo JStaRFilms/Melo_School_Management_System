@@ -4,7 +4,7 @@ import { mutation, query, type QueryCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
 import { financeAdjustment } from "../schema/v2Finance";
 import { financeActor, financeInvoice, financePage, requireUniqueBatch, runFinanceBatch } from "./billingFinanceAccess";
-import { findCompatibleReceipt, financeKey, financeReason, ledgerBySettlement, paystackTransfersForReference, postLedgerEntry, requirePositiveMinor } from "./billingLedger";
+import { findCompatibleReceipt, financeKey, financeReason, fullLedgerReversal, ledgerBySettlement, paymentRefundTotals, paystackTransfersForReference, postLedgerEntry, requirePositiveMinor } from "./billingLedger";
 import { nairaToMinor } from "./billingShared";
 
 const scope = { schoolId: v.id("schools") };
@@ -116,10 +116,14 @@ export const previewLedgerReversal = query({
     await financeActor(ctx, args.schoolId, "finance.waivers.approve");
     const entry = await ctx.db.get("ledgerEntries", args.entryId);
     if (!entry || entry.schoolId !== args.schoolId) throw new ConvexError("Ledger entry not found");
-    const reversal = await ctx.db.query("ledgerEntries").withIndex("by_reverses_entry_id", q => q.eq("reversesEntryId", entry._id)).unique();
+    if (entry.kind === "payment_refund") throw new ConvexError("This entry cannot be reversed");
+    const reversal = await fullLedgerReversal(ctx, entry);
     const invoice = entry.invoiceId ? await financeInvoice(ctx, args.schoolId, entry.invoiceId) : null;
     const effect = entry.effect;
-    const changeMinor = effect ? effect.paidMinor + effect.waiverMinor + effect.discountMinor - effect.subtotalMinor : 0;
+    const { refunded, unapplied } = await paymentRefundTotals(ctx, entry);
+    const changeMinor = effect
+      ? effect.paidMinor - Math.max(0, refunded - unapplied) + effect.waiverMinor + effect.discountMinor - effect.subtotalMinor
+      : 0;
     return { entry, alreadyReversed: reversal !== null, invoiceBalanceChangeMinor: invoice ? changeMinor : 0 };
   },
 });
