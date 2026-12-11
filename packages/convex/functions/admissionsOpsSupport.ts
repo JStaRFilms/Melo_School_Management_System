@@ -40,10 +40,11 @@ export async function requireAdmissionsOpsModule(
   return actor;
 }
 
-type Actor = Awaited<ReturnType<typeof requireAdmissionsOpsCapability>>;
+type Actor = Pick<Awaited<ReturnType<typeof requireAdmissionsOpsCapability>>, "schoolId" | "personId" | "membershipId">;
 type OperationResultTable = "classSeatCapacities" | "admissionsWaitlist" | "operatingExpenseEntries" |
   "opsProcurementLogs" | "maintenanceVendors" | "maintenanceWorkOrders" | "teacherAbsenceDays" | "classTimetableSlots" |
-  "payrollObligations" | "agentCoverCredentials" | "agentCoverProposals";
+  "payrollObligations" | "agentCoverCredentials" | "agentCoverProposals" | "staffArrivalRules" | "staffAttendanceDaily" |
+  "weeklyTimetablePatterns" | "weeklyTimetableRuns" | "recurringPayrollSchedules" | "recurringPayrollRates" | "recurringPayrollDrafts";
 
 export async function startOperation<Table extends OperationResultTable>(
   ctx: MutationCtx, actor: Actor, table: Table, action: string,
@@ -51,8 +52,7 @@ export async function startOperation<Table extends OperationResultTable>(
 ) {
   const key = requiredText(idempotencyKey, "Request key", 128);
   const serialized = JSON.stringify([action, Object.entries(intent).sort(([a], [b]) => a.localeCompare(b))]);
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(serialized));
-  const intentDigest = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  const intentDigest = await operationDigest(serialized);
   const prior = await ctx.db.query("admissionsOpsRequests").withIndex("by_school_idempotency_key", (q) =>
     q.eq("schoolId", actor.schoolId).eq("idempotencyKey", key)).unique();
   const resultId = prior ? ctx.db.normalizeId(table, prior.resultId) : null;
@@ -75,6 +75,11 @@ export async function finishOperation(
     schoolId: actor.schoolId, actorKind: "user", actorPersonId: actor.personId, actorMembershipId: actor.membershipId,
     actorEmailSnapshot: person?.email ?? "", module, action, targetType, targetId: resultId, outcome: "success", safeSummary,
   });
+}
+
+export async function operationDigest(serialized: string) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(serialized));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 export function requiredText(value: string, label: string, maxLength: number) {

@@ -1,5 +1,6 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
+import { absenceReasonCategory } from "./v2StaffAttendance";
 
 export const workOrderStatus = v.union(v.literal("open"), v.literal("completed"), v.literal("cancelled"));
 
@@ -10,6 +11,10 @@ export const v2MondayOps = {
     day: v.string(),
     absent: v.boolean(),
     version: v.number(),
+    reasonCategory: v.optional(absenceReasonCategory),
+    reasonNote: v.optional(v.string()),
+    startMinute: v.optional(v.number()),
+    endMinute: v.optional(v.number()),
   }).index("by_school", ["schoolId"])
     .index("by_school_and_day_and_teacher_id", ["schoolId", "day", "teacherId"]),
 

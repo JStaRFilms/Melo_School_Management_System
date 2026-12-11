@@ -35,6 +35,8 @@ Each recipe separates the built-in verified path from other entry points needing
 
 ## Local renderer evidence
 
+- [Melo public homepage](../../../../docs/features/PublicLandingPageRedesign.md#browser-acceptance): cold-load and image-failure checks, mobile invoice and Parent portal sequence, and the reading fallback. Runs without a backend.
+
 Olive's public `obhis-v1` renderer has a cold-mobile image-loading check in `apps/sites/e2e/image-loading.spec.ts`, run through the private local review route with repository assets. It checks initial requests and transfer bytes, deferred welcome selection and stable section positions. See [the results and setup limits](../../../../docs/tasks/olive-image-loading-results.md). This does not attest live public Sites configuration, image approval or backend delivery.
 
 ## Not covered by this cohort

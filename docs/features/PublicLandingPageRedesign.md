@@ -1,6 +1,18 @@
 # Public Landing Page Redesign
 
-**Status:** Implemented
+**Status:** The V2 homepage follows the invoice direction below. The rest of this document records the earlier design.
+
+## V2: Follow the invoice
+
+The public homepage follows one fictional First Term bill. On the school laptop, a guided cursor selects Primary 4, enters tuition, and issues the class invoices. A dotted trail leads into the Parent portal with a ripple across the screen. The example payment is verified on the phone, then the school’s original row holds on **Issued · ₦50,000 due** before switching to **Paid · ₦0 due**. Normal page scrolling drives the sequence in both directions. Reduced motion, short windows, and browsers without JavaScript get a readable summary instead.
+
+The homepage leads with a school fee question and describes Melo as school management software. The “What Melo does” section gives Nigerian schools concrete examples: term-based billing and class broadsheets. The existing demo and Features links stay in place. On phones, the headline fills most of the opening view, with just the top of the laptop visible until the reader scrolls. The masthead shows Skip and Request a demo before the story. On phones, it slides away during the full-screen Parent portal and returns with the laptop. Payment actions sit above the portal’s bottom navigation, which accounts for the phone’s safe area. Other public pages keep the standard navigation. The story components in `apps/www/components/public/invoice-story/` use local artwork and fictional data. They do not issue invoices, contact a payment provider, or update school records. There are no backend or database changes.
+
+### Browser acceptance
+
+- Cold-load `/` on desktop and a phone with JavaScript and the laptop WebP delayed. The headline, Skip and Request a demo are available immediately. The laptop appears in its opening position after its artwork decodes, without shifting the headline. If the image fails, the invoice remains readable. At widths up to 600px, the full-screen Parent portal needs no phone frame; confirm the browser does not request `phone.webp`.
+- Scroll from the opening through the invoice, the full-screen mobile Parent portal, and the laptop’s return. The site masthead leaves during the mobile portal, and payment actions stay above the portal navigation. Scroll back to restore the previous scene.
+- With reduced motion or JavaScript disabled, read the invoice story without waiting for artwork. Check that Skip, Features and Request a demo still reach their destinations. The story sends no data and makes no payment requests.
 
 ## Goal
 
