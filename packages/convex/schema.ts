@@ -4637,6 +4637,7 @@ export default defineSchema({
     paystackFeeKobo: v.number(),
     platformFeeKobo: v.number(),
     netPayoutKobo: v.number(),
+    billingPeriodKey: v.optional(v.string()),
     currency: v.string(),
     // Historical NIBSS values remain readable; new records are either backed by
     // provider evidence or explicitly unavailable.
@@ -4662,6 +4663,7 @@ export default defineSchema({
   })
     .index("by_school_and_ref", ["schoolId", "transactionRef"])
     .index("by_school_and_status", ["schoolId", "status"])
+    .index("by_school_and_period", { fields: ["schoolId", "billingPeriodKey"], staged: true })
     .index("by_school", ["schoolId"]),
 
   paymentMandates: defineTable({
