@@ -1,0 +1,104 @@
+.hero {
+  padding-top: clamp(34px, 6vw, 78px);
+  text-align: center;
+}
+
+.title {
+  --melo-public-title-size: clamp(2.375rem, 7vw, 5.375rem);
+}
+
+.intro {
+  max-width: 45ch;
+  margin: 17px auto 0;
+  color: var(--melo-fg-muted);
+}
+
+.register {
+  display: grid;
+  width: min(980px, 100%);
+  grid-template-columns: minmax(0, 0.66fr) minmax(0, 1.34fr);
+  margin: 38px auto 0;
+  text-align: start;
+}
+
+.cover,
+.leaf {
+  padding: clamp(17px, 3vw, 36px);
+}
+
+.cover {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 22px;
+}
+
+.cover .coverKicker,
+.cover svg {
+  color: var(--melo-lime);
+}
+
+.cover svg {
+  flex-shrink: 0;
+}
+
+.className {
+  margin-top: 9px;
+  font-size: clamp(1.75rem, 4vw, 3rem);
+  font-weight: 800;
+  line-height: 0.99;
+  letter-spacing: -0.055em;
+}
+
+.school {
+  margin-top: 9px;
+  color: color-mix(in srgb, var(--melo-cream) 82%, var(--melo-forest));
+  font-size: 0.8125rem;
+}
+
+.leaf .filed {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 13px;
+  color: var(--melo-fg-muted);
+}
+
+.entry {
+  display: grid;
+  grid-template-columns: minmax(5.1rem, 0.65fr) minmax(0, 1.35fr);
+  gap: 10px;
+  align-items: baseline;
+  padding-block: 12px;
+  border-top: 1px solid var(--melo-border);
+  font-size: 0.875rem;
+  line-height: 1.35;
+}
+
+.entry dt { font-weight: 600; }
+.entry dd { font-weight: 800; }
+
+.jobs {
+  margin-top: 48px;
+  padding-bottom: 24px;
+}
+
+@media (max-width: 720px) {
+  .register {
+    grid-template-columns: 1fr;
+    margin-top: 25px;
+  }
+
+  .cover {
+    flex-direction: row;
+    align-items: end;
+    gap: 8px;
+  }
+
+  .cover svg {
+    width: 44px;
+    height: 44px;
+  }
+
+  .jobs { margin-top: 35px; }
+}

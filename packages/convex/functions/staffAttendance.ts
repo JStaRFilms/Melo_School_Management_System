@@ -1,6 +1,6 @@
 import { paginationOptsValidator } from "convex/server";
 import { ConvexError, v } from "convex/values";
-import { WORKSPACE_ROUTE_REGISTRY } from "@school/shared";
+import { WORKSPACE_ROUTE_REGISTRY } from "../../shared/src/workspace-route-registry";
 import type { Doc, Id } from "../_generated/dataModel";
 import { mutation, query, type MutationCtx } from "../_generated/server";
 import { absenceReasonCategory, confirmedAttendanceStatus, staffAttendanceStatus } from "../schema/v2StaffAttendance";

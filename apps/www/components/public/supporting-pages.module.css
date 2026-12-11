@@ -1,0 +1,168 @@
+.page {
+  width: min(1120px, calc(100% - 96px));
+  margin-inline: auto;
+  font: 500 1rem/1.5 Manrope, system-ui, sans-serif;
+  --melo-public-paper: color-mix(in srgb, var(--melo-surface) 60%, var(--melo-bg));
+}
+
+.page :is(h1, h2, h3) {
+  font-family: inherit;
+  font-weight: 800;
+}
+
+.page .kicker,
+.page .sheetKicker,
+.stepMeta {
+  font: 600 0.6875rem/1.45 "IBM Plex Mono", ui-monospace, monospace;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+}
+
+.kicker {
+  color: var(--melo-brand-primary);
+}
+
+.sheetKicker {
+  color: color-mix(in srgb, var(--melo-cream) 82%, var(--melo-forest));
+}
+
+.page .title {
+  margin-top: 13px;
+  font-size: var(--melo-public-title-size, clamp(2.6875rem, 6.15vw, 5rem));
+  line-height: 0.98;
+  letter-spacing: -0.07em;
+}
+
+.title mark {
+  padding-inline: 0.08em;
+  color: var(--melo-forest);
+  background: linear-gradient(transparent 15%, var(--melo-lime) 15% 92%, transparent 92%);
+  white-space: nowrap;
+}
+
+.page .sectionTitle {
+  font-size: clamp(1.8125rem, 4vw, 3rem);
+  line-height: 1.04;
+  letter-spacing: -0.055em;
+}
+
+.intro {
+  max-width: 36ch;
+  margin-top: 16px;
+  color: var(--melo-fg-muted);
+  font-size: 1.0625rem;
+}
+
+.sheet {
+  border: 1px solid var(--melo-fg);
+  background: var(--melo-public-paper);
+  box-shadow: 0 6px var(--melo-border);
+}
+
+.sheetHeader {
+  background: var(--melo-forest);
+  color: var(--melo-cream);
+}
+
+.action {
+  --melo-public-action-bg: var(--melo-fg);
+  --melo-public-action-fg: var(--melo-bg);
+}
+
+.action[data-tone="lime"] {
+  --melo-public-action-bg: var(--melo-lime);
+  --melo-public-action-fg: var(--melo-forest);
+}
+
+.page .action {
+  display: inline-flex;
+  min-height: 46px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding-inline: 15px;
+  border-radius: 999px;
+  background: var(--melo-public-action-bg);
+  color: var(--melo-public-action-fg);
+  font-size: 0.8125rem;
+  font-weight: 800;
+}
+
+.action:not(:disabled):hover {
+  filter: brightness(0.92);
+}
+
+.steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 22px;
+}
+
+.step {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding-block: 16px;
+  border-top: 1px solid var(--melo-fg);
+}
+
+.stepMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--melo-fg-muted);
+  letter-spacing: 0.08em;
+}
+
+.stepNumber {
+  display: inline-grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  color: var(--melo-fg);
+}
+
+.page .stepTitle {
+  font-size: 1.3125rem;
+  line-height: 1.12;
+  letter-spacing: -0.045em;
+}
+
+.stepDetail,
+.stepLink {
+  font-size: 0.8125rem;
+  line-height: 1.55;
+}
+
+.stepDetail {
+  color: var(--melo-fg-muted);
+}
+
+.stepLink {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-self: start;
+  margin-top: 8px;
+  color: var(--melo-brand-primary);
+  font-weight: 800;
+  text-decoration: underline;
+}
+
+@media (max-width: 720px) {
+  .page {
+    width: calc(100% - 32px);
+  }
+
+  .intro {
+    margin-top: 11px;
+    font-size: 0.9375rem;
+  }
+
+  .steps {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}
