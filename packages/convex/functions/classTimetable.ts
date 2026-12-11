@@ -149,11 +149,16 @@ async function absenceImpact(ctx: ReadCtx, args: TeacherDay & { expectedVersion:
   return { current, affectedSlotIds: slots.map((slot) => slot._id), conflicts };
 }
 
+function timetableAbsence({ _id, _creationTime, schoolId, teacherId, day, absent, version }: Doc<"teacherAbsenceDays">) {
+  return { _id, _creationTime, schoolId, teacherId, day, absent, version };
+}
+
 export const previewSetTeacherAbsence = query({
   args: absenceInput,
   handler: async (ctx, args) => {
     await requireTimetableAccess(ctx, args, capability);
-    return absenceImpact(ctx, args);
+    const { current, ...impact } = await absenceImpact(ctx, args);
+    return { ...impact, current: current ? timetableAbsence(current) : null };
   },
 });
 
@@ -169,7 +174,9 @@ export const setTeacherAbsence = mutation({
     const absenceId = current?._id ?? await ctx.db.insert("teacherAbsenceDays", {
       schoolId: args.schoolId, day: args.day, teacherId: args.teacherId, ...fields,
     });
-    if (current) await ctx.db.patch(absenceId, fields);
+    if (current) await ctx.db.patch(absenceId, {
+      ...fields, startMinute: undefined, endMinute: undefined, reasonCategory: undefined, reasonNote: undefined,
+    });
     await finishOperation(ctx, actor, op, "teacherAbsenceDays", absenceId, "operations", "timetable.absence.set",
       args.absent ? "Recorded a teacher absence." : "Withdrew a teacher absence.");
     return { absenceId, replayed: false };
@@ -339,9 +346,19 @@ export const listDaySlots = query({
 });
 
 const absenceOutput = v.object({
-  ...v2MondayOps.teacherAbsenceDays.validator.fields, _id: v.id("teacherAbsenceDays"), _creationTime: v.number(),
+  _id: v.id("teacherAbsenceDays"),
+  _creationTime: v.number(),
+  schoolId: v.id("schools"),
+  teacherId: v.id("users"),
+  day: v.string(),
+  absent: v.boolean(),
+  version: v.number(),
   teacherLabel: v.union(v.string(), v.null()),
 });
+
+async function displayAbsence(ctx: ReadCtx, row: Doc<"teacherAbsenceDays">) {
+  return { ...timetableAbsence(row), teacherLabel: await teacherLabel(ctx, row.schoolId, row.teacherId) };
+}
 
 export const getTeacherDayAbsence = query({
   args: { ...dayScope, teacherId: v.id("users") },
@@ -350,7 +367,7 @@ export const getTeacherDayAbsence = query({
     await requireTimetableAccess(ctx, args, capability);
     checkSchoolDay(args.day);
     const row = await getAbsence(ctx, args);
-    return row ? { ...row, teacherLabel: await teacherLabel(ctx, args.schoolId, row.teacherId) } : null;
+    return row ? displayAbsence(ctx, row) : null;
   },
 });
 
@@ -362,6 +379,6 @@ export const listDayAbsences = query({
     checkSchoolDay(args.day);
     const result = await ctx.db.query("teacherAbsenceDays").withIndex("by_school_and_day_and_teacher_id", (q) =>
       q.eq("schoolId", args.schoolId).eq("day", args.day)).paginate({ ...args.paginationOpts, maximumRowsRead: 100 });
-    return { ...result, page: await Promise.all(result.page.map(async row => ({ ...row, teacherLabel: await teacherLabel(ctx, args.schoolId, row.teacherId) }))) };
+    return { ...result, page: await Promise.all(result.page.map(row => displayAbsence(ctx, row))) };
   },
 });

@@ -40,10 +40,10 @@ export async function requireAdmissionsOpsModule(
   return actor;
 }
 
-type Actor = Awaited<ReturnType<typeof requireAdmissionsOpsCapability>>;
+type Actor = Pick<Awaited<ReturnType<typeof requireAdmissionsOpsCapability>>, "schoolId" | "personId" | "membershipId">;
 type OperationResultTable = "classSeatCapacities" | "admissionsWaitlist" | "operatingExpenseEntries" |
   "opsProcurementLogs" | "maintenanceVendors" | "maintenanceWorkOrders" | "teacherAbsenceDays" | "classTimetableSlots" |
-  "payrollObligations" | "agentCoverCredentials" | "agentCoverProposals";
+  "payrollObligations" | "agentCoverCredentials" | "agentCoverProposals" | "staffArrivalRules" | "staffAttendanceDaily";
 
 export async function startOperation<Table extends OperationResultTable>(
   ctx: MutationCtx, actor: Actor, table: Table, action: string,

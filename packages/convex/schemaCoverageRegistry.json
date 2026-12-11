@@ -903,6 +903,16 @@
       },
       {
         "path": "resultId",
+        "target": "staffArrivalRules",
+        "optional": false
+      },
+      {
+        "path": "resultId",
+        "target": "staffAttendanceDaily",
+        "optional": false
+      },
+      {
+        "path": "resultId",
         "target": "teacherAbsenceDays",
         "optional": false
       },
@@ -914,7 +924,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "918:d338e26d:418319fd"
+    "shape": "1013:636be955:72091d8d"
   },
   "admissionsPaymentEvents": {
     "ownership": "direct-indexed",
@@ -5834,7 +5844,7 @@
   },
   "teacherAbsenceDays": {
     "ownership": "direct-indexed",
-    "reason": "School-owned daily teacher availability without medical reasons; indexed tenant purge and demo reset.",
+    "reason": "School-owned teacher availability, with optional reason and time window; indexed tenant purge and demo reset.",
     "references": [
       {
         "path": "schoolId",
@@ -5849,7 +5859,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "355:89865f4c:ca594774"
+    "shape": "800:c178384e:efc9cc18"
   },
   "teacherAssignments": {
     "ownership": "direct-indexed",
@@ -6597,6 +6607,54 @@
     "bySchool": true,
     "storage": {},
     "shape": "1950:a1cb5dde:b40bc42c"
+  },
+  "staffArrivalRules": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned arrival settings; indexed tenant purge and demo reset.",
+    "references": [
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "updatedByPersonId",
+        "target": "persons",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "522:ea22481e:de8acb32"
+  },
+  "staffAttendanceDaily": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned staff clock and attendance records; purge does not imply ownership of linked identities.",
+    "references": [
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "staffMembershipId",
+        "target": "branchMemberships",
+        "optional": true
+      },
+      {
+        "path": "staffUserId",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "updatedByPersonId",
+        "target": "persons",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1413:4a3f209d:4c60aff5"
   },
   "staffBranchTransfers": {
     "ownership": "indirect",

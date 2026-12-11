@@ -97,13 +97,16 @@ test("a timetable-only scheduler gets scoped display labels without staff direct
   await expect(teacher.session.query(timetable.listTimetableSubjects, { schoolId, classId })).rejects.toThrow("permission");
   const slot = { schoolId, day, classId, subjectId, teacherId: teacher.userId, expectedVersion: 0, startMinute: 540, endMinute: 600, cancelled: false };
   const { slotId } = await session.mutation(timetable.saveSlot, { ...slot, idempotencyKey: "scoped-label-slot" });
-  await session.mutation(timetable.setTeacherAbsence, { schoolId, day, teacherId: teacher.userId, expectedVersion: 0, absent: true, idempotencyKey: "scoped-label-absence" });
+  const absenceArgs = { schoolId, day, teacherId: teacher.userId };
+  const absenceId = await f.t.run(ctx => ctx.db.insert("teacherAbsenceDays", {
+    ...absenceArgs, absent: true, version: 1, startMinute: 540, endMinute: 600, reasonCategory: "sick", reasonNote: "Private note",
+  }));
   expect((await session.query(timetable.listDaySlots, { schoolId, day, ...page })).page).toMatchObject([{
     _id: slotId, classLabel: "Primary 1", subjectLabel: "Mathematics", teacherLabel: "Reviewed Operator", coverTeacherLabel: null, needsCover: true,
   }]);
-  expect((await session.query(timetable.listDayAbsences, { schoolId, day, ...page })).page).toMatchObject([{
-    teacherLabel: "Reviewed Operator", absent: true,
-  }]);
+  const publicAbsence = { ...absenceArgs, _id: absenceId, _creationTime: expect.any(Number), absent: true, version: 1, teacherLabel: "Reviewed Operator" };
+  expect((await session.query(timetable.listDayAbsences, { schoolId, day, ...page })).page).toEqual([publicAbsence]);
+  expect(await session.query(timetable.getTeacherDayAbsence, absenceArgs)).toEqual(publicAbsence);
 });
 
 test("absence and cover previews find exact conflicts and stale slot commands cannot overwrite newer decisions", async () => {
