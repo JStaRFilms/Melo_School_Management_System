@@ -2,7 +2,18 @@ import { ConvexError, v } from "convex/values";
 import { action, internalMutation, internalQuery, mutation, query } from "../../_generated/server";
 import { internal } from "../../_generated/api";
 import type { Id } from "../../_generated/dataModel";
-import { createBillingGatewayAdapter, isDefinitiveBillingGatewayRejection } from "../billingGateway";
+import {
+  createBillingGatewayAdapter,
+  getMeloMasterPaystackSecretKey,
+  isDefinitiveBillingGatewayRejection,
+} from "../billingGateway";
+import {
+  applyVerifiedRefundOrDisputeToSplitLedger,
+  applyVerifiedSplitLedgerEffects,
+  getSubaccountForMode,
+  resolveEffectiveSchoolRouting,
+} from "../academic/splitBilling";
+import { calculateSplitPricing } from "../foundation/splitPricing";
 import { admissionsProviderValidator, paymentProviderModeValidator } from "../foundation/contracts";
 import { resolveApplicationCallbackOrigin } from "../foundation/applicationLinks";
 import {
@@ -36,6 +47,9 @@ const attemptResultValidator = v.object({
   state: v.string(),
   amountMinor: v.number(),
   currency: v.string(),
+  routingMode: v.optional(v.union(v.literal("mode_a_direct"), v.literal("mode_b_split"))),
+  portalServiceFeeMinor: v.optional(v.number()),
+  grossAmountMinor: v.optional(v.number()),
   terms: purchaseTermsValidator,
   entitlementId: v.union(v.id("admissionsEntitlements"), v.null()),
   replayed: v.boolean(),
@@ -45,6 +59,24 @@ const unresolvedPurchaseAttemptStates = new Set(["created", "checkout_pending", 
 
 function isUnresolvedPurchaseAttempt(state: string): boolean {
   return unresolvedPurchaseAttemptStates.has(state);
+}
+
+function splitAttemptResultFields(attempt: {
+  routingMode?: "mode_a_direct" | "mode_b_split";
+  meloConvenienceFeeKobo?: number;
+  estimatedPaystackFeeKobo?: number;
+  grossAmountKobo?: number;
+}) {
+  if (attempt.routingMode !== "mode_b_split") {
+    return {};
+  }
+  const portalServiceFeeMinor =
+    (attempt.meloConvenienceFeeKobo ?? 0) + (attempt.estimatedPaystackFeeKobo ?? 0);
+  return {
+    routingMode: "mode_b_split" as const,
+    portalServiceFeeMinor,
+    ...(attempt.grossAmountKobo !== undefined ? { grossAmountMinor: attempt.grossAmountKobo } : {}),
+  };
 }
 
 export const createAttempt = mutation({
@@ -62,7 +94,7 @@ export const createAttempt = mutation({
     const existing = await ctx.db.query("admissionsPurchaseAttempts").withIndex("by_school_and_guardian_and_idempotency_key", (q) => q.eq("schoolId", school._id).eq("guardianId", guardian._id).eq("idempotencyKey", idempotencyKey)).unique();
     if (existing) {
       if (existing.productId !== product._id) throw new ConvexError("Idempotency key is already bound to another purchase");
-      return { attemptId: existing._id, reference: existing.reference, state: existing.state, amountMinor: existing.amountMinor, currency: existing.currency, terms: await immutablePurchaseTerms(ctx, existing), entitlementId: existing.entitlementId ?? null, replayed: true };
+      return { attemptId: existing._id, reference: existing.reference, state: existing.state, amountMinor: existing.amountMinor, currency: existing.currency, ...splitAttemptResultFields(existing), terms: await immutablePurchaseTerms(ctx, existing), entitlementId: existing.entitlementId ?? null, replayed: true };
     }
     const guard = await ctx.db.query("admissionsPurchaseGuards").withIndex("by_school_and_guardian_and_product", (q) => q.eq("schoolId", school._id).eq("guardianId", guardian._id).eq("productId", product._id)).unique();
     let guardedAttempt = guard ? await ctx.db.get(guard.currentAttemptId) : null;
@@ -81,7 +113,7 @@ export const createAttempt = mutation({
       }
     }
     if (guardedAttempt?.schoolId === school._id && guardedAttempt.guardianId === guardian._id && guardedAttempt.productId === product._id && isUnresolvedPurchaseAttempt(guardedAttempt.state)) {
-      return { attemptId: guardedAttempt._id, reference: guardedAttempt.reference, state: guardedAttempt.state, amountMinor: guardedAttempt.amountMinor, currency: guardedAttempt.currency, terms: await immutablePurchaseTerms(ctx, guardedAttempt), entitlementId: guardedAttempt.entitlementId ?? null, replayed: true };
+      return { attemptId: guardedAttempt._id, reference: guardedAttempt.reference, state: guardedAttempt.state, amountMinor: guardedAttempt.amountMinor, currency: guardedAttempt.currency, ...splitAttemptResultFields(guardedAttempt), terms: await immutablePurchaseTerms(ctx, guardedAttempt), entitlementId: guardedAttempt.entitlementId ?? null, replayed: true };
     }
     if (product.status !== "active") admissionsError("OFFERING_UNAVAILABLE", "Application offering is unavailable");
     const intake = await ctx.db.get(product.intakeId);
@@ -89,22 +121,71 @@ export const createAttempt = mutation({
     const prices = await ctx.db.query("admissionsProductPrices").withIndex("by_product_and_status_and_effective_from", (q) => q.eq("productId", product._id).eq("status", "published")).order("desc").take(10);
     const price = prices.find((candidate) => candidate.effectiveFrom <= now && (candidate.effectiveTo === undefined || candidate.effectiveTo >= now));
     if (!price || price.schoolId !== school._id || !Number.isSafeInteger(price.amountMinor) || price.amountMinor <= 0) admissionsError("OFFERING_UNAVAILABLE", "A positive application price is required");
-    const providerRows = await ctx.db.query("schoolPaymentProviders").withIndex("by_school_and_provider", (q) => q.eq("schoolId", school._id).eq("provider", "paystack")).take(2);
-    const provider = providerRows.find((row) => row.isEnabled && (row.status === "ready" || row.status === "rotation_pending"));
-    if (!provider) admissionsError("OFFERING_UNAVAILABLE", "Application payment is unavailable");
+    const [routing, billingSettings, providerRows] = await Promise.all([
+      resolveEffectiveSchoolRouting(ctx, school._id),
+      ctx.db.query("schoolBillingSettings").withIndex("by_school", (q) => q.eq("schoolId", school._id)).unique(),
+      ctx.db.query("schoolPaymentProviders").withIndex("by_school_and_provider", (q) => q.eq("schoolId", school._id).eq("provider", "paystack")).take(2),
+    ]);
+    const configuredMode = billingSettings?.paymentProviderMode;
+    const mode = configuredMode ?? "test";
+    const modeBSubaccount = routing.routingMode === "mode_b_split" ? getSubaccountForMode(routing, mode) : null;
+    const readyModeAProvider = providerRows.find(
+      (row) =>
+        (configuredMode === undefined || row.mode === configuredMode) &&
+        row.isEnabled &&
+        (row.status === "ready" || row.status === "rotation_pending"),
+    );
+
+    let attemptProviderMode: "test" | "live";
+    let splitFields: {
+      routingMode: "mode_a_direct" | "mode_b_split";
+      subaccountCode?: string;
+      schoolAmountKobo?: number;
+      meloConvenienceFeeKobo?: number;
+      estimatedPaystackFeeKobo?: number;
+      grossAmountKobo?: number;
+    };
+
+    if (routing.routingMode === "mode_b_split" && modeBSubaccount) {
+      attemptProviderMode = mode;
+      const breakdown = calculateSplitPricing({
+        routingMode: "mode_b_split",
+        transactionKind: "admissions",
+        balanceDueKobo: price.amountMinor,
+        requestedAmountKobo: price.amountMinor,
+        meloSaasRemainingKobo: 0,
+        convenienceFeeBps: routing.convenienceFeeBps,
+        convenienceFeeCapKobo: routing.convenienceFeeCapKobo,
+        currency: price.currency,
+      });
+      splitFields = {
+        routingMode: "mode_b_split",
+        subaccountCode: modeBSubaccount,
+        schoolAmountKobo: breakdown.schoolAmountKobo,
+        meloConvenienceFeeKobo: breakdown.meloConvenienceFeeKobo,
+        estimatedPaystackFeeKobo: breakdown.estimatedPaystackFeeKobo,
+        grossAmountKobo: breakdown.grossAmountKobo,
+      };
+    } else if (routing.routingMode === "mode_a_direct" && readyModeAProvider) {
+      attemptProviderMode = readyModeAProvider.mode;
+      splitFields = { routingMode: "mode_a_direct" };
+    } else {
+      admissionsError("OFFERING_UNAVAILABLE", "Application payment is unavailable");
+    }
+
     await consumeAdmissionsRateLimit(ctx, {
       action: "checkout_attempt_create",
       schoolId: school._id,
       guardianId: guardian._id,
     });
     const reference = `adm_${crypto.randomUUID().replaceAll("-", "")}`;
-    const attemptId = await ctx.db.insert("admissionsPurchaseAttempts", { schoolId: school._id, guardianId: guardian._id, productId: product._id, priceId: price._id, provider: "paystack", providerMode: provider.mode, reference, idempotencyKey, amountMinor: price.amountMinor, currency: price.currency, feeDisclosureSnapshot: price.feeDisclosure, refundPolicySnapshot: price.refundPolicyKey, state: "created", createdAt: now, updatedAt: now });
+    const attemptId = await ctx.db.insert("admissionsPurchaseAttempts", { schoolId: school._id, guardianId: guardian._id, productId: product._id, priceId: price._id, provider: "paystack", providerMode: attemptProviderMode, reference, idempotencyKey, amountMinor: price.amountMinor, currency: price.currency, feeDisclosureSnapshot: price.feeDisclosure, refundPolicySnapshot: price.refundPolicyKey, state: "created", ...splitFields, createdAt: now, updatedAt: now });
     if (guard) await ctx.db.patch(guard._id, { currentAttemptId: attemptId, updatedAt: now });
     else await ctx.db.insert("admissionsPurchaseGuards", { schoolId: school._id, guardianId: guardian._id, productId: product._id, currentAttemptId: attemptId, createdAt: now, updatedAt: now });
     await recordAdmissionsAudit(ctx, { schoolId: school._id, actorKind: "guardian", actorGuardianId: guardian._id, action: "payment.attempt_created", entityType: "admissionsPurchaseAttempt", entityId: attemptId });
     const attempt = await ctx.db.get(attemptId);
     if (!attempt) throw new Error("Purchase attempt was not persisted");
-    return { attemptId, reference, state: "created", amountMinor: price.amountMinor, currency: price.currency, terms: await immutablePurchaseTerms(ctx, attempt), entitlementId: null, replayed: false };
+    return { attemptId, reference, state: "created", amountMinor: price.amountMinor, currency: price.currency, ...splitAttemptResultFields(attempt), terms: await immutablePurchaseTerms(ctx, attempt), entitlementId: null, replayed: false };
   },
 });
 
@@ -115,13 +196,19 @@ export const getOwnedStatus = query({
     const guardian = await requireGuardian(ctx);
     const attempt = await ctx.db.query("admissionsPurchaseAttempts").withIndex("by_reference", (q) => q.eq("reference", args.reference.trim())).unique();
     if (!attempt || attempt.guardianId !== guardian._id) return null;
-    return { attemptId: attempt._id, reference: attempt.reference, state: attempt.state, amountMinor: attempt.amountMinor, currency: attempt.currency, terms: await immutablePurchaseTerms(ctx, attempt), entitlementId: attempt.entitlementId ?? null, replayed: true };
+    return { attemptId: attempt._id, reference: attempt.reference, state: attempt.state, amountMinor: attempt.amountMinor, currency: attempt.currency, ...splitAttemptResultFields(attempt), terms: await immutablePurchaseTerms(ctx, attempt), entitlementId: attempt.entitlementId ?? null, replayed: true };
   },
 });
 
 const providerAttemptValidator = v.object({
   attemptId: v.id("admissionsPurchaseAttempts"), schoolId: v.id("schools"), schoolSlug: v.string(), guardianEmail: v.string(),
-  providerMode: paymentProviderModeValidator, reference: v.string(), amountMinor: v.number(), currency: v.string(), terms: purchaseTermsValidator, state: v.string(),
+  providerMode: paymentProviderModeValidator, reference: v.string(), amountMinor: v.number(), currency: v.string(),
+  routingMode: v.optional(v.union(v.literal("mode_a_direct"), v.literal("mode_b_split"))),
+  subaccountCode: v.optional(v.string()),
+  meloConvenienceFeeKobo: v.optional(v.number()),
+  estimatedPaystackFeeKobo: v.optional(v.number()),
+  grossAmountKobo: v.optional(v.number()),
+  terms: purchaseTermsValidator, state: v.string(),
   failureCode: v.union(v.string(), v.null()), authorizationUrl: v.union(v.string(), v.null()), entitlementId: v.union(v.id("admissionsEntitlements"), v.null()), moduleEnabled: v.boolean(),
 });
 
@@ -135,7 +222,16 @@ export const getOwnedProviderAttemptInternal = internalQuery({
     const school = await ctx.db.get(attempt.schoolId);
     if (!school) throw new ConvexError("Payment school is unavailable");
     const terms = await immutablePurchaseTerms(ctx, attempt);
-    return { attemptId: attempt._id, schoolId: attempt.schoolId, schoolSlug: school.slug, guardianEmail: guardian.normalizedEmail, providerMode: attempt.providerMode, reference: attempt.reference, amountMinor: attempt.amountMinor, currency: attempt.currency, terms, state: attempt.state, failureCode: attempt.failureCode ?? null, authorizationUrl: attempt.providerAuthorizationUrl ?? null, entitlementId: attempt.entitlementId ?? null, moduleEnabled: school.status === "active" && school.features?.admissions === true };
+    return {
+      attemptId: attempt._id, schoolId: attempt.schoolId, schoolSlug: school.slug, guardianEmail: guardian.normalizedEmail,
+      providerMode: attempt.providerMode, reference: attempt.reference, amountMinor: attempt.amountMinor, currency: attempt.currency,
+      ...(attempt.routingMode ? { routingMode: attempt.routingMode } : {}),
+      ...(attempt.subaccountCode ? { subaccountCode: attempt.subaccountCode } : {}),
+      ...(attempt.meloConvenienceFeeKobo !== undefined ? { meloConvenienceFeeKobo: attempt.meloConvenienceFeeKobo } : {}),
+      ...(attempt.estimatedPaystackFeeKobo !== undefined ? { estimatedPaystackFeeKobo: attempt.estimatedPaystackFeeKobo } : {}),
+      ...(attempt.grossAmountKobo !== undefined ? { grossAmountKobo: attempt.grossAmountKobo } : {}),
+      terms, state: attempt.state, failureCode: attempt.failureCode ?? null, authorizationUrl: attempt.providerAuthorizationUrl ?? null, entitlementId: attempt.entitlementId ?? null, moduleEnabled: school.status === "active" && school.features?.admissions === true,
+    };
   },
 });
 
@@ -205,14 +301,37 @@ export const initializeAttempt = action({
       await ctx.runMutation(markAttemptRecoveryOutcomeRef, { attemptId: attempt.attemptId, outcome: "failed", failureCode: "PAYMENT_CALLBACK_CONFIGURATION_INVALID" });
       throw new ConvexError("Payment initialization is unavailable");
     }
-    const gatewayContext = await ctx.runQuery(internal.functions.billingProviders.resolveSchoolPaystackGatewaySecretContextInternal, { schoolId: attempt.schoolId, mode: attempt.providerMode, purpose: "payment_initialization" });
-    if (!gatewayContext?.activeSecretKey) {
-      await ctx.runMutation(markAttemptRecoveryOutcomeRef, { attemptId: attempt.attemptId, outcome: "manual_attention", failureCode: "PAYMENT_INITIALIZATION_REVIEW_REQUIRED" });
-      throw new ConvexError("Payment initialization requires review");
+    const isModeBSplit = attempt.routingMode === "mode_b_split" && Boolean(attempt.subaccountCode);
+    let activeSecretKey: string | null = null;
+    if (isModeBSplit) {
+      activeSecretKey = getMeloMasterPaystackSecretKey(attempt.providerMode);
+    } else {
+      const gatewayContext = await ctx.runQuery(internal.functions.billingProviders.resolveSchoolPaystackGatewaySecretContextInternal, { schoolId: attempt.schoolId, mode: attempt.providerMode, purpose: "payment_initialization" });
+      activeSecretKey = gatewayContext?.activeSecretKey ?? null;
+    }
+    if (!activeSecretKey) {
+      throw new ConvexError("Checkout is unavailable right now. Try again later.");
     }
     try {
-      const gateway = createBillingGatewayAdapter({ provider: "paystack", secretKey: gatewayContext.activeSecretKey, mode: attempt.providerMode });
-      const initialized = await gateway.createPaymentLink({ amount: attempt.amountMinor / 100, email: attempt.guardianEmail, schoolId: String(attempt.schoolId), schoolSlug: attempt.schoolSlug, invoiceId: String(attempt.attemptId), invoiceNumber: attempt.reference, description: "Admissions application", reference: attempt.reference, callbackUrl, providerMode: attempt.providerMode });
+      const gateway = createBillingGatewayAdapter({ provider: "paystack", secretKey: activeSecretKey, mode: attempt.providerMode });
+      const chargeGrossKobo = isModeBSplit && attempt.grossAmountKobo ? attempt.grossAmountKobo : attempt.amountMinor;
+      const transactionChargeKobo = isModeBSplit ? (attempt.meloConvenienceFeeKobo ?? 0) + (attempt.estimatedPaystackFeeKobo ?? 0) : undefined;
+      const initialized = await gateway.createPaymentLink({
+        amount: chargeGrossKobo / 100,
+        grossAmountKobo: chargeGrossKobo,
+        email: attempt.guardianEmail,
+        schoolId: String(attempt.schoolId),
+        schoolSlug: attempt.schoolSlug,
+        invoiceId: String(attempt.attemptId),
+        invoiceNumber: attempt.reference,
+        description: "Admissions application",
+        reference: attempt.reference,
+        callbackUrl,
+        providerMode: attempt.providerMode,
+        ...(isModeBSplit && attempt.subaccountCode
+          ? { subaccount: attempt.subaccountCode, bearer: "account" as const, transactionChargeKobo }
+          : {}),
+      });
       if (!initialized.authorizationUrl) throw new Error("missing authorization URL");
       const committed = await ctx.runMutation(markCheckoutInitializedRef, { attemptId: attempt.attemptId, authorizationUrl: initialized.authorizationUrl, ...(initialized.accessCode ? { authorizationReference: initialized.accessCode } : {}) });
       return { reference: attempt.reference, ...committed };
@@ -248,11 +367,18 @@ export const verifyReturn = action({
     const pendingResult = { attemptId: attempt.attemptId, reference: attempt.reference, state: recoveryState, amountMinor: attempt.amountMinor, currency: attempt.currency, terms: attempt.terms, entitlementId: attempt.entitlementId, replayed: false };
     if (["paid", "refunded", "reversed"].includes(attempt.state)) return { ...pendingResult, state: attempt.state, replayed: true };
     if (attempt.state !== "manual_attention" && attempt.state !== "failed") await ctx.runMutation(markAttemptRecoveryOutcomeRef, { attemptId: attempt.attemptId, outcome: "verification_pending", failureCode: "PAYMENT_VERIFICATION_PENDING" });
-    const gatewayContext = await ctx.runQuery(internal.functions.billingProviders.resolveSchoolPaystackGatewaySecretContextInternal, { schoolId: attempt.schoolId, mode: attempt.providerMode, purpose: "payment_verification" });
-    if (!gatewayContext?.activeSecretKey) return pendingResult;
+    const isModeBSplit = attempt.routingMode === "mode_b_split" && Boolean(attempt.subaccountCode);
+    let verifySecretKey: string | null = null;
+    if (isModeBSplit) {
+      verifySecretKey = getMeloMasterPaystackSecretKey(attempt.providerMode);
+    } else {
+      const gatewayContext = await ctx.runQuery(internal.functions.billingProviders.resolveSchoolPaystackGatewaySecretContextInternal, { schoolId: attempt.schoolId, mode: attempt.providerMode, purpose: "payment_verification" });
+      verifySecretKey = gatewayContext?.activeSecretKey ?? null;
+    }
+    if (!verifySecretKey) return pendingResult;
     let verification;
     try {
-      const gateway = createBillingGatewayAdapter({ provider: "paystack", secretKey: gatewayContext.activeSecretKey, mode: attempt.providerMode });
+      const gateway = createBillingGatewayAdapter({ provider: "paystack", secretKey: verifySecretKey, mode: attempt.providerMode });
       verification = await gateway.verifyPayment(attempt.reference);
     } catch {
       return pendingResult;
@@ -268,9 +394,9 @@ export const verifyReturn = action({
       return { ...pendingResult, state: protectedManualAttention ? "manual_attention" : "failed" };
     }
     if (providerStatus !== "success") return pendingResult;
-    const amountMinor = Math.round(verification.amount * 100);
-    const result = await ctx.runMutation(recordVerifiedPaymentRef, { schoolId: attempt.schoolId, purchaseAttemptId: attempt.attemptId, provider: "paystack", providerMode: attempt.providerMode, providerEventId: providerEventId(verification.raw, attempt.reference), eventType: "charge.success", bodyDigest: await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(verification.raw))).then((digest) => Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")), amountMinor, currency: verification.currency.trim().toUpperCase(), receivedAt: Date.now() });
-    return { attemptId: attempt.attemptId, reference: attempt.reference, state: result.state, amountMinor: attempt.amountMinor, currency: attempt.currency, terms: attempt.terms, entitlementId: result.entitlementId, replayed: result.replayed };
+    const amountMinor = verification.amountMinor || Math.round(verification.amount * 100);
+    const result = await ctx.runMutation(recordVerifiedPaymentRef, { schoolId: attempt.schoolId, purchaseAttemptId: attempt.attemptId, provider: "paystack", providerMode: attempt.providerMode, providerEventId: providerEventId(verification.raw, attempt.reference), eventType: "charge.success", bodyDigest: await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(verification.raw))).then((digest) => Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")), amountMinor, ...(verification.feesMinor !== null ? { actualPaystackFeeKobo: verification.feesMinor } : {}), currency: verification.currency.trim().toUpperCase(), receivedAt: Date.now() });
+    return { attemptId: attempt.attemptId, reference: attempt.reference, state: result.state, amountMinor: attempt.amountMinor, currency: attempt.currency, ...splitAttemptResultFields(attempt), terms: attempt.terms, entitlementId: result.entitlementId, replayed: result.replayed };
   },
 });
 
@@ -284,7 +410,7 @@ function financeOutcome(eventType: string, verifiedOutcome?: "refunded" | "rever
 
 /** Signature or provider verification happens before this transaction. */
 export const recordVerifiedPayment = internalMutation({
-  args: { schoolId: v.id("schools"), purchaseAttemptId: v.id("admissionsPurchaseAttempts"), provider: admissionsProviderValidator, providerMode: paymentProviderModeValidator, providerEventId: v.string(), eventType: v.string(), bodyDigest: v.string(), amountMinor: v.number(), currency: v.string(), financialOutcome: v.optional(v.union(v.literal("refunded"), v.literal("reversed"))), receivedAt: v.number() },
+  args: { schoolId: v.id("schools"), purchaseAttemptId: v.id("admissionsPurchaseAttempts"), provider: admissionsProviderValidator, providerMode: paymentProviderModeValidator, providerEventId: v.string(), eventType: v.string(), bodyDigest: v.string(), amountMinor: v.number(), actualPaystackFeeKobo: v.optional(v.number()), currency: v.string(), financialOutcome: v.optional(v.union(v.literal("refunded"), v.literal("reversed"))), receivedAt: v.number() },
   returns: v.object({ eventId: v.id("admissionsPaymentEvents"), entitlementId: v.union(v.id("admissionsEntitlements"), v.null()), replayed: v.boolean(), processed: v.boolean(), state: v.string() }),
   handler: async (ctx, args) => {
     if (!Number.isSafeInteger(args.amountMinor) || args.amountMinor <= 0 || !/^[A-Z]{3}$/.test(args.currency)) throw new ConvexError("Verified payment amount and currency are invalid");
@@ -299,7 +425,11 @@ export const recordVerifiedPayment = internalMutation({
       const entitlement = attempt.entitlementId ?? (await ctx.db.query("admissionsEntitlements").withIndex("by_source_purchase_attempt", (q) => q.eq("sourcePurchaseAttemptId", attempt._id)).unique())?._id ?? null;
       return { eventId: existingEvent._id, entitlementId: entitlement, replayed: true, processed: existingEvent.processingStatus === "processed", state: attempt.state };
     }
-    const exact = attempt.amountMinor === args.amountMinor && attempt.currency === args.currency;
+    const expectedAmountMinor =
+      attempt.routingMode === "mode_b_split" && attempt.grossAmountKobo
+        ? attempt.grossAmountKobo
+        : attempt.amountMinor;
+    const exact = expectedAmountMinor === args.amountMinor && attempt.currency === args.currency;
     const paidEvent = args.eventType === "charge.success";
     const financialState = financeOutcome(args.eventType, args.financialOutcome);
     const now = Date.now();
@@ -335,6 +465,15 @@ export const recordVerifiedPayment = internalMutation({
         if (application) await ctx.db.patch(application._id, { financialHoldAt: now, financialHoldReason: `VERIFIED_${financialState.toUpperCase()}`, updatedAt: now });
       }
       await ctx.db.patch(attempt._id, { state: financialState, failureCode: undefined, updatedAt: now });
+      await applyVerifiedRefundOrDisputeToSplitLedger(ctx, {
+        schoolId: args.schoolId,
+        transactionRef: attempt.reference,
+        providerMode: attempt.providerMode,
+        kind: financialState === "refunded" ? "refund" : "dispute",
+        refundedAmountKobo: args.amountMinor,
+        evidenceReference: args.providerEventId,
+        now,
+      });
       await finalizeEvent("processed", `Verified ${financialState} applied monotonically`);
       return { eventId, entitlementId: entitlement?._id ?? null, replayed: Boolean(existingEvent), processed: true, state: financialState };
     }
@@ -358,6 +497,22 @@ export const recordVerifiedPayment = internalMutation({
       if (!entitlement) throw new ConvexError("Payment entitlement was not persisted");
     }
     await ctx.db.patch(attempt._id, { state: "paid", verifiedAt: now, entitlementId: entitlement._id, failureCode: undefined, updatedAt: now });
+    await applyVerifiedSplitLedgerEffects(ctx, {
+      schoolId: args.schoolId,
+      transactionRef: attempt.reference,
+      providerMode: attempt.providerMode,
+      routingMode: attempt.routingMode ?? "mode_a_direct",
+      transactionKind: "admissions",
+      grossAmountKobo: args.amountMinor,
+      schoolAmountKobo: attempt.schoolAmountKobo ?? attempt.amountMinor,
+      meloSaasFeeKobo: 0,
+      meloConvenienceFeeKobo: attempt.meloConvenienceFeeKobo ?? 0,
+      estimatedPaystackFeeKobo: attempt.estimatedPaystackFeeKobo ?? 0,
+      actualPaystackFeeKobo: args.actualPaystackFeeKobo ?? null,
+      destinationAccount: attempt.subaccountCode,
+      currency: attempt.currency,
+      now,
+    });
     await finalizeEvent("processed", "Verified payment created one application entitlement");
     await recordAdmissionsAudit(ctx, { schoolId: args.schoolId, actorKind: "system", action: "payment.verified", entityType: "admissionsPurchaseAttempt", entityId: attempt._id, metadata: { providerEventId: args.providerEventId } });
     return { eventId, entitlementId: entitlement._id, replayed: Boolean(existingEvent), processed: true, state: "paid" };

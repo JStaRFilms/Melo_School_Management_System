@@ -5,6 +5,7 @@ import { minorToNaira } from "./billingShared";
 import { internal } from "../_generated/api";
 import { matchesPaymentDispatchProviderModeV1 } from "./foundation/paymentDispatch";
 import { recordVerifiedPaymentRef } from "./admissions/refs";
+import { getMeloMasterPaystackSecretKey } from "./billingGateway";
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -34,6 +35,20 @@ function objectValue(value: unknown): Record<string, unknown> {
     : {};
 }
 
+function parseIntegerMinor(value: unknown): number | undefined {
+  if (typeof value === "number") {
+    return Number.isSafeInteger(value) ? value : undefined;
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (/^\d+$/.test(trimmed)) {
+      const parsed = Number(trimmed);
+      return Number.isSafeInteger(parsed) ? parsed : undefined;
+    }
+  }
+  return undefined;
+}
+
 export function extractPayloadMetadata(payload: unknown) {
   const root = objectValue(payload);
   const data = objectValue(root.data);
@@ -42,16 +57,45 @@ export function extractPayloadMetadata(payload: unknown) {
   const customer = objectValue(data.customer ?? transaction.customer);
   const authorization = objectValue(data.authorization ?? transaction.authorization);
   const eventType = normalizeWebhookText(root.event)?.toLowerCase();
-  const merchantAcceptedDispute = eventType === "charge.dispute.resolve" && normalizeWebhookText(data.resolution)?.toLowerCase() === "merchant-accepted";
-  const amount = merchantAcceptedDispute && typeof data.refund_amount === "number" ? data.refund_amount : typeof data.amount === "number" ? data.amount : typeof transaction.amount === "number" ? transaction.amount : undefined;
+  const isRefundEvent = Boolean(eventType && eventType.includes("refund"));
+  const isReversalEvent = Boolean(
+    eventType && (eventType.includes("refund") || eventType.includes("dispute")),
+  );
+  const merchantAcceptedDispute =
+    eventType === "charge.dispute.resolve" &&
+    normalizeWebhookText(data.resolution)?.toLowerCase() === "merchant-accepted";
+  const amount = merchantAcceptedDispute
+    ? parseIntegerMinor(data.refund_amount)
+    : isRefundEvent
+      ? (parseIntegerMinor(data.amount) ?? parseIntegerMinor(data.refund_amount))
+      : (parseIntegerMinor(data.amount) ?? parseIntegerMinor(transaction.amount));
+  const feesRaw = parseIntegerMinor(data.fees) ?? parseIntegerMinor(transaction.fees);
+  // For refund/dispute events, resolve the original charge reference explicitly
+  // before falling back to generic `data.reference`.
+  const gatewayReference = isReversalEvent
+    ? normalizeWebhookText(
+        data.transaction_reference ??
+          transaction.reference ??
+          data.gateway_reference ??
+          data.reference ??
+          root.reference,
+      )
+    : normalizeWebhookText(
+        data.reference ??
+          data.gateway_reference ??
+          data.transaction_reference ??
+          transaction.reference ??
+          root.reference,
+      );
   return {
     schoolId: normalizeWebhookText(metadata.schoolId ?? root.schoolId),
     invoiceId: normalizeWebhookText(metadata.invoiceId),
     invoiceNumber: normalizeWebhookText(metadata.invoiceNumber),
-    gatewayReference: normalizeWebhookText(data.reference ?? data.gateway_reference ?? data.transaction_reference ?? transaction.reference ?? root.reference),
+    gatewayReference,
     providerMode: normalizeWebhookText(data.domain ?? transaction.domain ?? metadata.paymentProviderMode ?? root.paymentProviderMode),
-    amountReceived: amount === undefined ? typeof root.amount === "number" ? root.amount : undefined : Number.isSafeInteger(amount) ? minorToNaira(amount) : undefined,
-    amountMinor: amount !== undefined && Number.isSafeInteger(amount) ? amount : undefined,
+    amountReceived: amount === undefined ? typeof root.amount === "number" ? root.amount : undefined : minorToNaira(amount),
+    amountMinor: amount,
+    actualFeesMinor: feesRaw,
     currency: normalizeWebhookText(data.currency ?? transaction.currency)?.toUpperCase(),
     payerEmail: normalizeWebhookText(customer.email ?? authorization.customer_email ?? metadata.email),
     payerName: normalizeWebhookText(customer.name ?? metadata.payerName ?? customer.first_name),
@@ -69,14 +113,18 @@ export function paystackAdmissionsFinancialOutcome(payload: unknown, eventType: 
   return undefined;
 }
 
+function paystackEventMarker(root: Record<string, unknown>, data: Record<string, unknown>) {
+  const marker = data.refund_reference ?? data.id ?? root.event_id;
+  return typeof marker === "number" ? String(marker) : normalizeWebhookText(marker);
+}
+
 export function buildPaystackEventId(payload: unknown) {
   const root = objectValue(payload);
   const data = objectValue(root.data);
   const transaction = objectValue(data.transaction);
   const reference = normalizeWebhookText(data.reference ?? transaction.reference ?? root.reference) ?? "unknown";
   const eventType = normalizeWebhookText(root.event)?.toLowerCase() ?? "payment.webhook";
-  const marker = data.refund_reference ?? data.id ?? root.event_id;
-  const eventMarker = typeof marker === "number" ? String(marker) : normalizeWebhookText(marker) ?? reference;
+  const eventMarker = paystackEventMarker(root, data) ?? reference;
   return `paystack:${eventType}:${eventMarker}`;
 }
 
@@ -178,14 +226,23 @@ export async function handlePaymentWebhookRequest(ctx: ActionCtx, request: Reque
     const merchantMode = merchant?.[2] === "live" ? "live" : merchant?.[2] === "test" ? "test" : null;
     const merchantSchoolId = merchant?.[1] && merchantMode
       ? await ctx.runQuery(internal.functions.billing.resolveUnmatchedWebhookSchoolInternal, { schoolId: merchant[1] }) : null;
-    const canQueue = merchantSchoolId && eventType === "charge.success" && !reference.startsWith("adm_") &&
+    const admissionsFinancialOutcome = paystackAdmissionsFinancialOutcome(payload, eventType);
+    const root = objectValue(payload);
+    const data = objectValue(root.data);
+    const originalChargeRef = normalizeWebhookText(data.transaction_reference ?? objectValue(data.transaction).reference);
+    const canQueueCharge = merchantSchoolId && eventType === "charge.success" && !reference.startsWith("adm_") &&
       metadata.gatewayReference && metadata.amountMinor && metadata.amountMinor > 0 && metadata.currency;
-    if (canQueue && referenceContext?.domain === "billing" && referenceContext.schoolId === merchantSchoolId &&
+    const isProcessedReversal = normalizedEventType === "refund.processed" ||
+      (normalizedEventType === "charge.dispute.resolve" && admissionsFinancialOutcome === "reversed");
+    const canQueueReversal = merchantSchoolId && isProcessedReversal && originalChargeRef === reference &&
+      !reference.startsWith("adm_") && !reference.startsWith("melo_") &&
+      paystackEventMarker(root, data) && metadata.amountMinor && metadata.amountMinor > 0;
+    if ((canQueueCharge || canQueueReversal) && referenceContext?.domain === "billing" && referenceContext.schoolId === merchantSchoolId &&
         referenceContext.provider === provider && referenceContext.providerMode !== merchantMode) {
       // The merchant URL selects the signing key, not an opposite-mode checkout.
       referenceContext = null;
     }
-    schoolId = referenceContext?.schoolId ?? (canQueue ? merchantSchoolId : undefined);
+    schoolId = referenceContext?.schoolId ?? (canQueueCharge || canQueueReversal ? merchantSchoolId : undefined);
     const mode = referenceContext?.providerMode ?? merchantMode;
     if (merchant && (merchantSchoolId !== schoolId || merchantMode !== mode)) {
       return jsonResponse({ ok: false, message: "Payment does not match the merchant webhook URL." }, 400);
@@ -214,16 +271,26 @@ export async function handlePaymentWebhookRequest(ctx: ActionCtx, request: Reque
       );
     }
 
-    const gatewayContext = await ctx.runQuery(
-      internal.functions.billingProviders.resolveSchoolPaystackGatewaySecretContextInternal,
-      {
-        schoolId,
-        mode,
-        purpose: "webhook_verification",
-      }
-    );
+    const usesMeloMasterKey =
+      referenceContext?.domain === "melo_saas" ||
+      referenceContext?.routingMode === "mode_b_split";
 
-    if (!gatewayContext || !gatewayContext.activeSecretKey) {
+    let verificationSecret: string | null = null;
+    if (usesMeloMasterKey) {
+      verificationSecret = getMeloMasterPaystackSecretKey(mode);
+    } else {
+      const gatewayContext = await ctx.runQuery(
+        internal.functions.billingProviders.resolveSchoolPaystackGatewaySecretContextInternal,
+        {
+          schoolId,
+          mode,
+          purpose: "webhook_verification",
+        }
+      );
+      verificationSecret = gatewayContext?.activeSecretKey ?? null;
+    }
+
+    if (!verificationSecret) {
       await reportConvexError(new Error("Paystack webhook verification secret is not configured"), {
         surface: "billing_webhook",
         functionName: "handlePaymentWebhook",
@@ -245,22 +312,41 @@ export async function handlePaymentWebhookRequest(ctx: ActionCtx, request: Reque
       );
     }
 
-    const signatureValid = await verifyPaystackSignature(rawBody, paystackSignature, gatewayContext.activeSecretKey);
+    const signatureValid = await verifyPaystackSignature(rawBody, paystackSignature, verificationSecret);
     if (!signatureValid) {
       return jsonResponse({ ok: false, message: "Invalid payment signature." }, 401);
     }
 
     const eventId = buildPaystackEventId(payload);
-    const admissionsFinancialOutcome = paystackAdmissionsFinancialOutcome(payload, eventType);
 
     const receivedAt = Date.now();
-    if (!referenceContext || referenceContext.domain === "billing") {
+    if (referenceContext?.domain === "melo_saas") {
+      await ctx.runMutation(
+        internal.functions.academic.splitBilling.recordVerifiedMeloDirectPaymentInternal,
+        {
+          platformPaymentId: referenceContext.platformPaymentId,
+          schoolId: referenceContext.schoolId,
+          reference,
+          providerMode: mode,
+          eventId,
+          eventType,
+          amountKobo: metadata.amountMinor,
+          ...(metadata.currency ? { currency: metadata.currency } : {}),
+          ...(metadata.actualFeesMinor !== undefined
+            ? { actualPaystackFeeKobo: metadata.actualFeesMinor }
+            : {}),
+          ...(admissionsFinancialOutcome ? { financialOutcome: admissionsFinancialOutcome } : {}),
+          receivedAt,
+        }
+      );
+    } else if (!referenceContext || referenceContext.domain === "billing") {
       await ctx.runMutation(
         internal.functions.billing.recordVerifiedGatewayEventInternal,
         {
           schoolId,
           provider: "paystack",
           providerMode: mode,
+          verifiedRoutingMode: usesMeloMasterKey ? "mode_b_split" : "mode_a_direct",
           eventId,
           eventType,
           reference,
@@ -268,7 +354,12 @@ export async function handlePaymentWebhookRequest(ctx: ActionCtx, request: Reque
           invoiceNumber: referenceContext?.invoiceNumber,
           gatewayReference: metadata.gatewayReference ?? reference,
           amountMinor: metadata.amountMinor,
+          amountReceived: metadata.amountReceived,
           currency: metadata.currency,
+          ...(metadata.actualFeesMinor !== undefined
+            ? { actualPaystackFeeKobo: metadata.actualFeesMinor }
+            : {}),
+          ...(admissionsFinancialOutcome ? { financialOutcome: admissionsFinancialOutcome } : {}),
           payerName: metadata.payerName,
           payerEmail: metadata.payerEmail,
           rawBody,
@@ -296,6 +387,9 @@ export async function handlePaymentWebhookRequest(ctx: ActionCtx, request: Reque
           eventType,
           bodyDigest: await sha256Hex(rawBody),
           amountMinor: metadata.amountMinor,
+          ...(metadata.actualFeesMinor !== undefined
+            ? { actualPaystackFeeKobo: metadata.actualFeesMinor }
+            : {}),
           currency: metadata.currency,
           ...(admissionsFinancialOutcome ? { financialOutcome: admissionsFinancialOutcome } : {}),
           receivedAt,

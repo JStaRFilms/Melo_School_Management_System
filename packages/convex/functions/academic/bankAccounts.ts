@@ -19,6 +19,7 @@ export function maskAccountNumber(number: string) {
 }
 const accountFields = {
   bankName: v.string(),
+  bankCode: v.optional(v.string()),
   accountName: v.string(),
   accountNumber: v.string(),
   currency: v.string(),
@@ -124,12 +125,17 @@ export const listBankAccounts = query({
     return accounts.map((account) => ({
       _id: account._id,
       bankName: account.bankName,
+      bankCode: account.bankCode,
       accountName: account.accountName,
       accountNumber: maskAccountNumber(account.accountNumber),
       currency: account.currency,
       label: account.label,
       isDefault: account.isDefault,
       status: account.status,
+      verifiedAccountName: account.verifiedAccountName,
+      verifiedAt: account.verifiedAt,
+      paystackTestSubaccountCode: account.paystackTestSubaccountCode,
+      paystackLiveSubaccountCode: account.paystackLiveSubaccountCode,
       isMasked: true,
     }));
   },
@@ -147,6 +153,7 @@ export const getBankAccount = query({
     return {
       _id: account._id,
       bankName: account.bankName,
+      bankCode: account.bankCode,
       accountName: account.accountName,
       accountNumber: "",
       maskedAccountNumber: maskAccountNumber(account.accountNumber),
@@ -159,6 +166,10 @@ export const getBankAccount = query({
       swift: account.swift,
       isDefault: account.isDefault,
       status: account.status,
+      verifiedAccountName: account.verifiedAccountName,
+      verifiedAt: account.verifiedAt,
+      paystackTestSubaccountCode: account.paystackTestSubaccountCode,
+      paystackLiveSubaccountCode: account.paystackLiveSubaccountCode,
       updatedAt: account.updatedAt,
       isMasked: true,
     };
@@ -263,10 +274,37 @@ export const editBankAccount = mutation({
     } = args;
     void _confirmation;
     void _version;
+    const detailsChanged =
+      account.bankName !== fields.bankName ||
+      (account.bankCode ?? undefined) !== (fields.bankCode ?? undefined) ||
+      account.accountNumber !== fields.accountNumber ||
+      account.accountName !== fields.accountName ||
+      account.currency !== fields.currency;
     await ctx.db.patch(account._id, {
       ...fields,
+      ...(detailsChanged
+        ? {
+            verifiedAccountName: undefined,
+            verifiedAt: undefined,
+            paystackTestSubaccountCode: undefined,
+            paystackLiveSubaccountCode: undefined,
+          }
+        : {}),
       updatedAt: Math.max(Date.now(), account.updatedAt + 1),
     });
+    if (detailsChanged) {
+      const routing = await ctx.db
+        .query("schoolCommercialRouting")
+        .withIndex("by_school", (q) => q.eq("schoolId", schoolId))
+        .unique();
+      if (routing && routing.payoutBankAccountId === account._id) {
+        await ctx.db.patch(routing._id, {
+          testSubaccountCode: undefined,
+          liveSubaccountCode: undefined,
+          updatedAt: Date.now(),
+        });
+      }
+    }
     await auditBank(
       ctx,
       schoolId,
@@ -361,8 +399,24 @@ export const archiveBankAccount = mutation({
     await ctx.db.patch(account._id, {
       status: "archived",
       isDefault: false,
+      verifiedAccountName: undefined,
+      verifiedAt: undefined,
+      paystackTestSubaccountCode: undefined,
+      paystackLiveSubaccountCode: undefined,
       updatedAt: Date.now(),
     });
+    const routing = await ctx.db
+      .query("schoolCommercialRouting")
+      .withIndex("by_school", (q) => q.eq("schoolId", args.schoolId))
+      .unique();
+    if (routing && routing.payoutBankAccountId === account._id) {
+      await ctx.db.patch(routing._id, {
+        payoutBankAccountId: undefined,
+        testSubaccountCode: undefined,
+        liveSubaccountCode: undefined,
+        updatedAt: Date.now(),
+      });
+    }
     await auditBank(
       ctx,
       args.schoolId,

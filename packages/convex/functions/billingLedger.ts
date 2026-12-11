@@ -10,8 +10,12 @@ type Invoice = Doc<"studentInvoices">;
 type Entry = Doc<"ledgerEntries">;
 type Effect = NonNullable<Entry["effect"]>;
 type Actor = { userId?: Id<"users">; role: string; personId?: Id<"persons">; membershipId?: Id<"branchMemberships"> };
+export type SplitPaymentMetadata = Required<Pick<Doc<"billingPayments">,
+  "routingMode" | "grossAmountKobo" | "portalServiceFeeKobo" | "meloSaasFeeKobo" | "meloConvenienceFeeKobo"
+>> & Pick<Doc<"billingPayments">, "paystackFeeKobo">;
 type Receipt = Pick<Doc<"billingPayments">, "paymentMethod" | "reconciliationStatus" | "receivedAt" | "payerName" | "payerEmail"> & {
   reference: string;
+  splitPaymentMetadata?: SplitPaymentMetadata;
 };
 
 type Command = {
@@ -34,6 +38,7 @@ type Command = {
   | { kind: "sponsor_credit"; amountMinor: number; externalSettlementRef: string }
   | { kind: "sponsor_allocation"; invoice: Invoice; amountMinor: number; sponsorCreditId: Id<"sponsorCredits"> }
   | { kind: "reversal"; reversesEntryId: Id<"ledgerEntries"> }
+  | { kind: "payment_refund"; reversesEntryId: Id<"ledgerEntries">; cumulativeRefundMinor: number }
 );
 
 const emptyEffect: Effect = { subtotalMinor: 0, paidMinor: 0, waiverMinor: 0, discountMinor: 0 };
@@ -94,6 +99,25 @@ function settlementReplacement(ctx: QueryCtx, originalId: Id<"ledgerEntries">) {
 export function paymentReversal(ctx: QueryCtx, paymentId: Id<"billingPayments">) {
   return ctx.db.query("ledgerEntries").withIndex("by_payment_id_and_kind", q =>
     q.eq("paymentId", paymentId).eq("kind", "reversal")).unique();
+}
+
+export function fullLedgerReversal(ctx: QueryCtx, original: Entry) {
+  return original.paymentId
+    ? paymentReversal(ctx, original.paymentId)
+    : ctx.db.query("ledgerEntries").withIndex("by_reverses_entry_id", q =>
+      q.eq("reversesEntryId", original._id)).unique();
+}
+
+export async function paymentRefundTotals(ctx: QueryCtx, original: Entry) {
+  const { paymentId } = original;
+  const latest = original.kind === "payment" && paymentId
+    ? await ctx.db.query("ledgerEntries").withIndex("by_payment_id_and_kind", q =>
+      q.eq("paymentId", paymentId).eq("kind", "payment_refund")).order("desc").first()
+    : null;
+  const refunded = latest?.cumulativeRefundMinor ?? 0;
+  // Refund any unapplied portion before reopening the invoice.
+  const unapplied = Math.max(0, original.amountMinor - (original.effect?.paidMinor ?? 0));
+  return { refunded, unapplied };
 }
 
 export function paymentLedgerEntry(ctx: QueryCtx, paymentId: Id<"billingPayments">) {
@@ -178,6 +202,7 @@ async function insertReceipt(ctx: MutationCtx, invoice: Invoice, receipt: Receip
     payerEmail: normalizeBillingText(receipt.payerEmail), receivedAt: receipt.receivedAt,
     recordedBy: actor.userId ?? null, reconciliationStatus: receipt.reconciliationStatus,
     reconciledBy: null, notes: reason, createdAt: now, updatedAt: now,
+    ...receipt.splitPaymentMetadata,
   });
   if (paidMinor) {
     await ctx.db.insert("paymentAllocations", {
@@ -202,14 +227,17 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
     return replay._id;
   }
   const now = Date.now();
-  const original = command.kind === "reversal" ? await ctx.db.get("ledgerEntries", command.reversesEntryId) : null;
-  if (command.kind === "reversal") {
-    if (!original || original.schoolId !== schoolId || original.kind === "opening_balance" || original.kind === "reversal" || original.kind === "adjustment") {
+  const original = "reversesEntryId" in command
+    ? await ctx.db.get("ledgerEntries", command.reversesEntryId) : null;
+  if ("reversesEntryId" in command) {
+    if (!original || original.schoolId !== schoolId || original.kind === "opening_balance" ||
+        original.kind === "reversal" || original.kind === "payment_refund" || original.kind === "adjustment" ||
+        (command.kind === "payment_refund" && (original.kind !== "payment" || original.provider !== "paystack"))) {
       throw new ConvexError("This entry cannot be reversed");
     }
-    const reversal = await ctx.db.query("ledgerEntries").withIndex("by_reverses_entry_id", q => q.eq("reversesEntryId", original._id)).unique();
-    if (reversal) throw new ConvexError("This entry has already been reversed");
+    if (await fullLedgerReversal(ctx, original)) throw new ConvexError("This entry has already been reversed");
   }
+  let cumulativeRefundMinor: number | undefined;
   const invoiceId = "invoice" in command ? command.invoice._id : original?.invoiceId;
   const invoice = invoiceId ? await ctx.db.get("studentInvoices", invoiceId) : null;
   if (invoiceId && (!invoice || invoice.schoolId !== schoolId)) throw new ConvexError("Invoice not found");
@@ -328,12 +356,22 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
   } else if (original) {
     paymentId = original.paymentId;
     fundingSource = original.fundingSource;
-    amountMinor = -original.amountMinor;
     const prior = original.effect ?? emptyEffect;
-    effect.subtotalMinor = -prior.subtotalMinor;
-    effect.paidMinor = -prior.paidMinor;
-    effect.waiverMinor = -prior.waiverMinor;
-    effect.discountMinor = -prior.discountMinor;
+    const { refunded, unapplied } = await paymentRefundTotals(ctx, original);
+    if (command.kind === "payment_refund") {
+      requirePositiveMinor(command.cumulativeRefundMinor);
+      if (command.cumulativeRefundMinor > original.amountMinor) throw new ConvexError("Refund exceeds the payment");
+      if (command.cumulativeRefundMinor <= refunded) return original._id;
+      cumulativeRefundMinor = command.cumulativeRefundMinor;
+      amountMinor = refunded - cumulativeRefundMinor;
+      effect.paidMinor = Math.max(0, refunded - unapplied) - Math.max(0, cumulativeRefundMinor - unapplied);
+    } else {
+      amountMinor = refunded - original.amountMinor;
+      effect.subtotalMinor = -prior.subtotalMinor;
+      effect.paidMinor = Math.max(0, refunded - unapplied) - prior.paidMinor;
+      effect.waiverMinor = -prior.waiverMinor;
+      effect.discountMinor = -prior.discountMinor;
+    }
   }
 
   if (invoice && command.kind !== "opening_balance") {
@@ -381,7 +419,7 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
     schoolId, studentId: invoice?.studentId, invoiceId, kind, currency: invoice?.currency ?? "NGN",
     amountMinor, fundingSource, idempotencyKey, request, provider, externalSettlementRef,
     providerMode: command.kind === "payment" ? command.providerMode : undefined,
-    paymentId, receiptNumber, reversesEntryId: original?._id, sponsorCreditId,
+    paymentId, receiptNumber, reversesEntryId: original?._id, cumulativeRefundMinor, sponsorCreditId,
     supersedesEntryId: command.kind === "payment" ? command.supersedesEntryId : undefined,
     approvalRequestId: "approvalRequestId" in command ? command.approvalRequestId : undefined,
     actorUserId: actor.userId, actorRole: actor.role, reason, externalReference, evidenceAssetId,

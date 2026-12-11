@@ -6,6 +6,7 @@ import { isOnlineCheckoutOffered } from "./foundation/billingGate";
 import { fundingSource } from "../schema/v2Finance";
 import { receiptStatus } from "./billingLedger";
 import { minorToNaira, nairaToMinor } from "./billingShared";
+import { resolveEffectiveSchoolRouting } from "./academic/splitBilling";
 import type { Doc, Id } from "../_generated/dataModel";
 import { api } from "../_generated/api";
 import { query, type QueryCtx } from "../_generated/server";
@@ -142,6 +143,11 @@ const portalBillingPaymentValidator = v.object({
   fundingSource: v.optional(fundingSource),
   amountApplied: v.number(),
   amountReceived: v.number(),
+  grossAmountKobo: v.optional(v.union(v.number(), v.null())),
+  portalServiceFeeKobo: v.optional(v.union(v.number(), v.null())),
+  meloSaasFeeKobo: v.optional(v.union(v.number(), v.null())),
+  meloConvenienceFeeKobo: v.optional(v.union(v.number(), v.null())),
+  routingMode: v.optional(v.union(v.literal("mode_a_direct"), v.literal("mode_b_split"), v.null())),
   status: v.string(),
   reconciliationStatus: v.string(),
   receivedAt: v.number(),
@@ -158,6 +164,8 @@ export const portalBillingDataValidator = v.object({
     allowOnlinePayments: v.boolean(),
     preferredProvider: v.union(v.string(), v.null()),
     defaultCurrency: v.string(),
+    allowPartialPayments: v.optional(v.boolean()),
+    routingMode: v.optional(v.union(v.literal("mode_a_direct"), v.literal("mode_b_split"))),
   }),
   householdSummary: v.object({
     studentCount: v.number(),
@@ -961,10 +969,13 @@ export const getBillingData = query({
       throw new ConvexError("School not found");
     }
 
-    const settingsRecord = await ctx.db
-      .query("schoolBillingSettings")
-      .withIndex("by_school", (q: any) => q.eq("schoolId", schoolId))
-      .unique();
+    const [settingsRecord, commercialRouting] = await Promise.all([
+      ctx.db
+        .query("schoolBillingSettings")
+        .withIndex("by_school", (q: any) => q.eq("schoolId", schoolId))
+        .unique(),
+      resolveEffectiveSchoolRouting(ctx, schoolId),
+    ]);
 
     const householdInvoices = (
       await Promise.all(
@@ -1017,6 +1028,11 @@ export const getBillingData = query({
         fundingSource: payment.fundingSource,
         amountApplied: payment.amountApplied,
         amountReceived: payment.amountReceived,
+        grossAmountKobo: payment.grossAmountKobo ?? null,
+        portalServiceFeeKobo: payment.portalServiceFeeKobo ?? null,
+        meloSaasFeeKobo: payment.meloSaasFeeKobo ?? null,
+        meloConvenienceFeeKobo: payment.meloConvenienceFeeKobo ?? null,
+        routingMode: payment.routingMode ?? null,
         status,
         reconciliationStatus: payment.reconciliationStatus,
         receivedAt: payment.receivedAt,
@@ -1024,8 +1040,8 @@ export const getBillingData = query({
       }));
 
     const invoices = [...selectedStudentInvoices]
-      .sort((left: any, right: any) => right.issuedAt - left.issuedAt)
-      .map((invoice: any) => ({
+      .sort((left, right) => right.issuedAt - left.issuedAt)
+      .map(invoice => ({
         invoiceId: invoice._id,
         paymentInstructions: invoicePaymentInstructions(invoice),
         studentId: invoice.studentId,
@@ -1044,7 +1060,9 @@ export const getBillingData = query({
           allowOnlinePayments: Boolean(settingsRecord?.allowOnlinePayments),
           invoice: { balanceDue: invoice.balanceDue, status: invoice.status },
         }),
-        lineItems: invoice.lineItems,
+        lineItems: invoice.lineItems.map(({ id, label, amount, category, order }) => ({
+          id, label, amount, category, order,
+        })),
         notes: invoice.notes ?? null,
       }));
 
@@ -1068,6 +1086,8 @@ export const getBillingData = query({
         allowOnlinePayments: Boolean(settingsRecord?.allowOnlinePayments),
         preferredProvider: settingsRecord?.preferredProvider ?? null,
         defaultCurrency: settingsRecord?.defaultCurrency ?? "NGN",
+        allowPartialPayments: commercialRouting.allowPartialPayments,
+        routingMode: commercialRouting.routingMode,
       },
       householdSummary: {
         studentCount: accessibleStudentRows.length,

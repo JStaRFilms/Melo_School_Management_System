@@ -16,7 +16,7 @@ export type ImmutableDetail = { context: { applicationId: Id<"admissionsApplicat
 export type Workflow = { fieldKeys: string[]; requirements: Array<{ requirementId: Id<"admissionsDocumentRequirements">; label: string }> };
 export type ConversionWorkflow = { classes: Array<{ classId: Id<"classes">; name: string; level: string }>; families: Array<{ familyId: Id<"families">; name: string }>; conversion: null | { state: string; errorCode: string | null; admissionNumber: string | null; onboardingState: string | null; idempotencyKey: string } };
 export type PurchaseTerms = { amountMinor: number; currency: string; feeDisclosure: string; refundPolicyKey: string; termsDigest: string };
-export type PurchaseAttemptResult = { attemptId: Id<"admissionsPurchaseAttempts">; reference: string; state: string; amountMinor: number; currency: string; terms: PurchaseTerms; entitlementId: Id<"admissionsEntitlements"> | null; replayed: boolean };
+export type PurchaseAttemptResult = { attemptId: Id<"admissionsPurchaseAttempts">; reference: string; state: string; amountMinor: number; currency: string; routingMode?: "mode_a_direct" | "mode_b_split"; portalServiceFeeMinor?: number; grossAmountMinor?: number; terms: PurchaseTerms; entitlementId: Id<"admissionsEntitlements"> | null; replayed: boolean };
 export type WorkspaceResult = { schoolId: Id<"schools">; entitlements: Array<{ entitlementId: Id<"admissionsEntitlements">; state: string; applicationId: Id<"admissionsApplications"> | null; createdAt: number }>; applications: Array<{ applicationId: Id<"admissionsApplications">; publicId: string; state: string; draftVersion: number; currentRevision: number; updatedAt: number }>; attempts: Array<Omit<PurchaseAttemptResult, "attemptId" | "replayed"> & { createdAt: number }> };
 
 export const cleanupUploadIntentRef = makeFunctionReference<
@@ -91,6 +91,11 @@ export const ownedProviderAttemptRef = makeFunctionReference<
     reference: string;
     amountMinor: number;
     currency: string;
+    routingMode?: "mode_a_direct" | "mode_b_split";
+    subaccountCode?: string;
+    meloConvenienceFeeKobo?: number;
+    estimatedPaystackFeeKobo?: number;
+    grossAmountKobo?: number;
     terms: PurchaseTerms;
     state: string;
     failureCode: string | null;
@@ -185,6 +190,7 @@ export const recordVerifiedPaymentRef = makeFunctionReference<
     eventType: string;
     bodyDigest: string;
     amountMinor: number;
+    actualPaystackFeeKobo?: number;
     currency: string;
     financialOutcome?: "refunded" | "reversed";
     receivedAt: number;

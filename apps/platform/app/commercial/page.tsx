@@ -1,6 +1,7 @@
 "use client";
 import { UsageCosts } from "./UsageCosts";
 import { EntitlementControls } from "./EntitlementControls";
+import { SplitRoutingAndReceivables } from "./SplitRoutingAndReceivables";
 import { useState } from "react";
 import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { api } from "../../../../packages/convex/_generated/api";
@@ -189,9 +190,10 @@ function Workbench() {
   }
   const selectedRate = rateCatalog.results.find((r) => r._id === rateId);
   const selectedContract = contractCatalog.results.find((c) => c._id === contractId);
-  type CommercialTab = "overview" | "prices" | "contracts" | "invoices" | "usage";
-  const [tab, setTab] = useState<CommercialTab>("overview");
+  type CommercialTab = "receivables" | "overview" | "prices" | "contracts" | "invoices" | "usage";
+  const [tab, setTab] = useState<CommercialTab>("receivables");
   const tabs: { id: CommercialTab; label: string; count?: number }[] = [
+    { id: "receivables", label: "Split & Receivables" },
     { id: "overview", label: "Overview" },
     { id: "prices", label: "Prices", count: rateCatalog.results.length || undefined },
     { id: "contracts", label: "Contracts", count: data?.contracts.length || undefined },
@@ -255,6 +257,16 @@ function Workbench() {
           {message}
         </div>
       )}
+      {!schoolId && (
+        <SplitRoutingAndReceivables
+          selectedSchoolId={undefined}
+          onSelectSchool={(id) => {
+            setSchoolId(id);
+            setTab("receivables");
+          }}
+        />
+      )}
+
       {schoolId && data && (
         <>
           {/* Tab bar — one job per tab */}
@@ -280,6 +292,15 @@ function Workbench() {
                 )}
               </button>
             ))}
+          </div>
+
+          <div role="tabpanel" hidden={tab !== "receivables"} className="space-y-6 min-w-0">
+            <SplitRoutingAndReceivables
+              selectedSchoolId={schoolId}
+              onSelectSchool={(id) => {
+                setSchoolId(id);
+              }}
+            />
           </div>
 
           <div role="tabpanel" hidden={tab !== "overview"} className="space-y-6 min-w-0">
