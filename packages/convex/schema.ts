@@ -4682,6 +4682,7 @@ export default defineSchema({
       )
     ),
     duplicateSaasCreditKobo: v.optional(v.number()),
+    refundedGrossKobo: v.optional(v.number()),
     saasReopenedAt: v.optional(v.number()),
     currency: v.string(),
     // Historical NIBSS values remain readable; new records are either backed by

@@ -15,6 +15,7 @@ import { requireCapability } from "./rbac";
 import { recordAuditEventHelper } from "./audit";
 import { getPortalStudentAccess, resolvePortalMemberships } from "./portalIdentity";
 import { isBillableStudent } from "../foundation/commercialContract";
+import { ledgerBySettlement, paymentReversal, postLedgerEntry } from "../billingLedger";
 import {
   buildBillingPeriodKey,
   calculateSplitPricing,
@@ -2967,8 +2968,8 @@ export async function applyVerifiedSplitLedgerEffects(
  * 1. If the original settlement has not arrived yet (out-of-order webhook), persists the reversal
  *    in `pendingSettlementReversals` so delayed `charge.success` applies it atomically.
  * 2. Appends an idempotent negative `settlementLegs` entry (`refund` | `dispute`).
- * 3. Detects full reversal from CUMULATIVE verified refund/dispute legs (`>= grossAmountKobo`).
- * 4. Reverses ONLY the refunded settlement's exact `appliedSaasFeeKobo` from `collectedViaSplitKobo`
+ * 3. Reopens the invoice for the refunded school share through the invoice ledger writer.
+ * 4. On full reversal, reverses only this settlement's exact `appliedSaasFeeKobo` from `collectedViaSplitKobo`
  *    and `duplicateSaasCreditKobo` from `overcollectedKobo`, and updates `schoolReceivablesPeriodAggregates`.
  */
 export async function applyVerifiedRefundOrDisputeToSplitLedger(
@@ -2982,17 +2983,10 @@ export async function applyVerifiedRefundOrDisputeToSplitLedger(
     evidenceReference: string;
     now: number;
   },
-): Promise<{
-  reconciled: boolean;
-  isFullReversal: boolean;
-  pendingRecorded: boolean;
-  settlementId: Id<"settlementLedgers"> | null;
-}> {
+): Promise<"reconciled" | "pending" | "ignored"> {
   const providerMode: ProviderMode = args.providerMode ?? "test";
   const absRefunded = Math.abs(args.refundedAmountKobo);
-  if (!Number.isSafeInteger(absRefunded) || absRefunded <= 0) {
-    return { reconciled: false, isFullReversal: false, pendingRecorded: false, settlementId: null };
-  }
+  if (!Number.isSafeInteger(absRefunded) || absRefunded <= 0) return "ignored";
 
   const settlement = await ctx.db
     .query("settlementLedgers")
@@ -3021,28 +3015,32 @@ export async function applyVerifiedRefundOrDisputeToSplitLedger(
         createdAt: args.now,
       });
     }
-    return { reconciled: false, isFullReversal: false, pendingRecorded: true, settlementId: null };
+    return "pending";
   }
+  if (settlement.providerMode !== undefined && settlement.providerMode !== providerMode) return "ignored";
 
-  const existingLegs = await ctx.db
-    .query("settlementLegs")
+  const alreadyRecorded = await ctx.db.query("settlementLegs")
     .withIndex("by_settlementId", (q) => q.eq("settlementId", settlement._id))
-    .take(100);
-  const alreadyRecorded = existingLegs.some(
-    (leg) => leg.evidenceReference === args.evidenceReference,
-  );
-  if (alreadyRecorded) {
-    const cumulativeExisting = existingLegs
-      .filter((leg) => leg.kind === "refund" || leg.kind === "dispute")
-      .reduce((sum, leg) => sum + Math.abs(leg.amountMinor), 0);
-    return {
-      reconciled: false,
-      isFullReversal: cumulativeExisting >= settlement.grossAmountKobo,
-      pendingRecorded: false,
-      settlementId: settlement._id,
-    };
-  }
+    .filter((q) => q.eq(q.field("evidenceReference"), args.evidenceReference))
+    .first();
+  if (alreadyRecorded) return "reconciled";
 
+  const gross = settlement.grossAmountKobo;
+  let previousRefundedKobo = settlement.refundedGrossKobo ?? 0;
+  if (settlement.refundedGrossKobo === undefined) {
+    // Older settlement rows only have the append-only legs. Initialize the total from them once.
+    const history = await ctx.db.query("settlementLegs")
+      .withIndex("by_settlementId", (q) => q.eq("settlementId", settlement._id))
+      .take(1_001);
+    if (history.length > 1_000) throw new ConvexError("Settlement refund history requires review");
+    for (const leg of history) {
+      if (leg.kind === "refund" || leg.kind === "dispute") {
+        previousRefundedKobo += Math.min(Math.abs(leg.amountMinor), Math.max(0, gross - previousRefundedKobo));
+      }
+    }
+  }
+  const cumulativeRefundedKobo = previousRefundedKobo + Math.min(absRefunded, Math.max(0, gross - previousRefundedKobo));
+  const isFullReversal = cumulativeRefundedKobo >= gross;
   const signedAmount = -absRefunded;
   await ctx.db.insert("settlementLegs", {
     schoolId: args.schoolId,
@@ -3053,15 +3051,39 @@ export async function applyVerifiedRefundOrDisputeToSplitLedger(
     createdAt: args.now,
   });
 
-  if (args.kind === "dispute") {
-    await ctx.db.patch(settlement._id, { status: "held_dispute" });
-  }
+  await ctx.db.patch(settlement._id, {
+    refundedGrossKobo: cumulativeRefundedKobo,
+    ...(args.kind === "dispute" ? { status: "held_dispute" } : {}),
+  });
 
-  const previousRefundedKobo = existingLegs
-    .filter((leg) => leg.kind === "refund" || leg.kind === "dispute")
-    .reduce((sum, leg) => sum + Math.abs(leg.amountMinor), 0);
-  const cumulativeRefundedKobo = previousRefundedKobo + absRefunded;
-  const isFullReversal = cumulativeRefundedKobo >= settlement.grossAmountKobo;
+  if (settlement.transactionKind === "school_fee" || settlement.transactionKind === undefined) {
+    const entry = await ledgerBySettlement(ctx, args.schoolId, "paystack", args.transactionRef);
+    const schoolPayment = settlement.routingMode === "mode_b_split" ? settlement.netPayoutKobo : gross;
+    if (entry?.kind === "payment" && entry.paymentId && (entry.providerMode ?? "test") === providerMode &&
+        entry.amountMinor === schoolPayment && entry.currency === settlement.currency &&
+        !(await paymentReversal(ctx, entry.paymentId))) {
+      const reversal = {
+        schoolId: args.schoolId,
+        actor: { role: "paystack" },
+        reason: `Verified Paystack ${args.kind}`,
+        externalReference: args.evidenceReference,
+        reversesEntryId: entry._id,
+        idempotencyKey: `gateway:refund:${providerMode}:${args.evidenceReference}`,
+        request: JSON.stringify([entry._id, args.evidenceReference, cumulativeRefundedKobo]),
+      };
+      if (isFullReversal) {
+        await postLedgerEntry(ctx, { ...reversal, kind: "reversal" });
+      } else {
+        // Round the cumulative school share, not each refund, so rounding cannot accumulate.
+        const cumulativeRefundMinor = Number(
+          (BigInt(cumulativeRefundedKobo) * BigInt(entry.amountMinor) + BigInt(gross) / BigInt(2)) / BigInt(gross),
+        );
+        if (cumulativeRefundMinor > 0) {
+          await postLedgerEntry(ctx, { ...reversal, kind: "payment_refund", cumulativeRefundMinor });
+        }
+      }
+    }
+  }
 
   if (isFullReversal && !settlement.saasReopenedAt) {
     const duplicateToReverse = settlement.duplicateSaasCreditKobo ?? 0;
@@ -3147,18 +3169,10 @@ export async function applyVerifiedRefundOrDisputeToSplitLedger(
     retentionClass: "permanent_statutory",
   });
 
-  return {
-    reconciled: true,
-    isFullReversal,
-    pendingRecorded: false,
-    settlementId: settlement._id,
-  };
+  return "reconciled";
 }
 
-/**
- * Drains any verified out-of-order reversals that arrived BEFORE `charge.success` for a reference.
- * Returns `{ anyFullReversal: boolean, appliedCount: number }`.
- */
+/** Drains verified refunds/disputes once the charge has posted or a transfer has been matched. */
 export async function applyPendingSettlementReversalsForRef(
   ctx: MutationCtx,
   args: {
@@ -3167,25 +3181,17 @@ export async function applyPendingSettlementReversalsForRef(
     providerMode: ProviderMode;
     now: number;
   },
-): Promise<{ anyFullReversal: boolean; appliedCount: number }> {
+): Promise<void> {
   const pending = await ctx.db
     .query("pendingSettlementReversals")
     .withIndex("by_school_and_ref", (q) =>
       q.eq("schoolId", args.schoolId).eq("transactionRef", args.transactionRef),
     )
+    .filter((q) => q.and(q.eq(q.field("status"), "pending"), q.eq(q.field("providerMode"), args.providerMode)))
     .take(50);
 
-  const matching = pending.filter(
-    (row) => row.status === "pending" && row.providerMode === args.providerMode,
-  );
-  if (matching.length === 0) {
-    return { anyFullReversal: false, appliedCount: 0 };
-  }
-
-  let anyFullReversal = false;
-  let appliedCount = 0;
-  for (const row of matching) {
-    const res = await applyVerifiedRefundOrDisputeToSplitLedger(ctx, {
+  for (const row of pending) {
+    const result = await applyVerifiedRefundOrDisputeToSplitLedger(ctx, {
       schoolId: args.schoolId,
       transactionRef: args.transactionRef,
       providerMode: args.providerMode,
@@ -3194,10 +3200,8 @@ export async function applyPendingSettlementReversalsForRef(
       evidenceReference: row.evidenceReference,
       now: args.now,
     });
-    await ctx.db.patch(row._id, { status: "applied", appliedAt: args.now });
-    appliedCount += 1;
-    if (res.isFullReversal) anyFullReversal = true;
+    if (result === "reconciled") {
+      await ctx.db.patch(row._id, { status: "applied", appliedAt: args.now });
+    }
   }
-
-  return { anyFullReversal, appliedCount };
 }

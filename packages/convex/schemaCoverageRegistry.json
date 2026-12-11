@@ -3668,7 +3668,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "2883:bf549975:6278e567"
+    "shape": "2999:f61e9f63:507c845f"
   },
   "maintenanceVendors": {
     "ownership": "direct-indexed",
@@ -5268,7 +5268,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "2667:6d097d2:5f326c98"
+    "shape": "2735:a5d57aed:523914bd"
   },
   "settlementLegs": {
     "ownership": "direct-indexed",

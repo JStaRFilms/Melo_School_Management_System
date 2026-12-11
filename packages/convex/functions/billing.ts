@@ -49,7 +49,7 @@ import {
 import { createBillingGatewayAdapter, getMeloMasterPaystackSecretKey } from "./billingGateway";
 import {
   financeKey, financeOperationByKey, findCompatibleReceipt, getInvoiceReceipt, ledgerByKey, ledgerBySettlement,
-  hasPaystackReceiptInOtherMode, paymentLedgerEntry, paymentReversal, paystackTransfersForReference, postLedgerEntry, receiptStatus, requirePositiveMinor, unmatchedBySettlement,
+  hasPaystackReceiptInOtherMode, paymentReversal, paystackTransfersForReference, postLedgerEntry, receiptStatus, requirePositiveMinor, unmatchedBySettlement,
 } from "./billingLedger";
 import { settlementProvider } from "../schema/v2Finance";
 import {
@@ -2667,41 +2667,30 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
           evidenceReference: args.eventId,
           now,
         });
-        const postedEntry = await ledgerBySettlement(
-          ctx,
-          schoolId,
-          args.provider,
-          normalizedReferenceEarly
-        );
-        const shouldReverseLedger =
-          refundResult.isFullReversal ||
-          (refundResult.pendingRecorded &&
-            Boolean(postedEntry) &&
-            postedEntry!.kind === "payment" &&
-            amountMinor >= postedEntry!.amountMinor);
-        if (
-          shouldReverseLedger &&
-          postedEntry &&
-          postedEntry.kind === "payment" &&
-          postedEntry.paymentId &&
-          !(await paymentReversal(ctx, postedEntry.paymentId))
-        ) {
-          await postLedgerEntry(ctx, {
-            kind: "reversal",
-            schoolId,
-            actor: { role: args.provider },
-            reason: `Verified ${args.provider} ${refundKind} reversal (${args.eventId})`,
-            reversesEntryId: postedEntry._id,
-            idempotencyKey: `gateway:reversal:${args.provider}:${providerMode ?? "unknown"}:${normalizedReferenceEarly}`,
-            request: JSON.stringify([postedEntry._id, args.eventId]),
-          });
+        if (refundResult === "pending" && attemptForEvent?.routingMode !== "mode_b_split") {
+          // Older school-owned payments may have a receipt but no split settlement snapshot.
+          const postedEntry = await ledgerBySettlement(ctx, schoolId, args.provider, normalizedReferenceEarly);
+          if (postedEntry?.kind === "payment" && postedEntry.paymentId &&
+              (postedEntry.providerMode ?? "test") === (providerMode ?? "test") &&
+              (!args.currency || postedEntry.currency === currency) &&
+              amountMinor >= postedEntry.amountMinor && !(await paymentReversal(ctx, postedEntry.paymentId))) {
+            await postLedgerEntry(ctx, {
+              kind: "reversal",
+              schoolId,
+              actor: { role: args.provider },
+              reason: `Verified ${args.provider} ${refundKind} reversal (${args.eventId})`,
+              reversesEntryId: postedEntry._id,
+              idempotencyKey: `gateway:reversal:${args.provider}:${providerMode ?? "unknown"}:${normalizedReferenceEarly}`,
+              request: JSON.stringify([postedEntry._id, args.eventId]),
+            });
+          }
         }
-        verificationStatus = "verified";
-        processingMessage =
-          processingMessage ??
-          (refundResult.pendingRecorded
+        verificationStatus = refundResult === "ignored" ? "ignored" : "verified";
+        processingMessage = refundResult === "ignored"
+          ? `Verified ${refundKind} does not match the settlement mode`
+          : refundResult === "pending"
             ? `Verified ${refundKind} recorded pending settlement arrival`
-            : `Verified ${refundKind} reconciled on settlement ledger`);
+            : `Verified ${refundKind} reconciled on settlement ledger`;
       }
     } else if (!successfulEventTypes.has(args.eventType)) {
       verificationStatus = "ignored";
@@ -2814,26 +2803,12 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
             now,
           });
           // Drain any out-of-order verified reversals that arrived before charge.success.
-          const drained = await applyPendingSettlementReversalsForRef(ctx, {
+          await applyPendingSettlementReversalsForRef(ctx, {
             schoolId,
             transactionRef: paymentReference,
             providerMode: providerMode ?? "test",
             now,
           });
-          if (drained.anyFullReversal) {
-            const postedEntry = await paymentLedgerEntry(ctx, result.payment._id);
-            if (postedEntry && !(await paymentReversal(ctx, result.payment._id))) {
-              await postLedgerEntry(ctx, {
-                kind: "reversal",
-                schoolId,
-                actor: { role: args.provider },
-                reason: "Applied prior verified refund/dispute reversal on delayed settlement",
-                reversesEntryId: postedEntry._id,
-                idempotencyKey: `gateway:reversal:${args.provider}:${providerMode ?? "unknown"}:${paymentReference}`,
-                request: JSON.stringify([postedEntry._id, "pending_reversal_drain"]),
-              });
-            }
-          }
         }
         payment = result.payment;
         invoice = (await ctx.db.get("studentInvoices", invoiceCandidate._id)) ?? result.invoice;

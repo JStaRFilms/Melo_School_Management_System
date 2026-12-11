@@ -25,7 +25,7 @@ export const v2Finance = {
     kind: v.union(
       v.literal("opening_balance"), v.literal("charge"), v.literal("payment"),
       v.literal("sponsor_credit"), v.literal("sponsor_allocation"), v.literal("waiver"),
-      v.literal("discount"), v.literal("reversal"), v.literal("adjustment"),
+      v.literal("discount"), v.literal("reversal"), v.literal("adjustment"), v.literal("payment_refund"),
     ),
     currency: v.string(),
     amountMinor: v.number(),
@@ -38,6 +38,7 @@ export const v2Finance = {
     paymentId: v.optional(v.id("billingPayments")),
     receiptNumber: v.optional(v.string()),
     reversesEntryId: v.optional(v.id("ledgerEntries")),
+    cumulativeRefundMinor: v.optional(v.number()),
     supersedesEntryId: v.optional(v.id("ledgerEntries")),
     sponsorCreditId: v.optional(v.id("sponsorCredits")),
     approvalRequestId: v.optional(v.id("approvalRequests")),

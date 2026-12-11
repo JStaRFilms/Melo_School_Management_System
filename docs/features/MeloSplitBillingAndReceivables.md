@@ -38,6 +38,7 @@ Parents see a single merged **"Portal service fee"** line alongside the school f
 - **`studentPlatformFeeLedger`**: Indexed by `(schoolId, studentId, billingPeriodKey)` (`term:<termId>` or `session:<sessionId>`). Tracks `targetKobo`, `collectedViaSplitKobo`, `remainingKobo`, `overcollectedKobo` (concurrent double-pay credit), and `status` (`unpaid` | `partially_paid` | `settled`).
 - **`platformSchoolPayments`**: Direct School → Melo payments (`melo_` Paystack checkouts with zero split, plus Platform-cleared bank transfers).
 - **Snapshot extensions**: `billingPaymentAttempts`, `billingPayments`, `admissionsPurchaseAttempts`, `schoolBankAccounts`, and `settlementLedgers` carry optional split breakdowns, subaccount codes, and estimated vs. actual Paystack fees (`actualPaystackFeeKobo`, `feeVarianceKobo`).
+- **Refund accounting**: `settlementLedgers.refundedGrossKobo` tracks the verified total. Each immutable `ledgerEntries` payment refund links back to the original payment and records the cumulative school share in kobo. The invoice update and refund posting happen in one Convex transaction.
 
 ## Webhooks, Concurrency & Refunds
 
@@ -45,7 +46,7 @@ Parents see a single merged **"Portal service fee"** line alongside the school f
 - **Invoice accounting isolation:** Only `schoolAmountKobo` is applied to `studentInvoices`, preventing portal service fees from over-crediting tuition balances.
 - **Manual matching:** Enable the "Billing" and "Collections and ledger" modules for schools that need staff to match queued transfers. Staff also need the relevant finance permissions.
 - **Concurrent double-pay protection:** If two simultaneous checkouts both collect a student's SaaS fee, the excess beyond `targetKobo` is atomically stored in `studentPlatformFeeLedger.overcollectedKobo` and `settlementLedgers.duplicateSaasCreditKobo`, automatically crediting the school's Melo balance.
-- **Refunds & disputes:** Paystack refunds and merchant-accepted disputes are recorded as negative settlement entries. A full reversal reopens the invoice and reverses the related fee credit. Partial refunds are reflected in settlement records but do not automatically reopen the invoice.
+- **Refunds & disputes:** Verified Paystack refunds and merchant-accepted disputes are recorded against the original settlement. A partial Mode B refund reduces the school payment in proportion to the original school share of the total charge. For Mode A, the refund reduces the school payment by the refunded amount. Unapplied credit is refunded first. Only the remainder reopens the invoice, and the original receipt stays unchanged. A full reversal removes the remaining invoice credit and reverses the related Melo fee credit. Refunds that arrive before the charge or manual match are applied when the payment is posted.
 
 ## Programmatic Paystack Subaccounts
 

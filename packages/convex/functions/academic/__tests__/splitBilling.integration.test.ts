@@ -98,6 +98,7 @@ async function seedSplitFixture() {
       "finance.reports.view",
       "finance.invoices.issue",
       "finance.payments.record_manual",
+      "finance.waivers.approve",
       "finance.settlements.view",
       "finance.bank_details.manage",
     ]) {
@@ -455,6 +456,53 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     expect(statement.netBalanceOwedKobo).toBe(200_000);
     expect(statement.settledStudentCount).toBe(1);
     expect(statement.offlineOrUnpaidStudentCount).toBe(1);
+
+    const refund = (eventId: string, amountMinor: number, providerMode: "test" | "live" = "test") =>
+      t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal, {
+        schoolId: ids.schoolId,
+        provider: "paystack",
+        providerMode,
+        eventId,
+        eventType: "refund.processed",
+        reference: link.reference,
+        amountMinor,
+        currency: "NGN",
+        rawBody: "{}",
+        payload: {},
+        signatureValid: true,
+      });
+    const charge = await t.run((ctx) => ctx.db.query("ledgerEntries")
+      .withIndex("by_school_and_provider_and_external_settlement_ref", (q) =>
+        q.eq("schoolId", ids.schoolId).eq("provider", "paystack").eq("externalSettlementRef", link.reference),
+      ).unique());
+    if (!charge?.paymentId) throw new Error("Missing Paystack receipt");
+    const { paymentId } = charge;
+    const readBalance = () => t.run((ctx) => ctx.db.get(ids.invoiceA));
+    const readReceipt = () => t.run((ctx) => ctx.db.get(paymentId));
+    const receiptBefore = await readReceipt();
+    expect((await refund("wrong-mode-refund", 500_000, "live")).event.verificationStatus).toBe("ignored");
+    expect((await readBalance())?.balanceDue).toBe(0);
+
+    await refund("school-refund-a", 1);
+    await refund("school-refund-b", 4);
+    await refund("school-refund-b", 4);
+    expect(await readBalance()).toMatchObject({ amountPaid: 19_999.96, balanceDue: 0.04, status: "partially_paid" });
+    await refund("school-refund-c", 448_726);
+    expect(await readBalance()).toMatchObject({ amountPaid: 16_000, balanceDue: 4_000 });
+    expect(await admin.query(api.functions.billingCredits.previewLedgerReversal, {
+      schoolId: ids.schoolId, entryId: charge._id,
+    })).toMatchObject({ alreadyReversed: false, invoiceBalanceChangeMinor: 1_600_000 });
+    expect((await t.run((ctx) => ctx.db.get(ledgerRows[0]._id)))?.collectedViaSplitKobo).toBe(200_000);
+
+    await refund("school-refund-rest", 1_794_924);
+    await refund("school-refund-rest", 1_794_924);
+    expect(await readBalance()).toMatchObject({ amountPaid: 0, balanceDue: 20_000, collectionFundingMinor: { family: 0 } });
+    expect(await readReceipt()).toEqual(receiptBefore);
+    const reversals = await t.run((ctx) => ctx.db.query("ledgerEntries")
+      .withIndex("by_reverses_entry_id", (q) => q.eq("reversesEntryId", charge._id)).collect());
+    expect(reversals.map((entry) => [entry.kind, entry.amountMinor])).toEqual([
+      ["payment_refund", -1], ["payment_refund", -3], ["payment_refund", -399_996], ["reversal", -1_600_000],
+    ]);
   }, 30_000);
 
   it("handles 50% proportional partial online payment + manual cash clearance and tracks remaining Melo balance", async () => {
@@ -695,6 +743,8 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
         .unique(),
     );
     expect(midRefundLedger?.overcollectedKobo).toBe(200_000);
+    // The duplicate payment was never applied, so its refund cannot reopen the invoice.
+    expect(await t.run((ctx) => ctx.db.get(ids.invoiceA))).toMatchObject({ amountPaid: 20_000, balanceDue: 0 });
 
     await t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal, {
       schoolId: ids.schoolId,
@@ -1329,8 +1379,8 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
       email: "chidi@split.test",
       description: "Term 1 Tuition for Chidi",
     });
-    // Refund arrives FIRST
-    await t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal, {
+    // The first installment of the refund arrives before the charge.
+    const earlyRefund = {
       schoolId: ids.schoolId,
       provider: "paystack",
       providerMode: "test",
@@ -1340,8 +1390,8 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
       invoiceId: invoiceB,
       invoiceNumber: "MSA-002",
       gatewayReference: attemptOutOfOrder.reference,
-      amountMinor: 2_243_655,
-      amountReceived: 22_436.55,
+      amountMinor: 448_731,
+      amountReceived: 4_487.31,
       currency: "NGN",
       financialOutcome: "refunded",
       rawBody: "{}",
@@ -1349,8 +1399,9 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
       signatureValid: true,
       attemptReconciliationSource: "webhook",
       receivedAt: Date.now(),
-    });
-    // Delayed charge.success arrives AFTER -> posts payment, drains pending reversal, reverses invoice & reopens studentB SaaS!
+    } as const;
+    await t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal, earlyRefund);
+    // Posting the delayed charge applies the queued partial refund atomically.
     await t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal, {
       schoolId: ids.schoolId,
       provider: "paystack",
@@ -1369,6 +1420,13 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
       signatureValid: true,
       attemptReconciliationSource: "webhook",
       receivedAt: Date.now(),
+    });
+    expect(await t.run((ctx) => ctx.db.get(invoiceB))).toMatchObject({ amountPaid: 16_000, balanceDue: 4_000 });
+    await t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal, {
+      ...earlyRefund,
+      eventId: "paystack:refund.processed:ooo-2",
+      amountMinor: 1_794_924,
+      amountReceived: 17_949.24,
     });
     const invoiceBAfterOoo = await t.run((ctx) => ctx.db.get(invoiceB));
     expect(invoiceBAfterOoo?.balanceDue).toBe(20_000); // reversed!
@@ -1848,8 +1906,8 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
       attemptReconciliationSource: "webhook",
       receivedAt: Date.now(),
     });
-    // Full refund arrives BEFORE operator matches the Mode A transfer
-    await t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal, {
+    // A verified partial refund arrives before the operator matches the Mode A transfer.
+    const refundBeforeMatch = {
       schoolId: ids.schoolId,
       provider: "paystack",
       providerMode: "test",
@@ -1857,8 +1915,8 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
       eventType: "refund.processed",
       reference: "modea_queued_ref_1",
       gatewayReference: "modea_queued_ref_1",
-      amountMinor: 2_000_000,
-      amountReceived: 20_000,
+      amountMinor: 500_000,
+      amountReceived: 5_000,
       currency: "NGN",
       financialOutcome: "refunded",
       rawBody: "{}",
@@ -1866,7 +1924,8 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
       signatureValid: true,
       attemptReconciliationSource: "webhook",
       receivedAt: Date.now(),
-    });
+    } as const;
+    await t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal, refundBeforeMatch);
     const modeATransfer = (
       await t.run((ctx) =>
         ctx.db
@@ -1882,8 +1941,14 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
       idempotencyKey: "modea-match-after-refund",
       reason: "Match queued Mode A transfer",
     });
-    const invoiceBAfterModeA = await t.run((ctx) => ctx.db.get(invoiceB));
-    expect(invoiceBAfterModeA?.balanceDue).toBe(20_000); // Reversed immediately on match!
+    expect(await t.run((ctx) => ctx.db.get(invoiceB))).toMatchObject({ amountPaid: 15_000, balanceDue: 5_000 });
+    await t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal, {
+      ...refundBeforeMatch,
+      eventId: "paystack:refund.processed:modea-queued-rest",
+      amountMinor: 1_500_000,
+      amountReceived: 15_000,
+    });
+    expect((await t.run((ctx) => ctx.db.get(invoiceB)))?.balanceDue).toBe(20_000);
     const modeASettlement = await t.run((ctx) =>
       ctx.db.query("settlementLedgers").withIndex("by_school_and_ref", (q) =>
         q.eq("schoolId", ids.schoolId).eq("transactionRef", "modea_queued_ref_1"),

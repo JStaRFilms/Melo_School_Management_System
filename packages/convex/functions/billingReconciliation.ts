@@ -189,26 +189,12 @@ export const matchUnmatchedTransfer = mutation({
       });
     }
     if (transfer.provider === "paystack") {
-      const drained = await applyPendingSettlementReversalsForRef(ctx, {
+      await applyPendingSettlementReversalsForRef(ctx, {
         schoolId: args.schoolId,
         transactionRef: transfer.externalSettlementRef,
         providerMode: transfer.providerMode ?? "test",
         now,
       });
-      if (drained.anyFullReversal) {
-        const postedEntry = await paymentLedgerEntry(ctx, payment._id);
-        if (postedEntry && !(await paymentReversal(ctx, payment._id))) {
-          await postLedgerEntry(ctx, {
-            kind: "reversal",
-            schoolId: args.schoolId,
-            actor,
-            reason: "Applied prior verified refund/dispute reversal on manual transfer match",
-            reversesEntryId: postedEntry._id,
-            idempotencyKey: `gateway:reversal:${transfer.provider}:${transfer.providerMode ?? "unknown"}:${transfer.externalSettlementRef}`,
-            request: JSON.stringify([postedEntry._id, "pending_reversal_drain_manual_match"]),
-          });
-        }
-      }
     }
     await ctx.db.patch("unmatchedBillingTransfers", transfer._id, {
       resolution: { paymentId: payment._id, idempotencyKey, reason, replaceEntryId: args.replaceEntryId },
