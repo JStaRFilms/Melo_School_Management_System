@@ -85,7 +85,7 @@ describe("billing registered functions", () => {
     expect(await actor.query(api.functions.academic.drafts.getFormDraft, scope)).toMatchObject({ draftId: stale.draftId, revision: 1 });
   });
 
-  it("snapshots overdue fee-plan issuance and skips fully waived invoices", async () => {
+  it("snapshots overdue fee-plan issuance and rejects inline waivers", async () => {
     const t = convexTest(schema, modules);
     const ids = await t.run(async (ctx) => {
       const now = Date.now();
@@ -304,26 +304,14 @@ describe("billing registered functions", () => {
       await ctx.db.patch(ids.secondBankId, { isDefault: true, updatedAt: now });
     });
 
-    const waivedInvoice = await t.withIdentity(adminIdentity).mutation(
-      api.functions.billing.createInvoiceFromFeePlan,
-      {
-        feePlanId: ids.waivedFeePlanId,
-        studentId: ids.studentIds[1],
-        classId: ids.classId,
-        sessionId: ids.sessionId,
-        termId: ids.termId,
-        waiverAmount: 5000,
-      }
-    );
-    expect(waivedInvoice).toMatchObject({
-      status: "waived",
-      totalAmount: 0,
-      balanceDue: 0,
-    });
-    const storedWaivedInvoice = await t.run((ctx) =>
-      ctx.db.get("studentInvoices", waivedInvoice._id)
-    );
-    expect(storedWaivedInvoice?.paymentInstructionsSnapshot).toBeUndefined();
+    await expect(t.withIdentity(adminIdentity).mutation(api.functions.billing.createInvoiceFromFeePlan, {
+      feePlanId: ids.waivedFeePlanId,
+      studentId: ids.studentIds[1],
+      classId: ids.classId,
+      sessionId: ids.sessionId,
+      termId: ids.termId,
+      waiverAmount: 5000,
+    })).rejects.toThrow(/requesting a waiver or discount approval/);
 
     const bulkResult = await t.withIdentity(adminIdentity).mutation(
       api.functions.billing.applyFeePlanToClassStudents,
@@ -363,7 +351,6 @@ describe("billing registered functions", () => {
     await t.run(ctx => ctx.db.patch(alternateInvoice._id, { status: "paid", balanceDue: 0, amountPaid: 5000 }));
     expect((await t.withIdentity(adminIdentity).query(api.functions.academic.bankAccounts.getInvoicePaymentView, { invoiceId: alternateInvoice._id })).paymentInstructions).toBeNull();
     expect((await t.withIdentity(adminIdentity).query(api.functions.academic.bankAccounts.getInvoiceReceipt, { invoiceId: directInvoice._id })).paymentInstructions).toBeNull();
-    expect((await t.withIdentity(adminIdentity).query(api.functions.academic.bankAccounts.getInvoicePaymentView, { invoiceId: waivedInvoice._id })).paymentInstructions).toBeNull();
     await expect(t.withIdentity({ subject: "snapshot-student-1", tokenIdentifier: "https://auth.school.test|snapshot-student-1" }).query(api.functions.portal.resolvePortalInvoicePaymentContext, { invoiceId: directInvoice._id })).rejects.toThrow();
     expect(bulkInvoices).toHaveLength(2);
     for (const invoice of bulkInvoices) {

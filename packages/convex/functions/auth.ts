@@ -31,8 +31,11 @@ async function hasArchivedLegacyWorkspace(
   return Boolean(await (schoolId ? bySubject.filter((q) => q.eq(q.field("schoolId"), schoolId)) : bySubject).first());
 }
 
-async function resolveViewerAccess(ctx: QueryCtx, requestedSchoolId?: Id<"schools">): Promise<WorkspaceAccessSummary> {
-  const identity = await ctx.auth.getUserIdentity();
+async function resolveViewerAccess(
+  ctx: QueryCtx,
+  requestedSchoolId: Id<"schools"> | undefined,
+  identity: Awaited<ReturnType<QueryCtx["auth"]["getUserIdentity"]>>,
+): Promise<WorkspaceAccessSummary> {
   if (!identity) return { state: "unauthenticated" };
   try {
     // Preserve the historical default when available; never rewrite users.schoolId.
@@ -86,6 +89,7 @@ async function resolveViewerAccess(ctx: QueryCtx, requestedSchoolId?: Id<"school
     const effectiveDefaultSchoolId = legacy?.schoolId ?? canonicalDefaultSchoolId;
     return {
       state: "ready",
+      ...(user && !context.isPlatformAdmin ? { viewerName: user.name } : {}),
       branch: { schoolId: school._id, name: school.name, slug: school.slug, status: school.status ?? "active" },
       membership: membership ? {
         membershipId: membership._id,
@@ -120,7 +124,13 @@ async function resolveViewerAccess(ctx: QueryCtx, requestedSchoolId?: Id<"school
 /** Single subscription for navigation/route gates. Does not authorize domain operations. */
 export const getViewerAccess = query({
   args: { schoolId: v.optional(v.id("schools")) },
-  handler: (ctx, args) => resolveViewerAccess(ctx, args.schoolId),
+  handler: async (ctx, args) => {
+    const identity = await ctx.auth.getUserIdentity();
+    const access = await resolveViewerAccess(ctx, args.schoolId, identity);
+    return typeof identity?.sessionId === "string"
+      ? { ...access, authSessionId: identity.sessionId }
+      : access;
+  },
 });
 
 /** Backward-compatible projection; default reads stay on the exact legacy default. */
@@ -132,7 +142,8 @@ export const getViewerContext = query({
     legacyOperation: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    const access = await resolveViewerAccess(ctx, args.schoolId);
+    const identity = await ctx.auth.getUserIdentity();
+    const access = await resolveViewerAccess(ctx, args.schoolId, identity);
     if (access.state !== "ready" || !access.compatibility.legacyUserId) return null;
     if (!args.schoolId && access.compatibility.legacyDefaultSchoolId !== access.branch.schoolId) return null;
     const userId = ctx.db.normalizeId("users", access.compatibility.legacyUserId);
@@ -150,7 +161,6 @@ export const getViewerContext = query({
     } else if (args.legacyOperation) {
       await getAuthenticatedSchoolMembership(ctx, { schoolId: appUser.schoolId });
     }
-    const identity = await ctx.auth.getUserIdentity();
     return {
       authUserId: identity?.subject,
       appUserId: appUser._id,

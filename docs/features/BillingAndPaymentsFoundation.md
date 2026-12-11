@@ -46,6 +46,24 @@ The current implementation now uses a **per-school Paystack merchant** model:
 - `packages/shared/src/workspace-navigation.ts`
 - `packages/shared/src/components/WorkspaceNavbar.tsx`
 
+## V2 ledger backend
+
+`postLedgerEntry` in `packages/convex/functions/billingLedger.ts` writes an entry and updates the invoice in the same Convex transaction. The ledger uses integer kobo. Existing invoice and receipt APIs still use naira. A request key prevents duplicate submissions; provider and settlement reference identify one payment across manual and Paystack recording. For an offline copy of a provider transfer, use the provider's original reference. A different reference cannot identify the same payment.
+
+The new finance API does not introduce any screens:
+
+| Module | API contract |
+| --- | --- |
+| `billingClassBills` | Preview and issue itemized bills for up to 50 selected students in a class and term. These invoices have `origin: "adhoc"` and no `feePlanId`. Issuance rechecks enrollment. |
+| `billingApprovals` | Preview waivers and sibling discounts, then request approval. A second person with `finance.waivers.approve` can approve or reject. The approval records the exact invoice versions, amounts and reason. A change to an invoice requires a fresh approval. Direct fee-plan invoice issuance no longer accepts a nonzero waiver or discount. |
+| `billingCredits` | Record a prepaid sponsor deposit and allocate it later across invoices. Reverse an allocation to restore available credit. A deposit can be reversed only after its allocations have been reversed. The original receipts do not change. |
+| `billingReconciliation` | Page through verified transfers that need matching. Preview how much will apply to the invoice and how much will remain unapplied. The invoice must be open and the currency and current Paystack mode must match. A checker can replace an incorrect V2 manual bank receipt. The original, its reversal, and the verified replacement are kept. |
+| `billingCollections` | Read expected, collected and unpaid amounts, class progress, funding totals and student status for a school, term and currency. Expected is net of approved relief; unallocated credit is not collected tuition. Historical payments without funding data are shown as unattributed. Use `getCollectionsPage` beyond 750 invoices and sum rows by class and student before assigning status. |
+
+To receive inbound Paystack charges that have no Melo checkout reference, register `/webhooks/payment/<schoolId>/<mode>` on that school's Paystack merchant, where `<mode>` is `test` or `live`. Melo verifies the charge with that merchant's key before queuing it. It does not use payload metadata to choose an invoice or count outbound Paystack transfers as tuition. The existing `/webhooks/payment` endpoint still accepts payments tied to a Melo checkout reference. Event retries are tracked separately for each merchant mode. If test and live charges share a reference already posted to the ledger, the later charge stays in the matching queue instead of crediting an invoice twice.
+
+Before rollout, an authorized operator can page through `previewOpeningBalances` and `reconcileOpeningBalances` on the confirmed backend. The preview reports mismatched old totals; the write skips those rows. The first ledger write also records a missing opening balance. Opening balances preserve historical invoice amounts and do not rewrite receipts. Run the operation on copied data before scheduling any production backfill.
+
 ## Data Flow
 
 1. A school admin opens the billing workspace.
@@ -104,9 +122,15 @@ The current implementation now uses a **per-school Paystack merchant** model:
 - optional revocation timestamp, actor, and reason on invoices cancelled through fee-plan revocation
 
 ### `billingPayments`
-- captures manual and gateway-backed payments
-- tracks applied and unapplied amounts
-- stores reconciliation state
+- immutable receipt for manual, gateway and sponsor allocation postings
+- stores the original applied and unapplied amounts and reconciliation state
+- read APIs derive reversed status from the compensating ledger entry
+
+### `schema/v2Finance.ts`
+- `ledgerEntries` stores opening balances, charges, receipts, relief, adjustments and reversals. Indexes scope request keys and settlement identities to the school.
+- `approvalRequests` stores the proposed amounts and invoice versions along with the checker's decision and the IDs posted in that transaction.
+- `sponsorCredits` tracks remaining prepaid funds and links to the original ledger entry. Allocation and reversal entries record changes to the credit.
+- `unmatchedBillingTransfers` links verified events to receipts once a bursar matches them. `financeOperations` stores request keys for batches and duplicate receipt lookups.
 
 ### `billingPaymentAttempts`
 - durable online-payment attempt records for generated Paystack links

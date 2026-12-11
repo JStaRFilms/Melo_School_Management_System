@@ -361,6 +361,8 @@ describe("token-first trusted legacy identity endpoints", () => {
       subject: "mismatched-subject",
       issuer: "https://legacy-auth.test",
     });
+    await expect(mismatch.query(getViewerAccess, { schoolId })).resolves.toMatchObject({ state: "reconciliation_required" });
+    await expect(mismatch.query(listUserBranches, {})).rejects.toThrow("mismatched canonical identity link");
     await expect(mismatch.mutation(createWorkspace, {
       schoolId,
       name: "Mismatched prelink",

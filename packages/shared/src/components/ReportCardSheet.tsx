@@ -180,7 +180,7 @@ function ensurePrintStyles() {
       }
       html, body { 
         margin: 0 !important; 
-        padding: 0 !important; 
+        padding: 0 !important;
         width: 100% !important;
         height: auto !important;
         overflow: visible !important;
@@ -219,7 +219,7 @@ function ensurePrintStyles() {
         height: auto !important;
         min-height: 0 !important;
         margin: 0 !important; 
-        padding: 0 !important; 
+        padding: 0 !important;
         background: white !important;
         display: block !important;
         box-sizing: border-box !important;

@@ -12,9 +12,9 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { useConvexAuth, useQuery } from "convex/react";
-import { api } from "@school/convex/_generated/api";
 import { makeFunctionReference } from "convex/server";
 import type { WorkspaceAccessSummary } from "@school/shared/workspace-access";
+import { persistFaviconBranch } from "@school/shared/tenant-favicon";
 import type { BranchSummary } from "@school/shared";
 import type { Id } from "@school/convex/_generated/dataModel";
 
@@ -31,10 +31,9 @@ const viewerAccessQuery = makeFunctionReference<"query", { schoolId?: Id<"school
 const userBranchesQuery = makeFunctionReference<"query", Record<string, never>, BranchSummary[]>("functions/academic/groups:listUserBranches");
 const selectedSchoolKey = (accountId: string) => `melo:selected-school:${accountId}`;
 
-export interface SignInResult {
-  success: boolean;
-  error: string | null;
-}
+type SignInResult =
+  | { success: true; sessionId: string }
+  | { success: false; error: string };
 
 type RawSession = {
   user?: {
@@ -85,6 +84,7 @@ function mapSession(
 
 interface AuthContextValue {
   session: AuthSession | null;
+  authSessionId: string | undefined;
   workspaceAccess: WorkspaceAccessSummary | undefined;
   availableBranches: BranchSummary[] | undefined;
   selectedSchoolId: string | null;
@@ -194,6 +194,7 @@ function AuthProviderInternal({
   const [selectionAccountId, setSelectionAccountId] = useState<string | null>(null);
   const { data: session, isPending, error: sessionError, refetch } = authClient.useSession();
   const accountId = session?.user?.id ?? null;
+  const authSessionId = session?.session?.id;
 
   useEffect(() => {
     if (!accountId) {
@@ -245,7 +246,8 @@ function AuthProviderInternal({
         : {}
       : "skip",
   );
-  const shouldQueryBranches = canQueryConvex && resolvedWorkspaceAccess?.state === "ready";
+  const accessMatchesSession = !resolvedWorkspaceAccess?.authSessionId || resolvedWorkspaceAccess.authSessionId === authSessionId;
+  const shouldQueryBranches = canQueryConvex && accessMatchesSession && resolvedWorkspaceAccess?.state === "ready";
   const branchQueryKey = `${accountId ?? ""}:${selectedSchoolId ?? ""}:${shouldQueryBranches ? "1" : "0"}`;
   const activeBranchDirectory =
     shouldQueryBranches && branchDirectory.key === branchQueryKey ? branchDirectory : null;
@@ -283,16 +285,26 @@ function AuthProviderInternal({
     resolvedWorkspaceAccess?.state !== "ready" ||
     resolvedWorkspaceAccess.branch.schoolId === selectedSchoolId;
   const workspaceAccess = useMemo<WorkspaceAccessSummary | undefined>(() => {
-    if (!canQueryConvex) return undefined;
+    if (!canQueryConvex || !resolvedWorkspaceAccess || !accessMatchesSession) return undefined;
+    if (resolvedWorkspaceAccess.state !== "ready") return resolvedWorkspaceAccess;
+    if (selectedSchoolId && branchesUnavailable) {
+      return {
+        state: "reconciliation_required",
+        message: "We couldn’t verify your branch access. Try signing in again or ask your school administrator to review your account.",
+        authSessionId: resolvedWorkspaceAccess.authSessionId,
+      };
+    }
+    if (selectedSchoolId && availableBranches === undefined) return undefined;
     if (!selectedIsValidated) {
       return {
         state: "reconciliation_required",
         message:
           "The saved branch is no longer an active membership. No branch data was opened. Return to your default branch or ask an administrator to review access.",
+        authSessionId: resolvedWorkspaceAccess.authSessionId,
       };
     }
     return resolvedMatchesSelection ? resolvedWorkspaceAccess : undefined;
-  }, [canQueryConvex, resolvedMatchesSelection, resolvedWorkspaceAccess, selectedIsValidated]);
+  }, [accessMatchesSession, availableBranches, branchesUnavailable, canQueryConvex, resolvedMatchesSelection, resolvedWorkspaceAccess, selectedIsValidated, selectedSchoolId]);
 
   useEffect(() => {
     if (!accountId || !selectedSchoolId || (availableBranches === undefined && !branchesUnavailable) || selectedIsValidated) return;
@@ -313,8 +325,18 @@ function AuthProviderInternal({
     setSelectedSchoolId(null);
   }, [accountId, isSelectedDefaultSchool, selectedSchoolId]);
 
-  const storedIdentity = useQuery(api.functions.auth.getViewerContext,
-    workspaceAccess?.state === "ready" ? { schoolId: workspaceAccess.branch.schoolId as Id<"schools"> } : "skip");
+  const faviconSessionId = session?.session?.id;
+  const faviconSessionExpiresAt = session?.session?.expiresAt;
+  useEffect(() => {
+    if (!workspaceAccess) return;
+    persistFaviconBranch(
+      faviconSessionId,
+      workspaceAccess.state === "ready" ? effectiveSelectedSchoolId : null,
+      faviconSessionExpiresAt,
+    );
+  }, [effectiveSelectedSchoolId, faviconSessionExpiresAt, faviconSessionId, workspaceAccess]);
+
+  const viewerName = workspaceAccess?.state === "ready" ? workspaceAccess.viewerName : undefined;
 
   const selectSchool = useCallback(
     (schoolId: string) => {
@@ -366,9 +388,9 @@ function AuthProviderInternal({
             schoolId: workspaceAccess.branch.schoolId,
           }
         : null,
-      storedIdentity?.name,
+      viewerName,
     );
-  }, [isConvexAuthPending, isConvexUnauthenticated, session, workspaceAccess, storedIdentity?.name]);
+  }, [isConvexAuthPending, isConvexUnauthenticated, session, workspaceAccess, viewerName]);
 
   const signIn = useCallback(
     async (email: string, password: string): Promise<SignInResult> => {
@@ -402,7 +424,14 @@ function AuthProviderInternal({
         }
 
         if (result?.data) {
-          return { success: true, error: null };
+          // The sign-in response contains a token, not the new session ID.
+          const current = await authClient.getSession({ query: { disableCookieCache: true } });
+          const newSession = current.data?.session;
+          if (newSession && newSession.token === result.data.token) {
+            return { success: true, sessionId: newSession.id };
+          }
+          setAuthError(AUTH_ERROR_MESSAGES.retry);
+          return { success: false, error: AUTH_ERROR_MESSAGES.retry };
         }
 
         const message = AUTH_ERROR_MESSAGES.invalidCredentials;
@@ -458,6 +487,7 @@ function AuthProviderInternal({
 
   const value: AuthContextValue = {
     session: mappedSession,
+    authSessionId,
     workspaceAccess,
     availableBranches,
     selectedSchoolId: effectiveSelectedSchoolId,

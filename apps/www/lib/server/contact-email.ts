@@ -1,3 +1,4 @@
+import { MELO_V2_BRAND } from "@school/ui/tokens";
 import { Resend } from "resend";
 
 export interface ContactLead {
@@ -38,21 +39,21 @@ function emailShell(args: {
     <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
     <title>${escapeHtml(args.title)}</title>
   </head>
-  <body style="margin:0;background:#f5f1e8;color:#29251f;font-family:Arial,Helvetica,sans-serif;">
+  <body style="margin:0;background:${MELO_V2_BRAND.cream};color:${MELO_V2_BRAND.forest};font-family:Arial,Helvetica,sans-serif;">
     <div style="display:none;max-height:0;overflow:hidden;opacity:0;">${escapeHtml(args.preview)}</div>
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f5f1e8;padding:32px 12px;">
       <tr>
         <td align="center">
           <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:620px;border:1px solid #ded6c8;border-radius:18px;overflow:hidden;background:#fffdf8;box-shadow:0 12px 40px rgba(73,58,33,.08);">
             <tr>
-              <td style="padding:20px 26px;background:#29251f;color:#fffdf8;">
+              <td style="padding:20px 26px;background:${MELO_V2_BRAND.forest};color:${MELO_V2_BRAND.cream};">
                 <span style="font-family:Georgia,serif;font-size:25px;font-weight:700;letter-spacing:-.4px;">Melo</span>
-                <span style="float:right;padding-top:8px;color:#d8b15c;font-size:11px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;">School management, simplified.</span>
+                <span style="float:right;padding-top:8px;color:${MELO_V2_BRAND.lime};font-size:11px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;">School fees and parent payments</span>
               </td>
             </tr>
             <tr>
               <td style="padding:36px 28px 30px;">
-                <p style="margin:0 0 10px;color:#b07b18;font-size:11px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase;">${escapeHtml(args.eyebrow)}</p>
+                <p style="margin:0 0 10px;color:${MELO_V2_BRAND.pine};font-size:11px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase;">${escapeHtml(args.eyebrow)}</p>
                 <h1 style="margin:0 0 16px;color:#29251f;font-family:Georgia,serif;font-size:32px;line-height:1.15;font-weight:700;">${escapeHtml(args.title)}</h1>
                 <p style="margin:0 0 26px;color:#675f54;font-size:15px;line-height:1.7;">${escapeHtml(args.body)}</p>
                 ${args.content}
@@ -105,10 +106,10 @@ function confirmationHtml(lead: ContactLead) {
     preview: "We received your Melo demo request.",
     eyebrow: "Request received",
     title: `Thanks for reaching out, ${lead.name}`,
-    body: `We received your request for ${lead.school}. The Melo team will review your details and respond within 24 hours.`,
+    body: `We received your request for ${lead.school}. The Melo team will contact you to arrange a time.`,
     content: `<div style="padding:20px;border:1px solid #e6dcc9;border-radius:12px;background:#fbf6eb;">
       <p style="margin:0 0 8px;color:#29251f;font-size:14px;font-weight:700;">What happens next?</p>
-      <p style="margin:0;color:#675f54;font-size:14px;line-height:1.7;">We’ll contact you to arrange a short walkthrough focused on your school’s academic, billing, and family-management needs.</p>
+      <p style="margin:0;color:#675f54;font-size:14px;line-height:1.7;">Tell us if there’s anything you’d like to cover in the walkthrough. You can reply to this email.</p>
     </div>`,
     footer: "You received this because your email was used to request a Melo demo. If this was not you, no action is needed.",
   });
@@ -165,7 +166,7 @@ export async function deliverContactLead(lead: ContactLead) {
         replyTo: to,
         subject: "We received your Melo demo request",
         html: confirmationHtml(lead),
-        text: `Hi ${lead.name},\n\nWe received your Melo demo request for ${lead.school}. The Melo team will respond within 24 hours.\n\nMelo by J StaR Films Studios`,
+        text: `Hi ${lead.name},\n\nWe received your Melo demo request for ${lead.school}. The Melo team will contact you to arrange a time.\n\nMelo by J StaR Films Studios`,
       });
 
       confirmationSent = Boolean(confirmation.data?.id && !confirmation.error);

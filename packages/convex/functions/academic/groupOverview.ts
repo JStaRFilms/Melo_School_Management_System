@@ -5,6 +5,7 @@ import { requireGroupOwner } from "./groupSettings";
 import { resolveActiveMembership } from "./auth";
 import { getContextCapabilities } from "./rbac";
 import { isActiveStudentUser, isCurrentEnrollment } from "./studentEnrollmentCounts";
+import { receiptStatus } from "../billingLedger";
 
 const SOURCE_ROW_LIMIT = 100;
 const TERM_LIMIT = 100;
@@ -362,8 +363,8 @@ async function financeMetric(
     entry.waived += invoice.waiverAmount;
   }
   for (const payment of payments) {
-    if (payment.status !== "successful" && payment.status !== "reconciled")
-      continue;
+    const status = await receiptStatus(ctx, payment);
+    if (status !== "successful" && status !== "reconciled") continue;
     let currency = invoiceCurrency.get(String(payment.invoiceId));
     if (!currency) {
       const invoice = await ctx.db.get(payment.invoiceId);
@@ -399,7 +400,7 @@ async function financeMetric(
     details.length
       ? "Issued school-fee invoices and successful/reconciled applied payments, separated by currency."
       : "No issued invoices or successful/reconciled payments were recorded in the selected period.",
-    "Invoice assessment uses issuedAt; collections use receivedAt. Outstanding is the current balance of invoices issued in-period. Draft/cancelled invoices and failed/pending/reversed payments are excluded. SaaS and settlement ledgers are excluded.",
+    "Invoice assessment uses issuedAt; collections use receivedAt and exclude receipts that are now reversed, even if reversed after the period. Outstanding is the current balance of invoices issued in-period. Draft/cancelled invoices and failed/pending payments are excluded. SaaS and settlement ledgers are excluded.",
     details,
   );
 }

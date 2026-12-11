@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useState, useRef, useEffect, useMemo } from "react";
+import { type CSSProperties, type MouseEventHandler, type ReactNode, useState, useRef, useEffect, useMemo } from "react";
 import {
   getWorkspaceDefinition,
   getAccessibleWorkspaceSections,
@@ -8,6 +8,7 @@ import {
   type WorkspaceKey,
   type WorkspaceSection,
 } from "../workspace-navigation";
+import { syncTenantFavicon, tenantFaviconHref } from "../tenant-favicon";
 import { 
   ChevronDown,
   LogOut,
@@ -41,13 +42,14 @@ import {
   ShieldCheck,
   Archive,
   History,
+  School,
   Mail,
 } from "lucide-react";
 import { DraftHeaderContext } from "../drafts/WorkspaceStatus";
 import { ChangePasswordModal } from "./ChangePasswordModal";
 import type { WorkspaceAccessSummary } from "../workspace-access";
 import type { RequestWorkspaceDeparture } from "../workspace-route-access";
-import { deriveSchoolTheme } from "../theme/themeDerivation";
+import { deriveSchoolTheme, MELO_BRAND_PALETTE, type ThemeMode } from "../theme/themeDerivation";
 
 /* ─── Types ──────────────────────────────────────────────────── */
 
@@ -68,6 +70,7 @@ export interface WorkspaceSchoolFeatures {
 export interface WorkspaceSchoolBranding {
   name: string;
   logoUrl?: string | null;
+  logoUpdatedAt?: number;
   theme?: {
     primaryColor: string;
     accentColor: string;
@@ -81,10 +84,13 @@ export interface WorkspaceNavbarProps {
   fullBleed?: boolean;
   userName?: string | null;
   userRole?: string | null;
+  accountTitle?: string;
   schoolBranding?: WorkspaceSchoolBranding | null;
+  syncSchoolFavicon?: boolean;
   branchSwitcher?: ReactNode;
   leadershipAlerts?: ReactNode;
   connectionStatus?: ReactNode;
+  themeMode?: ThemeMode;
   workspaceAccess?: WorkspaceAccessSummary;
   /** When true, navigation exposes only routes whose callers use the selected school. */
   branchScopedOnly?: boolean;
@@ -102,6 +108,15 @@ export interface WorkspaceNavbarProps {
     revokeOtherSessions?: boolean;
   }) => Promise<{ error?: { message?: string } | null } | void>;
   renderLink: (props: LinkRenderProps) => ReactNode;
+  renderShell?: (slots: {
+    brandMark: ReactNode;
+    accountMenu: ReactNode;
+    status: ReactNode;
+    content: ReactNode;
+    sections: WorkspaceSection[];
+    style: CSSProperties;
+    onClickCapture: MouseEventHandler<HTMLDivElement>;
+  }) => ReactNode;
   children: ReactNode;
 }
 
@@ -113,10 +128,13 @@ export function WorkspaceNavbar({
   fullBleed = false,
   userName,
   userRole,
+  accountTitle,
   schoolBranding,
+  syncSchoolFavicon = false,
   branchSwitcher,
   leadershipAlerts,
   connectionStatus,
+  themeMode = "light",
   workspaceAccess,
   branchScopedOnly = false,
   teacherHasAssignments,
@@ -127,6 +145,7 @@ export function WorkspaceNavbar({
   onSignOut,
   onChangePassword,
   renderLink,
+  renderShell,
   children,
 }: WorkspaceNavbarProps) {
   const [draftHeader, setDraftHeader] = useState<HTMLDivElement | null>(null);
@@ -159,8 +178,12 @@ export function WorkspaceNavbar({
   const schoolName = schoolBranding?.name?.trim() || null;
   const schoolInitials = buildSchoolInitials(schoolName ?? def.label);
   const themeTokens = useMemo(
-    () => deriveSchoolTheme(schoolBranding?.theme?.primaryColor, schoolBranding?.theme?.accentColor),
-    [schoolBranding?.theme?.primaryColor, schoolBranding?.theme?.accentColor],
+    () => deriveSchoolTheme(
+      schoolBranding?.theme?.primaryColor ?? (renderShell ? MELO_BRAND_PALETTE.pine : undefined),
+      schoolBranding?.theme?.accentColor ?? (renderShell ? MELO_BRAND_PALETTE.lime : undefined),
+      themeMode,
+    ),
+    [schoolBranding?.theme?.primaryColor, schoolBranding?.theme?.accentColor, Boolean(renderShell), themeMode],
   );
   const primaryColor = themeTokens["--school-primary"];
   const accentColor = themeTokens["--school-accent"];
@@ -175,22 +198,14 @@ export function WorkspaceNavbar({
   const toggleRef = useRef<HTMLButtonElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
 
-  // Dynamically synchronize document tab title and school logo favicon
   useEffect(() => {
-    if (typeof document === "undefined") return;
-    if (schoolName) {
-      document.title = `${def.label} · ${schoolName}`;
-    }
-    if (schoolBranding?.logoUrl) {
-      let iconLink = document.querySelector<HTMLLinkElement>("link[rel*='icon']");
-      if (!iconLink) {
-        iconLink = document.createElement("link");
-        iconLink.rel = "shortcut icon";
-        document.head.appendChild(iconLink);
-      }
-      iconLink.href = schoolBranding.logoUrl;
-    }
-  }, [schoolName, def.label, schoolBranding?.logoUrl]);
+    if (schoolName) document.title = `${def.label} · ${schoolName}`;
+  }, [schoolName, def.label]);
+
+  const faviconHref = syncSchoolFavicon && schoolBranding ? tenantFaviconHref(schoolBranding) : null;
+  useEffect(() => {
+    if (faviconHref) syncTenantFavicon(document, faviconHref);
+  }, [faviconHref]);
 
   const isStudentPortalUser = userRole === "student";
 
@@ -230,86 +245,54 @@ export function WorkspaceNavbar({
             overview: {
               label: "Overview",
               icon: <LayoutDashboard className="h-4 w-4" />,
-              links: sections.filter((section) => section.href === "/"),
+              links: sections.filter(section => section.legacyGroup === "overview"),
             },
             planning: {
               label: "Planning Studio",
               icon: <BookOpenText className="h-4 w-4" />,
-              links: sections.filter((section) => section.href.startsWith("/planning")),
+              links: sections.filter(section => section.legacyGroup === "planning"),
             },
             classroom: {
               label: "Classroom Ops",
               icon: <ClipboardCheck className="h-4 w-4" />,
-              links: sections.filter((section) => section.href.startsWith("/assessments")),
+              links: sections.filter(section => section.legacyGroup === "classroom"),
             },
             enrollment: {
               label: "Enrollment",
               icon: <GraduationCap className="h-4 w-4" />,
-              links: sections.filter((section) => section.href.startsWith("/enrollment")),
+              links: sections.filter(section => section.legacyGroup === "enrollment"),
             },
           }
         : {
             main: {
               label: "Overview",
               icon: <LayoutDashboard className="h-4 w-4" />,
-              links: sections.filter((s) => s.href === "/admin/dashboard"),
+              links: sections.filter(section => section.legacyGroup === "main"),
             },
             people: {
               label: "People & Operations",
               icon: <Users className="h-4 w-4" />,
-              links: sections.filter((s) =>
-                ["/academic/students", "/admin/admissions", "/academic/teachers", "/academic/events"].includes(s.href)
-              ),
+              links: sections.filter(section => section.legacyGroup === "people"),
             },
             academics: {
               label: "Academic & Grading",
               icon: <GraduationCap className="h-4 w-4" />,
-              links: sections.filter((s) =>
-                [
-                  "/assessments/results/entry",
-                  "/assessments/report-cards",
-                  "/assessments/report-card-extras",
-                  "/assessments/setup/exam-recording",
-                  "/assessments/setup/grading-bands",
-                  "/assessments/setup/report-card-bundles",
-                  "/assessments/report-cards/manual-adjustments",
-                  "/academic/knowledge/curriculum-import",
-                  "/academic/knowledge/curriculum-readiness",
-                  "/academic/knowledge/library",
-                  "/academic/knowledge/templates",
-                  "/academic/knowledge/assessment-profiles",
-                ].includes(s.href)
-              ),
+              links: sections.filter(section => section.legacyGroup === "academics"),
             },
             finance: {
               label: "Finance & Invoicing",
               icon: <Landmark className="h-4 w-4" />,
-              links: sections.filter((s) => s.href === "/billing"),
+              links: sections.filter(section => section.legacyGroup === "finance"),
             },
             governance: {
               label: "Governance",
               icon: <ShieldCheck className="h-4 w-4" />,
-              links: sections.filter((s) =>
-                ["/admin/group", "/admin/audit", "/admin/permissions"].includes(s.href)
-              ),
+              links: sections.filter(section => section.legacyGroup === "governance"),
             },
             settings: {
               label: "Setup & Settings",
               icon: <Settings className="h-4 w-4" />,
-              links: sections.filter((s) =>
-                [
-                  "/academic/sessions",
-                  "/academic/classes",
-                  "/academic/subjects",
-                  "/students/import",
-                  "/admin/communications",
-                  "/admin/settings/email-domains",
-                  "/admin/settings",
-                  "/admin",
-                  "/academic/archived-records",
-                  "/assessments/report-cards/backfill",
-                ].includes(s.href)
-              ),
+              links: sections.filter(section => section.legacyGroup === "settings"),
             },
           };
 
@@ -439,6 +422,111 @@ export function WorkspaceNavbar({
     setProfileOpen(false);
   }, [currentPath]);
 
+  const captureDeparture: MouseEventHandler<HTMLDivElement> = event => {
+    if (!requestDeparture || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null;
+    if (!(anchor instanceof HTMLAnchorElement) || anchor.target === "_blank" || anchor.hasAttribute("download")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    void depart({ kind: "link", href: anchor.href }, () => {
+      if (onNavigate && anchor.origin === window.location.origin) onNavigate(`${anchor.pathname}${anchor.search}${anchor.hash}`);
+      else window.location.assign(anchor.href);
+    });
+  };
+  const brandMark = (
+    <SchoolBrandMark
+      name={schoolName ?? def.label}
+      logoUrl={schoolBranding?.logoUrl ?? null}
+      initials={schoolInitials}
+      primaryColor={primaryColor}
+      firstBell={Boolean(renderShell)}
+    />
+  );
+  const accountMenu = (
+    <div className={renderShell ? "relative min-[721px]:fixed min-[721px]:bottom-4 min-[721px]:left-[15px] min-[721px]:w-[175px] min-[721px]:border-t min-[721px]:border-ui-border min-[721px]:pt-3" : "relative"} ref={profileRef}>
+      <button
+        aria-label="Account menu"
+        aria-expanded={profileOpen}
+        onClick={() => setProfileOpen(!profileOpen)}
+        className={renderShell ? "flex min-h-11 min-w-11 items-center justify-center gap-2.5 rounded-lg text-left hover:bg-ui-surface-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg min-[721px]:w-full min-[721px]:justify-start min-[721px]:px-1" : "group flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white py-1.5 pl-1.5 pr-2 transition-all hover:border-slate-300 hover:shadow-sm sm:gap-2.5 sm:pr-2.5"}
+      >
+        {renderShell ? <>
+          <span aria-hidden="true" className="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-full bg-[color:var(--melo-nav-selected)] text-[11px] font-extrabold text-ui-fg min-[721px]:h-[34px] min-[721px]:w-[34px]">
+            {userName?.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase() || initials}
+          </span>
+          <div className="hidden min-w-0 min-[721px]:block">
+            <p className="truncate text-xs font-extrabold text-ui-fg">{userName || def.label}</p>
+            {accountTitle && <p className="truncate text-[11px] text-ui-fg-muted">{accountTitle}</p>}
+          </div>
+        </> : <>
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg text-[10px] font-bold text-[color:var(--school-primary-contrast)] transition-colors" style={{ backgroundColor: primaryColor }}>{initials}</div>
+          <div className="hidden text-left leading-none sm:block">
+            <p className="text-xs font-bold text-slate-900">{userName?.split(' ')[0]}</p>
+            <p className="mt-0.5 text-[9px] font-bold uppercase tracking-wider text-slate-400">Session</p>
+          </div>
+          <ChevronDown className={`h-3 w-3 text-slate-400 transition-transform duration-300 ${profileOpen ? 'rotate-180' : ''}`} />
+        </>}
+      </button>
+
+      {profileOpen && (
+        <div className={renderShell ? "absolute right-0 top-full mt-2 w-64 rounded-xl border border-ui-border bg-ui-surface p-1.5 shadow-lg min-[721px]:bottom-full min-[721px]:left-0 min-[721px]:right-auto min-[721px]:top-auto min-[721px]:mb-2 min-[721px]:mt-0" : "absolute right-0 mt-2 w-64 origin-top-right rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl ring-1 ring-black/5"}>
+          <div className={renderShell ? "mb-1 rounded-lg bg-ui-surface-subtle px-3 py-2.5" : "mb-1 rounded-lg bg-slate-50 px-3 py-2.5"}>
+            <p className={renderShell ? "text-xs font-medium text-ui-fg-muted" : "text-[10px] font-bold uppercase tracking-wider text-slate-400"}>{renderShell ? "Signed in as" : "Authenticated as"}</p>
+            <p className={renderShell ? "text-sm font-bold text-ui-fg truncate mt-0.5" : "text-sm font-bold text-slate-950 truncate mt-0.5"}>{userName}</p>
+            <p className={renderShell ? "text-[10px] font-medium text-ui-fg-muted mt-0.5" : "text-[10px] font-medium text-slate-500 mt-0.5"}>{accountTitle ?? userRole}</p>
+          </div>
+          {onChangePassword && (
+            <button
+              type="button"
+              onClick={() => {
+                setProfileOpen(false);
+                setIsPasswordModalOpen(true);
+              }}
+              className={renderShell ? "flex w-full items-center gap-3 min-h-11 rounded-lg px-3 py-2 text-left text-sm font-medium text-ui-fg transition-colors hover:bg-ui-surface-subtle mb-0.5" : "flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-xs font-bold text-slate-700 transition-colors hover:bg-slate-50 mb-0.5"}
+            >
+              <Lock className={renderShell ? "h-4 w-4 text-ui-fg-muted" : "h-4 w-4 text-slate-400"} />
+              Change password
+            </button>
+          )}
+          <button
+            onClick={() => void depart({ kind: "sign_out" }, () => onSignOut?.())}
+            className={renderShell ? "flex w-full items-center gap-3 min-h-11 rounded-lg px-3 py-2 text-left text-sm font-medium text-status-error-fg transition-colors hover:bg-status-error-bg" : "flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-xs font-bold text-rose-600 transition-colors hover:bg-rose-50"}
+          >
+            <LogOut className="h-4 w-4" />
+            Sign out
+          </button>
+        </div>
+      )}
+    </div>
+  );
+  const status = (
+    <>
+      {renderShell ? (
+        <div data-workspace-status-slot ref={setDraftHeader} className="rc-no-print flex min-h-8 shrink-0 items-center justify-end gap-2 overflow-x-auto whitespace-nowrap border-b border-ui-border px-3.5 empty:hidden min-[721px]:px-[25px]" />
+      ) : (
+        <div data-workspace-status-slot className="rc-no-print flex h-8 min-h-8 max-h-8 shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-3 sm:px-6 lg:px-8">
+          {connectionStatus}
+          <div ref={setDraftHeader} className="flex min-w-0 flex-1 items-center justify-end gap-2 overflow-x-auto whitespace-nowrap" />
+        </div>
+      )}
+      {leadershipAlerts && <div className="rc-no-print shrink-0 px-4 py-2 sm:px-6">{leadershipAlerts}</div>}
+      {departureError && <p role="alert" className="px-4 py-2 text-sm text-status-error-fg">{departureError}</p>}
+    </>
+  );
+  const content = <DraftHeaderContext.Provider value={draftHeader}>{children}</DraftHeaderContext.Provider>;
+  const passwordModal = onChangePassword && (
+    <ChangePasswordModal
+      isOpen={isPasswordModalOpen}
+      onClose={() => setIsPasswordModalOpen(false)}
+      onChangePassword={onChangePassword}
+    />
+  );
+  if (renderShell) {
+    return <>
+      {renderShell({ brandMark, accountMenu, status, content, sections, style: { ...themeTokens } as CSSProperties, onClickCapture: captureDeparture })}
+      {passwordModal}
+    </>;
+  }
   return (
     <div
       onClickCapture={event => {
@@ -470,9 +558,7 @@ export function WorkspaceNavbar({
         });
       }}
       className="workspace-print-root flex h-screen w-full overflow-hidden overscroll-none bg-slate-50 font-sans supports-[height:100dvh]:h-[100dvh]"
-      style={{
-        ...themeTokens,
-      } as React.CSSProperties}
+      style={{ ...themeTokens } as CSSProperties}
     >
       
       {/* ═══ DESKTOP SIDEBAR (Pinned) ═══════════════════════════ */}
@@ -704,56 +790,7 @@ export function WorkspaceNavbar({
 
           <div className="flex items-center gap-3">
             {branchSwitcher}
-            <div className="relative" ref={profileRef}>
-              <button
-                aria-label="Account menu"
-                aria-expanded={profileOpen}
-                onClick={() => setProfileOpen(!profileOpen)}
-                className="group flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white py-1.5 pl-1.5 pr-2 transition-all hover:border-slate-300 hover:shadow-sm sm:gap-2.5 sm:pr-2.5"
-              >
-                <div
-                  className="flex h-7 w-7 items-center justify-center rounded-lg text-[10px] font-bold text-[color:var(--school-primary-contrast)] transition-colors"
-                  style={{ backgroundColor: primaryColor }}
-                >
-                  {initials}
-                </div>
-                <div className="hidden text-left leading-none sm:block">
-                  <p className="text-xs font-bold text-slate-900">{userName?.split(' ')[0]}</p>
-                  <p className="mt-0.5 text-[9px] font-bold uppercase tracking-wider text-slate-400">Session</p>
-                </div>
-                <ChevronDown className={`h-3 w-3 text-slate-400 transition-transform duration-300 ${profileOpen ? 'rotate-180' : ''}`} />
-              </button>
-
-              {profileOpen && (
-                <div className="absolute right-0 mt-2 w-64 origin-top-right rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl ring-1 ring-black/5">
-                  <div className="mb-1 rounded-lg bg-slate-50 px-3 py-2.5">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Authenticated as</p>
-                    <p className="text-sm font-bold text-slate-950 truncate mt-0.5">{userName}</p>
-                    <p className="text-[10px] font-medium text-slate-500 mt-0.5">{userRole}</p>
-                  </div>
-                  {onChangePassword && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setProfileOpen(false);
-                        setIsPasswordModalOpen(true);
-                      }}
-                      className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-xs font-bold text-slate-700 transition-colors hover:bg-slate-50 mb-0.5"
-                    >
-                      <Lock className="h-4 w-4 text-slate-400" />
-                      Change password
-                    </button>
-                  )}
-                  <button
-                    onClick={() => void depart({ kind: "sign_out" }, () => onSignOut?.())}
-                    className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-xs font-bold text-rose-600 transition-colors hover:bg-rose-50"
-                  >
-                    <LogOut className="h-4 w-4" />
-                    Sign out
-                  </button>
-                </div>
-              )}
-            </div>
+            {accountMenu}
 
             <button
               ref={toggleRef}
@@ -768,12 +805,7 @@ export function WorkspaceNavbar({
         </header>
 
         
-        <div data-workspace-status-slot className="rc-no-print flex h-8 min-h-8 max-h-8 shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-3 sm:px-6 lg:px-8">
-          {connectionStatus}
-          <div ref={setDraftHeader} className="flex min-w-0 flex-1 items-center justify-end gap-2 overflow-x-auto whitespace-nowrap" />
-        </div>
-        {leadershipAlerts && <div className="rc-no-print shrink-0 px-4 py-2 sm:px-6">{leadershipAlerts}</div>}
-        {departureError && <p role="alert" className="px-4 py-2 text-sm text-rose-700">{departureError}</p>}
+        {status}
 
         {/* ── MAIN SCROLL AREA (the only scroller — header stays pinned above it) ── */}
         <main
@@ -784,7 +816,7 @@ export function WorkspaceNavbar({
           }`}
         >
           <div className={`workspace-print-content ${fullBleed ? "w-full min-h-full lg:h-full lg:min-h-0" : "mx-auto max-w-[1600px]"}`}>
-            <DraftHeaderContext.Provider value={draftHeader}>{children}</DraftHeaderContext.Provider>
+            {content}
           </div>
         </main>
 
@@ -996,13 +1028,7 @@ export function WorkspaceNavbar({
           </div>
         )}
 
-        {onChangePassword && (
-          <ChangePasswordModal
-            isOpen={isPasswordModalOpen}
-            onClose={() => setIsPasswordModalOpen(false)}
-            onChangePassword={onChangePassword}
-          />
-        )}
+        {passwordModal}
       </div>
     </div>
   );
@@ -1022,11 +1048,13 @@ function SchoolBrandMark({
   logoUrl,
   initials,
   primaryColor,
+  firstBell = false,
 }: {
   name: string;
   logoUrl: string | null;
   initials: string;
   primaryColor: string;
+  firstBell?: boolean;
 }) {
   const [logoFailed, setLogoFailed] = useState(false);
 
@@ -1036,7 +1064,7 @@ function SchoolBrandMark({
 
   if (logoUrl && !logoFailed) {
     return (
-      <div className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+      <div className={`flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg border ${firstBell ? "border-ui-border bg-ui-surface" : "border-slate-200 bg-white shadow-sm"}`}>
         <img
           src={logoUrl}
           alt={`${name} logo`}
@@ -1048,9 +1076,14 @@ function SchoolBrandMark({
     );
   }
 
+  if (firstBell) return (
+    <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-[color:var(--melo-hero)] text-[color:var(--melo-lime)]">
+      <School className="h-[18px] w-[18px]" />
+    </span>
+  );
   return (
     <div
-      className="flex h-9 w-9 items-center justify-center rounded-xl text-[10px] font-black tracking-tighter text-[color:var(--school-primary-contrast)] shadow-lg shadow-slate-950/20"
+      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-xs font-semibold text-[color:var(--school-primary-contrast)] shadow-lg shadow-slate-950/20"
       style={{ backgroundColor: primaryColor }}
       aria-label={name}
     >

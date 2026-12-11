@@ -12,9 +12,9 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { useConvexAuth, useQuery } from "convex/react";
-import { api } from "@school/convex/_generated/api";
 import { makeFunctionReference } from "convex/server";
 import type { WorkspaceAccessSummary } from "@school/shared/workspace-access";
+import { persistFaviconBranch } from "@school/shared/tenant-favicon";
 import type { BranchSummary } from "@school/shared";
 import type { Id } from "@school/convex/_generated/dataModel";
 
@@ -301,8 +301,18 @@ function AuthProviderInternal({
     setSelectedSchoolId(null);
   }, [accountId, isSelectedDefaultSchool, selectedSchoolId]);
 
-  const storedIdentity = useQuery(api.functions.auth.getViewerContext,
-    workspaceAccess?.state === "ready" ? { schoolId: workspaceAccess.branch.schoolId as Id<"schools"> } : "skip");
+  const faviconSessionId = session?.session?.id;
+  const faviconSessionExpiresAt = session?.session?.expiresAt;
+  useEffect(() => {
+    if (!workspaceAccess) return;
+    persistFaviconBranch(
+      faviconSessionId,
+      workspaceAccess.state === "ready" ? effectiveSelectedSchoolId : null,
+      faviconSessionExpiresAt,
+    );
+  }, [effectiveSelectedSchoolId, faviconSessionExpiresAt, faviconSessionId, workspaceAccess]);
+
+  const viewerName = workspaceAccess?.state === "ready" ? workspaceAccess.viewerName : undefined;
 
   const selectSchool = useCallback((schoolId: string) => {
     if (!accountId || !availableBranches?.some((branch) => branch.schoolId === schoolId)) {
@@ -342,8 +352,8 @@ function AuthProviderInternal({
           workspaceAccess.compatibility.legacyDefaultSchoolId === workspaceAccess.branch.schoolId ? {
           role: workspaceAccess.compatibility.legacyRole ?? undefined,
           schoolId: workspaceAccess.branch.schoolId,
-        } : null, storedIdentity?.name),
-    [isConvexAuthPending, isConvexUnauthenticated, session, workspaceAccess, storedIdentity?.name]
+        } : null, viewerName),
+    [isConvexAuthPending, isConvexUnauthenticated, session, workspaceAccess, viewerName]
   );
 
   const signIn = useCallback(

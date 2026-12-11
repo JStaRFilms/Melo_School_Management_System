@@ -1,6 +1,5 @@
 import { query, mutation, type QueryCtx, type MutationCtx } from "../../_generated/server";
-import { v } from "convex/values";
-import { ConvexError } from "convex/values";
+import { compareValues, ConvexError, v, type Value } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
 import {
   getAuthenticatedSchoolMembership,
@@ -538,13 +537,13 @@ export const upsertAssessmentRecordsBulk = mutation({
       // raw40 and raw60 records. Editing one must use its own recorded maximum.
       const existingRecord = await ctx.db
         .query("assessmentRecords")
-        .withIndex("by_student_sheet", (q: any) =>
+        .withIndex("by_student_sheet", q =>
           q.eq("schoolId", schoolId).eq("sessionId", args.sessionId)
             .eq("termId", args.termId).eq("classId", args.classId)
             .eq("subjectId", args.subjectId).eq("studentId", record.studentId)
         )
         .collect()
-        .then((docs: any[]) => pickMostRecentDoc(docs));
+        .then(pickMostRecentDoc);
       const completedRow = existingRecord && isCompletedTerm;
       if (requiresCompletedScoreCorrection(studentDoc)) {
         if (!completedRow) {
@@ -599,8 +598,7 @@ export const upsertAssessmentRecordsBulk = mutation({
       const now = Date.now();
 
       if (existingRecord) {
-        // Update existing record (preserve enteredBy and createdAt)
-        await ctx.db.patch(existingRecord._id, {
+        const changes = {
           ca1: record.ca1,
           ca2: record.ca2,
           ca3: record.ca3,
@@ -614,11 +612,16 @@ export const upsertAssessmentRecordsBulk = mutation({
           sessionScoringPolicyVersion: settings.source === "session" ? settings.version : undefined,
           // Drop reviewed-import provenance, but retain the row's effective
           // maxima so the next legacy edit and session resolver use the same policy.
-          assessmentPolicySnapshot: settings.source === "legacy" ? rowPolicy : undefined,
+          assessmentPolicySnapshot: settings.source === "legacy" ? { ...rowPolicy } : undefined,
           gradingPolicySnapshot: undefined,
           updatedBy: userId,
-          updatedAt: now,
-        });
+        };
+        const stored: Record<string, Value | undefined> = existingRecord;
+        // A no-op save should not invalidate another teacher's draft baseline.
+        if (Object.entries(changes).some(([field, value]) => compareValues(value, stored[field]) !== 0)) {
+          await ctx.db.patch(existingRecord._id, { ...changes, updatedAt: now });
+        }
+        // Clients count accepted existing rows, including identical replays.
         updated++;
       } else {
         // Insert new record

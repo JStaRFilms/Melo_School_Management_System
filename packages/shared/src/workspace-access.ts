@@ -2,11 +2,15 @@
  * Capabilities describe RBAC endpoints only; they do not prove legacy API parity.
  * Teacher record access still requires the domain's class/subject assignment check.
  */
-export type WorkspaceAccessSummary =
+export type WorkspaceAccessSummary = {
+  /** The verified Better Auth session claim, not a credential or a capability. */
+  authSessionId?: string;
+} & (
   | { state: "unauthenticated" }
   | { state: "reconciliation_required" | "forbidden" | "suspended"; message: string }
   | {
       state: "ready";
+      viewerName?: string;
       branch: { schoolId: string; name: string; slug: string; status: string };
       membership: {
         membershipId: string;
@@ -32,7 +36,8 @@ export type WorkspaceAccessSummary =
         source: "domain_checks_required";
         legacyTeacherId: string | null;
       };
-    };
+    }
+);
 
 /**
  * Resolves whether an active workspace user holds unmanaged administrative parity

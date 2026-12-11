@@ -2,102 +2,104 @@
 
 ## Purpose and current scope
 
-These commands start this worktree against the verified synthetic school on `dev:content-poodle-172`. They do not call a seed, reset, purge, deployment, or environment-update command. Normal development and production are refused.
+These commands run this worktree against `dev:content-poodle-172` (Demo Academy). QA inspection verifies that the Demo Academy baseline is preserved and permits other synthetic schools to coexist. Destructive reset (`demo:reset`) remains blocked when any additional school exists. Ordinary QA commands never seed, reset, purge, deploy, or update server environment variables, and refuse normal development (`dev:scrupulous-chinchilla-25`) and production.
 
-The supported origins are Admin `3102`, Teacher `3101`, and Portal `3103`. Startup selects these attested apps; the built-in role journey covers Admin, Teacher, and Parent. There is no claim of all-seven-app, provider, complete feature, or cross-tenant coverage. Standing isolated-development authority is recorded in [AgentQaAuthority.md](AgentQaAuthority.md). For agent execution, use the project-local [verify-melo skill](../../.agents/skills/verify-melo/SKILL.md).
+Supported origins are Admin `3102`, Teacher `3101`, and Portal `3103`. Standing isolated-development authority is recorded in [AgentQaAuthority.md](AgentQaAuthority.md); historical incident and milestone records are archived in [AgentQaIncidentHistory.md](AgentQaIncidentHistory.md). For agent execution, use the project-local [verify-melo skill](../../.agents/skills/verify-melo/SKILL.md).
 
 ## Setup
 
-Run from the intended worktree, not from the main workspace:
+Run from an isolated Git worktree, not from a dirty main workspace:
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm test:e2e:install
 ```
 
-Copy `.env.qa.example` to the ignored `.env.qa.local`. Obtain the existing isolated deployment's operator token and identity privately. Keep them out of chat, commits, PR comments, screenshots, and shell command arguments.
+Copy `.env.qa.example` to the ignored `.env.qa.local` (or pass `--env-file /absolute/path/to/.env.qa.local` on any QA command). Keep operator tokens and deployment identities out of chat, commits, PRs, screenshots, and shell arguments.
 
-An existing private profile can be referenced instead of copied:
+`pnpm qa:doctor --apps admin` verifies Node 22+, pnpm, Chromium, root/app target agreement, port availability, and the read-only QA inspection endpoint. It remembers the profile path (never credentials) in ignored `.qa/config.json`.
 
-```sh
-pnpm qa:doctor --env-file /absolute/path/to/.env.e2e.local --apps admin
-```
+## Single-command runs (auto-start and auto-stop)
 
-Doctor checks Node, pnpm, the installed Playwright browser, root and selected app target agreement, ports, and a dedicated inspection-only QA endpoint. It verifies original actor/cohort ownership plus retained marked fixtures; this is separate from destructive reset readiness, which remains unchanged. Before launch it requires free ports; for an already ready owned instance it verifies matching ownership/profile/apps and HTTP readiness instead of treating its own ports as a collision. It stores the profile path, not credentials, in the ignored `.qa/config.json`. Future commands reuse that path. Moving or deleting it makes the next check fail.
-
-## Start, inspect, and stop
+All browser commands automatically start **only the minimal app(s) they need**, run the checks, convert post-auth recordings to animated click-ripple GIFs (when `ffmpeg` is on `PATH`), generate the local HTML report, and shut down those servers in `finally`:
 
 ```sh
-pnpm qa:start --apps admin,teacher,portal
+# Check a single route on one app (boots only that role's app)
+pnpm qa:check --role admin --path /admin/dashboard --mobile --expect-text "Demo Academy"
+
+# Built-in journeys
 pnpm qa:smoke
 pnpm qa:layout
 pnpm qa:feature
-pnpm qa:roles
-pnpm qa:explore --role parent --script scripts/qa/explore-example.mjs --run-trusted-module
-pnpm qa:workflow --script scripts/qa/school-workflow.mjs --run-trusted-module --allow-synthetic-writes
-pnpm qa:report
-pnpm qa:stop
+pnpm qa:roles                     # or --roles parent / --roles teacher,parent
+
+# Custom exploratory script (single role, boots only that role's app)
+pnpm qa:explore --role parent --script scripts/qa/explore-example.mjs
+
+# Cross-role workflow (optional --apps admin to limit booted apps)
+pnpm qa:workflow --script scripts/qa/school-workflow.mjs --allow-synthetic-writes
 ```
 
-- `qa:smoke` checks protected routing, real Admin sign-in, and template workspace availability.
-- `qa:layout` checks starter preview, title validation, desktop control containment, and mobile draft layout without saving templates.
-- `qa:feature` additionally creates a uniquely named inactive subject-scoped template, reloads it, checks guidance and format persistence, exercises cancel/discard, saves an edit, and reloads on mobile. It does not activate templates, change the existing school default, or call AI. Teacher template resolution and generation need separate acceptance coverage before claiming the whole template feature is verified.
-- `qa:roles` checks Admin grading draft/discard, Teacher dependent roster selection/reload/mobile and rejection from Admin editing, and Parent topic search/detail/mobile. Use `--roles teacher,parent` for a subset; Teacher's denial criterion also needs an owned Admin server.
-- `qa:explore` runs a trusted worktree-contained module with a single declared role. The module exports scope, effects, and named executable acceptance steps. Review code before granting `--run-trusted-module`; a static literal effect check happens before import. Synthetic-write declarations additionally require `--allow-synthetic-writes`. Paths/digests are checked, and browser traffic is restricted to owned app origins, the isolated backend, and read-only public Google font CSS/files. This is not a Node/filesystem sandbox or an enforced guarantee about script side effects. See [the recipe](../../.agents/skills/verify-melo/references/exploration.md).
-- `qa:workflow` supports ordered, uniquely named cross-role phases with dependencies and `alwaysRun` cleanup. The included school case uses a fresh fixture per run and verifies the full graded lifecycle. Role sessions are cached only in memory and independently validated before each phase. Post-run inspection checks original cohort preservation and the period observed before writes; a module cannot override that assertion with a declared target.
-- `qa:stop` checks the exact supervisor owner before signalling it. It does not kill whatever happens to occupy a port.
+- **Fast-iteration mode (optional):** if you are running several checks back to back, run `pnpm qa:start --apps admin,teacher,portal` once. Subsequent commands automatically reuse those owned servers without restarting them. Finish with `pnpm qa:stop` to release ports and leases.
+- **Browser safety:** every run enforces Playwright HTTP/WebSocket origin guards (owned localhost origins, `content-poodle-172`, and read-only Google Fonts), records uncaught page errors, console errors, and unexpected `5xx` responses on owned origins as failures, and takes a local backend lease (`backend-content-poodle-172`).
+- **Command reference:**
+  - `qa:check` opens one route for a single role, asserts non-empty render, optional `--expect-text`, desktop (and optional `--mobile` 390px) overflow freedom, and zero browser/5xx errors.
+  - `qa:smoke`, `qa:layout`, and `qa:feature` verify unauthenticated Admin redirect plus the inactive instruction-template workspace/editor lifecycle without activating templates or calling AI.
+  - `qa:roles` checks Admin grading draft/discard, Teacher roster selection/reload/mobile and denial from Admin editing, and Parent topic search/detail/mobile.
+  - `qa:explore` runs a worktree-contained `.mjs` module exporting `scope`, `effects` (`read-only` or `synthetic-writes`), and 1–30 uniquely named `steps`. Synthetic-write modules require `--allow-synthetic-writes`. See [the exploration recipe](../../.agents/skills/verify-melo/references/exploration.md).
+  - `qa:workflow` runs ordered cross-role `phases` with `dependsOn` and `alwaysRun` cleanup, caching role sessions only in memory and independently verifying original cohort + active-period preservation afterward.
 
-A QA-owned supervisor starts each selected Next.js app in this worktree with explicit isolated cloud/site URLs. Operator secrets are not forwarded to frontend processes. App logs remain private in `.qa/`.
+## Evidence, GIFs, and PR publication
 
-Use `qa:start --apps admin,teacher,portal` to start all three attested apps. Port reservations are exclusive across worktrees on this Mac. Occupied trusted ports fail rather than borrowing an existing server or picking an untrusted origin. An additional port needs separately verified server-side auth configuration, not just a frontend `.env` change.
+Each run writes a unique folder under `.qa/runs/<run-id>/` with `result.json`, `index.html`, screenshots (`*.png`), and best-effort post-auth animated GIFs (`*.gif` with subtle click ripples). Sign-in happens in a separate pre-recording context, password inputs are masked in screenshots, and raw `.webm` videos, traces, console logs, and failure stacks stay local and private.
 
-Browser runs take a local backend lease to prevent simultaneous QA fixture changes. This does not coordinate separate machines, manually opened browsers, or commands outside this runner.
+### Public screenshots and GIFs for GitHub PRs
 
-## Evidence
+Use `qa:evidence` for reviewed synthetic PNGs and GIFs that can be public. It uploads to the `melo-pr-evidence` Cloudflare R2 bucket served at `files.jstarstudios.com`—avoiding Git repository bloat while working from any machine. Anyone with an image URL can view it, even on a private PR; never upload copied-data Preview or production captures.
 
-Each run has a unique directory under `.qa/runs/`. The result manifest records passed, failed, blocked, and skipped checks. Built-in role plans declare all criteria before driving a role, so interruption also records pending criteria for roles not yet started. Setup/report failures release the backend lease. Backend contract drift is reported as blocked; ordinary QA does not deploy to fix it.
+1. Run the changed user flow in isolated QA from a clean checkout matching the PR's full head SHA. Review `index.html`, every screenshot, and every GIF for real school data, credentials, or unintended records.
+2. Copy only the reviewed PNGs/GIFs into `.qa/runs/<run-id>/approved/` keeping their original filenames. Never stage traces, raw `.webm` recordings, logs, or session data.
+3. Inspect the local upload plan first, then publish (add `--comment` to upsert an idempotent `<!-- melo-qa-evidence -->` PR comment via `gh`):
 
-Reports include the checkout revision, upstream ref observed at run time, and a dirty-source flag. Preflight does not attest a deployed source revision, so that field remains unverified instead of guessing a match. An exploratory effect declaration is reported as a declaration, not an independently enforced guarantee.
+   ```sh
+   pnpm qa:evidence --run <run-id> --pr <number> --head <full-pr-head-sha> \
+     --gif admin.gif --image admin-desktop.png
 
-Screenshots and an HTML summary are available locally. Trace ZIPs, raw console errors, raw assertion text, and videos stay private. Authentication happens before tracing and video capture; the browser session snapshot stays in memory. Traces may still contain authenticated network data, so they are never copied to the share.
+   pnpm qa:evidence --run <run-id> --pr <number> --head <full-pr-head-sha> \
+     --gif admin.gif --image admin-desktop.png --publish-reviewed --comment
+   ```
 
-Review the HTML scope, effect declarations, outcomes, and each screenshot for sensitive content before publishing:
+Publication verifies byte-for-byte public URL integrity before returning Markdown or posting a comment. Cloudflare rejects overwrites atomically (`If-None-Match: *`); identical retries reuse the object, while changed files require a fresh run ID.
 
-```sh
-pnpm qa:report --run qa-<run-id> --publish-reviewed
-```
+#### One-time R2 / Infisical setup
 
-This explicitly reviewed publication copies only HTML and listed PNG screenshots to `~/tailscale-share/melo-agent-qa/<run-id>/`. It does not publish raw videos, traces, logs, profile paths, credentials, or session state. The existing private Tailnet share serves the result. The Mac must remain awake and connected. A second publication refuses to overwrite an earlier report.
+- **Cloudflare:** create an R2 token with **Object Read & Write** scoped only to `melo-pr-evidence`. Store `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` in Infisical **Development (`dev`) → `/qa`**.
+- **Infisical:** grant a dedicated QA machine identity read access to `dev /qa` only, and set `QA_INFISICAL_CLIENT_ID`, `QA_INFISICAL_CLIENT_SECRET`, and `QA_INFISICAL_PROJECT_ID` in `.env.qa.local` or the shell.
+- Requires `curl` 7.75+ with AWS SigV4 support (`--comment` also uses authenticated `gh` CLI).
 
-Video sharing and PR attachment automation are later steps. A video being captured is not permission to publish it.
+#### Private Tailnet copy (optional)
+
+For private HTML reports that should stay off public URLs, run `pnpm qa:report --run <run-id> --publish-reviewed`. This copies `index.html` and listed PNGs/GIFs exclusively to `~/tailscale-share/melo-agent-qa/<run-id>/` and returns a URL when `QA_TAILSCALE_BASE_URL` (`https://...`) is set (otherwise the local path).
 
 ## Interrupted runs
 
-Ordinary failed phases run declared cleanup. A hard interruption/timeout may stop before UI cleanup; it records a recovery marker and all pending criteria as blocked. Normal browser runs then refuse to continue until doctor independently verifies the recorded original period and cohort digest, or an explicit recovery workflow succeeds:
+Ordinary failed workflow phases still run `alwaysRun` cleanup. A hard interruption or timeout writes a recovery marker and blocks normal runs until `qa:doctor` verifies the original active period and cohort digest, or an explicit recovery workflow restores it through the UI:
 
 ```sh
-pnpm qa:workflow --script scripts/qa/recover-calendar.mjs --run-trusted-module --allow-synthetic-writes --recovery
+pnpm qa:workflow --script scripts/qa/recover-calendar.mjs --apps admin --allow-synthetic-writes --recovery
 ```
 
-The recovery target comes from the interrupted run's recorded preflight, not a script-supplied override. Restore only through UI; retain partial fixtures and evidence. A network failure during post-run inspection cannot become a preservation claim.
-
-Leases are never stolen automatically. If an owner crashed, examine `.qa/state.json`, the owner command/PID, listening ports, and lease metadata under the OS temporary directory before manual recovery. Do not use a blanket port-kill command. A live browser backend lease blocks `qa:stop`; let that run finish first. Restarting a worktree does not imply the remote fixture was cleaned up.
-
-Inactive QA templates remain marked by their run ID. No generic purge or automatic cleanup is performed. Avoid repeatedly creating fixtures once a backend mismatch is known. A failed save may be ambiguous if its response was lost; inspect for the run marker before retrying that operation.
+Leases are never stolen automatically. If an owner crashed, inspect `.qa/state.json`, the recorded PID, and lock files under the OS temporary directory before manual cleanup.
 
 ## Backend updates
 
-A backend update uses the maintenance procedure under the owner's [standing isolated authority](AgentQaAuthority.md). Ordinary QA commands do not deploy, and production/normal-dev writes remain outside scope. In Convex CLI 1.34.1, a project-scoped `CONVEX_DEPLOYMENT` selector can resolve to the user's default dev deployment instead of the deployment name written in an env file. The CLI authorization endpoint also returns the broad login token, which can access both development backends; it is not a deployment-specific credential.
+Ordinary QA commands never deploy. Under [standing isolated authority](AgentQaAuthority.md), update `dev:content-poodle-172` only through a short-lived, deployment-scoped `CONVEX_DEPLOY_KEY` minted via the management API:
 
-Use the management API's documented `create_deploy_key` endpoint for `content-poodle-172` with a named, short-lived key and limited deployment permissions. Keep its value in a private ignored profile containing one unquoted literal `CONVEX_DEPLOY_KEY=<key>` assignment and optional blank/comment lines. Additional lines, colon assignments, duplicates, and other dotenv syntax are refused rather than silently skipped. OAuth-derived keys may reuse a broad grant, so test scope rather than trusting a name or prefix alone.
-
-The maintenance-only `scripts/qa/deployment-target.mjs` helpers reject other targets, project selectors, URL overrides, and broad unprefixed credentials. They attest the key through protected configuration reads: it must succeed on the isolated cloud URL and receive an authentication denial on normal development. A network failure is not scope proof. These helpers do not mint keys or push code.
-
-Before an approved push, use the installed CLI's `dev --once --skip-push --codegen disable --env-file <private deployment-key profile>` path, and verify the effective cloud/site URLs and deployment name written in this worktree. Keep credentials out of CLI argument values. Then perform the one-shot push using the same verified profile, with typecheck enabled, codegen disabled, and no `--run` step. Capture code/schema fingerprints for normal development before and after to establish that the corrective operation did not change it. Revoke the temporary key afterward and confirm that it is denied. Revocation can have a brief access-cache delay; poll protected metadata read-only, and treat an already-removed key as cleaned up only when access is denied.
-
-For staged-index activation, verify the isolated index is actually backfilled, not just declared in source. `stagedIndexReady` accounts for Convex's implicit `_creationTime` ordering suffix while checking the exact logical fields and staged/backfill state. Keep separate staged indexes staged unless their own readiness and rollout are established.
-
-This procedure succeeded for the first milestone. See [the verification and incident record](AgentQaVerification.md). Preserve the distinction between correcting the isolated backend and establishing the full effects of the earlier normal-dev incident.
+1. Put one literal `CONVEX_DEPLOY_KEY=dev:content-poodle-172|<token>` line in a private ignored profile (verified by `scripts/qa/deployment-target.mjs`).
+2. Prove scope via protected metadata reads: the key must succeed on `content-poodle-172` and receive `401`/`403` on normal dev (`scrupulous-chinchilla-25`). Never rely on a project-scoped `CONVEX_DEPLOYMENT` selector alone (Convex CLI 1.34.1 can resolve it to normal dev; see [AgentQaIncidentHistory.md](AgentQaIncidentHistory.md)).
+3. Run `convex dev --once --skip-push --codegen disable --env-file <profile>` to confirm the exact cloud/site URLs, then push once with `--typecheck enable --codegen disable` (no `--run`, no seed/reset).
+4. For staged-index activation, verify backfill completion with `stagedIndexReady` (accounting for Convex's implicit `_creationTime` suffix).
+5. Revoke the temporary key afterward and confirm access denial.
 
 ## Offline verification
 
@@ -106,4 +108,4 @@ pnpm qa:test
 pnpm exec eslint scripts/qa/*.mjs
 ```
 
-The safety tests use temporary folders and local sockets, not cloud credentials. They cover target refusal, profile parsing, occupied ports, lease ownership, frontend secret exclusion, supervisor identity, evidence escaping, and truthful result states.
+The offline suite covers target refusal, profile parsing, port/lease ownership, auto-start/reuse decisions, frontend secret exclusion, origin/5xx guards, GIF/PNG R2 evidence validation, PR comment upsert, and skill link integrity.

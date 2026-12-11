@@ -411,7 +411,7 @@ describe("CertifyReportCard", () => {
 
     await waitFor(() =>
       expect(
-        screen.getByText(/does not publish it to parents/i),
+        screen.getByText(/Certified copy saved\. Certification locks this student's report/i),
       ).toBeInTheDocument(),
     );
     expect(

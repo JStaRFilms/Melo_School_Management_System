@@ -1,0 +1,44 @@
+.stage { display: grid; grid-template-columns: minmax(0, .85fr) clamp(38px, 7vw, 82px) minmax(0, 1.15fr); align-items: center; padding: clamp(14px, 2.5vw, 30px); border: 1px solid var(--melo-border); border-radius: 9px; background: var(--feature-tint) }
+.office, .workspace { min-width: 0; border-radius: 9px; overflow: hidden; background: var(--feature-paper); color: var(--melo-forest); border: 1px solid var(--feature-paper-rule); box-shadow: 0 12px 25px color-mix(in srgb, var(--melo-forest) 17%, transparent) }
+.office { padding: clamp(10px, 1.55vw, 19px) }
+.label { display: flex; align-items: center; gap: 6px; color: var(--melo-pine) }
+.office h3, .toolbar h3 { font-size: clamp(23px, 2.7vw, 36px); letter-spacing: -.055em; line-height: 1.1; margin-block: 4px 11px }
+.matrix { width: 100%; border-collapse: collapse; font-size: .75rem; line-height: 1.18 }
+.matrix :is(th, td) { border: 1px solid var(--feature-paper-rule); padding: 8px 4px; text-align: center }
+.matrix :is(th, td):first-child { text-align: left }
+.matrix thead { background: var(--melo-forest); color: var(--melo-cream) }
+.matrix tbody tr:nth-child(2) th { background: var(--feature-paper-tint) }
+.assignment { background: var(--melo-lime); box-shadow: inset 0 0 0 2px var(--melo-pine) }
+.assignment svg { display: block; margin-inline: auto }
+.assigned { background: var(--feature-paper-tint); padding: 9px 10px; border-left: 3px solid var(--melo-pine); margin-top: 9px; font-size: .78rem }
+.assigned strong { display: block; font-size: 1rem; margin-block: 2px }
+.arrow { justify-self: center; color: var(--melo-brand-primary) }
+.toolbar { background: var(--melo-forest); color: var(--melo-cream); padding: 13px 15px }
+.toolbar .label { color: var(--melo-lime) }
+.toolbar h3 { margin-bottom: 4px }
+.toolbar > p:nth-of-type(2) { color: var(--feature-dark-muted); font-weight: 700; font-size: .8rem }
+.filters { display: flex; flex-wrap: wrap; gap: 5px; font-size: .68rem; margin-top: 8px }
+.filters > * { padding: 3px 6px; border-radius: 3px; border: 1px solid var(--feature-dark-muted) }
+.filters b { background: var(--melo-lime); color: var(--melo-forest); border-color: transparent }
+.scores { padding: clamp(7px, 1.3vw, 14px) }
+.scores table { width: 100%; border-collapse: collapse; font-size: .78rem; font-variant-numeric: tabular-nums }
+.scores :is(th, td) { text-align: right; padding: 5px 5px; border-bottom: 1px solid var(--feature-paper-rule) }
+.scores :is(th, td):first-child { text-align: left }
+.scores thead { background: var(--feature-paper-tint) }
+.scores thead th { white-space: nowrap }
+.scores small { font-size: .75em }
+.scores td > span { display: inline-grid; place-items: center; min-width: 31px; border: 1px solid var(--feature-paper-rule); border-radius: 4px; padding: 3px }
+.scores .active { outline: 2px solid var(--melo-pine); outline-offset: 1px }
+.caption { grid-column: 1 / -1; margin-top: 12px; color: var(--melo-fg-muted); font-size: .74rem }
+
+@media (max-width: 760px) {
+  .stage { display: block }
+  .arrow { display: block; margin: auto; height: 41px; transform: rotate(90deg) }
+  .matrix :is(th, td), .scores :is(th, td) { font-size: .69rem; padding: 6px 3px }
+  .scores td > span { min-width: 23px }
+}
+
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+  .office, .workspace { transition: translate .24s ease-out }
+  .office:hover, .workspace:hover { translate: 0 -5px }
+}

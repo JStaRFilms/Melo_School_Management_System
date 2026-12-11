@@ -167,6 +167,11 @@ describe("managed site boundary", () => {
     const revision = await f.t.run(ctx => ctx.db.get(published.publishedId));
     expect(revision?.state).toBe("published");
     expect(revision?.content.fields).toHaveLength(manifest.fields.length);
+    const retainedAsset = assets.values().next().value;
+    if (!retainedAsset) throw new Error("Missing fixture asset");
+    await f.t.run(ctx => ctx.db.patch(retainedAsset.id, { updatedAt: 123 }));
+    await f.editor.mutation(api.functions.sites.content.publishDraft, { schoolId: f.schoolA, expectedDraftVersion: 2 });
+    expect(await f.t.run(ctx => ctx.db.get(retainedAsset.id))).toMatchObject({ status: "published", updatedAt: 123 });
     const validateCurrent = () => f.t.run(async ctx => {
       const profile = await ctx.db.query("schoolSiteProfiles").withIndex("by_school", q => q.eq("schoolId",f.schoolA)).unique();
       return validatePublication(ctx, profile!, revision!.content, revision!.publishedByUserId!, Date.now());

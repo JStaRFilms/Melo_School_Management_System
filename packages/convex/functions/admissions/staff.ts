@@ -170,6 +170,8 @@ async function loadImmutableDetail(ctx: QueryCtx | MutationCtx, schoolId: Id<"sc
     };
   });
   return {
+    application,
+    snapshot,
     context: {
       applicationId: application._id,
       publicId: application.publicId,
@@ -240,7 +242,11 @@ export const getConversionWorkflow = query({
 export const getApplicationDetail = query({
   args: { schoolId: v.id("schools"), applicationId: v.id("admissionsApplications") },
   returns: v.object({
-    context: detailContextValidator,
+    context: detailContextValidator.extend({
+      formVersionNumber: v.union(v.number(), v.null()),
+      intakeName: v.union(v.string(), v.null()),
+      programmeName: v.union(v.string(), v.null()),
+    }),
     profile: immutableProfileValidator,
     primaryContact: immutableContactValidator,
     requestedEntryLabel: v.union(v.string(), v.null()),
@@ -250,7 +256,18 @@ export const getApplicationDetail = query({
   handler: async (ctx, args) => {
     await requireAdmissionsStaff(ctx, args.schoolId, ["enrollment.applications.view_basic"]);
     const detail = await loadImmutableDetail(ctx, args.schoolId, args.applicationId);
-    return { context: detail.context, profile: detail.profile, primaryContact: detail.primaryContact, requestedEntryLabel: detail.requestedEntryLabel, answers: detail.basicAnswers, documents: detail.basicDocuments };
+    const [formVersion, intake, programme] = await Promise.all([
+      ctx.db.get("admissionsFormVersions", detail.snapshot.formVersionId),
+      ctx.db.get("admissionsIntakes", detail.application.intakeId),
+      ctx.db.get("admissionsProgrammes", detail.application.programmeId),
+    ]);
+    const context = {
+      ...detail.context,
+      formVersionNumber: formVersion?.schoolId === args.schoolId ? formVersion.version : null,
+      intakeName: intake?.schoolId === args.schoolId ? intake.name : null,
+      programmeName: programme?.schoolId === args.schoolId ? programme.name : null,
+    };
+    return { context, profile: detail.profile, primaryContact: detail.primaryContact, requestedEntryLabel: detail.requestedEntryLabel, answers: detail.basicAnswers, documents: detail.basicDocuments };
   },
 });
 

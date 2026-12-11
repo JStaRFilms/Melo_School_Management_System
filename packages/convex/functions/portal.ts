@@ -3,6 +3,9 @@ import { getSafeReportImageUrl, getSchoolReportAssetUrls } from "./academic/asse
 import { ConvexError, v, type Infer } from "convex/values";
 import { invoicePaymentInstructions, paymentInstructionsValidator } from "./foundation/bankInstructions";
 import { isOnlineCheckoutOffered } from "./foundation/billingGate";
+import { fundingSource } from "../schema/v2Finance";
+import { receiptStatus } from "./billingLedger";
+import { minorToNaira, nairaToMinor } from "./billingShared";
 import type { Doc, Id } from "../_generated/dataModel";
 import { api } from "../_generated/api";
 import { query, type QueryCtx } from "../_generated/server";
@@ -19,6 +22,7 @@ import schema from "../schema";
 import { getReadableUserName } from "./academic/studentNameCompat";
 import { resolveDomainSetting } from "./academic/groupSettings";
 import { isCurrentEnrollment } from "./academic/studentEnrollmentCounts";
+import { DEFAULT_SCHOOL_TIMEZONE } from "./academic/emailSender";
 
 const portalStudentValidator = v.object({
   studentId: v.id("students"),
@@ -101,6 +105,8 @@ const portalBillingInvoiceValidator = v.object({
   totalAmount: v.number(),
   amountPaid: v.number(),
   balanceDue: v.number(),
+  waiverAmount: v.number(),
+  discountAmount: v.number(),
   dueDate: v.number(),
   issuedAt: v.number(),
   status: v.union(
@@ -133,6 +139,7 @@ const portalBillingPaymentValidator = v.object({
   gatewayReference: v.union(v.string(), v.null()),
   provider: v.union(v.string(), v.null()),
   paymentMethod: v.string(),
+  fundingSource: v.optional(fundingSource),
   amountApplied: v.number(),
   amountReceived: v.number(),
   status: v.string(),
@@ -243,13 +250,51 @@ function formatDateLabel(value: number) {
   }).format(new Date(value));
 }
 
+function validateEventTime(now: number) {
+  if (!Number.isFinite(now) || now < 0) throw new ConvexError("Invalid current time");
+}
+
+async function upcomingPortalEvents(ctx: QueryCtx, schoolId: Id<"schools">, studentId: Id<"students"> | null, now: number) {
+  const notices: Infer<typeof portalNotificationValidator>[] = [];
+  const events = ctx.db.query("schoolEvents")
+    .withIndex("by_school_and_start", q => q.eq("schoolId", schoolId).gte("startDate", now))
+    .order("asc");
+  let scanned = 0;
+  for await (const event of events) {
+    if (!event.isArchived) notices.push({
+      id: `event-${event._id}`,
+      title: normalizeHumanName(event.title),
+      body: `${formatDateLabel(event.startDate)}${event.location ? ` · ${normalizeHumanName(event.location)}` : ""}${event.description ? ` · ${normalizeHumanName(event.description)}` : ""}`,
+      tone: "info",
+      href: buildPortalHref("/notifications", { studentId }),
+    });
+    if (++scanned === 512 || notices.length === 3) break;
+  }
+  return notices;
+}
+
+export const listUpcomingEvents = query({
+  args: { studentId: v.id("students"), now: v.number() },
+  returns: v.array(portalNotificationValidator),
+  handler: async (ctx, { studentId, now }) => {
+    validateEventTime(now);
+    const { schoolId, student } = await resolvePortalStudentContext(ctx, { studentId });
+    if (!isCurrentEnrollment(student)) return [];
+    const setting = await resolveDomainSetting(ctx, schoolId, "notification_preferences");
+    return setting.value?.showUpcomingEvents === false ? [] : upcomingPortalEvents(ctx, schoolId, studentId, now);
+  },
+});
+
 function sortNewestFirst<T extends { startDate: number }>(items: T[]) {
   return [...items].sort((a, b) => b.startDate - a.startDate);
 }
 
 export const getPortalShellContext = query({
   args: { studentId: v.optional(v.union(v.id("students"), v.null())) },
-  returns: v.object({ schoolId: v.id("schools"), selectedStudentId: v.id("students") }),
+  returns: v.object({
+    schoolId: v.id("schools"), selectedStudentId: v.id("students"),
+    viewerName: v.string(), viewerRole: v.union(v.literal("parent"), v.literal("student")),
+  }),
   handler: async (ctx, args) => {
     // Selection (explicit id or active-first/default-branch-first) is owned
     // by portalIdentity; the shell only narrows the return shape. Only the
@@ -266,7 +311,9 @@ export const getPortalShellContext = query({
       }
       throw error;
     }
-    return { schoolId: context.schoolId, selectedStudentId: context.student._id };
+    const viewer = await ctx.db.get(context.userId);
+    return { schoolId: context.schoolId, selectedStudentId: context.student._id,
+      viewerName: viewer ? getReadableUserName(viewer).displayName || "Portal user" : "Portal user", viewerRole: context.role };
   },
 });
 
@@ -462,6 +509,49 @@ export const listSessionResults = query({
   },
 });
 
+async function activeResultReminderNotification(
+  ctx: QueryCtx,
+  args: {
+    schoolId: Id<"schools">;
+    studentId: Id<"students">;
+    sessionId: Id<"academicSessions">;
+    termId: Id<"academicTerms">;
+    termName: string;
+    sessionName: string;
+    href: string;
+  },
+): Promise<Infer<typeof portalNotificationValidator> | null> {
+  const reminder = await ctx.db
+    .query("resultReminderNotices")
+    .withIndex("by_school_term_student", (q) =>
+      q
+        .eq("schoolId", args.schoolId)
+        .eq("sessionId", args.sessionId)
+        .eq("termId", args.termId)
+        .eq("studentId", args.studentId),
+    )
+    .unique();
+  if (!reminder || reminder.clearedAt !== undefined) return null;
+  const receipts = await ctx.db
+    .query("resultViewReceipts")
+    .withIndex("by_school_term_student_viewer", (q) =>
+      q
+        .eq("schoolId", args.schoolId)
+        .eq("sessionId", args.sessionId)
+        .eq("termId", args.termId)
+        .eq("studentId", args.studentId),
+    )
+    .take(20);
+  if (receipts.some((receipt) => receipt.viewerRole === "parent")) return null;
+  return {
+    id: `result-reminder-${reminder._id}`,
+    title: "Quick reminder: report card available",
+    body: `Your child's report card for ${args.termName}, ${args.sessionName} is ready to view.`,
+    tone: "warning",
+    href: args.href,
+  };
+}
+
 export const getWorkspaceData = query({
   args: {
     studentId: v.optional(v.union(v.id("students"), v.null())),
@@ -500,8 +590,7 @@ export const getWorkspaceData = query({
     // Explicit IDs use point reads. School-wide term counts do not gate a
     // student's issued card or its older history.
     const eventTime = args.now;
-    if (eventTime !== undefined && (!Number.isFinite(eventTime) || eventTime < 0))
-      throw new ConvexError("Invalid current time");
+    if (eventTime !== undefined) validateEventTime(eventTime);
     const [requestedTerm, requestedSession, activeSessions, notificationSetting] = await Promise.all([
       args.termId ? ctx.db.get(args.termId) : Promise.resolve(null),
       args.sessionId ? ctx.db.get(args.sessionId) : Promise.resolve(null),
@@ -636,11 +725,18 @@ export const getWorkspaceData = query({
     // Scan a bounded window of issued narrative snapshots and released graded
     // inclusions. Neither live scores nor unreleased graded issues enter history.
     const history: Array<Infer<typeof portalHistoryItemValidator>> = [];
+    const notifications: Array<{
+      id: string;
+      title: string;
+      body: string;
+      tone: "info" | "success" | "warning";
+      href: string | null;
+    }> = [];
     if (selectedStudent) {
       const narrativeIssues = await ctx.db.query("issuedNarrativeReports")
         .withIndex("by_studentId_and_sessionId_and_termId", q => q.eq("studentId", selectedStudent._id))
         .order("desc").take(48);
-      const tuples = new Map<string, { sessionId: Id<"academicSessions">; termId: Id<"academicTerms">; at: number }>();
+      const tuples = new Map<string, { sessionId: Id<"academicSessions">; termId: Id<"academicTerms">; at: number; noticeId?: string }>();
       const inclusions = ctx.db.query("classResultPublicationStudents")
         .withIndex("by_school_and_student_and_released_at", q => q
           .eq("schoolId", schoolId).eq("studentId", selectedStudent._id)).order("desc");
@@ -649,7 +745,10 @@ export const getWorkspaceData = query({
         if (++scanned > 512 || tuples.size === 48) break;
         if (!isReleasedPublication(await releaseForInclusion(ctx, row))) continue;
         const key = `${row.sessionId}:${row.termId}`;
-        if (!tuples.has(key)) tuples.set(key, { sessionId: row.sessionId, termId: row.termId, at: row.releasedAt });
+        if (!tuples.has(key)) tuples.set(key, {
+          sessionId: row.sessionId, termId: row.termId, at: row.releasedAt,
+          noticeId: row.individualRelease?.notifyFamily ? `report-available-${row._id}` : undefined,
+        });
       }
       for (const row of narrativeIssues) if (row.schoolId === schoolId) {
         const key = `${row.sessionId}:${row.termId}`;
@@ -671,6 +770,18 @@ export const getWorkspaceData = query({
           history.push({ resultKind: "end_of_term", mode: "narrative", issued: true, sessionId: tuple.sessionId, termId: tuple.termId,
             sessionName: snapshot.sessionName, termName: snapshot.termName, classId: selection.classId,
             className: snapshot.className, generatedAt: selection.issued.issuedAt, href, note: null });
+          if (notificationPreferences.showReportUpdates && portalRole === "parent") {
+            const reminderNotice = await activeResultReminderNotification(ctx, {
+              schoolId,
+              studentId: selectedStudent._id,
+              sessionId: tuple.sessionId,
+              termId: tuple.termId,
+              termName: snapshot.termName,
+              sessionName: snapshot.sessionName,
+              href,
+            });
+            if (reminderNotice) notifications.push(reminderNotice);
+          }
           continue;
         }
         const reportCard = selectedSessionId === tuple.sessionId && selectedTermId === tuple.termId
@@ -684,16 +795,24 @@ export const getWorkspaceData = query({
           pendingSubjects: reportCard.summary.pendingSubjects, averageScore: reportCard.summary.averageScore,
           totalScore: reportCard.summary.totalScore, resultCalculationMode: reportCard.resultCalculationMode,
           href, note: null });
+        if (tuple.noticeId && notificationPreferences.showReportUpdates) {
+          notifications.push({ id: tuple.noticeId, title: "Report card is available",
+            body: `Open the report card for ${reportCard.termName}, ${reportCard.sessionName}.`, tone: "success", href });
+        }
+        if (notificationPreferences.showReportUpdates && portalRole === "parent") {
+          const reminderNotice = await activeResultReminderNotification(ctx, {
+            schoolId,
+            studentId: selectedStudent._id,
+            sessionId: tuple.sessionId,
+            termId: tuple.termId,
+            termName: reportCard.termName,
+            sessionName: reportCard.sessionName,
+            href,
+          });
+          if (reminderNotice) notifications.push(reminderNotice);
+        }
       }
     }
-
-    const notifications: Array<{
-      id: string;
-      title: string;
-      body: string;
-      tone: "info" | "success" | "warning";
-      href: string | null;
-    }> = [];
 
     if (selectedReportCard) {
       if (
@@ -733,34 +852,26 @@ export const getWorkspaceData = query({
       }
     }
 
-    const upcomingEvents: Doc<"schoolEvents">[] = [];
-    // Without a client clock, legacy bundles omit time-based notices. Iterate
-    // in start-date order so archived rows cannot consume the three live slots.
-    // Stop after 512 indexed rows to bound the workspace read transaction.
+    // Existing clients can still request notices in the workspace response.
     if (selectedStudent && isCurrentEnrollment(selectedStudent) && notificationPreferences.showUpcomingEvents && eventTime !== undefined) {
-      let scanned = 0;
-      const futureEvents = ctx.db.query("schoolEvents")
-        .withIndex("by_school_and_start", q => q.eq("schoolId", schoolId).gte("startDate", eventTime))
-        .order("asc");
-      for await (const event of futureEvents) {
-        scanned++;
-        if (!event.isArchived) upcomingEvents.push(event);
-        if (upcomingEvents.length === 3 || scanned === 512) break;
-      }
+      notifications.push(...await upcomingPortalEvents(ctx, schoolId, selectedStudent._id, eventTime));
     }
 
-    for (const event of upcomingEvents) {
-      notifications.push({
-        id: `event-${event._id}`,
-        title: normalizeHumanName(event.title),
-        body: `${formatDateLabel(event.startDate)}${
-          event.location ? ` · ${normalizeHumanName(event.location)}` : ""
-        }${event.description ? ` · ${normalizeHumanName(event.description)}` : ""}`,
-        tone: "info",
-        href: buildPortalHref("/notifications", {
-          studentId: String(selectedStudentId ?? ""),
-        }),
+    if (selectedStudent && portalRole === "parent" && isCurrentEnrollment(selectedStudent)) {
+      const notices = await ctx.db.query("gateParentNotices")
+        .withIndex("by_school_student_recipient_and_captured_at", q =>
+          q.eq("schoolId", schoolId).eq("studentId", selectedStudent._id).eq("recipientUserId", userId))
+        .order("desc").take(12);
+      const dateTime = new Intl.DateTimeFormat("en-NG", {
+        timeZone: school.timezone || DEFAULT_SCHOOL_TIMEZONE, dateStyle: "medium", timeStyle: "short",
       });
+      notifications.unshift(...notices.map(notice => ({
+        id: `gate-${notice._id}`,
+        title: notice.direction === "in" ? "Arrival recorded" : "Departure recorded",
+        body: dateTime.format(notice.capturedAt),
+        tone: "info" as const,
+        href: null,
+      })));
     }
 
     if (notifications.length === 0) {
@@ -882,20 +993,20 @@ export const getBillingData = query({
       : [];
 
     const invoicePaymentGroups = await Promise.all(
-      selectedStudentInvoices.map(async (invoice: any) => {
+      selectedStudentInvoices.map(async (invoice) => {
         const invoicePayments = await ctx.db
           .query("billingPayments")
           .withIndex("by_invoice", (q: any) => q.eq("invoiceId", invoice._id))
           .collect();
 
-        return invoicePayments.map((payment: any) => ({ invoice, payment }));
+        return Promise.all(invoicePayments.map(async payment => ({ invoice, payment, status: await receiptStatus(ctx, payment) })));
       })
     );
 
     const payments = invoicePaymentGroups
       .flat()
-      .sort((left: any, right: any) => right.payment.receivedAt - left.payment.receivedAt)
-      .map(({ invoice, payment }: any) => ({
+      .sort((left, right) => right.payment.receivedAt - left.payment.receivedAt)
+      .map(({ invoice, payment, status }) => ({
         paymentId: payment._id,
         invoiceId: invoice._id,
         invoiceNumber: invoice.invoiceNumber,
@@ -903,9 +1014,10 @@ export const getBillingData = query({
         gatewayReference: payment.gatewayReference ?? null,
         provider: payment.provider ?? null,
         paymentMethod: payment.paymentMethod,
+        fundingSource: payment.fundingSource,
         amountApplied: payment.amountApplied,
         amountReceived: payment.amountReceived,
-        status: payment.status,
+        status,
         reconciliationStatus: payment.reconciliationStatus,
         receivedAt: payment.receivedAt,
         notes: payment.notes ?? null,
@@ -923,6 +1035,8 @@ export const getBillingData = query({
         totalAmount: invoice.totalAmount,
         amountPaid: invoice.amountPaid,
         balanceDue: invoice.balanceDue,
+        waiverAmount: invoice.waiverAmount,
+        discountAmount: invoice.discountAmount,
         dueDate: invoice.dueDate,
         issuedAt: invoice.issuedAt,
         status: invoice.status,
@@ -934,14 +1048,15 @@ export const getBillingData = query({
         notes: invoice.notes ?? null,
       }));
 
-    const summarizeInvoices = (entries: any[]) => ({
-      invoiceCount: entries.length,
-      totalInvoiced: entries.reduce((sum, invoice) => sum + invoice.totalAmount, 0),
-      totalPaid: entries.reduce((sum, invoice) => sum + invoice.amountPaid, 0),
-      outstandingBalance: entries
-        .filter((invoice) => invoice.status !== "cancelled")
-        .reduce((sum, invoice) => sum + invoice.balanceDue, 0),
-    });
+    const summarizeInvoices = (entries: Doc<"studentInvoices">[]) => {
+      const billable = entries.filter(invoice => invoice.status !== "cancelled" && invoice.status !== "draft");
+      return {
+        invoiceCount: entries.length,
+        totalInvoiced: minorToNaira(billable.reduce((sum, invoice) => sum + nairaToMinor(invoice.totalAmount), 0)),
+        totalPaid: minorToNaira(billable.reduce((sum, invoice) => sum + nairaToMinor(invoice.amountPaid), 0)),
+        outstandingBalance: minorToNaira(billable.reduce((sum, invoice) => sum + nairaToMinor(invoice.balanceDue), 0)),
+      };
+    };
 
     return {
       selectedStudentId,

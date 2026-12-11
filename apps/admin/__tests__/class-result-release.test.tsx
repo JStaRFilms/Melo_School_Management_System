@@ -4,20 +4,23 @@ import { getFunctionName, type FunctionReference } from "convex/server";
 import { ClassReleasePanel } from "../app/assessments/report-cards/release/ClassReleasePanel";
 import type { Id } from "../../../packages/convex/_generated/dataModel";
 
-const mocks = vi.hoisted(() => ({ query: vi.fn(), release: vi.fn(), exclude: vi.fn(), restore: vi.fn(), pause: vi.fn() }));
+const mocks = vi.hoisted(() => ({ query: vi.fn(), individualReview: vi.fn(), release: vi.fn(), releaseStudent: vi.fn(), exclude: vi.fn(), restore: vi.fn(), pause: vi.fn() }));
 vi.mock("convex/react", () => ({
-  useQuery: mocks.query,
+  useQuery: (ref: FunctionReference<"query">, args: unknown) => getFunctionName(ref).endsWith(":getIndividualReleaseReview")
+    ? args === "skip" ? undefined : mocks.individualReview(args)
+    : mocks.query(ref, args),
   useMutation: (ref: FunctionReference<"mutation">) => {
     const name = getFunctionName(ref);
     if (name.endsWith(":excludeStudent")) return mocks.exclude;
     if (name.endsWith(":restoreExcludedStudent")) return mocks.restore;
+    if (name.endsWith(":releaseExcludedStudent")) return mocks.releaseStudent;
     if (name.endsWith(":setReleasesPaused")) return mocks.pause;
     return mocks.release;
   },
 }));
 const schoolId = "school" as Id<"schools">;
 const selection = { sessionId: "session", termId: "term", classId: "class" };
-const context = { school: "Example School", session: "2026", term: "First", klass: "Year 1", canRelease: true, canExclude: false };
+const context = { school: "Example School", session: "2026", term: "First", klass: "Year 1", canRelease: true, canExclude: false, canReleaseIndividual: false };
 const roster = {
   released: null, eligibleCount: 2, certifiedCount: 1, excludedCount: 0, ready: false, reviewKey: "review-1",
   rows: [{ studentId: "a", name: "Amina", admissionNumber: "001", status: "certified", reason: null, reasonCode: null, canExclude: true, approvedBy: null },
@@ -29,6 +32,67 @@ function view(overrides = {}, access: typeof context & { releasesPaused?: boolea
 }
 
 beforeEach(() => { vi.clearAllMocks(); });
+describe("release to one excluded student", () => {
+  const excluded = { ...roster.rows[1], status: "excluded", reason: "Outstanding school fees", exclusionSource: "manual",
+    activeExclusionId: "exclusion-2", individuallyReleasedAt: null, canExclude: false };
+  const released = { releasedAt: 1000, releasedByName: "Ms Cole", eligibleCount: 1, certifiedCount: 1, excludedCount: 1 };
+  const access = { ...context, canReleaseIndividual: true };
+
+  it("requires fresh review, clearance and a reason, then releases only the chosen student", async () => {
+    mocks.individualReview.mockReturnValue({ reviewedKey: "individual-1", certifiedAt: 900 });
+    mocks.releaseStudent.mockResolvedValue(1500);
+    const { rerender } = view({ released, rows: [roster.rows[0], excluded] }, access);
+    const opener = screen.getByRole("button", { name: "Release to this student" });
+    opener.focus(); fireEvent.click(opener);
+    expect(screen.getByRole("dialog")).toHaveTextContent("Outstanding school fees");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(opener).toHaveFocus();
+    expect(mocks.releaseStudent).not.toHaveBeenCalled();
+    fireEvent.click(opener);
+    const submit = screen.getByRole("button", { name: "Release report" });
+    const confirm = screen.getByRole("checkbox", { name: /I confirmed this student is cleared/ });
+    const notify = screen.getByRole("checkbox", { name: /Show a report update/ });
+    expect(submit).toBeDisabled();
+    expect(notify).not.toBeChecked();
+    fireEvent.change(screen.getByLabelText("Reason for release"), { target: { value: "Payment confirmed by the bursar" } });
+    expect(submit).toBeDisabled();
+    fireEvent.click(confirm);
+    fireEvent.click(notify);
+    expect(submit).toBeEnabled();
+    mocks.individualReview.mockReturnValue({ reviewedKey: "individual-2", certifiedAt: 950 });
+    rerender(<ClassReleasePanel schoolId={schoolId} selection={selection} context={access} />);
+    expect(confirm).not.toBeChecked();
+    expect(submit).toBeDisabled();
+    fireEvent.click(confirm);
+    fireEvent.click(submit);
+    await waitFor(() => expect(mocks.releaseStudent).toHaveBeenCalledWith({ schoolId, ...selection, exclusionId: "exclusion-2",
+      reviewedKey: "individual-2", reason: "Payment confirmed by the bursar", confirmation: true, notifyFamily: true }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByText(/Report released to Bola/)).toBeInTheDocument();
+    expect(mocks.release).not.toHaveBeenCalled();
+    expect(mocks.restore).not.toHaveBeenCalled();
+  });
+
+  it("shows why release is blocked and offers the report review link", () => {
+    mocks.individualReview.mockReturnValue({ unavailableReason: "Certify this student's report card before releasing it." });
+    view({ released, rows: [excluded] }, access);
+    fireEvent.click(screen.getByRole("button", { name: "Release to this student" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Certify this student's report card");
+    expect(screen.getByRole("button", { name: "Release report" })).toBeDisabled();
+    expect(screen.getByRole("link", { name: "Review report card" })).toHaveAttribute("href", expect.stringContaining("studentId=b"));
+  });
+
+  it("hides the action without permission and shows the separate release after publication", () => {
+    const { rerender } = view({ released, rows: [excluded] });
+    expect(screen.queryByRole("button", { name: "Release to this student" })).not.toBeInTheDocument();
+    mocks.query.mockReturnValue({ ...roster, released, rows: [{ ...excluded, individuallyReleasedAt: 1500 }] });
+    rerender(<ClassReleasePanel schoolId={schoolId} selection={selection} context={access} />);
+    expect(screen.getByText("Released individually")).toBeInTheDocument();
+    expect(screen.getByText("Excluded at release").nextElementSibling).toHaveTextContent("1");
+    expect(screen.queryByRole("button", { name: "Release to this student" })).not.toBeInTheDocument();
+  });
+});
+
 describe("class result release", () => {
   it("shows withheld certified counts and blocks release while a report is missing", () => {
     view();
@@ -55,7 +119,7 @@ describe("class result release", () => {
     expect(policyRow).not.toHaveTextContent("Approved by");
     expect(policyRow).not.toHaveTextContent("Staff member");
     expect(policyRow).not.toHaveTextContent("Exclude student");
-    expect(screen.getByText("Excluded").nextElementSibling).toHaveTextContent("1");
+    expect(screen.getByText(frozen ? "Excluded at release" : "Excluded").nextElementSibling).toHaveTextContent("1");
     expect(screen.getByText("Missing certification").nextElementSibling).toHaveTextContent("0");
   });
   it.each([

@@ -3,12 +3,15 @@ const { withObservabilityNextConfig } = require("@school/observability/next-conf
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Emit the tenant icon in the initial document head, not streamed metadata.
+  htmlLimitedBots: /.*/,
   transpilePackages: [
     "@convex-dev/better-auth",
     "@school/auth",
     "@school/convex",
     "@school/observability",
     "@school/shared",
+    "@school/ui",
     "better-auth",
   ],
 };

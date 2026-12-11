@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { getFunctionName, type FunctionReference } from "convex/server";
 import { ReportCardLauncher } from "../app/assessments/report-cards/components/ReportCardLauncher";
 
 const state = vi.hoisted(() => ({ mode: "narrative" as "graded" | "narrative",
@@ -8,7 +9,8 @@ const state = vi.hoisted(() => ({ mode: "narrative" as "graded" | "narrative",
   push: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: state.push }),
   useSearchParams: () => new URLSearchParams("sessionId=session&termId=term&classId=class") }));
-vi.mock("convex/react", () => ({ useQuery: (name: string) => {
+vi.mock("convex/react", () => ({ useQueries: () => ({}), useQuery: (ref: FunctionReference<"query">) => {
+  const name = getFunctionName(ref);
   if (name.endsWith("getAdminSessions")) return [{ id: "session", name: "2025" }];
   if (name.endsWith("getTermsBySession")) return [{ id: "term", name: "First" }];
   if (name.endsWith("getAllClasses")) return [{ id: "class", name: "Nursery" }];
@@ -16,7 +18,6 @@ vi.mock("convex/react", () => ({ useQuery: (name: string) => {
   if (name.endsWith("getStudentsForReportCardBatch")) return state.roster;
   return undefined;
 } }));
-vi.mock("@/components/ui/AdminSurface", () => ({ AdminSurface: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 afterEach(() => { cleanup(); state.push.mockClear(); state.mode = "narrative"; state.roster = []; });
 
 it("offers issued narrative batch without a graded roster and never supplies a seed student", () => {
@@ -29,9 +30,9 @@ it("offers issued narrative batch without a graded roster and never supplies a s
 it("keeps graded batch tied to the graded student roster", () => {
   state.mode = "graded";
   const view = render(<ReportCardLauncher schoolId={"school" as import("@school/convex/_generated/dataModel").Id<"schools">} />);
-  expect(screen.queryByRole("button", { name: "Print Class Batch" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Print class batch" })).toBeNull();
   state.roster = [{ studentId: "student", studentName: "Ada", admissionNumber: "A-1" }];
   view.rerender(<ReportCardLauncher schoolId={"school" as import("@school/convex/_generated/dataModel").Id<"schools">} />);
-  fireEvent.click(screen.getByRole("button", { name: "Print Class Batch" }));
+  fireEvent.click(screen.getByRole("button", { name: "Print class batch" }));
   expect(state.push).toHaveBeenCalledWith("/assessments/report-cards?schoolId=school&sessionId=session&termId=term&classId=class&studentId=student&printClass=1");
 });

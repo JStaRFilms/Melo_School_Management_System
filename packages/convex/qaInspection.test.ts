@@ -5,7 +5,7 @@ import { makeFunctionReference } from 'convex/server';
 import { internal } from './_generated/api';
 import schema from './schema';
 import './functions/auth';
-import { DEMO_STUDENTS } from './functions/academic/demoData';
+import { DEMO_SCHOOL_SLUG, DEMO_STUDENTS } from './functions/academic/demoData';
 
 vi.mock('./betterAuth', async original => ({
   ...await original<typeof import('./betterAuth')>(),
@@ -48,6 +48,48 @@ test('QA inspection attests original cohort without returning reset authority or
   expect(before.baselineDigest).toMatch(/^[a-f0-9]{64}$/);
   expect(before.baselineDigest).toBe(after.baselineDigest);
   for (const field of ['ready', 'tables', 'actors', 'authIds', 'baselineJson']) expect(before).not.toHaveProperty(field);
+});
+test('another synthetic school leaves the Demo Academy baseline intact but blocks reset', async () => {
+  const { t } = await fixture();
+  const before = await t.action(inspect, args);
+  await t.run(async ctx => {
+    const timestamps = { createdAt: 1, updatedAt: 1 };
+    const schoolId = await ctx.db.insert('schools', {
+      ...timestamps,
+      slug: 'qa-admissions-academy',
+      name: 'QA Admissions Academy',
+      status: 'active',
+      features: { billing: true, curriculum: true, knowledgeLibrary: true, admissions: true },
+    });
+    const identity = { name: 'QA Admissions Student', email: 'student@qa-admissions.test', authTokenIdentifier: 'https://qa-auth.test|qa-admissions-student' };
+    const personId = await ctx.db.insert('persons', { ...timestamps, ...identity, primarySchoolId: schoolId, status: 'active' });
+    const userId = await ctx.db.insert('users', { ...timestamps, ...identity, schoolId, personId, authId: 'qa-admissions-student', role: 'student' });
+    await ctx.db.insert('branchMemberships', { schoolId, personId, legacyUserId: userId, status: 'active', isDefaultBranch: true, joinedAt: 1, updatedAt: 1 });
+    const classId = await ctx.db.insert('classes', { ...timestamps, schoolId, name: 'Admissions Class', level: 'Junior Secondary' });
+    const number = 'ADMISSIONS-001';
+    await ctx.db.insert('students', { ...timestamps, schoolId, classId, userId, admissionNumber: number });
+    await ctx.db.insert('admissionNumberClaims', { schoolId, number, createdAt: 1 });
+  });
+  const after = await t.action(inspect, args);
+  expect(after).toMatchObject({
+    schoolName: 'Demo Academy',
+    qaReady: true,
+    baselineDigest: before.baselineDigest,
+    retainedQaClaims: 0,
+    counts: { students: 36, classes: 3, assessmentRecords: 756 },
+  });
+  expect(after.counts).toEqual(before.counts);
+  const reset = await t.query(internal.functions.academic.demoPreflight.inspectDemoLinksInternal, {});
+  expect(reset.blockers).toContain('schools: more than one school in deployment');
+});
+test.each(['missing', 'renamed', 'duplicated'])('QA inspection rejects a %s Demo Academy baseline', async change => {
+  const { t, schoolId } = await fixture();
+  await t.run(async ctx => {
+    if (change === 'missing') await ctx.db.delete(schoolId);
+    else if (change === 'renamed') await ctx.db.patch(schoolId, { name: 'Renamed Academy' });
+    else await ctx.db.insert('schools', { slug: DEMO_SCHOOL_SLUG, name: 'Demo Academy', status: 'active', createdAt: 1, updatedAt: 1 });
+  });
+  await expect(t.action(inspect, args)).rejects.toThrow('QA requires one verified Demo Academy baseline school');
 });
 test.each(['legacy admission', 'stable user ID'])('legitimate marked student with %s placeholder is accepted for QA but still blocked for reset', async convention => {
   const { t, schoolId } = await fixture();

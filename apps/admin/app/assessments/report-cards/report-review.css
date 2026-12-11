@@ -1,0 +1,10 @@
+@media screen and (max-width: 720px) {
+  .workspace-print-pane:has([data-full-screen-report]) > :is(header, nav) {
+    display: none;
+  }
+
+  [data-full-screen-report] {
+    padding-top: 0;
+    padding-bottom: max(14px, env(safe-area-inset-bottom));
+  }
+}

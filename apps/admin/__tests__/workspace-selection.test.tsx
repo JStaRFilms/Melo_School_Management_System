@@ -7,6 +7,10 @@ import type { WorkspaceAccessSummary } from "@school/shared/workspace-access";
 const mocks = vi.hoisted(() => ({
   storedName: "Stored school name",
   query: vi.fn(),
+  branchQuery: vi.fn(),
+  viewerAccessOverride: undefined as WorkspaceAccessSummary | undefined,
+  signIn: vi.fn(),
+  getSession: vi.fn(),
   signOut: vi.fn(),
   refetch: vi.fn(),
   hasSession: true,
@@ -16,6 +20,10 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("convex/react", () => ({
   useQuery: (...args: unknown[]) => mocks.query(...args),
+  useQueries: (queries: { branches?: { query: Parameters<typeof getFunctionName>[0]; args: object } }) => {
+    const branch = queries.branches;
+    return branch ? { branches: mocks.branchQuery(branch.query, branch.args) } : {};
+  },
   useConvexAuth: () => mocks.convexAuth(),
 }));
 vi.mock("@/convex-runtime", () => ({
@@ -32,7 +40,8 @@ vi.mock("@/auth-client", () => ({
       error: null,
       refetch: mocks.refetch,
     }),
-    signIn: { email: vi.fn() },
+    signIn: { email: mocks.signIn },
+    getSession: mocks.getSession,
     signOut: mocks.signOut,
   },
 }));
@@ -84,6 +93,7 @@ const branches = [
 beforeEach(() => {
   localStorage.clear();
   mocks.query.mockReset();
+  mocks.viewerAccessOverride = undefined;
   mocks.signOut.mockReset();
   mocks.refetch.mockReset();
   mocks.hasSession = true;
@@ -95,11 +105,30 @@ beforeEach(() => {
   mocks.query.mockImplementation((reference: unknown, args: unknown) => {
     if (args === "skip") return undefined;
     const functionName = getFunctionName(reference as Parameters<typeof getFunctionName>[0]);
-    if (functionName.includes("listUserBranches")) return branches;
     if (functionName.includes("getViewerContext")) return { name: mocks.storedName };
+    if (functionName.includes("listUserBranches")) return branches;
+    if (mocks.viewerAccessOverride) return mocks.viewerAccessOverride;
     const schoolId = (args as { schoolId?: string }).schoolId ?? "default";
-    return ready(schoolId);
+    return { ...ready(schoolId), viewerName: mocks.storedName };
   });
+});
+
+it("binds successful sign-in to the session created by those credentials", async () => {
+  const result = vi.fn();
+  function SignInProbe() {
+    const { signIn } = useAuth();
+    return <button onClick={async () => result(await signIn("owner@example.test", "test-password"))}>Sign in</button>;
+  }
+
+  mocks.signIn.mockResolvedValue({ data: { token: "new-token" } });
+  mocks.getSession.mockResolvedValueOnce({ data: { session: { id: "old-session", token: "old-token" } } });
+  mocks.getSession.mockResolvedValueOnce({ data: { session: { id: "new-session", token: "new-token" } } });
+  render(<AuthProvider><SignInProbe /></AuthProvider>);
+
+  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  await waitFor(() => expect(result).toHaveBeenNthCalledWith(1, { success: false, error: expect.any(String) }));
+  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  await waitFor(() => expect(result).toHaveBeenNthCalledWith(2, { success: true, sessionId: "new-session" }));
 });
 
 it("refreshes displayed names from the authorized school identity without changing the auth-session name", async () => {
@@ -160,6 +189,19 @@ describe("account-scoped selected school", () => {
 });
 
 describe("authentication synchronization and query gating", () => {
+  it("settles an identity mismatch without discovering branches or loading a profile", () => {
+    localStorage.setItem("melo:selected-school:account-1", "branch-two");
+    mocks.viewerAccessOverride = { state: "reconciliation_required", message: "Identity or branch mapping requires review", authSessionId: "session" };
+    render(<AuthProvider><Probe /></AuthProvider>);
+
+    expect(screen.getByTestId("access")).toHaveTextContent("reconciliation_required");
+    expect(screen.getByTestId("is-loading")).toHaveTextContent("false");
+    expect(screen.getByTestId("stored-name")).toBeEmptyDOMElement();
+    const branchCalls = mocks.query.mock.calls.filter(([reference]) =>
+      getFunctionName(reference as Parameters<typeof getFunctionName>[0]) === "functions/academic/groups:listUserBranches");
+    expect(branchCalls.every(([, args]) => args === "skip")).toBe(true);
+  });
+
   it("passes skip to both Convex queries and exposes isLoading true while Convex auth is loading", async () => {
     mocks.convexAuth.mockReturnValue({ isLoading: true, isAuthenticated: false });
     render(<AuthProvider><Probe /></AuthProvider>);

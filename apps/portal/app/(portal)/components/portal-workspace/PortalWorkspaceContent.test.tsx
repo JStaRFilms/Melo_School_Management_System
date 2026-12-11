@@ -5,7 +5,7 @@ import { getFunctionName } from "convex/server";
 import type { PortalWorkspaceData } from "@/portal-types";
 
 const state = vi.hoisted(() => ({ workspace: null as unknown }));
-vi.mock("convex/react", () => ({ useQuery: () => state.workspace, useAction: () => vi.fn(), usePaginatedQuery: (reference: Parameters<typeof getFunctionName>[0]) => ({ results: getFunctionName(reference).endsWith(":listResultSessions") ? [{ sessionId: "session", name: "2025" }] : (state.workspace as PortalWorkspaceData).history.filter(item => item.issued), status: "Exhausted", loadMore: vi.fn() }) }));
+vi.mock("convex/react", () => ({ useMutation: () => vi.fn().mockResolvedValue(undefined), useQuery: () => state.workspace, useAction: () => vi.fn(), usePaginatedQuery: (reference: Parameters<typeof getFunctionName>[0]) => ({ results: getFunctionName(reference).endsWith(":listResultSessions") ? [{ sessionId: "session", name: "2025" }] : (state.workspace as PortalWorkspaceData).history.filter(item => item.issued), status: "Exhausted", loadMore: vi.fn() }) }));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/report-cards", useRouter: () => ({ replace: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
@@ -68,6 +68,36 @@ describe("portal report dispatch", () => {
     view.rerender(<PortalWorkspaceContent mode="report-cards" />);
     expect(screen.getByRole("status").textContent).toBe("Historical report needs school review.");
     expect(screen.queryByText(/Graded results|Print issued report|Nursery|Private narrative draft/)).toBeNull();
+  });
+  it("links an individual release notice to an issued older report while the selected term is withheld", () => {
+    const href = "/report-cards?studentId=child&sessionId=session&termId=earlier";
+    state.workspace = { ...base, selectedReportMode: "graded", selectedResultState: "withheld",
+      history: [{ ...base.history[0], mode: "graded", termId: "earlier", issued: true, href,
+        totalSubjects: 1, recordedSubjects: 1, pendingSubjects: 0, averageScore: 80, totalScore: 80, resultCalculationMode: "standalone" }],
+      notifications: [
+        { id: "report-available-1", title: "Report card is available", body: "Open the earlier report.", tone: "success", href },
+        { id: "report-available-2", title: "Unmatched report", body: "Should stay hidden.", tone: "success", href: "/report-cards?studentId=other" },
+        { id: "comment-child", title: "Withheld comment", body: "Should stay hidden.", tone: "info", href: "/report-cards" },
+      ],
+    };
+    render(<PortalWorkspaceContent mode="notifications" />);
+    expect(screen.getByRole("link", { name: /Report card is available/ }).getAttribute("href")).toBe(href);
+    expect(screen.queryByText("Unmatched report")).toBeNull();
+    expect(screen.queryByText("Withheld comment")).toBeNull();
+  });
+  it("shows the reminder for an older issued report until the server clears it", () => {
+    const href = "/report-cards?studentId=child&sessionId=session&termId=earlier";
+    state.workspace = { ...base, selectedResultState: "withheld",
+      history: [{ ...base.history[0], issued: true, termId: "earlier", href }],
+      notifications: [{ id: "result-reminder-1", title: "Quick reminder: report card available", body: "Open the earlier report.", tone: "warning", href }],
+    };
+    const view = render(<PortalWorkspaceContent mode="dashboard" />);
+    expect(screen.getByRole("link", { name: "Report reminder" }).getAttribute("href")).toBe("/notifications?studentId=child");
+    view.rerender(<PortalWorkspaceContent mode="notifications" />);
+    expect(screen.getByRole("link", { name: /Quick reminder/ }).getAttribute("href")).toBe(href);
+    state.workspace = { ...(state.workspace as PortalWorkspaceData), notifications: [] };
+    view.rerender(<PortalWorkspaceContent mode="dashboard" />);
+    expect(screen.queryByRole("link", { name: "Report reminder" })).toBeNull();
   });
   it("shows the issued narrative or graded results for the selected period", () => {
     state.workspace = { ...base, history: [{ ...base.history[0], issued: true }], selectedNarrativeReport: {

@@ -1,7 +1,7 @@
 "use client";
 
-import React from "react";
-import { Printer } from "lucide-react";
+import React, { type ReactNode } from "react";
+import { ArrowRight, ChevronDown, Printer } from "lucide-react";
 
 export type ReportCardBatchStudent = {
   studentId: string;
@@ -21,6 +21,8 @@ export function ReportCardBatchNavigator({
   onSelectStudent,
   onPrintFullClass,
   extrasHref,
+  compact = false,
+  trailingAction,
 }: {
   students: ReportCardBatchStudent[];
   activeStudentId: string;
@@ -32,6 +34,8 @@ export function ReportCardBatchNavigator({
   onSelectStudent: (studentId: string) => void;
   onPrintFullClass?: () => void;
   extrasHref?: string;
+  compact?: boolean;
+  trailingAction?: ReactNode;
 }) {
   const activeIndex = students.findIndex(
     (student) => student.studentId === activeStudentId
@@ -42,6 +46,25 @@ export function ReportCardBatchNavigator({
     activeIndex >= 0 && activeIndex < students.length - 1
       ? students[activeIndex + 1]
       : null;
+
+  if (compact) {
+    const control = "relative inline-flex min-h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-ui-border px-3 text-xs font-extrabold focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg disabled:bg-ui-surface-subtle disabled:text-ui-fg-muted";
+    return <nav aria-label="Report roster navigation" className="rc-no-print flex flex-wrap items-center gap-1.5">
+      <button type="button" className={`${control} bg-ui-surface text-ui-accent-fg`} disabled={!previousStudent || isLoading} onClick={() => previousStudent && onSelectStudent(previousStudent.studentId)}>Previous</button>
+      <div className={`${control} min-w-11 border-transparent px-1 text-ui-fg-muted focus-within:ring-2 focus-within:ring-ui-accent-fg`}>
+        <span role="status" className="font-[family-name:var(--melo-font-mono)] tabular-nums">
+          {isLoading ? "…" : activeIndex < 0 ? `– / ${students.length}` : `${activeIndex + 1} / ${students.length}`}
+        </span>
+        <ChevronDown aria-hidden="true" size={12} />
+        <select aria-label="Jump to student" title="Jump to student" className="absolute inset-0 w-full cursor-pointer opacity-0 disabled:cursor-default" value={activeStudentId} disabled={isLoading || !students.length} onChange={event => onSelectStudent(event.target.value)}>
+          {activeIndex < 0 && <option value={activeStudentId}>Choose a student</option>}
+          {students.map(student => <option key={student.studentId} value={student.studentId}>{student.studentName}</option>)}
+        </select>
+      </div>
+      <button type="button" className={`${control} bg-ui-accent text-ui-accent-contrast`} disabled={!nextStudent || isLoading} onClick={() => nextStudent && onSelectStudent(nextStudent.studentId)}><ArrowRight aria-hidden="true" size={14} />Next</button>
+      {trailingAction}
+    </nav>;
+  }
 
   return (
     <div className="rc-no-print select-none">

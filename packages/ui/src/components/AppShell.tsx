@@ -1,0 +1,77 @@
+import type { CSSProperties, MouseEventHandler, ReactNode } from "react";
+import { DomainNav, NavControl, type NavLinkRenderer } from "./DomainNav";
+import type { UiNavItem } from "../types";
+
+export interface AppShellProps {
+  brandSlot: ReactNode;
+  headerCenter?: ReactNode;
+  headerRight?: ReactNode;
+  headerTitle?: ReactNode;
+  status?: ReactNode;
+  overlay?: ReactNode;
+  navItems?: UiNavItem[];
+  mobileNavItems?: UiNavItem[];
+  railFooter?: ReactNode;
+  standalone?: boolean;
+  dark?: boolean;
+  fullBleed?: boolean;
+  contentClassName?: string;
+  style?: CSSProperties;
+  onClickCapture?: MouseEventHandler<HTMLDivElement>;
+  onNavigate?: (item: UiNavItem) => void;
+  renderLink?: NavLinkRenderer;
+  children: ReactNode;
+}
+
+export function AppShell({
+  brandSlot,
+  headerTitle,
+  headerCenter,
+  headerRight,
+  status,
+  overlay,
+  navItems = [],
+  mobileNavItems = navItems,
+  railFooter,
+  standalone = false,
+  dark = false,
+  fullBleed = false,
+  contentClassName = "mx-auto max-w-[1600px] px-4 py-5 sm:px-6 sm:py-7 lg:px-10",
+  style,
+  onClickCapture,
+  onNavigate,
+  renderLink,
+  children,
+}: AppShellProps) {
+  const bottomItems = standalone ? [] : mobileNavItems.slice(0, 5);
+  return (
+    <div style={style} onClickCapture={onClickCapture} className={`melo-first-bell workspace-print-root flex h-screen w-full overflow-hidden bg-ui-bg font-[family-name:var(--melo-font-ui)] text-ui-fg supports-[height:100dvh]:h-[100dvh] ${dark ? "dark" : ""}`}>
+      {!standalone && (
+        <DomainNav brand={brandSlot} items={navItems} footer={railFooter} onNavigate={onNavigate} renderLink={renderLink} />
+      )}
+      <div className="workspace-print-pane flex min-h-0 min-w-0 flex-1 flex-col bg-ui-bg min-[721px]:my-2.5 min-[721px]:mr-2.5 min-[721px]:rounded-2xl min-[721px]:border min-[721px]:border-ui-border min-[721px]:bg-ui-surface">
+        <header className="rc-no-print relative z-40 flex min-h-[62px] shrink-0 items-center gap-1.5 border-b border-ui-border px-3.5 min-[721px]:min-h-[58px] min-[721px]:gap-2.5 min-[721px]:px-[25px]">
+          <div className={standalone ? "min-w-0" : "min-w-0 min-[721px]:hidden"}>{brandSlot}</div>
+          {!standalone && <div className="hidden min-w-0 truncate text-sm font-extrabold min-[721px]:block">{headerTitle}</div>}
+          <div className="ml-auto flex shrink-0 items-center gap-1 min-[721px]:gap-2">{headerCenter}{headerRight}</div>
+        </header>
+        {status}
+        <main className="workspace-print-scroll relative min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none]">
+          <div className={`workspace-print-content ${fullBleed ? "w-full min-h-full lg:h-full lg:min-h-0" : contentClassName}`}>
+            {children}
+          </div>
+        </main>
+        {bottomItems.length > 0 && (
+          <nav aria-label="Mobile workspace navigation" className="rc-no-print flex shrink-0 items-stretch gap-px border-t border-ui-border bg-ui-surface px-[7px] pt-1 pb-[max(7px,env(safe-area-inset-bottom))] min-[721px]:hidden">
+            {bottomItems.map(item => (
+              <div key={item.id} className="min-w-0 flex-1">
+                <NavControl item={item} mobile onNavigate={onNavigate} renderLink={renderLink} />
+              </div>
+            ))}
+          </nav>
+        )}
+      </div>
+      {overlay}
+    </div>
+  );
+}
