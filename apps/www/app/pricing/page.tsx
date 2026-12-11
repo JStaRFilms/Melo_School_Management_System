@@ -74,7 +74,7 @@ export default function PricingPage() {
               <ul className="mt-4 list-disc space-y-3 pl-5 text-sm leading-relaxed text-ui-fg-muted">
                 <li>No separate Paystack account to manage. Ask about availability for your school.</li>
                 <li>When a parent pays the tuition balance in full, any unpaid Melo student fee and Paystack processing are added on top of tuition.</li>
-                <li>Software fees collected at checkout reduce what the school still owes Melo.</li>
+                <li>The school only pays the part of each student’s Melo software fee that families haven’t already covered online.</li>
               </ul>
             </article>
           </div>
