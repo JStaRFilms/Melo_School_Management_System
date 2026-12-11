@@ -85,6 +85,27 @@ test("calendar months and anchored 28-day periods prepare reviewed drafts withou
   await expect(f.session.mutation(drafts.createDraft, request)).rejects.toThrow("active membership");
 });
 
+test.each([
+  { returnDay: "2027-01-15", amountMinor: 100_000, reviewReasons: [] },
+  { returnDay: "2027-01-16", amountMinor: null, reviewReasons: ["staff_service_partial"] },
+])("checks payroll service coverage when staff return on $returnDay", async ({ returnDay, amountMinor, reviewReasons }) => {
+  const f = await fixture();
+  const staff = await f.staff("returning");
+  const schedule = await f.group("monthly", "2027-01-01");
+  await f.session.mutation(setup.recordRateChange, { ...schedule, payeeKind: "staff", payeeUserId: staff, expectedVersion: 0,
+    reason: "Agreed amount", effectiveDay: "2027-01-01", change: { kind: "rate", amountMinor: 100_000 }, idempotencyKey: "rate" });
+  await f.t.run(async (ctx) => {
+    await ctx.db.insert("staffServicePeriods", { ...f.scope, userId: staff, startDay: returnDay,
+      startProvenance: "recorded", recordedAt: 1 });
+    await ctx.db.insert("staffServicePeriods", { ...f.scope, userId: staff, endDay: "2027-01-15",
+      startProvenance: "legacy_unknown", recordedAt: 2 });
+  });
+  const { page: [payee] } = await f.session.query(setup.listPayees, { ...schedule, ...page });
+  const preview = await f.session.query(drafts.previewCreateDraft, { ...schedule, expectedVersion: 1,
+    payeeIds: [payee._id], periodStartDay: "2027-01-01" });
+  expect(preview.fields.lines).toMatchObject([{ amountMinor, reviewReasons }]);
+});
+
 test("changes invalidate open previews but preserve chosen historical amounts and identify exceptions without prorating", async () => {
   const f = await fixture();
   const [steady, newPay, serviceJoin] = await Promise.all([f.staff("steady"), f.staff("new-pay"), f.staff("service-join")]);

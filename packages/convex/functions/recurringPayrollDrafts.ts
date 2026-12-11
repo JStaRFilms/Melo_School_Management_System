@@ -26,6 +26,16 @@ function paySnapshot(rate: Doc<"recurringPayrollRates">) {
   return { rateId: rate._id, effectiveDay: rate.effectiveDay, change: rate.change };
 }
 
+function coversPayPeriod(periods: Line["servicePeriods"], start: string, end: string) {
+  let nextUncoveredDay = start;
+  for (const { startDay, endDay } of [...periods].sort((a, b) => (a.startDay ?? "").localeCompare(b.startDay ?? ""))) {
+    if (startDay && startDay > nextUncoveredDay) return false;
+    if (!endDay || endDay > end) return true;
+    if (endDay > nextUncoveredDay) nextUncoveredDay = endDay;
+  }
+  return false;
+}
+
 async function draftLine(ctx: ReadCtx, args: DraftInput, payeeId: Line["payeeId"], { periodStartDay, periodEndDay }: Period): Promise<Line | null> {
   const { schoolId, scheduleId } = args;
   const payee = await ctx.db.get(payeeId);
@@ -60,8 +70,7 @@ async function draftLine(ctx: ReadCtx, args: DraftInput, payeeId: Line["payeeId"
   // The end of a service period is the first inactive day. Do not invent a legacy start date.
   const overlapping = service.filter(({ startDay, endDay }) => (!startDay || startDay <= periodEndDay) && (!endDay || endDay > periodStartDay));
   if (service.length && !overlapping.length) reviewReasons.add("staff_outside_period");
-  else if (overlapping.length && !overlapping.some(({ startDay, endDay }) =>
-    (!startDay || startDay <= periodStartDay) && (!endDay || endDay > periodEndDay))) reviewReasons.add("staff_service_partial");
+  else if (overlapping.length && !coversPayPeriod(overlapping, periodStartDay, periodEndDay)) reviewReasons.add("staff_service_partial");
   return { payeeId, payeeUserId, payeeKind,
     amountMinor: !reviewReasons.size && rateAtStart?.change.kind === "rate" ? rateAtStart.change.amountMinor : null,
     rateAtStart: rateAtStart ? paySnapshot(rateAtStart) : null, changes: changes.map(paySnapshot),
