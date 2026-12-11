@@ -1,4 +1,7 @@
 import { v } from "convex/values";
+import { fundingSource } from "../schema/v2Finance";
+import type { Id } from "../_generated/dataModel";
+import type { QueryCtx } from "../_generated/server";
 import { paymentInstructionsValidator } from "./foundation/bankInstructions";
 
 export const billingLineItemCategoryValidator = v.union(
@@ -96,7 +99,8 @@ export const billingInvoiceValidator = v.object({
   paymentInstructions: v.union(paymentInstructionsValidator, v.null()),
   _id: v.id("studentInvoices"),
   schoolId: v.id("schools"),
-  feePlanId: v.id("feePlans"),
+  feePlanId: v.optional(v.id("feePlans")),
+  origin: v.optional(v.union(v.literal("fee_plan"), v.literal("adhoc"))),
   feePlanApplicationId: v.union(v.id("feePlanApplications"), v.null()),
   studentId: v.id("students"),
   classId: v.id("classes"),
@@ -180,6 +184,7 @@ export const billingPaymentValidator = v.object({
   _id: v.id("billingPayments"),
   schoolId: v.id("schools"),
   invoiceId: v.id("studentInvoices"),
+  fundingSource: v.optional(fundingSource),
   reference: v.string(),
   gatewayReference: v.union(v.string(), v.null()),
   provider: v.union(billingPaymentProviderValidator, v.null()),
@@ -187,6 +192,12 @@ export const billingPaymentValidator = v.object({
   paymentMethod: billingPaymentMethodValidator,
   amountReceived: v.number(),  amountApplied: v.number(),
   unappliedAmount: v.number(),
+  routingMode: v.optional(v.union(v.literal("mode_a_direct"), v.literal("mode_b_split"), v.null())),
+  grossAmountKobo: v.optional(v.union(v.number(), v.null())),
+  portalServiceFeeKobo: v.optional(v.union(v.number(), v.null())),
+  meloSaasFeeKobo: v.optional(v.union(v.number(), v.null())),
+  meloConvenienceFeeKobo: v.optional(v.union(v.number(), v.null())),
+  paystackFeeKobo: v.optional(v.union(v.number(), v.null())),
   applicationStatus: billingPaymentApplicationStatusValidator,
   status: billingPaymentStatusValidator,
   payerName: v.union(v.string(), v.null()),
@@ -224,6 +235,15 @@ export const billingPaymentAttemptValidator = v.object({
   reference: v.string(),
   gatewayReference: v.union(v.string(), v.null()),
   providerMode: v.union(billingPaymentProviderModeValidator, v.null()),
+  routingMode: v.optional(v.union(v.literal("mode_a_direct"), v.literal("mode_b_split"), v.null())),
+  subaccountCode: v.optional(v.union(v.string(), v.null())),
+  schoolAmountKobo: v.optional(v.union(v.number(), v.null())),
+  meloSaasFeeKobo: v.optional(v.union(v.number(), v.null())),
+  meloConvenienceFeeKobo: v.optional(v.union(v.number(), v.null())),
+  estimatedPaystackFeeKobo: v.optional(v.union(v.number(), v.null())),
+  grossAmountKobo: v.optional(v.union(v.number(), v.null())),
+  isPartialPayment: v.optional(v.union(v.boolean(), v.null())),
+  billingPeriodKey: v.optional(v.union(v.string(), v.null())),
   authorizationUrl: v.union(v.string(), v.null()),
   accessCode: v.union(v.string(), v.null()),
   amount: v.number(),
@@ -340,12 +360,19 @@ export function normalizeCurrencyCode(value: string | null | undefined, fallback
   return normalized.toUpperCase();
 }
 
-export function normalizeBillingAmount(value: number) {
-  if (!Number.isFinite(value)) {
-    throw new Error("Amount must be a finite number");
-  }
+export function nairaToMinor(value: number) {
+  const minor = Math.round((Math.abs(value) + Number.EPSILON) * 100) * (value < 0 ? -1 : 1);
+  if (!Number.isSafeInteger(minor)) throw new Error("Amount is outside the supported range");
+  return minor;
+}
 
-  return Math.round(value * 100) / 100;
+export function minorToNaira(value: number) {
+  if (!Number.isSafeInteger(value)) throw new Error("Amount must be a whole number of kobo");
+  return value / 100;
+}
+
+export function normalizeBillingAmount(value: number) {
+  return minorToNaira(nairaToMinor(value));
 }
 
 export function makeBillingLineItemId(prefix: string, order: number, label: string) {
@@ -362,11 +389,9 @@ export function makeBillingLineItemId(prefix: string, order: number, label: stri
 export function computeBillingSubtotal(
   lineItems: Array<{ amount: number; isOptional?: boolean; isSelected?: boolean }>
 ) {
-  return normalizeBillingAmount(
-    lineItems
-      .filter((item) => !item.isOptional || item.isSelected !== false)
-      .reduce((sum, item) => sum + item.amount, 0)
-  );
+  return minorToNaira(lineItems
+    .filter((item) => !item.isOptional || item.isSelected !== false)
+    .reduce((sum, item) => sum + nairaToMinor(item.amount), 0));
 }
 
 export function computeBillingInvoiceTotal(args: {
@@ -474,6 +499,11 @@ export function generateBillingInvoiceNumber(args: {
   const invoiceSuffix = String(args.invoiceId).replace(/[^a-zA-Z0-9]/g, "").slice(-8).toUpperCase();
   const timestamp = Date.now().toString(36).toUpperCase();
   return `${args.prefix}-${timestamp}-${invoiceSuffix}`;
+}
+
+export async function activeBillingProviderMode(ctx: QueryCtx, schoolId: Id<"schools">) {
+  const settings = await ctx.db.query("schoolBillingSettings").withIndex("by_school", q => q.eq("schoolId", schoolId)).unique();
+  return settings?.paymentProviderMode ?? "test";
 }
 
 export function normalizeBillingReference(value: string) {

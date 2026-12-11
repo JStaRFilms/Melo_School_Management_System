@@ -3,6 +3,7 @@ import { mutation, query, type MutationCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { buildApplicationLinkV1 } from "@school/shared/admissions-foundation";
 import { resolveEffectiveTheme } from "../academic/groupSettings";
+import { getUnboundStorageUrl } from "../academic/assetStorageBoundary";
 import { admissionsDataClassValidator, applicationLinkV1Validator } from "../foundation/contracts";
 import { configuredApplicationOrigin } from "../foundation/applicationLinks";
 import {
@@ -781,6 +782,20 @@ export const listCampaigns = query({
 });
 
 const offeringSummaryValidator = v.object({ intakeSlug: v.string(), intakeName: v.string(), cycleLabel: v.string(), availability: v.union(v.literal("open"), v.literal("upcoming"), v.literal("paused"), v.literal("closed"), v.literal("unavailable")), opensAt: v.number(), closesAt: v.number(), programmeName: v.union(v.string(), v.null()), productSlug: v.union(v.string(), v.null()), productName: v.union(v.string(), v.null()), amountMinor: v.union(v.number(), v.null()), currency: v.union(v.string(), v.null()), feeDisclosure: v.union(v.string(), v.null()), refundPolicyKey: v.union(v.string(), v.null()) });
+
+export const getPublicSchoolHeader = query({
+  args: { schoolSlug: v.string() },
+  returns: v.union(v.null(), v.object({ name: v.string(), primaryColor: v.string(), accentColor: v.string(), logoUrl: v.optional(v.string()), logoUpdatedAt: v.optional(v.number()) })),
+  handler: async (ctx, { schoolSlug }) => {
+    const school = await ctx.db.query("schools").withIndex("by_slug", q => q.eq("slug", normalizeSlug(schoolSlug, "School slug"))).unique();
+    if (!school || school.status !== "active" || school.features?.admissions !== true) return null;
+    const { theme } = await resolveEffectiveTheme(ctx, school);
+    const logoUrl = school.logoStorageId ? await getUnboundStorageUrl(ctx, school.logoStorageId).catch(() => null) : null;
+    return { name: school.name, primaryColor: theme.primaryColor, accentColor: theme.accentColor,
+      ...(logoUrl ? { logoUrl, logoUpdatedAt: school.logoUpdatedAt ?? school.updatedAt } : {}) };
+
+  },
+});
 
 /** Anonymous school landing read model. Price data comes exclusively from currently published effective versions. */
 export const listPublishedOfferings = query({

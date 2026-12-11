@@ -2,6 +2,14 @@
 
 **Status:** Implemented. Current pages: /features, /pricing, /contact, /result-week.
 
+## V2 supporting pages
+
+The [Doop paper-register designs](https://doop.design/c/yDCUiwC-AF?page=ig_PIsOFUw) cover `/features`, `/result-week`, and `/contact`. Features opens with a fictional Primary 4 register, then shows [a report handoff](https://doop.design/c/yDCUiwC-AF/proto?frame=bFW4xQ7yz9), [a class roster and student profile](https://doop.design/c/yDCUiwC-AF/proto?frame=toOI7gLt-T), [teaching assignments](https://doop.design/c/yDCUiwC-AF/proto?frame=yWAFcmzW85), and [an academic calendar](https://doop.design/c/yDCUiwC-AF/proto?frame=4ZvJV7ZRJc). The roster and date change are local demos; they never access or update a school record. Branch transfers, admissions preview, and optional billing sit in a short list. Result Week follows one sample report from score entry to certification and separate release. Contact puts the existing demo form before the walkthrough topics on phones.
+
+The three routes in `apps/www/app/` render their copy and examples on the server under the existing public header and footer. Only the shared `ContactForm` sends requests on these pages: it sends the same fields to `/api/contact`, with `campaign: "result-week"` for the walkthrough. The existing `/result-week#book-walkthrough` link still reaches the request section. With JavaScript disabled, the form is hidden and the WhatsApp, phone, and email links remain available. No backend or database changes are needed.
+
+On desktop, Features uses native sticky positioning so the chapter tabs and scenes overlap as the reader scrolls. Narrow screens, reduced-motion mode, and no JavaScript keep the chapters in ordinary page flow. Public route changes use a short CSS page turn in the shared Next.js template. It does not intercept links or replace hash navigation; reduced motion turns it off.
+
 ## Goal
 
 Provide a polished public marketing site for SchoolOS in `apps/www` that explains the product, stays mobile-first, and leaves school public websites for the later T20-T23 public-web work.

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import "@school/ui/tokens.css";
 import "./globals.css";
 import { SiteFooter, SiteHeader } from "@/site-ui";
 import { siteBrand } from "@/site";
@@ -54,9 +55,9 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body className="bg-melo-paper text-melo-stone antialiased" suppressHydrationWarning>
+      <body className="bg-ui-bg text-ui-fg antialiased" suppressHydrationWarning>
         <SiteHeader />
-        <main className="pb-24 sm:pb-0">{children}</main>
+        <main>{children}</main>
         <SiteFooter />
       </body>
     </html>

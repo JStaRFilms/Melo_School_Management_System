@@ -30,6 +30,14 @@ async function fixture(canonical = true) {
 }
 
 describe("U1a selected workspace contract", () => {
+  it("tags allowed and denied access with the authenticated session claim", async () => {
+    const f = await fixture(false);
+    const viewer = f.t.withIdentity({ tokenIdentifier, subject: "viewer", issuer: "https://legacy-auth.test", sessionId: "new-session" });
+    await expect(viewer.query(accessQuery, {})).resolves.toMatchObject({ state: "ready", authSessionId: "new-session" });
+    await expect(viewer.query(accessQuery, { schoolId: f.schoolB })).resolves.toMatchObject({ state: "forbidden", authSessionId: "new-session" });
+    await expect(f.t.query(accessQuery, {})).resolves.toEqual({ state: "unauthenticated" });
+  });
+
   it("preserves default admin authority without claiming baseline parity or creating membership", async () => {
     const f = await fixture(false);
     const access = await f.viewer.query(accessQuery, {});

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 140" aria-hidden="true" focusable="false" style="width:100%;height:auto;display:block;background:#ABCAC6"><circle cx="70" cy="67" r="56" fill="color-mix(in srgb, #ABCAC6 72%, #FAF6EB)"/>
+<path d="M0 128 140 89v51H0Z" fill="color-mix(in srgb, #ABCAC6 91%, #173731)"/>
+<path d="M34 56l3-17c2-18 14-29 36-28 22 1 33 14 33 31l-4 16Z" fill="#252020"/>
+<path d="M54 88h27l4 15 13 8-27 21-32-19 15-12Z" fill="color-mix(in srgb, #815040 65%, #252020)"/>
+<path d="M49 103c-24 6-37 12-46 37h133c-8-16-16-28-51-37l-16 13Z" fill="#173731"/>
+<path d="m50 102 19 14-17 12-14-20zm35 0-16 14 14 13 15-21z" fill="#FAF6EB"/>
+<circle cx="69" cy="132" r="2" fill="#D5EC7D"/>
+<ellipse cx="38" cy="67" rx="6" ry="9" fill="color-mix(in srgb, #815040 65%, #252020)"/>
+<ellipse cx="103" cy="67" rx="6" ry="9" fill="color-mix(in srgb, #815040 65%, #252020)"/>
+<path d="M39 54c-1-19 12-32 31-32 20 0 33 14 33 30l-1 16c-2 12-8 22-18 30-7 5-16 6-23 2C46 92 41 80 38 64Z" fill="#815040"/>
+<path d="M42 60c4 20 9 33 26 40-12 0-25-10-29-24Z" fill="color-mix(in srgb, #815040 65%, #252020)"/>
+<ellipse cx="51" cy="74" rx="5" ry="2.5" fill="color-mix(in srgb, #815040 83%, #FAF6EB)"/>
+<ellipse cx="84" cy="73" rx="5" ry="2.5" fill="color-mix(in srgb, #815040 83%, #FAF6EB)"/>
+<path d="M37 58c-6-13-3-30 7-39 11-9 33-11 48-5 13 6 17 14 16 36l-7 8-4-20c-18 8-32 8-51 3l-5 16Z" fill="#252020"/>
+<path d="M45 31c17 2 32 2 47-5m-38-6c8 2 18 0 28-2" fill="none" stroke="color-mix(in srgb, #252020 85%, #FAF6EB)" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M47 56q6 -2 12 -1" fill="none" stroke="color-mix(in srgb, #252020 70%, #815040)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M48 63q5 -4.5 10 0-5 5-10 0Z" fill="#FAF6EB"/>
+<ellipse cx="53.25" cy="63" rx="2.4" ry="2.85" fill="#252020"/>
+<circle cx="54.1" cy="62.1" r="0.7" fill="#FAF6EB"/>
+<path d="M76 55q6 -2 12 -1" fill="none" stroke="color-mix(in srgb, #252020 70%, #815040)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M77 62q5 -4.5 10 0-5 5-10 0Z" fill="#FAF6EB"/>
+<ellipse cx="82.25" cy="62" rx="2.4" ry="2.85" fill="#252020"/>
+<circle cx="83.1" cy="61.1" r="0.7" fill="#FAF6EB"/>
+<path d="M69 64l-1 10 4 1" fill="none" stroke="color-mix(in srgb, #815040 65%, #252020)" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M62 83c5 4 10 5 15 0" fill="none" stroke="#252020" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

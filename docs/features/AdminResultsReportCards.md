@@ -1,0 +1,19 @@
+# Admin Results & Report Cards
+
+Open **Academics → Report Cards** at `/assessments/report-cards`. The [approved First Bell design](https://doop.design/c/yDCUiwC-AF?page=5-TZNSAc_7) puts class readiness and individual review on the same path. The current Admin route is scoped to the default branch. Branch is shown for context; Session, Term, and Class are selectable.
+
+## Roster, review and release
+
+- Select a session, term and class to see the roster. Changing the session clears term and class; changing the term clears class. Clearing a class never selects another one automatically.
+- The graded roster shows **Certified**, **Needs attention**, **Excluded**, and **Archived before term** from existing release readiness. The eligible count omits exclusions. If readiness is unavailable, individual previews remain available where the report roster can still be read. Inactive periods do not offer a new release. Use **Release history & settings** to inspect past releases and manage the existing school release pause.
+- Open a learner to see all applicable subjects, grades, comments, and configured report details. **Show CA breakdown** reveals the configured components and maxima without changing scores. It stays open as you move between learners or return from print preview. Attendance stays at the top of report details; other configured fields and term settings expand separately. Annual averages and prior-term totals stay separate. **Previous**, **Next**, and the learner picker use the existing report roster; on phones the report has its own screen.
+- **Printable preview** uses the A4 PDF engine from `origin/master` for the individual report. **Back to review** keeps the current learner. The preview does not print or download until requested. **Print class batch** is available beside **Printable preview** and still uses the existing batch flow. Scoring-policy notices and incomplete cumulative print blocks remain in place.
+- **Certify this report card** saves one immutable report and does not make it visible to families. **Review release** confirms the exact reviewed class roster separately. A changed roster invalidates confirmation. The existing permission, pause, active-period, exclusion and frozen-release rules still apply. Narrative reports retain their separate per-learner workflow and issued batch printing.
+
+## Data and authority
+
+The Admin launcher validates selections with the existing academic selectors. `GradedClassRoster` reads `getReleaseContext`, `getReleaseSelection` and `getClassReadiness`; it does not calculate eligibility or infer family visibility from certification. `ClassReleaseReview` is shared with the existing release page. Learner review and print use `getStudentReportCard` and `getStudentsForReportCardBatch`. The existing certification, exclusion, restoration and release mutations still validate authority and the records they act on. No new Convex endpoint, permission, table or schema change was needed. This checkpoint does not bring across the newer report-template settings, sign-off asset management or release workflows from `origin/master`.
+
+## Browser acceptance
+
+Use the isolated synthetic school and the [report lifecycle QA recipe](../../.agents/skills/verify-melo/features/report-lifecycle.md). Verify selectors and clear-class at 320–390 px and desktop; review two consecutive learners (one with at least 15 subjects), expand CA, and repeat navigation in **Printable preview**. Use **Back to review** after changing the learner and check the same learner, then return to the same class. Check a view-only reviewer, missing scores, an incomplete cumulative report, release pause and roster changes. Verify that one certification still leaves the report hidden from families, and that release requires separate confirmation. Capture A4 output and light/dark evidence on the approved QA target only.

@@ -21,7 +21,7 @@ import {
   Mail,
 } from "lucide-react";
 import { FreeTrialStorageModal } from "./FreeTrialStorageModal";
-import { Avatar } from "@school/shared";
+import { Avatar, PLATFORM_MODULE_DEFINITIONS, type ProductModuleKey } from "@school/shared";
 import { ManageFeaturesModal, type SchoolFeatureSet } from "./ManageFeaturesModal";
 import {
   PlatformSheet,
@@ -46,6 +46,37 @@ interface SchoolItem {
   adminEmail: string | null;
   currentStudentCount: number | null;
   features: SchoolFeatureSet;
+}
+
+const MODULE_BADGE_STYLES: Record<ProductModuleKey, string> = {
+  familyPortal: "border-violet-200 bg-violet-50 text-violet-700",
+  billing: "border-emerald-200 bg-emerald-50 text-emerald-700",
+  curriculum: "border-indigo-200 bg-indigo-50 text-indigo-700",
+  knowledgeLibrary: "border-amber-200 bg-amber-50 text-amber-700",
+  admissions: "border-blue-200 bg-blue-50 text-blue-700",
+  collectionsV2: "border-emerald-200 bg-emerald-50 text-emerald-700",
+  bulkCertification: "border-teal-200 bg-teal-50 text-teal-700",
+  admissionsCapacity: "border-blue-200 bg-blue-50 text-blue-700",
+  gateAttendance: "border-slate-300 bg-slate-100 text-slate-700",
+  opsFinance: "border-amber-200 bg-amber-50 text-amber-700",
+  mondayOps: "border-sky-200 bg-sky-50 text-sky-700",
+  payroll: "border-emerald-200 bg-emerald-50 text-emerald-700",
+};
+
+function EnabledModuleBadges({ features, align = "start" }: { features: SchoolFeatureSet; align?: "start" | "end" }) {
+  const enabled = PLATFORM_MODULE_DEFINITIONS.filter((module) => features[module.key]);
+  return (
+    <div className={`flex items-center gap-1 flex-wrap${align === "end" ? " justify-end" : ""}`}>
+      {enabled.map((module) => (
+        <span
+          key={module.key}
+          className={`inline-block rounded border px-1.5 py-0.5 text-[10px] font-bold whitespace-nowrap ${MODULE_BADGE_STYLES[module.key]}`}
+        >
+          {module.shortTitle}
+        </span>
+      ))}
+    </div>
+  );
 }
 
 function formatDate(timestamp: number): string {
@@ -138,33 +169,7 @@ function SchoolsTable({
                   )}
                 </td>
                 <td className="px-4 py-4">
-                  <div className="flex items-center gap-1 flex-wrap">
-                    {school.features.familyPortal && (
-                      <span className="inline-block rounded border border-violet-200 bg-violet-50 px-1.5 py-0.5 text-[10px] font-bold text-violet-700 whitespace-nowrap">
-                        Family Portal
-                      </span>
-                    )}
-                    {school.features.billing && (
-                      <span className="inline-block rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 whitespace-nowrap">
-                        Finance
-                      </span>
-                    )}
-                    {school.features.curriculum && (
-                      <span className="inline-block rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700 whitespace-nowrap">
-                        Teaching Tools
-                      </span>
-                    )}
-                    {school.features.knowledgeLibrary && (
-                      <span className="inline-block rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 whitespace-nowrap">
-                        Knowledge
-                      </span>
-                    )}
-                    {school.features.admissions && (
-                      <span className="inline-block rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-700 whitespace-nowrap">
-                        Admissions
-                      </span>
-                    )}
-                  </div>
+                  <EnabledModuleBadges features={school.features} />
                 </td>
                 <td className="px-4 py-4 text-xs text-slate-500 font-medium whitespace-nowrap">
                   {formatDate(school.createdAt)}
@@ -349,33 +354,7 @@ function SchoolsCards({
 
               <div className="flex items-center justify-between pt-2 border-t border-slate-200/50 gap-2">
                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider shrink-0">Modules</span>
-                <div className="flex items-center gap-1 flex-wrap justify-end">
-                  {school.features.familyPortal && (
-                    <span className="inline-block rounded border border-violet-200 bg-violet-50 px-1.5 py-0.5 text-[10px] font-bold text-violet-700">
-                      Family Portal
-                    </span>
-                  )}
-                  {school.features.billing && (
-                    <span className="inline-block rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
-                      Finance
-                    </span>
-                  )}
-                  {school.features.curriculum && (
-                    <span className="inline-block rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700">
-                      Teaching Tools
-                    </span>
-                  )}
-                  {school.features.knowledgeLibrary && (
-                    <span className="inline-block rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-700">
-                      Knowledge
-                    </span>
-                  )}
-                  {school.features.admissions && (
-                    <span className="inline-block rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-700">
-                      Admissions
-                    </span>
-                  )}
-                </div>
+                <EnabledModuleBadges features={school.features} align="end" />
               </div>
             </div>
 

@@ -5,7 +5,7 @@ import schema from "../../../schema";
 import type { Id } from "../../../_generated/dataModel";
 import { internal } from "../../../_generated/api";
 import { seedReviewedTenantOperatorWithCapabilities } from "../../academic/__tests__/securityFixtures";
-import { listCampaignsRef, listGuardianWorkspaceBySlugRef, listPublishedOfferingsRef, recordVerifiedPaymentRef } from "../refs";
+import { getPublicSchoolHeaderRef, listCampaignsRef, listGuardianWorkspaceBySlugRef, listPublishedOfferingsRef, listQueuePageRef, recordVerifiedPaymentRef } from "../refs";
 import rateLimiterSchema from "../../../node_modules/@convex-dev/rate-limiter/src/component/schema";
 
 const root = new URL("../../../", import.meta.url).pathname;
@@ -128,6 +128,24 @@ async function addRequiredDocument(f: Awaited<ReturnType<typeof fixture>>, appli
   });
 }
 
+it("returns public school branding without opening a catalogue or an unavailable school", async () => {
+  const f = await fixture();
+  const schoolSlug = "admissions-school";
+  const catalogue = await f.t.query(listPublishedOfferingsRef, { schoolSlug, now: Date.now() });
+  if (!catalogue.available) throw new Error("Expected a published catalogue");
+  const { name, primaryColor, accentColor } = catalogue.school;
+  expect(await f.t.query(getPublicSchoolHeaderRef, { schoolSlug })).toEqual({ name, primaryColor, accentColor });
+  expect(await f.t.query(getPublicSchoolHeaderRef, { schoolSlug: "other-school" })).toBeNull();
+  const logoUpdatedAt = Date.now();
+  await f.t.run(async ctx => {
+    const logoStorageId = await ctx.storage.store(new Blob(["fixture"], { type: "image/png" }));
+    await ctx.db.patch(f.schoolId, { logoStorageId, logoUpdatedAt });
+  });
+  expect(await f.t.query(getPublicSchoolHeaderRef, { schoolSlug })).toEqual({ name, primaryColor, accentColor, logoUrl: expect.stringMatching(/^https?:\/\//), logoUpdatedAt });
+  await f.t.run(ctx => ctx.db.patch(f.schoolId, { status: "suspended" }));
+  expect(await f.t.query(getPublicSchoolHeaderRef, { schoolSlug })).toBeNull();
+});
+
 it("serves the restored UI read models without caller-supplied guardian identity", async () => {
   const f = await fixture();
   const campaigns = await f.staff.query(listCampaignsRef, { schoolId: f.schoolId, now: Date.now() });
@@ -145,6 +163,64 @@ it("serves the restored UI read models without caller-supplied guardian identity
   expect(workspace.applications).toEqual([expect.objectContaining({ applicationId: application.applicationId })]);
   const otherWorkspace = await f.otherGuardian.query(listGuardianWorkspaceBySlugRef, { schoolSlug: "admissions-school" });
   expect(otherWorkspace.applications).toEqual([]);
+});
+
+it("lets a normally provisioned school admin load admissions when the module is enabled", async () => {
+  const t = convexTest(schema, modules);
+  const now = Date.now();
+  const schoolId = await t.run((ctx) => ctx.db.insert("schools", {
+    name: "New Campus",
+    slug: "new-campus",
+    status: "pending",
+    features: { billing: true, curriculum: true, knowledgeLibrary: true, admissions: true },
+    createdAt: now,
+    updatedAt: now,
+  }));
+  const authId = "new-campus-admin";
+  const tokenIdentifier = `test|${authId}`;
+  await t.mutation(internal.functions.platform.index.assignSchoolAdminInternal, {
+    schoolId,
+    adminName: "New Campus Admin",
+    adminEmail: "new-campus-admin@example.test",
+    authId,
+    authTokenIdentifier: tokenIdentifier,
+    actorEmail: "platform@example.test",
+  });
+  const admin = t.withIdentity({ tokenIdentifier, subject: authId, issuer: "test" });
+  await expect(admin.query(listCampaignsRef, { schoolId, now })).resolves.toEqual([]);
+  await expect(admin.query(listQueuePageRef, {
+    schoolId,
+    state: "submitted",
+    paginationOpts: { numItems: 20, cursor: null },
+  })).resolves.toMatchObject({ page: [] });
+});
+
+it("restores admissions for a verified legacy branch admin without granting access to another school", async () => {
+  const f = await fixture();
+  const authTokenIdentifier = "test|split-branch-admin";
+  const userId = await f.t.run((ctx) => ctx.db.insert("users", {
+    schoolId: f.schoolId,
+    authId: "split-branch-admin",
+    authTokenIdentifier,
+    email: "split-branch-admin@example.test",
+    name: "Branch Admin",
+    role: "admin",
+    isSchoolAdmin: true,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  }));
+  const admin = f.t.withIdentity({ tokenIdentifier: authTokenIdentifier, subject: "split-branch-admin", issuer: "test" });
+  const campaignArgs = { schoolId: f.schoolId, now: Date.now() };
+  const queueArgs = { schoolId: f.schoolId, state: "submitted" as const, paginationOpts: { numItems: 20, cursor: null } };
+
+  await expect(admin.query(listCampaignsRef, campaignArgs)).rejects.toThrow("Current school membership is required");
+  await expect(admin.query(listQueuePageRef, queueArgs)).rejects.toThrow("Current school membership is required");
+
+  await f.t.mutation(internal.functions.platform.index.reconcileSchoolAdminIdentityInternal, { userId, authTokenIdentifier });
+
+  await expect(admin.query(listCampaignsRef, campaignArgs)).resolves.toEqual([expect.objectContaining({ intakeId: f.campaign.intakeId })]);
+  await expect(admin.query(listQueuePageRef, queueArgs)).resolves.toMatchObject({ page: [] });
+  await expect(admin.query(listCampaignsRef, { ...campaignArgs, schoolId: f.otherSchoolId })).rejects.toThrow("does not have an active membership");
 });
 
 it("loads current campaigns and public offerings independently of retained history", async () => {
@@ -434,10 +510,11 @@ it("initializes guardian-owned checkout and fulfils only server-verified Paystac
   const priorKey = process.env.BILLING_PROVIDER_SECRET_ENCRYPTION_KEY;
   process.env.BILLING_PROVIDER_SECRET_ENCRYPTION_KEY = "admissions-test-encryption-key";
   const f = await fixture();
-  await f.t.run((ctx) => ctx.db.insert("schoolBillingSettings", { schoolId: f.schoolId, invoicePrefix: "INV", defaultCurrency: "NGN", defaultDueDays: 7, preferredProvider: "paystack", paymentProviderMode: "test", allowManualPayments: true, allowOnlinePayments: true, createdAt: Date.now(), updatedAt: Date.now(), updatedBy: f.staffUserId }));
-  await f.t.mutation(internal.functions.billingProviders.saveSchoolPaystackGatewayConfigInternal, { schoolId: f.schoolId, userId: f.staffUserId, mode: "test", publicKey: "pk_test", secretKey: "sk_test_secret" });
-  await f.t.mutation(internal.functions.billingProviders.markSchoolPaystackGatewayConfigReadyInternal, { schoolId: f.schoolId, mode: "test", userId: f.staffUserId, successMessage: "ready" });
+  await f.t.run((ctx) => ctx.db.insert("schoolBillingSettings", { schoolId: f.schoolId, invoicePrefix: "INV", defaultCurrency: "NGN", defaultDueDays: 7, preferredProvider: "paystack", paymentProviderMode: "live", allowManualPayments: true, allowOnlinePayments: true, createdAt: Date.now(), updatedAt: Date.now(), updatedBy: f.staffUserId }));
+  await f.t.mutation(internal.functions.billingProviders.saveSchoolPaystackGatewayConfigInternal, { schoolId: f.schoolId, userId: f.staffUserId, mode: "live", publicKey: "pk_live_fixture", secretKey: "sk_live_fixture" });
+  await f.t.mutation(internal.functions.billingProviders.markSchoolPaystackGatewayConfigReadyInternal, { schoolId: f.schoolId, mode: "live", userId: f.staffUserId, successMessage: "ready" });
   const attempt = await f.guardian.mutation(createAttemptRef, { schoolSlug: "admissions-school", productSlug: "application-slot", idempotencyKey: "real-checkout" });
+  expect(await f.t.run((ctx) => ctx.db.get(attempt.attemptId))).toMatchObject({ providerMode: "live" });
   let providerReference = attempt.reference;
   const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = String(input);
@@ -470,15 +547,13 @@ it("persists safe initialization and verification recovery states", async () => 
   const priorKey = process.env.BILLING_PROVIDER_SECRET_ENCRYPTION_KEY;
   process.env.BILLING_PROVIDER_SECRET_ENCRYPTION_KEY = "admissions-recovery-encryption-key";
   const f = await fixture();
-  const unavailable = await f.guardian.mutation(createAttemptRef, { schoolSlug: "admissions-school", productSlug: "application-slot", idempotencyKey: "initialization-unavailable" });
-  await expect(f.guardian.action(initializeAttemptRef, { reference: unavailable.reference, confirmedTermsDigest: unavailable.terms.termsDigest })).rejects.toThrow("requires review");
-  expect(await f.t.run((ctx) => ctx.db.get(unavailable.attemptId))).toMatchObject({ state: "manual_attention", failureCode: "PAYMENT_INITIALIZATION_REVIEW_REQUIRED" });
-  await f.t.run((ctx) => ctx.db.patch(unavailable.attemptId, { state: "failed", failureCode: "TEST_RESOLVED" }));
+  const ambiguous = await f.guardian.mutation(createAttemptRef, { schoolSlug: "admissions-school", productSlug: "application-slot", idempotencyKey: "initialization-unavailable" });
+  await expect(f.guardian.action(initializeAttemptRef, { reference: ambiguous.reference, confirmedTermsDigest: ambiguous.terms.termsDigest })).rejects.toThrow("Checkout is unavailable");
+  expect(await f.t.run((ctx) => ctx.db.get(ambiguous.attemptId))).toMatchObject({ state: "created" });
 
   await f.t.run((ctx) => ctx.db.insert("schoolBillingSettings", { schoolId: f.schoolId, invoicePrefix: "INV", defaultCurrency: "NGN", defaultDueDays: 7, preferredProvider: "paystack", paymentProviderMode: "test", allowManualPayments: true, allowOnlinePayments: true, createdAt: Date.now(), updatedAt: Date.now(), updatedBy: f.staffUserId }));
   await f.t.mutation(internal.functions.billingProviders.saveSchoolPaystackGatewayConfigInternal, { schoolId: f.schoolId, userId: f.staffUserId, mode: "test", publicKey: "pk_test", secretKey: "sk_test_secret" });
   await f.t.mutation(internal.functions.billingProviders.markSchoolPaystackGatewayConfigReadyInternal, { schoolId: f.schoolId, mode: "test", userId: f.staffUserId, successMessage: "ready" });
-  const ambiguous = await f.guardian.mutation(createAttemptRef, { schoolSlug: "admissions-school", productSlug: "application-slot", idempotencyKey: "initialization-ambiguous" });
   const initializationFailure = vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new Error("raw provider transport detail"));
   await expect(f.guardian.action(initializeAttemptRef, { reference: ambiguous.reference, confirmedTermsDigest: ambiguous.terms.termsDigest })).rejects.toThrow("requires review");
   initializationFailure.mockRestore();
@@ -719,6 +794,7 @@ it("returns separate immutable basic and audited sensitive staff detail without 
   const { application } = await paidApplication(f, "staff-detail");
   const definitions = await f.t.run(async (ctx) => {
     const now = Date.now();
+    await ctx.db.patch(f.campaign.formVersionId, { version: 7 });
     await ctx.db.insert("admissionsFormFields", { schoolId: f.schoolId, formVersionId: f.campaign.formVersionId, fieldKey: "medical-note", sectionKey: "health", kind: "text", label: "Medical note", requiredMode: "optional", dataClass: "highly_sensitive", purpose: "Applicant support", validationJson: "{}", order: 2, status: "active", createdAt: now, updatedAt: now });
     const basicRequirementId = await ctx.db.insert("admissionsDocumentRequirements", { schoolId: f.schoolId, formVersionId: f.campaign.formVersionId, requirementKey: "school-report", category: "academic", label: "School report", requiredMode: "optional", acceptedMimeTypes: ["application/pdf"], maxBytes: 100_000, maxFiles: 1, sensitivity: "personal", purpose: "Academic review", order: 1, createdAt: now, updatedAt: now });
     const sensitiveRequirementId = await ctx.db.insert("admissionsDocumentRequirements", { schoolId: f.schoolId, formVersionId: f.campaign.formVersionId, requirementKey: "medical-report", category: "medical", label: "Medical report", requiredMode: "optional", acceptedMimeTypes: ["application/pdf"], maxBytes: 100_000, maxFiles: 1, sensitivity: "highly_sensitive", purpose: "Applicant support", order: 2, createdAt: now, updatedAt: now });
@@ -736,7 +812,7 @@ it("returns separate immutable basic and audited sensitive staff detail without 
   });
   await f.guardian.mutation(submitRef, { applicationId: application.applicationId, expectedVersion: 1, submissionKey: "staff-detail-submit", signerName: "Musa Bello", signerRelationship: "Father", declarationAccepted: true });
   const basic = await f.limited.query(getApplicationDetailRef, { schoolId: f.schoolId, applicationId: application.applicationId });
-  expect(basic).toMatchObject({ profile: { firstName: "Zara", lastName: "Bello" }, primaryContact: { fullName: "Musa Bello", email: "musa@example.test" }, requestedEntryLabel: "Primary 1", answers: [{ fieldKey: "reason", serializedValue: "School community" }], documents: [{ documentKey: "opaque-basic-document", fileName: "report.pdf" }] });
+  expect(basic).toMatchObject({ context: { currentRevision: 1, formVersionNumber: 7, intakeName: "2026 Intake", programmeName: "Primary" }, profile: { firstName: "Zara", lastName: "Bello" }, primaryContact: { fullName: "Musa Bello", email: "musa@example.test" }, requestedEntryLabel: "Primary 1", answers: [{ fieldKey: "reason", serializedValue: "School community" }], documents: [{ documentKey: "opaque-basic-document", fileName: "report.pdf" }] });
   expect(JSON.stringify(basic)).not.toContain("storageId");
   expect(JSON.stringify(basic)).not.toContain("basic-digest");
   expect(JSON.stringify(basic)).not.toContain("Sensitive note");
@@ -775,6 +851,15 @@ it("returns separate immutable basic and audited sensitive staff detail without 
   const sensitiveGrant = await freshStaff.mutation(documentAccessRef, { schoolId: f.schoolId, documentKey: "opaque-sensitive-document", action: "download", reason: "Sensitive application review" }) as { status: "available"; url: string };
   expect(await freshStaff.mutation(consumeStaffDocumentAccessGrantRef, { token: sensitiveGrant.url.split("/").at(-1) ?? "" })).toMatchObject({ status: "available", fileName: "medical.pdf", action: "download" });
   expect(await f.t.run((ctx) => ctx.db.query("admissionsAuditEvents").withIndex("by_school_and_action_and_created_at", (q) => q.eq("schoolId", f.schoolId).eq("action", "application.reveal_sensitive")).unique())).toMatchObject({ applicationId: application.applicationId, actorUserId: f.staffUserId });
+
+  await f.t.run(async (ctx) => {
+    await ctx.db.patch(f.campaign.intakeId, { schoolId: f.otherSchoolId, name: "Private intake" });
+    await ctx.db.patch(f.campaign.programmeId, { schoolId: f.otherSchoolId, name: "Private programme" });
+    await ctx.db.patch(f.campaign.formVersionId, { schoolId: f.otherSchoolId, version: 99 });
+  });
+  await expect(f.limited.query(getApplicationDetailRef, { schoolId: f.schoolId, applicationId: application.applicationId })).resolves.toMatchObject({
+    context: { currentRevision: 1, formVersionNumber: null, intakeName: null, programmeName: null },
+  });
 });
 
 it("versions evaluations and enforces ready, waitlist, resume, and manager reopen transitions", async () => {

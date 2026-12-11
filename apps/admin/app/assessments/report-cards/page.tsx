@@ -1,29 +1,31 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "convex/react";
 import {
   ReportCardBatchNavigator,
   ReportCardBatchPreflight,
-  ReportCardDigitalView,
   ReportCardPdfPrintView,
-  ReportCardToolbar,
-  ReportCardPrintBlockedNotice,
   buildReportCardExtrasHref,
   evaluateReportCardReadiness,
   type ReportCardBatchStudent,
   type ReportCardSheetData,
 } from "@school/shared";
-import { ReportCardAdminPanel } from "./components/ReportCardAdminPanel";
+import { ArrowLeft } from "lucide-react";
+import { workspaceContentClass, workspaceControlClass } from "@school/ui";
+import { LearnerReportReview } from "./components/LearnerReportReview";
 import { ReportCardLauncher } from "./components/ReportCardLauncher";
 import { formatChangedArea } from "./components/certificationLabels";
 import { useAuth } from "@/AuthProvider";
+import { useAdminFeatures } from "@/AdminWorkspaceFrame";
+import { recordProfileHref } from "@/admin-record-links";
 import type { Id } from "../../../../../packages/convex/_generated/dataModel";
 import type { ReportCardCertificationState } from "../../../../../packages/convex/functions/academic/reportCardCertificationState";
 import { NarrativeReview } from "./components/NarrativeReview";
 import { NarrativeClassPrint } from "./components/NarrativeClassPrint";
+import "./report-review.css";
 
 export default function AdminReportCardPage() {
   return (
@@ -35,6 +37,7 @@ export default function AdminReportCardPage() {
 
 function SelectedBranchReportCardPage() {
   const { workspaceAccess } = useAuth();
+  const features = useAdminFeatures();
   const schoolId = workspaceAccess?.state === "ready"
     ? workspaceAccess.branch.schoolId as Id<"schools"> : null;
   const [branch, setBranch] = useState<{ schoolId: Id<"schools"> | null; switched: boolean }>({ schoolId: null, switched: false });
@@ -42,12 +45,19 @@ function SelectedBranchReportCardPage() {
   if (schoolId && branch.schoolId !== schoolId)
     setBranch({ schoolId, switched: branch.schoolId !== null || branch.switched });
   return schoolId
-    ? <AdminReportCardPageContent key={schoolId} schoolId={schoolId}
-        resetTuple={branch.switched} />
+    ? <AdminReportCardPageContent key={schoolId} schoolId={schoolId} resetTuple={branch.switched}
+        branchName={workspaceAccess?.state === "ready" ? workspaceAccess.branch.name : ""}
+        canEnterScores={workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities?.includes("academic.assessments.enter")}
+        canManageGrading={workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities?.includes("academic.grading_bands.manage")}
+        canAdjustScores={workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities?.includes("academic.assessments.adjust")}
+        canCertify={workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities?.includes("academic.report_cards.publish_final") && features?.bulkCertification === true} />
     : <ReportCardPageFallback message="Loading report card workspace..." />;
 }
 
-function AdminReportCardPageContent({ schoolId, resetTuple }: { schoolId: Id<"schools">; resetTuple: boolean }) {
+function AdminReportCardPageContent({ schoolId, resetTuple, branchName, canEnterScores = false, canManageGrading = false, canAdjustScores = false, canCertify }:  {
+  schoolId: Id<"schools">; resetTuple: boolean; branchName: string;
+  canEnterScores?: boolean; canManageGrading?: boolean; canAdjustScores?: boolean; canCertify?: boolean;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -56,6 +66,7 @@ function AdminReportCardPageContent({ schoolId, resetTuple }: { schoolId: Id<"sc
   const termId = searchParams.get("termId");
   const classIdParam = searchParams.get("classId");
   const isPrintClassMode = searchParams.get("printClass") === "1";
+  const isPrintable = searchParams.get("view") === "print";
   const searchParamsString = searchParams.toString();
   const [clearingTuple, setClearingTuple] = useState(resetTuple);
   const linkedSchoolId = searchParams.get("schoolId");
@@ -63,15 +74,23 @@ function AdminReportCardPageContent({ schoolId, resetTuple }: { schoolId: Id<"sc
   useEffect(() => {
     if (!clearingTuple) return;
     const clean = new URLSearchParams(searchParamsString);
-    for (const key of ["schoolId", "studentId", "sessionId", "termId", "classId", "printClass", "returnTo"])
+    for (const key of ["schoolId", "studentId", "sessionId", "termId", "classId", "printClass", "view", "preview", "returnTo"])
       clean.delete(key);
     if (clean.toString() !== searchParamsString)
       router.replace(`/assessments/report-cards${clean.size ? `?${clean}` : ""}`);
     else setClearingTuple(false);
   }, [clearingTuple, router, searchParamsString]);
-  const [printContext, setPrintContext] = useState<string | null>(null);
+
+  const [showCaBreakdown, setShowCaBreakdown] = useState(false);
+  const previewFocus = useRef<HTMLButtonElement>(null);
+  const focusAfterToggle = useRef(false);
   const initialPreviewParam = searchParams.get("preview") === "live" ? "live" : "issued";
   const [previewOverride, setPreviewOverride] = useState<{ context: string; mode: "issued" | "live" } | null>(null);
+  useLayoutEffect(() => {
+    if (!focusAfterToggle.current) return;
+    focusAfterToggle.current = false;
+    previewFocus.current?.focus();
+  }, [isPrintable]);
 
   const inferred = useQuery("functions/academic/narrativeReports:getStaffPeriodReportMode" as never,
     !clearingTuple && !wrongBranch && !classIdParam && studentId && sessionId && termId
@@ -80,7 +99,7 @@ function AdminReportCardPageContent({ schoolId, resetTuple }: { schoolId: Id<"sc
   const explicitMode = useQuery("functions/academic/narrativeReports:getClassMode" as never,
     !clearingTuple && !wrongBranch && classIdParam && sessionId ? { classId: classIdParam, sessionId } as never : "skip") as "graded" | "narrative" | undefined;
   const mode = classIdParam ? explicitMode : inferred?.mode;
-  const reportCard = useQuery(
+  const queriedReport = useQuery(
     "functions/academic/reportCards:getStudentReportCard" as never,
     !isPrintClassMode && !clearingTuple && !wrongBranch && studentId && sessionId && termId && selectedClassId && mode === "graded"
       ? ({
@@ -92,6 +111,7 @@ function AdminReportCardPageContent({ schoolId, resetTuple }: { schoolId: Id<"sc
         } as never)
       : ("skip" as never)
   ) as ReportCardSheetData | undefined | null;
+  const reportCard = queriedReport === null ? null : queriedReport?.student._id === studentId ? queriedReport : undefined;
   const rawCertificationState = useQuery(
     "functions/academic/reportCards:getStudentReportCardCertificationState" as never,
     !isPrintClassMode && !clearingTuple && !wrongBranch && studentId && sessionId && termId && selectedClassId && mode === "graded"
@@ -125,14 +145,15 @@ function AdminReportCardPageContent({ schoolId, resetTuple }: { schoolId: Id<"sc
       ? ({ schoolId, classId: resolvedClassId, sessionId, termId } as never)
       : ("skip" as never)
   ) as ReportCardSheetData[] | undefined;
-  const reportContext = JSON.stringify([sessionId, termId, resolvedClassId, studentId]);
+
+  const batchContext = `${sessionId}:${termId}:${resolvedClassId}:${studentId}`;
   const hasLiveDriftPreview = Boolean(
     certificationState?.issued &&
       certificationState.drift === "outdated" &&
       certificationState.livePreview,
   );
   const requestedPreviewMode: "issued" | "live" =
-    previewOverride?.context === reportContext
+    previewOverride?.context === batchContext
       ? previewOverride.mode
       : initialPreviewParam;
   const activePreviewMode: "issued" | "live" =
@@ -141,27 +162,16 @@ function AdminReportCardPageContent({ schoolId, resetTuple }: { schoolId: Id<"sc
     activePreviewMode === "live" && certificationState?.livePreview
       ? certificationState.livePreview
       : reportCard;
-  const isSinglePrintBlocked = Boolean(
-    activePreviewMode === "live" ||
-      (displayedReportCard && evaluateReportCardReadiness(displayedReportCard).isCumulativeBlocked),
-  );
-  const viewMode = printContext === reportContext && !isSinglePrintBlocked ? "print" : "digital";
   const singleReport = useMemo(() => (reportCard ? [reportCard] : []), [reportCard]);
-  const showPrintView = () => {
-    if (!isSinglePrintBlocked && reportCard?.student._id === studentId) setPrintContext(reportContext);
-  };
-  const handlePreviewModeChange = (nextMode: "issued" | "live") => {
-    if (nextMode === "live") setPrintContext(null);
-    setPreviewOverride({ context: reportContext, mode: nextMode });
-  };
 
   const handleSelectStudent = (nextStudentId: string) => {
-    setPrintContext(null);
     const params = new URLSearchParams(searchParamsString);
     params.set("studentId", nextStudentId);
+    // Explicitly retain the resolved class for links that originally omitted classId.
     if (resolvedClassId) params.set("classId", resolvedClassId);
     params.delete("printClass");
-    router.replace(`${pathname}?${params.toString()}`);
+    router.replace(`${pathname}?${params}`, { scroll: false });
+    if (typeof document !== "undefined") document.querySelector(".workspace-print-scroll")?.scrollTo?.(0, 0);
   };
 
   const handlePrintFullClass = () => {
@@ -177,11 +187,20 @@ function AdminReportCardPageContent({ schoolId, resetTuple }: { schoolId: Id<"sc
     router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname);
   }, [pathname, router, searchParamsString]);
 
+  const handlePreviewModeChange = (nextMode: "issued" | "live") => {
+    if (nextMode === "live" && isPrintable) {
+      const params = new URLSearchParams(searchParamsString);
+      params.delete("view");
+      router.replace(`${pathname}?${params}`, { scroll: false });
+    }
+    setPreviewOverride({ context: batchContext, mode: nextMode });
+  };
+
   if (clearingTuple) return <ReportCardPageFallback message="Loading report card workspace..." />;
 
   if (wrongBranch) return (
-    <div role="status" className="p-6 text-slate-700">
-      This report belongs to a different branch. Select that branch before opening it.
+    <div role="status" className="p-6 text-sm text-ui-fg-muted">
+      This report belongs to a different branch. <Link href="/assessments/report-cards" className={workspaceControlClass}>Back to report cards</Link>
     </div>
   );
 
@@ -192,19 +211,20 @@ function AdminReportCardPageContent({ schoolId, resetTuple }: { schoolId: Id<"sc
   }
 
   if (!studentId || !sessionId || !termId) {
-    return <ReportCardLauncher schoolId={schoolId} />;
+    return <ReportCardLauncher schoolId={schoolId} branchName={branchName} canCertify={canCertify} />;
   }
 
   if (!classIdParam && inferred === undefined) return <ReportCardPageFallback message="Checking reporting mode..." />;
-  if (!selectedClassId) return <div className="mx-auto max-w-3xl p-6 text-slate-700">No verified class was found for this period. <Link href="/assessments/report-cards" className="underline">Choose a student and class</Link>.</div>;
+  if (!selectedClassId) return <div className={`${workspaceContentClass} text-sm text-ui-fg-muted`}>No verified class was found for this period. <Link href="/assessments/report-cards" className={`${workspaceControlClass} justify-self-start`}>Choose a class</Link></div>;
   if (mode === undefined) return <ReportCardPageFallback message="Checking reporting mode..." />;
   if (mode === "narrative") return <NarrativeReview key={`${schoolId}-${studentId}-${sessionId}-${termId}-${selectedClassId}`} studentId={studentId} sessionId={sessionId} termId={termId} classId={selectedClassId} />;
+
   if (isPrintClassMode) {
     if (classReportCards === undefined) return <ReportCardPageFallback message="Preparing full class batch print..." />;
     if (!classReportCards.length) return (
-      <div className="mx-auto max-w-3xl space-y-3 p-6 text-slate-700">
+      <div className="mx-auto max-w-3xl space-y-3 p-6 text-ui-fg-muted">
         <p>No students available to print for this class and term.</p>
-        <button type="button" onClick={exitFullClassPrint} className="font-semibold underline">Back</button>
+        <button type="button" onClick={exitFullClassPrint} className={workspaceControlClass}>Back</button>
       </div>
     );
     return (
@@ -229,41 +249,10 @@ function AdminReportCardPageContent({ schoolId, resetTuple }: { schoolId: Id<"sc
     );
   }
 
-  if (reportCard === undefined || (reportCard && reportCard.student._id !== studentId)) {
-    return <ReportCardPageFallback message="Loading student report card..." />;
-  }
-
-  if (reportCard === null) {
-    return (
-      <div className="mx-auto px-4 py-8 md:px-6" style={{ maxWidth: "210mm" }}>
-        <div className="rounded-lg border border-amber-200 bg-amber-50 p-6">
-          <h2 className="text-lg font-bold text-amber-900">Report Card Not Found</h2>
-          <p className="mt-2 text-sm text-amber-800">
-            No report card preview or enrollment record was found for this student.
-          </p>
-          <div className="mt-4 flex gap-3">
-            <a
-              href="/assessments/report-cards"
-              className="rounded-lg bg-amber-900 px-4 py-2 text-xs font-semibold text-white"
-            >
-              Select another student
-            </a>
-            <Link
-              href={`/assessments/report-cards/backfill?sessionId=${sessionId}&classId=${resolvedClassId}`}
-              className="rounded-lg border border-amber-300 bg-white px-4 py-2 text-xs font-semibold text-amber-950"
-            >
-              Run historical backfill
-            </Link>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   const extrasHref = buildReportCardExtrasHref({ studentId, sessionId, termId, classId: resolvedClassId });
   const branchExtrasHref = extrasHref ? `${extrasHref}&schoolId=${encodeURIComponent(schoolId)}` : undefined;
   const baseReturnTo = searchParams.get("returnTo");
-  const fallbackBackHref = `/assessments/report-cards?sessionId=${sessionId}&termId=${termId}&classId=${resolvedClassId ?? ""}`;
+  const fallbackBackHref = `/assessments/report-cards?${new URLSearchParams({ schoolId, sessionId, termId, classId: selectedClassId })}`;
   const backHref =
     baseReturnTo?.startsWith("/") &&
     !baseReturnTo.startsWith("//") &&
@@ -271,131 +260,109 @@ function AdminReportCardPageContent({ schoolId, resetTuple }: { schoolId: Id<"sc
       ? baseReturnTo
       : fallbackBackHref;
 
-
-  return (
-    <div className="min-h-full lg:h-full lg:min-h-0 flex flex-col bg-slate-100/60">
-      <div className="flex-1 flex flex-col lg:flex-row lg:overflow-hidden lg:min-h-0">
-        {/* Sidebar Bucket - Management & Navigation */}
-        <aside className="w-full lg:w-[460px] lg:h-full lg:overflow-y-auto border-b lg:border-b-0 lg:border-r border-slate-200/60 bg-white custom-scrollbar flex flex-col lg:order-1 pt-4 sm:pt-6 pb-6 lg:pb-24 shrink-0">
-          <div className="space-y-6 lg:space-y-8 px-4 sm:px-5 pb-6 lg:pb-44">
-            <div className="space-y-4">
-              <ReportCardBatchNavigator
-                students={batchStudents ?? []}
-                activeStudentId={studentId}
-                className={reportCard.className}
-                sessionName={reportCard.sessionName}
-                termName={reportCard.termName}
-                isLoading={Boolean(resolvedClassId) && batchStudents === undefined}
-                isPrintingFullClass={isPrintClassMode}
-                extrasHref={branchExtrasHref}
-                onSelectStudent={handleSelectStudent}
-                onPrintFullClass={handlePrintFullClass}
-              />
-            </div>
-
-            <div className="pt-6 border-t border-slate-100">
-              <ReportCardAdminPanel
-                schoolId={schoolId}
-                studentId={studentId}
-                sessionId={sessionId}
-                termId={termId}
-                reportCard={reportCard}
-                certificationState={certificationState}
-                previewMode={activePreviewMode}
-                onPreviewModeChange={handlePreviewModeChange}
-              />
-            </div>
-          </div>
-        </aside>
-
-        {/* Main Content Area - Locked Top Header + Separate Canvas Viewport */}
-        <main className="flex-1 min-w-0 min-h-[500px] lg:min-h-0 lg:h-full flex flex-col overflow-hidden lg:order-2 bg-slate-100/70">
-          {/* Pinned Top Toolbar */}
-          <div className="shrink-0 z-20 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-6 py-2.5 shadow-xs">
-            <ReportCardToolbar
-              studentName={reportCard.student.name}
-              backHref={backHref}
-              onPrint={showPrintView}
-              hidePrintAction={viewMode === "print"}
-              isPrintBlocked={isSinglePrintBlocked}
-              viewMode={viewMode}
-              onViewModeChange={(mode) => mode === "print" ? showPrintView() : setPrintContext(null)}
-            />
-          </div>
-
-          <div className="flex-1 min-h-0 overflow-auto custom-scrollbar p-4 sm:p-6 lg:p-8">
-            <div className="mx-auto max-w-6xl space-y-4">
-              {hasLiveDriftPreview && certificationState?.issued && (
-                <div
-                  role="status"
-                  className="rc-no-print flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 shadow-xs sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div className="space-y-1.5 min-w-0">
-                    <p className="font-bold text-amber-950">
-                      {activePreviewMode === "live"
-                        ? `Previewing live draft changes (not yet certified)`
-                        : `Live records changed after Rev. ${certificationState.issued.revision} was certified`}
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {certificationState.changedAreas.map((area) => (
-                        <span
-                          key={area}
-                          className="rounded-md border border-amber-300/80 bg-white/80 px-2 py-0.5 text-[11px] font-semibold text-amber-950"
-                        >
-                          {formatChangedArea(area)}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="inline-flex shrink-0 rounded-xl border border-amber-300/80 bg-white p-1 self-start sm:self-center">
-                    <button
-                      type="button"
-                      onClick={() => handlePreviewModeChange("issued")}
-                      className={`min-h-9 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                        activePreviewMode === "issued"
-                          ? "bg-slate-900 text-white shadow-xs"
-                          : "text-slate-700 hover:bg-slate-100"
-                      }`}
-                    >
-                      Certified (Rev. {certificationState.issued.revision})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handlePreviewModeChange("live")}
-                      className={`min-h-9 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                        activePreviewMode === "live"
-                          ? "bg-amber-600 text-white shadow-xs"
-                          : "text-amber-950 hover:bg-amber-50"
-                      }`}
-                    >
-                      Live preview
-                    </button>
-                  </div>
-                </div>
-              )}
-              {reportCard.scoringPolicyWarning && activePreviewMode === "issued" && (
-                <div className="rc-no-print rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
-                  {reportCard.scoringPolicyWarning}
-                </div>
-              )}
-              {activePreviewMode === "issued" && isSinglePrintBlocked && <ReportCardPrintBlockedNotice />}
-              {viewMode === "digital" && displayedReportCard ? (
-                <ReportCardDigitalView reportCard={displayedReportCard} />
-              ) : (
-                <ReportCardPdfPrintView key={reportContext} reportCards={singleReport} mode="single" allowLayoutControls />
-              )}
-            </div>
-          </div>
-        </main>
-      </div>
-    </div>
+  const blocked = Boolean(
+    activePreviewMode === "live" ||
+      (displayedReportCard && evaluateReportCardReadiness(displayedReportCard).isCumulativeBlocked),
   );
+  const togglePreview = () => {
+    focusAfterToggle.current = true;
+    const params = new URLSearchParams(searchParamsString);
+    if (isPrintable) params.delete("view"); else params.set("view", "print");
+    router.replace(`${pathname}?${params}`, { scroll: false });
+    document.querySelector(".workspace-print-scroll")?.scrollTo?.(0, 0);
+  };
+
+  return <div data-full-screen-report className={`${workspaceContentClass} min-[721px]:pt-0`}>
+    <header className="rc-no-print sticky top-0 z-30 grid grid-cols-[auto_1fr] items-center gap-2 border-b border-ui-border bg-ui-bg pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] min-[1050px]:grid-cols-[1fr_auto_1fr]">
+      {isPrintable ? <h1 className="text-sm font-extrabold">Printable preview</h1>
+        : <Link href={backHref} className={`${workspaceControlClass} justify-self-start whitespace-nowrap`}>
+          <ArrowLeft aria-hidden="true" size={15} />Back to roster
+        </Link>}
+      <p className="hidden text-center text-xs font-bold text-ui-fg-muted min-[1050px]:block">
+        {isPrintable ? reportCard?.student.displayName || reportCard?.student.name : `Report review${reportCard?.className ? ` · ${reportCard.className}` : ""}`}
+      </p>
+      <div className="col-span-2 row-start-2 min-w-0 min-[670px]:col-span-1 min-[670px]:row-auto min-[670px]:justify-self-end">
+        <ReportCardBatchNavigator compact students={batchStudents ?? []} activeStudentId={studentId}
+          className={reportCard?.className ?? ""} sessionName={reportCard?.sessionName ?? ""} termName={reportCard?.termName ?? ""}
+          isLoading={batchStudents === undefined} onSelectStudent={handleSelectStudent}
+          trailingAction={isPrintable && <button ref={previewFocus} type="button" onClick={togglePreview} className={`${workspaceControlClass} whitespace-nowrap`}>Back to review</button>} />
+      </div>
+    </header>
+    {reportCard === undefined ? <p role="status" className="rc-no-print p-3 text-sm text-ui-fg-muted">Loading student report card…</p>
+      : reportCard === null ? <div className="rc-no-print rounded-lg border border-ui-border bg-ui-surface p-4 text-sm">
+        <h1 className="font-extrabold">Report card not found</h1>
+        <p className="text-ui-fg-muted">No report card or enrollment record was found for this student and term.</p>
+        {canAdjustScores && <Link className={`${workspaceControlClass} mt-2`} href={`/assessments/report-cards/backfill?sessionId=${sessionId}&classId=${resolvedClassId}`}>Open historical backfill</Link>}
+      </div>
+      : <>
+        {hasLiveDriftPreview && certificationState?.issued && (
+          <div
+            role="status"
+            className="rc-no-print flex flex-col gap-3 rounded-[14px] border border-status-warning-border bg-status-warning-bg p-3.5 text-sm text-status-warning-fg sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div className="space-y-1.5 min-w-0">
+              <p className="font-bold">
+                {activePreviewMode === "live"
+                  ? "Previewing live draft changes (not yet certified)"
+                  : `Live records changed after Rev. ${certificationState.issued.revision} was certified`}
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {certificationState.changedAreas.map((area) => (
+                  <span
+                    key={area}
+                    className="rounded-md border border-status-warning-border bg-ui-surface px-2 py-0.5 text-[11px] font-semibold text-ui-fg"
+                  >
+                    {formatChangedArea(area)}
+                  </span>
+                ))}
+              </div>
+            </div>
+            <div className="inline-flex shrink-0 gap-1 rounded-xl border border-ui-border bg-ui-surface p-1 self-start sm:self-center">
+              <button
+                type="button"
+                onClick={() => handlePreviewModeChange("issued")}
+                className={`min-h-9 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                  activePreviewMode === "issued"
+                    ? "bg-ui-accent text-ui-accent-contrast"
+                    : "text-ui-fg-muted hover:bg-ui-surface-subtle"
+                }`}
+              >
+                Certified (Rev. {certificationState.issued.revision})
+              </button>
+              <button
+                type="button"
+                onClick={() => handlePreviewModeChange("live")}
+                className={`min-h-9 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                  activePreviewMode === "live"
+                    ? "bg-status-warning-fg text-ui-surface"
+                    : "text-ui-fg-muted hover:bg-ui-surface-subtle"
+                }`}
+              >
+                Live preview
+              </button>
+            </div>
+          </div>
+        )}
+        <div hidden={isPrintable} className="rc-no-print min-w-0">
+          <LearnerReportReview key={batchContext} reportCard={displayedReportCard ?? reportCard} schoolId={schoolId} branchName={branchName}
+            profileHref={resolvedClassId ? recordProfileHref("student", { studentId, classId: resolvedClassId, sessionId, termId, tab: "results", returnTo: `/assessments/report-cards?${searchParams}` }) : undefined}
+            sessionId={sessionId} termId={termId} extrasHref={branchExtrasHref} canEnterScores={canEnterScores} canManageGrading={canManageGrading} canAdjustScores={canAdjustScores}
+            certificationState={certificationState} previewMode={activePreviewMode} onPreviewModeChange={handlePreviewModeChange}
+            showCaBreakdown={showCaBreakdown} onToggleCaBreakdown={() => setShowCaBreakdown(value => !value)}
+            previewAction={<button ref={!isPrintable ? previewFocus : undefined} type="button" className={workspaceControlClass} onClick={togglePreview}>Printable preview</button>}
+            onPrintClass={batchStudents?.length ? handlePrintFullClass : undefined} />
+        </div>
+        {isPrintable && <div className="min-w-0 space-y-3">
+          {reportCard.scoringPolicyWarning && activePreviewMode === "issued" && <p className="rounded-lg border border-status-warning-border bg-status-warning-bg p-3 text-sm text-status-warning-fg">{reportCard.scoringPolicyWarning}</p>}
+          {blocked ? <p role="status" className="rounded-lg border border-status-warning-border bg-status-warning-bg p-3 text-sm text-status-warning-fg">Printing is blocked until missing prior-term scores are entered and annual averages are complete.</p>
+            : <ReportCardPdfPrintView key={batchContext} reportCards={singleReport} mode="single" allowLayoutControls />}
+        </div>}
+      </>}
+  </div>;
 }
 
 function ReportCardPageFallback({ message }: { message: string }) {
   return (
-    <div className="mx-auto px-4 py-6 md:px-6" style={{ maxWidth: "210mm" }}>
-      <div className="text-slate-500">{message}</div>
-    </div>
+    <p role="status" className={`${workspaceContentClass} text-sm text-ui-fg-muted`}>{message}</p>
   );
 }

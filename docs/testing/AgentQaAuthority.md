@@ -7,7 +7,7 @@ The owner granted standing approval on 2026-09-30 for work in the QA branch and 
 - Local worktree code, tests, documentation, and a project-local verification skill.
 - Inspect and exercise `dev:content-poodle-172` with synthetic accounts and data.
 - Deploy code/schema and configure test-only origins on that isolated deployment when needed for verification. Use a short-lived deployment-specific credential, prove isolated access and normal-dev denial, preserve cohort data, and revoke the credential after maintenance.
-- Retain traces/videos privately and publish reviewed, sanitized evidence to the private Tailnet share.
+- Retain traces and raw recordings privately. Share reviewed private HTML reports on the Tailnet if needed. For PRs, publish only reviewed, sanitized screenshots and post-auth GIFs of the isolated synthetic school through [`qa:evidence`](AgentQa.md#public-screenshots-and-gifs-for-github-prs). Never publish copied-data Preview or production captures through that command.
 
 ## Protected scope
 

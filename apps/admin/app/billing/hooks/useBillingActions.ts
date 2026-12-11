@@ -11,9 +11,7 @@ export function useBillingActions() {
   const restoreFeePlan = useMutation("functions/billing:restoreFeePlan" as never);
   const deleteUnusedFeePlan = useMutation("functions/billing:deleteUnusedFeePlan" as never);
   const revokeFeePlanInvoices = useMutation("functions/billing:revokeFeePlanInvoices" as never);
-  const createInvoice = useMutation("functions/billing:createInvoiceFromFeePlan" as never);
   const applyFeePlanToClassStudents = useMutation("functions/billing:applyFeePlanToClassStudents" as never);
-  const recordPayment = useMutation("functions/billing:recordManualPayment" as never);
   const createInvoicePaymentLink = useAction("functions/billing:initializeOnlinePayment" as never);
 
   const runAction = async (
@@ -43,9 +41,7 @@ export function useBillingActions() {
     restoreFeePlan,
     deleteUnusedFeePlan,
     revokeFeePlanInvoices,
-    createInvoice,
     applyFeePlanToClassStudents,
-    recordPayment,
     createInvoicePaymentLink,
   };
 }

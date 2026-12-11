@@ -1,4 +1,8 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
+import { getWorkspaceFaviconBranding } from "@school/auth/src/tenant-favicon-server";
+import { faviconStudentHeader, tenantFaviconHref } from "@school/shared/tenant-favicon";
+import "@school/ui/tokens.css";
 import "./globals.css";
 import { AuthProvider } from "@/AuthProvider";
 import { ConvexClientProvider } from "@/ConvexClientProvider";
@@ -6,19 +10,23 @@ import { hasConvexAuthEnv } from "@school/auth";
 import { AppToaster } from "@school/shared/toast";
 import { getToken } from "@/auth-server";
 
-export const metadata: Metadata = {
-  title: "Melo Portal",
-  description: "Melo - Parent & Student Portal",
-  robots: {
-    index: false,
-    follow: false,
-  },
-  icons: {
-    icon: [{ url: "/melo-favicon.png", type: "image/png" }],
-    shortcut: ["/melo-favicon.png"],
-    apple: [{ url: "/apple-icon.png" }],
-  },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const metadata: Metadata = {
+    title: "Melo Portal",
+    description: "Melo - Parent & Student Portal",
+    robots: { index: false, follow: false },
+  };
+  try {
+    const [token, requestHeaders] = await Promise.all([getToken(), headers()]);
+    const branding = await getWorkspaceFaviconBranding(token, {
+      kind: "portal", studentId: requestHeaders.get(faviconStudentHeader),
+    });
+    if (branding !== undefined) metadata.icons = { icon: tenantFaviconHref(branding) };
+  } catch {
+    // An unresolved tenant must not pick up a default icon.
+  }
+  return metadata;
+}
 
 export default async function RootLayout({
   children,

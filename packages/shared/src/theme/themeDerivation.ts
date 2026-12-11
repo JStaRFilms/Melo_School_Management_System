@@ -15,6 +15,7 @@ export interface SchoolThemeInputs {
 
 export interface SchoolThemeDerivation {
   "--school-primary": string;
+  "--school-primary-foreground": string;
   "--school-primary-hover": string;
   "--school-primary-hover-contrast": string;
   "--school-primary-pressed": string;
@@ -45,6 +46,17 @@ export const DEFAULT_ACCENT_COLOR = "#2563eb";
 export const CONTRAST_DARK_TEXT = "#0f172a";
 export const CONTRAST_LIGHT_TEXT = "#ffffff";
 const CONTRAST_FALLBACK_TEXT = "#000000";
+const DARK_MODE_CANVAS = "#162420";
+
+export type ThemeMode = "light" | "dark";
+
+/** Melo V2 Forest & Cream brand palette (used for Melo-owned surfaces and V2 fallback). */
+export const MELO_BRAND_PALETTE = {
+  forest: "#173731",
+  pine: "#146d59",
+  lime: "#d5ec7d",
+  cream: "#faf6eb",
+} as const;
 
 /** Protected domain semantics: school branding must never derive these. */
 export const PROTECTED_SEMANTIC_TOKENS = {
@@ -53,6 +65,15 @@ export const PROTECTED_SEMANTIC_TOKENS = {
   error: { text: "#991b1b", bg: "#fff1f2", border: "#fecdd3" },
   info: { text: "#075985", bg: "#f0f9ff", border: "#bae6fd" },
   gradeBands: { A: "#065f46", B: "#1e40af", C: "#6d28d9", D: "#b45309", F: "#991b1b" },
+} as const;
+
+/** Dark-mode protected domain semantics (WCAG AA on dark surfaces). */
+export const PROTECTED_SEMANTIC_TOKENS_DARK = {
+  success: { text: "#6ee7b7", bg: "#123328", border: "#34d399" },
+  warning: { text: "#fcd34d", bg: "#382a12", border: "#f59e0b" },
+  error: { text: "#fca5a5", bg: "#3b171b", border: "#f87171" },
+  info: { text: "#7dd3fc", bg: "#112a3d", border: "#38bdf8" },
+  gradeBands: { A: "#6ee7b7", B: "#93c5fd", C: "#c4b5fd", D: "#fcd34d", F: "#fca5a5" },
 } as const;
 
 export function hexToRgb(hex: string): RgbColor | null {
@@ -115,11 +136,13 @@ export function getContrastSafeText(background: string): string {
 export function deriveReadableForeground(color: string, background = CONTRAST_LIGHT_TEXT): string {
   const base = resolvedBase(color, DEFAULT_ACCENT_COLOR);
   if (isWcagAABody(calculateContrastRatio(base, background))) return base;
+  const bgRgb = hexToRgb(background);
+  const lighten = bgRgb ? calculateLuminance(bgRgb) < 0.25 : false;
   for (let step = 1; step <= 20; step += 1) {
-    const candidate = adjustBrightness(base, -step * 0.05);
+    const candidate = adjustBrightness(base, lighten ? step * 0.05 : -step * 0.05);
     if (isWcagAABody(calculateContrastRatio(candidate, background))) return candidate;
   }
-  return CONTRAST_FALLBACK_TEXT;
+  return lighten ? CONTRAST_LIGHT_TEXT : CONTRAST_FALLBACK_TEXT;
 }
 
 export function adjustBrightness(hex: string, factor: number): string {
@@ -148,35 +171,47 @@ function resolvedBase(color: string | null | undefined, fallback: string): strin
   return normalizeThemeColor(color) ?? fallback;
 }
 
-export function deriveSchoolTheme(primaryColor?: string | null, accentColor?: string | null): SchoolThemeDerivation {
+export function deriveSchoolTheme(
+  primaryColor?: string | null,
+  accentColor?: string | null,
+  mode: ThemeMode = "light",
+): SchoolThemeDerivation {
   const primary = resolvedBase(primaryColor, DEFAULT_PRIMARY_COLOR);
   const accent = resolvedBase(accentColor, DEFAULT_ACCENT_COLOR);
   const primaryHover = deriveHoverColor(primary);
   const accentHover = deriveHoverColor(accent);
   const primaryPressed = derivePressedColor(primary);
   const accentPressed = derivePressedColor(accent);
+  const isDark = mode === "dark";
 
   return {
     "--school-primary": primary,
+    "--school-primary-foreground": deriveReadableForeground(
+      primary,
+      isDark ? DARK_MODE_CANVAS : CONTRAST_LIGHT_TEXT,
+    ),
     "--school-primary-hover": primaryHover,
     "--school-primary-hover-contrast": getContrastSafeText(primaryHover),
     "--school-primary-pressed": primaryPressed,
     "--school-primary-pressed-contrast": getContrastSafeText(primaryPressed),
     "--school-primary-contrast": getContrastSafeText(primary),
-    "--school-primary-surface": rgba(primary, 0.06),
-    "--school-primary-surface-contrast": CONTRAST_DARK_TEXT,
-    "--school-primary-border": rgba(primary, 0.18),
+    "--school-primary-surface": rgba(primary, isDark ? 0.18 : 0.06),
+    "--school-primary-surface-contrast": isDark ? CONTRAST_LIGHT_TEXT : CONTRAST_DARK_TEXT,
+    "--school-primary-border": rgba(primary, isDark ? 0.34 : 0.18),
     "--school-accent": accent,
-    "--school-accent-foreground": deriveReadableForeground(accent),
+    "--school-accent-foreground": deriveReadableForeground(
+      accent,
+      isDark ? DARK_MODE_CANVAS : CONTRAST_LIGHT_TEXT,
+    ),
     "--school-accent-hover": accentHover,
     "--school-accent-hover-contrast": getContrastSafeText(accentHover),
     "--school-accent-pressed": accentPressed,
     "--school-accent-pressed-contrast": getContrastSafeText(accentPressed),
     "--school-accent-contrast": getContrastSafeText(accent),
-    "--school-accent-surface": rgba(accent, 0.1),
-    "--school-accent-surface-contrast": CONTRAST_DARK_TEXT,
-    "--school-accent-border": rgba(accent, 0.2),
-    "--school-focus-ring": rgba(accent, 0.45),
+    "--school-accent-surface": rgba(accent, isDark ? 0.2 : 0.1),
+    "--school-accent-surface-contrast": isDark ? CONTRAST_LIGHT_TEXT : CONTRAST_DARK_TEXT,
+    "--school-accent-border": rgba(accent, isDark ? 0.36 : 0.2),
+    "--school-focus-ring": rgba(accent, isDark ? 0.6 : 0.45),
     "--school-selection": primary,
     "--school-selection-contrast": getContrastSafeText(primary),
     "--school-progress": accent,

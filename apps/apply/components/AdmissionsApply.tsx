@@ -11,7 +11,7 @@ import { SchoolThemeProvider } from "@school/shared/theme";
 import { appToast } from "@school/shared/toast";
 import type { Id } from "@school/convex/_generated/dataModel";
 import {
-  createAttemptRef, createOrResumeApplicationRef, finalizeUploadRef, getDraftRef, getOrCreateGuardianIdentityRef, getOwnedApplicationByPublicIdRef, getOwnDocumentAccessRef, getPublishedOfferingRef, initializeAttemptRef, listGuardianWorkspaceBySlugRef, listPublishedOfferingsRef, requestUploadIntentRef, saveDraftRef, submitApplicationRef, verifyReturnRef,
+  createAttemptRef, createOrResumeApplicationRef, finalizeUploadRef, getDraftRef, getOrCreateGuardianIdentityRef, getOwnedApplicationByPublicIdRef, getOwnDocumentAccessRef, getPublishedOfferingRef, getPublicSchoolHeaderRef, initializeAttemptRef, listGuardianWorkspaceBySlugRef, listPublishedOfferingsRef, requestUploadIntentRef, saveDraftRef, submitApplicationRef, verifyReturnRef,
   type OfferingSummary, type WorkspaceResult,
 } from "@school/convex/functions/admissions/refs";
 import { authClient } from "@/lib/auth-client";
@@ -50,8 +50,7 @@ function key() { return crypto.randomUUID().replaceAll("-", ""); }
 function useOfferingNow() { const [now, setNow] = useState(() => Date.now()); useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer); }, []); return now; }
 
 function Frame({ schoolSlug, children }: { schoolSlug: string; children: React.ReactNode }) {
-  const catalogue = useQuery(listPublishedOfferingsRef, { schoolSlug, now: useOfferingNow() });
-  const school = catalogue?.available ? catalogue.school : null;
+  const school = useQuery(getPublicSchoolHeaderRef, { schoolSlug });
   return <SchoolThemeProvider primaryColor={school?.primaryColor} accentColor={school?.accentColor} className="apply-theme"><div className="apply-shell"><header className="apply-header"><Link href={`/s/${encodeURIComponent(schoolSlug)}`}>{school?.name ?? "School applications"}</Link><Link href={`/s/${encodeURIComponent(schoolSlug)}/account`}>My applications</Link></header>{children}</div></SchoolThemeProvider>;
 }
 
@@ -99,7 +98,8 @@ type PaymentAttempt = Omit<WorkspaceResult["attempts"][number], "createdAt"> & {
 
 export function PaymentAttemptCard({ attempt, busy, confirmed, onConfirm, onContinue, onCheck, onCopy }: { attempt: PaymentAttempt; busy: boolean; confirmed: boolean; onConfirm: (confirmed: boolean) => void; onContinue: (attempt: PaymentAttempt) => void; onCheck: (attempt: PaymentAttempt) => void; onCopy: (attempt: PaymentAttempt) => void }) {
   const terms = attempt.terms;
-  return <article className="offer"><div><strong>{formatMoney(terms.amountMinor, terms.currency)}</strong><span className={`pill ${attempt.state}`}>{statusLabel(attempt.state)}</span><p>{terms.feeDisclosure}</p><p className="muted">Refund policy: {terms.refundPolicyKey}</p><p>{paymentMessage(attempt.state)}</p><p className="muted">Reference: <code>{shortenPaymentReference(attempt.reference)}</code></p>{canContinueCheckout(attempt.state) ? <label className="field"><span><input type="checkbox" checked={confirmed} disabled={busy} onChange={(event) => onConfirm(event.target.checked)} /> I confirm these purchase-attempt fee and refund terms. I understand payment buys one application slot and does not mean admission or reserve a place.</span></label> : null}</div><div className="actions">{canContinueCheckout(attempt.state) ? <button className="primary" disabled={busy || !confirmed} onClick={() => onContinue(attempt)}>{attempt.state === "created" ? "Continue secure checkout" : "Resume secure checkout"}</button> : null}{canCheckPayment(attempt.state) ? <button className="secondary" disabled={busy} onClick={() => onCheck(attempt)}>Check payment</button> : null}<button className="secondary" disabled={busy} onClick={() => onCopy(attempt)}>Copy reference</button></div></article>;
+  const hasSplitBreakdown = attempt.routingMode === "mode_b_split" && typeof attempt.portalServiceFeeMinor === "number" && attempt.portalServiceFeeMinor > 0 && typeof attempt.grossAmountMinor === "number";
+  return <article className="offer"><div><strong>{formatMoney(terms.amountMinor, terms.currency)}</strong><span className={`pill ${attempt.state}`}>{statusLabel(attempt.state)}</span>{hasSplitBreakdown ? <div className="muted"><div>Admissions form: {formatMoney(terms.amountMinor, terms.currency)}</div><div>Portal service fee: {formatMoney(attempt.portalServiceFeeMinor!, terms.currency)}</div><div><strong>Total to pay: {formatMoney(attempt.grossAmountMinor!, terms.currency)}</strong></div></div> : null}<p>{terms.feeDisclosure}</p><p className="muted">Refund policy: {terms.refundPolicyKey}</p><p>{paymentMessage(attempt.state)}</p><p className="muted">Reference: <code>{shortenPaymentReference(attempt.reference)}</code></p>{canContinueCheckout(attempt.state) ? <label className="field"><span><input type="checkbox" checked={confirmed} disabled={busy} onChange={(event) => onConfirm(event.target.checked)} /> I confirm these purchase-attempt fee and refund terms. I understand payment buys one application slot and does not mean admission or reserve a place.</span></label> : null}</div><div className="actions">{canContinueCheckout(attempt.state) ? <button className="primary" disabled={busy || !confirmed} onClick={() => onContinue(attempt)}>{attempt.state === "created" ? "Continue secure checkout" : "Resume secure checkout"}</button> : null}{canCheckPayment(attempt.state) ? <button className="secondary" disabled={busy} onClick={() => onCheck(attempt)}>Check payment</button> : null}<button className="secondary" disabled={busy} onClick={() => onCopy(attempt)}>Copy reference</button></div></article>;
 }
 
 export function CheckoutOffer({ offer, busy, confirmed, onConfirm, onCheckout }: { offer: OfferingSummary & { productSlug: string; amountMinor: number; currency: string }; busy: boolean; confirmed: boolean; onConfirm: (confirmed: boolean) => void; onCheckout: () => void }) {
@@ -109,7 +109,8 @@ export function CheckoutOffer({ offer, busy, confirmed, onConfirm, onCheckout }:
 export function GuardianAccount({ schoolSlug }: { schoolSlug: string }) {
   const guardian = useGuardianReady(); const router = useRouter();
   const workspace = useQuery(listGuardianWorkspaceBySlugRef, guardian.ready ? { schoolSlug, limit: 100 } : "skip");
-  const catalogue = useQuery(listPublishedOfferingsRef, { schoolSlug, now: useOfferingNow() });
+  const now = useOfferingNow();
+  const catalogue = useQuery(listPublishedOfferingsRef, guardian.session?.user ? { schoolSlug, now } : "skip");
   const createAttempt = useMutation(createAttemptRef), initialize = useAction(initializeAttemptRef), verify = useAction(verifyReturnRef), reserve = useMutation(createOrResumeApplicationRef);
   const [status, setStatus] = useState(""), [busy, setBusy] = useState(false), [confirmedProduct, setConfirmedProduct] = useState<string | null>(null), [confirmedAttemptTerms, setConfirmedAttemptTerms] = useState<string | null>(null), [createdAttempt, setCreatedAttempt] = useState<PaymentAttempt | null>(null);
   if (!guardian.session?.user) return <Frame schoolSlug={schoolSlug}><section className="apply-card"><AuthPanel schoolSlug={schoolSlug} /></section></Frame>;

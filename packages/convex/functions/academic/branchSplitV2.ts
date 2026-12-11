@@ -147,6 +147,9 @@ const RETAINED_SCHOOL_SLUGS = new Set(["obhis-fedrah", "obhis-ruga"]);
 // Every school-scoped table is listed so the non-retained-school purge cannot
 // leave records behind in newer feature areas. Children precede their parents.
 export const SCHOOL_PURGE_TABLES = [
+  "resultReminderBatches",
+  "resultReminderNotices",
+  "resultViewReceipts",
   "classResultPublicationStudents",
   "classResultExclusions",
   "classResultPublications",
@@ -1606,6 +1609,10 @@ export const purgeOtherSchoolsAndLegacyBilling = internalMutation({
   args: {},
   returns: purgeBatchResultValidator,
   handler: async (ctx) => {
+    if (await ctx.db.query("ledgerEntries").first() || await ctx.db.query("approvalRequests").first() ||
+        await ctx.db.query("unmatchedBillingTransfers").first()) {
+      throw new ConvexError("The legacy branch split cannot run after V2 finance has started");
+    }
     const schools = await ctx.db.query("schools").collect();
     const nonRetainedSchools = schools.filter(
       (school) => !RETAINED_SCHOOL_SLUGS.has(school.slug)

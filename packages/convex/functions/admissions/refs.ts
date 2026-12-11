@@ -16,7 +16,7 @@ export type ImmutableDetail = { context: { applicationId: Id<"admissionsApplicat
 export type Workflow = { fieldKeys: string[]; requirements: Array<{ requirementId: Id<"admissionsDocumentRequirements">; label: string }> };
 export type ConversionWorkflow = { classes: Array<{ classId: Id<"classes">; name: string; level: string }>; families: Array<{ familyId: Id<"families">; name: string }>; conversion: null | { state: string; errorCode: string | null; admissionNumber: string | null; onboardingState: string | null; idempotencyKey: string } };
 export type PurchaseTerms = { amountMinor: number; currency: string; feeDisclosure: string; refundPolicyKey: string; termsDigest: string };
-export type PurchaseAttemptResult = { attemptId: Id<"admissionsPurchaseAttempts">; reference: string; state: string; amountMinor: number; currency: string; terms: PurchaseTerms; entitlementId: Id<"admissionsEntitlements"> | null; replayed: boolean };
+export type PurchaseAttemptResult = { attemptId: Id<"admissionsPurchaseAttempts">; reference: string; state: string; amountMinor: number; currency: string; routingMode?: "mode_a_direct" | "mode_b_split"; portalServiceFeeMinor?: number; grossAmountMinor?: number; terms: PurchaseTerms; entitlementId: Id<"admissionsEntitlements"> | null; replayed: boolean };
 export type WorkspaceResult = { schoolId: Id<"schools">; entitlements: Array<{ entitlementId: Id<"admissionsEntitlements">; state: string; applicationId: Id<"admissionsApplications"> | null; createdAt: number }>; applications: Array<{ applicationId: Id<"admissionsApplications">; publicId: string; state: string; draftVersion: number; currentRevision: number; updatedAt: number }>; attempts: Array<Omit<PurchaseAttemptResult, "attemptId" | "replayed"> & { createdAt: number }> };
 
 export const cleanupUploadIntentRef = makeFunctionReference<
@@ -91,6 +91,11 @@ export const ownedProviderAttemptRef = makeFunctionReference<
     reference: string;
     amountMinor: number;
     currency: string;
+    routingMode?: "mode_a_direct" | "mode_b_split";
+    subaccountCode?: string;
+    meloConvenienceFeeKobo?: number;
+    estimatedPaystackFeeKobo?: number;
+    grossAmountKobo?: number;
     terms: PurchaseTerms;
     state: string;
     failureCode: string | null;
@@ -126,11 +131,16 @@ export const approveCampaignPriceTermsRef = makeFunctionReference<"mutation", { 
 export const approveCampaignPublicationRequirementsRef = makeFunctionReference<"mutation", CampaignIds & { draftRevision: string }, { approvedCount: number; replayedCount: number }>("functions/admissions/catalogue:approveCampaignPublicationRequirements");
 export const publishCampaignRef = makeFunctionReference<"mutation", CampaignIds & { draftRevision: string }, null>("functions/admissions/catalogue:publishCampaign");
 export const closeCampaignRef = makeFunctionReference<"mutation", { schoolId: Id<"schools">; intakeId: Id<"admissionsIntakes"> }, null>("functions/admissions/catalogue:closeCampaign");
+export const getPublicSchoolHeaderRef = makeFunctionReference<"query", { schoolSlug: string }, { name: string; primaryColor: string; accentColor: string; logoUrl?: string; logoUpdatedAt?: number } | null>("functions/admissions/catalogue:getPublicSchoolHeader");
 export const listPublishedOfferingsRef = makeFunctionReference<"query", { schoolSlug: string; now: number }, { available: false } | { available: true; school: { schoolId: Id<"schools">; slug: string; name: string; primaryColor: string; accentColor: string }; offerings: OfferingSummary[] }>("functions/admissions/catalogue:listPublishedOfferings");
 export const getPublishedOfferingRef = makeFunctionReference<"query", { schoolSlug: string; intakeSlug: string; now: number }, { available: false; link: { version: "1"; schoolSlug: string; href: string; availability: "open" | "upcoming" | "paused" | "closed" | "unavailable"; intakeSlug: string | null; opensAt: number | null; closesAt: number | null } } | { available: true; link: { version: "1"; schoolSlug: string; href: string; availability: "open" | "upcoming" | "paused" | "closed" | "unavailable"; intakeSlug: string | null; opensAt: number | null; closesAt: number | null }; school: { slug: string; name: string }; programme: { slug: string; name: string; description: string | null }; intake: { slug: string; name: string; cycleLabel: string; opensAt: number; closesAt: number; startsAt: number | null }; product: { slug: string; name: string }; price: { amountMinor: number; currency: string; feeDisclosure: string; refundPolicyKey: string }; form: { schemaVersion: string; fields: Array<{ fieldKey: string; sectionKey: string; kind: string; label: string; helpText: string | null; requiredMode: string; dataClass: string; purpose: string | null; validationJson: string; conditionalRuleJson: string | null; order: number }>; requirements: Array<{ requirementKey: string; category: string; label: string; requiredMode: string; acceptedMimeTypes: string[]; maxBytes: number; maxFiles: number; sensitivity: string; purpose: string; conditionJson: string | null; order: number }> }; declaration: { title: string; body: string; purpose: string; version: number } }>("functions/admissions/catalogue:getPublishedOffering");
 export const listQueuePageRef = makeFunctionReference<"query", { schoolId: Id<"schools">; state: "submitted" | "under_review" | "changes_requested" | "waitlisted" | "accepted" | "rejected"; paginationOpts: { numItems: number; cursor: string | null } }, { page: QueueItem[]; isDone: boolean; continueCursor: string }>("functions/admissions/staff:listQueuePage");
 export const resolveApplicationByPublicIdRef = makeFunctionReference<"query", { schoolId: Id<"schools">; publicId: string }, { applicationId: Id<"admissionsApplications">; state: string } | null>("functions/admissions/staff:resolveApplicationByPublicId");
-export const getApplicationDetailRef = makeFunctionReference<"query", { schoolId: Id<"schools">; applicationId: Id<"admissionsApplications"> }, ImmutableDetail>("functions/admissions/staff:getApplicationDetail");
+export const getApplicationDetailRef = makeFunctionReference<
+  "query",
+  { schoolId: Id<"schools">; applicationId: Id<"admissionsApplications"> },
+  ImmutableDetail & { context: { formVersionNumber: number | null; intakeName: string | null; programmeName: string | null } }
+>("functions/admissions/staff:getApplicationDetail");
 export const getApplicationWorkflowRef = makeFunctionReference<"query", { schoolId: Id<"schools">; applicationId: Id<"admissionsApplications"> }, Workflow>("functions/admissions/staff:getApplicationWorkflow");
 export const getConversionWorkflowRef = makeFunctionReference<"query", { schoolId: Id<"schools">; applicationId: Id<"admissionsApplications"> }, ConversionWorkflow>("functions/admissions/staff:getConversionWorkflow");
 export const getAdmissionNumberPolicyRef = makeFunctionReference<"query", { schoolId: Id<"schools">; level?: string }, { policy: object | null; version: number; formatVersion: string | null; counter: { key: string; configVersion: number } | null; activeSessionId: Id<"academicSessions"> | null; resetPeriod: string | null; preview: string | null; unavailableReason: string | null }>("functions/academic/admissionNumbers:getAdmissionNumberPolicy");
@@ -180,6 +190,7 @@ export const recordVerifiedPaymentRef = makeFunctionReference<
     eventType: string;
     bodyDigest: string;
     amountMinor: number;
+    actualPaystackFeeKobo?: number;
     currency: string;
     financialOutcome?: "refunded" | "reversed";
     receivedAt: number;

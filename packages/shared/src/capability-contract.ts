@@ -23,13 +23,26 @@ export const CAPABILITY_CATALOG = [
   "enrollment.documents.review",
   "enrollment.decisions.record",
   "enrollment.admissions.override_number",
+  "enrollment.capacity.override",
   // Finance Domain
   "finance.fee_plans.manage",
   "finance.invoices.issue",
   "finance.payments.record_manual",
+  "finance.waivers.request",
+  "finance.waivers.approve",
   "finance.reports.view",
   "finance.settlements.view",
   "finance.bank_details.manage",
+  "finance.operating_expenses.manage",
+  "finance.procurement.review",
+  "finance.payroll.manage",
+  "finance.payroll.approve",
+  // Operations Domain
+  "ops.inventory.manage",
+  "ops.maintenance.manage",
+  // Gate Workspace
+  "gate.scan",
+  "gate.reveal_contact",
   // Staff & User Domain
   "staff.list.view",
   "staff.onboard",
@@ -78,6 +91,15 @@ export const CAPABILITY_CATALOG = [
 
 export type PermissionCapability = (typeof CAPABILITY_CATALOG)[number];
 
+/** Broad context selectors omit child-derived counts and staff identities unless the caller also has their narrower capability. */
+export const ACADEMIC_CONTEXT_CAPABILITIES = [
+  "enrollment.intakes.manage", "academic.classes.manage", "academic.subjects.manage",
+  "academic.curriculum.manage", "academic.planning.use", "academic.assessments.enter", "academic.assessments.adjust",
+  "academic.report_cards.preview", "academic.report_cards.publish_final", "academic.grading_bands.manage",
+  "staff.assignments.manage", "finance.reports.view", "finance.fee_plans.manage", "finance.invoices.issue",
+  "system.migration.execute",
+] as const satisfies readonly PermissionCapability[];
+
 /**
  * Teacher planning is independently delegable from curriculum administration.
  * Curriculum managers retain access as an administrative superset without granting
@@ -95,11 +117,17 @@ export const SENSITIVE_CAPABILITIES: ReadonlySet<string> = new Set([
   "staff.permissions.manage",
   "permissions.manage",
   "finance.bank_details.manage",
+  "finance.waivers.approve",
   "bank.manage",
   "finance.bank.manage",
   "academic.report_cards.publish_final",
   "academic.report_cards.revoke_release",
   "enrollment.admissions.override_number",
+  "enrollment.capacity.override",
+  "finance.operating_expenses.manage",
+  "finance.procurement.review",
+  "finance.payroll.manage",
+  "finance.payroll.approve",
   "audit.group.view",
   "audit.export.csv",
   "audit.export.pdf",

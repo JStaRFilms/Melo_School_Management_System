@@ -20,6 +20,9 @@ import { populateJudgeLessonFixture } from "./judgeLessonSeed";
 import { assertStorageClaimedOnlyBy, assertStorageUnclaimed } from "./assetStorageBoundary";
 import { validateResetStorage } from "./demoResetStorage";
 import { resetSeal, subtleSha256 } from "./demoResetDigest";
+import { ALL_SCHOOL_MODULE_FEATURES } from "@school/shared/product-modules";
+import { postLedgerEntry } from "../billingLedger";
+import { nairaToMinor } from "../billingShared";
 import {
   adjustSchoolEnrollmentCount,
   initializeSchoolEnrollmentCount,
@@ -43,13 +46,21 @@ export const DEMO_SCHOOL_TABLES = [
   "curriculumUnits", "curriculumImports",
   "knowledgeOcrJobs", "knowledgeMaterialChunks", "knowledgeMaterialClassBindings", "knowledgeMaterialFileFingerprints", "knowledgeMaterialUploadIntents", "knowledgeMaterials", "knowledgeTopics",
   "assetQuarantineLogs", "assetRetentionHolds", "assetStorageReconciliationIssues", "assetPurgeReceipts", "pdfCompressionCandidates", "assetUploadIntents", "schoolAssets", "assetPolicies",
-  "settlementLegs", "settlementLedgers", "subscriptionInvoices", "commercialContracts", "paymentMandates", "schoolSubscriptions",
+  "settlementLegs", "settlementLedgers", "pendingSettlementReversals", "schoolReceivablesPeriodAggregates", "platformSchoolPayments", "studentPlatformFeeLedger", "schoolCommercialRouting", "subscriptionInvoices", "commercialContracts", "paymentMandates", "schoolSubscriptions",
   "usageProviderCosts", "usageEvents", "usageQuotaReservations", "usageMeterAllocations",
+  "admissionsOpsRequests", "agentCoverProposals", "agentCoverCredentials", "payrollObligations", "classTimetableSlots", "teacherAbsenceDays",
+  "recurringPayrollDrafts", "recurringPayrollRates", "recurringPayrollPayees", "recurringPayrollSchedules",
+  "weeklyTimetableOccurrences", "weeklyTimetableRuns", "weeklyTimetablePatterns",
+  "staffAttendanceDaily", "staffArrivalRules",
+  "maintenanceWorkOrderEvents", "maintenanceWorkOrders", "maintenanceVendors",
+  "admissionsWaitlist", "classSeatCapacities", "opsProcurementLogs", "operatingExpenseEntries",
+  "approvalRequests", "financeOperations", "unmatchedBillingTransfers", "sponsorCredits", "ledgerEntries",
   "paymentAllocations", "billingPaymentAttempts", "paymentGatewayEvents", "billingPayments", "studentInvoices", "feePlanLifecycleRuns", "feePlanApplications", "feePlans", "schoolPaymentProviderSecrets", "schoolPaymentProviders", "schoolBillingSettings",
-  "classResultPublicationStudents", "classResultExclusions", "classResultPublications", "commsDeliveries", "commsCampaigns", "resultReleaseControls", "issuedNarrativeReports", "narrativeReportDrafts", "classSessionReportModes", "issuedReportCards", "reportCardManualAdjustmentEvents", "reportCardManualAdjustments", "reportCardExtraStudentValues", "reportCardExtraClassAssignments", "reportCardExtraBundles", "reportCardExtraScaleTemplates", "reportCardComments", "reportCardAttendanceStudentValues", "reportCardAttendanceClassValues", "reportCardTermSettingGroups",
+  "resultReminderBatches", "resultReminderNotices", "resultViewReceipts", "classResultPublicationStudents", "classResultExclusions", "classResultPublications", "commsDeliveries", "commsCampaigns", "resultReleaseControls", "issuedNarrativeReports", "narrativeReportDrafts", "classSessionReportModes", "reportCardCertificationBatches", "issuedReportCards", "reportCardManualAdjustmentEvents", "reportCardManualAdjustments", "reportCardExtraStudentValues", "reportCardExtraClassAssignments", "reportCardExtraBundles", "reportCardExtraScaleTemplates", "reportCardComments", "reportCardAttendanceStudentValues", "reportCardAttendanceClassValues", "reportCardTermSettingGroups",
   "assessmentRecords", "historicalTermTotals", "assessmentEditingPolicies", "sessionScoringRegradeJobs", "sessionScoringPolicyEvents", "sessionScoringPolicies", "schoolAssessmentSettings", "gradingBands",
   "staffServiceEvents", "staffServicePeriods", "studentEnrollmentEvents", "studentEnrollmentPeriods", "studentSubjectAggregationOptOuts", "studentSubjectSelections", "studentPromotions", "classSubjectAggregationComponents", "classSubjectAggregations", "teacherAssignments", "classSubjects",
   "academicTimelineAuditEvents", "academicTerms", "academicSessions", "schoolEvents",
+  "gateParentNotices", "attendanceDaily", "gateEvents", "gateRosterLeases",
   "familyMembers", "schoolEnrollmentCounts", "students", "schoolAdminLeadership", "adminLeadershipAuditEvents", "classes", "families", "users", "subjects",
 ] as const satisfies readonly TableNames[];
 
@@ -69,6 +80,7 @@ export function storageIdsOnRow(row: object): Id<"_storage">[] {
     "storageId",
     "rollbackStorageId",
     "candidateStorageId",
+    "receiptStorageId",
   ].flatMap((key) =>
     typeof candidate[key] === "string" ? [candidate[key] as Id<"_storage">] : []
   );
@@ -373,7 +385,7 @@ export const startDemoSeedRunInternal = internalMutation({
         }
       }
       await validateResetStorage(ctx, op, storageIds);
-      const schoolId = await ctx.db.insert("schools", { name: profile.schoolName, slug: profile.schoolSlug, status: "active", logoStorageId: args.logoStorageId, logoFileName: `${profile.schoolSlug}-crest.png`, logoContentType: "image/png", logoUpdatedAt: profile.createdAt, createdAt: profile.createdAt, updatedAt: profile.createdAt });
+      const schoolId = await ctx.db.insert("schools", { name: profile.schoolName, slug: profile.schoolSlug, status: "active", features: ALL_SCHOOL_MODULE_FEATURES, logoStorageId: args.logoStorageId, logoFileName: `${profile.schoolSlug}-crest.png`, logoContentType: "image/png", logoUpdatedAt: profile.createdAt, createdAt: profile.createdAt, updatedAt: profile.createdAt });
       await initializeSchoolEnrollmentCount(ctx, schoolId);
       const runId = await ctx.db.insert("demoSeedRuns", { schoolId, status: "running", phase: "foundation", studentCursor: 0, assessmentCursor: 0, billingCursor: 0, authIssuer: issuer.origin, adminAuthId: args.adminAuthId, teacherAuthId: args.teacherAuthId, portalAuthId: args.portalAuthId, logoStorageId: args.logoStorageId, portraitStorageIds: args.portraitStorageIds, seedProfile: profile.key, createdAt: Date.now(), updatedAt: Date.now() });
       await ctx.db.patch(op._id, { status: "seeding", newSchoolId: schoolId, newRunId: runId });
@@ -382,7 +394,7 @@ export const startDemoSeedRunInternal = internalMutation({
     await Promise.all(storageIds.map((storageId) => assertStorageUnclaimed(ctx, storageId)));
     const existing = await ctx.db.query("schools").withIndex("by_slug", (q) => q.eq("slug", profile.schoolSlug)).unique();
     if (existing) throw new ConvexError(`${profile.schoolSlug} must be reset before a new seed run starts.`);
-    const schoolId = await ctx.db.insert("schools", { name: profile.schoolName, slug: profile.schoolSlug, status: "active", logoStorageId: args.logoStorageId, logoFileName: `${profile.schoolSlug}-crest.png`, logoContentType: "image/png", logoUpdatedAt: profile.createdAt, createdAt: profile.createdAt, updatedAt: profile.createdAt });
+    const schoolId = await ctx.db.insert("schools", { name: profile.schoolName, slug: profile.schoolSlug, status: "active", features: ALL_SCHOOL_MODULE_FEATURES, logoStorageId: args.logoStorageId, logoFileName: `${profile.schoolSlug}-crest.png`, logoContentType: "image/png", logoUpdatedAt: profile.createdAt, createdAt: profile.createdAt, updatedAt: profile.createdAt });
     await initializeSchoolEnrollmentCount(ctx, schoolId);
     return await ctx.db.insert("demoSeedRuns", { schoolId, status: "running", phase: "foundation", studentCursor: 0, assessmentCursor: 0, billingCursor: 0, ...args, authIssuer: issuer.origin, seedProfile: profile.key, createdAt: Date.now(), updatedAt: Date.now() });
   },
@@ -461,7 +473,52 @@ export const populateDemoBillingBatchInternal = internalMutation({
   args: { runId: v.id("demoSeedRuns") }, returns: v.object({ phase: runPhaseValidator, cursor: v.number() }),
   handler: async (ctx, { runId }) => {
     const run = await requireRun(ctx, runId); if (run.phase !== "billing") return { phase: run.phase, cursor: run.billingCursor }; const profile = getSchoolSeedProfile(profileKey(run.seedProfile)); const data = await loadContext(ctx, runId); const students = await ctx.db.query("students").withIndex("by_school", (q) => q.eq("schoolId", data.schoolId)).take(50); const feePlanIds = await ctx.db.query("feePlans").withIndex("by_school", (q) => q.eq("schoolId", data.schoolId)).take(5).then((rows) => rows.map((row) => row._id)); const applicationIds = await ctx.db.query("feePlanApplications").withIndex("by_school", (q) => q.eq("schoolId", data.schoolId)).take(5).then((rows) => rows.map((row) => row._id)); if (feePlanIds.length !== 3 || applicationIds.length !== 3) throw new ConvexError("Missing billing foundation."); const end = Math.min(run.billingCursor + 12, students.length); const now = profile.createdAt;
-    for (let index = run.billingCursor; index < end; index += 1) { const classIndex = profile.students[index].classIndex; const totalAmount = 102000; const amountPaid = index % 5 === 0 ? totalAmount : index % 3 === 0 ? 51000 : 0; const status = amountPaid === totalAmount ? "paid" : amountPaid > 0 ? "partially_paid" : index % 4 === 0 ? "overdue" : "issued" as const; const invoiceId = await ctx.db.insert("studentInvoices", { schoolId: data.schoolId, feePlanId: feePlanIds[classIndex], feePlanApplicationId: applicationIds[classIndex], studentId: students[index]._id, classId: data.classIds[classIndex], sessionId: data.sessionId, termId: data.termIds[2], invoiceNumber: `${profile.schoolCode}-2026-3-${String(index + 1).padStart(3, "0")}`, feePlanNameSnapshot: `${profile.classes[classIndex].gradeName} Third Term Fees`, currency: "NGN", lineItems: [{ id: "tuition", label: "Tuition", amount: 85000, category: "tuition", order: 0 }, { id: "learning", label: "Learning resources", amount: 12000, category: "activity", order: 1 }, { id: "assessment", label: "Assessment", amount: 5000, category: "exam", order: 2 }], installmentSchedule: [{ id: "installment-1", label: "First installment", dueAt: timestamp("2026-05-15"), amount: 51000, isPaid: amountPaid >= 51000 }, { id: "installment-2", label: "Final installment", dueAt: timestamp("2026-06-15"), amount: 51000, isPaid: amountPaid === totalAmount }], subtotal: totalAmount, waiverAmount: 0, discountAmount: 0, totalAmount, amountPaid, balanceDue: totalAmount - amountPaid, status, dueDate: timestamp("2026-06-15"), issuedAt: timestamp("2026-04-20"), issuedBy: data.adminUserId, notes: `${profile.schoolName} seeded invoice — recorded payments are manual only.`, createdAt: now, updatedAt: now }); if (amountPaid > 0) { const paymentId = await ctx.db.insert("billingPayments", { schoolId: data.schoolId, invoiceId, reference: `${profile.schoolCode}-MANUAL-${String(index + 1).padStart(3, "0")}`, provider: "manual", paymentMethod: index % 2 ? "bank_transfer" : "cash", amountReceived: amountPaid, amountApplied: amountPaid, unappliedAmount: 0, applicationStatus: "applied", status: "successful", payerName: index < 2 ? profile.accounts.portal.name : `Parent ${profile.students[index].familyIndex + 1} ${profile.familyLabel}`, payerEmail: index < 2 ? profile.accounts.portal.email : undefined, receivedAt: timestamp("2026-05-20") + index * DAY, recordedBy: data.adminUserId, reconciliationStatus: "reconciled", reconciledBy: data.adminUserId, reconciledAt: now, notes: "Seeded manual payment; no gateway transaction.", createdAt: now, updatedAt: now }); await ctx.db.insert("paymentAllocations", { schoolId: data.schoolId, invoiceId, paymentId, amountApplied: amountPaid, createdAt: now, createdBy: data.adminUserId }); await ctx.db.patch(invoiceId, { lastPaymentId: paymentId, lastPaymentAt: timestamp("2026-05-20") + index * DAY }); } }
+    for (let index = run.billingCursor; index < end; index += 1) {
+      const fixture = profile.students[index];
+      const classIndex = fixture.classIndex;
+      const totalAmount = 102000;
+      const amountPaid = index % 5 === 0 ? totalAmount : index % 3 === 0 ? 51000 : 0;
+      const invoiceId = await ctx.db.insert("studentInvoices", {
+        schoolId: data.schoolId, feePlanId: feePlanIds[classIndex], feePlanApplicationId: applicationIds[classIndex],
+        origin: "fee_plan", ledgerVersion: 0, studentId: students[index]._id, classId: data.classIds[classIndex],
+        sessionId: data.sessionId, termId: data.termIds[2],
+        invoiceNumber: `${profile.schoolCode}-2026-3-${String(index + 1).padStart(3, "0")}`,
+        feePlanNameSnapshot: `${profile.classes[classIndex].gradeName} Third Term Fees`, currency: "NGN",
+        lineItems: [
+          { id: "tuition", label: "Tuition", amount: 85000, category: "tuition", order: 0 },
+          { id: "learning", label: "Learning resources", amount: 12000, category: "activity", order: 1 },
+          { id: "assessment", label: "Assessment", amount: 5000, category: "exam", order: 2 },
+        ],
+        installmentSchedule: [
+          { id: "installment-1", label: "First installment", dueAt: timestamp("2026-05-15"), amount: 51000, isPaid: amountPaid >= 51000 },
+          { id: "installment-2", label: "Final installment", dueAt: timestamp("2026-06-15"), amount: 51000, isPaid: amountPaid === totalAmount },
+        ],
+        subtotal: 0, waiverAmount: 0, discountAmount: 0, totalAmount: 0, amountPaid: 0, balanceDue: 0,
+        status: "issued", dueDate: timestamp("2026-06-15"), issuedAt: timestamp("2026-04-20"), issuedBy: data.adminUserId,
+        notes: `${profile.schoolName} seeded invoice — recorded payments are manual only.`, createdAt: now, updatedAt: now,
+      });
+      const invoice = await ctx.db.get("studentInvoices", invoiceId);
+      if (!invoice) throw new ConvexError("Seed invoice not found");
+      const actor = { userId: data.adminUserId, role: "demo_seed" };
+      await postLedgerEntry(ctx, {
+        kind: "charge", schoolId: data.schoolId, invoice, actor, reason: "Seeded fee plan invoice",
+        amountMinor: nairaToMinor(totalAmount), idempotencyKey: `charge:${invoiceId}`, request: String(invoiceId),
+      });
+      if (amountPaid > 0) {
+        const reference = `${profile.schoolCode}-MANUAL-${String(index + 1).padStart(3, "0")}`;
+        await postLedgerEntry(ctx, {
+          kind: "payment", schoolId: data.schoolId, invoice, actor, reason: "Seeded manual payment; no gateway transaction.",
+          amountMinor: nairaToMinor(amountPaid), idempotencyKey: `seed-payment:${invoiceId}`, request: reference,
+          fundingSource: "family", provider: "manual", externalSettlementRef: reference, allowUnapplied: false,
+          receipt: {
+            reference, paymentMethod: index % 2 ? "bank_transfer" : "cash", reconciliationStatus: "reconciled",
+            payerName: index < 2 ? profile.accounts.portal.name : `Parent ${fixture.familyIndex + 1} ${profile.familyLabel}`,
+            payerEmail: index < 2 ? profile.accounts.portal.email : undefined,
+            receivedAt: timestamp("2026-05-20") + index * DAY,
+          },
+        });
+      }
+    }
     const phase: "billing" | "knowledge" = end === students.length ? "knowledge" : "billing"; await updateRunPhase(ctx, runId, phase, { billingCursor: end }); return { phase, cursor: end };
   },
 });

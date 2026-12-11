@@ -22,7 +22,10 @@ import type { Id } from "@school/convex/_generated/dataModel";
 import { buildPortalHref, formatDate, formatMoney, formatScore, getGreeting } from "./format";
 import { NarrativeReport } from "./NarrativeReport";
 import { PublishedResults } from "./PublishedResults";
+import { useResultView } from "./useResultView";
+import { StatusBadge } from "@school/ui";
 import { ProfileCorrections } from "./ProfileCorrections";
+import { PortalInvoiceCheckoutCard, type PortalCheckoutOptions } from "./PortalInvoiceCheckoutCard";
 import { useAction,useQuery } from "convex/react";
 import { ArrowRight,ChevronRight,ExternalLink } from "lucide-react";
 import Link from "next/link";
@@ -38,10 +41,21 @@ function selectedResultMessage(state: PortalWorkspaceData["selectedResultState"]
     : "No report card is available for this enrollment.";
 }
 
+function isResultReminder(notice: PortalNotificationItem) {
+  return notice.id.startsWith("result-reminder-");
+}
+
 function visibleNotifications(workspace: PortalWorkspaceData) {
-  return selectedIssuedReport(workspace) || workspace.selectedNarrativeReport
-    ? workspace.notifications
-    : workspace.notifications.filter((notice) => !notice.href?.startsWith("/report-cards"));
+  const selectedReportAvailable = selectedIssuedReport(workspace) || workspace.selectedNarrativeReport;
+  return workspace.notifications.filter((notice) => {
+    if (isResultReminder(notice)) {
+      return workspace.history.some(item => item.issued && item.href === notice.href);
+    }
+    if (notice.id.startsWith("report-available-")) {
+      return workspace.history.some(item => item.issued && item.mode === "graded" && item.href === notice.href);
+    }
+    return selectedReportAvailable || !notice.href?.startsWith("/report-cards");
+  });
 }
 
 function selectedIssuedReport(workspace: PortalWorkspaceData) {
@@ -60,17 +74,15 @@ function buildQueryArgs(
   studentId: string | null,
   sessionId: string | null,
   termId: string | null,
-  historyLimit: number,
-  now: number
+  historyLimit: number
 ) {
   const args: {
     studentId?: Id<"students"> | null;
     sessionId?: Id<"academicSessions"> | null;
     termId?: Id<"academicTerms"> | null;
     historyLimit: number;
-    now: number;
     resultKind: "end_of_term";
-  } = { historyLimit, now, resultKind: "end_of_term" };
+  } = { historyLimit, resultKind: "end_of_term" };
 
   if (studentId) {
     args.studentId = studentId as Id<"students">;
@@ -96,16 +108,22 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
   const termId = searchParams.get("termId");
   const resultKind = searchParams.get("resultKind");
   const unsupportedKind = resultKind !== null && resultKind !== "end_of_term";
-  const [now, setNow] = useState(() => Date.now());
+  const showEvents = !unsupportedKind && (mode === "dashboard" || mode === "notifications");
+  const [now, setNow] = useState<number | null>(null);
   useEffect(() => {
+    if (!showEvents) {
+      setNow(null);
+      return;
+    }
     const refresh = () => setNow(Date.now());
+    refresh();
     const interval = window.setInterval(refresh, 60_000);
     window.addEventListener("focus", refresh);
     return () => {
       window.clearInterval(interval);
       window.removeEventListener("focus", refresh);
     };
-  }, []);
+  }, [showEvents]);
   const [pendingSelection, setPendingSelection] = useState<{ from: string; to: string } | null>(null);
   const [billingNotice, setBillingNotice] = useState<string | null>(null);
   const [payingInvoiceId, setPayingInvoiceId] = useState<string | null>(null);
@@ -113,10 +131,11 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
 
   const historyLimit = mode === "results" ? 8 : mode === "report-cards" ? 6 : 4;
 
-  const workspace = useQuery(
+  const workspaceData = useQuery(
     api.functions.portal.getWorkspaceData,
-    unsupportedKind ? "skip" : buildQueryArgs(studentId, sessionId, termId, historyLimit, now)
-  ) as PortalWorkspaceData | undefined;
+    unsupportedKind ? "skip" : buildQueryArgs(studentId, sessionId, termId, historyLimit)
+  );
+  const workspace = workspaceData as PortalWorkspaceData | undefined;
   const billing = useQuery(
     api.functions.portal.getBillingData,
     mode === "billing"
@@ -130,6 +149,9 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
     (!studentId || workspace.selectedStudentId === studentId) &&
     (!sessionId || workspace.selectedSessionId === sessionId) &&
     (!termId || workspace.selectedTermId === termId);
+  const eventStudentId = matchesSelection && !selectionPending ? workspaceData?.selectedStudentId : null;
+  const events = useQuery(api.functions.portal.listUpcomingEvents,
+    showEvents && eventStudentId && now !== null ? { studentId: eventStudentId, now } : "skip");
 
   useEffect(() => {
     if (pendingSelection && pendingSelection.from !== selectionKey) setPendingSelection(null);
@@ -186,7 +208,10 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
     router.replace(`${pathname}?${params.toString()}`);
   };
 
-  const handleStartPortalPayment = async (invoice: PortalBillingInvoice) => {
+  const handleStartPortalPayment = async (
+    invoice: PortalBillingInvoice,
+    options: PortalCheckoutOptions,
+  ) => {
     if (paymentInitializingRef.current || payingInvoiceId !== null) {
       return;
     }
@@ -196,12 +221,11 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
       setBillingNotice(null);
       setPayingInvoiceId(invoice.invoiceId);
       const callbackUrl = `${window.location.origin}/payments/paystack/return?studentId=${encodeURIComponent(invoice.studentId)}`;
-      const result = (await initializePortalPayment({
+      const result = await initializePortalPayment({
         invoiceId: invoice.invoiceId as Id<"studentInvoices">,
+        ...options,
         callbackUrl,
-      })) as {
-        authorizationUrl: string | null;
-      };
+      });
 
       if (!result.authorizationUrl) {
         throw new Error("Paystack did not return a checkout URL.");
@@ -210,7 +234,12 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
       window.location.href = result.authorizationUrl;
     } catch (error) {
       paymentInitializingRef.current = false;
-      setBillingNotice(getUserFacingErrorMessage(error, "Unable to start online payment."));
+      const rawMessage = error instanceof Error ? error.message : "";
+      setBillingNotice(
+        rawMessage.includes("QUOTE_CHANGED")
+          ? "Your payment breakdown or balance changed. Review the updated quote before paying."
+          : getUserFacingErrorMessage(error, "Unable to start online payment."),
+      );
       setPayingInvoiceId(null);
     }
   };
@@ -227,6 +256,11 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
     );
   }
 
+  const notificationWorkspace = events?.length ? {
+    ...workspace,
+    notifications: [...workspace.notifications.filter(notice => notice.id !== "portal-intro"), ...events],
+  } : workspace;
+
   /* All other modes share the greeting bar + mode-specific body */
   return (
     <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:py-10">
@@ -241,7 +275,7 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
       <div className="mt-8">
         {mode === "dashboard" && (
           <DashboardView
-            workspace={workspace}
+            workspace={notificationWorkspace}
             onSelectHistoryItem={handleSelectHistoryItem}
           />
         )}
@@ -251,7 +285,7 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
             onSelectHistoryItem={handleSelectHistoryItem}
           />
         )}
-        {mode === "notifications" && <NotificationsView workspace={workspace} />}
+        {mode === "notifications" && <NotificationsView workspace={notificationWorkspace} />}
         {mode === "billing" && (
           <BillingView
             workspace={workspace}
@@ -349,6 +383,8 @@ function DashboardView({
   const reportCard = selectedIssuedReport(workspace);
   const summary = reportCard?.summary;
   const studentFirstName = workspace.selectedStudent?.name.split(" ")[0] ?? "Your child";
+  const notifications = visibleNotifications(workspace);
+  const hasReminder = notifications.some(isResultReminder);
   const [correctionTarget, setCorrectionTarget] = useState<"own" | "child" | null>(null);
 
   return (
@@ -484,20 +520,18 @@ function DashboardView({
         <section className="space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-bold text-slate-900">Updates</h2>
-            {visibleNotifications(workspace).length > 3 && (
-              <Link
-                href={buildPortalHref("/notifications", { studentId: workspace.selectedStudentId })}
-                className="text-sm font-semibold text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
-              >
-                See all →
+            {(hasReminder || notifications.length > 3) && (
+              <Link href={buildPortalHref("/notifications", { studentId: workspace.selectedStudentId })}
+                className="inline-flex min-h-11 items-center rounded-md text-sm font-semibold text-ui-accent-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg">
+                {hasReminder ? <StatusBadge label="Report reminder" tone="warning" /> : "See all →"}
               </Link>
             )}
           </div>
           <div className="space-y-3">
-            {visibleNotifications(workspace).slice(0, 3).map((n) => (
+            {notifications.slice(0, 3).map((n) => (
               <NotificationRow key={n.id} notification={n} />
             ))}
-            {visibleNotifications(workspace).length === 0 && (
+            {notifications.length === 0 && (
               <p className="py-4 text-sm text-slate-400 text-center">No updates yet.</p>
             )}
           </div>
@@ -521,6 +555,17 @@ export function PortalReportCardLayout({
   onSelectStudent: (studentId: string) => void;
 }) {
   const selectedReportCard = selectedIssuedReport(workspace);
+  const { selectedStudentId, selectedSessionId, selectedTermId, selectedReportMode } = workspace;
+  const trackable = !workspace.selectedReportNeedsReview && workspace.selectedResultState === "released" &&
+    (selectedReportMode === "narrative" ? workspace.selectedNarrativeReport : selectedReportCard);
+  const schoolId = workspace.school?.id;
+  const recordExport = useResultView(trackable && schoolId && selectedStudentId && selectedSessionId && selectedTermId && selectedReportMode ? {
+    schoolId: schoolId as Id<"schools">,
+    studentId: selectedStudentId as Id<"students">,
+    sessionId: selectedSessionId as Id<"academicSessions">,
+    termId: selectedTermId as Id<"academicTerms">,
+    reportKind: selectedReportMode,
+  } : null);
 
   return (
     <div className="portal-report-layout lg:h-full lg:min-h-0 lg:overflow-hidden print:h-auto print:overflow-visible flex flex-col bg-surface-200">
@@ -619,13 +664,14 @@ export function PortalReportCardLayout({
               <div className="mx-auto" style={{ maxWidth: "210mm" }}><HistoricalReviewNotice /></div>
             ) : workspace.selectedReportMode === "narrative" ? (
               workspace.selectedNarrativeReport ? <>
-                <div className="rc-no-print mx-auto mb-4 flex justify-end print:hidden" style={{ maxWidth: "210mm" }}><button type="button" className="rounded-lg bg-slate-900 px-4 py-2 text-white" onClick={() => window.print()}>Print issued report</button></div>
+                <div className="rc-no-print mx-auto mb-4 flex justify-end print:hidden" style={{ maxWidth: "210mm" }}><button type="button" className="rounded-lg bg-slate-900 px-4 py-2 text-white" onClick={() => { recordExport(); window.print(); }}>Print issued report</button></div>
                 <NarrativeReport report={workspace.selectedNarrativeReport} />
               </> : <div className="mx-auto rounded-xl border border-slate-200 bg-white p-6 text-slate-700" style={{ maxWidth: "210mm" }}><h2 className="font-bold">Report not ready</h2><p className="mt-2">The school has not published this term&apos;s progress report yet.</p></div>
             ) : selectedReportCard ? (
               <IssuedReportCard
                 key={`${selectedReportCard.student._id}:${workspace.selectedSessionId}:${workspace.selectedTermId}`}
                 reportCard={selectedReportCard}
+                onExport={recordExport}
                 backHref={buildPortalHref("/results", { studentId: workspace.selectedStudentId })}
               />
             ) : (
@@ -642,7 +688,7 @@ export function PortalReportCardLayout({
   );
 }
 
-function IssuedReportCard({ reportCard, backHref }: { reportCard: ReportCardSheetData; backHref: string }) {
+function IssuedReportCard({ reportCard, backHref, onExport }: { reportCard: ReportCardSheetData; backHref: string; onExport: () => void }) {
   const [viewMode, setViewMode] = useState<"digital" | "print">("digital");
   const [printWarning, setPrintWarning] = useState(false);
   const reportCards = useMemo(() => [reportCard], [reportCard]);
@@ -673,7 +719,7 @@ function IssuedReportCard({ reportCard, backHref }: { reportCard: ReportCardShee
       {viewMode === "digital" ? (
         <ReportCardDigitalView reportCard={reportCard} />
       ) : (
-        <ReportCardPdfPrintView reportCards={reportCards} mode="single" allowLayoutControls={false} />
+        <ReportCardPdfPrintView reportCards={reportCards} mode="single" allowLayoutControls={false} onExport={onExport} />
       )}
     </>
   );
@@ -702,7 +748,10 @@ function BillingView({
   billing: PortalBillingData | undefined;
   billingNotice: string | null;
   payingInvoiceId: string | null;
-  onPayNow: (invoice: PortalBillingInvoice) => Promise<void>;
+  onPayNow: (
+    invoice: PortalBillingInvoice,
+    options: PortalCheckoutOptions,
+  ) => Promise<void>;
 }) {
   if (billing === undefined) {
     return (
@@ -747,7 +796,7 @@ function BillingView({
       </div>
 
       {billingNotice && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800">
+        <div className="rounded-xl border border-[var(--melo-status-error-border)] bg-[var(--melo-status-error-bg)] px-4 py-3 text-sm font-medium text-[var(--melo-status-error-fg)]">
           {billingNotice}
         </div>
       )}
@@ -814,22 +863,16 @@ function BillingView({
                 </div>
               </div>
 
-              {/* Pay button */}
+              {/* Pay button & split checkout preview */}
               <InvoicePaymentInstructions instructions={invoice.paymentInstructions} reference={invoice.invoiceNumber} payable={invoice.balanceDue > 0 && ["issued", "overdue", "partially_paid"].includes(invoice.status)} />
               {invoice.canPayOnline && invoice.balanceDue > 0 && (
-                <div className="border-t border-slate-100 px-5 py-4">
-                  <button
-                    type="button"
-                    onClick={() => void onPayNow(invoice)}
-                    disabled={payingInvoiceId !== null}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-3 text-sm font-semibold text-white transition-colors hover:bg-slate-800 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
-                  >
-                    <ExternalLink className="h-4 w-4" />
-                    {payingInvoiceId === invoice.invoiceId
-                      ? "Opening Paystack..."
-                      : `Pay ${formatMoney(invoice.balanceDue, invoice.currency)} now`}
-                  </button>
-                </div>
+                <PortalInvoiceCheckoutCard
+                  invoice={invoice}
+                  allowPartialPayments={billing.settings.allowPartialPayments !== false}
+                  isPaying={payingInvoiceId === invoice.invoiceId}
+                  disabled={payingInvoiceId !== null}
+                  onPayNow={onPayNow}
+                />
               )}
             </div>
           ))}
@@ -857,7 +900,26 @@ function BillingView({
               <tbody className="divide-y divide-slate-100">
                 {billing.payments.map((payment) => (
                   <tr key={payment.paymentId}>
-                    <td className="px-4 py-3 font-medium text-slate-700">{payment.invoiceNumber}</td>
+                    <td className="px-4 py-3 font-medium text-slate-700">
+                      <div>{payment.invoiceNumber}</div>
+                      {payment.routingMode === "mode_b_split" &&
+                        payment.portalServiceFeeKobo !== undefined &&
+                        payment.portalServiceFeeKobo !== null &&
+                        payment.portalServiceFeeKobo > 0 && (
+                          <div className="mt-0.5 text-[11px] font-normal text-slate-500">
+                            Paid{" "}
+                            {formatMoney(
+                              (payment.grossAmountKobo ?? Math.round(payment.amountApplied * 100) + payment.portalServiceFeeKobo) /
+                                100,
+                              summaryCurrency,
+                            )}{" "}
+                            · Portal service fee:{" "}
+                            {formatMoney(payment.portalServiceFeeKobo / 100, summaryCurrency)} ·
+                            Applied to school fees:{" "}
+                            {formatMoney(payment.amountApplied, summaryCurrency)}
+                          </div>
+                        )}
+                    </td>
                     <td className="px-4 py-3 text-slate-500">{payment.provider ?? payment.paymentMethod}</td>
                     <td className="px-4 py-3 text-slate-500 tabular-nums">{formatDate(payment.receivedAt)}</td>
                     <td className="px-4 py-3 text-right font-bold text-emerald-600 tabular-nums">

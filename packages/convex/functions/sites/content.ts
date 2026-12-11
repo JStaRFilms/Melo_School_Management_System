@@ -69,11 +69,8 @@ export const publishDraft = mutation({
     if (draft.expectedDraftVersion !== expectedDraftVersion) throw Error("DRAFT_VERSION_CONFLICT");
     const checked = await validatePublication(ctx, profile, draft.content, actor, now);
     if (checked.sensitive) await schoolActor(ctx, schoolId, "site.publish.sensitive", now);
-    const referencedAssets = new Set([
-      ...draft.content.fields.flatMap(field => field.value.kind === "asset_ref" ? [field.value.assetId] : []),
-      ...draft.content.routeSeo.flatMap(seo => seo.shareAssetId ? [seo.shareAssetId] : []),
-    ]);
-    for (const assetId of referencedAssets) await ctx.db.patch(assetId, {status: "published", updatedAt: now});
+    const newlyPublishedAssets = new Set(checked.assets.filter(asset => asset.status !== "published").map(asset => asset._id));
+    for (const assetId of newlyPublishedAssets) await ctx.db.patch(assetId, {status: "published", updatedAt: now});
     const last = await ctx.db.query("schoolSiteRevisions").withIndex("by_school_and_revision_number", q => q.eq("schoolId", schoolId)).order("desc").take(1);
     const publishedId = await ctx.db.insert("schoolSiteRevisions", { schoolId, revisionNumber: (last[0]?.revisionNumber ?? 0) + 1, state: "published", rendererKey: draft.rendererKey, rendererSchemaVersion: draft.rendererSchemaVersion, content: draft.content, contentDigest: checked.digest, sourceRevisionId: draft._id, approvalEvidenceIds: checked.evidenceIds, expectedDraftVersion: draft.expectedDraftVersion, publishedAt: now, publishedByUserId: actor, createdAt: now, updatedAt: now });
     const draftVersion = expectedDraftVersion + 1;

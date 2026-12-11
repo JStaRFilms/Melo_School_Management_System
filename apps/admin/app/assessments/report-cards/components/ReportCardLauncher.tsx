@@ -1,332 +1,110 @@
 "use client";
 
-import { useMemo, useState, useEffect } from "react";
+import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "convex/react";
+import { api } from "@school/convex/_generated/api";
+import type { Id } from "@school/convex/_generated/dataModel";
 import Link from "next/link";
-import {
-  CalendarDays,
-  Target,
-  Users,
-  Printer,
-  FileText,
-  SlidersHorizontal,
-  ChevronRight,
-  Search,
-} from "lucide-react";
-import { AdminSurface } from "@/components/ui/AdminSurface";
-import { Avatar } from "@school/shared";
-import type { Id } from "../../../../../../packages/convex/_generated/dataModel";
+import { ChevronRight, Printer, Search } from "lucide-react";
+import type { ReportCardBatchStudent } from "@school/shared";
+import { PageHeader, WorkspacePanel, WorkspaceQueueRow, workspaceContentClass, workspaceControlClass, workspaceInputClass } from "@school/ui";
+import { GradedClassRoster } from "./GradedClassRoster";
 
-type SelectorOption = { id: string; name: string };
+type Option = { id: string; name: string };
+const reportPath = "/assessments/report-cards";
 
-export function ReportCardLauncher({ schoolId }: { schoolId: Id<"schools"> }) {
+function PeriodSelect({ label, value, options, disabled, onChange }: {
+  label: string; value: string; options: Option[] | undefined; disabled?: boolean; onChange: (value: string) => void;
+}) {
+  return <label className="min-w-0 space-y-1 text-xs font-extrabold text-ui-fg-muted">
+    <span>{label}</span>
+    <select value={value} onChange={event => onChange(event.target.value)} disabled={disabled || !options?.length} className={`${workspaceInputClass} min-h-[52px]`}>
+      <option value="">{disabled ? `Select ${label === "Term" ? "a session" : "a term"} first` : options === undefined ? "Loading…" : options.length ? `Select ${label.toLowerCase()}` : label === "Class" ? "No classes" : `No ${label.toLowerCase()}s`}</option>
+      {options?.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
+    </select>
+  </label>;
+}
+
+export function ReportCardLauncher({ schoolId, branchName = "Default branch", canCertify }: {
+  schoolId: Id<"schools">; branchName?: string; canCertify?: boolean;
+}) {
   const router = useRouter();
-  const searchParams = useSearchParams();
-
-  const rawSessions = useQuery(
-    "functions/academic/adminSelectors:getAdminSessions" as never,
-    { schoolId } as never
-  ) as SelectorOption[] | undefined;
-
-  const [selectedSessionId, setSelectedSessionId] = useState<string>(
-    searchParams.get("sessionId") || ""
-  );
-
-  const sessionId = rawSessions?.some((s) => s.id === selectedSessionId) ? selectedSessionId : "";
-  useEffect(() => {
-    if (rawSessions && !sessionId) setSelectedSessionId(rawSessions[0]?.id ?? "");
-  }, [rawSessions, sessionId]);
-
-  const rawTerms = useQuery(
-    "functions/academic/adminSelectors:getTermsBySession" as never,
-    sessionId ? ({ sessionId, schoolId } as never) : ("skip" as never)
-  ) as SelectorOption[] | undefined;
-
-  const [selectedTermId, setSelectedTermId] = useState<string>(
-    searchParams.get("termId") || ""
-  );
-
-  const termId = rawTerms?.some((t) => t.id === selectedTermId) ? selectedTermId : "";
-  useEffect(() => {
-    if (rawTerms && !termId) setSelectedTermId(rawTerms[0]?.id ?? "");
-  }, [rawTerms, termId]);
-
-  const rawClasses = useQuery(
-    "functions/academic/adminSelectors:getAllClasses" as never,
-    { schoolId } as never
-  ) as SelectorOption[] | undefined;
-
-  const [selectedClassId, setSelectedClassId] = useState<string>(
-    searchParams.get("classId") || ""
-  );
-  const reportMode = useQuery("functions/academic/narrativeReports:getClassMode" as never,
-    selectedClassId && selectedSessionId ? ({ classId: selectedClassId, sessionId: selectedSessionId } as never) : "skip") as "graded" | "narrative" | undefined;
-
-  const classId = rawClasses?.some((c) => c.id === selectedClassId) ? selectedClassId : "";
-  useEffect(() => {
-    if (rawClasses && !classId) setSelectedClassId(rawClasses[0]?.id ?? "");
-  }, [rawClasses, classId]);
-
-  const rawStudents = useQuery(
-    "functions/academic/reportCards:getStudentsForReportCardBatch" as never,
-    sessionId && termId && classId
-      ? ({
-          sessionId,
-          termId,
-          classId,
-          schoolId,
-        } as never)
-      : ("skip" as never)
-  ) as
-    | Array<{
-        studentId: string;
-        studentName: string;
-        admissionNumber: string;
-        passportUrl?: string | null;
-      }>
-    | undefined;
-
-  // Live URL sync as user changes dropdowns
-  useEffect(() => {
-    if (!sessionId) return;
-    const params = new URLSearchParams();
-    params.set("schoolId", schoolId);
-    params.set("sessionId", sessionId);
-    if (termId) params.set("termId", termId);
-    if (classId) params.set("classId", classId);
-    const newQuery = params.toString();
-    const currentQuery = searchParams.toString();
-    if (newQuery !== currentQuery) {
-      window.history.replaceState(null, "", `${window.location.pathname}?${newQuery}`);
-    }
-  }, [schoolId, sessionId, termId, classId, searchParams]);
-
-  const [searchQuery, setSearchQuery] = useState("");
-
-  const filteredStudents = useMemo(() => {
-    if (!rawStudents) return [];
-    if (!searchQuery.trim()) return rawStudents;
-    const q = searchQuery.toLowerCase();
-    return rawStudents.filter(
-      (s) =>
-        s.studentName.toLowerCase().includes(q) ||
-        s.admissionNumber.toLowerCase().includes(q)
-    );
-  }, [rawStudents, searchQuery]);
-
-  const handleOpenStudent = (studentId: string) => {
-    router.push(
-      `/assessments/report-cards?${new URLSearchParams({ schoolId, sessionId, termId, classId, studentId })}`
-    );
+  const params = useSearchParams();
+  const sessions = useQuery(api.functions.academic.adminSelectors.getAdminSessions, { schoolId });
+  const requestedSession = params.get("sessionId") ?? sessions?.[0]?.id;
+  const session = sessions?.find(option => option.id === requestedSession);
+  const terms = useQuery(api.functions.academic.adminSelectors.getTermsBySession, session ? { schoolId, sessionId: session.id as Id<"academicSessions"> } : "skip");
+  const requestedTerm = params.get("termId") ?? terms?.[0]?.id;
+  const term = terms?.find(option => option.id === requestedTerm);
+  const classes = useQuery(api.functions.academic.adminSelectors.getAllClasses, { schoolId });
+  const klass = session && term ? classes?.find(option => option.id === params.get("classId")) : undefined;
+  const selection = session && term && klass ? {
+    sessionId: session.id as Id<"academicSessions">, termId: term.id as Id<"academicTerms">, classId: klass.id as Id<"classes">,
+  } : null;
+  const mode = useQuery(api.functions.academic.narrativeReports.getClassMode, selection ? { classId: selection.classId, sessionId: selection.sessionId } : "skip");
+  const students = useQuery(api.functions.academic.reportCards.getStudentsForReportCardBatch, selection ? { schoolId, ...selection } : "skip");
+  const [search, setSearch] = useState("");
+  const matches = (name: string, number: string) => [name, number].some(value => value.toLowerCase().includes(search.trim().toLowerCase()));
+  const studentHref = (studentId: string) => `${reportPath}?${new URLSearchParams({ schoolId, ...selection, studentId })}`;
+  const changeSelection = (sessionId: string, termId: string, classId: string) => {
+    if (sessionId === (session?.id ?? "") && termId === (term?.id ?? "") && classId === (klass?.id ?? "")) return;
+    setSearch("");
+    // Same route: update the URL without reloading the workspace or leaving old results on screen.
+    window.history.replaceState(null, "", `${reportPath}?${new URLSearchParams({ schoolId, sessionId, termId, classId })}`);
   };
+  const firstStudent = students?.[0];
+  const printClass = mode === "narrative" && selection
+    ? () => router.push(`${reportPath}?${new URLSearchParams({ ...selection, printClass: "1" })}`)
+    : mode === "graded" && firstStudent
+      ? () => router.push(`${studentHref(firstStudent.studentId)}&printClass=1`) : undefined;
+  const tools = <div className="flex flex-wrap gap-2">
+    {Boolean(students?.length) && <label className="relative min-w-0 flex-1 sm:flex-none">
+      <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-3.5 size-4 text-ui-fg-muted" />
+      <input type="search" aria-label="Find a student" placeholder="Name or admission no." className={`${workspaceInputClass} pl-8 text-xs`} value={search} onChange={event => setSearch(event.target.value)} />
+    </label>}
+    {printClass && <button className={workspaceControlClass} type="button" onClick={printClass}>
+      <Printer aria-hidden="true" size={14} />{mode === "narrative" ? "Print issued reports" : "Print class batch"}
+    </button>}
+  </div>;
 
-  const canPrintNarrative = reportMode === "narrative" && Boolean(selectedSessionId && selectedTermId && selectedClassId);
-  const handlePrintClass = () => {
-    if (canPrintNarrative) {
-      router.push(`/assessments/report-cards?sessionId=${selectedSessionId}&termId=${selectedTermId}&classId=${selectedClassId}&printClass=1`);
-      return;
-    }
-    if (reportMode !== "graded" || !filteredStudents.length) return;
-    router.push(
-      `/assessments/report-cards?${new URLSearchParams({ schoolId, sessionId, termId, classId, studentId: filteredStudents[0].studentId, printClass: "1" })}`
-    );
-  };
-
-  return (
-    <div className="h-full min-h-0 w-full overflow-y-auto bg-slate-50/40 p-4 sm:p-8 lg:p-12 custom-scrollbar">
-      <div className="max-w-5xl mx-auto space-y-8 pb-32">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
-          <div className="space-y-2">
-            <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.15em] text-slate-400">
-              <Link href="/admin/dashboard" className="hover:text-slate-900 transition-colors">
-                Admin
-              </Link>
-              <ChevronRight size={10} className="opacity-50" />
-              <span>Assessments</span>
-              <ChevronRight size={10} className="opacity-50" />
-              <span className="text-slate-900">Report Cards</span>
-            </div>
-            <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-950">
-              Student Report Cards
-            </h1>
-            <p className="text-xs sm:text-sm font-medium text-slate-500 max-w-xl">
-              Select an academic term and class to view, verify, and batch-print official terminal report sheets.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <Link href={`/assessments/report-cards/release?${new URLSearchParams({ schoolId, sessionId, termId, classId })}`} className="inline-flex min-h-11 items-center rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-900 focus-visible:outline-2">
-              Class result release
-            </Link>
-            <Link
-              href={`/assessments/report-card-extras?${new URLSearchParams({ schoolId, ...(sessionId ? { sessionId, termId, classId } : {}) })}`}
-              className="h-10 px-4 bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 hover:text-slate-900 rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-2 active:scale-95"
-            >
-              <SlidersHorizontal size={14} className="text-slate-400" />
-              Term Defaults & Remarks
-            </Link>
-          </div>
-        </div>
-
-        {/* Filter Controls */}
-        <AdminSurface intensity="low" className="p-4 sm:p-6 bg-white border border-slate-200/80 rounded-2xl shadow-sm">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            {/* Session Selector */}
-            <div className="space-y-1.5">
-              <label className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
-                <CalendarDays size={13} className="text-slate-400" />
-                Session
-              </label>
-              <select
-                value={sessionId}
-                onChange={(e) => {
-                  setSelectedSessionId(e.target.value);
-                  setSelectedTermId("");
-                }}
-                className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 outline-none transition focus:border-slate-400"
-              >
-                {(rawSessions ?? []).map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Term Selector */}
-            <div className="space-y-1.5">
-              <label className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
-                <Target size={13} className="text-slate-400" />
-                Term
-              </label>
-              <select
-                value={termId}
-                onChange={(e) => setSelectedTermId(e.target.value)}
-                disabled={!sessionId || !rawTerms?.length}
-                className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 outline-none transition focus:border-slate-400 disabled:opacity-50"
-              >
-                {(rawTerms ?? []).map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Class Selector */}
-            <div className="space-y-1.5">
-              <label className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
-                <Users size={13} className="text-slate-400" />
-                Class
-              </label>
-              <select
-                value={classId}
-                onChange={(e) => setSelectedClassId(e.target.value)}
-                className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 outline-none transition focus:border-slate-400"
-              >
-                {(rawClasses ?? []).map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-        </AdminSurface>
-
-        {/* Student List and Actions */}
-        <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <h3 className="text-sm font-bold text-slate-900">
-                Enrolled Students
-              </h3>
-              <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600">
-                {filteredStudents.length}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <div className="relative w-full sm:w-64">
-                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  placeholder="Filter by name or reg no..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="h-9 w-full pl-9 pr-3 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-800 outline-none transition focus:border-slate-400"
-                />
-              </div>
-
-              {(canPrintNarrative || (reportMode === "graded" && filteredStudents.length > 0)) && (
-                <button
-                  type="button"
-                  onClick={handlePrintClass}
-                  title={canPrintNarrative ? "Print issued progress reports only; unissued students are skipped." : undefined}
-                  className="h-9 px-4 bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50 rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 active:scale-95 shrink-0"
-                >
-                  <Printer size={13} />
-                  {canPrintNarrative ? "Print issued reports" : "Print Class Batch"}
-                </button>
-              )}
-            </div>
-          </div>
-
-          {rawStudents === undefined ? (
-            <div className="p-12 text-center text-xs font-semibold text-slate-400 bg-white border border-slate-200/80 rounded-2xl">
-              Loading students...
-            </div>
-          ) : filteredStudents.length === 0 ? (
-            <div className="p-12 text-center space-y-2 bg-white border border-slate-200/80 rounded-2xl">
-              <p className="text-sm font-bold text-slate-700">No students found</p>
-              <p className="text-xs text-slate-400">
-                {searchQuery
-                  ? "No students match your search filter."
-                  : reportMode === "narrative"
-                    ? "No students in this list. Use Print issued reports to check published reports for this class."
-                    : "No students are currently enrolled in this class."}
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-              {filteredStudents.map((student) => {
-                return (
-                  <button
-                    key={student.studentId}
-                    type="button"
-                    onClick={() => handleOpenStudent(student.studentId)}
-                    className="p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 bg-white hover:border-slate-300 hover:shadow-md transition-all text-left flex items-center justify-between group active:scale-[0.99]"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <Avatar
-                        name={student.studentName}
-                        src={student.passportUrl}
-                        density="md"
-                        className="bg-indigo-50 border border-indigo-100/80 text-indigo-700 font-black shrink-0 shadow-xs"
-                        imgClassName="border border-slate-200 shrink-0 shadow-xs"
-                      />
-                      <div className="space-y-0.5 min-w-0">
-                        <span className="text-xs font-bold text-slate-900 group-hover:text-indigo-600 transition-colors truncate block">
-                          {student.studentName}
-                        </span>
-                        <span className="text-[10px] font-mono font-medium text-slate-400 block">
-                          {student.admissionNumber}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="h-8 px-3 rounded-lg bg-slate-50 group-hover:bg-slate-900 group-hover:text-white text-slate-600 text-[11px] font-bold flex items-center gap-1 transition-all shrink-0 ml-2">
-                      <FileText size={12} />
-                      <span>View</span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
+  return <div className={`${workspaceContentClass} rc-no-print`}>
+    <PageHeader tone="first-bell" eyebrow={<>Academics <ChevronRight aria-hidden="true" className="size-3" /> Report cards</>}
+      title="Results & Report Cards" description={mode === "narrative" ? "Review individual progress reports and print issued copies." : "Review individual reports, then release the class results to families."}
+      actions={<>
+        <Link className={workspaceControlClass} href={`/assessments/report-card-extras?${new URLSearchParams({ schoolId, ...selection })}`}>Term defaults &amp; remarks</Link>
+        <Link className={workspaceControlClass} href={`${reportPath}/release?${new URLSearchParams({ schoolId, ...(mode === "graded" ? selection : null) })}`}>Release history &amp; settings</Link>
+      </>} />
+    <section aria-label="Report card context" className="grid grid-cols-2 gap-2 rounded-[14px] border border-ui-border bg-ui-surface p-3 sm:grid-cols-4">
+      <div className="min-w-0 space-y-1 text-xs font-extrabold text-ui-fg-muted">
+        <p>Branch</p><p className="flex min-h-[52px] items-center break-words rounded-lg border border-ui-border bg-ui-surface-subtle px-2.5 text-sm text-ui-fg [overflow-wrap:anywhere]">{branchName}</p>
       </div>
-    </div>
-  );
+      <PeriodSelect label="Session" value={session?.id ?? ""} options={sessions} onChange={id => changeSelection(id, "", "")} />
+      <PeriodSelect label="Term" value={term?.id ?? ""} options={terms} disabled={!session} onChange={id => changeSelection(session?.id ?? "", id, "")} />
+      <PeriodSelect label="Class" value={klass?.id ?? ""} options={classes} disabled={!term} onChange={id => changeSelection(session?.id ?? "", term?.id ?? "", id)} />
+    </section>
+    {selection && klass ? <>
+      {tools}
+      {mode === undefined ? <p role="status" className="px-2 py-4 text-sm text-ui-fg-muted">Checking report type…</p>
+        : mode === "graded" ? <GradedClassRoster key={`${selection.sessionId}:${selection.termId}:${selection.classId}`} schoolId={schoolId} selection={selection}
+          className={klass.name} students={students} matches={matches} studentHref={studentHref} canCertify={canCertify}>
+          <ReportStudentList title={`${klass.name} roster`} students={students} matches={matches} studentHref={studentHref} />
+        </GradedClassRoster> : <ReportStudentList title={`${klass.name} roster`} students={students} matches={matches} studentHref={studentHref} narrative />}
+    </> : <WorkspacePanel compact title="Choose a class">
+      <p role="status" className="px-3.5 pb-4 text-sm text-ui-fg-muted">{sessions === undefined || (session && terms === undefined) || classes === undefined ? "Loading report options…" : sessions.length === 0 ? "No academic sessions are available." : session && terms?.length === 0 ? "No terms are available for this session." : classes.length === 0 ? "No classes are available." : "Select a session, term and class to see the roster."}</p>
+    </WorkspacePanel>}
+  </div>;
+}
+
+function ReportStudentList({ title, students, matches, studentHref, narrative }: {
+  title: string; students: ReportCardBatchStudent[] | undefined; matches: (name: string, number: string) => boolean;
+  studentHref: (studentId: string) => string; narrative?: boolean;
+}) {
+  const filtered = students?.filter(student => matches(student.studentName, student.admissionNumber));
+  return <WorkspacePanel compact title={title} description={narrative ? "Narrative reports" : "Graded report cards"}>
+    {filtered?.length ? <ul>{filtered.map(student => <WorkspaceQueueRow key={student.studentId} title={student.studentName} detail={student.admissionNumber} status={null}
+      action={<Link href={studentHref(student.studentId)} className={workspaceControlClass} aria-label={`Open report for ${student.studentName}`}>Open report</Link>} />)}</ul> : <div role="status" className="border-t border-ui-border p-3.5 text-sm text-ui-fg-muted">
+      {!filtered ? "Loading students…" : students?.length ? "No students match your search." : <><p className="font-bold text-ui-fg">No students found</p>{narrative && <p>Use Print issued reports to check published reports for this class.</p>}</>}
+    </div>}
+  </WorkspacePanel>;
 }

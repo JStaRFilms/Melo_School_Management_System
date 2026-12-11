@@ -44,7 +44,7 @@ Use published tenant config for icon metadata and manifest icons. Remove the sha
 
 - Shared approval/domain schema receives additive optional policy/provenance markers; existing rows remain readable.
 - Sites approval API validates explicit lifetime/provenance, writes new evidence and updates exact private asset pointers.
-- Publication and public asset/page gates use the same evidence validity checks.
+- Publication and public asset/page gates use the same evidence validity checks. Unknown routes return before loading approval evidence. A valid request reuses the school and canonical domain within its transaction, never across requests. Publishing again leaves the timestamps of already-published, revalidated assets unchanged.
 - Domain readiness and snapshots use the same persistent-versus-legacy proof validity rule; maintenance retains its existing external checks.
 - Private management returns capability-specific flags and clear lifetime/policy state.
 - Admin edits only private drafts. Sites metadata and manifest resolve published host-bound assets.

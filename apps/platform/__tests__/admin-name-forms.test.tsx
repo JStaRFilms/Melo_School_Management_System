@@ -3,8 +3,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { PlatformAdminBootstrapForm } from "../app/bootstrap/platform-admin/PlatformAdminBootstrapForm";
 import AssignAdminPage from "../app/schools/[schoolId]/assign-admin/page";
 
-const mocks = vi.hoisted(() => ({ action: vi.fn(), push: vi.fn() }));
-vi.mock("convex/react", () => ({ useAction: () => mocks.action, useQuery: () => [{ _id: "school", name: "Synthetic School", status: "provisioning" }] }));
+const mocks = vi.hoisted(() => ({ action: vi.fn(), push: vi.fn(), query: vi.fn(() => ({ name: "Synthetic School", status: "pending" })) }));
+vi.mock("convex/react", () => ({ useAction: () => mocks.action, useQuery: mocks.query }));
 vi.mock("@/convex-runtime", () => ({ isConvexConfigured: () => true }));
 vi.mock("next/navigation", () => ({ useParams: () => ({ schoolId: "school" }), useRouter: () => ({ push: mocks.push }) }));
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
@@ -30,6 +30,7 @@ it("bootstraps platform admin names with normalized structured parts", async () 
 it("assigns school-admin names using the approved structured API", async () => {
   mocks.action.mockRejectedValue(new Error("Synthetic rejection retains the form"));
   const { container } = render(<AssignAdminPage />);
+  expect(mocks.query).toHaveBeenCalledWith(expect.anything(), { schoolId: "school" });
   fill();
   fireEvent.change(screen.getByLabelText("Admin Email *"), { target: { value: "admin@example.test" } });
   const password = container.querySelector('input[type="password"]');

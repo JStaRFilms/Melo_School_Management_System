@@ -1,13 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { AdminSheet } from "@/components/ui/AdminSheet";
-import { AdminSurface } from "@/components/ui/AdminSurface";
-import {
-Filter,
-Link2,
-Plus,
-Search,
-} from "lucide-react";
+import { ArrowRight, Banknote, ChevronRight, Link2, Search } from "lucide-react";
+import { PageHeader, WorkspaceDialog, WorkspacePriority, workspaceContentClass, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { appToast } from "@school/shared/toast";
@@ -19,50 +15,42 @@ import { useDraftConnection } from "@/useDraftConnection";
 import { usePersistentFormDraft } from "@/usePersistentFormDraft";
 import { feePlanSignature, feePlanValidation } from "./fee-plan-validation";
 
-// Local Components
-import { BillingHeader } from "./components/BillingHeader";
-import { BillingSidebar } from "./components/BillingSidebar";
-import { BillingTabs,type BillingTab } from "./components/BillingTabs";
-import { DashboardSkeleton } from "./components/DashboardSkeleton";
+import { BillingOverview } from "./components/BillingOverview";
+import { InvoiceDetails, isPayable, PaymentDetails } from "./components/BillingRecordDetails";
+import { BillingTabs, type BillingTab } from "./components/BillingTabs";
 import { FeePlanList } from "./components/FeePlanList";
 import { InvoiceTable } from "./components/InvoiceTable";
+import { PaymentAction } from "./components/PaymentAction";
 import { PaymentTable } from "./components/PaymentTable";
 import { PrintableFinanceModal } from "./components/PrintableFinanceModal";
 import { SettingsPanel } from "./components/SettingsPanel";
+import { StatementPreview } from "./components/StatementPreview";
+import { BulkApplicationForm } from "./components/forms/BulkApplicationForm";
+import { FeePlanForm } from "./components/forms/FeePlanForm";
 
 // Hooks & Utils
 import { useBillingActions } from "./hooks/useBillingActions";
 import { useAuth } from "@/AuthProvider";
+import { useAdminFeatures } from "@/AdminWorkspaceFrame";
 import { useBillingData } from "./hooks/useBillingData";
 import { useBillingSortPreferences } from "./hooks/useBillingSortPreferences";
-import type {
-BillingSettingsDraft,
-DashboardFilters,
-FeePlanApplicationDraft,
-FeePlanDraft,
-FeePlanSortKey,
-InvoiceDraft,
-InvoiceSortKey,
-PaymentDraft,
-PaymentLinkDraft,
-PaymentLinkResult,
-PaymentSortKey,
-PaystackGatewayConfigDraft
-} from "./types";
-import {
-buildBillingSettingsDraft,
-initialBillingSettingsDraft,
-initialFeePlanApplicationDraft,
-initialFeePlanDraft,
-initialInvoiceDraft,
-initialPaymentDraft,
-initialPaymentLinkDraft,
-initialPaystackGatewayConfigDraft,
-sortFeePlans,
-sortInvoiceRows,
-sortPaymentRows,
-toggleSortDirection
-} from "./utils";
+import type { BillingSettingsDraft, DashboardFilters, FeePlanApplicationDraft, FeePlanDraft, FeePlanSortKey, InvoiceSortKey, PaymentLinkResult, PaymentSortKey, PaystackGatewayConfigDraft } from "./types";
+import { buildBillingSettingsDraft, initialBillingSettingsDraft, initialFeePlanApplicationDraft, initialFeePlanDraft, initialPaystackGatewayConfigDraft, matchesSearch, sortFeePlans, sortInvoiceRows, sortPaymentRows, toggleSortDirection } from "./utils";
+
+const billingDescription: Record<BillingTab, string> = {
+  overview: "A snapshot of invoices, balances and recorded payment activity.",
+  invoices: "Find a learner's invoice and see what is still due.",
+  payments: "Record and review school fee payments.",
+  plans: "Manage reusable fee plans for school invoices.",
+  settings: "Manage billing defaults and payment setup.",
+};
+
+const unfiltered: DashboardFilters = { classId: "", sessionId: "", termId: "", status: "", search: "" };
+
+type BillingInspector =
+  | { kind: "payment" | "invoice"; id: string }
+  | { kind: "record" | "link"; invoiceId?: string }
+  | { kind: "application" | "plan" };
 
 type FeePlanDeletionResult = {
   status: "archived" | "deleted";
@@ -88,17 +76,10 @@ type PaymentLinkActionResult = {
 };
 
 export default function BillingPage() {
-  // 1. State Management
-  const [activeTab, setActiveTab] = useState<BillingTab>("overview");
-  const [filters, setFilters] = useState<DashboardFilters>({
-    classId: "",
-    sessionId: "",
-    termId: "",
-    status: "",
-    search: "",
-  });
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [sidebarVariant, setSidebarVariant] = useState<"arsenal" | "payment" | "invoice" | "application" | "link" | "plan">("payment");
+  const [activeTab, setActiveTab] = useState<BillingTab>("payments");
+  const [search, setSearch] = useState("");
+  const [inspector, setInspector] = useState<BillingInspector | null>(null);
+  const [issuing, setIssuing] = useState(false);
 
   // Drafts
   const [feePlanDraft, setFeePlanDraft] = useState<FeePlanDraft>(initialFeePlanDraft());
@@ -107,6 +88,7 @@ export default function BillingPage() {
   const [emptyFeePlanSignature] = useState(() => feePlanSignature(initialFeePlanDraft()));
   const feePlanDirty = feePlanSignature(feePlanDraft) !== emptyFeePlanSignature;
   const { session, workspaceAccess } = useAuth();
+  const features = useAdminFeatures();
   const canUseLegacyBillingOperations = session?.user.role === "admin" &&
     workspaceAccess?.state === "ready" &&
     workspaceAccess.compatibility.permissionManaged === false;
@@ -117,13 +99,20 @@ export default function BillingPage() {
   const canRevokeFeePlanInvoices = canManageFeePlans && canIssueInvoices;
   const schoolId = workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId as Id<"schools"> : undefined;
   const draftConnection = useDraftConnection();
+  const canViewSettlements = workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities.includes("finance.settlements.view");
+  const canViewCollections = workspaceAccess?.state === "ready" &&
+    workspaceAccess.effectiveCapabilities.includes("finance.reports.view") &&
+    features?.collectionsV2 === true;
+  const canManageBankAccounts = workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities.includes("finance.bank_details.manage");
   useEffect(() => {
-    if (canManageFeePlans || sidebarVariant !== "plan") return;
-    setSidebarVariant("payment");
-    setSidebarOpen(false);
+    if (window.location.hash === "#settings") setActiveTab("settings");
+  }, []);
+  useEffect(() => {
+    if (canManageFeePlans || inspector?.kind !== "plan") return;
+    setInspector(null);
     setFeePlanDraft(initialFeePlanDraft());
     setFeePlanDraftInstanceKey((key) => key + 1);
-  }, [canManageFeePlans, sidebarVariant]);
+  }, [canManageFeePlans, inspector?.kind]);
   const feePlanDraftData = useMemo<DraftPayload<"fee_plan_builder">>(() => ({
     bankAccountId: feePlanDraft.bankAccountId ?? "",
     name: feePlanDraft.name,
@@ -172,54 +161,31 @@ export default function BillingPage() {
       setFeePlanDraftInstanceKey((key) => key + 1);
     },
   });
-  const closeFeeSidebar = async () => {
-    if (await requestFeeDeparture({ kind: "close" })) setSidebarOpen(false);
+  const closeInspector = async () => {
+    if (inspector?.kind === "plan" && !await requestFeeDeparture({ kind: "close" })) return;
+    setInspector(null);
   };
   const [feePlanApplicationDraft, setFeePlanApplicationDraft] = useState<FeePlanApplicationDraft>(initialFeePlanApplicationDraft());
-  const [invoiceDraft] = useState<InvoiceDraft>(initialInvoiceDraft());
-  const [paymentDraft, setPaymentDraft] = useState<PaymentDraft>(initialPaymentDraft());
   const [billingSettingsDraft, setBillingSettingsDraft] = useState<BillingSettingsDraft>(initialBillingSettingsDraft());
   const [gatewayConfigDraft, setGatewayConfigDraft] = useState<PaystackGatewayConfigDraft>(initialPaystackGatewayConfigDraft());
-  const [paymentLinkDraft, setPaymentLinkDraft] = useState<PaymentLinkDraft>(initialPaymentLinkDraft());
-  const [generatedPaymentLink, setGeneratedPaymentLink] = useState<PaymentLinkResult | null>(null);
   const [selectedGatewayMode, setSelectedGatewayMode] = useState<"test" | "live">("test");
-  const [financePack, setFinancePack] = useState<{ mode: "invoice" | "statement"; invoiceId: string } | null>(null);
+  const [financePack, setFinancePack] = useState<{ mode: "invoice" | "statement"; invoiceId: string; print: boolean } | null>(null);
   const [financePackPaymentEmail, setFinancePackPaymentEmail] = useState("");
   const [financePackPaymentLinks, setFinancePackPaymentLinks] = useState<Record<string, PaymentLinkResult>>({});
   const [isGeneratingFinancePackPaymentLink, setIsGeneratingFinancePackPaymentLink] = useState(false);
 
-  const sidebarTitles: Record<string, string> = {
-    arsenal: "Financial Hub",
-    payment: "Record Receipt",
-    invoice: "Generate Invoice",
-    application: "Bulk Distribution",
-    link: "Payment Handoff",
-    plan: "New Fee Plan",
-  };
-
-  const showNotice = (notice: { tone: "success" | "error"; title: string; message: string }) => {
-    if (notice.tone === "success") {
-      appToast.success(notice.title, { description: notice.message });
-      return;
-    }
-
-    appToast.error(notice.title, { description: notice.message });
-  };
-
-  // 2. Data & Actions
-  const { 
-    data, 
-    classes, 
-    sessions, 
-    classNameById, 
-    applicationTerms 
-  } = useBillingData(
-    filters,
-    invoiceDraft,
-    feePlanApplicationDraft,
-    canUseLegacyBillingOperations,
-    canManageFeePlans,
+  const { data, classes, sessions, classNameById, applicationTerms } = useBillingData(
+    unfiltered, feePlanApplicationDraft, canUseLegacyBillingOperations, canManageFeePlans,
   );
+  const allowRecord = canUseLegacyBillingOperations && data?.settings?.allowManualPayments !== false;
+  const allowLink = canUseLegacyBillingOperations && data?.settings?.allowOnlinePayments === true && data.paymentGateway?.readyForPayments !== false;
+  const canShowSettings = canUseLegacyBillingOperations && Boolean(data?.paymentGateway);
+  const tab = activeTab === "settings" && !canShowSettings ? "payments" : activeTab;
+  function changeTab(next: BillingTab) {
+    setActiveTab(next);
+    setSearch("");
+  }
+  const invoicesById = useMemo(() => new Map(data?.invoices.map(row => [row.invoice._id, row])), [data?.invoices]);
   const selectedFinanceInvoice = useMemo(
     () => canUseLegacyBillingOperations
       ? data?.invoices.find((row) => row.invoice._id === financePack?.invoiceId) ?? null
@@ -239,26 +205,18 @@ export default function BillingPage() {
   const { sortPreferences, setSortPreferences } = useBillingSortPreferences();
 
   const sortedInvoices = useMemo(
-    () => sortInvoiceRows(data?.invoices ?? [], sortPreferences.invoices),
-    [data?.invoices, sortPreferences.invoices]
+    () => sortInvoiceRows((data?.invoices ?? []).filter(({ invoice, studentName }) =>
+      matchesSearch(search, [invoice.invoiceNumber, invoice.feePlanNameSnapshot, studentName])), sortPreferences.invoices),
+    [data?.invoices, search, sortPreferences.invoices]
   );
   const sortedPayments = useMemo(
-    () => sortPaymentRows(data?.payments ?? [], sortPreferences.payments),
-    [data?.payments, sortPreferences.payments]
+    () => sortPaymentRows((data?.payments ?? []).filter(({ payment, invoiceNumber, studentName }) =>
+      matchesSearch(search, [payment.reference, payment.gatewayReference, invoiceNumber, studentName])), sortPreferences.payments),
+    [data?.payments, search, sortPreferences.payments]
   );
   const sortedFeePlans = useMemo(
     () => sortFeePlans(data?.feePlans ?? [], sortPreferences.plans),
     [data?.feePlans, sortPreferences.plans]
-  );
-  const overviewInvoices = useMemo(
-    () => sortInvoiceRows(data?.invoices ?? [], { key: "date", direction: "desc" })
-      .filter((invoiceRow) => !["paid", "waived", "cancelled"].includes(invoiceRow.invoice.status))
-      .slice(0, 5),
-    [data?.invoices]
-  );
-  const overviewPayments = useMemo(
-    () => sortPaymentRows(data?.payments ?? [], { key: "date", direction: "desc" }).slice(0, 5),
-    [data?.payments]
   );
   const selectedStudentBilling = useQuery(
     api.functions.billing.listStudentInvoicesAndPayments,
@@ -266,8 +224,11 @@ export default function BillingPage() {
       ? { studentId: selectedFinanceInvoice.invoice.studentId as Id<"students"> }
       : "skip"
   ) as { invoices: NonNullable<typeof data>["invoices"]; payments: NonNullable<typeof data>["payments"] } | undefined;
-  const selectedStudentInvoices = selectedStudentBilling?.invoices ?? [];
-  const selectedStudentPayments = selectedStudentBilling?.payments ?? [];
+  const selectedStudentInvoices = selectedStudentBilling?.invoices.filter(({ invoice }) =>
+    invoice.currency === selectedFinanceInvoice?.invoice.currency && invoice.status !== "cancelled" && invoice.status !== "draft") ?? [];
+  const statementInvoiceIds = new Set(selectedStudentInvoices.map(row => row.invoice._id));
+  const selectedStudentPayments = selectedStudentBilling?.payments.filter(({ payment }) =>
+    statementInvoiceIds.has(payment.invoiceId) && payment.amountApplied > 0 && (payment.status === "successful" || payment.status === "reconciled")) ?? [];
   const selectedInvoiceLatestPaymentAttempt = useMemo(() => {
     if (
       !selectedFinanceInvoice ||
@@ -317,25 +278,6 @@ export default function BillingPage() {
   }, [data?.settings, data?.school.slug]);
 
   // 4. Handlers
-  const handleRecordPayment = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const success = await actions.runAction(async () => {
-      await actions.recordPayment({
-        invoiceId: paymentDraft.invoiceId,
-        reference: paymentDraft.reference,
-        amountReceived: Number(paymentDraft.amountReceived),
-        paymentMethod: paymentDraft.paymentMethod,
-        payerName: paymentDraft.payerName || undefined,
-        payerEmail: paymentDraft.payerEmail || undefined,
-        notes: paymentDraft.notes || undefined,
-      } as never);
-    }, "Payment Recorded", "Unable to save manual payment.");
-    if (success) {
-      setPaymentDraft(initialPaymentDraft());
-      setSidebarOpen(false);
-    }
-  };
-
   const handleCreateFeePlan = async (e: React.FormEvent) => {
     e.preventDefault();
     if (feePlanSubmitting) return;
@@ -386,7 +328,7 @@ export default function BillingPage() {
         persistentFeePlanDraft.submissionSucceeded();
         setFeePlanDraft(initialFeePlanDraft());
         setFeePlanDraftInstanceKey((key) => key + 1);
-        setSidebarOpen(false);
+        setInspector(null);
       } else {
         persistentFeePlanDraft.submissionFailed();
       }
@@ -443,78 +385,41 @@ export default function BillingPage() {
 
   const handleApplyFeePlan = async (e: React.FormEvent) => {
     e.preventDefault();
-    const success = await actions.runAction(async () => {
-      await actions.applyFeePlanToClassStudents({
-        feePlanId: feePlanApplicationDraft.feePlanId,
-        classId: feePlanApplicationDraft.classId,
-        sessionId: feePlanApplicationDraft.sessionId,
-        termId: feePlanApplicationDraft.termId,
-        bankAccountId: feePlanApplicationDraft.bankAccountId || undefined,
-        notes: feePlanApplicationDraft.notes.trim() || undefined,
-      } as never);
-    }, "Invoices Generated", "Unable to distribute invoices for class.");
-    if (success) {
-      setFeePlanApplicationDraft(initialFeePlanApplicationDraft());
-      setSidebarOpen(false);
-    }
-  };
-
-  const handleGenerateLink = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!data) {
-      return;
-    }
-
-    const selectedInvoice = data.invoices.find((row) => row.invoice._id === paymentLinkDraft.invoiceId);
-    const fallbackDescription = selectedInvoice
-      ? `Payment for ${selectedInvoice.invoice.invoiceNumber}`
-      : "Front-desk invoice payment";
-
-    const success = await actions.runAction(async () => {
-      const result = await actions.createInvoicePaymentLink({
-        schoolId: data.school.id,
-        invoiceId: paymentLinkDraft.invoiceId,
-        amount: Number(paymentLinkDraft.amount),
-        email: paymentLinkDraft.email,
-        description: paymentLinkDraft.description.trim() || fallbackDescription,
-        callbackUrl: `${window.location.origin}/payments/paystack/return`,
-      } as never) as PaymentLinkActionResult;
-
-      setGeneratedPaymentLink({
-        provider: result?.provider ?? "paystack",
-        reference: result?.reference ?? "",
-        authorizationUrl: result?.authorizationUrl ?? result?.authorization_url ?? null,
-        accessCode: result?.accessCode ?? result?.access_code ?? null,
-        checkoutPayload: result?.checkoutPayload ?? result?.checkout_payload ?? {},
-        amount: Number(paymentLinkDraft.amount),
-        currency: selectedInvoice?.invoice.currency,
-      });
-    }, "Link Generated", "Unable to initialize Paystack session.");
-    if (success) {
-      showNotice({
-        tone: "success",
-        title: "Link Generated",
-        message: "Payment link is ready. Copy it or open it from the handoff panel.",
-      });
+    if (issuing || !canUseLegacyBillingOperations || !canIssueInvoices) return;
+    setIssuing(true);
+    try {
+      const success = await actions.runAction(async () => {
+        await actions.applyFeePlanToClassStudents({
+          feePlanId: feePlanApplicationDraft.feePlanId,
+          classId: feePlanApplicationDraft.classId,
+          sessionId: feePlanApplicationDraft.sessionId,
+          termId: feePlanApplicationDraft.termId,
+          bankAccountId: feePlanApplicationDraft.bankAccountId || undefined,
+          notes: feePlanApplicationDraft.notes.trim() || undefined,
+        } as never);
+      }, "Class invoicing finished", "Couldn't issue invoices for this class.");
+      if (success) {
+        setFeePlanApplicationDraft(initialFeePlanApplicationDraft());
+        setInspector(null);
+      }
+    } finally {
+      setIssuing(false);
     }
   };
 
   const handleOpenFinancePack = (mode: "invoice" | "statement", invoiceId: string) => {
-    setFinancePack({ mode, invoiceId });
+    setInspector(null);
+    setFinancePack({ mode, invoiceId, print: mode === "invoice" });
     setFinancePackPaymentEmail("");
   };
 
   const handleGenerateFinancePackPaymentLink = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!data || !selectedFinanceInvoice) {
+    if (!data || !selectedFinanceInvoice || !allowLink) {
       return;
     }
     if (selectedFinanceInvoice.invoice.balanceDue <= 0) {
-      showNotice({
-        tone: "error",
-        title: "No Balance",
-        message: "This invoice has no outstanding balance to collect.",
-      });
+      appToast.error("This invoice has no outstanding balance.");
       return;
     }
 
@@ -572,7 +477,7 @@ export default function BillingPage() {
         publicKey: gatewayConfigDraft.publicKey.trim() || null,
         secretKey: gatewayConfigDraft.secretKey.trim() || null,
       } as never);
-      setGatewayConfigDraft((c: any) => ({ ...c, secretKey: "" }));
+      setGatewayConfigDraft((c) => ({ ...c, secretKey: "" }));
     }, "Merchant Credentials Saved", "Unable to save Paystack API keys.");
   };
 
@@ -582,22 +487,18 @@ export default function BillingPage() {
     }, "Credentials Validated", "Verification failed for merchant credentials.");
   };
 
-  const openSidebar = (variant: typeof sidebarVariant) => {
-    setSidebarVariant(variant);
-    if (variant !== "link") {
-      setGeneratedPaymentLink(null);
-    }
-    // Only open the modal if we're not on desktop (lg breakpoint = 1024px)
-    if (typeof window !== "undefined" && window.innerWidth < 1024) {
-      setSidebarOpen(true);
-    }
-  };
+  function backToInvoice(id: string) {
+    setInspector({ kind: "invoice", id });
+    setFinancePack(null);
+  }
 
-  // 5. Loading State
-  if (!data) return <DashboardSkeleton />;
+  const payment = inspector?.kind === "payment" ? data?.payments.find(row => row.payment._id === inspector.id) : undefined;
+  const invoice = inspector?.kind === "invoice" ? invoicesById.get(inspector.id) : undefined;
 
   return (
-    <main className="h-full min-h-0 w-full overflow-hidden bg-slate-50/50 flex flex-col">
+    <div id="settings" className={workspaceContentClass}>
+      <PageHeader tone="first-bell" eyebrow={<>Finance <ChevronRight className="size-3" aria-hidden="true" /> Billing &amp; Invoices</>}
+        title="Billing & Invoices" description={billingDescription[tab]} />
       {canManageFeePlans && (
         <PersistentFormDraftControls
           draft={persistentFeePlanDraft}
@@ -611,304 +512,80 @@ export default function BillingPage() {
           }}
         />
       )}
-      <div className="flex-1 flex lg:overflow-hidden min-h-0">
-        {/* Main Content Area */}
-        <section className="flex-1 flex flex-col min-w-0 overflow-y-auto custom-scrollbar">
-          <div className="p-4 lg:p-8 space-y-8">
-            {/* System Notifications */}
+      {!data ? <p role="status" className="rounded-[14px] border border-ui-border bg-ui-surface p-4 text-sm text-ui-fg-muted">Loading billing records…</p> : <>
+        <BillingTabs activeTab={tab} onTabChange={changeTab} showSettings={canShowSettings} />
+        {tab === "payments" && (allowRecord || allowLink) && <WorkspacePriority compact label="Payment desk"
+          title={allowRecord ? "Record money already received" : "Request a payment"}
+          description={allowRecord && allowLink ? "For a payer who hasn't paid yet, create a payment link instead." : undefined}
+          action={<div className="flex flex-wrap gap-2">
+            {allowRecord && <button type="button" className={`${workspacePrimaryClass} !bg-[color:var(--melo-lime)] !text-[color:var(--melo-hero)] focus-visible:!outline-[color:var(--melo-lime)]`} onClick={() => setInspector({ kind: "record" })}><Banknote aria-hidden="true" className="size-4" />Record payment</button>}
+            {allowLink && <button type="button" className={`${workspaceControlClass} !border-[color:var(--melo-hero-muted)] !bg-transparent !text-[color:var(--melo-hero-fg)] hover:!bg-[color:color-mix(in_srgb,var(--melo-hero-fg)_10%,transparent)] focus-visible:!outline-[color:var(--melo-lime)]`} onClick={() => setInspector({ kind: "link" })}><Link2 aria-hidden="true" className="size-4" />Create payment link</button>}
+          </div>} />}
+        {(tab === "invoices" || tab === "payments") && <label className="relative block w-full min-[721px]:max-w-xs">
+          <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-3.5 size-4 text-ui-fg-muted" />
+          <input type="search" aria-label={tab === "payments" ? "Search payments" : "Search invoices"} placeholder={tab === "payments" ? "Search payments" : "Search invoices"}
+            value={search} onChange={(event) => setSearch(event.target.value)} className={`${workspaceInputClass} pl-8 text-xs`} />
+        </label>}
+        {tab === "overview" && <BillingOverview invoices={data.invoices} defaultCurrency={data.settings?.defaultCurrency ?? "NGN"}
+          onViewPayments={() => changeTab("payments")} onViewInvoices={() => changeTab("invoices")} canViewCollections={canViewCollections} />}
+        {tab === "payments" && <PaymentTable payments={sortedPayments} invoices={invoicesById} sortKey={sortPreferences.payments.key}
+          sortDirection={sortPreferences.payments.direction} onSortChange={handlePaymentSortChange}
+          onSelect={id => setInspector({ kind: "payment", id })} searching={Boolean(search.trim())} />}
+        {tab === "invoices" && <InvoiceTable invoices={sortedInvoices} sortKey={sortPreferences.invoices.key}
+          sortDirection={sortPreferences.invoices.direction} onSortChange={handleInvoiceSortChange}
+          onViewInvoice={id => setInspector({ kind: "invoice", id })} searching={Boolean(search.trim())} />}
+        {tab === "plans" && <FeePlanList plans={sortedFeePlans} classNameById={classNameById}
+          sortKey={sortPreferences.plans.key} sortDirection={sortPreferences.plans.direction} onSortChange={handleFeePlanSortChange}
+          onNewPlan={canManageFeePlans ? () => setInspector({ kind: "plan" }) : undefined}
+          onApplyPlan={canUseLegacyBillingOperations && canIssueInvoices ? planId => {
+            const plan = data.feePlans.find(item => item._id === planId);
+            const targetClass = plan?.targetClassIds.length === 1 ? plan.targetClassIds[0] : "";
+            setFeePlanApplicationDraft({ ...initialFeePlanApplicationDraft(), feePlanId: planId, classId: targetClass });
+            setInspector({ kind: "application" });
+          } : undefined}
+          onArchivePlan={canManageFeePlans ? handleArchiveFeePlan : undefined}
+          onRestorePlan={canManageFeePlans ? handleRestoreFeePlan : undefined}
+          onDeletePlan={canManageFeePlans ? handleDeleteFeePlan : undefined}
+          onRevokePlan={canRevokeFeePlanInvoices ? handleRevokeFeePlanInvoices : undefined} />}
+        {tab === "settings" && canShowSettings && data.paymentGateway && <SettingsPanel settingsDraft={billingSettingsDraft}
+          onSettingsChange={setBillingSettingsDraft} onSaveSettings={handleSaveBillingSettings} gatewayOverview={data.paymentGateway}
+          gatewayConfigDraft={gatewayConfigDraft} onGatewayConfigChange={setGatewayConfigDraft} onSaveGatewayConfig={handleSaveGatewayConfig}
+          onValidateGatewayConfig={handleValidateGatewayConfig} selectedGatewayMode={selectedGatewayMode} setSelectedGatewayMode={setSelectedGatewayMode}
+          schoolSlug={data.school.slug} canManageBankAccounts={canManageBankAccounts} canViewSettlements={canViewSettlements} />}
+        <footer className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ui-fg-muted">
+          <span>{data.school.name}{data.settings && ` · ${data.settings.defaultCurrency}`}</span>
+          {tab === "payments" && canViewSettlements ? <Link className="inline-flex min-h-11 items-center gap-1 font-extrabold text-ui-accent-fg hover:underline" href="/billing/settlements">Settlement records <ArrowRight className="size-3.5" aria-hidden="true" /></Link>
+            : canViewCollections && <Link className="inline-flex min-h-11 items-center gap-1 font-extrabold text-ui-accent-fg hover:underline" href="/billing/collections">Collections <ArrowRight className="size-3.5" aria-hidden="true" /></Link>}
+        </footer>
+        {(payment || invoice) && <WorkspaceDialog title={invoice ? "Invoice details" : "Payment details"} description={invoice?.invoice.invoiceNumber ?? payment?.payment.reference}
+          placement="right" wide onClose={() => setInspector(null)}>
+          {payment && <PaymentDetails row={payment} invoice={invoicesById.get(payment.payment.invoiceId)} canViewSettlements={canViewSettlements} onViewInvoice={() => {
+            changeTab("invoices");
+            setInspector({ kind: "invoice", id: payment.payment.invoiceId });
+          }} />}
+          {invoice && <InvoiceDetails row={invoice}
+            onRecord={allowRecord && isPayable(invoice) ? () => setInspector({ kind: "record", invoiceId: invoice.invoice._id }) : undefined}
+            onCreateLink={allowLink && isPayable(invoice) ? () => setInspector({ kind: "link", invoiceId: invoice.invoice._id }) : undefined}
+            onPrint={canUseLegacyBillingOperations ? () => handleOpenFinancePack("invoice", invoice.invoice._id) : undefined}
+            onStatement={canUseLegacyBillingOperations ? () => handleOpenFinancePack("statement", invoice.invoice._id) : undefined} />}
+        </WorkspaceDialog>}
+        {schoolId && ((inspector?.kind === "record" && allowRecord) || (inspector?.kind === "link" && allowLink)) && <PaymentAction
+          key={inspector.kind} kind={inspector.kind} schoolId={schoolId} invoices={data.invoices}
+          invoiceId={inspector.invoiceId} onClose={() => { if (inspector.kind === "record") changeTab("payments"); setInspector(null); }} />}
+        {inspector?.kind === "application" && canUseLegacyBillingOperations && canIssueInvoices && <WorkspaceDialog title="Bulk invoice a class" placement="right" wide closeDisabled={issuing} onClose={() => setInspector(null)}>
+          <BulkApplicationForm draft={feePlanApplicationDraft} onChange={setFeePlanApplicationDraft} onSubmit={handleApplyFeePlan}
+            classes={classes ?? []} sessions={sessions ?? []} terms={applicationTerms ?? []} feePlans={data.feePlans} busy={issuing} onCancel={() => setInspector(null)} />
+        </WorkspaceDialog>}
+        {canManageFeePlans && <AdminSheet isOpen={inspector?.kind === "plan"} onClose={() => void closeInspector()} title="New fee plan">
+          <FeePlanForm draft={feePlanDraft} onChange={setFeePlanDraft} onSubmit={handleCreateFeePlan} classes={classes ?? []}
+            draftStatus={persistentFeePlanDraft.status} draftLastSavedAt={persistentFeePlanDraft.lastSavedAt} />
+        </AdminSheet>}
+      </>}
 
-            <BillingHeader 
-              summary={data.summary} 
-              currency={data.settings?.defaultCurrency ?? "NGN"} 
-              onOpenArsenal={canUseLegacyBillingOperations ? () => openSidebar("arsenal") : undefined}
-            />
-
-            <div className="flex flex-col gap-6">
-              {/* Tab Navigation & Search */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-950/5 pb-2 sticky top-0 bg-slate-50/50 backdrop-blur-md z-10">
-                <BillingTabs
-                  activeTab={activeTab}
-                  onTabChange={setActiveTab}
-                  showSettings={canUseLegacyBillingOperations}
-                />
-                
-                <div className="flex items-center gap-2">
-                  <div className="relative group">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 group-focus-within:text-slate-950 transition-colors" />
-                    <input 
-                      type="text"
-                      placeholder="Search ledger..."
-                      value={filters.search}
-                      onChange={(e) => setFilters({...filters, search: e.target.value})}
-                      className="h-10 pl-10 pr-4 w-full sm:w-64 rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-950 focus:border-slate-950 outline-none transition-all placeholder:text-slate-300 placeholder:font-medium shadow-sm shadow-slate-950/[0.02]"
-                    />
-                  </div>
-                  <button className="h-10 w-10 flex items-center justify-center rounded-xl bg-white border border-slate-200 text-slate-400 hover:text-slate-950 transition-all shadow-sm shadow-slate-950/[0.02]">
-                    <Filter className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-
-              {/* Tab Panels */}
-              <div className="pb-20 lg:pb-8">
-                {activeTab === "overview" && (
-                   <div className="space-y-6">
-                      <AdminSurface intensity="medium" className="p-0 overflow-hidden border-none shadow-sm shadow-slate-950/[0.02]">
-                         <div className="p-6 border-b border-slate-950/5 flex items-center justify-between">
-                            <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">Recent Collections</h3>
-                            <button onClick={() => setActiveTab("payments")} className="text-[10px] font-bold uppercase tracking-widest text-indigo-600 hover:text-indigo-700">View History</button>
-                         </div>
-                         <PaymentTable
-                           payments={overviewPayments}
-                           sortKey="date"
-                           sortDirection="desc"
-                           sortable={false}
-                         />
-                      </AdminSurface>
-
-                      <AdminSurface intensity="medium" className="p-0 overflow-hidden border-none shadow-sm shadow-slate-950/[0.02]">
-                         <div className="p-6 border-b border-slate-950/5 flex items-center justify-between">
-                            <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">Open Receivables</h3>
-                            <button onClick={() => setActiveTab("invoices")} className="text-[10px] font-bold uppercase tracking-widest text-indigo-600 hover:text-indigo-700">Full Ledger</button>
-                         </div>
-                         <InvoiceTable
-                           invoices={overviewInvoices}
-                           sortKey="date"
-                           sortDirection="desc"
-                           sortable={false}
-                           onViewInvoice={canUseLegacyBillingOperations ? (invoiceId) => handleOpenFinancePack("invoice", invoiceId) : undefined}
-                           onViewStatement={canUseLegacyBillingOperations ? (invoiceId) => handleOpenFinancePack("statement", invoiceId) : undefined}
-                         />
-                      </AdminSurface>
-                   </div>
-                )}
-
-                {activeTab === "invoices" && (
-                  <AdminSurface intensity="medium" className="p-0 overflow-hidden border-none shadow-sm shadow-slate-950/[0.02]">
-                    <InvoiceTable
-                      invoices={sortedInvoices}
-                      sortKey={sortPreferences.invoices.key}
-                      sortDirection={sortPreferences.invoices.direction}
-                      onSortChange={handleInvoiceSortChange}
-                      onViewInvoice={canUseLegacyBillingOperations ? (invoiceId) => handleOpenFinancePack("invoice", invoiceId) : undefined}
-                      onViewStatement={canUseLegacyBillingOperations ? (invoiceId) => handleOpenFinancePack("statement", invoiceId) : undefined}
-                    />
-                  </AdminSurface>
-                )}
-
-                {activeTab === "payments" && (
-                  <AdminSurface intensity="medium" className="p-0 overflow-hidden border-none shadow-sm shadow-slate-950/[0.02]">
-                    <PaymentTable
-                      payments={sortedPayments}
-                      sortKey={sortPreferences.payments.key}
-                      sortDirection={sortPreferences.payments.direction}
-                      onSortChange={handlePaymentSortChange}
-                    />
-                  </AdminSurface>
-                )}
-
-                {activeTab === "plans" && (
-                   <FeePlanList 
-                     plans={sortedFeePlans} 
-                     classNameById={classNameById} 
-                     sortKey={sortPreferences.plans.key}
-                     sortDirection={sortPreferences.plans.direction}
-                     onSortChange={handleFeePlanSortChange}
-                     onNewPlan={canManageFeePlans ? () => openSidebar("plan") : undefined}
-                     onApplyPlan={canUseLegacyBillingOperations && canIssueInvoices ? (planId) => {
-                       setFeePlanApplicationDraft((current) => ({
-                         ...current,
-                         feePlanId: planId as Id<"feePlans">,
-                       }));
-                       openSidebar("application");
-                     } : undefined}
-                     onArchivePlan={canManageFeePlans ? handleArchiveFeePlan : undefined}
-                     onRestorePlan={canManageFeePlans ? handleRestoreFeePlan : undefined}
-                     onDeletePlan={canManageFeePlans ? handleDeleteFeePlan : undefined}
-                     onRevokePlan={canRevokeFeePlanInvoices ? handleRevokeFeePlanInvoices : undefined}
-                   />
-                )}
-
-                {activeTab === "settings" && canUseLegacyBillingOperations && data.paymentGateway && (
-                   <SettingsPanel 
-                     settingsDraft={billingSettingsDraft}
-                     onSettingsChange={setBillingSettingsDraft}
-                     onSaveSettings={handleSaveBillingSettings}
-                     gatewayOverview={data.paymentGateway}
-                     gatewayConfigDraft={gatewayConfigDraft}
-                     onGatewayConfigChange={setGatewayConfigDraft}
-                     onSaveGatewayConfig={handleSaveGatewayConfig}
-                     onValidateGatewayConfig={handleValidateGatewayConfig}
-                     selectedGatewayMode={selectedGatewayMode}
-                     setSelectedGatewayMode={setSelectedGatewayMode}
-                     schoolSlug={data.school.slug}
-                   />
-                )}
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Management Sidebar (Desktop) */}
-        <aside className="hidden lg:block w-[400px] border-l border-slate-950/5 relative overflow-hidden bg-white/50 backdrop-blur-sm shrink-0">
-          <div className="absolute inset-x-0 top-0 h-64 bg-slate-950/5 skew-y-12 -translate-y-32 pointer-events-none" />
-          <div className="relative z-10 h-full flex flex-col min-h-0">
-            <div className="p-5 lg:p-6 border-b border-slate-950/5 space-y-3 shrink-0">
-              <div className="flex items-center justify-between">
-                <h3 className="text-[10px] font-black uppercase tracking-[0.25em] text-slate-400">
-                  Financial Arsenal
-                </h3>
-                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                  {sidebarVariant === "plan"
-                    ? "New Plan"
-                    : sidebarVariant === "payment"
-                      ? "Receipt"
-                      : sidebarVariant === "link"
-                        ? "Handoff"
-                        : sidebarVariant === "application"
-                          ? "Bulk Invoice"
-                          : "Action Hub"}
-                </span>
-              </div>
-              {canUseLegacyBillingOperations && <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setSidebarVariant("payment")}
-                  className={`flex flex-col items-center justify-center gap-2 p-3.5 rounded-2xl border transition-all cursor-pointer ${
-                    sidebarVariant === "payment"
-                      ? "bg-slate-950 text-white border-slate-950 shadow-md ring-2 ring-emerald-500/30"
-                      : "bg-white border-slate-200 text-slate-950 shadow-2xs hover:border-slate-400 hover:bg-slate-50"
-                  }`}
-                >
-                  <div className={`p-2 rounded-xl transition-transform ${
-                    sidebarVariant === "payment" ? "bg-emerald-500/20 text-emerald-300 scale-105" : "bg-emerald-50 text-emerald-600"
-                  }`}>
-                    <Plus className="h-4 w-4" />
-                  </div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider">Receipt</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSidebarVariant("link")}
-                  className={`flex flex-col items-center justify-center gap-2 p-3.5 rounded-2xl border transition-all cursor-pointer ${
-                    sidebarVariant === "link"
-                      ? "bg-slate-950 text-white border-slate-950 shadow-md ring-2 ring-orange-500/30"
-                      : "bg-white border-slate-200 text-slate-950 shadow-2xs hover:border-slate-400 hover:bg-slate-50"
-                  }`}
-                >
-                  <div className={`p-2 rounded-xl transition-transform ${
-                    sidebarVariant === "link" ? "bg-orange-500/20 text-orange-300 scale-105" : "bg-orange-50 text-orange-600"
-                  }`}>
-                    <Link2 className="h-4 w-4" />
-                  </div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider">Handoff</span>
-                </button>
-              </div>}
-              <div className="grid grid-cols-2 gap-2.5">
-                {canUseLegacyBillingOperations && <button
-                  type="button"
-                  onClick={() => setSidebarVariant("application")}
-                  className={`w-full flex items-center justify-center gap-1.5 h-10 rounded-xl font-bold text-[10px] uppercase tracking-wider shadow-2xs transition-all cursor-pointer ${
-                    sidebarVariant === "application"
-                      ? "bg-slate-950 text-white border border-slate-950 shadow-md ring-2 ring-indigo-500/30"
-                      : "bg-white border border-slate-200 text-slate-800 hover:bg-slate-50 hover:border-slate-400"
-                  }`}
-                >
-                  Bulk Invoicing
-                </button>}
-                {canManageFeePlans && <button
-                  type="button"
-                  onClick={() => setSidebarVariant("plan")}
-                  className={`w-full flex items-center justify-center gap-1.5 h-10 rounded-xl font-bold text-[10px] uppercase tracking-wider shadow-2xs transition-all cursor-pointer ${
-                    sidebarVariant === "plan"
-                      ? "bg-slate-950 text-white border border-slate-950 shadow-md ring-2 ring-indigo-500/30"
-                      : "bg-white border border-slate-200 text-slate-800 hover:bg-slate-50 hover:border-slate-400"
-                  }`}
-                >
-                  <Plus className="h-3 w-3" /> New Plan
-                </button>}
-              </div>
-            </div>
-
-            <div className="flex-1 overflow-hidden relative flex flex-col min-h-0">
-              <div className="absolute inset-0 bg-white/40 pointer-events-none" />
-              {(canUseLegacyBillingOperations || (canManageFeePlans && sidebarVariant === "plan")) && <BillingSidebar
-                onClose={() => void closeFeeSidebar()}
-                variant={sidebarVariant}
-                onVariantChange={(v) => {
-                  setSidebarVariant(v);
-                  setSidebarOpen(false);
-                }}
-                paymentDraft={paymentDraft}
-                onPaymentDraftChange={setPaymentDraft}
-                onRecordPayment={handleRecordPayment}
-                paymentLinkDraft={paymentLinkDraft}
-                onPaymentLinkDraftChange={(draft) => {
-                  setPaymentLinkDraft(draft);
-                  setGeneratedPaymentLink(null);
-                }}
-                generatedPaymentLink={generatedPaymentLink}
-                onGenerateLink={handleGenerateLink}
-                feePlanDraft={feePlanDraft}
-                onFeePlanDraftChange={setFeePlanDraft}
-                onCreateFeePlan={handleCreateFeePlan}
-                feePlanDraftStatus={persistentFeePlanDraft.status}
-                feePlanDraftLastSavedAt={persistentFeePlanDraft.lastSavedAt}
-                feePlanApplicationDraft={feePlanApplicationDraft}
-                onFeePlanApplicationDraftChange={setFeePlanApplicationDraft}
-                onApplyFeePlan={handleApplyFeePlan}
-                invoices={data.invoices}
-                selectedInvoice={data.invoices.find(i => i.invoice._id === paymentDraft.invoiceId)}
-                classes={classes ?? []}
-                sessions={sessions ?? []}
-                applicationTerms={applicationTerms ?? []}
-                feePlans={data.feePlans}
-                canManageFeePlans={canManageFeePlans}
-              />}
-            </div>
-          </div>
-        </aside>
-      </div>
-
-      {/* Mobile Sidebar */}
-      <AdminSheet
-        isOpen={sidebarOpen}
-        onClose={() => void closeFeeSidebar()}
-        title={sidebarTitles[sidebarVariant]}
-      >
-        {(canUseLegacyBillingOperations || (canManageFeePlans && sidebarVariant === "plan")) && <BillingSidebar
-          onClose={() => void closeFeeSidebar()}
-          variant={sidebarVariant}
-          onVariantChange={setSidebarVariant}
-          paymentDraft={paymentDraft}
-          onPaymentDraftChange={setPaymentDraft}
-          onRecordPayment={handleRecordPayment}
-          paymentLinkDraft={paymentLinkDraft}
-          onPaymentLinkDraftChange={(draft) => {
-            setPaymentLinkDraft(draft);
-            setGeneratedPaymentLink(null);
-          }}
-          generatedPaymentLink={generatedPaymentLink}
-          onGenerateLink={handleGenerateLink}
-          feePlanDraft={feePlanDraft}
-          onFeePlanDraftChange={setFeePlanDraft}
-          onCreateFeePlan={handleCreateFeePlan}
-          feePlanDraftStatus={persistentFeePlanDraft.status}
-          feePlanDraftLastSavedAt={persistentFeePlanDraft.lastSavedAt}
-          feePlanApplicationDraft={feePlanApplicationDraft}
-          onFeePlanApplicationDraftChange={setFeePlanApplicationDraft}
-          onApplyFeePlan={handleApplyFeePlan}
-          invoices={data.invoices}
-          selectedInvoice={data.invoices.find(i => i.invoice._id === paymentDraft.invoiceId)}
-          classes={classes ?? []}
-          sessions={sessions ?? []}
-          applicationTerms={applicationTerms ?? []}
-          feePlans={data.feePlans}
-          canManageFeePlans={canManageFeePlans}
-        />}
-      </AdminSheet>
-
-      {financePack && selectedFinanceInvoice && (
+      {financePack?.mode === "statement" && !financePack.print && selectedFinanceInvoice && <StatementPreview
+        invoice={selectedFinanceInvoice} invoices={selectedStudentInvoices} payments={selectedStudentPayments} loading={!selectedStudentBilling}
+        onPrint={() => setFinancePack({ ...financePack, print: true })} onClose={() => backToInvoice(financePack.invoiceId)} />}
+      {data && financePack?.print && selectedFinanceInvoice && (financePack.mode === "invoice" || selectedStudentBilling) && (
         <PrintableFinanceModal
           mode={financePack.mode}
           school={data.school}
@@ -921,9 +598,12 @@ export default function BillingPage() {
           isGeneratingPaymentLink={isGeneratingFinancePackPaymentLink}
           onPaymentEmailChange={setFinancePackPaymentEmail}
           onGeneratePaymentLink={handleGenerateFinancePackPaymentLink}
-          onClose={() => setFinancePack(null)}
+          onClose={() => {
+            if (financePack.mode === "statement") setFinancePack({ ...financePack, print: false });
+            else backToInvoice(financePack.invoiceId);
+          }}
         />
       )}
-    </main>
+    </div>
   );
 }

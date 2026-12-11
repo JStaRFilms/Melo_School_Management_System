@@ -96,6 +96,22 @@ it("reuses publication-validated assets without changing public DTOs or the asse
   }));
 });
 
+it("rejects an unknown route before reading publication evidence and assets", async () => {
+  const f = await fixture();
+  const read = (path: string) => f.t.run(async ctx => {
+    const observed = observeReads(ctx.db);
+    const result = await readPage({ ...ctx, db: observed.db }, { hostname, path, now });
+    return { result, metrics: observed.metrics };
+  });
+  const valid = await read("/");
+  const missing = await read("/not-a-registered-route");
+  expect(valid.result.status).toBe("available");
+  expect(missing.result).toEqual({ status: "unavailable" });
+  expect(missing.metrics.documents).toBe(3);
+  expect(valid.metrics.documents).toBeGreaterThan(missing.metrics.documents);
+  console.info("sites synthetic route reads", JSON.stringify({ available: valid.metrics, unknown: missing.metrics }));
+});
+
 it("rechecks revocation, consent, expiry, tenant ownership, kind and domain freshness on subsequent calls", async () => {
   const f = await fixture();
   const asset = f.assets[0];

@@ -1,35 +1,18 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { getErrorMessage } from "@school/shared/toast";
 
-export function LeadershipAlerts({
-  schoolId,
-  compact = false,
-}: {
-  schoolId: Id<"schools">;
-  compact?: boolean;
-}) {
+export function LeadershipAlerts({ schoolId }: { schoolId: Id<"schools"> }) {
   const alerts = useQuery(api.functions.academic.audit.listAuditAlerts, {
     schoolId,
   });
   const dismiss = useMutation(api.functions.academic.audit.dismissAuditAlert);
   const [pending, setPending] = useState<Id<"auditAlerts">>();
   const [error, setError] = useState("");
-  if (compact)
-    return alerts?.length ? (
-      <Link
-        href="/admin/audit"
-        className="block rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900"
-      >
-        {alerts.length} recent leadership alert{alerts.length === 1 ? "" : "s"}{" "}
-        — review audit history
-      </Link>
-    ) : null;
   return (
     <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-5">
       <h2 className="text-lg font-semibold">Leadership alerts</h2>

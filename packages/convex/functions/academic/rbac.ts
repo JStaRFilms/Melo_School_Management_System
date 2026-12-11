@@ -112,6 +112,7 @@ export const FACTORY_ROLE_DEFINITIONS: Record<
       "finance.fee_plans.manage",
       "finance.invoices.issue",
       "finance.payments.record_manual",
+      "finance.waivers.request",
       "finance.reports.view",
       "finance.settlements.view",
       "export.financial",

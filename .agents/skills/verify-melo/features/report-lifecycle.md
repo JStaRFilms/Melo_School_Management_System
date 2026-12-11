@@ -23,13 +23,13 @@ Admin Sessions & Terms → Classes → Student Onboarding/Family → Grading Ban
 
 Preconditions: the three owned QA apps, exact isolated backend, original cohort and an unambiguous active period, and no unresolved recovery marker.
 
-Run `pnpm qa:workflow --script scripts/qa/school-workflow.mjs --run-trusted-module --allow-synthetic-writes`. This creates a new fixture per run; do not reuse a released fixture and relabel it as pre-release proof. It drives all writes through UI, caches role sessions only in memory, and validates each session before phase actions. Dependent phases block on failure; ordinary failure cleanup attempts original-calendar restoration.
+Run `pnpm qa:workflow --script scripts/qa/school-workflow.mjs --allow-synthetic-writes`. This creates a new fixture per run; do not reuse a released fixture and relabel it as pre-release proof. It drives all writes through UI, caches role sessions only in memory, and validates each session before phase actions. Dependent phases block on failure; ordinary failure cleanup attempts original-calendar restoration.
 
-Review all browser checks and the two independent preservation checks, the 83/63/frozen83 screenshots, actual release counts/stamp, clicked history item, and A4 output. See [verification](../../../../docs/testing/SchoolWorkflowVerification.md).
+Review all browser checks and the two independent preservation checks, the 83/63/frozen83 screenshots, actual release counts/stamp, clicked history item, and A4 output. See [archived milestone history](../../../../docs/testing/AgentQaIncidentHistory.md).
 
 ### Archive and result-release entry points
 
-Run `pnpm qa:workflow --script scripts/qa/archive-result-workflow.mjs --run-trusted-module --allow-synthetic-writes` to drive the combined scoring/release and archive-exclusion lifecycle on isolated QA.
+Run `pnpm qa:workflow --script scripts/qa/archive-result-workflow.mjs --allow-synthetic-writes` to drive the combined scoring/release and archive-exclusion lifecycle on isolated QA.
 
 It uses fresh run-marked pupils for Archive only, combined action with subjects, combined action without subjects, and future-term/restore cases, keeping at least one certified included classmate for release. It records the original active session and term before changing the calendar, restores both afterward, and keeps tagged fixtures. Restore cases use the existing supported archive/restore path in the fixture's default school. Selected-branch archive testing does not authorize fixing the archive browser's pre-existing default-school limitation.
 
@@ -46,9 +46,21 @@ It uses fresh run-marked pupils for Archive only, combined action with subjects,
 
 Retain action/end-state screenshots, exact tuple labels, reload assertions and per-criterion blockers with dirty-worktree/revision metadata. Leave browser-only criteria pending until observed. Do not invent server failure injection through production UI or infer atomic rollback from a toast; local backend tests supply that evidence. Follow the normal report review/publication and owned-process teardown steps when browser work is authorized and runnable.
 
+### Individual release after class publication
+
+Use a fresh class with an included, certified pupil and a second pupil manually excluded for a synthetic fee hold. Do not send a payment or use provider credentials. Use the existing mark and certification paths.
+
+| Entry point | Observable acceptance |
+| --- | --- |
+| Admin opens the released class and chooses **Release to this student** | The dialog identifies the pupil, period, and original reason. An uncertified report blocks release and links to report review. Until the admin confirms clearance and enters a valid reason, Release report stays disabled. Cancel and Escape write nothing and restore focus. Verify mobile layout and keyboard focus. |
+| Admin releases the certified report | The row shows **Released individually** after reload. Original class counts and the classmate's report and access are unchanged. The action is gone for the released pupil. A publish-only officer and policy-excluded rows have no individual release action. |
+| Linked Parent opens the Portal | The report is unavailable before the action, even after certification. After release it opens from history after reload, without exposing the fee-hold reason. With the optional Portal update selected, Notifications links to the same report. Repeat with the option off on a fresh fixture and confirm there is no release update. |
+
+The existing workflows do not exercise this individual release. Use a focused QA exploration when the isolated profile is available. Local integration tests cover stale requests, tenant and family authorization, and preservation of the original class release.
+
 ## Gotchas
 
-- Release requires an active session and term. The case temporarily switches only the test school's calendar and restores both.
+- Class release requires an active session and term. The workflow temporarily switches only the test school's calendar and restores both. Individual release can follow a class release from an inactive period if the class, session and term are not archived.
 - The UI's `Finalize Sheet` control currently invokes draft save; certification and release are separate boundaries.
 - Local draft recovery after reload is not evidence of server persistence. Cancel/discard and inspect a fresh persisted view when testing rejected input.
 - Classes browsing can trigger its existing legacy-name backfill. Known equivalent names are canonicalized for preservation; unrelated renames are rejected.

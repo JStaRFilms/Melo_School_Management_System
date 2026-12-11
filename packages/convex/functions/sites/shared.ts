@@ -115,5 +115,5 @@ export async function validatePublication(ctx: SiteCtx, profile: Doc<"schoolSite
     sensitive = true;
   }
   // These documents are valid only in this transaction's snapshot, never across requests.
-  return { evidenceIds, sensitive, digest: await sha256(contentCanonical(content)), assets };
+  return { evidenceIds, sensitive, digest: await sha256(contentCanonical(content)), assets, school };
 }

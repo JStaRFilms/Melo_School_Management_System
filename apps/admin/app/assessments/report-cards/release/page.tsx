@@ -151,13 +151,9 @@ function ReleasePageContent({
   const currentClass = classOptions.find((c) => c.id === selection.classId);
   const isCurrentTuple = !!selected && !!currentSession && !!currentTerm && !!currentClass;
   const canInspect = isCurrentTuple && selected.released;
-  const eligiblePeriod =
-    isCurrentTuple &&
-    !currentSession.isArchived &&
-    currentSession.isActive &&
-    !currentTerm.isArchived &&
-    currentTerm.isActive &&
-    !currentClass.isArchived;
+  const unarchivedTuple = isCurrentTuple && !currentSession.isArchived &&
+    !currentTerm.isArchived && !currentClass.isArchived;
+  const eligiblePeriod = unarchivedTuple && currentSession.isActive && currentTerm.isActive;
 
   const backToReportsParams = new URLSearchParams({ schoolId });
   if (selection.sessionId) backToReportsParams.set("sessionId", selection.sessionId);
@@ -342,6 +338,7 @@ function ReleasePageContent({
               canRelease: context.canRelease && !releasesPaused && !transitioning && eligiblePeriod,
               canCancelScheduled: context.canPublishFinal ?? context.canRelease,
               canExclude: context.canExclude && eligiblePeriod,
+              canReleaseIndividual: unarchivedTuple && context.canExclude && context.canRelease && !releasesPaused && !transitioning,
               releasesPaused,
               schoolTimezone: context.schoolTimezone,
               defaultReleaseTime: context.defaultReleaseTime,

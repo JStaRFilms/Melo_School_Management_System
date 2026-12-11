@@ -5,7 +5,19 @@ import { heavyUsageTask, usageEntitlement, usageMeterType } from "./functions/fo
 import { bankMetadata, paymentInstructionsValidator } from "./functions/foundation/bankInstructions";
 import { reportCardResultValidator } from "./functions/foundation/reportCardContract";
 import { defineSchema, defineTable } from "convex/server";
+import { collectionFunding, fundingSource, v2Finance } from "./schema/v2Finance";
+import { v2AdmissionsOps } from "./schema/v2AdmissionsOps";
+import { v2MondayOps } from "./schema/v2MondayOps";
+import { v2WeeklyTimetable } from "./schema/v2WeeklyTimetable";
+import { v2StaffAttendance } from "./schema/v2StaffAttendance";
+import { v2Payroll } from "./schema/v2Payroll";
+import { v2RecurringPayroll } from "./schema/v2RecurringPayroll";
+import { v2AgentCover } from "./schema/v2AgentCover";
+import { v2BulkCertification } from "./schema/v2BulkCertification";
+import { v2SplitBilling } from "./schema/v2SplitBilling";
+import { v2Observability } from "./schema/v2Observability";
 import { v } from "convex/values";
+import { v2Gate } from "./schema/v2Gate";
 import { schoolThemeValidator } from "./functions/foundation/brandingContract";
 import {
   branchSettingChoiceValidator,
@@ -253,6 +265,18 @@ const rateLimitActionValidator = v.union(
 );
 
 export default defineSchema({
+  ...v2Finance,
+  ...v2AdmissionsOps,
+  ...v2MondayOps,
+  ...v2WeeklyTimetable,
+  ...v2StaffAttendance,
+  ...v2Payroll,
+  ...v2RecurringPayroll,
+  ...v2AgentCover,
+  ...v2BulkCertification,
+  ...v2Observability,
+  ...v2Gate,
+  ...v2SplitBilling,
   // Platform super admin accounts (not school-scoped)
   platformAdmins: defineTable({
     authId: v.string(),
@@ -306,6 +330,13 @@ export default defineSchema({
         knowledgeLibrary: v.boolean(),
         admissions: v.boolean(),
         familyPortal: v.optional(v.boolean()),
+        collectionsV2: v.optional(v.boolean()),
+        bulkCertification: v.optional(v.boolean()),
+        admissionsCapacity: v.optional(v.boolean()),
+        gateAttendance: v.optional(v.boolean()),
+        opsFinance: v.optional(v.boolean()),
+        mondayOps: v.optional(v.boolean()),
+        payroll: v.optional(v.boolean()),
       })
     ),
     createdAt: v.number(),
@@ -520,6 +551,12 @@ export default defineSchema({
     verifiedAt: v.optional(v.number()),
     failureCode: v.optional(v.string()),
     entitlementId: v.optional(v.id("admissionsEntitlements")),
+    routingMode: v.optional(v.union(v.literal("mode_a_direct"), v.literal("mode_b_split"))),
+    subaccountCode: v.optional(v.string()),
+    schoolAmountKobo: v.optional(v.number()),
+    meloConvenienceFeeKobo: v.optional(v.number()),
+    estimatedPaystackFeeKobo: v.optional(v.number()),
+    grossAmountKobo: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -2319,7 +2356,7 @@ export default defineSchema({
   commsCampaigns: defineTable({
     schoolId: v.id("schools"),
     audienceKind: v.union(v.literal("parents"), v.literal("staff")),
-    triggerKind: v.union(v.literal("result_release"), v.literal("result_amendment"), v.literal("calendar_event"), v.literal("broadcast"), v.literal("test")),
+    triggerKind: v.union(v.literal("result_release"), v.literal("result_amendment"), v.literal("result_reminder"), v.literal("calendar_event"), v.literal("broadcast"), v.literal("test")),
     sourceType: v.optional(v.string()),
     sourceId: v.optional(v.string()),
     sourceRevision: v.optional(v.number()),
@@ -2362,7 +2399,7 @@ export default defineSchema({
     recipientEmail: v.string(),
     recipientName: v.string(),
     dedupeKey: v.string(),
-    state: v.union(v.literal("pending"), v.literal("sending"), v.literal("sent"), v.literal("paused_quota"), v.literal("failed"), v.literal("cancelled")),
+    state: v.union(v.literal("pending"), v.literal("sending"), v.literal("sent"), v.literal("paused_quota"), v.literal("failed"), v.literal("cancelled"), v.literal("skipped")),
     attemptCount: v.number(),
     nextAttemptAt: v.number(),
     providerMessageId: v.optional(v.string()),
@@ -2445,6 +2482,12 @@ export default defineSchema({
     issuedReportCardId: v.id("issuedReportCards"),
     originalIssuedReportCardId: v.optional(v.id("issuedReportCards")),
     amendmentCount: v.optional(v.number()),
+    individualRelease: v.optional(v.object({
+      exclusionId: v.id("classResultExclusions"),
+      releasedBy: v.id("users"),
+      reason: v.string(),
+      notifyFamily: v.boolean(),
+    })),
   }).index("by_publication_and_student", ["publicationId", "studentId"])
     .index("by_school_and_student_and_session_and_term", ["schoolId", "studentId", "sessionId", "termId"])
     .index("by_school_and_student_and_released_at", ["schoolId", "studentId", "releasedAt"])
@@ -3015,7 +3058,10 @@ export default defineSchema({
 
   studentInvoices: defineTable({
     schoolId: v.id("schools"),
-    feePlanId: v.id("feePlans"),
+    feePlanId: v.optional(v.id("feePlans")),
+    origin: v.optional(v.union(v.literal("fee_plan"), v.literal("adhoc"))),
+    ledgerVersion: v.optional(v.number()),
+    collectionFundingMinor: v.optional(collectionFunding),
     feePlanApplicationId: v.optional(v.id("feePlanApplications")),
     studentId: v.id("students"),
     classId: v.id("classes"),
@@ -3091,6 +3137,7 @@ export default defineSchema({
     schoolId: v.id("schools"),
     ...bankMetadata,
     bankName: v.string(),
+    bankCode: v.optional(v.string()),
     accountNumber: v.string(),
     accountName: v.string(),
     sortCode: v.optional(v.string()),
@@ -3098,6 +3145,10 @@ export default defineSchema({
     isDefault: v.boolean(),
     status: v.union(v.literal("active"), v.literal("archived"), v.literal("suspended")),
     transferNote: v.optional(v.string()),
+    paystackTestSubaccountCode: v.optional(v.string()),
+    paystackLiveSubaccountCode: v.optional(v.string()),
+    verifiedAccountName: v.optional(v.string()),
+    verifiedAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
     updatedBy: v.optional(v.union(v.id("users"), v.id("persons"))),
@@ -3116,6 +3167,15 @@ export default defineSchema({
       v.literal("manual")
     ),
     providerMode: v.optional(v.union(v.literal("test"), v.literal("live"))),
+    routingMode: v.optional(v.union(v.literal("mode_a_direct"), v.literal("mode_b_split"))),
+    subaccountCode: v.optional(v.string()),
+    schoolAmountKobo: v.optional(v.number()),
+    meloSaasFeeKobo: v.optional(v.number()),
+    meloConvenienceFeeKobo: v.optional(v.number()),
+    estimatedPaystackFeeKobo: v.optional(v.number()),
+    grossAmountKobo: v.optional(v.number()),
+    isPartialPayment: v.optional(v.boolean()),
+    billingPeriodKey: v.optional(v.string()),
     reference: v.string(),    gatewayReference: v.union(v.string(), v.null()),
     authorizationUrl: v.union(v.string(), v.null()),
     accessCode: v.union(v.string(), v.null()),
@@ -3153,6 +3213,7 @@ export default defineSchema({
   billingPayments: defineTable({
     schoolId: v.id("schools"),
     invoiceId: v.id("studentInvoices"),
+    fundingSource: v.optional(fundingSource),
     reference: v.string(),
     gatewayReference: v.optional(v.string()),
     provider: v.optional(
@@ -3174,6 +3235,12 @@ export default defineSchema({
     amountReceived: v.number(),
     amountApplied: v.number(),
     unappliedAmount: v.number(),
+    routingMode: v.optional(v.union(v.literal("mode_a_direct"), v.literal("mode_b_split"))),
+    grossAmountKobo: v.optional(v.number()),
+    portalServiceFeeKobo: v.optional(v.number()),
+    meloSaasFeeKobo: v.optional(v.number()),
+    meloConvenienceFeeKobo: v.optional(v.number()),
+    paystackFeeKobo: v.optional(v.number()),
     applicationStatus: v.union(
       v.literal("applied"),
       v.literal("partial"),
@@ -4598,6 +4665,25 @@ export default defineSchema({
     paystackFeeKobo: v.number(),
     platformFeeKobo: v.number(),
     netPayoutKobo: v.number(),
+    meloSaasFeeKobo: v.optional(v.number()),
+    appliedSaasFeeKobo: v.optional(v.number()),
+    meloConvenienceFeeKobo: v.optional(v.number()),
+    estimatedPaystackFeeKobo: v.optional(v.number()),
+    actualPaystackFeeKobo: v.optional(v.number()),
+    feeVarianceKobo: v.optional(v.number()),
+    providerMode: v.optional(v.union(v.literal("test"), v.literal("live"))),
+    billingPeriodKey: v.optional(v.string()),
+    studentId: v.optional(v.id("students")),
+    transactionKind: v.optional(
+      v.union(
+        v.literal("school_fee"),
+        v.literal("admissions"),
+        v.literal("saas_direct")
+      )
+    ),
+    duplicateSaasCreditKobo: v.optional(v.number()),
+    refundedGrossKobo: v.optional(v.number()),
+    saasReopenedAt: v.optional(v.number()),
     currency: v.string(),
     // Historical NIBSS values remain readable; new records are either backed by
     // provider evidence or explicitly unavailable.
@@ -4623,6 +4709,7 @@ export default defineSchema({
   })
     .index("by_school_and_ref", ["schoolId", "transactionRef"])
     .index("by_school_and_status", ["schoolId", "status"])
+    .index("by_school_and_period", ["schoolId", "billingPeriodKey"])
     .index("by_school", ["schoolId"]),
 
   paymentMandates: defineTable({

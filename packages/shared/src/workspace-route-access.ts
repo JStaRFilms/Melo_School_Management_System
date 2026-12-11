@@ -1,7 +1,9 @@
 import type { WorkspaceAccessSummary } from "./workspace-access";
 import type { WorkspaceKey } from "./workspace-navigation";
 import { normalizeCapability } from "./capability-contract";
-import { WORKSPACE_CAPABILITY_MATRIX } from "./workspace-capability-matrix";
+import {
+  WORKSPACE_ROUTE_REGISTRY, findAdminWorkspacePage, isWithinRoute, type RouteWorkspace,
+} from "./workspace-route-registry";
 import {
   getDisabledProductModule,
   type SchoolModuleFeatures,
@@ -35,21 +37,13 @@ export function getLegacyWorkspaceAccess(
   return { state: "allowed" };
 }
 
-function within(path: string, prefix: string) {
-  return path === prefix || path.startsWith(`${prefix}/`);
-}
-
-const PERMISSION_MANAGED_DEFAULT_SCHOOL_ROUTES = {
-  admin: ["/billing"],
-  teacher: [],
-} as const;
-
 /** Capability-reviewed exceptions to the legacy role gate for default-school routes. */
 export function getDefaultSchoolWorkspaceAccess(
   workspace: "admin" | "teacher",
   path: string,
   access: WorkspaceAccessSummary | undefined,
 ): WorkspaceRouteDecision {
+  if (standaloneRoute(normalizePath(path))) return forbiddenCapability;
   const legacyDecision = getLegacyWorkspaceAccess(workspace, access);
   if (
     legacyDecision.state !== "forbidden" ||
@@ -57,7 +51,8 @@ export function getDefaultSchoolWorkspaceAccess(
     access.state !== "ready" ||
     access.compatibility.mode === "platform" ||
     access.compatibility.permissionManaged !== true ||
-    !PERMISSION_MANAGED_DEFAULT_SCHOOL_ROUTES[workspace].some((prefix) => within(path, prefix))
+    !WORKSPACE_ROUTE_REGISTRY.some(route =>
+      route.workspace === workspace && route.defaultSchoolDelegation && isWithinRoute(path, route.path))
   ) {
     return legacyDecision;
   }
@@ -65,69 +60,57 @@ export function getDefaultSchoolWorkspaceAccess(
   return getWorkspaceCapabilityDenial(workspace, path, access) ?? { state: "allowed" };
 }
 
-const TEACHER_ASSIGNMENT_REQUIRED_ROUTES = [
-  "/assessments/exams",
-  "/assessments/report-card-workbench",
-  "/assessments/report-cards",
-  "/assessments/report-card-extras",
-  "/enrollment/subjects",
-] as const;
+type AccessWorkspace = WorkspaceKey | RouteWorkspace;
+type ReadyAccess = Extract<WorkspaceAccessSummary, { state: "ready" }>;
 
 export function isTeacherAssignmentRequiredRoute(path: string) {
-  return TEACHER_ASSIGNMENT_REQUIRED_ROUTES.some((prefix) => within(path, prefix));
+  return WORKSPACE_ROUTE_REGISTRY.some(route =>
+    route.workspace === "teacher" && route.requiresTeacherAssignment && isWithinRoute(path, route.path));
 }
-
-const BRANCH_SCOPED_ROUTES = {
-  admin: [
-    "/admin/audit",
-    "/admin/admissions",
-    "/admin/communications",
-    "/admin/permissions",
-    "/admin/assets",
-    "/admin/settings/admission-numbering",
-    "/admin/settings/email-domains",
-    "/assessments/setup/grading-bands",
-    "/assessments/setup/exam-recording",
-  ],
-  teacher: [
-    "/",
-    "/assessments/exams/entry",
-    "/assessments/report-cards",
-    "/enrollment/subjects",
-    "/planning/lesson-plans",
-    "/planning/library",
-  ],
-  portal: [],
-} as const satisfies Record<WorkspaceKey, readonly string[]>;
 
 /** Routes in this allowlist pass the selected school to every mounted data operation. */
-export function isWorkspaceBranchScopedRoute(workspace: WorkspaceKey, path: string) {
-  return BRANCH_SCOPED_ROUTES[workspace].some((prefix) =>
-    prefix === "/" ? path === "/" : within(path, prefix),
-  );
+export function isWorkspaceBranchScopedRoute(workspace: AccessWorkspace, path: string) {
+  return WORKSPACE_ROUTE_REGISTRY.some(route =>
+    route.workspace === workspace && route.branchScoped && isWithinRoute(path, route.path));
 }
 
-function getCapabilityRule(workspace: WorkspaceKey, path: string) {
-  return WORKSPACE_CAPABILITY_MATRIX.filter(row =>
-    row.workspace === workspace && (row.exact ? path === row.path : within(path, row.path)),
-  )
+function getCapabilityRule(workspace: RouteWorkspace, path: string) {
+  const match = WORKSPACE_ROUTE_REGISTRY
+    .filter(route => route.workspace === workspace && route.access !== undefined &&
+      (typeof route.access === "object" && !route.access.exact
+        ? isWithinRoute(path, route.path)
+        : path === route.path))
     .sort((a, b) => b.path.length - a.path.length)[0];
+  const rule = match?.access;
+  if (!match || typeof rule !== "object") return undefined;
+  return rule.subpathCapabilities && path !== match.path
+    ? { requiredCapabilities: rule.subpathCapabilities }
+    : rule;
 }
 
-function lacksRuleCapability(workspace: WorkspaceKey, path: string, access: Extract<WorkspaceAccessSummary, { state: "ready" }>) {
-  const rule = getCapabilityRule(workspace, path);
-  if (!rule) return true;
+function hasRuleCapability(rule: ReturnType<typeof getCapabilityRule>, access: ReadyAccess) {
+  if (!rule) return false;
   const caps = new Set(access.effectiveCapabilities.map(normalizeCapability));
-  return !rule.required.every(cap => caps.has(normalizeCapability(cap))) ||
-    Boolean(rule.requiredAny && !rule.requiredAny.some(cap => caps.has(normalizeCapability(cap))));
+  return (!rule.requiredCapabilities || rule.requiredCapabilities.every(cap => caps.has(normalizeCapability(cap)))) &&
+    (!rule.requiredAny || rule.requiredAny.some(cap => caps.has(normalizeCapability(cap))));
 }
+
+const forbiddenCapability = {
+  state: "forbidden",
+  message: "Your current permissions do not allow this operation. Contact your school administrator.",
+} as const;
 
 /** Selected-school routes require canonical membership and exact capability evidence. */
 export function getBranchScopedWorkspaceAccess(
-  workspace: WorkspaceKey,
+  workspace: AccessWorkspace,
   path: string,
   access: WorkspaceAccessSummary | undefined,
 ): WorkspaceRouteDecision {
+  path = normalizePath(path);
+  const standalone = standaloneRoute(path);
+  if (standalone || workspace === "gate" || workspace === "ops") {
+    return getStandaloneDecision(workspace, path, access);
+  }
   if (!access) return { state: "loading", message: "Checking workspace access…" };
   if (access.state === "unauthenticated") return { state: access.state, message: "Sign in to open this workspace." };
   if (access.state !== "ready") return access;
@@ -146,33 +129,121 @@ export function getBranchScopedWorkspaceAccess(
   ) {
     return { state: "allowed" };
   }
-  return lacksRuleCapability(workspace, path, access)
-    ? { state: "forbidden", message: "Your current permissions do not allow this operation. Contact your school administrator." }
-    : { state: "allowed" };
+  return hasRuleCapability(getCapabilityRule(workspace, path), access)
+    ? { state: "allowed" }
+    : forbiddenCapability;
+}
+
+function standaloneRoute(path: string) {
+  return WORKSPACE_ROUTE_REGISTRY.find(route =>
+    (route.workspace === "gate" || route.workspace === "ops") && isWithinRoute(path, route.path));
+}
+
+function getStandaloneDecision(
+  workspace: AccessWorkspace,
+  path: string,
+  access?: WorkspaceAccessSummary,
+): WorkspaceRouteDecision {
+  if ((workspace !== "gate" && workspace !== "ops") || standaloneRoute(path)?.workspace !== workspace) {
+    return forbiddenCapability;
+  }
+  if (!access) return { state: "loading", message: "Checking workspace access…" };
+  if (access.state === "unauthenticated") return { state: access.state, message: "Sign in to open this workspace." };
+  if (access.state !== "ready") return access;
+  if (access.branch.status !== "active") return { state: "suspended", message: "This school workspace is suspended." };
+  // Unmanaged legacy admins may get synthetic catalog-wide capabilities from the server.
+  if (!access.membership || access.compatibility.mode !== "canonical" ||
+      access.compatibility.permissionManaged !== true) return forbiddenCapability;
+  return hasRuleCapability(getCapabilityRule(workspace, path), access)
+    ? { state: "allowed" }
+    : forbiddenCapability;
 }
 
 /** The same closed contract gates both sidebar entries and direct URLs before child mount. */
-export function getWorkspaceCapabilityDenial(workspace: WorkspaceKey, path: string, access?: WorkspaceAccessSummary): WorkspaceRouteDecision | null {
+export function getWorkspaceCapabilityDenial(workspace: AccessWorkspace, path: string, access?: WorkspaceAccessSummary): WorkspaceRouteDecision | null {
+  path = normalizePath(path);
+  if (standaloneRoute(path) || workspace === "gate" || workspace === "ops") {
+    const decision = getStandaloneDecision(workspace, path, access);
+    return decision.state === "allowed" ? null : decision;
+  }
   if (workspace === "portal") return null;
   if (!access || access.state !== "ready") return getLegacyWorkspaceAccess(workspace, access);
+  if (access.branch.status !== "active") return { state: "suspended", message: "This school workspace is suspended." };
   if (access.compatibility.mode === "platform") return { state: "forbidden", message: "Platform governance does not authorize school operations." };
-  const untouched = access.compatibility.permissionManaged === false;
-  // Historical shell compatibility applies only with positive server evidence of no RBAC cutover.
-  if (untouched) return null;
+  // The dashboard and standalone routes never use historical role-only compatibility.
+  if (access.compatibility.permissionManaged === false &&
+      !WORKSPACE_ROUTE_REGISTRY.some(route =>
+        route.workspace === workspace && route.requiresExplicitCapability && isWithinRoute(path, route.path))) return null;
   const rule = getCapabilityRule(workspace, path);
-  if (!rule) return untouched ? null : { state: "forbidden", message: "This page is not available for your account type. Contact your school administrator for access." };
-  return lacksRuleCapability(workspace, path, access)
-    ? { state: "forbidden", message: "Your current permissions do not allow this operation. Contact your school administrator." }
-    : null;
+  if (!rule) return { state: "forbidden", message: "This page is not available for your account type. Contact your school administrator for access." };
+  return hasRuleCapability(rule, access) ? null : forbiddenCapability;
+}
+
+export function getAdminWorkspaceAccess(
+  path: string,
+  access?: WorkspaceAccessSummary,
+  branchScopedOnly = false,
+): WorkspaceRouteDecision {
+  if (branchScopedOnly) return getBranchScopedWorkspaceAccess("admin", path, access);
+  const decision = getDefaultSchoolWorkspaceAccess("admin", path, access);
+  return decision.state === "allowed"
+    ? getWorkspaceCapabilityDenial("admin", path, access) ?? decision
+    : decision;
+}
+
+function normalizePath(path: string) {
+  try {
+    return decodeURI(path).replace(/\/$/, "") || "/";
+  } catch {
+    return path;
+  }
+}
+
+function parseCallback(value: string) {
+  if (!value.startsWith("/") || value.startsWith("//") || /[\\\s\p{Cc}]/u.test(value)) return null;
+  const url = new URL(value, "https://admin.invalid");
+  if (url.origin !== "https://admin.invalid" || url.pathname.startsWith("//")) return null;
+  return url;
+}
+
+/** Using server-derived access, prefer Admin Home, then another Admin route, Gate, and Ops. */
+export function resolvePostSignInRoute(
+  access: WorkspaceAccessSummary | undefined,
+  { callbackUrl, branchScopedOnly = false, features }: {
+    callbackUrl?: string | null;
+    branchScopedOnly?: boolean;
+    features?: WorkspaceFeatures | null;
+  } = {},
+): string | null {
+  if (access?.state !== "ready" || access.branch.status !== "active") return null;
+  const canOpen = (workspace: RouteWorkspace, path: string) =>
+    (workspace === "admin"
+      ? getAdminWorkspaceAccess(path, access, branchScopedOnly).state === "allowed"
+      : getWorkspaceCapabilityDenial(workspace, path, access) === null) &&
+    (features === undefined || !getWorkspaceModuleDenial(workspace, path, features));
+
+  if (callbackUrl) {
+    const url = parseCallback(callbackUrl);
+    const path = url && normalizePath(url.pathname);
+    const route = path && findAdminWorkspacePage(path);
+    if (url && path && route && route.access !== "entry" && route.access !== "public" && canOpen(route.workspace, url.pathname)) {
+      return `${url.pathname}${url.search}${url.hash}`;
+    }
+  }
+
+  const destinations = WORKSPACE_ROUTE_REGISTRY.filter(route =>
+    route.workspace !== "teacher" && route.page !== false &&
+    route.access !== "entry" && route.access !== "public" && !route.path.includes("["));
+  return destinations.find(route => canOpen(route.workspace, route.path))?.path ?? null;
 }
 
 /** The same module contract hides navigation and blocks direct routes before child content mounts. */
 export function getWorkspaceModuleDenial(
-  workspace: WorkspaceKey,
+  workspace: AccessWorkspace,
   path: string,
   features?: WorkspaceFeatures | null,
 ): WorkspaceRouteDecision | null {
-  const disabledModule = getDisabledProductModule(workspace, path, features);
+  const disabledModule = getDisabledProductModule(workspace, normalizePath(path), features);
   return disabledModule
     ? {
         state: "module_disabled",
