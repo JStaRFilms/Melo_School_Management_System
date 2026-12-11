@@ -232,9 +232,13 @@ import type * as functions_sites_reads from "../functions/sites/reads.js";
 import type * as functions_sites_shared from "../functions/sites/shared.js";
 import type * as functions_portal from "../functions/portal.js";
 import type * as functions_portalResultViews from "../functions/portalResultViews.js";
+import type * as functions_recurringPayrollDrafts from "../functions/recurringPayrollDrafts.js";
+import type * as functions_recurringPayrollSetup from "../functions/recurringPayrollSetup.js";
 import type * as functions_staffAttendance from "../functions/staffAttendance.js";
 import type * as functions_staffAttendanceSupport from "../functions/staffAttendanceSupport.js";
 import type * as functions_teacherAbsences from "../functions/teacherAbsences.js";
+import type * as functions_weeklyTimetable from "../functions/weeklyTimetable.js";
+import type * as functions_weeklyTimetableSetup from "../functions/weeklyTimetableSetup.js";
 import type * as http from "../http.js";
 import type * as schemaCoverage from "../schemaCoverage.js";
 import type * as schema_v2AdmissionsOps from "../schema/v2AdmissionsOps.js";
@@ -244,7 +248,9 @@ import type * as schema_v2Finance from "../schema/v2Finance.js";
 import type * as schema_v2Gate from "../schema/v2Gate.js";
 import type * as schema_v2MondayOps from "../schema/v2MondayOps.js";
 import type * as schema_v2Payroll from "../schema/v2Payroll.js";
+import type * as schema_v2RecurringPayroll from "../schema/v2RecurringPayroll.js";
 import type * as schema_v2StaffAttendance from "../schema/v2StaffAttendance.js";
+import type * as schema_v2WeeklyTimetable from "../schema/v2WeeklyTimetable.js";
 
 import type {
   ApiFromModules,
@@ -477,9 +483,13 @@ declare const fullApi: ApiFromModules<{
   "functions/sites/shared": typeof functions_sites_shared;
   "functions/portal": typeof functions_portal;
   "functions/portalResultViews": typeof functions_portalResultViews;
+  "functions/recurringPayrollDrafts": typeof functions_recurringPayrollDrafts;
+  "functions/recurringPayrollSetup": typeof functions_recurringPayrollSetup;
   "functions/staffAttendance": typeof functions_staffAttendance;
   "functions/staffAttendanceSupport": typeof functions_staffAttendanceSupport;
   "functions/teacherAbsences": typeof functions_teacherAbsences;
+  "functions/weeklyTimetable": typeof functions_weeklyTimetable;
+  "functions/weeklyTimetableSetup": typeof functions_weeklyTimetableSetup;
   http: typeof http;
   schemaCoverage: typeof schemaCoverage;
   "schema/v2AdmissionsOps": typeof schema_v2AdmissionsOps;
@@ -489,7 +499,9 @@ declare const fullApi: ApiFromModules<{
   "schema/v2Gate": typeof schema_v2Gate;
   "schema/v2MondayOps": typeof schema_v2MondayOps;
   "schema/v2Payroll": typeof schema_v2Payroll;
+  "schema/v2RecurringPayroll": typeof schema_v2RecurringPayroll;
   "schema/v2StaffAttendance": typeof schema_v2StaffAttendance;
+  "schema/v2WeeklyTimetable": typeof schema_v2WeeklyTimetable;
 }>;
 
 /**

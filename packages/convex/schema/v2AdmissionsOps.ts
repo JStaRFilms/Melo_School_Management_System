@@ -96,7 +96,9 @@ export const v2AdmissionsOps = {
       v.id("opsProcurementLogs"), v.id("maintenanceVendors"), v.id("maintenanceWorkOrders"),
       v.id("teacherAbsenceDays"), v.id("classTimetableSlots"), v.id("payrollObligations"),
       v.id("agentCoverCredentials"), v.id("agentCoverProposals"),
-      v.id("staffArrivalRules"), v.id("staffAttendanceDaily")),
+      v.id("staffArrivalRules"), v.id("staffAttendanceDaily"),
+      v.id("weeklyTimetablePatterns"), v.id("weeklyTimetableRuns"),
+      v.id("recurringPayrollSchedules"), v.id("recurringPayrollRates"), v.id("recurringPayrollDrafts")),
   }).index("by_school", ["schoolId"])
     .index("by_school_idempotency_key", ["schoolId", "idempotencyKey"]),
 };
