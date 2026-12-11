@@ -143,6 +143,37 @@ test("signed school webhooks hold an early Mode A refund until the original tran
   vi.unstubAllEnvs();
 });
 
+test("legacy Portal clients can pay the Mode A balance without a quote, but any submitted quote must match", async () => {
+  const f = await fixture();
+  const [invoiceId] = f.invoiceIds;
+  try {
+    await configurePaystack(f);
+    await f.maker.mutation(finance.billing.upsertBillingSettings, {
+      invoicePrefix: "LEDGER", defaultCurrency: "NGN", defaultDueDays: 14, allowOnlinePayments: true,
+      allowManualPayments: true, paymentProviderMode: "test",
+    });
+    const fetchGateway = vi.fn(async () => Response.json({
+      status: true, data: { authorization_url: "https://checkout.paystack.com/legacy-portal" },
+    }));
+    vi.stubGlobal("fetch", fetchGateway);
+
+    for (const options of [{ quote: "" }, { requestedAmount: 50 }, { requestedAmount: 100 }]) {
+      await expect(f.parent.action(finance.billing.initializePortalOnlinePayment, { invoiceId, ...options }))
+        .rejects.toThrow(/QUOTE_CHANGED/);
+    }
+    expect(fetchGateway).not.toHaveBeenCalled();
+    await expect(f.parent.action(finance.billing.initializePortalOnlinePayment, { invoiceId }))
+      .resolves.toMatchObject({ authorizationUrl: "https://checkout.paystack.com/legacy-portal" });
+    expect(fetchGateway).toHaveBeenCalledTimes(1);
+    expect(await f.t.run(ctx => ctx.db.query("billingPaymentAttempts").unique())).toMatchObject({
+      invoiceId, routingMode: "mode_a_direct", grossAmountKobo: 10_000,
+    });
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+});
+
 test("legacy Mode A refunds consume unapplied credit first and append only the verified cumulative delta", async () => {
   const f = await fixture();
   await configurePaystack(f);
@@ -459,17 +490,30 @@ test("a verified alias of a manual receipt cannot be claimed in another mode", a
   expect(await f.invoice(invoiceId)).toMatchObject({ amountPaid: 50 });
 });
 
-test("the live merchant webhook queues a signed charge that shares a test checkout reference", async () => {
+test("the live merchant webhook queues a signed refund and charge that share a test checkout reference", async () => {
   const f = await fixture();
-  const [invoiceId] = f.invoiceIds;
+  const [testInvoiceId, liveInvoiceId] = f.invoiceIds;
   const reference = "opposite-mode-checkout";
-  const attempt = await checkoutAttempt(f, reference, invoiceId);
+  const attempt = await checkoutAttempt(f, reference, testInvoiceId);
+  const readAttempt = () => f.t.run(ctx => ctx.db.get("billingPaymentAttempts", attempt._id));
+  const testAttemptBefore = await readAttempt();
   try {
     await configurePaystack(f, "live");
     await f.maker.mutation(finance.billing.upsertBillingSettings, {
       invoicePrefix: "LEDGER", defaultCurrency: "NGN", defaultDueDays: 14, allowOnlinePayments: true,
       allowManualPayments: true, paymentProviderMode: "live",
     });
+    const refund = {
+      event: "refund.processed",
+      data: { id: 402, amount: 1200, transaction: { reference, domain: "live", currency: "NGN" } },
+    };
+    expect((await postPaystackWebhook(f, "live", refund, "test")).status).toBe(401);
+    expect((await postPaystackWebhook(f, "live", refund)).status).toBe(200);
+    expect(await f.t.run(ctx => ctx.db.query("pendingSettlementReversals").unique())).toMatchObject({
+      schoolId: f.schoolId, providerMode: "live", transactionRef: reference, status: "pending",
+    });
+    expect(await f.ledger()).toEqual([]);
+
     expect((await sendPaystackWebhook(f, "live", reference, "test")).status).toBe(401);
     expect((await sendPaystackWebhook(f, "live", reference)).status).toBe(200);
     const { page } = await f.maker.query(finance.billingReconciliation.listUnmatchedTransfers, { schoolId: f.schoolId, paginationOpts });
@@ -477,10 +521,18 @@ test("the live merchant webhook queues a signed charge that shares a test checko
     expect(page[0]).toMatchObject({ providerMode: "live", externalSettlementRef: reference });
     const event = await f.t.run(ctx => ctx.db.get("paymentGatewayEvents", page[0].gatewayEventId));
     expect(event?.invoiceId).toBeUndefined();
-    expect(await f.t.run(ctx => ctx.db.get("billingPaymentAttempts", attempt._id))).toMatchObject({
-      status: "awaiting_payer_return", paymentId: null, gatewayEventId: null,
+    await f.maker.mutation(finance.billingReconciliation.matchUnmatchedTransfer, {
+      schoolId: f.schoolId, invoiceId: liveInvoiceId, transferId: page[0]._id,
+      idempotencyKey: "match-live-after-refund", reason: "Matched verified live transfer",
     });
-    expect(await f.invoice(invoiceId)).toMatchObject({ amountPaid: 0 });
+    expect((await postPaystackWebhook(f, "live", refund)).status).toBe(200);
+    expect((await f.ledger()).map(row => [row.kind, row.amountMinor])).toEqual([
+      ["opening_balance", 10_000], ["payment", 5000], ["payment_refund", -1200],
+    ]);
+    expect(await f.invoice(liveInvoiceId)).toMatchObject({ amountPaid: 38, balanceDue: 62 });
+    expect(await f.t.run(ctx => ctx.db.query("pendingSettlementReversals").unique())).toMatchObject({ status: "applied" });
+    expect(await readAttempt()).toEqual(testAttemptBefore);
+    expect(await f.invoice(testInvoiceId)).toMatchObject({ amountPaid: 0 });
   } finally {
     vi.unstubAllEnvs();
   }

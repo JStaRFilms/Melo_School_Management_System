@@ -237,7 +237,7 @@ export async function handlePaymentWebhookRequest(ctx: ActionCtx, request: Reque
     const canQueueReversal = merchantSchoolId && isProcessedReversal && originalChargeRef === reference &&
       !reference.startsWith("adm_") && !reference.startsWith("melo_") &&
       paystackEventMarker(root, data) && metadata.amountMinor && metadata.amountMinor > 0;
-    if (canQueueCharge && referenceContext?.domain === "billing" && referenceContext.schoolId === merchantSchoolId &&
+    if ((canQueueCharge || canQueueReversal) && referenceContext?.domain === "billing" && referenceContext.schoolId === merchantSchoolId &&
         referenceContext.provider === provider && referenceContext.providerMode !== merchantMode) {
       // The merchant URL selects the signing key, not an opposite-mode checkout.
       referenceContext = null;

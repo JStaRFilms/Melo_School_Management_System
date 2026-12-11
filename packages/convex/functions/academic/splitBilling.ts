@@ -2173,6 +2173,13 @@ export const verifySchoolMeloBalancePayment = action({
 // Programmatic Paystack Subaccounts for School Bank Accounts
 // ---------------------------------------------------------------------------
 
+async function getBankLinkProviderMode(ctx: QueryCtx | MutationCtx, schoolId: Id<"schools">): Promise<ProviderMode> {
+  const settings = await ctx.db.query("schoolBillingSettings")
+    .withIndex("by_school", (q) => q.eq("schoolId", schoolId))
+    .unique();
+  return settings?.paymentProviderMode ?? "test";
+}
+
 export const getBankAccountForSubaccountInternal = internalQuery({
   args: {
     schoolId: v.id("schools"),
@@ -2189,6 +2196,7 @@ export const getBankAccountForSubaccountInternal = internalQuery({
     return {
       schoolId: school._id,
       schoolName: school.name,
+      providerMode: await getBankLinkProviderMode(ctx, args.schoolId),
       account: {
         _id: account._id,
         bankName: account.bankName,
@@ -2213,8 +2221,8 @@ export const saveBankAccountSubaccountInternal = internalMutation({
     bankCode: v.string(),
     bankName: v.optional(v.string()),
     verifiedAccountName: v.string(),
-    testSubaccountCode: v.optional(v.string()),
-    liveSubaccountCode: v.optional(v.string()),
+    expectedProviderMode: v.union(v.literal("test"), v.literal("live")),
+    subaccountCode: v.string(),
     actorEmail: v.string(),
   },
   handler: async (ctx, args) => {
@@ -2231,10 +2239,15 @@ export const saveBankAccountSubaccountInternal = internalMutation({
       );
     }
 
+    const providerMode = await getBankLinkProviderMode(ctx, args.schoolId);
+    if (providerMode !== args.expectedProviderMode) {
+      throw new ConvexError("Paystack mode changed while linking the bank account. Reload and link again.");
+    }
+
     const now = Math.max(Date.now(), account.updatedAt + 1);
     const sameBank = account.bankCode === args.bankCode;
-    const testSubaccountCode = args.testSubaccountCode ?? (sameBank ? account.paystackTestSubaccountCode : undefined);
-    const liveSubaccountCode = args.liveSubaccountCode ?? (sameBank ? account.paystackLiveSubaccountCode : undefined);
+    const testSubaccountCode = providerMode === "test" ? args.subaccountCode : sameBank ? account.paystackTestSubaccountCode : undefined;
+    const liveSubaccountCode = providerMode === "live" ? args.subaccountCode : sameBank ? account.paystackLiveSubaccountCode : undefined;
     await ctx.db.patch(account._id, {
       bankCode: args.bankCode,
       ...(args.bankName ? { bankName: args.bankName } : {}),
@@ -2272,12 +2285,7 @@ export const saveBankAccountSubaccountInternal = internalMutation({
       targetType: "schoolBankAccounts",
       targetId: account._id,
       outcome: "success",
-      safeSummary: `Linked Paystack payout subaccount (${[
-        testSubaccountCode ? "test" : null,
-        liveSubaccountCode ? "live" : null,
-      ]
-        .filter(Boolean)
-        .join(", ")}) for verified bank account`,
+      safeSummary: `Linked Paystack payout subaccount (${providerMode}) for verified bank account`,
       retentionClass: "permanent_statutory",
       alertTier: "tier1_critical",
     });
@@ -2388,33 +2396,29 @@ export const linkBankAccountPaystackSubaccount = action({
       throw new ConvexError("Paystack subaccounts currently support NGN bank accounts only");
     }
 
-    const testKey = getMeloMasterPaystackSecretKey("test");
-    const liveKey = getMeloMasterPaystackSecretKey("live");
-    const verificationKey = liveKey ?? testKey;
-    if (!verificationKey) {
-      throw new ConvexError("Melo master Paystack credentials are not configured on this deployment");
+    const secretKey = getMeloMasterPaystackSecretKey(context.providerMode);
+    if (!secretKey) {
+      throw new ConvexError(`Melo's Paystack ${context.providerMode} credentials are not configured.`);
     }
 
     const bankCode = args.bankCode.trim();
-    const resolved = await resolvePaystackBankAccount(verificationKey, {
+    const resolved = await resolvePaystackBankAccount(secretKey, {
       bankCode,
       accountNumber: context.account.accountNumber,
     });
 
     // A linked code may already be on an open checkout. Never repoint it.
-    const sameBank = context.account.bankCode === bankCode;
-    const createIfNeeded = async (secret: string | null, existingCode: string | null) => {
-      if (!secret || (sameBank && existingCode)) return undefined;
-      const created = await createPaystackSubaccount(secret, {
+    const existingCode = context.providerMode === "test"
+      ? context.account.paystackTestSubaccountCode
+      : context.account.paystackLiveSubaccountCode;
+    const subaccountCode = (context.account.bankCode === bankCode && existingCode) || (
+      await createPaystackSubaccount(secretKey, {
         businessName: context.schoolName,
         bankCode,
         accountNumber: context.account.accountNumber,
         primaryContactEmail: viewer.email ?? undefined,
-      });
-      return created.subaccountCode;
-    };
-    const testSubaccountCode = await createIfNeeded(testKey, context.account.paystackTestSubaccountCode);
-    const liveSubaccountCode = await createIfNeeded(liveKey, context.account.paystackLiveSubaccountCode);
+      })
+    ).subaccountCode;
 
     return await ctx.runMutation(
       internal.functions.academic.splitBilling.saveBankAccountSubaccountInternal,
@@ -2426,8 +2430,8 @@ export const linkBankAccountPaystackSubaccount = action({
         bankCode,
         bankName: args.bankName,
         verifiedAccountName: resolved.accountName,
-        testSubaccountCode,
-        liveSubaccountCode,
+        expectedProviderMode: context.providerMode,
+        subaccountCode,
         actorEmail: viewer.email ?? "school-admin",
       },
     );

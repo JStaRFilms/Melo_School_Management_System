@@ -3387,7 +3387,7 @@ export const initializePortalOnlinePayment = action({
   args: {
     invoiceId: v.id("studentInvoices"),
     requestedAmount: v.optional(v.number()),
-    quote: v.string(),
+    quote: v.optional(v.string()),
     callbackUrl: v.optional(v.string()),
   },
   returns: v.object({
@@ -3416,7 +3416,8 @@ export const initializePortalOnlinePayment = action({
       requestedAmount: args.requestedAmount,
     });
     if (!paymentContext) throw new ConvexError("Invoice not found");
-    if (args.quote !== paymentContext.quote) {
+    const quoteRequired = paymentContext.pricing.routingMode !== "mode_a_direct" || args.requestedAmount !== undefined;
+    if ((quoteRequired || args.quote !== undefined) && args.quote !== paymentContext.quote) {
       throw new ConvexError("QUOTE_CHANGED: Review the updated payment breakdown and confirm again.");
     }
 

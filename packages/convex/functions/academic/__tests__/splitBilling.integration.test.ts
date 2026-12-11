@@ -370,6 +370,10 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
       status: true, data: { authorization_url: "https://checkout.paystack.com/confirmed-quote" },
     }));
     vi.stubGlobal("fetch", fetchGateway);
+    await expect(parent.action(billingApi.initializePortalOnlinePayment, { invoiceId: ids.invoiceA }))
+      .rejects.toThrow(/QUOTE_CHANGED/);
+    await expect(parent.action(billingApi.initializePortalOnlinePayment, options))
+      .rejects.toThrow(/QUOTE_CHANGED/);
     await expect(parent.action(billingApi.initializePortalOnlinePayment, { ...options, quote: first.quote }))
       .rejects.toThrow(/QUOTE_CHANGED/);
     await expect(parent.action(billingApi.initializePortalOnlinePayment, { ...options, invoiceId: otherInvoiceId, quote: changed.quote }))
@@ -420,8 +424,13 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
   it("never repoints the winning provider code when a concurrent bank relink loses", async () => {
     const { t, ids, admin } = await seedSplitFixture();
     process.env.MELO_PAYSTACK_TEST_SECRET_KEY = "sk_test_relink_fixture";
-    process.env.MELO_PAYSTACK_LIVE_SECRET_KEY = "";
-    await t.run(ctx => ctx.db.patch("schoolBankAccounts", ids.bankAccountId, { paystackLiveSubaccountCode: "ACCT_old_live" }));
+    process.env.MELO_PAYSTACK_LIVE_SECRET_KEY = "sk_live_relink_fixture";
+    await t.run(async ctx => {
+      const settings = await ctx.db.query("schoolBillingSettings").unique();
+      if (!settings) throw new Error("Missing fixture settings");
+      await ctx.db.patch(settings._id, { paymentProviderMode: undefined });
+      await ctx.db.patch(ids.bankAccountId, { paystackLiveSubaccountCode: "ACCT_old_live" });
+    });
     const destinations = new Map([["ACCT_test_school_01", "058"]]);
     const loserStarted = Promise.withResolvers<void>();
     const releaseLoser = Promise.withResolvers<void>();
@@ -456,7 +465,34 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     expect(routing.testSubaccountCode).toBe("ACCT_new_044");
     expect(destinations.get("ACCT_new_044")).toBe("044");
     expect(destinations.get("ACCT_test_school_01")).toBe("058");
+    expect(fetchGateway.mock.calls.map(([, init]) => new Headers(init?.headers).get("authorization")))
+      .toEqual(Array(4).fill("Bearer sk_test_relink_fixture"));
     expect(fetchGateway.mock.calls.filter(([, init]) => init?.method === "PUT")).toEqual([]);
+  });
+
+  it("does not activate a payout link if the school changes Paystack mode during linking", async () => {
+    const { t, ids, admin } = await seedSplitFixture();
+    process.env.MELO_PAYSTACK_TEST_SECRET_KEY = "sk_test_relink_fixture";
+    process.env.MELO_PAYSTACK_LIVE_SECRET_KEY = "sk_live_relink_fixture";
+    const settings = await t.run(ctx => ctx.db.query("schoolBillingSettings").unique());
+    if (!settings) throw new Error("Missing fixture settings");
+    await t.run(ctx => ctx.db.patch(settings._id, { paymentProviderMode: "live" }));
+    const bankBefore = await t.run(ctx => ctx.db.get(ids.bankAccountId));
+    const fetchGateway = vi.fn(async (url: string, _init?: RequestInit) => {
+      if (url.startsWith("https://api.paystack.co/bank/resolve?")) {
+        return Response.json({ status: true, data: { account_name: "Fixture Account" } });
+      }
+      await t.run(ctx => ctx.db.patch(settings._id, { paymentProviderMode: "test" }));
+      return Response.json({ status: true, data: { subaccount_code: "ACCT_unused_live" } });
+    });
+    vi.stubGlobal("fetch", fetchGateway);
+
+    await expect(admin.action(splitApi.linkBankAccountPaystackSubaccount, {
+      schoolId: ids.schoolId, bankAccountId: ids.bankAccountId, bankCode: "044", confirmation: "CONFIRM",
+    })).rejects.toThrow(/Paystack mode changed/);
+    expect(fetchGateway.mock.calls.map(([, init]) => new Headers(init?.headers).get("authorization")))
+      .toEqual(["Bearer sk_live_relink_fixture", "Bearer sk_live_relink_fixture"]);
+    expect(await t.run(ctx => ctx.db.get(ids.bankAccountId))).toEqual(bankBefore);
   });
 
   it("enforces Platform-only routing config, runs Mode B full checkout, credits only school cut, and reconciles webhook with master key", async () => {
@@ -1225,7 +1261,8 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
       expectedAccountNumber: bankBefore!.accountNumber,
       bankCode: "058",
       verifiedAccountName: "MELO SPLIT ACADEMY",
-      testSubaccountCode: "ACCT_test_school_01",
+      expectedProviderMode: "test",
+      subaccountCode: "ACCT_test_school_01",
       actorEmail: "bursar@split.test",
     });
     const legacyRouting = await admin.query(splitApi.getSchoolCommercialRouting, {
@@ -1258,7 +1295,8 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
         expectedAccountNumber: bankAfterLink!.accountNumber,
         bankCode: "058",
         verifiedAccountName: "MELO SPLIT ACADEMY",
-        testSubaccountCode: "ACCT_stale",
+        expectedProviderMode: "test",
+        subaccountCode: "ACCT_stale",
         actorEmail: "bursar@split.test",
       }),
     ).rejects.toThrow(/changed while linking/);
@@ -1272,7 +1310,8 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
       expectedAccountNumber: bankEdited!.accountNumber,
       bankCode: "044",
       verifiedAccountName: "MELO SPLIT ACADEMY",
-      testSubaccountCode: "ACCT_test_school_02",
+      expectedProviderMode: "test",
+      subaccountCode: "ACCT_test_school_02",
       actorEmail: "bursar@split.test",
     });
     await platform.mutation(splitApi.updateSchoolCommercialRouting, {
