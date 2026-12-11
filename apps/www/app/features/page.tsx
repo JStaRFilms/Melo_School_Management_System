@@ -1,110 +1,72 @@
 import type { Metadata } from "next";
-import { BookOpen, CreditCard, Settings } from "lucide-react";
-import { ButtonLink, Container, SectionLabel } from "@/site-ui";
-import { buildPageMetadata, featureGroups } from "@/site";
+import Link from "next/link";
+import { buildPageMetadata } from "@/site";
+import { sample } from "../../components/public/invoice-story/invoice-sample";
+import shared from "../../components/public/supporting-pages.module.css";
+import { WorkflowStep } from "../../components/public/workflow-step";
+import styles from "./features.module.css";
 
 export const metadata: Metadata = buildPageMetadata({
   title: "Features",
-  description:
-    "Explore every module in Melo — student records, grade management, fee collection, parent portals, and more.",
+  description: "See how Melo helps your school issue term bills, send reports home and manage student records.",
   path: "/features",
 });
 
-const groupIcons = [Settings, BookOpen, CreditCard];
+const entries = [
+  ["School fees", `${sample.total} billed to ${sample.learner}`],
+  ["Results", "Naya’s Mathematics mark is missing"],
+  ["School records", "Class roster and guardian contacts"],
+];
 
 export default function FeaturesPage() {
   return (
-    <>
-      <section className="relative overflow-hidden">
-        <div className="pointer-events-none absolute inset-0 grain" />
-        <Container className="relative pb-14 pt-16 sm:pb-20 sm:pt-24">
-          <div className="mx-auto max-w-3xl text-center stagger">
-            <div className="animate-fade-up">
-              <SectionLabel>Features</SectionLabel>
+    <div className={shared.page}>
+      <section id="features" className={styles.hero} aria-labelledby="features-title">
+        <p className={shared.kicker}>Melo features</p>
+        <h1 id="features-title" className={`${shared.title} ${styles.title}`}>
+          Keep the school day <mark>on record.</mark>
+        </h1>
+        <p className={styles.intro}>
+          Send out term bills, check a class broadsheet or look up a student’s guardian.
+        </p>
+
+        <figure className={`${shared.sheet} ${styles.register}`} aria-labelledby="register-title">
+          <figcaption className={`${shared.sheetHeader} ${styles.cover}`}>
+            <div>
+              <p className={`${shared.sheetKicker} ${styles.coverKicker}`}>Class register</p>
+              <p id="register-title" className={styles.className}>{sample.className}</p>
+              <p className={styles.school}>{sample.school} · {sample.term}</p>
             </div>
-            <h1 className="mt-5 font-serif text-5xl leading-[1.06] text-ui-fg sm:text-6xl lg:text-7xl animate-fade-up">
-              Built for every part of your school.
-            </h1>
-            <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-ui-fg-muted sm:text-lg animate-fade-up">
-              Operations, academics, and school fees in one connected workspace for admin staff, teachers, and parents.
+            <svg width="76" height="64" viewBox="0 0 76 64" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+              <path d="M5 58h67M13 57V28L38 8l25 20v29M7 32 38 6l31 26M30 57V39h15v18M19 36h7v7h-7zm31 0h7v7h-7zM38 6V1m0 0 14 2-14 3" />
+            </svg>
+          </figcaption>
+          <div className={styles.leaf}>
+            <p className={`${shared.kicker} ${styles.filed}`}>
+              <span>Monday morning</span>
+              <span>Fictional example</span>
             </p>
+            <dl>
+              {entries.map(([job, entry]) => (
+                <div key={job} className={styles.entry}>
+                  <dt>{job}</dt>
+                  <dd>{entry}</dd>
+                </div>
+              ))}
+            </dl>
           </div>
-        </Container>
+        </figure>
       </section>
 
-      {featureGroups.map((group, groupIdx) => {
-        const GroupIcon = groupIcons[groupIdx] ?? Settings;
-        const isEven = groupIdx % 2 === 0;
-
-        return (
-          <section
-            key={group.group}
-            className={`border-t border-ui-border py-16 sm:py-24 ${isEven ? "bg-ui-surface" : "bg-ui-surface-subtle"}`}
-          >
-            <Container>
-              <div
-                className={`grid gap-12 lg:items-start lg:gap-16 ${
-                  isEven ? "lg:grid-cols-[1fr_1.3fr]" : "lg:grid-cols-[1.3fr_1fr]"
-                }`}
-              >
-                <div className={isEven ? undefined : "lg:order-2"}>
-                  <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-ui-border bg-ui-bg text-ui-accent-fg">
-                    <GroupIcon className="h-6 w-6" aria-hidden="true" />
-                  </div>
-                  <h2 className="mt-5 font-serif text-4xl leading-tight text-ui-fg sm:text-5xl">
-                    {group.group}
-                  </h2>
-                  <div className="mt-4 h-[3px] w-12 rounded-full bg-ui-accent" aria-hidden="true" />
-                </div>
-
-                <div className={isEven ? undefined : "lg:order-1"}>
-                  {group.features.map((feature, idx) => (
-                    <div
-                      key={feature.title}
-                      className="group border-b border-ui-border py-7 first:pt-0 last:border-b-0 last:pb-0"
-                    >
-                      <div className="flex items-start gap-4">
-                        <span
-                          aria-hidden="true"
-                          className="mt-0.5 font-serif text-2xl text-ui-fg-muted/50 transition-colors duration-200 group-hover:text-ui-accent-fg"
-                        >
-                          0{idx + 1}
-                        </span>
-                        <div>
-                          <h3 className="font-sans text-lg font-semibold text-ui-fg">{feature.title}</h3>
-                          <p className="mt-1.5 text-sm leading-relaxed text-ui-fg-muted">{feature.description}</p>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </Container>
-          </section>
-        );
-      })}
-
-      <section className="border-t border-ui-border bg-ui-bg py-16 sm:py-24">
-        <Container>
-          <div className="mx-auto max-w-3xl text-center">
-            <SectionLabel>Walkthrough</SectionLabel>
-            <h2 className="mt-4 font-serif text-4xl leading-tight text-ui-fg sm:text-5xl">
-              See how every module connects.
-            </h2>
-            <p className="mx-auto mt-4 max-w-xl text-base leading-relaxed text-ui-fg-muted">
-              Bring your school structure and we&apos;ll walk through how your sessions, fee plans, and grading fit into Melo.
-            </p>
-            <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row sm:gap-4">
-              <ButtonLink href="/contact" size="lg">
-                Request a demo
-              </ButtonLink>
-              <ButtonLink href="/pricing" variant="outline" size="lg">
-                View pricing
-              </ButtonLink>
-            </div>
-          </div>
-        </Container>
-      </section>
-    </>
+      <ol className={`${shared.steps} ${styles.jobs}`} aria-label="School jobs" role="list">
+        <WorkflowStep number="01" role="Finance" heading="h2" title="Bill the class" detail="Issue term invoices and see which families still owe fees.">
+          <Link className={shared.stepLink} href="/pricing">See how fee collection works</Link>
+        </WorkflowStep>
+        <WorkflowStep number="02" role="Academics" heading="h2" title="Send reports home" detail="Review class broadsheets and release reports when the marks are ready.">
+          <Link className={shared.stepLink} href="/result-week">See the result-week workflow</Link>
+        </WorkflowStep>
+        <WorkflowStep number="03" role="Operations" heading="h2" title="Keep school records" detail="Review class rosters and keep student, guardian and staff records together." />
+      </ol>
+    </div>
   );
 }
