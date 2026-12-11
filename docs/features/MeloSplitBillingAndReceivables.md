@@ -44,16 +44,22 @@ Parents see a single merged **"Portal service fee"** line alongside the school f
 
 - **Webhook routing (`packages/convex/functions/billingWebhooks.ts` & `paymentDispatch.ts`):** References resolve to `billing`, `admissions`, or `melo_saas` along with their snapshotted `routingMode`. `mode_b_split` and `melo_` references verify HMAC-SHA512 using `MELO_PAYSTACK_TEST_SECRET_KEY` / `MELO_PAYSTACK_LIVE_SECRET_KEY`; `mode_a_direct` keeps using the school's encrypted Paystack secret.
 - **Invoice accounting isolation:** Only `schoolAmountKobo` is applied to `studentInvoices`, preventing portal service fees from over-crediting tuition balances.
+- **Portal checkout confirmation:** The parent confirms the quoted total, school credit, service fee, and remaining invoice balance. The server checks the quote against current pricing for the same invoice, currency, billing period, and payment mode before starting Paystack checkout. A quote can change even when the total stays the same.
 - **Manual matching:** Enable the "Billing" and "Collections and ledger" modules for schools that need staff to match queued transfers. Staff also need the relevant finance permissions.
 - **Concurrent double-pay protection:** If two simultaneous checkouts both collect a student's SaaS fee, the excess beyond `targetKobo` is atomically stored in `studentPlatformFeeLedger.overcollectedKobo` and `settlementLedgers.duplicateSaasCreditKobo`, automatically crediting the school's Melo balance.
-- **Refunds & disputes:** Verified Paystack refunds and merchant-accepted disputes are recorded against the original settlement. A partial Mode B refund reduces the school payment in proportion to the original school share of the total charge. For Mode A, the refund reduces the school payment by the refunded amount. Unapplied credit is refunded first. Only the remainder reopens the invoice, and the original receipt stays unchanged. A full reversal removes the remaining invoice credit and reverses the related Melo fee credit. Refunds that arrive before the charge or manual match are applied when the payment is posted.
+- **Refunds & disputes:** Verified Paystack refunds and merchant-accepted disputes are recorded against the original settlement. A partial Mode B refund reduces the school payment in proportion to the original school share of the total charge. For Mode A, the refund reduces the school payment by the refunded amount. Unapplied credit is refunded first. Only the remainder reopens the invoice, and the original receipt stays unchanged. A full reversal removes the remaining invoice credit and reverses the related Melo fee credit. A school-specific Mode A webhook can accept a signed refund for an original charge reference before that charge is matched. The refund is applied when the payment is posted. Older Mode A payments with a posted ledger entry but no settlement snapshot use the original ledger entry to apply cumulative refunds. Later provider evidence is kept on the verified gateway event rather than used to update the posted receipt.
 
 ## Programmatic Paystack Subaccounts
 
 In `apps/admin/app/billing/components/BankAccountsPanel.tsx`:
 1. Fetches Nigerian banks from Paystack (`listNigerianBanks`).
 2. Resolves 10-digit NUBAN account holder names live (`resolveNigerianBankAccount`).
-3. Creates or updates `test` and/or `live` Paystack subaccounts (`linkBankAccountPaystackSubaccount`, audited + `CONFIRM` guarded) and syncs them to `schoolBankAccounts` and `schoolCommercialRouting`.
+3. Reuses existing codes for unchanged bank details. For changed details, it creates new Paystack subaccounts for the configured modes without editing codes already issued. The audited `linkBankAccountPaystackSubaccount` action requires `CONFIRM` and activates the new codes only after the bank record's version check passes.
+
+## Rollout requirements
+
+- Coordinate Portal and Convex releases. The checkout action requires the quote returned by the updated preview query. Older Portal clients must reload before starting a payment.
+- Before promoting to copied-data Preview or production, deploy `settlementLedgers.by_school_and_period` as a staged index without the dependent queries. Confirm backfill completion before activating the index and releasing those queries.
 
 ## Deployment Environment Variables
 

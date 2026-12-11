@@ -1,4 +1,4 @@
-import { query, mutation, internalMutation, internalQuery, action, type MutationCtx, type QueryCtx } from "../_generated/server";
+import { query, mutation, internalMutation, internalQuery, action, type ActionCtx, type MutationCtx, type QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { invoicePaymentInstructions } from "./foundation/bankInstructions";
 import { api, internal } from "../_generated/api";
@@ -50,12 +50,16 @@ import { createBillingGatewayAdapter, getMeloMasterPaystackSecretKey } from "./b
 import {
   financeKey, financeOperationByKey, findCompatibleReceipt, getInvoiceReceipt, ledgerByKey, ledgerBySettlement,
   hasPaystackReceiptInOtherMode, paymentReversal, paystackTransfersForReference, postLedgerEntry, receiptStatus, requirePositiveMinor, unmatchedBySettlement,
+  type SplitPaymentMetadata,
 } from "./billingLedger";
 import { settlementProvider } from "../schema/v2Finance";
+import { splitRoutingModeValidator } from "../schema/v2SplitBilling";
 import {
   applyPendingSettlementReversalsForRef,
   applyVerifiedRefundOrDisputeToSplitLedger,
   applyVerifiedSplitLedgerEffects,
+  computeInvoiceSplitPricingContext,
+  invoiceCheckoutQuote,
 } from "./academic/splitBilling";
 import { classifyInvoiceTransactionKind, nairaToKobo } from "./foundation/splitPricing";
 
@@ -286,6 +290,7 @@ const gatewayEventInputValidator = v.object({
   amountMinor: v.optional(v.number()),
   currency: v.optional(v.string()),
   actualPaystackFeeKobo: v.optional(v.number()),
+  verifiedRoutingMode: v.optional(splitRoutingModeValidator),
   financialOutcome: v.optional(v.union(v.literal("refunded"), v.literal("reversed"))),
   payerName: v.optional(v.string()),
   payerEmail: v.optional(v.string()),
@@ -1005,42 +1010,67 @@ export const resolveBillingInvoiceForWebhookInternal = internalQuery({
   },
 });
 
+type InvoicePaymentLinkContext = {
+  schoolId: Id<"schools">;
+  schoolSlug: string;
+  invoiceNumber: string;
+  currency: string;
+  mode: "test" | "live";
+  pricing: Awaited<ReturnType<typeof computeInvoiceSplitPricingContext>>;
+  quote: string;
+};
+
 export const resolveBillingInvoiceForPaymentLinkInternal = internalQuery({
   args: {
+    schoolId: v.id("schools"),
     invoiceId: v.id("studentInvoices"),
+    requestedAmount: v.optional(v.number()),
   },
-  returns: v.union(
-    v.null(),
-    v.object({
-      schoolId: v.id("schools"),
-      schoolName: v.string(),
-      schoolSlug: v.string(),
-      settings: billingSettingsValidator,
-      invoice: billingInvoiceValidator,
-    })
-  ),
-  handler: async (ctx, args) => {
+  handler: async (ctx, args): Promise<InvoicePaymentLinkContext | null> => {
     const invoice = await ctx.db.get(args.invoiceId);
-    if (!invoice) {
-      return null;
+    if (!invoice || invoice.schoolId !== args.schoolId) return null;
+
+    const school = await ctx.db.get(args.schoolId);
+    if (!school) return null;
+
+    const settings = await ctx.db.query("schoolBillingSettings")
+      .withIndex("by_school", (q) => q.eq("schoolId", invoice.schoolId)).unique();
+    if (!settings?.allowOnlinePayments) {
+      throw new ConvexError("Online payments are not enabled for this school");
+    }
+    if (settings.preferredProvider !== "paystack") {
+      throw new ConvexError("This school is not configured for Paystack online payments");
+    }
+    if (invoice.status === "cancelled" || invoice.status === "waived" || invoice.status === "paid") {
+      throw new ConvexError("Only unpaid school invoices can receive an online payment link");
     }
 
-    const school = await ctx.db.get(invoice.schoolId);
-    if (!school) {
-      return null;
+    const amount = normalizeBillingAmount(args.requestedAmount ?? invoice.balanceDue);
+    if (amount <= 0) throw new ConvexError("Payment amount must be greater than zero");
+    if (amount > invoice.balanceDue) {
+      throw new ConvexError(`Payment link amount cannot exceed the outstanding balance of ${invoice.balanceDue.toFixed(2)}`);
     }
 
-    const settingsRecord = await ctx.db
-      .query("schoolBillingSettings")
-      .withIndex("by_school", (q: any) => q.eq("schoolId", invoice.schoolId))
-      .unique();
-
+    const mode = settings.paymentProviderMode ?? "test";
+    const pricing = await computeInvoiceSplitPricingContext(ctx, {
+      schoolId: school._id,
+      studentId: invoice.studentId,
+      sessionId: invoice.sessionId,
+      termId: invoice.termId,
+      balanceDueKobo: nairaToKobo(invoice.balanceDue),
+      requestedAmountKobo: nairaToKobo(amount),
+      currency: invoice.currency,
+      mode,
+      transactionKind: classifyInvoiceTransactionKind(invoice.lineItems),
+    });
     return {
       schoolId: school._id,
-      schoolName: school.name,
       schoolSlug: school.slug,
-      settings: settingsRecord ? billingSettingsDocToReturn(settingsRecord) : null,
-      invoice: invoiceDocToReturn(invoice),
+      invoiceNumber: invoice.invoiceNumber,
+      currency: invoice.currency,
+      mode,
+      pricing,
+      quote: invoiceCheckoutQuote(invoice, mode, pricing),
     };
   },
 });
@@ -1155,14 +1185,7 @@ export async function createPaymentAndAllocation(ctx: MutationCtx, args: {
   reconciled?: boolean;
   fundingSource?: "family" | "grant" | "loan";
   supersedesEntryId?: Id<"ledgerEntries">;
-  splitPaymentMetadata?: {
-    routingMode: "mode_a_direct" | "mode_b_split";
-    grossAmountKobo: number;
-    portalServiceFeeKobo: number;
-    meloSaasFeeKobo: number;
-    meloConvenienceFeeKobo: number;
-    paystackFeeKobo?: number;
-  };
+  splitPaymentMetadata?: SplitPaymentMetadata;
 }) {
   const { invoice, provider, reference, amountMinor, idempotencyKey, actor } = args;
   const schoolId = invoice.schoolId;
@@ -1191,6 +1214,7 @@ export async function createPaymentAndAllocation(ctx: MutationCtx, args: {
     receipt: {
       reference, paymentMethod: args.paymentMethod, receivedAt: args.receivedAt,
       payerName: args.payerName, payerEmail: args.payerEmail,
+      splitPaymentMetadata: args.splitPaymentMetadata,
       reconciliationStatus: args.gateway && invoice.status === "cancelled" ? "flagged"
         : args.gateway || args.reconciled ? "reconciled" : "unreconciled",
     },
@@ -1199,18 +1223,6 @@ export async function createPaymentAndAllocation(ctx: MutationCtx, args: {
   });
   const entry = await ctx.db.get("ledgerEntries", id);
   if (!entry?.paymentId) throw new ConvexError("Payment receipt not found");
-  if (args.splitPaymentMetadata) {
-    await ctx.db.patch("billingPayments", entry.paymentId, {
-      routingMode: args.splitPaymentMetadata.routingMode,
-      grossAmountKobo: args.splitPaymentMetadata.grossAmountKobo,
-      portalServiceFeeKobo: args.splitPaymentMetadata.portalServiceFeeKobo,
-      meloSaasFeeKobo: args.splitPaymentMetadata.meloSaasFeeKobo,
-      meloConvenienceFeeKobo: args.splitPaymentMetadata.meloConvenienceFeeKobo,
-      ...(args.splitPaymentMetadata.paystackFeeKobo !== undefined
-        ? { paystackFeeKobo: args.splitPaymentMetadata.paystackFeeKobo }
-        : {}),
-    });
-  }
   return getInvoiceReceipt(ctx, invoice, entry.paymentId);
 }
 
@@ -2578,14 +2590,17 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
       .filter(q => q.and(q.eq(q.field("provider"), args.provider), q.eq(q.field("providerMode"), providerMode)))
       .unique();
 
+    const schoolId = args.schoolId;
+    const paymentReference = normalizeBillingReference(args.gatewayReference ?? args.reference);
+    if (existingEvent?.signatureValid && existingEvent.reference !== paymentReference) {
+      throw new ConvexError("Payment event reference does not match the verified event");
+    }
     if (existingEvent && existingEvent.verificationStatus === "verified" && existingEvent.paymentId) {
       const existingInvoice = existingEvent.invoiceId ? await ctx.db.get(existingEvent.invoiceId) : null;
       const existingPayment = existingEvent.paymentId ? await ctx.db.get(existingEvent.paymentId) : null;
       return gatewayVerificationResult(ctx, existingEvent, existingInvoice, existingPayment);
     }
 
-    const schoolId = args.schoolId;
-    const paymentReference = normalizeBillingReference(args.gatewayReference ?? args.reference);
     const queued = await unmatchedBySettlement(ctx, schoolId, args.provider, args.providerMode ?? undefined, paymentReference);
     if (args.signatureValid && existingEvent?.signatureValid && queued?.gatewayEventId === existingEvent._id) {
       return { event: gatewayEventDocToReturn(existingEvent), invoice: null, payment: null };
@@ -2623,14 +2638,7 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
       normalizedEventType === "refund.processed" ||
       (normalizedEventType === "charge.dispute.resolve" && args.financialOutcome === "reversed");
 
-    const normalizedReferenceEarly = normalizeBillingReference(
-      args.gatewayReference ?? args.reference ?? args.eventId
-    );
-    const attemptForEvent = await loadBillingPaymentAttemptByReference(
-      ctx,
-      schoolId,
-      normalizedReferenceEarly
-    );
+    const attemptForEvent = await loadBillingPaymentAttemptByReference(ctx, schoolId, paymentReference);
 
     const modeBAttemptMatches = Boolean(
       attemptForEvent?.routingMode === "mode_b_split" &&
@@ -2653,44 +2661,37 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
         normalizedEventType.includes("dispute") || args.financialOutcome === "reversed"
           ? "dispute"
           : "refund";
-      if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) {
+      if (args.provider !== "paystack" || !Number.isSafeInteger(amountMinor) || amountMinor <= 0) {
         verificationStatus = "ignored";
         processingMessage =
           "Verified refund/dispute event is missing a valid refund amount; manual reconciliation required";
       } else {
         const refundResult = await applyVerifiedRefundOrDisputeToSplitLedger(ctx, {
           schoolId,
-          transactionRef: normalizedReferenceEarly,
+          transactionRef: paymentReference,
           providerMode: providerMode ?? "test",
+          routingMode: args.verifiedRoutingMode ?? attemptForEvent?.routingMode,
+          currency: args.currency === undefined ? undefined : currency,
+          allowLegacyModeA: true,
           kind: refundKind,
           refundedAmountKobo: amountMinor,
           evidenceReference: args.eventId,
           now,
         });
-        if (refundResult === "pending" && attemptForEvent?.routingMode !== "mode_b_split") {
-          // Older school-owned payments may have a receipt but no split settlement snapshot.
-          const postedEntry = await ledgerBySettlement(ctx, schoolId, args.provider, normalizedReferenceEarly);
-          if (postedEntry?.kind === "payment" && postedEntry.paymentId &&
-              (postedEntry.providerMode ?? "test") === (providerMode ?? "test") &&
-              (!args.currency || postedEntry.currency === currency) &&
-              amountMinor >= postedEntry.amountMinor && !(await paymentReversal(ctx, postedEntry.paymentId))) {
-            await postLedgerEntry(ctx, {
-              kind: "reversal",
-              schoolId,
-              actor: { role: args.provider },
-              reason: `Verified ${args.provider} ${refundKind} reversal (${args.eventId})`,
-              reversesEntryId: postedEntry._id,
-              idempotencyKey: `gateway:reversal:${args.provider}:${providerMode ?? "unknown"}:${normalizedReferenceEarly}`,
-              request: JSON.stringify([postedEntry._id, args.eventId]),
-            });
-          }
+        if (refundResult === "legacy_reconciled") {
+          await applyPendingSettlementReversalsForRef(ctx, {
+            schoolId,
+            transactionRef: paymentReference,
+            providerMode: providerMode ?? "test",
+            now,
+          });
         }
         verificationStatus = refundResult === "ignored" ? "ignored" : "verified";
         processingMessage = refundResult === "ignored"
-          ? `Verified ${refundKind} does not match the settlement mode`
+          ? `Verified ${refundKind} does not match the settlement details`
           : refundResult === "pending"
             ? `Verified ${refundKind} recorded pending settlement arrival`
-            : `Verified ${refundKind} reconciled on settlement ledger`;
+            : `Verified ${refundKind} reconciled against the original payment`;
       }
     } else if (!successfulEventTypes.has(args.eventType)) {
       verificationStatus = "ignored";
@@ -3206,74 +3207,17 @@ export const reconcilePendingOnlinePayments = action({
 });
 
 async function createOnlinePaymentLinkForInvoiceContext(args: {
-  ctx: any;
-  paymentContext: any;
+  ctx: ActionCtx;
+  paymentContext: InvoicePaymentLinkContext;
   invoiceId: Id<"studentInvoices">;
-  amount: number;
   email: string;
   description: string;
   callbackUrl?: string;
-  expectedGrossAmountKobo?: number;
 }) {
-  if (!args.paymentContext) {
-    throw new ConvexError("Invoice not found");
-  }
-
-  if (!args.paymentContext.settings || !args.paymentContext.settings.allowOnlinePayments) {
-    throw new ConvexError("Online payments are not enabled for this school");
-  }
-
-  if (args.paymentContext.settings.preferredProvider !== "paystack") {
-    throw new ConvexError("This school is not configured for Paystack online payments");
-  }
-
-  const invoice = args.paymentContext.invoice;
-  if (invoice.status === "cancelled" || invoice.status === "waived" || invoice.status === "paid") {
-    throw new ConvexError("Only unpaid school invoices can receive an online payment link");
-  }
-
-  const amount = normalizeBillingAmount(args.amount);
-  if (amount <= 0) {
-    throw new ConvexError("Payment amount must be greater than zero");
-  }
-  if (amount > invoice.balanceDue) {
-    throw new ConvexError(
-      `Payment link amount cannot exceed the outstanding balance of ${invoice.balanceDue.toFixed(2)}`
-    );
-  }
-
-  const mode = (args.paymentContext.settings.paymentProviderMode ?? "test") as "test" | "live";
-  const balanceDueKobo = nairaToKobo(invoice.balanceDue);
-  const requestedAmountKobo = nairaToKobo(amount);
-
-  const transactionKind = classifyInvoiceTransactionKind(invoice.lineItems);
-  const splitContext: any = await args.ctx.runQuery(
-    (internal as any).functions.academic.splitBilling.resolveStudentSplitPricingContextInternal,
-    {
-      schoolId: args.paymentContext.schoolId,
-      studentId: invoice.studentId,
-      sessionId: invoice.sessionId,
-      termId: invoice.termId,
-      balanceDueKobo,
-      requestedAmountKobo,
-      currency: invoice.currency,
-      mode,
-      transactionKind,
-    }
-  );
-
-  const breakdown = splitContext.breakdown;
-  const routingMode = splitContext.routingMode as "mode_a_direct" | "mode_b_split";
+  const { mode, invoiceNumber, pricing: splitContext } = args.paymentContext;
+  const { breakdown, routingMode } = splitContext;
   if (breakdown.isPartialPayment && !splitContext.allowPartialPayments) {
     throw new ConvexError("Partial payments are not enabled for this school");
-  }
-  if (
-    args.expectedGrossAmountKobo !== undefined &&
-    breakdown.grossAmountKobo !== args.expectedGrossAmountKobo
-  ) {
-    throw new ConvexError(
-      "QUOTE_CHANGED: Checkout total has changed; please review the updated total and confirm again."
-    );
   }
 
   let secretKey: string;
@@ -3292,8 +3236,8 @@ async function createOnlinePaymentLinkForInvoiceContext(args: {
     secretKey = masterKey;
     subaccountCode = splitContext.subaccountCode;
   } else {
-    const gatewayContext: any = await args.ctx.runQuery(
-      (internal as any).functions.billingProviders.resolveSchoolPaystackGatewaySecretContextInternal,
+    const gatewayContext = await args.ctx.runQuery(
+      internal.functions.billingProviders.resolveSchoolPaystackGatewaySecretContextInternal,
       {
         schoolId: args.paymentContext.schoolId,
         mode,
@@ -3313,10 +3257,10 @@ async function createOnlinePaymentLinkForInvoiceContext(args: {
     mode,
   });
   const reference = generateBillingInvoiceNumber({
-    prefix: `${invoice.invoiceNumber}-PAY`,
+    prefix: `${invoiceNumber}-PAY`,
     invoiceId: String(args.invoiceId),
   });
-  const description = normalizeBillingText(args.description) ?? `Pay ${invoice.invoiceNumber}`;
+  const description = normalizeBillingText(args.description) ?? `Pay ${invoiceNumber}`;
 
   const paymentLink = await gateway.createPaymentLink({
     amount: breakdown.grossAmountKobo / 100,
@@ -3325,7 +3269,7 @@ async function createOnlinePaymentLinkForInvoiceContext(args: {
     schoolId: String(args.paymentContext.schoolId),
     schoolSlug: args.paymentContext.schoolSlug,
     invoiceId: String(args.invoiceId),
-    invoiceNumber: invoice.invoiceNumber,
+    invoiceNumber,
     description,
     reference,
     callbackUrl: args.callbackUrl,
@@ -3359,7 +3303,7 @@ async function createOnlinePaymentLinkForInvoiceContext(args: {
       estimatedPaystackFeeKobo: breakdown.estimatedPaystackFeeKobo,
       grossAmountKobo: breakdown.grossAmountKobo,
       isPartialPayment: breakdown.isPartialPayment,
-      billingPeriodKey: splitContext.billingPeriodKey as string,
+      billingPeriodKey: splitContext.billingPeriodKey,
     },
   };
 }
@@ -3400,24 +3344,19 @@ export const initializeOnlinePayment = action({
       throw new ConvexError("Cross-school access denied");
     }
 
-    const paymentContext: any = await ctx.runQuery(
-      (internal as any).functions.billing.resolveBillingInvoiceForPaymentLinkInternal,
-      {
-        invoiceId: args.invoiceId,
-      }
-    );
-
-    if (!paymentContext || String(paymentContext.schoolId) !== String(args.schoolId)) {
-      throw new ConvexError("Invoice not found");
-    }
+    const paymentContext = await ctx.runQuery(internal.functions.billing.resolveBillingInvoiceForPaymentLinkInternal, {
+      schoolId: args.schoolId,
+      invoiceId: args.invoiceId,
+      requestedAmount: args.amount,
+    });
+    if (!paymentContext) throw new ConvexError("Invoice not found");
 
     const { paymentLink, splitSnapshot } = await createOnlinePaymentLinkForInvoiceContext({
       ctx,
       paymentContext,
       invoiceId: args.invoiceId,
-      amount: args.amount,
       email: args.email,
-      description: args.description || `Pay ${paymentContext.invoice.invoiceNumber} via front desk`,
+      description: args.description || `Pay ${paymentContext.invoiceNumber} via front desk`,
       callbackUrl: args.callbackUrl,
     });
 
@@ -3425,14 +3364,14 @@ export const initializeOnlinePayment = action({
       schoolId: paymentContext.schoolId,
       invoiceId: args.invoiceId,
       provider: paymentLink.provider,
-      providerMode: paymentContext.settings.paymentProviderMode ?? "test",
+      providerMode: paymentContext.mode,
       ...splitSnapshot,
       reference: paymentLink.reference,
       gatewayReference: paymentLink.reference,
       authorizationUrl: paymentLink.authorizationUrl,
       accessCode: paymentLink.accessCode,
       amount: splitSnapshot.grossAmountKobo / 100,
-      currency: paymentContext.invoice.currency,
+      currency: paymentContext.currency,
       status: "link_generated",
       reconciliationSource: null,
       checkoutPayload: paymentLink.checkoutPayload,
@@ -3448,7 +3387,7 @@ export const initializePortalOnlinePayment = action({
   args: {
     invoiceId: v.id("studentInvoices"),
     requestedAmount: v.optional(v.number()),
-    expectedGrossAmountKobo: v.optional(v.number()),
+    quote: v.string(),
     callbackUrl: v.optional(v.string()),
   },
   returns: v.object({
@@ -3468,48 +3407,40 @@ export const initializePortalOnlinePayment = action({
     accessCode: string | null;
     checkoutPayload: Record<string, unknown>;
   }> => {
-    const portalPaymentContext: any = await ctx.runQuery(
-      api.functions.portal.resolvePortalInvoicePaymentContext,
-      { invoiceId: args.invoiceId }
-    );
-
-    const paymentContext: any = await ctx.runQuery(
-      (internal as any).functions.billing.resolveBillingInvoiceForPaymentLinkInternal,
-      {
-        invoiceId: args.invoiceId,
-      }
-    );
-
-    if (!paymentContext || String(paymentContext.schoolId) !== String(portalPaymentContext.schoolId)) {
-      throw new ConvexError("Invoice not found");
+    const portalPaymentContext = await ctx.runQuery(api.functions.portal.resolvePortalInvoicePaymentContext, {
+      invoiceId: args.invoiceId,
+    });
+    const paymentContext = await ctx.runQuery(internal.functions.billing.resolveBillingInvoiceForPaymentLinkInternal, {
+      schoolId: portalPaymentContext.schoolId,
+      invoiceId: args.invoiceId,
+      requestedAmount: args.requestedAmount,
+    });
+    if (!paymentContext) throw new ConvexError("Invoice not found");
+    if (args.quote !== paymentContext.quote) {
+      throw new ConvexError("QUOTE_CHANGED: Review the updated payment breakdown and confirm again.");
     }
-
-    const chosenAmount =
-      args.requestedAmount !== undefined ? args.requestedAmount : paymentContext.invoice.balanceDue;
 
     const { paymentLink, splitSnapshot } = await createOnlinePaymentLinkForInvoiceContext({
       ctx,
       paymentContext,
       invoiceId: args.invoiceId,
-      amount: chosenAmount,
       email: portalPaymentContext.payerEmail,
-      description: `Portal payment for ${paymentContext.invoice.invoiceNumber}`,
+      description: `Portal payment for ${paymentContext.invoiceNumber}`,
       callbackUrl: args.callbackUrl,
-      expectedGrossAmountKobo: args.expectedGrossAmountKobo,
     });
 
     await ctx.runMutation((internal as any).functions.billing.recordBillingPaymentAttemptGeneratedInternal, {
       schoolId: paymentContext.schoolId,
       invoiceId: args.invoiceId,
       provider: paymentLink.provider,
-      providerMode: paymentContext.settings.paymentProviderMode ?? "test",
+      providerMode: paymentContext.mode,
       ...splitSnapshot,
       reference: paymentLink.reference,
       gatewayReference: paymentLink.reference,
       authorizationUrl: paymentLink.authorizationUrl,
       accessCode: paymentLink.accessCode,
       amount: splitSnapshot.grossAmountKobo / 100,
-      currency: paymentContext.invoice.currency,
+      currency: paymentContext.currency,
       status: "link_generated",
       reconciliationSource: null,
       checkoutPayload: paymentLink.checkoutPayload,

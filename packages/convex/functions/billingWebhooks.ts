@@ -113,14 +113,18 @@ export function paystackAdmissionsFinancialOutcome(payload: unknown, eventType: 
   return undefined;
 }
 
+function paystackEventMarker(root: Record<string, unknown>, data: Record<string, unknown>) {
+  const marker = data.refund_reference ?? data.id ?? root.event_id;
+  return typeof marker === "number" ? String(marker) : normalizeWebhookText(marker);
+}
+
 export function buildPaystackEventId(payload: unknown) {
   const root = objectValue(payload);
   const data = objectValue(root.data);
   const transaction = objectValue(data.transaction);
   const reference = normalizeWebhookText(data.reference ?? transaction.reference ?? root.reference) ?? "unknown";
   const eventType = normalizeWebhookText(root.event)?.toLowerCase() ?? "payment.webhook";
-  const marker = data.refund_reference ?? data.id ?? root.event_id;
-  const eventMarker = typeof marker === "number" ? String(marker) : normalizeWebhookText(marker) ?? reference;
+  const eventMarker = paystackEventMarker(root, data) ?? reference;
   return `paystack:${eventType}:${eventMarker}`;
 }
 
@@ -222,14 +226,23 @@ export async function handlePaymentWebhookRequest(ctx: ActionCtx, request: Reque
     const merchantMode = merchant?.[2] === "live" ? "live" : merchant?.[2] === "test" ? "test" : null;
     const merchantSchoolId = merchant?.[1] && merchantMode
       ? await ctx.runQuery(internal.functions.billing.resolveUnmatchedWebhookSchoolInternal, { schoolId: merchant[1] }) : null;
-    const canQueue = merchantSchoolId && eventType === "charge.success" && !reference.startsWith("adm_") &&
+    const admissionsFinancialOutcome = paystackAdmissionsFinancialOutcome(payload, eventType);
+    const root = objectValue(payload);
+    const data = objectValue(root.data);
+    const originalChargeRef = normalizeWebhookText(data.transaction_reference ?? objectValue(data.transaction).reference);
+    const canQueueCharge = merchantSchoolId && eventType === "charge.success" && !reference.startsWith("adm_") &&
       metadata.gatewayReference && metadata.amountMinor && metadata.amountMinor > 0 && metadata.currency;
-    if (canQueue && referenceContext?.domain === "billing" && referenceContext.schoolId === merchantSchoolId &&
+    const isProcessedReversal = normalizedEventType === "refund.processed" ||
+      (normalizedEventType === "charge.dispute.resolve" && admissionsFinancialOutcome === "reversed");
+    const canQueueReversal = merchantSchoolId && isProcessedReversal && originalChargeRef === reference &&
+      !reference.startsWith("adm_") && !reference.startsWith("melo_") &&
+      paystackEventMarker(root, data) && metadata.amountMinor && metadata.amountMinor > 0;
+    if (canQueueCharge && referenceContext?.domain === "billing" && referenceContext.schoolId === merchantSchoolId &&
         referenceContext.provider === provider && referenceContext.providerMode !== merchantMode) {
       // The merchant URL selects the signing key, not an opposite-mode checkout.
       referenceContext = null;
     }
-    schoolId = referenceContext?.schoolId ?? (canQueue ? merchantSchoolId : undefined);
+    schoolId = referenceContext?.schoolId ?? (canQueueCharge || canQueueReversal ? merchantSchoolId : undefined);
     const mode = referenceContext?.providerMode ?? merchantMode;
     if (merchant && (merchantSchoolId !== schoolId || merchantMode !== mode)) {
       return jsonResponse({ ok: false, message: "Payment does not match the merchant webhook URL." }, 400);
@@ -305,7 +318,6 @@ export async function handlePaymentWebhookRequest(ctx: ActionCtx, request: Reque
     }
 
     const eventId = buildPaystackEventId(payload);
-    const admissionsFinancialOutcome = paystackAdmissionsFinancialOutcome(payload, eventType);
 
     const receivedAt = Date.now();
     if (referenceContext?.domain === "melo_saas") {
@@ -334,6 +346,7 @@ export async function handlePaymentWebhookRequest(ctx: ActionCtx, request: Reque
           schoolId,
           provider: "paystack",
           providerMode: mode,
+          verifiedRoutingMode: usesMeloMasterKey ? "mode_b_split" : "mode_a_direct",
           eventId,
           eventType,
           reference,

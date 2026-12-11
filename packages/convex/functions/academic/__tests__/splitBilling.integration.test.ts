@@ -322,6 +322,16 @@ async function seedSplitFixture() {
   return { t, ids, platform, admin, parent };
 }
 
+async function openQuotedCheckout(
+  parent: Awaited<ReturnType<typeof seedSplitFixture>>["parent"],
+  invoiceId: Id<"studentInvoices">,
+  requestedAmount?: number,
+) {
+  const preview = await parent.query(splitApi.getInvoiceSplitPreview, { invoiceId, requestedAmount });
+  if (!preview?.quote) throw new Error("Missing fixture checkout quote");
+  return parent.action(billingApi.initializePortalOnlinePayment, { invoiceId, requestedAmount, quote: preview.quote });
+}
+
 describe("Mode B split billing, webhooks, receivables & edge cases", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -329,6 +339,124 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     delete process.env.MELO_PAYSTACK_TEST_SECRET_KEY;
     delete process.env.MELO_PAYSTACK_LIVE_SECRET_KEY;
     delete process.env.BILLING_PROVIDER_SECRET_ENCRYPTION_KEY;
+  });
+
+  it("requires a fresh quote when a partial payment credits less at the same gross", async () => {
+    const { t, ids, parent, platform } = await seedSplitFixture();
+    process.env.MELO_PAYSTACK_TEST_SECRET_KEY = "sk_test_quote_fixture";
+    const routing = {
+      schoolId: ids.schoolId, routingMode: "mode_b_split" as const, billingCadence: "termly" as const,
+      convenienceFeeBps: 100, convenienceFeeCapKobo: 50_000, allowPartialPayments: true, confirmation: "CONFIRM",
+    };
+    await platform.mutation(splitApi.updateSchoolCommercialRouting, { ...routing, saasFeePerStudentKobo: 200_000 });
+    const options = { invoiceId: ids.invoiceA, requestedAmount: 10_000 };
+    const first = await parent.query(splitApi.getInvoiceSplitPreview, options);
+    if (!first?.quote) throw new Error("Missing initial quote");
+    await platform.mutation(splitApi.updateSchoolCommercialRouting, { ...routing, saasFeePerStudentKobo: 250_000 });
+    const changed = await parent.query(splitApi.getInvoiceSplitPreview, options);
+    if (!changed?.quote) throw new Error("Missing updated quote");
+    expect(changed.breakdown.grossAmountKobo).toBe(first.breakdown.grossAmountKobo);
+    expect(changed.breakdown.schoolAmountKobo).toBeLessThan(first.breakdown.schoolAmountKobo);
+    expect(changed.breakdown.portalServiceFeeKobo).toBeGreaterThan(first.breakdown.portalServiceFeeKobo);
+    expect(changed.breakdown.invoiceBalanceAfterKobo).toBeGreaterThan(first.breakdown.invoiceBalanceAfterKobo);
+
+    const otherInvoiceId = await t.run(async ctx => {
+      const invoice = await ctx.db.get("studentInvoices", ids.invoiceA);
+      if (!invoice) throw new Error("Missing fixture invoice");
+      const { _id, _creationTime, ...fields } = invoice;
+      return ctx.db.insert("studentInvoices", { ...fields, invoiceNumber: "MSA-other" });
+    });
+    const fetchGateway = vi.fn(async () => Response.json({
+      status: true, data: { authorization_url: "https://checkout.paystack.com/confirmed-quote" },
+    }));
+    vi.stubGlobal("fetch", fetchGateway);
+    await expect(parent.action(billingApi.initializePortalOnlinePayment, { ...options, quote: first.quote }))
+      .rejects.toThrow(/QUOTE_CHANGED/);
+    await expect(parent.action(billingApi.initializePortalOnlinePayment, { ...options, invoiceId: otherInvoiceId, quote: changed.quote }))
+      .rejects.toThrow(/QUOTE_CHANGED/);
+    expect(fetchGateway).not.toHaveBeenCalled();
+    await parent.action(billingApi.initializePortalOnlinePayment, { ...options, quote: changed.quote });
+    expect(fetchGateway).toHaveBeenCalledTimes(1);
+    const attempt = await t.run(ctx => ctx.db.query("billingPaymentAttempts").unique());
+    expect(attempt).toMatchObject({ schoolAmountKobo: changed.breakdown.schoolAmountKobo });
+  });
+
+  it.each(["webhook", "return"] as const)("keeps receipt split fields immutable when %s posts first", async (first) => {
+    const { t, ids, parent } = await seedSplitFixture();
+    const secret = "sk_test_receipt_fixture";
+    process.env.MELO_PAYSTACK_TEST_SECRET_KEY = secret;
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({
+      status: true, data: { authorization_url: "https://checkout.paystack.com/immutable-receipt" },
+    })));
+    const { reference } = await openQuotedCheckout(parent, ids.invoiceA);
+    const attempt = await t.run(ctx => ctx.db.query("billingPaymentAttempts").unique());
+    if (!attempt?.grossAmountKobo) throw new Error("Missing fixture checkout attempt");
+    const data = { id: 501, reference, domain: "test", currency: "NGN", status: "success", amount: attempt.grossAmountKobo };
+    const sendWebhook = async (fees?: number) => {
+      const body = JSON.stringify({ event: "charge.success", data: { ...data, fees } });
+      const signature = await signPaystackBody(body, secret);
+      expect((await t.fetch("/webhooks/payment", { method: "POST", body, headers: { "x-paystack-signature": signature } })).status).toBe(200);
+    };
+    const verifyReturn = async (fees?: number) => {
+      vi.stubGlobal("fetch", vi.fn(async () => Response.json({ status: true, data: { ...data, fees } })));
+      const result = await parent.action(billingApi.verifyPortalOnlinePaymentByReference, { reference });
+      expect(result.paymentRecorded).toBe(true);
+    };
+    await (first === "webhook" ? sendWebhook() : verifyReturn());
+    const receipts = () => t.run(ctx => ctx.db.query("billingPayments").collect());
+    const posted = await receipts();
+    expect(posted).toEqual([expect.objectContaining({ routingMode: "mode_b_split", grossAmountKobo: data.amount })]);
+    expect(posted[0]).not.toHaveProperty("paystackFeeKobo");
+    const laterFee = 40_123;
+    await (first === "webhook" ? verifyReturn(laterFee) : sendWebhook(laterFee));
+    expect(await receipts()).toEqual(posted);
+    const events = await t.run(ctx => ctx.db.query("paymentGatewayEvents").collect());
+    expect(events).toHaveLength(2);
+    expect(events.map(event => JSON.parse(event.rawBody))).toContainEqual(expect.objectContaining({
+      data: expect.objectContaining({ fees: laterFee }),
+    }));
+  });
+
+  it("never repoints the winning provider code when a concurrent bank relink loses", async () => {
+    const { t, ids, admin } = await seedSplitFixture();
+    process.env.MELO_PAYSTACK_TEST_SECRET_KEY = "sk_test_relink_fixture";
+    process.env.MELO_PAYSTACK_LIVE_SECRET_KEY = "";
+    await t.run(ctx => ctx.db.patch("schoolBankAccounts", ids.bankAccountId, { paystackLiveSubaccountCode: "ACCT_old_live" }));
+    const destinations = new Map([["ACCT_test_school_01", "058"]]);
+    const loserStarted = Promise.withResolvers<void>();
+    const releaseLoser = Promise.withResolvers<void>();
+    const fetchGateway = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith("https://api.paystack.co/bank/resolve?")) {
+        return Response.json({ status: true, data: { account_name: "Fixture Account" } });
+      }
+      const body: { settlement_bank: string } = JSON.parse(String(init?.body));
+      const bank = body.settlement_bank;
+      if (bank === "011") {
+        loserStarted.resolve();
+        await releaseLoser.promise;
+      }
+      // A PUT mutates the old provider code even if the local mutation later rejects.
+      const code = init?.method === "PUT" ? url.split("/").at(-1)! : `ACCT_new_${bank}`;
+      destinations.set(code, bank);
+      return Response.json({ status: true, data: { subaccount_code: code } });
+    });
+    vi.stubGlobal("fetch", fetchGateway);
+    const args = { schoolId: ids.schoolId, bankAccountId: ids.bankAccountId, confirmation: "CONFIRM" };
+    const losingLink = admin.action(splitApi.linkBankAccountPaystackSubaccount, { ...args, bankCode: "011" });
+    const rejected = expect(losingLink).rejects.toThrow(/changed while linking/);
+    await loserStarted.promise;
+    try {
+      const winner = await admin.action(splitApi.linkBankAccountPaystackSubaccount, { ...args, bankCode: "044" });
+      expect(winner).toMatchObject({ testSubaccountCode: "ACCT_new_044", liveSubaccountCode: null });
+    } finally {
+      releaseLoser.resolve();
+      await rejected;
+    }
+    const routing = await admin.query(splitApi.getSchoolCommercialRouting, { schoolId: ids.schoolId });
+    expect(routing.testSubaccountCode).toBe("ACCT_new_044");
+    expect(destinations.get("ACCT_new_044")).toBe("044");
+    expect(destinations.get("ACCT_test_school_01")).toBe("058");
+    expect(fetchGateway.mock.calls.filter(([, init]) => init?.method === "PUT")).toEqual([]);
   });
 
   it("enforces Platform-only routing config, runs Mode B full checkout, credits only school cut, and reconciles webhook with master key", async () => {
@@ -380,9 +508,7 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
       }),
     );
 
-    const link = await parent.action(billingApi.initializePortalOnlinePayment, {
-      invoiceId: ids.invoiceA,
-    });
+    const link = await openQuotedCheckout(parent, ids.invoiceA);
 
     // Verify exact Paystack split arguments: ₦22,436.55 gross, ACCT_test_school_01, bearer=account, transaction_charge=₦2,436.55
     expect(paystackInitBody).toMatchObject({
@@ -539,10 +665,7 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     );
 
     // Parent pays ₦10,000 (50% of ₦20,000)
-    const link = await parent.action(billingApi.initializePortalOnlinePayment, {
-      invoiceId: ids.invoiceA,
-      requestedAmount: 10_000,
-    });
+    const link = await openQuotedCheckout(parent, ids.invoiceA, 10_000);
 
     // Paystack receives ₦10,253.81 gross, transaction_charge = ₦1,253.81 (₦1,000 Melo + ₦253.81 Paystack)
     expect(initBody).toMatchObject({
@@ -647,12 +770,8 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     );
 
     // Parent opens two browser tabs before either finishes -> both snapshots include ₦2,000 Melo fee
-    const tab1 = await parent.action(billingApi.initializePortalOnlinePayment, {
-      invoiceId: ids.invoiceA,
-    });
-    const tab2 = await parent.action(billingApi.initializePortalOnlinePayment, {
-      invoiceId: ids.invoiceA,
-    });
+    const tab1 = await openQuotedCheckout(parent, ids.invoiceA);
+    const tab2 = await openQuotedCheckout(parent, ids.invoiceA);
 
     // Tab 1 settles
     await t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal, {
@@ -1180,19 +1299,8 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
       ),
     );
 
-    // S14 server guard: stale expectedGrossAmountKobo is rejected with QUOTE_CHANGED
-    await expect(
-      parent.action(billingApi.initializePortalOnlinePayment, {
-        invoiceId: ids.invoiceA,
-        expectedGrossAmountKobo: 2_000_000,
-      }),
-    ).rejects.toThrow(/QUOTE_CHANGED/);
-
     // S5: Mismatched gross amount on Mode B webhook is queued instead of auto-crediting the invoice
-    const attemptMismatch = await parent.action(billingApi.initializePortalOnlinePayment, {
-      invoiceId: ids.invoiceA,
-      expectedGrossAmountKobo: 2_243_655,
-    });
+    const attemptMismatch = await openQuotedCheckout(parent, ids.invoiceA);
     await t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal, {
       schoolId: ids.schoolId,
       provider: "paystack",
@@ -1218,10 +1326,7 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     // S6 + S15:
     // Mode B payment enters manual matching (e.g. webhook arrived without invoice linkage)
     // and preserves splitBreakdown; matching credits ONLY schoolAmountKobo and reconciles SaaS ledger with signed variance.
-    const attemptQueued = await parent.action(billingApi.initializePortalOnlinePayment, {
-      invoiceId: ids.invoiceA,
-      expectedGrossAmountKobo: 2_243_655,
-    });
+    const attemptQueued = await openQuotedCheckout(parent, ids.invoiceA);
     await t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal, {
       schoolId: ids.schoolId,
       provider: "paystack",
@@ -1774,9 +1879,7 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     });
 
     // S17: Even with the exact quoted amount, a different invoice requires reconciliation.
-    const mismatchAttempt = await parent.action(billingApi.initializePortalOnlinePayment, {
-      invoiceId: ids.invoiceA,
-    });
+    const mismatchAttempt = await openQuotedCheckout(parent, ids.invoiceA);
     const quotedGross = await t.run(async (ctx) => {
       const attempt = await ctx.db.query("billingPaymentAttempts")
         .withIndex("by_school_and_reference", (q) =>
@@ -1826,9 +1929,7 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     ).rejects.toThrow(/did not match checkout quote/);
 
     // S18 + S15: Valid Mode B queued transfer cannot match studentB's invoice; matching studentA omits unset paystackFeeKobo
-    const validAttempt = await parent.action(billingApi.initializePortalOnlinePayment, {
-      invoiceId: ids.invoiceA,
-    });
+    const validAttempt = await openQuotedCheckout(parent, ids.invoiceA);
     const validAttemptDoc = await t.run((ctx) =>
       ctx.db
         .query("billingPaymentAttempts")

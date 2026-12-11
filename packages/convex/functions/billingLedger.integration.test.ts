@@ -5,6 +5,7 @@ import { summarizeCollections } from "@school/shared/collections-totals";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
+import { postLedgerEntry } from "./billingLedger";
 
 const convexRoot = new URL("../", import.meta.url).pathname;
 const modules = Object.fromEntries(Object.entries(import.meta.glob("../**/*.ts")).map(([path, load]) =>
@@ -88,14 +89,107 @@ async function configurePaystack(f: FinanceFixture, mode: "test" | "live" = "tes
   });
 }
 
-async function sendPaystackWebhook(f: FinanceFixture, mode: "test" | "live", reference: string, signingMode = mode, event = "charge.success") {
+function sendPaystackWebhook(f: FinanceFixture, mode: "test" | "live", reference: string, signingMode = mode, event = "charge.success") {
+  return postPaystackWebhook(f, mode, { event, data: { reference, amount: 5000, currency: "NGN", domain: mode } }, signingMode);
+}
+
+async function postPaystackWebhook(f: FinanceFixture, mode: "test" | "live", payload: object, signingMode = mode) {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(paystackKey(signingMode)), { name: "HMAC", hash: "SHA-512" }, false, ["sign"]);
-  const body = JSON.stringify({ event, data: { reference, amount: 5000, currency: "NGN", domain: mode } });
+  const body = JSON.stringify(payload);
   const digest = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body)));
   const signature = Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
   return f.t.fetch(`/webhooks/payment/${f.schoolId}/${mode}`, { method: "POST",
     headers: { "x-paystack-signature": signature }, body });
 }
+
+test("signed school webhooks hold an early Mode A refund until the original transfer is matched", async () => {
+  const f = await fixture();
+  await configurePaystack(f);
+  const reference = "early-refund-charge";
+  const refund = {
+    event: "refund.processed",
+    data: { id: 401, amount: 1200, transaction: { reference, domain: "test", currency: "NGN" } },
+  };
+  const otherSchool = await f.t.run(ctx => ctx.db.insert("schools", {
+    name: "Other School", slug: "other-school", status: "active", createdAt: 1, updatedAt: 1,
+  }));
+  expect((await postPaystackWebhook(f, "test", { ...refund, schoolId: otherSchool })).status).toBe(400);
+  expect((await postPaystackWebhook(f, "test", { ...refund, data: { id: 401, amount: 1200, reference } })).status).toBe(400);
+  expect((await postPaystackWebhook(f, "live", refund)).status).toBe(400);
+  expect((await postPaystackWebhook(f, "test", refund, "live")).status).toBe(401);
+  expect(await f.t.run(ctx => ctx.db.query("pendingSettlementReversals").collect())).toEqual([]);
+
+  expect((await postPaystackWebhook(f, "test", refund)).status).toBe(200);
+  expect((await postPaystackWebhook(f, "test", refund)).status).toBe(200);
+  expect(await f.t.run(ctx => ctx.db.query("pendingSettlementReversals").collect())).toEqual([
+    expect.objectContaining({ schoolId: f.schoolId, providerMode: "test", transactionRef: reference, status: "pending" }),
+  ]);
+  expect(await f.ledger()).toEqual([]);
+
+  expect((await sendPaystackWebhook(f, "test", reference)).status).toBe(200);
+  const { page: [transfer] } = await f.maker.query(finance.billingReconciliation.listUnmatchedTransfers, { schoolId: f.schoolId, paginationOpts });
+  const [invoiceId] = f.invoiceIds;
+  await f.maker.mutation(finance.billingReconciliation.matchUnmatchedTransfer, {
+    schoolId: f.schoolId, invoiceId, transferId: transfer._id, idempotencyKey: "match-early-refund", reason: "Matched verified transfer",
+  });
+  expect((await postPaystackWebhook(f, "test", refund)).status).toBe(200);
+  expect(await f.invoice(invoiceId)).toMatchObject({ amountPaid: 38, balanceDue: 62 });
+  expect((await f.ledger()).map(row => [row.kind, row.amountMinor])).toEqual([
+    ["opening_balance", 10_000], ["payment", 5000], ["payment_refund", -1200],
+  ]);
+  expect(await f.t.run(ctx => ctx.db.query("pendingSettlementReversals").collect())).toEqual([
+    expect.objectContaining({ status: "applied" }),
+  ]);
+  vi.unstubAllEnvs();
+});
+
+test("legacy Mode A refunds consume unapplied credit first and append only the verified cumulative delta", async () => {
+  const f = await fixture();
+  await configurePaystack(f);
+  await configurePaystack(f, "live");
+  const [invoiceId] = f.invoiceIds;
+  const reference = "legacy-mode-a-charge";
+  const entryId = await f.t.run(async ctx => {
+    const invoice = await ctx.db.get("studentInvoices", invoiceId);
+    if (!invoice) throw new Error("Missing fixture invoice");
+    return postLedgerEntry(ctx, {
+      schoolId: f.schoolId, invoice, kind: "payment", amountMinor: 12_500, provider: "paystack", providerMode: "test",
+      fundingSource: "family", externalSettlementRef: reference, idempotencyKey: reference, request: reference,
+      actor: { role: "paystack" }, reason: "Verified legacy charge", allowUnapplied: true,
+      receipt: { reference, paymentMethod: "online", reconciliationStatus: "reconciled", receivedAt: Date.now() },
+    });
+  });
+  const receipts = () => f.t.run(ctx => ctx.db.query("billingPayments").collect());
+  const original = await receipts();
+  const refund = (id: number, amount: number, mode: "test" | "live" = "test", currency = "NGN") => postPaystackWebhook(f, mode, {
+    event: "refund.processed", data: { id, amount, transaction: { reference, domain: mode, currency } },
+  });
+  expect((await refund(1, 2000, "live")).status).toBe(200);
+  expect((await refund(1, 2000, "test", "USD")).status).toBe(200);
+  expect(await f.ledger()).toHaveLength(2);
+  // Replay a partial that had already been left pending by the old refund handler.
+  await f.t.run(ctx => ctx.db.insert("pendingSettlementReversals", {
+    schoolId: f.schoolId, transactionRef: reference, providerMode: "test", kind: "refund",
+    refundedAmountKobo: 2000, evidenceReference: "paystack:refund.processed:2", status: "pending", createdAt: Date.now(),
+  }));
+  expect((await refund(2, 2000)).status).toBe(200);
+  expect((await refund(2, 2000)).status).toBe(200);
+  expect(await f.invoice(invoiceId)).toMatchObject({ amountPaid: 100, balanceDue: 0 });
+  expect((await refund(3, 3000)).status).toBe(200);
+  expect(await f.invoice(invoiceId)).toMatchObject({ amountPaid: 75, balanceDue: 25 });
+  expect((await refund(4, 7500)).status).toBe(200);
+  expect((await refund(4, 7500)).status).toBe(200);
+  expect(await f.invoice(invoiceId)).toMatchObject({ amountPaid: 0, balanceDue: 100 });
+  expect((await f.ledger()).filter(row => row.reversesEntryId === entryId).map(row => [row.kind, row.amountMinor])).toEqual([
+    ["payment_refund", -2000], ["payment_refund", -3000], ["reversal", -7500],
+  ]);
+  expect(await receipts()).toEqual(original);
+  expect(await f.t.run(ctx => ctx.db.query("pendingSettlementReversals").collect())).toEqual([
+    expect.objectContaining({ evidenceReference: "paystack:refund.processed:2", status: "applied" }),
+  ]);
+  expect(await f.t.run(ctx => ctx.db.query("settlementLedgers").collect())).toEqual([]);
+  vi.unstubAllEnvs();
+});
 
 function checkoutAttempt(f: Awaited<ReturnType<typeof fixture>>, reference: string, invoiceId: Id<"studentInvoices">) {
   return f.t.mutation(internal.functions.billing.recordBillingPaymentAttemptGeneratedInternal, {

@@ -15,7 +15,7 @@ import { requireCapability } from "./rbac";
 import { recordAuditEventHelper } from "./audit";
 import { getPortalStudentAccess, resolvePortalMemberships } from "./portalIdentity";
 import { isBillableStudent } from "../foundation/commercialContract";
-import { ledgerBySettlement, paymentReversal, postLedgerEntry } from "../billingLedger";
+import { ledgerByKey, ledgerBySettlement, paymentRefundTotals, paymentReversal, postLedgerEntry } from "../billingLedger";
 import {
   buildBillingPeriodKey,
   calculateSplitPricing,
@@ -35,7 +35,6 @@ import {
   getMeloMasterPaystackSecretKey,
   listPaystackNigerianBanks,
   resolvePaystackBankAccount,
-  updatePaystackSubaccount,
 } from "../billingGateway";
 
 const FALLBACK_NIGERIAN_BANKS = [
@@ -2180,10 +2179,9 @@ export const getBankAccountForSubaccountInternal = internalQuery({
     bankAccountId: v.id("schoolBankAccounts"),
   },
   handler: async (ctx, args) => {
-    const [school, account, routing] = await Promise.all([
+    const [school, account] = await Promise.all([
       ctx.db.get(args.schoolId),
       ctx.db.get(args.bankAccountId),
-      resolveEffectiveSchoolRouting(ctx, args.schoolId),
     ]);
     if (!school || !account || account.schoolId !== args.schoolId || account.status !== "active") {
       return null;
@@ -2202,8 +2200,6 @@ export const getBankAccountForSubaccountInternal = internalQuery({
         paystackTestSubaccountCode: account.paystackTestSubaccountCode ?? null,
         paystackLiveSubaccountCode: account.paystackLiveSubaccountCode ?? null,
       },
-      routingTestSubaccountCode: routing.testSubaccountCode,
-      routingLiveSubaccountCode: routing.liveSubaccountCode,
     };
   },
 });
@@ -2236,17 +2232,16 @@ export const saveBankAccountSubaccountInternal = internalMutation({
     }
 
     const now = Math.max(Date.now(), account.updatedAt + 1);
+    const sameBank = account.bankCode === args.bankCode;
+    const testSubaccountCode = args.testSubaccountCode ?? (sameBank ? account.paystackTestSubaccountCode : undefined);
+    const liveSubaccountCode = args.liveSubaccountCode ?? (sameBank ? account.paystackLiveSubaccountCode : undefined);
     await ctx.db.patch(account._id, {
       bankCode: args.bankCode,
       ...(args.bankName ? { bankName: args.bankName } : {}),
       verifiedAccountName: args.verifiedAccountName,
       verifiedAt: now,
-      ...(args.testSubaccountCode
-        ? { paystackTestSubaccountCode: args.testSubaccountCode }
-        : {}),
-      ...(args.liveSubaccountCode
-        ? { paystackLiveSubaccountCode: args.liveSubaccountCode }
-        : {}),
+      paystackTestSubaccountCode: testSubaccountCode,
+      paystackLiveSubaccountCode: liveSubaccountCode,
       updatedAt: now,
     });
 
@@ -2278,8 +2273,8 @@ export const saveBankAccountSubaccountInternal = internalMutation({
       targetId: account._id,
       outcome: "success",
       safeSummary: `Linked Paystack payout subaccount (${[
-        args.testSubaccountCode ? "test" : null,
-        args.liveSubaccountCode ? "live" : null,
+        testSubaccountCode ? "test" : null,
+        liveSubaccountCode ? "live" : null,
       ]
         .filter(Boolean)
         .join(", ")}) for verified bank account`,
@@ -2290,8 +2285,8 @@ export const saveBankAccountSubaccountInternal = internalMutation({
     return {
       bankAccountId: account._id,
       verifiedAccountName: args.verifiedAccountName,
-      testSubaccountCode: args.testSubaccountCode ?? account.paystackTestSubaccountCode ?? null,
-      liveSubaccountCode: args.liveSubaccountCode ?? account.paystackLiveSubaccountCode ?? null,
+      testSubaccountCode: testSubaccountCode ?? null,
+      liveSubaccountCode: liveSubaccountCode ?? null,
     };
   },
 });
@@ -2395,56 +2390,31 @@ export const linkBankAccountPaystackSubaccount = action({
 
     const testKey = getMeloMasterPaystackSecretKey("test");
     const liveKey = getMeloMasterPaystackSecretKey("live");
-    if (!testKey && !liveKey) {
-      throw new ConvexError(
-        "Melo master Paystack credentials are not configured on this deployment",
-      );
+    const verificationKey = liveKey ?? testKey;
+    if (!verificationKey) {
+      throw new ConvexError("Melo master Paystack credentials are not configured on this deployment");
     }
 
-    const verificationKey = liveKey ?? testKey!;
+    const bankCode = args.bankCode.trim();
     const resolved = await resolvePaystackBankAccount(verificationKey, {
-      bankCode: args.bankCode,
+      bankCode,
       accountNumber: context.account.accountNumber,
     });
 
-    let testSubaccountCode = context.account.paystackTestSubaccountCode ?? undefined;
-    let liveSubaccountCode = context.account.paystackLiveSubaccountCode ?? undefined;
-
-    if (testKey) {
-      const existingTest = context.account.paystackTestSubaccountCode;
-      const res = existingTest
-        ? await updatePaystackSubaccount(testKey, {
-            subaccountCode: existingTest,
-            businessName: context.schoolName,
-            bankCode: args.bankCode,
-            accountNumber: context.account.accountNumber,
-          })
-        : await createPaystackSubaccount(testKey, {
-            businessName: context.schoolName,
-            bankCode: args.bankCode,
-            accountNumber: context.account.accountNumber,
-            primaryContactEmail: viewer.email ?? undefined,
-          });
-      testSubaccountCode = res.subaccountCode;
-    }
-
-    if (liveKey) {
-      const existingLive = context.account.paystackLiveSubaccountCode;
-      const res = existingLive
-        ? await updatePaystackSubaccount(liveKey, {
-            subaccountCode: existingLive,
-            businessName: context.schoolName,
-            bankCode: args.bankCode,
-            accountNumber: context.account.accountNumber,
-          })
-        : await createPaystackSubaccount(liveKey, {
-            businessName: context.schoolName,
-            bankCode: args.bankCode,
-            accountNumber: context.account.accountNumber,
-            primaryContactEmail: viewer.email ?? undefined,
-          });
-      liveSubaccountCode = res.subaccountCode;
-    }
+    // A linked code may already be on an open checkout. Never repoint it.
+    const sameBank = context.account.bankCode === bankCode;
+    const createIfNeeded = async (secret: string | null, existingCode: string | null) => {
+      if (!secret || (sameBank && existingCode)) return undefined;
+      const created = await createPaystackSubaccount(secret, {
+        businessName: context.schoolName,
+        bankCode,
+        accountNumber: context.account.accountNumber,
+        primaryContactEmail: viewer.email ?? undefined,
+      });
+      return created.subaccountCode;
+    };
+    const testSubaccountCode = await createIfNeeded(testKey, context.account.paystackTestSubaccountCode);
+    const liveSubaccountCode = await createIfNeeded(liveKey, context.account.paystackLiveSubaccountCode);
 
     return await ctx.runMutation(
       internal.functions.academic.splitBilling.saveBankAccountSubaccountInternal,
@@ -2453,7 +2423,7 @@ export const linkBankAccountPaystackSubaccount = action({
         bankAccountId: args.bankAccountId,
         expectedUpdatedAt: context.account.updatedAt,
         expectedAccountNumber: context.account.accountNumber,
-        bankCode: args.bankCode,
+        bankCode,
         bankName: args.bankName,
         verifiedAccountName: resolved.accountName,
         testSubaccountCode,
@@ -2507,7 +2477,7 @@ async function loadStudentPeriodLedger(
   return null;
 }
 
-async function computeInvoiceSplitPricingContext(
+export async function computeInvoiceSplitPricingContext(
   ctx: QueryCtx,
   args: {
     schoolId: Id<"schools">;
@@ -2588,28 +2558,19 @@ async function computeInvoiceSplitPricingContext(
   };
 }
 
-export const resolveStudentSplitPricingContextInternal = internalQuery({
-  args: {
-    schoolId: v.id("schools"),
-    studentId: v.id("students"),
-    sessionId: v.id("academicSessions"),
-    termId: v.id("academicTerms"),
-    balanceDueKobo: v.number(),
-    requestedAmountKobo: v.number(),
-    currency: v.string(),
-    mode: v.union(v.literal("test"), v.literal("live")),
-    transactionKind: v.optional(
-      v.union(
-        v.literal("tuition_invoice"),
-        v.literal("non_tuition"),
-        v.literal("admissions"),
-      ),
-    ),
-  },
-  handler: async (ctx, args) => {
-    return await computeInvoiceSplitPricingContext(ctx, args);
-  },
-});
+// The client echoes what it saw. Authorization and pricing still come from the server.
+export function invoiceCheckoutQuote(
+  invoice: Doc<"studentInvoices">,
+  mode: ProviderMode,
+  pricing: Awaited<ReturnType<typeof computeInvoiceSplitPricingContext>>,
+) {
+  const { breakdown } = pricing;
+  return JSON.stringify([
+    invoice._id, invoice.schoolId, invoice.currency, mode, pricing.routingMode,
+    pricing.billingPeriodKey, pricing.requestedAmountKobo, breakdown.grossAmountKobo,
+    breakdown.schoolAmountKobo, breakdown.portalServiceFeeKobo, breakdown.invoiceBalanceAfterKobo,
+  ]);
+}
 
 async function canViewerPreviewInvoice(
   ctx: QueryCtx,
@@ -2685,6 +2646,7 @@ export const getInvoiceSplitPreview = query({
       return {
         ...safeResult,
         payoutReady: result.routingMode === "mode_a_direct" || Boolean(subaccountCode),
+        quote: error ? null : invoiceCheckoutQuote(invoice, mode, result),
         error,
       };
     };
@@ -2978,12 +2940,15 @@ export async function applyVerifiedRefundOrDisputeToSplitLedger(
     schoolId: Id<"schools">;
     transactionRef: string;
     providerMode?: ProviderMode;
+    routingMode?: RoutingMode;
+    currency?: string;
+    allowLegacyModeA?: boolean;
     kind: "refund" | "dispute";
     refundedAmountKobo: number;
     evidenceReference: string;
     now: number;
   },
-): Promise<"reconciled" | "pending" | "ignored"> {
+): Promise<"reconciled" | "legacy_reconciled" | "pending" | "ignored"> {
   const providerMode: ProviderMode = args.providerMode ?? "test";
   const absRefunded = Math.abs(args.refundedAmountKobo);
   if (!Number.isSafeInteger(absRefunded) || absRefunded <= 0) return "ignored";
@@ -2996,13 +2961,44 @@ export async function applyVerifiedRefundOrDisputeToSplitLedger(
     .first();
 
   if (!settlement) {
+    // Older Mode A payments can have an invoice ledger entry without a settlement snapshot.
+    const entry = args.allowLegacyModeA && args.routingMode !== "mode_b_split"
+      ? await ledgerBySettlement(ctx, args.schoolId, "paystack", args.transactionRef)
+      : null;
+    if (entry?.kind === "payment" && entry.paymentId) {
+      const receipt = await ctx.db.get("billingPayments", entry.paymentId);
+      if (!receipt || receipt.routingMode === "mode_b_split" || (entry.providerMode ?? "test") !== providerMode ||
+          (args.currency !== undefined && entry.currency !== args.currency)) return "ignored";
+      const idempotencyKey = `gateway:refund:${providerMode}:${args.evidenceReference}`;
+      if (await ledgerByKey(ctx, args.schoolId, idempotencyKey) || await paymentReversal(ctx, entry.paymentId)) {
+        return "legacy_reconciled";
+      }
+      const { refunded } = await paymentRefundTotals(ctx, entry);
+      const cumulativeRefundMinor = refunded + Math.min(absRefunded, entry.amountMinor - refunded);
+      await postLedgerEntry(ctx, {
+        schoolId: args.schoolId,
+        actor: { role: "paystack" },
+        reason: `Verified Paystack ${args.kind}`,
+        externalReference: args.evidenceReference,
+        reversesEntryId: entry._id,
+        idempotencyKey,
+        request: JSON.stringify([entry._id, args.evidenceReference, cumulativeRefundMinor]),
+        ...(cumulativeRefundMinor === entry.amountMinor
+          ? { kind: "reversal" as const }
+          : { kind: "payment_refund" as const, cumulativeRefundMinor }),
+      });
+      return "legacy_reconciled";
+    }
+
     // Out-of-order refund/dispute before charge.success: persist idempotently for deferred reconciliation.
     const existingPending = await ctx.db
       .query("pendingSettlementReversals")
       .withIndex("by_school_and_evidence", (q) =>
         q.eq("schoolId", args.schoolId).eq("evidenceReference", args.evidenceReference),
       )
+      .filter((q) => q.eq(q.field("providerMode"), providerMode))
       .first();
+    if (existingPending && existingPending.transactionRef !== args.transactionRef) return "ignored";
     if (!existingPending) {
       await ctx.db.insert("pendingSettlementReversals", {
         schoolId: args.schoolId,
@@ -3010,6 +3006,8 @@ export async function applyVerifiedRefundOrDisputeToSplitLedger(
         providerMode,
         kind: args.kind,
         refundedAmountKobo: absRefunded,
+        currency: args.currency,
+        routingMode: args.routingMode,
         evidenceReference: args.evidenceReference,
         status: "pending",
         createdAt: args.now,
@@ -3017,7 +3015,11 @@ export async function applyVerifiedRefundOrDisputeToSplitLedger(
     }
     return "pending";
   }
-  if (settlement.providerMode !== undefined && settlement.providerMode !== providerMode) return "ignored";
+  const isSchoolFee = settlement.transactionKind === "school_fee" || settlement.transactionKind === undefined;
+  const entry = isSchoolFee ? await ledgerBySettlement(ctx, args.schoolId, "paystack", args.transactionRef) : null;
+  if ((settlement.providerMode ?? entry?.providerMode ?? "test") !== providerMode ||
+      (args.routingMode !== undefined && settlement.routingMode !== args.routingMode) ||
+      (args.currency !== undefined && settlement.currency !== args.currency)) return "ignored";
 
   const alreadyRecorded = await ctx.db.query("settlementLegs")
     .withIndex("by_settlementId", (q) => q.eq("settlementId", settlement._id))
@@ -3056,8 +3058,7 @@ export async function applyVerifiedRefundOrDisputeToSplitLedger(
     ...(args.kind === "dispute" ? { status: "held_dispute" } : {}),
   });
 
-  if (settlement.transactionKind === "school_fee" || settlement.transactionKind === undefined) {
-    const entry = await ledgerBySettlement(ctx, args.schoolId, "paystack", args.transactionRef);
+  if (isSchoolFee) {
     const schoolPayment = settlement.routingMode === "mode_b_split" ? settlement.netPayoutKobo : gross;
     if (entry?.kind === "payment" && entry.paymentId && (entry.providerMode ?? "test") === providerMode &&
         entry.amountMinor === schoolPayment && entry.currency === settlement.currency &&
@@ -3195,12 +3196,15 @@ export async function applyPendingSettlementReversalsForRef(
       schoolId: args.schoolId,
       transactionRef: args.transactionRef,
       providerMode: args.providerMode,
+      routingMode: row.routingMode,
+      currency: row.currency,
+      allowLegacyModeA: true,
       kind: row.kind,
       refundedAmountKobo: row.refundedAmountKobo,
       evidenceReference: row.evidenceReference,
       now: args.now,
     });
-    if (result === "reconciled") {
+    if (result === "reconciled" || result === "legacy_reconciled") {
       await ctx.db.patch(row._id, { status: "applied", appliedAt: args.now });
     }
   }

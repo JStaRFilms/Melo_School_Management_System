@@ -2,11 +2,12 @@ import { defineTable } from "convex/server";
 import { v } from "convex/values";
 
 export const splitProviderModeValidator = v.union(v.literal("test"), v.literal("live"));
+export const splitRoutingModeValidator = v.union(v.literal("mode_b_split"), v.literal("mode_a_direct"));
 
 export const v2SplitBilling = {
   schoolCommercialRouting: defineTable({
     schoolId: v.id("schools"),
-    routingMode: v.union(v.literal("mode_b_split"), v.literal("mode_a_direct")),
+    routingMode: splitRoutingModeValidator,
     billingCadence: v.union(v.literal("termly"), v.literal("annually")),
     saasFeePerStudentKobo: v.number(),
     convenienceFeeBps: v.number(),
@@ -135,6 +136,8 @@ export const v2SplitBilling = {
     providerMode: splitProviderModeValidator,
     kind: v.union(v.literal("refund"), v.literal("dispute")),
     refundedAmountKobo: v.number(),
+    currency: v.optional(v.string()),
+    routingMode: v.optional(splitRoutingModeValidator),
     evidenceReference: v.string(),
     status: v.union(v.literal("pending"), v.literal("applied")),
     createdAt: v.number(),

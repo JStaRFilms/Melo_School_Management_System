@@ -34,7 +34,7 @@ const sampleInvoice: PortalBillingInvoice = {
 };
 
 describe("PortalInvoiceCheckoutCard", () => {
-  it("disables checkout and hides un-grossed totals while split quote is loading or stale, then submits expectedGrossAmountKobo", () => {
+  it("disables checkout while the split quote is loading or stale, then submits the displayed quote", () => {
     const onPayNow = vi.fn().mockResolvedValue(undefined);
 
     // 1. Loading quote: button disabled and says "Calculating total...", never displays un-grossed ₦20,000.00
@@ -58,6 +58,7 @@ describe("PortalInvoiceCheckoutCard", () => {
       allowPartialPayments: true,
       payoutReady: true,
       requestedAmountKobo: 1_000_000,
+      quote: "stale-quote",
       error: null,
       breakdown: {
         grossAmountKobo: 1_025_381,
@@ -81,12 +82,13 @@ describe("PortalInvoiceCheckoutCard", () => {
       true,
     );
 
-    // 3. Matching fresh quote: button enables with exact gross total and passes expectedGrossAmountKobo
+    // 3. The button displays the exact gross and passes the quote for that breakdown.
     mockState.preview = {
       routingMode: "mode_b_split",
       allowPartialPayments: true,
       payoutReady: true,
       requestedAmountKobo: 2_000_000,
+      quote: "current-quote",
       error: null,
       breakdown: {
         grossAmountKobo: 2_243_655,
@@ -109,8 +111,6 @@ describe("PortalInvoiceCheckoutCard", () => {
     const payBtn = screen.getByRole("button", { name: /Pay .*22,436\.55 now/i });
     expect(payBtn.hasAttribute("disabled")).toBe(false);
     fireEvent.click(payBtn);
-    expect(onPayNow).toHaveBeenCalledWith(sampleInvoice, {
-      expectedGrossAmountKobo: 2_243_655,
-    });
+    expect(onPayNow).toHaveBeenCalledWith(sampleInvoice, { quote: "current-quote" });
   });
 });

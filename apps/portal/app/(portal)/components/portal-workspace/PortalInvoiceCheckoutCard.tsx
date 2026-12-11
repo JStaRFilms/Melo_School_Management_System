@@ -7,6 +7,8 @@ import { api } from "../../../../../../packages/convex/_generated/api";
 import type { Id } from "../../../../../../packages/convex/_generated/dataModel";
 import type { PortalBillingInvoice } from "@/portal-types";
 
+export type PortalCheckoutOptions = { requestedAmount?: number; quote: string };
+
 function formatMoney(amount: number, currency: string) {
   try {
     return new Intl.NumberFormat("en-NG", {
@@ -36,7 +38,7 @@ export function PortalInvoiceCheckoutCard({
   disabled: boolean;
   onPayNow: (
     invoice: PortalBillingInvoice,
-    options?: { requestedAmount?: number; expectedGrossAmountKobo?: number },
+    options: PortalCheckoutOptions,
   ) => Promise<void>;
 }) {
   const [paymentMode, setPaymentMode] = useState<"full" | "partial">("full");
@@ -91,7 +93,7 @@ export function PortalInvoiceCheckoutCard({
       : preview?.error ?? null;
 
   const hasValidQuote = Boolean(
-    preview &&
+    preview?.quote &&
       breakdown &&
       !isQuoteLoading &&
       !validationError &&
@@ -107,10 +109,10 @@ export function PortalInvoiceCheckoutCard({
   const chargeAmountNaira = hasValidQuote && breakdown ? breakdown.grossAmountKobo / 100 : null;
 
   return (
-    <div className="border-t border-slate-100 px-5 py-4 space-y-4">
+    <div className="border-t border-[var(--melo-border)] px-5 py-4 space-y-4">
       {canPartial && (
         <div className="space-y-2.5">
-          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs font-semibold">
+          <div className="inline-flex rounded-lg border border-[var(--melo-border)] bg-[var(--melo-surface-subtle)] p-0.5 text-xs font-semibold">
             <button
               type="button"
               onClick={() => {
@@ -119,8 +121,8 @@ export function PortalInvoiceCheckoutCard({
               }}
               className={`rounded-md px-3 py-1.5 transition-colors cursor-pointer ${
                 paymentMode === "full"
-                  ? "bg-white text-slate-900 shadow-2xs"
-                  : "text-slate-500 hover:text-slate-800"
+                  ? "bg-[var(--melo-surface)] text-[var(--melo-fg)] shadow-2xs"
+                  : "text-[var(--melo-fg-muted)] hover:text-[var(--melo-fg)]"
               }`}
             >
               Pay full balance ({formatMoney(invoice.balanceDue, invoice.currency)})
@@ -138,8 +140,8 @@ export function PortalInvoiceCheckoutCard({
               }}
               className={`rounded-md px-3 py-1.5 transition-colors cursor-pointer ${
                 paymentMode === "partial"
-                  ? "bg-white text-slate-900 shadow-2xs"
-                  : "text-slate-500 hover:text-slate-800"
+                  ? "bg-[var(--melo-surface)] text-[var(--melo-fg)] shadow-2xs"
+                  : "text-[var(--melo-fg-muted)] hover:text-[var(--melo-fg)]"
               }`}
             >
               Pay custom amount
@@ -148,7 +150,7 @@ export function PortalInvoiceCheckoutCard({
 
           {paymentMode === "partial" && (
             <div className="space-y-1">
-              <label className="block text-xs font-semibold text-slate-600">
+              <label className="block text-xs font-semibold text-[var(--melo-fg-muted)]">
                 Amount to pay now ({invoice.currency})
               </label>
               <input
@@ -163,10 +165,10 @@ export function PortalInvoiceCheckoutCard({
                   (preview?.breakdown.minimumPartialPaymentKobo ?? 100000) / 100,
                   invoice.currency,
                 )}`}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:border-slate-900 focus:outline-none"
+                className="w-full rounded-xl border border-[var(--melo-border)] bg-[var(--melo-surface)] px-3.5 py-2.5 text-sm font-semibold text-[var(--melo-fg)] focus:border-[var(--melo-fg)] focus:outline-none"
               />
               {preview?.breakdown.minimumPartialPaymentKobo && (
-                <p className="text-[11px] text-slate-500">
+                <p className="text-[11px] text-[var(--melo-fg-muted)]">
                   Minimum partial payment:{" "}
                   {formatMoney(
                     preview.breakdown.minimumPartialPaymentKobo / 100,
@@ -176,7 +178,7 @@ export function PortalInvoiceCheckoutCard({
                 </p>
               )}
               {validationError && (
-                <p role="alert" className="text-xs font-semibold text-rose-600">
+                <p role="alert" className="text-xs font-semibold text-[var(--melo-status-error-fg)]">
                   {validationError}
                 </p>
               )}
@@ -187,36 +189,36 @@ export function PortalInvoiceCheckoutCard({
 
       {/* Clean 2-line checkout breakdown for Mode B Split */}
       {isModeB && breakdown && !validationError && !isQuoteLoading && (
-        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2 text-xs">
+        <div className="rounded-xl border border-[var(--melo-border)] bg-[var(--melo-surface-subtle)] p-3.5 space-y-2 text-xs">
           <div className="flex items-center justify-between">
-            <span className="text-slate-600">
+            <span className="text-[var(--melo-fg-muted)]">
               {breakdown.isPartialPayment ? "Applied to school fees" : "School fee"}
             </span>
-            <span className="font-semibold text-slate-900 tabular-nums">
+            <span className="font-semibold text-[var(--melo-fg)] tabular-nums">
               {formatMoney(breakdown.schoolAmountKobo / 100, invoice.currency)}
             </span>
           </div>
 
           <div className="flex items-center justify-between">
-            <span className="inline-flex items-center gap-1.5 text-slate-600">
+            <span className="inline-flex items-center gap-1.5 text-[var(--melo-fg-muted)]">
               Portal service fee
               <button
                 type="button"
                 aria-label="Explain portal service fee"
                 aria-expanded={showInfo}
                 onClick={() => setShowInfo((prev) => !prev)}
-                className="inline-flex items-center justify-center rounded-full text-slate-400 hover:text-slate-700 cursor-pointer"
+                className="inline-flex items-center justify-center rounded-full text-[var(--melo-fg-muted)] hover:text-[var(--melo-fg)] cursor-pointer"
               >
                 <Info className="h-3.5 w-3.5" />
               </button>
             </span>
-            <span className="font-semibold text-slate-900 tabular-nums">
+            <span className="font-semibold text-[var(--melo-fg)] tabular-nums">
               {formatMoney(breakdown.portalServiceFeeKobo / 100, invoice.currency)}
             </span>
           </div>
 
           {showInfo && (
-            <div className="rounded-lg border border-indigo-200 bg-indigo-50/80 p-2.5 text-[11px] text-indigo-950 space-y-1">
+            <div className="rounded-lg border border-[var(--melo-status-info-border)] bg-[var(--melo-status-info-bg)] p-2.5 text-[11px] text-[var(--melo-status-info-fg)] space-y-1">
               {breakdown.isPartialPayment ? (
                 <p>
                   For partial payments, a proportional share of the student&apos;s period portal
@@ -244,17 +246,17 @@ export function PortalInvoiceCheckoutCard({
             </div>
           )}
 
-          <div className="flex items-center justify-between border-t border-dashed border-slate-200 pt-2 text-sm">
-            <span className="font-bold text-slate-900">Total to pay now</span>
-            <span className="font-bold text-slate-900 tabular-nums">
+          <div className="flex items-center justify-between border-t border-dashed border-[var(--melo-border)] pt-2 text-sm">
+            <span className="font-bold text-[var(--melo-fg)]">Total to pay now</span>
+            <span className="font-bold text-[var(--melo-fg)] tabular-nums">
               {formatMoney(breakdown.grossAmountKobo / 100, invoice.currency)}
             </span>
           </div>
 
           {breakdown.isPartialPayment && (
-            <p className="text-[11px] text-slate-500">
+            <p className="text-[11px] text-[var(--melo-fg-muted)]">
               Remaining school fee balance after payment:{" "}
-              <strong className="text-slate-700">
+              <strong className="text-[var(--melo-fg)]">
                 {formatMoney(breakdown.invoiceBalanceAfterKobo / 100, invoice.currency)}
               </strong>
             </p>
@@ -263,14 +265,14 @@ export function PortalInvoiceCheckoutCard({
       )}
 
       {isModeB && preview?.payoutReady === false && (
-        <p className="text-xs font-medium text-amber-700">
+        <p className="text-xs font-medium text-[var(--melo-status-warning-fg)]">
           Online checkout is awaiting school payout bank setup. You can still use the bank transfer
           instructions above.
         </p>
       )}
 
       {quoteUnavailable && (
-        <p className="text-xs font-medium text-slate-600">
+        <p className="text-xs font-medium text-[var(--melo-fg-muted)]">
           Online payment quote is unavailable for this invoice right now.
         </p>
       )}
@@ -278,16 +280,16 @@ export function PortalInvoiceCheckoutCard({
       <button
         type="button"
         onClick={() => {
-          if (!hasValidQuote || !breakdown) return;
+          if (!hasValidQuote || !preview?.quote) return;
           void onPayNow(invoice, {
             ...(paymentMode === "partial" && validCustomNumber !== undefined
               ? { requestedAmount: validCustomNumber }
               : {}),
-            expectedGrossAmountKobo: breakdown.grossAmountKobo,
+            quote: preview.quote,
           });
         }}
         disabled={payButtonDisabled}
-        className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-3 text-sm font-semibold text-white transition-colors hover:bg-slate-800 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+        className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--melo-brand-primary)] py-3 text-sm font-semibold text-[var(--melo-brand-contrast)] transition-colors hover:opacity-90 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
       >
         <ExternalLink className="h-4 w-4" />
         {isPaying

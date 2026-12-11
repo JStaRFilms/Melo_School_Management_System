@@ -10,8 +10,12 @@ type Invoice = Doc<"studentInvoices">;
 type Entry = Doc<"ledgerEntries">;
 type Effect = NonNullable<Entry["effect"]>;
 type Actor = { userId?: Id<"users">; role: string; personId?: Id<"persons">; membershipId?: Id<"branchMemberships"> };
+export type SplitPaymentMetadata = Required<Pick<Doc<"billingPayments">,
+  "routingMode" | "grossAmountKobo" | "portalServiceFeeKobo" | "meloSaasFeeKobo" | "meloConvenienceFeeKobo"
+>> & Pick<Doc<"billingPayments">, "paystackFeeKobo">;
 type Receipt = Pick<Doc<"billingPayments">, "paymentMethod" | "reconciliationStatus" | "receivedAt" | "payerName" | "payerEmail"> & {
   reference: string;
+  splitPaymentMetadata?: SplitPaymentMetadata;
 };
 
 type Command = {
@@ -198,6 +202,7 @@ async function insertReceipt(ctx: MutationCtx, invoice: Invoice, receipt: Receip
     payerEmail: normalizeBillingText(receipt.payerEmail), receivedAt: receipt.receivedAt,
     recordedBy: actor.userId ?? null, reconciliationStatus: receipt.reconciliationStatus,
     reconciledBy: null, notes: reason, createdAt: now, updatedAt: now,
+    ...receipt.splitPaymentMetadata,
   });
   if (paidMinor) {
     await ctx.db.insert("paymentAllocations", {

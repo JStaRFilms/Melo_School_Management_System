@@ -25,7 +25,7 @@ import { PublishedResults } from "./PublishedResults";
 import { useResultView } from "./useResultView";
 import { StatusBadge } from "@school/ui";
 import { ProfileCorrections } from "./ProfileCorrections";
-import { PortalInvoiceCheckoutCard } from "./PortalInvoiceCheckoutCard";
+import { PortalInvoiceCheckoutCard, type PortalCheckoutOptions } from "./PortalInvoiceCheckoutCard";
 import { useAction,useQuery } from "convex/react";
 import { ArrowRight,ChevronRight,ExternalLink } from "lucide-react";
 import Link from "next/link";
@@ -210,7 +210,7 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
 
   const handleStartPortalPayment = async (
     invoice: PortalBillingInvoice,
-    options?: { requestedAmount?: number; expectedGrossAmountKobo?: number },
+    options: PortalCheckoutOptions,
   ) => {
     if (paymentInitializingRef.current || payingInvoiceId !== null) {
       return;
@@ -221,18 +221,11 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
       setBillingNotice(null);
       setPayingInvoiceId(invoice.invoiceId);
       const callbackUrl = `${window.location.origin}/payments/paystack/return?studentId=${encodeURIComponent(invoice.studentId)}`;
-      const result = (await initializePortalPayment({
+      const result = await initializePortalPayment({
         invoiceId: invoice.invoiceId as Id<"studentInvoices">,
-        ...(options?.requestedAmount !== undefined
-          ? { requestedAmount: options.requestedAmount }
-          : {}),
-        ...(options?.expectedGrossAmountKobo !== undefined
-          ? { expectedGrossAmountKobo: options.expectedGrossAmountKobo }
-          : {}),
+        ...options,
         callbackUrl,
-      })) as {
-        authorizationUrl: string | null;
-      };
+      });
 
       if (!result.authorizationUrl) {
         throw new Error("Paystack did not return a checkout URL.");
@@ -244,7 +237,7 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
       const rawMessage = error instanceof Error ? error.message : "";
       setBillingNotice(
         rawMessage.includes("QUOTE_CHANGED")
-          ? "The checkout total changed. Review the refreshed total below and click Pay again to continue."
+          ? "Your payment breakdown or balance changed. Review the updated quote before paying."
           : getUserFacingErrorMessage(error, "Unable to start online payment."),
       );
       setPayingInvoiceId(null);
@@ -757,7 +750,7 @@ function BillingView({
   payingInvoiceId: string | null;
   onPayNow: (
     invoice: PortalBillingInvoice,
-    options?: { requestedAmount?: number; expectedGrossAmountKobo?: number },
+    options: PortalCheckoutOptions,
   ) => Promise<void>;
 }) {
   if (billing === undefined) {
@@ -803,7 +796,7 @@ function BillingView({
       </div>
 
       {billingNotice && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800">
+        <div className="rounded-xl border border-[var(--melo-status-error-border)] bg-[var(--melo-status-error-bg)] px-4 py-3 text-sm font-medium text-[var(--melo-status-error-fg)]">
           {billingNotice}
         </div>
       )}
