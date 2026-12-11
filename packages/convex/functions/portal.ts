@@ -1040,8 +1040,8 @@ export const getBillingData = query({
       }));
 
     const invoices = [...selectedStudentInvoices]
-      .sort((left: any, right: any) => right.issuedAt - left.issuedAt)
-      .map((invoice: any) => ({
+      .sort((left, right) => right.issuedAt - left.issuedAt)
+      .map(invoice => ({
         invoiceId: invoice._id,
         paymentInstructions: invoicePaymentInstructions(invoice),
         studentId: invoice.studentId,
@@ -1060,7 +1060,9 @@ export const getBillingData = query({
           allowOnlinePayments: Boolean(settingsRecord?.allowOnlinePayments),
           invoice: { balanceDue: invoice.balanceDue, status: invoice.status },
         }),
-        lineItems: invoice.lineItems,
+        lineItems: invoice.lineItems.map(({ id, label, amount, category, order }) => ({
+          id, label, amount, category, order,
+        })),
         notes: invoice.notes ?? null,
       }));
 

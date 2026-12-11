@@ -76,6 +76,31 @@ test("Collections term selection is school-scoped and requires finance access", 
   await expect(f.maker.query(finance.billingCollections.listCollectionTerms, { schoolId: otherSchoolId })).rejects.toThrow();
 });
 
+test("a guardian can read line items on an issued upcoming-term tuition invoice", async () => {
+  const f = await fixture();
+  const termId = await f.t.run(ctx => ctx.db.insert("academicTerms", {
+    schoolId: f.schoolId, sessionId: f.sessionId, name: "Second Term",
+    startDate: f.dueDate + 1, endDate: f.dueDate + 86_400_000, isActive: false,
+    createdAt: Date.now(), updatedAt: Date.now(),
+  }));
+  const plan = await f.maker.mutation(finance.billing.createFeePlan, {
+    name: "Next-term tuition", targetClassIds: [f.classId],
+    lineItems: [{ label: "Tuition", amount: 12500, category: "tuition", isOptional: false }],
+  });
+  expect(await f.maker.mutation(finance.billing.applyFeePlanToClassStudents, {
+    feePlanId: plan._id, classId: f.classId, sessionId: f.sessionId, termId,
+  })).toMatchObject({ createdCount: 2 });
+  const admin = await f.maker.query(finance.billing.getBillingDashboard, { termId });
+  const issued = admin.invoices.find(({ invoice }) => invoice.studentId === f.studentIds[0])?.invoice;
+  expect(issued?.lineItems[0]).toMatchObject({ isOptional: false });
+  const portal = await f.parent.query(finance.portal.getBillingData, { studentId: f.studentIds[0] });
+  const visible = portal.invoices.find(invoice => invoice.invoiceId === issued?._id);
+  expect(visible).toMatchObject({ totalAmount: 12500, amountPaid: 0, balanceDue: 12500, status: "issued" });
+  expect(visible?.lineItems).toEqual([{
+    id: issued?.lineItems[0].id, label: "Tuition", amount: 12500, category: "tuition", order: 0,
+  }]);
+});
+
 type FinanceFixture = Awaited<ReturnType<typeof fixture>>;
 const paystackKey = (mode: "test" | "live") => `sk_${mode}_synthetic_finance_fixture`;
 
