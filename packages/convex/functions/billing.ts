@@ -2638,7 +2638,10 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
       normalizedEventType === "refund.processed" ||
       (normalizedEventType === "charge.dispute.resolve" && args.financialOutcome === "reversed");
 
-    const attemptForEvent = await loadBillingPaymentAttemptByReference(ctx, schoolId, paymentReference);
+    const attempt = await loadBillingPaymentAttemptByReference(ctx, schoolId, paymentReference);
+    // The reference is shared across modes, but its checkout quote and routing are not.
+    const attemptForEvent = attempt && attempt.provider === args.provider &&
+      (attempt.providerMode ?? "test") === (providerMode ?? "test") ? attempt : null;
 
     const modeBAttemptMatches = Boolean(
       attemptForEvent?.routingMode === "mode_b_split" &&
@@ -2647,7 +2650,6 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
         attemptForEvent.reference === paymentReference &&
         (!invoiceCandidate || attemptForEvent.invoiceId === invoiceCandidate._id) &&
         Boolean(providerMode) &&
-        (attemptForEvent.providerMode ?? "test") === providerMode &&
         Boolean(args.currency) &&
         args.currency!.trim().toUpperCase() === attemptForEvent.currency.trim().toUpperCase() &&
         amountMinor === attemptForEvent.grossAmountKobo
@@ -2899,28 +2901,21 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
       throw new ConvexError("Gateway event not found after persistence");
     }
 
-    const normalizedReference = normalizeBillingReference(
-      args.gatewayReference ?? args.reference ?? args.eventId
-    );
-    const attempt = await loadBillingPaymentAttemptByReference(ctx, schoolId, normalizedReference);
-    const existingAttempt = attempt && attempt.provider === args.provider &&
-      (attempt.providerMode ?? "test") === (providerMode ?? "test") ? attempt : null;
-
-    if (payment && invoice && (existingAttempt ? existingAttempt.invoiceId === payment.invoiceId : !attempt && invoiceCandidate !== null)) {
+    if (payment && invoice && (attemptForEvent ? attemptForEvent.invoiceId === payment.invoiceId : !attempt && invoiceCandidate !== null)) {
       await upsertBillingPaymentAttemptRecord({
         ctx,
         schoolId,
         invoiceId: invoice._id,
         provider: args.provider,
-        providerMode: args.providerMode ?? existingAttempt?.providerMode ?? null,
-        reference: normalizedReference,
-        gatewayReference: args.gatewayReference ?? args.reference ?? normalizedReference,
-        amount: existingAttempt?.amount ?? minorToNaira(amountMinor),
+        providerMode: args.providerMode ?? attemptForEvent?.providerMode ?? null,
+        reference: paymentReference,
+        gatewayReference: args.gatewayReference ?? args.reference ?? paymentReference,
+        amount: attemptForEvent?.amount ?? minorToNaira(amountMinor),
         currency: invoice.currency,
-        authorizationUrl: existingAttempt?.authorizationUrl ?? null,
-        accessCode: existingAttempt?.accessCode ?? null,
-        checkoutPayload: existingAttempt?.checkoutPayload ?? args.payload,
-        callbackUrl: existingAttempt?.callbackUrl ?? null,
+        authorizationUrl: attemptForEvent?.authorizationUrl ?? null,
+        accessCode: attemptForEvent?.accessCode ?? null,
+        checkoutPayload: attemptForEvent?.checkoutPayload ?? args.payload,
+        callbackUrl: attemptForEvent?.callbackUrl ?? null,
         status: args.attemptReconciliationSource === "webhook" ? "webhook_reconciled" : "verified",
         reconciliationSource: args.attemptReconciliationSource ?? "return_page",
         paymentId,
@@ -2929,9 +2924,9 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
         resolvedAt: now,
         resolutionMessage: processingMessage,
       });
-    } else if (existingAttempt && !queued?.resolution) {
+    } else if (attemptForEvent && !queued?.resolution) {
       const nextAttemptStatus =
-        existingAttempt.status === "manual_attention_needed"
+        attemptForEvent.status === "manual_attention_needed"
           ? "manual_attention_needed"
           : verificationStatus === "rejected"
             ? "manual_attention_needed"
@@ -2939,20 +2934,20 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
       await upsertBillingPaymentAttemptRecord({
         ctx,
         schoolId,
-        invoiceId: existingAttempt.invoiceId,
-        provider: existingAttempt.provider,
-        providerMode: existingAttempt.providerMode ?? null,
-        reference: normalizedReference,
-        gatewayReference: args.gatewayReference ?? args.reference ?? existingAttempt.gatewayReference ?? null,
-        authorizationUrl: existingAttempt.authorizationUrl ?? null,
-        accessCode: existingAttempt.accessCode ?? null,
-        amount: existingAttempt.amount,
-        currency: existingAttempt.currency,
-        checkoutPayload: existingAttempt.checkoutPayload,
-        callbackUrl: existingAttempt.callbackUrl ?? null,
+        invoiceId: attemptForEvent.invoiceId,
+        provider: attemptForEvent.provider,
+        providerMode: attemptForEvent.providerMode ?? null,
+        reference: paymentReference,
+        gatewayReference: args.gatewayReference ?? args.reference ?? attemptForEvent.gatewayReference ?? null,
+        authorizationUrl: attemptForEvent.authorizationUrl ?? null,
+        accessCode: attemptForEvent.accessCode ?? null,
+        amount: attemptForEvent.amount,
+        currency: attemptForEvent.currency,
+        checkoutPayload: attemptForEvent.checkoutPayload,
+        callbackUrl: attemptForEvent.callbackUrl ?? null,
         status: nextAttemptStatus,
-        reconciliationSource: nextAttemptStatus === "awaiting_payer_return" ? existingAttempt.reconciliationSource ?? null : null,
-        paymentId: existingAttempt.paymentId ?? null,
+        reconciliationSource: nextAttemptStatus === "awaiting_payer_return" ? attemptForEvent.reconciliationSource ?? null : null,
+        paymentId: attemptForEvent.paymentId ?? null,
         gatewayEventId: eventId,
         lastCheckedAt: now,
         resolutionMessage:

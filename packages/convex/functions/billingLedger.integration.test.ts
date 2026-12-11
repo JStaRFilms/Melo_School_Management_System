@@ -490,11 +490,16 @@ test("a verified alias of a manual receipt cannot be claimed in another mode", a
   expect(await f.invoice(invoiceId)).toMatchObject({ amountPaid: 50 });
 });
 
-test("the live merchant webhook queues a signed refund and charge that share a test checkout reference", async () => {
+test("the live merchant webhook queues a signed refund and charge that share a test Mode B checkout reference", async () => {
   const f = await fixture();
   const [testInvoiceId, liveInvoiceId] = f.invoiceIds;
   const reference = "opposite-mode-checkout";
-  const attempt = await checkoutAttempt(f, reference, testInvoiceId);
+  const attempt = await f.t.mutation(internal.functions.billing.recordBillingPaymentAttemptGeneratedInternal, {
+    schoolId: f.schoolId, invoiceId: testInvoiceId, reference, provider: "paystack", providerMode: "test",
+    amount: 53, currency: "NGN", checkoutPayload: {}, status: "awaiting_payer_return",
+    routingMode: "mode_b_split", schoolAmountKobo: 5000, grossAmountKobo: 5300,
+    subaccountCode: "ACCT_test", meloSaasFeeKobo: 100, meloConvenienceFeeKobo: 100, estimatedPaystackFeeKobo: 100,
+  });
   const readAttempt = () => f.t.run(ctx => ctx.db.get("billingPaymentAttempts", attempt._id));
   const testAttemptBefore = await readAttempt();
   try {
@@ -519,6 +524,8 @@ test("the live merchant webhook queues a signed refund and charge that share a t
     const { page } = await f.maker.query(finance.billingReconciliation.listUnmatchedTransfers, { schoolId: f.schoolId, paginationOpts });
     expect(page).toHaveLength(1);
     expect(page[0]).toMatchObject({ providerMode: "live", externalSettlementRef: reference });
+    expect(page[0].modeBMismatchReason).toBeUndefined();
+    expect(page[0].splitBreakdown).toBeUndefined();
     const event = await f.t.run(ctx => ctx.db.get("paymentGatewayEvents", page[0].gatewayEventId));
     expect(event?.invoiceId).toBeUndefined();
     await f.maker.mutation(finance.billingReconciliation.matchUnmatchedTransfer, {
