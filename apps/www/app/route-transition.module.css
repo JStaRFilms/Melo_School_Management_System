@@ -1,0 +1,16 @@
+@media (prefers-reduced-motion: no-preference) {
+  .page::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: 31;
+    pointer-events: none;
+    background: linear-gradient(110deg, transparent 26%, var(--melo-forest) 43% 92%, var(--melo-lime) 92%);
+    animation: page-turn .34s cubic-bezier(.36, .05, .26, 1) both;
+  }
+
+  @keyframes page-turn {
+    from { clip-path: polygon(0 61%, 100% 20%, 100% 100%, 0 100%); opacity: .8 }
+    to { clip-path: polygon(0 100%, 100% 100%, 100% 100%, 0 100%); opacity: 0; visibility: hidden }
+  }
+}

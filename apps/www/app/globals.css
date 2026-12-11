@@ -18,6 +18,12 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+@media (min-width: 1000px) and (min-height: 620px) and (prefers-reduced-motion: no-preference) {
+  /* Hidden overflow would put the sticky Features folders in a separate scroll container. */
+  html:has(main [data-stack-ready]), body:has(main [data-stack-ready]) { overflow-x: clip; }
+  body:has(main [data-stack-ready]) > header { background-color: var(--melo-bg); }
+}
+
 /* ─── Type Scale ─── */
 h1, h2, h3, h4, .font-serif {
   font-family: 'Instrument Serif', Georgia, serif;
