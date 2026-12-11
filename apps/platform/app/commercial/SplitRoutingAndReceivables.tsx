@@ -8,12 +8,12 @@ import type { Id } from "../../../../packages/convex/_generated/dataModel";
 const splitApi = api.functions.academic.splitBilling;
 
 const inputCls =
-  "block w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-600 font-medium placeholder:text-slate-400";
+  "block w-full rounded-lg border border-ui-border bg-ui-surface p-2.5 text-sm text-ui-fg focus:outline-none focus:ring-2 focus:ring-ui-accent font-medium placeholder:text-ui-fg-muted";
 const primaryBtn =
-  "inline-flex items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-slate-800 disabled:opacity-50 transition-colors";
+  "inline-flex items-center justify-center gap-1.5 rounded-lg bg-ui-accent px-4 py-2.5 text-xs font-bold text-ui-accent-contrast shadow-xs transition-opacity enabled:hover:opacity-90 disabled:opacity-50";
 const secondaryBtn =
-  "inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 transition-colors";
-const cardCls = "bg-white rounded-xl border border-slate-200 shadow-xs p-5 sm:p-6";
+  "inline-flex items-center justify-center gap-1.5 rounded-lg border border-ui-border bg-ui-surface px-3.5 py-2 text-xs font-bold text-ui-fg hover:bg-ui-surface-subtle disabled:opacity-50 transition-colors";
+const cardCls = "bg-ui-surface rounded-xl border border-ui-border shadow-xs p-5 sm:p-6";
 
 function formatNgnKobo(kobo: number): string {
   const sign = kobo < 0 ? "-" : "";
@@ -227,59 +227,59 @@ export function SplitRoutingAndReceivables({
   }
 
   return (
-    <div className="space-y-6 min-w-0">
+    <div className="space-y-6 min-w-0 text-ui-fg">
       {/* Platform-wide totals */}
       {summary && (
         <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+          <div className="rounded-xl border border-ui-border bg-ui-surface p-4 shadow-2xs">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-ui-fg-muted">
               Expected SaaS
             </div>
-            <div className="mt-1 text-base font-bold text-slate-900 tabular-nums">
+            <div className="mt-1 text-base font-bold text-ui-fg tabular-nums">
               {formatNgnKobo(summary.totals.expectedSaasKobo)}
             </div>
           </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+          <div className="rounded-xl border border-ui-border bg-ui-surface p-4 shadow-2xs">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-ui-fg-muted">
               Auto-Collected Splits
             </div>
-            <div className="mt-1 text-base font-bold text-emerald-700 tabular-nums">
+            <div className="mt-1 text-base font-bold text-status-success-fg tabular-nums">
               {formatNgnKobo(summary.totals.autoCollectedSplitsKobo)}
             </div>
           </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+          <div className="rounded-xl border border-ui-border bg-ui-surface p-4 shadow-2xs">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-ui-fg-muted">
               Convenience Margin
             </div>
-            <div className="mt-1 text-base font-bold text-indigo-700 tabular-nums">
+            <div className="mt-1 text-base font-bold text-ui-accent-fg tabular-nums">
               {formatNgnKobo(summary.totals.convenienceMarginKobo)}
             </div>
           </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+          <div className="rounded-xl border border-ui-border bg-ui-surface p-4 shadow-2xs">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-ui-fg-muted">
               Direct School Paid
             </div>
-            <div className="mt-1 text-base font-bold text-slate-900 tabular-nums">
+            <div className="mt-1 text-base font-bold text-ui-fg tabular-nums">
               {formatNgnKobo(summary.totals.directPaymentsPaidKobo)}
             </div>
           </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+          <div className="rounded-xl border border-ui-border bg-ui-surface p-4 shadow-2xs">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-ui-fg-muted">
               Paystack Fee Variance
             </div>
-            <div className="mt-1 text-base font-bold text-slate-700 tabular-nums">
+            <div className="mt-1 text-base font-bold text-ui-fg tabular-nums">
               {formatSignedNgnKobo(summary.totals.paystackFeeVarianceKobo)}
             </div>
           </div>
-          <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 shadow-2xs">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-amber-700">
+          <div className="rounded-xl border border-dashed border-status-warning-border bg-status-warning-bg p-4 shadow-2xs">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-status-warning-fg">
               Net Owed to Melo
             </div>
-            <div className="mt-1 text-base font-bold text-amber-900 tabular-nums">
+            <div className="mt-1 text-base font-bold text-status-warning-fg tabular-nums">
               {formatNgnKobo(summary.totals.netBalanceOwedKobo)}
             </div>
             {summary.totals.incompleteSchoolCount > 0 && (
-              <div className="mt-0.5 text-[10px] font-medium text-amber-700">
+              <div className="mt-0.5 text-[10px] font-medium text-status-warning-fg">
                 Excludes {summary.totals.incompleteSchoolCount} school
                 {summary.totals.incompleteSchoolCount === 1 ? "" : "s"} pending roster snapshot
               </div>
@@ -293,10 +293,10 @@ export function SplitRoutingAndReceivables({
         <div className={cardCls}>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="text-base font-bold text-slate-900">
+              <h2 className="text-base font-bold text-ui-fg">
                 School Payment Routing &amp; Split Terms
               </h2>
-              <p className="mt-0.5 text-xs text-slate-500">
+              <p className="mt-0.5 text-xs text-ui-fg-muted">
                 Platform-controlled only. Mode B routes parent payments through Melo&apos;s master
                 Paystack account with automatic school subaccount splits. Mode A lets the school use
                 their own Paystack keys or manual bank transfers while Melo tracks what they owe.
@@ -306,8 +306,8 @@ export function SplitRoutingAndReceivables({
               <span
                 className={`rounded-full px-2.5 py-1 ${
                   schoolRouting.testSubaccountCode
-                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                    : "bg-slate-100 text-slate-500"
+                    ? "bg-status-success-bg text-status-success-fg border border-status-success-border"
+                    : "border border-dashed border-ui-border bg-ui-surface-subtle text-ui-fg-muted"
                 }`}
               >
                 Test subaccount: {schoolRouting.testSubaccountCode ?? "Not linked"}
@@ -315,8 +315,8 @@ export function SplitRoutingAndReceivables({
               <span
                 className={`rounded-full px-2.5 py-1 ${
                   schoolRouting.liveSubaccountCode
-                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                    : "bg-slate-100 text-slate-500"
+                    ? "bg-status-success-bg text-status-success-fg border border-status-success-border"
+                    : "border border-dashed border-ui-border bg-ui-surface-subtle text-ui-fg-muted"
                 }`}
               >
                 Live subaccount: {schoolRouting.liveSubaccountCode ?? "Not linked"}
@@ -325,7 +325,7 @@ export function SplitRoutingAndReceivables({
           </div>
 
           {schoolRouting.pendingPeriodTerms && (
-            <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+            <div className="mt-3 rounded-lg border border-dashed border-status-warning-border bg-status-warning-bg px-3.5 py-2.5 text-xs text-status-warning-fg">
               Scheduled for next billing period:{" "}
               <strong>
                 {schoolRouting.pendingPeriodTerms.billingCadence} ·{" "}
@@ -335,9 +335,9 @@ export function SplitRoutingAndReceivables({
             </div>
           )}
 
-          <form onSubmit={handleSaveRouting} className="mt-4 space-y-4 border-t border-slate-100 pt-4">
+          <form onSubmit={handleSaveRouting} className="mt-4 space-y-4 border-t border-ui-border pt-4">
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              <label className="block text-xs font-bold text-slate-700">
+              <label className="block text-xs font-bold text-ui-fg">
                 <span className="mb-1 block">Routing mode</span>
                 <select
                   className={inputCls}
@@ -351,7 +351,7 @@ export function SplitRoutingAndReceivables({
                 </select>
               </label>
 
-              <label className="block text-xs font-bold text-slate-700">
+              <label className="block text-xs font-bold text-ui-fg">
                 <span className="mb-1 block">SaaS billing cadence</span>
                 <select
                   className={inputCls}
@@ -365,7 +365,7 @@ export function SplitRoutingAndReceivables({
                 </select>
               </label>
 
-              <label className="block text-xs font-bold text-slate-700">
+              <label className="block text-xs font-bold text-ui-fg">
                 <span className="mb-1 block">Per-student SaaS fee (₦)</span>
                 <input
                   type="number"
@@ -378,7 +378,7 @@ export function SplitRoutingAndReceivables({
                 />
               </label>
 
-              <label className="block text-xs font-bold text-slate-700">
+              <label className="block text-xs font-bold text-ui-fg">
                 <span className="mb-1 block">Convenience fee (%)</span>
                 <input
                   type="number"
@@ -392,7 +392,7 @@ export function SplitRoutingAndReceivables({
                 />
               </label>
 
-              <label className="block text-xs font-bold text-slate-700">
+              <label className="block text-xs font-bold text-ui-fg">
                 <span className="mb-1 block">Convenience fee cap (₦)</span>
                 <input
                   type="number"
@@ -405,7 +405,7 @@ export function SplitRoutingAndReceivables({
                 />
               </label>
 
-              <label className="flex items-center gap-2.5 self-end rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold text-slate-700 cursor-pointer">
+              <label className="flex items-center gap-2.5 self-end rounded-lg border border-ui-border bg-ui-surface-subtle px-3 py-2.5 text-xs font-bold text-ui-fg cursor-pointer">
                 <input
                   type="checkbox"
                   checked={allowPartialPayments}
@@ -415,8 +415,8 @@ export function SplitRoutingAndReceivables({
               </label>
             </div>
 
-            <fieldset className="grid gap-3 rounded-xl border border-slate-100 bg-slate-50/70 p-4 sm:grid-cols-2 lg:grid-cols-4">
-              <legend className="text-[11px] font-bold uppercase tracking-wider text-slate-500 px-1">
+            <fieldset className="grid gap-3 rounded-xl border border-ui-border bg-ui-surface-subtle p-4 sm:grid-cols-2 lg:grid-cols-4">
+              <legend className="text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted px-1">
                 Melo bank transfer details (optional, shown on school statement)
               </legend>
               <input
@@ -446,7 +446,7 @@ export function SplitRoutingAndReceivables({
             </fieldset>
 
             <div className="flex flex-wrap items-end gap-3">
-              <label className="block text-xs font-bold text-slate-700">
+              <label className="block text-xs font-bold text-ui-fg">
                 <span className="mb-1 block">Type CONFIRM to save</span>
                 <input
                   className={inputCls}
@@ -466,7 +466,7 @@ export function SplitRoutingAndReceivables({
             </div>
 
             {routingStatus && (
-              <p role="status" className="text-xs font-semibold text-slate-700">
+              <p role="status" className="text-xs font-semibold text-ui-fg">
                 {routingStatus}
               </p>
             )}
@@ -477,10 +477,10 @@ export function SplitRoutingAndReceivables({
       {/* School-by-school receivables & margin table */}
       <div className={cardCls}>
         <div className="mb-4">
-          <h2 className="text-base font-bold text-slate-900">
+          <h2 className="text-base font-bold text-ui-fg">
             School-by-School SaaS Receivables &amp; Margin
           </h2>
-          <p className="mt-0.5 text-xs text-slate-500">
+          <p className="mt-0.5 text-xs text-ui-fg-muted">
             Live active-period obligation across Mode B (auto-split) and Mode A (direct/manual)
             schools. Offline parent payments automatically show up under Net Owed to Melo.
           </p>
@@ -489,21 +489,21 @@ export function SplitRoutingAndReceivables({
         {clearStatus && (
           <div
             role="status"
-            className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-800"
+            className="mb-4 rounded-lg border border-status-success-border bg-status-success-bg px-3.5 py-2.5 text-xs font-semibold text-status-success-fg"
           >
             {clearStatus}
           </div>
         )}
 
         {!summary ? (
-          <p className="text-sm text-slate-500">Loading receivables…</p>
+          <p className="text-sm text-ui-fg-muted">Loading receivables…</p>
         ) : summary.rows.length === 0 ? (
-          <p className="text-sm text-slate-500">No active schools found.</p>
+          <p className="text-sm text-ui-fg-muted">No active schools found.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                <tr className="border-b border-ui-border text-[10px] font-bold uppercase tracking-wider text-ui-fg-muted">
                   <th className="py-2.5 pr-3">School</th>
                   <th className="py-2.5 pr-3">Mode</th>
                   <th className="py-2.5 pr-3 text-right">Students</th>
@@ -516,18 +516,18 @@ export function SplitRoutingAndReceivables({
                   <th className="py-2.5 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-ui-border">
                 {summary.rows.map((row) => (
-                  <tr key={row.schoolId} className="hover:bg-slate-50/70">
+                  <tr key={row.schoolId} className="hover:bg-ui-surface-subtle">
                     <td className="py-3 pr-3">
                       <button
                         type="button"
                         onClick={() => onSelectSchool?.(row.schoolId)}
-                        className="text-left font-bold text-slate-900 hover:text-indigo-600"
+                        className="text-left font-bold text-ui-fg hover:text-ui-accent-fg"
                       >
                         {row.schoolName}
                       </button>
-                      <div className="text-[11px] text-slate-400">
+                      <div className="text-[11px] text-ui-fg-muted">
                         {row.periodLabel} · {row.billingCadence}
                       </div>
                     </td>
@@ -535,8 +535,8 @@ export function SplitRoutingAndReceivables({
                       <span
                         className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${
                           row.routingMode === "mode_b_split"
-                            ? "bg-indigo-50 text-indigo-700"
-                            : "bg-slate-100 text-slate-600"
+                            ? "bg-status-info-bg text-ui-accent-fg"
+                            : "border border-dashed border-ui-border bg-ui-surface-subtle text-ui-fg-muted"
                         }`}
                       >
                         {row.routingMode === "mode_b_split" ? "Mode B Split" : "Mode A Direct"}
@@ -546,33 +546,33 @@ export function SplitRoutingAndReceivables({
                       {row.activeBillableStudents !== null ? (
                         row.activeBillableStudents
                       ) : (
-                        <span className="text-[11px] font-medium text-amber-700">Unavailable</span>
+                        <span className="text-[11px] font-medium text-status-warning-fg">Unavailable</span>
                       )}
                     </td>
                     <td className="py-3 pr-3 text-right font-semibold tabular-nums">
                       {row.expectedSaasKobo !== null ? (
                         formatNgnKobo(row.expectedSaasKobo)
                       ) : (
-                        <span className="text-[11px] font-medium text-amber-700">Unavailable</span>
+                        <span className="text-[11px] font-medium text-status-warning-fg">Unavailable</span>
                       )}
                     </td>
-                    <td className="py-3 pr-3 text-right font-semibold text-emerald-700 tabular-nums">
+                    <td className="py-3 pr-3 text-right font-semibold text-status-success-fg tabular-nums">
                       {formatNgnKobo(row.autoCollectedSplitsKobo)}
                     </td>
-                    <td className="py-3 pr-3 text-right font-semibold text-indigo-700 tabular-nums">
+                    <td className="py-3 pr-3 text-right font-semibold text-ui-accent-fg tabular-nums">
                       {formatNgnKobo(row.convenienceMarginKobo)}
                     </td>
-                    <td className="py-3 pr-3 text-right text-slate-600 tabular-nums">
+                    <td className="py-3 pr-3 text-right text-ui-fg-muted tabular-nums">
                       {formatSignedNgnKobo(row.paystackFeeVarianceKobo)}
                     </td>
                     <td className="py-3 pr-3 text-right font-semibold tabular-nums">
                       {formatNgnKobo(row.directPaymentsPaidKobo)}
                     </td>
-                    <td className="py-3 pr-3 text-right font-bold text-amber-800 tabular-nums">
+                    <td className="py-3 pr-3 text-right font-bold text-status-warning-fg tabular-nums">
                       {row.netBalanceOwedKobo !== null ? (
                         formatNgnKobo(row.netBalanceOwedKobo)
                       ) : (
-                        <span className="text-[11px] font-medium text-amber-700">Unavailable</span>
+                        <span className="text-[11px] font-medium text-status-warning-fg">Unavailable</span>
                       )}
                     </td>
                     <td className="py-3 text-right">
@@ -612,10 +612,10 @@ export function SplitRoutingAndReceivables({
       {selectedSchoolId && selectedStatement && selectedStatement.recentPayments.length > 0 && (
         <div className={cardCls}>
           <div className="mb-3">
-            <h2 className="text-base font-bold text-slate-900">
+            <h2 className="text-base font-bold text-ui-fg">
               Selected School Live Direct Payments ({selectedStatement.period.periodLabel})
             </h2>
-            <p className="mt-0.5 text-xs text-slate-500">
+            <p className="mt-0.5 text-xs text-ui-fg-muted">
               Cleared manual bank transfers can be reversed with an audited compensating entry if
               recorded against the wrong period or amount.
             </p>
@@ -628,7 +628,7 @@ export function SplitRoutingAndReceivables({
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                <tr className="border-b border-ui-border text-[10px] font-bold uppercase tracking-wider text-ui-fg-muted">
                   <th className="py-2 pr-3">Reference</th>
                   <th className="py-2 pr-3">Channel</th>
                   <th className="py-2 pr-3">Status</th>
@@ -636,16 +636,16 @@ export function SplitRoutingAndReceivables({
                   <th className="py-2 text-right">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-ui-border">
                 {selectedStatement.recentPayments.map((payment) => (
                   <tr key={payment._id}>
-                    <td className="py-2.5 pr-3 font-mono text-[11px] text-slate-800">
+                    <td className="py-2.5 pr-3 font-mono text-[11px] text-ui-fg">
                       {payment.reference}
                     </td>
-                    <td className="py-2.5 pr-3 text-slate-600">
+                    <td className="py-2.5 pr-3 text-ui-fg-muted">
                       {payment.provider === "bank_transfer" ? "Manual bank transfer" : "Paystack"}
                     </td>
-                    <td className="py-2.5 pr-3 font-semibold text-slate-700">{payment.status}</td>
+                    <td className="py-2.5 pr-3 font-semibold text-ui-fg">{payment.status}</td>
                     <td className="py-2.5 pr-3 text-right font-semibold tabular-nums">
                       {formatNgnKobo(payment.amountKobo)}
                     </td>
@@ -669,7 +669,7 @@ export function SplitRoutingAndReceivables({
                           Reverse
                         </button>
                       ) : (
-                        <span className="text-[11px] text-slate-400">—</span>
+                        <span className="text-[11px] text-ui-fg-muted">—</span>
                       )}
                     </td>
                   </tr>
@@ -686,15 +686,15 @@ export function SplitRoutingAndReceivables({
           role="dialog"
           aria-modal="true"
           aria-label="Record manual SaaS bank transfer"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--melo-scrim)] p-4"
         >
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-4">
+          <div className="w-full max-w-md rounded-2xl bg-ui-surface p-6 shadow-xl space-y-4">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <h3 className="text-base font-bold text-slate-900">
+                <h3 className="text-base font-bold text-ui-fg">
                   Clear Manual SaaS Transfer
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs text-ui-fg-muted mt-0.5">
                   {clearingSchool.schoolName} · Current balance:{" "}
                   {formatNgnKobo(clearingSchool.suggestedKobo)}
                 </p>
@@ -702,14 +702,14 @@ export function SplitRoutingAndReceivables({
               <button
                 type="button"
                 onClick={() => setClearingSchool(null)}
-                className="text-xs font-bold text-slate-400 hover:text-slate-700"
+                className="text-xs font-bold text-ui-fg-muted hover:text-ui-fg"
               >
                 Close
               </button>
             </div>
 
             <form onSubmit={handleClearManualPayment} className="space-y-3">
-              <label className="block text-xs font-bold text-slate-700">
+              <label className="block text-xs font-bold text-ui-fg">
                 <span className="mb-1 block">Amount received (₦)</span>
                 <input
                   type="number"
@@ -722,7 +722,7 @@ export function SplitRoutingAndReceivables({
                 />
               </label>
 
-              <label className="block text-xs font-bold text-slate-700">
+              <label className="block text-xs font-bold text-ui-fg">
                 <span className="mb-1 block">Bank transfer reference</span>
                 <input
                   className={inputCls}
@@ -733,7 +733,7 @@ export function SplitRoutingAndReceivables({
                 />
               </label>
 
-              <label className="block text-xs font-bold text-slate-700">
+              <label className="block text-xs font-bold text-ui-fg">
                 <span className="mb-1 block">Audit note (optional)</span>
                 <input
                   className={inputCls}
@@ -743,7 +743,7 @@ export function SplitRoutingAndReceivables({
                 />
               </label>
 
-              <label className="block text-xs font-bold text-slate-700">
+              <label className="block text-xs font-bold text-ui-fg">
                 <span className="mb-1 block">Type CONFIRM to clear</span>
                 <input
                   className={inputCls}
@@ -758,19 +758,19 @@ export function SplitRoutingAndReceivables({
                 <div
                   className={`rounded-lg border p-3 text-xs space-y-1 ${
                     clearPreview.conflict
-                      ? "border-rose-200 bg-rose-50 text-rose-800"
-                      : "border-slate-200 bg-slate-50 text-slate-700"
+                      ? "border-dotted border-status-error-border bg-status-error-bg text-status-error-fg"
+                      : "border-ui-border bg-ui-surface-subtle text-ui-fg"
                   }`}
                 >
                   {clearPreview.conflict ? (
                     <p className="font-semibold">{clearPreview.conflict}</p>
                   ) : clearPreview.isReplay ? (
-                    <p className="font-semibold text-amber-800">
+                    <p className="font-semibold text-status-warning-fg">
                       Exact replay of an already-cleared transfer. Submitting will return the
                       existing record without double-crediting.
                     </p>
                   ) : clearPreview.currentOwedKobo === null ? (
-                    <p className="font-semibold text-amber-800">
+                    <p className="font-semibold text-status-warning-fg">
                       Historical roster count is unavailable for {clearPreview.periodLabel}. You
                       can still record this transfer against {clearPreview.periodLabel}, but
                       before/after balance preview is unavailable.
@@ -785,12 +785,12 @@ export function SplitRoutingAndReceivables({
                       </div>
                       <div className="flex justify-between">
                         <span>Balance owed after clearing</span>
-                        <span className="font-bold text-emerald-700 tabular-nums">
+                        <span className="font-bold text-status-success-fg tabular-nums">
                           {formatNgnKobo(clearPreview.afterOwedKobo ?? 0)}
                         </span>
                       </div>
                       {(clearPreview.overpaymentCreditKobo ?? 0) > 0 && (
-                        <div className="flex justify-between text-amber-800">
+                        <div className="flex justify-between text-status-warning-fg">
                           <span>Overpayment credit</span>
                           <span className="font-semibold tabular-nums">
                             {formatNgnKobo(clearPreview.overpaymentCreditKobo!)}
@@ -803,7 +803,7 @@ export function SplitRoutingAndReceivables({
               )}
 
               {clearStatus && (
-                <p role="alert" className="text-xs font-semibold text-rose-700">
+                <p role="alert" className="text-xs font-semibold text-status-error-fg">
                   {clearStatus}
                 </p>
               )}
@@ -839,15 +839,15 @@ export function SplitRoutingAndReceivables({
           role="dialog"
           aria-modal="true"
           aria-label="Reverse manual SaaS transfer"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--melo-scrim)] p-4"
         >
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-4">
+          <div className="w-full max-w-md rounded-2xl bg-ui-surface p-6 shadow-xl space-y-4">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <h3 className="text-base font-bold text-slate-900">
+                <h3 className="text-base font-bold text-ui-fg">
                   Reverse Manual SaaS Transfer
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs text-ui-fg-muted mt-0.5">
                   Reference {reversingPayment.reference} ·{" "}
                   {formatNgnKobo(reversingPayment.amountKobo)}
                 </p>
@@ -855,14 +855,14 @@ export function SplitRoutingAndReceivables({
               <button
                 type="button"
                 onClick={() => setReversingPayment(null)}
-                className="text-xs font-bold text-slate-400 hover:text-slate-700"
+                className="text-xs font-bold text-ui-fg-muted hover:text-ui-fg"
               >
                 Close
               </button>
             </div>
 
             <form onSubmit={handleReverseManualPayment} className="space-y-3">
-              <label className="block text-xs font-bold text-slate-700">
+              <label className="block text-xs font-bold text-ui-fg">
                 <span className="mb-1 block">Reason for reversal</span>
                 <input
                   className={inputCls}
@@ -872,7 +872,7 @@ export function SplitRoutingAndReceivables({
                   required
                 />
               </label>
-              <label className="block text-xs font-bold text-slate-700">
+              <label className="block text-xs font-bold text-ui-fg">
                 <span className="mb-1 block">Type CONFIRM to reverse</span>
                 <input
                   className={inputCls}
@@ -884,7 +884,7 @@ export function SplitRoutingAndReceivables({
               </label>
 
               {reverseStatus && (
-                <p role="alert" className="text-xs font-semibold text-rose-700">
+                <p role="alert" className="text-xs font-semibold text-status-error-fg">
                   {reverseStatus}
                 </p>
               )}

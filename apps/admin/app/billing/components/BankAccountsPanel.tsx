@@ -404,7 +404,7 @@ export function BankAccountsPanel() {
                       </button>
                     </div>
                     {resolvedName && (
-                      <span className="text-[11px] font-semibold text-emerald-700">
+                      <span className="text-[11px] font-semibold text-status-success-fg">
                         Paystack verified name: {resolvedName}
                       </span>
                     )}

@@ -27,7 +27,7 @@ import { StatusBadge } from "@school/ui";
 import { ProfileCorrections } from "./ProfileCorrections";
 import { PortalInvoiceCheckoutCard, type PortalCheckoutOptions } from "./PortalInvoiceCheckoutCard";
 import { useAction,useQuery } from "convex/react";
-import { ArrowRight,ChevronRight,ExternalLink } from "lucide-react";
+import { ArrowRight,ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { usePathname,useRouter,useSearchParams } from "next/navigation";
 import { useEffect,useMemo,useRef,useState } from "react";
@@ -886,27 +886,27 @@ function BillingView({
       {/* Payment history */}
       {billing.payments.length > 0 && (
         <section className="space-y-4">
-          <h3 className="text-base font-bold text-slate-900">Payment history</h3>
-          <div className="overflow-hidden rounded-xl border border-slate-200">
+          <h3 className="text-base font-bold text-ui-fg">Payment history</h3>
+          <div className="overflow-hidden rounded-xl border border-ui-border bg-ui-surface">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-slate-100 bg-slate-50/80">
-                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-slate-500">Invoice</th>
-                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-slate-500">Method</th>
-                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-slate-500">Date</th>
-                  <th className="px-4 py-2.5 text-right text-xs font-semibold text-slate-500">Amount</th>
+                <tr className="border-b border-ui-border bg-ui-surface-subtle">
+                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-ui-fg-muted">Invoice</th>
+                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-ui-fg-muted">Method</th>
+                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-ui-fg-muted">Date</th>
+                  <th className="px-4 py-2.5 text-right text-xs font-semibold text-ui-fg-muted">Amount</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-ui-border">
                 {billing.payments.map((payment) => (
                   <tr key={payment.paymentId}>
-                    <td className="px-4 py-3 font-medium text-slate-700">
+                    <td className="px-4 py-3 font-medium text-ui-fg">
                       <div>{payment.invoiceNumber}</div>
                       {payment.routingMode === "mode_b_split" &&
                         payment.portalServiceFeeKobo !== undefined &&
                         payment.portalServiceFeeKobo !== null &&
                         payment.portalServiceFeeKobo > 0 && (
-                          <div className="mt-0.5 text-[11px] font-normal text-slate-500">
+                          <div className="mt-0.5 text-[11px] font-normal text-ui-fg-muted">
                             Paid{" "}
                             {formatMoney(
                               (payment.grossAmountKobo ?? Math.round(payment.amountApplied * 100) + payment.portalServiceFeeKobo) /
@@ -920,9 +920,9 @@ function BillingView({
                           </div>
                         )}
                     </td>
-                    <td className="px-4 py-3 text-slate-500">{payment.provider ?? payment.paymentMethod}</td>
-                    <td className="px-4 py-3 text-slate-500 tabular-nums">{formatDate(payment.receivedAt)}</td>
-                    <td className="px-4 py-3 text-right font-bold text-emerald-600 tabular-nums">
+                    <td className="px-4 py-3 text-ui-fg-muted">{payment.provider ?? payment.paymentMethod}</td>
+                    <td className="px-4 py-3 text-ui-fg-muted tabular-nums">{formatDate(payment.receivedAt)}</td>
+                    <td className="px-4 py-3 text-right font-bold text-status-success-fg tabular-nums">
                       {formatMoney(payment.amountApplied, summaryCurrency)}
                     </td>
                   </tr>
