@@ -8,8 +8,10 @@ import { defineSchema, defineTable } from "convex/server";
 import { collectionFunding, fundingSource, v2Finance } from "./schema/v2Finance";
 import { v2AdmissionsOps } from "./schema/v2AdmissionsOps";
 import { v2MondayOps } from "./schema/v2MondayOps";
+import { v2WeeklyTimetable } from "./schema/v2WeeklyTimetable";
 import { v2StaffAttendance } from "./schema/v2StaffAttendance";
 import { v2Payroll } from "./schema/v2Payroll";
+import { v2RecurringPayroll } from "./schema/v2RecurringPayroll";
 import { v2AgentCover } from "./schema/v2AgentCover";
 import { v2BulkCertification } from "./schema/v2BulkCertification";
 import { v2Observability } from "./schema/v2Observability";
@@ -265,8 +267,10 @@ export default defineSchema({
   ...v2Finance,
   ...v2AdmissionsOps,
   ...v2MondayOps,
+  ...v2WeeklyTimetable,
   ...v2StaffAttendance,
   ...v2Payroll,
+  ...v2RecurringPayroll,
   ...v2AgentCover,
   ...v2BulkCertification,
   ...v2Observability,

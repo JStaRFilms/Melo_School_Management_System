@@ -903,6 +903,21 @@
       },
       {
         "path": "resultId",
+        "target": "recurringPayrollDrafts",
+        "optional": false
+      },
+      {
+        "path": "resultId",
+        "target": "recurringPayrollRates",
+        "optional": false
+      },
+      {
+        "path": "resultId",
+        "target": "recurringPayrollSchedules",
+        "optional": false
+      },
+      {
+        "path": "resultId",
         "target": "staffArrivalRules",
         "optional": false
       },
@@ -917,6 +932,16 @@
         "optional": false
       },
       {
+        "path": "resultId",
+        "target": "weeklyTimetablePatterns",
+        "optional": false
+      },
+      {
+        "path": "resultId",
+        "target": "weeklyTimetableRuns",
+        "optional": false
+      },
+      {
         "path": "schoolId",
         "target": "schools",
         "optional": false
@@ -924,7 +949,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "1013:636be955:72091d8d"
+    "shape": "1268:94f7659:f2ecb8e3"
   },
   "admissionsPaymentEvents": {
     "ownership": "direct-indexed",
@@ -4130,6 +4155,107 @@
     "storage": {},
     "shape": "1100:757f0847:21fca181"
   },
+  "recurringPayrollDrafts": {
+    "ownership": "direct-indexed",
+    "reason": "Private school payroll draft snapshots, including discarded drafts and retained pay-rate evidence.",
+    "references": [
+      {
+        "path": "excludedPayeeIds[]",
+        "target": "recurringPayrollPayees",
+        "optional": false
+      },
+      {
+        "path": "lines[].changes[].rateId",
+        "target": "recurringPayrollRates",
+        "optional": false
+      },
+      {
+        "path": "lines[].payeeId",
+        "target": "recurringPayrollPayees",
+        "optional": false
+      },
+      {
+        "path": "lines[].payeeUserId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "lines[].rateAtStart.rateId",
+        "target": "recurringPayrollRates",
+        "optional": false
+      },
+      {
+        "path": "scheduleId",
+        "target": "recurringPayrollSchedules",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "3244:6638de3e:2a077928"
+  },
+  "recurringPayrollPayees": {
+    "ownership": "direct-indexed",
+    "reason": "School-local payroll group members; user links do not confer independent ownership.",
+    "references": [
+      {
+        "path": "payeeUserId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "scheduleId",
+        "target": "recurringPayrollSchedules",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "486:a2e5767a:afc118cc"
+  },
+  "recurringPayrollRates": {
+    "ownership": "direct-indexed",
+    "reason": "Append-only school payroll agreements and end dates; retained with payroll history.",
+    "references": [
+      {
+        "path": "payeeId",
+        "target": "recurringPayrollPayees",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "648:4b4da45d:2e357815"
+  },
+  "recurringPayrollSchedules": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned reusable period dates and pause state; never schedules a job.",
+    "references": [
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "488:5d5fcd72:3d2e4424"
+  },
   "reportCardAttendanceClassValues": {
     "ownership": "direct-indexed",
     "reason": "schoolId with by_school; indexed tenant purge candidate, demo reset needs separate review",
@@ -7243,5 +7369,82 @@
     "bySchool": true,
     "storage": {},
     "shape": "1176:90e6b1d:5b2d56d7"
+  },
+  "weeklyTimetableOccurrences": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned generation receipts retain an original occurrence after a dated lesson moves or is cancelled.",
+    "references": [
+      {
+        "path": "classId",
+        "target": "classes",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "slotId",
+        "target": "classTimetableSlots",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "388:904a35e8:93616dca"
+  },
+  "weeklyTimetablePatterns": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned reusable class timetable; links existing offerings and assigned teachers.",
+    "references": [
+      {
+        "path": "allocations[].classSubjectId",
+        "target": "classSubjects",
+        "optional": false
+      },
+      {
+        "path": "allocations[].teacherId",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "classId",
+        "target": "classes",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "845:acd33cc5:67855b97"
+  },
+  "weeklyTimetableRuns": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned receipt links the confirmed date range and exactly the lessons added.",
+    "references": [
+      {
+        "path": "patternId",
+        "target": "weeklyTimetablePatterns",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "slotIds[]",
+        "target": "classTimetableSlots",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "498:2eaa7f6b:c2d8eed5"
   }
 }

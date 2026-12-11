@@ -49,6 +49,8 @@ export const DEMO_SCHOOL_TABLES = [
   "settlementLegs", "settlementLedgers", "subscriptionInvoices", "commercialContracts", "paymentMandates", "schoolSubscriptions",
   "usageProviderCosts", "usageEvents", "usageQuotaReservations", "usageMeterAllocations",
   "admissionsOpsRequests", "agentCoverProposals", "agentCoverCredentials", "payrollObligations", "classTimetableSlots", "teacherAbsenceDays",
+  "recurringPayrollDrafts", "recurringPayrollRates", "recurringPayrollPayees", "recurringPayrollSchedules",
+  "weeklyTimetableOccurrences", "weeklyTimetableRuns", "weeklyTimetablePatterns",
   "staffAttendanceDaily", "staffArrivalRules",
   "maintenanceWorkOrderEvents", "maintenanceWorkOrders", "maintenanceVendors",
   "admissionsWaitlist", "classSeatCapacities", "opsProcurementLogs", "operatingExpenseEntries",
