@@ -15,12 +15,12 @@ export const financeAdjustment = v.object({
   invoiceId: v.id("studentInvoices"), amountMinor: v.number(),
 });
 export const financeAdjustmentKind = v.union(v.literal("waiver"), v.literal("discount"));
-export const receiptAllocationSplit = v.array(v.object({ ...financeAdjustment.fields, invoiceNumber: v.string() }));
+export const receiptAllocationSplit = v.array(v.object({ ...financeAdjustment.fields, invoiceNumber: v.string(), balanceAfterMinor: v.optional(v.number()) }));
 export const manualOutstandingFee = v.object({ sourceReference: v.string(), asOf: v.number() });
 export const oldestFirstReview = v.object({
   amountMinor: v.number(), reviewedVersion: v.string(), studentId: v.id("students"),
   sessionId: v.id("academicSessions"), termId: v.id("academicTerms"),
-  scopeInvoiceId: v.optional(v.id("studentInvoices")), requestedAmountMinor: v.optional(v.number()),
+  scopeInvoiceId: v.optional(v.id("studentInvoices")), requestedAmountMinor: v.optional(v.number()), guardianId: v.optional(v.id("users")),
   meloSaasTargetKobo: v.optional(v.number()),
   transactionKind: v.optional(v.union(v.literal("tuition_invoice"), v.literal("non_tuition"))),
 });

@@ -23,7 +23,8 @@ import { buildPortalHref, formatDate, formatMoney, formatScore, getGreeting } fr
 import { NarrativeReport } from "./NarrativeReport";
 import { PublishedResults } from "./PublishedResults";
 import { useResultView } from "./useResultView";
-import { StatusBadge } from "@school/ui";
+import { StatusBadge, workspaceControlClass } from "@school/ui";
+import { OldestFirstCheckoutReview } from "./OldestFirstCheckoutReview";
 import { ProfileCorrections } from "./ProfileCorrections";
 import { OptionalContributions } from "./OptionalContributions";
 import { PortalInvoiceCheckoutCard, type PortalCheckoutOptions } from "./PortalInvoiceCheckoutCard";
@@ -752,6 +753,7 @@ function BillingView({
     options: PortalCheckoutOptions,
   ) => Promise<void>;
 }) {
+  const [reviewInvoiceId, setReviewInvoiceId] = useState<string>();
   if (billing === undefined) {
     return (
       <div className="animate-pulse space-y-6">
@@ -763,6 +765,8 @@ function BillingView({
 
   const summaryCurrency = billing.invoices[0]?.currency ?? billing.settings.defaultCurrency;
   const studentName = workspace.selectedStudent?.name ?? "your child";
+  const reviewInvoice = billing.settings.oldestFirstReviewAvailable ? billing.invoices.find(invoice => invoice.invoiceId === reviewInvoiceId &&
+    invoice.studentId === billing.selectedStudentId && invoice.balanceDue > 0) : undefined;
 
   return (
     <div className="space-y-8">
@@ -800,6 +804,9 @@ function BillingView({
         </div>
       )}
 
+      {reviewInvoice && <OldestFirstCheckoutReview key={reviewInvoice.invoiceId}
+        invoiceId={reviewInvoice.invoiceId as Id<"studentInvoices">} currency={reviewInvoice.currency} busy={payingInvoiceId !== null}
+        onClose={() => setReviewInvoiceId(undefined)} onPay={async options => { setReviewInvoiceId(undefined); await onPayNow(reviewInvoice, options); }} />}
       {/* Invoices */}
       {billing.invoices.length > 0 ? (
         <div className="space-y-6">
@@ -864,7 +871,10 @@ function BillingView({
 
               {/* Pay button & split checkout preview */}
               <InvoicePaymentInstructions instructions={invoice.paymentInstructions} reference={invoice.invoiceNumber} payable={invoice.balanceDue > 0 && ["issued", "overdue", "partially_paid"].includes(invoice.status)} />
-              {invoice.canPayOnline && invoice.balanceDue > 0 && (
+              {billing.settings.oldestFirstReviewAvailable && invoice.balanceDue > 0 && ["issued", "overdue", "partially_paid"].includes(invoice.status) &&
+                <div className="px-5 py-3"><button className={workspaceControlClass} type="button" disabled={payingInvoiceId !== null}
+                  onClick={() => setReviewInvoiceId(invoice.invoiceId)}>Review oldest unpaid fees</button></div>}
+              {invoice.canPayOnline && invoice.balanceDue > 0 && !billing.settings.oldestFirstRequired && (
                 <PortalInvoiceCheckoutCard
                   invoice={invoice}
                   allowPartialPayments={billing.settings.allowPartialPayments !== false}
@@ -900,7 +910,11 @@ function BillingView({
                 {billing.payments.map((payment) => (
                   <tr key={payment.paymentId}>
                     <td className="px-4 py-3 font-medium text-ui-fg">
-                      <div>{payment.invoiceNumber}</div>
+                      {payment.allocationSplit?.length && payment.routingMode === "mode_b_split" ? <div>
+                        <p>{payment.allocationSplit.length} {payment.allocationSplit.length === 1 ? "bill" : "bills"}</p>
+                        <Link className="inline-flex min-h-11 items-center text-xs text-ui-accent-fg underline"
+                          href={`/payments/paystack/return?reference=${encodeURIComponent(payment.reference)}`}>View itemized receipt</Link>
+                      </div> : <div>{payment.invoiceNumber}</div>}
                       {payment.routingMode === "mode_b_split" &&
                         payment.portalServiceFeeKobo !== undefined &&
                         payment.portalServiceFeeKobo !== null &&

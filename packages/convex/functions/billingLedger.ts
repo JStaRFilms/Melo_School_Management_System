@@ -308,6 +308,9 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
     splitAttempt.oldestFirstReview.termId !== invoice.termId || splitAttempt.oldestFirstReview.amountMinor !== amountMinor ||
     command.fundingSource !== "family" || command.supersedesEntryId
   )) throw new ConvexError("The payment does not match the reviewed checkout");
+  if (invoice?.manualOutstandingFee && command.kind === "payment" && !splitAttempt) {
+    throw new ConvexError("Use the original reviewed fee checkout for this payment");
+  }
   let approvedVersion = splitAttempt?.oldestFirstReview?.reviewedVersion;
   if (command.kind === "payment" && command.reviewRecovery) {
     const transfer = await ctx.db.get("unmatchedBillingTransfers", command.reviewRecovery.transferId);
@@ -416,7 +419,7 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
       const review = await ctx.runQuery(internal.functions.billingOutstandingFees.readOldestFirstReview, oldestFirstAttemptScope(splitAttempt));
       if (review.reviewedVersion !== approvedVersion) throw new ConvexError("The reviewed fee split changed");
       allocationSplit = review.rows.filter(row => row.appliedMinor > 0).map(row => ({
-        invoiceId: row.invoiceId, invoiceNumber: row.invoiceNumber, amountMinor: row.appliedMinor,
+        invoiceId: row.invoiceId, invoiceNumber: row.invoiceNumber, amountMinor: row.appliedMinor, balanceAfterMinor: row.afterMinor,
       }));
       effect.paidMinor = amountMinor;
     } else {
@@ -461,7 +464,7 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
         const after = Math.min(row.amountMinor, afterRefund);
         beforeRefund -= before;
         afterRefund -= after;
-        return after === before ? [] : [{ ...row, amountMinor: after - before }];
+        return after === before ? [] : [{ invoiceId: row.invoiceId, invoiceNumber: row.invoiceNumber, amountMinor: after - before }];
       });
     }
   }
@@ -488,6 +491,7 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
     if (hasEffect || cancel || command.kind === "adjustment" || command.kind === "charge") {
       if (command.kind === "payment" && provider === "paystack" && command.providerMode && fundingSource === "family" &&
           command.receipt.paymentMethod === "online" && effect.paidMinor === balanceMinor && balanceMinor > 0 &&
+          before.subtotalMinor - before.waiverMinor - before.discountMinor === before.paidMinor + effect.paidMinor &&
           invoice.revokedAt == null && (invoice.status === "issued" || invoice.status === "partially_paid" || invoice.status === "overdue")) {
         const [attempt, duplicate] = await ctx.db.query("billingPaymentAttempts").withIndex("by_school_and_reference", q =>
           q.eq("schoolId", schoolId).eq("reference", command.externalSettlementRef)).take(2);

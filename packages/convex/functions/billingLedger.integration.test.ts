@@ -407,6 +407,71 @@ test("Mode B starts in the oldest term, freezes the net split and refunds the or
   expect(await feeCredit()).toMatchObject([{ billingPeriodKey: input.billingPeriodKey, remainingKobo: 100_000 }]);
 });
 
+test("family oldest-first confirmation reserves one mocked checkout and returns the original reference and receipt", async () => {
+  const f = await twoTermModeB("termly");
+  await f.t.run(ctx => ctx.db.insert("schoolBillingSettings", { schoolId: f.schoolId, invoicePrefix: "LEDGER", defaultCurrency: "NGN",
+    defaultDueDays: 14, allowOnlinePayments: true, allowManualPayments: true, preferredProvider: "paystack", paymentProviderMode: "test", updatedBy: f.adminId, createdAt: 1, updatedAt: 1 }));
+  const amountMinor = 2_800_000;
+  const invoiceId = f.invoiceId;
+  const fetchMock = vi.fn(async () => new Response(JSON.stringify({ status: true, data: { authorization_url: "https://checkout.paystack.com/backlog" } }), { status: 200 }));
+  vi.stubGlobal("fetch", fetchMock);
+  vi.stubEnv("MELO_OLDEST_FIRST_ENABLED", "false");
+  vi.stubEnv("MELO_PAYSTACK_TEST_SECRET_KEY", "sk_test_oldest_first_fixture");
+  try {
+    const preview = await f.parent.query(finance.billingOutstandingFees.previewOwnOldestFirstCheckout, { invoiceId, amountMinor });
+    expect(preview).toMatchObject({ canStart: false, amountMinor: 800_000, grossMinor: 923_858, totalAfterMinor: 2_000_000 });
+    await expect(f.maker.query(finance.billingOutstandingFees.previewOwnOldestFirstCheckout, { invoiceId, amountMinor })).rejects.toThrow();
+    const args = { invoiceId, oldestFirst: { amountMinor, confirmation: preview.confirmation } };
+    await expect(f.parent.action(finance.billing.initializePortalOnlinePayment, args)).rejects.toThrow(/not available/);
+    expect(fetchMock).not.toHaveBeenCalled();
+    vi.stubEnv("MELO_OLDEST_FIRST_ENABLED", "true");
+    await expect(f.parent.action(finance.billing.initializePortalOnlinePayment, { invoiceId })).rejects.toThrow(/oldest unpaid bills/);
+    await expect(f.parent.action(finance.billing.initializePortalOnlinePayment, { ...args, oldestFirst: { ...args.oldestFirst, confirmation: "changed" } }))
+      .rejects.toThrow(/QUOTE_CHANGED/);
+    const submissions = await Promise.allSettled([f.parent.action(finance.billing.initializePortalOnlinePayment, args),
+      f.parent.action(finance.billing.initializePortalOnlinePayment, args)]);
+    const accepted = submissions.find(row => row.status === "fulfilled");
+    if (!accepted) throw new Error(JSON.stringify(submissions));
+    const reference = accepted.value.reference;
+    for (const submission of submissions) if (submission.status === "fulfilled") expect(submission.value.reference).toBe(reference);
+    expect((await f.parent.action(finance.billing.initializePortalOnlinePayment, args)).reference).toBe(reference);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const lookup = () => f.parent.query(finance.portal.getOwnPaymentReturn, { reference, accountId: "parent" });
+    await f.t.run(ctx => ctx.db.patch("studentInvoices", invoiceId, { updatedAt: 2 }));
+    await f.t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal, gatewayEvent(f.schoolId, reference, preview.grossMinor, f.oldest));
+    expect(await lookup()).toMatchObject({ state: "verified_unapplied", receipt: null });
+    const recovery = await f.maker.query(finance.billingReconciliation.lookupOldestFirstRecovery, { schoolId: f.schoolId, reference });
+    if (!recovery?.oldestFirst) throw new Error("Missing recovery review");
+    expect(await f.parent.query(finance.billingReconciliation.lookupOldestFirstRecovery, { schoolId: f.schoolId, reference }).catch(() => null)).toBeNull();
+    const match = { schoolId: f.schoolId, invoiceId: recovery.invoiceId, transferId: recovery.transferId,
+      reviewedVersion: recovery.oldestFirst.reviewedVersion, reason: "Reviewed the original payment", idempotencyKey: "family-recovery" };
+    const posted = await f.maker.mutation(finance.billingReconciliation.matchUnmatchedTransfer, match);
+    expect(await f.maker.mutation(finance.billingReconciliation.matchUnmatchedTransfer, match)).toBe(posted);
+    expect(await lookup()).toMatchObject({ state: "applied", balanceMinor: null, receipt: { reference, appliedMinor: 800_000, allocations: [
+      { invoiceId: f.oldest, amountMinor: 600_000, balanceAfterMinor: 0 }, { invoiceId: f.second, amountMinor: 200_000, balanceAfterMinor: 0 },
+    ] } });
+    expect(await f.invoice(invoiceId)).toMatchObject({ balanceDue: 20_000 });
+    expect(await f.t.run(ctx => ctx.db.query("billingPaymentAttempts").take(2))).toHaveLength(1);
+    const arrears = { schoolId: f.schoolId, studentId: f.studentIds[0], sessionId: f.sessionId, termId: f.termId,
+      asOf: Date.now() - 10_000, dueDate: f.dueDate, amountMinor: 1200, sourceReference: "REGISTER-236", reason: "Reviewed the original school record" };
+    const charge = await f.maker.query(finance.billingClassBills.previewDocumentedArrears, arrears);
+    expect(charge.canRecord).toBe(true);
+    const confirm = { ...arrears, reviewedVersion: charge.reviewedVersion, confirmedNotAlreadyBilled: true as const, idempotencyKey: "confirm-236" };
+    vi.stubEnv("MELO_OLDEST_FIRST_ENABLED", "false");
+    await expect(f.maker.mutation(finance.billingClassBills.confirmDocumentedArrears, confirm)).rejects.toThrow(/not available yet/);
+    vi.stubEnv("MELO_OLDEST_FIRST_ENABLED", "true");
+    const recorded = await f.maker.mutation(finance.billingClassBills.confirmDocumentedArrears, confirm);
+    expect(recorded).toMatchObject({ invoiceNumber: expect.stringMatching(/^OF-/) });
+    expect(await f.maker.mutation(finance.billingClassBills.confirmDocumentedArrears, confirm)).toEqual(recorded);
+    const [chargeEntry] = (await f.ledger()).filter(entry => entry.kind === "charge");
+    if (!chargeEntry?.invoiceId) throw new Error("Missing arrears bill");
+    await expect(f.maker.mutation(finance.billing.recordManualPayment, { invoiceId: chargeEntry.invoiceId,
+      reference: "wrong-path", amountReceived: 12, paymentMethod: "cash" })).rejects.toThrow(/original reviewed fee checkout/);
+    expect(await f.t.run(ctx => ctx.db.query("billingPayments").take(2))).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  } finally { vi.unstubAllEnvs(); vi.unstubAllGlobals(); }
+});
+
 test("Mode B annual review can include two terms in the same persisted session", async () => {
   const f = await twoTermModeB("annually");
   expect(await f.preview(2_800_000)).toMatchObject({ amountMinor: 2_800_000, totalAfterMinor: 0, checkout: { annually: true, grossMinor: 2_954_315 },

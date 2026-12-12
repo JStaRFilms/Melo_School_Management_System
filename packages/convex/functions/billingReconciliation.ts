@@ -7,9 +7,10 @@ import { financeActor, financeInvoice, financePage } from "./billingFinanceAcces
 import { reviewOldestFirstPayment } from "./billingOutstandingFees";
 import {
   findCompatibleReceipt, financeAudit, financeKey, financeReason, hasPaystackReceiptInOtherMode, ledgerBySettlement,
-  paymentLedgerEntry, paymentReversal, postLedgerEntry, reconcileInvoiceOpening,
+  paymentLedgerEntry, paymentReversal, postLedgerEntry, reconcileInvoiceOpening, unmatchedBySettlement,
 } from "./billingLedger";
 import { activeBillingProviderMode, nairaToMinor, oldestFirstAttemptScope } from "./billingShared";
+import { oldestFirstPaymentsEnabled } from "./foundation/billingGate";
 import {
   applyPendingSettlementReversalsForRef,
   applyVerifiedSplitLedgerEffects,
@@ -89,6 +90,7 @@ async function previewMatch(ctx: QueryCtx, args: {
     : Math.min(creditMinor, beforeMinor + reopenedMinor);
   const attempt = await loadBillingPaymentAttemptByReference(ctx, args.schoolId, transfer.externalSettlementRef);
   let oldestFirst: Awaited<ReturnType<typeof reviewOldestFirstPayment>> | undefined;
+  if (!conflict && invoice.manualOutstandingFee && !attempt?.oldestFirstReview) conflict = "Use the original reviewed fee checkout for this payment";
   if (attempt?.oldestFirstReview && !conflict) {
     if (args.replaceEntryId || payment || attempt.invoiceId !== invoice._id || attempt.currency !== transfer.currency ||
         attempt.oldestFirstReview.studentId !== invoice.studentId || attempt.oldestFirstReview.sessionId !== invoice.sessionId ||
@@ -113,6 +115,26 @@ async function previewMatch(ctx: QueryCtx, args: {
     appliedMinor: conflict ? 0 : oldestFirst ? creditMinor : appliedMinor,
     unappliedMinor: conflict ? creditMinor : oldestFirst ? 0 : creditMinor - appliedMinor };
 }
+
+export const lookupOldestFirstRecovery = query({
+  args: { schoolId: v.id("schools"), reference: v.string() },
+  handler: async (ctx, { schoolId, reference: raw }) => {
+    await financeActor(ctx, schoolId, "finance.payments.record_manual");
+    const reference = raw.trim();
+    if (!reference || reference.length > 200) return null;
+    const mode = await activeBillingProviderMode(ctx, schoolId);
+    const attempt = await loadBillingPaymentAttemptByReference(ctx, schoolId, reference);
+    if (!attempt?.oldestFirstReview || attempt.provider !== "paystack" || attempt.providerMode !== mode) return null;
+    const transfer = await unmatchedBySettlement(ctx, schoolId, "paystack", mode, reference);
+    const evidence = transfer && await ctx.db.get("paymentGatewayEvents", transfer.gatewayEventId);
+    if (!transfer || transfer.resolution || !evidence?.signatureValid || evidence.verificationStatus !== "verified" ||
+        evidence.schoolId !== schoolId || evidence.reference !== reference || evidence.provider !== "paystack" || evidence.providerMode !== mode) return null;
+    const invoiceId = attempt.invoiceId;
+    const { conflict, oldestFirst } = await previewMatch(ctx, { schoolId, invoiceId, transferId: transfer._id });
+    return { reference, invoiceId, transferId: transfer._id, receivedMinor: transfer.amountMinor, currency: transfer.currency,
+      conflict, oldestFirst, canApply: oldestFirstPaymentsEnabled() && !conflict && !!oldestFirst };
+  },
+});
 
 export const previewUnmatchedTransfer = query({
   args: matchArgs,
@@ -140,6 +162,9 @@ export const matchUnmatchedTransfer = mutation({
       throw new ConvexError("Transfer has already been matched");
     }
     if (conflict) throw new ConvexError(conflict);
+    if (attempt?.checkoutOrigin === "family_portal" && oldestFirst && !oldestFirstPaymentsEnabled()) {
+      throw new ConvexError("Applying reviewed payments is not available yet");
+    }
     if (oldestFirst?.reviewedVersion !== args.reviewedVersion) throw new ConvexError("Review the current fee split before matching the payment");
     if (correctable && !reversed) {
       await postLedgerEntry(ctx, {
@@ -151,7 +176,7 @@ export const matchUnmatchedTransfer = mutation({
     const isModeBSplit = split?.routingMode === "mode_b_split";
     const { payment } = await createPaymentAndAllocation(ctx, {
       invoice, provider: transfer.provider, providerMode: transfer.providerMode, reference: transfer.externalSettlementRef,
-      amountMinor: creditMinor, idempotencyKey, paymentMethod: "bank_transfer",
+      amountMinor: creditMinor, idempotencyKey, paymentMethod: oldestFirst ? "online" : "bank_transfer",
       receivedAt: transfer.receivedAt, actor, notes: reason, reconciled: true, supersedesEntryId: args.replaceEntryId,
       ...(oldestFirst && attempt ? { oldestFirstAttemptId: attempt._id,
         reviewRecovery: { transferId: transfer._id, reviewedVersion: oldestFirst.reviewedVersion } } : {}),

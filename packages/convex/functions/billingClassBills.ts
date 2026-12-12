@@ -1,9 +1,12 @@
 import { ConvexError, v, type Infer } from "convex/values";
-import { internalMutation, mutation, query, type QueryCtx } from "../_generated/server";
+import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { snapshotInvoicePaymentInstructionsHelper } from "./academic/bankAccounts";
 import { isStudentEnrolledInClassForSession } from "./academic/studentClassMembership";
 import { financeActor, requireUniqueBatch, runFinanceBatch } from "./billingFinanceAccess";
 import { financeKey, financeReason, invoiceVersion, postLedgerEntry, requirePositiveMinor } from "./billingLedger";
+import { oldestFirstPaymentsEnabled } from "./foundation/billingGate";
+import { resolveEffectiveSchoolRouting } from "./academic/splitBilling";
+import { requireSchoolModule } from "./foundation/moduleAccess";
 import { billingLineItemCategoryValidator, generateBillingInvoiceNumber, minorToNaira } from "./billingShared";
 
 const classBillValidator = v.object({
@@ -85,23 +88,32 @@ async function previewArrears(ctx: QueryCtx, args: ArrearsArgs) {
     reviewedVersion: Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("") };
 }
 
+async function canRecordArrears(ctx: QueryCtx, schoolId: ArrearsArgs["schoolId"]) {
+  if (!oldestFirstPaymentsEnabled()) return false;
+  await requireSchoolModule(ctx, schoolId, "familyPortal");
+  const [routing, settings] = await Promise.all([resolveEffectiveSchoolRouting(ctx, schoolId),
+    ctx.db.query("schoolBillingSettings").withIndex("by_school", q => q.eq("schoolId", schoolId)).unique()]);
+  return routing.routingMode === "mode_b_split" && Boolean(settings?.allowOnlinePayments && settings.preferredProvider === "paystack" &&
+    (settings.paymentProviderMode === "live" ? routing.liveSubaccountCode : routing.testSubaccountCode));
+}
+
 export const previewDocumentedArrears = query({
   args: arrearsArgs,
   handler: async (ctx, args) => {
     await financeActor(ctx, args.schoolId, "finance.invoices.issue");
-    return previewArrears(ctx, args);
+    return { ...await previewArrears(ctx, args), canRecord: await canRecordArrears(ctx, args.schoolId) };
   },
 });
 
-// No client or payment flow may issue this charge until the allocation rollout is approved.
-export const recordDocumentedArrears = internalMutation({
-  args: { ...arrearsArgs.fields, reviewedVersion: v.string(), confirmedNotAlreadyBilled: v.literal(true), idempotencyKey: v.string() },
-  handler: async (ctx, args) => {
+const recordArrearsArgs = arrearsArgs.extend({ reviewedVersion: v.string(), confirmedNotAlreadyBilled: v.literal(true), idempotencyKey: v.string() });
+
+async function recordArrears(ctx: MutationCtx, args: Infer<typeof recordArrearsArgs>, productCaller = false) {
     const actor = await financeActor(ctx, args.schoolId, "finance.invoices.issue");
     const { idempotencyKey: key, reviewedVersion, confirmedNotAlreadyBilled, ...charge } = args;
     const idempotencyKey = `outstanding-fee:${financeKey(key)}`;
     const request = JSON.stringify([charge, reviewedVersion, confirmedNotAlreadyBilled]);
     return runFinanceBatch(ctx, args.schoolId, idempotencyKey, request, async () => {
+      if (productCaller && !await canRecordArrears(ctx, args.schoolId)) throw new ConvexError("Recording outstanding fees is not available yet");
       const preview = await previewArrears(ctx, charge);
       if (preview.reviewedVersion !== reviewedVersion) throw new ConvexError("The existing fees changed. Review them again before recording the charge");
       const now = Date.now();
@@ -122,6 +134,18 @@ export const recordDocumentedArrears = internalMutation({
       await ctx.db.patch("studentInvoices", invoiceId, { invoiceNumber: generateBillingInvoiceNumber({ prefix: "OF", invoiceId }) });
       return [entryId];
     });
+}
+
+export const recordDocumentedArrears = internalMutation({ args: recordArrearsArgs, handler: (ctx, args) => recordArrears(ctx, args) });
+
+export const confirmDocumentedArrears = mutation({
+  args: recordArrearsArgs,
+  handler: async (ctx, args) => {
+    const [entryId] = await recordArrears(ctx, args, true);
+    const entry = await ctx.db.get("ledgerEntries", entryId);
+    const invoice = entry?.invoiceId ? await ctx.db.get("studentInvoices", entry.invoiceId) : null;
+    if (!invoice) throw new ConvexError("Fee record not found");
+    return { invoiceNumber: invoice.invoiceNumber };
   },
 });
 

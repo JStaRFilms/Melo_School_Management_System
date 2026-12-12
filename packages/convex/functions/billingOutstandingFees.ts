@@ -4,6 +4,9 @@ import { internalQuery, query, type QueryCtx } from "../_generated/server";
 import { financeActor, financeBatchSize, financeInvoice } from "./billingFinanceAccess";
 import { invoiceVersion, requirePositiveMinor } from "./billingLedger";
 import { activeBillingProviderMode, nairaToMinor } from "./billingShared";
+import { resolvePortalStudentContext } from "./academic/portalIdentity";
+import { requireSchoolModule } from "./foundation/moduleAccess";
+import { oldestFirstPaymentsEnabled } from "./foundation/billingGate";
 import { computeInvoiceSplitPricingContext, resolveEffectiveSchoolRouting } from "./academic/splitBilling";
 import { buildBillingPeriodKey, classifyInvoiceTransactionKind, type BillingCadence } from "./foundation/splitPricing";
 
@@ -68,7 +71,7 @@ async function readUnpaidFees(ctx: QueryCtx, args: Pick<ReviewArgs, "schoolId" |
     throw new ConvexError("Review duplicate references or overlapping terms before allocating a payment");
   }
 
-  return { anchor, anchorTerm, eligible };
+  return { anchor, anchorTerm, eligible, history: invoices.filter(invoice => invoice.schoolId === args.schoolId) };
 }
 
 function periodFor(invoice: Doc<"studentInvoices">, cadence: BillingCadence) {
@@ -124,7 +127,7 @@ export async function quoteOldestFirstCheckout(ctx: QueryCtx, args: Infer<typeof
   requirePositiveMinor(args.amountMinor);
   const fees = await readUnpaidFees(ctx, args);
   const routing = await resolveEffectiveSchoolRouting(ctx, args.schoolId);
-  if (routing.routingMode !== "mode_b_split") return { review: await allocateFees(fees, args.amountMinor), checkout: null };
+  if (routing.routingMode !== "mode_b_split") return { review: await allocateFees(fees, args.amountMinor), checkout: null, history: fees.history };
 
   const oldest = fees.eligible[0].invoice;
   const billingPeriodKey = periodFor(oldest, routing.billingCadence);
@@ -146,8 +149,36 @@ export async function quoteOldestFirstCheckout(ctx: QueryCtx, args: Infer<typeof
   const review = await allocateFees(fees, pricing.breakdown.schoolAmountKobo, billingPeriodKey, transactionKind);
   return { review, checkout: { invoiceId: oldest._id, bookingSessionId: oldest.sessionId, bookingTermId: oldest.termId,
     termName: fees.eligible[0].period.name, sessionName: fees.eligible[0].sessionName, mode, billingPeriodKey, transactionKind,
-    pricing, requestedAmountKobo } };
+    pricing, requestedAmountKobo }, history: fees.history };
 }
+
+export async function familyOldestFirstQuote(ctx: QueryCtx, args: Pick<ReviewArgs, "invoiceId" | "amountMinor">) {
+  const invoice = await ctx.db.get("studentInvoices", args.invoiceId);
+  if (!invoice) throw new ConvexError("Bill not found");
+  const access = await resolvePortalStudentContext(ctx, { studentId: invoice.studentId });
+  if (access.role !== "parent" || access.schoolId !== invoice.schoolId) throw new ConvexError("Bill not found");
+  await requireSchoolModule(ctx, access.schoolId, "billing", "familyPortal", "collectionsV2");
+  const school = await ctx.db.get("schools", access.schoolId);
+  if (school?.status !== "active") throw new ConvexError("School not available");
+  const { review, checkout, history } = await quoteOldestFirstCheckout(ctx, { ...args, schoolId: access.schoolId });
+  if (!checkout) throw new ConvexError("This payment review is not available for this school");
+  const settings = await ctx.db.query("schoolBillingSettings").withIndex("by_school", q => q.eq("schoolId", access.schoolId)).unique();
+  const token = new TextEncoder().encode(JSON.stringify([review.reviewedVersion, args.amountMinor, checkout.invoiceId, checkout.billingPeriodKey,
+    checkout.mode, checkout.transactionKind, checkout.pricing.subaccountCode, checkout.pricing.meloSaasTargetKobo, checkout.pricing.breakdown]));
+  const confirmation = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", token)), byte => byte.toString(16).padStart(2, "0")).join("");
+  return { review, checkout, history, confirmation, school, guardianId: access.userId, canStart: Boolean(oldestFirstPaymentsEnabled() &&
+    settings?.allowOnlinePayments && settings.preferredProvider === "paystack" && checkout.pricing.subaccountCode) };
+}
+
+export const previewOwnOldestFirstCheckout = query({
+  args: reviewArgs.pick("invoiceId", "amountMinor"),
+  handler: async (ctx, args) => {
+    const { review, checkout, confirmation, canStart } = await familyOldestFirstQuote(ctx, args);
+    const { breakdown } = checkout.pricing;
+    return { ...review, confirmation, canStart, feeMinor: breakdown.portalServiceFeeKobo, grossMinor: breakdown.grossAmountKobo,
+      periodLabel: checkout.billingPeriodKey.startsWith("session:") ? checkout.sessionName : `${checkout.termName} · ${checkout.sessionName}` };
+  },
+});
 
 export const previewOldestFirstCheckout = query({
   args: reviewArgs,
