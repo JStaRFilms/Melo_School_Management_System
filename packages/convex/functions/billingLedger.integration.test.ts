@@ -1042,6 +1042,10 @@ test("sibling reductions use the highest household tier and cannot be applied tw
   const input = { invoiceId, kind: "discount" as const, calculation: { mode: "sibling" as const } };
   const quote = await f.maker.query(finance.billingApprovals.previewInvoiceReduction, { ...scope, input });
   expect(quote).toMatchObject({ householdCount: 3, tierMinimum: 3, row: { amountMinor: 800 }, snapshot: { policyRevision: 1, rateBps: 800 } });
+  const subset = await f.maker.query(finance.billingApprovals.previewInvoiceReduction, { ...scope, input: {
+    ...input, calculation: { mode: "sibling", selectedInvoiceIds: [f.invoiceIds[1]] },
+  } });
+  expect(subset).toMatchObject({ householdCount: 3, tierMinimum: 3, rows: [{ invoiceId: f.invoiceIds[1], amountMinor: 800 }] });
   const approvalRequestId = await f.maker.mutation(finance.billingApprovals.requestReliefApproval, {
     ...scope, relief: { kind: "invoice_reduction", input, reviewedVersion: quote.snapshot.reviewedVersion }, reason: "Sibling rule", idempotencyKey: "request-sibling",
   });
@@ -1053,6 +1057,61 @@ test("sibling reductions use the highest household tier and cannot be applied tw
   expect(await f.invoice(invoiceId)).toMatchObject({ amountPaid: 0, discountAmount: 8, balanceDue: 92 });
   await f.checker.mutation(finance.billingCredits.reverseLedgerEntry, { ...scope, entryId, reason: "Correction", idempotencyKey: "reverse-sibling" });
   expect(await f.maker.query(finance.billingApprovals.previewInvoiceReduction, { ...scope, input })).toMatchObject({ row: { conflict: expect.stringMatching(/already applied/) } });
+});
+
+test("family sibling review binds the full set and posts the rounded shares only once", async () => {
+  const f = await fixture();
+  const scope = { schoolId: f.schoolId };
+  const [first, second] = f.invoiceIds;
+  await f.t.run(async ctx => {
+    const invoice = await ctx.db.get("studentInvoices", first);
+    if (!invoice) throw new Error("Missing fixture invoice");
+    const current = invoice.issuedAt;
+    await ctx.db.patch("studentInvoices", first, { subtotal: 46_875.05, totalAmount: 46_875.05, balanceDue: 46_875.05, issuedAt: current - 1 });
+    await ctx.db.patch("studentInvoices", second, { subtotal: 28_125.02, totalAmount: 28_125.02, balanceDue: 28_125.02, issuedAt: current });
+    await ctx.db.insert("invoiceReductionPolicies", { ...scope, savedAt: 1, savedBy: f.adminId, revision: 1, idempotencyKey: "family-rule", directEnabled: false,
+      sibling: { scope: "family", effectiveAt: 1, tiers: [{ minimumChildren: 2, rateBps: 800 }],
+        categories: ["tuition", "boarding", "transport", "exam", "activity", "other"] } });
+  });
+  const input = { invoiceId: first, kind: "discount" as const, calculation: { mode: "sibling" as const } };
+  const preview = () => f.maker.query(finance.billingApprovals.previewInvoiceReduction, { ...scope, input });
+  const quote = await preview();
+  expect(quote).toMatchObject({ siblingScope: "family", directPolicyVersion: null, row: { amountMinor: 600_001 }, rows: [
+    { invoiceId: first, amountMinor: 375_001 }, { invoiceId: second, amountMinor: 225_000 },
+  ] });
+  await expect(f.parent.query(finance.billingApprovals.previewInvoiceReduction, { ...scope, input })).rejects.toThrow();
+  expect(await f.maker.query(finance.billingApprovals.previewInvoiceReduction, { ...scope,
+    input: { ...input, calculation: { ...input.calculation, selectedInvoiceIds: [first] } },
+  })).toMatchObject({ rows: [], candidates: [], row: { conflict: expect.any(String) } });
+  const request = { ...scope, relief: { kind: "invoice_reduction" as const, input, reviewedVersion: quote.snapshot.reviewedVersion },
+    reason: "Sibling discount policy", idempotencyKey: "family-review" };
+  const approvalRequestId = await f.maker.mutation(finance.billingApprovals.requestReliefApproval, request);
+  expect(await f.maker.mutation(finance.billingApprovals.requestReliefApproval, request)).toBe(approvalRequestId);
+  const decision = { ...scope, approvalRequestId, decision: "approved" as const, idempotencyKey: "family-approve" };
+  await expect(f.maker.mutation(finance.billingApprovals.decideReliefApproval, decision)).rejects.toThrow(/different person/);
+  await f.t.run(async ctx => {
+    const invoice = await ctx.db.get("studentInvoices", second);
+    if (!invoice) throw new Error("Missing fixture invoice");
+    await ctx.db.insert("invoiceReductionPolicies", { ...scope, savedAt: 2, savedBy: f.adminId, revision: 2, idempotencyKey: "other-family-rule", directEnabled: false,
+      sibling: { scope: "family", effectiveAt: invoice.issuedAt, tiers: [{ minimumChildren: 2, rateBps: 900 }],
+        categories: ["tuition", "boarding", "transport", "exam", "activity", "other"] } });
+  });
+  expect(await preview()).toMatchObject({ rows: [], candidates: [], row: { conflict: expect.any(String) } });
+  await expect(f.checker.mutation(finance.billingApprovals.decideReliefApproval, decision)).rejects.toThrow(/no longer current/);
+  expect(await f.ledger()).toEqual([]);
+  await f.t.run(async ctx => {
+    const next = await ctx.db.query("invoiceReductionPolicies").withIndex("by_school_and_key", q => q.eq("schoolId", f.schoolId).eq("idempotencyKey", "other-family-rule")).unique();
+    if (!next) throw new Error("Missing rule fixture");
+    await ctx.db.delete("invoiceReductionPolicies", next._id);
+  });
+  const posted = await f.checker.mutation(finance.billingApprovals.decideReliefApproval, decision);
+  expect(await f.checker.mutation(finance.billingApprovals.decideReliefApproval, decision)).toEqual(posted);
+  expect(await f.invoice(first)).toMatchObject({ discountAmount: 3750.01, amountPaid: 0 });
+  expect(await f.invoice(second)).toMatchObject({ discountAmount: 2250, amountPaid: 0 });
+  expect(posted.entryIds).toHaveLength(2);
+  await f.checker.mutation(finance.billingCredits.reverseLedgerEntry, { ...scope, entryId: posted.entryIds[0], reason: "Correction", idempotencyKey: "family-reverse" });
+  expect(await preview()).toMatchObject({ rows: [], row: { conflict: expect.stringMatching(/already applied/) } });
+  expect(await f.maker.query(finance.billingApprovals.listOwnReliefRequests, { ...scope, paginationOpts })).toMatchObject({ page: [{ status: "partly_reversed" }] });
 });
 
 test("ad-hoc itemized billing and sibling previews are read-only until posting; collections match the parent balance", async () => {

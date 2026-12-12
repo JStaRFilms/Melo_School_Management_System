@@ -10,6 +10,7 @@ export type ReductionInput = Infer<typeof invoiceReductionInput>;
 type FeeCategory = Infer<typeof reductionFeeCategory>;
 const categories: FeeCategory[] = ["tuition", "boarding", "transport", "exam", "activity", "other"];
 export const directReductionPermission = "finance.waivers.apply_direct";
+export const reductionSetupPermission = "finance.waivers.configure";
 export const siblingPostingKey = (invoiceId: Id<"studentInvoices">) => `sibling-reduction:${invoiceId}`;
 
 export const currentInvoiceReductionPolicy = (ctx: QueryCtx, schoolId: Id<"schools">) => ctx.db.query("invoiceReductionPolicies")
@@ -17,8 +18,8 @@ export const currentInvoiceReductionPolicy = (ctx: QueryCtx, schoolId: Id<"schoo
 
 export async function canManageInvoiceReductions(ctx: QueryCtx, schoolId: Id<"schools">, actor: {
   membershipId?: Id<"branchMemberships">; effectiveCapabilities: string[];
-}) {
-  if (!actor.membershipId || !actor.effectiveCapabilities.includes(directReductionPermission)) return false;
+}, permission: typeof directReductionPermission | typeof reductionSetupPermission) {
+  if (!actor.membershipId || !actor.effectiveCapabilities.includes(permission)) return false;
   const membership = await ctx.db.get("branchMemberships", actor.membershipId);
   return membership?.schoolId === schoolId && await isMembershipProprietor(ctx, membership);
 }
@@ -41,7 +42,7 @@ export function checkedSiblingRule(rule: Infer<typeof siblingReductionRule>) {
   }
   if (!Number.isSafeInteger(rule.effectiveAt) || rule.effectiveAt <= 0) throw new ConvexError("Set when the sibling rule takes effect.");
   return { tiers: rule.tiers.map(tier => ({ minimumChildren: tier.minimumChildren, rateBps: checkedRate(tier.rateBps) }))
-    .sort((a, b) => a.minimumChildren - b.minimumChildren), categories: checkedCategories(rule.categories), effectiveAt: rule.effectiveAt };
+    .sort((a, b) => a.minimumChildren - b.minimumChildren), categories: checkedCategories(rule.categories), effectiveAt: rule.effectiveAt, scope: rule.scope };
 }
 
 export const latestSiblingPolicy = (ctx: QueryCtx, schoolId: Id<"schools">) => ctx.db.query("invoiceReductionPolicies")

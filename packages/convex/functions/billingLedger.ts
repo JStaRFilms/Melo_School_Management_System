@@ -411,7 +411,7 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
     if ("direct" in command) {
       const verified = await requireCapability(ctx, schoolId, directReductionPermission);
       const policy = await currentInvoiceReductionPolicy(ctx, schoolId);
-      if (verified.isPlatformAdmin || !verified.userId || verified.userId !== actor.userId || !await canManageInvoiceReductions(ctx, schoolId, verified) ||
+      if (verified.isPlatformAdmin || !verified.userId || verified.userId !== actor.userId || !await canManageInvoiceReductions(ctx, schoolId, verified, directReductionPermission) ||
           !policy?.directEnabled || policy.revision !== command.direct.policyRevision || !policy.directCapMinor ||
           invoice.currency !== "NGN" || amountMinor > policy.directCapMinor || invoiceVersion(invoice) !== command.direct.invoiceVersion) {
         throw new ConvexError("This reduction needs a new review or independent approval.");

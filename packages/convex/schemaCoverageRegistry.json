@@ -1502,7 +1502,17 @@
         "optional": true
       },
       {
+        "path": "reduction.input.calculation.selectedInvoiceIds[]",
+        "target": "studentInvoices",
+        "optional": true
+      },
+      {
         "path": "reduction.input.invoiceId",
+        "target": "studentInvoices",
+        "optional": true
+      },
+      {
+        "path": "reduction.shares[].invoiceId",
         "target": "studentInvoices",
         "optional": true
       },
@@ -1529,7 +1539,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "2858:2ccb3cf5:d46e882f"
+    "shape": "3281:acfc3a0f:8f09e81"
   },
   "assessmentBankItems": {
     "ownership": "direct-indexed",
@@ -3641,7 +3651,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "1287:ee1ee6c3:2116d5b9"
+    "shape": "1425:50eb24f0:5caa4332"
   },
   "ledgerEntries": {
     "ownership": "direct-indexed",
@@ -3674,7 +3684,17 @@
         "optional": true
       },
       {
+        "path": "reduction.input.calculation.selectedInvoiceIds[]",
+        "target": "studentInvoices",
+        "optional": true
+      },
+      {
         "path": "reduction.input.invoiceId",
+        "target": "studentInvoices",
+        "optional": true
+      },
+      {
+        "path": "reduction.shares[].invoiceId",
         "target": "studentInvoices",
         "optional": true
       },

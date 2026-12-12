@@ -33,7 +33,7 @@ import { StatementPreview } from "./components/StatementPreview";
 import { WaiverApprovals, WaiverDecision } from "./components/WaiverApprovals";
 import { WaiverRequest } from "./components/WaiverRequest";
 import { AppliedReductionHistory, OwnReductionHistory, ReductionReversal } from "./components/ReductionHistory";
-import { ReductionPolicySettings } from "./components/ReductionPolicySettings";
+import { ReductionPolicySettings, SiblingPolicySettings } from "./components/ReductionPolicySettings";
 import { BulkApplicationForm } from "./components/forms/BulkApplicationForm";
 import { FeePlanForm } from "./components/forms/FeePlanForm";
 
@@ -128,7 +128,7 @@ function BillingWorkspace() {
   const canRequestWaiver = canViewCollections && workspaceAccess.effectiveCapabilities.includes("finance.waivers.request");
   const canApproveWaiver = canViewCollections && workspaceAccess.effectiveCapabilities.includes("finance.waivers.approve");
   const policy = useQuery(api.functions.billingApprovals.getInvoiceReductionPolicy,
-    schoolId && canRequestWaiver && workspaceAccess.effectiveCapabilities.includes("finance.waivers.apply_direct") ? { schoolId } : "skip");
+    schoolId && canViewCollections && workspaceAccess.effectiveCapabilities.includes("finance.waivers.configure") ? { schoolId } : "skip");
   useEffect(() => {
     if (!canApproveWaiver || !approvalRequestId) return;
     setActiveTab("approvals");
@@ -598,7 +598,10 @@ function BillingWorkspace() {
           onRestorePlan={canManageFeePlans ? handleRestoreFeePlan : undefined}
           onDeletePlan={canManageFeePlans ? handleDeleteFeePlan : undefined}
           onRevokePlan={canRevokeFeePlanInvoices ? handleRevokeFeePlanInvoices : undefined} />}
-        {tab === "settings" && schoolId && policy?.canConfigure && <ReductionPolicySettings key={schoolId} schoolId={schoolId} policy={policy} />}
+        {tab === "settings" && schoolId && policy?.canConfigure && <>
+          <ReductionPolicySettings key={`direct:${schoolId}:${policy.revision}`} schoolId={schoolId} policy={policy} />
+          <SiblingPolicySettings key={`sibling:${schoolId}:${policy.revision}`} schoolId={schoolId} policy={policy} />
+        </>}
         {tab === "settings" && showGatewaySettings && data.paymentGateway && <SettingsPanel settingsDraft={billingSettingsDraft}
           onSettingsChange={setBillingSettingsDraft} onSaveSettings={handleSaveBillingSettings} gatewayOverview={data.paymentGateway}
           gatewayConfigDraft={gatewayConfigDraft} onGatewayConfigChange={setGatewayConfigDraft} onSaveGatewayConfig={handleSaveGatewayConfig}
@@ -641,7 +644,9 @@ function BillingWorkspace() {
             : <SelectDocumentedArrears key={schoolId} schoolId={schoolId} />}
         </WorkspaceDialog>}
         {schoolId && data.school.id === schoolId && waiverInvoice && canRequestWaiver && <WaiverRequest key={`${schoolId}:${waiverInvoice.invoice._id}`}
-          schoolId={schoolId} row={waiverInvoice} onClose={() => setInspector({ kind: "invoice", id: waiverInvoice.invoice._id })} />}
+          schoolId={schoolId} row={waiverInvoice}
+          onSetupDirect={policy?.canConfigure && !policy.directEnabled ? () => { setInspector(null); changeTab("settings"); } : undefined}
+          onClose={() => setInspector({ kind: "invoice", id: waiverInvoice.invoice._id })} />}
         {schoolId && canApproveWaiver && inspector?.kind === "approval" && <WaiverDecision key={`${schoolId}:${inspector.id}`}
           schoolId={schoolId} requestId={inspector.id} onClose={() => {
             setInspector(null);

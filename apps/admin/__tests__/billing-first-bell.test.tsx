@@ -5,7 +5,8 @@ import BillingPage from "../app/billing/page";
 import type { BillingDashboardData } from "../app/billing/types";
 
 const mocks = vi.hoisted(() => ({ managed: false, record: vi.fn(), link: vi.fn(), billingData: vi.fn(),
-  capabilities: ["finance.reports.view"], params: "", preview: vi.fn(), request: vi.fn(), apply: vi.fn(), decide: vi.fn(), decisionPreview: vi.fn(), approvals: vi.fn(),
+  capabilities: ["finance.reports.view"], params: "", preview: vi.fn(), request: vi.fn(), apply: vi.fn(), decide: vi.fn(), decisionPreview: vi.fn(),
+  policy: vi.fn(), savePolicy: vi.fn(), successToast: vi.fn(), approvals: vi.fn(),
 }));
 vi.mock("@/AuthProvider", () => ({ useAuth: () => ({
   session: { user: { id: "staff", role: "admin" } },
@@ -15,12 +16,17 @@ vi.mock("@/useDraftConnection", () => ({ useDraftConnection: () => "online" }));
 vi.mock("@/usePersistentFormDraft", () => ({ usePersistentFormDraft: () => ({}) }));
 vi.mock("@school/shared/drafts", async importOriginal => ({ ...await importOriginal<typeof import("@school/shared/drafts")>(), useDirtyForm: () => vi.fn(async () => true) }));
 vi.mock("@/AdminWorkspaceFrame", () => ({ useAdminFeatures: () => ({ collectionsV2: true }) }));
+vi.mock("@school/shared/toast", () => ({ appToast: { success: mocks.successToast } }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(mocks.params) }));
 vi.mock("convex/react", () => ({
-  useQuery: (ref: FunctionReference<"query">, args: unknown) => getFunctionName(ref) === "functions/billingApprovals:previewReliefDecision" ? mocks.decisionPreview(args) : undefined,
+  useQuery: (ref: FunctionReference<"query">, args: unknown) => ({
+    "functions/billingApprovals:previewReliefDecision": mocks.decisionPreview,
+    "functions/billingApprovals:getInvoiceReductionPolicy": mocks.policy,
+  }[getFunctionName(ref)]?.(args)),
   useMutation: (ref: FunctionReference<"mutation">) => ({
     "functions/billingApprovals:requestReliefApproval": mocks.request,
     "functions/billingApprovals:applyInvoiceReductionDirectly": mocks.apply,
+    "functions/billingApprovals:saveInvoiceReductionPolicy": mocks.savePolicy,
     "functions/billingApprovals:decideReliefApproval": mocks.decide,
   }[getFunctionName(ref)] ?? mocks.record),
   useAction: () => mocks.link,
@@ -47,7 +53,7 @@ beforeEach(() => {
   mocks.managed = false;
   mocks.capabilities = ["finance.reports.view"];
   mocks.params = "";
-  for (const mock of [mocks.preview, mocks.request, mocks.apply, mocks.decide, mocks.decisionPreview, mocks.approvals]) mock.mockReset();
+  for (const mock of [mocks.preview, mocks.request, mocks.apply, mocks.decide, mocks.decisionPreview, mocks.policy, mocks.savePolicy, mocks.successToast, mocks.approvals]) mock.mockReset();
   mocks.record.mockReset();
   mocks.link.mockReset();
   mocks.billingData.mockReturnValue({ data: {
@@ -261,10 +267,57 @@ it("uses the reviewed percentage and policy revision when direct apply is offere
   expect(mocks.preview.mock.calls[0][1]).toEqual({ schoolId: "school", input });
   expect(mocks.apply).not.toHaveBeenCalled();
   fireEvent.click(apply);
-  await dialog.findByText("Reduction applied.");
+  await screen.findByRole("dialog", { name: "Invoice details" });
+  expect(mocks.successToast).toHaveBeenCalledWith("Reduction applied");
   expect(mocks.apply).toHaveBeenCalledWith({ schoolId: "school", input, reviewedVersion: waiverRow.version,
     policyVersion: 4, idempotencyKey: expect.any(String), reason: "Fee assistance" });
   expect(mocks.request).not.toHaveBeenCalled();
+});
+
+it("reviews all server-selected family invoices without offering subset or direct apply", async () => {
+  mocks.managed = true;
+  mocks.capabilities.push("finance.waivers.request");
+  const input = { invoiceId: "invoice", kind: "discount", calculation: { mode: "sibling" } };
+  mocks.preview.mockResolvedValue({ row: waiverRow, rows: [waiverRow, { ...waiverRow, invoiceNumber: "INV-2" }], candidates: [],
+    snapshot: { input, reviewedVersion: waiverRow.version, baseMinor: 5_500_000, rateBps: 1250 }, siblingScope: "family",
+    tierMinimum: 3, householdCount: 3, directPolicyVersion: null });
+  mocks.request.mockResolvedValue("approval");
+  render(<BillingPage />);
+  fireEvent.click(openInvoice().getByRole("button", { name: "Reduce invoice" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Reduce invoice" }));
+  fireEvent.change(dialog.getByLabelText("Reduction type"), { target: { value: "sibling" } });
+  fireEvent.change(dialog.getByLabelText("Reason for reduction"), { target: { value: "Apply the school rule" } });
+  fireEvent.click(dialog.getByRole("button", { name: "Review reduction" }));
+  const request = await dialog.findByRole("button", { name: "Request approval" });
+  expect(dialog.getByRole("region", { name: "Sibling discount" })).toHaveTextContent(/INV-1.*INV-2/);
+  expect(dialog.queryByRole("checkbox")).not.toBeInTheDocument();
+  expect(dialog.queryByRole("button", { name: "Apply reduction" })).not.toBeInTheDocument();
+  fireEvent.click(request);
+  await dialog.findByText(/Reduction requested/);
+  expect(mocks.request).toHaveBeenCalledWith(expect.objectContaining({ relief: { kind: "invoice_reduction", input, reviewedVersion: waiverRow.version } }));
+});
+
+it("opens only the authorized settings section and confirms a positive cap with the shared toast", async () => {
+  mocks.managed = true;
+  mocks.capabilities.push("finance.waivers.request", "finance.waivers.configure");
+  mocks.policy.mockReturnValue({ revision: 0, directEnabled: false, canConfigure: true });
+  mocks.preview.mockResolvedValue({});
+  mocks.savePolicy.mockResolvedValue(1);
+  render(<BillingPage />);
+  fireEvent.click(openInvoice().getByRole("button", { name: "Reduce invoice" }));
+  fireEvent.click(screen.getByRole("link", { name: "Set up direct apply" }));
+  const settings = within(screen.getByRole("region", { name: "Direct apply for fee reductions" }));
+  expect(settings.getByLabelText("Cap per reduction (NGN)")).toHaveValue("");
+  expect(screen.queryByText("Allow manual cash or bank-transfer receipts")).not.toBeInTheDocument();
+  fireEvent.change(settings.getByLabelText("Cap per reduction (NGN)"), { target: { value: "50" } });
+  fireEvent.click(settings.getByLabelText("Enable direct apply"));
+  fireEvent.click(settings.getByRole("button", { name: "Review settings" }));
+  const save = await settings.findByRole("button", { name: "Save and enable" });
+  expect(mocks.successToast).not.toHaveBeenCalled();
+  fireEvent.click(save);
+  await settings.findByText("Direct apply is on.");
+  expect(mocks.savePolicy).toHaveBeenCalledWith(expect.objectContaining({ schoolId: "school", directCapMinor: 5000, directEnabled: true, expectedRevision: 0 }));
+  expect(mocks.successToast).toHaveBeenCalledWith("Direct apply enabled");
 });
 
 it("opens an authorized approver's Home link and prevents approval after the invoice changes", async () => {

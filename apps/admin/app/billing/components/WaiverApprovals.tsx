@@ -72,16 +72,18 @@ export function WaiverDecision({ schoolId, requestId, onClose }: {
 
   return <WorkspaceDialog title={`Review ${kind}`} description={row?.invoiceNumber} placement="right" wide closeDisabled={busy} onClose={onClose}>
     <div className="grid gap-3">
-      {data === undefined ? <p role="status">Loading request…</p> : !data || !row ? <p role="status">This reduction request is unavailable.</p> : <>
+      {data === undefined ? <p role="status">Loading request…</p> : !data ? <p role="status">This reduction request is unavailable.</p> : <>
         <StatusBadge label={decision === "approved" ? "Approved" : decision === "rejected" ? "Rejected" : "Waiting for approval"}
           tone={decision === "approved" ? "success" : decision === "rejected" ? "neutral" : "warning"} borderStyle={decision ? "solid" : "dashed"} />
         <WorkspaceDetail title="Reduction request" rows={[
-          ["Invoice", row.invoiceNumber], ["Reduction amount", formatBillingMinor(row.amountMinor, row.currency)],
-          ["Reason", data.approval.reason], ["Current balance", formatBillingMinor(row.beforeMinor, row.currency)],
-          ...(data.baseMinor !== undefined ? [["Eligible school fees at review", formatBillingMinor(data.baseMinor, row.currency)] as [string, string]] : []),
+          ["Reason", data.approval.reason],
+          ...(row ? [["Total reduction", formatBillingMinor(data.rows.reduce((sum, item) => sum + item.amountMinor, 0), row.currency)]] as [string, string][] : []),
+          ...data.rows.map<[string, string]>(item => [item.invoiceNumber, data.canApprove
+            ? `${formatBillingMinor(item.beforeMinor, item.currency)} due · ${formatBillingMinor(item.amountMinor, item.currency)} reduction · ${formatBillingMinor(item.afterMinor, item.currency)} left`
+            : `${formatBillingMinor(item.beforeMinor, item.currency)} due now`]),
+          ...(row && data.baseMinor !== undefined ? [["Eligible school fees at review", formatBillingMinor(data.baseMinor, row.currency)] as [string, string]] : []),
           ...(data.rateBps !== undefined ? [["Rate", `${data.rateBps / 100}%`] as [string, string]] : []),
           ...(data.policyRevision !== undefined ? [["Rule version", String(data.policyRevision)] as [string, string]] : []),
-          ...(!decision && data.canApprove ? [["Amount due if approved", formatBillingMinor(row.afterMinor, row.currency)] as [string, string]] : []),
         ]} />
         {!decision && !data.canDecide && <p role="status" className="text-sm text-ui-fg-muted">Another staff member must review this request.</p>}
         {!decision && data.canDecide && !data.canApprove && <p role="status" className="text-sm text-status-warning-fg">The invoice changed or the reviewed rule no longer applies. Ask for a new request before approving.</p>}

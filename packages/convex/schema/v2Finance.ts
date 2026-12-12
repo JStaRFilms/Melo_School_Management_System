@@ -31,18 +31,20 @@ export const siblingReductionRule = v.object({
   tiers: v.array(v.object({ minimumChildren: v.union(v.literal(2), v.literal(3), v.literal(4), v.literal(5)), rateBps: v.number() })),
   categories: reductionCategories,
   effectiveAt: v.number(),
+  scope: v.optional(v.union(v.literal("student"), v.literal("family"))),
 });
 export const invoiceReductionInput = v.object({
   invoiceId: v.id("studentInvoices"), kind: financeAdjustmentKind,
   calculation: v.union(
     v.object({ mode: v.literal("fixed"), amountMinor: v.number() }),
     v.object({ mode: v.literal("percentage"), rateBps: v.number(), categories: reductionCategories }),
-    v.object({ mode: v.literal("sibling") }),
+    v.object({ mode: v.literal("sibling"), selectedInvoiceIds: v.optional(v.array(v.id("studentInvoices"))) }),
   ),
 });
 export const invoiceReductionSnapshot = v.object({
   input: invoiceReductionInput, reviewedVersion: v.string(), baseMinor: v.optional(v.number()),
   rateBps: v.optional(v.number()), policyRevision: v.optional(v.number()),
+  shares: v.optional(v.array(v.object({ invoiceId: v.id("studentInvoices"), baseMinor: v.number(), amountMinor: v.number() }))),
 });
 
 export const v2Finance = {

@@ -365,6 +365,23 @@ test("household address inheritance, overrides, legacy text and labels stay sepa
   await expect(f.actor.mutation(enrollment.updateStudentFamilyParentContact, { familyMemberId: second.familyMemberId, isPrimaryContact: true })).rejects.toThrow("Confirm");
 });
 
+test("household linking stops on conflicting and multiple verified contact households", async () => {
+  const f = await fixture();
+  const other = await f.actor.mutation(enrollment.createStudent, { firstName: "Other", lastName: "Student", admissionNumber: "HOUSE/2", gender: "Female", classId: f.ids.classId,
+    parentGuardian: { kind: "new", firstName: "Other", lastName: "Contact", email: "other-house@example.test" } });
+  const first = await f.actor.mutation(enrollment.upsertStudentFamilyLink, { studentId: f.studentId, firstName: "Original", lastName: "Contact", email: "original-house@example.test" });
+  const profile = await f.actor.query(enrollment.getStudentFamilyProfile, { studentId: other });
+  const secondHousehold = profile.family?._id;
+  if (!secondHousehold) throw new Error("Missing second household");
+  const selected = { studentId: other, parentUserId: first.parentUserId, confirmDuplicateLink: true };
+  await expect(f.actor.mutation(enrollment.upsertStudentFamilyLink, selected)).rejects.toThrow(/conflicting household links/);
+  await f.t.run(ctx => ctx.db.insert("familyMembers", { schoolId: f.ids.schoolId, familyId: secondHousehold,
+    parentUserId: first.parentUserId, isPrimaryContact: false, createdBy: f.ids.adminId, updatedBy: f.ids.adminId, createdAt: 1, updatedAt: 1 }));
+  await expect(f.actor.mutation(enrollment.upsertStudentFamilyLink, { ...selected, studentId: f.studentId })).rejects.toThrow(/conflicting household links/);
+  expect((await f.actor.query(enrollment.getStudentFamilyProfile, { studentId: other })).family?._id).toBe(profile.family._id);
+  expect((await f.actor.query(enrollment.getStudentFamilyProfile, { studentId: f.studentId })).family?._id).toBe(first.familyId);
+});
+
 test("contact search paginates the school-wide name/email matches and retains directory exclusions", async () => {
   const f = await fixture();
   const ids = await f.t.run(async ctx => {
