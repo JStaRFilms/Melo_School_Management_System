@@ -1053,29 +1053,35 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     expect(beforePay.netBalanceOwedKobo).toBe(300_000);
 
     // School clicks "Pay Melo Balance" -> zero-split Paystack checkout to Melo master key
-    let initBody: Record<string, unknown> | null = null;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (_url: string, init?: RequestInit) => {
-        initBody = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
-        return new Response(
-          JSON.stringify({
-            status: true,
-            data: { authorization_url: "https://checkout.paystack.com/melo-direct", access_code: "MELO_DIR" },
-          }),
-          { status: 200, headers: { "content-type": "application/json" } },
-        );
-      }),
-    );
-
-    const checkout = await admin.action(splitApi.initializeSchoolMeloBalancePayment, {
-      schoolId: ids.schoolId,
-    });
-    expect(checkout.reference.startsWith("melo_")).toBe(true);
+    const fetchGateway = vi.fn(async (_url: string, _init?: RequestInit) => new Response(
+      JSON.stringify({ status: true, data: { authorization_url: "https://checkout.paystack.com/melo-direct", access_code: "MELO_DIR" } }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    ));
+    vi.stubGlobal("fetch", fetchGateway);
+    const returnOrigin = "https://admin.example.test";
+    vi.stubEnv("MELO_ADMIN_PAYMENT_RETURN_ORIGIN", returnOrigin);
+    const billingPeriodKey = beforePay.period.billingPeriodKey;
+    if (!billingPeriodKey) throw new Error("Missing fixture period");
+    const reviewedBalance = { amountKobo: 300_000, billingPeriodKey, providerMode: "test" as const };
+    const args = { schoolId: ids.schoolId, reviewedBalance, returnOrigin };
+    for (const change of [{ providerMode: "live" as const }, { billingPeriodKey: "term:older" }]) {
+      await expect(admin.action(splitApi.initializeSchoolMeloBalancePayment, { ...args, reviewedBalance: { ...reviewedBalance, ...change } })).rejects.toThrow(/MELO_BALANCE_CHANGED/);
+    }
+    for (const origin of ["https://untrusted.example.test", `${returnOrigin}/elsewhere`, `${returnOrigin}/?reference=x`, `${returnOrigin}/#return`]) {
+      await expect(admin.action(splitApi.initializeSchoolMeloBalancePayment, { ...args, returnOrigin: origin })).rejects.toThrow(/MELO_CHECKOUT_UNAVAILABLE/);
+    }
+    await expect(admin.action(splitApi.initializeSchoolMeloBalancePayment, { ...args, amountKobo: 300_000 })).rejects.toThrow(/Review the full school balance/);
+    expect(fetchGateway).not.toHaveBeenCalled();
+    const checkout = await admin.action(splitApi.initializeSchoolMeloBalancePayment, args);
+    expect(checkout.reference).toMatch(/^melo_[a-f0-9]{32}$/);
     expect(checkout.amountKobo).toBe(300_000);
-    const capturedInitBody = initBody as Record<string, unknown> | null;
-    expect(capturedInitBody).toMatchObject({ amount: 300_000 });
-    expect(capturedInitBody?.subaccount).toBeUndefined();
+    expect(fetchGateway).toHaveBeenCalledTimes(1);
+    const capturedInitBody = JSON.parse(String(fetchGateway.mock.calls[0][1]?.body));
+    expect(capturedInitBody).toMatchObject({ amount: 300_000, reference: checkout.reference,
+      callback_url: `${returnOrigin}/billing/subscription`, metadata: { billingPeriodKey, paymentDomain: "melo_saas" } });
+    expect(capturedInitBody.subaccount).toBeUndefined();
+    const saved = await t.query(internal.functions.academic.splitBilling.getMeloDirectPaymentByReferenceInternal, { reference: checkout.reference });
+    expect(saved).toMatchObject({ schoolId: ids.schoolId, billingPeriodKey, providerMode: "test", currency: "NGN", status: "pending" });
 
     // Webhook signed with Melo master key clears the school's balance
     const body = JSON.stringify({
@@ -1108,6 +1114,11 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     });
     expect(afterPay.directPaymentsPaidKobo).toBe(300_000);
     expect(afterPay.netBalanceOwedKobo).toBe(0);
+    const verifyArgs = { schoolId: ids.schoolId, reference: checkout.reference };
+    const confirmed = await admin.action(splitApi.verifySchoolMeloBalancePayment, verifyArgs);
+    expect(confirmed).toMatchObject({ reference: checkout.reference, status: "paid", providerMode: "test", billingPeriodKey });
+    expect(await admin.action(splitApi.verifySchoolMeloBalancePayment, verifyArgs)).toEqual(confirmed);
+    expect(fetchGateway).toHaveBeenCalledTimes(1);
 
     // S3: Test-mode Melo payment MUST NOT reduce live receivables!
     const liveStatement = await admin.query(splitApi.getSchoolReceivablesStatement, {

@@ -69,11 +69,14 @@ Configure on the Convex deployment for Mode B split billing & direct Melo checko
 
 - `MELO_PAYSTACK_TEST_SECRET_KEY` — Melo master Paystack test secret key (`sk_test_...`)
 - `MELO_PAYSTACK_LIVE_SECRET_KEY` — Melo master Paystack live secret key (`sk_live_...`)
+- `MELO_ADMIN_PAYMENT_RETURN_ORIGIN` — The exact approved School Admin origin (scheme, host and optional port, no path or trailing slash). The reviewed checkout returns only to `/billing/subscription` on that origin. It fails before calling Paystack if the origin is unset or does not match. Configure it only on an explicitly approved deployment.
+
+The full-balance School Admin checkout sends the amount in kobo, period key, and Test/Live mode reviewed by the operator. The action checks all three before contacting Paystack and binds the attempt to that context. Older callers retain the legacy amount-only contract; it does not bind mode or period. Returning from checkout does not itself prove payment. School Admin checks the same reference and waits for the statement to refresh before showing the new balance. An uncertain launch blocks another attempt in that tab and directs staff to Support; this does not guarantee recovery across tabs or devices.
 
 ## Key Surfaces
 
 - **Platform (`/commercial`):** School balances, Prices, contracts & invoices, and Usage & limits. Recent balances show active schools among the newest 50 school records. There is no combined figure because periods and payment modes can differ. Select a school to see how its balance was calculated, review Live direct payments, or open School settings. To record a received transfer, enter the verified amount and reference and review the Live school and period before confirming. An unavailable balance does not mean ₦0. Reversing a recorded credit does not send a refund. Contract invoices are issued unpaid and do not reconcile automatically with split or direct payment credits. Provider costs are separate from receipts and usage allowances.
-- **School Admin (`/billing` Settings, `/billing/subscription`, `/billing/settlements`):** Programmatic bank/subaccount linking, Mode B managed payout status, live term/session SaaS statement with **"Pay Melo Balance"** checkout, and itemized settlement ledger with `(i)` explainer.
+- **School Admin (`/billing`, `/billing/subscription`, `/billing/settlements`):** Billing Overview links to **Melo subscription**, the school's own balance to Melo. The statement shows its billing period, NGN, and actual Test or Live mode. Staff may read it with Finance reports access; checkout keeps the existing school-admin check. A bank-transfer receipt goes to Melo Support through the school's usual channel. There is no receipt inbox, and sending proof does not credit the balance. Bank and subaccount linking and Mode B payout status remain in Billing Settings. Settlements still shows the itemized ledger.
 - **Parent Portal & Admissions:** `PortalInvoiceCheckoutCard.tsx` (full/custom partial input, live 2-line breakdown with `(i)` popover, itemized receipts) and `AdmissionsApply.tsx` (split breakdown on Mode B attempts).
 
 ### Platform Commercial browser acceptance
