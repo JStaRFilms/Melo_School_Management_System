@@ -59,8 +59,9 @@ export function MeloBalanceStatement({ schoolId, schoolName, checkoutViewer }: {
   const periodKey = statement?.period.billingPeriodKey;
   const period = periodKey ? statement?.period.periodLabel : "Billing period unavailable";
   const differentStatement = exact && (exact.providerMode !== mode || exact.billingPeriodKey !== periodKey);
-  const pending = storageKey && periodKey ? statement?.recentPayments.find(payment => payment.provider === "paystack" &&
-    payment.status === "pending" && payment.billingPeriodKey === periodKey && (payment.providerMode ?? "test") === mode &&
+  const pending = storageKey ? statement?.recentPayments.find(payment => payment.provider === "paystack" &&
+    payment.status === "pending" && (payment.billingPeriodKey === undefined || payment.billingPeriodKey === periodKey) &&
+    (payment.providerMode ?? "test") === mode &&
     payment.reference !== reference && referencePattern.test(payment.reference)) : undefined;
   const lock = Boolean(attempt || (reference && !terminal) || pending);
   const balance = statement?.balanceComplete && periodKey && !refreshing ? statement.netBalanceOwedKobo : null;
@@ -165,9 +166,10 @@ export function MeloBalanceStatement({ schoolId, schoolName, checkoutViewer }: {
       {mode && <StatusBadge label={modeLabel(mode)} tone={mode === "test" ? "warning" : "neutral"} borderStyle={mode === "test" ? "dashed" : "solid"} />}
     </WorkspaceDetail>
     {exact && <WorkspaceDetail title="Paystack payment" rows={[["Reference", exact.reference], ["Payment mode", modeLabel(exact.providerMode)]]}>
-      <p role="status" className="text-sm text-ui-fg-muted">{refreshing ? `${observation?.recordedStatus === "paid" ? `${amount(observation.amountKobo)} recorded. ` : ""}The statement balance is still refreshing.`
-        : canonicalStatus === "paid" ? `${amount(exact.amountKobo)} recorded. ${differentStatement
-          ? "This payment belongs to a different billing period or payment mode." : "Check the statement for the current balance."}`
+      <p role="status" className="text-sm text-ui-fg-muted">{refreshing ? "The statement balance is still refreshing."
+        : canonicalStatus === "paid" ? `${amount(exact.amountKobo)} recorded. ${exact.billingPeriodKey === null
+          ? "No billing period was saved for this payment."
+          : differentStatement ? "This payment belongs to a different billing period or payment mode." : "Check the statement for the current balance."}`
         : canonicalStatus === "reversed" ? "This payment was reversed."
         : busy ? "Checking this payment…" : "Melo hasn’t confirmed this payment. Check the same reference before paying again."}</p>
       {!terminal && <button type="button" className={workspaceControlClass} disabled={busy || refreshing}
@@ -200,7 +202,7 @@ export function MeloBalanceStatement({ schoolId, schoolName, checkoutViewer }: {
       ["Covered by parent payment splits", `−${amount(statement.autoCollectedSplitsKobo + statement.overcollectedCreditKobo)}`],
       ["Paid directly to Melo", `−${amount(statement.directPaymentsPaidKobo)}`],
     ]} />}
-    {statement && <WorkspaceDetail title="Recent direct payments to Melo" description="Records for the displayed period and payment mode. Receipts sent to Melo Support are not tracked here."
+    {statement && <WorkspaceDetail title="Recent direct payments to Melo" description="Records for this payment mode and period, plus payments with no saved period. Receipts sent to Melo Support are not tracked here."
       rows={history.map(payment => [
         `${payment.reference} · ${payment.provider === "paystack" ? "Paystack" : "Bank transfer"}`,
         `${amount(payment.amountKobo)} · ${payment.status === "paid" ? "Recorded" : "Reversed"}`,

@@ -131,20 +131,29 @@ it("ignores a late verification from the former account", async () => {
   expect(sessionStorage.getItem(`melo.balance:${schoolId}:${otherAccount}`)).toBeNull();
 });
 
-it("checks an authorized pending reference without clearing an unrelated unknown initialization", async () => {
-  sessionStorage.setItem(storageKey, "unconfirmed");
-  const pending = { ...verified, recordedStatus: "pending", status: "pending", provider: "paystack" };
-  respondWithPayment(pending, { ...statement, recentPayments: [pending] });
-  mocks.verify.mockResolvedValue({ ...verified, status: "paid", recordedStatus: "paid" });
+it.each([null, "unconfirmed"])("blocks checkout for an unscoped pending payment with saved marker %s", async (marker) => {
+  if (marker) sessionStorage.setItem(storageKey, marker);
+  const legacy = { reference, providerMode: "test", amountKobo: 300000 };
+  const pending = { ...legacy, status: "pending", provider: "paystack" };
+  respondWithPayment({ ...legacy, billingPeriodKey: null, recordedStatus: "pending" }, { ...statement, recentPayments: [
+    { ...pending, reference: `melo_${"b".repeat(32)}`, providerMode: "live" },
+    { ...pending, reference: `melo_${"c".repeat(32)}`, billingPeriodKey: "term:1" },
+    pending,
+  ] });
+  const paid = { ...legacy, billingPeriodKey: null, recordedStatus: "paid" };
+  mocks.verify.mockResolvedValue({ ...paid, status: "paid" });
   const page = render(view());
+  expect(screen.queryByRole("button", { name: /Pay Melo balance/ })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Check pending Paystack payment" }));
   await screen.findByText(/statement balance is still refreshing/);
   expect(mocks.verify.mock.calls).toEqual([[{ schoolId, reference }]]);
-  respondWithPayment({ ...verified, recordedStatus: "paid" });
+  expect(sessionStorage.getItem(storageKey)).toBe(marker ?? reference);
+  respondWithPayment(paid);
   page.rerender(view());
-  expect(await screen.findByText(/Check the statement for the current balance/)).toBeInTheDocument();
-  expect(sessionStorage.getItem(storageKey)).toBe("unconfirmed");
-  expect(screen.queryByRole("button", { name: /Pay Melo balance/ })).not.toBeInTheDocument();
+  expect(await screen.findByText(/No billing period was saved for this payment/)).toBeInTheDocument();
+  expect(sessionStorage.getItem(storageKey)).toBe(marker);
+  if (marker) expect(screen.queryByRole("button", { name: /Pay Melo balance/ })).not.toBeInTheDocument();
+  else expect(screen.getByRole("button", { name: /Pay Melo balance/ })).toBeEnabled();
   expect(mocks.start).not.toHaveBeenCalled();
 });
 
@@ -160,7 +169,8 @@ it("keeps a raw reversal pending, then waits for exact statement evidence outsid
   expect(screen.queryByRole("button", { name: /Pay Melo balance/ })).not.toBeInTheDocument();
   expect(mocks.toast).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Check this payment again" }));
-  await screen.findByText(/statement balance is still refreshing/);
+  const paymentStatus = within(screen.getByRole("region", { name: "Paystack payment" })).getByRole("status");
+  await waitFor(() => expect(paymentStatus).toHaveTextContent(/^The statement balance is still refreshing\.$/));
   expect(screen.getByRole("region", { name: "Balance owed to Melo" })).toHaveTextContent("Unavailable");
   expect(mocks.verify.mock.calls).toEqual([[{ schoolId, reference }], [{ schoolId, reference }]]);
   expect(mocks.toast).not.toHaveBeenCalled();
@@ -168,6 +178,7 @@ it("keeps a raw reversal pending, then waits for exact statement evidence outsid
   respondWithPayment({ ...verified, recordedStatus: "paid" }, { ...statement, netBalanceOwedKobo: 0, directPaymentsPaidKobo: 300000 });
   page.rerender(view());
   expect(screen.getByRole("region", { name: "Balance owed to Melo" })).toHaveTextContent("Settled");
+  expect(paymentStatus).toHaveTextContent(/3,000.*recorded/);
   expect(screen.getByRole("region", { name: "Recent direct payments to Melo" })).not.toHaveTextContent(reference);
   expect(mocks.toast.mock.calls).toEqual([["Test payment recorded"]]);
   await waitFor(() => expect(sessionStorage.getItem(storageKey)).toBeNull());
