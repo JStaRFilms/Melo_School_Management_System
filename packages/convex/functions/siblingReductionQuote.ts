@@ -30,6 +30,22 @@ export function distributeFamilyReduction(bases: number[], totalMinor: number) {
   return amounts;
 }
 
+async function childIdentity(ctx: QueryCtx, student: Doc<"students">) {
+  const user = await ctx.db.get("users", student.userId);
+  if (!user || user.schoolId !== student.schoolId) return null;
+  const links = await ctx.db.query("branchMemberships").withIndex("by_legacy_user", q => q.eq("legacyUserId", user._id)).take(2);
+  const reverse = links[0];
+  if (links.length > 1 || (reverse && (reverse.schoolId !== student.schoolId || (user.personId && reverse.personId !== user.personId)))) return null;
+  const personId = user.personId ?? reverse?.personId;
+  if (!personId) return user._id;
+  const [person, memberships] = await Promise.all([
+    ctx.db.get("persons", personId),
+    ctx.db.query("branchMemberships").withIndex("by_person_and_school", q => q.eq("personId", personId).eq("schoolId", student.schoolId)).take(2),
+  ]);
+  if (!person || person.identityReconciliationState === "reconciliation_required" || memberships.length > 1) return null;
+  return personId;
+}
+
 export async function siblingReductionQuote(ctx: QueryCtx, anchor: Doc<"studentInvoices">, selectedInvoiceIds?: Id<"studentInvoices">[]) {
   const policy = await siblingPolicyForInvoice(ctx, anchor);
   const rule = policy?.sibling;
@@ -44,10 +60,7 @@ export async function siblingReductionQuote(ctx: QueryCtx, anchor: Doc<"studentI
   const household = await ctx.db.query("students").withIndex("by_family", q => q.eq("familyId", match.familyId)).take(maxHouseholdRecords + 1);
   if (household.length > maxHouseholdRecords || household.some(student => student.schoolId !== anchor.schoolId)) return blocked(scopeConflict);
   const active = household.filter(enrolled);
-  const identities = await Promise.all(active.map(async student => {
-    const user = await ctx.db.get("users", student.userId);
-    return user?.schoolId === anchor.schoolId ? user.personId ?? user._id : null;
-  }));
+  const identities = await Promise.all(active.map(student => childIdentity(ctx, student)));
   if (identities.includes(null) || new Set(identities).size !== active.length) return blocked(scopeConflict);
   const tier = rule.tiers.findLast(candidate => candidate.minimumChildren <= active.length);
   if (!tier) return blocked("This household does not meet the school's sibling discount rule.");

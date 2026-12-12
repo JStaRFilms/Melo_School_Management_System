@@ -1050,10 +1050,36 @@ test("sibling reductions use the highest household tier and cannot be applied tw
   expect(await f.maker.query(finance.billingApprovals.previewInvoiceReduction, { ...scope, input })).toMatchObject({
     row: { conflict: expect.stringMatching(/complete set.*can't be reviewed/) }, rows: [], candidates: [],
   });
-  await f.t.run(async ctx => {
+  const { reverseId, thirdPersonId } = await f.t.run(async ctx => {
+    const first = await ctx.db.get("students", f.studentIds[0]);
+    if (!first) throw new Error("Missing fixture student");
+    const personId = await ctx.db.insert("persons", { name: "First child", email: "first@example.test", status: "active", createdAt: 1, updatedAt: 1 });
+    await ctx.db.patch("users", first.userId, { personId });
     const userId = await ctx.db.insert("users", { ...scope, name: "Third child", email: "third@example.test", authId: "third", role: "student", createdAt: 1, updatedAt: 1 });
+    const reverseId = await ctx.db.insert("branchMemberships", { ...scope, personId, legacyUserId: userId,
+      isDefaultBranch: true, status: "active", joinedAt: 1, updatedAt: 1 });
+    const thirdPersonId = await ctx.db.insert("persons", { name: "Third child", email: "third@example.test", status: "active", createdAt: 1, updatedAt: 1 });
     await ctx.db.patch("students", third, { userId });
+    return { reverseId, thirdPersonId };
   });
+  const blocked = { row: { conflict: expect.stringMatching(/complete set.*can't be reviewed/) }, rows: [], candidates: [] };
+  expect(await f.maker.query(finance.billingApprovals.previewInvoiceReduction, { ...scope, input })).toMatchObject(blocked);
+  await f.t.run(async ctx => {
+    const link = await ctx.db.get("branchMemberships", reverseId);
+    if (!link?.legacyUserId) throw new Error("Missing fixture identity link");
+    await ctx.db.patch("users", link.legacyUserId, { personId: thirdPersonId });
+  });
+  expect(await f.maker.query(finance.billingApprovals.previewInvoiceReduction, { ...scope, input })).toMatchObject(blocked);
+  const ambiguousId = await f.t.run(async ctx => {
+    const link = await ctx.db.get("branchMemberships", reverseId);
+    if (!link?.legacyUserId) throw new Error("Missing fixture identity link");
+    await ctx.db.patch("users", link.legacyUserId, { personId: undefined });
+    await ctx.db.patch("branchMemberships", reverseId, { personId: thirdPersonId });
+    const { _id, _creationTime, ...fields } = link;
+    return ctx.db.insert("branchMemberships", { ...fields, personId: thirdPersonId });
+  });
+  expect(await f.maker.query(finance.billingApprovals.previewInvoiceReduction, { ...scope, input })).toMatchObject(blocked);
+  await f.t.run(ctx => ctx.db.delete("branchMemberships", ambiguousId));
   const quote = await f.maker.query(finance.billingApprovals.previewInvoiceReduction, { ...scope, input });
   expect(quote).toMatchObject({ householdCount: 3, tierMinimum: 3, row: { amountMinor: 800 }, snapshot: { policyRevision: 1, rateBps: 800 } });
   const subset = await f.maker.query(finance.billingApprovals.previewInvoiceReduction, { ...scope, input: {
@@ -1155,6 +1181,12 @@ test("family sibling review binds the full set and posts the rounded shares only
   const reversalId = await f.checker.mutation(finance.billingCredits.reverseLedgerEntry, reverse);
   await expect(limited.mutation(finance.billingCredits.reverseLedgerEntry, reverse)).rejects.toThrow(/Ledger entry not found/);
   expect(await f.checker.mutation(finance.billingCredits.reverseLedgerEntry, reverse)).toBe(reversalId);
+  expect(await f.checker.query(finance.billingCredits.previewLedgerReversal, reversal)).toMatchObject({ alreadyReversed: true });
+  for (const viewer of [f.checker, limited]) {
+    await expect(viewer.query(finance.billingCredits.previewLedgerReversal, { ...scope, entryId: reversalId })).rejects.toThrow(/cannot be reversed/);
+  }
+  await expect(f.checker.mutation(finance.billingCredits.reverseLedgerEntry, { ...reverse, entryId: reversalId, idempotencyKey: "reverse-the-reversal" }))
+    .rejects.toThrow(/cannot be reversed/);
   expect(await preview()).toMatchObject({ rows: [], row: { conflict: expect.stringMatching(/already applied/) } });
   expect(await f.maker.query(finance.billingApprovals.listOwnReliefRequests, page)).toMatchObject({ page: [{ status: "partly_reversed", targetCount: 2 }] });
   await f.t.run(async ctx => {

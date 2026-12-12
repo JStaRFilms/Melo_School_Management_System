@@ -270,6 +270,10 @@ export function splitRefundDeltas(original: Entry, refundedMinor: number, remain
   });
 }
 
+export function canReverseLedgerKind(kind: Entry["kind"]) {
+  return kind !== "opening_balance" && kind !== "reversal" && kind !== "payment_refund" && kind !== "adjustment";
+}
+
 /** The only settlement and invoice-balance writer. Calls participate in the caller's mutation. */
 export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promise<Id<"ledgerEntries">> {
   const { schoolId, idempotencyKey, request, actor, reason, externalReference, evidenceAssetId } = command;
@@ -287,8 +291,7 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
   const original = "reversesEntryId" in command
     ? await ctx.db.get("ledgerEntries", command.reversesEntryId) : null;
   if ("reversesEntryId" in command) {
-    if (!original || original.schoolId !== schoolId || original.kind === "opening_balance" ||
-        original.kind === "reversal" || original.kind === "payment_refund" || original.kind === "adjustment" ||
+    if (!original || original.schoolId !== schoolId || !canReverseLedgerKind(original.kind) ||
         (command.kind === "payment_refund" && (original.kind !== "payment" || original.provider !== "paystack"))) {
       throw new ConvexError("This entry cannot be reversed");
     }

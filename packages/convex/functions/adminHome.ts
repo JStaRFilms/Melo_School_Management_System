@@ -131,7 +131,7 @@ export const getAdminHomeSummary = query({
       collections,
       resultHoldCount,
       payments,
-      approvals,
+      approvalPage,
       timeline,
       applications,
       profileCorrections,
@@ -146,7 +146,7 @@ export const getAdminHomeSummary = query({
       canViewFinance && term ? termCollections(ctx, term) : null,
       canViewFinance && term ? activeTermResultHoldCount(ctx, schoolId, term) : null,
       canViewFinance ? confirmedPayments(ctx, schoolId) : [],
-      canApprove ? pendingApprovals(ctx, schoolId, approvalCountLimit + 1) : [],
+      canApprove ? pendingApprovals(ctx, schoolId, approvalCountLimit + 1, canViewFinance) : null,
       canManageClasses ? timelineChanges(ctx, schoolId, since) : [],
       canListApplications ? pendingApplications(ctx, schoolId) : null,
       canViewStudents ? pendingProfileCorrections(ctx, schoolId, { countLimit, queueLimit }) : null,
@@ -171,6 +171,8 @@ export const getAdminHomeSummary = query({
       title: session ? "Set an active term" : "Set an active academic session",
       href: adminPath("sessions-terms"),
     }] : [];
+    const approvals = approvalPage?.rows ?? [];
+    const approvalCountUnavailable = approvalPage?.scanIncomplete || approvals.length > approvalCountLimit;
     const actionableApprovals = approvals.filter(approval =>
       approval.requestedBy !== actor.userId && (!actor.personId || approval.requestedByPersonId !== actor.personId));
     const approvalQueue = actionableApprovals
@@ -208,7 +210,7 @@ export const getAdminHomeSummary = query({
     const queueCounts = hasAnyQueueAccess
       ? {
           financeApprovals: canApprove
-            ? approvals.length > approvalCountLimit
+            ? approvalCountUnavailable
               ? null
               : actionableApprovals.length
             : null,
@@ -236,7 +238,7 @@ export const getAdminHomeSummary = query({
           resultHoldCount,
           recentPayments: payments.filter(payment => payment.timestamp > since),
         } : {}),
-        ...(canApprove ? { pendingApprovalCount: approvals.length > approvalCountLimit ? null : approvals.length } : {}),
+        ...(canApprove ? { pendingApprovalCount: approvalCountUnavailable ? null : approvals.length } : {}),
       } : undefined,
       admissions: applications ? { pendingApplicationCount: applications.count } : undefined,
       attendance,
@@ -255,11 +257,11 @@ export const listAdminNotifications = query({
     const since = visitTime(args.lastVisitedAt);
     const [payments, approvals, releases, timeline] = await Promise.all([
       actor.userId && can("finance.reports.view") ? confirmedPayments(ctx, schoolId) : [],
-      actor.userId && can("finance.waivers.approve") ? pendingApprovals(ctx, schoolId, activityLimit) : [],
+      actor.userId && can("finance.waivers.approve") ? pendingApprovals(ctx, schoolId, activityLimit, can("finance.reports.view")) : null,
       actor.userId && can("academic.report_cards.preview") ? resultReleases(ctx, schoolId) : [],
       isSchoolAdmin && can("academic.classes.manage") ? timelineChanges(ctx, schoolId, 0) : [],
     ]);
-    const approvalEvents = approvals.map(approval => ({
+    const approvalEvents = (approvals?.rows ?? []).map(approval => ({
       kind: "finance_approval" as const, id: approval._id, timestamp: approval.requestedAt,
       title: approvalTitle(approval), href: `${adminPath("billing-invoices")}?approvalRequestId=${approval._id}`,
     }));
