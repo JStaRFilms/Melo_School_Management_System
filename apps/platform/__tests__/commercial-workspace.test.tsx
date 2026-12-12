@@ -1,0 +1,81 @@
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { getFunctionName, type FunctionReference } from "convex/server";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { Id } from "@school/convex/_generated/dataModel";
+import CommercialPage from "../app/commercial/page";
+import { IssueInvoiceDialog } from "../app/commercial/CommercialRecordForms";
+import { UsageCosts } from "../app/commercial/UsageCosts";
+
+const mocks = vi.hoisted(() => ({ query: vi.fn(), paginated: vi.fn(), issue: vi.fn(), toast: vi.fn(), loadSchools: vi.fn() }));
+vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ isPlatformAdmin: true }) }));
+vi.mock("@/convex-runtime", () => ({ isConvexConfigured: () => true }));
+vi.mock("@school/shared/toast", async importOriginal => ({ ...await importOriginal<typeof import("@school/shared/toast")>(), appToast: { success: mocks.toast } }));
+vi.mock("convex/react", () => ({
+  useQuery: (fn: FunctionReference<"query">, args: unknown) => args === "skip" ? undefined : mocks.query(getFunctionName(fn).split(":")[1], args),
+  usePaginatedQuery: (fn: FunctionReference<"query">, args: unknown) => mocks.paginated(getFunctionName(fn).split(":")[1], args),
+  useMutation: (fn: FunctionReference<"mutation">) => getFunctionName(fn).endsWith(":issueSubscriptionInvoice") ? mocks.issue : vi.fn(),
+}));
+
+const schoolId = "school-1" as Id<"schools">;
+const contract = {
+  _id: "contract-1" as Id<"commercialContracts">, _creationTime: 0, schoolId,
+  rateVersionId: "price-1" as Id<"commercialRateVersions">, code: "core_basic", version: 2,
+  rate: { currency: "NGN", perStudentMinor: 100_000, setupMinor: 0, minimumMinor: 0, discountBps: 0, bands: [], cadence: "termly", proration: "none" },
+  state: "current", setupHandling: "previously_paid", setupReason: "Setup verified", effectiveFrom: 0, effectiveTo: Date.UTC(2030, 0), createdAt: 0,
+} as const;
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  mocks.paginated.mockImplementation((name: string) => name === "listLinkableSchools" ? { results: [{ schoolId, name: "Juniper Steps", slug: "juniper", status: "active" }], status: "CanLoadMore", loadMore: mocks.loadSchools } : { results: [], status: "Exhausted" });
+});
+afterEach(cleanup);
+
+it("exposes the three workspaces before selecting a school and searches only loaded schools", () => {
+  render(<CommercialPage />);
+  expect(screen.getByRole("button", { name: "School balances" })).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(screen.getByRole("button", { name: "Prices, contracts & invoices" }));
+  expect(screen.getByRole("heading", { name: "Prices" })).toBeVisible();
+  expect(screen.getByText(/select an active school for the audit record/i)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Choose school" }));
+  const dialog = within(screen.getByRole("dialog"));
+  const search = dialog.getByRole("searchbox", { name: "Search schools" });
+  fireEvent.change(search, { target: { value: "no match" } });
+  expect(dialog.getByText(/no matching schools in the loaded list/i)).toBeVisible();
+  fireEvent.click(dialog.getByRole("button", { name: "Load more schools" }));
+  expect(mocks.loadSchools).toHaveBeenCalledWith(25);
+  fireEvent.change(search, { target: { value: "juniper" } });
+  fireEvent.click(dialog.getByRole("button", { name: /Juniper Steps/ }));
+  expect(within(screen.getByRole("region", { name: "Selected school" })).getByText("Juniper Steps")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Prices, contracts & invoices" })).toHaveAttribute("aria-pressed", "true");
+});
+
+it("issues only after reviewing the pinned contract, count, dates and total", async () => {
+  mocks.issue.mockResolvedValue("invoice-1");
+  const onClose = vi.fn();
+  render(<IssueInvoiceDialog schoolId={schoolId} schoolName="Juniper Steps" contracts={[{ ...contract, rate: { ...contract.rate, bands: [] } }]} roster={{ studentCount: 3, excludedCount: 1 }} onClose={onClose} />);
+  const dialog = within(screen.getByRole("dialog"));
+  fireEvent.change(dialog.getByLabelText("Current contract"), { target: { value: contract._id } });
+  for (const [label, value] of [["Term or annual period label", "Term 1"], ["Start date (UTC)", "2026-09-01"], ["End date (UTC, end date excluded)", "2026-12-01"], ["Reviewed billable pupil count", "3"], ["Reviewed total in minor units, including setup if due", "300000"]]) {
+    fireEvent.change(dialog.getByLabelText(label), { target: { value } });
+  }
+  fireEvent.click(dialog.getByRole("button", { name: "Review invoice" }));
+  expect(mocks.issue).not.toHaveBeenCalled();
+  expect(dialog.getByText("₦3,000.00 · NGN")).toBeVisible();
+  expect(dialog.getByText(/does not collect money or match a payment credit/i)).toBeVisible();
+  fireEvent.change(dialog.getByLabelText("Type CONFIRM"), { target: { value: "CONFIRM" } });
+  await act(async () => fireEvent.click(dialog.getByRole("button", { name: "Issue unpaid invoice" })));
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(mocks.issue.mock.calls).toEqual([[{ schoolId, contractId: contract._id, periodLabel: "Term 1", periodStart: Date.UTC(2026, 8, 1), periodEnd: Date.UTC(2026, 11, 1), expectedStudentCount: 3, expectedTotalMinor: 300000, confirmation: "CONFIRM" }]]);
+  expect(mocks.toast.mock.calls).toEqual([["Unpaid invoice issued"]]);
+});
+
+it("distinguishes no recorded costs from reported costs in the original currencies", () => {
+  mocks.query.mockReturnValue({ rows: [], truncated: false });
+  const view = render(<UsageCosts schoolId={schoolId} />);
+  expect(screen.getByText(/spend is unknown, not zero/i)).toBeVisible();
+  mocks.query.mockReturnValue({ rows: [{ _id: "evidence-1", currency: "USD", costMinor: 30, outcome: "failed", provider: "OpenRouter", model: "test-model", operationId: "demo", measuredAt: 0 }], truncated: true });
+  view.rerender(<UsageCosts schoolId={schoolId} />);
+  expect(screen.getByText(/\$0.30 · USD/)).toBeVisible();
+  expect(screen.getByText("Failed")).toBeVisible();
+  expect(screen.getByText(/older cost records are not shown/i)).toBeVisible();
+});
