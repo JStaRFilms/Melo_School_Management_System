@@ -5,7 +5,7 @@ import { heavyUsageTask, usageEntitlement, usageMeterType } from "./functions/fo
 import { bankMetadata, paymentInstructionsValidator } from "./functions/foundation/bankInstructions";
 import { reportCardResultValidator } from "./functions/foundation/reportCardContract";
 import { defineSchema, defineTable } from "convex/server";
-import { collectionFunding, fundingSource, v2Finance } from "./schema/v2Finance";
+import { collectionFunding, fundingSource, manualOutstandingFee, oldestFirstReview, receiptAllocationSplit, v2Finance } from "./schema/v2Finance";
 import { billingEmailBinding, billingNoticeKind, billingNoticeSnapshot, v2BillingEmail } from "./schema/v2BillingEmail";
 import { v2AdmissionsOps } from "./schema/v2AdmissionsOps";
 import { v2MondayOps } from "./schema/v2MondayOps";
@@ -3065,6 +3065,7 @@ export default defineSchema({
 
   studentInvoices: defineTable({
     schoolId: v.id("schools"),
+    manualOutstandingFee: v.optional(manualOutstandingFee),
     feePlanId: v.optional(v.id("feePlans")),
     origin: v.optional(v.union(v.literal("fee_plan"), v.literal("adhoc"))),
     ledgerVersion: v.optional(v.number()),
@@ -3168,6 +3169,7 @@ export default defineSchema({
     checkoutOrigin: v.optional(v.literal("family_portal")),
     checkoutPeriod: portalCheckoutPeriod,
     schoolId: v.id("schools"),
+    oldestFirstReview: v.optional(oldestFirstReview),
     invoiceId: v.id("studentInvoices"),
     provider: v.union(
       v.literal("paystack"),
@@ -3221,6 +3223,7 @@ export default defineSchema({
 
   billingPayments: defineTable({
     schoolId: v.id("schools"),
+    allocationSplit: v.optional(receiptAllocationSplit),
     invoiceId: v.id("studentInvoices"),
     fundingSource: v.optional(fundingSource),
     reference: v.string(),

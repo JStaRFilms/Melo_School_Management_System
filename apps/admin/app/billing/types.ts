@@ -274,6 +274,7 @@ export type BillingDashboardData = {
       gatewayReference: string | null;
       provider: string | null;
       paymentMethod: string;
+      allocationSplit?: { invoiceId: string; invoiceNumber: string; amountMinor: number; balanceAfterMinor?: number }[];
       amountReceived: number;
       amountApplied: number;
       unappliedAmount: number;

@@ -2,9 +2,10 @@ import { paginationOptsValidator, paginationResultValidator } from "convex/serve
 import { getSafeReportImageUrl, getSchoolReportAssetUrls } from "./academic/assetStorageBoundary";
 import { ConvexError, v, type Infer } from "convex/values";
 import { invoicePaymentInstructions, paymentInstructionsValidator } from "./foundation/bankInstructions";
-import { isOnlineCheckoutOffered } from "./foundation/billingGate";
-import { fundingSource } from "../schema/v2Finance";
-import { matchesPortalCheckoutPeriod, paymentRefundTotals, receiptStatus } from "./billingLedger";
+import { isOnlineCheckoutOffered, oldestFirstPaymentsEnabled } from "./foundation/billingGate";
+import { resolveSchoolModuleFeatures } from "@school/shared/product-modules";
+import { fundingSource, receiptAllocationSplit } from "../schema/v2Finance";
+import { matchesPortalCheckoutPeriod, paymentRefundTotals, receiptStatus, unmatchedBySettlement } from "./billingLedger";
 import { minorToNaira, nairaToMinor } from "./billingShared";
 import { resolveEffectiveSchoolRouting } from "./academic/splitBilling";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -134,6 +135,7 @@ const portalBillingInvoiceValidator = v.object({
 
 const portalBillingPaymentValidator = v.object({
   paymentId: v.id("billingPayments"),
+  allocationSplit: v.optional(receiptAllocationSplit),
   invoiceId: v.id("studentInvoices"),
   invoiceNumber: v.string(),
   reference: v.string(),
@@ -166,6 +168,8 @@ export const portalBillingDataValidator = v.object({
     defaultCurrency: v.string(),
     allowPartialPayments: v.optional(v.boolean()),
     routingMode: v.optional(v.union(v.literal("mode_a_direct"), v.literal("mode_b_split"))),
+    oldestFirstReviewAvailable: v.optional(v.boolean()),
+    oldestFirstRequired: v.optional(v.boolean()),
   }),
   householdSummary: v.object({
     studentCount: v.number(),
@@ -185,6 +189,7 @@ export const portalBillingDataValidator = v.object({
 });
 
 export const portalInvoicePaymentContextValidator = v.object({
+  oldestFirstRequired: v.optional(v.boolean()),
   schoolId: v.id("schools"),
   invoiceId: v.id("studentInvoices"),
   payerEmail: v.string(),
@@ -1010,7 +1015,8 @@ export const getBillingData = query({
           .withIndex("by_invoice", (q: any) => q.eq("invoiceId", invoice._id))
           .collect();
 
-        return Promise.all(invoicePayments.map(async payment => ({ invoice, payment, status: await receiptStatus(ctx, payment) })));
+        return Promise.all(invoicePayments.filter(payment => payment.schoolId === invoice.schoolId)
+          .map(async payment => ({ invoice, payment, status: await receiptStatus(ctx, payment) })));
       })
     );
 
@@ -1028,6 +1034,7 @@ export const getBillingData = query({
         fundingSource: payment.fundingSource,
         amountApplied: payment.amountApplied,
         amountReceived: payment.amountReceived,
+        allocationSplit: payment.allocationSplit,
         grossAmountKobo: payment.grossAmountKobo ?? null,
         portalServiceFeeKobo: payment.portalServiceFeeKobo ?? null,
         meloSaasFeeKobo: payment.meloSaasFeeKobo ?? null,
@@ -1088,6 +1095,10 @@ export const getBillingData = query({
         defaultCurrency: settingsRecord?.defaultCurrency ?? "NGN",
         allowPartialPayments: commercialRouting.allowPartialPayments,
         routingMode: commercialRouting.routingMode,
+        oldestFirstReviewAvailable: selectedStudentRow?.portalMembership.role === "parent" && commercialRouting.routingMode === "mode_b_split" &&
+          resolveSchoolModuleFeatures(school.features).collectionsV2,
+        oldestFirstRequired: oldestFirstPaymentsEnabled() && selectedStudentRow?.portalMembership.role === "parent" &&
+          commercialRouting.routingMode === "mode_b_split" && resolveSchoolModuleFeatures(school.features).collectionsV2,
       },
       householdSummary: {
         studentCount: accessibleStudentRows.length,
@@ -1124,8 +1135,17 @@ export const getOwnPaymentReturn = query({
         currency: invoice.currency, test: attempt.providerMode === "test" };
       const neutral = { bill, state: attempt.paymentId || attempt.status === "manual_attention_needed"
         ? "not_confirmed" as const : "pending" as const, receipt: null, balanceMinor: null };
-      if (!attempt.paymentId || !attempt.providerMode || attempt.gatewayReference !== reference ||
-          !await matchesPortalCheckoutPeriod(ctx, attempt, invoice)) return neutral;
+      if (!attempt.providerMode || attempt.gatewayReference !== reference || !await matchesPortalCheckoutPeriod(ctx, attempt, invoice)) return neutral;
+      if (!attempt.paymentId && attempt.oldestFirstReview) {
+        const transfer = await unmatchedBySettlement(ctx, school._id, "paystack", attempt.providerMode, reference);
+        const evidence = transfer && await ctx.db.get("paymentGatewayEvents", transfer.gatewayEventId);
+        if (transfer && !transfer.resolution && transfer.currency === attempt.currency && transfer.amountMinor === attempt.grossAmountKobo &&
+            !transfer.modeBMismatchReason && evidence?.signatureValid && evidence.verificationStatus === "verified" &&
+            evidence.schoolId === school._id && evidence.reference === reference && evidence.provider === "paystack" && evidence.providerMode === attempt.providerMode) {
+          return { ...neutral, state: "verified_unapplied" as const };
+        }
+      }
+      if (!attempt.paymentId) return neutral;
       const [payment, entries] = await Promise.all([
         ctx.db.get("billingPayments", attempt.paymentId),
         ctx.db.query("ledgerEntries").withIndex("by_school_and_provider_and_external_settlement_ref", q =>
@@ -1145,14 +1165,17 @@ export const getOwnPaymentReturn = query({
         paymentRefundTotals(ctx, entry),
       ]);
       if (reversals.length > 1 || (reversals[0] && (reversals[0].schoolId !== school._id || reversals[0].reversesEntryId !== entry._id))) return neutral;
+      const allocations = entry.allocationSplit;
+      if (attempt.oldestFirstReview && (!allocations?.length || allocations.reduce((sum, row) => sum + row.amountMinor, 0) !== entry.effect.paidMinor ||
+          JSON.stringify(allocations) !== JSON.stringify(payment.allocationSplit))) return neutral;
       const appliedMinor = entry.effect.paidMinor;
       const appliedRefund = refunds.refunded > refunds.unapplied;
-      const balanceMinor = nairaToMinor(invoice.balanceDue);
+      const balanceMinor = allocations ? null : nairaToMinor(invoice.balanceDue);
       const cleared = entry.closingInvoiceVersion !== undefined &&
         entry.closingInvoiceVersion === invoice.ledgerVersion && invoice.lastPaymentId === payment._id &&
         invoice.status === "paid" && balanceMinor === 0 && appliedMinor > 0;
       return { bill, balanceMinor, receipt: appliedMinor > 0 ? {
-        paymentId: payment._id, reference: entry.receiptNumber, appliedMinor, postedAt: entry.recordedAt,
+        paymentId: payment._id, reference: entry.receiptNumber, appliedMinor, postedAt: entry.recordedAt, ...(allocations ? { allocations } : {}),
       } : null, state: reversals.length ? "reversed" as const : appliedRefund ? "refunded" as const : !appliedMinor ? "unapplied" as const :
         cleared ? "paid_in_full" as const : "applied" as const };
     } catch (error) {
@@ -1179,7 +1202,7 @@ export const resolvePortalInvoicePaymentContext = query({
       throw new ConvexError("Invoice not found");
     }
 
-    const accessibleStudent = accessibleStudentRows.find(entry => entry.student._id === invoice.studentId);
+    const accessibleStudent = accessibleStudentRows.find(entry => entry.student._id === invoice.studentId && entry.school._id === invoice.schoolId);
     if (!accessibleStudent) throw new ConvexError("Invoice not found");
 
     const portalUserRecord = accessibleStudent.portalMembership.user;
@@ -1200,6 +1223,8 @@ export const resolvePortalInvoicePaymentContext = query({
       invoiceId: invoice._id,
       payerEmail,
       payerName,
+      oldestFirstRequired: oldestFirstPaymentsEnabled() && accessibleStudent.portalMembership.role === "parent" &&
+        resolveSchoolModuleFeatures(accessibleStudent.school.features).collectionsV2,
     };
   },
 });

@@ -2693,6 +2693,7 @@ export async function applyVerifiedSplitLedgerEffects(
     routingMode: RoutingMode;
     transactionKind: "school_fee" | "admissions" | "saas_direct";
     billingPeriodKey?: string;
+    reviewedSaasTargetKobo?: number;
     grossAmountKobo: number;
     schoolAmountKobo: number;
     meloSaasFeeKobo: number;
@@ -2710,6 +2711,12 @@ export async function applyVerifiedSplitLedgerEffects(
 }> {
   const providerMode: ProviderMode = args.providerMode ?? "test";
   const routing = await resolveEffectiveSchoolRouting(ctx, args.schoolId);
+
+  // An oldest-first quote may settle after the school's cadence or rate has changed.
+  const settlementCadence = args.reviewedSaasTargetKobo !== undefined && args.billingPeriodKey
+    ? args.billingPeriodKey.startsWith("session:") ? "annually" : "termly"
+    : routing.billingCadence;
+  const settlementRate = args.reviewedSaasTargetKobo ?? routing.saasFeePerStudentKobo;
 
   // Check settlement idempotency first so retries never double-update ledgers or aggregates.
   const existingSettlement = await ctx.db
@@ -2803,7 +2810,7 @@ export async function applyVerifiedSplitLedgerEffects(
       const targetKobo =
         existingAgg && aggregateHasVerifiedActivity(existingAgg)
           ? existingAgg.saasFeePerStudentKobo
-          : routing.saasFeePerStudentKobo;
+          : settlementRate;
       appliedSaasFeeKobo = Math.min(targetKobo, args.meloSaasFeeKobo);
       duplicateSaasCreditKobo = Math.max(0, args.meloSaasFeeKobo - appliedSaasFeeKobo);
       const remainingKobo = Math.max(0, targetKobo - appliedSaasFeeKobo);
@@ -2822,9 +2829,9 @@ export async function applyVerifiedSplitLedgerEffects(
         studentId: args.studentId,
         billingPeriodKey: args.billingPeriodKey,
         providerMode,
-        cadence: routing.billingCadence,
+        cadence: settlementCadence,
         sessionId: args.sessionId,
-        termId: routing.billingCadence === "termly" ? args.termId : undefined,
+        termId: settlementCadence === "termly" ? args.termId : undefined,
         targetKobo,
         collectedViaSplitKobo: appliedSaasFeeKobo,
         remainingKobo,
@@ -2895,8 +2902,8 @@ export async function applyVerifiedSplitLedgerEffects(
       schoolId: args.schoolId,
       billingPeriodKey: aggregatePeriodKey,
       providerMode,
-      cadence: routing.billingCadence,
-      saasFeePerStudentKobo: routing.saasFeePerStudentKobo,
+      cadence: settlementCadence,
+      saasFeePerStudentKobo: settlementRate,
       now: args.now,
       autoCollectedSplitsDelta: appliedSaasFeeKobo,
       overcollectedCreditDelta: duplicateSaasCreditKobo,
