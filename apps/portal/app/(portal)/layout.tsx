@@ -112,6 +112,7 @@ function PortalLayoutContent({ children }: { children: ReactNode }) {
       onSignOut={handleSignOut}
       onNavigate={href => router.push(href)}
       onChangePassword={authClient.changePassword}
+      accountSettingsHref={shellContext?.viewerRole === "parent" ? `/settings?schoolId=${shellContext.schoolId}` : undefined}
       renderLink={(props) => {
         const href = shellContext
           ? withStudentContext(props.href, shellContext.selectedStudentId)

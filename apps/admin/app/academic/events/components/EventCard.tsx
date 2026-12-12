@@ -19,6 +19,7 @@ interface EventCardProps {
   isSelected?: boolean;
   onSelect: () => void;
   onArchive: () => void;
+  onReviewContribution?: () => void;
 }
 
 export function EventCard({
@@ -26,6 +27,7 @@ export function EventCard({
   isSelected,
   onSelect,
   onArchive,
+  onReviewContribution,
 }: EventCardProps) {
   const startDate = new Date(event.startDate);
   const endDate = new Date(event.endDate);
@@ -90,7 +92,7 @@ export function EventCard({
         </div>
       </div>
 
-      <div className="mt-3 flex items-center gap-3 border-t border-slate-50 pt-2.5">
+      <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-slate-50 pt-2.5">
         <div className="flex-1 min-w-0">
           <div className="mt-0.5 flex flex-wrap gap-1">
             <span className={`inline-flex h-4 items-center px-1.5 rounded text-[8px] font-black uppercase tracking-widest ${
@@ -107,7 +109,9 @@ export function EventCard({
             )}
           </div>
         </div>
-        
+        {onReviewContribution && <button type="button"
+          className="min-h-11 rounded-lg border border-ui-border px-3 text-xs font-semibold text-ui-accent-fg hover:bg-ui-surface-subtle"
+          onClick={event => { event.stopPropagation(); onReviewContribution(); }}>School contribution</button>}
         <button
           type="button"
           onClick={(e) => {

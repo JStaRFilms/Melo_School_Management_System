@@ -1,11 +1,9 @@
 import { PaystackReturnClient } from "./PaystackReturnClient";
-import { extractPaystackReference } from "@school/shared/paystackReturn";
 
 type PaystackReturnSearchParams = {
-  reference?: string;
-  trxref?: string;
-  payment_ref?: string;
-  studentId?: string;
+  reference?: string | string[];
+  trxref?: string | string[];
+  payment_ref?: string | string[];
 };
 
 export default async function PaystackReturnPage({
@@ -13,11 +11,9 @@ export default async function PaystackReturnPage({
 }: {
   searchParams?: Promise<PaystackReturnSearchParams>;
 }) {
-  const resolvedSearchParams = await searchParams;
-  const reference = extractPaystackReference(resolvedSearchParams);
-  const returnHref = resolvedSearchParams?.studentId
-    ? `/billing?studentId=${encodeURIComponent(resolvedSearchParams.studentId)}`
-    : "/billing";
-
-  return <PaystackReturnClient reference={reference} returnHref={returnHref} />;
+  const { reference, trxref, payment_ref } = (await searchParams) ?? {};
+  const aliases = [reference, trxref, payment_ref];
+  const distinct = new Set(aliases.flatMap(alias => typeof alias === "string" && alias.trim() ? [alias.trim()] : []));
+  const ambiguous = aliases.some(Array.isArray) || distinct.size > 1;
+  return <PaystackReturnClient reference={ambiguous ? "" : ([...distinct][0] ?? "")} />;
 }

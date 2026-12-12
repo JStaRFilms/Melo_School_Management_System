@@ -601,6 +601,96 @@ function gatewayEvent(schoolId: Id<"schools">, reference: string, amountMinor: n
     signatureValid: true, attemptReconciliationSource: "webhook" as const };
 }
 
+test("Portal payment return fails closed for legacy, ambiguous and foreign references, and a later zero is not closing proof", async () => {
+  const f = await fixture();
+  const [first, second] = f.invoiceIds;
+  const recordAttempt = (reference: string, invoiceId: Id<"studentInvoices">, amount: number, portal: boolean) =>
+    f.t.mutation(internal.functions.billing.recordBillingPaymentAttemptGeneratedInternal, {
+      schoolId: f.schoolId, invoiceId, reference, gatewayReference: reference, provider: "paystack", providerMode: "test",
+      amount, currency: "NGN", checkoutPayload: {}, status: "link_generated", ...(portal ? {
+        checkoutOrigin: "family_portal" as const, billingPeriodKey: `term:${f.termId}`,
+        checkoutPeriod: { sessionId: f.sessionId, termId: f.termId, cadence: "termly" as const },
+      } : {}),
+    });
+  const post = (reference: string, invoiceId: Id<"studentInvoices">, amount: number) => f.t.mutation(
+    internal.functions.billing.recordVerifiedGatewayEventInternal, gatewayEvent(f.schoolId, reference, amount, invoiceId));
+  const get = (reference: string) => f.parent.query(finance.portal.getOwnPaymentReturn, { reference, accountId: "parent" });
+  const partial = "portal-part-payment";
+  await recordAttempt(partial, first, 40, true);
+  expect(await get(partial)).toMatchObject({ state: "pending", balanceMinor: null, receipt: null });
+  const partPosted = await post(partial, first, 4000);
+  expect(await get(partial)).toMatchObject({ state: "applied", balanceMinor: 6000,
+    receipt: { paymentId: partPosted.payment?._id, appliedMinor: 4000, reference: partial } });
+  expect(await get("wrong-reference")).toBeNull();
+  expect(await f.maker.query(finance.portal.getOwnPaymentReturn, { reference: partial, accountId: "maker" })).toBeNull();
+  expect(await f.parent.query(finance.portal.getOwnPaymentReturn, { reference: partial, accountId: "another-account" })).toBeNull();
+  await f.t.run(async ctx => {
+    const invoice = await ctx.db.get("studentInvoices", first);
+    if (!invoice) throw new Error("Missing bill");
+    await postLedgerEntry(ctx, { schoolId: f.schoolId, kind: "adjustment", invoice, amountMinor: -6000,
+      actor: { role: "test" }, lineItems: [], request: "adjust", idempotencyKey: "adjust", reason: "Test adjustment" });
+  });
+  expect(await f.invoice(first)).toMatchObject({ status: "paid", lastPaymentId: partPosted.payment?._id });
+  expect(await get(partial)).toMatchObject({ state: "applied", balanceMinor: 0 });
+
+  const adminReference = "admin-same-reference";
+  const legacy = await recordAttempt(adminReference, second, 100, false);
+  expect((await recordAttempt(adminReference, second, 100, true))._id).toBe(legacy._id);
+  const unchangedAttempt = await f.t.run(ctx => ctx.db.get("billingPaymentAttempts", legacy._id));
+  expect(unchangedAttempt?.checkoutOrigin).toBeUndefined();
+  expect(unchangedAttempt?.checkoutPeriod).toBeUndefined();
+  await post(adminReference, second, 10_000);
+  expect(await f.invoice(second)).toMatchObject({ balanceDue: 0, status: "paid" });
+  expect(await get(adminReference)).toMatchObject({ state: "not_confirmed", balanceMinor: null, receipt: null });
+  expect((await f.ledger()).filter(entry => entry.kind === "payment").every(entry => entry.closingInvoiceVersion === undefined)).toBe(true);
+  const unapplied = "portal-received-unapplied";
+  await recordAttempt(unapplied, second, 10, true);
+  await post(unapplied, second, 1000);
+  expect(await get(unapplied)).toMatchObject({ state: "unapplied", receipt: null });
+
+  const foreign = await f.t.run(async ctx => {
+    const schoolId = await ctx.db.insert("schools", { name: "Another School", slug: "other-return", status: "active", createdAt: 1, updatedAt: 1 });
+    const target = await ctx.db.get("studentInvoices", first);
+    const attempt = await ctx.db.get("billingPaymentAttempts", legacy._id);
+    if (!target || !attempt) throw new Error("Missing fixtures");
+    const { _id, _creationTime, ...fields } = target;
+    const invoiceId = await ctx.db.insert("studentInvoices", { ...fields, schoolId });
+    const { _id: attemptId, _creationTime: attemptTime, ...attemptFields } = attempt;
+    await ctx.db.insert("billingPaymentAttempts", { ...attemptFields, schoolId, invoiceId });
+    await ctx.db.insert("billingPaymentAttempts", { ...attemptFields, schoolId, invoiceId, reference: "foreign-ref" });
+    return "foreign-ref";
+  });
+  expect(await get(foreign)).toBeNull();
+  expect(await get(adminReference)).toBeNull();
+});
+
+test.each(["missing key", "wrong term", "annual invoice moved to another term"] as const)(
+  "Portal return suppresses confirmation without blocking the payment: %s", async issue => {
+    const f = await fixture();
+    const [invoiceId] = f.invoiceIds;
+    const reference = "wrong-checkout-period";
+    const anotherTerm = await f.t.run(ctx => ctx.db.insert("academicTerms", {
+      schoolId: f.schoolId, sessionId: f.sessionId, name: "Another term", startDate: f.dueDate + 1,
+      endDate: f.dueDate + 10, isActive: false, createdAt: 1, updatedAt: 1,
+    }));
+    const annually = issue === "annual invoice moved to another term";
+    await f.t.mutation(internal.functions.billing.recordBillingPaymentAttemptGeneratedInternal, {
+      schoolId: f.schoolId, invoiceId, reference, gatewayReference: reference, provider: "paystack", providerMode: "test",
+      checkoutOrigin: "family_portal", checkoutPeriod: { sessionId: f.sessionId, termId: f.termId, cadence: annually ? "annually" : "termly" },
+      billingPeriodKey: issue === "missing key" ? undefined : annually ? `session:${f.sessionId}` : `term:${anotherTerm}`,
+      amount: 100, currency: "NGN", checkoutPayload: {}, status: "link_generated",
+    });
+    if (annually) await f.t.run(ctx => ctx.db.patch("studentInvoices", invoiceId, { termId: anotherTerm }));
+    const { payment } = await f.t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal,
+      gatewayEvent(f.schoolId, reference, 10_000, invoiceId));
+    expect(payment).toMatchObject({ amountApplied: 100, reference });
+    expect(await f.invoice(invoiceId)).toMatchObject({ balanceDue: 0, status: "paid" });
+    expect((await f.ledger()).find(entry => entry.kind === "payment")?.closingInvoiceVersion).toBeUndefined();
+    expect(await f.parent.query(finance.portal.getOwnPaymentReturn, { reference, accountId: "parent" }))
+      .toMatchObject({ state: "not_confirmed", balanceMinor: null, receipt: null });
+  },
+);
+
 test("concurrent webhook and manual recording converge on one receipt, then both replay without another payment", async () => {
   const f = await fixture();
   const [invoiceId] = f.invoiceIds;

@@ -6,6 +6,7 @@ import { bankMetadata, paymentInstructionsValidator } from "./functions/foundati
 import { reportCardResultValidator } from "./functions/foundation/reportCardContract";
 import { defineSchema, defineTable } from "convex/server";
 import { collectionFunding, fundingSource, manualOutstandingFee, oldestFirstReview, receiptAllocationSplit, v2Finance } from "./schema/v2Finance";
+import { billingEmailBinding, billingNoticeKind, billingNoticeSnapshot, v2BillingEmail } from "./schema/v2BillingEmail";
 import { v2AdmissionsOps } from "./schema/v2AdmissionsOps";
 import { v2MondayOps } from "./schema/v2MondayOps";
 import { v2WeeklyTimetable } from "./schema/v2WeeklyTimetable";
@@ -14,7 +15,7 @@ import { v2Payroll } from "./schema/v2Payroll";
 import { v2RecurringPayroll } from "./schema/v2RecurringPayroll";
 import { v2AgentCover } from "./schema/v2AgentCover";
 import { v2BulkCertification } from "./schema/v2BulkCertification";
-import { v2SplitBilling } from "./schema/v2SplitBilling";
+import { portalCheckoutPeriod, v2SplitBilling } from "./schema/v2SplitBilling";
 import { v2Observability } from "./schema/v2Observability";
 import { v } from "convex/values";
 import { v2Gate } from "./schema/v2Gate";
@@ -266,6 +267,7 @@ const rateLimitActionValidator = v.union(
 
 export default defineSchema({
   ...v2Finance,
+  ...v2BillingEmail,
   ...v2AdmissionsOps,
   ...v2MondayOps,
   ...v2WeeklyTimetable,
@@ -2356,7 +2358,7 @@ export default defineSchema({
   commsCampaigns: defineTable({
     schoolId: v.id("schools"),
     audienceKind: v.union(v.literal("parents"), v.literal("staff")),
-    triggerKind: v.union(v.literal("result_release"), v.literal("result_amendment"), v.literal("result_reminder"), v.literal("calendar_event"), v.literal("broadcast"), v.literal("test")),
+    triggerKind: v.union(v.literal("result_release"), v.literal("result_amendment"), v.literal("result_reminder"), v.literal("calendar_event"), v.literal("broadcast"), v.literal("test"), billingNoticeKind),
     sourceType: v.optional(v.string()),
     sourceId: v.optional(v.string()),
     sourceRevision: v.optional(v.number()),
@@ -2373,6 +2375,10 @@ export default defineSchema({
     failedCount: v.number(),
     pausedCount: v.number(),
     skippedNoEmailCount: v.number(),
+    billingNoticeReview: v.optional(v.string()),
+    billingNoticeInvoiceIds: v.optional(v.array(v.id("studentInvoices"))),
+    billingNoticeSnapshot: v.optional(billingNoticeSnapshot),
+    billingSkippedCount: v.optional(v.number()),
     pauseResumeAt: v.optional(v.number()),
     lastErrorCode: v.optional(v.string()),
     // Fence a single in-flight batch and charge its reservation to the original UTC day.
@@ -2398,6 +2404,7 @@ export default defineSchema({
     recipientUserId: v.optional(v.id("users")),
     recipientEmail: v.string(),
     recipientName: v.string(),
+    billingEmailBindings: v.optional(v.array(billingEmailBinding)),
     dedupeKey: v.string(),
     state: v.union(v.literal("pending"), v.literal("sending"), v.literal("sent"), v.literal("paused_quota"), v.literal("failed"), v.literal("cancelled"), v.literal("skipped")),
     attemptCount: v.number(),
@@ -3159,6 +3166,8 @@ export default defineSchema({
     .index("by_school_and_default", ["schoolId", "isDefault"]),
 
   billingPaymentAttempts: defineTable({
+    checkoutOrigin: v.optional(v.literal("family_portal")),
+    checkoutPeriod: portalCheckoutPeriod,
     schoolId: v.id("schools"),
     oldestFirstReview: v.optional(oldestFirstReview),
     invoiceId: v.id("studentInvoices"),

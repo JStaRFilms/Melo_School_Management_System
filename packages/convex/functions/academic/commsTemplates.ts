@@ -1,6 +1,14 @@
 import { ConvexError, v, type Infer } from "convex/values";
 import type { Doc } from "../../_generated/dataModel";
-import { cleanEmailDisplayName } from "./emailSender";
+import { cleanEmailDisplayName, resolveConfiguredEmailSender, schoolSender } from "./emailSender";
+import type { BillingNoticeKind } from "../billingNoticeEligibility";
+
+export const billingNoticeCopy = {
+  new_bill: { title: "A new school bill is ready", body: "Sign in to the Family Portal to view the bill, its due date and payment options." },
+  fee_reminder: { title: "Reminder: school fees are outstanding", body: "Sign in to the Family Portal to check your current balance and payment options." },
+  required_contribution: { title: "A school contribution is available", body: "Sign in to the Family Portal to view the required contribution on your school bill." },
+  optional_contribution: { title: "A school contribution is available", body: "Giving is optional. Sign in to the Family Portal to view the invitation." },
+} satisfies Record<BillingNoticeKind, { title: string; body: string }>;
 
 export const commsTemplateKey = v.union(
   v.literal("result_release"),
@@ -20,7 +28,7 @@ export type ResultReminderContext = {
 
 export function prepareCommsTemplate(
   school: Doc<"schools">,
-  key: CommsTemplateKey,
+  key: CommsTemplateKey | BillingNoticeKind,
   isTest: boolean,
   eventStartsAt?: number,
   reminderContext?: ResultReminderContext,
@@ -47,6 +55,10 @@ export function prepareCommsTemplate(
     result_reminder: "Quick reminder: report card is available in the Family Portal",
     calendar_event: "New event on the school calendar",
     test: "Family Portal email preview",
+    new_bill: billingNoticeCopy.new_bill.title,
+    fee_reminder: billingNoticeCopy.fee_reminder.title,
+    required_contribution: billingNoticeCopy.required_contribution.title,
+    optional_contribution: billingNoticeCopy.optional_contribution.title,
   };
   return {
     subject: `${isTest || key === "test" ? "[TEST] " : ""}${schoolName}: ${titles[key]}`,
@@ -119,10 +131,29 @@ function escapeHtml(text: string) {
     .replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 }
 
-export function renderCommsTemplate(campaign: Doc<"commsCampaigns">, portalBaseUrl: string) {
+export function billingNoticeMessage(school: Doc<"schools">, kind: BillingNoticeKind) {
+  const { address, portalBaseUrl } = resolveConfiguredEmailSender();
+  if (!address || !portalBaseUrl) return null;
+  const template = prepareCommsTemplate(school, kind, false);
+  return { ...schoolSender(school), subject: template.subject, ...renderCommsTemplate(template, portalBaseUrl),
+    fromAddress: address, portalOrigin: portalBaseUrl };
+}
+
+export function matchesBillingNoticeMessage(campaign: Doc<"commsCampaigns">, school: Doc<"schools">, kind: BillingNoticeKind) {
+  const reviewed = campaign.billingNoticeSnapshot?.message;
+  const current = billingNoticeMessage(school, kind);
+  return Boolean(reviewed && current && campaign.templateKey === kind && campaign.subject === reviewed.subject &&
+    campaign.fromDisplayName === reviewed.fromDisplayName && campaign.replyToEmail === reviewed.replyToEmail &&
+    reviewed.subject === current.subject && reviewed.text === current.text && reviewed.html === current.html &&
+    reviewed.fromAddress === current.fromAddress && reviewed.fromDisplayName === current.fromDisplayName &&
+    reviewed.replyToEmail === current.replyToEmail && reviewed.portalOrigin === current.portalOrigin);
+}
+
+export function renderCommsTemplate(campaign: Pick<Doc<"commsCampaigns">, "templateDataJson" | "templateKey">, portalBaseUrl: string) {
   const data: unknown = JSON.parse(campaign.templateDataJson);
   let body: string;
   let path = "/results";
+  let linkLabel = "Open the Family Portal";
   switch (campaign.templateKey) {
     case "result_release":
       body = "Results are now available. Sign in to the Family Portal to view them.";
@@ -142,6 +173,14 @@ export function renderCommsTemplate(campaign: Doc<"commsCampaigns">, portalBaseU
       body = `There is a new event on the ${data.schoolName} school calendar scheduled for ${data.eventDateTime}. Sign in to the Family Portal to view full details.`;
       path = "/notifications";
       break;
+    case "new_bill":
+    case "fee_reminder":
+    case "required_contribution":
+    case "optional_contribution":
+      body = billingNoticeCopy[campaign.templateKey].body;
+      path = "/billing";
+      linkLabel = "View Billing";
+      break;
     case "test":
       body = "This is a test of your school's Family Portal email notifications.";
       path = "/notifications";
@@ -151,7 +190,7 @@ export function renderCommsTemplate(campaign: Doc<"commsCampaigns">, portalBaseU
   }
   const url = new URL(path, portalBaseUrl).href;
   return {
-    text: `${body}\n\nOpen the Family Portal: ${url}`,
-    html: `<p>${escapeHtml(body)}</p><p><a href="${escapeHtml(url)}">Open the Family Portal</a></p>`,
+    text: `${body}\n\n${linkLabel}: ${url}`,
+    html: `<p>${escapeHtml(body)}</p><p><a href="${escapeHtml(url)}">${linkLabel}</a></p>`,
   };
 }

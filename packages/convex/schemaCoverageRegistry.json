@@ -1931,6 +1931,16 @@
         "optional": false
       },
       {
+        "path": "checkoutPeriod.sessionId",
+        "target": "academicSessions",
+        "optional": true
+      },
+      {
+        "path": "checkoutPeriod.termId",
+        "target": "academicTerms",
+        "optional": true
+      },
+      {
         "path": "gatewayEventId",
         "target": "paymentGatewayEvents",
         "optional": false
@@ -1957,7 +1967,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "4014:b7fb42b0:55171e6a"
+    "shape": "4491:f04dd2db:9509861b"
   },
   "billingPayments": {
     "ownership": "direct-indexed",
@@ -3674,7 +3684,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "3389:500fc603:7a4d3281"
+    "shape": "3461:913cec:d2471e20"
   },
   "maintenanceVendors": {
     "ownership": "direct-indexed",
@@ -6582,6 +6592,36 @@
     "reason": "School communications outbox; tenant purge and demo reset remove campaigns after deliveries",
     "references": [
       {
+        "path": "billingNoticeInvoiceIds[]",
+        "target": "studentInvoices",
+        "optional": true
+      },
+      {
+        "path": "billingNoticeSnapshot.classId",
+        "target": "classes",
+        "optional": true
+      },
+      {
+        "path": "billingNoticeSnapshot.contributionId",
+        "target": "eventContributions",
+        "optional": true
+      },
+      {
+        "path": "billingNoticeSnapshot.invoices[].invoiceId",
+        "target": "studentInvoices",
+        "optional": true
+      },
+      {
+        "path": "billingNoticeSnapshot.sessionId",
+        "target": "academicSessions",
+        "optional": true
+      },
+      {
+        "path": "billingNoticeSnapshot.termId",
+        "target": "academicTerms",
+        "optional": true
+      },
+      {
         "path": "cancelledBy",
         "target": "users",
         "optional": true
@@ -6604,12 +6644,33 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "2510:158c186f:d22c5d97"
+    "shape": "4142:3b8bb881:8ace5209"
   },
   "commsDeliveries": {
     "ownership": "direct-indexed",
     "reason": "School-scoped delivery history contains recipient contacts and is removed with the school",
     "references": [
+      {
+        "path": "billingEmailBindings[].familyId",
+        "target": "families",
+        "optional": true
+      },
+      {
+        "path": "billingEmailBindings[].guardianId",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "billingEmailBindings[].invoiceId",
+        "target": "studentInvoices",
+        "optional": true
+      },
+      {
+        "path": "billingEmailBindings[].personId",
+        "target": "persons",
+        "optional": true
+      },
+      { "path": "billingEmailBindings[].studentId", "target": "students", "optional": true },
       {
         "path": "campaignId",
         "target": "commsCampaigns",
@@ -6628,7 +6689,91 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "1379:c6f17b6a:6a01013c"
+    "shape": "1955:ad3b6afe:c6fa8b08"
+  },
+  "eventContributionInvitees": {
+    "ownership": "direct-indexed",
+    "reason": "Current optional invitation index scoped to a school and student; removed with the school",
+    "references": [
+      { "path": "contributionId", "target": "eventContributions", "optional": false },
+      { "path": "schoolId", "target": "schools", "optional": false },
+      { "path": "studentId", "target": "students", "optional": false }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "341:5386d8b3:935bf2c5"
+  },
+  "eventContributions": {
+    "ownership": "direct-indexed",
+    "reason": "Private school contribution reviews; remove with the owning school during purge or demo reset",
+    "references": [
+      { "path": "actorId", "target": "users", "optional": false },
+      { "path": "eventId", "target": "schoolEvents", "optional": false },
+      { "path": "inviteFamilies[].familyId", "target": "families", "optional": true },
+      { "path": "inviteFamilies[].studentId", "target": "students", "optional": true },
+      { "path": "schoolId", "target": "schools", "optional": false },
+      { "path": "selection.bankAccountId", "target": "schoolBankAccounts", "optional": false },
+      { "path": "selection.invoiceId", "target": "studentInvoices", "optional": false },
+      { "path": "selection.studentIds[]", "target": "students", "optional": false }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1929:49d26ce8:39760d1a"
+  },
+  "billingNoticeRetryReceipts": {
+    "ownership": "direct-indexed",
+    "reason": "Exact billing notice retry responses belong to the school and are removed with its outbox",
+    "references": [
+      {
+        "path": "actorId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "campaignId",
+        "target": "commsCampaigns",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "533:7e34799e:b7d59428"
+  },
+  "guardianBillingEmailChoiceReceipts": {
+    "ownership": "direct-indexed",
+    "reason": "Private guardian preference save receipts; tenant purge and demo reset remove them with the school",
+    "references": [
+      { "path": "guardianId", "target": "users", "optional": false },
+      { "path": "personId", "target": "persons", "optional": false },
+      { "path": "schoolId", "target": "schools", "optional": false }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "713:3780b286:a6a316fe"
+  },
+  "guardianBillingEmailChoices": {
+    "ownership": "direct-indexed",
+    "reason": "Private guardian choices scoped to one school; tenant purge and demo reset remove them with that school",
+    "references": [
+      {
+        "path": "guardianId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1012:9c24fe02:2d415240"
   },
   "commsProviderUsageDaily": {
     "ownership": "shared-or-global",

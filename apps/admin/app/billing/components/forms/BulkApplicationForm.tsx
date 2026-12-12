@@ -6,7 +6,7 @@ import type { BillingDashboardData, ClassOption, FeePlanApplicationDraft, Sessio
 
 const label = "grid gap-1 text-xs font-extrabold";
 
-export function BulkApplicationForm({ draft, onChange, onSubmit, classes, sessions, terms, feePlans, busy, onCancel }: {
+export function BulkApplicationForm({ draft, onChange, onSubmit, classes, sessions, terms, feePlans, busy, onCancel, canReviewNotice }: {
   draft: FeePlanApplicationDraft;
   onChange: (draft: FeePlanApplicationDraft) => void;
   onSubmit: (e: FormEvent<HTMLFormElement>) => void;
@@ -16,6 +16,7 @@ export function BulkApplicationForm({ draft, onChange, onSubmit, classes, sessio
   feePlans: BillingDashboardData["feePlans"];
   busy: boolean;
   onCancel: () => void;
+  canReviewNotice?: boolean;
 }) {
   const activePlans = feePlans.filter(plan => plan.isActive);
   const plan = activePlans.find(item => item._id === draft.feePlanId);
@@ -46,6 +47,9 @@ export function BulkApplicationForm({ draft, onChange, onSubmit, classes, sessio
         </select></label>
       </div>
       <BankAccountSelection value={draft.bankAccountId ?? ""} onChange={bankAccountId => onChange({ ...draft, bankAccountId })} />
+      {canReviewNotice && <label className="flex min-h-11 items-center gap-2 text-sm">
+        <input type="checkbox" name="reviewGuardianEmail" /> Review a guardian email after issuing invoices
+      </label>}
     </fieldset>
     <button type="submit" disabled={busy || !plan || !selectedClass || !draft.sessionId || !terms.some(item => item._id === draft.termId)} className={workspacePrimaryClass}>
       {busy ? "Issuing invoices…" : selectedClass ? `Issue invoices for ${selectedClass.name}` : "Issue invoices"}
