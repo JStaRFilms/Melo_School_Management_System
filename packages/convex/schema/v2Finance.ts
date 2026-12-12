@@ -37,6 +37,8 @@ export const v2Finance = {
     externalSettlementRef: v.optional(v.string()),
     paymentId: v.optional(v.id("billingPayments")),
     receiptNumber: v.optional(v.string()),
+    // Present only when this Paystack family payment took the bill to zero at posting.
+    closingInvoiceVersion: v.optional(v.number()),
     reversesEntryId: v.optional(v.id("ledgerEntries")),
     cumulativeRefundMinor: v.optional(v.number()),
     supersedesEntryId: v.optional(v.id("ledgerEntries")),

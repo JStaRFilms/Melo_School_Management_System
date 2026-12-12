@@ -1931,6 +1931,16 @@
         "optional": false
       },
       {
+        "path": "checkoutPeriod.sessionId",
+        "target": "academicSessions",
+        "optional": true
+      },
+      {
+        "path": "checkoutPeriod.termId",
+        "target": "academicTerms",
+        "optional": true
+      },
+      {
         "path": "gatewayEventId",
         "target": "paymentGatewayEvents",
         "optional": false
@@ -1953,7 +1963,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "3164:3b5b746b:5dd76867"
+    "shape": "3641:27bfe7a8:67f842d6"
   },
   "billingPayments": {
     "ownership": "direct-indexed",
@@ -3668,7 +3678,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "2999:f61e9f63:507c845f"
+    "shape": "3071:50d4290c:5302b47e"
   },
   "maintenanceVendors": {
     "ownership": "direct-indexed",
@@ -6576,6 +6586,31 @@
     "reason": "School communications outbox; tenant purge and demo reset remove campaigns after deliveries",
     "references": [
       {
+        "path": "billingNoticeInvoiceIds[]",
+        "target": "studentInvoices",
+        "optional": true
+      },
+      {
+        "path": "billingNoticeSnapshot.classId",
+        "target": "classes",
+        "optional": true
+      },
+      {
+        "path": "billingNoticeSnapshot.invoices[].invoiceId",
+        "target": "studentInvoices",
+        "optional": true
+      },
+      {
+        "path": "billingNoticeSnapshot.sessionId",
+        "target": "academicSessions",
+        "optional": true
+      },
+      {
+        "path": "billingNoticeSnapshot.termId",
+        "target": "academicTerms",
+        "optional": true
+      },
+      {
         "path": "cancelledBy",
         "target": "users",
         "optional": true
@@ -6598,12 +6633,32 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "2510:158c186f:d22c5d97"
+    "shape": "3949:5d43e063:c201a42f"
   },
   "commsDeliveries": {
     "ownership": "direct-indexed",
     "reason": "School-scoped delivery history contains recipient contacts and is removed with the school",
     "references": [
+      {
+        "path": "billingEmailBindings[].familyId",
+        "target": "families",
+        "optional": true
+      },
+      {
+        "path": "billingEmailBindings[].guardianId",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "billingEmailBindings[].invoiceId",
+        "target": "studentInvoices",
+        "optional": true
+      },
+      {
+        "path": "billingEmailBindings[].personId",
+        "target": "persons",
+        "optional": true
+      },
       {
         "path": "campaignId",
         "target": "commsCampaigns",
@@ -6622,7 +6677,62 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "1379:c6f17b6a:6a01013c"
+    "shape": "1877:9886627:e860fd85"
+  },
+  "billingNoticeRetryReceipts": {
+    "ownership": "direct-indexed",
+    "reason": "Exact billing notice retry responses belong to the school and are removed with its outbox",
+    "references": [
+      {
+        "path": "actorId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "campaignId",
+        "target": "commsCampaigns",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "533:7e34799e:b7d59428"
+  },
+  "guardianBillingEmailChoiceReceipts": {
+    "ownership": "direct-indexed",
+    "reason": "Private guardian preference save receipts; tenant purge and demo reset remove them with the school",
+    "references": [
+      { "path": "guardianId", "target": "users", "optional": false },
+      { "path": "personId", "target": "persons", "optional": false },
+      { "path": "schoolId", "target": "schools", "optional": false }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "663:f25dfeb6:1fa4915e"
+  },
+  "guardianBillingEmailChoices": {
+    "ownership": "direct-indexed",
+    "reason": "Private guardian choices scoped to one school; tenant purge and demo reset remove them with that school",
+    "references": [
+      {
+        "path": "guardianId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "752:29c1ff29:c195d265"
   },
   "commsProviderUsageDaily": {
     "ownership": "shared-or-global",

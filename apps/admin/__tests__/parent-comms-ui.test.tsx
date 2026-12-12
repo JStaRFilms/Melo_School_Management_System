@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   retryFailed: vi.fn(),
   sendTestEmail: vi.fn(),
   toastSuccess: vi.fn(),
+  toastInfo: vi.fn(),
   toastWarning: vi.fn(),
   toastError: vi.fn(),
   capabilities: [
@@ -68,7 +69,7 @@ vi.mock("@/AuthProvider", () => ({
   }),
 }));
 vi.mock("@school/shared/toast", () => ({
-  appToast: { success: mocks.toastSuccess, warning: mocks.toastWarning, error: mocks.toastError },
+  appToast: { success: mocks.toastSuccess, info: mocks.toastInfo, warning: mocks.toastWarning, error: mocks.toastError },
   getErrorMessage: (_e: unknown, fallback: string) => fallback,
 }));
 vi.mock("../app/admin/settings/components/SettingsNavigationTabs", () => ({
@@ -387,7 +388,7 @@ describe("Parent Comms & Scheduled Release UI", () => {
 
   it("renders Communications Outbox campaigns, paginated recipients modal, cancel, retry, and test email status", async () => {
     mocks.cancelCampaign.mockResolvedValue({ cancelledCount: 1 });
-    mocks.retryFailed.mockResolvedValue({ requeuedCount: 1, unconfirmedCount: 0 });
+    mocks.retryFailed.mockResolvedValue({ requeuedCount: 0, unconfirmedCount: 1 });
     mocks.sendTestEmail.mockResolvedValue({
       campaignId: "camp-test",
       status: "paused_quota",
@@ -471,9 +472,11 @@ describe("Parent Comms & Scheduled Release UI", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Retry failed" }));
-    await waitFor(() =>
-      expect(mocks.retryFailed).toHaveBeenCalledWith({ schoolId, campaignId: "camp-err" }),
-    );
+    await waitFor(() => expect(mocks.toastInfo).toHaveBeenCalledWith("No retry queued", {
+      description: "Deliveries with unconfirmed acceptance cannot be retried.",
+    }));
+    expect(mocks.retryFailed).toHaveBeenCalledWith({ schoolId, campaignId: "camp-err" });
+    expect(mocks.toastSuccess).not.toHaveBeenCalledWith("Retry queued", expect.anything());
 
     fireEvent.click(screen.getAllByRole("button", { name: "View recipients" })[0]);
     expect(screen.getByText("parent@olive.edu")).toBeInTheDocument();

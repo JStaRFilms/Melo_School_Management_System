@@ -2,6 +2,7 @@ import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { recordAuditEventHelper } from "./academic/audit";
+import { buildBillingPeriodKey } from "./foundation/splitPricing";
 import {
   deriveBillingInvoiceStatus, minorToNaira, nairaToMinor, normalizeBillingText,
 } from "./billingShared";
@@ -55,6 +56,17 @@ export function financeKey(value: string) {
   const key = value.trim();
   if (!key || key.length > 200) throw new ConvexError("Enter a valid request reference");
   return key;
+}
+
+export async function matchesPortalCheckoutPeriod(ctx: QueryCtx, attempt: Doc<"billingPaymentAttempts">, invoice: Invoice) {
+  const period = attempt.checkoutPeriod;
+  if (!period || attempt.checkoutOrigin !== "family_portal" || attempt.invoiceId !== invoice._id || attempt.schoolId !== invoice.schoolId ||
+      period.sessionId !== invoice.sessionId || period.termId !== invoice.termId ||
+      attempt.billingPeriodKey !== buildBillingPeriodKey(period)) return false;
+  const [session, term] = await Promise.all([
+    ctx.db.get("academicSessions", period.sessionId), ctx.db.get("academicTerms", period.termId),
+  ]);
+  return session?.schoolId === invoice.schoolId && term?.schoolId === invoice.schoolId && term.sessionId === session._id;
 }
 
 export function invoiceVersion(invoice: Invoice) {
@@ -256,6 +268,7 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
   let fundingSource: Entry["fundingSource"] = "family";
   let paymentId: Id<"billingPayments"> | undefined;
   let receiptNumber: string | undefined;
+  let closingInvoiceVersion: number | undefined;
   let provider: Entry["provider"];
   let externalSettlementRef: string | undefined;
   let sponsorCreditId = command.kind === "sponsor_allocation" ? command.sponsorCreditId : original?.sponsorCreditId;
@@ -396,11 +409,23 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
       const amountPaid = minorToNaira(paidMinor);
       const collectionFundingMinor = { ...(invoice.collectionFundingMinor ?? emptyCollectionFunding) };
       if (fundingSource !== "waiver") collectionFundingMinor[fundingSource] += effect.paidMinor;
+      const ledgerVersion = (invoice.ledgerVersion ?? 0) + 1;
+      if (command.kind === "payment" && provider === "paystack" && command.providerMode && fundingSource === "family" &&
+          command.receipt.paymentMethod === "online" && effect.paidMinor === balanceMinor && balanceMinor > 0 && totalMinor === paidMinor &&
+          invoice.revokedAt == null && (invoice.status === "issued" || invoice.status === "partially_paid" || invoice.status === "overdue")) {
+        const [attempt, duplicate] = await ctx.db.query("billingPaymentAttempts").withIndex("by_school_and_reference", q =>
+          q.eq("schoolId", schoolId).eq("reference", command.externalSettlementRef)).take(2);
+        if (!duplicate && attempt?.checkoutOrigin === "family_portal" && attempt.invoiceId === invoice._id &&
+            attempt.provider === "paystack" && attempt.providerMode === command.providerMode && attempt.currency === invoice.currency &&
+            attempt.gatewayReference === command.externalSettlementRef && !attempt.paymentId &&
+            (attempt.schoolAmountKobo ?? nairaToMinor(attempt.amount)) === amountMinor &&
+            await matchesPortalCheckoutPeriod(ctx, attempt, invoice)) closingInvoiceVersion = ledgerVersion;
+      }
       await ctx.db.patch("studentInvoices", invoice._id, {
         subtotal: minorToNaira(subtotalMinor), amountPaid, totalAmount,
         waiverAmount: minorToNaira(waiverMinor), discountAmount: minorToNaira(discountMinor),
         balanceDue: minorToNaira(totalMinor - paidMinor), collectionFundingMinor,
-        ledgerVersion: (invoice.ledgerVersion ?? 0) + 1, updatedAt: now,
+        ledgerVersion, updatedAt: now,
         status: cancel ? "cancelled" : deriveBillingInvoiceStatus({ totalAmount, amountPaid, dueDate: invoice.dueDate, now }),
         ...(command.kind === "adjustment" ? { lineItems: command.lineItems } : {}),
         ...(cancel ? { revokedAt: now, revokedBy: actor.userId, revocationReason: reason } : {}),
@@ -419,7 +444,7 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
     schoolId, studentId: invoice?.studentId, invoiceId, kind, currency: invoice?.currency ?? "NGN",
     amountMinor, fundingSource, idempotencyKey, request, provider, externalSettlementRef,
     providerMode: command.kind === "payment" ? command.providerMode : undefined,
-    paymentId, receiptNumber, reversesEntryId: original?._id, cumulativeRefundMinor, sponsorCreditId,
+    paymentId, receiptNumber, closingInvoiceVersion, reversesEntryId: original?._id, cumulativeRefundMinor, sponsorCreditId,
     supersedesEntryId: command.kind === "payment" ? command.supersedesEntryId : undefined,
     approvalRequestId: "approvalRequestId" in command ? command.approvalRequestId : undefined,
     actorUserId: actor.userId, actorRole: actor.role, reason, externalReference, evidenceAssetId,
