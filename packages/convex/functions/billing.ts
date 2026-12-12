@@ -109,6 +109,7 @@ const billingPaymentAttemptRowValidator = v.object({
 });
 
 const billingPaymentAttemptUpsertValidator = v.object({
+  checkoutOrigin: v.optional(v.literal("family_portal")),
   schoolId: v.id("schools"),
   invoiceId: v.id("studentInvoices"),
   provider: billingPaymentProviderValidator,
@@ -1228,6 +1229,7 @@ export async function createPaymentAndAllocation(ctx: MutationCtx, args: {
 
 async function upsertBillingPaymentAttemptRecord(args: {
   ctx: any;
+  checkoutOrigin?: "family_portal";
   schoolId: Id<"schools">;
   invoiceId: Id<"studentInvoices">;
   provider: "paystack" | "flutterwave" | "stripe" | "manual";
@@ -1356,6 +1358,7 @@ async function upsertBillingPaymentAttemptRecord(args: {
   }
 
   const attemptId = await args.ctx.db.insert("billingPaymentAttempts", {
+    checkoutOrigin: args.checkoutOrigin,
     schoolId: args.schoolId,
     invoiceId: nextInvoiceId,
     provider: nextProvider,
@@ -2540,6 +2543,7 @@ export const recordBillingPaymentAttemptGeneratedInternal = internalMutation({
   handler: async (ctx, args) => {
     const attempt = await upsertBillingPaymentAttemptRecord({
       ctx,
+      checkoutOrigin: args.checkoutOrigin,
       schoolId: args.schoolId,
       invoiceId: args.invoiceId,
       provider: args.provider,
@@ -3425,7 +3429,8 @@ export const initializePortalOnlinePayment = action({
       callbackUrl: args.callbackUrl,
     });
 
-    await ctx.runMutation((internal as any).functions.billing.recordBillingPaymentAttemptGeneratedInternal, {
+    await ctx.runMutation(internal.functions.billing.recordBillingPaymentAttemptGeneratedInternal, {
+      checkoutOrigin: "family_portal",
       schoolId: paymentContext.schoolId,
       invoiceId: args.invoiceId,
       provider: paymentLink.provider,

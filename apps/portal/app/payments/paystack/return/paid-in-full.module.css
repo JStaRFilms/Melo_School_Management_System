@@ -1,0 +1,40 @@
+.burst {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  animation: fade 700ms both;
+}
+
+.burst i {
+  position: absolute;
+  inset-block-start: 43%;
+  inset-inline-end: 14%;
+  width: 5px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--melo-status-success-fg);
+  animation: scatter 660ms ease-out both;
+}
+
+.burst i:nth-child(1) { --x: -50px; --y: -26px; --turn: -70deg; }
+.burst i:nth-child(2) { --x: -29px; --y: 36px; --turn: 45deg; }
+.burst i:nth-child(3) { --x: -10px; --y: -38px; --turn: -10deg; }
+.burst i:nth-child(4) { --x: 17px; --y: 33px; --turn: -40deg; }
+.burst i:nth-child(5) { --x: 33px; --y: -27px; --turn: 80deg; }
+.burst i:nth-child(6) { --x: 44px; --y: 12px; --turn: 32deg; }
+
+@keyframes scatter {
+  from { transform: scale(0.3); }
+  to { transform: translate(var(--x), var(--y)) rotate(var(--turn)); }
+}
+
+@keyframes fade {
+  0%, 12% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .burst { visibility: hidden; }
+  .burst i { animation: none; }
+}

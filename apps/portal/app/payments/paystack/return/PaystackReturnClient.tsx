@@ -1,102 +1,110 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
-import { useAction } from "convex/react";
-import { CheckCircle2, LoaderCircle, RefreshCw, ShieldAlert } from "lucide-react";
-import { type PaystackReturnSummary } from "@school/shared/paystackReturn";
+import { useAction, useConvexAuth, useQuery } from "convex/react";
+import { api } from "@school/convex/_generated/api";
+import { formatMoneyMajor } from "@school/shared/format";
 import { usePaystackReturnVerification } from "@school/shared/paystackReturn/client";
+import { PageHeader, WorkspaceDialog, WorkspacePanel } from "@school/ui";
+import { useAuth } from "@/AuthProvider";
+import { PaidInFullConfetti } from "./PaidInFullConfetti";
 
-export function PaystackReturnClient({
-  reference,
-  returnHref,
-}: {
-  reference: string;
-  returnHref: string;
-}) {
-  const verifyPayment = useAction(
-    "functions/billing:verifyPortalOnlinePaymentByReference" as never
-  );
-  const { state, result, errorMessage, retryVerification } =
-    usePaystackReturnVerification({
-      reference,
-      verify: (ref) =>
-        verifyPayment({ reference: ref } as never) as Promise<PaystackReturnSummary>,
-      mapResult: (verification) => verification,
-    });
+const secondary = "inline-flex min-h-11 items-center justify-center rounded-lg border border-ui-border px-4 text-sm font-semibold text-ui-accent-fg hover:bg-ui-surface-subtle disabled:opacity-50";
 
-  const statusTone =
-    state === "verified"
-      ? "border-emerald-200 bg-emerald-50 text-emerald-900"
-      : state === "failed"
-        ? "border-rose-200 bg-rose-50 text-rose-900"
-        : "border-slate-200 bg-white text-slate-900";
+export function PaystackReturnClient({ reference }: { reference: string }) {
+  const { session, isLoading } = useAuth();
+  const convexAuth = useConvexAuth();
+  const authPending = isLoading || convexAuth.isLoading;
+  return <main className="min-h-screen bg-ui-surface-subtle px-4 py-8 text-ui-fg sm:px-6 sm:py-12">
+    <div className="relative mx-auto max-w-xl space-y-5">
+      {!reference || reference.length > 200 ? <Unavailable text="This return link doesn’t have a valid payment reference." /> :
+        authPending ? <p role="status">Loading your payment…</p> :
+        session && convexAuth.isAuthenticated ? <PaymentReturn key={`${session.user.id}:${session.session.id}:${reference}`} reference={reference} accountId={session.user.id} /> : <>
+          <PageHeader eyebrow="Family Portal / Payment return" title="Sign in to check your payment" />
+          <Link className={secondary} href={`/sign-in?callbackUrl=${encodeURIComponent(`/payments/paystack/return?reference=${encodeURIComponent(reference)}`)}`}>Sign in</Link>
+        </>}
+    </div>
+  </main>;
+}
 
-  return (
-    <main className="min-h-screen bg-slate-50 px-4 py-10 sm:px-6 lg:px-8">
-      <div className="mx-auto max-w-lg rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-        <div className={`rounded-2xl border px-4 py-4 ${statusTone}`}>
-          <div className="flex items-start gap-3">
-            <div className="mt-0.5">
-              {state === "verifying" ? (
-                <LoaderCircle className="h-6 w-6 animate-spin" />
-              ) : state === "verified" ? (
-                <CheckCircle2 className="h-6 w-6" />
-              ) : (
-                <ShieldAlert className="h-6 w-6" />
-              )}
-            </div>
-            <div>
-              <p className="text-xs font-bold uppercase tracking-[0.18em] opacity-70">
-                Portal payment return
-              </p>
-              <h1 className="mt-1 text-xl font-semibold">
-                {state === "verifying"
-                  ? "Confirming your payment..."
-                  : state === "verified"
-                    ? "Payment confirmed"
-                    : "Payment confirmation needed"}
-              </h1>
-              <p className="mt-2 text-sm leading-6 opacity-90">
-                {state === "verifying"
-                  ? "Please wait while we verify the transaction directly with Paystack."
-                  : state === "verified"
-                    ? result?.message || "Your payment was verified successfully."
-                    : errorMessage || result?.message || "We could not verify this payment automatically yet."}
-              </p>
-            </div>
-          </div>
-        </div>
+function Unavailable({ text }: { text: string }) {
+  return <>
+    <PageHeader eyebrow="Family Portal / Payment return" title="Payment not confirmed" description={text} />
+    <Link className={secondary} href="/billing">Back to Billing</Link>
+  </>;
+}
 
-        <div className="mt-6 space-y-4 rounded-2xl border border-slate-200 bg-slate-50 p-4">
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">Reference</p>
-            <p className="mt-1 break-all text-sm font-medium text-slate-900">{reference || "No payment reference found"}</p>
-          </div>
-          {result?.invoiceNumber ? (
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">Invoice</p>
-              <p className="mt-1 text-sm font-medium text-slate-900">{result.invoiceNumber}</p>
-            </div>
-          ) : null}
-        </div>
+function PaymentReturn({ reference, accountId }: { reference: string; accountId: string }) {
+  const payment = useQuery(api.functions.portal.getOwnPaymentReturn, { reference, accountId });
+  const [receiptOpen, setReceiptOpen] = useState(false);
+  if (payment === undefined) return <p role="status">Loading your payment…</p>;
+  if (!payment) return <Unavailable text="We couldn’t confirm this reference for your account. Check Billing before paying again." />;
+  const { bill, state, receipt, balanceMinor } = payment;
+  const billingHref = `/billing?studentId=${encodeURIComponent(bill.studentId)}`;
+  if (state === "pending" || state === "not_confirmed") return <PaymentCheck reference={reference} billingHref={billingHref}
+    autoCheck={state === "pending"} billName={bill.billName} invoiceNumber={bill.invoiceNumber} />;
+  if (balanceMinor === null) return <Unavailable text="We couldn’t confirm the balance for this bill." />;
 
-        <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <button
-            type="button"
-            onClick={() => void retryVerification()}
-            disabled={!reference || state === "verifying"}
-            className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-700 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            <RefreshCw className="h-4 w-4" /> Retry verification
-          </button>
-          <Link
-            href={returnHref}
-            className="inline-flex items-center justify-center rounded-xl bg-slate-950 px-4 py-3 text-sm font-semibold text-white"
-          >
-            Back to billing
-          </Link>
-        </div>
+  const title = state === "paid_in_full" ? "Paid in full" : state === "reversed" ? "Payment reversed" :
+    state === "refunded" ? "Payment partially refunded" : state === "unapplied" ? "Payment received" : "Payment applied";
+  const description = state === "paid_in_full" ? "Your payment cleared this bill." : state === "reversed" ? "This payment no longer counts toward the bill. A reversal does not confirm a refund." :
+    state === "refunded" ? "The refund changed how much of this payment counts toward the bill." :
+    state === "unapplied" ? "This payment hasn’t been applied. Don’t pay again. Contact the school if you need help." :
+    balanceMinor > 0 ? "This bill has a balance left." : "This payment is recorded in Billing.";
+  const tone = state === "paid_in_full" ? "border-status-success-fg bg-status-success-bg text-status-success-fg" : "border-ui-border bg-ui-surface text-ui-fg";
+  return <>
+    <div aria-live="polite" className={`relative rounded-xl border p-4 sm:p-5 ${tone}`}>
+      <PageHeader eyebrow={bill.test ? "Family Portal / Test payment" : "Family Portal / Payment return"} title={title} description={description} />
+      {state === "paid_in_full" && receipt && <PaidInFullConfetti key={receipt.paymentId} paymentId={receipt.paymentId} />}
+    </div>
+    <WorkspacePanel title="This bill">
+      <div className="space-y-3 px-4 py-3 sm:px-5">
+        <div><p className="text-sm font-semibold">{bill.billName}</p>
+          <p className="text-sm text-ui-fg-muted">{[bill.studentName, bill.schoolName, bill.invoiceNumber].filter(Boolean).join(" · ")}</p></div>
+        {state !== "unapplied" && <dl className="space-y-1 text-sm">
+          <div className="flex justify-between gap-4"><dt>Balance on this bill</dt><dd className="font-semibold tabular-nums">{formatMoneyMajor(balanceMinor / 100, bill.currency)}</dd></div>
+          {receipt && (state === "paid_in_full" || state === "applied") && <div className="flex justify-between gap-4"><dt>Payment applied to this bill</dt><dd className="tabular-nums">{formatMoneyMajor(receipt.appliedMinor / 100, bill.currency)}</dd></div>}
+        </dl>}
+        {state === "unapplied" && <p className="text-sm text-ui-fg-muted">No receipt is available here until this payment is applied.</p>}
       </div>
-    </main>
-  );
+    </WorkspacePanel>
+    <div className="flex flex-wrap gap-2">
+      {receipt && <button className={secondary} type="button" onClick={() => setReceiptOpen(true)}>View receipt</button>}
+      <Link className={secondary} href={billingHref}>Back to Billing</Link>
+    </div>
+    {receiptOpen && receipt && <WorkspaceDialog title="Payment receipt" description={bill.schoolName} onClose={() => setReceiptOpen(false)}>
+      <dl className="space-y-3 text-sm">
+        <div><dt className="text-ui-fg-muted">Bill</dt><dd>{bill.billName} · {bill.invoiceNumber}</dd></div>
+        <div><dt className="text-ui-fg-muted">Payment reference</dt><dd className="break-all">{receipt.reference}</dd></div>
+        <div><dt className="text-ui-fg-muted">Applied at time of posting</dt><dd>{formatMoneyMajor(receipt.appliedMinor / 100, bill.currency)}</dd></div>
+        <div><dt className="text-ui-fg-muted">Posted</dt><dd>{new Intl.DateTimeFormat("en-NG", { dateStyle: "long" }).format(receipt.postedAt)}</dd></div>
+        {(state === "reversed" || state === "refunded") && <div><dt className="text-ui-fg-muted">Current status</dt><dd>{state === "reversed" ? "Reversed · Does not confirm a refund" : "Partially refunded"}</dd></div>}
+      </dl>
+      <p className="mt-4 text-sm text-ui-fg-muted">This receipt records one payment. It is not a statement that all school fees are paid.</p>
+    </WorkspaceDialog>}
+  </>;
+}
+
+function PaymentCheck({ reference, billingHref, autoCheck, billName, invoiceNumber }: {
+  reference: string; billingHref: string; autoCheck: boolean; billName: string; invoiceNumber: string;
+}) {
+  const [checkRequested, setCheckRequested] = useState(autoCheck);
+  const verifyPayment = useAction(api.functions.billing.verifyPortalOnlinePaymentByReference);
+  const { state, retryVerification } = usePaystackReturnVerification({
+    reference: checkRequested ? reference : "", verify: ref => verifyPayment({ reference: ref }), mapResult: result => result,
+  });
+  const checking = checkRequested && (state === "verifying" || state === "idle");
+  return <>
+    <div role="status"><PageHeader eyebrow="Family Portal / Payment return" title={checking ? "Checking your payment" : "Payment not confirmed"}
+      description={checking ? "We’re checking the payment for this bill. Don’t pay again while we check." : "We couldn’t confirm this payment here. Check the same payment again before making another one."} /></div>
+    <WorkspacePanel title="This bill"><div className="space-y-2 px-4 py-3 text-sm sm:px-5">
+      <p className="font-semibold">{billName} · {invoiceNumber}</p>
+      <p className="text-ui-fg-muted">Payment reference <span className="break-all">{reference}</span></p>
+    </div></WorkspacePanel>
+    <div className="flex flex-wrap gap-2">
+      {!checking && <button type="button" className={secondary} onClick={() => checkRequested ? retryVerification() : setCheckRequested(true)}>Check this payment again</button>}
+      <Link className={secondary} href={billingHref}>Back to Billing</Link>
+    </div>
+  </>;
 }

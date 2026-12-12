@@ -3165,6 +3165,7 @@ export default defineSchema({
     .index("by_school_and_default", ["schoolId", "isDefault"]),
 
   billingPaymentAttempts: defineTable({
+    checkoutOrigin: v.optional(v.literal("family_portal")),
     schoolId: v.id("schools"),
     invoiceId: v.id("studentInvoices"),
     provider: v.union(

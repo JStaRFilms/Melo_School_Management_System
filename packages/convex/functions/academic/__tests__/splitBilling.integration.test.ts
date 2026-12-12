@@ -5,6 +5,7 @@ import schema from "../../../schema";
 import { api, internal } from "../../../_generated/api";
 import type { Id } from "../../../_generated/dataModel";
 import { handlePaymentWebhookRequest } from "../../billingWebhooks";
+import { postLedgerEntry } from "../../billingLedger";
 
 declare global {
   interface ImportMeta {
@@ -395,6 +396,9 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     const { reference } = await openQuotedCheckout(parent, ids.invoiceA);
     const attempt = await t.run(ctx => ctx.db.query("billingPaymentAttempts").unique());
     if (!attempt?.grossAmountKobo) throw new Error("Missing fixture checkout attempt");
+    expect(attempt.checkoutOrigin).toBe("family_portal");
+    const paymentReturn = () => parent.query(api.functions.portal.getOwnPaymentReturn, { reference, accountId: "parent" });
+    expect(await paymentReturn()).toMatchObject({ state: "pending", receipt: null, balanceMinor: null });
     const data = { id: 501, reference, domain: "test", currency: "NGN", status: "success", amount: attempt.grossAmountKobo };
     const sendWebhook = async (fees?: number) => {
       const body = JSON.stringify({ event: "charge.success", data: { ...data, fees } });
@@ -411,14 +415,42 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     const posted = await receipts();
     expect(posted).toEqual([expect.objectContaining({ routingMode: "mode_b_split", grossAmountKobo: data.amount })]);
     expect(posted[0]).not.toHaveProperty("paystackFeeKobo");
+    const paid = await paymentReturn();
+    expect(paid).toMatchObject({ state: "paid_in_full", balanceMinor: 0,
+      receipt: { paymentId: posted[0]._id, reference, appliedMinor: 2_000_000 } });
+    const ledgerPayment = await t.run(ctx => ctx.db.query("ledgerEntries").withIndex("by_payment_id_and_kind", q =>
+      q.eq("paymentId", posted[0]._id).eq("kind", "payment")).unique());
+    expect(ledgerPayment?.closingInvoiceVersion).toBe(1);
     const laterFee = 40_123;
     await (first === "webhook" ? verifyReturn(laterFee) : sendWebhook(laterFee));
     expect(await receipts()).toEqual(posted);
+    expect(await paymentReturn()).toEqual(paid);
+    expect(await t.run(ctx => ctx.db.query("ledgerEntries").withIndex("by_payment_id_and_kind", q =>
+      q.eq("paymentId", posted[0]._id).eq("kind", "payment")).take(2))).toEqual([ledgerPayment]);
     const events = await t.run(ctx => ctx.db.query("paymentGatewayEvents").collect());
     expect(events).toHaveLength(2);
     expect(events.map(event => JSON.parse(event.rawBody))).toContainEqual(expect.objectContaining({
       data: expect.objectContaining({ fees: laterFee }),
     }));
+    if (!ledgerPayment) throw new Error("Missing posted payment");
+    if (first === "webhook") {
+      for (const amountMinor of [500, -500]) {
+        await t.run(async ctx => {
+          const invoice = await ctx.db.get("studentInvoices", ids.invoiceA);
+          if (!invoice) throw new Error("Missing bill");
+          await postLedgerEntry(ctx, { schoolId: ids.schoolId, kind: "adjustment", invoice, lineItems: invoice.lineItems, amountMinor,
+            actor: { role: "test" }, reason: "Synthetic adjustment", request: String(amountMinor), idempotencyKey: `adjust:${amountMinor}` });
+        });
+      }
+      expect(await paymentReturn()).toMatchObject({ state: "applied", balanceMinor: 0, receipt: paid?.receipt });
+    }
+    const correction = { schoolId: ids.schoolId, reversesEntryId: ledgerPayment._id, actor: { role: "test" }, reason: "Synthetic correction" };
+    await t.run(ctx => postLedgerEntry(ctx, { ...correction, kind: "payment_refund", cumulativeRefundMinor: 125,
+      request: "partial refund", idempotencyKey: "partial refund" }));
+    expect(await paymentReturn()).toMatchObject({ state: "refunded", balanceMinor: 125, receipt: paid?.receipt });
+    await t.run(ctx => postLedgerEntry(ctx, { ...correction, kind: "reversal", request: "reverse", idempotencyKey: "reverse" }));
+    expect(await paymentReturn()).toMatchObject({ state: "reversed", balanceMinor: 2_000_000, receipt: paid?.receipt });
+    expect(await receipts()).toEqual(posted);
   });
 
   it("never repoints the winning provider code when a concurrent bank relink loses", async () => {

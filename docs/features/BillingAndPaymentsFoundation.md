@@ -62,6 +62,12 @@ The new finance API does not introduce any screens:
 
 To receive inbound Paystack charges that have no Melo checkout reference, register `/webhooks/payment/<schoolId>/<mode>` on that school's Paystack merchant, where `<mode>` is `test` or `live`. Melo verifies the charge with that merchant's key before queuing it. It does not use payload metadata to choose an invoice or count outbound Paystack transfers as tuition. The existing `/webhooks/payment` endpoint still accepts payments tied to a Melo checkout reference. Event retries are tracked separately for each merchant mode. If test and live charges share a reference already posted to the ledger, the later charge stays in the matching queue instead of crediting an invoice twice.
 
+### Family Portal payment return
+
+The authenticated Portal initializer marks a newly inserted `billingPaymentAttempts` row with `checkoutOrigin: family_portal`. An existing attempt never gains the marker. In the same transaction that posts a family-funded Paystack payment, `postLedgerEntry` stores `closingInvoiceVersion` only if the matching Portal attempt exists and this payment applies a positive amount that takes the bill from a positive balance to zero. Neither field is backfilled. The receipt, amounts, and routing are unchanged.
+
+The return screen reads the exact reference through `portal.getOwnPaymentReturn`. The server checks Portal access to the invoice and matches the attempt, immutable receipt, and ledger posting. **Paid in full** requires the same closing invoice version and no reversal or applied refund. An earlier partial payment does not become a closing payment after a later reduction. The exact receipt, when available, shows the amount applied at posting; the current balance and any reversal are shown separately. Confetti plays once per payment in the browser, across tabs with shared storage, and is skipped for reduced motion or when the browser cannot coordinate tabs. No email is sent from this screen.
+
 Before rollout, an authorized operator can page through `previewOpeningBalances` and `reconcileOpeningBalances` on the confirmed backend. The preview reports mismatched old totals; the write skips those rows. The first ledger write also records a missing opening balance. Opening balances preserve historical invoice amounts and do not rewrite receipts. Run the operation on copied data before scheduling any production backfill.
 
 ## Data Flow
