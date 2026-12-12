@@ -266,7 +266,10 @@ test("Portal payment return fails closed for legacy, ambiguous and foreign refer
   const recordAttempt = (reference: string, invoiceId: Id<"studentInvoices">, amount: number, portal: boolean) =>
     f.t.mutation(internal.functions.billing.recordBillingPaymentAttemptGeneratedInternal, {
       schoolId: f.schoolId, invoiceId, reference, gatewayReference: reference, provider: "paystack", providerMode: "test",
-      amount, currency: "NGN", checkoutPayload: {}, status: "link_generated", ...(portal ? { checkoutOrigin: "family_portal" as const } : {}),
+      amount, currency: "NGN", checkoutPayload: {}, status: "link_generated", ...(portal ? {
+        checkoutOrigin: "family_portal" as const, billingPeriodKey: `term:${f.termId}`,
+        checkoutPeriod: { sessionId: f.sessionId, termId: f.termId, cadence: "termly" as const },
+      } : {}),
     });
   const post = (reference: string, invoiceId: Id<"studentInvoices">, amount: number) => f.t.mutation(
     internal.functions.billing.recordVerifiedGatewayEventInternal, gatewayEvent(f.schoolId, reference, amount, invoiceId));
@@ -292,9 +295,12 @@ test("Portal payment return fails closed for legacy, ambiguous and foreign refer
   const adminReference = "admin-same-reference";
   const legacy = await recordAttempt(adminReference, second, 100, false);
   expect((await recordAttempt(adminReference, second, 100, true))._id).toBe(legacy._id);
-  expect((await f.t.run(ctx => ctx.db.get("billingPaymentAttempts", legacy._id)))?.checkoutOrigin).toBeUndefined();
+  const unchangedAttempt = await f.t.run(ctx => ctx.db.get("billingPaymentAttempts", legacy._id));
+  expect(unchangedAttempt?.checkoutOrigin).toBeUndefined();
+  expect(unchangedAttempt?.checkoutPeriod).toBeUndefined();
   await post(adminReference, second, 10_000);
-  expect(await get(adminReference)).toMatchObject({ state: "applied", balanceMinor: 0 });
+  expect(await f.invoice(second)).toMatchObject({ balanceDue: 0, status: "paid" });
+  expect(await get(adminReference)).toMatchObject({ state: "not_confirmed", balanceMinor: null, receipt: null });
   expect((await f.ledger()).filter(entry => entry.kind === "payment").every(entry => entry.closingInvoiceVersion === undefined)).toBe(true);
   const unapplied = "portal-received-unapplied";
   await recordAttempt(unapplied, second, 10, true);
@@ -316,6 +322,33 @@ test("Portal payment return fails closed for legacy, ambiguous and foreign refer
   expect(await get(foreign)).toBeNull();
   expect(await get(adminReference)).toBeNull();
 });
+
+test.each(["missing key", "wrong term", "annual invoice moved to another term"] as const)(
+  "Portal return suppresses confirmation without blocking the payment: %s", async issue => {
+    const f = await fixture();
+    const [invoiceId] = f.invoiceIds;
+    const reference = "wrong-checkout-period";
+    const anotherTerm = await f.t.run(ctx => ctx.db.insert("academicTerms", {
+      schoolId: f.schoolId, sessionId: f.sessionId, name: "Another term", startDate: f.dueDate + 1,
+      endDate: f.dueDate + 10, isActive: false, createdAt: 1, updatedAt: 1,
+    }));
+    const annually = issue === "annual invoice moved to another term";
+    await f.t.mutation(internal.functions.billing.recordBillingPaymentAttemptGeneratedInternal, {
+      schoolId: f.schoolId, invoiceId, reference, gatewayReference: reference, provider: "paystack", providerMode: "test",
+      checkoutOrigin: "family_portal", checkoutPeriod: { sessionId: f.sessionId, termId: f.termId, cadence: annually ? "annually" : "termly" },
+      billingPeriodKey: issue === "missing key" ? undefined : annually ? `session:${f.sessionId}` : `term:${anotherTerm}`,
+      amount: 100, currency: "NGN", checkoutPayload: {}, status: "link_generated",
+    });
+    if (annually) await f.t.run(ctx => ctx.db.patch("studentInvoices", invoiceId, { termId: anotherTerm }));
+    const { payment } = await f.t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal,
+      gatewayEvent(f.schoolId, reference, 10_000, invoiceId));
+    expect(payment).toMatchObject({ amountApplied: 100, reference });
+    expect(await f.invoice(invoiceId)).toMatchObject({ balanceDue: 0, status: "paid" });
+    expect((await f.ledger()).find(entry => entry.kind === "payment")?.closingInvoiceVersion).toBeUndefined();
+    expect(await f.parent.query(finance.portal.getOwnPaymentReturn, { reference, accountId: "parent" }))
+      .toMatchObject({ state: "not_confirmed", balanceMinor: null, receipt: null });
+  },
+);
 
 test("concurrent webhook and manual recording converge on one receipt, then both replay without another payment", async () => {
   const f = await fixture();

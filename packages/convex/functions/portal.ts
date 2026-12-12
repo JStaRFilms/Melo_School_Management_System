@@ -4,7 +4,7 @@ import { ConvexError, v, type Infer } from "convex/values";
 import { invoicePaymentInstructions, paymentInstructionsValidator } from "./foundation/bankInstructions";
 import { isOnlineCheckoutOffered } from "./foundation/billingGate";
 import { fundingSource } from "../schema/v2Finance";
-import { paymentRefundTotals, receiptStatus } from "./billingLedger";
+import { matchesPortalCheckoutPeriod, paymentRefundTotals, receiptStatus } from "./billingLedger";
 import { minorToNaira, nairaToMinor } from "./billingShared";
 import { resolveEffectiveSchoolRouting } from "./academic/splitBilling";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -1101,7 +1101,8 @@ export const getBillingData = query({
 });
 
 export const getOwnPaymentReturn = query({
-  args: { reference: v.string(), accountId: v.string() },
+  // A new subscription key on reconnect keeps the client from reusing cached payment evidence.
+  args: { reference: v.string(), accountId: v.string(), readKey: v.optional(v.string()) },
   handler: async (ctx, { reference: value, accountId }) => {
     const reference = value.trim();
     const identity = await ctx.auth.getUserIdentity();
@@ -1123,7 +1124,8 @@ export const getOwnPaymentReturn = query({
         currency: invoice.currency, test: attempt.providerMode === "test" };
       const neutral = { bill, state: attempt.paymentId || attempt.status === "manual_attention_needed"
         ? "not_confirmed" as const : "pending" as const, receipt: null, balanceMinor: null };
-      if (!attempt.paymentId || !attempt.providerMode || attempt.gatewayReference !== reference) return neutral;
+      if (!attempt.paymentId || !attempt.providerMode || attempt.gatewayReference !== reference ||
+          !await matchesPortalCheckoutPeriod(ctx, attempt, invoice)) return neutral;
       const [payment, entries] = await Promise.all([
         ctx.db.get("billingPayments", attempt.paymentId),
         ctx.db.query("ledgerEntries").withIndex("by_school_and_provider_and_external_settlement_ref", q =>
@@ -1146,7 +1148,7 @@ export const getOwnPaymentReturn = query({
       const appliedMinor = entry.effect.paidMinor;
       const appliedRefund = refunds.refunded > refunds.unapplied;
       const balanceMinor = nairaToMinor(invoice.balanceDue);
-      const cleared = attempt.checkoutOrigin === "family_portal" && entry.closingInvoiceVersion !== undefined &&
+      const cleared = entry.closingInvoiceVersion !== undefined &&
         entry.closingInvoiceVersion === invoice.ledgerVersion && invoice.lastPaymentId === payment._id &&
         invoice.status === "paid" && balanceMinor === 0 && appliedMinor > 0;
       return { bill, balanceMinor, receipt: appliedMinor > 0 ? {

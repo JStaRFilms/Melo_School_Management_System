@@ -15,7 +15,7 @@ import { v2Payroll } from "./schema/v2Payroll";
 import { v2RecurringPayroll } from "./schema/v2RecurringPayroll";
 import { v2AgentCover } from "./schema/v2AgentCover";
 import { v2BulkCertification } from "./schema/v2BulkCertification";
-import { v2SplitBilling } from "./schema/v2SplitBilling";
+import { portalCheckoutPeriod, v2SplitBilling } from "./schema/v2SplitBilling";
 import { v2Observability } from "./schema/v2Observability";
 import { v } from "convex/values";
 import { v2Gate } from "./schema/v2Gate";
@@ -3166,6 +3166,7 @@ export default defineSchema({
 
   billingPaymentAttempts: defineTable({
     checkoutOrigin: v.optional(v.literal("family_portal")),
+    checkoutPeriod: portalCheckoutPeriod,
     schoolId: v.id("schools"),
     invoiceId: v.id("studentInvoices"),
     provider: v.union(

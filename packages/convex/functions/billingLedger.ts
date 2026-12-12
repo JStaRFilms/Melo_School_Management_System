@@ -2,6 +2,7 @@ import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { recordAuditEventHelper } from "./academic/audit";
+import { buildBillingPeriodKey } from "./foundation/splitPricing";
 import {
   deriveBillingInvoiceStatus, minorToNaira, nairaToMinor, normalizeBillingText,
 } from "./billingShared";
@@ -55,6 +56,17 @@ export function financeKey(value: string) {
   const key = value.trim();
   if (!key || key.length > 200) throw new ConvexError("Enter a valid request reference");
   return key;
+}
+
+export async function matchesPortalCheckoutPeriod(ctx: QueryCtx, attempt: Doc<"billingPaymentAttempts">, invoice: Invoice) {
+  const period = attempt.checkoutPeriod;
+  if (!period || attempt.checkoutOrigin !== "family_portal" || attempt.invoiceId !== invoice._id || attempt.schoolId !== invoice.schoolId ||
+      period.sessionId !== invoice.sessionId || period.termId !== invoice.termId ||
+      attempt.billingPeriodKey !== buildBillingPeriodKey(period)) return false;
+  const [session, term] = await Promise.all([
+    ctx.db.get("academicSessions", period.sessionId), ctx.db.get("academicTerms", period.termId),
+  ]);
+  return session?.schoolId === invoice.schoolId && term?.schoolId === invoice.schoolId && term.sessionId === session._id;
 }
 
 export function invoiceVersion(invoice: Invoice) {
@@ -406,7 +418,8 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
         if (!duplicate && attempt?.checkoutOrigin === "family_portal" && attempt.invoiceId === invoice._id &&
             attempt.provider === "paystack" && attempt.providerMode === command.providerMode && attempt.currency === invoice.currency &&
             attempt.gatewayReference === command.externalSettlementRef && !attempt.paymentId &&
-            (attempt.schoolAmountKobo ?? nairaToMinor(attempt.amount)) === amountMinor) closingInvoiceVersion = ledgerVersion;
+            (attempt.schoolAmountKobo ?? nairaToMinor(attempt.amount)) === amountMinor &&
+            await matchesPortalCheckoutPeriod(ctx, attempt, invoice)) closingInvoiceVersion = ledgerVersion;
       }
       await ctx.db.patch("studentInvoices", invoice._id, {
         subtotal: minorToNaira(subtotalMinor), amountPaid, totalAmount,

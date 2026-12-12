@@ -1,26 +1,28 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useAction, useConvexAuth, useQuery } from "convex/react";
+import { useAction, useConvexAuth, useConvexConnectionState, useQuery } from "convex/react";
 import { api } from "@school/convex/_generated/api";
 import { formatMoneyMajor } from "@school/shared/format";
-import { usePaystackReturnVerification } from "@school/shared/paystackReturn/client";
 import { PageHeader, WorkspaceDialog, WorkspacePanel } from "@school/ui";
 import { useAuth } from "@/AuthProvider";
 import { PaidInFullConfetti } from "./PaidInFullConfetti";
 
-const secondary = "inline-flex min-h-11 items-center justify-center rounded-lg border border-ui-border px-4 text-sm font-semibold text-ui-accent-fg hover:bg-ui-surface-subtle disabled:opacity-50";
+const secondary = "inline-flex min-h-11 items-center justify-center rounded-lg border border-ui-border px-4 text-sm font-semibold text-ui-accent-fg hover:bg-ui-surface-subtle aria-disabled:opacity-50";
 
 export function PaystackReturnClient({ reference }: { reference: string }) {
   const { session, isLoading } = useAuth();
   const convexAuth = useConvexAuth();
+  const { isWebSocketConnected: connected, connectionCount } = useConvexConnectionState();
+  const [initialConnection] = useState(connected ? connectionCount : null);
   const authPending = isLoading || convexAuth.isLoading;
   return <main className="min-h-screen bg-ui-surface-subtle px-4 py-8 text-ui-fg sm:px-6 sm:py-12">
     <div className="relative mx-auto max-w-xl space-y-5">
       {!reference || reference.length > 200 ? <Unavailable text="This return link doesn’t have a valid payment reference." /> :
-        authPending ? <p role="status">Loading your payment…</p> :
-        session && convexAuth.isAuthenticated ? <PaymentReturn key={`${session.user.id}:${session.session.id}:${reference}`} reference={reference} accountId={session.user.id} /> : <>
+        !authPending && session && convexAuth.isAuthenticated ? <PaymentReturn key={`${session.user.id}:${session.session.id}:${reference}`}
+          reference={reference} accountId={session.user.id} connected={connected} connectionCount={connectionCount} initialConnection={initialConnection} /> :
+        !connected ? <PaymentConnectionNotice /> : authPending ? <p role="status">Loading your payment…</p> : <>
           <PageHeader eyebrow="Family Portal / Payment return" title="Sign in to check your payment" />
           <Link className={secondary} href={`/sign-in?callbackUrl=${encodeURIComponent(`/payments/paystack/return?reference=${encodeURIComponent(reference)}`)}`}>Sign in</Link>
         </>}
@@ -35,15 +37,60 @@ function Unavailable({ text }: { text: string }) {
   </>;
 }
 
-function PaymentReturn({ reference, accountId }: { reference: string; accountId: string }) {
-  const payment = useQuery(api.functions.portal.getOwnPaymentReturn, { reference, accountId });
-  const [receiptOpen, setReceiptOpen] = useState(false);
-  if (payment === undefined) return <p role="status">Loading your payment…</p>;
-  if (!payment) return <Unavailable text="We couldn’t confirm this reference for your account. Check Billing before paying again." />;
+function PaymentConnectionNotice({ refreshing = false }: { refreshing?: boolean }) {
+  return <div role="status"><PageHeader eyebrow="Family Portal / Payment return"
+    title={refreshing ? "Refreshing your payment" : "You’re offline"}
+    description={refreshing ? "Waiting for the latest payment status from Melo." : "Reconnect to check the latest payment status and view your receipt."} /></div>;
+}
+
+function PaymentReturn({ reference, accountId, connected, connectionCount, initialConnection }: {
+  reference: string; accountId: string; connected: boolean; connectionCount: number; initialConnection: number | null;
+}) {
+  const visit = useId();
+  const payment = useQuery(api.functions.portal.getOwnPaymentReturn, connected
+    ? { reference, accountId, readKey: `${visit}:${connectionCount}` } : "skip");
+  const verify = useAction(api.functions.billing.verifyPortalOnlinePaymentByReference);
+  const [checking, setChecking] = useState(false);
+  const [receiptConnection, setReceiptConnection] = useState<number | null>(null);
+  const initialRead = useRef(false);
+  const inFlight = useRef(false);
+  const retryFocused = useRef(false);
+  const resultHeading = useRef<HTMLHeadingElement>(null);
+  const check = useCallback(async () => {
+    if (!connected || inFlight.current) return;
+    inFlight.current = true;
+    setChecking(true);
+    try {
+      await verify({ reference });
+    } catch {
+      // The authorized query, not the gateway reply, determines the displayed status.
+    } finally {
+      inFlight.current = false;
+      setChecking(false);
+    }
+  }, [connected, reference, verify]);
+
+  useEffect(() => {
+    if (!connected || payment === undefined || initialRead.current) return;
+    initialRead.current = true;
+    if (connectionCount === initialConnection && payment?.state === "pending") void check();
+  }, [check, connected, connectionCount, initialConnection, payment]);
+
+  useLayoutEffect(() => {
+    if (resultHeading.current && retryFocused.current) {
+      retryFocused.current = false;
+      if (document.activeElement === document.body) resultHeading.current.focus();
+    }
+  }, [payment]);
+
+  if (!connected) return <PaymentConnectionNotice />;
+  if (payment === undefined) return <PaymentConnectionNotice refreshing />;
+  if (!payment) return <Unavailable text="We couldn’t confirm this reference for your account. Check Billing for your payment history." />;
   const { bill, state, receipt, balanceMinor } = payment;
   const billingHref = `/billing?studentId=${encodeURIComponent(bill.studentId)}`;
   if (state === "pending" || state === "not_confirmed") return <PaymentCheck reference={reference} billingHref={billingHref}
-    autoCheck={state === "pending"} billName={bill.billName} invoiceNumber={bill.invoiceNumber} />;
+    checking={checking} billName={bill.billName} invoiceNumber={bill.invoiceNumber} onCheck={() => void check()}
+    onRetryFocus={focused => { retryFocused.current = focused; }} />;
   if (balanceMinor === null) return <Unavailable text="We couldn’t confirm the balance for this bill." />;
 
   const title = state === "paid_in_full" ? "Paid in full" : state === "reversed" ? "Payment reversed" :
@@ -55,7 +102,9 @@ function PaymentReturn({ reference, accountId }: { reference: string; accountId:
   const tone = state === "paid_in_full" ? "border-status-success-fg bg-status-success-bg text-status-success-fg" : "border-ui-border bg-ui-surface text-ui-fg";
   return <>
     <div aria-live="polite" className={`relative rounded-xl border p-4 sm:p-5 ${tone}`}>
-      <PageHeader eyebrow={bill.test ? "Family Portal / Test payment" : "Family Portal / Payment return"} title={title} description={description} />
+      <p className="text-xs font-medium text-ui-fg-muted">{bill.test ? "Family Portal / Test payment" : "Family Portal / Payment return"}</p>
+      <h1 ref={resultHeading} tabIndex={-1} className="mt-1 font-sans text-2xl font-semibold tracking-tight text-ui-fg sm:text-3xl">{title}</h1>
+      <p className="mt-1 text-sm leading-relaxed text-ui-fg-muted sm:text-base">{description}</p>
       {state === "paid_in_full" && receipt && <PaidInFullConfetti key={receipt.paymentId} paymentId={receipt.paymentId} />}
     </div>
     <WorkspacePanel title="This bill">
@@ -70,10 +119,10 @@ function PaymentReturn({ reference, accountId }: { reference: string; accountId:
       </div>
     </WorkspacePanel>
     <div className="flex flex-wrap gap-2">
-      {receipt && <button className={secondary} type="button" onClick={() => setReceiptOpen(true)}>View receipt</button>}
+      {receipt && <button className={secondary} type="button" onClick={() => setReceiptConnection(connectionCount)}>View receipt</button>}
       <Link className={secondary} href={billingHref}>Back to Billing</Link>
     </div>
-    {receiptOpen && receipt && <WorkspaceDialog title="Payment receipt" description={bill.schoolName} onClose={() => setReceiptOpen(false)}>
+    {receiptConnection === connectionCount && receipt && <WorkspaceDialog title="Payment receipt" description={bill.schoolName} onClose={() => setReceiptConnection(null)}>
       <dl className="space-y-3 text-sm">
         <div><dt className="text-ui-fg-muted">Bill</dt><dd>{bill.billName} · {bill.invoiceNumber}</dd></div>
         <div><dt className="text-ui-fg-muted">Payment reference</dt><dd className="break-all">{receipt.reference}</dd></div>
@@ -86,24 +135,20 @@ function PaymentReturn({ reference, accountId }: { reference: string; accountId:
   </>;
 }
 
-function PaymentCheck({ reference, billingHref, autoCheck, billName, invoiceNumber }: {
-  reference: string; billingHref: string; autoCheck: boolean; billName: string; invoiceNumber: string;
+function PaymentCheck({ reference, billingHref, checking, billName, invoiceNumber, onCheck, onRetryFocus }: {
+  reference: string; billingHref: string; checking: boolean; billName: string; invoiceNumber: string;
+  onCheck: () => void; onRetryFocus: (focused: boolean) => void;
 }) {
-  const [checkRequested, setCheckRequested] = useState(autoCheck);
-  const verifyPayment = useAction(api.functions.billing.verifyPortalOnlinePaymentByReference);
-  const { state, retryVerification } = usePaystackReturnVerification({
-    reference: checkRequested ? reference : "", verify: ref => verifyPayment({ reference: ref }), mapResult: result => result,
-  });
-  const checking = checkRequested && (state === "verifying" || state === "idle");
   return <>
     <div role="status"><PageHeader eyebrow="Family Portal / Payment return" title={checking ? "Checking your payment" : "Payment not confirmed"}
-      description={checking ? "We’re checking the payment for this bill. Don’t pay again while we check." : "We couldn’t confirm this payment here. Check the same payment again before making another one."} /></div>
+      description={checking ? "We’re checking the payment for this bill. Don’t pay again while we check." : "We couldn’t confirm this payment here. You can check the same reference again."} /></div>
     <WorkspacePanel title="This bill"><div className="space-y-2 px-4 py-3 text-sm sm:px-5">
       <p className="font-semibold">{billName} · {invoiceNumber}</p>
       <p className="text-ui-fg-muted">Payment reference <span className="break-all">{reference}</span></p>
     </div></WorkspacePanel>
     <div className="flex flex-wrap gap-2">
-      {!checking && <button type="button" className={secondary} onClick={() => checkRequested ? retryVerification() : setCheckRequested(true)}>Check this payment again</button>}
+      <button type="button" className={secondary} aria-disabled={checking} onClick={onCheck}
+        onFocus={() => onRetryFocus(true)} onBlur={event => { if (event.relatedTarget) onRetryFocus(false); }}>Check this payment again</button>
       <Link className={secondary} href={billingHref}>Back to Billing</Link>
     </div>
   </>;

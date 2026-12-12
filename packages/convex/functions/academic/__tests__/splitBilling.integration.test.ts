@@ -386,8 +386,11 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     expect(attempt).toMatchObject({ schoolAmountKobo: changed.breakdown.schoolAmountKobo });
   });
 
-  it.each(["webhook", "return"] as const)("keeps receipt split fields immutable when %s posts first", async (first) => {
-    const { t, ids, parent } = await seedSplitFixture();
+  it.each([["webhook", "termly"], ["return", "annually"]] as const)("keeps receipt split fields immutable when %s posts first (%s)", async (first, cadence) => {
+    const { t, ids, parent, platform } = await seedSplitFixture();
+    const routing = { schoolId: ids.schoolId, routingMode: "mode_b_split" as const, saasFeePerStudentKobo: 200_000,
+      convenienceFeeBps: 100, convenienceFeeCapKobo: 50_000, allowPartialPayments: true, confirmation: "CONFIRM" };
+    await platform.mutation(splitApi.updateSchoolCommercialRouting, { ...routing, billingCadence: cadence });
     const secret = "sk_test_receipt_fixture";
     process.env.MELO_PAYSTACK_TEST_SECRET_KEY = secret;
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({
@@ -396,7 +399,9 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     const { reference } = await openQuotedCheckout(parent, ids.invoiceA);
     const attempt = await t.run(ctx => ctx.db.query("billingPaymentAttempts").unique());
     if (!attempt?.grossAmountKobo) throw new Error("Missing fixture checkout attempt");
-    expect(attempt.checkoutOrigin).toBe("family_portal");
+    expect(attempt).toMatchObject({ checkoutOrigin: "family_portal",
+      checkoutPeriod: { termId: ids.termId, sessionId: ids.sessionId, cadence },
+      billingPeriodKey: cadence === "termly" ? `term:${ids.termId}` : `session:${ids.sessionId}` });
     const paymentReturn = () => parent.query(api.functions.portal.getOwnPaymentReturn, { reference, accountId: "parent" });
     expect(await paymentReturn()).toMatchObject({ state: "pending", receipt: null, balanceMinor: null });
     const data = { id: 501, reference, domain: "test", currency: "NGN", status: "success", amount: attempt.grossAmountKobo };
@@ -424,6 +429,20 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     const laterFee = 40_123;
     await (first === "webhook" ? verifyReturn(laterFee) : sendWebhook(laterFee));
     expect(await receipts()).toEqual(posted);
+    const newerTerm = await t.run(async ctx => {
+      await ctx.db.patch("academicTerms", ids.termId, { isActive: false });
+      return ctx.db.insert("academicTerms", { schoolId: ids.schoolId, sessionId: ids.sessionId, name: "Next term",
+        startDate: 1, endDate: 100, isActive: true, createdAt: 1, updatedAt: 1 });
+    });
+    await t.run(async ctx => {
+      const storedRouting = await ctx.db.query("schoolCommercialRouting").withIndex("by_school", q => q.eq("schoolId", ids.schoolId)).unique();
+      if (!storedRouting) throw new Error("Missing fixture routing");
+      await ctx.db.patch("schoolCommercialRouting", storedRouting._id, { billingCadence: cadence === "termly" ? "annually" : "termly" });
+    });
+    expect(await paymentReturn()).toEqual(paid);
+    await t.run(ctx => ctx.db.patch("billingPaymentAttempts", attempt._id, { billingPeriodKey: `term:${newerTerm}` }));
+    expect(await paymentReturn()).toMatchObject({ state: "not_confirmed", receipt: null, balanceMinor: null });
+    await t.run(ctx => ctx.db.patch("billingPaymentAttempts", attempt._id, { billingPeriodKey: attempt.billingPeriodKey }));
     expect(await paymentReturn()).toEqual(paid);
     expect(await t.run(ctx => ctx.db.query("ledgerEntries").withIndex("by_payment_id_and_kind", q =>
       q.eq("paymentId", posted[0]._id).eq("kind", "payment")).take(2))).toEqual([ledgerPayment]);

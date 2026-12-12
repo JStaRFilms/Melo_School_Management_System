@@ -1931,6 +1931,16 @@
         "optional": false
       },
       {
+        "path": "checkoutPeriod.sessionId",
+        "target": "academicSessions",
+        "optional": true
+      },
+      {
+        "path": "checkoutPeriod.termId",
+        "target": "academicTerms",
+        "optional": true
+      },
+      {
         "path": "gatewayEventId",
         "target": "paymentGatewayEvents",
         "optional": false
@@ -1953,7 +1963,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "3254:f18a010a:1bf9f96a"
+    "shape": "3641:27bfe7a8:67f842d6"
   },
   "billingPayments": {
     "ownership": "direct-indexed",
