@@ -11,7 +11,7 @@ vi.mock("convex/react", () => ({
     const reference = getFunctionName(functionReference);
     mocks.query(reference, args);
     if (reference.includes("canAccessPortal")) return true;
-    if (reference.includes("getPortalShellContext")) return { schoolId: "source-school", selectedStudentId: "resolved-student" };
+    if (reference.includes("getPortalShellContext")) return { schoolId: "source-school", selectedStudentId: "resolved-student", viewerRole: "parent" };
     if (reference.includes("getCurrentSchoolBranding")) return { name: "Source School", status: "active", logoUrl: null, theme: { primaryColor: "#123456", accentColor: "#654321" } };
     return undefined;
   },
@@ -31,7 +31,15 @@ vi.mock("@school/shared", () => ({
   MeloLoader: ({ message }: { message: string }) => <p>{message}</p>,
   SchoolSuspendedLockScreen: () => <p>Suspended</p>,
   getWorkspaceModuleDenial: () => null,
-  WorkspaceNavbar: ({ renderLink, children }: { renderLink: (props: { href: string; className?: string; children: ReactNode }) => ReactNode; children: ReactNode }) => <nav>{renderLink({ href: "/billing?tab=invoices#current", children: "Billing" })}{children}</nav>,
+  WorkspaceNavbar: ({ renderLink, accountSettingsHref, children }: {
+    renderLink: (props: { href: string; className?: string; children: ReactNode }) => ReactNode;
+    accountSettingsHref?: string;
+    children: ReactNode;
+  }) => <nav>
+    {renderLink({ href: "/billing?tab=invoices#current", children: "Billing" })}
+    {accountSettingsHref && renderLink({ href: accountSettingsHref, children: "Settings" })}
+    {children}
+  </nav>,
 }));
 
 it("carries the server-resolved student through portal navigation links", () => {
@@ -40,6 +48,10 @@ it("carries the server-resolved student through portal navigation links", () => 
   expect(screen.getByRole("link", { name: "Billing" })).toHaveAttribute(
     "href",
     "/billing?tab=invoices&studentId=resolved-student#current",
+  );
+  expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute(
+    "href",
+    "/settings?schoolId=source-school&studentId=resolved-student",
   );
   expect(mocks.query).toHaveBeenCalledWith(
     expect.stringContaining("getPortalShellContext"),

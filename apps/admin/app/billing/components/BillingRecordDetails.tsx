@@ -77,8 +77,8 @@ export function PaymentDetails({ row, invoice, canViewSettlements, onViewInvoice
   </div>;
 }
 
-export function InvoiceDetails({ row, onRecord, onCreateLink, onPrint, onStatement }: {
-  row: InvoiceRow; onRecord?: () => void; onCreateLink?: () => void; onPrint?: () => void; onStatement?: () => void;
+export function InvoiceDetails({ row, onRecord, onCreateLink, onPrint, onStatement, onNotifyGuardians }: {
+  row: InvoiceRow; onRecord?: () => void; onCreateLink?: () => void; onPrint?: () => void; onStatement?: () => void; onNotifyGuardians?: () => void;
 }) {
   const { invoice } = row;
   const money = (value: number) => formatMoney(value, invoice.currency);
@@ -89,12 +89,13 @@ export function InvoiceDetails({ row, onRecord, onCreateLink, onPrint, onStateme
       ...invoice.lineItems.filter(item => !item.isOptional || item.isSelected).map<[string, string]>(item => [item.label, money(item.amount)]),
       ["Discounts", money(invoice.discountAmount ? -invoice.discountAmount : 0)], ["Waivers", money(invoice.waiverAmount ? -invoice.waiverAmount : 0)], ["Net billed", money(invoice.totalAmount)], ["Payments applied", money(invoice.amountPaid)],
     ]} />
-    {(onRecord || onCreateLink || onPrint || onStatement) && <WorkspaceDetail title="Invoice actions">
+    {(onRecord || onCreateLink || onPrint || onStatement || onNotifyGuardians) && <WorkspaceDetail title="Invoice actions">
       <div className="flex flex-wrap gap-2">
         {onRecord && <button type="button" className={workspacePrimaryClass} onClick={onRecord}>Record payment</button>}
         {onCreateLink && <button type="button" className={workspaceControlClass} onClick={onCreateLink}>Create payment link</button>}
         {onPrint && <button type="button" className={workspaceControlClass} onClick={onPrint}>Print / Save PDF</button>}
         {onStatement && <button type="button" className={workspaceControlClass} onClick={onStatement}>View statement</button>}
+        {onNotifyGuardians && <button type="button" className={workspaceControlClass} onClick={onNotifyGuardians}>Notify guardians</button>}
       </div>
     </WorkspaceDetail>}
   </div>;

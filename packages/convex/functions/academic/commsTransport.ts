@@ -4,15 +4,23 @@ import type { Id } from "../../_generated/dataModel";
 import type { ActionCtx } from "../../_generated/server";
 import type { ClaimedCommsBatch, CommsBatchOutcome } from "./commsDispatch";
 import { renderCommsTemplate } from "./commsTemplates";
+import { billingNoticeDeliveryEnabled, isBillingNotice } from "../billingNoticeEligibility";
 import { formatEmailFrom, formatEmailReplyTo, resolveConfiguredEmailSender } from "./emailSender";
 
 async function sendResendBatch(batch: ClaimedCommsBatch): Promise<CommsBatchOutcome> {
   const { apiKey, address, portalBaseUrl } = resolveConfiguredEmailSender();
   if (!apiKey || !address || !portalBaseUrl) return { kind: "failed", code: "email_not_configured" };
   const { campaign } = batch;
+  const isBilling = isBillingNotice(campaign.triggerKind) || isBillingNotice(campaign.templateKey);
+  const reviewed = isBilling ? campaign.billingNoticeSnapshot?.message : undefined;
+  if (isBilling && (!billingNoticeDeliveryEnabled || !reviewed || campaign.triggerKind !== campaign.templateKey ||
+    reviewed.fromAddress !== address || reviewed.portalOrigin !== portalBaseUrl || reviewed.subject !== campaign.subject ||
+    reviewed.fromDisplayName !== campaign.fromDisplayName || reviewed.replyToEmail !== campaign.replyToEmail)) {
+    return { kind: "failed", code: "invalid_template" };
+  }
   let content: ReturnType<typeof renderCommsTemplate>;
   try {
-    content = renderCommsTemplate(campaign, portalBaseUrl);
+    content = reviewed ? { text: reviewed.text, html: reviewed.html } : renderCommsTemplate(campaign, portalBaseUrl);
   } catch {
     return { kind: "failed", code: "invalid_template" };
   }

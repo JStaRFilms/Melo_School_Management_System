@@ -53,7 +53,7 @@ import {
   type SplitPaymentMetadata,
 } from "./billingLedger";
 import { settlementProvider } from "../schema/v2Finance";
-import { splitRoutingModeValidator } from "../schema/v2SplitBilling";
+import { portalCheckoutPeriod, splitRoutingModeValidator } from "../schema/v2SplitBilling";
 import {
   applyPendingSettlementReversalsForRef,
   applyVerifiedRefundOrDisputeToSplitLedger,
@@ -109,6 +109,8 @@ const billingPaymentAttemptRowValidator = v.object({
 });
 
 const billingPaymentAttemptUpsertValidator = v.object({
+  checkoutOrigin: v.optional(v.literal("family_portal")),
+  checkoutPeriod: portalCheckoutPeriod,
   schoolId: v.id("schools"),
   invoiceId: v.id("studentInvoices"),
   provider: billingPaymentProviderValidator,
@@ -1013,6 +1015,8 @@ export const resolveBillingInvoiceForWebhookInternal = internalQuery({
 type InvoicePaymentLinkContext = {
   schoolId: Id<"schools">;
   schoolSlug: string;
+  sessionId: Id<"academicSessions">;
+  termId: Id<"academicTerms">;
   invoiceNumber: string;
   currency: string;
   mode: "test" | "live";
@@ -1066,6 +1070,8 @@ export const resolveBillingInvoiceForPaymentLinkInternal = internalQuery({
     return {
       schoolId: school._id,
       schoolSlug: school.slug,
+      sessionId: invoice.sessionId,
+      termId: invoice.termId,
       invoiceNumber: invoice.invoiceNumber,
       currency: invoice.currency,
       mode,
@@ -1228,6 +1234,8 @@ export async function createPaymentAndAllocation(ctx: MutationCtx, args: {
 
 async function upsertBillingPaymentAttemptRecord(args: {
   ctx: any;
+  checkoutOrigin?: "family_portal";
+  checkoutPeriod?: Doc<"billingPaymentAttempts">["checkoutPeriod"];
   schoolId: Id<"schools">;
   invoiceId: Id<"studentInvoices">;
   provider: "paystack" | "flutterwave" | "stripe" | "manual";
@@ -1356,6 +1364,8 @@ async function upsertBillingPaymentAttemptRecord(args: {
   }
 
   const attemptId = await args.ctx.db.insert("billingPaymentAttempts", {
+    checkoutOrigin: args.checkoutOrigin,
+    checkoutPeriod: args.checkoutOrigin === "family_portal" ? args.checkoutPeriod : undefined,
     schoolId: args.schoolId,
     invoiceId: nextInvoiceId,
     provider: nextProvider,
@@ -2540,6 +2550,8 @@ export const recordBillingPaymentAttemptGeneratedInternal = internalMutation({
   handler: async (ctx, args) => {
     const attempt = await upsertBillingPaymentAttemptRecord({
       ctx,
+      checkoutOrigin: args.checkoutOrigin,
+      checkoutPeriod: args.checkoutPeriod,
       schoolId: args.schoolId,
       invoiceId: args.invoiceId,
       provider: args.provider,
@@ -3425,7 +3437,9 @@ export const initializePortalOnlinePayment = action({
       callbackUrl: args.callbackUrl,
     });
 
-    await ctx.runMutation((internal as any).functions.billing.recordBillingPaymentAttemptGeneratedInternal, {
+    await ctx.runMutation(internal.functions.billing.recordBillingPaymentAttemptGeneratedInternal, {
+      checkoutOrigin: "family_portal",
+      checkoutPeriod: { sessionId: paymentContext.sessionId, termId: paymentContext.termId, cadence: paymentContext.pricing.billingCadence },
       schoolId: paymentContext.schoolId,
       invoiceId: args.invoiceId,
       provider: paymentLink.provider,
