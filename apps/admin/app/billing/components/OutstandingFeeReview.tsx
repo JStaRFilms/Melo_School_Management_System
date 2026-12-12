@@ -10,7 +10,7 @@ import { WorkspaceDetail, workspaceInputClass, workspacePrimaryClass } from "@sc
 import { formatBillingMinor } from "../utils";
 import { billingDate } from "./BillingRecordDetails";
 
-const previewQuery = api.functions.billingOutstandingFees.previewOldestFirstPayment;
+const previewQuery = api.functions.billingOutstandingFees.previewOldestFirstCheckout;
 type Review = FunctionReturnType<typeof previewQuery>;
 
 export function OutstandingFeeReview({ schoolId, invoiceId, studentName, period, currency }: {
@@ -46,7 +46,7 @@ export function OutstandingFeeReview({ schoolId, invoiceId, studentName, period,
     try {
       const next = await convex.query(previewQuery, { schoolId, invoiceId, amountMinor });
       setReview(next);
-      setChanged(!!prior && prior.reviewedVersion !== next.reviewedVersion);
+      setChanged(!!prior && (prior.reviewedVersion !== next.reviewedVersion || prior.checkout?.grossMinor !== next.checkout?.grossMinor));
     } catch (cause) {
       setError(getUserFacingErrorMessage(cause, "Couldn’t load the current fees. Try again."));
     } finally { setBusy(false); }
@@ -56,16 +56,21 @@ export function OutstandingFeeReview({ schoolId, invoiceId, studentName, period,
   return <div className="space-y-4">
     <WorkspaceDetail title="Payment scope" rows={[["Student", studentName], ["Through", period], ["Currency", currency]]}>
       <form className="space-y-2" onSubmit={event => void preview(event)}>
-        <label htmlFor={id} className="block text-sm font-semibold">Amount for school fees ({currency})</label>
+        <label htmlFor={id} className="block text-sm font-semibold">Amount to review ({currency})</label>
         <input id={id} className={workspaceInputClass} inputMode="decimal" maxLength={18} value={amount} disabled={busy}
           aria-describedby={`${id}-help`} onChange={event => { setAmount(event.target.value); setReview(undefined); setError(""); setChanged(false); }} />
-        <p id={`${id}-help`} className="text-xs text-ui-fg-muted">Exclude any checkout fees. This review does not start or record a payment.</p>
+        <p id={`${id}-help`} className="text-xs text-ui-fg-muted">This preview shows how much would go to bills and any checkout fees separately. No payment is started.</p>
         <button type="submit" className={workspacePrimaryClass} disabled={busy}>{busy ? "Checking fees…" : review ? "Review current fees" : "Review fee allocation"}</button>
       </form>
     </WorkspaceDetail>
     {error && <p role="alert" className="text-sm text-ui-fg">{error}</p>}
     {review && <>
-      {changed && <p role="status" className="text-sm font-semibold">The bills changed. The updated split is shown below.</p>}
+      {changed && <p role="status" className="text-sm font-semibold">The review changed. Check the updated amounts below.</p>}
+      {review.checkout && <WorkspaceDetail title="Oldest billing period first"
+        description="This payment starts with the oldest unpaid bills. Bills left over need a new review and a separate confirmation."
+        rows={[["Period", review.checkout.annually ? review.checkout.sessionName : `${review.checkout.termName} · ${review.checkout.sessionName}`],
+          ["To school fees", money(review.amountMinor)], ["Checkout fees", money(review.checkout.feeMinor)],
+          ["Estimated checkout total", money(review.checkout.grossMinor)]]} />}
       <WorkspaceDetail title="Fees in payment order" description="Only this student’s bills at this school are included. Earlier terms come first.">
         <ol className="space-y-2">
           {review.rows.map(row => <li key={row.invoiceId} className="rounded-lg border border-ui-border bg-ui-surface-subtle p-3 text-sm">

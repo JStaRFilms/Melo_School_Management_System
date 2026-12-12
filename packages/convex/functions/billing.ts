@@ -44,6 +44,7 @@ import {
   normalizeBillingReference,
   normalizeBillingText,
   normalizeCurrencyCode,
+  oldestFirstAttemptScope,
   summarizeBillingCollections,
 } from "./billingShared";
 import { createBillingGatewayAdapter, getMeloMasterPaystackSecretKey } from "./billingGateway";
@@ -52,7 +53,7 @@ import {
   hasPaystackReceiptInOtherMode, paymentReversal, paystackTransfersForReference, postLedgerEntry, receiptStatus, requirePositiveMinor, unmatchedBySettlement,
   type SplitPaymentMetadata,
 } from "./billingLedger";
-import { reviewOldestFirstPayment } from "./billingOutstandingFees";
+import { quoteOldestFirstCheckout, reviewOldestFirstPayment } from "./billingOutstandingFees";
 import { oldestFirstReview, settlementProvider } from "../schema/v2Finance";
 import { splitRoutingModeValidator } from "../schema/v2SplitBilling";
 import {
@@ -61,6 +62,7 @@ import {
   applyVerifiedSplitLedgerEffects,
   computeInvoiceSplitPricingContext,
   invoiceCheckoutQuote,
+  resolveEffectiveSchoolRouting,
 } from "./academic/splitBilling";
 import { classifyInvoiceTransactionKind, nairaToKobo } from "./foundation/splitPricing";
 
@@ -1316,11 +1318,27 @@ async function upsertBillingPaymentAttemptRecord(args: {
 
   if (existingAttempt) {
     if (args.oldestFirstReview && (existingAttempt.oldestFirstReview?.reviewedVersion !== args.oldestFirstReview.reviewedVersion ||
-        existingAttempt.oldestFirstReview.amountMinor !== args.oldestFirstReview.amountMinor || existingAttempt.invoiceId !== args.invoiceId ||
+        existingAttempt.oldestFirstReview.amountMinor !== args.oldestFirstReview.amountMinor ||
+        existingAttempt.oldestFirstReview.scopeInvoiceId !== args.oldestFirstReview.scopeInvoiceId ||
+        existingAttempt.oldestFirstReview.requestedAmountMinor !== args.oldestFirstReview.requestedAmountMinor ||
+        existingAttempt.oldestFirstReview.transactionKind !== args.oldestFirstReview.transactionKind ||
+        existingAttempt.oldestFirstReview.meloSaasTargetKobo !== args.oldestFirstReview.meloSaasTargetKobo || existingAttempt.invoiceId !== args.invoiceId ||
         existingAttempt.currency !== args.currency || existingAttempt.providerMode !== args.providerMode ||
         existingAttempt.grossAmountKobo !== args.grossAmountKobo)) {
       throw new ConvexError("This payment reference is already tied to a different fee review");
     }
+    if (existingAttempt.oldestFirstReview?.scopeInvoiceId && (
+      (args.providerMode !== undefined && args.providerMode !== existingAttempt.providerMode) ||
+      (args.routingMode != null && args.routingMode !== existingAttempt.routingMode) ||
+      (args.billingPeriodKey != null && args.billingPeriodKey !== existingAttempt.billingPeriodKey) ||
+      (args.schoolAmountKobo != null && args.schoolAmountKobo !== existingAttempt.schoolAmountKobo) ||
+      (args.grossAmountKobo != null && args.grossAmountKobo !== existingAttempt.grossAmountKobo) ||
+      (args.meloSaasFeeKobo != null && args.meloSaasFeeKobo !== existingAttempt.meloSaasFeeKobo) ||
+      (args.meloConvenienceFeeKobo != null && args.meloConvenienceFeeKobo !== existingAttempt.meloConvenienceFeeKobo) ||
+      (args.estimatedPaystackFeeKobo != null && args.estimatedPaystackFeeKobo !== existingAttempt.estimatedPaystackFeeKobo) ||
+      (args.isPartialPayment != null && args.isPartialPayment !== existingAttempt.isPartialPayment) ||
+      (args.subaccountCode != null && args.subaccountCode !== existingAttempt.subaccountCode)
+    )) throw new ConvexError("This payment reference is already tied to a different checkout quote");
     await args.ctx.db.patch(existingAttempt._id, {
       invoiceId: nextInvoiceId,
       provider: nextProvider,
@@ -2559,14 +2577,33 @@ export const recordBillingPaymentAttemptGeneratedInternal = internalMutation({
       if (args.provider !== "paystack" || !args.providerMode || args.schoolAmountKobo !== amountMinor || args.amount === undefined ||
           !args.grossAmountKobo || args.grossAmountKobo !== nairaToMinor(args.amount) || args.grossAmountKobo < amountMinor ||
           args.status !== "link_generated" || args.paymentId) throw new ConvexError("The checkout does not match the reviewed fee split");
-      const review = await ctx.runQuery(internal.functions.billingOutstandingFees.readOldestFirstReview, {
-        schoolId: args.schoolId, invoiceId: args.invoiceId, amountMinor,
-      });
-      if (review.reviewedVersion !== reviewedVersion || review.currency !== args.currency ||
-          review.studentId !== args.oldestFirstReview.studentId || review.sessionId !== args.oldestFirstReview.sessionId ||
-          review.termId !== args.oldestFirstReview.termId ||
-          (args.billingPeriodKey !== `term:${review.termId}` && args.billingPeriodKey !== `session:${review.sessionId}`)) {
-        throw new ConvexError("The reviewed fee split changed");
+      const frozen = args.oldestFirstReview;
+      if (args.routingMode === "mode_b_split") {
+        if (!frozen.scopeInvoiceId || frozen.requestedAmountMinor === undefined) throw new ConvexError("Review the oldest billing period before starting checkout");
+        const { review, checkout } = await quoteOldestFirstCheckout(ctx, { schoolId: args.schoolId, invoiceId: frozen.scopeInvoiceId,
+          amountMinor: frozen.requestedAmountMinor });
+        const breakdown = checkout?.pricing.breakdown;
+        if (!checkout || !breakdown || !checkout.pricing.subaccountCode || args.subaccountCode !== checkout.pricing.subaccountCode ||
+            args.invoiceId !== checkout.invoiceId || args.billingPeriodKey !== checkout.billingPeriodKey || args.providerMode !== checkout.mode ||
+            frozen.sessionId !== checkout.bookingSessionId || frozen.termId !== checkout.bookingTermId || frozen.studentId !== review.studentId ||
+            review.reviewedVersion !== reviewedVersion || review.currency !== args.currency || amountMinor !== breakdown.schoolAmountKobo ||
+            frozen.transactionKind !== checkout.transactionKind || frozen.meloSaasTargetKobo !== checkout.pricing.meloSaasTargetKobo ||
+            args.grossAmountKobo !== breakdown.grossAmountKobo ||
+            args.meloSaasFeeKobo !== breakdown.meloSaasFeeKobo || args.meloConvenienceFeeKobo !== breakdown.meloConvenienceFeeKobo ||
+            args.estimatedPaystackFeeKobo !== breakdown.estimatedPaystackFeeKobo || args.isPartialPayment !== breakdown.isPartialPayment) {
+          throw new ConvexError("The checkout no longer matches the oldest billing period review");
+        }
+      } else {
+        if (frozen.scopeInvoiceId || frozen.transactionKind || frozen.requestedAmountMinor !== undefined || frozen.meloSaasTargetKobo !== undefined ||
+            (await resolveEffectiveSchoolRouting(ctx, args.schoolId)).routingMode === "mode_b_split") {
+          throw new ConvexError("The checkout is missing the reviewed billing period");
+        }
+        const review = await reviewOldestFirstPayment(ctx, { schoolId: args.schoolId, invoiceId: args.invoiceId, amountMinor });
+        if (review.reviewedVersion !== reviewedVersion || review.currency !== args.currency || review.studentId !== frozen.studentId ||
+            review.sessionId !== frozen.sessionId || review.termId !== frozen.termId ||
+            (args.billingPeriodKey !== `term:${review.termId}` && args.billingPeriodKey !== `session:${review.sessionId}`)) {
+          throw new ConvexError("The reviewed fee split changed");
+        }
       }
     }
     const attempt = await upsertBillingPaymentAttemptRecord({
@@ -2786,9 +2823,9 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
       const priorReceipt = receiptId ? await ctx.db.get("billingPayments", receiptId) : null;
       const oldestFirst = attemptForEvent?.oldestFirstReview;
       let reviewCurrent = true;
-      if (oldestFirst && !existing && !legacy) {
+      if (oldestFirst && attemptForEvent && !existing && !legacy) {
         try {
-          const review = await reviewOldestFirstPayment(ctx, { schoolId, invoiceId: invoiceCandidate._id, amountMinor: invoiceCreditMinor });
+          const review = await reviewOldestFirstPayment(ctx, oldestFirstAttemptScope(attemptForEvent));
           reviewCurrent = review.reviewedVersion === oldestFirst.reviewedVersion;
         } catch (error) {
           if (!(error instanceof ConvexError)) throw error;
@@ -2848,6 +2885,7 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
             routingMode: isModeBSplit ? "mode_b_split" : "mode_a_direct",
             transactionKind: "school_fee",
             billingPeriodKey: attemptForEvent?.billingPeriodKey,
+            reviewedSaasTargetKobo: oldestFirst?.meloSaasTargetKobo,
             grossAmountKobo,
             schoolAmountKobo: invoiceCreditMinor,
             meloSaasFeeKobo,

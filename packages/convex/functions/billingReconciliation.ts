@@ -9,7 +9,7 @@ import {
   findCompatibleReceipt, financeAudit, financeKey, financeReason, hasPaystackReceiptInOtherMode, ledgerBySettlement,
   paymentLedgerEntry, paymentReversal, postLedgerEntry, reconcileInvoiceOpening,
 } from "./billingLedger";
-import { activeBillingProviderMode, nairaToMinor } from "./billingShared";
+import { activeBillingProviderMode, nairaToMinor, oldestFirstAttemptScope } from "./billingShared";
 import {
   applyPendingSettlementReversalsForRef,
   applyVerifiedSplitLedgerEffects,
@@ -94,11 +94,12 @@ async function previewMatch(ctx: QueryCtx, args: {
         attempt.oldestFirstReview.studentId !== invoice.studentId || attempt.oldestFirstReview.sessionId !== invoice.sessionId ||
         attempt.oldestFirstReview.termId !== invoice.termId || attempt.provider !== transfer.provider ||
         attempt.providerMode !== transfer.providerMode || attempt.grossAmountKobo !== transfer.amountMinor ||
-        attempt.oldestFirstReview.amountMinor !== creditMinor) {
+        attempt.oldestFirstReview.amountMinor !== creditMinor || (attempt.routingMode === "mode_b_split" &&
+          (transfer.splitBreakdown?.routingMode !== "mode_b_split" || transfer.splitBreakdown.billingPeriodKey !== attempt.billingPeriodKey))) {
       conflict = "The verified payment does not match the original fee checkout";
     } else {
       try {
-        oldestFirst = await reviewOldestFirstPayment(ctx, { schoolId: args.schoolId, invoiceId: invoice._id, amountMinor: creditMinor });
+        oldestFirst = await reviewOldestFirstPayment(ctx, oldestFirstAttemptScope(attempt));
       } catch (error) {
         if (!(error instanceof ConvexError)) throw error;
         conflict = "The original payment cannot be allocated to the current unpaid fees";
@@ -184,6 +185,7 @@ export const matchUnmatchedTransfer = mutation({
         routingMode: "mode_b_split",
         transactionKind: "school_fee",
         billingPeriodKey: split.billingPeriodKey,
+        reviewedSaasTargetKobo: attempt?.oldestFirstReview?.meloSaasTargetKobo,
         grossAmountKobo: split.grossAmountKobo,
         schoolAmountKobo: split.schoolAmountKobo,
         meloSaasFeeKobo: split.meloSaasFeeKobo,

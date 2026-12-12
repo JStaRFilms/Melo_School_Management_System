@@ -1,18 +1,22 @@
 import { ConvexError, v, type Infer } from "convex/values";
+import type { Doc } from "../_generated/dataModel";
 import { internalQuery, query, type QueryCtx } from "../_generated/server";
 import { financeActor, financeBatchSize, financeInvoice } from "./billingFinanceAccess";
 import { invoiceVersion, requirePositiveMinor } from "./billingLedger";
-import { nairaToMinor } from "./billingShared";
+import { activeBillingProviderMode, nairaToMinor } from "./billingShared";
+import { computeInvoiceSplitPricingContext, resolveEffectiveSchoolRouting } from "./academic/splitBilling";
+import { buildBillingPeriodKey, classifyInvoiceTransactionKind, type BillingCadence } from "./foundation/splitPricing";
 
 const reviewArgs = v.object({
   schoolId: v.id("schools"),
   invoiceId: v.id("studentInvoices"),
   amountMinor: v.number(),
 });
-type ReviewArgs = Infer<typeof reviewArgs>;
+const allocationArgs = reviewArgs.extend({ billingPeriodKey: v.optional(v.string()),
+  transactionKind: v.optional(v.union(v.literal("tuition_invoice"), v.literal("non_tuition"))) });
+type ReviewArgs = Infer<typeof allocationArgs>;
 
-export async function reviewOldestFirstPayment(ctx: QueryCtx, args: ReviewArgs) {
-  requirePositiveMinor(args.amountMinor);
+async function readUnpaidFees(ctx: QueryCtx, args: Pick<ReviewArgs, "schoolId" | "invoiceId">) {
   const anchor = await financeInvoice(ctx, args.schoolId, args.invoiceId);
   const student = await ctx.db.get("students", anchor.studentId);
   if (student?.schoolId !== args.schoolId) throw new ConvexError("Student not found for this school");
@@ -64,11 +68,33 @@ export async function reviewOldestFirstPayment(ctx: QueryCtx, args: ReviewArgs) 
     throw new ConvexError("Review duplicate references or overlapping terms before allocating a payment");
   }
 
+  return { anchor, anchorTerm, eligible };
+}
+
+function periodFor(invoice: Doc<"studentInvoices">, cadence: BillingCadence) {
+  return buildBillingPeriodKey({ cadence, sessionId: invoice.sessionId, termId: invoice.termId });
+}
+
+function firstPricedBills(fees: Awaited<ReturnType<typeof readUnpaidFees>>, billingPeriodKey: string, transactionKind: NonNullable<ReviewArgs["transactionKind"]>) {
+  const cadence = billingPeriodKey.startsWith("session:") ? "annually" : "termly";
+  const stop = fees.eligible.findIndex(({ invoice }) => periodFor(invoice, cadence) !== billingPeriodKey ||
+    classifyInvoiceTransactionKind(invoice.lineItems) !== transactionKind);
+  return stop < 0 ? fees.eligible : fees.eligible.slice(0, stop);
+}
+
+async function allocateFees(fees: Awaited<ReturnType<typeof readUnpaidFees>>, amountMinor: number,
+  billingPeriodKey?: string, transactionKind?: ReviewArgs["transactionKind"]) {
+  requirePositiveMinor(amountMinor);
+  const { anchor, anchorTerm, eligible } = fees;
+  const pricedBills = billingPeriodKey && transactionKind ? firstPricedBills(fees, billingPeriodKey, transactionKind) : eligible;
+  if (billingPeriodKey && (!transactionKind || !pricedBills.length)) {
+    throw new ConvexError("The oldest unpaid fees changed. Review the fees again");
+  }
   const totalBeforeMinor = eligible.reduce((total, row) => total + row.balanceMinor, 0);
   if (!Number.isSafeInteger(totalBeforeMinor)) throw new ConvexError("The total unpaid fees are outside the supported range");
-  let remainingMinor = args.amountMinor;
-  const rows = eligible.map(({ invoice, period, sessionName, balanceMinor }) => {
-    const appliedMinor = Math.min(balanceMinor, remainingMinor);
+  let remainingMinor = amountMinor;
+  const rows = eligible.map(({ invoice, period, sessionName, balanceMinor }, i) => {
+    const appliedMinor = i < pricedBills.length ? Math.min(balanceMinor, remainingMinor) : 0;
     remainingMinor -= appliedMinor;
     return { invoiceId: invoice._id, invoiceNumber: invoice.invoiceNumber, sessionId: invoice.sessionId, termId: invoice.termId,
       sessionName, termName: period.name, dueDate: invoice.dueDate,
@@ -76,16 +102,65 @@ export async function reviewOldestFirstPayment(ctx: QueryCtx, args: ReviewArgs) 
       group: period._id === anchorTerm._id && !invoice.manualOutstandingFee ? "current" as const : "outstanding" as const,
       beforeMinor: balanceMinor, appliedMinor, afterMinor: balanceMinor - appliedMinor };
   });
-  if (remainingMinor > 0) throw new ConvexError("This payment exceeds the unpaid fees in the review");
+  if (remainingMinor > 0) throw new ConvexError(billingPeriodKey ? "This payment exceeds the unpaid fees in the oldest billing period" : "This payment exceeds the unpaid fees in the review");
   // Bind even untouched rows, so a change elsewhere in the reviewed set invalidates the plan.
-  const reviewed = JSON.stringify([args.schoolId, anchor.studentId, anchor.currency, anchor._id, args.amountMinor,
-    eligible.map(({ invoice, period }, i) => [rows[i], invoiceVersion(invoice), invoice.issuedAt, period.startDate, period.endDate])]);
+  const reviewed = JSON.stringify([anchor.schoolId, anchor.studentId, anchor.currency, anchor._id, amountMinor,
+    eligible.map(({ invoice, period }, i) => [rows[i], invoiceVersion(invoice), invoice.issuedAt, period.startDate, period.endDate]),
+    ...(billingPeriodKey ? [billingPeriodKey, transactionKind] : [])]);
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(reviewed));
-  return { studentId: student._id, sessionId: anchor.sessionId, termId: anchor.termId, currency: anchor.currency, amountMinor: args.amountMinor, totalBeforeMinor, totalAfterMinor: totalBeforeMinor - args.amountMinor, rows,
+  return { studentId: anchor.studentId, sessionId: anchor.sessionId, termId: anchor.termId, currency: anchor.currency, amountMinor,
+    totalBeforeMinor, totalAfterMinor: totalBeforeMinor - amountMinor, rows,
     reviewedVersion: Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("") };
 }
 
-export const readOldestFirstReview = internalQuery({ args: reviewArgs, handler: reviewOldestFirstPayment });
+export async function reviewOldestFirstPayment(ctx: QueryCtx, args: ReviewArgs) {
+  requirePositiveMinor(args.amountMinor);
+  return allocateFees(await readUnpaidFees(ctx, args), args.amountMinor, args.billingPeriodKey, args.transactionKind);
+}
+
+export const readOldestFirstReview = internalQuery({ args: allocationArgs, handler: reviewOldestFirstPayment });
+
+export async function quoteOldestFirstCheckout(ctx: QueryCtx, args: Infer<typeof reviewArgs>) {
+  requirePositiveMinor(args.amountMinor);
+  const fees = await readUnpaidFees(ctx, args);
+  const routing = await resolveEffectiveSchoolRouting(ctx, args.schoolId);
+  if (routing.routingMode !== "mode_b_split") return { review: await allocateFees(fees, args.amountMinor), checkout: null };
+
+  const oldest = fees.eligible[0].invoice;
+  const billingPeriodKey = periodFor(oldest, routing.billingCadence);
+  const transactionKind = classifyInvoiceTransactionKind(oldest.lineItems);
+  // Tuition and other fees use different existing pricing rules. Stop at the first change in kind, without skipping any bill.
+  const pricedBills = firstPricedBills(fees, billingPeriodKey, transactionKind);
+  const balanceDueKobo = pricedBills.reduce((sum, row) => sum + row.balanceMinor, 0);
+  const requestedAmountKobo = Math.min(args.amountMinor, balanceDueKobo);
+  const mode = await activeBillingProviderMode(ctx, args.schoolId);
+  let pricing: Awaited<ReturnType<typeof computeInvoiceSplitPricingContext>>;
+  try {
+    pricing = await computeInvoiceSplitPricingContext(ctx, { schoolId: args.schoolId, studentId: oldest.studentId,
+      sessionId: oldest.sessionId, termId: oldest.termId, currency: oldest.currency, balanceDueKobo, requestedAmountKobo, mode, transactionKind });
+  } catch (error) {
+    if (!(error instanceof Error) || error instanceof ConvexError) throw error;
+    throw new ConvexError(error.message);
+  }
+  if (pricing.breakdown.isPartialPayment && !pricing.allowPartialPayments) throw new ConvexError("Partial online payments are not enabled for this school");
+  const review = await allocateFees(fees, pricing.breakdown.schoolAmountKobo, billingPeriodKey, transactionKind);
+  return { review, checkout: { invoiceId: oldest._id, bookingSessionId: oldest.sessionId, bookingTermId: oldest.termId,
+    termName: fees.eligible[0].period.name, sessionName: fees.eligible[0].sessionName, mode, billingPeriodKey, transactionKind,
+    pricing, requestedAmountKobo } };
+}
+
+export const previewOldestFirstCheckout = query({
+  args: reviewArgs,
+  handler: async (ctx, args) => {
+    await financeActor(ctx, args.schoolId, "finance.payments.record_manual");
+    const { review, checkout } = await quoteOldestFirstCheckout(ctx, args);
+    if (!checkout) return { ...review, checkout: null };
+    const { breakdown } = checkout.pricing;
+    return { ...review, checkout: { sessionName: checkout.sessionName, termName: checkout.termName,
+      annually: checkout.billingPeriodKey.startsWith("session:"), requestedMinor: checkout.requestedAmountKobo,
+      feeMinor: breakdown.portalServiceFeeKobo, grossMinor: breakdown.grossAmountKobo } };
+  },
+});
 
 export const previewOldestFirstPayment = query({
   args: reviewArgs,

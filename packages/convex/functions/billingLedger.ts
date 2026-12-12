@@ -4,7 +4,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { recordAuditEventHelper } from "./academic/audit";
 import {
-  deriveBillingInvoiceStatus, minorToNaira, nairaToMinor, normalizeBillingText,
+  deriveBillingInvoiceStatus, minorToNaira, nairaToMinor, normalizeBillingText, oldestFirstAttemptScope,
 } from "./billingShared";
 
 type Invoice = Doc<"studentInvoices">;
@@ -400,7 +400,7 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
           (await ledgerBySettlement(ctx, schoolId, "manual", splitAttempt.reference))?.kind === "sponsor_credit") {
         throw new ConvexError("This payment reference has already been recorded");
       }
-      const review = await ctx.runQuery(internal.functions.billingOutstandingFees.readOldestFirstReview, { schoolId, invoiceId: invoice._id, amountMinor });
+      const review = await ctx.runQuery(internal.functions.billingOutstandingFees.readOldestFirstReview, oldestFirstAttemptScope(splitAttempt));
       if (review.reviewedVersion !== approvedVersion) throw new ConvexError("The reviewed fee split changed");
       allocationSplit = review.rows.filter(row => row.appliedMinor > 0).map(row => ({
         invoiceId: row.invoiceId, invoiceNumber: row.invoiceNumber, amountMinor: row.appliedMinor,

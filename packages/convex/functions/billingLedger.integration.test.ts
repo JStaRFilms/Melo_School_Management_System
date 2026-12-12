@@ -14,7 +14,7 @@ const finance = api.functions;
 const paginationOpts = { cursor: null, numItems: 10 };
 const identity = (subject: string) => ({ subject, tokenIdentifier: `https://auth.school.test|${subject}` });
 
-async function fixture() {
+async function fixture(mode?: "mode_a_direct" | "mode_b_split", cadence: "termly" | "annually" = "termly") {
   const t = convexTest(schema, modules);
   const ids = await t.run(async ctx => {
     const now = Date.now();
@@ -26,6 +26,13 @@ async function fixture() {
     }
     const adminId = await addUser("maker", "admin");
     await addUser("checker", "admin");
+    if (mode) {
+      const bankId = mode === "mode_b_split" ? await ctx.db.insert("schoolBankAccounts", { schoolId, bankName: "Example", accountName: "Ledger School",
+        accountNumber: "1234567890", status: "active", currency: "NGN", isDefault: true, verifiedAt: now,
+        paystackTestSubaccountCode: "ACCT_fixture", ...times }) : undefined;
+      await ctx.db.insert("schoolCommercialRouting", { schoolId, routingMode: mode, billingCadence: cadence, payoutBankAccountId: bankId,
+        saasFeePerStudentKobo: 100_000, convenienceFeeBps: 100, convenienceFeeCapKobo: 50_000, allowPartialPayments: true, ...times });
+    }
     const parentUserId = await addUser("parent", "parent");
     const classId = await ctx.db.insert("classes", { schoolId, name: "Primary 1", gradeName: "Primary 1", level: "Primary", ...times });
     const dates = { startDate: now - 1, endDate: now + 86400000, isActive: true, ...times };
@@ -189,7 +196,7 @@ test("documented arrears post one charge, keep both references and reject duplic
 });
 
 test("one attempt-bound settlement posts an immutable split and reverses the remainder after a partial refund", async () => {
-  const f = await fixture();
+  const f = await fixture("mode_a_direct");
   const [invoiceId] = f.invoiceIds;
   const olderBill = await f.t.run(async ctx => {
     const invoice = await ctx.db.get("studentInvoices", invoiceId);
@@ -261,7 +268,7 @@ test("one attempt-bound settlement posts an immutable split and reverses the rem
 });
 
 test("a verified stale checkout stays unapplied until an authorized fresh split review posts the original reference", async () => {
-  const f = await fixture();
+  const f = await fixture("mode_a_direct");
   const [invoiceId, otherStudentBill] = f.invoiceIds;
   const olderBill = await f.t.run(async ctx => {
     const invoice = await ctx.db.get("studentInvoices", invoiceId);
@@ -305,6 +312,109 @@ test("a verified stale checkout stays unapplied until an authorized fresh split 
   expect(await f.invoice(invoiceId)).toMatchObject({ balanceDue: 30 });
   expect(await f.invoice(otherStudentBill)).toMatchObject({ balanceDue: 100 });
   expect(await f.t.run(ctx => ctx.db.query("billingPayments").take(2))).toMatchObject([{ _id: paymentId, reference, amountApplied: 150 }]);
+});
+
+async function twoTermModeB(cadence: "termly" | "annually") {
+  const f = await fixture("mode_b_split", cadence);
+  const [invoiceId] = f.invoiceIds;
+  const { oldest, second, priorTermId } = await f.t.run(async ctx => {
+    const invoice = await ctx.db.get("studentInvoices", invoiceId);
+    const term = await ctx.db.get("academicTerms", f.termId);
+    if (!invoice || !term) throw new Error("Missing fixture bill or term");
+    const { _id, _creationTime, ...fields } = invoice;
+    const { _id: _term, _creationTime: _time, ...termFields } = term;
+    const priorTermId = await ctx.db.insert("academicTerms", { ...termFields, name: "Prior term", isActive: false,
+      startDate: term.startDate - 100, endDate: term.startDate - 1 });
+    const make = (invoiceNumber: string, balanceDue: number, dueDate: number) => ctx.db.insert("studentInvoices", { ...fields,
+      invoiceNumber, termId: priorTermId, balanceDue, totalAmount: balanceDue, subtotal: balanceDue, dueDate });
+    const oldest = await make("EARLY-1", 6000, term.startDate - 20);
+    const second = await make("EARLY-2", 2000, term.startDate - 10);
+    await ctx.db.patch("studentInvoices", invoiceId, { subtotal: 20_000, totalAmount: 20_000, balanceDue: 20_000 });
+    return { oldest, second, priorTermId };
+  });
+  const preview = (amountMinor: number) => f.maker.query(finance.billingOutstandingFees.previewOldestFirstCheckout, { schoolId: f.schoolId, invoiceId, amountMinor });
+  return { ...f, invoiceId, oldest, second, priorTermId, preview };
+}
+
+test("Mode B starts in the oldest term, freezes the net split and refunds the original period", async () => {
+  const f = await twoTermModeB("termly");
+  expect(await f.preview(400_000)).toMatchObject({ amountMinor: 350_000, rows: [
+    { invoiceId: f.oldest, appliedMinor: 350_000 }, { invoiceId: f.second, appliedMinor: 0 }, { invoiceId: f.invoiceId, appliedMinor: 0 },
+  ] });
+  const reviewed = await f.preview(2_800_000);
+  expect(reviewed).toMatchObject({ amountMinor: 800_000, totalAfterMinor: 2_000_000, checkout: {
+    termName: "Prior term", annually: false, requestedMinor: 800_000, feeMinor: 123_858, grossMinor: 923_858,
+  }, rows: [ { invoiceId: f.oldest, appliedMinor: 600_000 }, { invoiceId: f.second, appliedMinor: 200_000 }, { invoiceId: f.invoiceId, appliedMinor: 0 } ] });
+  const open = internal.functions.billing.recordBillingPaymentAttemptGeneratedInternal;
+  const input = { schoolId: f.schoolId, invoiceId: f.oldest, reference: "period-first", provider: "paystack" as const,
+    providerMode: "test" as const, routingMode: "mode_b_split" as const, subaccountCode: "ACCT_fixture", status: "link_generated" as const,
+    currency: "NGN", checkoutPayload: {}, amount: 9238.58, schoolAmountKobo: 800_000, grossAmountKobo: 923_858,
+    meloSaasFeeKobo: 100_000, meloConvenienceFeeKobo: 0, estimatedPaystackFeeKobo: 23_858, isPartialPayment: false,
+    billingPeriodKey: `term:${f.priorTermId}`, oldestFirstReview: { amountMinor: reviewed.amountMinor, reviewedVersion: reviewed.reviewedVersion,
+      studentId: f.studentIds[0], sessionId: f.sessionId, termId: f.priorTermId, scopeInvoiceId: f.invoiceId,
+      requestedAmountMinor: 2_800_000, meloSaasTargetKobo: 100_000, transactionKind: "tuition_invoice" as const } };
+  await expect(f.t.mutation(open, { ...input, invoiceId: f.invoiceId, billingPeriodKey: `term:${f.termId}` })).rejects.toThrow(/oldest billing period/);
+  await expect(f.t.mutation(open, { ...input, meloSaasFeeKobo: 0 })).rejects.toThrow(/oldest billing period/);
+  const attempt = await f.t.mutation(open, input);
+  expect((await f.t.mutation(open, input))._id).toBe(attempt._id);
+  const changeCadence = (billingCadence: "termly" | "annually", saasFeePerStudentKobo: number) => f.t.run(async ctx => {
+    const routing = await ctx.db.query("schoolCommercialRouting").withIndex("by_school", q => q.eq("schoolId", f.schoolId)).unique();
+    if (!routing) throw new Error("Missing commercial routing");
+    await ctx.db.patch("schoolCommercialRouting", routing._id, { billingCadence, saasFeePerStudentKobo });
+  });
+  await changeCadence("annually", 300_000);
+  await f.t.run(ctx => ctx.db.patch("studentInvoices", f.invoiceId, { updatedAt: 1 }));
+  const event = gatewayEvent(f.schoolId, input.reference, input.grossAmountKobo, f.oldest);
+  const post = internal.functions.billing.recordVerifiedGatewayEventInternal;
+  expect(await f.t.mutation(post, event)).toMatchObject({ event: { verificationStatus: "verified" }, payment: null });
+  expect(await f.ledger()).toEqual([]);
+  const { page: [transfer] } = await f.maker.query(finance.billingReconciliation.listUnmatchedTransfers, { schoolId: f.schoolId, paginationOpts });
+  const match = { schoolId: f.schoolId, transferId: transfer._id, invoiceId: f.oldest };
+  const setOldTermPaid = (paid: boolean) => f.t.run(async ctx => {
+    for (const [id, balance] of [[f.oldest, 6000], [f.second, 2000]] as const) {
+      await ctx.db.patch("studentInvoices", id, { status: paid ? "paid" : "issued", amountPaid: paid ? balance : 0, balanceDue: paid ? 0 : balance });
+    }
+  });
+  await setOldTermPaid(true);
+  expect(await f.maker.query(finance.billingReconciliation.previewUnmatchedTransfer, match))
+    .toMatchObject({ conflict: "The original payment cannot be allocated to the current unpaid fees", appliedMinor: 0 });
+  await setOldTermPaid(false);
+  const recovery = await f.maker.query(finance.billingReconciliation.previewUnmatchedTransfer, match);
+  expect(recovery).toMatchObject({ conflict: null, oldestFirst: { rows: [{ appliedMinor: 600_000 }, { appliedMinor: 200_000 }, { appliedMinor: 0 }] } });
+  const request = { ...match, idempotencyKey: "recover-oldest-term", reason: "Reviewed the original payment", reviewedVersion: recovery.oldestFirst?.reviewedVersion };
+  await f.maker.mutation(finance.billingReconciliation.matchUnmatchedTransfer, request);
+  const paid = await f.t.mutation(post, { ...event, eventId: "replay-after-recovery" });
+  expect(paid.payment).toMatchObject({ allocationSplit: [ { invoiceId: f.oldest, amountMinor: 600_000 }, { invoiceId: f.second, amountMinor: 200_000 } ] });
+  expect(await f.t.run(ctx => ctx.db.query("billingPayments").take(2))).toHaveLength(1);
+  expect(await f.invoice(f.invoiceId)).toMatchObject({ balanceDue: 20_000 });
+  expect(await f.t.run(ctx => ctx.db.query("settlementLedgers").take(2))).toMatchObject([
+    { billingPeriodKey: input.billingPeriodKey, netPayoutKobo: 800_000, appliedSaasFeeKobo: 100_000, status: "pending_clearing" },
+  ]);
+  const feeCredit = () => f.t.run(ctx => ctx.db.query("studentPlatformFeeLedger").take(2));
+  expect(await feeCredit()).toMatchObject([{ billingPeriodKey: input.billingPeriodKey, cadence: "termly", termId: f.priorTermId, targetKobo: 100_000, remainingKobo: 0 }]);
+  await changeCadence("termly", 100_000);
+  expect(await f.preview(2_000_000)).toMatchObject({ checkout: { termName: "First Term" }, rows: [{ invoiceId: f.invoiceId, appliedMinor: 2_000_000 }] });
+  expect(await f.t.run(ctx => ctx.db.query("billingPaymentAttempts").take(2))).toHaveLength(1);
+  const refund = { ...event, eventType: "refund.processed", financialOutcome: "refunded" as const };
+  await f.t.mutation(post, { ...refund, eventId: "partial-period-refund", amountMinor: 100_000 });
+  expect(await f.invoice(f.oldest)).toMatchObject({ balanceDue: 0 });
+  expect((await f.invoice(f.second))?.balanceDue).toBeGreaterThan(0);
+  expect(await feeCredit()).toMatchObject([{ remainingKobo: 0 }]);
+  await f.t.mutation(post, { ...refund, eventId: "finish-period-refund", amountMinor: 823_858 });
+  expect(await f.invoice(f.oldest)).toMatchObject({ balanceDue: 6000 });
+  expect(await f.invoice(f.second)).toMatchObject({ balanceDue: 2000 });
+  expect(await f.invoice(f.invoiceId)).toMatchObject({ balanceDue: 20_000 });
+  expect(await feeCredit()).toMatchObject([{ billingPeriodKey: input.billingPeriodKey, remainingKobo: 100_000 }]);
+});
+
+test("Mode B annual review can include two terms in the same persisted session", async () => {
+  const f = await twoTermModeB("annually");
+  expect(await f.preview(2_800_000)).toMatchObject({ amountMinor: 2_800_000, totalAfterMinor: 0, checkout: { annually: true, grossMinor: 2_954_315 },
+    rows: [{ invoiceId: f.oldest, appliedMinor: 600_000 }, { invoiceId: f.second, appliedMinor: 200_000 }, { invoiceId: f.invoiceId, appliedMinor: 2_000_000 }] });
+  await f.t.run(ctx => ctx.db.patch("studentInvoices", f.second, { lineItems: [{ id: "transport", label: "Transport", category: "transport", amount: 2000, order: 0 }] }));
+  expect(await f.preview(2_800_000)).toMatchObject({ amountMinor: 600_000, totalAfterMinor: 2_200_000,
+    rows: [{ invoiceId: f.oldest, appliedMinor: 600_000 }, { invoiceId: f.second, appliedMinor: 0 }, { invoiceId: f.invoiceId, appliedMinor: 0 }] });
+  expect(await f.ledger()).toEqual([]);
 });
 
 test("a guardian can read line items on an issued upcoming-term tuition invoice", async () => {

@@ -1940,6 +1940,7 @@
         "target": "studentInvoices",
         "optional": false
       },
+      { "path": "oldestFirstReview.scopeInvoiceId", "target": "studentInvoices", "optional": true },
       { "path": "oldestFirstReview.sessionId", "target": "academicSessions", "optional": true },
       { "path": "oldestFirstReview.studentId", "target": "students", "optional": true },
       { "path": "oldestFirstReview.termId", "target": "academicTerms", "optional": true },
@@ -1956,7 +1957,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "3622:504023d7:2592d7bb"
+    "shape": "4014:b7fb42b0:55171e6a"
   },
   "billingPayments": {
     "ownership": "direct-indexed",
