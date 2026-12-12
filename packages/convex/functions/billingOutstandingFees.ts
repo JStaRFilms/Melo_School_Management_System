@@ -31,8 +31,9 @@ export async function reviewOldestFirstPayment(ctx: QueryCtx, args: ReviewArgs) 
   const eligible = issued.flatMap(invoice => {
     if (invoice.balanceDue === 0 && (invoice.status === "paid" || invoice.status === "waived")) return [];
     const period = periods.get(invoice.termId);
+    const session = sessions.get(invoice.sessionId);
     if (period?.schoolId !== args.schoolId || period.sessionId !== invoice.sessionId ||
-        sessions.get(invoice.sessionId)?.schoolId !== args.schoolId || !Number.isSafeInteger(period.startDate) ||
+        session?.schoolId !== args.schoolId || !Number.isSafeInteger(period.startDate) ||
         !Number.isSafeInteger(period.endDate) || period.endDate <= period.startDate) {
       throw new ConvexError("Review the school term on each unpaid bill before allocating a payment");
     }
@@ -45,10 +46,11 @@ export async function reviewOldestFirstPayment(ctx: QueryCtx, args: ReviewArgs) 
         nairaToMinor(invoice.subtotal) - nairaToMinor(invoice.waiverAmount) - nairaToMinor(invoice.discountAmount) !== totalMinor) {
       throw new ConvexError("Review inconsistent invoice balances before allocating a payment");
     }
-    if (!invoice.invoiceNumber || !Number.isSafeInteger(invoice.dueDate) || !Number.isSafeInteger(invoice.issuedAt)) {
+    if (!invoice.invoiceNumber || !Number.isSafeInteger(invoice.dueDate) || !Number.isFinite(new Date(invoice.dueDate).getTime()) ||
+        !Number.isSafeInteger(invoice.issuedAt)) {
       throw new ConvexError("Review the reference and dates on each unpaid bill");
     }
-    return [{ invoice, period, balanceMinor }];
+    return [{ invoice, period, sessionName: session.name, balanceMinor }];
   }).sort((a, b) => a.period.startDate - b.period.startDate ||
     Number(a.period._id === anchorTerm._id && !a.invoice.manualOutstandingFee) - Number(b.period._id === anchorTerm._id && !b.invoice.manualOutstandingFee) ||
     a.invoice.dueDate - b.invoice.dueDate ||
@@ -62,20 +64,24 @@ export async function reviewOldestFirstPayment(ctx: QueryCtx, args: ReviewArgs) 
     throw new ConvexError("Review duplicate references or overlapping terms before allocating a payment");
   }
 
+  const totalBeforeMinor = eligible.reduce((total, row) => total + row.balanceMinor, 0);
+  if (!Number.isSafeInteger(totalBeforeMinor)) throw new ConvexError("The total unpaid fees are outside the supported range");
   let remainingMinor = args.amountMinor;
-  const rows = eligible.map(({ invoice, period, balanceMinor }) => {
+  const rows = eligible.map(({ invoice, period, sessionName, balanceMinor }) => {
     const appliedMinor = Math.min(balanceMinor, remainingMinor);
     remainingMinor -= appliedMinor;
     return { invoiceId: invoice._id, invoiceNumber: invoice.invoiceNumber, sessionId: invoice.sessionId, termId: invoice.termId,
-      termName: period.name, group: period._id === anchorTerm._id && !invoice.manualOutstandingFee ? "current" as const : "outstanding" as const,
+      sessionName, termName: period.name, dueDate: invoice.dueDate,
+      manuallyRecorded: Boolean(invoice.manualOutstandingFee),
+      group: period._id === anchorTerm._id && !invoice.manualOutstandingFee ? "current" as const : "outstanding" as const,
       beforeMinor: balanceMinor, appliedMinor, afterMinor: balanceMinor - appliedMinor };
   });
   if (remainingMinor > 0) throw new ConvexError("This payment exceeds the unpaid fees in the review");
   // Bind even untouched rows, so a change elsewhere in the reviewed set invalidates the plan.
   const reviewed = JSON.stringify([args.schoolId, anchor.studentId, anchor.currency, anchor._id, args.amountMinor,
-    eligible.map(({ invoice, period }, i) => [rows[i], invoiceVersion(invoice), invoice.dueDate, invoice.issuedAt, period.startDate, period.endDate])]);
+    eligible.map(({ invoice, period }, i) => [rows[i], invoiceVersion(invoice), invoice.issuedAt, period.startDate, period.endDate])]);
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(reviewed));
-  return { studentId: student._id, sessionId: anchor.sessionId, termId: anchor.termId, currency: anchor.currency, amountMinor: args.amountMinor, rows,
+  return { studentId: student._id, sessionId: anchor.sessionId, termId: anchor.termId, currency: anchor.currency, amountMinor: args.amountMinor, totalBeforeMinor, totalAfterMinor: totalBeforeMinor - args.amountMinor, rows,
     reviewedVersion: Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("") };
 }
 

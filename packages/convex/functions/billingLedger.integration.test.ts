@@ -104,8 +104,10 @@ test("outstanding fees review applies kobo oldest-first, binds the whole exact s
   });
   const preview = (amountMinor: number) => f.maker.query(finance.billingOutstandingFees.previewOldestFirstPayment, { schoolId: f.schoolId, invoiceId, amountMinor });
   const first = await preview(1_000_000);
-  expect(first).toMatchObject({ currency: "NGN", studentId: f.studentIds[0], amountMinor: 1_000_000, rows: [
-    { invoiceId: oldest, group: "outstanding", beforeMinor: 1_200_000, appliedMinor: 1_000_000, afterMinor: 200_000 },
+  expect(first).toMatchObject({ currency: "NGN", studentId: f.studentIds[0], amountMinor: 1_000_000,
+    totalBeforeMinor: 7_010_000, totalAfterMinor: 6_010_000, rows: [
+    { invoiceId: oldest, group: "outstanding", beforeMinor: 1_200_000, appliedMinor: 1_000_000, afterMinor: 200_000,
+      dueDate: expect.any(Number), sessionName: expect.any(String), manuallyRecorded: false },
     { invoiceId: next, group: "outstanding", beforeMinor: 800_000, appliedMinor: 0 },
     { invoiceId, group: "current", beforeMinor: 5_000_000, appliedMinor: 0 },
     { invoiceId: untouched, group: "current", appliedMinor: 0 },
