@@ -60,7 +60,21 @@ it("uses the server's applied amount and balance after recording against the sel
   const form = within(screen.getByRole("dialog", { name: "Record payment" }));
   expect(form.getByLabelText("Invoice")).toHaveValue("invoice");
   fireEvent.change(form.getByLabelText("Amount received (NGN)"), { target: { value: "25000" } });
-  fireEvent.change(form.getByLabelText(/Receipt or transfer reference/), { target: { value: "RCT-1" } });
+  const generate = form.getByRole("button", { name: "Generate reference" });
+  expect(generate).toHaveAttribute("type", "button");
+  expect(generate).toBeEnabled();
+  fireEvent.click(generate);
+  expect(form.getByLabelText<HTMLInputElement>("Melo reference").value).toMatch(/^REC-/);
+  const useActual = form.getByRole("button", { name: "Use actual reference" });
+  expect(useActual).toHaveAttribute("type", "button");
+  fireEvent.click(useActual);
+  const reference = form.getByLabelText("Receipt or transfer reference");
+  expect(reference).toHaveFocus();
+  expect(reference).toHaveValue("");
+  fireEvent.change(reference, { target: { value: "RCT-1" } });
+  expect(form.getByRole("button", { name: "Generate reference" })).toBeDisabled();
+  expect(mocks.record).not.toHaveBeenCalled();
+  expect(mocks.link).not.toHaveBeenCalled();
   fireEvent.click(form.getByRole("button", { name: "Record payment" }));
   const outcome = within(await screen.findByRole("dialog", { name: "Payment recorded" }));
   expect(outcome.getByRole("status")).toHaveTextContent(/25,000.*applied to INV-1/);
@@ -70,19 +84,54 @@ it("uses the server's applied amount and balance after recording against the sel
   expect(screen.getByRole("button", { name: "Payments" })).toHaveAttribute("aria-current", "page");
 });
 
-it("keeps the original reference when recording is not confirmed", async () => {
+it("keeps the exact submitted bank transfer reference when the connection drops", async () => {
   mocks.record.mockRejectedValue(new Error("Disconnected"));
   render(<BillingPage />);
   fireEvent.click(screen.getByRole("button", { name: "Record payment" }));
   const form = within(screen.getByRole("dialog", { name: "Record payment" }));
   fireEvent.change(form.getByLabelText("Invoice"), { target: { value: "invoice" } });
+  fireEvent.change(form.getByLabelText("Payment method"), { target: { value: "bank_transfer" } });
   fireEvent.change(form.getByLabelText("Amount received (NGN)"), { target: { value: "25000" } });
-  fireEvent.change(form.getByLabelText(/Receipt or transfer reference/), { target: { value: "RCT-1" } });
+  fireEvent.change(form.getByLabelText("Receipt or transfer reference"), { target: { value: "  Bank-Ref-42  " } });
+  const generate = form.getByRole("button", { name: "Generate reference" });
+  expect(generate).toBeDisabled();
+  fireEvent.click(generate);
+  expect(form.getByLabelText("Receipt or transfer reference")).toHaveValue("  Bank-Ref-42  ");
+  expect(mocks.record).not.toHaveBeenCalled();
   fireEvent.click(form.getByRole("button", { name: "Record payment" }));
   const outcome = within(await screen.findByRole("dialog", { name: "Payment recording not confirmed" }));
-  expect(outcome.getByRole("alert")).toHaveTextContent(/check payments for RCT-1/i);
-  expect(outcome.getByLabelText(/Receipt or transfer reference/)).toHaveValue("RCT-1");
+  expect(mocks.record).toHaveBeenCalledWith(expect.objectContaining({ reference: "Bank-Ref-42", paymentMethod: "bank_transfer" }));
+  expect(outcome.getByRole("alert")).toHaveTextContent(/check payments for Bank-Ref-42/i);
+  expect(outcome.getByLabelText("Receipt or transfer reference")).toHaveValue("Bank-Ref-42");
+  expect(outcome.queryByRole("button", { name: "Generate reference" })).not.toBeInTheDocument();
   expect(outcome.queryByRole("button", { name: "Record payment" })).not.toBeInTheDocument();
+});
+
+it("generates a draft only and locks the submitted Melo reference if recording is unconfirmed", async () => {
+  mocks.record.mockResolvedValue({ payment: { status: "pending" } });
+  render(<BillingPage />);
+  fireEvent.click(screen.getByRole("button", { name: "Record payment" }));
+  const form = within(screen.getByRole("dialog", { name: "Record payment" }));
+  fireEvent.change(form.getByLabelText("Invoice"), { target: { value: "invoice" } });
+  fireEvent.change(form.getByLabelText("Amount received (NGN)"), { target: { value: "25000" } });
+  fireEvent.click(form.getByRole("button", { name: "Generate reference" }));
+  const field = form.getByLabelText<HTMLInputElement>("Melo reference");
+  const reference = field.value;
+  expect(reference).toMatch(/^REC-[0-9A-F]{8}-[0-9A-F]{4}-4[0-9A-F]{3}-[89AB][0-9A-F]{3}-[0-9A-F]{12}$/);
+  expect(field).toHaveAttribute("readonly");
+  expect(field).toHaveAccessibleDescription(/not proof of payment/);
+  expect(mocks.record).not.toHaveBeenCalled();
+  expect(mocks.link).not.toHaveBeenCalled();
+  fireEvent.click(form.getByRole("button", { name: "Record payment" }));
+  expect(form.getByRole("button", { name: "Use actual reference" })).toBeDisabled();
+  if (!field.form) throw new Error("Reference field must belong to the payment form");
+  fireEvent.submit(field.form);
+  const outcome = within(await screen.findByRole("dialog", { name: "Payment recording not confirmed" }));
+  expect(mocks.record).toHaveBeenCalledTimes(1);
+  expect(mocks.record).toHaveBeenCalledWith({ invoiceId: "invoice", reference, amountReceived: 25000, paymentMethod: "cash", notes: undefined });
+  expect(outcome.getByLabelText("Melo reference")).toHaveValue(reference);
+  expect(outcome.getByRole("alert")).toHaveTextContent(`Check Payments for ${reference}`);
+  expect(outcome.queryByRole("button", { name: /Generate reference|Use actual reference|Record payment/ })).not.toBeInTheDocument();
 });
 
 it("creates a link without recording a payment or changing the displayed invoice balance", async () => {
@@ -91,11 +140,14 @@ it("creates a link without recording a payment or changing the displayed invoice
   fireEvent.click(openInvoice().getByRole("button", { name: "Create payment link" }));
   const form = within(screen.getByRole("dialog", { name: "Create payment link" }));
   expect(form.getByLabelText("Amount to request (NGN)")).toHaveValue(55000);
+  expect(form.queryByRole("button", { name: "Generate reference" })).not.toBeInTheDocument();
+  expect(form.queryByLabelText(/reference/i)).not.toBeInTheDocument();
   fireEvent.change(form.getByLabelText("Payer email"), { target: { value: "parent@example.test" } });
   fireEvent.click(form.getByRole("button", { name: "Create payment link" }));
   const outcome = within(await screen.findByRole("dialog", { name: "Payment link ready" }));
   expect(outcome.getByRole("region", { name: "Checkout link" })).toHaveTextContent(/Invoice still due.*55,000/);
   expect(outcome.getByRole("link", { name: "Open checkout" })).toHaveAttribute("href", "https://checkout.example.test/link");
+  expect(mocks.link).toHaveBeenCalledWith({ schoolId: "school", invoiceId: "invoice", amount: 55000, email: "parent@example.test", description: "Payment for INV-1", callbackUrl: `${window.location.origin}/payments/paystack/return` });
   expect(mocks.record).not.toHaveBeenCalled();
 });
 
