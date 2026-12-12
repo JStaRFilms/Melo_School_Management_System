@@ -7,14 +7,15 @@ import type { Id } from "@school/convex/_generated/dataModel";
 import { getUserFacingErrorMessage } from "@school/shared";
 import { WorkspaceDetail, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { formatBillingMinor, parseBillingMinor } from "../utils";
+import { readSponsorAllocationAttempt, type SponsorAllocationAttempt } from "../sponsor-allocation-recovery";
 import { isPayable, type InvoiceRow } from "./BillingRecordDetails";
 
 const credits = api.functions.billingCredits;
 const money = (minor: number) => formatBillingMinor(minor, "NGN");
 type Target = { invoiceId: Id<"studentInvoices">; amountMinor: number };
 
-export function SponsorAllocation({ schoolId, creditId, invoices, initialInvoiceId, remainingMinor, onCancel, onPosted, onBusy }: {
-  schoolId: Id<"schools">; creditId: Id<"sponsorCredits">; invoices: InvoiceRow[]; initialInvoiceId?: string;
+export function SponsorAllocation({ schoolId, creditId, storageKey, invoices, initialInvoiceId, remainingMinor, onCancel, onPosted, onBusy }: {
+  schoolId: Id<"schools">; creditId: Id<"sponsorCredits">; storageKey: string; invoices: InvoiceRow[]; initialInvoiceId?: string;
   remainingMinor: number; onCancel: () => void; onPosted: () => void; onBusy: (busy: boolean) => void;
 }) {
   const client = useConvex();
@@ -29,7 +30,7 @@ export function SponsorAllocation({ schoolId, creditId, invoices, initialInvoice
   const [review, setReview] = useState<{ quote: FunctionReturnType<typeof credits.previewSponsorAllocation>; targets: Target[]; key: string }>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [unconfirmed, setUnconfirmed] = useState(false);
+  const [pendingAttempt, setPendingAttempt] = useState(() => readSponsorAllocationAttempt(storageKey));
   const running = useRef(false);
   const labels = new Map(invoices.map(row => [row.invoice._id, `${row.invoice.invoiceNumber} · ${row.studentName}`]));
   const conflict = review && (review.quote.conflict || review.quote.rows.some(row => row.conflict));
@@ -37,6 +38,12 @@ export function SponsorAllocation({ schoolId, creditId, invoices, initialInvoice
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (running.current || conflict) return;
+    if (pendingAttempt || review) {
+      const attempt = pendingAttempt ?? (review && { targets: review.targets, reason: reason.trim(), idempotencyKey: review.key, reviewedVersion: review.quote.version });
+      if (!attempt) return;
+      await post(attempt);
+      return;
+    }
     const targets: Target[] = [];
     for (const [id, amount] of Object.entries(amounts)) {
       const amountMinor = parseBillingMinor(amount);
@@ -48,26 +55,52 @@ export function SponsorAllocation({ schoolId, creditId, invoices, initialInvoice
     setBusy(true);
     onBusy(true);
     setError("");
-    let unresolved = false;
     try {
-      const args = { schoolId, sponsorCreditId: creditId, targets };
-      if (review) {
-        await allocate({ ...args, targets: review.targets, reason: reason.trim(), idempotencyKey: review.key, reviewedVersion: review.quote.version });
-        onPosted();
-      } else {
-        const quote = await client.query(credits.previewSponsorAllocation, args);
-        setReview({ quote, key: crypto.randomUUID(), targets });
-      }
+      const quote = await client.query(credits.previewSponsorAllocation, { schoolId, sponsorCreditId: creditId, targets });
+      setReview({ quote, key: crypto.randomUUID(), targets });
     } catch (cause) {
-      // A server rejection rolls back the write. A missing reply does not.
-      unresolved = Boolean(review && !(cause instanceof ConvexError));
-      setError(unresolved ? "Posting wasn't confirmed. Check allocation history below, then retry this same allocation before making changes."
-        : getUserFacingErrorMessage(cause, review ? "The allocation couldn't be posted." : "The allocation couldn't be reviewed."));
-    } finally { running.current = false; setBusy(false); setUnconfirmed(unresolved); onBusy(unresolved); }
+      setError(getUserFacingErrorMessage(cause, "The allocation couldn't be reviewed."));
+    } finally { running.current = false; setBusy(false); onBusy(false); }
+  }
+
+  async function post(attempt: SponsorAllocationAttempt) {
+    try {
+      const saved = window.sessionStorage.getItem(storageKey);
+      if (saved && readSponsorAllocationAttempt(storageKey)?.idempotencyKey !== attempt.idempotencyKey) {
+        setError("There is an earlier allocation to check. Reopen this deposit before posting another.");
+        return;
+      }
+      if (!saved) window.sessionStorage.setItem(storageKey, JSON.stringify(attempt));
+    } catch {
+      setError("This browser couldn't keep the allocation for retry. Posting didn't start.");
+      return;
+    }
+    running.current = true;
+    setBusy(true);
+    onBusy(true);
+    setError("");
+    let resolved = false;
+    try {
+      await allocate({ ...attempt, schoolId, sponsorCreditId: creditId,
+        targets: attempt.targets.map(({ invoiceId, amountMinor }) => ({ invoiceId: invoiceId as Id<"studentInvoices">, amountMinor })) });
+      window.sessionStorage.removeItem(storageKey);
+      resolved = true;
+      onPosted();
+    } catch (cause) {
+      if (cause instanceof ConvexError) {
+        // A server rejection rolls back the write. A missing reply does not.
+        try { window.sessionStorage.removeItem(storageKey); resolved = true; } catch { /* Keep replay locked if browser storage cannot be cleared. */ }
+      }
+      setError(resolved ? getUserFacingErrorMessage(cause, "The allocation couldn't be posted.")
+        : "Posting wasn't confirmed. Check allocation history below, then retry this same allocation before making changes.");
+    } finally { running.current = false; setBusy(false); setPendingAttempt(resolved ? null : attempt); onBusy(false); }
   }
 
   return <form className="grid gap-3" onSubmit={submit}>
-    {review ? <WorkspaceDetail title="Review allocation" rows={[
+    {pendingAttempt && !review ? <WorkspaceDetail title="Allocation to check"
+      description="You started posting this allocation. Check the history below or retry exactly what you submitted."
+      rows={[...pendingAttempt.targets.map<[string, string]>(target => [labels.get(target.invoiceId) ?? "Invoice", money(target.amountMinor)]), ["Reason", pendingAttempt.reason]]} />
+      : review ? <WorkspaceDetail title="Review allocation" rows={[
       ["Available before allocation", money(review.quote.remainingMinor)],
       ...review.quote.rows.map<[string, string]>(row => [labels.get(row.invoiceId) ?? "Invoice", row.conflict ??
         `${money(row.amountMinor)} applied · ${money(row.beforeMinor - row.amountMinor)} still due`]),
@@ -99,9 +132,9 @@ export function SponsorAllocation({ schoolId, creditId, invoices, initialInvoice
     </fieldset>}
     {(error || review?.quote.conflict) && <p role="alert" className="text-sm text-status-error-fg">{error || review?.quote.conflict}</p>}
     <div className="flex flex-wrap gap-2">
-      {!conflict && <button type="submit" disabled={busy} className={workspacePrimaryClass}>{busy ? "Please wait…" : unconfirmed ? "Retry same allocation" : review ? "Post allocation" : "Review allocation"}</button>}
-      {review && <button type="button" className={workspaceControlClass} disabled={busy || unconfirmed} onClick={() => { setReview(undefined); setError(""); }}>Edit allocation</button>}
-      <button type="button" className={workspaceControlClass} disabled={busy || unconfirmed} onClick={onCancel}>Back to deposit</button>
+      {!conflict && <button type="submit" disabled={busy} className={workspacePrimaryClass}>{busy ? "Please wait…" : pendingAttempt ? "Retry same allocation" : review ? "Post allocation" : "Review allocation"}</button>}
+      {review && <button type="button" className={workspaceControlClass} disabled={busy || Boolean(pendingAttempt)} onClick={() => { setReview(undefined); setError(""); }}>Edit allocation</button>}
+      <button type="button" className={workspaceControlClass} disabled={busy || Boolean(pendingAttempt)} onClick={onCancel}>Back to deposit</button>
     </div>
   </form>;
 }

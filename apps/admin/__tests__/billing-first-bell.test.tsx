@@ -64,6 +64,7 @@ function gatewayMode(mode: "test" | "live"): PaystackProviderModeState {
 
 beforeEach(() => {
   window.history.replaceState(null, "", "/billing");
+  window.sessionStorage.clear();
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
   mocks.managed = false;
@@ -392,7 +393,7 @@ const sponsorCredit = { _id: "credit", entryId: "deposit-entry", remainingMinor:
   amountMinor: 4_000_000, recordedAt: 1764831600000,
 } };
 
-it("keeps the sponsor allocation intent when posting commits but the reply is lost", async () => {
+it("recovers the exact sponsor allocation after a committed reply is lost and Billing remounts", async () => {
   mocks.managed = true;
   mocks.capabilities.push("finance.payments.record_manual");
   mocks.deposit.mockResolvedValue("credit");
@@ -403,15 +404,16 @@ it("keeps the sponsor allocation intent when posting commits but the reply is lo
     posted.set(idempotencyKey, ["allocation"]);
     throw new Error("Response lost after commit");
   });
-  mocks.pages.mockImplementation((fn: string) => ({ status: "Exhausted", results: fn.endsWith(":listSponsorAllocations") && posted.size > 0
-    ? [{ entryId: "allocation", invoiceId: "invoice", amountMinor: 2_500_000, receiptNumber: "SPONSOR-COMMITTED", reversed: false }] : [] }));
+  mocks.pages.mockImplementation((fn: string) => ({ status: "Exhausted", results: fn.endsWith(":listSponsorCredits") ? [sponsorCredit]
+    : fn.endsWith(":listSponsorAllocations") && posted.size > 0
+      ? [{ entryId: "allocation", invoiceId: "invoice", amountMinor: 2_500_000, receiptNumber: "SPONSOR-COMMITTED", reversed: false }] : [] }));
   mocks.query.mockImplementation((fn: string) => fn.endsWith(":getSponsorCredit") ? sponsorCredit : undefined);
   mocks.preview.mockImplementation(async (fn: string) => fn.endsWith(":previewSponsorCredit") ? { conflict: null } : {
     totalMinor: 2_500_000, remainingMinor: 4_000_000, conflict: null, version: "reviewed", rows: [
       { invoiceId: "invoice", amountMinor: 2_500_000, beforeMinor: 5_500_000, conflict: null },
     ],
   });
-  render(<BillingPage />);
+  const { unmount } = render(<BillingPage />);
   fireEvent.click(openInvoice().getByRole("button", { name: "Record sponsor payment" }));
   const deposit = within(screen.getByRole("dialog", { name: "Record sponsor payment" }));
   fireEvent.change(deposit.getByLabelText("Amount received (NGN)"), { target: { value: "40000" } });
@@ -434,10 +436,18 @@ it("keeps the sponsor allocation intent when posting commits but the reply is lo
   expect(credit.getByRole("region", { name: "Allocation history" })).toBeVisible();
   expect(credit.getByRole("button", { name: "Edit allocation" })).toBeDisabled();
   expect(credit.getByRole("button", { name: "Back to deposit" })).toBeDisabled();
-  expect(credit.getByRole("button", { name: "Close" })).toBeDisabled();
-  fireEvent.click(credit.getByRole("button", { name: "Retry same allocation" }));
-  await credit.findByText(/Allocation posted/);
-  expect(credit.getByText(/SPONSOR-COMMITTED/)).toBeInTheDocument();
+  expect(window.sessionStorage.getItem('melo.billing.sponsor-allocation.v1:["staff","school","credit"]')).not.toBeNull();
+  unmount();
+  render(<BillingPage />);
+  fireEvent.click(screen.getByRole("button", { name: "Sponsor payments" }));
+  fireEvent.click(screen.getByRole("button", { name: "View deposit" }));
+  const recovered = within(await screen.findByRole("dialog", { name: "Sponsor deposit" }));
+  expect(recovered.getByRole("region", { name: "Allocation to check" })).toHaveTextContent("Tuition");
+  expect(recovered.getByText(/SPONSOR-COMMITTED/)).toBeInTheDocument();
+  expect(recovered.queryByRole("button", { name: "Allocate credit" })).not.toBeInTheDocument();
+  fireEvent.click(recovered.getByRole("button", { name: "Retry same allocation" }));
+  await recovered.findByText(/Allocation posted/);
+  expect(window.sessionStorage.getItem('melo.billing.sponsor-allocation.v1:["staff","school","credit"]')).toBeNull();
   expect(posted.size).toBe(1);
   expect(mocks.deposit).toHaveBeenCalledTimes(1);
   expect(mocks.allocate.mock.calls).toEqual([[expect.objectContaining({ sponsorCreditId: "credit", reviewedVersion: "reviewed" })], mocks.allocate.mock.calls[0]]);

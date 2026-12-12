@@ -705,8 +705,8 @@ function BillingWorkspace() {
           onClose={() => setInspector(inspector.invoiceId ? { kind: "invoice", id: inspector.invoiceId } : null)}
           onRecorded={creditId => { changeTab("sponsors"); setInspector({ kind: "sponsor-credit", schoolId, creditId, invoiceId: inspector.invoiceId, justRecorded: true }); }} />}
         {schoolId && data.school.id === schoolId && inspector?.kind === "sponsor-credit" && inspector.schoolId === schoolId && canViewCollections && <SponsorCreditDetail
-          key={`${schoolId}:${inspector.creditId}`} schoolId={schoolId} creditId={inspector.creditId} invoices={data.invoices}
-          initialInvoiceId={inspector.invoiceId} canAllocate={canRecordSponsor} canReverse={canReverseSponsor} justRecorded={inspector.justRecorded === true}
+          key={`${session?.user.id}:${schoolId}:${inspector.creditId}`} schoolId={schoolId} creditId={inspector.creditId} invoices={data.invoices}
+          initialInvoiceId={inspector.invoiceId} allocationOperatorId={canRecordSponsor ? session?.user.id : undefined} canReverse={canReverseSponsor} justRecorded={inspector.justRecorded === true}
           onClose={() => setInspector(null)} />}
         {schoolId && ((inspector?.kind === "record" && allowRecord) || (inspector?.kind === "link" && allowLink)) && <PaymentAction
           key={inspector.kind} kind={inspector.kind} schoolId={schoolId} invoices={data.invoices}

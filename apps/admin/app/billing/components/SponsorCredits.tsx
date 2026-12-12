@@ -5,6 +5,7 @@ import type { Id } from "@school/convex/_generated/dataModel";
 import { getUserFacingErrorMessage } from "@school/shared";
 import { StatusBadge, WorkspaceDetail, WorkspaceDialog, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { formatBillingMinor } from "../utils";
+import { readSponsorAllocationAttempt, sponsorAllocationStorageKey } from "../sponsor-allocation-recovery";
 import { billingDate, type InvoiceRow } from "./BillingRecordDetails";
 import { SponsorAllocation } from "./SponsorAllocation";
 
@@ -36,13 +37,14 @@ export function SponsorCredits({ schoolId, onOpen, onDeposit }: {
   </WorkspaceDetail>;
 }
 
-export function SponsorCreditDetail({ schoolId, creditId, invoices, initialInvoiceId, canAllocate, canReverse, justRecorded, onClose }: {
+export function SponsorCreditDetail({ schoolId, creditId, invoices, initialInvoiceId, allocationOperatorId, canReverse, justRecorded, onClose }: {
   schoolId: Id<"schools">; creditId: Id<"sponsorCredits">; invoices: InvoiceRow[]; initialInvoiceId?: string;
-  canAllocate: boolean; canReverse: boolean; justRecorded: boolean; onClose: () => void;
+  allocationOperatorId?: string; canReverse: boolean; justRecorded: boolean; onClose: () => void;
 }) {
   const credit = useQuery(credits.getSponsorCredit, { schoolId, credit: { id: creditId } });
   const history = usePaginatedQuery(credits.listSponsorAllocations, { schoolId, sponsorCreditId: creditId }, { initialNumItems: pageSize });
-  const [allocating, setAllocating] = useState(false);
+  const storageKey = allocationOperatorId ? sponsorAllocationStorageKey(allocationOperatorId, schoolId, creditId) : undefined;
+  const [allocating, setAllocating] = useState(() => Boolean(storageKey && readSponsorAllocationAttempt(storageKey)));
   const [reversing, setReversing] = useState<{ id: Id<"ledgerEntries">; deposit: boolean }>();
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -61,12 +63,12 @@ export function SponsorCreditDetail({ schoolId, creditId, invoices, initialInvoi
           onBusy={setBusy} onCancel={() => setReversing(undefined)} onReversed={() => {
             setNotice(reversing.deposit ? "Deposit reversed. The original deposit record was kept." : "Allocation reversed. Credit was returned to the deposit and the original receipt was kept.");
             setReversing(undefined);
-          }} /> : allocating ? <SponsorAllocation schoolId={schoolId} creditId={creditId} invoices={invoices} initialInvoiceId={initialInvoiceId}
+          }} /> : allocating && storageKey ? <SponsorAllocation schoolId={schoolId} creditId={creditId} storageKey={storageKey} invoices={invoices} initialInvoiceId={initialInvoiceId}
           remainingMinor={credit.remainingMinor} onBusy={setBusy} onCancel={() => setAllocating(false)} onPosted={() => {
             setNotice("Allocation posted. The original deposit remains on file."); setAllocating(false);
           }} /> : <>
           <div className="flex flex-wrap gap-2">
-            {canAllocate && credit.remainingMinor > 0 && !credit.reversed && <button type="button" className={workspacePrimaryClass} onClick={() => setAllocating(true)}>Allocate credit</button>}
+            {storageKey && credit.remainingMinor > 0 && !credit.reversed && <button type="button" className={workspacePrimaryClass} onClick={() => setAllocating(true)}>Allocate credit</button>}
             {canReverse && !credit.reversed && <button type="button" className={workspaceControlClass} onClick={() => setReversing({ id: credit.entryId, deposit: true })}>Review deposit reversal</button>}
           </div>
         </>}

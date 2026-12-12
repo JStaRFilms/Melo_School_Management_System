@@ -26,7 +26,7 @@ Setting up reductions and applying them directly use distinct proprietor capabil
 
 Open **Record sponsor payment** from an unpaid NGN invoice or the **Sponsor payments** view. Enter the money received, its original cash receipt or bank transfer reference, and what the sponsor paid for. Staff with existing school file access can attach optional verified evidence. Confirming the deposit saves credit for the school; it does not change any invoice balance.
 
-To apply credit, open that deposit, choose one or more eligible invoices, and review the amounts and credit left before confirming. A changed invoice or credit requires a new review. If allocation is unconfirmed, check that deposit's allocation history and resume against the existing credit rather than posting the deposit again. An authorized reversal restores credit from an allocation without editing its receipt. Reverse all allocations before reversing their deposit.
+To apply credit, open that deposit, choose one or more eligible invoices, and review the amounts and credit left before confirming. A changed invoice or credit requires a new review. If posting is unconfirmed, check the deposit's allocation history and retry the same allocation. Reopening the deposit in the same browser tab restores that review for the staff member who submitted it. Don't record the deposit again. An authorized reversal restores credit from an allocation without editing its receipt. Reverse all allocations before reversing their deposit.
 
 ## Browser acceptance
 
