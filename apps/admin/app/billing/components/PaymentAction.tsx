@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import { useAction, useMutation } from "convex/react";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
@@ -20,7 +20,9 @@ export function PaymentAction({ kind, schoolId, invoices, invoiceId, onClose }: 
   const invoice = invoices.find(row => row.invoice._id === picked);
   const recording = kind === "record";
   const [amount, setAmount] = useState(() => recording ? "" : invoice?.invoice.balanceDue.toString() ?? "");
-  const [reference, setReference] = useState("");
+  const [reference, setReference] = useState({ value: "", generated: false });
+  const referenceInput = useRef<HTMLInputElement>(null);
+  const referenceHelpId = useId();
   const [method, setMethod] = useState<"cash" | "bank_transfer">("cash");
   const [notes, setNotes] = useState("");
   const [email, setEmail] = useState("");
@@ -36,13 +38,24 @@ export function PaymentAction({ kind, schoolId, invoices, invoiceId, onClose }: 
   const title = outcome?.kind === "recorded" ? "Payment recorded" : outcome?.kind === "unconfirmed" ? "Payment recording not confirmed"
     : outcome?.kind === "link" ? "Payment link ready" : recording ? "Record payment" : "Create payment link";
 
+  function changeReferenceMode() {
+    if (submitting.current || outcome) return;
+    if (reference.generated) {
+      setReference({ value: "", generated: false });
+      referenceInput.current?.focus();
+    } else if (!reference.value.trim()) {
+      setReference({ value: `REC-${crypto.randomUUID().toUpperCase()}`, generated: true });
+      setError("");
+    }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!invoice || !isPayable(invoice) || submitting.current || outcome) return;
     const value = Number(amount);
     if (!Number.isFinite(value) || value <= 0) return;
     const invoiceId = invoice.invoice._id as Id<"studentInvoices">;
-    const enteredReference = reference.trim();
+    const enteredReference = reference.value.trim();
     if (recording && !enteredReference) { setError("Enter the receipt or transfer reference."); return; }
     submitting.current = true;
     setPending(true);
@@ -109,7 +122,26 @@ export function PaymentAction({ kind, schoolId, invoices, invoiceId, onClose }: 
           <label className={label}>{recording ? "Amount received" : "Amount to request"}{currency && ` (${currency})`}<input className={workspaceInputClass} type="number" inputMode="decimal" min="0.01" max={recording ? undefined : invoice?.invoice.balanceDue} step="0.01" required value={amount} onChange={event => setAmount(event.target.value)} /></label>
         </div>
         {recording ? <>
-          <label className={label}>Receipt or transfer reference<input className={workspaceInputClass} required value={reference} onChange={event => setReference(event.target.value)} /><span className="font-medium text-ui-fg-muted">Use the cash receipt number or bank transfer reference.</span></label>
+          <div className="grid min-w-0 gap-1">
+            <div className="flex items-end gap-2">
+              <label className={`${label} min-w-0 flex-1`}>
+                {reference.generated ? "Melo reference" : "Receipt or transfer reference"}
+                <input ref={referenceInput} className={workspaceInputClass} aria-describedby={referenceHelpId}
+                  required={!reference.generated} readOnly={reference.generated}
+                  value={outcome?.kind === "unconfirmed" ? outcome.reference : reference.value}
+                  onChange={event => setReference({ value: event.target.value, generated: false })} />
+              </label>
+              {!outcome && <button type="button" className={`${workspaceControlClass} shrink-0`}
+                disabled={!reference.generated && Boolean(reference.value.trim())} onClick={changeReferenceMode}>
+                {reference.generated ? "Use actual reference" : "Generate reference"}
+              </button>}
+            </div>
+            <p id={referenceHelpId} role="status" className="text-xs font-medium text-ui-fg-muted">
+              {outcome?.kind === "unconfirmed" ? "This is the reference you submitted."
+                : reference.generated ? "Melo generated this reference. It is not proof of payment, and generating it does not record a payment."
+                : "Use the cash receipt number or bank transfer reference if you have one. A Melo reference is not proof of payment."}
+            </p>
+          </div>
           <label className={label}>Notes (optional)<textarea className={`${workspaceInputClass} min-h-20 py-2`} value={notes} onChange={event => setNotes(event.target.value)} /></label>
         </> : <label className={label}>Payer email<input className={workspaceInputClass} type="email" required value={email} onChange={event => setEmail(event.target.value)} /></label>}
       </fieldset>
