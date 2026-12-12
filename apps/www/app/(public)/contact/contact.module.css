@@ -1,0 +1,60 @@
+.contact {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  grid-template-areas: "intro form" "next form";
+  grid-template-rows: auto 1fr;
+  align-items: start;
+  gap: 22px clamp(35px, 8vw, 108px);
+  padding-block: 57px 49px;
+}
+
+.overview { grid-area: intro; }
+.form { grid-area: form; }
+.next { grid-area: next; }
+
+.title {
+  --melo-public-title-size: clamp(2.6875rem, 5.5vw, 4.375rem);
+}
+
+.nextTitle {
+  font-size: clamp(1.5rem, 3vw, 2.125rem);
+  line-height: 1.04;
+  letter-spacing: -0.055em;
+}
+
+.next p {
+  max-width: 38ch;
+  margin-top: 8px;
+  color: var(--melo-fg-muted);
+}
+
+.topics {
+  margin-top: 20px;
+  border-top: 1px solid var(--melo-border);
+}
+
+.topics li {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  padding-block: 8px;
+  border-bottom: 1px solid var(--melo-border);
+  font-size: 0.875rem;
+}
+
+.topics li::before {
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border: 1px solid var(--melo-brand-primary);
+  content: "";
+}
+
+@media (max-width: 720px) {
+  .contact {
+    grid-template-columns: 1fr;
+    grid-template-areas: "intro" "form" "next";
+    grid-template-rows: auto;
+    padding-block: 29px 30px;
+  }
+}

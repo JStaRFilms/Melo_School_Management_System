@@ -1,15 +1,8 @@
 import type { MetadataRoute } from "next";
-import { siteBrand, siteNavigation } from "@/site";
-
-const routes = ["/", ...siteNavigation.filter((i) => i.href !== "/").map((i) => i.href), "/result-week"];
+import { isIndexableDeployment, siteBrand, siteNavigation } from "@/site";
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const now = new Date();
+  if (!isIndexableDeployment) return [];
 
-  return routes.map((route) => ({
-    url: new URL(route, siteBrand.siteUrl).toString(),
-    lastModified: now,
-    changeFrequency: route === "/" ? "weekly" : "monthly",
-    priority: route === "/" ? 1 : 0.8,
-  }));
+  return siteNavigation.map(({ href }) => ({ url: new URL(href, siteBrand.siteUrl).href }));
 }

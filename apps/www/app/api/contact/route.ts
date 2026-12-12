@@ -65,7 +65,7 @@ export async function POST(request: Request) {
           success: false,
           error: isNotConfigured
             ? "The request form is temporarily unavailable. Please contact us by WhatsApp, phone, or email below."
-            : "We couldn't deliver your request. Please contact us by WhatsApp, phone, or email below.",
+            : "We couldn’t confirm your request was sent. Please contact Melo using one of the options below.",
         },
         { status: isNotConfigured ? 503 : 502 }
       );
@@ -78,7 +78,7 @@ export async function POST(request: Request) {
   } catch (error) {
     console.error("Error in contact route:", error);
     return NextResponse.json(
-      { success: false, error: "Internal server error" },
+      { success: false, error: "We couldn’t confirm your request was sent. Please contact Melo using one of the options below." },
       { status: 500 }
     );
   }
