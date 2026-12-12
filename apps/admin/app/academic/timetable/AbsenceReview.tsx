@@ -35,13 +35,13 @@ export function AbsenceReview({ scope, day: initialDay, options, absence, onClos
   const unchanged = current !== undefined && (current?.absent ?? false) === !absence;
   const affected = related?.page.filter(row => review?.impact.affectedSlotIds.includes(row._id)) ?? [];
   return <>
-    <PageHeader tone="first-bell" eyebrow="Academics / Timetable" title={absence ? "Withdraw absence" : "Record an absence"} description={isScheduleDay(day) ? formatDay(day) : "Full day"}
+    <PageHeader tone="first-bell" eyebrow="Academics / Timetable" title={absence ? "Withdraw absence" : "Record an absence"} description={isScheduleDay(day) ? formatDay(day) : undefined}
       actions={<button ref={backButton} type="button" className={workspaceControlClass} onClick={onClose} disabled={busy}>← Back to cover desk</button>} />
     <div className="grid min-w-0 items-start gap-4 min-[900px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       <section className="min-w-0 space-y-3" aria-label="Absence details">
         <h2 className="text-lg font-extrabold">Absence details</h2>
-        {absence ? <p className="border-y border-ui-border py-2 text-sm font-bold">{teacherName} · Full day</p> : <>
-          <TeacherPicker label="Teacher" teachers={options.teachers} selected={teacher} disabled={busy} onSelect={id => { setTeacher(id); actions.reset(); }} />
+        {absence ? <p className="border-y border-ui-border py-2 text-sm font-bold">{teacherName}</p> : <>
+          <TeacherPicker label="Teacher" teachers={options.teachers} paging={options.teacherPaging} selected={teacher} disabled={busy} onSelect={id => { setTeacher(id); actions.reset(); }} />
           <label className="block text-xs font-bold">School date<input type="date" className={`${workspaceInputClass} mt-1`} value={day} disabled={busy} onChange={event => { setDay(event.target.value); actions.reset(); }} /></label>
           <p className="text-xs text-ui-fg-muted">One full school day. No cover is assigned automatically.</p>
         </>}

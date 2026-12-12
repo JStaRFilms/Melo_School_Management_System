@@ -6,6 +6,7 @@ import { usePaginatedQuery, useQueries } from "convex/react";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { StatusBadge, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { LessonReview } from "./LessonReview";
+import { LoadMoreTeachers } from "./TeacherPicker";
 import "./timetable.css";
 import { formatDay, formatMinute, isScheduleDay, matchesSchedule, shiftDay, slotTime, slotTitle, timetable, timetableHref, todayInSchool, weekDays, type Lesson, type ScheduleLocation, type ScheduleScope, type SlotPage, type TimetableOptions } from "./schedule";
 
@@ -81,6 +82,7 @@ export function Calendar({ scope, options, location, onLocation, heading }: { sc
           <option value="">All classes</option>{options.classes.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}
         </select>
       </label>}
+      {(view === "teacher" || !options.teachers.length) && <LoadMoreTeachers paging={options.teacherPaging} />}
     </div>
     {view !== "day" && <div className="flex overflow-x-auto border-y border-ui-border lg:hidden" aria-label="Days this week">
       {days.map(date => <button key={date} type="button" aria-pressed={date === day} className={`min-h-11 min-w-11 flex-1 border-b-2 px-1 text-[11px] font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg ${date === day ? "border-ui-accent-fg" : "border-transparent text-ui-fg-muted"}`}

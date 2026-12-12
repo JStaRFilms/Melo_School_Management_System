@@ -7,7 +7,7 @@ import type { Id } from "@school/convex/_generated/dataModel";
 import { appToast } from "@school/shared/toast";
 import { StatusBadge, WorkspaceDetail, WorkspaceDialog, WorkspaceQueueRow, workspaceControlClass, workspacePrimaryClass } from "@school/ui";
 import { AbsenceReview } from "./AbsenceReview";
-import { TeacherPicker } from "./TeacherPicker";
+import { LoadMoreTeachers, TeacherPicker } from "./TeacherPicker";
 import { formatDay, slotTime, slotTitle, timetable, type Absence, type Lesson, type ScheduleScope, type TimetableOptions } from "./schedule";
 import { useTimetableReview } from "./useTimetableReview";
 
@@ -39,7 +39,10 @@ export function CoverDesk({ scope, day, options, slotId, selectSlot, selectDay, 
         {slots.status === "Exhausted" && <StatusBadge label={`${uncovered.length} uncovered ${uncovered.length === 1 ? "lesson" : "lessons"}`} tone={uncovered.length ? "warning" : "neutral"} />}
         {absences.status === "Exhausted" && <StatusBadge label={`${absenceRows.length} recorded ${absenceRows.length === 1 ? "absence" : "absences"}`} />}
       </div>
-      <button ref={recordButton} type="button" className={workspaceControlClass} onClick={() => setAbsenceReview({})} disabled={!options.teachers.length}>+ Record absence</button>
+      <div className="flex flex-wrap gap-2">
+        {!options.teachers.length && <LoadMoreTeachers paging={options.teacherPaging} />}
+        <button ref={recordButton} type="button" className={workspaceControlClass} onClick={() => setAbsenceReview({})} disabled={!options.teachers.length}>+ Record absence</button>
+      </div>
     </div>
     <div className="grid min-w-0 items-start gap-4 min-[900px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       <section className="min-w-0 space-y-3" aria-label="Manual cover queue">
@@ -59,7 +62,7 @@ export function CoverDesk({ scope, day, options, slotId, selectSlot, selectDay, 
         <h2 className="text-lg font-extrabold">Recorded absences</h2>
         {absences.status === "LoadingFirstPage" ? <p role="status" className="text-sm text-ui-fg-muted">Loading absences…</p> : absenceRows.length ?
           <ul className="border-t border-ui-border">{absenceRows.map(row => <WorkspaceQueueRow key={row._id}
-            title={row.teacherLabel ?? "Teacher unavailable"} detail={`${formatDay(day, true)} · Full day`} status={null}
+            title={row.teacherLabel ?? "Teacher unavailable"} detail={formatDay(day, true)} status={null}
             action={<button type="button" className={workspaceControlClass} onClick={() => setAbsenceReview({ row })}>Withdraw</button>} />)}</ul> :
           <p className="text-sm text-ui-fg-muted">{absences.status === "Exhausted" ? "No absences recorded on this date." : "No active absences in the loaded rows."}</p>}
         {(absences.status === "CanLoadMore" || absences.status === "LoadingMore") && <button type="button" className={workspaceControlClass} disabled={absences.status === "LoadingMore"} onClick={() => absences.loadMore(pageSize)}>{absences.status === "LoadingMore" ? "Loading absences…" : "Load more absences"}</button>}
@@ -115,7 +118,7 @@ function CoverReview({ slot, options, scope, lessons, onClose }: {
           <button type="button" className={workspaceControlClass} disabled={busy} onClick={actions.reset}>Back to cover details</button>
         </div>
       </> : <>
-        <TeacherPicker label="Substitute teacher" teachers={candidates} selected={teacher} disabled={busy} onSelect={setTeacher} />
+        <TeacherPicker label="Substitute teacher" teachers={candidates} paging={options.teacherPaging} selected={teacher} disabled={busy} onSelect={setTeacher} />
         <div className="flex flex-wrap gap-2">
           <button type="button" className={workspacePrimaryClass} disabled={busy || !teacher} onClick={() => { if (teacher) prepare(teacher); }}>{busy ? "Checking…" : "Check teacher availability"}</button>
           {slot.coverTeacherId && <button type="button" className={workspaceControlClass} disabled={busy} onClick={() => prepare(null)}>Review cover removal</button>}

@@ -24,6 +24,9 @@ export function LessonReview({ scope, options, location, day: initialDay, slot, 
   const client = useConvex();
   const save = useMutation(timetable.saveSlot);
   const availableClass = options.classes.some(row => row.id === classId);
+  const needsSelectedTeacher = teacherId && !options.teachers.some(row => row.id === teacherId);
+  const selectedTeacher = useQuery(timetable.getTimetableTeacher, needsSelectedTeacher ? { ...scope, teacherId } : "skip");
+  const teachers = selectedTeacher ? [selectedTeacher, ...options.teachers] : options.teachers;
   const subjects = useQuery(timetable.listTimetableSubjects, classId && availableClass ? { ...scope, classId } : "skip");
   const current = useQuery(timetable.getTimetableSlot, slot ? { ...scope, day: slot.day, slotId: slot._id } : "skip");
   const stale = Boolean(slot && current !== undefined && current?.version !== slot.version);
@@ -37,7 +40,7 @@ export function LessonReview({ scope, options, location, day: initialDay, slot, 
   const startMinute = minuteFromInput(start);
   const endMinute = end === "00:00" && startMinute !== null && startMinute > 0 ? 1440 : minuteFromInput(end);
   const valid = isScheduleDay(day) && classId && teacherId && subjectId && subjects?.options.some(row => row.id === subjectId) &&
-    options.teachers.some(row => row.id === teacherId) && startMinute !== null && endMinute !== null && endMinute > startMinute;
+    teachers.some(row => row.id === teacherId) && startMinute !== null && endMinute !== null && endMinute > startMinute;
 
   function reviewLesson() {
     if (!valid || !classId || !teacherId || !subjectId || startMinute === null || endMinute === null || stale) return;
@@ -59,7 +62,7 @@ export function LessonReview({ scope, options, location, day: initialDay, slot, 
       {review ? <WorkspaceDetail title={review.input.cancelled ? "Review cancellation" : "Review lesson"} rows={[
         ["Class", options.classes.find(row => row.id === review.input.classId)?.label ?? slot?.classLabel ?? "Class unavailable"],
         ["Subject", subjects?.options.find(row => row.id === review.input.subjectId)?.label ?? slot?.subjectLabel ?? "Subject unavailable"],
-        ["Teacher", options.teachers.find(row => row.id === review.input.teacherId)?.label ?? slot?.teacherLabel ?? "Teacher unavailable"],
+        ["Teacher", teachers.find(row => row.id === review.input.teacherId)?.label ?? slot?.teacherLabel ?? "Teacher unavailable"],
         ["School date", formatDay(review.input.day)],
         ["Time", `${formatMinute(review.input.startMinute)}–${formatMinute(review.input.endMinute)}`],
       ]}>
@@ -74,7 +77,7 @@ export function LessonReview({ scope, options, location, day: initialDay, slot, 
           {subjects?.options.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}
         </select></label>
         {subjects?.limitReached && <p role="status" className="text-ui-fg-muted">Some of this class’s subjects aren’t listed.</p>}
-        <TeacherPicker label="Teacher" teachers={options.teachers} selected={teacherId} disabled={busy} onSelect={setTeacherId} />
+        <TeacherPicker label="Teacher" teachers={teachers} paging={options.teacherPaging} selected={teacherId} disabled={busy} onSelect={setTeacherId} />
         <div className="grid grid-cols-2 gap-2">
           <label>Start time<input type="time" className={`${workspaceInputClass} mt-1`} value={start} onChange={event => setStart(event.target.value)} disabled={busy} required /></label>
           <label>End time<input type="time" className={`${workspaceInputClass} mt-1`} value={end} onChange={event => setEnd(event.target.value)} disabled={busy} required /></label>

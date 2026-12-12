@@ -1,15 +1,51 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { getFunctionName } from "convex/server";
+import type { FunctionReference } from "convex/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Id } from "@school/convex/_generated/dataModel";
-import { isScheduleDay, scheduleLocation, timetableHref, todayInSchool, weekDays, type TimetableOptions } from "../app/academic/timetable/schedule";
+import { CoverDesk } from "../app/academic/timetable/CoverDesk";
+import { TeacherPicker } from "../app/academic/timetable/TeacherPicker";
+import { isScheduleDay, scheduleLocation, timetableHref, todayInSchool, weekDays, type Absence, type TimetableOptions } from "../app/academic/timetable/schedule";
 import { useTimetableReview } from "../app/academic/timetable/useTimetableReview";
 
 afterEach(cleanup);
 
 const classId = "class" as Id<"classes">;
 const teacherId = "teacher" as Id<"users">;
-const options: TimetableOptions = { timezone: "Africa/Lagos", classes: [{ id: classId, label: "Primary 1" }], teachers: [{ id: teacherId, label: "Ada Example" }], limits: { classes: false, teachers: false } };
+const options: TimetableOptions = { timezone: "Africa/Lagos", classes: [{ id: classId, label: "Primary 1" }], teachers: [{ id: teacherId, label: "Ada Example" }], limits: { classes: false } };
+const schoolId = "school" as Id<"schools">;
+const absence: Absence = { _id: "absence" as Id<"teacherAbsenceDays">, _creationTime: 1, schoolId, teacherId,
+  day: "2026-12-07", absent: true, version: 1, teacherLabel: "Ada Example" };
+
+vi.mock("convex/react", () => ({
+  usePaginatedQuery: (query: FunctionReference<"query">) => ({
+    results: getFunctionName(query).endsWith(":listDayAbsences") ? [absence] : [], status: "Exhausted",
+  }),
+  useQuery: (query: FunctionReference<"query">) => getFunctionName(query).endsWith(":getTeacherDayAbsence") ? absence : undefined,
+  useConvex: vi.fn(),
+  useMutation: vi.fn(),
+}));
+
+it("does not claim a redacted absence lasted a full day, while the record form says what it writes", () => {
+  render(<CoverDesk scope={{ schoolId }} day={absence.day} options={options} slotId={null} selectSlot={vi.fn()} selectDay={vi.fn()} heading={null} />);
+  expect(screen.getByText("Ada Example")).toBeTruthy();
+  expect(screen.queryByText(/full (school )?day/i)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+  expect(screen.getByRole("heading", { name: "Withdraw absence" })).toBeTruthy();
+  expect(screen.queryByText(/full (school )?day/i)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /Back to cover desk/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Record absence/ }));
+  expect(screen.getByText(/One full school day/)).toBeTruthy();
+});
+
+it("offers another page when no eligible teachers have been loaded yet", () => {
+  const loadMore = vi.fn();
+  render(<TeacherPicker label="Teacher" teachers={[]} paging={{ loading: false, loadMore }} onSelect={vi.fn()} />);
+  expect(screen.getByRole("option", { name: "No matching teachers loaded" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Load more teachers" }));
+  expect(loadMore).toHaveBeenCalledOnce();
+});
 
 describe("timetable date and return context", () => {
   it("uses the school’s local day and a dated Sunday–Saturday week", () => {

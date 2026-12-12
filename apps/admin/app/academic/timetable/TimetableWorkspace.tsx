@@ -2,7 +2,7 @@
 
 import { Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useQuery } from "convex/react";
+import { usePaginatedQuery, useQuery } from "convex/react";
 import Link from "next/link";
 import { ADMIN_COVER_DESK_PATH, getAdminWorkspaceAccess } from "@school/shared";
 import { PageHeader, workspaceContentClass, workspaceControlClass } from "@school/ui";
@@ -27,13 +27,26 @@ function RouteContent({ cover }: { cover: boolean }) {
   return <Schedule key={ready.branch.schoolId} scope={{ schoolId: ready.branch.schoolId as Id<"schools"> }} cover={cover} />;
 }
 
+const teacherPageSize = 50;
+
 function Schedule({ scope, cover }: { scope: ScheduleScope; cover: boolean }) {
-  const options = useQuery(timetable.getTimetableOptions, scope);
+  const base = useQuery(timetable.getTimetableOptions, scope);
+  const roster = usePaginatedQuery(timetable.listTimetableTeachers, scope, { initialNumItems: teacherPageSize });
   const params = useSearchParams();
+  const teacherId = params.get("teacher");
+  const needsSelectedTeacher = teacherId && !roster.results.some(row => row.id === teacherId);
+  const selected = useQuery(timetable.getTimetableTeacher, needsSelectedTeacher ? { ...scope, teacherId } : "skip");
   const router = useRouter();
   const title = cover ? "Cover desk" : "Timetable & cover";
   const eyebrow = <><span>Academics</span><span aria-hidden="true">›</span><span>Timetable</span></>;
-  if (!options) return <><PageHeader tone="first-bell" eyebrow={eyebrow} title={title} /><p role="status">Loading timetable…</p></>;
+  if (!base || roster.status === "LoadingFirstPage" || (needsSelectedTeacher && selected === undefined)) {
+    return <><PageHeader tone="first-bell" eyebrow={eyebrow} title={title} /><p role="status">Loading timetable…</p></>;
+  }
+  const teachers = selected && !roster.results.some(row => row.id === selected.id) ? [...roster.results, selected] : [...roster.results];
+  teachers.sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }) || a.id.localeCompare(b.id));
+  const options = { ...base, teachers, teacherPaging: roster.status === "Exhausted" ? undefined : {
+    loading: roster.status === "LoadingMore", loadMore: () => roster.loadMore(teacherPageSize),
+  } };
   const location = scheduleLocation(params, options);
   const requestedCoverDay = params.get("coverDay");
   const coverDay = isScheduleDay(requestedCoverDay) ? requestedCoverDay : location.day;
@@ -43,9 +56,7 @@ function Schedule({ scope, cover }: { scope: ScheduleScope; cover: boolean }) {
   const heading = <>
     <PageHeader tone="first-bell" eyebrow={eyebrow} title={title} description={`${period} · ${zone}`}
       actions={cover ? <Link className={workspaceControlClass} href={timetableHref(location)}>← Back to timetable</Link> : undefined} />
-    {(options.limits.classes || options.limits.teachers) && <p role="status" className="text-sm text-ui-fg-muted">
-      {options.limits.classes && options.limits.teachers ? "Some classes and teachers aren’t listed." : options.limits.classes ? "Some classes aren’t listed." : "Some teachers aren’t listed."}
-    </p>}
+    {options.limits.classes && <p role="status" className="text-sm text-ui-fg-muted">Some classes aren’t listed.</p>}
   </>;
   return cover ? <CoverDesk key={coverDay} scope={scope} day={coverDay} options={options} heading={heading} slotId={params.get("slot")}
     selectSlot={slotId => router.replace(timetableHref(location, { day: coverDay, slotId }), { scroll: false })}

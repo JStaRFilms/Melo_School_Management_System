@@ -4,7 +4,11 @@ import type { FunctionReturnType } from "convex/server";
 import { ADMIN_COVER_DESK_PATH, ADMIN_TIMETABLE_PATH } from "@school/shared";
 
 export const timetable = api.functions.classTimetable;
-export type TimetableOptions = FunctionReturnType<typeof timetable.getTimetableOptions>;
+export type TeacherPaging = { loading: boolean; loadMore: () => void };
+export type TimetableOptions = FunctionReturnType<typeof timetable.getTimetableOptions> & {
+  teachers: FunctionReturnType<typeof timetable.listTimetableTeachers>["page"];
+  teacherPaging?: TeacherPaging;
+};
 export type SlotPage = FunctionReturnType<typeof timetable.listDaySlots>;
 export type Lesson = SlotPage["page"][number];
 export type Absence = FunctionReturnType<typeof timetable.listDayAbsences>["page"][number];
