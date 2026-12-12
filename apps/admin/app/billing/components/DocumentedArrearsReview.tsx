@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useConvex, useMutation } from "convex/react";
+import { useConvex, useMutation, useQuery } from "convex/react";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { api } from "@school/convex/_generated/api";
 import { getUserFacingErrorMessage } from "@school/shared";
@@ -12,10 +12,51 @@ import { billingDate } from "./BillingRecordDetails";
 
 const arrears = api.functions.billingClassBills;
 type Request = FunctionArgs<typeof arrears.previewDocumentedArrears>;
+type ReviewTarget = { scope: Pick<Request, "schoolId" | "studentId" | "sessionId" | "termId">; student: string; period: string };
 
-export function DocumentedArrearsReview({ scope, student, period }: {
-  scope: Pick<Request, "schoolId" | "studentId" | "sessionId" | "termId">; student: string; period: string;
-}) {
+export function SelectDocumentedArrears({ schoolId }: { schoolId: Request["schoolId"] }) {
+  const [admissionNumber, setAdmissionNumber] = useState("");
+  const [sessionId, setSessionId] = useState("");
+  const [termId, setTermId] = useState("");
+  const [target, setTarget] = useState<ReviewTarget>();
+  const number = admissionNumber.trim();
+  const options = useQuery(arrears.getDocumentedArrearsOptions, target ? "skip" : { schoolId, admissionNumber: number || undefined });
+  const session = options?.sessions.find(row => row.id === sessionId);
+  const term = session?.terms.find(row => row.id === termId);
+  const student = options?.student?.admissionNumber === number ? options.student : null;
+
+  if (target) return <DocumentedArrearsReview {...target} />;
+  return <form className="space-y-3" onSubmit={event => {
+    event.preventDefault();
+    if (!student || !session || !term) return;
+    setTarget({ scope: { schoolId, studentId: student.id, sessionId: session.id, termId: term.id },
+      student: student.name, period: `${term.name} · ${session.name}` });
+  }}>
+    <label className="grid gap-1 text-sm font-semibold">Student admission number
+      <input required className={workspaceInputClass} maxLength={200} value={admissionNumber} onChange={event => setAdmissionNumber(event.target.value)} />
+    </label>
+    {number && <p role="status" className="text-sm text-ui-fg-muted">{student ? [student.name, student.className].filter(Boolean).join(" · ")
+      : options?.periodsUnavailable ? "The academic periods couldn’t be loaded." : options ? "No matching student in this school." : "Finding the student…"}</p>}
+    <div className="grid grid-cols-2 gap-2">
+      <label className="grid gap-1 text-sm font-semibold">Session
+        <select required className={workspaceInputClass} disabled={!options?.sessions.length} value={sessionId}
+          onChange={event => { setSessionId(event.target.value); setTermId(""); }}>
+          <option value="">Select a session</option>
+          {options?.sessions.map(row => <option value={row.id} key={row.id}>{row.name}</option>)}
+        </select>
+      </label>
+      <label className="grid gap-1 text-sm font-semibold">Term
+        <select required className={workspaceInputClass} disabled={!session?.terms.length} value={termId} onChange={event => setTermId(event.target.value)}>
+          <option value="">Select a term</option>
+          {session?.terms.map(row => <option value={row.id} key={row.id}>{row.name}</option>)}
+        </select>
+      </label>
+    </div>
+    <button type="submit" className={workspacePrimaryClass} disabled={!student || !term}>Continue to arrears review</button>
+  </form>;
+}
+
+export function DocumentedArrearsReview({ scope, student, period }: ReviewTarget) {
   const convex = useConvex();
   const record = useMutation(arrears.confirmDocumentedArrears);
   const [draft, setDraft] = useState({ sourceReference: "", asOf: "", dueDate: "", amount: "", reason: "" });

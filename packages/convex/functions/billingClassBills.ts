@@ -2,6 +2,7 @@ import { ConvexError, v, type Infer } from "convex/values";
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { snapshotInvoicePaymentInstructionsHelper } from "./academic/bankAccounts";
 import { isStudentEnrolledInClassForSession } from "./academic/studentClassMembership";
+import { getReadableUserName } from "./academic/studentNameCompat";
 import { financeActor, requireUniqueBatch, runFinanceBatch } from "./billingFinanceAccess";
 import { financeKey, financeReason, invoiceVersion, postLedgerEntry, requirePositiveMinor } from "./billingLedger";
 import { oldestFirstPaymentsEnabled } from "./foundation/billingGate";
@@ -96,6 +97,29 @@ async function canRecordArrears(ctx: QueryCtx, schoolId: ArrearsArgs["schoolId"]
   return routing.routingMode === "mode_b_split" && Boolean(settings?.allowOnlinePayments && settings.preferredProvider === "paystack" &&
     (settings.paymentProviderMode === "live" ? routing.liveSubaccountCode : routing.testSubaccountCode));
 }
+
+export const getDocumentedArrearsOptions = query({
+  args: { schoolId: v.id("schools"), admissionNumber: v.optional(v.string()) },
+  handler: async (ctx, { schoolId, admissionNumber }) => {
+    await financeActor(ctx, schoolId, "finance.invoices.issue");
+    const number = admissionNumber?.trim();
+    const limit = 500;
+    const [sessions, terms, matches] = await Promise.all([
+      ctx.db.query("academicSessions").withIndex("by_school", q => q.eq("schoolId", schoolId)).take(limit + 1),
+      ctx.db.query("academicTerms").withIndex("by_school_and_start_date", q => q.eq("schoolId", schoolId)).order("desc").take(limit + 1),
+      number && number.length <= 200 ? ctx.db.query("students").withIndex("by_school_and_admission_number", q =>
+        q.eq("schoolId", schoolId).eq("admissionNumber", number)).take(2) : [],
+    ]);
+    if (sessions.length > limit || terms.length > limit) return { student: null, sessions: [], periodsUnavailable: true };
+    const candidate = matches.length === 1 && !matches[0].isArchived ? matches[0] : null;
+    const [user, klass] = candidate ? await Promise.all([ctx.db.get("users", candidate.userId), ctx.db.get("classes", candidate.classId)]) : [null, null];
+    const student = candidate && user?.schoolId === schoolId && klass?.schoolId === schoolId
+      ? { id: candidate._id, name: getReadableUserName(user).displayName, className: klass.name, admissionNumber: candidate.admissionNumber } : null;
+    return { student, periodsUnavailable: false, sessions: sessions.filter(session => !session.isArchived)
+      .sort((a, b) => b.startDate - a.startDate).map(session => ({ id: session._id, name: session.name,
+        terms: terms.filter(term => term.sessionId === session._id && !term.isArchived).map(term => ({ id: term._id, name: term.name })) })) };
+  },
+});
 
 export const previewDocumentedArrears = query({
   args: arrearsArgs,

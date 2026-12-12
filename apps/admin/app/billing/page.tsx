@@ -22,7 +22,7 @@ import { BillingTabs, type BillingTab } from "./components/BillingTabs";
 import { FeePlanList } from "./components/FeePlanList";
 import { InvoiceTable } from "./components/InvoiceTable";
 import { OutstandingFeeReview } from "./components/OutstandingFeeReview";
-import { DocumentedArrearsReview } from "./components/DocumentedArrearsReview";
+import { DocumentedArrearsReview, SelectDocumentedArrears } from "./components/DocumentedArrearsReview";
 import { OutstandingPaymentRecovery } from "./components/OutstandingPaymentRecovery";
 import { PaymentAction } from "./components/PaymentAction";
 import { PaymentTable } from "./components/PaymentTable";
@@ -55,6 +55,7 @@ type BillingInspector =
   | { kind: "payment" | "invoice" | "allocation" | "arrears"; id: string }
   | { kind: "record" | "link"; invoiceId?: string }
   | { kind: "application" | "plan" | "recovery" }
+  | { kind: "select-arrears"; schoolId: Id<"schools"> }
   | { kind: "notice"; schoolId: Id<"schools">; source?: BillingNoticeScope };
 
 type FeePlanDeletionResult = {
@@ -504,6 +505,7 @@ export default function BillingPage() {
   const invoice = inspector?.kind === "invoice" ? invoicesById.get(inspector.id) : undefined;
   const allocation = inspector?.kind === "allocation" ? invoicesById.get(inspector.id) : undefined;
   const arrears = inspector?.kind === "arrears" ? invoicesById.get(inspector.id) : undefined;
+  const selectArrears = inspector?.kind === "select-arrears" && inspector.schoolId === schoolId;
 
   return (
     <div id="settings" className={workspaceContentClass}>
@@ -547,6 +549,8 @@ export default function BillingPage() {
           <div><p className="text-sm font-extrabold">Outstanding school fees</p><p className="text-xs text-ui-fg-muted">Review invoices and linked guardians before sending.</p></div>
           <button type="button" className={workspaceControlClass} onClick={() => setInspector({ kind: "notice", schoolId })}>Preview reminder</button>
         </div>}
+        {tab === "invoices" && schoolId && canIssueInvoices && features?.collectionsV2 && <button type="button" className={workspaceControlClass}
+          onClick={() => setInspector({ kind: "select-arrears", schoolId })}>Review documented arrears</button>}
         {tab === "invoices" && <InvoiceTable invoices={sortedInvoices} sortKey={sortPreferences.invoices.key}
           sortDirection={sortPreferences.invoices.direction} onSortChange={handleInvoiceSortChange}
           onViewInvoice={id => setInspector({ kind: "invoice", id })} searching={Boolean(search.trim())} />}
@@ -596,11 +600,12 @@ export default function BillingPage() {
         </WorkspaceDialog>}
         {schoolId && canReviewAllocation && inspector?.kind === "recovery" && <WorkspaceDialog title="Check an existing payment reference"
           placement="right" wide onClose={() => setInspector(null)}><OutstandingPaymentRecovery key={schoolId} schoolId={schoolId} /></WorkspaceDialog>}
-        {schoolId && canIssueInvoices && features?.collectionsV2 && arrears && <WorkspaceDialog title="Review documented arrears"
-          placement="right" wide onClose={() => setInspector({ kind: "invoice", id: arrears.invoice._id })}>
-          <DocumentedArrearsReview key={`${schoolId}:${arrears.invoice._id}`} student={arrears.studentName} period={`${arrears.termName} · ${arrears.sessionName}`}
+        {schoolId && canIssueInvoices && features?.collectionsV2 && (arrears || selectArrears) && <WorkspaceDialog title="Review documented arrears"
+          placement="right" wide onClose={() => setInspector(arrears ? { kind: "invoice", id: arrears.invoice._id } : null)}>
+          {arrears ? <DocumentedArrearsReview key={`${schoolId}:${arrears.invoice._id}`} student={arrears.studentName} period={`${arrears.termName} · ${arrears.sessionName}`}
             scope={{ schoolId, studentId: arrears.invoice.studentId as Id<"students">,
               sessionId: arrears.invoice.sessionId as Id<"academicSessions">, termId: arrears.invoice.termId as Id<"academicTerms"> }} />
+            : <SelectDocumentedArrears key={schoolId} schoolId={schoolId} />}
         </WorkspaceDialog>}
         {schoolId && ((inspector?.kind === "record" && allowRecord) || (inspector?.kind === "link" && allowLink)) && <PaymentAction
           key={inspector.kind} kind={inspector.kind} schoolId={schoolId} invoices={data.invoices}
