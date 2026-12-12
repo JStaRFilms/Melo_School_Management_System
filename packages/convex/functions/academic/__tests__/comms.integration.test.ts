@@ -330,7 +330,22 @@ it("lets guardians save versioned school choices without reviving pending or rej
     await ctx.db.delete("guardianBillingEmailChoices", choice._id);
     return user.personId;
   });
-  expect(await actor.query(preferences.listOwnBillingEmailSchools, {})).toHaveLength(2);
+  const schools = (studentId: Id<"students">) => actor.query(preferences.listOwnBillingEmailSchools, { studentId });
+  expect(await schools(f.family.students[1])).toEqual(expect.arrayContaining([
+    expect.objectContaining({ schoolId: f.schoolId, billingStudentId: f.family.students[1] }),
+    expect.objectContaining({ schoolId: f.otherSchoolId, billingStudentId: foreign.students[0] }),
+  ]));
+  expect(await schools(foreign.students[0])).toEqual(expect.arrayContaining([
+    expect.objectContaining({ schoolId: f.schoolId, billingStudentId: f.family.students[0] }),
+    expect.objectContaining({ schoolId: f.otherSchoolId, billingStudentId: foreign.students[0] }),
+  ]));
+  expect(await schools(f.other.students[0])).toEqual(expect.arrayContaining([
+    expect.objectContaining({ schoolId: f.schoolId, billingStudentId: f.family.students[0] }),
+  ]));
+  await f.t.run(ctx => ctx.db.patch("students", foreign.students[0], { isArchived: true }));
+  expect(await schools(foreign.students[0])).toEqual(expect.arrayContaining([
+    expect.objectContaining({ schoolId: f.otherSchoolId, billingStudentId: null }),
+  ]));
   const own = async (target = school) => {
     const result = await actor.query(preferences.getOwnBillingEmailChoices, target);
     if (!result) throw new Error("Guardian did not see their choices");

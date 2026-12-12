@@ -40,7 +40,7 @@ export function EmailChoices({ school }: { school: { schoolId: Id<"schools">; na
     try {
       await save(attempt);
       setRetry(undefined);
-      setMessage(`${categories[attempt.category].label}: ${attempt.enabled ? "On" : "Off"}.`);
+      setMessage("Email preference saved.");
     } catch (error) {
       setRetry(error instanceof ConvexError ? undefined : attempt);
       setMessage(error instanceof ConvexError ? "Couldn’t save this choice. Check the current setting before trying again." : "Couldn’t confirm the save. Retry to check the same choice.");

@@ -15,21 +15,24 @@ const preferences = api.functions.guardianBillingEmail;
 export default function SettingsPage() {
   const { session } = useAuth();
   const { isAuthenticated } = useConvexAuth();
-  const selectedSchool = useSearchParams().get("schoolId");
+  const searchParams = useSearchParams();
+  const selectedSchool = searchParams.get("schoolId");
+  const studentId = searchParams.get("studentId");
   const sessionId = session?.session.id;
   return (
-    <main className="mx-auto w-full max-w-3xl space-y-5 px-4 py-6 text-ui-fg sm:px-6 sm:py-8">
+    <div className="mx-auto w-full max-w-3xl space-y-5 px-4 py-6 text-ui-fg sm:px-6 sm:py-8">
       <PageHeader eyebrow="Settings" title="Email preferences" description="Choose which billing emails you receive from your school." />
-      {sessionId && isAuthenticated ? <SchoolChoices key={`${session?.user.id}:${sessionId}:${selectedSchool}`} initialSchool={selectedSchool} /> :
+      {sessionId && isAuthenticated ? <SchoolChoices key={`${session?.user.id}:${sessionId}:${selectedSchool}:${studentId}`} initialSchool={selectedSchool} studentId={studentId} /> :
         <p role="status" className="text-sm text-ui-fg-muted">Loading your email preferences…</p>}
-    </main>
+    </div>
   );
 }
 
-function SchoolChoices({ initialSchool }: { initialSchool: string | null }) {
-  const schools = useQuery(preferences.listOwnBillingEmailSchools);
+function SchoolChoices({ initialSchool, studentId }: { initialSchool: string | null; studentId: string | null }) {
+  const schools = useQuery(preferences.listOwnBillingEmailSchools, { studentId: studentId ?? undefined });
   const [selected, setSelected] = useState<Id<"schools">>();
   const school = schools?.find(entry => entry.schoolId === (selected ?? initialSchool)) ??
+    schools?.find(entry => studentId && entry.billingStudentId === studentId) ??
     schools?.find(entry => entry.isDefaultBranch) ?? schools?.[0];
   if (!schools) return <p role="status" className="text-sm text-ui-fg-muted">Loading your schools…</p>;
   if (!school) return <p className="text-sm text-ui-fg-muted">Email preferences are available to linked guardians with an active school account.</p>;
@@ -46,6 +49,8 @@ function SchoolChoices({ initialSchool }: { initialSchool: string | null }) {
       </div>
     </WorkspacePanel>
     <EmailChoices key={school.schoolId} school={school} />
-    <p className="text-sm text-ui-fg-muted">Bills and receipts stay in <Link href="/billing" className="font-semibold text-ui-accent-fg underline">Billing</Link>. These choices don’t change report, calendar, account or security emails.</p>
+    <p className="text-sm text-ui-fg-muted">Bills and receipts stay in {school.billingStudentId
+      ? <Link href={`/billing?studentId=${encodeURIComponent(school.billingStudentId)}`} className="font-semibold text-ui-accent-fg underline">Billing</Link>
+      : "Billing"}. These choices don’t change report, calendar, account or security emails.</p>
   </>;
 }

@@ -1,14 +1,20 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
+import { getFunctionName, type FunctionReference } from "convex/server";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { EmailChoices } from "../../portal/app/(portal)/settings/EmailChoices";
+import SettingsPage from "../../portal/app/(portal)/settings/page";
 
-const mocks = vi.hoisted(() => ({ save: vi.fn(), query: vi.fn() }));
+const mocks = vi.hoisted(() => ({ save: vi.fn(), query: vi.fn(), schools: vi.fn() }));
 vi.mock("convex/react", () => ({
-  useQuery: (_: unknown, args: { schoolId: string }) => mocks.query(args.schoolId),
+  useQuery: (ref: FunctionReference<"query">, args: { schoolId?: string; studentId?: string }) =>
+    getFunctionName(ref).endsWith(":listOwnBillingEmailSchools") ? mocks.schools(args) : mocks.query(args.schoolId),
   useMutation: () => mocks.save,
+  useConvexAuth: () => ({ isAuthenticated: true }),
   useConvexConnectionState: () => ({ isWebSocketConnected: true }),
 }));
+vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ session: { user: { id: "guardian" }, session: { id: "session" } } }) }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams("schoolId=second&studentId=preferred-second-student") }));
 const first = { schoolId: "first" as Id<"schools">, name: "Juniper Steps" };
 const second = { schoolId: "second" as Id<"schools">, name: "Cedar Grove" };
 
@@ -40,7 +46,7 @@ it("confirms the school-specific consequence before turning mail off and restore
   expect(mocks.save).not.toHaveBeenCalled();
   fireEvent.click(reminder);
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Turn off" }));
-  expect(await screen.findByText("Outstanding-fee reminders: Off.")).toBeInTheDocument();
+  expect(await screen.findByText("Email preference saved.")).toBeInTheDocument();
   expect(mocks.save).toHaveBeenCalledWith({ schoolId: first.schoolId, category: "fee_reminder", enabled: false,
     reviewedVersion: "first-reminder", idempotencyKey: expect.any(String) });
 });
@@ -55,7 +61,43 @@ it("retries the same save after an unknown response and ignores its completion i
   expect(mocks.save.mock.calls[0]).toEqual(mocks.save.mock.calls[1]);
   view.rerender(<EmailChoices key={second.schoolId} school={second} />);
   await act(async () => finish({ revision: 1 }));
-  expect(screen.queryByText("New bills: On.")).not.toBeInTheDocument();
+  expect(screen.queryByText("Email preference saved.")).not.toBeInTheDocument();
   expect(screen.getByRole("switch", { name: "New bills" })).toHaveAttribute("aria-checked", "false");
   expect(screen.queryByRole("button", { name: "Retry save" })).not.toBeInTheDocument();
+});
+
+it("acknowledges an old On receipt without contradicting a newer live Off choice", async () => {
+  mocks.save.mockRejectedValueOnce(new Error("unknown save result")).mockResolvedValueOnce({ revision: 1 });
+  const view = render(<EmailChoices school={first} />);
+  fireEvent.click(screen.getByRole("switch", { name: "New bills" }));
+  const retry = await screen.findByRole("button", { name: "Retry save" });
+  mocks.query.mockReturnValue({ canSave: true, deliveryEnabled: false, choices: [
+    { category: "new_bill", enabled: false, reviewedVersion: "newer-off" },
+    { category: "fee_reminder", enabled: true, reviewedVersion: "first-reminder" },
+  ] });
+  view.rerender(<EmailChoices school={first} />);
+  fireEvent.click(retry);
+  expect(await screen.findByText("Email preference saved.")).toBeInTheDocument();
+  expect(mocks.save.mock.calls[0]).toEqual(mocks.save.mock.calls[1]);
+  expect(screen.queryByText("New bills: On.")).not.toBeInTheDocument();
+  expect(screen.getByRole("switch", { name: "New bills" })).toHaveAttribute("aria-checked", "false");
+});
+
+it("links Billing to the authorized student for the entry and switched school, or shows plain text without one", () => {
+  mocks.schools.mockReturnValue([
+    { ...first, isDefaultBranch: true, billingStudentId: "first-student" },
+    { ...second, isDefaultBranch: false, billingStudentId: "preferred-second-student" },
+    { schoolId: "empty", name: "No linked students", isDefaultBranch: false, billingStudentId: null },
+  ]);
+  render(<main><SettingsPage /></main>);
+  expect(screen.getAllByRole("main")).toHaveLength(1);
+  expect(mocks.schools).toHaveBeenCalledWith({ studentId: "preferred-second-student" });
+  const school = screen.getByRole("combobox", { name: "School" });
+  expect(school).toHaveValue(second.schoolId);
+  expect(screen.getByRole("link", { name: "Billing" })).toHaveAttribute("href", "/billing?studentId=preferred-second-student");
+  fireEvent.change(school, { target: { value: first.schoolId } });
+  expect(screen.getByRole("link", { name: "Billing" })).toHaveAttribute("href", "/billing?studentId=first-student");
+  fireEvent.change(school, { target: { value: "empty" } });
+  expect(screen.queryByRole("link", { name: "Billing" })).not.toBeInTheDocument();
+  expect(screen.getByText(/Bills and receipts stay in Billing/)).toBeInTheDocument();
 });

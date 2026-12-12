@@ -4,7 +4,7 @@ import { mutation, query, type QueryCtx } from "../_generated/server";
 import { billingNoticeKind } from "../schema/v2BillingEmail";
 import { recordAuditEventHelper } from "./academic/audit";
 import { normalizeDeliverableEmail } from "./academic/emailSender";
-import { resolvePortalMemberships } from "./academic/portalIdentity";
+import { getPortalStudentAccess, resolvePortalMemberships } from "./academic/portalIdentity";
 import { billingNoticeDeliveryEnabled, type BillingNoticeKind } from "./billingNoticeEligibility";
 
 const kinds = ["new_bill", "fee_reminder"] as const;
@@ -46,14 +46,18 @@ async function reviewedChoice(scope: ChoiceScope, schoolId: Id<"schools">, categ
 }
 
 export const listOwnBillingEmailSchools = query({
-  args: {},
-  handler: async ctx => {
+  args: { studentId: v.optional(v.string()) },
+  handler: async (ctx, { studentId }) => {
     const { person, memberships } = await guardianScope(ctx);
     if (!person) return [];
+    const students = await getPortalStudentAccess(ctx, { canonicalPersonId: person._id, memberships });
     return (await Promise.all(memberships.map(async ({ user, isDefaultBranch }) => {
       if (memberships.filter(row => row.user.schoolId === user.schoolId).length !== 1) return null;
       const school = await ctx.db.get("schools", user.schoolId);
-      return school?.status === "active" ? { schoolId: school._id, name: school.name, isDefaultBranch } : null;
+      if (school?.status !== "active") return null;
+      const linked = students.filter(row => row.student.schoolId === school._id && row.portalMembership.user._id === user._id);
+      const billingStudent = linked.find(row => row.student._id === studentId) ?? linked[0];
+      return { schoolId: school._id, name: school.name, isDefaultBranch, billingStudentId: billingStudent?.student._id ?? null };
     }))).flatMap(row => row ? [row] : []);
   },
 });
