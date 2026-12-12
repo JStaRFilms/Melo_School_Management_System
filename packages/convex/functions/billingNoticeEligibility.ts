@@ -6,6 +6,9 @@ import type { billingEmailBinding, billingNoticeKind } from "../schema/v2Billing
 import { resolveParentAudience } from "./academic/commsAudience";
 import { normalizeDeliverableEmail } from "./academic/emailSender";
 import { nairaToMinor } from "./billingShared";
+import { invoiceVersion } from "./billingLedger";
+import { matchesBillingNoticeMessage } from "./academic/commsTemplates";
+import { getPortalRole } from "./academic/portalIdentity";
 
 export type BillingNoticeKind = Infer<typeof billingNoticeKind>;
 type Binding = Infer<typeof billingEmailBinding>;
@@ -15,6 +18,11 @@ export const maxNoticeRecipients = 150;
 // Release only after guardians can manage their choices in Family Portal and the complete path is reviewed.
 export const billingNoticeDeliveryEnabled: boolean = false;
 export const isBillingNotice = (kind: string): kind is BillingNoticeKind => kind === "new_bill" || kind === "fee_reminder";
+export const billingNoticeUnavailable = "Billing emails are not available to send yet.";
+
+export function noticeInvoiceVersion(invoice: Doc<"studentInvoices">) {
+  return JSON.stringify([invoiceVersion(invoice), invoice.studentId, invoice.feePlanApplicationId, invoice.issuedAt, invoice.revokedAt, invoice.dueDate]);
+}
 
 export function noticeInvoiceState(invoice: Doc<"studentInvoices">): "draft" | "cancelled" | "cleared" | "eligible" {
   if (invoice.status === "draft") return "draft";
@@ -29,7 +37,7 @@ async function guardianConsent(ctx: QueryCtx, kind: BillingNoticeKind, schoolId:
     ctx.db.query("guardianBillingEmailChoices").withIndex("by_school_and_guardian", q => q.eq("schoolId", schoolId).eq("guardianId", id)).take(2),
   ]);
   const choice = preferences.length === 1 ? preferences[0].choices[kind] : undefined;
-  if (!user || user.schoolId !== schoolId || user.isArchived || user.role !== "parent" || !user.personId || !user.authTokenIdentifier ||
+  if (!user || user.schoolId !== schoolId || user.isArchived || user.role === "student" || !user.personId || !user.authTokenIdentifier ||
     normalizeDeliverableEmail(user.email) !== email || !choice?.enabled || choice.address !== email) return null;
   const personId = user.personId;
   const [person, memberships, identities] = await Promise.all([
@@ -40,13 +48,15 @@ async function guardianConsent(ctx: QueryCtx, kind: BillingNoticeKind, schoolId:
   if (person?.status !== "active" || person.identityReconciliationState === "reconciliation_required" ||
     identities.length !== 1 || identities[0]._id !== personId || normalizeDeliverableEmail(person.email) !== email ||
     memberships.length !== 1 || memberships[0].status !== "active" || memberships[0].legacyUserId !== id) return null;
+  try { if (await getPortalRole(ctx, user) !== "parent") return null; }
+  catch (error) { if (error instanceof ConvexError) return null; throw error; }
   return { personId, preferenceRevision: choice.revision };
 }
 
 export async function noticeAudience(ctx: QueryCtx, schoolId: Id<"schools">, kind: BillingNoticeKind, invoices: Doc<"studentInvoices">[]) {
   const byStudent = new Map<Id<"students">, Id<"studentInvoices">[]>();
   for (const invoice of invoices) byStudent.set(invoice.studentId, [...byStudent.get(invoice.studentId) ?? [], invoice._id]);
-  const audience = await resolveParentAudience(ctx, schoolId, { kind: "students", studentIds: [...byStudent.keys()] });
+  const audience = await resolveParentAudience(ctx, schoolId, { kind: "students", studentIds: [...byStudent.keys()] }, { billingGuardians: true });
   const byEmail = new Map<string, typeof audience.linkedRecipients>();
   for (const guardian of audience.linkedRecipients) byEmail.set(guardian.email, [...byEmail.get(guardian.email) ?? [], guardian]);
   if (byEmail.size > maxNoticeRecipients || audience.linkedRecipients.length > 450) {
@@ -65,16 +75,29 @@ export async function noticeAudience(ctx: QueryCtx, schoolId: Id<"schools">, kin
   }));
 }
 
-export async function suppressIneligibleBillingDeliveries(ctx: MutationCtx,
-  campaign: Doc<"commsCampaigns">, kind: BillingNoticeKind, deliveries: Doc<"commsDeliveries">[], now: number) {
-  const school = await ctx.db.get("schools", campaign.schoolId);
+export async function eligibleBillingDeliveries(ctx: QueryCtx,
+  campaign: Doc<"commsCampaigns">, kind: BillingNoticeKind, deliveries: Doc<"commsDeliveries">[]) {
+  if (!deliveries.length) return [];
+  const snapshot = campaign.billingNoticeSnapshot;
+  if (!snapshot?.invoices.length || snapshot.invoices.length > maxNoticeInvoices) return [];
+  const [school, term, klass] = await Promise.all([ctx.db.get("schools", campaign.schoolId),
+    ctx.db.get("academicTerms", snapshot.termId), ctx.db.get("classes", snapshot.classId)]);
   const features = resolveSchoolModuleFeatures(school?.features);
-  const ids = campaign.billingNoticeInvoiceIds ?? [];
-  const invoices = school?.status === "active" && features.billing && features.collectionsV2 && features.familyPortal && ids.length <= maxNoticeInvoices ? (await Promise.all(ids.map(id => ctx.db.get("studentInvoices", id))))
-    .flatMap(invoice => invoice?.schoolId === campaign.schoolId && noticeInvoiceState(invoice) === "eligible" ? [invoice] : []) : [];
-  let audience: Awaited<ReturnType<typeof noticeAudience>> = [];
+  if (school?.status !== "active" || !features.billing || !features.collectionsV2 || !features.familyPortal ||
+    term?.schoolId !== school._id || term.sessionId !== snapshot.sessionId || klass?.schoolId !== school._id ||
+    !matchesBillingNoticeMessage(campaign, school, kind)) return [];
+  const records = await Promise.all(snapshot.invoices.map(({ invoiceId }) => ctx.db.get("studentInvoices", invoiceId)));
+  const unchanged = new Set<Id<"studentInvoices">>();
+  const invoices = records.flatMap((invoice, i) => {
+    if (!invoice || invoice.schoolId !== school._id || invoice.termId !== term._id ||
+      invoice.sessionId !== snapshot.sessionId || invoice.classId !== klass._id) return [];
+    if (noticeInvoiceState(invoice) === "eligible" && noticeInvoiceVersion(invoice) === snapshot.invoices[i].version) unchanged.add(invoice._id);
+    // Include all still-linked guardians in the reviewed scope when looking for mailbox conflicts.
+    return [invoice];
+  });
+  let audience: Awaited<ReturnType<typeof noticeAudience>>;
   try { audience = await noticeAudience(ctx, campaign.schoolId, kind, invoices); }
-  catch (error) { if (!(error instanceof ConvexError)) throw error; }
+  catch (error) { if (error instanceof ConvexError) return []; throw error; }
   const current = new Map(audience.map(row => [row.email, row]));
   const key = (binding: Binding) => JSON.stringify([binding.guardianId, binding.personId, binding.preferenceRevision, binding.invoiceId, binding.familyId]);
   const allowed: Doc<"commsDeliveries">[] = [];
@@ -82,15 +105,28 @@ export async function suppressIneligibleBillingDeliveries(ctx: MutationCtx,
     const reviewed = delivery.billingEmailBindings ?? [];
     const row = current.get(delivery.recipientEmail);
     const priorKeys = new Set(reviewed.map(key));
+    const priorGuardians = new Set(reviewed.map(binding => binding.guardianId));
     // Never let an opt-out on a shared mailbox be bypassed by choosing another guardian.
-    const allChoicesCurrent = (await Promise.all([...new Set(reviewed.map(binding => binding.guardianId))].map(async id => {
+    const allChoicesCurrent = (await Promise.all([...priorGuardians].map(async id => {
       const currentChoice = await guardianConsent(ctx, kind, campaign.schoolId, id, delivery.recipientEmail);
       return currentChoice && reviewed.some(binding => binding.guardianId === id && binding.personId === currentChoice.personId &&
         binding.preferenceRevision === currentChoice.preferenceRevision);
     }))).every(Boolean);
-    if (delivery.schoolId === campaign.schoolId && allChoicesCurrent && row?.bindings.length && row.bindings.every(binding => priorKeys.has(key(binding)))) {
+    if (delivery.schoolId === campaign.schoolId && allChoicesCurrent && row?.users.every(id => priorGuardians.has(id)) &&
+      row.bindings.some(binding => unchanged.has(binding.invoiceId) && priorKeys.has(key(binding)))) {
       allowed.push(delivery);
-    } else await ctx.db.patch("commsDeliveries", delivery._id, { state: "skipped", lastErrorCode: "billing_notice_no_longer_eligible", updatedAt: now });
+    }
+  }
+  return allowed;
+}
+
+export async function suppressIneligibleBillingDeliveries(ctx: MutationCtx,
+  campaign: Doc<"commsCampaigns">, kind: BillingNoticeKind, deliveries: Doc<"commsDeliveries">[], now: number) {
+  const allowed = await eligibleBillingDeliveries(ctx, campaign, kind, deliveries);
+  const ids = new Set(allowed.map(row => row._id));
+  for (const delivery of deliveries) {
+    if (!ids.has(delivery._id)) await ctx.db.patch("commsDeliveries", delivery._id,
+      { state: "skipped", lastErrorCode: "billing_notice_no_longer_eligible", updatedAt: now });
   }
   return allowed;
 }

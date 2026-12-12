@@ -305,14 +305,12 @@ function CommunicationsOutbox({
     setBusyId(campaignId);
     try {
       const result = await retryFailed({ schoolId, campaignId });
-      appToast.success("Retry queued", {
-        description:
-          result.requeuedCount > 0
-            ? `Re-queued ${result.requeuedCount} failed ${
-                result.requeuedCount === 1 ? "delivery" : "deliveries"
-              }.`
-            : `${result.unconfirmedCount} unconfirmed deliveries cannot be automatically resent.`,
-      });
+      if (result.requeuedCount > 0) {
+        appToast.success("Retry queued", { description: `Re-queued ${result.requeuedCount} failed ${result.requeuedCount === 1 ? "delivery" : "deliveries"}.` });
+      } else {
+        appToast.info("No retry queued", { description: result.unconfirmedCount > 0
+          ? "Deliveries with unconfirmed acceptance cannot be retried." : "No deliveries were eligible for retry." });
+      }
     } catch (error) {
       appToast.error("Could not retry deliveries", {
         description: getErrorMessage(error, "Retry failed."),
@@ -487,6 +485,7 @@ function CommunicationsOutbox({
                     const canRetry =
                       canSendParents &&
                       campaign.audienceKind === "parents" &&
+                      campaign.triggerKind !== "new_bill" && campaign.triggerKind !== "fee_reminder" &&
                       campaign.status === "completed_with_errors";
                     const isBusy = busyId === campaign._id;
 

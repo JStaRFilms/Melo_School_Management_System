@@ -110,6 +110,7 @@ export const TENANT_SCHOOL_TABLES = [
   "classes",
   "commercialContractChoices",
   "commercialContracts",
+  "billingNoticeRetryReceipts",
   "commsDeliveries",
   "commsCampaigns",
   "contentAuditEvents",

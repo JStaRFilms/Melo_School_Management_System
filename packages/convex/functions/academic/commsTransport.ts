@@ -11,11 +11,16 @@ async function sendResendBatch(batch: ClaimedCommsBatch): Promise<CommsBatchOutc
   const { apiKey, address, portalBaseUrl } = resolveConfiguredEmailSender();
   if (!apiKey || !address || !portalBaseUrl) return { kind: "failed", code: "email_not_configured" };
   const { campaign } = batch;
-  if ((isBillingNotice(campaign.triggerKind) || isBillingNotice(campaign.templateKey)) &&
-      (!billingNoticeDeliveryEnabled || campaign.triggerKind !== campaign.templateKey)) return { kind: "failed", code: "invalid_template" };
+  const isBilling = isBillingNotice(campaign.triggerKind) || isBillingNotice(campaign.templateKey);
+  const reviewed = isBilling ? campaign.billingNoticeSnapshot?.message : undefined;
+  if (isBilling && (!billingNoticeDeliveryEnabled || !reviewed || campaign.triggerKind !== campaign.templateKey ||
+    reviewed.fromAddress !== address || reviewed.portalOrigin !== portalBaseUrl || reviewed.subject !== campaign.subject ||
+    reviewed.fromDisplayName !== campaign.fromDisplayName || reviewed.replyToEmail !== campaign.replyToEmail)) {
+    return { kind: "failed", code: "invalid_template" };
+  }
   let content: ReturnType<typeof renderCommsTemplate>;
   try {
-    content = renderCommsTemplate(campaign, portalBaseUrl);
+    content = reviewed ? { text: reviewed.text, html: reviewed.html } : renderCommsTemplate(campaign, portalBaseUrl);
   } catch {
     return { kind: "failed", code: "invalid_template" };
   }

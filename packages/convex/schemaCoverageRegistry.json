@@ -6581,6 +6581,26 @@
         "optional": true
       },
       {
+        "path": "billingNoticeSnapshot.classId",
+        "target": "classes",
+        "optional": true
+      },
+      {
+        "path": "billingNoticeSnapshot.invoices[].invoiceId",
+        "target": "studentInvoices",
+        "optional": true
+      },
+      {
+        "path": "billingNoticeSnapshot.sessionId",
+        "target": "academicSessions",
+        "optional": true
+      },
+      {
+        "path": "billingNoticeSnapshot.termId",
+        "target": "academicTerms",
+        "optional": true
+      },
+      {
         "path": "cancelledBy",
         "target": "users",
         "optional": true
@@ -6603,7 +6623,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "2882:36ca4b8e:2798128c"
+    "shape": "3949:5d43e063:c201a42f"
   },
   "commsDeliveries": {
     "ownership": "direct-indexed",
@@ -6648,6 +6668,30 @@
     "bySchool": true,
     "storage": {},
     "shape": "1877:9886627:e860fd85"
+  },
+  "billingNoticeRetryReceipts": {
+    "ownership": "direct-indexed",
+    "reason": "Exact billing notice retry responses belong to the school and are removed with its outbox",
+    "references": [
+      {
+        "path": "actorId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "campaignId",
+        "target": "commsCampaigns",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "533:7e34799e:b7d59428"
   },
   "guardianBillingEmailChoices": {
     "ownership": "direct-indexed",

@@ -76,7 +76,7 @@ export function BillingNoticeReview({ schoolId, branchName, source, onClose }: {
       {review && <>
         <WorkspaceDetail title="Invoices in this review" description={[review.quote.schoolName, review.quote.termName, selectedClass?.name].filter(Boolean).join(" · ")} rows={[
           ["Invoices checked", review.quote.invoices.length], ["Eligible issued invoices", review.quote.eligibleCount],
-          ...(review.quote.skippedAtIssue === null ? [] : [["Already issued before this batch", review.quote.skippedAtIssue] as [string, number]]),
+          ...(review.quote.skippedAtIssue === null ? [] : [["Invoices that already existed", review.quote.skippedAtIssue] as [string, number]]),
         ]}>
           <details className="text-sm"><summary>View invoices and exclusions</summary><ul className="divide-y divide-ui-border">
             {review.quote.invoices.map(row => <li key={row.invoiceId} className="flex justify-between gap-2 py-2"><span>{row.number}</span><span>{eligibility[row.state]}</span></li>)}

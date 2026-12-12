@@ -6,7 +6,7 @@ import {
   CANCEL_DELIVERY_BUDGET, campaignDeliveries, cancelScheduledBatch, COMMS_BATCH_SIZE, drainCampaignDeliveries,
   getResendUsage, nextUtcQuotaResume, remainingDailyQuota, scheduleCommsBatch, utcDateOf,
 } from "./commsQueue";
-import { extractCalendarEventStartsAt, extractResultReminderContext } from "./commsTemplates";
+import { extractCalendarEventStartsAt, extractResultReminderContext, matchesBillingNoticeMessage } from "./commsTemplates";
 import { normalizeDeliverableEmail, resolveConfiguredEmailSender } from "./emailSender";
 import { billingNoticeDeliveryEnabled, isBillingNotice, suppressIneligibleBillingDeliveries } from "../billingNoticeEligibility";
 
@@ -93,8 +93,11 @@ export const claimCommsBatch = internalMutation({
     let sourceInvalidReason: string | null = null;
     if (!school || school.status === "suspended") {
       sourceInvalidReason = "School workspace unavailable";
-    } else if (!billingNoticeDeliveryEnabled && (isBillingNotice(campaign.triggerKind) || isBillingNotice(campaign.templateKey))) {
-      sourceInvalidReason = "Billing emails are not enabled for delivery.";
+    } else if (isBillingNotice(campaign.triggerKind) || isBillingNotice(campaign.templateKey)) {
+      if (!billingNoticeDeliveryEnabled) sourceInvalidReason = "Billing emails are not enabled for delivery.";
+      else if (!isBillingNotice(campaign.triggerKind) || !matchesBillingNoticeMessage(campaign, school, campaign.triggerKind)) {
+        sourceInvalidReason = "Reviewed billing email details are no longer current.";
+      }
     } else if (campaign.sourceId && campaign.sourceType === "classResultPublications") {
       const pubId = ctx.db.normalizeId("classResultPublications", campaign.sourceId);
       const publication = pubId ? await ctx.db.get(pubId) : null;

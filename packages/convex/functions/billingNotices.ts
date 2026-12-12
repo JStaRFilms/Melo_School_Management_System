@@ -3,14 +3,15 @@ import { mutation, query, type QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { billingNoticeKind } from "../schema/v2BillingEmail";
 import { enqueueCampaign } from "./academic/comms";
-import { assertUtcDate, getResendUsage, remainingDailyQuota } from "./academic/commsQueue";
-import { billingNoticeCopy, prepareCommsTemplate } from "./academic/commsTemplates";
+import { assertUtcDate, getResendUsage, remainingDailyQuota, campaignDeliveries, scheduleCommsBatch } from "./academic/commsQueue";
+import { billingNoticeCopy, billingNoticeMessage, prepareCommsTemplate } from "./academic/commsTemplates";
 import { resolveConfiguredEmailSender, schoolSender } from "./academic/emailSender";
 import { financeActor } from "./billingFinanceAccess";
 import { requireCapability } from "./academic/rbac";
 import { requireSchoolModule } from "./foundation/moduleAccess";
-import { financeAudit, invoiceVersion } from "./billingLedger";
-import { billingNoticeDeliveryEnabled, maxNoticeInvoices, noticeAudience, noticeInvoiceState } from "./billingNoticeEligibility";
+import { financeAudit } from "./billingLedger";
+import { billingNoticeDeliveryEnabled, billingNoticeUnavailable, eligibleBillingDeliveries, isBillingNotice, maxNoticeInvoices, maxNoticeRecipients,
+  noticeAudience, noticeInvoiceState, noticeInvoiceVersion } from "./billingNoticeEligibility";
 
 const noticeScope = v.union(
   v.object({ kind: v.literal("invoice"), invoiceId: v.id("studentInvoices") }),
@@ -19,7 +20,14 @@ const noticeScope = v.union(
 );
 const scopeArgs = { schoolId: v.id("schools"), kind: billingNoticeKind, scope: noticeScope };
 type NoticeRequest = { schoolId: Id<"schools">; kind: Infer<typeof billingNoticeKind>; scope: Infer<typeof noticeScope> };
-const stale = "Invoices or recipients changed. Review the current details before queueing.";
+const stale = "Invoices, recipients or email details changed. Review them again before queueing.";
+const validConfirmation = (key: string, version: string) =>
+  /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/.test(key) && /^[\da-f]{64}$/.test(version);
+
+async function reviewDigest(value: unknown) {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(value)));
+  return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
+}
 
 async function noticeActor(ctx: QueryCtx, schoolId: Id<"schools">) {
   const actor = await financeActor(ctx, schoolId, "finance.reports.view");
@@ -32,8 +40,11 @@ async function reviewedInvoices(ctx: QueryCtx, { schoolId, kind, scope }: Notice
   if (kind === "new_bill" && scope.kind === "invoice") {
     const invoice = await ctx.db.get("studentInvoices", scope.invoiceId);
     if (!invoice || invoice.schoolId !== schoolId) throw new ConvexError("Invoice not found.");
-    const term = await ctx.db.get("academicTerms", invoice.termId);
-    return { invoices: [invoice], termName: term?.schoolId === schoolId ? term.name : null, skippedAtIssue: null };
+    const [term, klass] = await Promise.all([ctx.db.get("academicTerms", invoice.termId), ctx.db.get("classes", invoice.classId)]);
+    if (!term || term.schoolId !== schoolId || term.sessionId !== invoice.sessionId || klass?.schoolId !== schoolId) {
+      throw new ConvexError("The class or billing term is unavailable.");
+    }
+    return { invoices: [invoice], term, classId: invoice.classId, skippedAtIssue: null };
   }
   const batch = kind === "new_bill" && scope.kind === "batch" ? await ctx.db.get("feePlanApplications", scope.applicationId) : null;
   const target = batch ?? (kind === "fee_reminder" && scope.kind === "class" ? scope : null);
@@ -50,11 +61,11 @@ async function reviewedInvoices(ctx: QueryCtx, { schoolId, kind, scope }: Notice
     throw new ConvexError("The full set of invoices from this issue is unavailable.");
   }
   if (invoices.length > maxNoticeInvoices) throw new ConvexError("This review exceeds 100 invoices. Review a smaller group.");
-  return { invoices, termName: term.name, skippedAtIssue: batch?.skippedInvoiceCount ?? null };
+  return { invoices, term, classId: target.classId, skippedAtIssue: batch?.skippedInvoiceCount ?? null };
 }
 
 async function buildReview(ctx: QueryCtx, args: NoticeRequest, school: Doc<"schools">) {
-  const { invoices, termName, skippedAtIssue } = await reviewedInvoices(ctx, args);
+  const { invoices, term, classId, skippedAtIssue } = await reviewedInvoices(ctx, args);
   invoices.sort((a, b) => a._id.localeCompare(b._id));
   const invoiceRows = invoices.map(invoice => ({ invoiceId: invoice._id, number: invoice.invoiceNumber, state: noticeInvoiceState(invoice) }));
   const eligible = invoices.filter(invoice => noticeInvoiceState(invoice) === "eligible");
@@ -65,14 +76,16 @@ async function buildReview(ctx: QueryCtx, args: NoticeRequest, school: Doc<"scho
   const config = resolveConfiguredEmailSender();
   const covered = new Set(recipients.flatMap(row => row.bindings.map(binding => binding.invoiceId)));
   const coveredStudents = new Set(eligible.filter(invoice => covered.has(invoice._id)).map(invoice => invoice.studentId));
-  const reviewedVersion = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([
-    args.schoolId, args.kind, scopeKey(args.scope), invoices.map(invoice => [invoice._id, invoice.studentId, invoice.issuedAt, invoiceVersion(invoice)]),
-    recipients.map(row => [row.email, row.bindings.map(binding => JSON.stringify(binding)).sort()]),
-    subject, sender, config.address, config.portalBaseUrl,
-  ])))), byte => byte.toString(16).padStart(2, "0")).join("");
+  const message = billingNoticeMessage(school, args.kind);
+  const period = { classId, termId: term._id, sessionId: term.sessionId };
+  const reviewedVersion = await reviewDigest([
+    args.schoolId, args.kind, scopeKey(args.scope), period,
+    invoices.map(invoice => [invoice._id, noticeInvoiceVersion(invoice)]),
+    recipients.map(row => [row.email, row.bindings.map(binding => JSON.stringify(binding)).sort()]), message,
+  ]);
   return {
-    recipients, invoiceIds: eligible.map(invoice => invoice._id),
-    preview: { schoolName: school.name, termName, skippedAtIssue, invoices: invoiceRows, reviewedVersion,
+    recipients, snapshot: message ? { ...period, message, invoices: eligible.map(invoice => ({ invoiceId: invoice._id, version: noticeInvoiceVersion(invoice) })) } : null,
+    preview: { schoolName: school.name, termName: term.name, skippedAtIssue, invoices: invoiceRows, reviewedVersion,
       eligibleCount: eligible.length, recipientCount: recipients.length,
       guardianCount: new Set(recipients.flatMap(row => row.users)).size,
       skippedStudentCount: new Set(eligible.map(invoice => invoice.studentId).filter(id => !coveredStudents.has(id))).size,
@@ -109,12 +122,71 @@ export const previewBillingNotice = query({
   },
 });
 
+const retryScope = { schoolId: v.id("schools"), campaignId: v.id("commsCampaigns") };
+
+async function retryReview(ctx: QueryCtx, schoolId: Id<"schools">, campaignId: Id<"commsCampaigns">) {
+  const campaign = await ctx.db.get("commsCampaigns", campaignId);
+  if (!campaign || campaign.schoolId !== schoolId || campaign.audienceKind !== "parents" || !isBillingNotice(campaign.triggerKind)) {
+    throw new ConvexError("Billing email not found.");
+  }
+  if (campaign.status !== "completed_with_errors") throw new ConvexError("Only finished billing emails with errors can be reviewed for retry.");
+  const failures = await campaignDeliveries(ctx, campaignId, "failed", maxNoticeRecipients + 1);
+  if (failures.length > maxNoticeRecipients) throw new ConvexError("The complete retry could not be reviewed.");
+  const unconfirmedCount = failures.filter(row => row.lastErrorCode === "provider_unconfirmed").length;
+  const eligible = await eligibleBillingDeliveries(ctx, campaign, campaign.triggerKind,
+    failures.filter(row => row.schoolId === schoolId && row.lastErrorCode === "resend_rejected"));
+  const version = await reviewDigest([schoolId, campaignId, campaign.billingNoticeSnapshot,
+    failures.map(row => [row._id, row.recipientEmail, row.lastErrorCode, row.attemptCount, row.updatedAt]), eligible.map(row => row._id)]);
+  return { campaign, eligible, unconfirmedCount, version };
+}
+
+export const previewBillingNoticeRetry = query({
+  args: retryScope,
+  handler: async (ctx, { schoolId, campaignId }) => {
+    await noticeActor(ctx, schoolId);
+    const { eligible, unconfirmedCount, version } = await retryReview(ctx, schoolId, campaignId);
+    return { eligibleCount: eligible.length, unconfirmedCount, reviewedVersion: version, deliveryEnabled: billingNoticeDeliveryEnabled };
+  },
+});
+
+export const retryBillingNotice = mutation({
+  args: { ...retryScope, reviewedVersion: v.string(), idempotencyKey: v.string() },
+  handler: async (ctx, args) => {
+    const { schoolId, campaignId, reviewedVersion, idempotencyKey } = args;
+    const actor = await noticeActor(ctx, schoolId);
+    if (!validConfirmation(idempotencyKey, reviewedVersion)) throw new ConvexError("Review the failed emails before retrying.");
+    const prior = await ctx.db.query("billingNoticeRetryReceipts").withIndex("by_school_and_key", q =>
+      q.eq("schoolId", schoolId).eq("idempotencyKey", idempotencyKey)).take(2);
+    if (prior.length) {
+      const [receipt] = prior;
+      if (prior.length !== 1 || receipt.actorId !== actor.userId || receipt.campaignId !== campaignId || receipt.reviewedVersion !== reviewedVersion) {
+        throw new ConvexError("This request reference was already used for a different review.");
+      }
+      return { requeuedCount: receipt.requeuedCount, unconfirmedCount: receipt.unconfirmedCount };
+    }
+    if (!billingNoticeDeliveryEnabled) throw new ConvexError(billingNoticeUnavailable);
+    const { campaign, eligible, unconfirmedCount, version } = await retryReview(ctx, schoolId, campaignId);
+    if (version !== reviewedVersion) throw new ConvexError(stale);
+    const now = Date.now();
+    for (const row of eligible) await ctx.db.patch("commsDeliveries", row._id,
+      { state: "pending", lastErrorCode: undefined, nextAttemptAt: now, updatedAt: now });
+    if (eligible.length) await ctx.db.patch("commsCampaigns", campaignId, {
+      status: "queued", failedCount: campaign.failedCount - eligible.length,
+      scheduledJobId: await scheduleCommsBatch(ctx, campaignId, now), updatedAt: now,
+    });
+    const result = { requeuedCount: eligible.length, unconfirmedCount };
+    await ctx.db.insert("billingNoticeRetryReceipts", { schoolId, campaignId, actorId: actor.userId, idempotencyKey, reviewedVersion, ...result });
+    await financeAudit(ctx, schoolId, actor, "reviewed_billing_notice_retry", "commsCampaign", campaignId, idempotencyKey);
+    return result;
+  },
+});
+
 export const queueBillingNotice = mutation({
   args: { ...scopeArgs, reviewedVersion: v.string(), idempotencyKey: v.string() },
   handler: async (ctx, args) => {
     const actor = await noticeActor(ctx, args.schoolId);
     const key = args.idempotencyKey;
-    if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/.test(key) || !/^[\da-f]{64}$/.test(args.reviewedVersion)) {
+    if (!validConfirmation(key, args.reviewedVersion)) {
       throw new ConvexError("Review the current invoices and recipients before queueing.");
     }
     const school = await ctx.db.get("schools", args.schoolId);
@@ -128,12 +200,13 @@ export const queueBillingNotice = mutation({
       }
       return { campaignId: existing[0]._id, recipientCount: existing[0].totalRecipients };
     }
-    const { preview, recipients, invoiceIds } = await buildReview(ctx, args, school);
+    if (!billingNoticeDeliveryEnabled) throw new ConvexError(billingNoticeUnavailable);
+    const { preview, recipients, snapshot } = await buildReview(ctx, args, school);
     if (preview.reviewedVersion !== args.reviewedVersion) throw new ConvexError(stale);
-    if (!preview.emailConfigured || !recipients.length) throw new ConvexError("There are no emails ready to queue for this review.");
+    if (!snapshot || !preview.emailConfigured || !recipients.length) throw new ConvexError("There are no emails ready to queue for this review.");
     const campaignId = await enqueueCampaign(ctx, school, {
       createdBy: actor.userId, triggerKind: args.kind, audienceKind: "parents", templateKey: args.kind,
-      sourceType: "billing_notice", sourceId: key, billingNoticeReview: request, billingNoticeInvoiceIds: invoiceIds,
+      sourceType: "billing_notice", sourceId: key, billingNoticeReview: request, billingNoticeSnapshot: snapshot,
       scheduledFor: Date.now(), recipients: recipients.map(({ recipient, bindings }) => ({ ...recipient, billingEmailBindings: bindings })),
       skippedNoEmailCount: 0,
     });

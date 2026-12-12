@@ -15,7 +15,18 @@ export const billingEmailBinding = v.object({
   preferenceRevision: v.number(),
 });
 
+export const billingNoticeSnapshot = v.object({
+  classId: v.id("classes"), termId: v.id("academicTerms"), sessionId: v.id("academicSessions"),
+  invoices: v.array(v.object({ invoiceId: v.id("studentInvoices"), version: v.string() })),
+  message: v.object({ subject: v.string(), text: v.string(), html: v.string(), fromAddress: v.string(),
+    fromDisplayName: v.string(), replyToEmail: v.optional(v.string()), portalOrigin: v.string() }),
+});
+
 export const v2BillingEmail = {
+  billingNoticeRetryReceipts: defineTable({
+    schoolId: v.id("schools"), campaignId: v.id("commsCampaigns"), actorId: v.id("users"),
+    idempotencyKey: v.string(), reviewedVersion: v.string(), requeuedCount: v.number(), unconfirmedCount: v.number(),
+  }).index("by_school", ["schoolId"]).index("by_school_and_key", ["schoolId", "idempotencyKey"]),
   guardianBillingEmailChoices: defineTable({
     schoolId: v.id("schools"),
     guardianId: v.id("users"),

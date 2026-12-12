@@ -1,6 +1,6 @@
 import { ConvexError, v, type Infer } from "convex/values";
 import type { Doc } from "../../_generated/dataModel";
-import { cleanEmailDisplayName } from "./emailSender";
+import { cleanEmailDisplayName, resolveConfiguredEmailSender, schoolSender } from "./emailSender";
 import type { BillingNoticeKind } from "../billingNoticeEligibility";
 
 export const billingNoticeCopy = {
@@ -127,7 +127,25 @@ function escapeHtml(text: string) {
     .replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 }
 
-export function renderCommsTemplate(campaign: Doc<"commsCampaigns">, portalBaseUrl: string) {
+export function billingNoticeMessage(school: Doc<"schools">, kind: BillingNoticeKind) {
+  const { address, portalBaseUrl } = resolveConfiguredEmailSender();
+  if (!address || !portalBaseUrl) return null;
+  const template = prepareCommsTemplate(school, kind, false);
+  return { ...schoolSender(school), subject: template.subject, ...renderCommsTemplate(template, portalBaseUrl),
+    fromAddress: address, portalOrigin: portalBaseUrl };
+}
+
+export function matchesBillingNoticeMessage(campaign: Doc<"commsCampaigns">, school: Doc<"schools">, kind: BillingNoticeKind) {
+  const reviewed = campaign.billingNoticeSnapshot?.message;
+  const current = billingNoticeMessage(school, kind);
+  return Boolean(reviewed && current && campaign.templateKey === kind && campaign.subject === reviewed.subject &&
+    campaign.fromDisplayName === reviewed.fromDisplayName && campaign.replyToEmail === reviewed.replyToEmail &&
+    reviewed.subject === current.subject && reviewed.text === current.text && reviewed.html === current.html &&
+    reviewed.fromAddress === current.fromAddress && reviewed.fromDisplayName === current.fromDisplayName &&
+    reviewed.replyToEmail === current.replyToEmail && reviewed.portalOrigin === current.portalOrigin);
+}
+
+export function renderCommsTemplate(campaign: Pick<Doc<"commsCampaigns">, "templateDataJson" | "templateKey">, portalBaseUrl: string) {
   const data: unknown = JSON.parse(campaign.templateDataJson);
   let body: string;
   let path = "/results";

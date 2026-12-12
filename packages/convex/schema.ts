@@ -6,7 +6,7 @@ import { bankMetadata, paymentInstructionsValidator } from "./functions/foundati
 import { reportCardResultValidator } from "./functions/foundation/reportCardContract";
 import { defineSchema, defineTable } from "convex/server";
 import { collectionFunding, fundingSource, v2Finance } from "./schema/v2Finance";
-import { billingEmailBinding, billingNoticeKind, v2BillingEmail } from "./schema/v2BillingEmail";
+import { billingEmailBinding, billingNoticeKind, billingNoticeSnapshot, v2BillingEmail } from "./schema/v2BillingEmail";
 import { v2AdmissionsOps } from "./schema/v2AdmissionsOps";
 import { v2MondayOps } from "./schema/v2MondayOps";
 import { v2WeeklyTimetable } from "./schema/v2WeeklyTimetable";
@@ -2377,6 +2377,7 @@ export default defineSchema({
     skippedNoEmailCount: v.number(),
     billingNoticeReview: v.optional(v.string()),
     billingNoticeInvoiceIds: v.optional(v.array(v.id("studentInvoices"))),
+    billingNoticeSnapshot: v.optional(billingNoticeSnapshot),
     billingSkippedCount: v.optional(v.number()),
     pauseResumeAt: v.optional(v.number()),
     lastErrorCode: v.optional(v.string()),

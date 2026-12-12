@@ -45,7 +45,7 @@ it("reviews exactly the completed issue batch without queueing or changing the b
   mocks.preview.mockResolvedValue({ ...quote, skippedAtIssue: 3 });
   render(<BillingNoticeReview schoolId={schoolId} branchName="Maple Campus" source={source} onClose={() => undefined} />);
   fireEvent.click(screen.getByRole("button", { name: "Preview invoices and recipients" }));
-  expect(await screen.findByText("Already issued before this batch")).toBeInTheDocument();
+  expect(await screen.findByText("Invoices that already existed")).toBeInTheDocument();
   expect(mocks.preview.mock.calls[0][1]).toEqual({ schoolId, kind: "new_bill", scope: source, utcDate: expect.any(String) });
   expect(mocks.queue).not.toHaveBeenCalled();
 });
