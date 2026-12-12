@@ -124,5 +124,10 @@ export async function resolveParentAudience(ctx: QueryCtx, schoolId: Id<"schools
   const studentsWithoutEmail = activeStudents.flatMap(({ student, name }) =>
     student.familyId && families.get(student.familyId)?.some((id) => guardians.has(id))
       ? [] : [{ studentId: student._id, name, admissionNumber: student.admissionNumber }]);
-  return { deliverableGuardianCount: guardians.size, recipients: [...recipients.values()], studentsWithoutEmail };
+  const linkedRecipients = activeStudents.flatMap(({ student }) => student.familyId
+    ? (families.get(student.familyId) ?? []).flatMap(id => {
+      const recipient = guardians.get(id);
+      return recipient ? [{ ...recipient, studentId: student._id, familyId: student.familyId }] : [];
+    }) : []);
+  return { deliverableGuardianCount: guardians.size, recipients: [...recipients.values()], studentsWithoutEmail, linkedRecipients };
 }

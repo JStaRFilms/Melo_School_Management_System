@@ -4,12 +4,15 @@ import type { Id } from "../../_generated/dataModel";
 import type { ActionCtx } from "../../_generated/server";
 import type { ClaimedCommsBatch, CommsBatchOutcome } from "./commsDispatch";
 import { renderCommsTemplate } from "./commsTemplates";
+import { billingNoticeDeliveryEnabled, isBillingNotice } from "../billingNoticeEligibility";
 import { formatEmailFrom, formatEmailReplyTo, resolveConfiguredEmailSender } from "./emailSender";
 
 async function sendResendBatch(batch: ClaimedCommsBatch): Promise<CommsBatchOutcome> {
   const { apiKey, address, portalBaseUrl } = resolveConfiguredEmailSender();
   if (!apiKey || !address || !portalBaseUrl) return { kind: "failed", code: "email_not_configured" };
   const { campaign } = batch;
+  if ((isBillingNotice(campaign.triggerKind) || isBillingNotice(campaign.templateKey)) &&
+      (!billingNoticeDeliveryEnabled || campaign.triggerKind !== campaign.templateKey)) return { kind: "failed", code: "invalid_template" };
   let content: ReturnType<typeof renderCommsTemplate>;
   try {
     content = renderCommsTemplate(campaign, portalBaseUrl);

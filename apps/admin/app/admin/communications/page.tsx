@@ -32,6 +32,8 @@ const TRIGGER_LABELS: Record<string, string> = {
   result_release: "Result release",
   result_amendment: "Report amendment",
   calendar_event: "Calendar event",
+  new_bill: "New school bill",
+  fee_reminder: "Outstanding-fee reminder",
   broadcast: "Broadcast",
   test: "Test email",
 };
@@ -83,12 +85,14 @@ function CampaignRecipientsModal({
   schoolId,
   campaignId,
   subject,
+  billingNotice,
   timezone,
   onClose,
 }: {
   schoolId: Id<"schools">;
   campaignId: Id<"commsCampaigns">;
   subject: string;
+  billingNotice: boolean;
   timezone: string;
   onClose: () => void;
 }) {
@@ -164,14 +168,15 @@ function CampaignRecipientsModal({
                           DELIVERY_STATE_BADGES[row.state] ?? "bg-slate-100 text-slate-700"
                         }`}
                       >
-                        {row.state.replaceAll("_", " ")}
+                        {billingNotice && row.lastErrorCode === "provider_unconfirmed" ? "Acceptance unconfirmed"
+                          : billingNotice && row.state === "sent" ? "Accepted by provider" : row.state.replaceAll("_", " ")}
                       </span>
                       {row.sentAt && (
                         <span className="text-[11px] text-slate-500">
                           {formatDateTimeInTimezone(row.sentAt, timezone)}
                         </span>
                       )}
-                      {row.lastErrorCode && (
+                      {row.lastErrorCode && !billingNotice && (
                         <span className="rounded-md bg-rose-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-rose-700">
                           {row.lastErrorCode}
                         </span>
@@ -226,6 +231,7 @@ function CommunicationsOutbox({
   const [selectedCampaign, setSelectedCampaign] = useState<{
     id: Id<"commsCampaigns">;
     subject: string;
+    billingNotice: boolean;
   } | null>(null);
   const [testTemplate, setTestTemplate] = useState<TemplateKey>("test");
   const [sendingTest, setSendingTest] = useState(false);
@@ -530,7 +536,7 @@ function CommunicationsOutbox({
                         <td className="px-4 py-3.5 align-top text-xs text-slate-700">
                           <div className="flex flex-wrap gap-x-3 gap-y-1">
                             <span className="font-semibold text-emerald-800">
-                              {campaign.sentCount}/{campaign.totalRecipients} sent
+                              {campaign.sentCount}/{campaign.totalRecipients} {campaign.triggerKind === "new_bill" || campaign.triggerKind === "fee_reminder" ? "accepted by provider" : "sent"}
                             </span>
                             {campaign.pausedCount > 0 && (
                               <span className="font-semibold text-amber-800">
@@ -541,6 +547,9 @@ function CommunicationsOutbox({
                               <span className="font-semibold text-rose-700">
                                 {campaign.failedCount} failed
                               </span>
+                            )}
+                            {!!campaign.billingSkippedCount && (
+                              <span className="text-ui-fg-muted">{campaign.billingSkippedCount} skipped</span>
                             )}
                             {campaign.skippedNoEmailCount > 0 && (
                               <span className="text-slate-500">
@@ -557,6 +566,7 @@ function CommunicationsOutbox({
                                 setSelectedCampaign({
                                   id: campaign._id,
                                   subject: campaign.subject,
+                                  billingNotice: campaign.triggerKind === "new_bill" || campaign.triggerKind === "fee_reminder",
                                 })
                               }
                               className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
@@ -603,6 +613,7 @@ function CommunicationsOutbox({
           schoolId={schoolId}
           campaignId={selectedCampaign.id}
           subject={selectedCampaign.subject}
+          billingNotice={selectedCampaign.billingNotice}
           timezone={timezone}
           onClose={() => setSelectedCampaign(null)}
         />

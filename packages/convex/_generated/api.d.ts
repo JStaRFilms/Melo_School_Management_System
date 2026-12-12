@@ -183,6 +183,8 @@ import type * as functions_billingCredits from "../functions/billingCredits.js";
 import type * as functions_billingFinanceAccess from "../functions/billingFinanceAccess.js";
 import type * as functions_billingGateway from "../functions/billingGateway.js";
 import type * as functions_billingLedger from "../functions/billingLedger.js";
+import type * as functions_billingNoticeEligibility from "../functions/billingNoticeEligibility.js";
+import type * as functions_billingNotices from "../functions/billingNotices.js";
 import type * as functions_billingProviders from "../functions/billingProviders.js";
 import type * as functions_billingReconciliation from "../functions/billingReconciliation.js";
 import type * as functions_billingShared from "../functions/billingShared.js";
@@ -436,6 +438,8 @@ declare const fullApi: ApiFromModules<{
   "functions/billingFinanceAccess": typeof functions_billingFinanceAccess;
   "functions/billingGateway": typeof functions_billingGateway;
   "functions/billingLedger": typeof functions_billingLedger;
+  "functions/billingNoticeEligibility": typeof functions_billingNoticeEligibility;
+  "functions/billingNotices": typeof functions_billingNotices;
   "functions/billingProviders": typeof functions_billingProviders;
   "functions/billingReconciliation": typeof functions_billingReconciliation;
   "functions/billingShared": typeof functions_billingShared;

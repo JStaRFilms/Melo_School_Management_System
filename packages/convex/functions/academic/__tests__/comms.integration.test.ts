@@ -1,4 +1,5 @@
 import { convexTest } from "convex-test";
+import { ALL_SCHOOL_MODULE_FEATURES } from "@school/shared/product-modules";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api, internal } from "../../../_generated/api";
 import type { Doc, Id } from "../../../_generated/dataModel";
@@ -6,12 +7,16 @@ import schema from "../../../schema";
 import rateLimiterSchema from "../../../node_modules/@convex-dev/rate-limiter/src/component/schema";
 import { cancelCampaignBySourceOrIdHelper, enqueueParentCampaignHelper } from "../comms";
 import { formatEmailFrom, formatEmailReplyTo, resolveConfiguredEmailSender } from "../emailSender";
+import { renderCommsTemplate } from "../commsTemplates";
+import { suppressIneligibleBillingDeliveries } from "../../billingNoticeEligibility";
+import { seedReviewedTenantOperatorWithCapabilities } from "./securityFixtures";
 
 const root = new URL("../../../", import.meta.url).pathname;
 const modules = Object.fromEntries(Object.entries(import.meta.glob(["../../../**/*.ts", "!../../../**/*.test.ts"]))
   .map(([path, module]) => [`./${new URL(path, import.meta.url).pathname.slice(root.length)}`, module]));
 const rateModules = import.meta.glob("../../../node_modules/@convex-dev/rate-limiter/src/component/**/*.ts");
 const comms = api.functions.academic.comms;
+const notices = api.functions.billingNotices;
 const queue = internal.functions.academic.commsQueue;
 const worker = internal.functions.academic.comms.processCommsCampaignBatch;
 const dispatch = internal.functions.academic.commsDispatch;
@@ -123,6 +128,121 @@ async function addFamily(f: Fixture, label: string, emails: string[], options: {
     return { familyId, parents, students };
   });
 }
+
+async function billingNoticeFixture() {
+  const f = await fixture();
+  const family = await addFamily(f, "fee-family", ["shared@family.example", "SHARED@family.example"], { students: 2 });
+  const other = await addFamily(f, "other-family", ["other@family.example"]);
+  const { schoolId, classId, sessionId, termId } = f;
+  const { invoiceIds, applicationId } = await f.t.run(async ctx => {
+    await ctx.db.patch("schools", schoolId, { features: ALL_SCHOOL_MODULE_FEATURES });
+    const feePlanId = await ctx.db.insert("feePlans", { ...stamp, schoolId, name: "School fees", currency: "NGN", lineItems: [],
+      installmentPolicy: { enabled: false, installmentCount: 1, intervalDays: 30, firstDueDays: 1 }, isActive: true, createdBy: f.adminId, updatedBy: f.adminId });
+    const applicationId = await ctx.db.insert("feePlanApplications", { ...stamp, schoolId, classId, sessionId, termId, feePlanId,
+      studentCount: 3, createdInvoiceCount: 2, skippedInvoiceCount: 1, createdBy: f.adminId });
+    const invoiceIds = [];
+    for (const [i, studentId] of [...family.students, ...other.students, family.students[0], family.students[1]].entries()) {
+      invoiceIds.push(await ctx.db.insert("studentInvoices", { ...stamp, schoolId, classId, sessionId, termId, studentId, feePlanId,
+        feePlanApplicationId: i < 2 ? applicationId : undefined, invoiceNumber: `INVOICE-PRIVATE-${i}`, feePlanNameSnapshot: "School fees",
+        currency: "NGN", lineItems: [], installmentSchedule: [], subtotal: 100, waiverAmount: 0, discountAmount: 0, totalAmount: 100,
+        amountPaid: i === 1 ? 20 : 0, balanceDue: i === 1 ? 80 : 100,
+        status: i === 1 ? "partially_paid" : i === 3 ? "draft" : i === 4 ? "cancelled" : "issued", dueDate: 100, issuedAt: 1, issuedBy: f.adminId }));
+    }
+    for (const id of [...family.parents, ...other.parents]) {
+      const user = await ctx.db.get("users", id);
+      if (!user) throw new Error("Missing fixture guardian");
+      const address = user.email.toLowerCase();
+      const personId = await ctx.db.insert("persons", { ...stamp, name: user.name, email: address, status: "active", authTokenIdentifier: user.authTokenIdentifier });
+      await ctx.db.patch("users", id, { personId });
+      await ctx.db.insert("guardianBillingEmailChoices", { schoolId, guardianId: id, choices: {
+        new_bill: { enabled: true, address, revision: 1 }, fee_reminder: { enabled: true, address, revision: 1 },
+      } });
+      await ctx.db.insert("branchMemberships", { schoolId, personId, legacyUserId: id, isDefaultBranch: true, status: "active", joinedAt: 1, updatedAt: 1 });
+    }
+    await seedReviewedTenantOperatorWithCapabilities(ctx, [schoolId], identity("billing-only").tokenIdentifier, ["finance.reports.view"]);
+    await seedReviewedTenantOperatorWithCapabilities(ctx, [schoolId], identity("mail-only").tokenIdentifier, ["comms.parents.send"]);
+    return { invoiceIds, applicationId };
+  });
+  return { ...f, family, other, invoiceIds, applicationId };
+}
+
+it("billing notice batch reviews only issued facts, dedupes guardians and binds enqueue, replay and release gate", async () => {
+  const f = await billingNoticeFixture();
+  const args = { schoolId: f.schoolId, kind: "new_bill" as const, scope: { kind: "batch" as const, applicationId: f.applicationId } };
+  for (const subject of ["billing-only", "mail-only", "other-admin"]) {
+    await expect(f.t.withIdentity(identity(subject)).query(notices.previewBillingNotice, { ...args, utcDate })).rejects.toThrow();
+  }
+  const reviewed = await f.admin.query(notices.previewBillingNotice, { ...args, utcDate });
+  expect(reviewed).toMatchObject({ recipientCount: 1, guardianCount: 2, eligibleCount: 2, skippedAtIssue: 1, deliveryEnabled: false });
+  expect(reviewed.invoices.map(row => row.invoiceId).sort()).toEqual(f.invoiceIds.slice(0, 2).sort());
+  expect(JSON.stringify(reviewed)).not.toContain("shared@family.example");
+  const request = { ...args, reviewedVersion: reviewed.reviewedVersion, idempotencyKey: crypto.randomUUID() };
+  await f.t.run(ctx => ctx.db.patch("studentInvoices", f.invoiceIds[1], { amountPaid: 21, balanceDue: 79 }));
+  await expect(f.admin.mutation(notices.queueBillingNotice, request)).rejects.toThrow(/changed/);
+  const fresh = await f.admin.query(notices.previewBillingNotice, { ...args, utcDate });
+  const queueArgs = { ...request, reviewedVersion: fresh.reviewedVersion };
+  const { campaignId } = await f.admin.mutation(notices.queueBillingNotice, queueArgs);
+  expect(await f.admin.mutation(notices.queueBillingNotice, queueArgs)).toEqual({ campaignId, recipientCount: 1 });
+  const audit = await f.t.run(ctx => ctx.db.query("auditEvents").withIndex("by_school_and_timestamp", q => q.eq("schoolId", f.schoolId))
+    .filter(q => q.eq(q.field("targetId"), campaignId)).take(2));
+  expect(audit).toEqual([expect.objectContaining({ action: "queued_billing_notice" })]);
+  const campaign = await f.campaign(campaignId);
+  if (!campaign) throw new Error("Missing campaign");
+  const rendered = renderCommsTemplate(campaign, "https://families.example.test");
+  expect(rendered.text).toContain("View Billing: https://families.example.test/billing");
+  expect(rendered.text).not.toMatch(/PRIVATE|shared@|₦/);
+  expect(await f.deliveries(campaignId)).toEqual([expect.not.objectContaining({ billingEmailBindings: expect.anything() })]);
+  await f.t.action(worker, { campaignId });
+  expect(await f.campaign(campaignId)).toMatchObject({ status: "cancelled", sentCount: 0 });
+  expect((await f.t.run(ctx => ctx.db.get("studentInvoices", f.invoiceIds[0])))?.status).toBe("issued");
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("billing notice reminder rechecks balances, shared-mailbox preferences and confirmed-failure retry", async () => {
+  const f = await billingNoticeFixture();
+  const args = { schoolId: f.schoolId, kind: "fee_reminder" as const, scope: { kind: "class" as const, classId: f.classId, termId: f.termId } };
+  await f.t.run(async ctx => {
+    const preference = await ctx.db.query("guardianBillingEmailChoices").withIndex("by_school_and_guardian", q =>
+      q.eq("schoolId", f.schoolId).eq("guardianId", f.other.parents[0])).unique();
+    if (!preference) throw new Error("Missing fixture choice");
+    await ctx.db.delete("guardianBillingEmailChoices", preference._id);
+  });
+  const review = await f.admin.query(notices.previewBillingNotice, { ...args, utcDate });
+  expect(review).toMatchObject({ eligibleCount: 3, recipientCount: 1, skippedStudentCount: 1 });
+  expect(review.invoices.map(row => row.state)).toEqual(expect.arrayContaining(["draft", "cancelled"]));
+  const { campaignId } = await f.admin.mutation(notices.queueBillingNotice, { ...args, reviewedVersion: review.reviewedVersion, idempotencyKey: crypto.randomUUID() });
+  await f.t.run(async ctx => {
+    const campaign = await ctx.db.get("commsCampaigns", campaignId);
+    if (!campaign) throw new Error("Missing campaign");
+    const [delivery] = await ctx.db.query("commsDeliveries").withIndex("by_campaign_and_state", q => q.eq("campaignId", campaignId).eq("state", "pending")).take(1);
+    await ctx.db.patch("studentInvoices", f.invoiceIds[0], { status: "paid", balanceDue: 0 });
+    expect(await suppressIneligibleBillingDeliveries(ctx, campaign, "fee_reminder", [delivery], fixtureTime)).toHaveLength(1);
+    await ctx.db.patch("studentInvoices", f.invoiceIds[1], { balanceDue: 0, discountAmount: 80 });
+    expect(await suppressIneligibleBillingDeliveries(ctx, campaign, "fee_reminder", [delivery], fixtureTime)).toEqual([]);
+    await ctx.db.patch("studentInvoices", f.invoiceIds[1], { balanceDue: 80, discountAmount: 0 });
+    await ctx.db.patch("users", f.family.parents[1], { email: "different@family.example" });
+    expect(await suppressIneligibleBillingDeliveries(ctx, campaign, "fee_reminder", [delivery], fixtureTime)).toEqual([]);
+    await ctx.db.patch("users", f.family.parents[1], { email: "shared@family.example" });
+    const choice = await ctx.db.query("guardianBillingEmailChoices").withIndex("by_school_and_guardian", q =>
+      q.eq("schoolId", f.schoolId).eq("guardianId", f.family.parents[1])).unique();
+    if (!choice) throw new Error("Missing fixture choice");
+    await ctx.db.patch("guardianBillingEmailChoices", choice._id, { choices: { ...choice.choices,
+      fee_reminder: { enabled: false, address: "shared@family.example", revision: 2 },
+    } });
+    expect(await suppressIneligibleBillingDeliveries(ctx, campaign, "fee_reminder", [delivery], fixtureTime)).toEqual([]);
+    await ctx.db.patch("commsDeliveries", delivery._id, { state: "failed", lastErrorCode: "resend_rejected" });
+    const { _id, _creationTime, ...fields } = delivery;
+    await ctx.db.insert("commsDeliveries", { ...fields, dedupeKey: "unconfirmed-fixture", state: "failed", lastErrorCode: "provider_unconfirmed" });
+    await ctx.db.patch("commsCampaigns", campaignId, { status: "completed_with_errors", failedCount: 2 });
+  });
+  expect(await f.admin.mutation(comms.retryFailedCommsDeliveries, { schoolId: f.schoolId, campaignId }))
+    .toEqual({ requeuedCount: 0, unconfirmedCount: 1 });
+  expect(await f.campaign(campaignId)).toMatchObject({ billingSkippedCount: 1, failedCount: 1 });
+  expect((await f.deliveries(campaignId)).map(row => row.state).sort()).toEqual(["failed", "skipped"]);
+  expect(await f.admin.query(notices.previewBillingNotice, { schoolId: f.schoolId, kind: "new_bill",
+    scope: { kind: "batch", applicationId: f.applicationId }, utcDate })).toMatchObject({ eligibleCount: 1, recipientCount: 1 });
+  expect(fetch).not.toHaveBeenCalled();
+});
 
 it("previews all active linked guardians and deduplicates normalized inboxes across students and users", async () => {
   const f = await fixture();

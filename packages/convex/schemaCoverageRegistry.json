@@ -6576,6 +6576,11 @@
     "reason": "School communications outbox; tenant purge and demo reset remove campaigns after deliveries",
     "references": [
       {
+        "path": "billingNoticeInvoiceIds[]",
+        "target": "studentInvoices",
+        "optional": true
+      },
+      {
         "path": "cancelledBy",
         "target": "users",
         "optional": true
@@ -6598,12 +6603,32 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "2510:158c186f:d22c5d97"
+    "shape": "2882:36ca4b8e:2798128c"
   },
   "commsDeliveries": {
     "ownership": "direct-indexed",
     "reason": "School-scoped delivery history contains recipient contacts and is removed with the school",
     "references": [
+      {
+        "path": "billingEmailBindings[].familyId",
+        "target": "families",
+        "optional": true
+      },
+      {
+        "path": "billingEmailBindings[].guardianId",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "billingEmailBindings[].invoiceId",
+        "target": "studentInvoices",
+        "optional": true
+      },
+      {
+        "path": "billingEmailBindings[].personId",
+        "target": "persons",
+        "optional": true
+      },
       {
         "path": "campaignId",
         "target": "commsCampaigns",
@@ -6622,7 +6647,26 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "1379:c6f17b6a:6a01013c"
+    "shape": "1877:9886627:e860fd85"
+  },
+  "guardianBillingEmailChoices": {
+    "ownership": "direct-indexed",
+    "reason": "Private guardian choices scoped to one school; tenant purge and demo reset remove them with that school",
+    "references": [
+      {
+        "path": "guardianId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "752:29c1ff29:c195d265"
   },
   "commsProviderUsageDaily": {
     "ownership": "shared-or-global",

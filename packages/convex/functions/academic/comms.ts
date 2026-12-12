@@ -10,6 +10,8 @@ import { commsTemplateKey, extractCalendarEventStartsAt, prepareCommsTemplate, t
 import { dispatchCommsCampaign } from "./commsTransport";
 import { normalizeDeliverableEmail, resolveConfiguredEmailSender, schoolSender } from "./emailSender";
 import { requireCapability } from "./rbac";
+import { isBillingNotice, suppressIneligibleBillingDeliveries, type BillingNoticeKind } from "../billingNoticeEligibility";
+import { financeActor } from "../billingFinanceAccess";
 
 export { cancelCampaignBySourceOrIdHelper } from "./commsQueue";
 
@@ -23,7 +25,7 @@ async function getSchoolCampaign(ctx: QueryCtx, schoolId: Id<"schools">, campaig
   return campaign;
 }
 
-async function enqueueCampaign(ctx: MutationCtx, school: Doc<"schools">, args: {
+export async function enqueueCampaign(ctx: MutationCtx, school: Doc<"schools">, args: {
   createdBy: Id<"users">;
   audienceKind: Doc<"commsCampaigns">["audienceKind"];
   triggerKind: Doc<"commsCampaigns">["triggerKind"];
@@ -31,10 +33,12 @@ async function enqueueCampaign(ctx: MutationCtx, school: Doc<"schools">, args: {
   sourceId?: string;
   sourceRevision?: number;
   scheduledFor: number;
-  templateKey: CommsTemplateKey;
+  templateKey: CommsTemplateKey | BillingNoticeKind;
+  billingNoticeReview?: string;
+  billingNoticeInvoiceIds?: Id<"studentInvoices">[];
   eventStartsAt?: number;
   reminderContext?: ResultReminderContext;
-  recipients: CommsRecipient[];
+  recipients: (CommsRecipient & { billingEmailBindings?: Doc<"commsDeliveries">["billingEmailBindings"] })[];
   skippedNoEmailCount: number;
 }) {
   const now = Date.now();
@@ -43,7 +47,8 @@ async function enqueueCampaign(ctx: MutationCtx, school: Doc<"schools">, args: {
   const campaignId = await ctx.db.insert("commsCampaigns", {
     schoolId: school._id, createdBy: args.createdBy, audienceKind: args.audienceKind, triggerKind: args.triggerKind,
     sourceType: args.sourceType, sourceId: args.sourceId, sourceRevision: args.sourceRevision ?? 0,
-    scheduledFor: args.scheduledFor, ...schoolSender(school),
+    scheduledFor: args.scheduledFor, ...schoolSender(school), billingNoticeReview: args.billingNoticeReview,
+    billingNoticeInvoiceIds: args.billingNoticeInvoiceIds,
     ...prepareCommsTemplate(school, args.templateKey, args.triggerKind === "test", args.eventStartsAt, args.reminderContext),
     status: !args.recipients.length ? "completed" : args.scheduledFor > now ? "scheduled" : "queued",
     totalRecipients: args.recipients.length, skippedNoEmailCount: args.skippedNoEmailCount,
@@ -53,6 +58,7 @@ async function enqueueCampaign(ctx: MutationCtx, school: Doc<"schools">, args: {
     await ctx.db.insert("commsDeliveries", {
       campaignId, schoolId: school._id, audienceKind: args.audienceKind,
       recipientUserId: recipient.userId, recipientEmail: recipient.email, recipientName: recipient.name,
+      billingEmailBindings: recipient.billingEmailBindings,
       dedupeKey: `${campaignId}:${recipient.email}`, state: "pending", attemptCount: 0,
       nextAttemptAt: Math.max(now, args.scheduledFor), createdAt: now, updatedAt: now,
     });
@@ -121,8 +127,9 @@ export const listCommsCampaigns = query({
   args: { schoolId: v.id("schools") },
   handler: async (ctx, { schoolId }) => {
     await requireCapability(ctx, schoolId, "comms.outbox.view");
-    return ctx.db.query("commsCampaigns").withIndex("by_school_and_createdAt", (q) => q.eq("schoolId", schoolId))
+    const rows = await ctx.db.query("commsCampaigns").withIndex("by_school_and_createdAt", (q) => q.eq("schoolId", schoolId))
       .order("desc").take(50);
+    return rows.map(({ billingNoticeReview, billingNoticeInvoiceIds, ...row }) => row);
   },
 });
 
@@ -288,7 +295,8 @@ export const getCommsCampaignDeliveries = query({
   handler: async (ctx, { schoolId, campaignId }) => {
     await requireCapability(ctx, schoolId, "comms.outbox.view");
     await getSchoolCampaign(ctx, schoolId, campaignId);
-    return ctx.db.query("commsDeliveries").withIndex("by_campaign_and_dedupeKey", (q) => q.eq("campaignId", campaignId)).take(100);
+    const rows = await ctx.db.query("commsDeliveries").withIndex("by_campaign_and_dedupeKey", (q) => q.eq("campaignId", campaignId)).take(100);
+    return rows.map(({ billingEmailBindings, ...row }) => row);
   },
 });
 
@@ -300,10 +308,9 @@ export const listCommsCampaignDeliveries = query({
       throw new ConvexError("Select up to 100 recipients per page.");
     }
     await getSchoolCampaign(ctx, schoolId, campaignId);
-    return ctx.db
-      .query("commsDeliveries")
-      .withIndex("by_campaign_and_dedupeKey", (q) => q.eq("campaignId", campaignId))
-      .paginate(paginationOpts);
+    const page = await ctx.db.query("commsDeliveries")
+      .withIndex("by_campaign_and_dedupeKey", (q) => q.eq("campaignId", campaignId)).paginate(paginationOpts);
+    return { ...page, page: page.page.map(({ billingEmailBindings, ...row }) => row) };
   },
 });
 
@@ -347,18 +354,25 @@ export const retryFailedCommsDeliveries = mutation({
       }
     }
     const failed = await campaignDeliveries(ctx, campaignId, "failed");
-    const retryable = failed.filter(({ lastErrorCode }) => lastErrorCode !== "provider_unconfirmed");
+    const candidates = failed.filter(({ lastErrorCode }) => lastErrorCode !== "provider_unconfirmed");
     const now = Date.now();
+    const kind = campaign.triggerKind;
+    if (isBillingNotice(kind)) await financeActor(ctx, schoolId, "finance.reports.view");
+    const retryable = isBillingNotice(kind)
+      ? await suppressIneligibleBillingDeliveries(ctx, campaign, kind, candidates, now) : candidates;
+    const suppressed = candidates.length - retryable.length;
     for (const { _id } of retryable) {
       await ctx.db.patch(_id, { state: "pending", nextAttemptAt: now, lastErrorCode: undefined, updatedAt: now });
     }
-    if (retryable.length) {
-      const remainingUnconfirmed = failed.length - retryable.length;
-      await ctx.db.patch(campaignId, { status: "queued", failedCount: campaign.failedCount - retryable.length,
-        lastErrorCode: remainingUnconfirmed > 0 ? campaign.lastErrorCode : undefined,
-        scheduledJobId: await scheduleCommsBatch(ctx, campaignId, now), updatedAt: now });
+    const unconfirmedCount = failed.length - candidates.length;
+    if (retryable.length || suppressed) {
+      await ctx.db.patch(campaignId, { status: retryable.length ? "queued" : unconfirmedCount ? "completed_with_errors" : "completed",
+        failedCount: campaign.failedCount - candidates.length,
+        billingSkippedCount: suppressed ? (campaign.billingSkippedCount ?? 0) + suppressed : campaign.billingSkippedCount,
+        lastErrorCode: unconfirmedCount > 0 ? campaign.lastErrorCode : undefined,
+        scheduledJobId: retryable.length ? await scheduleCommsBatch(ctx, campaignId, now) : undefined, updatedAt: now });
     }
-    return { requeuedCount: retryable.length, unconfirmedCount: failed.length - retryable.length };
+    return { requeuedCount: retryable.length, unconfirmedCount };
   },
 });
 
