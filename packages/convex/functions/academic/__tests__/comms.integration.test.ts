@@ -743,6 +743,37 @@ it("reports UTC totals and school counts, lets platform admins resume, and still
   expect(await f.campaign(two)).toMatchObject({ status: "completed", sentCount: 1 });
 });
 
+it("billing notice recovery and quota resume skip gated campaigns without crowding out ordinary mail", async () => {
+  const f = await billingNoticeFixture();
+  const billing = await seedReviewedBillingCampaign(f, "fee_reminder", crypto.randomUUID(), "1".repeat(64));
+  const ordinary = await f.enqueue({ triggerKind: "calendar_event", templateData: { eventStartsAt: fixtureTime } });
+  await f.t.run(async ctx => {
+    for (const id of [billing, ordinary]) {
+      const campaign = await ctx.db.get("commsCampaigns", id);
+      if (!campaign?.scheduledJobId) throw new Error("Missing fixture job");
+      await ctx.scheduler.cancel(campaign.scheduledJobId);
+      const [delivery] = await ctx.db.query("commsDeliveries").withIndex("by_campaign_and_state", q => q.eq("campaignId", id).eq("state", "pending")).take(1);
+      await ctx.db.patch("commsDeliveries", delivery._id, { state: "paused_quota" });
+      await ctx.db.patch("commsCampaigns", id, { status: "paused_quota", pausedCount: 1, pauseResumeAt: fixtureTime, scheduledJobId: undefined });
+    }
+    const campaign = await ctx.db.get("commsCampaigns", billing);
+    if (!campaign) throw new Error("Missing fixture campaign");
+    const { _id, _creationTime, ...fields } = campaign;
+    for (let i = 0; i < 55; i++) await ctx.db.insert("commsCampaigns", { ...fields, scheduledFor: fixtureTime - 1 });
+  });
+  const paused = await f.campaign(billing);
+  expect(await f.t.mutation(queue.resumeSinglePausedCampaign, { campaignId: billing })).toBe(false);
+  expect(await f.platform.mutation(observability.resumePausedCommsQueue, {})).toMatchObject({ scheduledCount: 1, hasMore: false });
+  await f.t.mutation(queue.recoverCommsQueue, {});
+  const jobs = await f.t.run(ctx => ctx.db.system.query("_scheduled_functions").take(100));
+  expect(jobs.filter(job => job.state.kind === "pending").map(job => job.args[0])).toEqual([{ campaignId: ordinary }, { campaignId: ordinary }]);
+  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(await f.campaign(billing)).toEqual(paused);
+  expect((await f.deliveries(billing))[0].state).toBe("paused_quota");
+  expect(await f.campaign(ordinary)).toMatchObject({ status: "completed", sentCount: expect.any(Number) });
+  expect(vi.mocked(fetch).mock.calls.flatMap(([, init]) => parseBatch(init)).every(email => /calendar/i.test(email.subject))).toBe(true);
+});
+
 it("rejects unsafe sender configuration and formats display names and optional replies without injecting headers", async () => {
   expect(formatEmailFrom("notice@verified.example", 'Office, "Team"\r\n<>')).toBe('"Office, \\"Team\\"" <notice@verified.example>');
   expect(formatEmailReplyTo(" HELP@school.example ")).toEqual(["help@school.example"]);
