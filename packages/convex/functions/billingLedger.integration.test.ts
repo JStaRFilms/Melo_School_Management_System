@@ -76,6 +76,87 @@ test("Collections term selection is school-scoped and requires finance access", 
   await expect(f.maker.query(finance.billingCollections.listCollectionTerms, { schoolId: otherSchoolId })).rejects.toThrow();
 });
 
+test("outstanding fees review applies kobo oldest-first, binds the whole exact set, and does not post", async () => {
+  const f = await fixture();
+  const [invoiceId] = f.invoiceIds;
+  const { oldest, next, untouched } = await f.t.run(async ctx => {
+    const invoice = await ctx.db.get("studentInvoices", invoiceId);
+    if (!invoice) throw new Error("Missing fixture bill");
+    const { _id, _creationTime, ...fields } = invoice;
+    await ctx.db.patch("studentInvoices", invoiceId, { subtotal: 50_000, totalAmount: 50_000, balanceDue: 50_000 });
+    const current = await ctx.db.get("academicTerms", f.termId);
+    if (!current) throw new Error("Missing fixture term");
+    const { _id: termId, _creationTime: termCreationTime, ...term } = current;
+    const prior = await ctx.db.insert("academicTerms", { ...term, name: "Prior term", startDate: current.startDate - 100, endDate: current.startDate - 1, isActive: false });
+    const future = await ctx.db.insert("academicTerms", { ...term, name: "Future term", startDate: current.endDate + 1, endDate: current.endDate + 100, isActive: false });
+    const addPrior = (invoiceNumber: string, balanceDue: number, dueDate: number) => ctx.db.insert("studentInvoices", {
+      ...fields, invoiceNumber, termId: prior, status: "partially_paid", subtotal: 40_000, totalAmount: 40_000,
+      amountPaid: 40_000 - balanceDue, balanceDue, dueDate,
+    });
+    const next = await addPrior("PRIOR-2", 8000, current.startDate - 10);
+    const oldest = await addPrior("PRIOR-1", 12_000, current.startDate - 20);
+    for (const [i, excluded] of [
+      { status: "draft" as const }, { status: "cancelled" as const }, { status: "paid" as const, amountPaid: 100, balanceDue: 0 },
+      { termId: future }, { termId: prior, currency: "USD" },
+    ].entries()) await ctx.db.insert("studentInvoices", { ...fields, ...excluded, invoiceNumber: `excluded-${i}` });
+    const untouched = await ctx.db.insert("studentInvoices", { ...fields, invoiceNumber: "CURRENT-2", dueDate: invoice.dueDate + 1 });
+    return { oldest, next, untouched };
+  });
+  const preview = (amountMinor: number) => f.maker.query(finance.billingOutstandingFees.previewOldestFirstPayment, { schoolId: f.schoolId, invoiceId, amountMinor });
+  const first = await preview(1_000_000);
+  expect(first).toMatchObject({ currency: "NGN", studentId: f.studentIds[0], amountMinor: 1_000_000, rows: [
+    { invoiceId: oldest, group: "outstanding", beforeMinor: 1_200_000, appliedMinor: 1_000_000, afterMinor: 200_000 },
+    { invoiceId: next, group: "outstanding", beforeMinor: 800_000, appliedMinor: 0 },
+    { invoiceId, group: "current", beforeMinor: 5_000_000, appliedMinor: 0 },
+    { invoiceId: untouched, group: "current", appliedMinor: 0 },
+  ] });
+  const split = await preview(2_500_001);
+  expect(split.rows.map(row => [row.invoiceId, row.appliedMinor, row.afterMinor])).toEqual([
+    [oldest, 1_200_000, 0], [next, 800_000, 0], [invoiceId, 500_001, 4_499_999], [untouched, 0, 10_000],
+  ]);
+  expect(await preview(2_500_001)).toEqual(split);
+  await expect(preview(0.5)).rejects.toThrow(/whole kobo/);
+  await expect(preview(7_010_001)).rejects.toThrow(/exceeds the unpaid fees/);
+  await expect(f.parent.query(finance.billingOutstandingFees.previewOldestFirstPayment, {
+    schoolId: f.schoolId, invoiceId, amountMinor: 1,
+  })).rejects.toThrow();
+  await f.t.run(ctx => ctx.db.patch("studentInvoices", untouched, { updatedAt: 1, subtotal: 101, totalAmount: 101, balanceDue: 101 }));
+  expect((await preview(2_500_001)).reviewedVersion).not.toBe(split.reviewedVersion);
+  expect(await f.ledger()).toEqual([]);
+  expect(await f.t.run(async ctx => Promise.all([
+    ctx.db.query("billingPayments").take(1), ctx.db.query("paymentAllocations").take(1), ctx.db.query("auditEvents").take(1),
+  ]))).toEqual([[], [], []]);
+});
+
+test("outstanding fees review rejects foreign scope, ambiguous and duplicate bills, and incomplete history", async () => {
+  const f = await fixture();
+  const [invoiceId] = f.invoiceIds;
+  const preview = (id = invoiceId) => f.maker.query(finance.billingOutstandingFees.previewOldestFirstPayment, { schoolId: f.schoolId, invoiceId: id, amountMinor: 1 });
+  const fixtureRows = await f.t.run(async ctx => {
+    const invoice = await ctx.db.get("studentInvoices", invoiceId);
+    const current = await ctx.db.get("academicTerms", f.termId);
+    if (!invoice || !current) throw new Error("Missing fixture bill or term");
+    const { _id, _creationTime, ...fields } = invoice;
+    const { _id: termId, _creationTime: termCreationTime, ...term } = current;
+    const foreignSchool = await ctx.db.insert("schools", { name: "Foreign", slug: "foreign-arrears", status: "active", createdAt: 1, updatedAt: 1 });
+    const foreignId = await ctx.db.insert("studentInvoices", { ...fields, schoolId: foreignSchool });
+    const overlap = await ctx.db.insert("academicTerms", { ...term, name: "Overlapping term", isActive: false });
+    const candidate = await ctx.db.insert("studentInvoices", { ...fields, termId: overlap, invoiceNumber: "Other bill" });
+    return { candidate, foreignId, fields };
+  });
+  await expect(preview(fixtureRows.foreignId)).rejects.toThrow(/Invoice not found/);
+  await expect(preview()).rejects.toThrow(/overlapping terms/);
+  await f.t.run(ctx => ctx.db.patch("studentInvoices", fixtureRows.candidate, { termId: f.termId, invoiceNumber: fixtureRows.fields.invoiceNumber }));
+  await expect(preview()).rejects.toThrow(/duplicate references/);
+  await f.t.run(ctx => ctx.db.patch("studentInvoices", fixtureRows.candidate, { sessionId: f.sessionId, amountPaid: 1, invoiceNumber: "Other bill" }));
+  await expect(preview()).rejects.toThrow(/inconsistent invoice balances/);
+  await f.t.run(async ctx => {
+    await ctx.db.patch("studentInvoices", fixtureRows.candidate, { status: "draft" });
+    for (let i = 0; i < 99; i++) await ctx.db.insert("studentInvoices", { ...fixtureRows.fields, status: "draft", invoiceNumber: `Draft-${i}` });
+  });
+  await expect(preview()).rejects.toThrow(/invoice history is too large/);
+});
+
 test("a guardian can read line items on an issued upcoming-term tuition invoice", async () => {
   const f = await fixture();
   const termId = await f.t.run(ctx => ctx.db.insert("academicTerms", {
