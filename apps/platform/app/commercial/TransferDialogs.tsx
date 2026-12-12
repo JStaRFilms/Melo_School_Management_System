@@ -31,8 +31,12 @@ export function RecordTransferDialog({ schoolId, schoolName, fromTest, onClose }
   const preview = useQuery(split.previewManualSchoolSaasPayment, entry ? { ...entry, schoolId, providerMode: "live" } : "skip");
   const record = useMutation(split.recordManualSchoolSaasPayment);
   const reviewed = entry && preview?.schoolId === schoolId && preview.providerMode === "live" && preview.amountKobo === entry.amountKobo;
-  // A changed Live period, balance, or replay state needs a fresh confirmation.
-  const reviewKey = preview ? JSON.stringify([preview.billingPeriodKey, preview.periodLabel, preview.currentOwedKobo, preview.afterOwedKobo, preview.overpaymentCreditKobo, preview.isReplay, preview.conflict]) : "";
+  const billingPeriodKey = reviewed ? preview.billingPeriodKey : null;
+  const reviewKey = billingPeriodKey && preview && !preview.conflict
+    ? JSON.stringify([preview.schoolId, preview.schoolName, preview.providerMode, billingPeriodKey, preview.periodLabel, preview.amountKobo, preview.currentOwedKobo, preview.afterOwedKobo, preview.overpaymentCreditKobo, preview.balanceUnavailable, preview.isReplay])
+    : null;
+  // Discard the text on any change; a returning preview must not restore it.
+  if (confirmed && confirmed.key !== reviewKey) setConfirmed(undefined);
   const confirmation = confirmed?.key === reviewKey ? confirmed.text : "";
 
   function review(event: React.FormEvent) {
@@ -49,11 +53,11 @@ export function RecordTransferDialog({ schoolId, schoolName, fromTest, onClose }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (!entry || !preview || !reviewed || preview.conflict || confirmation !== "CONFIRM" || pending) return;
+    if (!entry || !preview || !billingPeriodKey || !reviewKey || confirmation !== "CONFIRM" || pending) return;
     setPending(true);
     setError("");
     try {
-      await record({ ...entry, schoolId, providerMode: "live", billingPeriodKey: preview.billingPeriodKey ?? undefined, confirmation });
+      await record({ ...entry, schoolId, providerMode: "live", billingPeriodKey, confirmation });
       appToast.success(preview.isReplay ? "Transfer already recorded" : "Bank transfer recorded");
       onClose();
     } catch (error) {
@@ -73,7 +77,7 @@ export function RecordTransferDialog({ schoolId, schoolName, fromTest, onClose }
       {error && <p role="alert" className={errorClass}>{error}</p>}
       <button className={`${workspacePrimaryClass} w-full sm:w-auto`} type="submit">Review Live transfer</button>
     </form> : <form ref={reviewForm} tabIndex={-1} aria-label="Review Live transfer details" onSubmit={submit} className="space-y-4">
-      {!preview ? <p role="status" className="text-sm text-ui-fg-muted">Checking the Live period and balance…</p> : !reviewed ? <p role="alert" className={errorClass}>This preview does not match the transfer. Go back and review the entry again.</p> : <>
+      {!preview ? <p role="status" className="text-sm text-ui-fg-muted">Checking the Live period and balance…</p> : !reviewed ? <p role="alert" className={errorClass}>This preview does not match the transfer. Go back and review the entry again.</p> : !billingPeriodKey ? <p role="alert" className={errorClass}>This school has no active billing period for Live payments. You can’t record this credit until there is a period to review.</p> : <>
         <WorkspaceDetail title="Credit to record" rows={[
           ["School", preview.schoolName], ["Apply credit to", preview.periodLabel], ["Payment records", "Live · NGN"],
           ["Verified amount received", formatNaira(entry.amountKobo)], ["Bank transfer reference", entry.reference],
@@ -85,14 +89,14 @@ export function RecordTransferDialog({ schoolId, schoolName, fromTest, onClose }
           {preview.balanceUnavailable && <p className="rounded-lg border border-dashed border-status-warning-border bg-status-warning-bg p-3 text-sm text-status-warning-fg">You can record the verified transfer. The balance for this period is unavailable before and after the credit.</p>}
           <p className="text-sm text-ui-fg-muted">This records a credit, not a payment or a school payout. It does not pay a contract invoice.</p>
           <label className={label}>
-            Type CONFIRM to record<input className={workspaceInputClass} value={confirmation} onChange={event => setConfirmed({ key: reviewKey, text: event.target.value })} autoComplete="off" required disabled={pending} />
+            Type CONFIRM to record<input className={workspaceInputClass} value={confirmation} onChange={event => { if (reviewKey) setConfirmed({ key: reviewKey, text: event.target.value }); }} autoComplete="off" required disabled={pending} />
           </label>
         </>}
       </>}
       {error && <p role="alert" className={errorClass}>{error}</p>}
       <div className="flex flex-wrap gap-2">
         <button type="button" className={workspaceControlClass} disabled={pending} onClick={() => { setEntry(undefined); setError(""); }}>Edit transfer</button>
-        <button type="submit" className={workspacePrimaryClass} disabled={!reviewed || Boolean(preview?.conflict) || confirmation !== "CONFIRM" || pending}>{pending ? "Recording…" : "Record transfer credit"}</button>
+        <button type="submit" className={workspacePrimaryClass} disabled={!reviewKey || confirmation !== "CONFIRM" || pending}>{pending ? "Recording…" : "Record transfer credit"}</button>
       </div>
     </form>}
   </WorkspaceDialog>;

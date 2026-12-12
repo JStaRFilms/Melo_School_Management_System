@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePaginatedQuery, useQuery } from "convex/react";
 import { ChevronLeft, School, Search } from "lucide-react";
 import { api } from "@school/convex/_generated/api";
@@ -30,12 +30,16 @@ function Workbench() {
   const [section, setSection] = useState<Section>("balances");
   const [school, setSchool] = useState<CommercialSchool>();
   const [chooser, setChooser] = useState(false);
+  const selectedSchoolHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (school) selectedSchoolHeading.current?.focus();
+  }, [school]);
   const schools = usePaginatedQuery(api.functions.academic.groups.listLinkableSchools, {}, { initialNumItems: 25 });
   const context = useQuery(api.functions.academic.splitBilling.getSchoolReceivablesStatement, school && section !== "balances" ? { schoolId: school.schoolId } : "skip");
   const currentSchool = school ? schools.results.find(row => row.schoolId === school.schoolId) ?? school : undefined;
 
   function selectSchool(row: CommercialSchool) {
-    setSchool(row);
+    setSchool({ ...row });
     setChooser(false);
   }
 
@@ -45,7 +49,7 @@ function Workbench() {
     {currentSchool && <section aria-label="Selected school" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-ui-border bg-ui-surface px-3 py-2.5">
       <div className="min-w-0 [overflow-wrap:anywhere]">
         <p className="text-xs font-bold text-ui-fg-muted">Selected school</p>
-        <p className="font-extrabold">{currentSchool.name}</p>
+        <h2 ref={selectedSchoolHeading} tabIndex={-1} className="scroll-mt-20 font-extrabold">{currentSchool.name}</h2>
         {section !== "balances" && (context ? <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ui-fg-muted">
           <span>{context.period.periodLabel} · NGN</span>
           <StatusBadge label={context.activeMode === "live" ? "Live" : "Test"} tone={context.activeMode === "live" ? "info" : "neutral"} borderStyle={context.activeMode === "test" ? "dashed" : "solid"} />

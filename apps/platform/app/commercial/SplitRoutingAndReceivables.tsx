@@ -47,7 +47,7 @@ export function SplitRoutingAndReceivables({ school }: { school: CommercialSchoo
   const statement = useQuery(split.getSchoolReceivablesStatement, { schoolId });
   const liveStatement = useQuery(split.getSchoolReceivablesStatement, statement?.activeMode === "test" ? { schoolId, providerMode: "live" } : "skip");
   const live = statement?.activeMode === "live" ? statement : liveStatement;
-  const [dialog, setDialog] = useState<"settings" | "transfer" | DirectPayment>();
+  const [dialog, setDialog] = useState<"settings" | "transfer" | { payment: DirectPayment; periodLabel: string }>();
   if (!statement) return <p role="status" className="text-sm text-ui-fg-muted">Loading the school balance…</p>;
   const balance = statement.balanceComplete ? statement.netBalanceOwedKobo : null;
   return <div className="grid min-w-0 gap-4">
@@ -96,7 +96,10 @@ export function SplitRoutingAndReceivables({ school }: { school: CommercialSchoo
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <StatusBadge label={payment.status === "paid" ? "Recorded" : payment.status === "reversed" ? "Reversed" : payment.status === "failed" ? "Failed" : "Pending"} tone={payment.status === "paid" ? "success" : payment.status === "failed" ? "error" : "neutral"} borderStyle={payment.status === "failed" ? "dotted" : payment.status === "pending" ? "dashed" : "solid"} />
-                {payment.provider === "bank_transfer" && payment.status === "paid" && <button className={workspaceControlClass} type="button" onClick={() => setDialog(payment)}>Undo recorded credit</button>}
+                {payment.provider === "bank_transfer" && payment.status === "paid" && <button className={workspaceControlClass} type="button" onClick={() => setDialog({
+                  payment,
+                  periodLabel: !payment.billingPeriodKey ? "No period on record" : payment.billingPeriodKey === live.period.billingPeriodKey ? live.period.periodLabel : "Recorded period name unavailable",
+                })}>Undo recorded credit</button>}
               </div>
             </li>)}
           </ul>}
@@ -105,6 +108,6 @@ export function SplitRoutingAndReceivables({ school }: { school: CommercialSchoo
     </WorkspacePanel>
     {dialog === "settings" && <PaymentSettings schoolId={schoolId} schoolName={name} onClose={() => setDialog(undefined)} />}
     {dialog === "transfer" && <RecordTransferDialog schoolId={schoolId} schoolName={name} fromTest={statement.activeMode === "test"} onClose={() => setDialog(undefined)} />}
-    {dialog && typeof dialog === "object" && <ReverseTransferDialog schoolId={schoolId} schoolName={name} payment={dialog} periodLabel={dialog.billingPeriodKey === live?.period.billingPeriodKey && live ? live.period.periodLabel : "No period on record"} onClose={() => setDialog(undefined)} />}
+    {dialog && typeof dialog === "object" && <ReverseTransferDialog schoolId={schoolId} schoolName={name} payment={dialog.payment} periodLabel={dialog.periodLabel} onClose={() => setDialog(undefined)} />}
   </div>;
 }

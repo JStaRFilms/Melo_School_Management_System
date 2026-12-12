@@ -83,6 +83,41 @@ it("uses operator input and waits for a matching Live preview before recording a
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
+it("cannot submit a Live credit without a reviewed billing period", () => {
+  preview = validPreview;
+  const view = render(<SplitRoutingAndReceivables school={school} />);
+  const dialog = beginTransfer();
+  fireEvent.change(dialog.getByLabelText("Type CONFIRM to record"), { target: { value: "CONFIRM" } });
+
+  preview = { ...validPreview, billingPeriodKey: null, periodLabel: "No active academic period", currentOwedKobo: null, afterOwedKobo: null, balanceUnavailable: true };
+  view.rerender(<SplitRoutingAndReceivables school={school} />);
+  expect(dialog.getByRole("alert")).toHaveTextContent(/no active billing period/i);
+  expect(dialog.queryByText(/you can record the verified transfer/i)).not.toBeInTheDocument();
+  expect(dialog.getByRole("button", { name: "Record transfer credit" })).toBeDisabled();
+  fireEvent.submit(dialog.getByRole("form", { name: "Review Live transfer details" }));
+  expect(mocks.record).not.toHaveBeenCalled();
+});
+
+it("discards confirmation when a changed preview returns to its original facts", () => {
+  preview = validPreview;
+  const view = render(<SplitRoutingAndReceivables school={school} />);
+  const dialog = beginTransfer();
+  const confirmation = dialog.getByLabelText("Type CONFIRM to record");
+  const button = dialog.getByRole("button", { name: "Record transfer credit" });
+  fireEvent.change(confirmation, { target: { value: "CONFIRM" } });
+  expect(button).toBeEnabled();
+
+  preview = { ...validPreview, currentOwedKobo: 250_000, afterOwedKobo: 200_000 };
+  view.rerender(<SplitRoutingAndReceivables school={school} />);
+  expect(confirmation).toHaveValue("");
+  preview = validPreview;
+  view.rerender(<SplitRoutingAndReceivables school={school} />);
+  expect(confirmation).toHaveValue("");
+  expect(button).toBeDisabled();
+  fireEvent.submit(dialog.getByRole("form", { name: "Review Live transfer details" }));
+  expect(mocks.record).not.toHaveBeenCalled();
+});
+
 it("blocks a conflicting reference, but permits a verified transfer with an unavailable balance", async () => {
   preview = { ...validPreview, conflict: "Reference already used" };
   const view = render(<SplitRoutingAndReceivables school={school} />);
@@ -120,6 +155,28 @@ it("keeps the original transfer visible after an audited credit reversal", async
   expect(screen.getByText("Reversed", { exact: true })).toBeVisible();
   expect(screen.getByText(/no bank refund/i)).toBeVisible();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("keeps the original reversal target and period when the Live period rolls over", async () => {
+  mocks.reverse.mockResolvedValueOnce(null);
+  const view = render(<SplitRoutingAndReceivables school={school} />);
+  fireEvent.click(screen.getByRole("button", { name: "Undo recorded credit" }));
+
+  live = {
+    ...liveStatement,
+    period: { periodLabel: "Live second term", billingPeriodKey: "term:two" },
+    recentPayments: [{ ...liveStatement.recentPayments[0], _id: "payment-2", reference: "transfer-2", billingPeriodKey: "term:two" }],
+  };
+  view.rerender(<SplitRoutingAndReceivables school={school} />);
+  const modal = screen.getByRole("dialog", { name: "Undo recorded credit" });
+  expect(modal).toHaveAccessibleDescription("Juniper Steps · Live · Live first term");
+  const dialog = within(modal);
+  expect(dialog.getByText("transfer-1")).toBeVisible();
+  expect(dialog.queryByText("transfer-2")).not.toBeInTheDocument();
+  fireEvent.change(dialog.getByLabelText("Reason for reversal"), { target: { value: "Wrong period" } });
+  fireEvent.change(dialog.getByLabelText("Type CONFIRM to reverse"), { target: { value: "CONFIRM" } });
+  await act(async () => fireEvent.click(dialog.getByRole("button", { name: "Reverse transfer credit" })));
+  expect(mocks.reverse.mock.calls).toEqual([[{ schoolId: school.schoolId, paymentId: "payment-1", reason: "Wrong period", confirmation: "CONFIRM", idempotencyKey: "reverse:payment-1:transfer-1" }]]);
 });
 
 it("shows per-school modes and distinguishes zero from unavailable without a fleet total", () => {

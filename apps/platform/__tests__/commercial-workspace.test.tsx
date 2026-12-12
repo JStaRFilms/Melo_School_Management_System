@@ -36,7 +36,9 @@ it("exposes the three workspaces before selecting a school and searches only loa
   fireEvent.click(screen.getByRole("button", { name: "Prices, contracts & invoices" }));
   expect(screen.getByRole("heading", { name: "Prices" })).toBeVisible();
   expect(screen.getByText(/select an active school for the audit record/i)).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Choose school" }));
+  const chooser = screen.getByRole("button", { name: "Choose school" });
+  chooser.focus();
+  fireEvent.click(chooser);
   const dialog = within(screen.getByRole("dialog"));
   const search = dialog.getByRole("searchbox", { name: "Search schools" });
   fireEvent.change(search, { target: { value: "no match" } });
@@ -44,9 +46,32 @@ it("exposes the three workspaces before selecting a school and searches only loa
   fireEvent.click(dialog.getByRole("button", { name: "Load more schools" }));
   expect(mocks.loadSchools).toHaveBeenCalledWith(25);
   fireEvent.change(search, { target: { value: "juniper" } });
-  fireEvent.click(dialog.getByRole("button", { name: /Juniper Steps/ }));
-  expect(within(screen.getByRole("region", { name: "Selected school" })).getByText("Juniper Steps")).toBeVisible();
+  const result = dialog.getByRole("button", { name: /Juniper Steps/ });
+  result.focus();
+  fireEvent.click(result);
+  expect(chooser).not.toBeInTheDocument();
+  expect(within(screen.getByRole("region", { name: "Selected school" })).getByRole("heading", { name: "Juniper Steps" })).toHaveFocus();
   expect(screen.getByRole("button", { name: "Prices, contracts & invoices" })).toHaveAttribute("aria-pressed", "true");
+});
+
+it("moves focus from the disappearing recent-school row to the selected school", () => {
+  mocks.query.mockImplementation((name: string) => name === "getPlatformReceivablesSummary" ? { rows: [
+    { schoolId, schoolName: "Juniper Steps", periodLabel: "Term 1", activeMode: "live", routingMode: "mode_b_split", netBalanceOwedKobo: 0 },
+  ] } : undefined);
+  render(<CommercialPage />);
+  const row = screen.getByRole("button", { name: /Juniper Steps.*Term 1/ });
+  row.focus();
+  expect(row).toHaveFocus();
+  fireEvent.click(row);
+  expect(row).not.toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Juniper Steps" })).toHaveFocus();
+
+  const changeSchool = screen.getByRole("button", { name: "Change school" });
+  changeSchool.focus();
+  fireEvent.click(changeSchool);
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
+  // The chooser's ordinary close does not run our selected-school focus change.
+  expect(changeSchool).toHaveFocus();
 });
 
 it("issues only after reviewing the pinned contract, count, dates and total", async () => {
