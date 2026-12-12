@@ -1185,19 +1185,43 @@ export const getSchoolReceivablesStatement = query({
   args: {
     schoolId: v.id("schools"),
     providerMode: v.optional(v.union(v.literal("test"), v.literal("live"))),
+    paymentReference: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const platform = await isGroupPlatformOperator(ctx);
     if (!platform) {
       await requireCapability(ctx, args.schoolId, "finance.reports.view");
     }
-    return await computeSchoolReceivablesMetrics(ctx, args.schoolId, {
-      modeOverride: args.providerMode,
-      preferCachedBillableCount: false,
-      includeRecentPayments: true,
-    });
+    const [statement, exactPayment] = await Promise.all([
+      computeSchoolReceivablesMetrics(ctx, args.schoolId, {
+        modeOverride: args.providerMode,
+        preferCachedBillableCount: false,
+        includeRecentPayments: true,
+      }),
+      args.paymentReference ? readSchoolMeloCheckout(ctx, args.schoolId, args.paymentReference) : undefined,
+    ]);
+    return { ...statement, exactPayment };
   },
 });
+
+type ExactMeloPayment = {
+  reference: string;
+  amountKobo: number;
+  providerMode: ProviderMode;
+  billingPeriodKey: string | null;
+  recordedStatus: Doc<"platformSchoolPayments">["status"];
+};
+
+async function readSchoolMeloCheckout(ctx: QueryCtx, schoolId: Id<"schools">, reference: string): Promise<ExactMeloPayment | null> {
+  if (!/^melo_[a-f0-9]{32}$/.test(reference)) return null;
+  const viewer = await ctx.runQuery(api.functions.auth.getViewerContext, { capability: "finance.reports.view" });
+  if (!viewer?.isSchoolAdmin || viewer.schoolId !== schoolId) return null;
+  const matches = await ctx.db.query("platformSchoolPayments").withIndex("by_reference", q => q.eq("reference", reference)).take(2);
+  const payment = matches[0];
+  if (matches.length !== 1 || payment.schoolId !== schoolId || payment.provider !== "paystack" || payment.currency !== "NGN") return null;
+  return { reference: payment.reference, amountKobo: payment.amountKobo, providerMode: payment.providerMode ?? "test",
+    billingPeriodKey: payment.billingPeriodKey ?? null, recordedStatus: payment.status };
+}
 
 export const getPlatformReceivablesSummary = query({
   args: {
@@ -2112,7 +2136,7 @@ export const verifySchoolMeloBalancePayment = action({
   handler: async (
     ctx,
     args,
-  ): Promise<{ reference: string; status: string; amountKobo: number; providerMode: ProviderMode; billingPeriodKey: string | null }> => {
+  ): Promise<ExactMeloPayment & { status: string; providerStatus?: string }> => {
     const viewer = await ctx.runQuery(api.functions.auth.getViewerContext, {
       capability: "finance.reports.view",
     });
@@ -2130,7 +2154,9 @@ export const verifySchoolMeloBalancePayment = action({
     const mode: ProviderMode = payment.providerMode ?? "test";
     const details = { reference: payment.reference, amountKobo: payment.amountKobo,
       providerMode: mode, billingPeriodKey: payment.billingPeriodKey ?? null };
-    if (payment.status === "paid" || payment.status === "reversed") return { ...details, status: payment.status };
+    if (payment.status === "paid" || payment.status === "reversed") {
+      return { ...details, status: payment.status, recordedStatus: payment.status };
+    }
     const secretKey = getMeloMasterPaystackSecretKey(mode);
     if (!secretKey) {
       throw new ConvexError(`Melo master Paystack (${mode}) credentials are not configured`);
@@ -2141,11 +2167,7 @@ export const verifySchoolMeloBalancePayment = action({
       secretKey,
       mode,
     });
-    const verification = await gateway.verifyPayment(payment.reference);
-    if (verification.status.toLowerCase() !== "success") {
-      return { ...details, status: verification.status.toLowerCase() };
-    }
-
+    const verification = await gateway.verifyPayment(payment.reference, { requireCurrency: true });
     if (
       verification.reference !== payment.reference ||
       verification.currency.toUpperCase() !== payment.currency.toUpperCase() ||
@@ -2154,6 +2176,12 @@ export const verifySchoolMeloBalancePayment = action({
       throw new ConvexError(
         "Paystack verification details did not match the pending Melo payment attempt",
       );
+    }
+
+    const providerStatus = verification.status.toLowerCase();
+    if (providerStatus !== "success") {
+      // Keep the legacy status field, but never confuse provider observations with a ledger outcome.
+      return { ...details, status: providerStatus, providerStatus, recordedStatus: payment.status };
     }
 
     const result = await ctx.runMutation(
@@ -2171,7 +2199,7 @@ export const verifySchoolMeloBalancePayment = action({
       },
     );
 
-    return { ...details, status: result.status };
+    return { ...details, status: result.status, providerStatus, recordedStatus: result.status };
   },
 });
 

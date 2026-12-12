@@ -1082,6 +1082,29 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     expect(capturedInitBody.subaccount).toBeUndefined();
     const saved = await t.query(internal.functions.academic.splitBilling.getMeloDirectPaymentByReferenceInternal, { reference: checkout.reference });
     expect(saved).toMatchObject({ schoolId: ids.schoolId, billingPeriodKey, providerMode: "test", currency: "NGN", status: "pending" });
+    const verifyArgs = { schoolId: ids.schoolId, reference: checkout.reference };
+    const exactArgs = { schoolId: ids.schoolId, paymentReference: checkout.reference };
+    const foreignReference = `melo_${"c".repeat(32)}`;
+    const anotherSchool = await t.run(ctx => ctx.db.insert("schools", {
+      name: "Other School", slug: "other-direct-checkout", status: "active", createdAt: 1, updatedAt: 1,
+    }));
+    await t.mutation(internal.functions.academic.splitBilling.createPendingMeloDirectPaymentInternal, {
+      schoolId: anotherSchool, reference: foreignReference, providerMode: "test", billingPeriodKey, amountKobo: 300_000,
+    });
+    expect((await admin.query(splitApi.getSchoolReceivablesStatement, { ...exactArgs, paymentReference: foreignReference })).exactPayment).toBeNull();
+    expect((await admin.query(splitApi.getSchoolReceivablesStatement, exactArgs)).exactPayment).toEqual({
+      reference: checkout.reference, amountKobo: 300_000, providerMode: "test", billingPeriodKey, recordedStatus: "pending",
+    });
+    const observation = { reference: checkout.reference, currency: "NGN", amount: 300_000, status: "reversed" };
+    for (const mismatch of [{ reference: foreignReference }, { currency: "USD" }, { currency: undefined }, { amount: 299_999 }]) {
+      fetchGateway.mockResolvedValueOnce(Response.json({ status: true, data: { ...observation, ...mismatch } }));
+      await expect(admin.action(splitApi.verifySchoolMeloBalancePayment, verifyArgs)).rejects.toThrow(/did not match|response was incomplete/);
+    }
+    fetchGateway.mockResolvedValueOnce(Response.json({ status: true, data: observation }));
+    expect(await admin.action(splitApi.verifySchoolMeloBalancePayment, verifyArgs)).toMatchObject({
+      status: "reversed", providerStatus: "reversed", recordedStatus: "pending",
+    });
+    expect((await admin.query(splitApi.getSchoolReceivablesStatement, exactArgs)).netBalanceOwedKobo).toBe(300_000);
 
     // Webhook signed with Melo master key clears the school's balance
     const body = JSON.stringify({
@@ -1109,24 +1132,26 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     );
     expect(res.status).toBe(200);
 
-    const afterPay = await admin.query(splitApi.getSchoolReceivablesStatement, {
-      schoolId: ids.schoolId,
+    await t.run(async ctx => {
+      for (let i = 0; i < 26; i++) await ctx.db.insert("platformSchoolPayments", {
+        schoolId: ids.schoolId, billingPeriodKey, providerMode: "test", provider: "paystack", status: "pending",
+        reference: `newer-${i}`, amountKobo: 1, currency: "NGN", createdAt: Date.now(), updatedAt: Date.now(),
+      });
     });
+    const afterPay = await admin.query(splitApi.getSchoolReceivablesStatement, exactArgs);
     expect(afterPay.directPaymentsPaidKobo).toBe(300_000);
     expect(afterPay.netBalanceOwedKobo).toBe(0);
-    const verifyArgs = { schoolId: ids.schoolId, reference: checkout.reference };
+    expect(afterPay.recentPayments.some(payment => payment.reference === checkout.reference)).toBe(false);
+    expect(afterPay.exactPayment?.recordedStatus).toBe("paid");
     const confirmed = await admin.action(splitApi.verifySchoolMeloBalancePayment, verifyArgs);
-    expect(confirmed).toMatchObject({ reference: checkout.reference, status: "paid", providerMode: "test", billingPeriodKey });
+    expect(confirmed).toMatchObject({ reference: checkout.reference, status: "paid", recordedStatus: "paid", providerMode: "test", billingPeriodKey });
     expect(await admin.action(splitApi.verifySchoolMeloBalancePayment, verifyArgs)).toEqual(confirmed);
-    expect(fetchGateway).toHaveBeenCalledTimes(1);
+    expect(fetchGateway).toHaveBeenCalledTimes(6);
 
     // S3: Test-mode Melo payment MUST NOT reduce live receivables!
-    const liveStatement = await admin.query(splitApi.getSchoolReceivablesStatement, {
-      schoolId: ids.schoolId,
-      providerMode: "live",
-    });
-    expect(liveStatement.directPaymentsPaidKobo).toBe(0);
-    expect(liveStatement.netBalanceOwedKobo).toBe(300_000);
+    const liveStatement = await admin.query(splitApi.getSchoolReceivablesStatement, { ...exactArgs, providerMode: "live" });
+    expect(liveStatement).toMatchObject({ activeMode: "live", directPaymentsPaidKobo: 0, netBalanceOwedKobo: 300_000,
+      exactPayment: { recordedStatus: "paid", providerMode: "test" } });
 
     // S10: Failed refund and merchant-won dispute must NOT reverse a paid Melo payment;
     // verified refund reverses monotonically and blocks subsequent charge.success replay.
@@ -1205,11 +1230,8 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
         body: realRefundBody,
       }),
     );
-    const afterRealRefund = await admin.query(splitApi.getSchoolReceivablesStatement, {
-      schoolId: ids.schoolId,
-    });
-    expect(afterRealRefund.directPaymentsPaidKobo).toBe(0);
-    expect(afterRealRefund.netBalanceOwedKobo).toBe(300_000);
+    const afterRealRefund = await admin.query(splitApi.getSchoolReceivablesStatement, exactArgs);
+    expect(afterRealRefund).toMatchObject({ directPaymentsPaidKobo: 0, netBalanceOwedKobo: 300_000, exactPayment: { recordedStatus: "reversed" } });
 
     // Replaying charge.success after verified refund MUST NOT re-credit the school
     await handlePaymentWebhookRequest(
