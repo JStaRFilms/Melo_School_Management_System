@@ -92,57 +92,6 @@ export const featureGroups = [
   },
 ];
 
-/* ─── Pricing Page Data ─── */
-export const pricingTiers = [
-  {
-    name: "Starter",
-    price: "₦50,000",
-    period: "/term",
-    description: "For small schools getting started with digital operations.",
-    features: [
-      "Up to 200 students",
-      "Admin & teacher access",
-      "Student records & grades",
-      "Basic report cards",
-      "Email support",
-    ],
-    cta: "Get started",
-    highlighted: false,
-  },
-  {
-    name: "Growth",
-    price: "₦120,000",
-    period: "/term",
-    description: "For established schools that need the complete toolkit.",
-    features: [
-      "Up to 800 students",
-      "Everything in Starter",
-      "Online fee collection",
-      "Parent portal access",
-      "Branded report cards",
-      "Priority support",
-    ],
-    cta: "Book a demo",
-    highlighted: true,
-  },
-  {
-    name: "Premium",
-    price: "Custom",
-    period: "",
-    description: "For large schools and multi-campus operations.",
-    features: [
-      "Unlimited students",
-      "Everything in Growth",
-      "Multi-campus support",
-      "Managed school website",
-      "Dedicated account manager",
-      "Custom integrations",
-    ],
-    cta: "Talk to sales",
-    highlighted: false,
-  },
-];
-
 /* ─── SEO ─── */
 export function buildPageMetadata({
   title,

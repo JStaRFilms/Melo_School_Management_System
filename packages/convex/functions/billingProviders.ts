@@ -33,6 +33,7 @@ const resolvePaystackReferenceContextValidator = v.object({
   invoiceId: v.id("studentInvoices"),
   invoiceNumber: v.string(),
   mode: billingPaymentProviderModeValidator,
+  routingMode: v.optional(v.union(v.literal("mode_a_direct"), v.literal("mode_b_split"))),
 });
 
 const paystackGatewaySecretContextValidator = v.object({
@@ -354,6 +355,7 @@ export const resolveSchoolPaystackReferenceContextInternal = internalQuery({
         invoiceId: invoice._id,
         invoiceNumber: invoice.invoiceNumber,
         mode: (attempt.providerMode ?? "test") as PaystackMode,
+        routingMode: attempt.routingMode ?? "mode_a_direct",
       };
     }
 

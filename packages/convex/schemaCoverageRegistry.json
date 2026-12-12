@@ -903,6 +903,21 @@
       },
       {
         "path": "resultId",
+        "target": "recurringPayrollDrafts",
+        "optional": false
+      },
+      {
+        "path": "resultId",
+        "target": "recurringPayrollRates",
+        "optional": false
+      },
+      {
+        "path": "resultId",
+        "target": "recurringPayrollSchedules",
+        "optional": false
+      },
+      {
+        "path": "resultId",
         "target": "staffArrivalRules",
         "optional": false
       },
@@ -917,6 +932,16 @@
         "optional": false
       },
       {
+        "path": "resultId",
+        "target": "weeklyTimetablePatterns",
+        "optional": false
+      },
+      {
+        "path": "resultId",
+        "target": "weeklyTimetableRuns",
+        "optional": false
+      },
+      {
         "path": "schoolId",
         "target": "schools",
         "optional": false
@@ -924,7 +949,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "1013:636be955:72091d8d"
+    "shape": "1268:94f7659:f2ecb8e3"
   },
   "admissionsPaymentEvents": {
     "ownership": "direct-indexed",
@@ -1053,7 +1078,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "2061:1303d0d4:83d52e70"
+    "shape": "2563:81b25e5e:ed37a080"
   },
   "admissionsPurchaseGuards": {
     "ownership": "direct-indexed",
@@ -1928,7 +1953,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "2461:44de25eb:8767e871"
+    "shape": "3164:3b5b746b:5dd76867"
   },
   "billingPayments": {
     "ownership": "direct-indexed",
@@ -1957,7 +1982,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "2604:6b2961cf:9f75bb41"
+    "shape": "3102:7d2b0ea2:520f218e"
   },
   "branchMemberships": {
     "ownership": "direct-indexed",
@@ -3643,7 +3668,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "2883:bf549975:6278e567"
+    "shape": "2999:f61e9f63:507c845f"
   },
   "maintenanceVendors": {
     "ownership": "direct-indexed",
@@ -4129,6 +4154,107 @@
     "bySchool": true,
     "storage": {},
     "shape": "1100:757f0847:21fca181"
+  },
+  "recurringPayrollDrafts": {
+    "ownership": "direct-indexed",
+    "reason": "Private school payroll draft snapshots, including discarded drafts and retained pay-rate evidence.",
+    "references": [
+      {
+        "path": "excludedPayeeIds[]",
+        "target": "recurringPayrollPayees",
+        "optional": false
+      },
+      {
+        "path": "lines[].changes[].rateId",
+        "target": "recurringPayrollRates",
+        "optional": false
+      },
+      {
+        "path": "lines[].payeeId",
+        "target": "recurringPayrollPayees",
+        "optional": false
+      },
+      {
+        "path": "lines[].payeeUserId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "lines[].rateAtStart.rateId",
+        "target": "recurringPayrollRates",
+        "optional": false
+      },
+      {
+        "path": "scheduleId",
+        "target": "recurringPayrollSchedules",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "3244:6638de3e:2a077928"
+  },
+  "recurringPayrollPayees": {
+    "ownership": "direct-indexed",
+    "reason": "School-local payroll group members; user links do not confer independent ownership.",
+    "references": [
+      {
+        "path": "payeeUserId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "scheduleId",
+        "target": "recurringPayrollSchedules",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "486:a2e5767a:afc118cc"
+  },
+  "recurringPayrollRates": {
+    "ownership": "direct-indexed",
+    "reason": "Append-only school payroll agreements and end dates; retained with payroll history.",
+    "references": [
+      {
+        "path": "payeeId",
+        "target": "recurringPayrollPayees",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "648:4b4da45d:2e357815"
+  },
+  "recurringPayrollSchedules": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned reusable period dates and pause state; never schedules a job.",
+    "references": [
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "488:5d5fcd72:3d2e4424"
   },
   "reportCardAttendanceClassValues": {
     "ownership": "direct-indexed",
@@ -4693,7 +4819,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "1202:fa3af97a:3e183ad2"
+    "shape": "1546:6ae86df5:29a60b73"
   },
   "schoolBillingSettings": {
     "ownership": "direct-indexed",
@@ -5133,11 +5259,16 @@
         "path": "schoolId",
         "target": "schools",
         "optional": false
+      },
+      {
+        "path": "studentId",
+        "target": "students",
+        "optional": true
       }
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "1625:e1c84dac:a60bfb1e"
+    "shape": "2735:a5d57aed:523914bd"
   },
   "settlementLegs": {
     "ownership": "direct-indexed",
@@ -5913,11 +6044,31 @@
         "path": "schoolId",
         "target": "schools",
         "optional": false
+      },
+      {
+        "path": "splitBreakdown.invoiceId",
+        "target": "studentInvoices",
+        "optional": true
+      },
+      {
+        "path": "splitBreakdown.sessionId",
+        "target": "academicSessions",
+        "optional": true
+      },
+      {
+        "path": "splitBreakdown.studentId",
+        "target": "students",
+        "optional": true
+      },
+      {
+        "path": "splitBreakdown.termId",
+        "target": "academicTerms",
+        "optional": true
       }
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "1191:66c4a592:3f19fdd0"
+    "shape": "2458:38f0a022:153287de"
   },
   "usageAllowanceGrants": {
     "ownership": "direct-indexed",
@@ -7243,5 +7394,172 @@
     "bySchool": true,
     "storage": {},
     "shape": "1176:90e6b1d:5b2d56d7"
+  },
+  "weeklyTimetableOccurrences": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned generation receipts retain an original occurrence after a dated lesson moves or is cancelled.",
+    "references": [
+      {
+        "path": "classId",
+        "target": "classes",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "slotId",
+        "target": "classTimetableSlots",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "388:904a35e8:93616dca"
+  },
+  "weeklyTimetablePatterns": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned reusable class timetable; links existing offerings and assigned teachers.",
+    "references": [
+      {
+        "path": "allocations[].classSubjectId",
+        "target": "classSubjects",
+        "optional": false
+      },
+      {
+        "path": "allocations[].teacherId",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "classId",
+        "target": "classes",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "845:acd33cc5:67855b97"
+  },
+  "weeklyTimetableRuns": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned receipt links the confirmed date range and exactly the lessons added.",
+    "references": [
+      {
+        "path": "patternId",
+        "target": "weeklyTimetablePatterns",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "slotIds[]",
+        "target": "classTimetableSlots",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "498:2eaa7f6b:c2d8eed5"
+  },
+  "schoolCommercialRouting": {
+    "ownership": "direct-indexed",
+    "reason": "schoolId with by_school; indexed tenant purge and demo reset candidate for per-school commercial routing",
+    "references": [
+      {
+        "path": "payoutBankAccountId",
+        "target": "schoolBankAccounts",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1940:5bcb9965:1feb678d"
+  },
+  "studentPlatformFeeLedger": {
+    "ownership": "direct-indexed",
+    "reason": "schoolId with by_school; indexed tenant purge and demo reset candidate for per-student Melo SaaS fee ledger",
+    "references": [
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "sessionId",
+        "target": "academicSessions",
+        "optional": false
+      },
+      {
+        "path": "studentId",
+        "target": "students",
+        "optional": false
+      },
+      {
+        "path": "termId",
+        "target": "academicTerms",
+        "optional": true
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1344:572799ce:fc219192"
+  },
+  "platformSchoolPayments": {
+    "ownership": "direct-indexed",
+    "reason": "schoolId with by_school; indexed tenant purge and demo reset candidate for direct school-to-Melo SaaS payments",
+    "references": [
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1620:450b1671:54c232af"
+  },
+  "schoolReceivablesPeriodAggregates": {
+    "ownership": "direct-indexed",
+    "reason": "schoolId with by_school; indexed tenant purge and demo reset candidate for per-period school SaaS receivables aggregates",
+    "references": [
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1255:fb1dc1e1:5b6aeba7"
+  },
+  "pendingSettlementReversals": {
+    "ownership": "direct-indexed",
+    "reason": "schoolId with by_school; indexed tenant purge and demo reset candidate for out-of-order verified payment reversals",
+    "references": [
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1066:de9dc969:b57a64f5"
   }
 }

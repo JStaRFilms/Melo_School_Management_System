@@ -1,0 +1,81 @@
+.scene { position: relative; isolation: isolate; --desk-height: clamp(360px, 36vw, 430px); --desk: color-mix(in srgb, var(--melo-forest) 84%, var(--melo-pine)) }
+.scene::before { content: ''; position: absolute; inset: 0 0 auto; height: var(--desk-height); z-index: -1; border: 1px solid var(--feature-dark-rule); border-radius: 6px; background: radial-gradient(circle, var(--feature-dark-rule) 1px, transparent 1px) var(--desk); background-size: 16px 16px }
+.beats { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .98fr) minmax(0, .72fr); gap: clamp(28px, 5vw, 85px); padding: 0 clamp(16px, 2.4vw, 27px); list-style: none }
+.beat { min-width: 0 }
+.art { height: var(--desk-height); display: grid; align-items: start; padding-top: clamp(68px, 7vw, 104px); position: relative; z-index: 1 }
+.beat:nth-child(2) .art { padding-top: 57px }
+.beat:nth-child(3) .art { padding-top: 13px }
+.beat:nth-child(3) .label { text-align: center }
+.label, .micro, .note { font: 650 .67rem/1.35 'IBM Plex Mono', ui-monospace, monospace; letter-spacing: .075em }
+.label { text-transform: uppercase; margin-bottom: 10px; color: var(--feature-dark-muted) }
+.copy { padding-top: 10px; margin-top: 14px; border-top: 1px solid var(--feature-dark-rule); font-size: .875rem }
+.copy h3 { margin-bottom: 4px; font-size: .9375rem }
+.copy p, .note { color: var(--feature-dark-muted) }
+.note { position: absolute; left: 24px; top: calc(var(--desk-height) - 25px) }
+.trace { position: absolute; inset: 0 0 auto; width: 100%; height: var(--desk-height); color: var(--melo-lime); stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none }
+
+.broadsheet, .report { background: var(--feature-paper); color: var(--melo-forest); font-size: clamp(.68rem, 1vw, .81rem); line-height: 1.32; box-shadow: 0 12px 25px color-mix(in srgb, var(--feature-night) 50%, transparent) }
+.broadsheet { border-radius: 9px; overflow: hidden }
+.office { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 3px 6px; padding: 9px 12px; background: var(--feature-night); color: var(--melo-cream); font-weight: 800 }
+.recordBody, .report { padding: clamp(9px, 1.25vw, 14px) }
+.recordTitle { font-size: 1.53em; font-weight: 800; letter-spacing: -.045em; line-height: 1.08; margin-block: 4px }
+.marks { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; margin-top: 9px; line-height: 1.15 }
+.marks thead { background: var(--melo-forest); color: var(--melo-cream) }
+.marks :is(th, td) { text-align: right; padding: .5em .37em; border-bottom: 1px solid var(--feature-paper-rule) }
+.marks :is(th, td):first-child { text-align: left }
+.marks tbody th { font-weight: 700 }
+.marks mark { background: var(--melo-lime); color: var(--melo-forest); border-radius: 2px; padding: .06em .26em; font-weight: 800 }
+.report { transform: rotate(-2.2deg); border: 1px solid var(--feature-paper-rule); border-radius: 3px }
+.reportHead { display: flex; gap: 7px; align-items: center; padding-bottom: 6px; border-bottom: 3px double var(--melo-pine) }
+.reportHead svg { flex: none }
+.learner { display: flex; flex-wrap: wrap; gap: 3px 7px; justify-content: space-between; margin-block: 8px }
+.learner span { font-size: .89em }
+.remark { font-size: .9em; margin-top: 8px }
+.remark b { display: block }
+.certification { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; border-top: 1px solid var(--feature-paper-rule); padding-top: 7px; margin-top: 8px }
+.certification p { font-size: .82em }
+
+.phone { position: relative; width: min(100%, clamp(148px, 16vw, 190px)); margin: auto; container-type: inline-size; transform: rotate(2deg) }
+/* Shadow the chassis without putting the report text in the filter layer. */
+.phone img { display: block; width: 100%; height: auto; filter: drop-shadow(0 10px 12px color-mix(in srgb, var(--feature-night) 60%, transparent)) }
+.glass { position: absolute; inset: 2.85% 6.45% 2.9%; overflow: hidden; border-radius: 15% / 7%; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; background: var(--feature-paper); color: var(--melo-forest); font-size: 7cqi; line-height: 1.2 }
+.system { position: relative; display: flex; justify-content: space-between; align-items: center; padding: .57em .8em .4em; font-size: .8em }
+.system > span { position: absolute; width: 23%; height: 45%; border-radius: 999px; background: var(--feature-night); left: 39% }
+.system > div { display: flex; gap: 2px }
+.glass svg { width: 1em; height: 1em; stroke-width: 2 }
+.portal { display: flex; align-items: center; padding: .45em .55em; gap: .35em; border-bottom: 1px solid var(--feature-paper-rule) }
+.glass small { display: block; font-size: .83em }
+.phoneBody { min-height: 0; padding: .55em .62em; }
+.glass .released { font-size: .8em; padding: .16em .4em; line-height: 1 }
+.phoneBody .recordTitle { font-size: 1.21em }
+.phoneLearner { background: var(--feature-paper-tint); padding: .3em .42em; margin-block: .4em; border-radius: 3px }
+.glass .marks { margin-top: .5em; font-size: .92em }
+.glass .marks :is(th, td) { padding: .38em .35em }
+.glass .remark { margin-top: .55em; font-size: .86em }
+.dock { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: .38em .3em .83em; border-top: 1px solid var(--feature-paper-rule); font-size: .76em }
+.dock > * { display: grid; justify-items: center; gap: .18em }
+.dock svg { font-size: 1.35em }
+.dock strong { color: var(--melo-pine); text-decoration: underline }
+
+@media (max-width: 900px) {
+  .scene::before, .trace { display: none }
+  .beats { grid-template-columns: 1fr; gap: 26px; padding: 0; max-width: 540px; margin: auto }
+  .beat + .beat { border-top: 2px dotted var(--feature-dark-rule); padding-top: 20px }
+  .art, .beat:nth-child(n) .art { height: auto; padding: 0 }
+  .report, .phone { transform: none }
+  .phone { width: min(100%, 202px) }
+  .copy { border-top: 0; padding: 0 }
+  .note { position: static; margin-top: 15px }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .scene { view-timeline-name: --report-desk }
+    .trace path:first-child { animation: follow-marks 1ms linear both; animation-timeline: --report-desk; animation-range: entry 0% exit 100% }
+    @keyframes follow-marks { to { stroke-dashoffset: -99 } }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .art > div { transition: translate .25s ease-out }
+    .art:hover > div { translate: 0 -7px }
+  }
+}
