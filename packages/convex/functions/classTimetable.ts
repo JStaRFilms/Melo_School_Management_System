@@ -1,10 +1,15 @@
-import { paginationOptsValidator } from "convex/server";
+import { paginationOptsValidator, paginationResultValidator } from "convex/server";
+import { formatClassDisplayName, normalizeHumanName } from "@school/shared/name-format";
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import { mutation, query, type MutationCtx } from "../_generated/server";
 import { admissionsOpsScope as scope } from "../schema/v2AdmissionsOps";
+import { v2MondayOps } from "../schema/v2MondayOps";
 import { checkedInteger, checkSchoolDay, finishOperation, requireAdmissionsOpsModule, startOperation, type BranchScope, type ReadCtx } from "./admissionsOpsSupport";
 import type { PermissionCapability } from "./academic/rbac";
+import { getReadableUserName } from "./academic/studentNameCompat";
+import { DEFAULT_SCHOOL_TIMEZONE } from "./academic/emailSender";
+import { activeStaffMembership, isActiveStaff, overlaps } from "./staffAttendanceSupport";
 
 const requireTimetableAccess = (ctx: ReadCtx, scope: BranchScope, ...capabilities: PermissionCapability[]) =>
   requireAdmissionsOpsModule(ctx, scope, ["mondayOps"], ...capabilities);
@@ -23,19 +28,14 @@ type Slot = Doc<"classTimetableSlots">;
 type Day = Pick<Slot, "schoolId" | "day">;
 type TeacherDay = Day & { teacherId: Id<"users"> };
 
+function isSchoolTeacher(user: Doc<"users"> | null, schoolId: Id<"schools">): user is Doc<"users"> {
+  return user !== null && user.schoolId === schoolId && user.role === "teacher" && isActiveStaff(user);
+}
+
 async function checkTeacher(ctx: ReadCtx, schoolId: Id<"schools">, teacherId: Id<"users">) {
   const user = await ctx.db.get(teacherId);
-  if (!user || user.schoolId !== schoolId || user.role !== "teacher" || user.isArchived || user.employmentStatus === "departed") {
-    throw new ConvexError("Choose an active teacher in this school.");
-  }
-  const links = await ctx.db.query("branchMemberships").withIndex("by_legacy_user", (q) => q.eq("legacyUserId", teacherId)).take(2);
-  const membership = links[0];
-  if (links.length !== 1 || membership.schoolId !== schoolId || membership.status !== "active" ||
-      (user.personId && user.personId !== membership.personId)) throw new ConvexError("Choose a teacher with an active school membership.");
-  const person = await ctx.db.get(membership.personId);
-  if (!person || person.status !== "active" || person.identityReconciliationState === "reconciliation_required") {
-    throw new ConvexError("Choose a teacher with an active school membership.");
-  }
+  if (!isSchoolTeacher(user, schoolId)) throw new ConvexError("Choose an active teacher in this school.");
+  if (!(await activeStaffMembership(ctx, user))) throw new ConvexError("Choose a teacher with an active school membership.");
 }
 
 async function checkClassOffering(ctx: ReadCtx, { schoolId, classId, subjectId }: Pick<Slot, "schoolId" | "classId" | "subjectId">) {
@@ -78,8 +78,12 @@ async function activeSlots(rows: ReturnType<typeof teacherSlots>) {
   return slots.filter((slot) => !slot.cancelled);
 }
 
-function overlaps(slot: Slot, args: { startMinute: number; endMinute: number; slotId?: Id<"classTimetableSlots"> }) {
-  return slot._id !== args.slotId && slot.startMinute < args.endMinute && slot.endMinute > args.startMinute;
+function overlapsOtherSlot(slot: Slot, args: { startMinute: number; endMinute: number; slotId?: Id<"classTimetableSlots"> }) {
+  return slot._id !== args.slotId && overlaps(slot, args);
+}
+
+function overlapsAbsence(slot: Slot, absence: Doc<"teacherAbsenceDays"> | null) {
+  return absence?.absent === true && overlaps(slot, absence);
 }
 
 async function slotImpact(ctx: ReadCtx, args: Omit<Slot, "_id" | "_creationTime" | "version" | "coverTeacherId"> & {
@@ -104,7 +108,7 @@ async function slotImpact(ctx: ReadCtx, args: Omit<Slot, "_id" | "_creationTime"
       q.eq("schoolId", schoolId).eq("day", day).eq("classId", classId))),
     activeSlots(teacherSlots(ctx, args)), activeSlots(coverSlots(ctx, args)),
   ]);
-  const conflicts = [...new Set([...classSlots, ...lessons, ...covers].filter((slot) => overlaps(slot, args)).map((slot) => slot._id))];
+  const conflicts = [...new Set([...classSlots, ...lessons, ...covers].filter((slot) => overlapsOtherSlot(slot, args)).map((slot) => slot._id))];
   return { current, next: { schoolId, day, classId, subjectId, teacherId, startMinute, endMinute, cancelled, version: args.expectedVersion + 1 }, conflicts };
 }
 
@@ -138,7 +142,7 @@ async function absenceImpact(ctx: ReadCtx, args: TeacherDay & { expectedVersion:
   verifyVersion(current, args.expectedVersion);
   if ((current?.absent ?? false) === args.absent) throw new ConvexError("The teacher already has this attendance status for the day.");
   if (args.absent) await checkTeacher(ctx, args.schoolId, args.teacherId);
-  const slots = await activeSlots(teacherSlots(ctx, args));
+  const slots = (await activeSlots(teacherSlots(ctx, args))).filter(slot => args.absent || overlapsAbsence(slot, current));
   const conflicts = args.absent
     ? (await activeSlots(coverSlots(ctx, args))).map((slot) => slot._id)
     : slots.filter((slot) => slot.coverTeacherId !== undefined).map((slot) => slot._id);
@@ -185,12 +189,14 @@ export async function coverImpact(ctx: ReadCtx, args: { schoolId: Id<"schools">;
   verifyVersion(current, args.expectedVersion);
   if (current.cancelled || (current.coverTeacherId ?? null) === args.coverTeacherId) throw new ConvexError("Choose an active slot and a different cover assignment.");
   if (!args.coverTeacherId) return { current, conflicts: [] };
-  if (args.coverTeacherId === current.teacherId || !(await getAbsence(ctx, current))?.absent) throw new ConvexError("Cover can only be assigned for an absent teacher.");
+  if (args.coverTeacherId === current.teacherId || !overlapsAbsence(current, await getAbsence(ctx, current))) {
+    throw new ConvexError("Cover can only be assigned for a lesson affected by an absence.");
+  }
   const substitute = { schoolId: args.schoolId, day: current.day, teacherId: args.coverTeacherId };
   await Promise.all([checkClassOffering(ctx, current), checkTeacher(ctx, args.schoolId, args.coverTeacherId)]);
-  if ((await getAbsence(ctx, substitute))?.absent) throw new ConvexError("This cover teacher is absent that day.");
+  if (overlapsAbsence(current, await getAbsence(ctx, substitute))) throw new ConvexError("This cover teacher is unavailable during the lesson.");
   const [lessons, covers] = await Promise.all([activeSlots(teacherSlots(ctx, substitute)), activeSlots(coverSlots(ctx, substitute))]);
-  const conflicts = [...new Set([...lessons, ...covers].filter((slot) => overlaps(slot, { ...current, slotId: current._id })).map((slot) => slot._id))];
+  const conflicts = [...new Set([...lessons, ...covers].filter((slot) => overlapsOtherSlot(slot, { ...current, slotId: current._id })).map((slot) => slot._id))];
   return { current, conflicts };
 }
 
@@ -224,35 +230,168 @@ export const assignCover = mutation({
 });
 
 async function slotNeedsCover(ctx: ReadCtx, slot: Slot) {
-  if (slot.cancelled || !(await getAbsence(ctx, slot))?.absent) return false;
+  if (slot.cancelled || !overlapsAbsence(slot, await getAbsence(ctx, slot))) return false;
   if (!slot.coverTeacherId) return true;
   try {
     await checkTeacher(ctx, slot.schoolId, slot.coverTeacherId);
-    return false;
+    return overlapsAbsence(slot, await getAbsence(ctx, { ...slot, teacherId: slot.coverTeacherId }));
   } catch (error) {
     if (!(error instanceof ConvexError)) throw error;
     return true;
   }
 }
 
-export const listDaySlots = query({
-  args: { ...dayScope, paginationOpts: paginationOptsValidator },
+const byLabel = (a: { label: string }, b: { label: string }) => a.label.localeCompare(b.label, undefined, { numeric: true });
+const optionLimit = 500;
+const teacherOutput = v.object({ id: v.id("users"), label: v.string() });
+
+async function teacherOption(ctx: ReadCtx, schoolId: Id<"schools">, user: Doc<"users"> | null) {
+  return isSchoolTeacher(user, schoolId) && await activeStaffMembership(ctx, user)
+    ? { id: user._id, label: getReadableUserName(user).displayName } : null;
+}
+
+export const getTimetableOptions = query({
+  args: scope,
+  returns: v.object({
+    timezone: v.string(),
+    classes: v.array(v.object({ id: v.id("classes"), label: v.string() })),
+    limits: v.object({ classes: v.boolean() }),
+  }),
+  handler: async (ctx, args) => {
+    await requireTimetableAccess(ctx, args, capability);
+    const { schoolId } = args;
+    const [school, classes] = await Promise.all([
+      ctx.db.get(schoolId),
+      ctx.db.query("classes").withIndex("by_school_and_archived", q => q.eq("schoolId", schoolId).lt("isArchived", true)).take(optionLimit + 1),
+    ]);
+    let timezone = school?.timezone || DEFAULT_SCHOOL_TIMEZONE;
+    try { new Intl.DateTimeFormat("en", { timeZone: timezone }); } catch { timezone = DEFAULT_SCHOOL_TIMEZONE; }
+    return { timezone, classes: classes.slice(0, optionLimit).map(row => ({ id: row._id, label: formatClassDisplayName(row) })).sort(byLabel),
+      limits: { classes: classes.length > optionLimit } };
+  },
+});
+
+export const listTimetableTeachers = query({
+  args: { ...scope, paginationOpts: paginationOptsValidator },
+  returns: paginationResultValidator(teacherOutput),
+  handler: async (ctx, args) => {
+    await requireTimetableAccess(ctx, args, capability);
+    const rows = await ctx.db.query("users").withIndex("by_school", q => q.eq("schoolId", args.schoolId))
+      .filter(q => q.and(q.eq(q.field("role"), "teacher"), q.neq(q.field("isArchived"), true), q.neq(q.field("employmentStatus"), "departed")))
+      .paginate({ ...args.paginationOpts, numItems: Math.min(args.paginationOpts.numItems, 50), maximumRowsRead: 600, maximumBytesRead: 2_000_000 });
+    const options = await Promise.all(rows.page.map(user => teacherOption(ctx, args.schoolId, user)));
+    return { ...rows, page: options.filter(row => row !== null) };
+  },
+});
+
+export const getTimetableTeacher = query({
+  args: { ...scope, teacherId: v.string() },
+  returns: v.union(teacherOutput, v.null()),
+  handler: async (ctx, args) => {
+    await requireTimetableAccess(ctx, args, capability);
+    const id = ctx.db.normalizeId("users", args.teacherId);
+    return id ? teacherOption(ctx, args.schoolId, await ctx.db.get(id)) : null;
+  },
+});
+
+export const listTimetableSubjects = query({
+  args: { ...scope, classId: v.id("classes") },
+  returns: v.object({ options: v.array(v.object({ id: v.id("subjects"), label: v.string() })), limitReached: v.boolean() }),
+  handler: async (ctx, args) => {
+    await requireTimetableAccess(ctx, args, capability);
+    const klass = await ctx.db.get(args.classId);
+    if (!klass || klass.schoolId !== args.schoolId || klass.isArchived) throw new ConvexError("Choose an active class in this school.");
+    const offerings = await ctx.db.query("classSubjects").withIndex("by_class", q => q.eq("classId", args.classId)).take(optionLimit + 1);
+    const ids = [...new Set(offerings.slice(0, optionLimit).filter(row => row.schoolId === args.schoolId).map(row => row.subjectId))];
+    const subjects = await Promise.all(ids.map(id => ctx.db.get(id)));
+    return {
+      options: subjects.flatMap(row => row && row.schoolId === args.schoolId && !row.isArchived ? [{ id: row._id, label: normalizeHumanName(row.name) }] : []).sort(byLabel),
+      limitReached: offerings.length > optionLimit,
+    };
+  },
+});
+
+function teacherLabel(ctx: ReadCtx, schoolId: Id<"schools">, id: Id<"users">) {
+  return ctx.db.get(id).then(row => row?.schoolId === schoolId && row.role === "teacher" ? getReadableUserName(row).displayName : null);
+}
+
+const slotOutput = v.object({
+  ...v2MondayOps.classTimetableSlots.validator.fields, _id: v.id("classTimetableSlots"), _creationTime: v.number(),
+  needsCover: v.boolean(), classLabel: v.union(v.string(), v.null()), subjectLabel: v.union(v.string(), v.null()),
+  teacherLabel: v.union(v.string(), v.null()), coverTeacherLabel: v.union(v.string(), v.null()),
+});
+
+async function displaySlot(ctx: ReadCtx, slot: Slot) {
+  const { schoolId } = slot;
+  const [klass, subject, teacher, cover, needsCover] = await Promise.all([
+    ctx.db.get(slot.classId), ctx.db.get(slot.subjectId), teacherLabel(ctx, schoolId, slot.teacherId),
+    slot.coverTeacherId ? teacherLabel(ctx, schoolId, slot.coverTeacherId) : null, slotNeedsCover(ctx, slot),
+  ]);
+  return { ...slot, needsCover,
+    classLabel: klass?.schoolId === schoolId ? formatClassDisplayName(klass) : null,
+    subjectLabel: subject?.schoolId === schoolId ? normalizeHumanName(subject.name) : null,
+    teacherLabel: teacher, coverTeacherLabel: cover };
+}
+
+export const getTimetableSlot = query({
+  args: { ...dayScope, slotId: v.string() },
+  returns: v.union(slotOutput, v.null()),
   handler: async (ctx, args) => {
     await requireTimetableAccess(ctx, args, capability);
     checkSchoolDay(args.day);
+    const id = ctx.db.normalizeId("classTimetableSlots", args.slotId);
+    const slot = id ? await ctx.db.get(id) : null;
+    return slot?.schoolId === args.schoolId && slot.day === args.day && !slot.cancelled ? displaySlot(ctx, slot) : null;
+  },
+});
+
+export const listDaySlots = query({
+  args: { ...dayScope, paginationOpts: paginationOptsValidator },
+  returns: paginationResultValidator(slotOutput),
+  handler: async (ctx, args) => {
+    await requireTimetableAccess(ctx, args, capability);
+    checkSchoolDay(args.day);
+    const { schoolId } = args;
     const result = await ctx.db.query("classTimetableSlots").withIndex("by_school_and_day_and_start_minute", (q) =>
-      q.eq("schoolId", args.schoolId).eq("day", args.day)).paginate({ ...args.paginationOpts, maximumRowsRead: 100 });
-    return { ...result, page: await Promise.all(result.page.map(async (slot) => ({ ...slot, needsCover: await slotNeedsCover(ctx, slot) }))) };
+      q.eq("schoolId", schoolId).eq("day", args.day)).paginate({ ...args.paginationOpts, maximumRowsRead: 100 });
+    return { ...result, page: await Promise.all(result.page.map(slot => displaySlot(ctx, slot))) };
+  },
+});
+
+const absenceOutput = v.object({
+  _id: v.id("teacherAbsenceDays"),
+  _creationTime: v.number(),
+  schoolId: v.id("schools"),
+  teacherId: v.id("users"),
+  day: v.string(),
+  absent: v.boolean(),
+  version: v.number(),
+  teacherLabel: v.union(v.string(), v.null()),
+});
+
+async function displayAbsence(ctx: ReadCtx, row: Doc<"teacherAbsenceDays">) {
+  return { ...timetableAbsence(row), teacherLabel: await teacherLabel(ctx, row.schoolId, row.teacherId) };
+}
+
+export const getTeacherDayAbsence = query({
+  args: { ...dayScope, teacherId: v.id("users") },
+  returns: v.union(absenceOutput, v.null()),
+  handler: async (ctx, args) => {
+    await requireTimetableAccess(ctx, args, capability);
+    checkSchoolDay(args.day);
+    const row = await getAbsence(ctx, args);
+    return row ? displayAbsence(ctx, row) : null;
   },
 });
 
 export const listDayAbsences = query({
   args: { ...dayScope, paginationOpts: paginationOptsValidator },
+  returns: paginationResultValidator(absenceOutput),
   handler: async (ctx, args) => {
     await requireTimetableAccess(ctx, args, capability);
     checkSchoolDay(args.day);
     const result = await ctx.db.query("teacherAbsenceDays").withIndex("by_school_and_day_and_teacher_id", (q) =>
-      q.eq("schoolId", args.schoolId).eq("day", args.day)).paginate(args.paginationOpts);
-    return { ...result, page: result.page.map(timetableAbsence) };
+      q.eq("schoolId", args.schoolId).eq("day", args.day)).paginate({ ...args.paginationOpts, maximumRowsRead: 100 });
+    return { ...result, page: await Promise.all(result.page.map(row => displayAbsence(ctx, row))) };
   },
 });
