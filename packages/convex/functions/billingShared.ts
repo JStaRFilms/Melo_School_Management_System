@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { fundingSource } from "../schema/v2Finance";
+import { fundingSource, receiptAllocationSplit } from "../schema/v2Finance";
 import type { Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { paymentInstructionsValidator } from "./foundation/bankInstructions";
@@ -182,6 +182,7 @@ export const billingReconciliationStatusValidator = v.union(
 
 export const billingPaymentValidator = v.object({
   _id: v.id("billingPayments"),
+  allocationSplit: v.optional(receiptAllocationSplit),
   schoolId: v.id("schools"),
   invoiceId: v.id("studentInvoices"),
   fundingSource: v.optional(fundingSource),

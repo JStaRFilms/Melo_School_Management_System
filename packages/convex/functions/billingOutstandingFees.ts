@@ -1,5 +1,5 @@
 import { ConvexError, v, type Infer } from "convex/values";
-import { query, type QueryCtx } from "../_generated/server";
+import { internalQuery, query, type QueryCtx } from "../_generated/server";
 import { financeActor, financeBatchSize, financeInvoice } from "./billingFinanceAccess";
 import { invoiceVersion, requirePositiveMinor } from "./billingLedger";
 import { nairaToMinor } from "./billingShared";
@@ -11,7 +11,7 @@ const reviewArgs = v.object({
 });
 type ReviewArgs = Infer<typeof reviewArgs>;
 
-async function reviewOldestFirstPayment(ctx: QueryCtx, args: ReviewArgs) {
+export async function reviewOldestFirstPayment(ctx: QueryCtx, args: ReviewArgs) {
   requirePositiveMinor(args.amountMinor);
   const anchor = await financeInvoice(ctx, args.schoolId, args.invoiceId);
   const student = await ctx.db.get("students", anchor.studentId);
@@ -49,22 +49,25 @@ async function reviewOldestFirstPayment(ctx: QueryCtx, args: ReviewArgs) {
       throw new ConvexError("Review the reference and dates on each unpaid bill");
     }
     return [{ invoice, period, balanceMinor }];
-  }).sort((a, b) => a.period.startDate - b.period.startDate || a.invoice.dueDate - b.invoice.dueDate ||
+  }).sort((a, b) => a.period.startDate - b.period.startDate ||
+    Number(a.period._id === anchorTerm._id && !a.invoice.manualOutstandingFee) - Number(b.period._id === anchorTerm._id && !b.invoice.manualOutstandingFee) ||
+    a.invoice.dueDate - b.invoice.dueDate ||
     a.invoice.issuedAt - b.invoice.issuedAt || a.invoice._id.localeCompare(b.invoice._id));
 
   if (!eligible.some(row => row.invoice._id === anchor._id)) throw new ConvexError("Choose a bill with an unpaid balance");
   if (eligible.length > financeBatchSize) throw new ConvexError("There are too many unpaid bills to review together");
-  if (new Set(eligible.map(row => row.invoice.invoiceNumber)).size !== eligible.length || eligible.some((row, i) => {
-    const previous = eligible[i - 1];
-    return previous && previous.period._id !== row.period._id && previous.period.endDate > row.period.startDate;
-  })) throw new ConvexError("Review duplicate references or overlapping terms before allocating a payment");
+  const orderedPeriods = [...new Map(eligible.map(row => [row.period._id, row.period])).values()].sort((a, b) => a.startDate - b.startDate);
+  if (new Set(eligible.map(row => row.invoice.invoiceNumber)).size !== eligible.length ||
+      orderedPeriods.some((period, i) => orderedPeriods[i - 1]?.endDate > period.startDate)) {
+    throw new ConvexError("Review duplicate references or overlapping terms before allocating a payment");
+  }
 
   let remainingMinor = args.amountMinor;
   const rows = eligible.map(({ invoice, period, balanceMinor }) => {
     const appliedMinor = Math.min(balanceMinor, remainingMinor);
     remainingMinor -= appliedMinor;
     return { invoiceId: invoice._id, invoiceNumber: invoice.invoiceNumber, sessionId: invoice.sessionId, termId: invoice.termId,
-      termName: period.name, group: period._id === anchorTerm._id ? "current" as const : "outstanding" as const,
+      termName: period.name, group: period._id === anchorTerm._id && !invoice.manualOutstandingFee ? "current" as const : "outstanding" as const,
       beforeMinor: balanceMinor, appliedMinor, afterMinor: balanceMinor - appliedMinor };
   });
   if (remainingMinor > 0) throw new ConvexError("This payment exceeds the unpaid fees in the review");
@@ -72,9 +75,11 @@ async function reviewOldestFirstPayment(ctx: QueryCtx, args: ReviewArgs) {
   const reviewed = JSON.stringify([args.schoolId, anchor.studentId, anchor.currency, anchor._id, args.amountMinor,
     eligible.map(({ invoice, period }, i) => [rows[i], invoiceVersion(invoice), invoice.dueDate, invoice.issuedAt, period.startDate, period.endDate])]);
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(reviewed));
-  return { studentId: student._id, currency: anchor.currency, amountMinor: args.amountMinor, rows,
+  return { studentId: student._id, sessionId: anchor.sessionId, termId: anchor.termId, currency: anchor.currency, amountMinor: args.amountMinor, rows,
     reviewedVersion: Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("") };
 }
+
+export const readOldestFirstReview = internalQuery({ args: reviewArgs, handler: reviewOldestFirstPayment });
 
 export const previewOldestFirstPayment = query({
   args: reviewArgs,

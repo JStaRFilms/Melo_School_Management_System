@@ -4,6 +4,7 @@ import { internalMutation, internalQuery, mutation, query, type QueryCtx } from 
 import type { Doc, Id } from "../_generated/dataModel";
 import { createPaymentAndAllocation, loadBillingPaymentAttemptByReference } from "./billing";
 import { financeActor, financeInvoice, financePage } from "./billingFinanceAccess";
+import { reviewOldestFirstPayment } from "./billingOutstandingFees";
 import {
   findCompatibleReceipt, financeAudit, financeKey, financeReason, hasPaystackReceiptInOtherMode, ledgerBySettlement,
   paymentLedgerEntry, paymentReversal, postLedgerEntry, reconcileInvoiceOpening,
@@ -86,36 +87,59 @@ async function previewMatch(ctx: QueryCtx, args: {
   const reopenedMinor = !reversed && correctable?.invoiceId === invoice._id ? correctable.effect?.paidMinor ?? 0 : 0;
   const appliedMinor = conflict ? 0 : compatible ? nairaToMinor(payment.amountApplied)
     : Math.min(creditMinor, beforeMinor + reopenedMinor);
-  return { transfer, invoice, conflict, correctable, reversed, beforeMinor, creditMinor,
-    afterMinor: conflict || compatible ? beforeMinor : beforeMinor + reopenedMinor - appliedMinor,
-    appliedMinor, unappliedMinor: creditMinor - appliedMinor };
+  const attempt = await loadBillingPaymentAttemptByReference(ctx, args.schoolId, transfer.externalSettlementRef);
+  let oldestFirst: Awaited<ReturnType<typeof reviewOldestFirstPayment>> | undefined;
+  if (attempt?.oldestFirstReview && !conflict) {
+    if (args.replaceEntryId || payment || attempt.invoiceId !== invoice._id || attempt.currency !== transfer.currency ||
+        attempt.oldestFirstReview.studentId !== invoice.studentId || attempt.oldestFirstReview.sessionId !== invoice.sessionId ||
+        attempt.oldestFirstReview.termId !== invoice.termId || attempt.provider !== transfer.provider ||
+        attempt.providerMode !== transfer.providerMode || attempt.grossAmountKobo !== transfer.amountMinor ||
+        attempt.oldestFirstReview.amountMinor !== creditMinor) {
+      conflict = "The verified payment does not match the original fee checkout";
+    } else {
+      try {
+        oldestFirst = await reviewOldestFirstPayment(ctx, { schoolId: args.schoolId, invoiceId: invoice._id, amountMinor: creditMinor });
+      } catch (error) {
+        if (!(error instanceof ConvexError)) throw error;
+        conflict = "The original payment cannot be allocated to the current unpaid fees";
+      }
+    }
+  }
+  return { transfer, invoice, conflict, correctable, reversed, beforeMinor, creditMinor, attempt, oldestFirst,
+    afterMinor: conflict || compatible ? beforeMinor : oldestFirst
+      ? oldestFirst.rows.find(row => row.invoiceId === invoice._id)?.afterMinor ?? beforeMinor
+      : beforeMinor + reopenedMinor - appliedMinor,
+    appliedMinor: conflict ? 0 : oldestFirst ? creditMinor : appliedMinor,
+    unappliedMinor: conflict ? creditMinor : oldestFirst ? 0 : creditMinor - appliedMinor };
 }
 
 export const previewUnmatchedTransfer = query({
   args: matchArgs,
   handler: async (ctx, args) => {
     await financeActor(ctx, args.schoolId, "finance.payments.record_manual");
-    const { transfer, invoice, conflict, correctable, beforeMinor, afterMinor, appliedMinor, unappliedMinor, creditMinor } = await previewMatch(ctx, args);
+    const { transfer, invoice, conflict, correctable, beforeMinor, afterMinor, appliedMinor, unappliedMinor, creditMinor, oldestFirst } = await previewMatch(ctx, args);
     return { transferId: transfer._id, invoiceId: invoice._id, amountMinor: creditMinor, currency: transfer.currency,
-      beforeMinor, afterMinor, appliedMinor, unappliedMinor, conflict, replaceableEntryId: correctable?._id ?? null };
+      beforeMinor, afterMinor, appliedMinor, unappliedMinor, conflict, replaceableEntryId: correctable?._id ?? null, oldestFirst };
   },
 });
 
 export const matchUnmatchedTransfer = mutation({
-  args: { ...matchArgs, idempotencyKey: v.string(), reason: v.string() },
+  args: { ...matchArgs, idempotencyKey: v.string(), reason: v.string(), reviewedVersion: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const actor = await financeActor(ctx, args.schoolId, "finance.payments.record_manual");
     if (args.replaceEntryId) await financeActor(ctx, args.schoolId, "finance.waivers.approve");
     const reason = financeReason(args.reason);
     const idempotencyKey = `match:${args.transferId}:${financeKey(args.idempotencyKey)}`;
-    const { transfer, invoice, conflict, correctable, reversed, creditMinor } = await previewMatch(ctx, args);
+    const { transfer, invoice, conflict, correctable, reversed, creditMinor, oldestFirst, attempt } = await previewMatch(ctx, args);
     if (transfer.resolution) {
       const payment = await ctx.db.get("billingPayments", transfer.resolution.paymentId);
       if (transfer.resolution.idempotencyKey === idempotencyKey && transfer.resolution.reason === reason &&
-          transfer.resolution.replaceEntryId === args.replaceEntryId && payment?.invoiceId === invoice._id) return payment._id;
+          transfer.resolution.replaceEntryId === args.replaceEntryId && transfer.resolution.reviewedVersion === args.reviewedVersion &&
+          payment?.invoiceId === invoice._id) return payment._id;
       throw new ConvexError("Transfer has already been matched");
     }
     if (conflict) throw new ConvexError(conflict);
+    if (oldestFirst?.reviewedVersion !== args.reviewedVersion) throw new ConvexError("Review the current fee split before matching the payment");
     if (correctable && !reversed) {
       await postLedgerEntry(ctx, {
         kind: "reversal", schoolId: args.schoolId, actor, reason, reversesEntryId: correctable._id,
@@ -128,6 +152,8 @@ export const matchUnmatchedTransfer = mutation({
       invoice, provider: transfer.provider, providerMode: transfer.providerMode, reference: transfer.externalSettlementRef,
       amountMinor: creditMinor, idempotencyKey, paymentMethod: "bank_transfer",
       receivedAt: transfer.receivedAt, actor, notes: reason, reconciled: true, supersedesEntryId: args.replaceEntryId,
+      ...(oldestFirst && attempt ? { oldestFirstAttemptId: attempt._id,
+        reviewRecovery: { transferId: transfer._id, reviewedVersion: oldestFirst.reviewedVersion } } : {}),
       ...(isModeBSplit && split
         ? {
             splitPaymentMetadata: {
@@ -178,6 +204,7 @@ export const matchUnmatchedTransfer = mutation({
         providerMode: transfer.providerMode ?? "test",
         routingMode: "mode_a_direct",
         transactionKind: "school_fee",
+        billingPeriodKey: oldestFirst ? attempt?.billingPeriodKey : undefined,
         grossAmountKobo: transfer.amountMinor,
         schoolAmountKobo: transfer.amountMinor,
         meloSaasFeeKobo: 0,
@@ -197,14 +224,13 @@ export const matchUnmatchedTransfer = mutation({
       });
     }
     await ctx.db.patch("unmatchedBillingTransfers", transfer._id, {
-      resolution: { paymentId: payment._id, idempotencyKey, reason, replaceEntryId: args.replaceEntryId },
+      resolution: { paymentId: payment._id, idempotencyKey, reason, replaceEntryId: args.replaceEntryId, reviewedVersion: args.reviewedVersion },
     });
     const message = "Verified payment matched to invoice";
     await ctx.db.patch("paymentGatewayEvents", transfer.gatewayEventId, {
       invoiceId: invoice._id, invoiceNumber: invoice.invoiceNumber, paymentId: payment._id,
       processedAt: now, updatedAt: now, verificationMessage: message,
     });
-    const attempt = await loadBillingPaymentAttemptByReference(ctx, args.schoolId, transfer.externalSettlementRef);
     if (attempt && attempt.provider === transfer.provider && (attempt.providerMode ?? "test") === (transfer.providerMode ?? "test")) {
       const sameInvoice = attempt.invoiceId === invoice._id;
       await ctx.db.patch("billingPaymentAttempts", attempt._id, {

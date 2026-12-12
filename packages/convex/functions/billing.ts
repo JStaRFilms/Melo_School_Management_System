@@ -52,7 +52,8 @@ import {
   hasPaystackReceiptInOtherMode, paymentReversal, paystackTransfersForReference, postLedgerEntry, receiptStatus, requirePositiveMinor, unmatchedBySettlement,
   type SplitPaymentMetadata,
 } from "./billingLedger";
-import { settlementProvider } from "../schema/v2Finance";
+import { reviewOldestFirstPayment } from "./billingOutstandingFees";
+import { oldestFirstReview, settlementProvider } from "../schema/v2Finance";
 import { splitRoutingModeValidator } from "../schema/v2SplitBilling";
 import {
   applyPendingSettlementReversalsForRef,
@@ -110,6 +111,7 @@ const billingPaymentAttemptRowValidator = v.object({
 
 const billingPaymentAttemptUpsertValidator = v.object({
   schoolId: v.id("schools"),
+  oldestFirstReview: v.optional(oldestFirstReview),
   invoiceId: v.id("studentInvoices"),
   provider: billingPaymentProviderValidator,
   reference: v.string(),
@@ -394,6 +396,7 @@ function paymentDocToReturn(payment: Doc<"billingPayments">, status = payment.st
     fundingSource: payment.fundingSource,
     amountReceived: payment.amountReceived,
     amountApplied: payment.amountApplied,
+    allocationSplit: payment.allocationSplit,
     unappliedAmount: payment.unappliedAmount,
     routingMode: payment.routingMode ?? null,
     grossAmountKobo: payment.grossAmountKobo ?? null,
@@ -1185,6 +1188,8 @@ export async function createPaymentAndAllocation(ctx: MutationCtx, args: {
   reconciled?: boolean;
   fundingSource?: "family" | "grant" | "loan";
   supersedesEntryId?: Id<"ledgerEntries">;
+  oldestFirstAttemptId?: Id<"billingPaymentAttempts">;
+  reviewRecovery?: { transferId: Id<"unmatchedBillingTransfers">; reviewedVersion: string };
   splitPaymentMetadata?: SplitPaymentMetadata;
 }) {
   const { invoice, provider, reference, amountMinor, idempotencyKey, actor } = args;
@@ -1192,13 +1197,14 @@ export async function createPaymentAndAllocation(ctx: MutationCtx, args: {
   requirePositiveMinor(amountMinor);
   const fundingSource = args.fundingSource ?? "family";
   const request = args.manualRequest ?? JSON.stringify([invoice._id, provider, args.providerMode, reference, amountMinor, fundingSource,
-    args.supersedesEntryId, args.gateway ? null : [args.paymentMethod, args.notes, args.payerName, args.payerEmail]]);
+    args.supersedesEntryId, args.gateway ? null : [args.paymentMethod, args.notes, args.payerName, args.payerEmail],
+    ...(args.oldestFirstAttemptId ? [args.oldestFirstAttemptId, args.reviewRecovery] : [])]);
   const replay = await replayPayment(ctx, invoice, idempotencyKey, request);
   if (replay) return replay;
   if (!args.supersedesEntryId && !await ledgerBySettlement(ctx, schoolId, provider, reference)) {
     const legacy = await findCompatibleReceipt(ctx, schoolId, provider, reference);
     if (legacy) {
-      if (legacy.invoiceId !== invoice._id || nairaToMinor(legacy.amountReceived) !== amountMinor ||
+      if (args.oldestFirstAttemptId || legacy.invoiceId !== invoice._id || nairaToMinor(legacy.amountReceived) !== amountMinor ||
           (legacy.fundingSource ?? "family") !== fundingSource ||
           (legacy.status !== "successful" && legacy.status !== "reconciled")) {
         throw new ConvexError("This settlement reference is already linked to different payment details");
@@ -1220,6 +1226,7 @@ export async function createPaymentAndAllocation(ctx: MutationCtx, args: {
     },
     allowUnapplied: args.gateway === true || args.reconciled === true,
     supersedesEntryId: args.supersedesEntryId,
+    oldestFirstAttemptId: args.oldestFirstAttemptId, reviewRecovery: args.reviewRecovery,
   });
   const entry = await ctx.db.get("ledgerEntries", id);
   if (!entry?.paymentId) throw new ConvexError("Payment receipt not found");
@@ -1227,8 +1234,9 @@ export async function createPaymentAndAllocation(ctx: MutationCtx, args: {
 }
 
 async function upsertBillingPaymentAttemptRecord(args: {
-  ctx: any;
+  ctx: MutationCtx;
   schoolId: Id<"schools">;
+  oldestFirstReview?: Doc<"billingPaymentAttempts">["oldestFirstReview"];
   invoiceId: Id<"studentInvoices">;
   provider: "paystack" | "flutterwave" | "stripe" | "manual";
   providerMode?: "test" | "live" | null;
@@ -1307,10 +1315,16 @@ async function upsertBillingPaymentAttemptRecord(args: {
       : existingAttempt?.resolutionMessage ?? null;
 
   if (existingAttempt) {
+    if (args.oldestFirstReview && (existingAttempt.oldestFirstReview?.reviewedVersion !== args.oldestFirstReview.reviewedVersion ||
+        existingAttempt.oldestFirstReview.amountMinor !== args.oldestFirstReview.amountMinor || existingAttempt.invoiceId !== args.invoiceId ||
+        existingAttempt.currency !== args.currency || existingAttempt.providerMode !== args.providerMode ||
+        existingAttempt.grossAmountKobo !== args.grossAmountKobo)) {
+      throw new ConvexError("This payment reference is already tied to a different fee review");
+    }
     await args.ctx.db.patch(existingAttempt._id, {
       invoiceId: nextInvoiceId,
       provider: nextProvider,
-      providerMode: args.providerMode !== undefined ? args.providerMode : existingAttempt.providerMode ?? null,
+      providerMode: args.providerMode !== undefined ? args.providerMode ?? undefined : existingAttempt.providerMode,
       ...(args.routingMode !== undefined && args.routingMode !== null ? { routingMode: args.routingMode } : {}),
       ...(args.subaccountCode !== undefined && args.subaccountCode !== null ? { subaccountCode: args.subaccountCode } : {}),
       ...(args.schoolAmountKobo !== undefined && args.schoolAmountKobo !== null ? { schoolAmountKobo: args.schoolAmountKobo } : {}),
@@ -1359,7 +1373,8 @@ async function upsertBillingPaymentAttemptRecord(args: {
     schoolId: args.schoolId,
     invoiceId: nextInvoiceId,
     provider: nextProvider,
-    providerMode: args.providerMode ?? null,
+    providerMode: args.providerMode ?? undefined,
+    oldestFirstReview: args.oldestFirstReview,
     ...(args.routingMode ? { routingMode: args.routingMode } : {}),
     ...(args.subaccountCode ? { subaccountCode: args.subaccountCode } : {}),
     ...(args.schoolAmountKobo !== undefined && args.schoolAmountKobo !== null ? { schoolAmountKobo: args.schoolAmountKobo } : {}),
@@ -2496,8 +2511,9 @@ export const recordManualPayment = mutation({
       args.fundingSource ?? "family", args.receivedAt, args.notes, args.payerName, args.payerEmail]);
     const replay = await replayPayment(ctx, invoice, idempotencyKey, request);
     if (replay) return { invoice: invoiceDocToReturn(replay.invoice), payment: paymentDocToReturn(replay.payment, await receiptStatus(ctx, replay.payment)) };
-    const attempt = args.paymentMethod === "bank_transfer"
-      ? await loadBillingPaymentAttemptByReference(ctx, viewer.schoolId, reference) : null;
+    const knownAttempt = await loadBillingPaymentAttemptByReference(ctx, viewer.schoolId, reference);
+    if (knownAttempt?.oldestFirstReview) throw new ConvexError("Check this payment using its original checkout reference");
+    const attempt = args.paymentMethod === "bank_transfer" ? knownAttempt : null;
     if (attempt && attempt.invoiceId !== invoice._id) throw new ConvexError("This payment reference belongs to another invoice");
     const activeMode = await activeBillingProviderMode(ctx, viewer.schoolId);
     if (attempt?.provider === "paystack" && (attempt.providerMode ?? "test") !== activeMode) {
@@ -2538,9 +2554,25 @@ export const recordBillingPaymentAttemptGeneratedInternal = internalMutation({
   args: billingPaymentAttemptUpsertValidator,
   returns: billingPaymentAttemptValidator,
   handler: async (ctx, args) => {
+    if (args.oldestFirstReview) {
+      const { amountMinor, reviewedVersion } = args.oldestFirstReview;
+      if (args.provider !== "paystack" || !args.providerMode || args.schoolAmountKobo !== amountMinor || args.amount === undefined ||
+          !args.grossAmountKobo || args.grossAmountKobo !== nairaToMinor(args.amount) || args.grossAmountKobo < amountMinor ||
+          args.status !== "link_generated" || args.paymentId) throw new ConvexError("The checkout does not match the reviewed fee split");
+      const review = await ctx.runQuery(internal.functions.billingOutstandingFees.readOldestFirstReview, {
+        schoolId: args.schoolId, invoiceId: args.invoiceId, amountMinor,
+      });
+      if (review.reviewedVersion !== reviewedVersion || review.currency !== args.currency ||
+          review.studentId !== args.oldestFirstReview.studentId || review.sessionId !== args.oldestFirstReview.sessionId ||
+          review.termId !== args.oldestFirstReview.termId ||
+          (args.billingPeriodKey !== `term:${review.termId}` && args.billingPeriodKey !== `session:${review.sessionId}`)) {
+        throw new ConvexError("The reviewed fee split changed");
+      }
+    }
     const attempt = await upsertBillingPaymentAttemptRecord({
       ctx,
       schoolId: args.schoolId,
+      oldestFirstReview: args.oldestFirstReview,
       invoiceId: args.invoiceId,
       provider: args.provider,
       providerMode: args.providerMode ?? null,
@@ -2716,6 +2748,12 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
         (args.provider === "paystack" && (args.providerMode ?? "test") !== await activeBillingProviderMode(ctx, schoolId))) {
       queueTransfer = !queued;
       processingMessage = "Verified payment requires manual invoice matching";
+    } else if (attempt?.oldestFirstReview && (!attemptForEvent || !providerMode || !args.currency || attempt.currency !== currency ||
+        attempt.invoiceId !== invoiceCandidate._id || attempt.grossAmountKobo !== amountMinor ||
+        attempt.oldestFirstReview.studentId !== invoiceCandidate.studentId || attempt.oldestFirstReview.sessionId !== invoiceCandidate.sessionId ||
+        attempt.oldestFirstReview.termId !== invoiceCandidate.termId || attempt.schoolAmountKobo !== attempt.oldestFirstReview.amountMinor)) {
+      queueTransfer = true;
+      processingMessage = "Verified payment does not match the reviewed fee checkout";
     } else if (attemptForEvent?.routingMode === "mode_b_split" && !modeBAttemptMatches) {
       queueTransfer = !queued;
       processingMessage =
@@ -2746,8 +2784,22 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
         ? await ledgerBySettlement(ctx, schoolId, "manual", paymentReference) : null;
       const receiptId = existing?.paymentId ?? legacy?._id;
       const priorReceipt = receiptId ? await ctx.db.get("billingPayments", receiptId) : null;
-      if (otherSettlement?.kind === "sponsor_credit" ||
-          (existing && (existing.kind !== "payment" || existing.invoiceId !== invoiceCandidate._id ||
+      const oldestFirst = attemptForEvent?.oldestFirstReview;
+      let reviewCurrent = true;
+      if (oldestFirst && !existing && !legacy) {
+        try {
+          const review = await reviewOldestFirstPayment(ctx, { schoolId, invoiceId: invoiceCandidate._id, amountMinor: invoiceCreditMinor });
+          reviewCurrent = review.reviewedVersion === oldestFirst.reviewedVersion;
+        } catch (error) {
+          if (!(error instanceof ConvexError)) throw error;
+          reviewCurrent = false;
+        }
+      }
+      if (!reviewCurrent) {
+        queueTransfer = true;
+        processingMessage = "Payment verified but not applied because the reviewed fees changed";
+      } else if (otherSettlement?.kind === "sponsor_credit" || (oldestFirst && legacy) ||
+          (existing && (existing.allocationReviewVersion !== oldestFirst?.reviewedVersion || existing.kind !== "payment" || existing.invoiceId !== invoiceCandidate._id ||
             existing.amountMinor !== invoiceCreditMinor || existing.fundingSource !== "family" || existing.providerMode !== providerMode)) ||
           (legacy && (legacy.invoiceId !== invoiceCandidate._id || nairaToMinor(legacy.amountReceived) !== invoiceCreditMinor ||
             (legacy.status !== "successful" && legacy.status !== "reconciled") ||
@@ -2762,6 +2814,7 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
           paymentMethod: "online", receivedAt: now, payerName: args.payerName,
           payerEmail: args.payerEmail, notes: gatewayPaymentMessage,
           actor: { role: args.provider }, gateway: true,
+          oldestFirstAttemptId: oldestFirst ? attemptForEvent?._id : undefined,
           splitPaymentMetadata: isModeBSplit
             ? {
                 routingMode: "mode_b_split",
@@ -2926,7 +2979,7 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
       });
     } else if (attemptForEvent && !queued?.resolution) {
       const nextAttemptStatus =
-        attemptForEvent.status === "manual_attention_needed"
+        attemptForEvent.status === "manual_attention_needed" || (attemptForEvent.oldestFirstReview && queueTransfer)
           ? "manual_attention_needed"
           : verificationStatus === "rejected"
             ? "manual_attention_needed"

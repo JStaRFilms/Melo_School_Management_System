@@ -1940,6 +1940,9 @@
         "target": "studentInvoices",
         "optional": false
       },
+      { "path": "oldestFirstReview.sessionId", "target": "academicSessions", "optional": true },
+      { "path": "oldestFirstReview.studentId", "target": "students", "optional": true },
+      { "path": "oldestFirstReview.termId", "target": "academicTerms", "optional": true },
       {
         "path": "paymentId",
         "target": "billingPayments",
@@ -1953,12 +1956,13 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "3164:3b5b746b:5dd76867"
+    "shape": "3622:504023d7:2592d7bb"
   },
   "billingPayments": {
     "ownership": "direct-indexed",
     "reason": "schoolId with by_school; indexed tenant purge candidate, demo reset needs separate review",
     "references": [
+      { "path": "allocationSplit[].invoiceId", "target": "studentInvoices", "optional": true },
       {
         "path": "invoiceId",
         "target": "studentInvoices",
@@ -1982,7 +1986,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "3102:7d2b0ea2:520f218e"
+    "shape": "3418:d649e289:6dfa7c8f"
   },
   "branchMemberships": {
     "ownership": "direct-indexed",
@@ -3620,6 +3624,7 @@
         "target": "users",
         "optional": true
       },
+      { "path": "allocationSplit[].invoiceId", "target": "studentInvoices", "optional": true },
       {
         "path": "approvalRequestId",
         "target": "approvalRequests",
@@ -3668,7 +3673,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "2999:f61e9f63:507c845f"
+    "shape": "3389:500fc603:7a4d3281"
   },
   "maintenanceVendors": {
     "ownership": "direct-indexed",
@@ -5620,7 +5625,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "4726:9f1dd123:866b651d"
+    "shape": "4930:af7bd7b2:778895c0"
   },
   "studentPromotions": {
     "ownership": "direct-indexed",
@@ -6068,7 +6073,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "2458:38f0a022:153287de"
+    "shape": "2524:fb429dac:83be6f10"
   },
   "usageAllowanceGrants": {
     "ownership": "direct-indexed",

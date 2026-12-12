@@ -3,7 +3,7 @@ import { getSafeReportImageUrl, getSchoolReportAssetUrls } from "./academic/asse
 import { ConvexError, v, type Infer } from "convex/values";
 import { invoicePaymentInstructions, paymentInstructionsValidator } from "./foundation/bankInstructions";
 import { isOnlineCheckoutOffered } from "./foundation/billingGate";
-import { fundingSource } from "../schema/v2Finance";
+import { fundingSource, receiptAllocationSplit } from "../schema/v2Finance";
 import { receiptStatus } from "./billingLedger";
 import { minorToNaira, nairaToMinor } from "./billingShared";
 import { resolveEffectiveSchoolRouting } from "./academic/splitBilling";
@@ -134,6 +134,7 @@ const portalBillingInvoiceValidator = v.object({
 
 const portalBillingPaymentValidator = v.object({
   paymentId: v.id("billingPayments"),
+  allocationSplit: v.optional(receiptAllocationSplit),
   invoiceId: v.id("studentInvoices"),
   invoiceNumber: v.string(),
   reference: v.string(),
@@ -1010,7 +1011,8 @@ export const getBillingData = query({
           .withIndex("by_invoice", (q: any) => q.eq("invoiceId", invoice._id))
           .collect();
 
-        return Promise.all(invoicePayments.map(async payment => ({ invoice, payment, status: await receiptStatus(ctx, payment) })));
+        return Promise.all(invoicePayments.filter(payment => payment.schoolId === invoice.schoolId)
+          .map(async payment => ({ invoice, payment, status: await receiptStatus(ctx, payment) })));
       })
     );
 
@@ -1028,6 +1030,7 @@ export const getBillingData = query({
         fundingSource: payment.fundingSource,
         amountApplied: payment.amountApplied,
         amountReceived: payment.amountReceived,
+        allocationSplit: payment.allocationSplit,
         grossAmountKobo: payment.grossAmountKobo ?? null,
         portalServiceFeeKobo: payment.portalServiceFeeKobo ?? null,
         meloSaasFeeKobo: payment.meloSaasFeeKobo ?? null,
