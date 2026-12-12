@@ -1,12 +1,10 @@
 import type { MetadataRoute } from "next";
-import { siteBrand } from "@/site";
+import { isIndexableDeployment, siteBrand } from "@/site";
 
 export default function robots(): MetadataRoute.Robots {
   return {
-    rules: {
-      userAgent: "*",
-      allow: "/",
-    },
-    sitemap: `${siteBrand.siteUrl}/sitemap.xml`,
+    // Crawlers must be able to read the archive and non-production noindex tags.
+    rules: { userAgent: "*", allow: "/" },
+    sitemap: isIndexableDeployment ? `${siteBrand.siteUrl}/sitemap.xml` : undefined,
   };
 }

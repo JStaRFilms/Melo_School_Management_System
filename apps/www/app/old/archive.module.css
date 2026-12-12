@@ -1,0 +1,21 @@
+.archive {
+  color-scheme: light;
+  --archive-ink: 10 10 10;
+  --archive-paper: 250 250 248;
+  --archive-stone: 28 25 23;
+  --archive-ash: 68 64 60;
+  --archive-muted: 120 113 108;
+  --archive-gold: 202 138 4;
+  --archive-border: 231 229 228;
+  background: rgb(var(--archive-paper));
+  color: rgb(var(--archive-stone));
+}
+
+.archive ::selection {
+  background: rgb(var(--archive-gold) / 0.18);
+  color: rgb(var(--archive-ink));
+}
+
+.archive :focus-visible {
+  outline-color: rgb(var(--archive-gold));
+}

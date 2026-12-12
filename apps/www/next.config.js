@@ -3,7 +3,7 @@ const { withObservabilityNextConfig } = require("@school/observability/next-conf
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  transpilePackages: ["@school/observability"],
+  transpilePackages: ["@school/observability", "@school/ui"],
   images: {
     remotePatterns: [
       {
