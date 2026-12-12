@@ -69,23 +69,23 @@ export function SponsorCreditDetail({ schoolId, creditId, invoices, initialInvoi
             {canAllocate && credit.remainingMinor > 0 && !credit.reversed && <button type="button" className={workspacePrimaryClass} onClick={() => setAllocating(true)}>Allocate credit</button>}
             {canReverse && !credit.reversed && <button type="button" className={workspaceControlClass} onClick={() => setReversing({ id: credit.entryId, deposit: true })}>Review deposit reversal</button>}
           </div>
-          <WorkspaceDetail title="Allocation history">
-            {history.status === "LoadingFirstPage" && <p role="status" className="text-sm text-ui-fg-muted">Loading allocations…</p>}
-            {history.results.length === 0 && history.status === "Exhausted" && <p className="text-sm text-ui-fg-muted">No allocations recorded for this deposit.</p>}
-            <ul className="divide-y divide-ui-border">
-              {history.results.map(row => <li key={row.entryId} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                <div className="min-w-0 text-sm [overflow-wrap:anywhere]">
-                  <p className="font-extrabold">{(row.invoiceId && invoiceNumbers.get(row.invoiceId)) || "Invoice"} · {money(row.amountMinor)}</p>
-                  {row.receiptNumber && <p className="text-xs text-ui-fg-muted">Receipt {row.receiptNumber}</p>}
-                  {row.reversed && <StatusBadge label="Reversed" />}
-                </div>
-                {canReverse && !row.reversed && <button type="button" className={workspaceControlClass} onClick={() => setReversing({ id: row.entryId, deposit: false })}>Review allocation reversal</button>}
-              </li>)}
-            </ul>
-            {(history.status === "CanLoadMore" || history.status === "LoadingMore") && <button type="button" className={workspaceControlClass}
-              disabled={history.status === "LoadingMore"} onClick={() => history.loadMore(pageSize)}>Load more history</button>}
-          </WorkspaceDetail>
         </>}
+        {!reversing && <WorkspaceDetail title="Allocation history">
+          {history.status === "LoadingFirstPage" && <p role="status" className="text-sm text-ui-fg-muted">Loading allocations…</p>}
+          {history.results.length === 0 && history.status === "Exhausted" && <p className="text-sm text-ui-fg-muted">No allocations recorded for this deposit.</p>}
+          <ul className="divide-y divide-ui-border">
+            {history.results.map(row => <li key={row.entryId} className="flex flex-wrap items-center justify-between gap-2 py-2">
+              <div className="min-w-0 text-sm [overflow-wrap:anywhere]">
+                <p className="font-extrabold">{(row.invoiceId && invoiceNumbers.get(row.invoiceId)) || "Invoice"} · {money(row.amountMinor)}</p>
+                {row.receiptNumber && <p className="text-xs text-ui-fg-muted">Receipt {row.receiptNumber}</p>}
+                {row.reversed && <StatusBadge label="Reversed" />}
+              </div>
+              {canReverse && !allocating && !row.reversed && <button type="button" className={workspaceControlClass} onClick={() => setReversing({ id: row.entryId, deposit: false })}>Review allocation reversal</button>}
+            </li>)}
+          </ul>
+          {(history.status === "CanLoadMore" || history.status === "LoadingMore") && <button type="button" className={workspaceControlClass}
+            disabled={history.status === "LoadingMore"} onClick={() => history.loadMore(pageSize)}>Load more history</button>}
+        </WorkspaceDetail>}
       </>}
     </div>
   </WorkspaceDialog>;

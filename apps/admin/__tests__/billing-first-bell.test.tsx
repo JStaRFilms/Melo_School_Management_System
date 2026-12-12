@@ -392,11 +392,19 @@ const sponsorCredit = { _id: "credit", entryId: "deposit-entry", remainingMinor:
   amountMinor: 4_000_000, recordedAt: 1764831600000,
 } };
 
-it("records a sponsor deposit before posting a separately approved allocation and retries on that credit", async () => {
+it("keeps the sponsor allocation intent when posting commits but the reply is lost", async () => {
   mocks.managed = true;
   mocks.capabilities.push("finance.payments.record_manual");
   mocks.deposit.mockResolvedValue("credit");
-  mocks.allocate.mockRejectedValueOnce(new Error("Disconnected")).mockResolvedValueOnce(["allocation"]);
+  const posted = new Map<string, string[]>();
+  mocks.allocate.mockImplementation(async ({ idempotencyKey }: { idempotencyKey: string }) => {
+    const existing = posted.get(idempotencyKey);
+    if (existing) return existing;
+    posted.set(idempotencyKey, ["allocation"]);
+    throw new Error("Response lost after commit");
+  });
+  mocks.pages.mockImplementation((fn: string) => ({ status: "Exhausted", results: fn.endsWith(":listSponsorAllocations") && posted.size > 0
+    ? [{ entryId: "allocation", invoiceId: "invoice", amountMinor: 2_500_000, receiptNumber: "SPONSOR-COMMITTED", reversed: false }] : [] }));
   mocks.query.mockImplementation((fn: string) => fn.endsWith(":getSponsorCredit") ? sponsorCredit : undefined);
   mocks.preview.mockImplementation(async (fn: string) => fn.endsWith(":previewSponsorCredit") ? { conflict: null } : {
     totalMinor: 2_500_000, remainingMinor: 4_000_000, conflict: null, version: "reviewed", rows: [
@@ -422,9 +430,15 @@ it("records a sponsor deposit before posting a separately approved allocation an
   const post = await credit.findByRole("button", { name: "Post allocation" });
   expect(credit.getByRole("region", { name: "Review allocation" })).toHaveTextContent(/Credit left after posting.*15,000/);
   fireEvent.click(post);
-  await credit.findByRole("alert");
-  fireEvent.click(credit.getByRole("button", { name: "Post allocation" }));
+  expect(await credit.findByRole("alert")).toHaveTextContent(/retry this same allocation/);
+  expect(credit.getByRole("region", { name: "Allocation history" })).toBeVisible();
+  expect(credit.getByRole("button", { name: "Edit allocation" })).toBeDisabled();
+  expect(credit.getByRole("button", { name: "Back to deposit" })).toBeDisabled();
+  expect(credit.getByRole("button", { name: "Close" })).toBeDisabled();
+  fireEvent.click(credit.getByRole("button", { name: "Retry same allocation" }));
   await credit.findByText(/Allocation posted/);
+  expect(credit.getByText(/SPONSOR-COMMITTED/)).toBeInTheDocument();
+  expect(posted.size).toBe(1);
   expect(mocks.deposit).toHaveBeenCalledTimes(1);
   expect(mocks.allocate.mock.calls).toEqual([[expect.objectContaining({ sponsorCreditId: "credit", reviewedVersion: "reviewed" })], mocks.allocate.mock.calls[0]]);
   expect(mocks.record).not.toHaveBeenCalled();

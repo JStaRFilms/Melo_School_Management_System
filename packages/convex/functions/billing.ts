@@ -2557,6 +2557,9 @@ export const recordManualPayment = mutation({
       throw new ConvexError("The selected provider does not match this payment reference");
     }
     const provider = knownProvider ?? args.settlementProvider ?? "manual";
+    if (provider === "paystack" && (await ledgerBySettlement(ctx, viewer.schoolId, "manual", reference))?.kind === "sponsor_credit") {
+      throw new ConvexError("This payment reference is already recorded as a sponsor deposit");
+    }
     if (provider !== "manual" && (args.paymentMethod !== "bank_transfer" || (args.fundingSource && args.fundingSource !== "family"))) {
       throw new ConvexError("A provider settlement must be recorded as a family bank transfer");
     }

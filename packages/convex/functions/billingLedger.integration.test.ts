@@ -932,6 +932,27 @@ test("a prepaid sponsor receipt can fund multiple siblings; reversing allocation
   expect(await f.t.run(ctx => ctx.db.query("billingPayments").collect())).toEqual(before);
 });
 
+test("manual Paystack recording cannot reuse a sponsor deposit reference but distinct settlements and replay work", async () => {
+  const f = await fixture();
+  const [invoiceId] = f.invoiceIds;
+  const reference = "sponsor-settlement-123";
+  const sponsorCreditId = await f.maker.mutation(finance.billingCredits.recordSponsorCredit, {
+    schoolId: f.schoolId, amountMinor: 3500, reference, reason: "Sponsor deposit",
+    paymentMethod: "bank_transfer", idempotencyKey: "sponsor-settlement",
+  });
+  const payment = { invoiceId, reference, amountReceived: 35, paymentMethod: "bank_transfer" as const,
+    settlementProvider: "paystack" as const, idempotencyKey: "manual-paystack-settlement" };
+  await expect(f.maker.mutation(finance.billing.recordManualPayment, payment)).rejects.toThrow(/already recorded as a sponsor deposit/);
+  expect(await f.invoice(invoiceId)).toMatchObject({ amountPaid: 0, balanceDue: 100 });
+  expect(await f.maker.query(finance.billingCredits.getSponsorCredit, { schoolId: f.schoolId, credit: { id: sponsorCreditId } })).toMatchObject({ remainingMinor: 3500 });
+  const distinct = { ...payment, reference: "different-bank-settlement" };
+  const receipt = await f.maker.mutation(finance.billing.recordManualPayment, distinct);
+  expect(receipt.payment).toMatchObject({ reference: distinct.reference, provider: "paystack", amountApplied: 35 });
+  expect((await f.maker.mutation(finance.billing.recordManualPayment, distinct)).payment._id).toBe(receipt.payment._id);
+  expect(await f.invoice(invoiceId)).toMatchObject({ amountPaid: 35, balanceDue: 65 });
+  expect((await f.ledger()).filter(entry => entry.kind === "sponsor_credit" || entry.kind === "payment")).toHaveLength(2);
+});
+
 test("maker-checker rejects self-approval and stale invoice versions, then posts an approved waiver once", async () => {
   const f = await fixture();
   const scope = { schoolId: f.schoolId };

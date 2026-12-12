@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent } from "react";
 import { useConvex, useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
+import { ConvexError } from "convex/values";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { getUserFacingErrorMessage } from "@school/shared";
@@ -28,6 +29,7 @@ export function SponsorAllocation({ schoolId, creditId, invoices, initialInvoice
   const [review, setReview] = useState<{ quote: FunctionReturnType<typeof credits.previewSponsorAllocation>; targets: Target[]; key: string }>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const running = useRef(false);
   const labels = new Map(invoices.map(row => [row.invoice._id, `${row.invoice.invoiceNumber} · ${row.studentName}`]));
   const conflict = review && (review.quote.conflict || review.quote.rows.some(row => row.conflict));
@@ -46,6 +48,7 @@ export function SponsorAllocation({ schoolId, creditId, invoices, initialInvoice
     setBusy(true);
     onBusy(true);
     setError("");
+    let unresolved = false;
     try {
       const args = { schoolId, sponsorCreditId: creditId, targets };
       if (review) {
@@ -56,8 +59,11 @@ export function SponsorAllocation({ schoolId, creditId, invoices, initialInvoice
         setReview({ quote, key: crypto.randomUUID(), targets });
       }
     } catch (cause) {
-      setError(getUserFacingErrorMessage(cause, review ? "The allocation wasn't confirmed. This deposit is already recorded. Check allocation history before starting again." : "The allocation couldn't be reviewed."));
-    } finally { running.current = false; setBusy(false); onBusy(false); }
+      // A server rejection rolls back the write. A missing reply does not.
+      unresolved = Boolean(review && !(cause instanceof ConvexError));
+      setError(unresolved ? "Posting wasn't confirmed. Check allocation history below, then retry this same allocation before making changes."
+        : getUserFacingErrorMessage(cause, review ? "The allocation couldn't be posted." : "The allocation couldn't be reviewed."));
+    } finally { running.current = false; setBusy(false); setUnconfirmed(unresolved); onBusy(unresolved); }
   }
 
   return <form className="grid gap-3" onSubmit={submit}>
@@ -93,9 +99,9 @@ export function SponsorAllocation({ schoolId, creditId, invoices, initialInvoice
     </fieldset>}
     {(error || review?.quote.conflict) && <p role="alert" className="text-sm text-status-error-fg">{error || review?.quote.conflict}</p>}
     <div className="flex flex-wrap gap-2">
-      {!conflict && <button type="submit" disabled={busy} className={workspacePrimaryClass}>{busy ? "Please wait…" : review ? "Post allocation" : "Review allocation"}</button>}
-      {review && <button type="button" className={workspaceControlClass} disabled={busy} onClick={() => { setReview(undefined); setError(""); }}>Edit allocation</button>}
-      <button type="button" className={workspaceControlClass} disabled={busy} onClick={onCancel}>Back to deposit</button>
+      {!conflict && <button type="submit" disabled={busy} className={workspacePrimaryClass}>{busy ? "Please wait…" : unconfirmed ? "Retry same allocation" : review ? "Post allocation" : "Review allocation"}</button>}
+      {review && <button type="button" className={workspaceControlClass} disabled={busy || unconfirmed} onClick={() => { setReview(undefined); setError(""); }}>Edit allocation</button>}
+      <button type="button" className={workspaceControlClass} disabled={busy || unconfirmed} onClick={onCancel}>Back to deposit</button>
     </div>
   </form>;
 }
