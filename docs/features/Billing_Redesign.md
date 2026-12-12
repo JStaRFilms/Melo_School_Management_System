@@ -12,11 +12,13 @@
 - `/billing/settlements` shows up to 100 records under its separate permission. A payment confirmation, an amount applied to an invoice, a settlement ledger status and verified clearing evidence are different facts. This page provides no reconciliation or payout actions.
 - The statement preview uses issued invoices in the selected invoice's currency and payments applied to those invoices. Printing still opens the existing white-paper invoice or statement layout. Collections uses the existing read path, with a unique invoiced-student count per class and the original invoice subtotal in the student inspector.
 
-## Fixed invoice waivers
+## Invoice reductions
 
-Staff with waiver request access can open **Reduce invoice** on an unpaid issued invoice. Review shows the fixed amount, the reason, and the balance if approved. The server requires the reviewed invoice version and stores it with the request. Sending a request does not change the invoice or create a payment.
+Staff with reduction request access can open **Reduce invoice** on an unpaid issued invoice. Fixed and percentage waivers or student discounts need a reason. For percentages, the server shows the eligible school fees remaining and excludes checkout fees. It can calculate a mixed invoice while the selected balance is provable. If payments or earlier reductions make that balance uncertain, use an independently valid fixed reduction instead. Sending a request does not change the balance or record a payment. **My requests** shows only requests from the signed-in staff member at the current school.
 
-Staff with waiver approval access can open **Approvals** or follow a Home notification. Another person must approve or reject the request. If the invoice has changed, it cannot be approved. The ledger posts the approved waiver and updates the invoice in the same transaction. Admin and Portal read that invoice balance; existing receipts stay unchanged.
+Staff with approval access can open **Approvals** or follow a Home notification. Another person must decide the request. A changed invoice or reviewed rule requires a new request. An authorized proprietor can enable direct apply in Billing Settings by saving a positive per-reduction NGN cap. Direct apply starts off, and a reduction above the cap still needs independent approval. The ledger checks the cap and review version when it posts. A correction adds a reversal; it does not edit the original reduction or any receipt. Admin and Portal read the same invoice balance.
+
+The local per-invoice sibling API uses the student's school household link, counts actively enrolled children up to the 5+ tier, and selects the highest qualifying school rate. Policies are versioned and effective-dated. A posted sibling discount cannot be applied to that invoice again, including after reversal. The sibling setup and combined-family review are separate from the fixed and percentage Admin flow in this checkpoint.
 
 ## Browser acceptance
 

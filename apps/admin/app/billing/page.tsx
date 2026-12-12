@@ -32,6 +32,8 @@ import { SettingsPanel } from "./components/SettingsPanel";
 import { StatementPreview } from "./components/StatementPreview";
 import { WaiverApprovals, WaiverDecision } from "./components/WaiverApprovals";
 import { WaiverRequest } from "./components/WaiverRequest";
+import { AppliedReductionHistory, OwnReductionHistory, ReductionReversal } from "./components/ReductionHistory";
+import { ReductionPolicySettings } from "./components/ReductionPolicySettings";
 import { BulkApplicationForm } from "./components/forms/BulkApplicationForm";
 import { FeePlanForm } from "./components/forms/FeePlanForm";
 
@@ -50,13 +52,15 @@ const billingDescription: Record<BillingTab, string> = {
   payments: "Record and review school fee payments.",
   plans: "Manage reusable fee plans for school invoices.",
   settings: "Manage billing defaults and payment setup.",
-  approvals: "Review requests to waive unpaid fees.",
+  approvals: "Review requests to reduce unpaid fees.",
+  "my-requests": "Track the fee reductions you requested.",
 };
 
 const unfiltered: DashboardFilters = { classId: "", sessionId: "", termId: "", status: "", search: "" };
 
 type BillingInspector =
   | { kind: "payment" | "invoice" | "allocation" | "arrears" | "waiver" | "approval"; id: string }
+  | { kind: "reduction-reversal"; id: Id<"ledgerEntries">; schoolId: Id<"schools"> }
   | { kind: "record" | "link"; invoiceId?: string }
   | { kind: "application" | "plan" | "recovery" }
   | { kind: "select-arrears"; schoolId: Id<"schools"> }
@@ -123,6 +127,8 @@ function BillingWorkspace() {
   const canReviewNotices = canViewCollections && features?.familyPortal === true && workspaceAccess.effectiveCapabilities.includes("comms.parents.send");
   const canRequestWaiver = canViewCollections && workspaceAccess.effectiveCapabilities.includes("finance.waivers.request");
   const canApproveWaiver = canViewCollections && workspaceAccess.effectiveCapabilities.includes("finance.waivers.approve");
+  const policy = useQuery(api.functions.billingApprovals.getInvoiceReductionPolicy,
+    schoolId && canRequestWaiver && workspaceAccess.effectiveCapabilities.includes("finance.waivers.apply_direct") ? { schoolId } : "skip");
   useEffect(() => {
     if (!canApproveWaiver || !approvalRequestId) return;
     setActiveTab("approvals");
@@ -204,8 +210,10 @@ function BillingWorkspace() {
   );
   const allowRecord = canUseLegacyBillingOperations && data?.settings?.allowManualPayments !== false;
   const allowLink = canUseLegacyBillingOperations && data?.settings?.allowOnlinePayments === true && data.paymentGateway?.readyForPayments !== false;
-  const canShowSettings = canUseLegacyBillingOperations && Boolean(data?.paymentGateway);
-  const tab = (activeTab === "settings" && !canShowSettings) || (activeTab === "approvals" && !canApproveWaiver) ? "payments" : activeTab;
+  const showGatewaySettings = canUseLegacyBillingOperations && Boolean(data?.paymentGateway);
+  const canShowSettings = showGatewaySettings || policy?.canConfigure === true;
+  const tab = (activeTab === "settings" && !canShowSettings) || (activeTab === "approvals" && !canApproveWaiver) ||
+    (activeTab === "my-requests" && !canRequestWaiver) ? "payments" : activeTab;
   function changeTab(next: BillingTab) {
     setActiveTab(next);
     setSearch("");
@@ -542,7 +550,7 @@ function BillingWorkspace() {
         />
       )}
       {!data ? <p role="status" className="rounded-[14px] border border-ui-border bg-ui-surface p-4 text-sm text-ui-fg-muted">Loading billing records…</p> : <>
-        <BillingTabs activeTab={tab} onTabChange={changeTab} showSettings={canShowSettings} showApprovals={canApproveWaiver} />
+        <BillingTabs activeTab={tab} onTabChange={changeTab} showSettings={canShowSettings} showApprovals={canApproveWaiver} showOwnRequests={canRequestWaiver} />
         {tab === "payments" && (allowRecord || allowLink) && <WorkspacePriority compact label="Payment desk"
           title={allowRecord ? "Record money already received" : "Request a payment"}
           description={allowRecord && allowLink ? "For a payer who hasn't paid yet, create a payment link instead." : undefined}
@@ -572,8 +580,11 @@ function BillingWorkspace() {
         {tab === "invoices" && <InvoiceTable invoices={sortedInvoices} sortKey={sortPreferences.invoices.key}
           sortDirection={sortPreferences.invoices.direction} onSortChange={handleInvoiceSortChange}
           onViewInvoice={id => setInspector({ kind: "invoice", id })} searching={Boolean(search.trim())} />}
-        {tab === "approvals" && canApproveWaiver && schoolId && <WaiverApprovals key={schoolId} schoolId={schoolId} invoices={invoicesById}
-          onOpen={id => setInspector({ kind: "approval", id })} />}
+        {tab === "approvals" && canApproveWaiver && schoolId && <>
+          <WaiverApprovals key={schoolId} schoolId={schoolId} invoices={invoicesById} onOpen={id => setInspector({ kind: "approval", id })} />
+          <AppliedReductionHistory key={`applied:${schoolId}`} schoolId={schoolId} onReverse={id => setInspector({ kind: "reduction-reversal", id, schoolId })} />
+        </>}
+        {tab === "my-requests" && canRequestWaiver && schoolId && <OwnReductionHistory key={schoolId} schoolId={schoolId} />}
         {tab === "plans" && <FeePlanList plans={sortedFeePlans} classNameById={classNameById}
           sortKey={sortPreferences.plans.key} sortDirection={sortPreferences.plans.direction} onSortChange={handleFeePlanSortChange}
           onNewPlan={canManageFeePlans ? () => setInspector({ kind: "plan" }) : undefined}
@@ -587,7 +598,8 @@ function BillingWorkspace() {
           onRestorePlan={canManageFeePlans ? handleRestoreFeePlan : undefined}
           onDeletePlan={canManageFeePlans ? handleDeleteFeePlan : undefined}
           onRevokePlan={canRevokeFeePlanInvoices ? handleRevokeFeePlanInvoices : undefined} />}
-        {tab === "settings" && canShowSettings && data.paymentGateway && <SettingsPanel settingsDraft={billingSettingsDraft}
+        {tab === "settings" && schoolId && policy?.canConfigure && <ReductionPolicySettings key={schoolId} schoolId={schoolId} policy={policy} />}
+        {tab === "settings" && showGatewaySettings && data.paymentGateway && <SettingsPanel settingsDraft={billingSettingsDraft}
           onSettingsChange={setBillingSettingsDraft} onSaveSettings={handleSaveBillingSettings} gatewayOverview={data.paymentGateway}
           gatewayConfigDraft={gatewayConfigDraft} onGatewayConfigChange={setGatewayConfigDraft} onSaveGatewayConfig={handleSaveGatewayConfig}
           onValidateGatewayConfig={handleValidateGatewayConfig} selectedGatewayMode={selectedGatewayMode} setSelectedGatewayMode={setSelectedGatewayMode}
@@ -639,6 +651,8 @@ function BillingWorkspace() {
               window.history.replaceState(null, "", url);
             }
           }} />}
+        {schoolId && canApproveWaiver && inspector?.kind === "reduction-reversal" && inspector.schoolId === schoolId && <ReductionReversal
+          key={inspector.id} schoolId={schoolId} entryId={inspector.id} onClose={() => setInspector(null)} />}
         {schoolId && ((inspector?.kind === "record" && allowRecord) || (inspector?.kind === "link" && allowLink)) && <PaymentAction
           key={inspector.kind} kind={inspector.kind} schoolId={schoolId} invoices={data.invoices}
           invoiceId={inspector.invoiceId} onClose={() => { if (inspector.kind === "record") changeTab("payments"); setInspector(null); }} />}
