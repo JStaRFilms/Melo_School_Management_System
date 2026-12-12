@@ -85,6 +85,7 @@ export interface WorkspaceNavbarProps {
   userName?: string | null;
   userRole?: string | null;
   accountTitle?: string;
+  accountSettingsHref?: string;
   schoolBranding?: WorkspaceSchoolBranding | null;
   syncSchoolFavicon?: boolean;
   branchSwitcher?: ReactNode;
@@ -129,6 +130,7 @@ export function WorkspaceNavbar({
   userName,
   userRole,
   accountTitle,
+  accountSettingsHref,
   schoolBranding,
   syncSchoolFavicon = false,
   branchSwitcher,
@@ -475,6 +477,8 @@ export function WorkspaceNavbar({
             <p className={renderShell ? "text-sm font-bold text-ui-fg truncate mt-0.5" : "text-sm font-bold text-slate-950 truncate mt-0.5"}>{userName}</p>
             <p className={renderShell ? "text-[10px] font-medium text-ui-fg-muted mt-0.5" : "text-[10px] font-medium text-slate-500 mt-0.5"}>{accountTitle ?? userRole}</p>
           </div>
+          {accountSettingsHref && renderLink({ href: accountSettingsHref, children: "Settings",
+            className: "flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-ui-fg hover:bg-ui-surface-subtle" })}
           {onChangePassword && (
             <button
               type="button"

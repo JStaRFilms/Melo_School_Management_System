@@ -27,6 +27,10 @@ export const v2BillingEmail = {
     schoolId: v.id("schools"), campaignId: v.id("commsCampaigns"), actorId: v.id("users"),
     idempotencyKey: v.string(), reviewedVersion: v.string(), requeuedCount: v.number(), unconfirmedCount: v.number(),
   }).index("by_school", ["schoolId"]).index("by_school_and_key", ["schoolId", "idempotencyKey"]),
+  guardianBillingEmailChoiceReceipts: defineTable({
+    schoolId: v.id("schools"), guardianId: v.id("users"), personId: v.id("persons"),
+    idempotencyKey: v.string(), category: billingNoticeKind, enabled: v.boolean(), reviewedVersion: v.string(), revision: v.number(),
+  }).index("by_school", ["schoolId"]).index("by_guardian_and_key", ["guardianId", "idempotencyKey"]),
   guardianBillingEmailChoices: defineTable({
     schoolId: v.id("schools"),
     guardianId: v.id("users"),

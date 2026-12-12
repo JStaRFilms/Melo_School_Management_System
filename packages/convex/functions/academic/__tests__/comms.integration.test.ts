@@ -308,6 +308,92 @@ it("billing notice includes linked staff guardians in shared mailbox consent wit
     scope: { kind: "students", studentIds: f.family.students } })).toMatchObject({ deliverableGuardianCount: 1, uniqueEmailCount: 1 });
 });
 
+it("lets guardians save versioned school choices without reviving pending or rejected billing mail", async () => {
+  const f = await billingNoticeFixture();
+  const preferences = api.functions.guardianBillingEmail;
+  const actor = f.t.withIdentity(identity("fee-family-parent-0"));
+  const coGuardian = f.t.withIdentity(identity("fee-family-parent-1"));
+  const school = { schoolId: f.schoolId };
+  const otherSchool = { schoolId: f.otherSchoolId };
+  const [guardianId] = f.family.parents;
+  const foreign = await addFamily(f, "other-school-member", ["shared@family.example"], { school: "other" });
+  const personId = await f.t.run(async ctx => {
+    const user = await ctx.db.get("users", guardianId);
+    if (!user?.personId) throw new Error("Missing guardian profile");
+    await ctx.db.patch("schools", f.otherSchoolId, { status: "active" });
+    await ctx.db.patch("users", foreign.parents[0], { personId: user.personId, authId: user.authId, authTokenIdentifier: user.authTokenIdentifier });
+    await ctx.db.insert("branchMemberships", { ...otherSchool, personId: user.personId, legacyUserId: foreign.parents[0], isDefaultBranch: false,
+      status: "active", joinedAt: 1, updatedAt: 1 });
+    const choice = await ctx.db.query("guardianBillingEmailChoices").withIndex("by_school_and_guardian", q =>
+      q.eq("schoolId", f.schoolId).eq("guardianId", guardianId)).unique();
+    if (!choice) throw new Error("Missing fixture choice");
+    await ctx.db.delete("guardianBillingEmailChoices", choice._id);
+    return user.personId;
+  });
+  expect(await actor.query(preferences.listOwnBillingEmailSchools, {})).toHaveLength(2);
+  const own = async (target = school) => {
+    const result = await actor.query(preferences.getOwnBillingEmailChoices, target);
+    if (!result) throw new Error("Guardian did not see their choices");
+    return result;
+  };
+  const initial = await own();
+  expect(initial).toMatchObject({ canSave: true, deliveryEnabled: false,
+    choices: [{ category: "new_bill", enabled: false }, { category: "fee_reminder", enabled: false }] });
+  expect(JSON.stringify(initial)).not.toContain("shared@family.example");
+  const on = { ...school, ...initial.choices[0], enabled: true, idempotencyKey: crypto.randomUUID() };
+  await expect(f.admin.mutation(preferences.setOwnBillingEmailChoice, on)).rejects.toThrow();
+  await expect(coGuardian.mutation(preferences.setOwnBillingEmailChoice, on)).rejects.toThrow(/changed/);
+  await expect(actor.mutation(preferences.setOwnBillingEmailChoice, { ...on, ...otherSchool })).rejects.toThrow(/changed/);
+  expect(await coGuardian.query(preferences.getOwnBillingEmailChoices, otherSchool)).toBeNull();
+  expect(await actor.mutation(preferences.setOwnBillingEmailChoice, on)).toEqual({ revision: 1 });
+  expect((await own(otherSchool)).choices.every(row => !row.enabled)).toBe(true);
+  expect((await own()).choices.map(row => row.enabled)).toEqual([true, false]);
+
+  const campaignId = await seedReviewedBillingCampaign(f, "new_bill", crypto.randomUUID(), "1".repeat(64));
+  const pendingEligible = () => f.t.run(async ctx => {
+    const campaign = await ctx.db.get("commsCampaigns", campaignId);
+    if (!campaign) throw new Error("Missing fixture campaign");
+    const pending = await ctx.db.query("commsDeliveries").withIndex("by_campaign_and_state", q =>
+      q.eq("campaignId", campaignId).eq("state", "pending")).take(2);
+    return (await eligibleBillingDeliveries(ctx, campaign, "new_bill", pending)).length;
+  });
+  expect(await pendingEligible()).toBe(1);
+  const off = { ...school, ...(await own()).choices[0], enabled: false, idempotencyKey: crypto.randomUUID() };
+  expect(await actor.mutation(preferences.setOwnBillingEmailChoice, off)).toEqual({ revision: 2 });
+  expect(await pendingEligible()).toBe(0);
+  await expect(actor.mutation(preferences.setOwnBillingEmailChoice, { ...on, enabled: false })).rejects.toThrow(/different choice/);
+  expect(await actor.mutation(preferences.setOwnBillingEmailChoice, on)).toEqual({ revision: 1 });
+  expect((await own()).choices[0].enabled).toBe(false);
+  await expect(actor.mutation(preferences.setOwnBillingEmailChoice, { ...on, idempotencyKey: crypto.randomUUID() })).rejects.toThrow(/changed/);
+  const backOn = { ...school, ...(await own()).choices[0], enabled: true, idempotencyKey: crypto.randomUUID() };
+  expect(await actor.mutation(preferences.setOwnBillingEmailChoice, backOn)).toEqual({ revision: 3 });
+  expect(await pendingEligible()).toBe(0);
+
+  const retryCampaign = await seedReviewedBillingCampaign(f, "new_bill", crypto.randomUUID(), "1".repeat(64));
+  await f.t.run(async ctx => {
+    const [delivery] = await ctx.db.query("commsDeliveries").withIndex("by_campaign_and_state", q =>
+      q.eq("campaignId", retryCampaign).eq("state", "pending")).take(1);
+    await ctx.db.patch("commsDeliveries", delivery._id, { state: "failed", lastErrorCode: "resend_rejected" });
+    await ctx.db.patch("commsCampaigns", retryCampaign, { status: "completed_with_errors", failedCount: 1 });
+  });
+  const previewRetry = () => f.admin.query(notices.previewBillingNoticeRetry, { ...school, campaignId: retryCampaign });
+  expect(await previewRetry()).toMatchObject({ eligibleCount: 1 });
+  const oldAddressReview = (await own()).choices[0];
+  await f.t.run(ctx => ctx.db.patch("persons", personId, { email: "updated@family.example" }));
+  expect(await own()).toMatchObject({ canSave: false, choices: [{ enabled: false }, { enabled: false }] });
+  expect(await previewRetry()).toMatchObject({ eligibleCount: 0 });
+  await expect(actor.mutation(preferences.setOwnBillingEmailChoice, { ...school, ...oldAddressReview, enabled: false,
+    idempotencyKey: crypto.randomUUID() })).rejects.toThrow(/address could not be confirmed/);
+  await f.t.run(ctx => ctx.db.patch("users", guardianId, { email: "updated@family.example" }));
+  await expect(actor.mutation(preferences.setOwnBillingEmailChoice, { ...school, ...oldAddressReview, enabled: true,
+    idempotencyKey: crypto.randomUUID() })).rejects.toThrow(/changed/);
+  expect((await own()).choices[0].enabled).toBe(false);
+  expect(await f.t.run(ctx => ctx.db.query("auditEvents").take(5))).toMatchObject(Array.from({ length: 3 }, () => ({
+    schoolId: f.schoolId, actorPersonId: personId, action: "updated_own_billing_email_choice",
+  })));
+  expect(fetch).not.toHaveBeenCalled();
+});
+
 it("previews all active linked guardians and deduplicates normalized inboxes across students and users", async () => {
   const f = await fixture();
   const first = await addFamily(f, "siblings", [" PARENT@family.example ", "second@family.example", "archived@family.example", "not-email"], { students: 2 });

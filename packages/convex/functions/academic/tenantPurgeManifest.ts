@@ -128,6 +128,7 @@ export const TENANT_SCHOOL_TABLES = [
   "formDrafts",
   "gradingBands",
   "guardianBillingEmailChoices",
+  "guardianBillingEmailChoiceReceipts",
   "historicalTermTotals",
   "identityMigrationIssues",
   "importWorkspaces",

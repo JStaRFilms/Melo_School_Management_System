@@ -6693,6 +6693,18 @@
     "storage": {},
     "shape": "533:7e34799e:b7d59428"
   },
+  "guardianBillingEmailChoiceReceipts": {
+    "ownership": "direct-indexed",
+    "reason": "Private guardian preference save receipts; tenant purge and demo reset remove them with the school",
+    "references": [
+      { "path": "guardianId", "target": "users", "optional": false },
+      { "path": "personId", "target": "persons", "optional": false },
+      { "path": "schoolId", "target": "schools", "optional": false }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "663:f25dfeb6:1fa4915e"
+  },
   "guardianBillingEmailChoices": {
     "ownership": "direct-indexed",
     "reason": "Private guardian choices scoped to one school; tenant purge and demo reset remove them with that school",
