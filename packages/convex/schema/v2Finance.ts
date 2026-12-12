@@ -15,6 +15,15 @@ export const financeAdjustment = v.object({
   invoiceId: v.id("studentInvoices"), amountMinor: v.number(),
 });
 export const financeAdjustmentKind = v.union(v.literal("waiver"), v.literal("discount"));
+export const receiptAllocationSplit = v.array(v.object({ ...financeAdjustment.fields, invoiceNumber: v.string(), balanceAfterMinor: v.optional(v.number()) }));
+export const manualOutstandingFee = v.object({ sourceReference: v.string(), asOf: v.number() });
+export const oldestFirstReview = v.object({
+  amountMinor: v.number(), reviewedVersion: v.string(), studentId: v.id("students"),
+  sessionId: v.id("academicSessions"), termId: v.id("academicTerms"),
+  scopeInvoiceId: v.optional(v.id("studentInvoices")), requestedAmountMinor: v.optional(v.number()), guardianId: v.optional(v.id("users")),
+  meloSaasTargetKobo: v.optional(v.number()),
+  transactionKind: v.optional(v.union(v.literal("tuition_invoice"), v.literal("non_tuition"))),
+});
 
 export const v2Finance = {
   ledgerEntries: defineTable({
@@ -37,6 +46,10 @@ export const v2Finance = {
     externalSettlementRef: v.optional(v.string()),
     paymentId: v.optional(v.id("billingPayments")),
     receiptNumber: v.optional(v.string()),
+    allocationReviewVersion: v.optional(v.string()),
+    allocationSplit: v.optional(receiptAllocationSplit),
+    // Present only when this Paystack family payment took the bill to zero at posting.
+    closingInvoiceVersion: v.optional(v.number()),
     reversesEntryId: v.optional(v.id("ledgerEntries")),
     cumulativeRefundMinor: v.optional(v.number()),
     supersedesEntryId: v.optional(v.id("ledgerEntries")),
@@ -117,6 +130,7 @@ export const v2Finance = {
     resolution: v.optional(v.object({
       paymentId: v.id("billingPayments"), idempotencyKey: v.string(), reason: v.string(),
       replaceEntryId: v.optional(v.id("ledgerEntries")),
+      reviewedVersion: v.optional(v.string()),
     })),
   })
     .index("by_school", ["schoolId"])

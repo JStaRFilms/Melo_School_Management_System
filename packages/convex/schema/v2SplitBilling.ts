@@ -4,6 +4,12 @@ import { v } from "convex/values";
 export const splitProviderModeValidator = v.union(v.literal("test"), v.literal("live"));
 export const splitRoutingModeValidator = v.union(v.literal("mode_b_split"), v.literal("mode_a_direct"));
 
+export const portalCheckoutPeriod = v.optional(v.object({
+  sessionId: v.id("academicSessions"),
+  termId: v.id("academicTerms"),
+  cadence: v.union(v.literal("termly"), v.literal("annually")),
+}));
+
 export const v2SplitBilling = {
   schoolCommercialRouting: defineTable({
     schoolId: v.id("schools"),

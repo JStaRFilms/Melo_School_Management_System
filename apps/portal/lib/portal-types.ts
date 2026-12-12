@@ -152,6 +152,7 @@ export interface PortalBillingPayment {
   meloSaasFeeKobo?: number | null;
   meloConvenienceFeeKobo?: number | null;
   routingMode?: "mode_a_direct" | "mode_b_split" | null;
+  allocationSplit?: { invoiceId: string; invoiceNumber: string; amountMinor: number; balanceAfterMinor?: number }[];
   status: string;
   reconciliationStatus: string;
   receivedAt: number;
@@ -170,6 +171,8 @@ export interface PortalBillingData {
     defaultCurrency: string;
     allowPartialPayments?: boolean;
     routingMode?: "mode_a_direct" | "mode_b_split";
+    oldestFirstReviewAvailable?: boolean;
+    oldestFirstRequired?: boolean;
   };
   householdSummary: {
     studentCount: number;

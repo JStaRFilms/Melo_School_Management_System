@@ -2,9 +2,10 @@ import { paginationOptsValidator, paginationResultValidator } from "convex/serve
 import { getSafeReportImageUrl, getSchoolReportAssetUrls } from "./academic/assetStorageBoundary";
 import { ConvexError, v, type Infer } from "convex/values";
 import { invoicePaymentInstructions, paymentInstructionsValidator } from "./foundation/bankInstructions";
-import { isOnlineCheckoutOffered } from "./foundation/billingGate";
-import { fundingSource } from "../schema/v2Finance";
-import { receiptStatus } from "./billingLedger";
+import { isOnlineCheckoutOffered, oldestFirstPaymentsEnabled } from "./foundation/billingGate";
+import { resolveSchoolModuleFeatures } from "@school/shared/product-modules";
+import { fundingSource, receiptAllocationSplit } from "../schema/v2Finance";
+import { matchesPortalCheckoutPeriod, paymentRefundTotals, receiptStatus, unmatchedBySettlement } from "./billingLedger";
 import { minorToNaira, nairaToMinor } from "./billingShared";
 import { resolveEffectiveSchoolRouting } from "./academic/splitBilling";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -134,6 +135,7 @@ const portalBillingInvoiceValidator = v.object({
 
 const portalBillingPaymentValidator = v.object({
   paymentId: v.id("billingPayments"),
+  allocationSplit: v.optional(receiptAllocationSplit),
   invoiceId: v.id("studentInvoices"),
   invoiceNumber: v.string(),
   reference: v.string(),
@@ -166,6 +168,8 @@ export const portalBillingDataValidator = v.object({
     defaultCurrency: v.string(),
     allowPartialPayments: v.optional(v.boolean()),
     routingMode: v.optional(v.union(v.literal("mode_a_direct"), v.literal("mode_b_split"))),
+    oldestFirstReviewAvailable: v.optional(v.boolean()),
+    oldestFirstRequired: v.optional(v.boolean()),
   }),
   householdSummary: v.object({
     studentCount: v.number(),
@@ -185,6 +189,7 @@ export const portalBillingDataValidator = v.object({
 });
 
 export const portalInvoicePaymentContextValidator = v.object({
+  oldestFirstRequired: v.optional(v.boolean()),
   schoolId: v.id("schools"),
   invoiceId: v.id("studentInvoices"),
   payerEmail: v.string(),
@@ -1010,7 +1015,8 @@ export const getBillingData = query({
           .withIndex("by_invoice", (q: any) => q.eq("invoiceId", invoice._id))
           .collect();
 
-        return Promise.all(invoicePayments.map(async payment => ({ invoice, payment, status: await receiptStatus(ctx, payment) })));
+        return Promise.all(invoicePayments.filter(payment => payment.schoolId === invoice.schoolId)
+          .map(async payment => ({ invoice, payment, status: await receiptStatus(ctx, payment) })));
       })
     );
 
@@ -1028,6 +1034,7 @@ export const getBillingData = query({
         fundingSource: payment.fundingSource,
         amountApplied: payment.amountApplied,
         amountReceived: payment.amountReceived,
+        allocationSplit: payment.allocationSplit,
         grossAmountKobo: payment.grossAmountKobo ?? null,
         portalServiceFeeKobo: payment.portalServiceFeeKobo ?? null,
         meloSaasFeeKobo: payment.meloSaasFeeKobo ?? null,
@@ -1088,6 +1095,10 @@ export const getBillingData = query({
         defaultCurrency: settingsRecord?.defaultCurrency ?? "NGN",
         allowPartialPayments: commercialRouting.allowPartialPayments,
         routingMode: commercialRouting.routingMode,
+        oldestFirstReviewAvailable: selectedStudentRow?.portalMembership.role === "parent" && commercialRouting.routingMode === "mode_b_split" &&
+          resolveSchoolModuleFeatures(school.features).collectionsV2,
+        oldestFirstRequired: oldestFirstPaymentsEnabled() && selectedStudentRow?.portalMembership.role === "parent" &&
+          commercialRouting.routingMode === "mode_b_split" && resolveSchoolModuleFeatures(school.features).collectionsV2,
       },
       householdSummary: {
         studentCount: accessibleStudentRows.length,
@@ -1097,6 +1108,80 @@ export const getBillingData = query({
       invoices,
       payments,
     };
+  },
+});
+
+export const getOwnPaymentReturn = query({
+  // A new subscription key on reconnect keeps the client from reusing cached payment evidence.
+  args: { reference: v.string(), accountId: v.string(), readKey: v.optional(v.string()) },
+  handler: async (ctx, { reference: value, accountId }) => {
+    const reference = value.trim();
+    const identity = await ctx.auth.getUserIdentity();
+    if (!reference || reference.length > 200 || !identity || identity.subject !== accountId) return null;
+    try {
+      const auth = await resolvePortalMemberships(ctx);
+      const [attempt, duplicate] = await ctx.db.query("billingPaymentAttempts").withIndex("by_reference", q =>
+        q.eq("reference", reference)).take(2);
+      if (!attempt || duplicate || attempt.provider !== "paystack") return null;
+      const invoice = await ctx.db.get("studentInvoices", attempt.invoiceId);
+      if (!invoice || invoice.schoolId !== attempt.schoolId || invoice.currency !== attempt.currency) return null;
+      const access = (await getPortalStudentAccess(ctx, auth)).find(row => row.student._id === invoice.studentId &&
+        row.student.schoolId === invoice.schoolId && row.portalMembership.user.schoolId === invoice.schoolId);
+      if (!access) return null;
+      const [school, student] = await Promise.all([ctx.db.get("schools", invoice.schoolId), ctx.db.get("users", access.student.userId)]);
+      if (!school || school.status !== "active") return null;
+      const bill = { studentId: invoice.studentId, studentName: student?.schoolId === school._id ? getReadableUserName(student).displayName : null,
+        schoolName: school.name, invoiceNumber: invoice.invoiceNumber, billName: invoice.feePlanNameSnapshot,
+        currency: invoice.currency, test: attempt.providerMode === "test" };
+      const neutral = { bill, state: attempt.paymentId || attempt.status === "manual_attention_needed"
+        ? "not_confirmed" as const : "pending" as const, receipt: null, balanceMinor: null };
+      if (!attempt.providerMode || attempt.gatewayReference !== reference || !await matchesPortalCheckoutPeriod(ctx, attempt, invoice)) return neutral;
+      if (!attempt.paymentId && attempt.oldestFirstReview) {
+        const transfer = await unmatchedBySettlement(ctx, school._id, "paystack", attempt.providerMode, reference);
+        const evidence = transfer && await ctx.db.get("paymentGatewayEvents", transfer.gatewayEventId);
+        if (transfer && !transfer.resolution && transfer.currency === attempt.currency && transfer.amountMinor === attempt.grossAmountKobo &&
+            !transfer.modeBMismatchReason && evidence?.signatureValid && evidence.verificationStatus === "verified" &&
+            evidence.schoolId === school._id && evidence.reference === reference && evidence.provider === "paystack" && evidence.providerMode === attempt.providerMode) {
+          return { ...neutral, state: "verified_unapplied" as const };
+        }
+      }
+      if (!attempt.paymentId) return neutral;
+      const [payment, entries] = await Promise.all([
+        ctx.db.get("billingPayments", attempt.paymentId),
+        ctx.db.query("ledgerEntries").withIndex("by_school_and_provider_and_external_settlement_ref", q =>
+          q.eq("schoolId", school._id).eq("provider", "paystack").eq("externalSettlementRef", reference)).take(2),
+      ]);
+      const [entry] = entries;
+      if (entries.length !== 1 || entry.kind !== "payment" || entry.fundingSource !== "family" || entry.supersedesEntryId ||
+          entry.studentId !== invoice.studentId || entry.invoiceId !== invoice._id || entry.currency !== invoice.currency ||
+          entry.providerMode !== attempt.providerMode || entry.paymentId !== attempt.paymentId ||
+          !payment || payment.schoolId !== school._id || payment.invoiceId !== invoice._id || payment.provider !== "paystack" ||
+          payment.gatewayReference !== reference || payment.fundingSource !== "family" || payment.paymentMethod !== "online" ||
+          entry.receiptNumber !== reference || payment.reference !== reference || !entry.effect ||
+          nairaToMinor(payment.amountReceived) !== entry.amountMinor || nairaToMinor(payment.amountApplied) !== entry.effect.paidMinor ||
+          (payment.status !== "successful" && payment.status !== "reconciled")) return neutral;
+      const [reversals, refunds] = await Promise.all([
+        ctx.db.query("ledgerEntries").withIndex("by_payment_id_and_kind", q => q.eq("paymentId", payment._id).eq("kind", "reversal")).take(2),
+        paymentRefundTotals(ctx, entry),
+      ]);
+      if (reversals.length > 1 || (reversals[0] && (reversals[0].schoolId !== school._id || reversals[0].reversesEntryId !== entry._id))) return neutral;
+      const allocations = entry.allocationSplit;
+      if (attempt.oldestFirstReview && (!allocations?.length || allocations.reduce((sum, row) => sum + row.amountMinor, 0) !== entry.effect.paidMinor ||
+          JSON.stringify(allocations) !== JSON.stringify(payment.allocationSplit))) return neutral;
+      const appliedMinor = entry.effect.paidMinor;
+      const appliedRefund = refunds.refunded > refunds.unapplied;
+      const balanceMinor = allocations ? null : nairaToMinor(invoice.balanceDue);
+      const cleared = entry.closingInvoiceVersion !== undefined &&
+        entry.closingInvoiceVersion === invoice.ledgerVersion && invoice.lastPaymentId === payment._id &&
+        invoice.status === "paid" && balanceMinor === 0 && appliedMinor > 0;
+      return { bill, balanceMinor, receipt: appliedMinor > 0 ? {
+        paymentId: payment._id, reference: entry.receiptNumber, appliedMinor, postedAt: entry.recordedAt, ...(allocations ? { allocations } : {}),
+      } : null, state: reversals.length ? "reversed" as const : appliedRefund ? "refunded" as const : !appliedMinor ? "unapplied" as const :
+        cleared ? "paid_in_full" as const : "applied" as const };
+    } catch (error) {
+      if (error instanceof ConvexError) return null;
+      throw error;
+    }
   },
 });
 
@@ -1117,7 +1202,7 @@ export const resolvePortalInvoicePaymentContext = query({
       throw new ConvexError("Invoice not found");
     }
 
-    const accessibleStudent = accessibleStudentRows.find(entry => entry.student._id === invoice.studentId);
+    const accessibleStudent = accessibleStudentRows.find(entry => entry.student._id === invoice.studentId && entry.school._id === invoice.schoolId);
     if (!accessibleStudent) throw new ConvexError("Invoice not found");
 
     const portalUserRecord = accessibleStudent.portalMembership.user;
@@ -1138,6 +1223,8 @@ export const resolvePortalInvoicePaymentContext = query({
       invoiceId: invoice._id,
       payerEmail,
       payerName,
+      oldestFirstRequired: oldestFirstPaymentsEnabled() && accessibleStudent.portalMembership.role === "parent" &&
+        resolveSchoolModuleFeatures(accessibleStudent.school.features).collectionsV2,
     };
   },
 });
