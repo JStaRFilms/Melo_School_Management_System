@@ -1,12 +1,26 @@
 import { ConvexError, v } from "convex/values";
+import type { FilterBuilder, GenericTableInfo } from "convex/server";
+import { billingNoticeDeliveryEnabled, isBillingNotice } from "../billingNoticeEligibility";
 import { internal } from "../../_generated/api";
 import type { Doc, Id } from "../../_generated/dataModel";
-import { internalMutation, type MutationCtx, type QueryCtx } from "../../_generated/server";
+import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "../../_generated/server";
 import { MAX_COMMS_RECIPIENTS } from "./commsAudience";
 
 export const COMMS_BATCH_SIZE = 50;
 const RECOVERY_LIMIT = 50;
+const RECOVERY_SCAN_LIMIT = RECOVERY_LIMIT * 10;
 const CANCEL_CAMPAIGN_BATCH = 5;
+
+function canScheduleCampaign(campaign: Doc<"commsCampaigns">) {
+  return billingNoticeDeliveryEnabled || (!isBillingNotice(campaign.triggerKind) && !isBillingNotice(campaign.templateKey));
+}
+
+function schedulable(q: FilterBuilder<GenericTableInfo>) {
+  return billingNoticeDeliveryEnabled || q.and(
+    q.neq(q.field("triggerKind"), "new_bill"), q.neq(q.field("triggerKind"), "fee_reminder"),
+    q.neq(q.field("templateKey"), "new_bill"), q.neq(q.field("templateKey"), "fee_reminder"),
+  );
+}
 export const CANCEL_DELIVERY_BUDGET = 500;
 
 export function utcDateOf(ms: number) {
@@ -201,7 +215,7 @@ export async function cancelScheduledBatch(ctx: MutationCtx, campaign: Doc<"comm
 
 export async function resumePausedCampaign(ctx: MutationCtx, campaignId: Id<"commsCampaigns">) {
   const campaign = await ctx.db.get(campaignId);
-  if (campaign?.status !== "paused_quota") return false;
+  if (campaign?.status !== "paused_quota" || !canScheduleCampaign(campaign)) return false;
   const now = Date.now();
   await cancelScheduledBatch(ctx, campaign);
   for (const { _id } of await campaignDeliveries(ctx, campaignId, "paused_quota")) {
@@ -222,7 +236,7 @@ export const resumeSinglePausedCampaign = internalMutation({
 export async function requestPausedQueueResume(ctx: MutationCtx, cursor: string | null) {
   // Page on the original schedule; a resumed campaign may pause again with a new resume time.
   const page = await ctx.db.query("commsCampaigns").withIndex("by_status_and_scheduledFor", (q) =>
-    q.eq("status", "paused_quota")).paginate({ cursor, numItems: RECOVERY_LIMIT });
+    q.eq("status", "paused_quota")).filter(schedulable).paginate({ cursor, numItems: RECOVERY_LIMIT, maximumRowsRead: RECOVERY_SCAN_LIMIT });
   for (const campaign of page.page) {
     await ctx.scheduler.runAfter(0, internal.functions.academic.commsQueue.resumeSinglePausedCampaign, { campaignId: campaign._id });
   }
@@ -237,21 +251,43 @@ export const resumePausedCampaignPage = internalMutation({
   handler: async (ctx, { cursor }): Promise<{ scheduledCount: number; hasMore: boolean }> => requestPausedQueueResume(ctx, cursor),
 });
 
+const recoveryStatus = v.union(v.literal("scheduled"), v.literal("queued"), v.literal("paused_quota"));
+const recoveryPageArgs = { status: recoveryStatus, asOf: v.number(), cursor: v.union(v.string(), v.null()), remaining: v.number() };
+
+// Each index walk has its own bounded page; status lanes must not share a pagination cursor.
+export const readDueCampaignRecoveryPage = internalQuery({
+  args: recoveryPageArgs,
+  handler: async (ctx, { status, asOf, cursor, remaining }) => {
+    const due = status === "paused_quota"
+      ? ctx.db.query("commsCampaigns").withIndex("by_status_and_pauseResumeAt", q =>
+        q.eq("status", status).gt("pauseResumeAt", undefined).lte("pauseResumeAt", asOf))
+      : ctx.db.query("commsCampaigns").withIndex("by_status_and_scheduledFor", q => q.eq("status", status).lte("scheduledFor", asOf));
+    const page = await due.filter(schedulable).paginate({ cursor, numItems: remaining, maximumRowsRead: RECOVERY_SCAN_LIMIT });
+    return { ids: page.page.map(row => row._id), cursor: page.isDone ? null : page.continueCursor };
+  },
+});
+
+async function recoverCampaignPage(ctx: MutationCtx, args: { status: "scheduled" | "queued" | "paused_quota";
+  asOf: number; cursor: string | null; remaining: number }) {
+  const page = await ctx.runQuery(internal.functions.academic.commsQueue.readDueCampaignRecoveryPage, args);
+  for (const id of page.ids) await scheduleCommsBatch(ctx, id, Date.now());
+  const remaining = args.remaining - page.ids.length;
+  if (remaining > 0 && page.cursor && page.cursor !== args.cursor) {
+    await ctx.scheduler.runAfter(0, internal.functions.academic.commsQueue.recoverDueCampaignPage, { ...args, cursor: page.cursor, remaining });
+  }
+}
+
+export const recoverDueCampaignPage = internalMutation({ args: recoveryPageArgs, handler: recoverCampaignPage });
+
 export const recoverCommsQueue = internalMutation({
   args: {},
   handler: async (ctx) => {
     const now = Date.now();
-    const [scheduled, queued, paused, expired] = await Promise.all([
-      ctx.db.query("commsCampaigns").withIndex("by_status_and_scheduledFor", (q) =>
-        q.eq("status", "scheduled").lte("scheduledFor", now)).take(RECOVERY_LIMIT),
-      ctx.db.query("commsCampaigns").withIndex("by_status_and_scheduledFor", (q) =>
-        q.eq("status", "queued").lte("scheduledFor", now)).take(RECOVERY_LIMIT),
-      ctx.db.query("commsCampaigns").withIndex("by_status_and_pauseResumeAt", (q) =>
-        q.eq("status", "paused_quota").gt("pauseResumeAt", undefined).lte("pauseResumeAt", now)).take(RECOVERY_LIMIT),
-      ctx.db.query("commsDeliveries").withIndex("by_state_and_nextAttemptAt", (q) =>
-        q.eq("state", "sending").lte("nextAttemptAt", now)).take(RECOVERY_LIMIT),
-    ]);
-    for (const { _id } of [...scheduled, ...queued, ...paused]) await scheduleCommsBatch(ctx, _id, now);
+    const expired = await ctx.db.query("commsDeliveries").withIndex("by_state_and_nextAttemptAt", (q) =>
+      q.eq("state", "sending").lte("nextAttemptAt", now)).take(RECOVERY_LIMIT);
+    for (const status of ["scheduled", "queued", "paused_quota"] as const) {
+      await recoverCampaignPage(ctx, { status, asOf: now, cursor: null, remaining: RECOVERY_LIMIT });
+    }
     for (const campaignId of new Set(expired.map((delivery) => delivery.campaignId))) {
       await ctx.scheduler.runAfter(0, internal.functions.academic.commsDispatch.expireCommsBatch, { campaignId });
     }

@@ -6,8 +6,9 @@ import {
   CANCEL_DELIVERY_BUDGET, campaignDeliveries, cancelScheduledBatch, COMMS_BATCH_SIZE, drainCampaignDeliveries,
   getResendUsage, nextUtcQuotaResume, remainingDailyQuota, scheduleCommsBatch, utcDateOf,
 } from "./commsQueue";
-import { extractCalendarEventStartsAt, extractResultReminderContext } from "./commsTemplates";
+import { extractCalendarEventStartsAt, extractResultReminderContext, matchesBillingNoticeMessage } from "./commsTemplates";
 import { normalizeDeliverableEmail, resolveConfiguredEmailSender } from "./emailSender";
+import { billingNoticeDeliveryEnabled, isBillingNotice, suppressIneligibleBillingDeliveries } from "../billingNoticeEligibility";
 
 const BATCH_LEASE_MS = 5 * 60_000;
 const RATE_LIMIT_BACKOFF_MS = 60_000;
@@ -92,6 +93,11 @@ export const claimCommsBatch = internalMutation({
     let sourceInvalidReason: string | null = null;
     if (!school || school.status === "suspended") {
       sourceInvalidReason = "School workspace unavailable";
+    } else if (isBillingNotice(campaign.triggerKind) || isBillingNotice(campaign.templateKey)) {
+      if (!billingNoticeDeliveryEnabled) sourceInvalidReason = "Billing emails are not enabled for delivery.";
+      else if (!isBillingNotice(campaign.triggerKind) || !matchesBillingNoticeMessage(campaign, school, campaign.triggerKind)) {
+        sourceInvalidReason = "Reviewed billing email details are no longer current.";
+      }
     } else if (campaign.sourceId && campaign.sourceType === "classResultPublications") {
       const pubId = ctx.db.normalizeId("classResultPublications", campaign.sourceId);
       const publication = pubId ? await ctx.db.get(pubId) : null;
@@ -155,9 +161,13 @@ export const claimCommsBatch = internalMutation({
     }
     const candidates = (paused.length ? await campaignDeliveries(ctx, campaignId, "pending", COMMS_BATCH_SIZE) : pending)
       .slice(0, Math.min(available, COMMS_BATCH_SIZE));
-    const deliveries = campaign.triggerKind === "result_reminder"
+    const kind = campaign.triggerKind;
+    const deliveries = kind === "result_reminder"
       ? await filterUnopenedReminderDeliveries(ctx, campaign, candidates, now)
-      : candidates;
+      : isBillingNotice(kind) ? await suppressIneligibleBillingDeliveries(ctx, campaign, kind, candidates, now) : candidates;
+    if (isBillingNotice(kind) && deliveries.length < candidates.length) {
+      await ctx.db.patch(campaignId, { billingSkippedCount: (campaign.billingSkippedCount ?? 0) + candidates.length - deliveries.length });
+    }
     if (!deliveries.length) {
       const [nextPending] = await campaignDeliveries(ctx, campaignId, "pending", 1);
       await ctx.db.patch(campaignId, {
