@@ -69,9 +69,10 @@ export function AdminWorkspaceFrame({
   }, []);
   const searchTrigger = useRef<HTMLButtonElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
-  const activeDomain = findAdminWorkspacePage(pathname)?.domain;
+  const currentPage = findAdminWorkspacePage(pathname);
+  const activeDomain = currentPage?.domain;
   const domainTitle = activeDomain ? domainLabels[activeDomain] : "Admin";
-  const currentPageLabel = sections.find(section => section.href === pathname)?.label;
+  const currentPageLabel = sections.find(section => section.href === pathname)?.label ?? currentPage?.nav?.label ?? currentPage?.platform?.label;
   const groups = ADMIN_DOMAINS.map(id => ({ id, links: sections.filter(section => section.domain === id) })).filter(group => group.links.length > 0);
   const navItems = groups.map(({ id, links }): UiNavItem => {
     const Icon = domainIcons[id];

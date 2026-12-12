@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render as renderView, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 const render = (ui: ReactNode) => renderView(ui);
@@ -65,6 +65,8 @@ beforeEach(() => {
     schoolId: "default", name: "Default School", status: "active", features: { billing: false },
   });
 });
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe("default-school shell", () => {
   it.each(["forbidden", "reconciliation_required"] as const)("shows the server's %s message and recovery actions", (state) => {
@@ -165,8 +167,10 @@ describe("default-school shell", () => {
   });
 
   it("opens the permitted Finance dialog from the compact rail and retains the current destination", async () => {
-    access = { ...ready, effectiveCapabilities: ["finance.reports.view"], compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true } };
+    access = { ...ready, effectiveCapabilities: ["finance.reports.view", "finance.settlements.view"], compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true } };
     mocks.query.mockReturnValue({ schoolId: "default", name: "Default School", status: "active", features: { billing: true, collectionsV2: true } });
+    const wide = vi.fn(() => ({ matches: false }));
+    vi.stubGlobal("matchMedia", wide);
     const view = render(<StaffWorkspace><p>Home content</p></StaffWorkspace>);
     fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
     const primary = within(screen.getByRole("navigation", { name: "Primary workspace navigation" }));
@@ -188,9 +192,17 @@ describe("default-school shell", () => {
     expect(primary.getAllByText("Finance")).toHaveLength(1);
     expect(finance).toHaveFocus();
 
+    const expand = screen.getByRole("button", { name: "Expand sidebar" });
+    act(() => expand.focus());
+    fireEvent.click(finance);
+    expect(wide).toHaveBeenCalledWith("(min-width: 1200px)");
+    expect(expand).toHaveFocus(); // jsdom's modal stub does not move focus into the dialog.
+    fireEvent(screen.getByRole("dialog", { name: "Finance" }), new Event("cancel", { cancelable: true }));
+
+    wide.mockReturnValue({ matches: true });
     fireEvent.click(finance);
     const dialog = screen.getByRole("dialog", { name: "Finance" });
-    expect(finance).toHaveFocus(); // jsdom's modal stub does not move focus into the dialog.
+    expect(finance).toHaveFocus();
     fireEvent(dialog, new Event("cancel", { cancelable: true }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(mocks.departure).not.toHaveBeenCalled();
@@ -209,6 +221,12 @@ describe("default-school shell", () => {
     expect(currentFinance).toHaveAttribute("aria-current", "true");
     fireEvent.click(currentFinance);
     expect(within(screen.getByRole("dialog", { name: "Finance" })).getByRole("link", { name: "Collections" })).toHaveAttribute("aria-current", "page");
+
+    path = "/billing/settlements";
+    view.rerender(<StaffWorkspace><p>Settlements content</p></StaffWorkspace>);
+    expect(within(screen.getByRole("banner")).getByText("/ Settlements")).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Primary workspace navigation" })).getByRole("button", { name: "Finance" }));
+    expect(within(screen.getByRole("dialog", { name: "Finance" })).queryByRole("link", { name: "Settlements" })).not.toBeInTheDocument();
   });
 
   it("opens notifications without requesting alerts for an account that lacks access", () => {

@@ -45,7 +45,7 @@ export function NavControl({ item, mobile, compact, onNavigate, renderLink }: Na
   if (onSelect) {
     return <button type="button" className={className} aria-haspopup="dialog" aria-current={item.active ? "true" : undefined} onClick={compact ? event => {
       // A native dialog restores focus to the previously focused element, even on pointer activation.
-      event.currentTarget.focus({ preventScroll: true });
+      if (window.matchMedia("(min-width: 1200px)").matches) event.currentTarget.focus({ preventScroll: true });
       onSelect();
     } : onSelect}>{content}</button>;
   }
