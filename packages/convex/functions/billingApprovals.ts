@@ -34,7 +34,7 @@ async function previewRelief(ctx: QueryCtx, schoolId: Id<"schools">, kind: "waiv
         if (!sibling) conflict ??= "No active sibling is linked to this family";
       }
     }
-    return { ...target, studentId: invoice.studentId, currency: invoice.currency, beforeMinor,
+    return { ...target, invoiceNumber: invoice.invoiceNumber, studentId: invoice.studentId, currency: invoice.currency, beforeMinor,
       afterMinor: conflict ? beforeMinor : beforeMinor - target.amountMinor, version: invoiceVersion(invoice), conflict };
   }));
   return { rows, count: rows.length, conflictCount: rows.filter(row => row.conflict !== null).length };
@@ -58,9 +58,10 @@ export const previewSiblingDiscountBatch = query({
 
 export const requestReliefApproval = mutation({
   args: { ...scope, relief: v.union(
-    v.object({ kind: v.literal("waiver"), target: financeAdjustment }),
+    v.object({ kind: v.literal("waiver"), target: financeAdjustment, reviewedVersion: v.string() }),
     v.object({ kind: v.literal("discount"), targets: v.array(financeAdjustment) }),
   ), reason: v.string(), idempotencyKey: v.string() },
+  returns: v.id("approvalRequests"),
   handler: async (ctx, args) => {
     const actor = await financeActor(ctx, args.schoolId, "finance.waivers.request");
     const idempotencyKey = financeKey(args.idempotencyKey);
@@ -71,6 +72,7 @@ export const requestReliefApproval = mutation({
       q.eq("schoolId", args.schoolId).eq("idempotencyKey", idempotencyKey)).unique();
     if (existing) {
       if (existing.requestedBy !== actor.userId || existing.reason !== reason || existing.kind !== kind ||
+          (args.relief.kind === "waiver" && existing.targets[0]?.version !== args.relief.reviewedVersion) ||
           JSON.stringify(existing.targets.map(target => [target.invoiceId, target.amountMinor])) !==
           JSON.stringify(targets.map(target => [target.invoiceId, target.amountMinor]))) {
         throw new ConvexError("This request reference has already been used for different details");
@@ -78,6 +80,9 @@ export const requestReliefApproval = mutation({
       return existing._id;
     }
     const preview = await previewRelief(ctx, args.schoolId, kind, targets);
+    if (args.relief.kind === "waiver" && preview.rows[0]?.version !== args.relief.reviewedVersion) {
+      throw new ConvexError("Invoice details changed. Review the new balance before requesting approval.");
+    }
     if (preview.conflictCount) throw new ConvexError("Resolve the invoice conflicts before requesting approval");
     const id = await ctx.db.insert("approvalRequests", {
       schoolId: args.schoolId, kind, idempotencyKey, reason,
@@ -90,25 +95,28 @@ export const requestReliefApproval = mutation({
 });
 
 export const listReliefApprovals = query({
-  args: { ...scope, paginationOpts: paginationOptsValidator, pendingOnly: v.optional(v.boolean()) },
+  args: { ...scope, paginationOpts: paginationOptsValidator, pendingOnly: v.optional(v.boolean()), waiversOnly: v.optional(v.boolean()) },
   handler: async (ctx, args) => {
     await financeActor(ctx, args.schoolId, "finance.waivers.approve");
     const approvals = args.pendingOnly
       ? ctx.db.query("approvalRequests").withIndex("by_school_and_decision", q => q.eq("schoolId", args.schoolId).eq("decision", undefined))
       : ctx.db.query("approvalRequests").withIndex("by_school", q => q.eq("schoolId", args.schoolId));
-    return approvals.order("desc").paginate(financePage(args.paginationOpts));
+    const scoped = args.waiversOnly ? approvals.filter(q => q.eq(q.field("kind"), "waiver")) : approvals;
+    return scoped.order("desc").paginate(financePage(args.paginationOpts));
   },
 });
 
 export const previewReliefDecision = query({
-  args: { ...scope, approvalRequestId: v.id("approvalRequests") },
+  args: { ...scope, approvalRequestId: v.string() },
   handler: async (ctx, args) => {
     const actor = await financeActor(ctx, args.schoolId, "finance.waivers.approve");
-    const approval = await ctx.db.get("approvalRequests", args.approvalRequestId);
-    if (!approval || approval.schoolId !== args.schoolId) throw new ConvexError("Approval request not found");
+    const id = ctx.db.normalizeId("approvalRequests", args.approvalRequestId);
+    const approval = id && await ctx.db.get("approvalRequests", id);
+    if (!approval || approval.schoolId !== args.schoolId) return null;
     const preview = await previewRelief(ctx, args.schoolId, approval.kind, approval.targets);
-    return { approval, canApprove: !approval.decision && !isMaker(approval, actor) && !preview.conflictCount &&
-      preview.rows.every((row, i) => row.version === approval.targets[i]?.version), ...preview };
+    const canDecide = !approval.decision && !isMaker(approval, actor);
+    return { approval, canDecide, canApprove: canDecide && !preview.conflictCount &&
+        preview.rows.every((row, i) => row.version === approval.targets[i]?.version), ...preview };
   },
 });
 

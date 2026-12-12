@@ -1,17 +1,31 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import { getFunctionName, type FunctionReference } from "convex/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import BillingPage from "../app/billing/page";
 import type { BillingDashboardData } from "../app/billing/types";
 
-const mocks = vi.hoisted(() => ({ managed: false, record: vi.fn(), link: vi.fn(), billingData: vi.fn() }));
+const mocks = vi.hoisted(() => ({ managed: false, record: vi.fn(), link: vi.fn(), billingData: vi.fn(),
+  capabilities: ["finance.reports.view"], params: "", preview: vi.fn(), request: vi.fn(), decide: vi.fn(), decisionPreview: vi.fn(), approvals: vi.fn(),
+}));
 vi.mock("@/AuthProvider", () => ({ useAuth: () => ({
   session: { user: { id: "staff", role: "admin" } },
-  workspaceAccess: { state: "ready", branch: { schoolId: "school" }, compatibility: { permissionManaged: mocks.managed }, effectiveCapabilities: ["finance.reports.view"] },
+  workspaceAccess: { state: "ready", branch: { schoolId: "school" }, compatibility: { permissionManaged: mocks.managed }, effectiveCapabilities: mocks.capabilities },
 }) }));
 vi.mock("@/useDraftConnection", () => ({ useDraftConnection: () => "online" }));
 vi.mock("@/usePersistentFormDraft", () => ({ usePersistentFormDraft: () => ({}) }));
 vi.mock("@school/shared/drafts", async importOriginal => ({ ...await importOriginal<typeof import("@school/shared/drafts")>(), useDirtyForm: () => vi.fn(async () => true) }));
-vi.mock("convex/react", () => ({ useQuery: () => undefined, useMutation: () => mocks.record, useAction: () => mocks.link }));
+vi.mock("@/AdminWorkspaceFrame", () => ({ useAdminFeatures: () => ({ collectionsV2: true }) }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(mocks.params) }));
+vi.mock("convex/react", () => ({
+  useQuery: (ref: FunctionReference<"query">, args: unknown) => getFunctionName(ref) === "functions/billingApprovals:previewReliefDecision" ? mocks.decisionPreview(args) : undefined,
+  useMutation: (ref: FunctionReference<"mutation">) => ({
+    "functions/billingApprovals:requestReliefApproval": mocks.request,
+    "functions/billingApprovals:decideReliefApproval": mocks.decide,
+  }[getFunctionName(ref)] ?? mocks.record),
+  useAction: () => mocks.link,
+  useConvex: () => ({ query: mocks.preview }),
+  usePaginatedQuery: (...args: unknown[]) => mocks.approvals(...args),
+}));
 vi.mock("../app/billing/hooks/useBillingData", () => ({ useBillingData: mocks.billingData }));
 
 const invoice: BillingDashboardData["invoices"][number] = {
@@ -30,6 +44,9 @@ beforeEach(() => {
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
   mocks.managed = false;
+  mocks.capabilities = ["finance.reports.view"];
+  mocks.params = "";
+  for (const mock of [mocks.preview, mocks.request, mocks.decide, mocks.decisionPreview, mocks.approvals]) mock.mockReset();
   mocks.record.mockReset();
   mocks.link.mockReset();
   mocks.billingData.mockReturnValue({ data: {
@@ -180,4 +197,54 @@ it("allows read-only Finance staff to inspect invoices without exposing legacy o
   const detail = openInvoice();
   expect(detail.getByRole("region", { name: "Outstanding balance" })).toHaveTextContent(/55,000/);
   expect(detail.queryByRole("region", { name: "Invoice actions" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Approvals" })).not.toBeInTheDocument();
+  expect(mocks.approvals).not.toHaveBeenCalled();
+});
+
+const waiverRow = { invoiceId: "invoice", invoiceNumber: "INV-1", currency: "NGN", beforeMinor: 5_500_000,
+  amountMinor: 100_099, afterMinor: 5_399_901, version: "reviewed-invoice-version", conflict: null,
+};
+
+it("requests a fixed waiver with the exact reviewed version and no payment", async () => {
+  mocks.managed = true;
+  mocks.capabilities.push("finance.waivers.request");
+  mocks.preview.mockResolvedValue({ rows: [waiverRow] });
+  mocks.request.mockRejectedValueOnce(new Error("Disconnected")).mockResolvedValueOnce("approval");
+  render(<BillingPage />);
+  expect(screen.queryByRole("button", { name: "Approvals" })).not.toBeInTheDocument();
+  fireEvent.click(openInvoice().getByRole("button", { name: "Reduce invoice" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Reduce invoice" }));
+  fireEvent.change(dialog.getByLabelText("Waiver amount (NGN)"), { target: { value: "1000.99" } });
+  fireEvent.change(dialog.getByLabelText("Reason for waiver"), { target: { value: " Fee assistance " } });
+  fireEvent.click(dialog.getByRole("button", { name: "Review waiver" }));
+  const request = await dialog.findByRole("button", { name: "Request approval" });
+  expect(mocks.preview.mock.calls[0][1]).toEqual({ schoolId: "school", target: { invoiceId: "invoice", amountMinor: 100_099 } });
+  expect(mocks.request).not.toHaveBeenCalled();
+  expect(dialog.getByRole("region", { name: "Waiver" })).toHaveTextContent(/Amount due if approved.*53,999.01/);
+  fireEvent.click(request);
+  await dialog.findByRole("alert");
+  fireEvent.click(dialog.getByRole("button", { name: "Request approval" }));
+  await dialog.findByText(/waiver requested/i);
+  const args = { schoolId: "school", relief: { kind: "waiver", target: { invoiceId: "invoice", amountMinor: 100_099 },
+    reviewedVersion: waiverRow.version }, reason: "Fee assistance", idempotencyKey: expect.any(String) };
+  expect(mocks.request.mock.calls).toEqual([[args], [mocks.request.mock.calls[0][0]]]);
+  expect(mocks.record).not.toHaveBeenCalled();
+  expect(mocks.approvals).not.toHaveBeenCalled();
+});
+
+it("opens an authorized approver's Home link and prevents approval after the invoice changes", async () => {
+  mocks.managed = true;
+  mocks.capabilities.push("finance.waivers.approve");
+  mocks.params = "approvalRequestId=approval";
+  mocks.approvals.mockReturnValue({ results: [], status: "Exhausted" });
+  mocks.decisionPreview.mockReturnValue({ approval: { _id: "approval", kind: "waiver", reason: "Fee assistance" }, rows: [waiverRow], canDecide: true, canApprove: false });
+  mocks.decide.mockResolvedValue({ kind: "rejected" });
+  render(<BillingPage />);
+  const dialog = within(await screen.findByRole("dialog", { name: "Review waiver" }));
+  expect(mocks.decisionPreview).toHaveBeenCalledWith({ schoolId: "school", approvalRequestId: "approval" });
+  expect(dialog.getByRole("button", { name: "Approve waiver" })).toBeDisabled();
+  expect(dialog.getByRole("status")).toHaveTextContent(/invoice changed/i);
+  fireEvent.click(dialog.getByRole("button", { name: "Reject request" }));
+  await dialog.findByText("Rejected");
+  expect(mocks.decide).toHaveBeenCalledWith({ schoolId: "school", approvalRequestId: "approval", decision: "rejected", idempotencyKey: expect.any(String) });
 });

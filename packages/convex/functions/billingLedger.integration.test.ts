@@ -63,7 +63,10 @@ async function fixture(mode?: "mode_a_direct" | "mode_b_split", cadence: "termly
   const parent = t.withIdentity(identity("parent"));
   const invoice = (id: Id<"studentInvoices">) => t.run(ctx => ctx.db.get("studentInvoices", id));
   const ledger = () => t.run(ctx => ctx.db.query("ledgerEntries").collect());
-  return { t, ...ids, maker, checker, parent, invoice, ledger };
+  const otherSchool = () => t.run(ctx => ctx.db.insert("schools", {
+    name: "Other School", slug: "other-school", status: "active", features: ALL_SCHOOL_MODULE_FEATURES, createdAt: 1, updatedAt: 1,
+  }));
+  return { t, ...ids, maker, checker, parent, invoice, ledger, otherSchool };
 }
 
 test("Collections term selection is school-scoped and requires finance access", async () => {
@@ -907,19 +910,41 @@ test("maker-checker rejects self-approval and stale invoice versions, then posts
   const f = await fixture();
   const scope = { schoolId: f.schoolId };
   const [invoiceId] = f.invoiceIds;
-  const relief = { kind: "waiver" as const, target: { invoiceId, amountMinor: 2000 } };
+  const target = { invoiceId, amountMinor: 2000 };
+  const args = { ...scope, target };
+  const [preview] = (await f.maker.query(finance.billingApprovals.previewWaiver, args)).rows;
+  expect(preview).toMatchObject({ beforeMinor: 10_000, afterMinor: 8000, conflict: null });
+  const relief = { kind: "waiver" as const, target, reviewedVersion: preview.version };
   const request = { ...scope, relief, reason: "Approved financial assistance", idempotencyKey: "waiver-stale" };
+  await expect(f.parent.mutation(finance.billingApprovals.requestReliefApproval, request)).rejects.toThrow();
+  await expect(f.maker.query(finance.billingApprovals.previewWaiver, { ...args, schoolId: await f.otherSchool() })).rejects.toThrow();
   const staleId = await f.maker.mutation(finance.billingApprovals.requestReliefApproval, request);
+  expect(await f.invoice(invoiceId)).toMatchObject({ balanceDue: 100, waiverAmount: 0 });
+  expect(await f.checker.query(finance.billingApprovals.listReliefApprovals, { ...scope, paginationOpts, waiversOnly: true, pendingOnly: true }))
+    .toMatchObject({ page: [{ _id: staleId }] });
   const decision = { ...scope, approvalRequestId: staleId, decision: "approved" as const, idempotencyKey: "approve" };
   await expect(f.maker.mutation(finance.billingApprovals.decideReliefApproval, decision)).rejects.toThrow(/different person/);
-  await f.maker.mutation(finance.billing.recordManualPayment, { invoiceId, reference: "cash-proof", amountReceived: 5, paymentMethod: "cash" });
+  const receipt = await f.maker.mutation(finance.billing.recordManualPayment, { invoiceId, reference: "cash-proof", amountReceived: 5, paymentMethod: "cash" });
+  const before = await f.t.run(ctx => ctx.db.get("billingPayments", receipt.payment._id));
+  expect(await f.maker.mutation(finance.billingApprovals.requestReliefApproval, request)).toBe(staleId);
+  await expect(f.maker.mutation(finance.billingApprovals.requestReliefApproval, { ...request, idempotencyKey: "stale-first-submit" }))
+    .rejects.toThrow(/Invoice details changed/);
+  expect(await f.maker.query(finance.billingApprovals.previewReliefDecision, { ...scope, approvalRequestId: staleId })).toMatchObject({ canDecide: false, canApprove: false });
+  expect(await f.checker.query(finance.billingApprovals.previewReliefDecision, { ...scope, approvalRequestId: staleId })).toMatchObject({ canDecide: true, canApprove: false });
   await expect(f.checker.mutation(finance.billingApprovals.decideReliefApproval, decision)).rejects.toThrow(/Invoice details changed/);
   expect(await f.t.run(ctx => ctx.db.get("approvalRequests", staleId))).not.toHaveProperty("decision");
-  const approvalRequestId = await f.maker.mutation(finance.billingApprovals.requestReliefApproval, { ...request, idempotencyKey: "waiver-fresh" });
+  await f.checker.mutation(finance.billingApprovals.decideReliefApproval, { ...decision, decision: "rejected" });
+  const [fresh] = (await f.maker.query(finance.billingApprovals.previewWaiver, args)).rows;
+  await expect(f.maker.mutation(finance.billingApprovals.requestReliefApproval, { ...request, relief: { ...relief, reviewedVersion: fresh.version } })).rejects.toThrow(/different details/);
+  const approvalRequestId = await f.maker.mutation(finance.billingApprovals.requestReliefApproval, {
+    ...request, relief: { ...relief, reviewedVersion: fresh.version }, idempotencyKey: "waiver-fresh",
+  });
+  await expect(f.parent.mutation(finance.billingApprovals.decideReliefApproval, { ...decision, approvalRequestId })).rejects.toThrow();
   const approved = await f.checker.mutation(finance.billingApprovals.decideReliefApproval, { ...decision, approvalRequestId });
   expect(await f.checker.mutation(finance.billingApprovals.decideReliefApproval, { ...decision, approvalRequestId })).toEqual(approved);
   expect(await f.invoice(invoiceId)).toMatchObject({ amountPaid: 5, waiverAmount: 20, totalAmount: 80, balanceDue: 75 });
   expect((await f.ledger()).filter(entry => entry.kind === "waiver")).toHaveLength(1);
+  expect(await f.t.run(ctx => ctx.db.get("billingPayments", receipt.payment._id))).toEqual(before);
   const portal = await f.parent.query(finance.portal.getBillingData, { studentId: f.studentIds[0] });
   expect(portal.invoices[0]).toMatchObject({ waiverAmount: 20, amountPaid: 5, balanceDue: 75 });
 });
