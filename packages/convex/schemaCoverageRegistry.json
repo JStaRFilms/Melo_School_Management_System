@@ -6685,6 +6685,18 @@
     "storage": {},
     "shape": "1955:ad3b6afe:c6fa8b08"
   },
+  "eventContributionInvitees": {
+    "ownership": "direct-indexed",
+    "reason": "Current optional invitation index scoped to a school and student; removed with the school",
+    "references": [
+      { "path": "contributionId", "target": "eventContributions", "optional": false },
+      { "path": "schoolId", "target": "schools", "optional": false },
+      { "path": "studentId", "target": "students", "optional": false }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "341:5386d8b3:935bf2c5"
+  },
   "eventContributions": {
     "ownership": "direct-indexed",
     "reason": "Private school contribution reviews; remove with the owning school during purge or demo reset",

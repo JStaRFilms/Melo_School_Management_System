@@ -42,8 +42,13 @@ export const v2BillingEmail = {
     inviteFamilies: v.optional(v.array(v.object({ studentId: v.id("students"), familyId: v.id("families") }))),
     idempotencyKey: v.string(), reviewedVersion: v.string(), actorId: v.id("users"),
   }).index("by_school", ["schoolId"]).index("by_school_and_key", ["schoolId", "idempotencyKey"])
-    .index("by_school_event_kind", ["schoolId", "eventId", "kind"])
-    .index("by_school_kind_expiry", ["schoolId", "kind", "expiresAt"]),
+    .index("by_school_event_kind", ["schoolId", "eventId", "kind"]),
+  eventContributionInvitees: defineTable({
+    schoolId: v.id("schools"), studentId: v.id("students"),
+    contributionId: v.id("eventContributions"), expiresAt: v.number(),
+  }).index("by_school", ["schoolId"])
+    .index("by_school_student_expiry", ["schoolId", "studentId", "expiresAt"])
+    .index("by_contribution", ["contributionId"]),
   billingNoticeRetryReceipts: defineTable({
     schoolId: v.id("schools"), campaignId: v.id("commsCampaigns"), actorId: v.id("users"),
     idempotencyKey: v.string(), reviewedVersion: v.string(), requeuedCount: v.number(), unconfirmedCount: v.number(),

@@ -9,6 +9,7 @@ import { isCurrentEnrollment } from "./academic/studentEnrollmentCounts";
 import { financeActor } from "./billingFinanceAccess";
 import { financeAudit, financeKey, invoiceVersion } from "./billingLedger";
 import { requireSchoolModule } from "./foundation/moduleAccess";
+import { FALLBACK_NIGERIAN_BANKS } from "./foundation/nigerianBanks";
 
 type Selection = Infer<typeof contributionSelection>;
 const scope = { schoolId: v.id("schools"), eventId: v.id("schoolEvents"), selection: contributionSelection };
@@ -37,12 +38,26 @@ function latestContribution(ctx: QueryCtx, schoolId: Id<"schools">, eventId: Id<
     q.eq("schoolId", schoolId).eq("eventId", eventId).eq("kind", kind)).order("desc").first();
 }
 
+function reviewedDestination(account: Doc<"schoolBankAccounts">) {
+  if (account.status !== "active" || account.currency !== "NGN" || !account.verifiedAt ||
+      !account.verifiedAccountName?.trim() || !/^\d{10}$/.test(account.accountNumber)) return null;
+  const banks = FALLBACK_NIGERIAN_BANKS.filter(bank => bank.code === account.bankCode);
+  if (banks.length !== 1 || !banks[0].active) return null;
+  return { bankName: banks[0].name, accountName: account.verifiedAccountName, lastFour: account.accountNumber.slice(-4) };
+}
+
 async function approvedAccount(ctx: QueryCtx, schoolId: Id<"schools">, id: Id<"schoolBankAccounts">) {
   const account = await ctx.db.get("schoolBankAccounts", id);
-  if (account?.schoolId !== schoolId || account.status !== "active" || account.currency !== "NGN" ||
-      !account.verifiedAt || !account.verifiedAccountName?.trim() || !/^\d{10}$/.test(account.accountNumber)) return null;
-  return { account, version: await digest([account._id, account.updatedAt, account.verifiedAt, account.bankName,
-    account.bankCode, account.accountNumber, account.accountName, account.verifiedAccountName, account.currency]) };
+  if (account?.schoolId !== schoolId) return null;
+  const display = reviewedDestination(account);
+  if (!display) return null;
+  return { accountNumber: account.accountNumber, display, version: await digest([account._id, account.updatedAt,
+    account.verifiedAt, account.bankCode, account.accountNumber, display.bankName, display.accountName, account.currency]) };
+}
+
+async function reviewedLearner(ctx: QueryCtx, student: Doc<"students">) {
+  const user = await ctx.db.get("users", student.userId);
+  return { id: student._id, name: user?.schoolId === student.schoolId ? user.name : null, admissionNumber: student.admissionNumber };
 }
 
 async function contributionBill(ctx: QueryCtx, schoolId: Id<"schools">, invoiceId: Id<"studentInvoices">) {
@@ -63,10 +78,13 @@ async function reviewSelection(ctx: QueryCtx, args: { schoolId: Id<"schools">; e
   if (event?.schoolId !== schoolId || event.isArchived) throw new ConvexError("Event not found in this school.");
   let invoice: Doc<"studentInvoices"> | null = null;
   let inviteFamilies: Doc<"eventContributions">["inviteFamilies"];
+  let learners: Awaited<ReturnType<typeof reviewedLearner>>[] = [];
   let destination: Awaited<ReturnType<typeof approvedAccount>> = null;
   if ("invoiceId" in selection) {
     invoice = await contributionBill(ctx, schoolId, selection.invoiceId);
     if (!invoice) throw new ConvexError("Choose an existing issued bill with an unpaid balance.");
+    const student = await ctx.db.get("students", invoice.studentId);
+    if (student) learners = [await reviewedLearner(ctx, student)];
   } else if ("bankAccountId" in selection) {
     if (!Number.isSafeInteger(selection.expiresAt) || selection.expiresAt <= now || selection.expiresAt - now > maxInvitationDays ||
         !selection.studentIds.length || selection.studentIds.length > maxInvitees || new Set(selection.studentIds).size !== selection.studentIds.length) {
@@ -79,14 +97,15 @@ async function reviewSelection(ctx: QueryCtx, args: { schoolId: Id<"schools">; e
     }
     inviteFamilies = students.flatMap((student, i) => student && families[i] ? [{ studentId: student._id, familyId: families[i]._id }] : []);
     destination = await approvedAccount(ctx, schoolId, selection.bankAccountId);
-    if (!destination) throw new ConvexError("Choose an active, verified school account.");
+    if (!destination) throw new ConvexError("Choose an active, verified school account with a recognized bank code.");
+    learners = await Promise.all(students.flatMap(student => student ? [reviewedLearner(ctx, student)] : []));
   } else if (!previous || "revoke" in previous.selection) {
     throw new ConvexError("There is no active contribution to remove.");
   }
   const version = eventVersion(event);
-  const reviewedVersion = await digest([schoolId, eventId, previous?._id, version, selection, destination?.version, inviteFamilies,
+  const reviewedVersion = await digest([schoolId, eventId, previous?._id, version, selection, destination?.version, inviteFamilies, learners,
     invoice && [invoiceVersion(invoice), invoice.studentId, invoice.termId, invoice.classId]]);
-  return { event, version, selection, invoice, destination, inviteFamilies, reviewedVersion };
+  return { event, previousId: previous?._id, version, selection, invoice, destination, inviteFamilies, learners, reviewedVersion };
 }
 
 export const getContributionOptions = query({
@@ -110,11 +129,13 @@ export const getContributionOptions = query({
     const invoice = matches.length === 1 ? await contributionBill(ctx, args.schoolId, matches[0]._id) : null;
     const student = students.length === 1 && isCurrentEnrollment(students[0]) ? students[0] : null;
     const studentUser = student ? await ctx.db.get("users", student.userId) : null;
-    const verifiedAccounts = accounts.length <= 50 ? accounts.filter(account => account.status === "active" && account.currency === "NGN" &&
-      account.verifiedAt && account.verifiedAccountName?.trim() && /^\d{10}$/.test(account.accountNumber)) : [];
+    const verifiedAccounts = accounts.length <= 50 ? accounts.flatMap(account => {
+      const display = reviewedDestination(account);
+      return display ? [{ id: account._id, bankName: display.bankName, lastFour: display.lastFour }] : [];
+    }) : [];
     return { invoice: invoice && { id: invoice._id, number: invoice.invoiceNumber, amount: invoice.balanceDue, currency: invoice.currency },
       student: student && studentUser?.schoolId === args.schoolId ? { id: student._id, name: studentUser.name, admissionNumber: student.admissionNumber } : null,
-      accounts: verifiedAccounts.map(account => ({ id: account._id, bankName: account.bankName, lastFour: account.accountNumber.slice(-4) })),
+      accounts: verifiedAccounts,
       hasRequiredLink: Boolean(required && !("revoke" in required.selection)), hasOptionalInvite: Boolean(optional && !("revoke" in optional.selection)) };
   },
 });
@@ -124,15 +145,12 @@ export const previewEventContribution = query({
   handler: async (ctx, args) => {
     await contributionActor(ctx, args.schoolId);
     if (!Number.isSafeInteger(args.asOf) || args.asOf <= 0) throw new ConvexError("Choose a valid review date.");
-    const { event, selection, invoice, destination, reviewedVersion } = await reviewSelection(ctx, args, args.asOf);
-    const student = invoice && await ctx.db.get("students", invoice.studentId);
-    const user = student && await ctx.db.get("users", student.userId);
-    return { eventTitle: event.title, selection, reviewedVersion,
+    const { event, selection, invoice, destination, learners, reviewedVersion } = await reviewSelection(ctx, args, args.asOf);
+    return { eventTitle: event.title, selection, learners, reviewedVersion,
       invoice: invoice && { invoiceId: invoice._id, invoiceNumber: invoice.invoiceNumber, studentId: invoice.studentId,
-        studentName: user?.schoolId === args.schoolId ? user.name : null, admissionNumber: student?.admissionNumber,
+        studentName: learners[0]?.name ?? null, admissionNumber: learners[0]?.admissionNumber,
         balanceDue: invoice.balanceDue, currency: invoice.currency },
-      destination: destination && { bankName: destination.account.bankName, accountName: destination.account.verifiedAccountName,
-        lastFour: destination.account.accountNumber.slice(-4) } };
+      destination: destination?.display ?? null };
   },
 });
 
@@ -156,6 +174,21 @@ export const saveEventContribution = mutation({
       expiresAt: "expiresAt" in review.selection ? review.selection.expiresAt : undefined,
       inviteFamilies: review.inviteFamilies, idempotencyKey,
       reviewedVersion: review.reviewedVersion, actorId: actor.userId });
+    if (review.selection.kind === "optional_contribution") {
+      if (review.previousId) {
+        const previousId = review.previousId;
+        const invitees = await ctx.db.query("eventContributionInvitees").withIndex("by_contribution", q =>
+          q.eq("contributionId", previousId)).take(maxInvitees + 1);
+        if (invitees.length > maxInvitees) throw new ConvexError("The previous invitation could not be replaced.");
+        await Promise.all(invitees.map(row => ctx.db.delete("eventContributionInvitees", row._id)));
+      }
+      if ("studentIds" in review.selection) {
+        const { studentIds, expiresAt } = review.selection;
+        await Promise.all(studentIds.map(studentId => ctx.db.insert("eventContributionInvitees", {
+          schoolId: args.schoolId, studentId, contributionId: id, expiresAt,
+        })));
+      }
+    }
     await financeAudit(ctx, args.schoolId, actor, "reviewed_event_contribution", "eventContribution", id, idempotencyKey);
     return id;
   },
@@ -195,15 +228,14 @@ async function ownOptionalContributions(ctx: QueryCtx, studentId: Id<"students">
   if (role !== "parent" || !isCurrentEnrollment(student) || !student.familyId || (await ctx.db.get("families", student.familyId))?.schoolId !== schoolId) return [];
   await requireSchoolModule(ctx, schoolId, "familyPortal", "billing");
   if (!Number.isSafeInteger(asOf) || asOf <= 0) return [];
-  const rows = await ctx.db.query("eventContributions").withIndex("by_school_kind_expiry", q =>
-    q.eq("schoolId", schoolId).eq("kind", "optional_contribution").gt("expiresAt", asOf)).take(101);
-  if (rows.length > 100) return [];
-  return (await Promise.all(rows.filter(row => "studentIds" in row.selection && row.selection.studentIds.includes(student._id)).map(async row => {
-    const contribution = await readEventContribution(ctx, row._id, schoolId, asOf);
+  const rows = await ctx.db.query("eventContributionInvitees").withIndex("by_school_student_expiry", q =>
+    q.eq("schoolId", schoolId).eq("studentId", student._id).gt("expiresAt", asOf)).take(100);
+  return (await Promise.all(rows.map(async ({ contributionId }) => {
+    const contribution = await readEventContribution(ctx, contributionId, schoolId, asOf);
     if (contribution?.kind !== "optional_contribution" || !contribution.studentIds.includes(student._id)) return null;
-    const { account } = contribution.destination;
-    return { contributionId: row._id, eventTitle: contribution.event.title, expiresAt: contribution.expiresAt,
-      bankName: account.bankName, accountName: account.verifiedAccountName ?? account.accountName, accountNumber: account.accountNumber };
+    const { display, accountNumber } = contribution.destination;
+    return { contributionId, eventTitle: contribution.event.title, expiresAt: contribution.expiresAt,
+      bankName: display.bankName, accountName: display.accountName, accountNumber };
   }))).flatMap(row => row ? [row] : []);
 }
 

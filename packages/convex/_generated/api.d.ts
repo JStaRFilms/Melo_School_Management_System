@@ -204,6 +204,7 @@ import type * as functions_foundation_contracts from "../functions/foundation/co
 import type * as functions_foundation_documentAccess from "../functions/foundation/documentAccess.js";
 import type * as functions_foundation_draftGuard from "../functions/foundation/draftGuard.js";
 import type * as functions_foundation_groupDefaultsContract from "../functions/foundation/groupDefaultsContract.js";
+import type * as functions_foundation_nigerianBanks from "../functions/foundation/nigerianBanks.js";
 import type * as functions_foundation_normalize from "../functions/foundation/normalize.js";
 import type * as functions_foundation_paidUsageGate from "../functions/foundation/paidUsageGate.js";
 import type * as functions_foundation_paymentDispatch from "../functions/foundation/paymentDispatch.js";
@@ -461,6 +462,7 @@ declare const fullApi: ApiFromModules<{
   "functions/foundation/documentAccess": typeof functions_foundation_documentAccess;
   "functions/foundation/draftGuard": typeof functions_foundation_draftGuard;
   "functions/foundation/groupDefaultsContract": typeof functions_foundation_groupDefaultsContract;
+  "functions/foundation/nigerianBanks": typeof functions_foundation_nigerianBanks;
   "functions/foundation/normalize": typeof functions_foundation_normalize;
   "functions/foundation/paidUsageGate": typeof functions_foundation_paidUsageGate;
   "functions/foundation/paymentDispatch": typeof functions_foundation_paymentDispatch;

@@ -493,10 +493,10 @@ it("required contribution reviews only its exact issued bill and loses eligibili
   expect(await f.t.run(ctx => ctx.db.query("billingPayments").take(1))).toEqual([]);
 });
 
-it("optional contribution shows only the reviewed account to its intended family, until it changes or expires", async () => {
+it("optional contribution uses the verified code for its bank label and withholds an unknown bank", async () => {
   const f = await contributionFixture();
   const bankAccountId = await f.t.run(async ctx => {
-    const account = { ...stamp, schoolId: f.schoolId, bankName: "Example Bank", bankCode: "001", accountName: "School Account",
+    const account = { ...stamp, schoolId: f.schoolId, bankName: "Untrusted bank label", bankCode: "044", accountName: "School Account",
       accountNumber: "1234562840", verifiedAt: fixtureTime, verifiedAccountName: "School Account", status: "active" as const, currency: "NGN" };
     await ctx.db.insert("schoolBankAccounts", { ...account, accountNumber: "1234561111", isDefault: true });
     return ctx.db.insert("schoolBankAccounts", { ...account, isDefault: false });
@@ -505,12 +505,16 @@ it("optional contribution shows only the reviewed account to its intended family
   const selection = { kind, studentIds: [f.family.students[0]], bankAccountId, expiresAt: fixtureTime + 20_000 };
   const args = { ...f.scope, selection, asOf: fixtureTime };
   const preview = await f.staff.query(f.apiContribution.previewEventContribution, args);
-  expect(preview).toMatchObject({ invoice: null, destination: { lastFour: "2840" } });
+  expect(preview).toMatchObject({ invoice: null, destination: { bankName: "Access Bank", lastFour: "2840" },
+    learners: [{ id: selection.studentIds[0], name: expect.any(String) }] });
   expect(JSON.stringify(preview)).not.toContain("1234562840");
+  expect(await f.staff.query(f.apiContribution.getContributionOptions, f.scope)).toMatchObject({
+    accounts: expect.arrayContaining([{ id: bankAccountId, bankName: "Access Bank", lastFour: "2840" }]),
+  });
   const save = { ...f.scope, selection, reviewedVersion: preview.reviewedVersion, idempotencyKey: "publish-optional" };
   const contributionId = await f.staff.mutation(f.apiContribution.saveEventContribution, save);
   const list = (studentId = selection.studentIds[0]) => f.guardians[0].action(f.apiContribution.listOwnOptionalContributions, { studentId });
-  expect(await list()).toMatchObject([{ contributionId, accountNumber: "1234562840" }]);
+  expect(await list()).toMatchObject([{ contributionId, bankName: "Access Bank", accountNumber: "1234562840" }]);
   expect(await list(f.family.students[1])).toEqual([]);
   const summaryArgs = { studentId: selection.studentIds[0], asOf: fixtureTime };
   expect(await f.guardians[0].query(f.apiContribution.listOwnOptionalContributionSummaries, summaryArgs))
@@ -523,9 +527,16 @@ it("optional contribution shows only the reviewed account to its intended family
   expect(await f.staff.query(notices.previewBillingNotice, notice)).toMatchObject({ recipientCount: 0, invoices: [] });
   await f.optIn();
   expect(await f.staff.query(notices.previewBillingNotice, notice)).toMatchObject({ recipientCount: 1, deliveryEnabled: false, body: expect.stringMatching(/^Giving is optional/) });
-  await f.t.run(ctx => ctx.db.patch("schoolBankAccounts", bankAccountId, { updatedAt: 2, accountNumber: "1234569999" }));
+  await f.t.run(ctx => ctx.db.patch("schoolBankAccounts", bankAccountId, { updatedAt: 2, bankCode: "unknown" }));
   expect(await list()).toEqual([]);
+  expect(await f.guardians[0].query(f.apiContribution.listOwnOptionalContributionSummaries, summaryArgs)).toEqual([]);
+  const options = await f.staff.query(f.apiContribution.getContributionOptions, f.scope);
+  expect(options?.accounts.map(account => account.lastFour)).toEqual(["1111"]);
+  await expect(f.staff.query(f.apiContribution.previewEventContribution, args)).rejects.toThrow(/recognized bank code/);
+  await expect(f.staff.mutation(f.apiContribution.saveEventContribution, { ...save, idempotencyKey: "unknown-bank" }))
+    .rejects.toThrow(/recognized bank code/);
   await expect(f.staff.query(notices.previewBillingNotice, notice)).rejects.toThrow(/unavailable/);
+  await f.t.run(ctx => ctx.db.patch("schoolBankAccounts", bankAccountId, { updatedAt: 3, bankCode: "044", accountNumber: "1234569999" }));
   const refreshed = await f.staff.query(f.apiContribution.previewEventContribution, args);
   const renewed = await f.staff.mutation(f.apiContribution.saveEventContribution, { ...save,
     reviewedVersion: refreshed.reviewedVersion, idempotencyKey: "review-updated-bank" });
@@ -535,6 +546,50 @@ it("optional contribution shows only the reviewed account to its intended family
   expect(await f.t.run(ctx => ctx.db.query("studentInvoices").take(6))).toHaveLength(f.invoiceIds.length);
   expect(await f.t.run(ctx => ctx.db.query("billingPayments").take(1))).toEqual([]);
   expect(fetch).not.toHaveBeenCalled();
+});
+
+it("optional contribution lookup ignores over 100 unrelated and superseded invitations", async () => {
+  const f = await contributionFixture();
+  const studentId = f.family.students[0];
+  const expiresAt = fixtureTime + 20_000;
+  const bankAccountId = await f.t.run(ctx => ctx.db.insert("schoolBankAccounts", {
+    ...stamp, schoolId: f.schoolId, bankName: "Access Bank", bankCode: "044", accountName: "School Account", accountNumber: "1234562840",
+    verifiedAt: fixtureTime, verifiedAccountName: "School Account", status: "active", currency: "NGN", isDefault: false,
+  }));
+  const kind = "optional_contribution" as const;
+  const selection = { kind, studentIds: [studentId], bankAccountId, expiresAt };
+  const publish = async (choice: typeof selection | { kind: typeof kind; revoke: true }, key: string) => {
+    const args = { ...f.scope, selection: choice };
+    const { reviewedVersion } = await f.staff.query(f.apiContribution.previewEventContribution, { ...args, asOf: fixtureTime });
+    return f.staff.mutation(f.apiContribution.saveEventContribution, { ...args, reviewedVersion, idempotencyKey: key });
+  };
+  await f.t.run(async ctx => {
+    const history = { ...f.scope, kind, selection, eventVersion: "historic", expiresAt: expiresAt - 1,
+      actorId: f.adminId, reviewedVersion: "historic" };
+    for (let i = 0; i < 101; i++) {
+      await ctx.db.insert("eventContributions", { ...history, selection: { ...selection, expiresAt: history.expiresAt }, idempotencyKey: `old-${i}` });
+      const eventId = await ctx.db.insert("schoolEvents", { ...stamp, schoolId: f.schoolId, title: "Other event", startDate: fixtureTime,
+        endDate: fixtureTime + 90_000, isAllDay: false, updatedBy: f.adminId });
+      const otherStudent = f.other.students[0];
+      const contributionId = await ctx.db.insert("eventContributions", { ...history, eventId, idempotencyKey: `other-${i}`,
+        selection: { ...selection, studentIds: [otherStudent], expiresAt: history.expiresAt } });
+      await ctx.db.insert("eventContributionInvitees", { schoolId: f.schoolId, studentId: otherStudent, contributionId, expiresAt: history.expiresAt });
+    }
+  });
+  const previous = await publish(selection, "previous-invitation");
+  const current = await publish(selection, "current-invitation");
+  const list = () => f.guardians[0].query(f.apiContribution.listOwnOptionalContributionSummaries, { studentId, asOf: fixtureTime });
+  const projection = () => f.t.run(ctx => ctx.db.query("eventContributionInvitees").withIndex("by_school_student_expiry", q =>
+    q.eq("schoolId", f.schoolId).eq("studentId", studentId)).take(2));
+  expect(await list()).toEqual([{ contributionId: current, eventTitle: "Private school event", expiresAt }]);
+  expect((await projection()).map(row => row.contributionId)).toEqual([current]);
+  expect(await f.guardians[0].action(f.apiContribution.listOwnOptionalContributions, { studentId }))
+    .toMatchObject([{ contributionId: current, accountNumber: "1234562840" }]);
+  const removed = await publish({ kind, revoke: true }, "revoke-invitation");
+  expect(await list()).toEqual([]);
+  expect(await projection()).toEqual([]);
+  expect(await f.t.run(async ctx => Promise.all([previous, current, removed].map(id => ctx.db.get("eventContributions", id)))))
+    .toEqual([expect.any(Object), expect.any(Object), expect.any(Object)]);
 });
 
 it("previews all active linked guardians and deduplicates normalized inboxes across students and users", async () => {

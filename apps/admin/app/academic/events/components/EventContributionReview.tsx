@@ -8,7 +8,7 @@ import type { Id } from "@school/convex/_generated/dataModel";
 import { getUserFacingErrorMessage } from "@school/shared";
 import { formatMoneyMajor } from "@school/shared/format";
 import { WorkspaceDialog } from "@school/ui";
-import { parseWallClockInTimezone } from "@/commsSchedule";
+import { formatDateTimeInTimezone, parseWallClockInTimezone } from "@/commsSchedule";
 
 const contributions = api.functions.eventContributions;
 type Selection = FunctionArgs<typeof contributions.previewEventContribution>["selection"];
@@ -28,7 +28,7 @@ export function EventContributionReview({ schoolId, event, timezone, onClose }: 
   const [students, setStudents] = useState<{ id: Id<"students">; name: string; admissionNumber: string }[]>([]);
   const [bankAccountId, setBankAccountId] = useState<Id<"schoolBankAccounts">>();
   const [closes, setCloses] = useState("");
-  const [review, setReview] = useState<{ data: Review; key: string }>();
+  const [review, setReview] = useState<{ data: Review; key: string; timezone: string }>();
   const [saved, setSaved] = useState(false);
   const [notice, setNotice] = useState<FunctionReturnType<typeof api.functions.billingNotices.previewBillingNotice>>();
   const [busy, setBusy] = useState(false);
@@ -46,7 +46,7 @@ export function EventContributionReview({ schoolId, event, timezone, onClose }: 
     setMessage("");
     try {
       const data = await convex.query(contributions.previewEventContribution, { ...scope, selection, asOf: Date.now() });
-      setReview({ data, key: crypto.randomUUID() });
+      setReview({ data, key: crypto.randomUUID(), timezone });
     } catch (error) { setMessage(getUserFacingErrorMessage(error, "Couldn’t review the contribution.")); }
     finally { setBusy(false); }
   }
@@ -75,7 +75,7 @@ export function EventContributionReview({ schoolId, event, timezone, onClose }: 
   if (options === null && !review && !saved) return <WorkspaceDialog title="School contribution" onClose={onClose}>
     <p className="text-sm text-ui-fg-muted">Contribution review is unavailable for this event.</p>
   </WorkspaceDialog>;
-  return <WorkspaceDialog title="School contribution" description={event.title} closeDisabled={busy} onClose={onClose} wide>
+  return <WorkspaceDialog title="School contribution" description={review?.data.eventTitle ?? event.title} closeDisabled={busy} onClose={onClose} wide>
     <div className="space-y-4">
       {saved ? <>
         <p role="status" className="text-sm font-semibold">Contribution saved. No email was sent.</p>
@@ -92,16 +92,19 @@ export function EventContributionReview({ schoolId, event, timezone, onClose }: 
           <p>Balance {formatMoneyMajor(review.data.invoice.balanceDue, review.data.invoice.currency)}.</p>
         </div>}
         {"studentIds" in review.data.selection && review.data.destination && <>
-          <p className="text-sm">{students.map(student => student.name).join(", ")}</p>
+          <p className="text-sm">{review.data.learners.length} {review.data.learners.length === 1 ? "student" : "students"}</p>
+          <ul className="space-y-1 text-sm">
+            {review.data.learners.map(learner => <li key={learner.id}>{learner.name ? `${learner.name} · ` : ""}{learner.admissionNumber}</li>)}
+          </ul>
           <p className="text-sm">{review.data.destination.accountName} · {review.data.destination.bankName} · •••• {review.data.destination.lastFour}</p>
-          <p className="text-sm">Closes {closes.replace("T", " ")} ({timezone}). Giving is optional.</p>
+          <p className="text-sm">Closes {formatDateTimeInTimezone(review.data.selection.expiresAt, review.timezone)}. Giving is optional.</p>
         </>}
         <p className="text-sm text-ui-fg-muted">This does not create, change or cancel a bill. No email is sent when you save.</p>
         <div className="flex flex-wrap gap-2">
           <button type="button" className={button} disabled={busy} onClick={() => setReview(undefined)}>Back</button>
           <button type="button" className={button} disabled={busy} onClick={() => void confirm()}>{busy ? "Saving…" : "Confirm"}</button>
         </div>
-      </> : <>
+      </> : <fieldset disabled={busy} className="min-w-0 space-y-4">
         <label className="block space-y-1 text-sm font-semibold">Contribution type
           <select className={field} value={kind} onChange={event => setKind(event.target.value === "optional_contribution" ? "optional_contribution" : "required_contribution")}>
             <option value="required_contribution">Required, existing bill</option>
@@ -140,7 +143,7 @@ export function EventContributionReview({ schoolId, event, timezone, onClose }: 
           {(kind === "required_contribution" ? options?.hasRequiredLink : options?.hasOptionalInvite) &&
             <button type="button" className={button} disabled={busy} onClick={() => void preview(true)}>Remove existing contribution</button>}
         </div>
-      </>}
+      </fieldset>}
       {message && <p role="status" className="text-sm text-ui-fg-muted">{message}</p>}
     </div>
   </WorkspaceDialog>;

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { Id } from "@school/convex/_generated/dataModel";
@@ -41,6 +41,44 @@ it("reviews the exact existing bill before saving and never queues a notice", as
   expect(mocks.save).toHaveBeenCalledTimes(1);
   expect(mocks.save).toHaveBeenCalledWith({ schoolId, eventId: event._id, selection: { kind: "required_contribution", invoiceId: "bill" },
     reviewedVersion: "review", idempotencyKey: expect.any(String) });
+});
+
+it("holds draft edits during preview and confirms the same reviewed event, learners, time and account", async () => {
+  const draftStudent = { id: "student", name: "Draft name", admissionNumber: "ADM-1" };
+  const destination = { id: "bank", bankName: "Access Bank", lastFour: "2840" };
+  mocks.options.mockImplementation(({ admissionNumber }) => ({ invoice: null, student: admissionNumber ? draftStudent : null, accounts: [destination] }));
+  const selection = { kind: "optional_contribution", studentIds: [draftStudent.id], bankAccountId: destination.id,
+    expiresAt: Date.UTC(2027, 0, 3, 10, 30) };
+  const data = { eventTitle: "Reviewed sports day", selection, learners: [{ ...draftStudent, name: "Reviewed name" }], reviewedVersion: "review",
+    destination: { accountName: "School", bankName: destination.bankName, lastFour: destination.lastFour } };
+  let finishPreview: (result: typeof data) => void = () => { throw new Error("Preview not started"); };
+  mocks.preview.mockImplementationOnce(() => new Promise<typeof data>(resolve => { finishPreview = resolve; }));
+  mocks.save.mockResolvedValue("invite");
+  const props = { schoolId, event, timezone: "UTC", onClose: () => undefined };
+  const view = render(<EventContributionReview {...props} />);
+  fireEvent.change(screen.getByLabelText("Contribution type"), { target: { value: selection.kind } });
+  fireEvent.change(screen.getByLabelText("Student admission number"), { target: { value: draftStudent.admissionNumber } });
+  fireEvent.click(screen.getByRole("button", { name: "Add Draft name" }));
+  fireEvent.change(screen.getByLabelText("Verified school account"), { target: { value: destination.id } });
+  fireEvent.change(screen.getByLabelText("Closes (UTC)"), { target: { value: "2027-01-03T10:30" } });
+  fireEvent.click(screen.getByRole("button", { name: "Review contribution" }));
+  expect(screen.getByLabelText("Contribution type")).toBeDisabled();
+  expect(screen.getByLabelText("Student admission number")).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Remove Draft name" })).toBeDisabled();
+  expect(screen.getByLabelText("Verified school account")).toBeDisabled();
+  expect(screen.getByLabelText("Closes (UTC)")).toBeDisabled();
+  expect(mocks.preview).toHaveBeenCalledWith(expect.anything(), { schoolId, eventId: event._id, selection, asOf: expect.any(Number) });
+  view.rerender(<EventContributionReview {...props} event={{ ...event, title: "Stale calendar title" }} timezone="Africa/Lagos" />);
+  await act(async () => finishPreview(data));
+  expect(screen.getByText(data.eventTitle)).toBeVisible();
+  expect(screen.queryByText("Stale calendar title")).not.toBeInTheDocument();
+  expect(screen.getByText("1 student")).toBeVisible();
+  expect(screen.getByText("Reviewed name · ADM-1")).toBeVisible();
+  expect(screen.getByText("School · Access Bank · •••• 2840")).toBeVisible();
+  expect(screen.getByText(/Closes .*10:30 UTC/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+  expect(await screen.findByText("Contribution saved. No email was sent.")).toBeVisible();
+  expect(mocks.save).toHaveBeenCalledWith({ schoolId, eventId: event._id, selection, reviewedVersion: data.reviewedVersion, idempotencyKey: expect.any(String) });
 });
 
 it("reveals only the fresh optional account and hides it when the reviewed invitation is withdrawn", async () => {
