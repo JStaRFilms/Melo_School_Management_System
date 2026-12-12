@@ -10,6 +10,7 @@ import { formatEmailFrom, formatEmailReplyTo, resolveConfiguredEmailSender } fro
 import { billingNoticeMessage } from "../commsTemplates";
 import { eligibleBillingDeliveries, noticeAudience, noticeInvoiceVersion } from "../../billingNoticeEligibility";
 import { seedReviewedTenantOperatorWithCapabilities } from "./securityFixtures";
+import { readEventContribution } from "../../eventContributions";
 
 const root = new URL("../../../", import.meta.url).pathname;
 const modules = Object.fromEntries(Object.entries(import.meta.glob(["../../../**/*.ts", "!../../../**/*.test.ts"]))
@@ -353,7 +354,7 @@ it("lets guardians save versioned school choices without reviving pending or rej
   };
   const initial = await own();
   expect(initial).toMatchObject({ canSave: true, deliveryEnabled: false,
-    choices: [{ category: "new_bill", enabled: false }, { category: "fee_reminder", enabled: false }] });
+    choices: [{ category: "new_bill", enabled: false }, { category: "fee_reminder", enabled: false }, { category: "school_contributions", enabled: false }] });
   expect(JSON.stringify(initial)).not.toContain("shared@family.example");
   const on = { ...school, ...initial.choices[0], enabled: true, idempotencyKey: crypto.randomUUID() };
   await expect(f.admin.mutation(preferences.setOwnBillingEmailChoice, on)).rejects.toThrow();
@@ -362,7 +363,7 @@ it("lets guardians save versioned school choices without reviving pending or rej
   expect(await coGuardian.query(preferences.getOwnBillingEmailChoices, otherSchool)).toBeNull();
   expect(await actor.mutation(preferences.setOwnBillingEmailChoice, on)).toEqual({ revision: 1 });
   expect((await own(otherSchool)).choices.every(row => !row.enabled)).toBe(true);
-  expect((await own()).choices.map(row => row.enabled)).toEqual([true, false]);
+  expect((await own()).choices.map(row => row.enabled)).toEqual([true, false, false]);
 
   const campaignId = await seedReviewedBillingCampaign(f, "new_bill", crypto.randomUUID(), "1".repeat(64));
   const pendingEligible = () => f.t.run(async ctx => {
@@ -395,7 +396,7 @@ it("lets guardians save versioned school choices without reviving pending or rej
   expect(await previewRetry()).toMatchObject({ eligibleCount: 1 });
   const oldAddressReview = (await own()).choices[0];
   await f.t.run(ctx => ctx.db.patch("persons", personId, { email: "updated@family.example" }));
-  expect(await own()).toMatchObject({ canSave: false, choices: [{ enabled: false }, { enabled: false }] });
+  expect(await own()).toMatchObject({ canSave: false, choices: [{ enabled: false }, { enabled: false }, { enabled: false }] });
   expect(await previewRetry()).toMatchObject({ eligibleCount: 0 });
   await expect(actor.mutation(preferences.setOwnBillingEmailChoice, { ...school, ...oldAddressReview, enabled: false,
     idempotencyKey: crypto.randomUUID() })).rejects.toThrow(/address could not be confirmed/);
@@ -407,6 +408,188 @@ it("lets guardians save versioned school choices without reviving pending or rej
     schoolId: f.schoolId, actorPersonId: personId, action: "updated_own_billing_email_choice",
   })));
   expect(fetch).not.toHaveBeenCalled();
+});
+
+async function contributionFixture() {
+  const f = await billingNoticeFixture();
+  const eventId = await f.t.run(async ctx => {
+    await seedReviewedTenantOperatorWithCapabilities(ctx, [f.schoolId], identity("event-finance").tokenIdentifier,
+      ["academic.classes.manage", "finance.reports.view", "comms.parents.send"]);
+    await seedReviewedTenantOperatorWithCapabilities(ctx, [f.schoolId], identity("finance-send").tokenIdentifier,
+      ["finance.reports.view", "comms.parents.send"]);
+    return ctx.db.insert("schoolEvents", { ...stamp, schoolId: f.schoolId, title: "Private school event", startDate: fixtureTime + 90_000,
+      endDate: fixtureTime + 100_000, isAllDay: false, updatedBy: f.adminId });
+  });
+  const staff = f.t.withIdentity(identity("event-finance"));
+  const guardians = f.family.parents.map((_, index) => f.t.withIdentity(identity(`fee-family-parent-${index}`)));
+  const apiContribution = api.functions.eventContributions;
+  const scope = { schoolId: f.schoolId, eventId };
+  const optIn = async () => {
+    for (const guardian of guardians) {
+      const preferences = api.functions.guardianBillingEmail;
+      const read = await guardian.query(preferences.getOwnBillingEmailChoices, { schoolId: f.schoolId });
+      const category = read?.choices.find(choice => choice.category === "school_contributions");
+      if (!category) throw new Error("Missing guardian contribution preference");
+      expect(category.enabled).toBe(false);
+      await guardian.mutation(preferences.setOwnBillingEmailChoice, { schoolId: f.schoolId,
+        ...category, enabled: true, idempotencyKey: crypto.randomUUID() });
+    }
+  };
+  return { ...f, staff, guardians, scope, apiContribution, optIn };
+}
+
+it("required contribution reviews only its exact issued bill and loses eligibility on clearance or unlink", async () => {
+  const f = await contributionFixture();
+  const kind = "required_contribution" as const;
+  const selection = { kind, invoiceId: f.invoiceIds[0] };
+  const args = { ...f.scope, selection, asOf: fixtureTime };
+  const noEvent = f.t.withIdentity(identity("finance-send"));
+  await expect(noEvent.query(f.apiContribution.previewEventContribution, args)).rejects.toThrow();
+  await expect(f.staff.query(f.apiContribution.previewEventContribution, { ...args, selection: { kind, invoiceId: f.invoiceIds[3] } }))
+    .rejects.toThrow(/issued bill/);
+  const link = await f.staff.query(f.apiContribution.previewEventContribution, args);
+  const request = { ...f.scope, selection, reviewedVersion: link.reviewedVersion, idempotencyKey: "link-required" };
+  const contributionId = await f.staff.mutation(f.apiContribution.saveEventContribution, request);
+  expect(await f.staff.mutation(f.apiContribution.saveEventContribution, request)).toBe(contributionId);
+  const notice = { schoolId: f.schoolId, kind, scope: { kind: "contribution" as const, contributionId }, utcDate, asOf: fixtureTime };
+  expect(await f.staff.query(notices.previewBillingNotice, notice)).toMatchObject({ eligibleCount: 1, recipientCount: 0, deliveryEnabled: false });
+  await f.optIn();
+  const reviewed = await f.staff.query(notices.previewBillingNotice, notice);
+  expect(reviewed).toMatchObject({ eligibleCount: 1, recipientCount: 1, guardianCount: 2, invoices: [{ invoiceId: selection.invoiceId }] });
+  expect(reviewed.body).not.toContain("Private school event");
+  const { utcDate: _day, asOf: _time, ...queueScope } = notice;
+  await expect(f.staff.mutation(notices.queueBillingNotice, { ...queueScope, reviewedVersion: reviewed.reviewedVersion,
+    idempotencyKey: crypto.randomUUID() })).rejects.toThrow(/not available to send/);
+  const campaignId = await f.t.run(async ctx => {
+    const [school, invoice] = await Promise.all([ctx.db.get("schools", f.schoolId), ctx.db.get("studentInvoices", selection.invoiceId)]);
+    if (!school || !invoice) throw new Error("Missing required contribution fixture");
+    const message = billingNoticeMessage(school, kind);
+    if (!message) throw new Error("Missing fixture sender");
+    expect(message.text).toContain("https://families.example.test/billing");
+    expect(JSON.stringify(message)).not.toContain(invoice.invoiceNumber);
+    const audience = await noticeAudience(ctx, f.schoolId, kind, [invoice]);
+    return enqueueCampaign(ctx, school, { createdBy: f.adminId, audienceKind: "parents", templateKey: kind, triggerKind: kind,
+      sourceType: "billing_notice", sourceId: "fixture-required", billingNoticeSnapshot: { message, contributionId,
+        invoices: [{ invoiceId: invoice._id, version: noticeInvoiceVersion(invoice) }] },
+      recipients: audience.filter(row => row.bindings.length).map(({ recipient, bindings }) => ({ ...recipient, billingEmailBindings: bindings })),
+      skippedNoEmailCount: 0, scheduledFor: fixtureTime });
+  });
+  const eligible = () => f.t.run(async ctx => {
+    const campaign = await ctx.db.get("commsCampaigns", campaignId);
+    if (!campaign) throw new Error("Missing campaign");
+    const rows = await ctx.db.query("commsDeliveries").withIndex("by_campaign_and_state", q =>
+      q.eq("campaignId", campaignId).eq("state", "pending")).take(2);
+    return (await eligibleBillingDeliveries(ctx, campaign, kind, rows, fixtureTime)).length;
+  });
+  expect(await eligible()).toBe(1);
+  await f.t.run(ctx => ctx.db.patch("studentInvoices", selection.invoiceId, { status: "paid", balanceDue: 0 }));
+  expect(await eligible()).toBe(0);
+  const revoke = { ...f.scope, selection: { kind, revoke: true as const } };
+  const revoked = await f.staff.query(f.apiContribution.previewEventContribution, { ...revoke, asOf: fixtureTime });
+  await f.staff.mutation(f.apiContribution.saveEventContribution, { ...revoke, reviewedVersion: revoked.reviewedVersion, idempotencyKey: "revoke-required" });
+  expect(await f.t.run(ctx => readEventContribution(ctx, contributionId, f.schoolId, fixtureTime))).toBeNull();
+  await f.t.action(worker, { campaignId });
+  expect(fetch).not.toHaveBeenCalled();
+  expect(await f.t.run(ctx => ctx.db.query("billingPayments").take(1))).toEqual([]);
+});
+
+it("optional contribution uses the verified code for its bank label and withholds an unknown bank", async () => {
+  const f = await contributionFixture();
+  const bankAccountId = await f.t.run(async ctx => {
+    const account = { ...stamp, schoolId: f.schoolId, bankName: "Untrusted bank label", bankCode: "044", accountName: "School Account",
+      accountNumber: "1234562840", verifiedAt: fixtureTime, verifiedAccountName: "School Account", status: "active" as const, currency: "NGN" };
+    await ctx.db.insert("schoolBankAccounts", { ...account, accountNumber: "1234561111", isDefault: true });
+    return ctx.db.insert("schoolBankAccounts", { ...account, isDefault: false });
+  });
+  const kind = "optional_contribution" as const;
+  const selection = { kind, studentIds: [f.family.students[0]], bankAccountId, expiresAt: fixtureTime + 20_000 };
+  const args = { ...f.scope, selection, asOf: fixtureTime };
+  const preview = await f.staff.query(f.apiContribution.previewEventContribution, args);
+  expect(preview).toMatchObject({ invoice: null, destination: { bankName: "Access Bank", lastFour: "2840" },
+    learners: [{ id: selection.studentIds[0], name: expect.any(String) }] });
+  expect(JSON.stringify(preview)).not.toContain("1234562840");
+  expect(await f.staff.query(f.apiContribution.getContributionOptions, f.scope)).toMatchObject({
+    accounts: expect.arrayContaining([{ id: bankAccountId, bankName: "Access Bank", lastFour: "2840" }]),
+  });
+  const save = { ...f.scope, selection, reviewedVersion: preview.reviewedVersion, idempotencyKey: "publish-optional" };
+  const contributionId = await f.staff.mutation(f.apiContribution.saveEventContribution, save);
+  const list = (studentId = selection.studentIds[0]) => f.guardians[0].action(f.apiContribution.listOwnOptionalContributions, { studentId });
+  expect(await list()).toMatchObject([{ contributionId, bankName: "Access Bank", accountNumber: "1234562840" }]);
+  expect(await list(f.family.students[1])).toEqual([]);
+  const summaryArgs = { studentId: selection.studentIds[0], asOf: fixtureTime };
+  expect(await f.guardians[0].query(f.apiContribution.listOwnOptionalContributionSummaries, summaryArgs))
+    .toEqual([{ contributionId, eventTitle: "Private school event", expiresAt: selection.expiresAt }]);
+  const unrelated = f.t.withIdentity(identity("other-family-parent-0"));
+  expect(await unrelated.query(f.apiContribution.listOwnOptionalContributionSummaries, summaryArgs)).toEqual([]);
+  await expect(unrelated.action(f.apiContribution.listOwnOptionalContributions, { studentId: selection.studentIds[0] })).rejects.toThrow();
+  expect(await unrelated.action(f.apiContribution.listOwnOptionalContributions, { studentId: f.other.students[0] })).toEqual([]);
+  const notice = { schoolId: f.schoolId, kind, scope: { kind: "contribution" as const, contributionId }, utcDate, asOf: fixtureTime };
+  expect(await f.staff.query(notices.previewBillingNotice, notice)).toMatchObject({ recipientCount: 0, invoices: [] });
+  await f.optIn();
+  expect(await f.staff.query(notices.previewBillingNotice, notice)).toMatchObject({ recipientCount: 1, deliveryEnabled: false, body: expect.stringMatching(/^Giving is optional/) });
+  await f.t.run(ctx => ctx.db.patch("schoolBankAccounts", bankAccountId, { updatedAt: 2, bankCode: "unknown" }));
+  expect(await list()).toEqual([]);
+  expect(await f.guardians[0].query(f.apiContribution.listOwnOptionalContributionSummaries, summaryArgs)).toEqual([]);
+  const options = await f.staff.query(f.apiContribution.getContributionOptions, f.scope);
+  expect(options?.accounts.map(account => account.lastFour)).toEqual(["1111"]);
+  await expect(f.staff.query(f.apiContribution.previewEventContribution, args)).rejects.toThrow(/recognized bank code/);
+  await expect(f.staff.mutation(f.apiContribution.saveEventContribution, { ...save, idempotencyKey: "unknown-bank" }))
+    .rejects.toThrow(/recognized bank code/);
+  await expect(f.staff.query(notices.previewBillingNotice, notice)).rejects.toThrow(/unavailable/);
+  await f.t.run(ctx => ctx.db.patch("schoolBankAccounts", bankAccountId, { updatedAt: 3, bankCode: "044", accountNumber: "1234569999" }));
+  const refreshed = await f.staff.query(f.apiContribution.previewEventContribution, args);
+  const renewed = await f.staff.mutation(f.apiContribution.saveEventContribution, { ...save,
+    reviewedVersion: refreshed.reviewedVersion, idempotencyKey: "review-updated-bank" });
+  expect(await list()).toMatchObject([{ contributionId: renewed, accountNumber: "1234569999" }]);
+  vi.setSystemTime(selection.expiresAt);
+  expect(await list()).toEqual([]);
+  expect(await f.t.run(ctx => ctx.db.query("studentInvoices").take(6))).toHaveLength(f.invoiceIds.length);
+  expect(await f.t.run(ctx => ctx.db.query("billingPayments").take(1))).toEqual([]);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("optional contribution lookup ignores over 100 unrelated and superseded invitations", async () => {
+  const f = await contributionFixture();
+  const studentId = f.family.students[0];
+  const expiresAt = fixtureTime + 20_000;
+  const bankAccountId = await f.t.run(ctx => ctx.db.insert("schoolBankAccounts", {
+    ...stamp, schoolId: f.schoolId, bankName: "Access Bank", bankCode: "044", accountName: "School Account", accountNumber: "1234562840",
+    verifiedAt: fixtureTime, verifiedAccountName: "School Account", status: "active", currency: "NGN", isDefault: false,
+  }));
+  const kind = "optional_contribution" as const;
+  const selection = { kind, studentIds: [studentId], bankAccountId, expiresAt };
+  const publish = async (choice: typeof selection | { kind: typeof kind; revoke: true }, key: string) => {
+    const args = { ...f.scope, selection: choice };
+    const { reviewedVersion } = await f.staff.query(f.apiContribution.previewEventContribution, { ...args, asOf: fixtureTime });
+    return f.staff.mutation(f.apiContribution.saveEventContribution, { ...args, reviewedVersion, idempotencyKey: key });
+  };
+  await f.t.run(async ctx => {
+    const history = { ...f.scope, kind, selection, eventVersion: "historic", expiresAt: expiresAt - 1,
+      actorId: f.adminId, reviewedVersion: "historic" };
+    for (let i = 0; i < 101; i++) {
+      await ctx.db.insert("eventContributions", { ...history, selection: { ...selection, expiresAt: history.expiresAt }, idempotencyKey: `old-${i}` });
+      const eventId = await ctx.db.insert("schoolEvents", { ...stamp, schoolId: f.schoolId, title: "Other event", startDate: fixtureTime,
+        endDate: fixtureTime + 90_000, isAllDay: false, updatedBy: f.adminId });
+      const otherStudent = f.other.students[0];
+      const contributionId = await ctx.db.insert("eventContributions", { ...history, eventId, idempotencyKey: `other-${i}`,
+        selection: { ...selection, studentIds: [otherStudent], expiresAt: history.expiresAt } });
+      await ctx.db.insert("eventContributionInvitees", { schoolId: f.schoolId, studentId: otherStudent, contributionId, expiresAt: history.expiresAt });
+    }
+  });
+  const previous = await publish(selection, "previous-invitation");
+  const current = await publish(selection, "current-invitation");
+  const list = () => f.guardians[0].query(f.apiContribution.listOwnOptionalContributionSummaries, { studentId, asOf: fixtureTime });
+  const projection = () => f.t.run(ctx => ctx.db.query("eventContributionInvitees").withIndex("by_school_student_expiry", q =>
+    q.eq("schoolId", f.schoolId).eq("studentId", studentId)).take(2));
+  expect(await list()).toEqual([{ contributionId: current, eventTitle: "Private school event", expiresAt }]);
+  expect((await projection()).map(row => row.contributionId)).toEqual([current]);
+  expect(await f.guardians[0].action(f.apiContribution.listOwnOptionalContributions, { studentId }))
+    .toMatchObject([{ contributionId: current, accountNumber: "1234562840" }]);
+  const removed = await publish({ kind, revoke: true }, "revoke-invitation");
+  expect(await list()).toEqual([]);
+  expect(await projection()).toEqual([]);
+  expect(await f.t.run(async ctx => Promise.all([previous, current, removed].map(id => ctx.db.get("eventContributions", id)))))
+    .toEqual([expect.any(Object), expect.any(Object), expect.any(Object)]);
 });
 
 it("previews all active linked guardians and deduplicates normalized inboxes across students and users", async () => {

@@ -119,6 +119,8 @@ export const TENANT_SCHOOL_TABLES = [
   "demoSeedRuns",
   "demoSeedStorageCleanup",
   "emailAddressPolicies",
+  "eventContributionInvitees",
+  "eventContributions",
   "enrollmentRequests",
   "families",
   "familyMembers",

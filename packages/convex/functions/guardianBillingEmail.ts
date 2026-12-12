@@ -1,13 +1,13 @@
-import { ConvexError, v } from "convex/values";
+import { ConvexError, v, type Infer } from "convex/values";
 import type { Id } from "../_generated/dataModel";
 import { mutation, query, type QueryCtx } from "../_generated/server";
-import { billingNoticeKind } from "../schema/v2BillingEmail";
+import { guardianBillingCategory } from "../schema/v2BillingEmail";
 import { recordAuditEventHelper } from "./academic/audit";
 import { normalizeDeliverableEmail } from "./academic/emailSender";
 import { getPortalStudentAccess, resolvePortalMemberships } from "./academic/portalIdentity";
-import { billingNoticeDeliveryEnabled, type BillingNoticeKind } from "./billingNoticeEligibility";
+import { billingNoticeDeliveryEnabled } from "./billingNoticeEligibility";
 
-const kinds = ["new_bill", "fee_reminder"] as const;
+const kinds = ["new_bill", "fee_reminder", "school_contributions"] as const;
 
 async function guardianScope(ctx: QueryCtx) {
   const { canonicalPersonId, memberships } = await resolvePortalMemberships(ctx);
@@ -36,7 +36,7 @@ async function readChoices(ctx: QueryCtx, schoolId: Id<"schools">) {
 
 type ChoiceScope = NonNullable<Awaited<ReturnType<typeof readChoices>>>;
 
-async function reviewedChoice(scope: ChoiceScope, schoolId: Id<"schools">, category: BillingNoticeKind) {
+async function reviewedChoice(scope: ChoiceScope, schoolId: Id<"schools">, category: Infer<typeof guardianBillingCategory>) {
   const choice = scope.row?.choices[category];
   const enabled = Boolean(scope.address && choice?.enabled && choice.address === scope.address);
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([
@@ -72,7 +72,7 @@ export const getOwnBillingEmailChoices = query({
 });
 
 export const setOwnBillingEmailChoice = mutation({
-  args: { schoolId: v.id("schools"), category: billingNoticeKind, enabled: v.boolean(), reviewedVersion: v.string(), idempotencyKey: v.string() },
+  args: { schoolId: v.id("schools"), category: guardianBillingCategory, enabled: v.boolean(), reviewedVersion: v.string(), idempotencyKey: v.string() },
   handler: async (ctx, args) => {
     const { schoolId, category, enabled, reviewedVersion, idempotencyKey } = args;
     const scope = await readChoices(ctx, schoolId);
