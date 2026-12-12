@@ -7,6 +7,7 @@ import type { BillingDashboardData, PaystackProviderModeState } from "../app/bil
 const mocks = vi.hoisted(() => ({ managed: false, record: vi.fn(), link: vi.fn(), billingData: vi.fn(),
   capabilities: ["finance.reports.view"], params: "", preview: vi.fn(), request: vi.fn(), apply: vi.fn(), decide: vi.fn(), decisionPreview: vi.fn(),
   policy: vi.fn(), savePolicy: vi.fn(), successToast: vi.fn(), approvals: vi.fn(),
+  query: vi.fn(), pages: vi.fn(), deposit: vi.fn(), allocate: vi.fn(), reverse: vi.fn(),
 }));
 vi.mock("@/AuthProvider", () => ({ useAuth: () => ({
   session: { user: { id: "staff", role: "admin" } },
@@ -23,6 +24,7 @@ vi.mock("convex/react", () => ({
     switch (getFunctionName(ref)) {
       case "functions/billingApprovals:previewReliefDecision": return mocks.decisionPreview(args);
       case "functions/billingApprovals:getInvoiceReductionPolicy": return args === "skip" ? undefined : mocks.policy(args);
+      default: return mocks.query(getFunctionName(ref), args);
     }
   },
   useMutation: (ref: FunctionReference<"mutation">) => new Map([
@@ -30,10 +32,14 @@ vi.mock("convex/react", () => ({
     ["functions/billingApprovals:applyInvoiceReductionDirectly", mocks.apply],
     ["functions/billingApprovals:saveInvoiceReductionPolicy", mocks.savePolicy],
     ["functions/billingApprovals:decideReliefApproval", mocks.decide],
+    ["functions/billingCredits:recordSponsorCredit", mocks.deposit],
+    ["functions/billingCredits:allocateSponsorCredit", mocks.allocate],
+    ["functions/billingCredits:reverseLedgerEntry", mocks.reverse],
   ]).get(getFunctionName(ref)) ?? mocks.record,
   useAction: () => mocks.link,
-  useConvex: () => ({ query: mocks.preview }),
-  usePaginatedQuery: (...args: unknown[]) => mocks.approvals(...args),
+  useConvex: () => ({ query: (ref: FunctionReference<"query">, args: unknown) => mocks.preview(getFunctionName(ref), args) }),
+  usePaginatedQuery: (ref: FunctionReference<"query">, ...args: unknown[]) => getFunctionName(ref).startsWith("functions/billingCredits:")
+    ? mocks.pages(getFunctionName(ref), ...args) : mocks.approvals(ref, ...args),
 }));
 vi.mock("../app/billing/hooks/useBillingData", () => ({ useBillingData: mocks.billingData }));
 
@@ -64,6 +70,8 @@ beforeEach(() => {
   mocks.capabilities = ["finance.reports.view"];
   mocks.params = "";
   for (const mock of [mocks.preview, mocks.request, mocks.apply, mocks.decide, mocks.decisionPreview, mocks.policy, mocks.savePolicy, mocks.successToast, mocks.approvals]) mock.mockReset();
+  for (const mock of [mocks.query, mocks.pages, mocks.deposit, mocks.allocate, mocks.reverse]) mock.mockReset();
+  mocks.pages.mockReturnValue({ results: [], status: "Exhausted" });
   mocks.record.mockReset();
   mocks.link.mockReset();
   mocks.billingData.mockReturnValue({ data: {
@@ -218,6 +226,9 @@ it("allows read-only Finance staff to inspect invoices without exposing legacy o
   expect(detail.queryByRole("region", { name: "Invoice actions" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Approvals" })).not.toBeInTheDocument();
   expect(mocks.approvals).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Sponsor payments" }));
+  expect(screen.queryByRole("button", { name: "Record sponsor payment" })).not.toBeInTheDocument();
+  expect(screen.getByText("No sponsor deposits recorded.")).toBeInTheDocument();
 });
 
 const waiverRow = { invoiceId: "invoice", invoiceNumber: "INV-1", currency: "NGN", beforeMinor: 5_500_000,
@@ -374,4 +385,73 @@ it("opens an authorized approver's Home link and prevents approval after the inv
   fireEvent.click(dialog.getByRole("button", { name: "Reject request" }));
   await dialog.findByText("Rejected");
   expect(mocks.decide).toHaveBeenCalledWith({ schoolId: "school", approvalRequestId: "approval", decision: "rejected", idempotencyKey: expect.any(String) });
+});
+
+const sponsorCredit = { _id: "credit", entryId: "deposit-entry", remainingMinor: 4_000_000, reversed: false, receipt: {
+  externalReference: "SPONSOR-BANK-1", sponsorPaymentMethod: "bank_transfer", reason: "Sponsor for tuition",
+  amountMinor: 4_000_000, recordedAt: 1764831600000,
+} };
+
+it("records a sponsor deposit before posting a separately approved allocation and retries on that credit", async () => {
+  mocks.managed = true;
+  mocks.capabilities.push("finance.payments.record_manual");
+  mocks.deposit.mockResolvedValue("credit");
+  mocks.allocate.mockRejectedValueOnce(new Error("Disconnected")).mockResolvedValueOnce(["allocation"]);
+  mocks.query.mockImplementation((fn: string) => fn.endsWith(":getSponsorCredit") ? sponsorCredit : undefined);
+  mocks.preview.mockImplementation(async (fn: string) => fn.endsWith(":previewSponsorCredit") ? { conflict: null } : {
+    totalMinor: 2_500_000, remainingMinor: 4_000_000, conflict: null, version: "reviewed", rows: [
+      { invoiceId: "invoice", amountMinor: 2_500_000, beforeMinor: 5_500_000, conflict: null },
+    ],
+  });
+  render(<BillingPage />);
+  fireEvent.click(openInvoice().getByRole("button", { name: "Record sponsor payment" }));
+  const deposit = within(screen.getByRole("dialog", { name: "Record sponsor payment" }));
+  fireEvent.change(deposit.getByLabelText("Amount received (NGN)"), { target: { value: "40000" } });
+  fireEvent.change(deposit.getByLabelText("Original transfer reference"), { target: { value: "SPONSOR-BANK-1" } });
+  fireEvent.change(deposit.getByLabelText("Sponsor and what the payment covers"), { target: { value: "Sponsor for tuition" } });
+  fireEvent.click(deposit.getByRole("button", { name: "Review deposit" }));
+  const postDeposit = await deposit.findByRole("button", { name: "Record deposit" });
+  expect(mocks.deposit).not.toHaveBeenCalled();
+  fireEvent.click(postDeposit);
+  const credit = within(await screen.findByRole("dialog", { name: "Sponsor deposit" }));
+  expect(mocks.allocate).not.toHaveBeenCalled();
+  fireEvent.click(credit.getByRole("button", { name: "Allocate credit" }));
+  fireEvent.change(credit.getByLabelText(/Allocation for INV-1/), { target: { value: "25000" } });
+  fireEvent.change(credit.getByLabelText("Reason for allocation"), { target: { value: "Tuition" } });
+  fireEvent.click(credit.getByRole("button", { name: "Review allocation" }));
+  const post = await credit.findByRole("button", { name: "Post allocation" });
+  expect(credit.getByRole("region", { name: "Review allocation" })).toHaveTextContent(/Credit left after posting.*15,000/);
+  fireEvent.click(post);
+  await credit.findByRole("alert");
+  fireEvent.click(credit.getByRole("button", { name: "Post allocation" }));
+  await credit.findByText(/Allocation posted/);
+  expect(mocks.deposit).toHaveBeenCalledTimes(1);
+  expect(mocks.allocate.mock.calls).toEqual([[expect.objectContaining({ sponsorCreditId: "credit", reviewedVersion: "reviewed" })], mocks.allocate.mock.calls[0]]);
+  expect(mocks.record).not.toHaveBeenCalled();
+  expect(mocks.link).not.toHaveBeenCalled();
+});
+
+it("reviews a sponsor correction and bars deposit reversal until allocations are reversed", async () => {
+  mocks.managed = true;
+  mocks.capabilities.push("finance.waivers.approve");
+  mocks.pages.mockImplementation((fn: string) => ({ status: "Exhausted", results: fn.endsWith(":listSponsorCredits")
+    ? [sponsorCredit] : [{ entryId: "allocation-entry", invoiceId: "invoice", amountMinor: 2_500_000, receiptNumber: "SPONSOR-RECEIPT-1", reversed: false }] }));
+  mocks.query.mockImplementation((fn: string, args: { entryId?: string }) => fn.endsWith(":getSponsorCredit") ? sponsorCredit
+    : fn.endsWith(":previewLedgerReversal") ? { entry: { amountMinor: 4_000_000 }, invoiceBalanceChangeMinor: 2_500_000,
+      alreadyReversed: false, blockedReason: args.entryId === "deposit-entry" ? "Reverse the allocations before reversing this deposit." : null } : undefined);
+  mocks.reverse.mockResolvedValue("reversal-entry");
+  render(<BillingPage />);
+  fireEvent.click(screen.getByRole("button", { name: "Sponsor payments" }));
+  fireEvent.click(screen.getByRole("button", { name: "View deposit" }));
+  const detail = within(screen.getByRole("dialog", { name: "Sponsor deposit" }));
+  fireEvent.click(detail.getByRole("button", { name: "Review deposit reversal" }));
+  expect(detail.getByRole("alert")).toHaveTextContent("Reverse the allocations before reversing this deposit.");
+  expect(detail.queryByRole("button", { name: "Confirm reversal" })).not.toBeInTheDocument();
+  fireEvent.click(detail.getByRole("button", { name: "Back to deposit" }));
+  expect(detail.getByText(/SPONSOR-RECEIPT-1/)).toBeInTheDocument();
+  fireEvent.click(detail.getByRole("button", { name: "Review allocation reversal" }));
+  fireEvent.change(detail.getByLabelText("Reason for reversal"), { target: { value: "Wrong invoice" } });
+  fireEvent.click(detail.getByRole("button", { name: "Confirm reversal" }));
+  await detail.findByText(/Allocation reversed/);
+  expect(mocks.reverse).toHaveBeenCalledWith(expect.objectContaining({ entryId: "allocation-entry", reason: "Wrong invoice" }));
 });

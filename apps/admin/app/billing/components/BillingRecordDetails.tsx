@@ -18,6 +18,7 @@ export const billingTime = (timestamp: number, full = false) => `${billingDate(t
 export function paymentChannel(payment: PaymentRow["payment"]) {
   const method = paymentMethods.find(option => option.value === payment.paymentMethod)?.label ?? "Payment";
   const provider = payment.provider;
+  if (payment.fundingSource === "sponsor") return `${method} · sponsor`;
   return !provider || provider === "manual" ? `${method} · manual` : `${provider === "paystack" ? "Paystack" : provider} · ${method.toLowerCase()}`;
 }
 
@@ -89,8 +90,8 @@ export function PaymentDetails({ row, invoice, canViewSettlements, onViewInvoice
   </div>;
 }
 
-export function InvoiceDetails({ row, onRecord, onCreateLink, onPreviewAllocation, onReviewArrears, onPrint, onStatement, onNotifyGuardians, onWaiver }: {
-  row: InvoiceRow; onRecord?: () => void; onCreateLink?: () => void; onPreviewAllocation?: () => void; onReviewArrears?: () => void; onPrint?: () => void; onStatement?: () => void; onNotifyGuardians?: () => void; onWaiver?: () => void;
+export function InvoiceDetails({ row, onRecord, onCreateLink, onPreviewAllocation, onReviewArrears, onPrint, onStatement, onNotifyGuardians, onWaiver, onSponsorPayment }: {
+  row: InvoiceRow; onRecord?: () => void; onCreateLink?: () => void; onPreviewAllocation?: () => void; onReviewArrears?: () => void; onPrint?: () => void; onStatement?: () => void; onNotifyGuardians?: () => void; onWaiver?: () => void; onSponsorPayment?: () => void;
 }) {
   const { invoice } = row;
   const money = (value: number) => formatMoney(value, invoice.currency);
@@ -101,13 +102,14 @@ export function InvoiceDetails({ row, onRecord, onCreateLink, onPreviewAllocatio
       ...invoice.lineItems.filter(item => !item.isOptional || item.isSelected).map<[string, string]>(item => [item.label, money(item.amount)]),
       ["Discounts", money(invoice.discountAmount ? -invoice.discountAmount : 0)], ["Waivers", money(invoice.waiverAmount ? -invoice.waiverAmount : 0)], ["Net billed", money(invoice.totalAmount)], ["Payments applied", money(invoice.amountPaid)],
     ]} />
-    {(onRecord || onCreateLink || onPreviewAllocation || onReviewArrears || onPrint || onStatement || onNotifyGuardians || onWaiver) && <WorkspaceDetail title="Invoice actions">
+    {(onRecord || onCreateLink || onPreviewAllocation || onReviewArrears || onPrint || onStatement || onNotifyGuardians || onWaiver || onSponsorPayment) && <WorkspaceDetail title="Invoice actions">
       <div className="flex flex-wrap gap-2">
         {onRecord && <button type="button" className={workspacePrimaryClass} onClick={onRecord}>Record payment</button>}
         {onCreateLink && <button type="button" className={workspaceControlClass} onClick={onCreateLink}>Create payment link</button>}
         {onPreviewAllocation && <button type="button" className={workspaceControlClass} onClick={onPreviewAllocation}>Review fee allocation</button>}
         {onReviewArrears && <button type="button" className={workspaceControlClass} onClick={onReviewArrears}>Review documented arrears</button>}
         {onWaiver && <button type="button" className={workspaceControlClass} onClick={onWaiver}>Reduce invoice</button>}
+        {onSponsorPayment && <button type="button" className={workspaceControlClass} onClick={onSponsorPayment}>Record sponsor payment</button>}
         {onPrint && <button type="button" className={workspaceControlClass} onClick={onPrint}>Print / Save PDF</button>}
         {onStatement && <button type="button" className={workspaceControlClass} onClick={onStatement}>View statement</button>}
         {onNotifyGuardians && <button type="button" className={workspaceControlClass} onClick={onNotifyGuardians}>Notify guardians</button>}

@@ -43,7 +43,7 @@ type Command = {
       externalSettlementRef: string; receipt: Receipt; allowUnapplied: boolean;
       supersedesEntryId?: Id<"ledgerEntries">; oldestFirstAttemptId?: Id<"billingPaymentAttempts">;
       reviewRecovery?: { transferId: Id<"unmatchedBillingTransfers">; reviewedVersion: string } }
-  | { kind: "sponsor_credit"; amountMinor: number; externalSettlementRef: string }
+  | { kind: "sponsor_credit"; amountMinor: number; externalSettlementRef: string; sponsorPaymentMethod?: Entry["sponsorPaymentMethod"] }
   | { kind: "sponsor_allocation"; invoice: Invoice; amountMinor: number; sponsorCreditId: Id<"sponsorCredits"> }
   | { kind: "reversal"; reversesEntryId: Id<"ledgerEntries"> }
   | { kind: "payment_refund"; reversesEntryId: Id<"ledgerEntries">; cumulativeRefundMinor: number }
@@ -466,8 +466,9 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
     }
     fundingSource = command.kind === "payment" ? command.fundingSource : "sponsor";
     if (credit && credit.remainingMinor < amountMinor) throw new ConvexError("This allocation exceeds the available sponsor credit");
+    const deposit = credit && command.kind === "sponsor_allocation" ? await ctx.db.get("ledgerEntries", credit.entryId) : null;
     const receipt: Receipt = command.kind === "payment" ? command.receipt : {
-      reference: `SPONSOR-${idempotencyKey}`, receivedAt: now, paymentMethod: "bank_transfer", reconciliationStatus: "reconciled",
+      reference: `SPONSOR-${idempotencyKey}`, receivedAt: now, paymentMethod: deposit?.sponsorPaymentMethod ?? "bank_transfer", reconciliationStatus: "reconciled",
     };
     receiptNumber = receipt.reference;
     paymentId = await insertReceipt(ctx, invoice, receipt, {
@@ -560,6 +561,7 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
     approvalRequestId: "approvalRequestId" in command ? command.approvalRequestId : undefined,
     reduction,
     actorUserId: actor.userId, actorRole: actor.role, reason, externalReference, evidenceAssetId,
+    sponsorPaymentMethod: command.kind === "sponsor_credit" ? command.sponsorPaymentMethod : undefined,
     recordedAt: now, effect: invoice ? effect : undefined,
   });
   if (command.kind === "opening_balance" && invoice) {

@@ -83,6 +83,7 @@ export const v2Finance = {
     reason: v.string(),
     externalReference: v.optional(v.string()),
     evidenceAssetId: v.optional(v.id("schoolAssets")),
+    sponsorPaymentMethod: v.optional(v.union(v.literal("cash"), v.literal("bank_transfer"))),
     recordedAt: v.number(),
     // Applied effects are separate from receipts, which can include unapplied money.
     effect: v.optional(v.object({

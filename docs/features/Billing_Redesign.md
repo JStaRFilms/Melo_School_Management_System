@@ -22,6 +22,12 @@ Staff with approval access can open **Approvals** or follow a Home notification.
 
 Setting up reductions and applying them directly use distinct proprietor capabilities. Staff with permission to edit enrollment can open Parents and guardians to verify a household. The link uses the existing editor, which stops conflicting and multiple household matches without moving or merging a household. Billing never shows contact details. Family review is bounded to 25 household records, 50 invoice records per active student, and 50 matching invoices per review; exceeding those limits blocks the review rather than posting a partial set.
 
+## Sponsor payments
+
+Open **Record sponsor payment** from an unpaid NGN invoice or the **Sponsor payments** view. Enter the money received, its original cash receipt or bank transfer reference, and what the sponsor paid for. Staff with existing school file access can attach optional verified evidence. Confirming the deposit saves credit for the school; it does not change any invoice balance.
+
+To apply credit, open that deposit, choose one or more eligible invoices, and review the amounts and credit left before confirming. A changed invoice or credit requires a new review. If allocation is unconfirmed, check that deposit's allocation history and resume against the existing credit rather than posting the deposit again. An authorized reversal restores credit from an allocation without editing its receipt. Reverse all allocations before reversing their deposit.
+
 ## Browser acceptance
 
 Use the isolated Admin QA site with synthetic billing fixtures. Do not write to copied-data Preview or a live merchant to test this UI.
@@ -32,4 +38,5 @@ Use the isolated Admin QA site with synthetic billing fixtures. Do not write to 
 4. Check Overview, active and archived fee plans, and the whole-class invoice form up to Cancel. Verify Settings and bank-account reads with the right permissions. Open a settlement record that has no clearing evidence and confirm no payout or date is inferred.
 5. Using an approved synthetic invoice and two staff accounts, request a fixed waiver and verify the balance stays the same. Open the request from Approvals or Home. Check that the requester cannot decide it, unrelated staff cannot open it, and an invoice changed since the request cannot be approved. Approve a current request and compare the Admin and Portal balances and original receipt.
 6. In isolated QA, review sibling rules with separate effective dates and the same eligible household in per-student and family modes. Verify exact rounding, stale and mixed-version stops, multiple/conflicting household links, and requester, approver, setup and apply permissions. Check that the existing shared toast follows confirmed settings saves and direct apply.
-7. Check light and dark on desktop and phone, including Escape and focus return, no clipped columns or horizontal scrolling, and the full-screen inspector. Follow the [Collections acceptance recipe](AdminCollections.md#browser-acceptance) for term changes, class counts, student balances and empty states.
+7. With authorized staff and approved synthetic invoices, review and record a sponsor deposit. Confirm that the invoice balance is unchanged until allocation posts. Apply credit to one and several invoices, then check the remaining credit and receipts. Check insufficient credit, stale allocation review, duplicate reference recovery, wrong-school access and report-only access. Reverse allocations before reversing the deposit. Confirm original receipts are unchanged.
+8. Check light and dark on desktop and phone, including Escape and focus return, no clipped columns or horizontal scrolling, and the full-screen inspector. Follow the [Collections acceptance recipe](AdminCollections.md#browser-acceptance) for term changes, class counts, student balances and empty states.
