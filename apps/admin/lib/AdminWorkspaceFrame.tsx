@@ -11,7 +11,7 @@ import {
   ADMIN_DOMAINS, findAdminWorkspacePage, hasEffectiveCapability,
   type AdminDomain, type ResolvedSchoolModuleFeatures, type ThemeMode, type WorkspaceAccessSummary, type WorkspaceNavbarProps, type WorkspaceSection,
 } from "@school/shared";
-import { AppShell, WorkspaceDialog, type UiNavItem } from "@school/ui";
+import { AppShell, WorkspaceDialog, type AppShellProps, type UiNavItem } from "@school/ui";
 import { AdminRecordSearch } from "./AdminRecordSearch";
 
 const domainLabels = { home: "Home", finance: "Finance", academics: "Academics", people: "People", admissions: "Admissions", operations: "Operations" } satisfies Record<AdminDomain, string>;
@@ -47,6 +47,7 @@ type FrameProps = Parameters<NonNullable<WorkspaceNavbarProps["renderShell"]>>[0
   branchName?: string;
   themeMode: ThemeMode;
   onToggleTheme: () => void;
+  sidebar: NonNullable<AppShellProps["sidebar"]>;
   connectionStatus?: ReactNode;
   notificationSchoolId?: Id<"schools">;
   searchSchoolId?: Id<"schools">;
@@ -57,7 +58,7 @@ type FrameProps = Parameters<NonNullable<WorkspaceNavbarProps["renderShell"]>>[0
 
 export function AdminWorkspaceFrame({
   pathname, schoolName, brandMark, accountMenu, status, content, sections, style, onClickCapture,
-  fullBleed, focus, branchSwitcher, branchName, themeMode, onToggleTheme, connectionStatus, notificationSchoolId,
+  fullBleed, focus, branchSwitcher, branchName, themeMode, onToggleTheme, sidebar, connectionStatus, notificationSchoolId,
   searchSchoolId, access, features, branchScopedOnly = false,
 }: FrameProps) {
   const [dialog, setDialog] = useState<AdminDomain | "more" | "search" | "notifications" | null>(null);
@@ -69,6 +70,8 @@ export function AdminWorkspaceFrame({
   const searchTrigger = useRef<HTMLButtonElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const activeDomain = findAdminWorkspacePage(pathname)?.domain;
+  const domainTitle = activeDomain ? domainLabels[activeDomain] : "Admin";
+  const currentPageLabel = sections.find(section => section.href === pathname)?.label;
   const groups = ADMIN_DOMAINS.map(id => ({ id, links: sections.filter(section => section.domain === id) })).filter(group => group.links.length > 0);
   const navItems = groups.map(({ id, links }): UiNavItem => {
     const Icon = domainIcons[id];
@@ -143,14 +146,19 @@ export function AdminWorkspaceFrame({
         dark={themeMode === "dark"}
         fullBleed={fullBleed}
         contentClassName={activeDomain === "home" ? "mx-auto max-w-[1180px] px-3.5 pb-3 pt-4 min-[721px]:px-[25px] min-[721px]:pb-3.5 min-[721px]:pt-6" : undefined}
-        brandSlot={<div className="flex min-w-0 items-center gap-2.5">
+        sidebar={sidebar}
+        brandSlot={<div className="flex min-w-0 items-center gap-2.5 min-[1200px]:group-data-[sidebar-compact=true]/sidebar:justify-center">
           {brandMark}
-          <div className="min-w-0">
+          <div className="min-w-0 min-[1200px]:group-data-[sidebar-compact=true]/sidebar:hidden">
             <p className="truncate text-sm font-extrabold leading-tight">{schoolName}</p>
             {branchName && <p className="mt-0.5 truncate text-[11px] font-semibold text-ui-fg-muted">{branchName}</p>}
           </div>
         </div>}
-        headerTitle={activeDomain ? domainLabels[activeDomain] : "Admin"}
+        headerTitle={<>
+          {domainTitle}
+          {sidebar.collapsed && currentPageLabel && currentPageLabel !== domainTitle && <span className="hidden min-[1200px]:inline"> / {currentPageLabel}</span>}
+        </>}
+        compactHeaderContext={branchName ? `${schoolName} · ${branchName}` : schoolName}
         headerCenter={<>
           {connectionStatus}
           {(sections.length > 0 || searchSchoolId) && <button type="button" ref={searchTrigger} onClick={openSearch} aria-label="Search pages and records" aria-haspopup="dialog" className={`${utilityButton} gap-2 text-xs font-[650] min-[721px]:w-[216px] min-[721px]:justify-start min-[721px]:px-2.5`}>

@@ -445,18 +445,18 @@ export function WorkspaceNavbar({
     />
   );
   const accountMenu = (
-    <div className={renderShell ? "relative min-[721px]:fixed min-[721px]:bottom-4 min-[721px]:left-[15px] min-[721px]:w-[175px] min-[721px]:border-t min-[721px]:border-ui-border min-[721px]:pt-3" : "relative"} ref={profileRef}>
+    <div className={renderShell ? "relative min-[721px]:fixed min-[721px]:bottom-4 min-[721px]:left-[15px] min-[721px]:w-[175px] min-[721px]:border-t min-[721px]:border-ui-border min-[721px]:pt-3 min-[1200px]:group-data-[sidebar-compact=true]/sidebar:left-[10px] min-[1200px]:group-data-[sidebar-compact=true]/sidebar:w-[44px]" : "relative"} ref={profileRef}>
       <button
         aria-label="Account menu"
         aria-expanded={profileOpen}
         onClick={() => setProfileOpen(!profileOpen)}
-        className={renderShell ? "flex min-h-11 min-w-11 items-center justify-center gap-2.5 rounded-lg text-left hover:bg-ui-surface-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg min-[721px]:w-full min-[721px]:justify-start min-[721px]:px-1" : "group flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white py-1.5 pl-1.5 pr-2 transition-all hover:border-slate-300 hover:shadow-sm sm:gap-2.5 sm:pr-2.5"}
+        className={renderShell ? "flex min-h-11 min-w-11 items-center justify-center gap-2.5 rounded-lg text-left hover:bg-ui-surface-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg min-[721px]:w-full min-[721px]:justify-start min-[721px]:px-1 min-[1200px]:group-data-[sidebar-compact=true]/sidebar:min-h-[44px] min-[1200px]:group-data-[sidebar-compact=true]/sidebar:min-w-[44px] min-[1200px]:group-data-[sidebar-compact=true]/sidebar:justify-center min-[1200px]:group-data-[sidebar-compact=true]/sidebar:px-0" : "group flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white py-1.5 pl-1.5 pr-2 transition-all hover:border-slate-300 hover:shadow-sm sm:gap-2.5 sm:pr-2.5"}
       >
         {renderShell ? <>
           <span aria-hidden="true" className="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-full bg-[color:var(--melo-nav-selected)] text-[11px] font-extrabold text-ui-fg min-[721px]:h-[34px] min-[721px]:w-[34px]">
             {userName?.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase() || initials}
           </span>
-          <div className="hidden min-w-0 min-[721px]:block">
+          <div className="hidden min-w-0 min-[721px]:block min-[1200px]:group-data-[sidebar-compact=true]/sidebar:hidden">
             <p className="truncate text-xs font-extrabold text-ui-fg">{userName || def.label}</p>
             {accountTitle && <p className="truncate text-[11px] text-ui-fg-muted">{accountTitle}</p>}
           </div>
