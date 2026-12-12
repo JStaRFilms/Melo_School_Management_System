@@ -21,9 +21,9 @@ export function WaiverApprovals({ schoolId, invoices, onOpen }: {
       {results.length === 0 && status === "Exhausted" && <p className="text-sm text-ui-fg-muted">No reductions waiting for approval.</p>}
       {results.length > 0 && <ul className="divide-y divide-ui-border">
         {results.map(request => {
-          const target = request.targets[0];
+          const target = request.target;
           const row = target && invoices.get(target.invoiceId);
-          const kind = request.kind === "waiver" ? "Waiver" : request.reduction?.input.calculation.mode === "sibling" ? "Sibling discount" : "Student discount";
+          const kind = request.kind === "waiver" ? "Waiver" : request.method === "sibling" ? "Sibling discount" : "Student discount";
           return <li key={request._id} className="flex flex-wrap items-center justify-between gap-2 py-2">
             <div className="min-w-0 break-words text-sm">
               <p className="font-extrabold">{row ? `${row.invoice.invoiceNumber} · ${row.studentName}` : kind}</p>
@@ -50,8 +50,8 @@ export function WaiverDecision({ schoolId, requestId, onClose }: {
   const running = useRef(false);
   const keys = useRef<Partial<Record<"approved" | "rejected", string>>>({});
   const row = data?.rows[0];
-  const decision = confirmed ?? data?.approval.decision?.kind;
-  const kind = data?.approval.kind !== "discount" ? "waiver" : data.approval.reduction?.input.calculation.mode === "sibling" ? "sibling discount" : "student discount";
+  const decision = confirmed ?? data?.approval.decision;
+  const kind = data?.approval.kind !== "discount" ? "waiver" : data.method === "sibling" ? "sibling discount" : "student discount";
 
   async function submit(action: "approved" | "rejected") {
     if (!data?.canDecide || (action === "approved" && !data.canApprove) || running.current || decision) return;

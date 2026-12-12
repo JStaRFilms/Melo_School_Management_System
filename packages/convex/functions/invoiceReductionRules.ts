@@ -55,7 +55,7 @@ export const siblingPolicyForInvoice = (ctx: QueryCtx, invoice: Doc<"studentInvo
 export function eligiblePercentageBase(invoice: Doc<"studentInvoices">, eligible: FeeCategory[]) {
   const beforeMinor = nairaToMinor(invoice.balanceDue);
   // Invoices store school charges. Melo and provider charges are on checkout, not these lines.
-  const lines = invoice.lineItems.filter(item => (!item.isOptional || item.isSelected) && item.amount !== 0);
+  const lines = invoice.lineItems.filter(item => (!item.isOptional || item.isSelected !== false) && item.amount !== 0);
   if (eligible.length === categories.length) return beforeMinor;
   const selectedMinor = lines.map(item => nairaToMinor(item.amount));
   const subtotal = nairaToMinor(invoice.subtotal);

@@ -156,7 +156,11 @@ export function WaiverRequest({ schoolId, row, onClose, onSetupDirect }: {
           {pending ? "Please wait…" : quote && !selectionChanged ? (directVersion !== null ? "Apply reduction" : "Request approval") : "Review reduction"}
         </button>
         {quote && <button type="button" disabled={pending} className={workspaceControlClass} onClick={() => { setReview(undefined); setSelected(undefined); setError(""); }}>Edit reduction</button>}
-        {onSetupDirect && <a className={workspaceControlClass} href="#direct-apply" onClick={onSetupDirect}>Set up direct apply</a>}
+        {onSetupDirect && <a className={workspaceControlClass} href="#direct-apply" onClick={(event) => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          onSetupDirect();
+        }}>Set up direct apply</a>}
       </div>
     </form>}
   </WorkspaceDialog>;

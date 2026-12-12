@@ -96,6 +96,7 @@ export default function BillingPage() {
 function BillingWorkspace() {
   const approvalRequestId = useSearchParams().get("approvalRequestId");
   const [activeTab, setActiveTab] = useState<BillingTab>("payments");
+  const [directSetup, setDirectSetup] = useState(false);
   const [search, setSearch] = useState("");
   const [inspector, setInspector] = useState<BillingInspector | null>(null);
   const [issuing, setIssuing] = useState(false);
@@ -127,17 +128,27 @@ function BillingWorkspace() {
   const canReviewNotices = canViewCollections && features?.familyPortal === true && workspaceAccess.effectiveCapabilities.includes("comms.parents.send");
   const canRequestWaiver = canViewCollections && workspaceAccess.effectiveCapabilities.includes("finance.waivers.request");
   const canApproveWaiver = canViewCollections && workspaceAccess.effectiveCapabilities.includes("finance.waivers.approve");
+  const canLoadReductionPolicy = canViewCollections && workspaceAccess.effectiveCapabilities.includes("finance.waivers.configure");
   const policy = useQuery(api.functions.billingApprovals.getInvoiceReductionPolicy,
-    schoolId && canViewCollections && workspaceAccess.effectiveCapabilities.includes("finance.waivers.configure") ? { schoolId } : "skip");
+    schoolId && canLoadReductionPolicy ? { schoolId } : "skip");
   useEffect(() => {
     if (!canApproveWaiver || !approvalRequestId) return;
     setActiveTab("approvals");
     setInspector({ kind: "approval", id: approvalRequestId });
   }, [canApproveWaiver, approvalRequestId]);
   useEffect(() => {
-    if (window.location.hash === "#settings") setActiveTab("settings");
-    if (window.location.hash === "#overview") setActiveTab("overview");
+    function syncHash() {
+      setDirectSetup(window.location.hash === "#direct-apply");
+      if (window.location.hash === "#settings") setActiveTab("settings");
+      if (window.location.hash === "#overview") setActiveTab("overview");
+    }
+    syncHash();
+    window.addEventListener("hashchange", syncHash);
+    return () => window.removeEventListener("hashchange", syncHash);
   }, []);
+  useEffect(() => {
+    if (directSetup && policy?.canConfigure) document.getElementById("direct-apply")?.focus();
+  }, [directSetup, policy?.canConfigure]);
   useEffect(() => {
     if (canManageFeePlans || inspector?.kind !== "plan") return;
     setInspector(null);
@@ -532,6 +543,18 @@ function BillingWorkspace() {
   const selectArrears = inspector?.kind === "select-arrears" && inspector.schoolId === schoolId;
   const waiverInvoice = inspector?.kind === "waiver" ? invoicesById.get(inspector.id) : undefined;
 
+  if (directSetup) return <div className={workspaceContentClass}>
+    <PageHeader tone="first-bell" title="Reduction settings" />
+    <button type="button" className={`${workspaceControlClass} self-start`} onClick={() => {
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      setDirectSetup(false);
+    }}>Back to Billing</button>
+    {schoolId && canLoadReductionPolicy && policy?.canConfigure
+      ? <ReductionPolicySettings key={`direct:${schoolId}:${policy.revision}`} schoolId={schoolId} policy={policy} />
+      : <p role="status" className="text-sm text-ui-fg-muted">{canLoadReductionPolicy && policy === undefined
+        ? "Checking access to reduction settings…" : "You don’t have access to direct apply settings."}</p>}
+  </div>;
+
   return (
     <div id="settings" className={workspaceContentClass}>
       <PageHeader tone="first-bell" eyebrow={<>Finance <ChevronRight className="size-3" aria-hidden="true" /> Billing &amp; Invoices</>}
@@ -645,7 +668,11 @@ function BillingWorkspace() {
         </WorkspaceDialog>}
         {schoolId && data.school.id === schoolId && waiverInvoice && canRequestWaiver && <WaiverRequest key={`${schoolId}:${waiverInvoice.invoice._id}`}
           schoolId={schoolId} row={waiverInvoice}
-          onSetupDirect={policy?.canConfigure && !policy.directEnabled ? () => { setInspector(null); changeTab("settings"); } : undefined}
+          onSetupDirect={policy?.canConfigure && !policy.directEnabled ? () => {
+            window.history.pushState(null, "", "#direct-apply");
+            setInspector(null);
+            setDirectSetup(true);
+          } : undefined}
           onClose={() => setInspector({ kind: "invoice", id: waiverInvoice.invoice._id })} />}
         {schoolId && canApproveWaiver && inspector?.kind === "approval" && <WaiverDecision key={`${schoolId}:${inspector.id}`}
           schoolId={schoolId} requestId={inspector.id} onClose={() => {

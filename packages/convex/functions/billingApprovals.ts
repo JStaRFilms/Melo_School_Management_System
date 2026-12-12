@@ -13,6 +13,13 @@ const scope = { schoolId: v.id("schools") };
 const discountArgs = { ...scope, targets: v.array(financeAdjustment) };
 const waiverArgs = { ...scope, target: financeAdjustment };
 type Target = { invoiceId: Id<"studentInvoices">; amountMinor: number };
+const reportsPermission = "finance.reports.view";
+const useCurrentSiblingRule = "Review the school's sibling rule or request a student discount instead.";
+
+function reductionMethod(record: Pick<Doc<"approvalRequests">, "kind" | "reduction"> | Pick<Doc<"ledgerEntries">, "kind" | "reduction">) {
+  // Before rule-based reductions, every approval-backed discount was a sibling discount.
+  return record.reduction?.input.calculation.mode ?? (record.kind === "discount" ? "sibling" : "fixed");
+}
 
 async function previewRelief(ctx: QueryCtx, schoolId: Id<"schools">, kind: "waiver" | "discount", targets: Target[]) {
   requireUniqueBatch(targets.map(target => target.invoiceId));
@@ -54,7 +61,7 @@ export const previewSiblingDiscountBatch = query({
   args: discountArgs,
   handler: async (ctx, args) => {
     await financeActor(ctx, args.schoolId, "finance.waivers.request");
-    return previewRelief(ctx, args.schoolId, "discount", args.targets);
+    throw new ConvexError(useCurrentSiblingRule);
   },
 });
 
@@ -118,6 +125,13 @@ function checkPolicy(input: { directEnabled: boolean; directCapMinor?: number; s
     sibling: input.sibling && checkedSiblingRule(input.sibling) };
 }
 
+async function validatePolicyRevision(ctx: QueryCtx, schoolId: Id<"schools">, expectedRevision: number,
+  next: ReturnType<typeof checkPolicy>, now: number) {
+  const previous = await currentInvoiceReductionPolicy(ctx, schoolId);
+  if ((previous?.revision ?? 0) !== expectedRevision) throw new ConvexError("Reduction settings changed. Reload them before saving.");
+  if (next.sibling && next.sibling.effectiveAt < now) throw new ConvexError("Set the sibling rule to take effect in the future.");
+}
+
 export const getInvoiceReductionPolicy = query({
   args: scope,
   handler: async (ctx, { schoolId }) => {
@@ -130,13 +144,14 @@ export const getInvoiceReductionPolicy = query({
 });
 
 export const previewInvoiceReductionPolicy = query({
-  args: { ...scope, ...policyInput, expectedRevision: v.number() },
+  args: { ...scope, ...policyInput, expectedRevision: v.number(), asOf: v.number() },
   handler: async (ctx, args) => {
     const actor = await financeActor(ctx, args.schoolId, reductionSetupPermission);
     if (!await canManageInvoiceReductions(ctx, args.schoolId, actor, reductionSetupPermission)) throw new ConvexError("Only the school proprietor can set reduction rules.");
     const next = checkPolicy(args);
-    const previous = await currentInvoiceReductionPolicy(ctx, args.schoolId);
-    if ((previous?.revision ?? 0) !== args.expectedRevision) throw new ConvexError("Reduction settings changed. Reload them before saving.");
+    if (!Number.isSafeInteger(args.asOf) || args.asOf <= 0) throw new ConvexError("Refresh the policy review before saving.");
+    // Query caching depends on explicit inputs. Save checks the authoritative clock instead.
+    await validatePolicyRevision(ctx, args.schoolId, args.expectedRevision, next, args.asOf);
     return next;
   },
 });
@@ -157,10 +172,8 @@ export const saveInvoiceReductionPolicy = mutation({
           JSON.stringify(existing.sibling) !== JSON.stringify(next.sibling)) throw new ConvexError("This request reference has already been used for different details");
       return existing.revision;
     }
-    const previous = await currentInvoiceReductionPolicy(ctx, args.schoolId);
-    if ((previous?.revision ?? 0) !== args.expectedRevision) throw new ConvexError("Reduction settings changed. Reload them before saving.");
     const now = Date.now();
-    if (next.sibling && next.sibling.effectiveAt < now) throw new ConvexError("Set the sibling rule to take effect in the future.");
+    await validatePolicyRevision(ctx, args.schoolId, args.expectedRevision, next, now);
     const revision = args.expectedRevision + 1;
     const id = await ctx.db.insert("invoiceReductionPolicies", { schoolId: args.schoolId, ...next, revision,
       savedAt: now, savedBy: actor.userId, idempotencyKey });
@@ -181,7 +194,7 @@ export const requestReliefApproval = mutation({
     const idempotencyKey = financeKey(args.idempotencyKey);
     const reason = financeReason(args.reason);
     const relief = args.relief;
-    if (relief.kind === "invoice_reduction" && relief.input.calculation.mode === "sibling") await financeActor(ctx, args.schoolId, "finance.reports.view");
+    if (relief.kind === "invoice_reduction" && relief.input.calculation.mode === "sibling") await financeActor(ctx, args.schoolId, reportsPermission);
     const kind = relief.kind === "invoice_reduction" ? relief.input.kind : relief.kind;
     const existing = await ctx.db.query("approvalRequests").withIndex("by_school_and_idempotency_key", q =>
       q.eq("schoolId", args.schoolId).eq("idempotencyKey", idempotencyKey)).unique();
@@ -194,9 +207,10 @@ export const requestReliefApproval = mutation({
       if (!same || existing.requestedBy !== actor.userId || existing.reason !== reason || existing.kind !== kind) {
         throw new ConvexError("This request reference has already been used for different details");
       }
+      if (relief.kind === "discount") await financeActor(ctx, args.schoolId, reportsPermission);
       return existing._id;
     }
-    if (relief.kind === "discount") throw new ConvexError("Review the school's sibling rule or request a student discount instead.");
+    if (relief.kind === "discount") throw new ConvexError(useCurrentSiblingRule);
     const quote = relief.kind === "invoice_reduction" ? await quoteInvoiceReduction(ctx, args.schoolId, relief.input) : undefined;
     const rows = quote ? quote.rows : relief.kind === "waiver" ? (await previewRelief(ctx, args.schoolId, kind, [relief.target])).rows : [];
     if ((quote?.snapshot.reviewedVersion ?? rows[0]?.version) !== relief.reviewedVersion) {
@@ -216,12 +230,16 @@ export const requestReliefApproval = mutation({
 export const listReliefApprovals = query({
   args: { ...scope, paginationOpts: paginationOptsValidator, pendingOnly: v.optional(v.boolean()), waiversOnly: v.optional(v.boolean()) },
   handler: async (ctx, args) => {
-    await financeActor(ctx, args.schoolId, "finance.waivers.approve");
+    const actor = await financeActor(ctx, args.schoolId, "finance.waivers.approve");
     const approvals = args.pendingOnly
       ? ctx.db.query("approvalRequests").withIndex("by_school_and_decision", q => q.eq("schoolId", args.schoolId).eq("decision", undefined))
       : ctx.db.query("approvalRequests").withIndex("by_school", q => q.eq("schoolId", args.schoolId));
-    const scoped = args.waiversOnly ? approvals.filter(q => q.eq(q.field("kind"), "waiver")) : approvals;
-    return scoped.order("desc").paginate(financePage(args.paginationOpts));
+    const scoped = args.waiversOnly ? approvals.filter(q => q.eq(q.field("kind"), "waiver")) :
+      actor.effectiveCapabilities.includes(reportsPermission) ? approvals : approvals.filter(q => q.or(q.eq(q.field("kind"), "waiver"),
+        q.eq(q.field("reduction.input.calculation.mode"), "fixed"), q.eq(q.field("reduction.input.calculation.mode"), "percentage")));
+    const page = await scoped.order("desc").paginate(financePage(args.paginationOpts));
+    return { ...page, page: page.page.map(approval => ({ _id: approval._id, kind: approval.kind, method: reductionMethod(approval),
+      requestedAt: approval.requestedAt, target: approval.targets[0] && { invoiceId: approval.targets[0].invoiceId, amountMinor: approval.targets[0].amountMinor } })) };
   },
 });
 
@@ -232,14 +250,17 @@ export const listOwnReliefRequests = query({
     const page = await ctx.db.query("approvalRequests").withIndex("by_school", q => q.eq("schoolId", args.schoolId))
       .filter(q => q.eq(q.field("requestedBy"), actor.userId)).order("desc").paginate(financePage(args.paginationOpts));
     return { ...page, page: await Promise.all(page.page.map(async approval => {
-      const target = approval.targets[0];
+      const method = reductionMethod(approval);
+      const mayViewInvoices = method !== "sibling" || actor.effectiveCapabilities.includes(reportsPermission);
+      const target = mayViewInvoices ? approval.targets[0] : undefined;
       const invoice = target ? await ctx.db.get("studentInvoices", target.invoiceId) : null;
       const posted = await Promise.all((approval.decision?.entryIds ?? []).map(id => ctx.db.get("ledgerEntries", id)));
       const reversed = (await Promise.all(posted.map(entry => entry?.schoolId === args.schoolId ? fullLedgerReversal(ctx, entry) : null))).filter(Boolean).length;
-      return { id: approval._id, kind: approval.kind, method: approval.reduction?.input.calculation.mode ?? "fixed",
+      return { id: approval._id, kind: approval.kind, method,
         invoiceNumber: invoice?.schoolId === args.schoolId ? invoice.invoiceNumber : null,
         currency: invoice?.schoolId === args.schoolId ? invoice.currency : null,
-        amountMinor: approval.targets.reduce((sum, item) => sum + item.amountMinor, 0), targetCount: approval.targets.length,
+        amountMinor: mayViewInvoices ? approval.targets.reduce((sum, item) => sum + item.amountMinor, 0) : null,
+        targetCount: mayViewInvoices ? approval.targets.length : null,
         reason: approval.reason, requestedAt: approval.requestedAt,
         status: reversed ? (reversed === posted.length ? "reversed" as const : "partly_reversed" as const)
           : approval.decision?.kind ?? "pending" as const };
@@ -250,14 +271,16 @@ export const listOwnReliefRequests = query({
 export const listAppliedInvoiceReductions = query({
   args: { ...scope, paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {
-    await financeActor(ctx, args.schoolId, "finance.waivers.approve");
-    const page = await ctx.db.query("ledgerEntries").withIndex("by_school", q => q.eq("schoolId", args.schoolId))
-      .filter(q => q.or(q.eq(q.field("kind"), "waiver"), q.eq(q.field("kind"), "discount")))
+    const actor = await financeActor(ctx, args.schoolId, "finance.waivers.approve");
+    const entries = ctx.db.query("ledgerEntries").withIndex("by_school", q => q.eq("schoolId", args.schoolId));
+    const page = await entries.filter(q => q.or(q.eq(q.field("kind"), "waiver"), q.and(q.eq(q.field("kind"), "discount"),
+      actor.effectiveCapabilities.includes(reportsPermission) ? true : q.or(q.eq(q.field("reduction.input.calculation.mode"), "fixed"),
+        q.eq(q.field("reduction.input.calculation.mode"), "percentage")))))
       .order("desc").paginate(financePage(args.paginationOpts));
     return { ...page, page: await Promise.all(page.page.map(async entry => {
       const invoice = entry.invoiceId ? await ctx.db.get("studentInvoices", entry.invoiceId) : null;
       return { entryId: entry._id, kind: entry.kind === "waiver" ? "waiver" as const : "discount" as const,
-        method: entry.reduction?.input.calculation.mode ?? "fixed", amountMinor: entry.amountMinor,
+        method: reductionMethod(entry), amountMinor: entry.amountMinor,
         currency: entry.currency, invoiceNumber: invoice?.schoolId === args.schoolId ? invoice.invoiceNumber : null,
         reason: entry.reason, recordedAt: entry.recordedAt, reversed: (await fullLedgerReversal(ctx, entry)) !== null };
     })) };
@@ -271,10 +294,14 @@ export const previewReliefDecision = query({
     const id = ctx.db.normalizeId("approvalRequests", args.approvalRequestId);
     const approval = id && await ctx.db.get("approvalRequests", id);
     if (!approval || approval.schoolId !== args.schoolId) return null;
-    if (approval.reduction?.input.calculation.mode === "sibling") await financeActor(ctx, args.schoolId, "finance.reports.view");
+    const method = reductionMethod(approval);
+    if (method === "sibling" && !actor.effectiveCapabilities.includes(reportsPermission)) return null;
     const preview = await approvalReview(ctx, approval);
     const canDecide = !approval.decision && !isMaker(approval, actor);
-    return { approval, canDecide, canApprove: canDecide && preview.current, ...preview };
+    return { approval: { _id: approval._id, kind: approval.kind, reason: approval.reason, decision: approval.decision?.kind },
+      method, canDecide, canApprove: canDecide && preview.current, baseMinor: preview.baseMinor, rateBps: preview.rateBps,
+      policyRevision: preview.policyRevision, rows: preview.rows.map(({ invoiceNumber, currency, beforeMinor, amountMinor, afterMinor }) =>
+        ({ invoiceNumber, currency, beforeMinor, amountMinor, afterMinor })) };
   },
 });
 
@@ -286,7 +313,7 @@ async function approvalReview(ctx: QueryCtx, approval: Doc<"approvalRequests">) 
       baseMinor: approval.reduction.baseMinor, rateBps: approval.reduction.rateBps, policyRevision: approval.reduction.policyRevision };
   }
   const preview = await previewRelief(ctx, approval.schoolId, approval.kind, approval.targets);
-  return { rows: preview.rows, current: approval.kind === "waiver" && !preview.conflictCount &&
+  return { rows: preview.rows, current: !preview.conflictCount &&
     preview.rows.every((row, i) => row.version === approval.targets[i]?.version) };
 }
 
@@ -301,9 +328,11 @@ export const decideReliefApproval = mutation({
     const idempotencyKey = financeKey(args.idempotencyKey);
     const approval = await ctx.db.get("approvalRequests", args.approvalRequestId);
     if (!approval || approval.schoolId !== args.schoolId) throw new ConvexError("Approval request not found");
+    if (reductionMethod(approval) === "sibling" && !actor.effectiveCapabilities.includes(reportsPermission)) {
+      throw new ConvexError("Approval request not found");
+    }
     if (isMaker(approval, actor)) throw new ConvexError("A different person must review this request");
     const sibling = approval.reduction?.input.calculation.mode === "sibling";
-    if (sibling) await financeActor(ctx, args.schoolId, "finance.reports.view");
     if (approval.decision) {
       if (approval.decision.idempotencyKey === idempotencyKey && approval.decision.kind === args.decision &&
           approval.decision.decidedBy === actor.userId) return approval.decision;

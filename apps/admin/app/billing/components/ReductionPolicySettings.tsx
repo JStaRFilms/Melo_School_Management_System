@@ -40,7 +40,7 @@ export function ReductionPolicySettings({ schoolId, policy }: { schoolId: Id<"sc
         setSaved(true);
         appToast.success(enabled ? "Direct apply enabled" : "Direct apply turned off");
       } else {
-        await client.query(approvals.previewInvoiceReductionPolicy, args);
+        await client.query(approvals.previewInvoiceReductionPolicy, { ...args, asOf: Date.now() });
         setReview({ version: args.expectedRevision, key: crypto.randomUUID() });
       }
     } catch (cause) {
@@ -106,7 +106,7 @@ export function SiblingPolicySettings({ schoolId, policy }: { schoolId: Id<"scho
         setReview(undefined);
         setDate("");
       } else {
-        await client.query(approvals.previewInvoiceReductionPolicy, args);
+        await client.query(approvals.previewInvoiceReductionPolicy, { ...args, asOf: Date.now() });
         setReview({ version: args.expectedRevision, key: crypto.randomUUID() });
       }
     } catch (cause) {

@@ -20,8 +20,8 @@ export function OwnReductionHistory({ schoolId }: { schoolId: Id<"schools"> }) {
     {status === "Exhausted" && !results.length && <p className="text-sm text-ui-fg-muted">No reduction requests in this school.</p>}
     <ul className="divide-y divide-ui-border">
       {results.map(item => <li key={item.id} className="grid gap-1 py-2 text-sm [overflow-wrap:anywhere]">
-        <p className="font-extrabold">{description(item.kind, item.method)}{item.targetCount > 1 ? ` · ${item.targetCount} invoices` : item.invoiceNumber && ` · ${item.invoiceNumber}`}</p>
-        <p>{item.currency && `${formatBillingMinor(item.amountMinor, item.currency)} · `}{billingDate(item.requestedAt, true)}</p>
+        <p className="font-extrabold">{description(item.kind, item.method)}{item.targetCount !== null && item.targetCount > 1 ? ` · ${item.targetCount} invoices` : item.invoiceNumber && ` · ${item.invoiceNumber}`}</p>
+        <p>{item.currency && item.amountMinor !== null && `${formatBillingMinor(item.amountMinor, item.currency)} · `}{billingDate(item.requestedAt, true)}</p>
         <p className="text-ui-fg-muted">{item.reason}</p>
         <StatusBadge label={statuses[item.status]} tone={item.status === "pending" ? "warning" : item.status === "approved" ? "success" : "neutral"}
           borderStyle={item.status === "pending" ? "dashed" : "solid"} />

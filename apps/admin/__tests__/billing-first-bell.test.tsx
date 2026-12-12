@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import BillingPage from "../app/billing/page";
-import type { BillingDashboardData } from "../app/billing/types";
+import type { BillingDashboardData, PaystackProviderModeState } from "../app/billing/types";
 
 const mocks = vi.hoisted(() => ({ managed: false, record: vi.fn(), link: vi.fn(), billingData: vi.fn(),
   capabilities: ["finance.reports.view"], params: "", preview: vi.fn(), request: vi.fn(), apply: vi.fn(), decide: vi.fn(), decisionPreview: vi.fn(),
@@ -19,16 +19,18 @@ vi.mock("@/AdminWorkspaceFrame", () => ({ useAdminFeatures: () => ({ collections
 vi.mock("@school/shared/toast", () => ({ appToast: { success: mocks.successToast } }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(mocks.params) }));
 vi.mock("convex/react", () => ({
-  useQuery: (ref: FunctionReference<"query">, args: unknown) => ({
-    "functions/billingApprovals:previewReliefDecision": mocks.decisionPreview,
-    "functions/billingApprovals:getInvoiceReductionPolicy": mocks.policy,
-  }[getFunctionName(ref)]?.(args)),
-  useMutation: (ref: FunctionReference<"mutation">) => ({
-    "functions/billingApprovals:requestReliefApproval": mocks.request,
-    "functions/billingApprovals:applyInvoiceReductionDirectly": mocks.apply,
-    "functions/billingApprovals:saveInvoiceReductionPolicy": mocks.savePolicy,
-    "functions/billingApprovals:decideReliefApproval": mocks.decide,
-  }[getFunctionName(ref)] ?? mocks.record),
+  useQuery: (ref: FunctionReference<"query">, args: unknown) => {
+    switch (getFunctionName(ref)) {
+      case "functions/billingApprovals:previewReliefDecision": return mocks.decisionPreview(args);
+      case "functions/billingApprovals:getInvoiceReductionPolicy": return args === "skip" ? undefined : mocks.policy(args);
+    }
+  },
+  useMutation: (ref: FunctionReference<"mutation">) => new Map([
+    ["functions/billingApprovals:requestReliefApproval", mocks.request],
+    ["functions/billingApprovals:applyInvoiceReductionDirectly", mocks.apply],
+    ["functions/billingApprovals:saveInvoiceReductionPolicy", mocks.savePolicy],
+    ["functions/billingApprovals:decideReliefApproval", mocks.decide],
+  ]).get(getFunctionName(ref)) ?? mocks.record,
   useAction: () => mocks.link,
   useConvex: () => ({ query: mocks.preview }),
   usePaginatedQuery: (...args: unknown[]) => mocks.approvals(...args),
@@ -47,7 +49,15 @@ const invoice: BillingDashboardData["invoices"][number] = {
   studentName: "Ada Cole", className: "Primary 4", termName: "First Term", sessionName: "2026/27",
 };
 
+function gatewayMode(mode: "test" | "live"): PaystackProviderModeState {
+  return { provider: "paystack", mode, isEnabled: false, status: "not_configured", publicKeyMasked: null,
+    activeSecretMasked: null, pendingSecretMasked: null, publicKeyFingerprint: null, activeSecretFingerprint: null,
+    pendingSecretFingerprint: null, lastValidatedAt: null, lastValidationMessage: null, hasActiveSecret: false,
+    hasPendingSecret: false, readyForPayments: false, readyForWebhookVerification: false };
+}
+
 beforeEach(() => {
+  window.history.replaceState(null, "", "/billing");
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
   mocks.managed = false;
@@ -59,6 +69,8 @@ beforeEach(() => {
   mocks.billingData.mockReturnValue({ data: {
     school: { id: "school", name: "School", slug: "school" },
     settings: { invoicePrefix: "INV", defaultCurrency: "NGN", defaultDueDays: 14, paymentProviderMode: "test", allowManualPayments: true, allowOnlinePayments: true },
+    paymentGateway: { provider: "paystack", activeMode: "test", allowOnlinePayments: true, readyForPayments: true,
+      modes: { test: gatewayMode("test"), live: gatewayMode("live") } },
     invoices: [invoice], feePlans: [], payments: [{
       payment: { _id: "payment", invoiceId: "invoice", reference: "PAY-1", provider: "paystack", paymentMethod: "online",
         amountReceived: 35000, amountApplied: 35000, unappliedAmount: 0, status: "successful", applicationStatus: "applied", receivedAt: 1764831600000 },
@@ -297,8 +309,7 @@ it("reviews all server-selected family invoices without offering subset or direc
   expect(mocks.request).toHaveBeenCalledWith(expect.objectContaining({ relief: { kind: "invoice_reduction", input, reviewedVersion: waiverRow.version } }));
 });
 
-it("opens only the authorized settings section and confirms a positive cap with the shared toast", async () => {
-  mocks.managed = true;
+it("opens only direct apply from the invoice even with gateway access, and confirms a positive cap with the shared toast", async () => {
   mocks.capabilities.push("finance.waivers.request", "finance.waivers.configure");
   mocks.policy.mockReturnValue({ revision: 0, directEnabled: false, canConfigure: true });
   mocks.preview.mockResolvedValue({});
@@ -308,7 +319,9 @@ it("opens only the authorized settings section and confirms a positive cap with 
   fireEvent.click(screen.getByRole("link", { name: "Set up direct apply" }));
   const settings = within(screen.getByRole("region", { name: "Direct apply for fee reductions" }));
   expect(settings.getByLabelText("Cap per reduction (NGN)")).toHaveValue("");
+  expect(window.location.hash).toBe("#direct-apply");
   expect(screen.queryByText("Allow manual cash or bank-transfer receipts")).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Sibling discount" })).not.toBeInTheDocument();
   fireEvent.change(settings.getByLabelText("Cap per reduction (NGN)"), { target: { value: "50" } });
   fireEvent.click(settings.getByLabelText("Enable direct apply"));
   fireEvent.click(settings.getByRole("button", { name: "Review settings" }));
@@ -318,6 +331,32 @@ it("opens only the authorized settings section and confirms a positive cap with 
   await settings.findByText("Direct apply is on.");
   expect(mocks.savePolicy).toHaveBeenCalledWith(expect.objectContaining({ schoolId: "school", directCapMinor: 5000, directEnabled: true, expectedRevision: 0 }));
   expect(mocks.successToast).toHaveBeenCalledWith("Direct apply enabled");
+});
+
+it("opens an authorized direct-apply deep link and preserves ordinary Billing settings", () => {
+  window.history.replaceState(null, "", "/billing#direct-apply");
+  mocks.capabilities.push("finance.waivers.configure");
+  mocks.policy.mockReturnValue({ revision: 0, directEnabled: false, canConfigure: true });
+  render(<BillingPage />);
+  expect(screen.getByRole("region", { name: "Direct apply for fee reductions" })).toBeInTheDocument();
+  expect(screen.queryByText("Paystack merchant settings")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Back to Billing" }));
+  fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+  expect(screen.getByRole("region", { name: "Direct apply for fee reductions" })).toBeInTheDocument();
+  expect(screen.getByText("Paystack merchant settings")).toBeInTheDocument();
+});
+
+it("does not offer or render direct apply settings without configure permission", () => {
+  mocks.capabilities.push("finance.waivers.request");
+  const { unmount } = render(<BillingPage />);
+  fireEvent.click(openInvoice().getByRole("button", { name: "Reduce invoice" }));
+  expect(screen.queryByRole("link", { name: "Set up direct apply" })).not.toBeInTheDocument();
+  unmount();
+  window.history.replaceState(null, "", "/billing#direct-apply");
+  render(<BillingPage />);
+  expect(screen.getByRole("status")).toHaveTextContent("You don’t have access to direct apply settings.");
+  expect(screen.queryByRole("region", { name: "Direct apply for fee reductions" })).not.toBeInTheDocument();
+  expect(screen.queryByText("Paystack merchant settings")).not.toBeInTheDocument();
 });
 
 it("opens an authorized approver's Home link and prevents approval after the invoice changes", async () => {

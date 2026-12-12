@@ -44,6 +44,11 @@ export async function siblingReductionQuote(ctx: QueryCtx, anchor: Doc<"studentI
   const household = await ctx.db.query("students").withIndex("by_family", q => q.eq("familyId", match.familyId)).take(maxHouseholdRecords + 1);
   if (household.length > maxHouseholdRecords || household.some(student => student.schoolId !== anchor.schoolId)) return blocked(scopeConflict);
   const active = household.filter(enrolled);
+  const identities = await Promise.all(active.map(async student => {
+    const user = await ctx.db.get("users", student.userId);
+    return user?.schoolId === anchor.schoolId ? user.personId ?? user._id : null;
+  }));
+  if (identities.includes(null) || new Set(identities).size !== active.length) return blocked(scopeConflict);
   const tier = rule.tiers.findLast(candidate => candidate.minimumChildren <= active.length);
   if (!tier) return blocked("This household does not meet the school's sibling discount rule.");
 
@@ -60,6 +65,7 @@ export async function siblingReductionQuote(ctx: QueryCtx, anchor: Doc<"studentI
     const invoice = invoices[at];
     if (!payable(invoice) || previouslyApplied[at]) continue;
     const version = await siblingPolicyForInvoice(ctx, invoice);
+    if (scope === "family" && version?.revision !== policy.revision) return blocked(scopeConflict);
     const candidateBase = eligiblePercentageBase(invoice, version?.sibling?.categories ?? rule.categories);
     if (candidateBase === 0) continue;
     if (version?.revision !== policy.revision || candidateBase === null) {
@@ -83,5 +89,5 @@ export async function siblingReductionQuote(ctx: QueryCtx, anchor: Doc<"studentI
   const rows = selected.map((row, index) => ({ ...row, amountMinor: shares[index], afterMinor: row.beforeMinor - shares[index], conflict: null }));
   return { scope, conflict: null, rows, candidates: candidates.map(({ invoiceId, invoiceNumber }) => ({ invoiceId, invoiceNumber })),
     baseMinor, rateBps: tier.rateBps, policyRevision: policy.revision, tierMinimum: tier.minimumChildren,
-    householdCount: active.length, householdVersion: [match.familyId, active.map(student => student._id).sort()], categories: rule.categories };
+    householdCount: active.length, householdVersion: [match.familyId, active.map((student, index) => [student._id, identities[index]]).sort()], categories: rule.categories };
 }
