@@ -185,6 +185,7 @@ import type * as functions_billingGateway from "../functions/billingGateway.js";
 import type * as functions_billingLedger from "../functions/billingLedger.js";
 import type * as functions_billingNoticeEligibility from "../functions/billingNoticeEligibility.js";
 import type * as functions_billingNotices from "../functions/billingNotices.js";
+import type * as functions_eventContributions from "../functions/eventContributions.js";
 import type * as functions_guardianBillingEmail from "../functions/guardianBillingEmail.js";
 import type * as functions_billingProviders from "../functions/billingProviders.js";
 import type * as functions_billingReconciliation from "../functions/billingReconciliation.js";
@@ -203,6 +204,7 @@ import type * as functions_foundation_contracts from "../functions/foundation/co
 import type * as functions_foundation_documentAccess from "../functions/foundation/documentAccess.js";
 import type * as functions_foundation_draftGuard from "../functions/foundation/draftGuard.js";
 import type * as functions_foundation_groupDefaultsContract from "../functions/foundation/groupDefaultsContract.js";
+import type * as functions_foundation_nigerianBanks from "../functions/foundation/nigerianBanks.js";
 import type * as functions_foundation_normalize from "../functions/foundation/normalize.js";
 import type * as functions_foundation_paidUsageGate from "../functions/foundation/paidUsageGate.js";
 import type * as functions_foundation_paymentDispatch from "../functions/foundation/paymentDispatch.js";
@@ -441,6 +443,7 @@ declare const fullApi: ApiFromModules<{
   "functions/billingLedger": typeof functions_billingLedger;
   "functions/billingNoticeEligibility": typeof functions_billingNoticeEligibility;
   "functions/billingNotices": typeof functions_billingNotices;
+  "functions/eventContributions": typeof functions_eventContributions;
   "functions/guardianBillingEmail": typeof functions_guardianBillingEmail;
   "functions/billingProviders": typeof functions_billingProviders;
   "functions/billingReconciliation": typeof functions_billingReconciliation;
@@ -459,6 +462,7 @@ declare const fullApi: ApiFromModules<{
   "functions/foundation/documentAccess": typeof functions_foundation_documentAccess;
   "functions/foundation/draftGuard": typeof functions_foundation_draftGuard;
   "functions/foundation/groupDefaultsContract": typeof functions_foundation_groupDefaultsContract;
+  "functions/foundation/nigerianBanks": typeof functions_foundation_nigerianBanks;
   "functions/foundation/normalize": typeof functions_foundation_normalize;
   "functions/foundation/paidUsageGate": typeof functions_foundation_paidUsageGate;
   "functions/foundation/paymentDispatch": typeof functions_foundation_paymentDispatch;
