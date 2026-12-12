@@ -6596,6 +6596,11 @@
         "optional": true
       },
       {
+        "path": "billingNoticeSnapshot.contributionId",
+        "target": "eventContributions",
+        "optional": true
+      },
+      {
         "path": "billingNoticeSnapshot.invoices[].invoiceId",
         "target": "studentInvoices",
         "optional": true
@@ -6633,7 +6638,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "3949:5d43e063:c201a42f"
+    "shape": "4142:3b8bb881:8ace5209"
   },
   "commsDeliveries": {
     "ownership": "direct-indexed",
@@ -6659,6 +6664,7 @@
         "target": "persons",
         "optional": true
       },
+      { "path": "billingEmailBindings[].studentId", "target": "students", "optional": true },
       {
         "path": "campaignId",
         "target": "commsCampaigns",
@@ -6677,7 +6683,24 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "1877:9886627:e860fd85"
+    "shape": "1955:ad3b6afe:c6fa8b08"
+  },
+  "eventContributions": {
+    "ownership": "direct-indexed",
+    "reason": "Private school contribution reviews; remove with the owning school during purge or demo reset",
+    "references": [
+      { "path": "actorId", "target": "users", "optional": false },
+      { "path": "eventId", "target": "schoolEvents", "optional": false },
+      { "path": "inviteFamilies[].familyId", "target": "families", "optional": true },
+      { "path": "inviteFamilies[].studentId", "target": "students", "optional": true },
+      { "path": "schoolId", "target": "schools", "optional": false },
+      { "path": "selection.bankAccountId", "target": "schoolBankAccounts", "optional": false },
+      { "path": "selection.invoiceId", "target": "studentInvoices", "optional": false },
+      { "path": "selection.studentIds[]", "target": "students", "optional": false }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1929:49d26ce8:39760d1a"
   },
   "billingNoticeRetryReceipts": {
     "ownership": "direct-indexed",
@@ -6713,7 +6736,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "663:f25dfeb6:1fa4915e"
+    "shape": "713:3780b286:a6a316fe"
   },
   "guardianBillingEmailChoices": {
     "ownership": "direct-indexed",
@@ -6732,7 +6755,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "752:29c1ff29:c195d265"
+    "shape": "1012:9c24fe02:2d415240"
   },
   "commsProviderUsageDaily": {
     "ownership": "shared-or-global",

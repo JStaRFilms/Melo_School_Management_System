@@ -185,6 +185,7 @@ import type * as functions_billingGateway from "../functions/billingGateway.js";
 import type * as functions_billingLedger from "../functions/billingLedger.js";
 import type * as functions_billingNoticeEligibility from "../functions/billingNoticeEligibility.js";
 import type * as functions_billingNotices from "../functions/billingNotices.js";
+import type * as functions_eventContributions from "../functions/eventContributions.js";
 import type * as functions_guardianBillingEmail from "../functions/guardianBillingEmail.js";
 import type * as functions_billingProviders from "../functions/billingProviders.js";
 import type * as functions_billingReconciliation from "../functions/billingReconciliation.js";
@@ -441,6 +442,7 @@ declare const fullApi: ApiFromModules<{
   "functions/billingLedger": typeof functions_billingLedger;
   "functions/billingNoticeEligibility": typeof functions_billingNoticeEligibility;
   "functions/billingNotices": typeof functions_billingNotices;
+  "functions/eventContributions": typeof functions_eventContributions;
   "functions/guardianBillingEmail": typeof functions_guardianBillingEmail;
   "functions/billingProviders": typeof functions_billingProviders;
   "functions/billingReconciliation": typeof functions_billingReconciliation;

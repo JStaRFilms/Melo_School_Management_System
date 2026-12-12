@@ -25,6 +25,7 @@ import { PublishedResults } from "./PublishedResults";
 import { useResultView } from "./useResultView";
 import { StatusBadge } from "@school/ui";
 import { ProfileCorrections } from "./ProfileCorrections";
+import { OptionalContributions } from "./OptionalContributions";
 import { PortalInvoiceCheckoutCard, type PortalCheckoutOptions } from "./PortalInvoiceCheckoutCard";
 import { useAction,useQuery } from "convex/react";
 import { ArrowRight,ChevronRight } from "lucide-react";
@@ -286,15 +287,13 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
           />
         )}
         {mode === "notifications" && <NotificationsView workspace={notificationWorkspace} />}
-        {mode === "billing" && (
-          <BillingView
-            workspace={workspace}
-            billing={billing}
-            billingNotice={billingNotice}
-            payingInvoiceId={payingInvoiceId}
-            onPayNow={handleStartPortalPayment}
-          />
-        )}
+        {mode === "billing" && <div className="space-y-5">
+          <BillingView workspace={workspace} billing={billing} billingNotice={billingNotice}
+            payingInvoiceId={payingInvoiceId} onPayNow={handleStartPortalPayment} />
+          {workspace.viewer.role === "parent" && billing?.selectedStudentId === resolvedStudentId && resolvedStudentId &&
+            <OptionalContributions key={`${workspace.viewer.userId}:${workspace.school.id}:${resolvedStudentId}`}
+              studentId={resolvedStudentId as Id<"students">} />}
+        </div>}
       </div>
     </div>
   );
