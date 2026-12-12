@@ -166,6 +166,23 @@ test("outstanding fees review rejects foreign scope, ambiguous and duplicate bil
   await expect(preview()).rejects.toThrow(/invoice history is too large/);
 });
 
+test("documented arrears can select and review a student with no invoice", async () => {
+  const f = await fixture();
+  await f.t.run(ctx => ctx.db.delete("studentInvoices", f.invoiceIds[0]));
+  const options = finance.billingClassBills.getDocumentedArrearsOptions;
+  const selection = { schoolId: f.schoolId, admissionNumber: " student-one " };
+  await expect(f.parent.query(options, selection)).rejects.toThrow();
+  const result = await f.maker.query(options, selection);
+  expect(result).toMatchObject({ student: { id: f.studentIds[0], name: "Student-One" },
+    sessions: [{ id: f.sessionId, terms: [{ id: f.termId }] }] });
+  const preview = await f.maker.query(finance.billingClassBills.previewDocumentedArrears, {
+    schoolId: f.schoolId, studentId: f.studentIds[0], sessionId: f.sessionId, termId: f.termId,
+    sourceReference: "REGISTER-NO-INVOICE", asOf: Date.now() - 10_000, dueDate: f.dueDate, amountMinor: 1200, reason: "Verified fees register",
+  });
+  expect(preview).toMatchObject({ existingBills: [], canRecord: false });
+  expect(await f.ledger()).toEqual([]);
+});
+
 test("documented arrears post one charge, keep both references and reject duplicate or stale records", async () => {
   const f = await fixture();
   const args = { schoolId: f.schoolId, studentId: f.studentIds[0], sessionId: f.sessionId, termId: f.termId,
@@ -335,6 +352,29 @@ async function twoTermModeB(cadence: "termly" | "annually") {
   const preview = (amountMinor: number) => f.maker.query(finance.billingOutstandingFees.previewOldestFirstCheckout, { schoolId: f.schoolId, invoiceId, amountMinor });
   return { ...f, invoiceId, oldest, second, priorTermId, preview };
 }
+
+test("same-term mixed-origin fees use due date then issue date, including for the first Mode B group", async () => {
+  const f = await fixture("mode_b_split");
+  const [invoiceId] = f.invoiceIds;
+  await f.t.run(async ctx => {
+    const invoice = await ctx.db.get("studentInvoices", invoiceId);
+    if (!invoice) throw new Error("Missing fixture bill");
+    const { _id, _creationTime, ...fields } = invoice;
+    await ctx.db.patch("studentInvoices", invoiceId, { subtotal: 8000, totalAmount: 8000, balanceDue: 8000 });
+    const manual = { ...fields, origin: "adhoc" as const, subtotal: 2000, totalAmount: 2000, balanceDue: 2000,
+      lineItems: [{ id: "recorded", label: "Manually recorded fees", amount: 2000, category: "other" as const, order: 0 }] };
+    await ctx.db.insert("studentInvoices", { ...manual, invoiceNumber: "DUE-LATER", dueDate: invoice.dueDate + 1,
+      issuedAt: invoice.issuedAt - 1, manualOutstandingFee: { sourceReference: "LATER", asOf: invoice.issuedAt - 2 } });
+    await ctx.db.insert("studentInvoices", { ...manual, invoiceNumber: "ISSUED-LATER", issuedAt: invoice.issuedAt + 1,
+      manualOutstandingFee: { sourceReference: "SAME-DUE", asOf: invoice.issuedAt - 2 } });
+  });
+  const review = await f.maker.query(finance.billingOutstandingFees.previewOldestFirstCheckout, { schoolId: f.schoolId, invoiceId, amountMinor: 1_200_000 });
+  expect(review).toMatchObject({ amountMinor: 800_000, totalAfterMinor: 400_000, checkout: { grossMinor: 923_858 }, rows: [
+    { invoiceNumber: "V1-0", manuallyRecorded: false, appliedMinor: 800_000 },
+    { invoiceNumber: "ISSUED-LATER", manuallyRecorded: true, appliedMinor: 0 },
+    { invoiceNumber: "DUE-LATER", manuallyRecorded: true, appliedMinor: 0 },
+  ] });
+});
 
 test("Mode B starts in the oldest term, freezes the net split and refunds the original period", async () => {
   const f = await twoTermModeB("termly");

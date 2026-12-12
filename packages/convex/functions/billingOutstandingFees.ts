@@ -59,7 +59,6 @@ async function readUnpaidFees(ctx: QueryCtx, args: Pick<ReviewArgs, "schoolId" |
     }
     return [{ invoice, period, sessionName: session.name, balanceMinor }];
   }).sort((a, b) => a.period.startDate - b.period.startDate ||
-    Number(a.period._id === anchorTerm._id && !a.invoice.manualOutstandingFee) - Number(b.period._id === anchorTerm._id && !b.invoice.manualOutstandingFee) ||
     a.invoice.dueDate - b.invoice.dueDate ||
     a.invoice.issuedAt - b.invoice.issuedAt || a.invoice._id.localeCompare(b.invoice._id));
 
