@@ -1,6 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import type { FilterBuilder, GenericTableInfo } from "convex/server";
 import { billingNoticeDeliveryEnabled, isBillingNotice } from "../billingNoticeEligibility";
+import { billingNoticeKinds } from "../../schema/v2BillingEmail";
 import { internal } from "../../_generated/api";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "../../_generated/server";
@@ -17,8 +18,7 @@ function canScheduleCampaign(campaign: Doc<"commsCampaigns">) {
 
 function schedulable(q: FilterBuilder<GenericTableInfo>) {
   return billingNoticeDeliveryEnabled || q.and(
-    q.neq(q.field("triggerKind"), "new_bill"), q.neq(q.field("triggerKind"), "fee_reminder"),
-    q.neq(q.field("templateKey"), "new_bill"), q.neq(q.field("templateKey"), "fee_reminder"),
+    ...billingNoticeKinds.flatMap(kind => [q.neq(q.field("triggerKind"), kind), q.neq(q.field("templateKey"), kind)]),
   );
 }
 export const CANCEL_DELIVERY_BUDGET = 500;

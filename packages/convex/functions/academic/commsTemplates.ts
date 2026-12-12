@@ -6,6 +6,8 @@ import type { BillingNoticeKind } from "../billingNoticeEligibility";
 export const billingNoticeCopy = {
   new_bill: { title: "A new school bill is ready", body: "Sign in to the Family Portal to view the bill, its due date and payment options." },
   fee_reminder: { title: "Reminder: school fees are outstanding", body: "Sign in to the Family Portal to check your current balance and payment options." },
+  required_contribution: { title: "A school contribution is available", body: "Sign in to the Family Portal to view the required contribution on your school bill." },
+  optional_contribution: { title: "A school contribution is available", body: "Giving is optional. Sign in to the Family Portal to view the invitation." },
 } satisfies Record<BillingNoticeKind, { title: string; body: string }>;
 
 export const commsTemplateKey = v.union(
@@ -55,6 +57,8 @@ export function prepareCommsTemplate(
     test: "Family Portal email preview",
     new_bill: billingNoticeCopy.new_bill.title,
     fee_reminder: billingNoticeCopy.fee_reminder.title,
+    required_contribution: billingNoticeCopy.required_contribution.title,
+    optional_contribution: billingNoticeCopy.optional_contribution.title,
   };
   return {
     subject: `${isTest || key === "test" ? "[TEST] " : ""}${schoolName}: ${titles[key]}`,
@@ -171,6 +175,8 @@ export function renderCommsTemplate(campaign: Pick<Doc<"commsCampaigns">, "templ
       break;
     case "new_bill":
     case "fee_reminder":
+    case "required_contribution":
+    case "optional_contribution":
       body = billingNoticeCopy[campaign.templateKey].body;
       path = "/billing";
       linkLabel = "View Billing";

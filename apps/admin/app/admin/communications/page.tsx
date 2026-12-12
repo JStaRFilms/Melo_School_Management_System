@@ -34,6 +34,8 @@ const TRIGGER_LABELS: Record<string, string> = {
   calendar_event: "Calendar event",
   new_bill: "New school bill",
   fee_reminder: "Outstanding-fee reminder",
+  required_contribution: "Required contribution",
+  optional_contribution: "Optional contribution",
   broadcast: "Broadcast",
   test: "Test email",
 };
@@ -482,10 +484,11 @@ function CommunicationsOutbox({
                       canSendParents &&
                       campaign.audienceKind === "parents" &&
                       ["scheduled", "queued", "paused_quota"].includes(campaign.status);
+                    const billingNotice = campaign.triggerKind === "new_bill" || campaign.triggerKind === "fee_reminder" ||
+                      campaign.triggerKind === "required_contribution" || campaign.triggerKind === "optional_contribution";
                     const canRetry =
                       canSendParents &&
-                      campaign.audienceKind === "parents" &&
-                      campaign.triggerKind !== "new_bill" && campaign.triggerKind !== "fee_reminder" &&
+                      campaign.audienceKind === "parents" && !billingNotice &&
                       campaign.status === "completed_with_errors";
                     const isBusy = busyId === campaign._id;
 
@@ -535,7 +538,7 @@ function CommunicationsOutbox({
                         <td className="px-4 py-3.5 align-top text-xs text-slate-700">
                           <div className="flex flex-wrap gap-x-3 gap-y-1">
                             <span className="font-semibold text-emerald-800">
-                              {campaign.sentCount}/{campaign.totalRecipients} {campaign.triggerKind === "new_bill" || campaign.triggerKind === "fee_reminder" ? "accepted by provider" : "sent"}
+                              {campaign.sentCount}/{campaign.totalRecipients} {billingNotice ? "accepted by provider" : "sent"}
                             </span>
                             {campaign.pausedCount > 0 && (
                               <span className="font-semibold text-amber-800">
@@ -565,7 +568,7 @@ function CommunicationsOutbox({
                                 setSelectedCampaign({
                                   id: campaign._id,
                                   subject: campaign.subject,
-                                  billingNotice: campaign.triggerKind === "new_bill" || campaign.triggerKind === "fee_reminder",
+                                  billingNotice,
                                 })
                               }
                               className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
