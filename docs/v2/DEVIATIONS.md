@@ -33,7 +33,7 @@ This file is the auditable record of **deliberate human overrides** that depart 
 
 ## Active Log
 
-### DEV-002 — Gate browser QA deferred
+### DEV-002 — Browser QA deferred
 - **Date:** 2026-12-13
 - **Branch:** `feat/v2-gate-attendance-ui`
 - **Requested by:** John
@@ -42,3 +42,10 @@ This file is the auditable record of **deliberate human overrides** that depart 
 - **Decision:** Proceed with the approved Doop design and automated checks without blocking this PR on browser QA. No dev server or deployment is part of this task.
 - **Follow-up:** Verify phone and desktop guard flows on an isolated QA deployment before pilot rollout.
 - **Audit status:** Pending review.
+
+#### Task 07b: School-to-Melo payments
+
+- **Branch:** `feat/v2-school-pay-melo-v2`.
+- **Rule overridden:** The same browser verification requirement applies to Billing Overview and the Melo subscription statement.
+- **Risk:** Local tests do not verify phone layout, keyboard behavior, role journeys, or the real Paystack return. These checks remain open.
+- **Decision and follow-up:** Use source review and automated checks for the `v2` PR. Defer the browser walkthrough to separately authorized QA before release. This exception does not authorize deployments, real payments, or changes to payment settings.

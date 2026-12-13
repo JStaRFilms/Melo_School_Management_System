@@ -14,7 +14,7 @@ vi.mock("@school/shared/toast", () => ({ appToast: { success: mocks.toast } }));
 const schoolId = "school" as Id<"schools">;
 const checkoutViewer = "finance-admin" as Id<"users">;
 const reference = `melo_${"a".repeat(32)}`;
-const noRecentPayments: { reference: string; status: string; provider: string }[] = [];
+const noRecentPayments: { reference: string; status: string; provider: string; providerMode?: string; billingPeriodKey?: string }[] = [];
 const statement = {
   activeMode: "test", period: { billingPeriodKey: "term:2", periodLabel: "Second Term · 2026/27" },
   balanceComplete: true, netBalanceOwedKobo: 300000, expectedSaasKobo: 300000, autoCollectedSplitsKobo: 0,
