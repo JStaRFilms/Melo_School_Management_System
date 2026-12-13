@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { useConvex, useConvexConnectionState } from "convex/react";
+import { useConvex, useConvexConnectionState, useQueries, type RequestForQueries } from "convex/react";
 import { ConvexError } from "convex/values";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@school/convex/_generated/api";
@@ -52,7 +52,13 @@ export function useGateAttendance(scope: Scope, online: boolean) {
   const loadedRefresh = useRef(-1);
   const captureBusy = useRef(false);
   const [saving, setSaving] = useState(false);
-  const lease = gateLeaseState(roster?.expiresAt ?? 0, now);
+  const leaseQueries = useMemo((): RequestForQueries => online && ready && !revoked ? {
+    expiry: { query: gate.getGateRosterLeaseExpiry, args: { schoolId: scope.schoolId, deviceId: scope.deviceId } },
+  } : {}, [online, ready, revoked, scope.schoolId, scope.deviceId]);
+  const { expiry }: { expiry?: number | Error } = useQueries(leaseQueries);
+  const serverExpiry = typeof expiry === "number" ? expiry : undefined;
+  const expiresAt = Math.min(roster?.expiresAt ?? 0, serverExpiry ?? Infinity);
+  const lease = gateLeaseState(expiresAt, now);
 
   useEffect(() => {
     let stopped = false;
@@ -74,7 +80,11 @@ export function useGateAttendance(scope: Scope, online: boolean) {
   useEffect(() => {
     if (!roster || lease === "expired") return;
     const next = roster.expiresAt - (lease === "current" ? 12 * 60 * 60 * 1000 : 0);
-    const update = () => setNow(Date.now());
+    const update = () => {
+      const checkedAt = Date.now();
+      setNow(checkedAt);
+      if (online && checkedAt >= roster.expiresAt) setRefresh(value => value + 1);
+    };
     const timer = window.setTimeout(update, Math.max(0, next - Date.now()));
     window.addEventListener("focus", update);
     document.addEventListener("visibilitychange", update);
@@ -83,12 +93,31 @@ export function useGateAttendance(scope: Scope, online: boolean) {
       window.removeEventListener("focus", update);
       document.removeEventListener("visibilitychange", update);
     };
-  }, [lease, roster]);
+  }, [lease, online, roster]);
 
   useEffect(() => {
     if (online) setRefresh(value => value + 1);
     else setSyncing(false);
   }, [online]);
+
+  useEffect(() => {
+    if (online && gateAccessLost(expiry)) {
+      setRevoked(true);
+      setRoster(null);
+      void purgeGateStorage(undefined, scope).catch(() => undefined);
+    }
+  }, [expiry, online, scope]);
+
+  useEffect(() => {
+    if (!online || serverExpiry !== 0 || !cache.current?.expiresAt) return;
+    const stale = { ...cache.current, expiresAt: 0 };
+    cache.current = stale;
+    setRoster(stale);
+    work.current = work.current.then(async () => { await store.saveRoster(stale); }).catch(() => {
+      setError("Couldn’t update saved clearance on this device.");
+    });
+    setRefresh(value => value + 1);
+  }, [online, serverExpiry, store]);
 
   useEffect(() => {
     if (!ready || !online || revoked) return;
@@ -179,7 +208,7 @@ export function useGateAttendance(scope: Scope, online: boolean) {
     const event: GateEvent = {
       clientEventId: crypto.randomUUID(), studentId: student.studentId, capturedAt,
       captureMethod: "search", direction,
-      ...(capturedAt < (roster?.expiresAt ?? 0) ? { observedEntryStatus: student.entryStatus } : {}),
+      ...(capturedAt < expiresAt ? { observedEntryStatus: student.entryStatus } : {}),
     };
     try {
       await store.enqueue(event);

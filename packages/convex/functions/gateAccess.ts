@@ -6,6 +6,7 @@ import { resolveActiveMembership } from "./academic/auth";
 import { getContextCapabilities, isPermissionManaged } from "./academic/rbac";
 import { isActiveEnrolledStudent } from "./academic/studentEnrollmentCounts";
 import { requireSchoolModule } from "./foundation/moduleAccess";
+import { clearanceDateTimestamp, clearanceMilestones } from "./feeClearanceEvaluation";
 
 export const syncLeaseHours = 24 as const;
 export const leaseDurationMs = syncLeaseHours * 60 * 60 * 1000;
@@ -44,17 +45,10 @@ export async function getGateStudent(ctx: QueryCtx | MutationCtx, schoolId: Id<"
   return { student, user, classRow };
 }
 
-export async function gateEntryStatusForStudent(ctx: QueryCtx | MutationCtx, student: Doc<"students">, asOf: number) {
-  // The invoice projection is maintained atomically by the ledger writer.
-  const invoices = await ctx.db.query("studentInvoices")
-    .withIndex("by_student", q => q.eq("studentId", student._id))
-    .order("desc").take(101);
-  const overdue = invoices.some(invoice =>
-    invoice.schoolId === student.schoolId && invoice.dueDate < asOf && invoice.balanceDue > 0 &&
-    (invoice.status === "issued" || invoice.status === "partially_paid" || invoice.status === "overdue"),
-  );
-  // A truncated invoice history cannot establish clearance.
-  return overdue || invoices.length > 100 ? "hold" as const : "cleared" as const;
+export function gateLeaseExpiry(lease: { issuedAt: number; expiresAt?: number }, policy: Doc<"feeClearancePolicies"> | null) {
+  const { next } = clearanceMilestones(policy, lease.issuedAt);
+  const expiry = lease.expiresAt ?? lease.issuedAt + leaseDurationMs;
+  return next ? Math.min(expiry, clearanceDateTimestamp(next.effectiveOn)) : expiry;
 }
 
 export async function auditGateOperation(

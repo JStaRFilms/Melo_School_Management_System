@@ -54,7 +54,7 @@ export function GateAttendance({ scope, online, canReveal }: {
     </div>
 
     {gate.roster && gate.lease !== "current" && <p role="status" className="rounded-lg border border-dashed border-status-warning-border bg-status-warning-bg p-3 text-sm text-status-warning-fg">
-      {expired ? "The saved clearance has expired. Record attendance only." : "Saved clearance is at least 12 hours old. Reconnect to refresh it."}
+      {expired ? "The saved clearance has expired. Record attendance only." : "Saved clearance expires soon. Refresh when connected."}
       {online && !gate.syncing && <button type="button" className="ml-2 min-h-11 underline underline-offset-4" onClick={gate.retry}>Refresh now</button>}
     </p>}
     {gate.error && <div role="alert" className="rounded-lg border border-status-error-border bg-status-error-bg px-3 py-2 text-sm text-status-error-fg">
@@ -115,7 +115,7 @@ export function GateAttendance({ scope, online, canReveal }: {
                 <Clearance student={student} expired={expired} /></div>
             </div>
             <p className="text-sm text-ui-fg-muted">Check the student’s face. If there’s no photo, verify their identity before recording.</p>
-            {!expired && student.entryStatus === "hold" && <p className="text-sm font-semibold text-status-warning-fg">Follow your school’s Hold procedure.</p>}
+            {!expired && student.entryStatus === "hold" && <p className="text-sm font-semibold text-status-warning-fg">Refer to Accounts for review. Still record the {mode}.</p>}
             {expired && <p className="text-sm text-status-warning-fg">Attendance only. There’s no current clearance decision.</p>}
             <button type="button" disabled={gate.saving} className="min-h-11 w-full rounded-lg bg-[color:var(--school-primary)] px-4 font-bold text-[color:var(--school-primary-contrast)] disabled:opacity-60"
               onClick={async () => { if (await gate.capture(student, direction)) setSelectedId(current => current === student.studentId ? undefined : current); }}>

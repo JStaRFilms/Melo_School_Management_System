@@ -7,7 +7,7 @@ import type { WorkspaceAccessSummary } from "@school/shared/workspace-access";
 import GatePage from "../app/gate/page";
 import { gateStore, purgeGateStorage, type GateEvent, type GateStudent } from "../lib/gate-store";
 
-const mocks = vi.hoisted(() => ({ connection: true, reveal: vi.fn(), mutation: vi.fn(), query: vi.fn(), branding: vi.fn() }));
+const mocks = vi.hoisted(() => ({ connection: true, expiry: undefined as number | undefined, reveal: vi.fn(), mutation: vi.fn(), query: vi.fn(), branding: vi.fn() }));
 vi.mock("@/convex-runtime", () => ({ isConvexConfigured: () => true }));
 vi.mock("@/AuthProvider", () => ({ useAuth: () => ({
   isAuthenticated: true, isLoading: false, authSessionId: "session", workspaceAccess: access, signOut: vi.fn(),
@@ -17,6 +17,7 @@ vi.mock("convex/react", () => {
   return {
     useAction: () => mocks.reveal, useConvex: () => client,
     useConvexConnectionState: () => ({ isWebSocketConnected: mocks.connection }),
+    useQueries: (requests: { expiry?: unknown }) => requests.expiry ? { expiry: mocks.expiry } : {},
     useQuery: (_ref: unknown, args: unknown) => args === "skip" ? undefined : mocks.branding(args),
   };
 });
@@ -43,11 +44,15 @@ beforeEach(async () => {
   vi.clearAllMocks();
   access = guard;
   mocks.connection = true;
+  mocks.expiry = undefined;
   mocks.branding.mockReturnValue({ schoolId: "school", status: "active", name: "Juniper Steps", features: { gateAttendance: true } });
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 async function seed(expiresAt = Date.now() + 23 * 3600_000) {
   const store = gateStore(scope);
@@ -114,6 +119,7 @@ it("does not offer private details to scan-only guards or load a roster for an u
   access = { ...guard, effectiveCapabilities: ["gate.scan"] };
   const view = render(<GatePage />);
   fireEvent.click(await screen.findByRole("button", { name: /Naya.*Hold/ }));
+  expect(screen.getByText("Refer to Accounts for review. Still record the arrival.")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Record arrival" })).toBeEnabled();
   expect(screen.queryByRole("button", { name: /View (last name|emergency contact)/ })).not.toBeInTheDocument();
   access = { ...access, compatibility: { ...access.compatibility, permissionManaged: false } };
@@ -122,13 +128,34 @@ it("does not offer private details to scan-only guards or load a roster for an u
   expect(screen.queryByText("Naya")).not.toBeInTheDocument();
 });
 
-it("warns before lease expiry without hiding current clearance", async () => {
-  await seed(Date.now() + 11 * 3600_000);
+it("warns about a short lease and suppresses clearance at the boundary without blocking attendance", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const expiry = Date.now() + 600_000;
+  await seed(expiry);
   mocks.connection = false;
   render(<GatePage />);
-  expect(await screen.findByText(/saved clearance is at least 12 hours old/i)).toBeInTheDocument();
+  expect(await screen.findByText(/saved clearance expires soon/i)).toBeInTheDocument();
   expect(screen.getByText("Hold")).toBeInTheDocument();
   expect(screen.getByText("Cleared")).toBeInTheDocument();
+  vi.setSystemTime(expiry);
+  fireEvent.focus(window);
+  expect(await screen.findByText(/saved clearance has expired/i)).toBeInTheDocument();
+  expect(screen.queryByText("Cleared")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /Naya.*Clearance unavailable/ }));
+  expect(screen.getByRole("button", { name: "Record arrival" })).toBeEnabled();
+});
+
+it("invalidates a connected device’s cached clearance when the server withdraws its lease", async () => {
+  const store = await seed();
+  const view = render(<GatePage />);
+  expect(await screen.findByText("Cleared")).toBeInTheDocument();
+  mocks.expiry = 0;
+  mocks.mutation.mockRejectedValueOnce(new Error("Sync unavailable"));
+  view.rerender(<GatePage />);
+  expect(await screen.findByText(/saved clearance has expired/i)).toBeInTheDocument();
+  expect(screen.queryByText("Cleared")).not.toBeInTheDocument();
+  await waitFor(async () => expect((await store.open())?.expiresAt).toBe(0));
+  await screen.findByText("Couldn’t sync Gate data. Try again when you’re connected.");
 });
 
 it("queues attendance without expired clearance and confirms it only after reconnect replay", async () => {

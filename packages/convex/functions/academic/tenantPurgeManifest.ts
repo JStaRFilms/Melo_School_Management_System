@@ -28,6 +28,7 @@ export const TENANT_SCHOOL_TABLES = [
   "gateEvents",
   "gateParentNotices",
   "gateRosterLeases",
+  "feeClearancePolicies",
   "opsProcurementLogs",
   "operatingExpenseEntries",
   "approvalRequests",

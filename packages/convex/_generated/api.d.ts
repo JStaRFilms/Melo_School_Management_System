@@ -213,6 +213,8 @@ import type * as functions_foundation_splitPricing from "../functions/foundation
 import type * as functions_foundation_reportCardContract from "../functions/foundation/reportCardContract.js";
 import type * as functions_foundation_tenantScope from "../functions/foundation/tenantScope.js";
 import type * as functions_foundation_usageContract from "../functions/foundation/usageContract.js";
+import type * as functions_feeClearance from "../functions/feeClearance.js";
+import type * as functions_feeClearanceEvaluation from "../functions/feeClearanceEvaluation.js";
 import type * as functions_gate from "../functions/gate.js";
 import type * as functions_gateAccess from "../functions/gateAccess.js";
 import type * as functions_gateContact from "../functions/gateContact.js";
@@ -472,6 +474,8 @@ declare const fullApi: ApiFromModules<{
   "functions/foundation/reportCardContract": typeof functions_foundation_reportCardContract;
   "functions/foundation/tenantScope": typeof functions_foundation_tenantScope;
   "functions/foundation/usageContract": typeof functions_foundation_usageContract;
+  "functions/feeClearance": typeof functions_feeClearance;
+  "functions/feeClearanceEvaluation": typeof functions_feeClearanceEvaluation;
   "functions/gate": typeof functions_gate;
   "functions/gateAccess": typeof functions_gateAccess;
   "functions/gateContact": typeof functions_gateContact;
