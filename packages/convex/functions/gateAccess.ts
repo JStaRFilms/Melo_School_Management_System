@@ -45,7 +45,11 @@ export async function getGateStudent(ctx: QueryCtx | MutationCtx, schoolId: Id<"
   return { student, user, classRow };
 }
 
-export function gateLeaseExpiry(lease: { issuedAt: number; expiresAt?: number }, policy: Doc<"feeClearancePolicies"> | null) {
+export function gateLeaseExpiry(
+  lease: { issuedAt: number; expiresAt?: number; clearancePolicyId?: Id<"feeClearancePolicies"> },
+  policy: Doc<"feeClearancePolicies"> | null,
+) {
+  if (lease.clearancePolicyId !== policy?._id) return 0;
   const { next } = clearanceMilestones(policy, lease.issuedAt);
   const expiry = lease.expiresAt ?? lease.issuedAt + leaseDurationMs;
   return next ? Math.min(expiry, clearanceDateTimestamp(next.effectiveOn)) : expiry;

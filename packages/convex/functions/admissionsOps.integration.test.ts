@@ -140,6 +140,15 @@ describe("admissions capacity", () => {
 });
 
 describe("OpEx and procurement", () => {
+  it("keeps the purchase workspace closed while the school is pending", async () => {
+    const f = await fixture();
+    const support = await f.actor("support", ["ops.inventory.manage"]);
+    await f.t.run(ctx => ctx.db.patch(f.schoolId, { status: "pending" }));
+
+    await expect(support.session.query(finance.listOpsProcurementLogs, { schoolId: f.schoolId, ...page }))
+      .rejects.toThrow("This school workspace is inactive.");
+  });
+
   const expense = { monthKey: "2026-12", currency: "NGN", description: "Monthly expense" } as const;
 
   it("rounds current cost per student to the nearest kobo and offsets expenses with immutable void entries", async () => {
