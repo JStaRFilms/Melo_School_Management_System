@@ -9,7 +9,7 @@ vi.mock("convex/react", () => ({
   useMutation: () => vi.fn(),
 }));
 afterEach(() => { cleanup(); mocks.state = "provisioned"; mocks.email = "stable@school.local"; mocks.selfManaged = false; mocks.canInvite = undefined; mocks.hasActiveSchoolLogin = undefined; mocks.fail = false; vi.restoreAllMocks(); mocks.action.mockReset(); });
-const props = { title: "Portal access", userId: "user-one", userName: "Synthetic Student", email: "stored@school.local", defaultPassword: "", onNotice: vi.fn() };
+const props = { title: "Portal access", userId: "user-one", userName: "Synthetic Student", email: "stored@school.local", onNotice: vi.fn() };
 
 it("reopens persisted provisioned state and actual login without a password replay or action", () => {
   render(<PortalCredentialPanel {...props} />);
@@ -37,7 +37,7 @@ it("shows query failure rather than claiming unprovisioned", () => {
   expect(screen.queryByText("Not provisioned")).not.toBeInTheDocument();
 });
 
-it("shows only a successful current operation and clears it when the target changes", async () => {
+it.each(["set another password", "change target"])("clears a successful credential before staff %s", async (nextStep) => {
   mocks.action.mockResolvedValue({ userId: "user-one", email: "stable@school.local", temporaryPassword: "CurrentOnly!123", operationId: "op-one" });
   const view = render(<PortalCredentialPanel {...props} />);
   fireEvent.change(screen.getByLabelText("Temporary Password"), { target: { value: "CurrentOnly!123" } });
@@ -45,7 +45,11 @@ it("shows only a successful current operation and clears it when the target chan
   await screen.findByText("CurrentOnly!123");
   expect(screen.getByRole("button", { name: "Copy login ID" })).toBeEnabled();
   expect(mocks.action).toHaveBeenCalledWith({ userId: "user-one", temporaryPassword: "CurrentOnly!123", requestKey: expect.any(String) });
-  view.rerender(<PortalCredentialPanel {...props} userId="user-two" />);
+  if (nextStep === "set another password") {
+    fireEvent.click(screen.getByRole("button", { name: "Set Another Temporary Password" }));
+  } else {
+    view.rerender(<PortalCredentialPanel {...props} userId="user-two" />);
+  }
   await waitFor(() => expect(screen.queryByText("CurrentOnly!123")).not.toBeInTheDocument());
   expect(screen.getByLabelText("Temporary Password")).toHaveValue("");
 });

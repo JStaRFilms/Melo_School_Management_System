@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { BadgeCheck, Copy, KeyRound, Link2, RefreshCw } from "lucide-react";
 import { getUserFacingErrorMessage } from "@school/shared";
@@ -18,7 +18,6 @@ interface PortalCredentialPanelProps {
   userId: string;
   userName: string;
   email: string;
-  defaultPassword: string;
   onNotice: (notice: EnrollmentNotice) => void;
 }
 
@@ -39,7 +38,6 @@ function PortalCredentialPanelContent({
   userId,
   userName,
   email,
-  defaultPassword,
   onNotice,
 }: PortalCredentialPanelProps) {
   const upsertPortalCredentials = useAction(
@@ -50,7 +48,7 @@ function PortalCredentialPanelContent({
   );
 
   const account = useQuery(api.functions.academic.studentEnrollment.getPortalAccountState, { userId: userId as Id<"users"> });
-  const [temporaryPassword, setTemporaryPassword] = useState(defaultPassword);
+  const [temporaryPassword, setTemporaryPassword] = useState("");
   const [result, setResult] = useState<PortalCredentialResult | null>(null);
   const [inviteLink, setInviteLink] = useState<{ url: string; deliveryState: string } | null>(null);
   const [inviteCopied, setInviteCopied] = useState(false);
@@ -58,15 +56,6 @@ function PortalCredentialPanelContent({
   const [isInviting, setIsInviting] = useState(false);
   const [copied, setCopied] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-
-  useEffect(() => {
-    setTemporaryPassword(defaultPassword);
-    setResult(null);
-    setInviteLink(null);
-    setInviteCopied(false);
-    setLoginIdCopied(false);
-    setCopied(false);
-  }, [defaultPassword, userId]);
 
   const effectiveEmail = account?.email ?? email;
   const isSyntheticStudentLogin = effectiveEmail.toLowerCase().endsWith(".local");
@@ -136,6 +125,7 @@ function PortalCredentialPanelContent({
         requestKey: crypto.randomUUID(),
       });
 
+      setTemporaryPassword("");
       setResult(response);
       setCopied(false);
       onNotice({
@@ -384,11 +374,12 @@ function PortalCredentialPanelContent({
               Temporary Password
             </span>
             <input
-              type="text"
+              type="password"
+              autoComplete="new-password"
+              required
               value={temporaryPassword}
               onChange={(event) => setTemporaryPassword(event.target.value)}
               className={fieldInputClassName}
-              placeholder={defaultPassword}
             />
           </label>
 

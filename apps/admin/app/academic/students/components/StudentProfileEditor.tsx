@@ -573,11 +573,10 @@ export function StudentProfileEditor({
 
             <PortalCredentialPanel
               title="Student Portal Access"
-              description="Provision or refresh the portal login used by this student for the parent/student portal test flow."
+              description="Set or reset the student’s portal password. Use a different password for each account."
               userId={studentProfile.userId}
               userName={studentProfile.displayName}
               email={studentProfile.email}
-              defaultPassword="Student123!Pass"
               onNotice={onNotice}
             />
           </div>

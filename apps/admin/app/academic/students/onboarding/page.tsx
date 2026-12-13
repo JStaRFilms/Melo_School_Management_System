@@ -183,8 +183,8 @@ export default function StudentOnboardingPage() {
     {completedStudentId && profile && <section className="space-y-3 border-t border-slate-200 pt-4">
       <h2 className="font-bold">Completed admission: {profile.displayName}</h2>
       <Link href={`/academic/students?studentId=${completedStudentId}&classId=${profile.classId}&tab=profile`}>Open student profile</Link>
-      <PortalCredentialPanel key={profile.userId} title="Student portal access" userId={profile.userId} userName={profile.displayName} email={profile.email} defaultPassword="" onNotice={showNotice} />
-      {family?.parents.map(parent => <PortalCredentialPanel key={parent.parentUserId} title={`Portal access for ${parent.name}`} userId={parent.parentUserId} userName={parent.name} email={parent.email} defaultPassword="" onNotice={showNotice} />)}
+      <PortalCredentialPanel key={profile.userId} title="Student portal access" userId={profile.userId} userName={profile.displayName} email={profile.email} onNotice={showNotice} />
+      {family?.parents.map(parent => <PortalCredentialPanel key={parent.parentUserId} title={`Portal access for ${parent.name}`} userId={parent.parentUserId} userName={parent.name} email={parent.email} onNotice={showNotice} />)}
     </section>}
     <ConfirmationModal isOpen={duplicateReview} onClose={() => setDuplicateReview(false)} onConfirm={() => { setDuplicateReview(false); void submit(true); }} title="Join existing household?" description="The contact already belongs to a household. This student will join that household. Stored identity and credentials will not change. Any confirmed primary-contact change affects all linked students." confirmLabel="Confirm household link" confirmVariant="warning" />
   </div>;
