@@ -4,7 +4,7 @@ import { mutation, query, type QueryCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
 import { financeAdjustment } from "../schema/v2Finance";
 import { financeActor, financeInvoice, financePage, requireUniqueBatch, runFinanceBatch } from "./billingFinanceAccess";
-import { findCompatibleReceipt, financeKey, financeReason, fullLedgerReversal, ledgerBySettlement, paymentRefundTotals, paystackTransfersForReference, postLedgerEntry, requirePositiveMinor, splitRefundDeltas } from "./billingLedger";
+import { canReverseLedgerKind, findCompatibleReceipt, financeKey, financeReason, fullLedgerReversal, ledgerBySettlement, paymentRefundTotals, paystackTransfersForReference, postLedgerEntry, requirePositiveMinor, splitRefundDeltas } from "./billingLedger";
 import { nairaToMinor } from "./billingShared";
 
 const scope = { schoolId: v.id("schools") };
@@ -110,13 +110,22 @@ export const allocateSponsorCredit = mutation({
   },
 });
 
+async function reversalTarget(ctx: QueryCtx, { schoolId, entryId }: { schoolId: Id<"schools">; entryId: Id<"ledgerEntries"> },
+  capabilities: readonly string[]) {
+  const entry = await ctx.db.get("ledgerEntries", entryId);
+  const sibling = entry?.kind === "discount" && (!entry.reduction || entry.reduction.input.calculation.mode === "sibling");
+  if (!entry || entry.schoolId !== schoolId || (sibling && !capabilities.includes("finance.reports.view"))) {
+    throw new ConvexError("Ledger entry not found");
+  }
+  if (!canReverseLedgerKind(entry.kind)) throw new ConvexError("This entry cannot be reversed");
+  return entry;
+}
+
 export const previewLedgerReversal = query({
   args: reversalArgs,
   handler: async (ctx, args) => {
-    await financeActor(ctx, args.schoolId, "finance.waivers.approve");
-    const entry = await ctx.db.get("ledgerEntries", args.entryId);
-    if (!entry || entry.schoolId !== args.schoolId) throw new ConvexError("Ledger entry not found");
-    if (entry.kind === "payment_refund") throw new ConvexError("This entry cannot be reversed");
+    const actor = await financeActor(ctx, args.schoolId, "finance.waivers.approve");
+    const entry = await reversalTarget(ctx, args, actor.effectiveCapabilities);
     const reversal = await fullLedgerReversal(ctx, entry);
     const invoice = entry.invoiceId ? await financeInvoice(ctx, args.schoolId, entry.invoiceId) : null;
     const effect = entry.effect;
@@ -129,7 +138,8 @@ export const previewLedgerReversal = query({
     const changeMinor = effect
       ? effect.paidMinor - Math.max(0, refunded - unapplied) + effect.waiverMinor + effect.discountMinor - effect.subtotalMinor
       : 0;
-    return { entry, alreadyReversed: reversal !== null, invoiceBalanceChangeMinor: invoice ? changeMinor : 0 };
+    return { entry: { kind: entry.kind, currency: entry.currency }, alreadyReversed: reversal !== null,
+      invoiceBalanceChangeMinor: invoice ? changeMinor : 0 };
   },
 });
 
@@ -137,6 +147,7 @@ export const reverseLedgerEntry = mutation({
   args: { ...reversalArgs, idempotencyKey: v.string(), reason: v.string() },
   handler: async (ctx, args) => {
     const actor = await financeActor(ctx, args.schoolId, "finance.waivers.approve");
+    await reversalTarget(ctx, args, actor.effectiveCapabilities);
     const reason = financeReason(args.reason);
     return postLedgerEntry(ctx, {
       kind: "reversal", schoolId: args.schoolId, actor, reason, reversesEntryId: args.entryId,

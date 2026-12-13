@@ -53,6 +53,8 @@ describe("delegated billing navigation", () => {
         activeTab="plans"
         onTabChange={vi.fn()}
         showSettings={false}
+        showApprovals={false}
+        showOwnRequests={false}
       />,
     );
 

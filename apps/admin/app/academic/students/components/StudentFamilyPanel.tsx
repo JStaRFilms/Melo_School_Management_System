@@ -41,6 +41,10 @@ export function StudentFamilyPanel({ studentId, studentName, onNotice }: { stude
   const [deleteTarget, setDeleteTarget] = useState<{ id: Id<"users">; name: string } | null>(null);
   const [lastUnlinked, setLastUnlinked] = useState<{ id: Id<"users">; name: string } | null>(null);
   useEffect(() => { setContact(emptyAdmissionContact); setEdit(null); setHousehold(null); setReview(null); setLastUnlinked(null); setDeleteTarget(null); }, [studentId]);
+  const loaded = Boolean(profile);
+  useEffect(() => {
+    if (loaded && window.location.hash === "#parents-and-guardians") document.getElementById("parents-and-guardians")?.focus();
+  }, [loaded, studentId]);
   const errorNotice = (error: unknown) => onNotice({ tone: "error", message: getUserFacingErrorMessage(error, "The change could not be completed.") });
   const submitLink = async (confirmed = false) => {
     if (busy) return;
@@ -106,11 +110,14 @@ export function StudentFamilyPanel({ studentId, studentName, onNotice }: { stude
   };
   if (!profile) return <p role="status">Loading household...</p>;
   return <section className="space-y-5">
-    <h3 className="text-sm font-bold">Parents and guardians</h3>
+    <h3 id="parents-and-guardians" tabIndex={-1} className="text-sm font-bold">Parents and guardians</h3>
     {profile.family ? <div className="space-y-2 text-xs">
       <p>Household label: <strong>{profile.family.name}</strong></p>
       <p>Residential address: {profile.family.residentialAddress || "Not recorded"}</p>
       <p>{profile.family.studentCount} linked students · {profile.family.parentCount} contacts</p>
+      {profile.students.length > 0 && <ul aria-label="Students in this household" className="list-inside list-disc">
+        {profile.students.map(student => <li key={student._id}>{student.studentName} · {student.className}</li>)}
+      </ul>}
       <button type="button" onClick={() => setHousehold({ name: profile.family?.name ?? "", residentialAddress: profile.family?.residentialAddress ?? "" })}>Edit household label and address</button>
       <button type="button" className="ml-3" onClick={() => setReview("unlinkStudent")}>Unlink student from household</button>
     </div> : <p className="text-xs text-slate-500">No household linked yet.</p>}

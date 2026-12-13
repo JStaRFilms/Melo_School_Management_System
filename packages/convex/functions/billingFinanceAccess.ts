@@ -19,7 +19,8 @@ export async function financeActor(ctx: QueryCtx, schoolId: Id<"schools">, capab
   const actor = await requireCapability(ctx, schoolId, capability);
   if (!actor.userId || actor.isPlatformAdmin) throw new ConvexError("School finance access required");
   await requireSchoolModule(ctx, schoolId, "billing", "collectionsV2");
-  return { userId: actor.userId, personId: actor.personId, membershipId: actor.membershipId, role: actor.role };
+  return { userId: actor.userId, personId: actor.personId, membershipId: actor.membershipId, role: actor.role,
+    effectiveCapabilities: actor.effectiveCapabilities };
 }
 
 export async function financeInvoice(ctx: QueryCtx, schoolId: Id<"schools">, id: Id<"studentInvoices">) {

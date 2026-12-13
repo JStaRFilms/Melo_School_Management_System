@@ -1502,6 +1502,21 @@
         "optional": true
       },
       {
+        "path": "reduction.input.calculation.selectedInvoiceIds[]",
+        "target": "studentInvoices",
+        "optional": true
+      },
+      {
+        "path": "reduction.input.invoiceId",
+        "target": "studentInvoices",
+        "optional": true
+      },
+      {
+        "path": "reduction.shares[].invoiceId",
+        "target": "studentInvoices",
+        "optional": true
+      },
+      {
         "path": "requestedBy",
         "target": "users",
         "optional": false
@@ -1524,7 +1539,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "1424:af91c8d5:84338f19"
+    "shape": "3281:acfc3a0f:8f09e81"
   },
   "assessmentBankItems": {
     "ownership": "direct-indexed",
@@ -3627,6 +3642,17 @@
     "storage": {},
     "shape": "1074:ac0b6845:8d198de1"
   },
+  "invoiceReductionPolicies": {
+    "ownership": "direct-indexed",
+    "reason": "Immutable school-scoped reduction settings, indexed for tenant and demo cleanup.",
+    "references": [
+      { "path": "savedBy", "target": "users", "optional": false },
+      { "path": "schoolId", "target": "schools", "optional": false }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1425:50eb24f0:5caa4332"
+  },
   "ledgerEntries": {
     "ownership": "direct-indexed",
     "reason": "School-scoped finance data indexed for authorized tenant and demo cleanup",
@@ -3658,6 +3684,21 @@
         "optional": true
       },
       {
+        "path": "reduction.input.calculation.selectedInvoiceIds[]",
+        "target": "studentInvoices",
+        "optional": true
+      },
+      {
+        "path": "reduction.input.invoiceId",
+        "target": "studentInvoices",
+        "optional": true
+      },
+      {
+        "path": "reduction.shares[].invoiceId",
+        "target": "studentInvoices",
+        "optional": true
+      },
+      {
         "path": "reversesEntryId",
         "target": "ledgerEntries",
         "optional": true
@@ -3685,7 +3726,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "3529:5d5a9b2a:ecc731ac"
+    "shape": "5386:894b872e:ced7fc54"
   },
   "maintenanceVendors": {
     "ownership": "direct-indexed",
