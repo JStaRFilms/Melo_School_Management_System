@@ -61,7 +61,12 @@ it("does not offer manual payment or a payment link for documented arrears", () 
   const details = openInvoice();
   expect(details.queryByRole("button", { name: "Record payment" })).not.toBeInTheDocument();
   expect(details.queryByRole("button", { name: "Create payment link" })).not.toBeInTheDocument();
-  fireEvent.click(details.getByRole("button", { name: "Close" }));
+  fireEvent.click(details.getByRole("button", { name: "Print / Save PDF" }));
+  expect(screen.getByRole("button", { name: "Print / Save PDF" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Generate Link" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Close document" }));
+  const reopenedDetails = screen.queryByRole("dialog", { name: "Invoice details" });
+  if (reopenedDetails) fireEvent.click(within(reopenedDetails).getByRole("button", { name: "Close" }));
   fireEvent.click(screen.getByRole("button", { name: "Payments" }));
   fireEvent.click(screen.getByRole("button", { name: "Record payment" }));
   const picker = within(screen.getByRole("dialog", { name: "Record payment" }));
