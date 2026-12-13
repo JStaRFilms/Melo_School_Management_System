@@ -7783,5 +7783,59 @@
     "bySchool": true,
     "storage": {},
     "shape": "1066:de9dc969:b57a64f5"
+  },
+  "transferInstructionProposals": {
+    "ownership": "direct-indexed",
+    "reason": "Branch-scoped transfer instruction reviews and decisions; tenant and demo cleanup by school",
+    "references": [
+      {
+        "path": "bankAccountId",
+        "target": "schoolBankAccounts",
+        "optional": false
+      },
+      {
+        "path": "decision.decidedBy",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "requestedBy",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "requestedByMembershipId",
+        "target": "branchMemberships",
+        "optional": true
+      },
+      {
+        "path": "requestedByPersonId",
+        "target": "persons",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "sessionId",
+        "target": "academicSessions",
+        "optional": false
+      },
+      {
+        "path": "targets[].invoiceId",
+        "target": "studentInvoices",
+        "optional": false
+      },
+      {
+        "path": "termId",
+        "target": "academicTerms",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "2780:fbee4fcd:1665b223"
   }
 }

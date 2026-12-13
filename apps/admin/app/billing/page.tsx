@@ -32,6 +32,7 @@ import { PaymentTable } from "./components/PaymentTable";
 import { PrintableFinanceModal } from "./components/PrintableFinanceModal";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { StatementPreview } from "./components/StatementPreview";
+import { TransferInstructionWorkspace } from "./components/TransferInstructionWorkspace";
 import { WaiverApprovals, WaiverDecision } from "./components/WaiverApprovals";
 import { WaiverRequest } from "./components/WaiverRequest";
 import { AppliedReductionHistory, OwnReductionHistory, ReductionReversal } from "./components/ReductionHistory";
@@ -72,7 +73,7 @@ type BillingInspector =
   | { kind: "sponsor-credit"; schoolId: Id<"schools">; creditId: Id<"sponsorCredits">; invoiceId?: string; justRecorded?: boolean }
   | { kind: "cancel-batch"; id: Id<"feePlanApplications"> }
   | { kind: "application" | "plan" | "recovery" }
-  | { kind: "select-arrears"; schoolId: Id<"schools"> }
+  | { kind: "select-arrears" | "transfer-instructions"; schoolId: Id<"schools"> }
   | { kind: "notice"; schoolId: Id<"schools">; source?: BillingNoticeScope };
 
 type FeePlanDeletionResult = {
@@ -128,6 +129,7 @@ function BillingWorkspace() {
   const canReviewAllocation = workspaceAccess?.state === "ready" && features?.collectionsV2 === true &&
     workspaceAccess.effectiveCapabilities.includes("finance.payments.record_manual");
   const canManageBankAccounts = workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities.includes("finance.bank_details.manage");
+  const canReviewTransferInstructions = canViewCollections && canManageBankAccounts;
   const canReviewNotices = canViewCollections && features?.familyPortal === true && workspaceAccess.effectiveCapabilities.includes("comms.parents.send");
   const canRequestWaiver = canViewCollections && workspaceAccess.effectiveCapabilities.includes("finance.waivers.request");
   const canApproveWaiver = canViewCollections && workspaceAccess.effectiveCapabilities.includes("finance.waivers.approve");
@@ -604,6 +606,8 @@ function BillingWorkspace() {
         </div>}
         {tab === "invoices" && schoolId && canIssueInvoices && features?.collectionsV2 && <button type="button" className={workspaceControlClass}
           onClick={() => setInspector({ kind: "select-arrears", schoolId })}>Review documented arrears</button>}
+        {tab === "invoices" && schoolId && canReviewTransferInstructions && <button type="button" className={workspaceControlClass}
+          onClick={() => setInspector({ kind: "transfer-instructions", schoolId })}>Issued invoice transfer details</button>}
         {tab === "invoices" && <InvoiceTable invoices={sortedInvoices} sortKey={sortPreferences.invoices.key}
           sortDirection={sortPreferences.invoices.direction} onSortChange={handleInvoiceSortChange}
           onViewInvoice={id => setInspector({ kind: "invoice", id })} searching={Boolean(search.trim())} />}
@@ -665,6 +669,9 @@ function BillingWorkspace() {
             onNotifyGuardians={schoolId && canReviewNotices && isPayable(invoice) ? () => setInspector({ kind: "notice", schoolId,
               source: { kind: "invoice", invoiceId: invoice.invoice._id as Id<"studentInvoices"> } }) : undefined} />}
         </WorkspaceDialog>}
+        {canReviewTransferInstructions && schoolId && data.school.id === schoolId && inspector?.kind === "transfer-instructions" &&
+          inspector.schoolId === schoolId && <TransferInstructionWorkspace key={schoolId} schoolId={schoolId}
+            branchName={data.school.name} onClose={() => setInspector(null)} />}
         {canCancelBatch && inspector?.kind === "cancel-batch" && <BatchCancellation key={inspector.id}
           applicationId={inspector.id} onClose={() => setInspector(null)} />}
         {schoolId && canReviewAllocation && allocation && <WorkspaceDialog title="Review how this payment will be applied"
