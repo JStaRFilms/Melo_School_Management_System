@@ -106,15 +106,15 @@ export default function BillingPage() {
   const schoolId = workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId as Id<"schools"> : undefined;
   const draftConnection = useDraftConnection();
   const canViewSettlements = workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities.includes("finance.settlements.view");
-  const canViewCollections = workspaceAccess?.state === "ready" &&
-    workspaceAccess.effectiveCapabilities.includes("finance.reports.view") &&
-    features?.collectionsV2 === true;
+  const canViewMeloBalance = workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities.includes("finance.reports.view");
+  const canViewCollections = canViewMeloBalance && features?.collectionsV2 === true;
   const canReviewAllocation = workspaceAccess?.state === "ready" && features?.collectionsV2 === true &&
     workspaceAccess.effectiveCapabilities.includes("finance.payments.record_manual");
   const canManageBankAccounts = workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities.includes("finance.bank_details.manage");
   const canReviewNotices = canViewCollections && features?.familyPortal === true && workspaceAccess.effectiveCapabilities.includes("comms.parents.send");
   useEffect(() => {
     if (window.location.hash === "#settings") setActiveTab("settings");
+    if (window.location.hash === "#overview") setActiveTab("overview");
   }, []);
   useEffect(() => {
     if (canManageFeePlans || inspector?.kind !== "plan") return;
@@ -539,7 +539,8 @@ export default function BillingPage() {
             value={search} onChange={(event) => setSearch(event.target.value)} className={`${workspaceInputClass} pl-8 text-xs`} />
         </label>}
         {tab === "overview" && <BillingOverview invoices={data.invoices} defaultCurrency={data.settings?.defaultCurrency ?? "NGN"}
-          onViewPayments={() => changeTab("payments")} onViewInvoices={() => changeTab("invoices")} canViewCollections={canViewCollections} />}
+          onViewPayments={() => changeTab("payments")} onViewInvoices={() => changeTab("invoices")} canViewCollections={canViewCollections}
+          canViewMeloBalance={canViewMeloBalance} />}
         {tab === "payments" && canReviewAllocation && <button type="button" className={workspaceControlClass}
           onClick={() => setInspector({ kind: "recovery" })}>Check an existing payment reference</button>}
         {tab === "payments" && <PaymentTable payments={sortedPayments} invoices={invoicesById} sortKey={sortPreferences.payments.key}
