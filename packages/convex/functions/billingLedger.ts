@@ -1,9 +1,11 @@
 import { ConvexError } from "convex/values";
+import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { recordAuditEventHelper } from "./academic/audit";
+import { buildBillingPeriodKey } from "./foundation/splitPricing";
 import {
-  deriveBillingInvoiceStatus, minorToNaira, nairaToMinor, normalizeBillingText,
+  deriveBillingInvoiceStatus, minorToNaira, nairaToMinor, normalizeBillingText, oldestFirstAttemptScope,
 } from "./billingShared";
 
 type Invoice = Doc<"studentInvoices">;
@@ -34,7 +36,8 @@ type Command = {
   | { kind: "payment"; invoice: Invoice; amountMinor: number; fundingSource: "family" | "grant" | "loan";
       provider: NonNullable<Entry["provider"]>; providerMode?: Entry["providerMode"];
       externalSettlementRef: string; receipt: Receipt; allowUnapplied: boolean;
-      supersedesEntryId?: Id<"ledgerEntries"> }
+      supersedesEntryId?: Id<"ledgerEntries">; oldestFirstAttemptId?: Id<"billingPaymentAttempts">;
+      reviewRecovery?: { transferId: Id<"unmatchedBillingTransfers">; reviewedVersion: string } }
   | { kind: "sponsor_credit"; amountMinor: number; externalSettlementRef: string }
   | { kind: "sponsor_allocation"; invoice: Invoice; amountMinor: number; sponsorCreditId: Id<"sponsorCredits"> }
   | { kind: "reversal"; reversesEntryId: Id<"ledgerEntries"> }
@@ -55,6 +58,17 @@ export function financeKey(value: string) {
   const key = value.trim();
   if (!key || key.length > 200) throw new ConvexError("Enter a valid request reference");
   return key;
+}
+
+export async function matchesPortalCheckoutPeriod(ctx: QueryCtx, attempt: Doc<"billingPaymentAttempts">, invoice: Invoice) {
+  const period = attempt.checkoutPeriod;
+  if (!period || attempt.checkoutOrigin !== "family_portal" || attempt.invoiceId !== invoice._id || attempt.schoolId !== invoice.schoolId ||
+      period.sessionId !== invoice.sessionId || period.termId !== invoice.termId ||
+      attempt.billingPeriodKey !== buildBillingPeriodKey(period)) return false;
+  const [session, term] = await Promise.all([
+    ctx.db.get("academicSessions", period.sessionId), ctx.db.get("academicTerms", period.termId),
+  ]);
+  return session?.schoolId === invoice.schoolId && term?.schoolId === invoice.schoolId && term.sessionId === session._id;
 }
 
 export function invoiceVersion(invoice: Invoice) {
@@ -189,13 +203,13 @@ export async function getInvoiceReceipt(ctx: QueryCtx, invoice: Invoice, payment
 
 async function insertReceipt(ctx: MutationCtx, invoice: Invoice, receipt: Receipt,
   opts: { amountMinor: number; paidMinor: number; fundingSource: Entry["fundingSource"]; provider: NonNullable<Entry["provider"]>;
-    externalSettlementRef?: string; actor: Actor; reason: string; now: number }) {
+    externalSettlementRef?: string; actor: Actor; reason: string; now: number; allocationSplit?: Entry["allocationSplit"] }) {
   const { amountMinor, paidMinor, fundingSource, provider, actor, reason, now } = opts;
   const paymentId = await ctx.db.insert("billingPayments", {
     schoolId: invoice.schoolId, invoiceId: invoice._id, reference: receipt.reference,
     gatewayReference: provider === "manual" ? undefined : opts.externalSettlementRef,
     provider, paymentMethod: receipt.paymentMethod, fundingSource,
-    amountReceived: minorToNaira(amountMinor), amountApplied: minorToNaira(paidMinor),
+    amountReceived: minorToNaira(amountMinor), amountApplied: minorToNaira(paidMinor), allocationSplit: opts.allocationSplit,
     unappliedAmount: minorToNaira(amountMinor - paidMinor),
     applicationStatus: !paidMinor ? "unapplied" : paidMinor < amountMinor ? "partial" : "applied",
     status: "successful", payerName: normalizeBillingText(receipt.payerName),
@@ -204,13 +218,51 @@ async function insertReceipt(ctx: MutationCtx, invoice: Invoice, receipt: Receip
     reconciledBy: null, notes: reason, createdAt: now, updatedAt: now,
     ...receipt.splitPaymentMetadata,
   });
-  if (paidMinor) {
+  for (const allocation of opts.allocationSplit ?? (paidMinor ? [{ invoiceId: invoice._id, amountMinor: paidMinor }] : [])) {
     await ctx.db.insert("paymentAllocations", {
-      schoolId: invoice.schoolId, invoiceId: invoice._id, paymentId,
-      amountApplied: minorToNaira(paidMinor), createdAt: now, createdBy: actor.userId ?? null,
+      schoolId: invoice.schoolId, invoiceId: allocation.invoiceId, paymentId,
+      amountApplied: minorToNaira(allocation.amountMinor), createdAt: now, createdBy: actor.userId ?? null,
     });
   }
   return paymentId;
+}
+
+async function applyInvoiceEffect(ctx: MutationCtx, invoice: Invoice, effect: Effect, fundingSource: Entry["fundingSource"],
+  now: number, patch: Partial<Invoice>) {
+  if (invoice.status === "cancelled") throw new ConvexError("This invoice has been cancelled");
+  const before = invoiceAmounts(invoice);
+  const subtotalMinor = before.subtotalMinor + effect.subtotalMinor;
+  const paidMinor = before.paidMinor + effect.paidMinor;
+  const waiverMinor = before.waiverMinor + effect.waiverMinor;
+  const discountMinor = before.discountMinor + effect.discountMinor;
+  const totalMinor = subtotalMinor - waiverMinor - discountMinor;
+  if ([subtotalMinor, paidMinor, waiverMinor, discountMinor, totalMinor - paidMinor].some(n => n < 0)) {
+    throw new ConvexError("This change would make the invoice totals invalid");
+  }
+  const totalAmount = minorToNaira(totalMinor);
+  const amountPaid = minorToNaira(paidMinor);
+  const collectionFundingMinor = { ...(invoice.collectionFundingMinor ?? emptyCollectionFunding) };
+  if (fundingSource !== "waiver") collectionFundingMinor[fundingSource] += effect.paidMinor;
+  await ctx.db.patch("studentInvoices", invoice._id, {
+    subtotal: minorToNaira(subtotalMinor), amountPaid, totalAmount,
+    waiverAmount: minorToNaira(waiverMinor), discountAmount: minorToNaira(discountMinor),
+    balanceDue: minorToNaira(totalMinor - paidMinor), collectionFundingMinor,
+    ledgerVersion: (invoice.ledgerVersion ?? 0) + 1, updatedAt: now,
+    status: deriveBillingInvoiceStatus({ totalAmount, amountPaid, dueDate: invoice.dueDate, now }),
+    ...patch,
+  });
+}
+
+export function splitRefundDeltas(original: Entry, refundedMinor: number, remainingMinor: number) {
+  let beforeRefund = original.amountMinor - refundedMinor;
+  let afterRefund = remainingMinor;
+  return original.allocationSplit?.flatMap(row => {
+    const before = Math.min(row.amountMinor, beforeRefund);
+    const after = Math.min(row.amountMinor, afterRefund);
+    beforeRefund -= before;
+    afterRefund -= after;
+    return after === before ? [] : [{ invoiceId: row.invoiceId, invoiceNumber: row.invoiceNumber, amountMinor: after - before }];
+  });
 }
 
 /** The only settlement and invoice-balance writer. Calls participate in the caller's mutation. */
@@ -256,6 +308,35 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
   let fundingSource: Entry["fundingSource"] = "family";
   let paymentId: Id<"billingPayments"> | undefined;
   let receiptNumber: string | undefined;
+  let allocationSplit: Entry["allocationSplit"];
+  const splitAttempt = command.kind === "payment" && command.oldestFirstAttemptId
+    ? await ctx.db.get("billingPaymentAttempts", command.oldestFirstAttemptId) : null;
+  if (command.kind === "payment" && command.oldestFirstAttemptId && (
+    !invoice || !splitAttempt?.oldestFirstReview || splitAttempt.schoolId !== schoolId || splitAttempt.invoiceId !== invoiceId ||
+    splitAttempt.currency !== invoice.currency || splitAttempt.provider !== "paystack" || command.provider !== "paystack" ||
+    !splitAttempt.providerMode || splitAttempt.providerMode !== command.providerMode ||
+    splitAttempt.reference !== command.externalSettlementRef || command.receipt.reference !== command.externalSettlementRef ||
+    splitAttempt.oldestFirstReview.studentId !== invoice.studentId || splitAttempt.oldestFirstReview.sessionId !== invoice.sessionId ||
+    splitAttempt.oldestFirstReview.termId !== invoice.termId || splitAttempt.oldestFirstReview.amountMinor !== amountMinor ||
+    command.fundingSource !== "family" || command.supersedesEntryId
+  )) throw new ConvexError("The payment does not match the reviewed checkout");
+  if (invoice?.manualOutstandingFee && command.kind === "payment" && !splitAttempt) {
+    throw new ConvexError("Use the original reviewed fee checkout for this payment");
+  }
+  let approvedVersion = splitAttempt?.oldestFirstReview?.reviewedVersion;
+  if (command.kind === "payment" && command.reviewRecovery) {
+    const transfer = await ctx.db.get("unmatchedBillingTransfers", command.reviewRecovery.transferId);
+    const event = transfer && await ctx.db.get("paymentGatewayEvents", transfer.gatewayEventId);
+    if (!splitAttempt || !transfer || transfer.resolution || transfer.schoolId !== schoolId || transfer.provider !== command.provider ||
+        transfer.providerMode !== command.providerMode || transfer.currency !== invoice?.currency || transfer.modeBMismatchReason ||
+        transfer.externalSettlementRef !== command.externalSettlementRef || transfer.amountMinor !== splitAttempt.grossAmountKobo ||
+        !event?.signatureValid || event.verificationStatus !== "verified" || event.schoolId !== schoolId ||
+        event.provider !== transfer.provider || event.providerMode !== transfer.providerMode || event.reference !== transfer.externalSettlementRef) {
+      throw new ConvexError("The original verified payment is not available for this review");
+    }
+    approvedVersion = command.reviewRecovery.reviewedVersion;
+  }
+  let closingInvoiceVersion: number | undefined;
   let provider: Entry["provider"];
   let externalSettlementRef: string | undefined;
   let sponsorCreditId = command.kind === "sponsor_allocation" ? command.sponsorCreditId : original?.sponsorCreditId;
@@ -294,7 +375,8 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
       if (existing) externalSettlementRef = undefined;
     } else if (existing) {
       if (command.kind !== "payment" || existing.kind !== "payment" || existing.invoiceId !== invoiceId ||
-          existing.amountMinor !== amountMinor || existing.fundingSource !== command.fundingSource || existing.providerMode !== command.providerMode) {
+          existing.amountMinor !== amountMinor || existing.fundingSource !== command.fundingSource || existing.providerMode !== command.providerMode ||
+          existing.allocationReviewVersion !== approvedVersion) {
         throw new ConvexError("This settlement reference is already linked to different payment details");
       }
       await ctx.db.insert("financeOperations", { schoolId, idempotencyKey, request, entryIds: [existing._id] });
@@ -302,7 +384,7 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
     }
   }
 
-  if (invoice && invoice.ledgerVersion === undefined && command.kind !== "opening_balance") {
+  if (invoice && invoice.ledgerVersion === undefined && command.kind !== "opening_balance" && !splitAttempt) {
     await reconcileInvoiceOpening(ctx, invoice, { role: "opening_balance" });
   }
 
@@ -341,8 +423,23 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
     const gateway = command.kind === "payment" && command.allowUnapplied;
     const payable = invoice.status !== "cancelled" && invoice.status !== "draft";
     if (!payable && !gateway) throw new ConvexError("This invoice cannot receive a payment");
-    if (!gateway && amountMinor > balanceMinor) throw new ConvexError("Payment cannot exceed the invoice balance due");
-    effect.paidMinor = payable ? Math.min(amountMinor, balanceMinor) : 0;
+    if (splitAttempt?.oldestFirstReview) {
+      if (await findCompatibleReceipt(ctx, schoolId, "paystack", splitAttempt.reference) ||
+          (await ledgerBySettlement(ctx, schoolId, "manual", splitAttempt.reference))?.kind === "sponsor_credit") {
+        throw new ConvexError("This payment reference has already been recorded");
+      }
+      const review = await ctx.runQuery(internal.functions.billingOutstandingFees.readOldestFirstReview, {
+        ...oldestFirstAttemptScope(splitAttempt), verifiedRecovery: command.kind === "payment" && command.reviewRecovery ? true : undefined,
+      });
+      if (review.reviewedVersion !== approvedVersion) throw new ConvexError("The reviewed fee split changed");
+      allocationSplit = review.rows.filter(row => row.appliedMinor > 0).map(row => ({
+        invoiceId: row.invoiceId, invoiceNumber: row.invoiceNumber, amountMinor: row.appliedMinor, balanceAfterMinor: row.afterMinor,
+      }));
+      effect.paidMinor = amountMinor;
+    } else {
+      if (!gateway && amountMinor > balanceMinor) throw new ConvexError("Payment cannot exceed the invoice balance due");
+      effect.paidMinor = payable ? Math.min(amountMinor, balanceMinor) : 0;
+    }
     fundingSource = command.kind === "payment" ? command.fundingSource : "sponsor";
     if (credit && credit.remainingMinor < amountMinor) throw new ConvexError("This allocation exceeds the available sponsor credit");
     const receipt: Receipt = command.kind === "payment" ? command.receipt : {
@@ -351,7 +448,7 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
     receiptNumber = receipt.reference;
     paymentId = await insertReceipt(ctx, invoice, receipt, {
       amountMinor, paidMinor: effect.paidMinor, fundingSource, provider: provider ?? "manual",
-      externalSettlementRef: command.kind === "payment" ? command.externalSettlementRef : undefined, actor, reason, now,
+      externalSettlementRef: command.kind === "payment" ? command.externalSettlementRef : undefined, actor, reason, now, allocationSplit,
     });
   } else if (original) {
     paymentId = original.paymentId;
@@ -372,9 +469,29 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
       effect.waiverMinor = -prior.waiverMinor;
       effect.discountMinor = -prior.discountMinor;
     }
+    // Refund the last allocation first. Previously refunded cents must not be reversed twice.
+    allocationSplit = splitRefundDeltas(original, refunded, command.kind === "payment_refund" ? original.amountMinor - command.cumulativeRefundMinor : 0);
   }
 
-  if (invoice && command.kind !== "opening_balance") {
+  if (invoice && allocationSplit) {
+    for (const allocation of allocationSplit) {
+      const target = await ctx.db.get("studentInvoices", allocation.invoiceId);
+      if (!target || target.schoolId !== schoolId || target.studentId !== invoice.studentId || target.currency !== invoice.currency) {
+        throw new ConvexError("An allocation bill is outside this payment's scope");
+      }
+      if (target.ledgerVersion === undefined) await reconcileInvoiceOpening(ctx, target, { role: "opening_balance" });
+      if (command.kind === "payment" && allocationSplit.length === 1 && target._id === invoice._id &&
+          allocation.balanceAfterMinor === 0 && allocation.amountMinor === nairaToMinor(target.balanceDue) && allocation.amountMinor > 0 &&
+          splitAttempt?.checkoutOrigin === "family_portal" && splitAttempt.gatewayReference === command.externalSettlementRef && !splitAttempt.paymentId &&
+          command.receipt.paymentMethod === "online" && await matchesPortalCheckoutPeriod(ctx, splitAttempt, target)) {
+        const opened = await ctx.db.get("studentInvoices", target._id);
+        if (opened) closingInvoiceVersion = (opened.ledgerVersion ?? 0) + 1;
+      }
+      await applyInvoiceEffect(ctx, target, { ...emptyEffect, paidMinor: allocation.amountMinor }, fundingSource, now,
+        allocation.amountMinor > 0 && paymentId && command.kind === "payment"
+          ? { lastPaymentId: paymentId, lastPaymentAt: command.receipt.receivedAt } : {});
+    }
+  } else if (invoice && command.kind !== "opening_balance") {
     const before = invoiceAmounts(invoice);
     if (command.kind === "cancel") amountMinor = -balanceMinor;
     if (cancel && (before.paidMinor > 0 || (original?.kind === "charge" &&
@@ -383,27 +500,21 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
     }
     const hasEffect = Object.values(effect).some(amount => amount !== 0);
     if (hasEffect || cancel || command.kind === "adjustment" || command.kind === "charge") {
-      if (invoice.status === "cancelled") throw new ConvexError("This invoice has been cancelled");
-      const subtotalMinor = before.subtotalMinor + effect.subtotalMinor;
-      const paidMinor = before.paidMinor + effect.paidMinor;
-      const waiverMinor = before.waiverMinor + effect.waiverMinor;
-      const discountMinor = before.discountMinor + effect.discountMinor;
-      const totalMinor = subtotalMinor - waiverMinor - discountMinor;
-      if ([subtotalMinor, paidMinor, waiverMinor, discountMinor, totalMinor - paidMinor].some(n => n < 0)) {
-        throw new ConvexError("This change would make the invoice totals invalid");
+      if (command.kind === "payment" && provider === "paystack" && command.providerMode && fundingSource === "family" &&
+          command.receipt.paymentMethod === "online" && effect.paidMinor === balanceMinor && balanceMinor > 0 &&
+          before.subtotalMinor - before.waiverMinor - before.discountMinor === before.paidMinor + effect.paidMinor &&
+          invoice.revokedAt == null && (invoice.status === "issued" || invoice.status === "partially_paid" || invoice.status === "overdue")) {
+        const [attempt, duplicate] = await ctx.db.query("billingPaymentAttempts").withIndex("by_school_and_reference", q =>
+          q.eq("schoolId", schoolId).eq("reference", command.externalSettlementRef)).take(2);
+        if (!duplicate && attempt?.checkoutOrigin === "family_portal" && attempt.invoiceId === invoice._id &&
+            attempt.provider === "paystack" && attempt.providerMode === command.providerMode && attempt.currency === invoice.currency &&
+            attempt.gatewayReference === command.externalSettlementRef && !attempt.paymentId &&
+            (attempt.schoolAmountKobo ?? nairaToMinor(attempt.amount)) === amountMinor &&
+            await matchesPortalCheckoutPeriod(ctx, attempt, invoice)) closingInvoiceVersion = (invoice.ledgerVersion ?? 0) + 1;
       }
-      const totalAmount = minorToNaira(totalMinor);
-      const amountPaid = minorToNaira(paidMinor);
-      const collectionFundingMinor = { ...(invoice.collectionFundingMinor ?? emptyCollectionFunding) };
-      if (fundingSource !== "waiver") collectionFundingMinor[fundingSource] += effect.paidMinor;
-      await ctx.db.patch("studentInvoices", invoice._id, {
-        subtotal: minorToNaira(subtotalMinor), amountPaid, totalAmount,
-        waiverAmount: minorToNaira(waiverMinor), discountAmount: minorToNaira(discountMinor),
-        balanceDue: minorToNaira(totalMinor - paidMinor), collectionFundingMinor,
-        ledgerVersion: (invoice.ledgerVersion ?? 0) + 1, updatedAt: now,
-        status: cancel ? "cancelled" : deriveBillingInvoiceStatus({ totalAmount, amountPaid, dueDate: invoice.dueDate, now }),
+      await applyInvoiceEffect(ctx, invoice, effect, fundingSource, now, {
         ...(command.kind === "adjustment" ? { lineItems: command.lineItems } : {}),
-        ...(cancel ? { revokedAt: now, revokedBy: actor.userId, revocationReason: reason } : {}),
+        ...(cancel ? { status: "cancelled", revokedAt: now, revokedBy: actor.userId, revocationReason: reason } : {}),
         ...(effect.paidMinor > 0 && paymentId ? {
           lastPaymentId: paymentId, lastPaymentAt: command.kind === "payment" ? command.receipt.receivedAt : now,
         } : {}),
@@ -419,7 +530,8 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
     schoolId, studentId: invoice?.studentId, invoiceId, kind, currency: invoice?.currency ?? "NGN",
     amountMinor, fundingSource, idempotencyKey, request, provider, externalSettlementRef,
     providerMode: command.kind === "payment" ? command.providerMode : undefined,
-    paymentId, receiptNumber, reversesEntryId: original?._id, cumulativeRefundMinor, sponsorCreditId,
+    paymentId, receiptNumber, closingInvoiceVersion, allocationSplit, allocationReviewVersion: approvedVersion,
+    reversesEntryId: original?._id, cumulativeRefundMinor, sponsorCreditId,
     supersedesEntryId: command.kind === "payment" ? command.supersedesEntryId : undefined,
     approvalRequestId: "approvalRequestId" in command ? command.approvalRequestId : undefined,
     actorUserId: actor.userId, actorRole: actor.role, reason, externalReference, evidenceAssetId,

@@ -1,4 +1,5 @@
 import { getUserFacingErrorMessage } from "@school/shared";
+import { api } from "@school/convex/_generated/api";
 import { appToast } from "@school/shared/toast";
 import { useAction,useMutation } from "convex/react";
 
@@ -11,7 +12,7 @@ export function useBillingActions() {
   const restoreFeePlan = useMutation("functions/billing:restoreFeePlan" as never);
   const deleteUnusedFeePlan = useMutation("functions/billing:deleteUnusedFeePlan" as never);
   const revokeFeePlanInvoices = useMutation("functions/billing:revokeFeePlanInvoices" as never);
-  const applyFeePlanToClassStudents = useMutation("functions/billing:applyFeePlanToClassStudents" as never);
+  const applyFeePlanToClassStudents = useMutation(api.functions.billing.applyFeePlanToClassStudents);
   const createInvoicePaymentLink = useAction("functions/billing:initializeOnlinePayment" as never);
 
   const runAction = async (

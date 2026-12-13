@@ -14,6 +14,10 @@
  * Usage-contract shapes, metering quota, and bank math are untouched.
  */
 
+export function oldestFirstPaymentsEnabled() {
+  return process.env.MELO_OLDEST_FIRST_ENABLED === "true";
+}
+
 export type InvoicePayability = {
   balanceDue: number;
   status: string;

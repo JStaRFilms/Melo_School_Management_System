@@ -224,6 +224,7 @@ export type BillingDashboardData = {
       schoolId: string;
       feePlanId: string;
       feePlanApplicationId: string | null;
+      requiresOldestFirstPayment?: boolean;
       studentId: string;
       classId: string;
       sessionId: string;
@@ -274,6 +275,7 @@ export type BillingDashboardData = {
       gatewayReference: string | null;
       provider: string | null;
       paymentMethod: string;
+      allocationSplit?: { invoiceId: string; invoiceNumber: string; amountMinor: number; balanceAfterMinor?: number }[];
       amountReceived: number;
       amountApplied: number;
       unappliedAmount: number;

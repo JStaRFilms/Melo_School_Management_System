@@ -15,6 +15,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EventCard } from "./components/EventCard";
 import { EventCreationForm } from "./components/EventCreationForm";
 import { EventEditForm } from "./components/EventEditForm";
+import { EventContributionReview } from "./components/EventContributionReview";
 import { useIsMobile } from "@/hooks/useIsMobile";
 
 type EventRecord = {
@@ -62,9 +63,7 @@ export default function EventsPage() {
     api.functions.academic.schoolBranding.getSchoolCommsSettings,
     schoolId && canSendParentEmails ? { schoolId } : "skip",
   );
-  const events = useQuery(
-    "functions/academic/events:listEvents" as never
-  ) as EventRecord[] | undefined;
+  const events = useQuery(api.functions.academic.events.listEvents, {});
   
   const createEvent = useMutation("functions/academic/events:createEvent" as never);
   const updateEvent = useMutation("functions/academic/events:updateEvent" as never);
@@ -77,6 +76,8 @@ export default function EventsPage() {
 
   const archiveResolverRef = useRef<((confirmed: boolean) => void) | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<EventRecord | null>(null);
+  const [contributionTarget, setContributionTarget] = useState<{ schoolId: Id<"schools">; event: { _id: Id<"schoolEvents">; title: string } }>();
+  const canReviewContributions = canSendParentEmails && hasEffectiveCapability(workspaceAccess, "finance.reports.view");
 
   const showNotice = (notice: { tone: "success" | "error"; title?: string; message: string }) => {
     const title = notice.title ?? (notice.tone === "success" ? "Success" : "Something went wrong");
@@ -262,6 +263,10 @@ export default function EventsPage() {
         onCancel={() => archiveResolverRef.current?.(false)}
       />
 
+      {canReviewContributions && contributionTarget && contributionTarget.schoolId === schoolId &&
+        <EventContributionReview key={`${schoolId}:${contributionTarget.event._id}`} schoolId={contributionTarget.schoolId}
+          event={contributionTarget.event} timezone={commsSettings?.timezone ?? "Africa/Lagos"} onClose={() => setContributionTarget(undefined)} />}
+
       {/* Mobile Editor Sheet */}
       <AdminSheet
         isOpen={Boolean(selectedEventId) && isMobile}
@@ -375,6 +380,7 @@ export default function EventsPage() {
                   isSelected={selectedEventId === event._id}
                   onSelect={() => setSelectedEventId(event._id)}
                   onArchive={() => handleArchive(event._id)}
+                  onReviewContribution={schoolId && canReviewContributions ? () => setContributionTarget({ schoolId, event }) : undefined}
                 />
               ))}
 

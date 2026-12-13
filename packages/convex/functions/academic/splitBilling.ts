@@ -37,26 +37,7 @@ import {
   resolvePaystackBankAccount,
 } from "../billingGateway";
 
-const FALLBACK_NIGERIAN_BANKS = [
-  { name: "Access Bank", code: "044", slug: "access-bank", active: true },
-  { name: "First Bank of Nigeria", code: "011", slug: "first-bank-of-nigeria", active: true },
-  { name: "Guaranty Trust Bank (GTBank)", code: "058", slug: "guaranty-trust-bank", active: true },
-  { name: "United Bank for Africa (UBA)", code: "033", slug: "united-bank-for-africa", active: true },
-  { name: "Zenith Bank", code: "057", slug: "zenith-bank", active: true },
-  { name: "Fidelity Bank", code: "070", slug: "fidelity-bank", active: true },
-  { name: "First City Monument Bank (FCMB)", code: "214", slug: "first-city-monument-bank", active: true },
-  { name: "Stanbic IBTC Bank", code: "221", slug: "stanbic-ibtc-bank", active: true },
-  { name: "Sterling Bank", code: "232", slug: "sterling-bank", active: true },
-  { name: "Union Bank of Nigeria", code: "032", slug: "union-bank-of-nigeria", active: true },
-  { name: "Wema Bank", code: "035", slug: "wema-bank", active: true },
-  { name: "Ecobank Nigeria", code: "050", slug: "ecobank-nigeria", active: true },
-  { name: "Polaris Bank", code: "076", slug: "polaris-bank", active: true },
-  { name: "Providus Bank", code: "101", slug: "providus-bank", active: true },
-  { name: "Kuda Bank", code: "50211", slug: "kuda-bank", active: true },
-  { name: "Moniepoint MFB", code: "50515", slug: "moniepoint-mfb", active: true },
-  { name: "OPay Digital Services", code: "999992", slug: "paycom", active: true },
-  { name: "PalmPay", code: "999991", slug: "palmpay", active: true },
-];
+import { FALLBACK_NIGERIAN_BANKS } from "../foundation/nigerianBanks";
 
 export type ProviderMode = "test" | "live";
 
@@ -2712,6 +2693,7 @@ export async function applyVerifiedSplitLedgerEffects(
     routingMode: RoutingMode;
     transactionKind: "school_fee" | "admissions" | "saas_direct";
     billingPeriodKey?: string;
+    reviewedSaasTargetKobo?: number;
     grossAmountKobo: number;
     schoolAmountKobo: number;
     meloSaasFeeKobo: number;
@@ -2729,6 +2711,12 @@ export async function applyVerifiedSplitLedgerEffects(
 }> {
   const providerMode: ProviderMode = args.providerMode ?? "test";
   const routing = await resolveEffectiveSchoolRouting(ctx, args.schoolId);
+
+  // An oldest-first quote may settle after the school's cadence or rate has changed.
+  const settlementCadence = args.reviewedSaasTargetKobo !== undefined && args.billingPeriodKey
+    ? args.billingPeriodKey.startsWith("session:") ? "annually" : "termly"
+    : routing.billingCadence;
+  const settlementRate = args.reviewedSaasTargetKobo ?? routing.saasFeePerStudentKobo;
 
   // Check settlement idempotency first so retries never double-update ledgers or aggregates.
   const existingSettlement = await ctx.db
@@ -2822,7 +2810,7 @@ export async function applyVerifiedSplitLedgerEffects(
       const targetKobo =
         existingAgg && aggregateHasVerifiedActivity(existingAgg)
           ? existingAgg.saasFeePerStudentKobo
-          : routing.saasFeePerStudentKobo;
+          : settlementRate;
       appliedSaasFeeKobo = Math.min(targetKobo, args.meloSaasFeeKobo);
       duplicateSaasCreditKobo = Math.max(0, args.meloSaasFeeKobo - appliedSaasFeeKobo);
       const remainingKobo = Math.max(0, targetKobo - appliedSaasFeeKobo);
@@ -2841,9 +2829,9 @@ export async function applyVerifiedSplitLedgerEffects(
         studentId: args.studentId,
         billingPeriodKey: args.billingPeriodKey,
         providerMode,
-        cadence: routing.billingCadence,
+        cadence: settlementCadence,
         sessionId: args.sessionId,
-        termId: routing.billingCadence === "termly" ? args.termId : undefined,
+        termId: settlementCadence === "termly" ? args.termId : undefined,
         targetKobo,
         collectedViaSplitKobo: appliedSaasFeeKobo,
         remainingKobo,
@@ -2914,8 +2902,8 @@ export async function applyVerifiedSplitLedgerEffects(
       schoolId: args.schoolId,
       billingPeriodKey: aggregatePeriodKey,
       providerMode,
-      cadence: routing.billingCadence,
-      saasFeePerStudentKobo: routing.saasFeePerStudentKobo,
+      cadence: settlementCadence,
+      saasFeePerStudentKobo: settlementRate,
       now: args.now,
       autoCollectedSplitsDelta: appliedSaasFeeKobo,
       overcollectedCreditDelta: duplicateSaasCreditKobo,
