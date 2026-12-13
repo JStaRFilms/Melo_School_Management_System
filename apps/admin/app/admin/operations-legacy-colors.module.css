@@ -1,0 +1,24 @@
+/* These shared views still use palette utilities. Scope the First Bell colors to Admin. */
+.view :global(.bg-white) { background-color: var(--melo-surface); }
+.view :global(:is(.bg-slate-50, .bg-slate-100, .bg-indigo-50)),
+.view :global(:is(.hover\:bg-slate-50, .hover\:bg-slate-50\/50, .hover\:bg-slate-100):hover) { background-color: var(--melo-surface-subtle); }
+.view :global(:is(.border-slate-100, .border-slate-200, .border-slate-300, .border-indigo-100)),
+.view :global(.divide-slate-100 > :not([hidden]) ~ :not([hidden])) { border-color: var(--melo-border); }
+.view :global(:is(.text-slate-400, .text-slate-500, .text-slate-600)) { color: var(--melo-fg-muted); }
+.view :global(:is(.text-slate-700, .text-slate-800, .text-slate-900)) { color: var(--melo-fg); }
+.view :global(:is(.text-indigo-600, .text-indigo-700, .text-indigo-800)),
+.view :global(.hover\:text-indigo-800:hover) { color: var(--school-primary-foreground, var(--melo-brand-primary)); }
+.view :global(.bg-slate-900),
+.view :global(.hover\:bg-slate-800:hover) { background-color: var(--school-primary, var(--melo-brand-primary)); color: var(--school-primary-contrast, var(--melo-brand-contrast)); }
+.view :global(.bg-amber-50) { background-color: var(--melo-status-warning-bg); }
+.view :global(.border-amber-200) { border-color: var(--melo-status-warning-border); }
+.view :global(.text-amber-800) { color: var(--melo-status-warning-fg); }
+.view :global(.bg-emerald-50) { background-color: var(--melo-status-success-bg); }
+.view :global(.border-emerald-200) { border-color: var(--melo-status-success-border); }
+.view :global(:is(.text-emerald-700, .text-emerald-800)) { color: var(--melo-status-success-fg); }
+.view :global(:is(.bg-rose-50, .bg-rose-700)) { background-color: var(--melo-status-error-bg); color: var(--melo-status-error-fg); }
+.view :global(.bg-rose-700) { border: 1px solid var(--melo-status-error-border); }
+.view :global(:is(.border-rose-200, .border-rose-300)) { border-color: var(--melo-status-error-border); }
+.view :global(:is(.text-rose-700, .text-rose-800, .text-rose-900)) { color: var(--melo-status-error-fg); }
+.view :global(.focus\:ring-indigo-600:focus) { --tw-ring-color: var(--school-primary-foreground, var(--melo-brand-primary)); }
+.view :global(:is(button, summary, select, input):focus-visible) { outline: 2px solid var(--school-primary-foreground, var(--melo-brand-primary)); outline-offset: 2px; }

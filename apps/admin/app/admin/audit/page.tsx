@@ -1,6 +1,8 @@
 "use client";
 
+import styles from "../operations-legacy-colors.module.css";
 import Link from "next/link";
+import { PageHeader, WorkspacePanel, workspaceContentClass, workspaceControlClass, workspaceInputClass } from "@school/ui";
 import { useEffect, useState } from "react";
 import {
   useConvex,
@@ -37,39 +39,30 @@ export default function AuditPage() {
     schoolId ? { schoolId, capability: "audit.branch.view" } : "skip",
   );
   return (
-    <main className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
-      <nav className="flex flex-wrap gap-4 text-sm">
+    <main className={workspaceContentClass}>
+      <PageHeader tone="first-bell" eyebrow="Operations / Audit" title="Audit explorer" description="Search recorded events and review changes and leadership alerts." />
+      <nav aria-label="Related pages" className="flex flex-wrap gap-2">
         {hasEffectiveCapability(workspaceAccess, "staff.list.view") && (
-          <Link href="/admin" className="underline">
+          <Link href="/admin" className={workspaceControlClass}>
             Administration
           </Link>
         )}
         {hasEffectiveCapability(workspaceAccess, "audit.group.view") && (
-          <Link href="/admin/group" className="underline">
+          <Link href="/admin/group" className={workspaceControlClass}>
             School group
           </Link>
         )}
         {(hasEffectiveCapability(workspaceAccess, "staff.permissions.manage") ||
           hasEffectiveCapability(workspaceAccess, "permissions.manage")) && (
-          <Link href="/admin/permissions" className="underline">
+          <Link href="/admin/permissions" className={workspaceControlClass}>
             Permissions
           </Link>
         )}
       </nav>
-      <header>
-        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-          Institutional history
-        </p>
-        <h1 className="mt-1 text-2xl font-semibold">Audit explorer</h1>
-        <p className="mt-2 text-sm text-slate-600">
-          Search immutable history, inspect safe changes and review leadership
-          alerts.
-        </p>
-      </header>
       {allowed === undefined ? (
         <p role="status">Checking audit access…</p>
       ) : !allowed ? (
-        <section role="alert" className="rounded-xl border bg-white p-5">
+        <section role="alert" className="rounded-xl border border-ui-border bg-ui-surface p-5">
           <h2 className="font-semibold">Permission denied</h2>
           <p className="mt-2 text-sm">
             Audit visibility requires explicit audit access and module scope,
@@ -111,11 +104,12 @@ function AuditWorkspace({
   );
   return (
     <>
-      <div className="grid gap-4 sm:grid-cols-2">
+      <WorkspacePanel title="Audit scope" compact>
+      <div className="grid gap-4 border-t border-ui-border p-3.5 sm:grid-cols-2">
         <label className="block text-sm font-medium">
           Audit context
           <select
-            className="mt-1 w-full rounded-lg border bg-white p-3 text-sm"
+            className={`${workspaceInputClass} mt-1`}
             value={scope.kind === "group" ? scope.groupId : "branch"}
             onChange={(e) => {
               const group = groups.results.find(
@@ -143,7 +137,7 @@ function AuditWorkspace({
           <label className="block text-sm font-medium">
             Branch filter
             <select
-              className="mt-1 w-full rounded-lg border bg-white p-3 text-sm"
+              className={`${workspaceInputClass} mt-1`}
               value={branchId ?? ""}
               onChange={(e) =>
                 setBranchId(
@@ -170,6 +164,7 @@ function AuditWorkspace({
           Load more owned groups
         </button>
       )}
+      </WorkspacePanel>
       <AuditResults
         key={`${JSON.stringify(scope)}:${branchId ?? "all"}`}
         scope={scope}
@@ -216,6 +211,7 @@ function AuditResults({
   if (!access) return <p role="status">Loading authorized audit scope…</p>;
   return (
     <>
+      <div className={styles.view}>
       <AuditExplorerView
         rows={events.results}
         loading={events.status === "LoadingFirstPage"}
@@ -250,6 +246,7 @@ function AuditResults({
           });
         }}
       />
+      </div>
       {access.canConfigureScope && scope.kind === "branch" && (
         <AuditScopeEditor schoolId={scope.schoolId} modules={access.modules} />
       )}
