@@ -131,9 +131,12 @@ describe("teacher selected-branch shell", () => {
     expect(screen.getByText("Default exam records")).toBeInTheDocument();
     selectedSchoolId = "branch-two";
     access = undefined;
+    fireEvent.change(screen.getByRole("combobox", { name: "Color theme" }), { target: { value: "dark" } });
     view.rerender(<StaffWorkspace><p>Default exam records</p></StaffWorkspace>);
     expect(screen.queryByText("Default exam records")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveClass("melo-loader-fullscreen");
     expect(screen.getByText("Checking workspace access…")).toBeInTheDocument();
+    expect(document.documentElement).toHaveClass("dark");
   });
 
   it("denies a selected direct URL whose caller chain is still unscoped", () => {

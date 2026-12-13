@@ -37,7 +37,7 @@ function withStudentContext(href: string, studentId: Id<"students">) {
 
 export default function PortalLayout({ children }: { children: ReactNode }) {
   return (
-    <Suspense fallback={<div className="flex min-h-screen w-full items-center justify-center bg-ui-bg"><MeloLoader message="Preparing your portal..." /></div>}>
+    <Suspense fallback={<MeloLoader fullScreen message="Preparing your portal…" />}>
       <PortalLayoutContent>{children}</PortalLayoutContent>
     </Suspense>
   );
@@ -58,7 +58,11 @@ function PortalLayoutContent({ children }: { children: ReactNode }) {
   const schoolBranding = useQuery(api.functions.academic.schoolBranding.getCurrentSchoolBranding,
     isConvexConfigured() && isAuthenticated && shellContext ? { schoolId: shellContext.schoolId } : "skip");
 
-  const { mode, preference, onChange } = useThemePreference(!isConvexConfigured() || (
+  const accessDenied = isConvexConfigured() && !isLoading && isAuthenticated && canAccessPortal === false;
+  const showLoader = isConvexConfigured() && !accessDenied && (
+    isLoading || !isAuthenticated || canAccessPortal !== true || shellContext === undefined || schoolBranding === undefined
+  );
+  const { mode, preference, onChange } = useThemePreference(showLoader || !isConvexConfigured() || (
     isAuthenticated && canAccessPortal === true && shellContext !== undefined && schoolBranding !== undefined && schoolBranding?.status !== "suspended"
   ));
   const [moreAt, setMoreAt] = useState<string>();
@@ -84,25 +88,11 @@ function PortalLayoutContent({ children }: { children: ReactNode }) {
     window.location.href = "/sign-in";
   };
 
-  if (isConvexConfigured() && !isLoading && isAuthenticated && canAccessPortal === false) {
+  if (accessDenied) {
     return <AuthoritativeForbiddenView moduleTitle="Family portal" message="This account is not linked to an accessible student or family. Staff branch membership does not grant family portal access." returnLabel="Sign out / use another account" onReturnToDashboard={() => void handleSignOut()} />;
   }
 
-  if (
-    isConvexConfigured() &&
-    (isLoading ||
-      !isAuthenticated ||
-      canAccessPortal === undefined ||
-      !canAccessPortal ||
-      shellContext === undefined ||
-      schoolBranding === undefined)
-  ) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-ui-bg w-full">
-        <MeloLoader message="Preparing your portal..." />
-      </div>
-    );
-  }
+  if (showLoader) return <MeloLoader fullScreen message="Preparing your portal…" />;
 
   if (schoolBranding?.status === "suspended") {
     return (

@@ -30,7 +30,6 @@ vi.mock("@school/shared/drafts", () => ({ WorkspaceConnectionStatus: () => null 
 vi.mock("@school/shared", async importOriginal => ({
   ...await importOriginal<typeof import("@school/shared")>(),
   AuthoritativeForbiddenView: ({ message }: { message: string }) => <p role="alert">{message}</p>,
-  MeloLoader: ({ message }: { message: string }) => <p role="status">{message}</p>,
   getWorkspaceModuleDenial: () => null,
 }));
 
@@ -54,8 +53,11 @@ it.each([false, true])("uses the settled Portal access decision (%s) when the le
   });
 
   const page = () => <PortalLayout>Portal home</PortalLayout>;
+  localStorage.setItem("melo:admin-theme", "dark");
   const { rerender } = render(page(), { wrapper: AuthProvider });
   expect(screen.getByRole("status")).toHaveTextContent("Preparing your portal");
+  expect(screen.getByRole("status")).toHaveClass("melo-loader-fullscreen");
+  expect(document.documentElement).toHaveClass("dark");
 
   // Cover both query completion orders.
   if (allowed) responses.viewer = null;

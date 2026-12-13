@@ -37,7 +37,7 @@ vi.mock("@school/shared", async () => ({
   ...await import("../../../packages/shared/src/components/AuthoritativeForbiddenView"),
   ...await import("../../../packages/shared/src/components/BranchSwitcher"),
   ...await import("../../../packages/shared/src/components/WorkspaceNavbar"),
-  MeloLoader: ({ message }: { message: string }) => <p role="status">{message}</p>,
+  ...await import("../../../packages/shared/src/components/MeloLoader"),
 }));
 
 const ready: Extract<WorkspaceAccessSummary, { state: "ready" }> = {
@@ -404,13 +404,18 @@ describe("default-school shell", () => {
   it("does not mount domain content or request branding during loading or denied access", () => {
     loading = true;
     access = undefined;
+    localStorage.setItem("melo:admin-theme", "dark");
     const view = render(<StaffWorkspace><p>Private records</p></StaffWorkspace>);
+    expect(screen.getByRole("status")).toHaveClass("melo-loader-fullscreen");
+    expect(document.documentElement).toHaveClass("dark");
     expect(screen.queryByText("Private records")).not.toBeInTheDocument();
     expect(mocks.query.mock.calls.at(-1)?.[1]).toBe("skip");
     loading = false;
     access = { state: "forbidden", message: "Membership revoked" };
     view.rerender(<StaffWorkspace><p>Private records</p></StaffWorkspace>);
     expect(screen.getByRole("alert")).toHaveTextContent("Membership revoked");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(document.documentElement).not.toHaveClass("dark");
     expect(screen.queryByText("Private records")).not.toBeInTheDocument();
     expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
     expect(mocks.replace).not.toHaveBeenCalled();

@@ -107,6 +107,12 @@ export function assertCleanDiagnostics(diagnostics) {
   expect(diagnostics.blockedRequests).toBe(0);
 }
 
+export class WorkspaceLoaderTimeoutError extends Error {
+  constructor(route) {
+    super(`Timed out waiting for workspace loader to clear on ${route}`);
+  }
+}
+
 export class BrowserHarness {
   constructor(directory, request, state, scope) {
     this.directory = directory;
@@ -252,11 +258,13 @@ export class BrowserHarness {
     } catch (error) {
       const diagnostics = actor?.diagnostics ?? this.diagnostics.find(row => row.role === role && (row.phase ?? '') === phase);
       const blocker = !actor || diagnostics?.blockedRequests > 0 || isBackendContractBlocker([...(diagnostics?.consoleErrors ?? []), ...(diagnostics?.errors ?? [])]);
-      this.record(plan[position], blocker ? 'blocked' : 'failed', blocker
+      const loaderTimedOut = error instanceof WorkspaceLoaderTimeoutError;
+      if (loaderTimedOut) this.record(plan[position], 'failed', error.message);
+      else this.record(plan[position], blocker ? 'blocked' : 'failed', blocker
         ? 'Fixture, backend contract, or approved-origin prerequisite was unavailable. No automatic deployment or reset.'
         : 'Browser assertion failed; raw diagnostics remain private.');
       fs.writeFileSync(path.join(this.directory, `private-${key}-failure.txt`), String(error.stack ?? error), { mode: 0o600 });
-      if (actor && !closed) { try { await actor.capture('failure'); } catch { /* Context may have exited. */ } }
+      if (actor && !closed && !loaderTimedOut) { try { await actor.capture('failure'); } catch { /* Context may have exited. */ } }
       for (const name of plan.slice(position + 1)) this.record(name, 'blocked', 'Not exercised after a failed prerequisite or assertion.');
     } finally {
       await closeActor();

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
+import { errors } from '@playwright/test';
 import { BrowserHarness, expect } from './browser-harness.mjs';
 import { browserRun, finalizePendingGifs, options, validateOptions } from './cli.mjs';
 import { readJson, ROOT, TARGET } from './core.mjs';
@@ -69,13 +70,13 @@ test('snapshot runs start one required app and stop it in finally, or leave owne
   }
 });
 
-function fakeJourney(t, { failVariant } = {}) {
+function fakeJourney(t, { failVariant, stuckLoader } = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'melo-snapshots-test-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const harness = new BrowserHarness(directory, { ...request, deployment: TARGET.deployment }, { apps: request.apps }, '');
   const origin = 'http://localhost:3103';
   const calls = [];
-  let width, route, dark;
+  let width, route, dark, redirected;
   const diagnostics = { errors: [], consoleErrors: [], serverErrors: [], blockedRequests: 0 };
   const page = {
     async setViewportSize(size) { width = size.width; },
@@ -87,13 +88,25 @@ function fakeJourney(t, { failVariant } = {}) {
       calls.push(`visit ${route}`);
       return { status: () => 200 };
     },
-    url: () => `${origin}${route}`,
+    url: () => `${origin}${redirected ? '/sign-in' : route}`,
     getByLabel(label) {
       assert.equal(label, 'Color theme');
       return { count: async () => Number(route === '/home'), selectOption: async mode => { dark = mode === 'dark'; } };
     },
-    locator(selector) { assert.equal(selector, 'html.dark'); return selector; },
+    locator(selector) {
+      if (selector === 'html.dark') return selector;
+      assert.match(selector, /\[data-melo-loader="true"\]:visible/);
+      assert.match(selector, /Checking workspace access\|Preparing your/);
+      return { first: () => ({ async waitFor(options) {
+        assert.deepEqual(options, { state: 'hidden', timeout: 15_000 });
+        const variant = dark ? 'dark' : width === 390 ? 'mobile' : 'desktop';
+        calls.push(`wait ${route} ${variant}`);
+        if (variant === stuckLoader) throw new errors.TimeoutError('Test loader stuck');
+        if (failVariant === 'redirect') redirected = true;
+      } }) };
+    },
     async evaluate(fn) {
+      if (String(fn).includes('innerText')) assert.match(calls.at(-1), /^wait /);
       return vm.runInNewContext(`(${fn})()`, {
         document: { body: { innerText: 'Demo Academy' }, documentElement: {
           scrollWidth: failVariant === 'mobile' && width === 390 ? width + 10 : width,
@@ -110,10 +123,8 @@ function fakeJourney(t, { failVariant } = {}) {
     return { page, origin, diagnostics, context: { close: async () => { calls.push('close'); } },
       expect: value => value === 'html.dark' ? { toHaveCount: expected => assert.equal(Number(dark), expected) } : expect(value),
       capture: async name => {
-        if (name !== 'failure') {
-          calls.push(`capture ${name}`);
-          harness.result.screenshots.push(`${name}.png`);
-        }
+        calls.push(`capture ${name}`);
+        harness.result.screenshots.push(`${name}.png`);
         if (name === 'home-dark' && failVariant === '5xx') diagnostics.serverErrors.push('fixture 503');
       },
     };
@@ -127,14 +138,31 @@ test('one sign-in captures multiple routes sequentially and reports how dark mod
   const previousExit = process.exitCode;
   t.after(() => { process.exitCode = previousExit; });
   await harness.finish();
-  assert.deepEqual(calls, ['launch', 'sign in', 'visit /home', 'capture home-desktop', 'capture home-dark', 'capture home-mobile',
-    'visit /learning', 'capture learning-desktop', 'capture learning-dark', 'capture learning-mobile', 'close']);
+  assert.deepEqual(calls, ['launch', 'sign in', 'visit /home',
+    'wait /home desktop', 'capture home-desktop', 'wait /home dark', 'capture home-dark', 'wait /home mobile', 'capture home-mobile',
+    'visit /learning', 'wait /learning desktop', 'capture learning-desktop', 'wait /learning dark', 'capture learning-dark',
+    'wait /learning mobile', 'capture learning-mobile', 'close']);
   assert.equal(harness.result.status, 'passed');
   assert.deepEqual(harness.result.gifs, []);
   const html = reportHtml(harness.result);
   assert.match(html, /Dark mode selected using the Color theme control/);
   assert.match(html, /applied the \.dark class to the page only/);
   assert.match(html, /src="learning-mobile.png"/);
+});
+
+test('a stuck loader fails the affected view without saving its PNG or a failure PNG', async t => {
+  const previousExit = process.exitCode;
+  t.after(() => { process.exitCode = previousExit; });
+  for (const [index, stuckLoader] of ['desktop', 'dark', 'mobile'].entries()) {
+    const { harness } = fakeJourney(t, { stuckLoader });
+    await runSnapshotJourney(harness, request, {});
+    await harness.finish();
+    const step = harness.result.checks.find(check => check.name.includes(`home-${stuckLoader}.png`));
+    assert.equal(step.status, 'failed');
+    assert.equal(step.note, 'Timed out waiting for workspace loader to clear on /home');
+    assert.deepEqual(harness.result.screenshots, ['home-desktop.png', 'home-dark.png'].slice(0, index));
+    assert.match(reportHtml(harness.result), /Timed out waiting for workspace loader to clear on \/home/);
+  }
 });
 
 test('snapshot recording is opt-in and starts only after the sign-in context closes', async t => {
@@ -210,11 +238,11 @@ test('snapshot recording is opt-in and starts only after the sign-in context clo
   }
 });
 
-test('snapshots distinguish duplicate slugs and fail on mobile overflow or a dark capture 5xx', async t => {
+test('snapshots distinguish duplicate slugs and reject redirects, mobile overflow, and 5xx responses', async t => {
   const duplicate = fakeJourney(t);
   await runSnapshotJourney(duplicate.harness, { ...request, paths: ['/home', '/home?tab=other'], mobile: false, dark: false }, {});
   assert.deepEqual(duplicate.harness.result.screenshots, ['home-desktop.png', 'home-2-desktop.png']);
-  for (const [failVariant, screenshot] of [['mobile', 'home-mobile'], ['5xx', 'home-dark']]) {
+  for (const [failVariant, screenshot] of [['redirect', 'home-desktop'], ['mobile', 'home-mobile'], ['5xx', 'home-dark']]) {
     const { harness } = fakeJourney(t, { failVariant });
     await runSnapshotJourney(harness, request, {});
     assert.equal(harness.result.checks.find(check => check.name.includes(screenshot)).status, 'failed');

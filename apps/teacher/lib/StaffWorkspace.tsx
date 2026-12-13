@@ -67,7 +67,10 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
   );
 
   const verifiedBranding = schoolBranding && access?.state === "ready" && schoolBranding.schoolId === access.branch.schoolId && schoolBranding.status === "active";
-  const { mode, preference, onChange } = useThemePreference(!configured || (canLoad && Boolean(verifiedBranding)));
+  const showLoader = configured && (isLoading || capabilityDecision.state === "loading" ||
+    (assignmentQueryRequired && capabilityDecision.state === "allowed" && hasTeacherAssignments === undefined) ||
+    (capabilityDecision.state === "allowed" && schoolBranding === undefined));
+  const { mode, preference, onChange } = useThemePreference(showLoader || !configured || (canLoad && Boolean(verifiedBranding)));
   const [moreAt, setMoreAt] = useState<string>();
   const renderLink: WorkspaceNavbarProps["renderLink"] = ({ href, ...props }) => <Link key={href} href={href} {...props} />;
 
@@ -82,11 +85,7 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
     window.location.assign("/sign-in");
   };
 
-  if (configured && (isLoading || capabilityDecision.state === "loading" ||
-    (assignmentQueryRequired && capabilityDecision.state === "allowed" && hasTeacherAssignments === undefined) ||
-    (capabilityDecision.state === "allowed" && schoolBranding === undefined))) {
-    return <MeloLoader message="Checking workspace access…" />;
-  }
+  if (showLoader) return <MeloLoader fullScreen message="Checking workspace access…" />;
   if (configured && capabilityDecision.state !== "allowed" && capabilityDecision.state !== "loading") {
     const canReturnToDefault = Boolean(selectedSchoolId);
     const eligibleTeacherBranches = (availableBranches ?? []).filter((branch) => {
