@@ -42,6 +42,8 @@ export type FeePlanDraft = {
   currency: string;
   billingMode: "class_default" | "manual_extra";
   targetClassIds: string[];
+  allowPartialPayments: boolean;
+  firstPaymentMinimum: string;
   installmentEnabled: boolean;
   installmentCount: string;
   intervalDays: string;

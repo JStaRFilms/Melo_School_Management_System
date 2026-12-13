@@ -203,9 +203,13 @@ it("generates a draft only and locks the submitted Melo reference if recording i
 
 it("creates a link without recording a payment or changing the displayed invoice balance", async () => {
   mocks.link.mockResolvedValue({ authorizationUrl: "https://checkout.example.test/link" });
+  mocks.query.mockImplementation((name: string) => name.endsWith(":getInvoiceSplitPreview") ? {
+    quote: "reviewed", breakdown: { minimumPartialPaymentKobo: 328_500 },
+  } : undefined);
   render(<BillingPage />);
   fireEvent.click(openInvoice().getByRole("button", { name: "Create payment link" }));
   const form = within(screen.getByRole("dialog", { name: "Create payment link" }));
+  expect(form.getByText(/minimum part payment:.*3,285/i)).toBeVisible();
   expect(form.getByLabelText("Amount to request (NGN)")).toHaveValue(55000);
   expect(form.queryByRole("button", { name: "Generate reference" })).not.toBeInTheDocument();
   expect(form.queryByLabelText(/reference/i)).not.toBeInTheDocument();
@@ -478,4 +482,52 @@ it("reviews a sponsor correction and bars deposit reversal until allocations are
   fireEvent.click(detail.getByRole("button", { name: "Confirm reversal" }));
   await detail.findByText(/Allocation reversed/);
   expect(mocks.reverse).toHaveBeenCalledWith(expect.objectContaining({ entryId: "allocation-entry", reason: "Wrong invoice" }));
+});
+
+
+it.each([
+  { routingMode: "mode_a_direct", mode: "test", routing: "School-direct", description: /school’s Paystack account|school's Paystack account/i },
+  { routingMode: "mode_b_split", mode: "live", routing: "Melo-managed split", description: /splits eligible online payments/i },
+])("shows honest Billing guide copy for $routingMode and $mode", ({ mode, routingMode, routing, description }) => {
+  mocks.query.mockImplementation((name: string) => name.endsWith(":getBillingGuideContext") ? {
+    routingMode, mode, onlinePaymentsEnabled: false, partialPaymentsAllowed: true, billingEmailEnabled: false, oldestFirstEnabled: false,
+  } : undefined);
+  render(<BillingPage />);
+  fireEvent.click(screen.getByRole("button", { name: "Billing guide" }));
+  const setup = within(screen.getByRole("region", { name: "Routing and Test or Live" }));
+  expect(setup.getAllByText(routing)).toHaveLength(2);
+  expect(setup.getByText(mode === "live" ? "Live" : "Test", { exact: true })).toBeVisible();
+  expect(setup.getByText(description)).toBeVisible();
+  expect(screen.getByText(/does not prove that the bank received a payout/)).toBeVisible();
+  expect(screen.getByText(/billing emails are not available/i)).toBeVisible();
+  expect(screen.queryByText(/ACCT_|sk_(test|live)_/)).toBeNull();
+});
+
+
+it("opens cancellation on the invoice's exact batch and confirms only the reviewed version", async () => {
+  mocks.capabilities.push("finance.fee_plans.manage", "finance.invoices.issue");
+  const baseline = mocks.billingData();
+  mocks.billingData.mockReturnValue({ ...baseline, data: { ...baseline.data,
+    invoices: [{ ...invoice, invoice: { ...invoice.invoice, feePlanApplicationId: "batch-1" } }],
+  } });
+  mocks.query.mockImplementation((name: string) => name.endsWith(":previewCancelFeePlanBatch") ? {
+    schoolName: "School", planName: "Tuition", className: "Primary 4", termName: "First Term", issuedAt: 1764586800000,
+    counts: { cancellable: 1, paid: 1, in_flight: 1, already_cancelled: 0, unchanged: 0 }, bills: [],
+    noticeCount: 0, noticesAvailable: false, reviewedVersion: "reviewed-batch-version",
+  } : undefined);
+  mocks.record.mockResolvedValue({ cancelledCount: 1, noticeCount: 0 });
+  render(<BillingPage />);
+  fireEvent.click(openInvoice().getByRole("button", { name: "Review batch cancellation" }));
+  const panel = within(screen.getByRole("dialog", { name: "Cancel bills from this batch" }));
+  expect(mocks.query).toHaveBeenCalledWith("functions/billing:previewCancelFeePlanBatch", { feePlanApplicationId: "batch-1", sendNotices: false });
+  expect(panel.getByText("Payments still being checked")).toBeVisible();
+  expect(panel.queryByRole("checkbox")).toBeNull();
+  expect(panel.getByRole("button", { name: "Review cancellation" })).toBeDisabled();
+  fireEvent.change(panel.getByLabelText("Reason for cancelling this batch"), { target: { value: "Wrong class" } });
+  fireEvent.click(panel.getByRole("button", { name: "Review cancellation" }));
+  expect(mocks.record).not.toHaveBeenCalled();
+  fireEvent.click(panel.getByRole("button", { name: "Confirm cancellation" }));
+  expect(await screen.findByText(/1 bill cancelled/)).toBeVisible();
+  expect(mocks.record).toHaveBeenCalledWith({ feePlanApplicationId: "batch-1", sendNotices: false, reason: "Wrong class",
+    reviewedVersion: "reviewed-batch-version", idempotencyKey: expect.any(String) });
 });

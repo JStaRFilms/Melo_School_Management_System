@@ -12,6 +12,12 @@ import { eligibleBillingDeliveries, noticeAudience, noticeInvoiceVersion } from 
 import { seedReviewedTenantOperatorWithCapabilities } from "./securityFixtures";
 import { readEventContribution } from "../../eventContributions";
 
+const billingRollout = vi.hoisted(() => ({ enabled: false }));
+vi.mock("../../billingNoticeEligibility", async importOriginal => ({
+  ...await importOriginal<typeof import("../../billingNoticeEligibility")>(),
+  get billingNoticeDeliveryEnabled() { return billingRollout.enabled; },
+}));
+
 const root = new URL("../../../", import.meta.url).pathname;
 const modules = Object.fromEntries(Object.entries(import.meta.glob(["../../../**/*.ts", "!../../../**/*.test.ts"]))
   .map(([path, module]) => [`./${new URL(path, import.meta.url).pathname.slice(root.length)}`, module]));
@@ -166,6 +172,33 @@ async function billingNoticeFixture() {
   });
   return { ...f, family, other, invoiceIds, applicationId };
 }
+
+it("queues a reviewed cancellation notice only for cancelled issued bills and never duplicates it on retry", async () => {
+  const f = await billingNoticeFixture();
+  const args = { feePlanApplicationId: f.applicationId, sendNotices: true };
+  try {
+    billingRollout.enabled = true;
+    const preview = await f.admin.query(api.functions.billing.previewCancelFeePlanBatch, args);
+    expect(preview).toMatchObject({ counts: { cancellable: 1, paid: 1 }, noticeCount: 1 });
+    const request = { ...args, reviewedVersion: preview.reviewedVersion, reason: "Internal staff note", idempotencyKey: crypto.randomUUID() };
+    const cancel = () => f.admin.mutation(api.functions.billing.cancelFeePlanBatch, request);
+    expect(await cancel()).toEqual({ cancelledCount: 1, noticeCount: 1 });
+    expect(await cancel()).toEqual({ cancelledCount: 1, noticeCount: 1 });
+    const guardian = f.t.withIdentity(identity("fee-family-parent-0"));
+    const portal = await guardian.query(api.functions.portal.getBillingData, { studentId: f.family.students[0] });
+    expect(portal.invoices.find(invoice => invoice.invoiceId === f.invoiceIds[0])).toMatchObject({ status: "cancelled", canPayOnline: false });
+    await f.t.run(async ctx => {
+      const campaign = await ctx.db.query("commsCampaigns").unique();
+      if (!campaign) throw new Error("Missing queued cancellation");
+      expect(campaign).toMatchObject({ triggerKind: "bill_cancelled", totalRecipients: 1,
+        billingNoticeSnapshot: { invoices: [{ invoiceId: f.invoiceIds[0] }] } });
+      expect(campaign.billingNoticeSnapshot?.invoices).toHaveLength(1);
+      expect(campaign.billingNoticeSnapshot?.message.text).not.toContain("Internal staff note");
+      const rows = await ctx.db.query("commsDeliveries").collect();
+      expect(await eligibleBillingDeliveries(ctx, campaign, "bill_cancelled", rows)).toHaveLength(1);
+    });
+  } finally { billingRollout.enabled = false; }
+});
 
 async function seedReviewedBillingCampaign(f: Awaited<ReturnType<typeof billingNoticeFixture>>,
   kind: "new_bill" | "fee_reminder", key: string, version: string) {

@@ -43,6 +43,12 @@ This file is the auditable record of **deliberate human overrides** that depart 
 - **Follow-up:** Verify phone and desktop guard flows on an isolated QA deployment before pilot rollout.
 - **Audit status:** Pending review.
 
+#### Wave 4B-1: Billing follow-ups
+
+- **Branch:** `feat/v2-billing-followups-243-235-240`.
+- **Decision:** John approved using the existing Doop drafts for #243, #235 and #240 and deferring browser verification. Run source review and automated checks for the `v2` PR. Do not start a dev server, deploy, enable live payments or enable billing email.
+- **Follow-up:** Verify staff and family journeys on desktop and phone in isolated QA before rollout. Automated tests do not verify layout, focus, or Paystack round trips.
+
 #### Task 07b: School-to-Melo payments
 
 - **Branch:** `feat/v2-school-pay-melo-v2`.
