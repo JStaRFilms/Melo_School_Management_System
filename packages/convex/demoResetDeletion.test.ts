@@ -18,7 +18,7 @@ function gate() {
 async function fixture() {
   gate();
   const t = convexTest(schema, modules);
-  const { operationId, eventIds, schoolId } = await t.run(async (ctx) => {
+  const { operationId, eventIds, schoolId, sponsorRows } = await t.run(async (ctx) => {
     const schoolId = await ctx.db.insert("schools", { name: "Demo", slug: "demo-school", createdAt: 1, updatedAt: 1 });
     const inventory = [];
     const userId = await ctx.db.insert("users", { schoolId, authId: "fixture", name: "Fixture", email: "fixture@example.test", role: "admin", createdAt: 1, updatedAt: 1 });
@@ -35,6 +35,16 @@ async function fixture() {
       eventIds.push(id);
       inventory.push({ table: "schoolEvents", id, digest: await subtleSha256(await ctx.db.get(id)) });
     }
+    const sponsorProfileId = await ctx.db.insert("sponsorProfiles", { schoolId, name: "Sponsor", sponsorType: "foundation",
+      status: "active", linkedStudentIds: [], totalCreditRecordedMinor: 125, createdBy: userId, updatedBy: userId, createdAt: 1, updatedAt: 1 });
+    const entryId = await ctx.db.insert("ledgerEntries", { schoolId, kind: "sponsor_credit", fundingSource: "sponsor",
+      amountMinor: 125, currency: "NGN", actorRole: "admin", reason: "Fixture", idempotencyKey: "credit", request: "", recordedAt: 1 });
+    const sponsorCreditId = await ctx.db.insert("sponsorCredits", { schoolId, entryId, sponsorProfileId, remainingMinor: 125 });
+    const linkId = await ctx.db.insert("sponsorProfileLedgerEntries", { schoolId, entryId, sponsorProfileId, sponsorCreditId });
+    const sponsorOperationId = await ctx.db.insert("sponsorProfileOperations", { schoolId, sponsorProfileId, idempotencyKey: "create", requestHash: "fixture" });
+    const sponsorRows = [["sponsorProfiles", sponsorProfileId], ["ledgerEntries", entryId], ["sponsorCredits", sponsorCreditId],
+      ["sponsorProfileLedgerEntries", linkId], ["sponsorProfileOperations", sponsorOperationId]] as const;
+    for (const [table, id] of sponsorRows) inventory.push({ table, id, digest: await subtleSha256(await ctx.db.get(id)) });
     inventory.push({ table: "schools", id: schoolId, digest: await subtleSha256(await ctx.db.get(schoolId)) });
     inventory.sort((a, b) => a.table.localeCompare(b.table) || a.id.localeCompare(b.id));
     const inventoryHash = await subtleSha256({ schoolId, cloudUrl: "https://test.convex.cloud", targetIdentity: "isolated-demo", inventory, authIssuer: "issuer", authIds: ["fixture"], personIds: [], storageCandidateIds: [], retainedStorageIds: [] });
@@ -43,9 +53,9 @@ async function fixture() {
       status: "deleting", deletionCursor: 0, deletionPhase: "rows", inventory, inventoryHash,
       confirmationPhrase: "reviewed", authIssuer: "issuer", authIds: ["fixture"], personIds: [], storageCandidateIds: [], retainedStorageIds: [], createdAt: 1,
     });
-    return { operationId, eventIds, schoolId };
+    return { operationId, eventIds, schoolId, sponsorRows };
   });
-  return { t, operationId, eventIds, schoolId, run: () => t.mutation(endpoint, { operationId }) };
+  return { t, operationId, eventIds, schoolId, sponsorRows, run: () => t.mutation(endpoint, { operationId }) };
 }
 
 test("changed row and wrong operation status refuse deletion", async () => {
@@ -77,9 +87,10 @@ test("a mid-batch retry uses the stored cursor and never repeats deleted IDs", a
   const f = await fixture();
   const first = await f.run();
   expect(first).toEqual({ cursor: 50, status: "deleting" });
-  expect((await f.t.run((ctx) => ctx.db.query("schoolEvents").collect()))).toHaveLength(5);
+  expect((await f.t.run((ctx) => ctx.db.query("schoolEvents").collect()))).toHaveLength(6);
   const result = await f.run();
-  expect(result).toEqual({ cursor: 57, status: "storage_pending" });
+  expect(result).toEqual({ cursor: 62, status: "storage_pending" });
+  expect(await f.t.run(ctx => Promise.all(f.sponsorRows.map(([, id]) => ctx.db.get(id))))).toEqual(Array(5).fill(null));
   expect(await f.t.run((ctx) => ctx.db.query("auditMaintenanceBatches").take(1))).toEqual([]);
   expect((await f.t.run((ctx) => ctx.db.get(f.operationId)))?.deletionPhase).toBe("storage_pending");
   await expect(f.run()).rejects.toThrow("not in row deletion phase");

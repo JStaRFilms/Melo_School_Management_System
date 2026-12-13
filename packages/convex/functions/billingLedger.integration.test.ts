@@ -1024,6 +1024,118 @@ test("concurrent webhook and manual recording converge on one receipt, then both
   expect(await f.t.run(ctx => ctx.db.query("paymentAllocations").collect())).toHaveLength(1);
 });
 
+test("sponsor profiles support reviewed linked-student changes, school isolation, search and audited archive/restore", async () => {
+  const f = await fixture();
+  const profiles = finance.billingSponsorProfiles;
+  const schoolId = f.schoolId;
+  const [first, second] = f.studentIds;
+  const draft = { schoolId, name: "  Blue River Foundation ", sponsorType: "foundation" as const,
+    contactEmail: " CONTACT@blueriver.example ", notes: "Annual sponsorship", linkedStudentIds: [first] };
+  const save = { ...draft, idempotencyKey: "create-sponsor" };
+  const list = (status?: "active" | "archived", search?: string) => f.maker.query(profiles.listSponsorProfiles, { schoolId, status, search, paginationOpts });
+  const preview = await f.maker.query(profiles.previewSaveSponsorProfile, draft);
+  expect(preview).toMatchObject({ name: "Blue River Foundation", addedStudentIds: [first], removedStudentIds: [] });
+  expect((await list()).page).toEqual([]);
+  await expect(f.parent.mutation(profiles.saveSponsorProfile, save)).rejects.toThrow();
+  await expect(f.parent.query(profiles.listSponsorProfiles, { schoolId, paginationOpts })).rejects.toThrow();
+  const sponsorProfileId = await f.maker.mutation(profiles.saveSponsorProfile, save);
+  expect(await f.maker.mutation(profiles.saveSponsorProfile, save)).toBe(sponsorProfileId);
+  await expect(f.maker.mutation(profiles.saveSponsorProfile, { ...save, notes: "Different" })).rejects.toThrow(/different details/);
+  const scope = { schoolId, sponsorProfileId };
+  const detail = () => f.maker.query(profiles.getSponsorProfileDetail, scope);
+  expect(await detail()).toMatchObject({ profile: { contactEmail: "contact@blueriver.example", notes: draft.notes, createdBy: f.adminId },
+    linkedStudents: [{ studentId: first, classId: f.classId, className: "Primary 1", status: "active" }], history: { page: [] } });
+  expect((await list("active", "blue riv")).page).toEqual([
+    { _id: sponsorProfileId, name: "Blue River Foundation", sponsorType: "foundation", status: "active", linkedStudentCount: 1, totalCreditRecordedMinor: 0 },
+  ]);
+  const otherSchoolId = await f.otherSchool();
+  const foreign = await f.t.run(async ctx => {
+    const userId = await ctx.db.insert("users", { schoolId: otherSchoolId, authId: "other-admin", name: "Other Admin", email: "admin@other.example",
+      role: "admin", authTokenIdentifier: identity("other-admin").tokenIdentifier, createdAt: 1, updatedAt: 1 });
+    const student = await ctx.db.get("students", first);
+    if (!student) throw new Error("Missing fixture student");
+    return ctx.db.insert("students", { schoolId: otherSchoolId, userId, classId: student.classId, admissionNumber: "FOREIGN", createdAt: 1, updatedAt: 1 });
+  });
+  const outsider = f.t.withIdentity(identity("other-admin"));
+  await expect(outsider.query(profiles.getSponsorProfileDetail, scope)).rejects.toThrow();
+  expect(await outsider.query(profiles.getSponsorProfileDetail, { ...scope, schoolId: otherSchoolId })).toBeNull();
+  await expect(outsider.mutation(profiles.saveSponsorProfile, { ...save, ...scope, schoolId: otherSchoolId })).rejects.toThrow(/not found/);
+  await expect(f.maker.query(profiles.previewSaveSponsorProfile, { ...draft, linkedStudentIds: [foreign] })).rejects.toThrow(/from this school/);
+  await expect(f.maker.mutation(profiles.saveSponsorProfile, { ...save, idempotencyKey: "foreign", linkedStudentIds: [foreign] })).rejects.toThrow(/from this school/);
+  await expect(f.maker.query(profiles.previewSaveSponsorProfile, { ...draft, linkedStudentIds: [first, first] })).rejects.toThrow(/different students/);
+  const update = { ...scope, name: "River Foundation", sponsorType: "foundation" as const, notes: " ", linkedStudentIds: [second] };
+  expect(await f.maker.query(profiles.previewSaveSponsorProfile, update)).toMatchObject({ addedStudentIds: [second], removedStudentIds: [first] });
+  expect(await f.maker.mutation(profiles.saveSponsorProfile, { ...update, idempotencyKey: "update" })).toBe(sponsorProfileId);
+  expect((await detail())?.profile.notes).toBeUndefined();
+  expect((await detail())?.profile.contactEmail).toBe("contact@blueriver.example");
+  const archive = { ...scope, status: "archived" as const };
+  expect(await f.maker.query(profiles.previewSetSponsorProfileStatus, archive)).toMatchObject({ currentStatus: "active", linkedStudentCount: 1 });
+  const archiveRequest = { ...archive, idempotencyKey: "archive" };
+  await f.maker.mutation(profiles.setSponsorProfileStatus, archiveRequest);
+  expect((await list("active")).page).toEqual([]);
+  expect((await list("archived", "river")).page).toMatchObject([{ _id: sponsorProfileId, status: "archived" }]);
+  expect((await detail())?.linkedStudents).toMatchObject([{ studentId: second, status: "inactive" }]);
+  await f.maker.mutation(profiles.setSponsorProfileStatus, { ...scope, status: "active", idempotencyKey: "restore" });
+  await f.maker.mutation(profiles.setSponsorProfileStatus, archiveRequest);
+  expect((await detail())?.linkedStudents).toMatchObject([{ studentId: second, status: "active" }]);
+  const events = await f.t.run(ctx => ctx.db.query("auditEvents").take(10));
+  expect(events.map(event => event.action)).toEqual([
+    "sponsor_profile_created", "sponsor_profile_updated", "sponsor_profile_archived", "sponsor_profile_restored",
+  ]);
+  expect(JSON.stringify(events)).not.toMatch(/Annual sponsorship|blueriver/);
+});
+
+test("linked sponsor deposits retain exact gross kobo totals and ledger history across reversals", async () => {
+  const f = await fixture();
+  const { billingCredits: credits, billingSponsorProfiles: profiles } = finance;
+  const schoolId = f.schoolId;
+  const sponsorProfileId = await f.maker.mutation(profiles.saveSponsorProfile, { schoolId,
+    name: "Sponsor", sponsorType: "organization", idempotencyKey: "create" });
+  const detail = () => f.maker.query(profiles.getSponsorProfileDetail, { schoolId, sponsorProfileId });
+  const credit = { schoolId, sponsorProfileId, amountMinor: 15_007, reference: "sponsor-reference", reason: "Sponsor deposit", idempotencyKey: "deposit" };
+  const otherSchoolId = await f.otherSchool();
+  const foreignSponsor = await f.t.run(async ctx => {
+    const profile = await ctx.db.get("sponsorProfiles", sponsorProfileId);
+    if (!profile) throw new Error("Missing fixture profile");
+    const { _id, _creationTime, ...fields } = profile;
+    return ctx.db.insert("sponsorProfiles", { ...fields, schoolId: otherSchoolId });
+  });
+  await expect(f.maker.mutation(credits.recordSponsorCredit, { ...credit, sponsorProfileId: foreignSponsor })).rejects.toThrow(/active sponsor from this school/);
+  await expect(f.maker.mutation(credits.recordSponsorCredit, { ...credit, amountMinor: 15_007.5 })).rejects.toThrow();
+  const { idempotencyKey: _idempotencyKey, ...creditPreview } = credit;
+  expect(await f.maker.query(credits.previewSponsorCredit, creditPreview)).toMatchObject({ sponsorProfileId, amountMinor: 15_007, conflict: null });
+  const sponsorCreditId = await f.maker.mutation(credits.recordSponsorCredit, credit);
+  expect(await f.maker.mutation(credits.recordSponsorCredit, credit)).toBe(sponsorCreditId);
+  await expect(f.maker.mutation(credits.recordSponsorCredit, { ...credit, sponsorProfileId: undefined })).rejects.toThrow(/different details/);
+  await expect(f.maker.mutation(credits.recordSponsorCredit, { ...credit, idempotencyKey: "new-key" })).rejects.toThrow(/settlement reference/);
+  await f.maker.mutation(credits.recordSponsorCredit, { ...credit, sponsorProfileId: undefined, amountMinor: 365, reference: "unlinked", idempotencyKey: "unlinked" });
+  const [invoiceId] = f.invoiceIds;
+  const [studentId] = f.studentIds;
+  const [entryId] = await f.maker.mutation(credits.allocateSponsorCredit, { schoolId, sponsorCreditId,
+    targets: [{ invoiceId, amountMinor: 521 }], reason: "Sponsor allocation", idempotencyKey: "allocate" });
+  expect(await detail()).toMatchObject({ profile: { totalCreditRecordedMinor: 15_007 }, history: { page: [
+    { kind: "sponsor_allocation", entryId, studentId, invoiceId, sponsorCreditId, amountMinor: 521, reversed: false, currency: "NGN" },
+    { kind: "sponsor_credit", sponsorCreditId, amountMinor: 15_007, reversed: false },
+  ] } });
+  const historyFirst = await f.maker.query(profiles.getSponsorProfileDetail, { schoolId, sponsorProfileId, historyPaginationOpts: { cursor: null, numItems: 1 } });
+  if (!historyFirst) throw new Error("Missing sponsor");
+  expect(historyFirst.history.page).toMatchObject([{ kind: "sponsor_allocation" }]);
+  expect(await f.maker.query(profiles.getSponsorProfileDetail, { schoolId, sponsorProfileId,
+    historyPaginationOpts: { cursor: historyFirst.history.continueCursor, numItems: 1 } })).toMatchObject({ history: { page: [{ kind: "sponsor_credit" }] } });
+  const deposit = await f.maker.query(credits.getSponsorCredit, { schoolId, credit: { id: sponsorCreditId } });
+  if (!deposit) throw new Error("Missing deposit");
+  expect(deposit).toMatchObject({ sponsorProfileId, remainingMinor: 14_486 });
+  await f.maker.mutation(profiles.setSponsorProfileStatus, { schoolId, sponsorProfileId, status: "archived", idempotencyKey: "archive" });
+  expect(await f.maker.mutation(credits.recordSponsorCredit, credit)).toBe(sponsorCreditId);
+  await expect(f.maker.mutation(credits.recordSponsorCredit, { ...credit, reference: "new-deposit", idempotencyKey: "new-ref" })).rejects.toThrow(/active sponsor/);
+  await f.checker.mutation(credits.reverseLedgerEntry, { schoolId, entryId, idempotencyKey: "reverse-allocation", reason: "Allocation correction" });
+  await f.checker.mutation(credits.reverseLedgerEntry, { schoolId, entryId: deposit.entryId, idempotencyKey: "reverse-deposit", reason: "Deposit correction" });
+  expect(await detail()).toMatchObject({ profile: { status: "archived", totalCreditRecordedMinor: 15_007 }, history: { page: [
+    { entryId, reversed: true }, { entryId: deposit.entryId, reversed: true },
+  ] } });
+  expect(await f.maker.query(credits.getSponsorCredit, { schoolId, credit: { id: sponsorCreditId } })).toMatchObject({ remainingMinor: 0 });
+});
+
 test("a prepaid sponsor receipt can fund multiple siblings; reversing allocations restores credit and leaves receipts unchanged", async () => {
   const f = await fixture();
   const [first, second] = f.invoiceIds;

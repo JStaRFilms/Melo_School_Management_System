@@ -9,6 +9,7 @@ export type ReportCardSheetData = ReportReleaseMetadata & {
   revision?: number;
   templateId?: "classic" | "modern";
   headTeacherName?: string | null;
+  reportAuthorityTitle?: string;
   headTeacherSignatureUrl?: string | null;
   schoolStampUrl?: string | null;
   /** Screen-only notice for an issued report predating a completed session regrade. */

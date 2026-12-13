@@ -22,6 +22,7 @@ import {
   isStudentPromotionSupersededByDeparture,
   studentPeriodClasses,
 } from "./studentClassMembership";
+import { DEFAULT_REPORT_AUTHORITY_TITLE } from "@school/shared/report-authority";
 import { formatClassDisplayName } from "@school/shared/name-format";
 import schema from "../../schema";
 
@@ -45,6 +46,10 @@ const snapshotValidator = schema.tables.issuedNarrativeReports.validator.fields.
 const issuedValidator = v.object({ ...schema.tables.issuedNarrativeReports.validator.fields,
   _id: v.id("issuedNarrativeReports"), _creationTime: v.number() });
 const portalIssuedValidator = v.object({ snapshot: snapshotValidator, issuedAt: v.number() });
+
+function withAuthorityTitle(snapshot: Doc<"issuedNarrativeReports">["snapshot"]) {
+  return { ...snapshot, reportAuthorityTitle: snapshot.reportAuthorityTitle ?? DEFAULT_REPORT_AUTHORITY_TITLE };
+}
 type Context = QueryCtx | MutationCtx;
 type Selection = {
   classId: Id<"classes">;
@@ -360,8 +365,10 @@ async function preview(ctx: Context, args: Selection) {
     subjects: subjects.map((subject, order) => ({ subjectId: subject._id, name: subject.name, order, comment: drafts[order]?.comment ?? "" })),
   };
   assertSnapshotFits(snapshot);
-  const reviewedKey = JSON.stringify([snapshot, drafts.map(draft => [draft?._id, draft?.updatedAt])]);
-  return { issued, snapshot, reviewedKey };
+  const title = school.reportAuthorityTitle?.trim() || DEFAULT_REPORT_AUTHORITY_TITLE;
+  const reviewedSnapshot = title === DEFAULT_REPORT_AUTHORITY_TITLE ? snapshot : { ...snapshot, reportAuthorityTitle: title };
+  const reviewedKey = JSON.stringify([reviewedSnapshot, drafts.map(draft => [draft?._id, draft?.updatedAt])]);
+  return { issued, snapshot: { ...snapshot, reportAuthorityTitle: title }, reviewedKey };
 }
 
 // Batch printing never builds a live preview. A large roster or issued set must
@@ -454,7 +461,7 @@ export const getIssuedClassBatch = query({
     if (roster.size > limit) throw new ConvexError("Class exceeds 40 students; print reports individually");
     const reports = [...issued].sort((a, b) =>
       a.snapshot.studentName.localeCompare(b.snapshot.studentName) || String(a.studentId).localeCompare(String(b.studentId)))
-      .map(row => ({ snapshot: row.snapshot, issuedAt: row.issuedAt }));
+      .map(row => ({ snapshot: withAuthorityTitle(row.snapshot), issuedAt: row.issuedAt }));
     const response = { reports, skipped: roster.size - issued.length };
     // Check the entire response, not each report: 40 valid snapshots can
     // exceed Convex's response limit even when every document is valid.
@@ -501,7 +508,7 @@ export const getStaffPreview = query({
   handler: async (ctx, args) => {
     const result = await preview(ctx, args);
     return result.issued
-      ? { status: "issued" as const, snapshot: result.issued.snapshot, reviewedKey: null, issuedAt: result.issued.issuedAt }
+      ? { status: "issued" as const, snapshot: withAuthorityTitle(result.issued.snapshot), reviewedKey: null, issuedAt: result.issued.issuedAt }
       : { status: "draft" as const, snapshot: result.snapshot, reviewedKey: result.reviewedKey, issuedAt: null };
   },
 });
@@ -513,7 +520,7 @@ export const publish = mutation({
     if (!auth.isSchoolAdmin) throw new ConvexError("Admin access required");
     const actor = await requireCapability(ctx, auth.schoolId, "academic.report_cards.publish_final");
     const result = await preview(ctx, args);
-    if (result.issued) return result.issued;
+    if (result.issued) return { ...result.issued, snapshot: withAuthorityTitle(result.issued.snapshot) };
     if (await ctx.db.query("issuedReportCards").withIndex("by_student_session_term", q =>
       q.eq("studentId", args.studentId).eq("sessionId", args.sessionId).eq("termId", args.termId)).first())
       throw new ConvexError("A graded report was already issued for this period");
@@ -555,7 +562,7 @@ export const getIssuedForPortal = query({
   returns: v.union(portalIssuedValidator, v.null()),
   handler: async (ctx, args) => {
     const issued = (await portalSelection(ctx, args)).issued;
-    return issued ? { snapshot: issued.snapshot, issuedAt: issued.issuedAt } : null;
+    return issued ? { snapshot: withAuthorityTitle(issued.snapshot), issuedAt: issued.issuedAt } : null;
   },
 });
 
@@ -672,6 +679,6 @@ export const getPortalReportSelection = query({
     classId: v.id("classes"), issued: v.union(portalIssuedValidator, v.null()) }),
   handler: async (ctx, args) => {
     const { classId, mode, issued } = await resolveAuthorizedPortalReportSelection(ctx, args);
-    return { classId, mode, issued: issued ? { snapshot: issued.snapshot, issuedAt: issued.issuedAt } : null };
+    return { classId, mode, issued: issued ? { snapshot: withAuthorityTitle(issued.snapshot), issuedAt: issued.issuedAt } : null };
   },
 });

@@ -5,12 +5,12 @@ import type { Id } from "../_generated/dataModel";
 import { financeAdjustment } from "../schema/v2Finance";
 import { financeActor, financeInvoice, financePage, requireUniqueBatch, runFinanceBatch } from "./billingFinanceAccess";
 import { requireCapability } from "./academic/rbac";
-import { canReverseLedgerKind, findCompatibleReceipt, financeKey, financeReason, fullLedgerReversal, invoiceVersion, ledgerByKey, ledgerBySettlement, paymentRefundTotals, paystackTransfersForReference, postLedgerEntry, requirePositiveMinor, splitRefundDeltas } from "./billingLedger";
+import { canReverseLedgerKind, findCompatibleReceipt, financeKey, financeReason, fullLedgerReversal, invoiceVersion, ledgerByKey, ledgerBySettlement, paymentRefundTotals, paystackTransfersForReference, postLedgerEntry, requireActiveSponsorProfile, requirePositiveMinor, splitRefundDeltas } from "./billingLedger";
 import { nairaToMinor } from "./billingShared";
 
 const scope = { schoolId: v.id("schools") };
 const creditArgs = { ...scope, amountMinor: v.number(), reference: v.string(), reason: v.string(),
-  evidenceAssetId: v.optional(v.id("schoolAssets")), paymentMethod: v.optional(v.union(v.literal("cash"), v.literal("bank_transfer"))) };
+  evidenceAssetId: v.optional(v.id("schoolAssets")), sponsorProfileId: v.optional(v.id("sponsorProfiles")), paymentMethod: v.optional(v.union(v.literal("cash"), v.literal("bank_transfer"))) };
 const allocationArgs = { ...scope, sponsorCreditId: v.id("sponsorCredits"), targets: v.array(financeAdjustment) };
 const reversalArgs = { ...scope, entryId: v.id("ledgerEntries") };
 
@@ -31,13 +31,14 @@ export const previewSponsorCredit = query({
     requirePositiveMinor(args.amountMinor);
     financeReason(args.reason);
     await checkSponsorEvidence(ctx, args.schoolId, args.evidenceAssetId);
+    if (args.sponsorProfileId) await requireActiveSponsorProfile(ctx, args.schoolId, args.sponsorProfileId);
     const reference = financeKey(args.reference);
     const existing = await ledgerBySettlement(ctx, args.schoolId, "manual", reference) ||
       await ledgerBySettlement(ctx, args.schoolId, "paystack", reference) ||
       (await paystackTransfersForReference(ctx, args.schoolId, reference)).length ||
       await findCompatibleReceipt(ctx, args.schoolId, "manual", reference) ||
       await findCompatibleReceipt(ctx, args.schoolId, "paystack", reference);
-    return { amountMinor: args.amountMinor, currency: "NGN" as const, conflict: existing ? "This reference has already been recorded" : null };
+    return { amountMinor: args.amountMinor, currency: "NGN" as const, sponsorProfileId: args.sponsorProfileId, conflict: existing ? "This reference has already been recorded" : null };
   },
 });
 
@@ -52,9 +53,10 @@ export const recordSponsorCredit = mutation({
     const id = await postLedgerEntry(ctx, {
       kind: "sponsor_credit", schoolId: args.schoolId, actor, reason, amountMinor: args.amountMinor,
       externalReference, externalSettlementRef: externalReference, evidenceAssetId: args.evidenceAssetId,
-      sponsorPaymentMethod: args.paymentMethod, idempotencyKey,
+      sponsorPaymentMethod: args.paymentMethod, sponsorProfileId: args.sponsorProfileId, idempotencyKey,
       request: JSON.stringify([args.amountMinor, externalReference, reason, args.evidenceAssetId,
-        ...(args.paymentMethod ? [args.paymentMethod] : [])]),
+        ...(args.paymentMethod ? [args.paymentMethod] : []),
+        ...(args.sponsorProfileId ? [{ sponsorProfileId: args.sponsorProfileId }] : [])]),
     });
     const credit = await ctx.db.query("sponsorCredits").withIndex("by_entry_id", q => q.eq("entryId", id)).unique();
     if (!credit) throw new ConvexError("Sponsor credit not found");
