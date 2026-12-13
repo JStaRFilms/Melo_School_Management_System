@@ -393,6 +393,10 @@ describe("V2 module route gating", () => {
     expect(getWorkspaceModuleDenial("gate", "/gate", { gateAttendance: true })).toBeNull();
     expect(getWorkspaceModuleDenial("ops", "/ops", undefined)?.state).toBe("module_disabled");
     expect(getWorkspaceModuleDenial("ops", "/ops", { opsFinance: true })).toBeNull();
+    for (const path of ["/admin/operations/monthly-costs", "/admin/operations/procurement-review"]) {
+      expect(getWorkspaceModuleDenial("admin", path, undefined)?.state).toBe("module_disabled");
+      expect(getWorkspaceModuleDenial("admin", path, { opsFinance: true })).toBeNull();
+    }
 
     expect(getWorkspaceModuleDenial("admin", "/assessments/report-cards", { bulkCertification: false })).toBeNull();
 

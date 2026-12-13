@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { useQuery } from "convex/react";
-import { AppShell } from "@school/ui";
+import { StandaloneRoleWorkspace } from "@school/ui";
 import { deriveSchoolTheme, getWorkspaceCapabilityDenial, getWorkspaceModuleDenial, MELO_BRAND_PALETTE } from "@school/shared";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
@@ -13,20 +13,8 @@ import { gateDeviceId, purgeGateStorage } from "@/gate-store";
 import { GateAttendance } from "./GateAttendance";
 import { useGateOnline } from "./useGateAttendance";
 
-function StandaloneRoleWorkspace({ children, name = "Gate", schoolName, theme, signOut }: {
-  children: ReactNode; name?: string; schoolName?: string; theme?: CSSProperties; signOut?: () => Promise<void>;
-}) {
-  return <AppShell standalone style={theme} brandSlot={<div className="min-w-0">
-    <p className="truncate text-sm font-extrabold">{schoolName ?? name}</p>
-    {schoolName && <p className="truncate text-xs text-ui-fg-muted">{name}</p>}
-  </div>} headerRight={signOut && <button type="button" className="min-h-11 rounded-lg border border-ui-border px-3 text-xs font-bold hover:bg-ui-surface-subtle" onClick={() => void signOut()}>Sign out</button>}
-    contentClassName="mx-auto max-w-[1120px] px-4 py-5 sm:px-6 sm:py-7 lg:px-8">
-    {children}
-  </AppShell>;
-}
-
 export default function GatePage() {
-  if (!isConvexConfigured()) return <StandaloneRoleWorkspace><p>Gate attendance is unavailable.</p></StandaloneRoleWorkspace>;
+  if (!isConvexConfigured()) return <StandaloneRoleWorkspace name="Gate"><p>Gate attendance is unavailable.</p></StandaloneRoleWorkspace>;
   return <AuthorizedGate />;
 }
 
