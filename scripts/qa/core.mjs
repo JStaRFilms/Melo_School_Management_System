@@ -72,6 +72,13 @@ export function parseApps(value = 'admin') {
 }
 
 export function readJson(filename) { return JSON.parse(fs.readFileSync(filename, 'utf8')); }
+export function readQaConfig(filename = path.join(QA_DIR, 'config.json')) {
+  try { return fs.existsSync(filename) ? readJson(filename) : {}; }
+  catch (error) {
+    if (error instanceof SyntaxError) throw new Error('Invalid .qa/config.json.');
+    throw error;
+  }
+}
 // A supervisor records `failed` after it has already released its leases and exited, so both
 // terminal states mean the same thing to `qa:stop`: nothing of ours is still running.
 const CLEAN_STOP_STATUSES = new Set(['stopped', 'failed']);
@@ -83,6 +90,49 @@ export function writeJson(filename, value) {
   const temporary = `${filename}.${process.pid}.tmp`;
   fs.writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
   fs.renameSync(temporary, filename);
+}
+
+export function machineQaProfilePath(env = process.env, homedir = os.homedir()) {
+  return path.join(env.XDG_CONFIG_HOME || path.join(homedir, '.config'), 'melo', 'qa.env.local');
+}
+
+export const QA_PROFILE_SETUP = 'Run pnpm setup:qa --from <checkout-or-env-file> once on this machine (default: ~/.config/melo/qa.env.local), or pass --env-file <path>.';
+
+export function resolveQaProfilePath({ explicitPath, env = process.env, previousProfile, root = ROOT, homedir, gitCommonDir } = {}) {
+  const file = value => {
+    if (typeof value !== 'string' || !value) return null;
+    const filename = path.resolve(root, value);
+    try {
+      return fs.statSync(filename).isFile() ? fs.realpathSync(filename) : null;
+    } catch (error) {
+      if (['ENOENT', 'ENOTDIR'].includes(error.code)) return null;
+      throw error;
+    }
+  };
+  for (const [source, value] of [['--env-file', explicitPath], ['QA_ENV_FILE', env.QA_ENV_FILE]]) {
+    if (value === undefined) continue;
+    const filename = file(value);
+    if (!filename) throw new Error(`${source} does not name an existing QA profile file. ${QA_PROFILE_SETUP}`);
+    return filename;
+  }
+  const local = file(previousProfile) ?? file('.env.qa.local');
+  if (local) return local;
+
+  if (gitCommonDir === undefined) {
+    try {
+      gitCommonDir = execFileSync('git', ['rev-parse', '--git-common-dir'], {
+        cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true,
+      }).trim();
+    } catch { /* A checkout without Git metadata can still use the machine profile. */ }
+  }
+  if (gitCommonDir) {
+    const primary = path.dirname(path.resolve(root, gitCommonDir));
+    const shared = primary === path.resolve(root) ? null : file(path.join(primary, '.env.qa.local'));
+    if (shared) return shared;
+  }
+  const machine = file(machineQaProfilePath(env, homedir));
+  if (machine) return machine;
+  throw new Error(`No QA profile found. ${QA_PROFILE_SETUP}`);
 }
 
 export function loadProfile(filename) {
@@ -259,7 +309,7 @@ export function appEnvironment(profile) {
   const frontendTargets = Object.fromEntries(Object.entries(targetKeys).filter(([key]) => !key.startsWith('DEMO_SEED_')));
   Object.assign(env, frontendTargets, {
     TRUSTED_ORIGINS: Object.values(APPS).map(app => `http://localhost:${app.port}`).join(','),
-    NODE_OPTIONS: '--no-network-family-autoselection --dns-result-order=ipv4first',
+    NODE_OPTIONS: '--max-old-space-size=1536 --no-network-family-autoselection --dns-result-order=ipv4first',
   });
   // Secrets from the operator profile are deliberately not passed to Next.js.
   void profile;

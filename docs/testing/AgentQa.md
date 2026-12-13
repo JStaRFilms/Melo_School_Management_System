@@ -15,17 +15,28 @@ pnpm install --frozen-lockfile
 pnpm test:e2e:install
 ```
 
-Copy `.env.qa.example` to the ignored `.env.qa.local` (or pass `--env-file /absolute/path/to/.env.qa.local` on any QA command). Keep operator tokens and deployment identities out of chat, commits, PRs, screenshots, and shell arguments.
+New worktrees can use the main checkout's QA profile or a private machine profile without copying credentials. Check or install the machine profile once:
+
+```sh
+pnpm setup:qa --from /path/to/qa-checkout  # accepts a checkout with .env.qa.local or the profile file itself
+pnpm setup:qa --check                    # checks the selected profile locally; prints its path and OK
+pnpm setup:qa --print-path               # prints the machine profile path
+```
+
+QA looks for `--env-file`, then `QA_ENV_FILE`, the remembered path in `.qa/config.json`, this worktree's `.env.qa.local`, the main checkout's `.env.qa.local`, and finally `~/.config/melo/qa.env.local` (or `$XDG_CONFIG_HOME/melo/qa.env.local`). A missing `--env-file` or `QA_ENV_FILE` path fails instead of falling back. Any selected profile must match the isolated deployment. If you have no profile yet, use `.env.qa.example` to prepare an ignored `.env.qa.local` privately. Keep operator tokens and deployment identities out of chat, commits, PRs, screenshots, and shell arguments.
 
 `pnpm qa:doctor --apps admin` verifies Node 22+, pnpm, Chromium, root/app target agreement, port availability, and the read-only QA inspection endpoint. It remembers the profile path (never credentials) in ignored `.qa/config.json`.
 
 ## Single-command runs (auto-start and auto-stop)
 
-All browser commands automatically start **only the minimal app(s) they need**, run the checks, convert post-auth recordings to animated click-ripple GIFs (when `ffmpeg` is on `PATH`), generate the local HTML report, and shut down those servers in `finally`:
+Browser commands automatically start **only the apps they need**, run the checks, generate a local HTML report, and stop any servers they started. Commands that record a journey also convert post-sign-in recordings to click-ripple GIFs when `ffmpeg` is on `PATH`:
 
 ```sh
 # Check a single route on one app (boots only that role's app)
 pnpm qa:check --role admin --path /admin/dashboard --mobile --expect-text "Demo Academy"
+
+# Capture several routes with one server and one sign-in
+pnpm qa:snapshots --role admin --paths /admin/dashboard,/billing/collections --dark --mobile
 
 # Built-in journeys
 pnpm qa:smoke
@@ -44,6 +55,7 @@ pnpm qa:workflow --script scripts/qa/school-workflow.mjs --allow-synthetic-write
 - **Browser safety:** every run enforces Playwright HTTP/WebSocket origin guards (owned localhost origins, `content-poodle-172`, and read-only Google Fonts), records uncaught page errors, console errors, and unexpected `5xx` responses on owned origins as failures, and takes a local backend lease (`backend-content-poodle-172`).
 - **Command reference:**
   - `qa:check` opens one route for a single role, asserts non-empty render, optional `--expect-text`, desktop (and optional `--mobile` 390px) overflow freedom, and zero browser/5xx errors.
+  - `qa:snapshots` visits up to 15 app paths in order for `admin`, `teacher`, or `portal` (the Parent fixture). It saves desktop PNGs and optional 390px mobile and dark PNGs, without recording video. The report says whether dark mode used the Color theme control or a temporary `.dark` class. These captures check rendering, overflow, and browser errors; they don't verify feature interactions.
   - `qa:smoke`, `qa:layout`, and `qa:feature` verify unauthenticated Admin redirect plus the inactive instruction-template workspace/editor lifecycle without activating templates or calling AI.
   - `qa:roles` checks Admin grading draft/discard, Teacher roster selection/reload/mobile and denial from Admin editing, and Parent topic search/detail/mobile.
   - `qa:explore` runs a worktree-contained `.mjs` module exporting `scope`, `effects` (`read-only` or `synthetic-writes`), and 1–30 uniquely named `steps`. Synthetic-write modules require `--allow-synthetic-writes`. See [the exploration recipe](../../.agents/skills/verify-melo/references/exploration.md).
@@ -105,7 +117,8 @@ Ordinary QA commands never deploy. Under [standing isolated authority](AgentQaAu
 
 ```sh
 pnpm qa:test
-pnpm exec eslint scripts/qa/*.mjs
+node --test scripts/setup-qa.test.mjs
+pnpm exec eslint scripts/qa/*.mjs scripts/setup-qa*.mjs
 ```
 
 The offline suite covers target refusal, profile parsing, port/lease ownership, auto-start/reuse decisions, frontend secret exclusion, origin/5xx guards, GIF/PNG R2 evidence validation, PR comment upsert, and skill link integrity.

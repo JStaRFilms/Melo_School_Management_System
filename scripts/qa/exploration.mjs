@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT, parseApps } from './core.mjs';
 import { ROLES, parseRoles } from './browser-harness.mjs';
+import { parseSnapshotPaths } from './snapshots.mjs';
 
 export function explorationScript(filename, root = ROOT) {
   if (!filename) throw new Error('This command requires --script <worktree-contained .mjs module>.');
@@ -54,6 +55,17 @@ export function workflowRequirements(mode, opts) {
       checkPath,
       mobile: opts.mobile === true,
       ...(opts['--expect-text'] ? { expectText: opts['--expect-text'] } : {}),
+    };
+  }
+  if (mode === 'snapshots') {
+    const app = opts['--role'];
+    if (!['admin', 'teacher', 'portal'].includes(app)) throw new Error('qa:snapshots requires --role admin, teacher, or portal.');
+    return {
+      role: app === 'portal' ? 'parent' : app,
+      apps: [app],
+      paths: parseSnapshotPaths(opts['--paths']),
+      mobile: opts.mobile === true,
+      dark: opts.dark === true,
     };
   }
   return { apps: ['admin'] };
