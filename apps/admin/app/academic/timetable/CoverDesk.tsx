@@ -7,6 +7,8 @@ import type { Id } from "@school/convex/_generated/dataModel";
 import { appToast } from "@school/shared/toast";
 import { StatusBadge, WorkspaceDetail, WorkspaceDialog, WorkspaceQueueRow, workspaceControlClass, workspacePrimaryClass } from "@school/ui";
 import { AbsenceReview } from "./AbsenceReview";
+import { CoverSuggestions } from "./CoverSuggestions";
+import { RangeAbsence } from "./RangeAbsence";
 import { LoadMoreTeachers, TeacherPicker } from "./TeacherPicker";
 import { formatDay, slotTime, slotTitle, timetable, type Absence, type Lesson, type ScheduleScope, type TimetableOptions } from "./schedule";
 import { useTimetableReview } from "./useTimetableReview";
@@ -18,6 +20,7 @@ export function CoverDesk({ scope, day, options, slotId, selectSlot, selectDay, 
   selectSlot: (slotId?: string) => void; selectDay: (day: string) => void; heading: ReactNode;
 }) {
   const [absenceReview, setAbsenceReview] = useState<{ row?: Absence }>();
+  const [dialog, setDialog] = useState<"range" | "suggestions">();
   const recordButton = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef(false);
   useEffect(() => {
@@ -30,6 +33,7 @@ export function CoverDesk({ scope, day, options, slotId, selectSlot, selectDay, 
   const uncovered = slots.results.filter(slot => slot.needsCover);
   const assignments = slots.results.filter(slot => !slot.cancelled && !slot.needsCover && slot.coverTeacherId);
   const absenceRows = absences.results.filter(row => row.absent);
+  const suggestionBatch = slots.results.filter(row => !row.cancelled).slice(0, 100);
   if (absenceReview) return <AbsenceReview scope={scope} day={day} options={options} absence={absenceReview.row}
     onClose={closeAbsence} onSaved={date => { closeAbsence(); if (date !== day) selectDay(date); }} />;
   return <>
@@ -42,6 +46,8 @@ export function CoverDesk({ scope, day, options, slotId, selectSlot, selectDay, 
       <div className="flex flex-wrap gap-2">
         {!options.teachers.length && <LoadMoreTeachers paging={options.teacherPaging} />}
         <button ref={recordButton} type="button" className={workspaceControlClass} onClick={() => setAbsenceReview({})} disabled={!options.teachers.length}>+ Record absence</button>
+        <button type="button" className={workspaceControlClass} aria-haspopup="dialog" disabled={!options.teachers.length} onClick={() => setDialog("range")}>Date range or partial absence</button>
+        <button type="button" className={workspaceControlClass} aria-haspopup="dialog" disabled={!suggestionBatch.some(row => !row.coverTeacherId)} onClick={() => setDialog("suggestions")}>Suggested cover</button>
       </div>
     </div>
     <div className="grid min-w-0 items-start gap-4 min-[900px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
@@ -71,7 +77,11 @@ export function CoverDesk({ scope, day, options, slotId, selectSlot, selectDay, 
     </div>
     {slotId && selected === undefined && <p role="status">Loading the selected lesson…</p>}
     {slotId && selected === null && <p role="status">The selected lesson is no longer available on this date. <button type="button" className={workspaceControlClass} onClick={() => selectSlot()}>Clear selection</button></p>}
-    {selected && <CoverReview key={selected._id} slot={selected} scope={scope} options={options} lessons={slots.results} onClose={() => selectSlot()} />}
+    {selected && !dialog && <CoverReview key={selected._id} slot={selected} scope={scope} options={options} lessons={slots.results} onClose={() => selectSlot()} />}
+    {dialog === "range" && <RangeAbsence scope={scope} day={day} options={options} onClose={() => setDialog(undefined)} onSaved={date => {
+      appToast.success("Absence recorded"); setDialog(undefined); if (date !== day) selectDay(date);
+    }} />}
+    {dialog === "suggestions" && <CoverSuggestions scope={scope} day={day} lessons={suggestionBatch} onClose={() => setDialog(undefined)} />}
   </>;
 }
 

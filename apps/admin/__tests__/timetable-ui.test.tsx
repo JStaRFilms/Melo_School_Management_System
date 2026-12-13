@@ -91,6 +91,6 @@ describe("reviewing a timetable change", () => {
     expect(result.current.issue).toMatch(/wasn’t confirmed/i);
     await act(async () => { await result.current.confirm(); });
     expect(save.mock.calls[0]).toEqual(save.mock.calls[1]);
-    expect(onSaved).toHaveBeenCalledWith(draft);
+    expect(onSaved).toHaveBeenCalledWith(draft, {});
   });
 });

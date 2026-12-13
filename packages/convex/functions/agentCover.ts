@@ -1,4 +1,5 @@
 import { paginationOptsValidator } from "convex/server";
+import { formatClassDisplayName, normalizeHumanName } from "@school/shared/name-format";
 import { ConvexError, v, type Infer } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internalMutation, mutation, query } from "../_generated/server";
@@ -134,6 +135,39 @@ export const reviewProposal = mutation({
     await finishOperation(ctx, actor, operation, "agentCoverProposals", row._id, "operations", action,
       args.decision === "approved" ? "Approved and applied a Class Cover proposal." : "Rejected a Class Cover proposal.");
     return { proposalId: row._id, status: args.decision, replayed: false };
+  },
+});
+
+export const getPilotStatus = query({
+  args: scope,
+  handler: async (ctx, args) => {
+    await requireCoverAccess(ctx, args, coverCapability);
+    return { enabled: coverAgentEnabled() };
+  },
+});
+
+// A proposal only stores references; the queue needs school-scoped labels and the dated slot.
+export const getProposalDetails = query({
+  args: { ...scope, proposalId: v.id("agentCoverProposals") },
+  handler: async (ctx, args) => {
+    await requireCoverAccess(ctx, args, coverCapability);
+    const row = await getProposal(ctx, args.schoolId, args.proposalId);
+    const [slot, substitute, credential] = await Promise.all([
+      ctx.db.get(row.slotId), ctx.db.get(row.coverTeacherId), ctx.db.get(row.credentialId),
+    ]);
+    const substituteName = substitute?.schoolId === args.schoolId ? normalizeHumanName(substitute.name) : null;
+    const expiresAt = credential?.schoolId === args.schoolId ? credential.expiresAt : null;
+    if (!slot || slot.schoolId !== args.schoolId) return { lesson: null, substituteName, expiresAt };
+    const [klass, subject, teacher] = await Promise.all([
+      ctx.db.get(slot.classId), ctx.db.get(slot.subjectId), ctx.db.get(slot.teacherId),
+    ]);
+    return { substituteName, expiresAt, lesson: {
+      day: slot.day, startMinute: slot.startMinute, endMinute: slot.endMinute,
+      changed: slot.cancelled || slot.version !== row.expectedSlotVersion,
+      className: klass?.schoolId === args.schoolId ? formatClassDisplayName(klass) : null,
+      subjectName: subject?.schoolId === args.schoolId ? normalizeHumanName(subject.name) : null,
+      teacherName: teacher?.schoolId === args.schoolId ? normalizeHumanName(teacher.name) : null,
+    } };
   },
 });
 

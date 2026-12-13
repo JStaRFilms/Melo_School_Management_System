@@ -38,15 +38,15 @@ describe("record profile routes", () => {
   });
 });
 
-describe("dated timetable and cover desk access", () => {
+describe("timetable, cover desk and Cover Assistant access", () => {
   it("uses managed branch authority even for a scheduler without a legacy admin row", () => {
     const scheduler: typeof ready = { ...ready,
       membership: { personId: "scheduler", membershipId: "schedule-membership", displayTitle: null, isProprietor: false },
       compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true, legacyUserId: null, legacyRole: null },
       effectiveCapabilities: ["academic.timetables.manage"],
     };
-    for (const path of ["/academic/timetable", "/academic/timetable/cover"]) {
-      expect(findAdminWorkspacePage(path)).toBeDefined();
+    for (const path of ["/academic/timetable", "/academic/timetable/cover", "/academic/agent-cover"]) {
+      expect(findAdminWorkspacePage(path)?.domain).toBe("academics");
       expect(getAdminWorkspaceAccess(path, scheduler).state).toBe("allowed");
       expect(getAdminWorkspaceAccess(path, scheduler, true).state).toBe("allowed");
       expect(getAdminWorkspaceAccess(path, { ...ready, effectiveCapabilities: scheduler.effectiveCapabilities }).state).toBe("forbidden");
