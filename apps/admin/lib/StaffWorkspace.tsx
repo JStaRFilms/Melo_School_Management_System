@@ -55,7 +55,8 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
   );
 
   const hasVerifiedBranding = Boolean(schoolBranding && access?.state === "ready" && schoolBranding.schoolId === access.branch.schoolId && schoolBranding.status === "active");
-  const { mode: themeMode, preference, onChange } = useThemePreference(!configured || (canLoad && hasVerifiedBranding));
+  const showLoader = configured && (isLoading || decision.state === "loading" || (decision.state === "allowed" && schoolBranding === undefined));
+  const { mode: themeMode, preference, onChange } = useThemePreference(showLoader || !configured || (canLoad && hasVerifiedBranding));
 
   useEffect(() => {
     if (configured && !isLoading && decision.state === "unauthenticated") {
@@ -76,9 +77,7 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
     window.location.assign("/sign-in");
   };
 
-  if (configured && (isLoading || decision.state === "loading" || (decision.state === "allowed" && schoolBranding === undefined))) {
-    return <MeloLoader message="Checking workspace access…" />;
-  }
+  if (showLoader) return <MeloLoader fullScreen message="Checking workspace access…" />;
   if (configured && decision.state !== "allowed" && decision.state !== "loading") {
     const canReturnToDefault = Boolean(selectedSchoolId);
     return <AuthoritativeForbiddenView

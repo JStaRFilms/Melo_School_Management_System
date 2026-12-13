@@ -1,5 +1,6 @@
-import { assertCleanDiagnostics } from './browser-harness.mjs';
-import { assertPageFits, openCheckedPage } from './role-journeys.mjs';
+import { errors } from '@playwright/test';
+import { assertCleanDiagnostics, WorkspaceLoaderTimeoutError } from './browser-harness.mjs';
+import { assertCheckedPageLocation, assertPageFits, openCheckedPage } from './role-journeys.mjs';
 
 export function parseSnapshotPaths(value) {
   const paths = typeof value === 'string' ? value.split(',') : [];
@@ -9,8 +10,18 @@ export function parseSnapshotPaths(value) {
   return paths;
 }
 
-async function captureCheckedPage(actor, name) {
+async function captureCheckedPage(actor, route, name) {
   const { page, expect, diagnostics, capture } = actor;
+  const visibleLoader = page.locator(
+    '[data-melo-loader="true"]:visible, :text-matches("^(Checking workspace access|Preparing your)", "i"):visible',
+  );
+  try {
+    await visibleLoader.first().waitFor({ state: 'hidden', timeout: 15_000 });
+  } catch (error) {
+    if (error instanceof errors.TimeoutError) throw new WorkspaceLoaderTimeoutError(route);
+    throw error;
+  }
+  assertCheckedPageLocation(actor, route);
   expect(await page.evaluate(() => document.body.innerText.trim().length)).toBeGreaterThan(0);
   await assertPageFits(actor);
   assertCleanDiagnostics(diagnostics);
@@ -30,7 +41,7 @@ export function snapshotSteps({ paths, mobile, dark }) {
     const steps = [{ name: `${route} desktop (${slug}-desktop.png)`, run: async actor => {
       await actor.page.setViewportSize({ width: 1440, height: 1000 });
       await openCheckedPage(actor, route);
-      await captureCheckedPage(actor, `${slug}-desktop`);
+      await captureCheckedPage(actor, route, `${slug}-desktop`);
     } }];
     if (dark) steps.push({ name: `${route} dark (${slug}-dark.png)`, run: async actor => {
       const { page, expect } = actor;
@@ -39,7 +50,7 @@ export function snapshotSteps({ paths, mobile, dark }) {
       if (usesToggle) await toggle.selectOption('dark');
       else await page.evaluate(() => document.documentElement.classList.add('dark'));
       await expect(page.locator('html.dark')).toHaveCount(1);
-      await captureCheckedPage(actor, `${slug}-dark`);
+      await captureCheckedPage(actor, route, `${slug}-dark`);
       // Do not carry the dark preference into later desktop or mobile captures.
       if (usesToggle) await toggle.selectOption('light');
       else await page.evaluate(() => document.documentElement.classList.remove('dark'));
@@ -48,7 +59,7 @@ export function snapshotSteps({ paths, mobile, dark }) {
     } });
     if (mobile) steps.push({ name: `${route} mobile (${slug}-mobile.png)`, run: async actor => {
       await actor.page.setViewportSize({ width: 390, height: 844 });
-      await captureCheckedPage(actor, `${slug}-mobile`);
+      await captureCheckedPage(actor, route, `${slug}-mobile`);
     } });
     return steps;
   });

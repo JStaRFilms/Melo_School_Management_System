@@ -118,11 +118,16 @@ export function templateJourney(mode, runId) {
   return { scope, beforeAuth, steps };
 }
 
-export async function openCheckedPage({ page, origin, expect }, route) {
-  const normalizePath = pathname => pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+export async function openCheckedPage(actor, route) {
+  const { page, expect } = actor;
   const response = await page.goto(route, { waitUntil: 'networkidle' });
   expect(response).not.toBeNull();
   expect(response.status()).toBeLessThan(400);
+  assertCheckedPageLocation(actor, route);
+}
+
+export function assertCheckedPageLocation({ page, origin, expect }, route) {
+  const normalizePath = pathname => pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
   const expected = new URL(route, origin);
   const actual = new URL(page.url());
   expect(actual.origin).toBe(expected.origin);

@@ -7,7 +7,10 @@ vi.mock("next/navigation", () => ({ usePathname: () => "/services", useRouter: (
 vi.mock("@/AuthProvider", () => ({ useAuth: mocks.auth }));
 vi.mock("@/auth-client", () => ({ authClient: {} }));
 vi.mock("@/convex-runtime", () => ({ isConvexConfigured: () => true }));
-vi.mock("@school/shared", () => ({ ChangePasswordModal: () => null, MeloLoader: () => <p>Loading</p> }));
+vi.mock("@school/shared", async () => ({
+  ChangePasswordModal: () => null,
+  ...await import("../../../packages/shared/src/components/MeloLoader"),
+}));
 
 afterEach(() => { cleanup(); localStorage.clear(); vi.clearAllMocks(); vi.restoreAllMocks(); });
 
@@ -31,6 +34,23 @@ it("wraps Services in the Platform menu and exposes labeled destinations and acc
   fireEvent.click(dialog.getByRole("button", { name: "Close" }));
   expect(menu).toHaveAttribute("aria-expanded", "false");
   expect(screen.getByRole("combobox", { name: "Color theme" })).toHaveValue("dark");
+});
+
+it("uses the saved dark theme while checking Platform access and mounts content when ready", () => {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+  localStorage.setItem("melo:admin-theme", "dark");
+  mocks.auth.mockReturnValue({ isAuthenticated: false, isLoading: true, isPlatformAdmin: false });
+  const view = <ServicesLayout><main>Existing Services workspace</main></ServicesLayout>;
+  const { rerender } = render(view);
+  expect(screen.getByRole("status")).toHaveClass("melo-loader-fullscreen");
+  expect(screen.getByRole("status")).toHaveTextContent("Checking Platform access…");
+  expect(document.documentElement).toHaveClass("dark");
+  expect(screen.queryByRole("main")).not.toBeInTheDocument();
+
+  mocks.auth.mockReturnValue({ isAuthenticated: true, isLoading: false, isPlatformAdmin: true });
+  rerender(<ServicesLayout><main>Existing Services workspace</main></ServicesLayout>);
+  expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  expect(screen.getByRole("main")).toHaveTextContent("Existing Services workspace");
 });
 
 it("does not mount the Services body for a signed-in non-Platform account", () => {

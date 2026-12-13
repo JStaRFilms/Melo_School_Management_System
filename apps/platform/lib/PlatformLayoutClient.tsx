@@ -28,7 +28,7 @@ export function PlatformLayoutClient({ children, pageOwnsMain = false }: { child
   const [passwordOpen, setPasswordOpen] = useState(false);
   const configured = isConvexConfigured();
   const menuOpen = menuAt === pathname;
-  const { preference, onChange } = useThemePreference(!configured || (!isLoading && isAuthenticated && isPlatformAdmin));
+  const { preference, onChange } = useThemePreference(!configured || isLoading || (isAuthenticated && isPlatformAdmin));
 
   useEffect(() => {
     if (!configured || isLoading) return;
@@ -43,9 +43,10 @@ export function PlatformLayoutClient({ children, pageOwnsMain = false }: { child
     window.location.href = "/sign-in";
   }
 
-  if (configured && (isLoading || !isAuthenticated || !isPlatformAdmin)) {
+  if (configured && isLoading) return <MeloLoader fullScreen message="Checking Platform access…" />;
+  if (configured && (!isAuthenticated || !isPlatformAdmin)) {
     return <div className={`grid min-h-screen place-items-center bg-ui-bg text-ui-fg ${shellFont}`}>
-      {isLoading ? <MeloLoader message="Checking Platform access…" /> : <p role="status">{isAuthenticated ? "This account does not have Platform access." : "Sign in to open Melo Platform."}</p>}
+      <p role="status">{isAuthenticated ? "This account does not have Platform access." : "Sign in to open Melo Platform."}</p>
     </div>;
   }
 
