@@ -66,7 +66,9 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe("default-school shell", () => {
   it.each(["forbidden", "reconciliation_required"] as const)("shows the server's %s message and recovery actions", (state) => {
