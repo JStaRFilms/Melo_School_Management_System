@@ -107,3 +107,9 @@ This file is the auditable record of **deliberate human overrides** that depart 
 - **Rule overridden:** Browser verification for sponsor deposit, allocation, recovery, and reversal in Billing.
 - **Risk:** Automated checks do not verify phone layout, keyboard focus, or recovery in a real browser.
 - **Decision and follow-up:** Use source review and automated checks for the `v2` PR. Run the [Billing acceptance checks](../features/Billing_Redesign.md#browser-acceptance) in separately authorized isolated QA before release. No dev server, deployment, or live payment or email changes are authorized.
+
+#### Wave 4C: First Bell Admin navigation
+
+- **Branch:** `feat/v2-first-bell-navigation-bc`.
+- **Decision:** John approved the B and C designs with bold task headings and deferred browser verification. Run automated checks without a dev server or deployment.
+- **Follow-up:** Verify phone layout, native dialog focus, and the cross-domain class journey with Back and a restricted staff account in isolated QA before pilot rollout.

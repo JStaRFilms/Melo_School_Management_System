@@ -97,6 +97,15 @@ it("does not fetch an old period or roster while showing a different branch's op
   expect(read).not.toHaveBeenCalledWith(expect.stringMatching(/:(getTermsBySession|getClassMode|getStudentsForReportCardBatch|getClassReadiness)$/), expect.anything());
 });
 
+it.each(["sessionId", "termId", "classId"])("does not open a roster when the linked %s is unavailable", field => {
+  const params = new URLSearchParams(window.location.search);
+  params.set(field, "removed");
+  window.history.replaceState(null, "", `${path}?${params}`);
+  render(launcher());
+  expect(screen.getByText(/Choose a new selection above/)).toBeVisible();
+  expect(read).not.toHaveBeenCalledWith(expect.stringMatching(/:getStudentsForReportCardBatch$/), expect.anything());
+});
+
 it("shows authorized previews when readiness is unavailable and never claims the class is ready", () => {
   readinessFails = true;
   render(launcher());

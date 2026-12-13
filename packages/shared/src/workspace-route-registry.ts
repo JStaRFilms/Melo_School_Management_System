@@ -9,6 +9,38 @@ export const ADMIN_AGENT_COVER_PATH = "/academic/agent-cover";
 
 export const ADMIN_DOMAINS = ["home", "finance", "academics", "people", "admissions", "operations"] as const;
 export type AdminDomain = (typeof ADMIN_DOMAINS)[number];
+export const ADMIN_DOMAIN_LABELS = {
+  home: "Home", finance: "Finance", academics: "Academics", people: "People", admissions: "Admissions", operations: "Operations",
+} satisfies Record<AdminDomain, string>;
+
+// Descriptions and display order for the task groups already assigned to routes below.
+export const ADMIN_TASK_DESCRIPTIONS: Readonly<Record<string, string>> = {
+  Overview: "Start your day",
+  Billing: "Invoices, balances and clearance",
+  "Banking & settlements": "Bank details and payouts",
+  "Subscription & usage": "Your Melo plan and usage",
+  "Report cards": "Review results and prepare reports",
+  Assessments: "Enter scores and set up grading",
+  "Academic setup": "Manage sessions, classes and subjects",
+  "Curriculum & resources": "Plan lessons and manage teaching materials",
+  Timetable: "Schedule lessons and arrange cover",
+  Students: "Find, enroll and move students",
+  Staff: "Manage teachers and staff accounts",
+  "Archived records": "Find archived school records",
+  Applications: "Review applications and campaigns",
+  "Capacity & waitlists": "Manage places and waitlists",
+  Settings: "Set admissions rules",
+  "Costs & purchases": "Track operating costs and review purchases",
+  Maintenance: "Manage repairs and vendors",
+  Payroll: "Track payroll obligations",
+  "School calendar": "Plan school events",
+  Branches: "Manage the school group",
+  Governance: "Review access and activity",
+  Communications: "Review outgoing messages",
+  Assets: "Manage school files",
+  "School settings": "Manage school details and email",
+};
+
 export type RouteWorkspace = "admin" | "teacher" | "gate" | "ops";
 export type LegacyNavGroup = "main" | "people" | "academics" | "finance" | "governance" | "settings"
   | "overview" | "classroom" | "enrollment" | "planning";
@@ -38,6 +70,8 @@ type WorkspaceRouteDefinition = {
   page?: false;
   legacyPaths?: readonly string[];
   branchScoped?: true;
+  /** Order in the related class views. Each page validates the shared selection in its URL. */
+  classContext?: 1 | 2 | 3;
   requiresTeacherAssignment?: true;
   defaultSchoolDelegation?: true;
   requiresExplicitCapability?: true;
@@ -46,10 +80,10 @@ type WorkspaceRouteDefinition = {
 
 export type WorkspaceRoute = WorkspaceRouteDefinition & { searchKeywords: readonly string[] };
 
-// Keep the established navbar order until the V2 shell consumes the domain groups.
+// Keep the established navbar order for legacy consumers.
 const routes: readonly WorkspaceRouteDefinition[] = [
   { id: "dashboard", workspace: "admin", path: "/admin/dashboard", domain: "home", group: "Overview", nav: { legacyGroup: "main", label: "Home" }, requiresExplicitCapability: true, defaultSchoolDelegation: true, access: { exact: true, requiredAny: ["settings.general.view", "finance.reports.view"] }, platform: { area: "operations", order: 1, group: "Overview", label: "Admin Dashboard" } },
-  { id: "students", workspace: "admin", path: "/academic/students", domain: "people", group: "Students", nav: { legacyGroup: "people", label: "Students", matchers: ["/academic/students$"] }, access: { requiredCapabilities: ["enrollment.intakes.manage"] }, platform: { area: "operations", order: 2, group: "People", label: "Students" } },
+  { id: "students", workspace: "admin", classContext: 3, path: "/academic/students", domain: "people", group: "Students", nav: { legacyGroup: "people", label: "Students", matchers: ["/academic/students$"] }, access: { requiredCapabilities: ["enrollment.intakes.manage"] }, platform: { area: "operations", order: 2, group: "People", label: "Students" } },
   { id: "admissions", workspace: "admin", path: "/admin/admissions", domain: "admissions", group: "Applications", nav: { legacyGroup: "people", label: "Admissions" }, branchScoped: true, access: { requiredCapabilities: [], requiredAny: ["enrollment.intakes.manage", "enrollment.applications.list"], subpathCapabilities: ["enrollment.applications.view_basic"] }, platform: { area: "admissions", order: 1, group: "Admissions office", label: "Campaigns & Applications" } },
   { id: "admissions-capacity", workspace: "admin", path: "/admin/admissions/capacity", domain: "admissions", group: "Capacity & waitlists", nav: { legacyGroup: "people", label: "Seat Capacity & Waitlists" }, branchScoped: true, requiresExplicitCapability: true, access: { exact: true, requiredAny: ["enrollment.applications.list", "enrollment.intakes.manage"] }, platform: { area: "admissionsCapacity", order: 1, group: "Admissions office", label: "Seat Capacity & Waitlists", requires: "admissions" } },
   { id: "teachers", workspace: "admin", path: "/academic/teachers", domain: "people", group: "Staff", nav: { legacyGroup: "people", label: "Teachers" }, access: { requiredCapabilities: ["staff.list.view"] }, platform: { area: "operations", order: 6, group: "People", label: "Teachers" } },
@@ -58,7 +92,7 @@ const routes: readonly WorkspaceRouteDefinition[] = [
   { id: "cover-desk", workspace: "admin", path: ADMIN_COVER_DESK_PATH, domain: "academics", group: "Timetable", branchScoped: true, requiresExplicitCapability: true },
   { id: "agent-cover", workspace: "admin", path: ADMIN_AGENT_COVER_PATH, domain: "academics", group: "Timetable", nav: { legacyGroup: "academics", label: "Cover Assistant" }, branchScoped: true, requiresExplicitCapability: true, access: { exact: true, requiredCapabilities: ["academic.timetables.manage"], requiresManagedMembership: true }, platform: { area: "mondayOps", order: 3, group: "Schedule", label: "Cover Assistant", match: "exact" } },
   { id: "score-entry", workspace: "admin", path: "/assessments/results/entry", domain: "academics", group: "Assessments", nav: { legacyGroup: "academics", label: "Score Entry" }, access: { requiredCapabilities: ["academic.assessments.enter"] }, platform: { area: "assessment", order: 1, group: "Assessment", label: "Score Entry" } },
-  { id: "report-cards", workspace: "admin", path: "/assessments/report-cards", domain: "academics", group: "Report cards", nav: { legacyGroup: "academics", label: "Report Cards", matchers: ["/assessments/report-cards", "/assessments/report-card-extras"] }, access: { requiredCapabilities: ["academic.report_cards.preview"] }, platform: { area: "assessment", order: 4, group: "Reporting", label: "Report Cards" } },
+  { id: "report-cards", workspace: "admin", classContext: 1, path: "/assessments/report-cards", domain: "academics", group: "Report cards", nav: { legacyGroup: "academics", label: "Report Cards", matchers: ["/assessments/report-cards", "/assessments/report-card-extras"] }, access: { requiredCapabilities: ["academic.report_cards.preview"] }, platform: { area: "assessment", order: 4, group: "Reporting", label: "Report Cards" } },
   { id: "exam-setup", workspace: "admin", path: "/assessments/setup/exam-recording", domain: "academics", group: "Assessments", nav: { legacyGroup: "academics", label: "Exam Setup" }, branchScoped: true, platform: { area: "assessment", order: 2, group: "Assessment", label: "Exam Setup" } },
   { id: "grading-bands", workspace: "admin", path: "/assessments/setup/grading-bands", domain: "academics", group: "Assessments", nav: { legacyGroup: "academics", label: "Grading Bands" }, branchScoped: true, platform: { area: "assessment", order: 3, group: "Assessment", label: "Grading Bands" } },
   { id: "report-add-ons", workspace: "admin", path: "/assessments/setup/report-card-bundles", domain: "academics", group: "Report cards", nav: { legacyGroup: "academics", label: "Report Add-ons" }, platform: { area: "assessment", order: 5, group: "Reporting", label: "Report Add-ons" } },
@@ -69,8 +103,8 @@ const routes: readonly WorkspaceRouteDefinition[] = [
   { id: "lesson-templates", workspace: "admin", path: "/academic/knowledge/templates", domain: "academics", group: "Curriculum & resources", nav: { legacyGroup: "academics", label: "Lesson Templates" }, platform: { area: "curriculum", order: 3, group: "Planning setup", label: "Lesson Templates" } },
   { id: "assessment-profiles", workspace: "admin", path: "/academic/knowledge/assessment-profiles", domain: "academics", group: "Curriculum & resources", nav: { legacyGroup: "academics", label: "Assessment Profiles" }, platform: { area: "curriculum", order: 4, group: "Planning setup", label: "Assessment Profiles" } },
   { id: "billing-invoices", workspace: "admin", path: "/billing", domain: "finance", group: "Billing", nav: { legacyGroup: "finance", label: "Billing & Invoices", matchers: ["/billing$"] }, defaultSchoolDelegation: true, access: { requiredCapabilities: ["finance.reports.view"] }, platform: { area: "billing", order: 1, group: "Billing", label: "Billing & Invoices" } },
-  { id: "billing-collections", workspace: "admin", path: "/billing/collections", domain: "finance", group: "Billing", nav: { legacyGroup: "finance", label: "Collections" }, requiresExplicitCapability: true, defaultSchoolDelegation: true, access: { requiredCapabilities: ["finance.reports.view"] }, platform: { area: "collectionsV2", order: 1, group: "Billing", label: "Collections", requires: "billing" } },
-  { id: "billing-clearance", workspace: "admin", path: "/billing/clearance", domain: "finance", group: "Billing", nav: { legacyGroup: "finance", label: "Fee clearance" }, requiresExplicitCapability: true, defaultSchoolDelegation: true, access: { requiredCapabilities: ["finance.reports.view"] }, platform: { area: "collectionsV2", order: 2, group: "Billing", label: "Fee clearance", requires: "billing" } },
+  { id: "billing-collections", workspace: "admin", classContext: 2, path: "/billing/collections", domain: "finance", group: "Billing", nav: { legacyGroup: "finance", label: "Collections" }, requiresExplicitCapability: true, defaultSchoolDelegation: true, access: { requiredCapabilities: ["finance.reports.view"] }, platform: { area: "collectionsV2", order: 1, group: "Billing", label: "Collections", requires: "billing" } },
+  { id: "billing-clearance", workspace: "admin", path: "/billing/clearance", domain: "finance", group: "Billing", nav: { legacyGroup: "finance", label: "Fee clearance policy" }, requiresExplicitCapability: true, defaultSchoolDelegation: true, access: { requiredCapabilities: ["finance.reports.view"] }, platform: { area: "collectionsV2", order: 2, group: "Billing", label: "Fee clearance", requires: "billing" } },
   { id: "monthly-operating-costs", workspace: "admin", path: "/admin/operations/monthly-costs", domain: "operations", group: "Costs & purchases", nav: { legacyGroup: "governance", label: "Monthly Operating Costs" }, branchScoped: true, requiresExplicitCapability: true, access: { exact: true, requiresManagedMembership: true, requiredCapabilities: ["finance.reports.view"] }, platform: { area: "opsFinance", order: 1, group: "Costs & purchases", label: "Monthly Operating Costs", match: "exact" } },
   { id: "procurement-review", workspace: "admin", path: "/admin/operations/procurement-review", domain: "operations", group: "Costs & purchases", nav: { legacyGroup: "governance", label: "Purchase Review" }, branchScoped: true, requiresExplicitCapability: true, access: { exact: true, requiresManagedMembership: true, requiredCapabilities: ["finance.procurement.review"] }, platform: { area: "opsFinance", order: 2, group: "Costs & purchases", label: "Purchase Review", match: "exact" } },
   { id: "maintenance", workspace: "admin", path: "/admin/operations/maintenance", domain: "operations", group: "Maintenance", nav: { legacyGroup: "governance", label: "Maintenance & Vendors" }, branchScoped: true, requiresExplicitCapability: true, access: { exact: true, requiresManagedMembership: true, requiredCapabilities: ["ops.maintenance.manage"] }, platform: { area: "mondayOps", order: 2, group: "Maintenance", label: "Maintenance & Vendors", match: "exact" } },
@@ -85,7 +119,7 @@ const routes: readonly WorkspaceRouteDefinition[] = [
   { id: "communications", workspace: "admin", path: "/admin/communications", domain: "operations", group: "Communications", nav: { legacyGroup: "settings", label: "Communications" }, branchScoped: true, access: { requiredCapabilities: ["comms.outbox.view"] }, platform: { area: "administration", order: 6, group: "Administration", label: "Communications Outbox" } },
   { id: "institutional-email", workspace: "admin", path: "/admin/settings/email-domains", domain: "operations", group: "School settings", nav: { legacyGroup: "settings", label: "Institutional Email" }, branchScoped: true, access: { requiredCapabilities: [], requiredAny: ["settings.domains.manage", "staff.onboard", "staff.account.suspend", "enrollment.intakes.manage"] }, platform: { area: "administration", order: 7, group: "Administration", label: "Institutional Email" } },
   { id: "school-settings", workspace: "admin", path: "/admin/settings", domain: "operations", group: "School settings", nav: { legacyGroup: "settings", label: "School Settings" }, access: { requiredCapabilities: [], requiredAny: ["settings.general.edit", "settings.branding.manage"] }, platform: { area: "administration", order: 5, group: "Administration", label: "School Settings" } },
-  { id: "admin-users", workspace: "admin", path: "/admin", domain: "people", group: "Staff", nav: { legacyGroup: "settings", label: "Admin Users" }, access: { exact: true, requiredCapabilities: ["staff.list.view"] }, platform: { area: "administration", order: 4, group: "Administration", label: "Admin Users", match: "exact" } },
+  { id: "admin-users", workspace: "admin", path: "/admin", domain: "people", group: "Staff", nav: { legacyGroup: "settings", label: "Admin Users", matchers: ["/admin$"] }, access: { exact: true, requiredCapabilities: ["staff.list.view"] }, platform: { area: "administration", order: 4, group: "Administration", label: "Admin Users", match: "exact" } },
   { id: "archive-audit", workspace: "admin", path: "/academic/archived-records", domain: "people", group: "Archived records", nav: { legacyGroup: "settings", label: "Archive Audit" }, access: "legacy-only", platform: { area: "administration", order: 10, group: "Records", label: "Archive Audit" } },
   { id: "historical-backfill", workspace: "admin", path: "/assessments/report-cards/backfill", domain: "academics", group: "Report cards", nav: { legacyGroup: "settings", label: "Historical Backfill" }, access: { requiredCapabilities: ["academic.assessments.adjust"] }, platform: { area: "assessment", order: 7, group: "Reporting", label: "Historical Backfill" } },
   { id: "admin-entry", workspace: "admin", path: "/", domain: "home", group: "Sign-in", access: "entry" },

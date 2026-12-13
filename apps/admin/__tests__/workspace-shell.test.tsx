@@ -3,6 +3,7 @@ import { act, fireEvent, render as renderView, screen, waitFor, within } from "@
 import type { ReactNode } from "react";
 const render = (ui: ReactNode) => renderView(ui);
 import type { WorkspaceAccessSummary } from "@school/shared/workspace-access";
+import { ClassWorkspaceContext } from "../lib/ClassWorkspaceContext";
 import { StaffWorkspace } from "../lib/StaffWorkspace";
 import { BranchSwitcher, type BranchSummary } from "../../../packages/shared/src/components/BranchSwitcher";
 import { WorkspaceNavbar } from "../../../packages/shared/src/components/WorkspaceNavbar";
@@ -29,6 +30,7 @@ vi.mock("@/AuthProvider", () => ({ useAuth: () => ({
   isLoading: loading, isAuthenticated: true, signOut: mocks.signOut,
 }) }));
 vi.mock("@school/shared", async () => ({
+  ...await import("../../../packages/shared/src/workspace-navigation"),
   ...await import("../../../packages/shared/src/workspace-route-access"),
   ...await import("../../../packages/shared/src/workspace-route-registry"),
   ...await import("../../../packages/shared/src/workspace-access"),
@@ -273,7 +275,15 @@ describe("default-school shell", () => {
     expect(within(screen.getByRole("dialog", { name: "Finance" })).getByRole("link", { name: "Collections" })).toHaveAttribute("href", "/billing/collections");
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     fireEvent.click(mobile.getByRole("button", { name: "More" }));
-    expect(within(screen.getByRole("dialog", { name: "More" })).getByRole("link", { name: "Billing & Invoices" })).toHaveAttribute("href", "/billing");
+    const more = within(screen.getByRole("dialog", { name: "More" }));
+    const findPage = more.getByRole("searchbox", { name: "Find a page" });
+    await waitFor(() => expect(findPage).toHaveFocus());
+    expect(more.getByRole("heading", { name: "Billing" })).toHaveClass("font-extrabold", "text-ui-fg");
+    expect(more.getByRole("link", { name: "Billing & Invoices" })).toHaveAttribute("href", "/billing");
+    fireEvent.change(findPage, { target: { value: "clearance policy" } });
+    expect(more.getByRole("link", { name: "Fee clearance policy" })).toHaveClass("min-h-11");
+    expect(more.queryByRole("link", { name: "Billing & Invoices" })).not.toBeInTheDocument();
+    expect(mobile.getAllByRole("link").length + mobile.getAllByRole("button").length).toBeLessThanOrEqual(5);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
 
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
@@ -295,8 +305,44 @@ describe("default-school shell", () => {
     render(<StaffWorkspace><p>Home content</p></StaffWorkspace>);
 
     const mobile = within(screen.getByRole("navigation", { name: "Mobile workspace navigation" }));
-    expect(mobile.getByRole("link", { name: "Finance" })).toHaveAttribute("href", "/billing");
-    expect(screen.queryByRole("link", { name: "Collections" })).not.toBeInTheDocument();
+    fireEvent.click(mobile.getByRole("button", { name: "Finance" }));
+    const directory = within(screen.getByRole("dialog", { name: "Finance" }));
+    expect(directory.getByRole("link", { name: "Billing & Invoices" })).toHaveAttribute("href", "/billing");
+    expect(directory.queryByRole("link", { name: "Collections" })).not.toBeInTheDocument();
+  });
+  it("carries the class between authorized domains and restores the previous URL on Back", async () => {
+    access = { ...ready, effectiveCapabilities: ["academic.report_cards.preview", "enrollment.intakes.manage", "finance.reports.view"], compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true } };
+    mocks.query.mockReturnValue({ schoolId: "default", name: "Default School", status: "active", features: { billing: true, collectionsV2: true } });
+    const selection = { schoolId: "default", classId: "p4a", sessionId: "2026", termId: "first" };
+    const query = new URLSearchParams(selection).toString();
+    const reportUrl = `/assessments/report-cards?${query}`;
+    const renderFrame = () => <StaffWorkspace><ClassWorkspaceContext selection={selection} className="Primary 4 A" termName="First Term" sessionName="2026/27" /></StaffWorkspace>;
+    window.history.replaceState(null, "", reportUrl);
+    path = window.location.pathname;
+    const view = render(renderFrame());
+    const context = () => within(screen.getByRole("navigation", { name: "Class context views" }));
+    expect(context().getByText("Report Cards")).toHaveAttribute("aria-current", "page");
+    const collections = context().getByRole("link", { name: "Collections" });
+    const collectionUrl = `/billing/collections?${query}`;
+    expect(collections).toHaveAttribute("href", collectionUrl);
+    fireEvent.click(collections);
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith(collectionUrl));
+    window.history.pushState(null, "", collectionUrl);
+    path = window.location.pathname;
+    view.rerender(renderFrame());
+    const rail = within(screen.getByRole("navigation", { name: "Primary workspace navigation" }));
+    expect(rail.getByRole("button", { name: "Finance" })).toHaveAttribute("aria-current", "true");
+    expect(context().getByRole("link", { name: "Students" })).toHaveAttribute("href", `/academic/students?${query}`);
+    expect(context().getByRole("link", { name: "Report Cards" })).toHaveAttribute("href", reportUrl);
+
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.pathname + window.location.search).toBe(reportUrl));
+    path = window.location.pathname;
+    access = { ...access, effectiveCapabilities: ["academic.report_cards.preview", "enrollment.intakes.manage"] };
+    view.rerender(renderFrame());
+    expect(context().getByText("Report Cards")).toHaveAttribute("aria-current", "page");
+    expect(context().queryByRole("link", { name: "Collections" })).not.toBeInTheDocument();
+    window.history.replaceState(null, "", "/");
   });
   it("scopes record search to the school and omits inaccessible profile links", async () => {
     access = { ...ready, effectiveCapabilities: ["settings.general.view", "enrollment.intakes.manage"], compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true } };

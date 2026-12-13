@@ -9,6 +9,7 @@ import {
   isValidPhoneNumber,
   MeloLoader,
 } from "@school/shared";
+import { workspaceInputClass } from "@school/ui";
 import { appToast } from "@school/shared/toast";
 import {
   ArrowRight,
@@ -40,6 +41,7 @@ import { admissionParentGuardian, emptyAdmissionContact, restoreAdmissionContact
 import { useDirtyForm, type DraftPayload } from "@school/shared/drafts";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { useAuth } from "@/AuthProvider";
+import { ClassWorkspaceContext, isDifferentClassBranch, UnavailableClassSelection } from "@/ClassWorkspaceContext";
 import { PersistentFormDraftControls } from "@/components/drafts/PersistentFormDraftControls";
 import { useDraftConnection } from "@/useDraftConnection";
 import { usePersistentFormDraft } from "@/usePersistentFormDraft";
@@ -127,11 +129,24 @@ function StudentsPageContent() {
 
   const urlClassId = searchParams.get("classId");
   const urlSessionId = searchParams.get("sessionId");
+  const urlTermId = searchParams.get("termId");
+  const wrongBranch = isDifferentClassBranch(searchParams, schoolId);
   const urlStudentId = searchParams.get("studentId");
   const urlTab = searchParams.get("tab");
 
-  const [selectedClassId, setSelectedClassId] = useState<string | null>(urlClassId);
-  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(urlSessionId);
+  const selectedClass = urlClassId === null ? classes?.[0] : classes?.find(item => item._id === urlClassId);
+  const selectedSession = urlSessionId === null ? sessions?.find(item => item.isActive) ?? sessions?.[0]
+    : sessions?.find(item => item._id === urlSessionId);
+  const invalidClassOrSession = Boolean(wrongBranch || (urlClassId && classes && !selectedClass) ||
+    (urlSessionId && sessions && !selectedSession));
+  const selectedClassId = invalidClassOrSession ? null : selectedClass?._id ?? null;
+  const selectedSessionId = invalidClassOrSession ? null : selectedSession?._id ?? null;
+  const classTerms = useQuery(api.functions.academic.adminSelectors.getTermsBySession,
+    schoolId && selectedSessionId ? { schoolId, sessionId: selectedSessionId as Id<"academicSessions">, excludeArchived: true } : "skip");
+  const linkedTerm = classTerms?.find(term => term.id === urlTermId);
+  const pendingTerm = urlTermId !== null && (sessions === undefined || (Boolean(selectedSessionId) && classTerms === undefined));
+  const invalidTerm = urlTermId !== null && !pendingTerm && !linkedTerm;
+  const invalidContext = invalidClassOrSession || invalidTerm;
   const [studentFirstName, setStudentFirstName] = useState("");
   const [studentMiddleName, setStudentMiddleName] = useState("");
   const [contact, setContact] = useState(emptyAdmissionContact);
@@ -162,7 +177,7 @@ function StudentsPageContent() {
   >("active");
   const selectedProfile = useQuery(
     api.functions.academic.studentEnrollment.getStudentProfile,
-    selectedStudentId
+    selectedStudentId && !invalidContext && !pendingTerm
       ? {
           studentId: selectedStudentId as Id<"students">,
           ...(schoolId ? { schoolId } : {}),
@@ -242,27 +257,17 @@ function StudentsPageContent() {
     (updates: {
       classId?: string | null;
       sessionId?: string | null;
+      termId?: string | null;
+      schoolId?: string | null;
       studentId?: string | null;
       tab?: string | null;
     }) => {
       if (typeof window === "undefined") return;
       const params = new URLSearchParams(window.location.search);
 
-      if (updates.classId !== undefined) {
-        if (updates.classId) params.set("classId", updates.classId);
-        else params.delete("classId");
-      }
-      if (updates.sessionId !== undefined) {
-        if (updates.sessionId) params.set("sessionId", updates.sessionId);
-        else params.delete("sessionId");
-      }
-      if (updates.studentId !== undefined) {
-        if (updates.studentId) params.set("studentId", updates.studentId);
-        else params.delete("studentId");
-      }
-      if (updates.tab !== undefined) {
-        if (updates.tab) params.set("tab", updates.tab);
-        else params.delete("tab");
+      for (const [key, value] of Object.entries(updates)) {
+        if (typeof value === "string") params.set(key, value);
+        else if (value === null) params.delete(key);
       }
 
       const queryString = params.toString();
@@ -295,7 +300,7 @@ function StudentsPageContent() {
 
   const matrix = useQuery(
     "functions/academic/studentEnrollment:getClassStudentSubjectMatrix" as never,
-    directoryStatus === "active" && selectedClassId && selectedSessionId
+    !invalidContext && !pendingTerm && directoryStatus === "active" && selectedClassId && selectedSessionId
       ? ({ classId: selectedClassId, sessionId: selectedSessionId } as never)
       : ("skip" as never)
   ) as EnrollmentMatrix | undefined;
@@ -317,39 +322,6 @@ function StudentsPageContent() {
 
     return activeTerm?.reportCardCalculationMode === "cumulative_annual";
   }, [selectedSessionTerms]);
-
-  // Synchronize initial session selection
-  useEffect(() => {
-    if (!sessions || sessions.length === 0) {
-      return;
-    }
-
-    if (!selectedSessionId || !sessions.some((s) => s._id === selectedSessionId)) {
-      const urlSession = urlSessionId && sessions.find((s) => s._id === urlSessionId);
-      const activeSession = sessions.find((session) => session.isActive) ?? sessions[0];
-      const targetSessionId = urlSession ? urlSession._id : activeSession?._id;
-      if (targetSessionId) {
-        setSelectedSessionId(targetSessionId);
-        updateUrlParams({ sessionId: targetSessionId });
-      }
-    }
-  }, [selectedSessionId, sessions, urlSessionId, updateUrlParams]);
-
-  // Synchronize initial class selection
-  useEffect(() => {
-    if (!classes || classes.length === 0) {
-      return;
-    }
-
-    if (!selectedClassId || !classes.some((c) => c._id === selectedClassId)) {
-      const urlClass = urlClassId && classes.find((c) => c._id === urlClassId);
-      const defaultClass = urlClass ? urlClass : classes[0];
-      if (defaultClass) {
-        setSelectedClassId(defaultClass._id);
-        updateUrlParams({ classId: defaultClass._id });
-      }
-    }
-  }, [classes, selectedClassId, urlClassId, updateUrlParams]);
 
   useEffect(() => {
     if (!sessions || promotionTargetSessionId) {
@@ -670,7 +642,7 @@ function StudentsPageContent() {
       setOverrideCounterDecision(payload.overrideCounterDecision);
       setAdvanceCounterTo(payload.advanceCounterTo);
       setGender(payload.gender);
-      setSelectedClassId(payload.classId || null);
+      updateUrlParams({ classId: classes?.some(item => item._id === payload.classId) ? payload.classId : null });
       setHouseName(payload.houseName);
       setDateOfBirth(payload.dateOfBirth);
       setGuardianName(payload.guardianName);
@@ -1089,18 +1061,16 @@ function StudentsPageContent() {
 
   const handleClassChange = useCallback(
     (nextClassId: string | null) => {
-      setSelectedClassId(nextClassId);
-      updateUrlParams({ classId: nextClassId });
+      updateUrlParams({ classId: nextClassId ?? "", sessionId: selectedSessionId ?? "", schoolId });
     },
-    [updateUrlParams]
+    [schoolId, selectedSessionId, updateUrlParams]
   );
 
   const handleSessionChange = useCallback(
     (nextSessionId: string | null) => {
-      setSelectedSessionId(nextSessionId);
-      updateUrlParams({ sessionId: nextSessionId });
+      updateUrlParams({ classId: selectedClassId ?? "", sessionId: nextSessionId ?? "", termId: null, schoolId });
     },
-    [updateUrlParams]
+    [schoolId, selectedClassId, updateUrlParams]
   );
 
   const handleSelectStudent = useCallback(
@@ -1151,7 +1121,13 @@ function StudentsPageContent() {
     );
   }, [matrix, promotionStudentIds]);
 
-  if (classes === undefined || sessions === undefined) {
+  if (invalidContext) return <div className="p-4"><UnavailableClassSelection onChoose={() => {
+    setSelectedStudentId(null);
+    setIsUnifiedSheetOpen(false);
+    updateUrlParams({ schoolId: null, classId: "", sessionId: "", termId: null, studentId: null, tab: null });
+  }} /></div>;
+
+  if (pendingTerm || classes === undefined || sessions === undefined) {
     return (
       <div className="mx-auto max-w-[1600px] px-2.5 py-6 md:px-6 animate-pulse">
         <div className="h-10 w-48 rounded-lg bg-slate-100" />
@@ -1163,6 +1139,7 @@ function StudentsPageContent() {
     );
   }
 
+  const rosterTerm = linkedTerm ?? classTerms?.find(term => term.id === selectedSessionTerms?.find(option => option.isActive)?._id) ?? classTerms?.[0];
   return (
     <div className="lg:h-full lg:min-h-0 lg:overflow-hidden flex flex-col bg-surface-200 overflow-x-hidden">
       <style dangerouslySetInnerHTML={{ __html: `
@@ -1265,6 +1242,15 @@ function StudentsPageContent() {
                   </div>
                 }
               />
+
+              {schoolId && selectedClass && selectedSession && rosterTerm && directoryStatus === "active" &&
+                <ClassWorkspaceContext selection={{ schoolId, classId: selectedClass._id, sessionId: selectedSession._id, termId: rosterTerm.id }}
+                  className={selectedClass.name} sessionName={selectedSession.name} termName={rosterTerm.name} roster actions={<label className="space-y-1 text-xs font-bold text-ui-fg">
+                    <span>Term for related pages</span>
+                    <select className={workspaceInputClass} value={rosterTerm.id} onChange={event => updateUrlParams({ schoolId, classId: selectedClass._id, sessionId: selectedSession._id, termId: event.target.value })}>
+                      {classTerms?.map(term => <option key={term.id} value={term.id}>{term.name}</option>)}
+                    </select>
+                  </label>} />}
 
               <StudentEnrollmentDirectory
                 status={directoryStatus}

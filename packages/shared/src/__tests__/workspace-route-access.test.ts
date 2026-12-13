@@ -11,8 +11,8 @@ import {
   isWorkspaceBranchScopedRoute,
   resolvePostSignInRoute,
 } from "../workspace-route-access";
-import { findAdminWorkspacePage } from "../workspace-route-registry";
-import { getAccessibleWorkspaceSections, isWorkspaceSectionActive } from "../workspace-navigation";
+import { ADMIN_DOMAINS, findAdminWorkspacePage, WORKSPACE_ROUTE_REGISTRY } from "../workspace-route-registry";
+import { getAccessibleWorkspaceSections, getWorkspaceSections, groupAdminDirectorySections, isWorkspaceSectionActive } from "../workspace-navigation";
 import {
   NEW_SCHOOL_MODULE_DEFAULTS,
   resolveSchoolModuleFeatures,
@@ -24,6 +24,41 @@ const ready: Extract<WorkspaceAccessSummary, { state: "ready" }> = {
   compatibility: { mode: "legacy_default", permissionManaged: false, legacyUserId: "user", legacyRole: "admin", legacyIsSchoolAdmin: false, adminParity: "review_required", legacyDefaultSchoolId: "default" },
   teacherAssignments: { source: "domain_checks_required", legacyTeacherId: null },
 };
+
+describe("Admin task directory", () => {
+  it("assigns every registered Admin navigation page to a described task in its canonical domain", () => {
+    const sections = getWorkspaceSections("admin");
+    const directory = ADMIN_DOMAINS.flatMap(domain => groupAdminDirectorySections(sections.filter(item => item.domain === domain)));
+    expect(directory.flatMap(group => group.links.map(item => item.href)).sort()).toEqual(sections.map(item => item.href).sort());
+    expect(directory.every(group => group.description.length > 0)).toBe(true);
+    expect(sections.filter(item => item.classContext).map(item => item.href).sort()).toEqual([
+      "/academic/students", "/assessments/report-cards", "/billing/collections",
+    ]);
+    expect(sections.some(item => item.href === "/gate" || item.href === "/ops")).toBe(false);
+  });
+
+  it.each([
+    ["finance", "finance.reports.view", "/billing/clearance", "Billing"],
+    ["academics", "academic.timetables.manage", "/academic/agent-cover", "Timetable"],
+    ["people", "enrollment.intakes.manage", "/academic/students", "Students"],
+    ["admissions", "enrollment.applications.list", "/admin/admissions/capacity", "Capacity & waitlists"],
+    ["operations", "finance.reports.view", "/admin/operations/monthly-costs", "Costs & purchases"],
+    ["operations", "finance.procurement.review", "/admin/operations/procurement-review", "Costs & purchases"],
+    ["operations", "ops.maintenance.manage", "/admin/operations/maintenance", "Maintenance"],
+    ["operations", "finance.payroll.approve", "/admin/operations/payroll", "Payroll"],
+  ] as const)("shows %s tasks only with access to %s", (domain, capability, href, task) => {
+    const access: typeof ready = { ...ready,
+      membership: { personId: "person", membershipId: "membership", displayTitle: null, isProprietor: false },
+      compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true },
+      effectiveCapabilities: [capability],
+    };
+    const features = { billing: true, collectionsV2: true, admissions: true, admissionsCapacity: true, opsFinance: true, mondayOps: true, payroll: true };
+    const sections = getAccessibleWorkspaceSections("admin", { access, features });
+    expect(groupAdminDirectorySections(sections.filter(page => page.domain === domain)).find(group => group.title === task)?.links.map(page => page.href)).toContain(href);
+    expect(getAccessibleWorkspaceSections("admin", { access: { ...access, effectiveCapabilities: [] }, features }).map(page => page.href)).not.toContain(href);
+    expect(WORKSPACE_ROUTE_REGISTRY.find(page => page.path === href)?.group).toBe(task);
+  });
+});
 
 describe("record profile routes", () => {
   it.each([

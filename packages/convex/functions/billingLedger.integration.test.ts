@@ -208,6 +208,25 @@ test("Collections term selection is school-scoped and requires finance access", 
   await expect(f.maker.query(finance.billingCollections.listCollectionTerms, { schoolId: otherSchoolId })).rejects.toThrow();
 });
 
+test("Collections validates the linked class against finance access and the active school", async () => {
+  const f = await fixture();
+  const endpoint = finance.billingCollections.getCollectionClass;
+  const scope = { schoolId: f.schoolId, classId: f.classId };
+  await expect(f.maker.query(endpoint, scope)).resolves.toMatchObject({ id: f.classId });
+  await expect(f.maker.query(endpoint, { ...scope, classId: "bad link" })).resolves.toBeNull();
+  await expect(f.parent.query(endpoint, scope)).rejects.toThrow();
+  const otherSchool = await f.otherSchool();
+  const otherClass = await f.t.run(async ctx => {
+    const row = await ctx.db.get(f.classId);
+    if (!row) throw new Error("Missing fixture class");
+    const { _id, _creationTime, ...fields } = row;
+    await ctx.db.patch(f.classId, { isArchived: true });
+    return ctx.db.insert("classes", { ...fields, schoolId: otherSchool });
+  });
+  await expect(f.maker.query(endpoint, { ...scope, classId: otherClass })).resolves.toBeNull();
+  await expect(f.maker.query(endpoint, scope)).resolves.toBeNull();
+});
+
 test("outstanding fees review applies kobo oldest-first, binds the whole exact set, and does not post", async () => {
   const f = await fixture();
   const [invoiceId] = f.invoiceIds;
