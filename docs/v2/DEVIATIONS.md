@@ -69,3 +69,10 @@ This file is the auditable record of **deliberate human overrides** that depart 
 - **Decision:** Build from the approved Doop designs and run automated checks without a browser session, dev server or deployment.
 - **Follow-up:** Verify vendor and work-order history, separate payroll reviewer access, and draft review on phones and desktops in isolated QA before pilot rollout.
 - **Audit status:** Pending review.
+
+#### Task 03d-waivers: Invoice discounts, waivers, and sibling reductions (#242)
+
+- **Branch:** `feat/v2-billing-waivers-242`.
+- **Rule overridden:** Browser verification for Billing reductions, approval and reversal flows, and sibling settings.
+- **Risk:** Automated checks do not verify phone layout, keyboard focus, or the end-to-end staff experience in a real browser.
+- **Decision and follow-up:** Use source review and automated checks for the `v2` PR. Run the [Billing acceptance checks](../features/Billing_Redesign.md#browser-acceptance) in separately authorized isolated QA before release. This exception does not authorize a dev server, deployment, or live payment or email changes.

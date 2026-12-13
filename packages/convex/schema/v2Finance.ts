@@ -24,6 +24,28 @@ export const oldestFirstReview = v.object({
   meloSaasTargetKobo: v.optional(v.number()),
   transactionKind: v.optional(v.union(v.literal("tuition_invoice"), v.literal("non_tuition"))),
 });
+export const reductionFeeCategory = v.union(v.literal("tuition"), v.literal("boarding"), v.literal("transport"),
+  v.literal("exam"), v.literal("activity"), v.literal("other"));
+export const reductionCategories = v.array(reductionFeeCategory);
+export const siblingReductionRule = v.object({
+  tiers: v.array(v.object({ minimumChildren: v.union(v.literal(2), v.literal(3), v.literal(4), v.literal(5)), rateBps: v.number() })),
+  categories: reductionCategories,
+  effectiveAt: v.number(),
+  scope: v.optional(v.union(v.literal("student"), v.literal("family"))),
+});
+export const invoiceReductionInput = v.object({
+  invoiceId: v.id("studentInvoices"), kind: financeAdjustmentKind,
+  calculation: v.union(
+    v.object({ mode: v.literal("fixed"), amountMinor: v.number() }),
+    v.object({ mode: v.literal("percentage"), rateBps: v.number(), categories: reductionCategories }),
+    v.object({ mode: v.literal("sibling"), selectedInvoiceIds: v.optional(v.array(v.id("studentInvoices"))) }),
+  ),
+});
+export const invoiceReductionSnapshot = v.object({
+  input: invoiceReductionInput, reviewedVersion: v.string(), baseMinor: v.optional(v.number()),
+  rateBps: v.optional(v.number()), policyRevision: v.optional(v.number()),
+  shares: v.optional(v.array(v.object({ invoiceId: v.id("studentInvoices"), baseMinor: v.number(), amountMinor: v.number() }))),
+});
 
 export const v2Finance = {
   ledgerEntries: defineTable({
@@ -55,6 +77,7 @@ export const v2Finance = {
     supersedesEntryId: v.optional(v.id("ledgerEntries")),
     sponsorCreditId: v.optional(v.id("sponsorCredits")),
     approvalRequestId: v.optional(v.id("approvalRequests")),
+    reduction: v.optional(invoiceReductionSnapshot),
     actorUserId: v.optional(v.id("users")),
     actorRole: v.string(),
     reason: v.string(),
@@ -87,6 +110,7 @@ export const v2Finance = {
     targets: v.array(v.object({
       ...financeAdjustment.fields, version: v.string(),
     })),
+    reduction: v.optional(invoiceReductionSnapshot),
     requestedBy: v.id("users"),
     requestedByPersonId: v.optional(v.id("persons")),
     requestedAt: v.number(),
@@ -103,6 +127,12 @@ export const v2Finance = {
     .index("by_school", ["schoolId"])
     .index("by_school_and_idempotency_key", ["schoolId", "idempotencyKey"])
     .index("by_school_and_decision", ["schoolId", "decision"]),
+
+  invoiceReductionPolicies: defineTable({
+    schoolId: v.id("schools"), revision: v.number(), idempotencyKey: v.string(), savedAt: v.number(), savedBy: v.id("users"),
+    sibling: v.optional(siblingReductionRule), directEnabled: v.boolean(), directCapMinor: v.optional(v.number()),
+  }).index("by_school", ["schoolId"]).index("by_school_and_key", ["schoolId", "idempotencyKey"])
+    .index("by_school_and_sibling_effective_at", ["schoolId", "sibling.effectiveAt"]),
 
   unmatchedBillingTransfers: defineTable({
     schoolId: v.id("schools"), provider: settlementProvider,
