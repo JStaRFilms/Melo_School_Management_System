@@ -100,6 +100,13 @@ export function allowedBrowserUrl(value, apps, { method = 'GET', resourceType = 
   } catch { return false; }
 }
 
+export function assertCleanDiagnostics(diagnostics) {
+  expect(diagnostics.errors.length).toBe(0);
+  expect(diagnostics.consoleErrors.length).toBe(0);
+  expect((diagnostics.serverErrors ?? []).length).toBe(0);
+  expect(diagnostics.blockedRequests).toBe(0);
+}
+
 export class BrowserHarness {
   constructor(directory, request, state, scope) {
     this.directory = directory;
@@ -160,7 +167,11 @@ export class BrowserHarness {
         ]);
         await expect(page.locator('#email')).toBeVisible();
         await page.locator('#email').fill(account.email);
-        await page.locator('#password').fill(process.env[`QA_${role.toUpperCase()}_PASSWORD`] ?? account.password);
+        try {
+          await page.locator('#password').fill(process.env[`QA_${role.toUpperCase()}_PASSWORD`] ?? account.password);
+        } catch { // Playwright's fill error can include the value in its call log.
+          throw new Error('Could not fill the fixture password field.');
+        }
         await page.getByRole('button', { name: 'Sign In', exact: true }).click();
         await page.waitForURL(url => url.origin === origin && url.pathname !== '/sign-in', { timeout: 60_000 });
         session = await context.storageState();
@@ -169,9 +180,11 @@ export class BrowserHarness {
       // Credentials and sign-in requests are excluded from video/trace/GIF artifacts.
       // Cached role sessions exist only in this process memory.
       await context.close();
-      context = await this.browser.newContext({ baseURL: origin, storageState: session, viewport: { width: 1440, height: 1000 }, recordVideo: { dir: path.join(this.directory, `private-video-${key}`) } });
+      const screenshotsOnly = this.result.mode === 'snapshots';
+      const recording = screenshotsOnly ? {} : { recordVideo: { dir: path.join(this.directory, `private-video-${key}`) } };
+      context = await this.browser.newContext({ baseURL: origin, storageState: session, viewport: { width: 1440, height: 1000 }, ...recording });
       await configure(context);
-      await installRecordingOverlay(context);
+      if (!screenshotsOnly) await installRecordingOverlay(context);
       page = await context.newPage();
       observe(page);
       if (phase) {
@@ -179,11 +192,11 @@ export class BrowserHarness {
         const current = response.ok() ? await response.json() : null;
         if (current?.user?.email !== account.email) throw new Error('Cached fixture session could not be verified; no phase actions executed.');
       }
-      await context.tracing.start({ screenshots: true, snapshots: true });
+      if (!screenshotsOnly) await context.tracing.start({ screenshots: true, snapshots: true });
       return { role, phase, key, origin, page, context, diagnostics, expect, result: this.result,
         capture: async (name, element) => {
           if (!/^[a-z0-9-]+$/.test(name)) throw new Error('Use a URL-safe screenshot name.');
-          const filename = `${key}-${name}.png`;
+          const filename = screenshotsOnly ? `${name}.png` : `${key}-${name}.png`;
           if (this.result.screenshots.includes(filename)) throw new Error('Screenshot names must be unique within the run.');
           if (element) await element.screenshot({ path: path.join(this.directory, filename), mask: [page.locator('input[type="password"]')] });
           else await page.screenshot({ path: path.join(this.directory, filename), fullPage: true, mask: [page.locator('input[type="password"]')] });
@@ -202,7 +215,9 @@ export class BrowserHarness {
     const closeActor = async () => {
       if (!actor || closed) return;
       closed = true;
-      try { await actor.context.tracing.stop({ path: path.join(this.directory, `private-${key}-trace.zip`) }); } catch { /* Preserve other evidence if tracing failed. */ }
+      if (this.result.mode !== 'snapshots') {
+        try { await actor.context.tracing.stop({ path: path.join(this.directory, `private-${key}-trace.zip`) }); } catch { /* Preserve other evidence if tracing failed. */ }
+      }
       if (phase) {
         try { this.roleSessions.set(role, await actor.context.storageState()); }
         catch { this.roleSessions.delete(role); } // A later phase can sign in again.
@@ -217,12 +232,6 @@ export class BrowserHarness {
         } catch { /* Recording path unavailable; raw private video remains local if written. */ }
       }
     };
-    const assertCleanDiagnostics = async () => {
-      await expect(actor.diagnostics.errors.length).toBe(0);
-      await expect(actor.diagnostics.consoleErrors.length).toBe(0);
-      await expect((actor.diagnostics.serverErrors ?? []).length).toBe(0);
-      await expect(actor.diagnostics.blockedRequests).toBe(0);
-    };
     try {
       actor = await this.actor(role, phase, {
         beforeAuth,
@@ -232,12 +241,12 @@ export class BrowserHarness {
       actor.shared = shared;
       this.record(plan[position++], 'passed');
       for (const step of steps) {
-        await step.run(actor);
-        this.record(plan[position++], 'passed');
+        const note = await step.run(actor);
+        this.record(plan[position++], 'passed', typeof note === 'string' ? note : undefined);
       }
-      await assertCleanDiagnostics();
+      assertCleanDiagnostics(actor.diagnostics);
       await closeActor();
-      await assertCleanDiagnostics();
+      assertCleanDiagnostics(actor.diagnostics);
       this.record(plan[position], 'passed');
     } catch (error) {
       const diagnostics = actor?.diagnostics ?? this.diagnostics.find(row => row.role === role && (row.phase ?? '') === phase);

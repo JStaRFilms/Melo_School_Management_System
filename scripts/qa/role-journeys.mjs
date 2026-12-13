@@ -118,29 +118,38 @@ export function templateJourney(mode, runId) {
   return { scope, beforeAuth, steps };
 }
 
-export function quickCheckSteps({ checkPath, mobile = false, expectText }) {
+export async function openCheckedPage({ page, origin, expect }, route) {
   const normalizePath = pathname => pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+  const response = await page.goto(route, { waitUntil: 'networkidle' });
+  expect(response).not.toBeNull();
+  expect(response.status()).toBeLessThan(400);
+  const expected = new URL(route, origin);
+  const actual = new URL(page.url());
+  expect(actual.origin).toBe(expected.origin);
+  expect(normalizePath(actual.pathname)).toBe(normalizePath(expected.pathname));
+  expect(actual.search).toBe(expected.search);
+}
+
+export async function assertPageFits({ page, expect }) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
+}
+
+export function quickCheckSteps({ checkPath, mobile = false, expectText }) {
   const steps = [
-    { name: `open ${checkPath} and verify clean desktop render`, run: async ({ page, origin, expect, capture }) => {
-      const response = await page.goto(checkPath, { waitUntil: 'networkidle' });
-      expect(response).not.toBeNull();
-      expect(response.status()).toBeLessThan(400);
-      const expected = new URL(checkPath, origin);
-      const actual = new URL(page.url());
-      expect(actual.origin).toBe(expected.origin);
-      expect(normalizePath(actual.pathname)).toBe(normalizePath(expected.pathname));
-      expect(actual.search).toBe(expected.search);
+    { name: `open ${checkPath} and verify clean desktop render`, run: async actor => {
+      const { page, expect, capture } = actor;
+      await openCheckedPage(actor, checkPath);
       if (expectText) await expect(page.getByText(expectText).first()).toBeVisible();
       expect(await page.evaluate(() => document.body.innerText.trim().length)).toBeGreaterThan(0);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
+      await assertPageFits(actor);
       await capture('desktop');
     } },
   ];
   if (mobile) {
-    steps.push({ name: `verify ${checkPath} fits mobile 390px viewport`, run: async ({ page, expect, capture }) => {
-      await page.setViewportSize({ width: 390, height: 844 });
-      expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
-      await capture('mobile');
+    steps.push({ name: `verify ${checkPath} fits mobile 390px viewport`, run: async actor => {
+      await actor.page.setViewportSize({ width: 390, height: 844 });
+      await assertPageFits(actor);
+      await actor.capture('mobile');
     } });
   }
   return steps;
