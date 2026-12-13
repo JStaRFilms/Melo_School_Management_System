@@ -48,6 +48,8 @@ const EXPECTED_CONTRACT: readonly ContractEntry[] = [
   { workspace: "admin", path: "/admin/assets/archive", required: ["assets.library.view", "assets.archive.manage"], requiredAny: [] },
   { workspace: "admin", path: "/admin/assets/trash", required: ["assets.library.view"], requiredAny: ["assets.trash.manage", "assets.restore", "assets.holds.apply", "assets.holds.remove", "assets.permanent_delete"] },
   { workspace: "admin", path: "/admin/permissions", required: ["staff.permissions.manage"], requiredAny: [] },
+  { workspace: "admin", path: "/admin/operations/monthly-costs", exact: true, required: ["finance.reports.view"], requiredAny: [] },
+  { workspace: "admin", path: "/admin/operations/procurement-review", exact: true, required: ["finance.procurement.review"], requiredAny: [] },
   { workspace: "admin", path: "/admin/audit", required: ["audit.branch.view"], requiredAny: [] },
   { workspace: "admin", path: "/admin/communications", required: ["comms.outbox.view"], requiredAny: [] },
   { workspace: "admin", path: "/admin/group", required: ["audit.group.view"], requiredAny: [] },

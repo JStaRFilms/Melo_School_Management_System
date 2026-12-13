@@ -49,3 +49,13 @@ This file is the auditable record of **deliberate human overrides** that depart 
 - **Rule overridden:** The same browser verification requirement applies to Billing Overview and the Melo subscription statement.
 - **Risk:** Local tests do not verify phone layout, keyboard behavior, role journeys, or the real Paystack return. These checks remain open.
 - **Decision and follow-up:** Use source review and automated checks for the `v2` PR. Defer the browser walkthrough to separately authorized QA before release. This exception does not authorize deployments, real payments, or changes to payment settings.
+
+#### Task 05b: Operating costs and purchases
+
+- **Branch:** `feat/v2-opex-and-ops-ui`
+- **Requested by:** John
+- **Rule overridden:** The same browser verification requirement applies to Monthly Operating Costs, the standalone purchase log and Admin Purchase Review.
+- **Risk:** Automated tests do not verify real phone layouts, browser controls or end-to-end sign-in and persistence.
+- **Decision:** Use the approved Doop designs and run automated checks without a browser session, dev server or deployment.
+- **Follow-up:** Run the isolated browser acceptance steps in [Operating costs and purchases](../features/OperatingCostsAndPurchases.md#browser-acceptance) before pilot rollout.
+- **Audit status:** Pending review.

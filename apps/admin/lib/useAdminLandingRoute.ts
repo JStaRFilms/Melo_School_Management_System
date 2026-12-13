@@ -14,14 +14,13 @@ function isShippedWorkspaceRoute(route?: string | null): boolean {
     normalizedPath = rawPath.replace(/\/$/, "") || "/";
   }
   const workspace = findAdminWorkspacePage(normalizedPath)?.workspace;
-  return workspace === "admin" || workspace === "gate";
+  return workspace === "admin" || workspace === "gate" || workspace === "ops";
 }
 
 export function useAdminLandingRoute(callbackUrl?: string | null, expectedSessionId?: string | null) {
   const auth = useAuth();
   const { workspaceAccess, selectedSchoolId } = auth;
   const branchScopedOnly = Boolean(selectedSchoolId);
-  // Ops is registered but not shipped yet.
   const options = {
     callbackUrl: isShippedWorkspaceRoute(callbackUrl) ? callbackUrl : null,
     branchScopedOnly,
