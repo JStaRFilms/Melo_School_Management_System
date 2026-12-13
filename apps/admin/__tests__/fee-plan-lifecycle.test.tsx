@@ -55,6 +55,7 @@ describe("delegated billing navigation", () => {
         showSettings={false}
         showApprovals={false}
         showOwnRequests={false}
+        showSponsors={false}
       />,
     );
 

@@ -76,3 +76,10 @@ This file is the auditable record of **deliberate human overrides** that depart 
 - **Rule overridden:** Browser verification for Billing reductions, approval and reversal flows, and sibling settings.
 - **Risk:** Automated checks do not verify phone layout, keyboard focus, or the end-to-end staff experience in a real browser.
 - **Decision and follow-up:** Use source review and automated checks for the `v2` PR. Run the [Billing acceptance checks](../features/Billing_Redesign.md#browser-acceptance) in separately authorized isolated QA before release. This exception does not authorize a dev server, deployment, or live payment or email changes.
+
+#### Task 03d-sponsors: Sponsor payments and multi-student allocations (#228)
+
+- **Branch:** `feat/v2-billing-sponsors-228`.
+- **Rule overridden:** Browser verification for sponsor deposit, allocation, recovery, and reversal in Billing.
+- **Risk:** Automated checks do not verify phone layout, keyboard focus, or recovery in a real browser.
+- **Decision and follow-up:** Use source review and automated checks for the `v2` PR. Run the [Billing acceptance checks](../features/Billing_Redesign.md#browser-acceptance) in separately authorized isolated QA before release. No dev server, deployment, or live payment or email changes are authorized.

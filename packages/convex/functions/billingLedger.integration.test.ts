@@ -884,16 +884,44 @@ test("a prepaid sponsor receipt can fund multiple siblings; reversing allocation
   const f = await fixture();
   const [first, second] = f.invoiceIds;
   const scope = { schoolId: f.schoolId };
-  const credit = { ...scope, amountMinor: 15_007, reference: "bulk-bank-ref", reason: "Sponsor deposit", idempotencyKey: "deposit" };
+  const credit = { ...scope, amountMinor: 15_007, reference: "sponsor-cash-ref", reason: "Sponsor deposit", idempotencyKey: "deposit", paymentMethod: "cash" as const };
+  await expect(f.parent.mutation(finance.billingCredits.recordSponsorCredit, credit)).rejects.toThrow();
   const sponsorCreditId = await f.maker.mutation(finance.billingCredits.recordSponsorCredit, credit);
   expect(await f.maker.mutation(finance.billingCredits.recordSponsorCredit, credit)).toBe(sponsorCreditId);
-  const allocation = { ...scope, sponsorCreditId, targets: [{ invoiceId: first, amountMinor: 10_000 }, { invoiceId: second, amountMinor: 5001 }],
+  expect(await f.invoice(first)).toMatchObject({ amountPaid: 0, balanceDue: 100 });
+  const deposit = await f.maker.query(finance.billingCredits.getSponsorCredit, { ...scope, credit: { reference: credit.reference } });
+  if (!deposit) throw new Error("Missing recorded deposit");
+  expect(deposit).toMatchObject({ _id: sponsorCreditId, remainingMinor: 15_007, receipt: { sponsorPaymentMethod: "cash" } });
+  const otherSchoolId = await f.t.run(ctx => ctx.db.insert("schools", { name: "Other School", slug: "other-school", status: "active", features: ALL_SCHOOL_MODULE_FEATURES, createdAt: 1, updatedAt: 1 }));
+  await expect(f.maker.query(finance.billingCredits.getSponsorCredit, { schoolId: otherSchoolId, credit: { id: sponsorCreditId } })).rejects.toThrow();
+  const targets = [{ invoiceId: first, amountMinor: 10_000 }, { invoiceId: second, amountMinor: 5001 }];
+  const quote = await f.maker.query(finance.billingCredits.previewSponsorAllocation, { ...scope, sponsorCreditId, targets });
+  const allocation = { ...scope, sponsorCreditId, targets, reviewedVersion: quote.version,
     idempotencyKey: "allocate", reason: "Sponsor named both students" };
+  await expect(f.maker.mutation(finance.billingCredits.allocateSponsorCredit, { ...allocation, reviewedVersion: "stale-credit" })).rejects.toThrow(/review the allocation again/i);
+  await expect(f.maker.mutation(finance.billingCredits.allocateSponsorCredit, { ...allocation, reviewedVersion: undefined,
+    targets: [{ invoiceId: first, amountMinor: 10_000 }, { invoiceId: second, amountMinor: 6000 }] })).rejects.toThrow(/allocation conflicts/i);
+  expect(await f.invoice(second)).toMatchObject({ amountPaid: 0, balanceDue: 100 });
+  await f.t.run(ctx => ctx.db.patch("studentInvoices", second, { manualOutstandingFee: { sourceReference: "ARREARS", asOf: 1 } }));
+  const arrearsQuote = await f.maker.query(finance.billingCredits.previewSponsorAllocation, { ...scope, sponsorCreditId, targets });
+  expect(arrearsQuote.rows[1].conflict).toMatch(/oldest-first/);
+  await expect(f.maker.mutation(finance.billingCredits.allocateSponsorCredit, { ...allocation, reviewedVersion: arrearsQuote.version })).rejects.toThrow(/allocation conflicts/i);
+  expect(await f.invoice(first)).toMatchObject({ amountPaid: 0, balanceDue: 100 });
+  await f.t.run(ctx => ctx.db.patch("studentInvoices", second, { manualOutstandingFee: undefined }));
   const [firstEntry, secondEntry] = await f.maker.mutation(finance.billingCredits.allocateSponsorCredit, allocation);
   expect(await f.maker.mutation(finance.billingCredits.allocateSponsorCredit, allocation)).toEqual([firstEntry, secondEntry]);
   expect(await f.invoice(second)).toMatchObject({ amountPaid: 50.01, balanceDue: 49.99, collectionFundingMinor: { sponsor: 5001 } });
   const before = await f.t.run(ctx => ctx.db.query("billingPayments").collect());
+  expect(before).toHaveLength(2);
+  expect(before.every(row => row.paymentMethod === "cash" && row.fundingSource === "sponsor")).toBe(true);
+  const historyArgs = { ...scope, sponsorCreditId, paginationOpts };
+  expect((await f.maker.query(finance.billingCredits.listSponsorAllocations, historyArgs)).page.map(row => row.entryId)).toEqual(expect.arrayContaining([firstEntry, secondEntry]));
+  await expect(f.parent.query(finance.billingCredits.listSponsorAllocations, historyArgs)).rejects.toThrow();
+  const reverseDeposit = { ...scope, entryId: deposit.entryId, idempotencyKey: "reverse-deposit", reason: "Sponsor deposit correction" };
+  expect(await f.checker.query(finance.billingCredits.previewLedgerReversal, { ...scope, entryId: deposit.entryId })).toMatchObject({ blockedReason: expect.stringMatching(/reverse the allocations/i) });
+  await expect(f.checker.mutation(finance.billingCredits.reverseLedgerEntry, reverseDeposit)).rejects.toThrow(/reverse the allocations/i);
   const reversal = { ...scope, entryId: secondEntry, idempotencyKey: "reverse", reason: "Sponsor corrected its allocation" };
+  await expect(f.parent.mutation(finance.billingCredits.reverseLedgerEntry, reversal)).rejects.toThrow();
   const reversalId = await f.checker.mutation(finance.billingCredits.reverseLedgerEntry, reversal);
   expect(await f.checker.mutation(finance.billingCredits.reverseLedgerEntry, reversal)).toBe(reversalId);
   await expect(f.checker.mutation(finance.billingCredits.reverseLedgerEntry, { ...reversal, idempotencyKey: "again" })).rejects.toThrow(/already been reversed/);
@@ -904,6 +932,31 @@ test("a prepaid sponsor receipt can fund multiple siblings; reversing allocation
   const portal = await f.parent.query(finance.portal.getBillingData, { studentId: f.studentIds[1] });
   expect(portal.payments[0]).toMatchObject({ fundingSource: "sponsor", status: "reversed" });
   expect(portal.studentSummary.outstandingBalance).toBe(100);
+  await f.checker.mutation(finance.billingCredits.reverseLedgerEntry, { ...reversal, entryId: firstEntry, idempotencyKey: "reverse-first" });
+  await f.checker.mutation(finance.billingCredits.reverseLedgerEntry, reverseDeposit);
+  expect(await f.maker.query(finance.billingCredits.getSponsorCredit, { ...scope, credit: { id: sponsorCreditId } })).toMatchObject({ remainingMinor: 0, reversed: true });
+  expect(await f.t.run(ctx => ctx.db.query("billingPayments").collect())).toEqual(before);
+});
+
+test("manual Paystack recording cannot reuse a sponsor deposit reference but distinct settlements and replay work", async () => {
+  const f = await fixture();
+  const [invoiceId] = f.invoiceIds;
+  const reference = "sponsor-settlement-123";
+  const sponsorCreditId = await f.maker.mutation(finance.billingCredits.recordSponsorCredit, {
+    schoolId: f.schoolId, amountMinor: 3500, reference, reason: "Sponsor deposit",
+    paymentMethod: "bank_transfer", idempotencyKey: "sponsor-settlement",
+  });
+  const payment = { invoiceId, reference, amountReceived: 35, paymentMethod: "bank_transfer" as const,
+    settlementProvider: "paystack" as const, idempotencyKey: "manual-paystack-settlement" };
+  await expect(f.maker.mutation(finance.billing.recordManualPayment, payment)).rejects.toThrow(/already recorded as a sponsor deposit/);
+  expect(await f.invoice(invoiceId)).toMatchObject({ amountPaid: 0, balanceDue: 100 });
+  expect(await f.maker.query(finance.billingCredits.getSponsorCredit, { schoolId: f.schoolId, credit: { id: sponsorCreditId } })).toMatchObject({ remainingMinor: 3500 });
+  const distinct = { ...payment, reference: "different-bank-settlement" };
+  const receipt = await f.maker.mutation(finance.billing.recordManualPayment, distinct);
+  expect(receipt.payment).toMatchObject({ reference: distinct.reference, provider: "paystack", amountApplied: 35 });
+  expect((await f.maker.mutation(finance.billing.recordManualPayment, distinct)).payment._id).toBe(receipt.payment._id);
+  expect(await f.invoice(invoiceId)).toMatchObject({ amountPaid: 35, balanceDue: 65 });
+  expect((await f.ledger()).filter(entry => entry.kind === "sponsor_credit" || entry.kind === "payment")).toHaveLength(2);
 });
 
 test("maker-checker rejects self-approval and stale invoice versions, then posts an approved waiver once", async () => {
