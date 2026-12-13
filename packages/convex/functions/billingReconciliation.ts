@@ -92,7 +92,10 @@ async function previewMatch(ctx: QueryCtx, args: {
   let oldestFirst: Awaited<ReturnType<typeof reviewOldestFirstPayment>> | undefined;
   if (!conflict && invoice.manualOutstandingFee && !attempt?.oldestFirstReview) conflict = "Use the original reviewed fee checkout for this payment";
   if (attempt?.oldestFirstReview && !conflict) {
-    if (args.replaceEntryId || payment || attempt.invoiceId !== invoice._id || attempt.currency !== transfer.currency ||
+    const evidence = await ctx.db.get("paymentGatewayEvents", transfer.gatewayEventId);
+    if (!evidence?.signatureValid || evidence.verificationStatus !== "verified" || evidence.schoolId !== args.schoolId ||
+        evidence.reference !== transfer.externalSettlementRef || evidence.provider !== transfer.provider || evidence.providerMode !== transfer.providerMode ||
+        args.replaceEntryId || payment || attempt.invoiceId !== invoice._id || attempt.currency !== transfer.currency ||
         attempt.oldestFirstReview.studentId !== invoice.studentId || attempt.oldestFirstReview.sessionId !== invoice.sessionId ||
         attempt.oldestFirstReview.termId !== invoice.termId || attempt.provider !== transfer.provider ||
         attempt.providerMode !== transfer.providerMode || attempt.grossAmountKobo !== transfer.amountMinor ||
@@ -101,7 +104,7 @@ async function previewMatch(ctx: QueryCtx, args: {
       conflict = "The verified payment does not match the original fee checkout";
     } else {
       try {
-        oldestFirst = await reviewOldestFirstPayment(ctx, oldestFirstAttemptScope(attempt));
+        oldestFirst = await reviewOldestFirstPayment(ctx, { ...oldestFirstAttemptScope(attempt), verifiedRecovery: true });
       } catch (error) {
         if (!(error instanceof ConvexError)) throw error;
         conflict = "The original payment cannot be allocated to the current unpaid fees";

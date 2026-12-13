@@ -53,7 +53,7 @@ import {
   hasPaystackReceiptInOtherMode, paymentReversal, paystackTransfersForReference, postLedgerEntry, receiptStatus, requirePositiveMinor, unmatchedBySettlement,
   type SplitPaymentMetadata,
 } from "./billingLedger";
-import { familyOldestFirstQuote, quoteOldestFirstCheckout, reviewOldestFirstPayment } from "./billingOutstandingFees";
+import { familyOldestFirstQuote, quoteOldestFirstCheckout, resumableOldestFirstCheckout, reviewOldestFirstPayment } from "./billingOutstandingFees";
 import { oldestFirstPaymentsEnabled } from "./foundation/billingGate";
 import { oldestFirstReview, settlementProvider } from "../schema/v2Finance";
 import { portalCheckoutPeriod, splitRoutingModeValidator } from "../schema/v2SplitBilling";
@@ -359,6 +359,7 @@ export function invoiceDocToReturn(invoice: Doc<"studentInvoices">) {
     feePlanId: invoice.feePlanId,
     origin: invoice.origin,
     feePlanApplicationId: invoice.feePlanApplicationId ?? null,
+    requiresOldestFirstPayment: Boolean(invoice.manualOutstandingFee),
     studentId: invoice.studentId,
     classId: invoice.classId,
     sessionId: invoice.sessionId,
@@ -2598,16 +2599,17 @@ export const reserveOldestFirstPaymentInternal = internalMutation({
       const pending = attempts.find(attempt => !attempt.paymentId && attempt.oldestFirstReview);
       if (pending) {
         const frozen = pending.oldestFirstReview;
-        if (frozen?.guardianId === guardianId && pending.authorizationUrl && !pending.gatewayEventId &&
-            (pending.status === "link_generated" || pending.status === "awaiting_payer_return") && pending.invoiceId === checkout.invoiceId &&
+        if (frozen?.guardianId === guardianId && pending.invoiceId === checkout.invoiceId &&
             pending.providerMode === checkout.mode && pending.billingPeriodKey === checkout.billingPeriodKey &&
             pending.subaccountCode === pricing.subaccountCode && pending.grossAmountKobo === pricing.breakdown.grossAmountKobo &&
             pending.meloSaasFeeKobo === pricing.breakdown.meloSaasFeeKobo && pending.meloConvenienceFeeKobo === pricing.breakdown.meloConvenienceFeeKobo &&
             pending.estimatedPaystackFeeKobo === pricing.breakdown.estimatedPaystackFeeKobo && frozen.reviewedVersion === review.reviewedVersion) {
-          return { existing: { provider: "paystack", reference: pending.reference, authorizationUrl: pending.authorizationUrl,
+          const resume = await resumableOldestFirstCheckout(ctx, pending, guardianId);
+          if (resume) return { existing: { provider: "paystack", reference: pending.reference, authorizationUrl: resume.authorizationUrl,
             accessCode: pending.accessCode, checkoutPayload: {} } };
         }
-        throw new ConvexError(`Check payment reference ${pending.reference} before starting another payment.`);
+        throw new ConvexError({ code: "CHECK_ORIGINAL_PAYMENT", reference: pending.reference,
+          message: "Check the original payment before starting another one." });
       }
     }
     const { breakdown } = pricing;
@@ -3580,13 +3582,14 @@ export const initializePortalOnlinePayment = action({
         if (paymentLink.reference !== reference || !paymentLink.authorizationUrl) throw new Error("Checkout reference did not match");
         await ctx.runMutation(internal.functions.billing.recordBillingPaymentAttemptGeneratedInternal, {
           schoolId: reserved.schoolId, invoiceId: reserved.invoiceId, provider: "paystack", providerMode: reserved.mode,
-          reference, authorizationUrl: paymentLink.authorizationUrl, accessCode: paymentLink.accessCode,
+          reference, gatewayReference: reference, authorizationUrl: paymentLink.authorizationUrl, accessCode: paymentLink.accessCode,
           checkoutPayload: paymentLink.checkoutPayload,
         });
         return paymentLink;
       } catch {
         // A missing reply does not prove that the provider rejected this reference.
-        throw new ConvexError(`Couldn’t open checkout. Check payment reference ${reference} before trying again.`);
+        throw new ConvexError({ code: "CHECK_ORIGINAL_PAYMENT", reference,
+          message: "Couldn’t open checkout. Check the original payment before trying again." });
       }
     }
     const paymentContext = await ctx.runQuery(internal.functions.billing.resolveBillingInvoiceForPaymentLinkInternal, {

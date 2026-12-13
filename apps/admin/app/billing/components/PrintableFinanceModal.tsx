@@ -69,7 +69,7 @@ export function PrintableFinanceModal({
     setMounted(true);
   }, []);
 
-  const canShowPaymentLink = invoice.invoice.balanceDue > 0;
+  const canShowPaymentLink = invoice.invoice.balanceDue > 0 && !invoice.invoice.requiresOldestFirstPayment;
   const reusableGeneratedLink =
     amountsMatch(generatedPaymentLink?.amount, invoice.invoice.balanceDue) &&
     generatedPaymentLink?.currency === invoice.invoice.currency

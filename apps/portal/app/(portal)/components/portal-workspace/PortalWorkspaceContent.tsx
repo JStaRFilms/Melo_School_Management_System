@@ -29,6 +29,7 @@ import { ProfileCorrections } from "./ProfileCorrections";
 import { OptionalContributions } from "./OptionalContributions";
 import { PortalInvoiceCheckoutCard, type PortalCheckoutOptions } from "./PortalInvoiceCheckoutCard";
 import { useAction,useQuery } from "convex/react";
+import { ConvexError } from "convex/values";
 import { ArrowRight,ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { usePathname,useRouter,useSearchParams } from "next/navigation";
@@ -127,7 +128,7 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
     };
   }, [showEvents]);
   const [pendingSelection, setPendingSelection] = useState<{ from: string; to: string } | null>(null);
-  const [billingNotice, setBillingNotice] = useState<string | null>(null);
+  const [billingNotice, setBillingNotice] = useState<{ message: string; reference?: string; studentId: string } | null>(null);
   const [payingInvoiceId, setPayingInvoiceId] = useState<string | null>(null);
   const paymentInitializingRef = useRef(false);
 
@@ -237,11 +238,12 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
     } catch (error) {
       paymentInitializingRef.current = false;
       const rawMessage = error instanceof Error ? error.message : "";
-      setBillingNotice(
-        rawMessage.includes("QUOTE_CHANGED")
-          ? "Your payment breakdown or balance changed. Review the updated quote before paying."
-          : getUserFacingErrorMessage(error, "Unable to start online payment."),
-      );
+      const data = error instanceof ConvexError ? error.data : null;
+      const reference = data && typeof data === "object" && "code" in data && data.code === "CHECK_ORIGINAL_PAYMENT" &&
+        "reference" in data && typeof data.reference === "string" ? data.reference : undefined;
+      setBillingNotice({ studentId: invoice.studentId, reference, message: rawMessage.includes("QUOTE_CHANGED")
+        ? "Your payment breakdown or balance changed. Review the updated quote before paying."
+        : getUserFacingErrorMessage(error, "Unable to start online payment.") });
       setPayingInvoiceId(null);
     }
   };
@@ -746,7 +748,7 @@ function BillingView({
 }: {
   workspace: PortalWorkspaceData;
   billing: PortalBillingData | undefined;
-  billingNotice: string | null;
+  billingNotice: { message: string; reference?: string; studentId: string } | null;
   payingInvoiceId: string | null;
   onPayNow: (
     invoice: PortalBillingInvoice,
@@ -798,9 +800,10 @@ function BillingView({
         </p>
       </div>
 
-      {billingNotice && (
-        <div className="rounded-xl border border-[var(--melo-status-error-border)] bg-[var(--melo-status-error-bg)] px-4 py-3 text-sm font-medium text-[var(--melo-status-error-fg)]">
-          {billingNotice}
+      {billingNotice?.studentId === billing.selectedStudentId && billingNotice && (
+        <div role="status" className="rounded-xl border border-[var(--melo-status-error-border)] bg-[var(--melo-status-error-bg)] px-4 py-3 text-sm font-medium text-[var(--melo-status-error-fg)]">
+          <p>{billingNotice.message}</p>
+          {billingNotice.reference && <Link className="inline-flex min-h-11 items-center underline" href={`/payments/paystack/return?reference=${encodeURIComponent(billingNotice.reference)}`}>Check original payment</Link>}
         </div>
       )}
 

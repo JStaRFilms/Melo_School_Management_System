@@ -52,6 +52,23 @@ function openInvoice() {
   return within(screen.getByRole("dialog", { name: "Invoice details" }));
 }
 
+it("does not offer manual payment or a payment link for documented arrears", () => {
+  const baseline = mocks.billingData();
+  mocks.billingData.mockReturnValue({ ...baseline, data: { ...baseline.data,
+    invoices: [{ ...invoice, invoice: { ...invoice.invoice, requiresOldestFirstPayment: true } }],
+  } });
+  render(<BillingPage />);
+  const details = openInvoice();
+  expect(details.queryByRole("button", { name: "Record payment" })).not.toBeInTheDocument();
+  expect(details.queryByRole("button", { name: "Create payment link" })).not.toBeInTheDocument();
+  fireEvent.click(details.getByRole("button", { name: "Close" }));
+  fireEvent.click(screen.getByRole("button", { name: "Payments" }));
+  fireEvent.click(screen.getByRole("button", { name: "Record payment" }));
+  const picker = within(screen.getByRole("dialog", { name: "Record payment" }));
+  expect(picker.queryByRole("option", { name: /INV-1/ })).not.toBeInTheDocument();
+  expect(picker.getByRole("button", { name: "Record payment" })).toBeDisabled();
+});
+
 it("uses the server's applied amount and balance after recording against the selected invoice", async () => {
   mocks.record.mockResolvedValue({ payment: { status: "successful", amountApplied: 25000, reference: "RCT-1" }, invoice: { balanceDue: 30000 } });
   render(<BillingPage />);

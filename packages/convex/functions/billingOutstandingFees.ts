@@ -2,8 +2,8 @@ import { ConvexError, v, type Infer } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import { internalQuery, query, type QueryCtx } from "../_generated/server";
 import { financeActor, financeBatchSize, financeInvoice } from "./billingFinanceAccess";
-import { invoiceVersion, requirePositiveMinor } from "./billingLedger";
-import { activeBillingProviderMode, nairaToMinor } from "./billingShared";
+import { invoiceVersion, matchesPortalCheckoutPeriod, requirePositiveMinor, unmatchedBySettlement } from "./billingLedger";
+import { activeBillingProviderMode, nairaToMinor, oldestFirstAttemptScope } from "./billingShared";
 import { resolvePortalStudentContext } from "./academic/portalIdentity";
 import { requireSchoolModule } from "./foundation/moduleAccess";
 import { oldestFirstPaymentsEnabled } from "./foundation/billingGate";
@@ -16,10 +16,11 @@ const reviewArgs = v.object({
   amountMinor: v.number(),
 });
 const allocationArgs = reviewArgs.extend({ billingPeriodKey: v.optional(v.string()),
-  transactionKind: v.optional(v.union(v.literal("tuition_invoice"), v.literal("non_tuition"))) });
+  transactionKind: v.optional(v.union(v.literal("tuition_invoice"), v.literal("non_tuition"))),
+  verifiedRecovery: v.optional(v.literal(true)) });
 type ReviewArgs = Infer<typeof allocationArgs>;
 
-async function readUnpaidFees(ctx: QueryCtx, args: Pick<ReviewArgs, "schoolId" | "invoiceId">) {
+async function readUnpaidFees(ctx: QueryCtx, args: Pick<ReviewArgs, "schoolId" | "invoiceId" | "verifiedRecovery">) {
   const anchor = await financeInvoice(ctx, args.schoolId, args.invoiceId);
   const student = await ctx.db.get("students", anchor.studentId);
   if (student?.schoolId !== args.schoolId) throw new ConvexError("Student not found for this school");
@@ -62,9 +63,14 @@ async function readUnpaidFees(ctx: QueryCtx, args: Pick<ReviewArgs, "schoolId" |
     a.invoice.dueDate - b.invoice.dueDate ||
     a.invoice.issuedAt - b.invoice.issuedAt || a.invoice._id.localeCompare(b.invoice._id));
 
-  if (!eligible.some(row => row.invoice._id === anchor._id)) throw new ConvexError("Choose a bill with an unpaid balance");
+  const paidCutoff = args.verifiedRecovery && anchor.status === "paid" && anchor.balanceDue === 0 &&
+    anchorTerm.schoolId === args.schoolId && anchorTerm.sessionId === anchor.sessionId && sessions.get(anchor.sessionId)?.schoolId === args.schoolId &&
+    Number.isSafeInteger(anchorTerm.startDate) && Number.isSafeInteger(anchorTerm.endDate) && anchorTerm.startDate < anchorTerm.endDate;
+  if (!eligible.length || (!paidCutoff && !eligible.some(row => row.invoice._id === anchor._id))) {
+    throw new ConvexError("Choose a bill with an unpaid balance");
+  }
   if (eligible.length > financeBatchSize) throw new ConvexError("There are too many unpaid bills to review together");
-  const orderedPeriods = [...new Map(eligible.map(row => [row.period._id, row.period])).values()].sort((a, b) => a.startDate - b.startDate);
+  const orderedPeriods = [...new Map([anchorTerm, ...eligible.map(row => row.period)].map(period => [period._id, period])).values()].sort((a, b) => a.startDate - b.startDate);
   if (new Set(eligible.map(row => row.invoice.invoiceNumber)).size !== eligible.length ||
       orderedPeriods.some((period, i) => orderedPeriods[i - 1]?.endDate > period.startDate)) {
     throw new ConvexError("Review duplicate references or overlapping terms before allocating a payment");
@@ -167,6 +173,41 @@ export async function familyOldestFirstQuote(ctx: QueryCtx, args: Pick<ReviewArg
   const confirmation = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", token)), byte => byte.toString(16).padStart(2, "0")).join("");
   return { review, checkout, history, confirmation, school, guardianId: access.userId, canStart: Boolean(oldestFirstPaymentsEnabled() &&
     settings?.allowOnlinePayments && settings.preferredProvider === "paystack" && checkout.pricing.subaccountCode) };
+}
+
+export async function resumableOldestFirstCheckout(ctx: QueryCtx, attempt: Doc<"billingPaymentAttempts">, guardianId: Doc<"users">["_id"]) {
+  const frozen = attempt.oldestFirstReview;
+  if (!oldestFirstPaymentsEnabled() || !frozen || frozen.guardianId !== guardianId || attempt.checkoutOrigin !== "family_portal" ||
+      attempt.provider !== "paystack" || attempt.routingMode !== "mode_b_split" || !attempt.providerMode || !attempt.authorizationUrl ||
+      attempt.gatewayReference !== attempt.reference || attempt.paymentId || !attempt.grossAmountKobo ||
+      attempt.grossAmountKobo !== nairaToMinor(attempt.amount) || attempt.schoolAmountKobo !== frozen.amountMinor ||
+      (attempt.status !== "link_generated" && attempt.status !== "awaiting_payer_return" && attempt.status !== "manual_attention_needed")) return null;
+  const [invoice, transfer, event, settings, reversal] = await Promise.all([
+    ctx.db.get("studentInvoices", attempt.invoiceId), unmatchedBySettlement(ctx, attempt.schoolId, "paystack", attempt.providerMode, attempt.reference),
+    attempt.gatewayEventId ? ctx.db.get("paymentGatewayEvents", attempt.gatewayEventId) : null,
+    ctx.db.query("schoolBillingSettings").withIndex("by_school", q => q.eq("schoolId", attempt.schoolId)).unique(),
+    ctx.db.query("pendingSettlementReversals").withIndex("by_school_and_ref", q =>
+      q.eq("schoolId", attempt.schoolId).eq("transactionRef", attempt.reference))
+      .filter(q => q.eq(q.field("providerMode"), attempt.providerMode)).first(),
+  ]);
+  if (transfer || reversal || !invoice || !settings?.allowOnlinePayments || settings.preferredProvider !== "paystack" ||
+      (settings.paymentProviderMode ?? "test") !== attempt.providerMode || invoice.schoolId !== attempt.schoolId || invoice.studentId !== frozen.studentId ||
+      invoice.currency !== attempt.currency || !await matchesPortalCheckoutPeriod(ctx, attempt, invoice)) return null;
+  // An authenticated non-success observation is not proof of expiry, but does not invalidate the original link.
+  if (attempt.gatewayEventId && (!event?.signatureValid || event.verificationStatus !== "ignored" || !event.eventType.startsWith("payment.") ||
+      event.eventType === "payment.success" || event.schoolId !== attempt.schoolId || event.provider !== "paystack" ||
+      event.providerMode !== attempt.providerMode || event.reference !== attempt.reference)) return null;
+  try {
+    await requireSchoolModule(ctx, attempt.schoolId, "billing", "familyPortal", "collectionsV2");
+    const review = await reviewOldestFirstPayment(ctx, oldestFirstAttemptScope(attempt));
+    if (review.reviewedVersion !== frozen.reviewedVersion) return null;
+    const url = new URL(attempt.authorizationUrl);
+    if (url.origin !== "https://checkout.paystack.com" || url.username || url.password) return null;
+    return { authorizationUrl: url.href, grossMinor: attempt.grossAmountKobo };
+  } catch (error) {
+    if (error instanceof ConvexError || error instanceof TypeError) return null;
+    throw error;
+  }
 }
 
 export const previewOwnOldestFirstCheckout = query({
