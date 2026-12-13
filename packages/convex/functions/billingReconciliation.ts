@@ -47,7 +47,7 @@ async function previewMatch(ctx: QueryCtx, args: {
       ? transfer.splitBreakdown.schoolAmountKobo
       : transfer.amountMinor;
   const compatible = payment && !reversed && payment.invoiceId === invoice._id &&
-    creditMinor === nairaToMinor(payment.amountReceived) &&
+    (payment.fundingSource ?? "family") === "family" && creditMinor === nairaToMinor(payment.amountReceived) &&
     (payment.status === "successful" || payment.status === "reconciled");
   const correctable = payment && !compatible && payment.reconciliationStatus === "unreconciled" &&
     payment.paymentMethod === "bank_transfer" ? entry ?? await paymentLedgerEntry(ctx, payment._id) : null;

@@ -176,8 +176,7 @@ export async function findCompatibleReceipt(ctx: QueryCtx, schoolId: Id<"schools
   ]);
   const matches = [...new Map([...byReference, ...byGatewayReference].map(row => [row._id, row])).values()]
     .filter(row => (row.fundingSource === undefined && (row.provider ?? "manual") === provider) ||
-      (provider === "paystack" && (row.provider ?? "manual") === "manual" && row.paymentMethod === "bank_transfer" &&
-        (row.fundingSource === undefined || row.fundingSource === "family")));
+      (provider === "paystack" && (row.provider ?? "manual") === "manual" && row.paymentMethod === "bank_transfer"));
   if (matches.length > 1) throw new ConvexError("Multiple old receipts share this reference. Review them before posting.");
   return matches[0];
 }

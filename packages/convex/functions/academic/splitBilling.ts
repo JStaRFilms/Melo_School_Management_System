@@ -1832,11 +1832,11 @@ export const recordVerifiedMeloDirectPaymentInternal = internalMutation({
       let legAdded = false;
       let cumulativeRefundedKobo = record.refundedAmountKobo ?? 0;
       if (settlement) {
-        const existingLegs = await ctx.db
+        const alreadyRecorded = await ctx.db
           .query("settlementLegs")
           .withIndex("by_settlementId", (q) => q.eq("settlementId", settlement._id))
-          .take(100);
-        const alreadyRecorded = existingLegs.some((leg) => leg.evidenceReference === evidenceRef);
+          .filter((q) => q.eq(q.field("evidenceReference"), evidenceRef))
+          .first();
         if (!alreadyRecorded) {
           await ctx.db.insert("settlementLegs", {
             schoolId: args.schoolId,
@@ -1850,13 +1850,8 @@ export const recordVerifiedMeloDirectPaymentInternal = internalMutation({
           if (reversalKind === "dispute") {
             await ctx.db.patch(settlement._id, { status: "held_dispute" });
           }
-          const previousLegTotal = existingLegs
-            .filter((leg) => leg.kind === "refund" || leg.kind === "dispute")
-            .reduce((sum, leg) => sum + Math.abs(leg.amountMinor), 0);
-          cumulativeRefundedKobo = Math.min(
-            record.amountKobo,
-            previousLegTotal + Math.abs(args.amountKobo),
-          );
+          // The refund total and its evidence leg are committed in the same mutation.
+          cumulativeRefundedKobo += Math.min(args.amountKobo, record.amountKobo - cumulativeRefundedKobo);
         }
       }
 

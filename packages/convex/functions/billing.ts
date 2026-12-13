@@ -840,15 +840,6 @@ function extractPaystackVerificationMetadata(payload: any) {
     schoolId: normalizeBillingText(metadata.schoolId ?? payload?.schoolId),
     invoiceId: normalizeBillingText(metadata.invoiceId),
     invoiceNumber: normalizeBillingText(metadata.invoiceNumber),
-    gatewayReference: normalizeBillingText(
-      data.reference ?? data.gateway_reference ?? payload?.reference
-    ),
-    amountReceived:
-      typeof data.amount === "number"
-        ? (Number.isSafeInteger(data.amount) ? minorToNaira(data.amount) : undefined)
-        : typeof payload?.amount === "number"
-          ? payload.amount
-          : undefined,
     payerEmail: normalizeBillingText(
       data?.customer?.email ?? data?.authorization?.customer_email ?? metadata.email
     ),
@@ -869,6 +860,7 @@ async function verifyPaystackReferenceAndReconcile(
   reference: string,
   options?: {
     expectedSchoolId?: Id<"schools"> | null;
+    expectedInvoiceId?: Id<"studentInvoices">;
     attemptReconciliationSource?: "return_page" | "webhook" | "admin_poll";
   }
 ): Promise<{
@@ -889,6 +881,10 @@ async function verifyPaystackReferenceAndReconcile(
 
   if (options?.expectedSchoolId && String(options.expectedSchoolId) !== String(referenceContext.schoolId)) {
     throw new ConvexError("Cross-school access denied");
+  }
+
+  if (options?.expectedInvoiceId && options.expectedInvoiceId !== referenceContext.invoiceId) {
+    throw new ConvexError("Payment reference no longer matches the invoice");
   }
 
   const usesMeloMasterKey = referenceContext.routingMode === "mode_b_split";
@@ -923,7 +919,10 @@ async function verifyPaystackReferenceAndReconcile(
     secretKey: activeSecretKey,
     mode: referenceContext.mode,
   });
-  const verification = await gateway.verifyPayment(reference);
+  const verification = await gateway.verifyPayment(reference, { requireCurrency: true });
+  if (verification.reference !== normalizeBillingReference(reference)) {
+    throw new ConvexError("Paystack verification did not match the payment reference");
+  }
   const payload = verification.raw as any;
   const metadata = extractPaystackVerificationMetadata(payload);
 
@@ -953,14 +952,11 @@ async function verifyPaystackReferenceAndReconcile(
       providerMode: referenceContext.mode,
       eventId: buildPaystackEventId(payload, verification.reference),
       eventType,
-      reference: metadata.gatewayReference ?? verification.reference,
+      reference: verification.reference,
       invoiceId: referenceContext.invoiceId,
       invoiceNumber: referenceContext.invoiceNumber,
-      gatewayReference: metadata.gatewayReference ?? verification.reference,
-      ...(Number.isSafeInteger(verification.amountMinor) && verification.amountMinor > 0
-        ? { amountMinor: verification.amountMinor }
-        : {}),
-      amountReceived: metadata.amountReceived ?? verification.amount,
+      gatewayReference: verification.reference,
+      amountMinor: verification.amountMinor,
       currency: verification.currency,
       ...(verification.feesMinor !== null ? { actualPaystackFeeKobo: verification.feesMinor } : {}),
       payerName: metadata.payerName,
@@ -3072,7 +3068,8 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
       } else if (otherSettlement?.kind === "sponsor_credit" || (oldestFirst && legacy) ||
           (existing && (existing.allocationReviewVersion !== oldestFirst?.reviewedVersion || existing.kind !== "payment" || existing.invoiceId !== invoiceCandidate._id ||
             existing.amountMinor !== invoiceCreditMinor || existing.fundingSource !== "family" || existing.providerMode !== providerMode)) ||
-          (legacy && (legacy.invoiceId !== invoiceCandidate._id || nairaToMinor(legacy.amountReceived) !== invoiceCreditMinor ||
+          (legacy && (legacy.invoiceId !== invoiceCandidate._id || (legacy.fundingSource ?? "family") !== "family" ||
+            nairaToMinor(legacy.amountReceived) !== invoiceCreditMinor ||
             (legacy.status !== "successful" && legacy.status !== "reconciled") ||
             (args.provider === "paystack" && providerMode && await hasPaystackReceiptInOtherMode(ctx, legacy, paymentReference, providerMode)))) ||
           (priorReceipt?.reconciliationStatus === "unreconciled" && await receiptStatus(ctx, priorReceipt) === "reversed")) {
@@ -3362,6 +3359,7 @@ export const verifyPortalOnlinePaymentByReference = action({
 
     const result = await verifyPaystackReferenceAndReconcile(ctx, args.reference, {
       expectedSchoolId: referenceContext.schoolId,
+      expectedInvoiceId: referenceContext.invoiceId,
       attemptReconciliationSource: "return_page",
     });
 
