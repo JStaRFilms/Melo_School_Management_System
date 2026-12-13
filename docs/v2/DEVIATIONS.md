@@ -49,6 +49,12 @@ This file is the auditable record of **deliberate human overrides** that depart 
 - **Decision:** John approved using the existing Doop drafts for #243, #235 and #240 and deferring browser verification. Run source review and automated checks for the `v2` PR. Do not start a dev server, deploy, enable live payments or enable billing email.
 - **Follow-up:** Verify staff and family journeys on desktop and phone in isolated QA before rollout. Automated tests do not verify layout, focus, or Paystack round trips.
 
+#### Wave 4B-3: Missing invoice transfer details (#239)
+
+- **Branch:** `feat/v2-billing-transfer-fill-239`.
+- **Decision:** John approved the independent second-approver policy and authorized implementation using the [run 50 Doop addendum](https://doop.design/c/yDCUiwC-AF?page=73Alvw-RWC) without waiting for separate UI sign-off or browser QA. The fill-missing guard, exact review, audited decision and automated checks still apply. No dev server, deployment or live write is authorized.
+- **Follow-up:** Before rollout, verify requester and approver journeys on desktop and phone in isolated QA. Confirm the new details appear in regenerated invoices and the Family Portal, without changing prior PDFs or receipts.
+
 #### Task 07b: School-to-Melo payments
 
 - **Branch:** `feat/v2-school-pay-melo-v2`.

@@ -191,6 +191,7 @@ import type * as functions_guardianBillingEmail from "../functions/guardianBilli
 import type * as functions_billingProviders from "../functions/billingProviders.js";
 import type * as functions_billingReconciliation from "../functions/billingReconciliation.js";
 import type * as functions_billingShared from "../functions/billingShared.js";
+import type * as functions_billingTransferInstructions from "../functions/billingTransferInstructions.js";
 import type * as functions_billingWebhooks from "../functions/billingWebhooks.js";
 import type * as functions_classTimetable from "../functions/classTimetable.js";
 import type * as functions_coverSuggestions from "../functions/coverSuggestions.js";
@@ -452,6 +453,7 @@ declare const fullApi: ApiFromModules<{
   "functions/billingProviders": typeof functions_billingProviders;
   "functions/billingReconciliation": typeof functions_billingReconciliation;
   "functions/billingShared": typeof functions_billingShared;
+  "functions/billingTransferInstructions": typeof functions_billingTransferInstructions;
   "functions/billingWebhooks": typeof functions_billingWebhooks;
   "functions/classTimetable": typeof functions_classTimetable;
   "functions/coverSuggestions": typeof functions_coverSuggestions;

@@ -47,7 +47,37 @@ export const invoiceReductionSnapshot = v.object({
   shares: v.optional(v.array(v.object({ invoiceId: v.id("studentInvoices"), baseMinor: v.number(), amountMinor: v.number() }))),
 });
 
+export const transferInstructionScope = {
+  schoolId: v.id("schools"), sessionId: v.id("academicSessions"), termId: v.id("academicTerms"), currency: v.string(),
+};
+export const transferInstructionTarget = v.object({
+  invoiceId: v.id("studentInvoices"), invoiceNumber: v.string(), version: v.string(),
+});
+export const transferInstructionCounts = v.object({
+  eligible: v.number(), alreadyHasInstructions: v.number(), paid: v.number(), cancelledOrDraft: v.number(), other: v.number(),
+});
+export const transferInstructionDecision = v.union(v.literal("approved"), v.literal("rejected"));
+
 export const v2Finance = {
+  transferInstructionProposals: defineTable({
+    ...transferInstructionScope,
+    selection: v.union(v.literal("all"), v.literal("selected")),
+    bankAccountId: v.id("schoolBankAccounts"),
+    destination: v.object({ bankName: v.string(), accountName: v.string(), maskedAccountNumber: v.string() }),
+    destinationVersion: v.string(),
+    targets: v.array(transferInstructionTarget), counts: transferInstructionCounts,
+    reviewedVersion: v.string(), idempotencyKey: v.string(), requestVersion: v.string(),
+    requestedBy: v.id("users"), requestedByPersonId: v.optional(v.id("persons")),
+    requestedByMembershipId: v.optional(v.id("branchMemberships")),
+    requestedAt: v.number(), expiresAt: v.number(), reason: v.string(),
+    decision: v.optional(v.object({
+      kind: transferInstructionDecision, reason: v.optional(v.string()),
+      decidedBy: v.id("users"), decidedAt: v.number(), idempotencyKey: v.string(), updatedCount: v.number(),
+    })),
+  }).index("by_school", ["schoolId"])
+    .index("by_school_and_key", ["schoolId", "idempotencyKey"])
+    .index("by_school_and_decision", ["schoolId", "decision"]),
+
   ledgerEntries: defineTable({
     schoolId: v.id("schools"),
     // Pooled sponsorship receipts are school-scoped until allocated to a student.

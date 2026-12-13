@@ -461,9 +461,14 @@ export async function snapshotInvoicePaymentInstructionsHelper(
     throw new ConvexError(
       "Select an active school account matching invoice currency",
     );
-  const snapshot: NonNullable<
-    Doc<"studentInvoices">["paymentInstructionsSnapshot"]
-  > = {
+  const snapshot = bankTransferSnapshot(account, Date.now());
+  await ctx.db.patch(invoiceId, { paymentInstructionsSnapshot: snapshot });
+  return snapshot;
+}
+
+export function bankTransferSnapshot(account: Doc<"schoolBankAccounts">, snapshottedAt: number):
+  NonNullable<Doc<"studentInvoices">["paymentInstructionsSnapshot"]> {
+  return {
     bankAccountId: account._id,
     bankName: account.bankName,
     accountName: account.accountName,
@@ -475,10 +480,8 @@ export async function snapshotInvoicePaymentInstructionsHelper(
     branch: account.branch,
     iban: account.iban,
     swift: account.swift,
-    snapshottedAt: Date.now(),
+    snapshottedAt,
   };
-  await ctx.db.patch(invoiceId, { paymentInstructionsSnapshot: snapshot });
-  return snapshot;
 }
 /** Compatibility endpoint cannot manufacture historical snapshots. */
 export const snapshotInvoicePaymentInstructions = internalMutation({

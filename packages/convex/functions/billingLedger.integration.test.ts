@@ -1,4 +1,5 @@
 import { convexTest } from "convex-test";
+import type { FunctionArgs } from "convex/server";
 import { expect, test, vi } from "vitest";
 import { ALL_SCHOOL_MODULE_FEATURES } from "@school/shared/product-modules";
 import { summarizeCollections } from "@school/shared/collections-totals";
@@ -1793,4 +1794,162 @@ test("Collections and ledger endpoints reject calls when collectionsV2 or billin
   });
   await expect(f.maker.query(finance.billingCollections.listCollectionTerms, { schoolId: f.schoolId }))
     .rejects.toThrow("Finance and collections is not enabled");
+});
+
+const transferInstructions = finance.billingTransferInstructions;
+async function transferFixture() {
+  const f = await fixture();
+  const scope = { schoolId: f.schoolId, sessionId: f.sessionId, termId: f.termId, currency: "NGN" };
+  const bankAccountId = await f.t.run(ctx => ctx.db.insert("schoolBankAccounts", {
+    schoolId: f.schoolId, bankName: "Example Bank", accountName: "Ledger School", accountNumber: "1234567890", status: "active",
+    currency: "NGN", isDefault: false, createdAt: 1, updatedAt: 1,
+  }));
+  const all = { scope, bankAccountId, selection: { mode: "all" as const } };
+  const preview = (input: FunctionArgs<typeof transferInstructions.previewFillMissingTransferInstructions> = all) =>
+    f.maker.query(transferInstructions.previewFillMissingTransferInstructions, input);
+  async function propose(input: FunctionArgs<typeof transferInstructions.previewFillMissingTransferInstructions> = all) {
+    const review = await preview(input);
+    if (review.status !== "ready") throw new Error("Expected a review");
+    const request = { ...input, targets: review.targets, reviewedVersion: review.reviewedVersion, reason: "Issued without bank details", idempotencyKey: "transfer-proposal" };
+    const proposalId = await f.maker.mutation(transferInstructions.requestFillMissingTransferInstructions, request);
+    const decision = { schoolId: f.schoolId, proposalId, reviewedVersion: review.reviewedVersion, decision: "approved" as const, idempotencyKey: "transfer-approval" };
+    return { request, decision, proposalId };
+  }
+  return { ...f, all, bankAccountId, preview, propose };
+}
+
+test("transfer instructions preview masks the destination and counts all matching or selected skips", async () => {
+  const f = await transferFixture();
+  const [eligible, already] = f.invoiceIds;
+  const otherIds = await f.t.run(async ctx => {
+    const existing = await ctx.db.get("studentInvoices", already);
+    if (!existing) throw new Error("Missing fixture invoice");
+    const { _id, _creationTime, ...invoice } = existing;
+    await ctx.db.patch("studentInvoices", _id, { paymentInstructionsSnapshot: {
+      bankName: "Original Bank", accountName: "Ledger School", accountNumber: "9876543210", currency: "NGN", snapshottedAt: 1,
+    } });
+    return Promise.all((["paid", "cancelled", "draft", "waived", "otherCurrency"] as const).map(status => ctx.db.insert("studentInvoices", {
+      ...invoice, invoiceNumber: `${invoice.invoiceNumber}-${status}`, currency: status === "otherCurrency" ? "USD" : invoice.currency,
+      status: status === "otherCurrency" ? "issued" : status, balanceDue: status === "paid" || status === "waived" ? 0 : invoice.balanceDue,
+    })));
+  });
+  const selected = { ...f.all, selection: { mode: "selected" as const, invoiceIds: [eligible, already, ...otherIds.slice(0, 2)] } };
+  for (const [mode, input, counts] of [
+    ["all", f.all, { eligible: 1, alreadyHasInstructions: 1, paid: 1, cancelledOrDraft: 2, other: 1 }],
+    ["selected", selected, { eligible: 1, alreadyHasInstructions: 1, paid: 1, cancelledOrDraft: 1, other: 0 }],
+  ] as const) {
+    const review = await f.preview(input);
+    expect(review, mode).toMatchObject({ status: "ready", counts, targets: [{ invoiceId: eligible, version: expect.any(String) }],
+      destination: { bankName: "Example Bank", accountName: "Ledger School", maskedAccountNumber: expect.stringMatching(/7890$/) } });
+    expect(JSON.stringify(review)).not.toContain("1234567890");
+  }
+  const before = await Promise.all([eligible, already, ...otherIds].map(f.invoice));
+  const proposal = await f.propose(selected);
+  await f.checker.mutation(transferInstructions.decideTransferInstructionProposal, proposal.decision);
+  const after = await Promise.all([eligible, already, ...otherIds].map(f.invoice));
+  expect(after.slice(1)).toEqual(before.slice(1));
+  expect(after[0]?.paymentInstructionsSnapshot?.bankAccountId).toBe(f.bankAccountId);
+});
+
+test("transfer instructions require two approvers and change only snapshot fields, once, on exact replay", async () => {
+  const f = await transferFixture();
+  const [invoiceId] = f.invoiceIds;
+  const { payment } = await f.maker.mutation(finance.billing.recordManualPayment, {
+    invoiceId, reference: "transfer-test-cash", amountReceived: 10, paymentMethod: "cash",
+  });
+  const receiptBefore = await f.t.run(ctx => ctx.db.get("billingPayments", payment._id));
+  const portal = () => f.parent.query(finance.portal.getBillingData, { studentId: f.studentIds[0] });
+  const before = await Promise.all(f.invoiceIds.map(f.invoice));
+  const { request, decision, proposalId } = await f.propose();
+  expect(await Promise.all(f.invoiceIds.map(f.invoice))).toEqual(before);
+  expect((await portal()).invoices).toMatchObject([{ invoiceId, paymentInstructions: null }]);
+  await expect(f.maker.mutation(transferInstructions.requestFillMissingTransferInstructions, { ...request, reason: "Different reason" })).rejects.toThrow(/already been used/);
+  expect(await f.maker.mutation(transferInstructions.requestFillMissingTransferInstructions, request)).toBe(proposalId);
+  const queue = await f.maker.query(transferInstructions.listTransferInstructionProposals, { schoolId: f.schoolId, recorded: false, paginationOpts });
+  expect(queue.page).toMatchObject([{ id: proposalId, isRequester: true, count: 2 }]);
+  const approval = { schoolId: f.schoolId, proposalId };
+  expect(await f.maker.query(transferInstructions.previewApproveTransferInstructionProposal, approval)).toMatchObject({ isRequester: true });
+  expect(await f.checker.query(transferInstructions.previewApproveTransferInstructionProposal, approval)).toMatchObject({
+    isRequester: false, matchesReview: true, targets: expect.arrayContaining(f.invoiceIds.map(invoiceId => expect.objectContaining({ invoiceId }))),
+  });
+  await expect(f.maker.mutation(transferInstructions.decideTransferInstructionProposal, decision)).rejects.toThrow(/different authorized approver/);
+  await expect(f.parent.mutation(transferInstructions.decideTransferInstructionProposal, decision)).rejects.toThrow(/Forbidden/);
+  await expect(f.checker.mutation(transferInstructions.decideTransferInstructionProposal, { ...decision, reviewedVersion: "not-reviewed" })).rejects.toThrow(/fresh review/);
+  const addedAfterReview = await f.t.run(async ctx => {
+    const row = await ctx.db.get("studentInvoices", f.invoiceIds[1]);
+    if (!row) throw new Error("Missing fixture invoice");
+    const { _id, _creationTime, ...invoice } = row;
+    return ctx.db.insert("studentInvoices", { ...invoice, invoiceNumber: "NEW-AFTER-REQUEST" });
+  });
+  const posted = await f.checker.mutation(transferInstructions.decideTransferInstructionProposal, decision);
+  expect(posted).toMatchObject({ kind: "approved", updatedCount: 2 });
+  expect((await f.invoice(addedAfterReview))?.paymentInstructionsSnapshot).toBeUndefined();
+  expect(await f.checker.mutation(transferInstructions.decideTransferInstructionProposal, decision)).toEqual(posted);
+  const after = await Promise.all(f.invoiceIds.map(f.invoice));
+  for (const [i, row] of after.entries()) {
+    const { paymentInstructionsSnapshot, ...unchanged } = row ?? {};
+    expect(unchanged).toEqual(before[i]);
+    expect(paymentInstructionsSnapshot).toMatchObject({ bankAccountId: f.bankAccountId, accountNumber: "1234567890", snapshottedAt: posted?.decidedAt });
+  }
+  expect(await f.t.run(ctx => ctx.db.get("billingPayments", payment._id))).toEqual(receiptBefore);
+  expect(await f.maker.query(finance.academic.bankAccounts.getInvoicePaymentView, { invoiceId })).toMatchObject({
+    showPaymentInstructions: true, paymentInstructions: { bankAccountId: f.bankAccountId },
+  });
+  expect((await portal()).invoices).toMatchObject([{ invoiceId, paymentInstructions: { bankAccountId: f.bankAccountId } }]);
+  const audit = await f.t.run(ctx => ctx.db.query("auditEvents").filter(q => q.eq(q.field("targetId"), proposalId)).collect());
+  expect(audit.map(row => row.action)).toEqual(["requested_invoice_transfer_instructions", "approved_invoice_transfer_instructions"]);
+  expect((await f.checker.query(transferInstructions.listTransferInstructionProposals, { schoolId: f.schoolId, recorded: true, paginationOpts })).page)
+    .toMatchObject([{ id: proposalId, decision: posted }]);
+});
+
+test.each(["invoice", "bank", "expiry", "requester", "approver", "rejection"] as const)(
+  "transfer instructions leave the entire batch untouched after %s", async failure => {
+    const f = await transferFixture();
+    const { decision, proposalId } = await f.propose();
+    await f.t.run(async ctx => {
+      if (failure === "invoice") await ctx.db.patch("studentInvoices", f.invoiceIds[1], { notes: "Changed after review" });
+      if (failure === "bank") await ctx.db.patch("schoolBankAccounts", f.bankAccountId, { accountNumber: "9999967890" });
+      if (failure === "expiry") await ctx.db.patch("transferInstructionProposals", proposalId, { expiresAt: 1 });
+      if (failure === "requester") await ctx.db.patch("users", f.adminId, { role: "teacher" });
+      if (failure === "approver") {
+        const checker = await ctx.db.query("users").withIndex("by_auth", q => q.eq("authId", "checker")).unique();
+        if (checker) await ctx.db.patch("users", checker._id, { role: "teacher" });
+      }
+    });
+    const before = await Promise.all(f.invoiceIds.map(f.invoice));
+    if (failure === "rejection") {
+      const reject = { ...decision, decision: "rejected" as const };
+      await expect(f.checker.mutation(transferInstructions.decideTransferInstructionProposal, reject)).rejects.toThrow(/Enter a reason/);
+      const args = { ...reject, reason: "Use the term's other account" };
+      const result = await f.checker.mutation(transferInstructions.decideTransferInstructionProposal, args);
+      expect(result).toMatchObject({ kind: "rejected", reason: args.reason, updatedCount: 0 });
+      expect(await f.checker.mutation(transferInstructions.decideTransferInstructionProposal, args)).toEqual(result);
+      await expect(f.checker.mutation(transferInstructions.decideTransferInstructionProposal, decision)).rejects.toThrow(/already been decided/);
+    } else {
+      await expect(f.checker.mutation(transferInstructions.decideTransferInstructionProposal, decision)).rejects.toThrow(
+        failure === "expiry" ? /expired/ : failure === "approver" ? /Forbidden/ : /changed/);
+      expect(await f.t.run(ctx => ctx.db.get("transferInstructionProposals", proposalId))).not.toHaveProperty("decision");
+    }
+    expect(await Promise.all(f.invoiceIds.map(f.invoice))).toEqual(before);
+  });
+
+test("transfer instructions refuse an oversized all-matching review and reject an out-of-scope selection", async () => {
+  const f = await transferFixture();
+  const review = await f.preview();
+  if (review.status !== "ready") throw new Error("Expected a review");
+  await f.t.run(async ctx => {
+    const row = await ctx.db.get("studentInvoices", f.invoiceIds[0]);
+    if (!row) throw new Error("Missing fixture invoice");
+    const { _id, _creationTime, ...invoice } = row;
+    for (let i = 0; i < 499; i += 1) await ctx.db.insert("studentInvoices", { ...invoice, invoiceNumber: `OVER-${i}` });
+    await ctx.db.patch("studentInvoices", _id, { currency: "USD" });
+    await ctx.db.insert("studentInvoices", { ...invoice, invoiceNumber: "OVER-CAP" });
+  });
+  expect(await f.preview()).toEqual({ status: "over_limit", limit: 500 });
+  await expect(f.maker.mutation(transferInstructions.requestFillMissingTransferInstructions, {
+    ...f.all, targets: review.targets, reviewedVersion: review.reviewedVersion, reason: "Stale review", idempotencyKey: "over-cap",
+  })).rejects.toThrow(/fresh review/);
+  await expect(f.preview({ ...f.all, selection: { mode: "selected", invoiceIds: [f.invoiceIds[0]] } })).rejects.toThrow(/no longer in this branch, term or currency/);
+  const selected = await f.preview({ ...f.all, selection: { mode: "selected", invoiceIds: [f.invoiceIds[1]] } });
+  expect(selected).toMatchObject({ status: "ready", targets: [{ invoiceId: f.invoiceIds[1] }], counts: { eligible: 1 } });
 });

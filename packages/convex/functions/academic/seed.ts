@@ -54,7 +54,7 @@ export const DEMO_SCHOOL_TABLES = [
   "staffAttendanceDaily", "staffArrivalRules",
   "maintenanceWorkOrderEvents", "maintenanceWorkOrders", "maintenanceVendors",
   "admissionsWaitlist", "classSeatCapacities", "opsProcurementLogs", "operatingExpenseEntries",
-  "approvalRequests", "invoiceReductionPolicies", "financeOperations", "unmatchedBillingTransfers", "sponsorCredits", "ledgerEntries",
+  "transferInstructionProposals", "approvalRequests", "invoiceReductionPolicies", "financeOperations", "unmatchedBillingTransfers", "sponsorCredits", "ledgerEntries",
   "paymentAllocations", "billingPaymentAttempts", "paymentGatewayEvents", "billingPayments", "studentInvoices", "feePlanLifecycleRuns", "feePlanApplications", "feePlans", "schoolPaymentProviderSecrets", "schoolPaymentProviders", "schoolBillingSettings",
   "resultReminderBatches", "resultReminderNotices", "resultViewReceipts", "classResultPublicationStudents", "classResultExclusions", "classResultPublications", "commsDeliveries", "commsCampaigns", "resultReleaseControls", "issuedNarrativeReports", "narrativeReportDrafts", "classSessionReportModes", "reportCardCertificationBatches", "issuedReportCards", "reportCardManualAdjustmentEvents", "reportCardManualAdjustments", "reportCardExtraStudentValues", "reportCardExtraClassAssignments", "reportCardExtraBundles", "reportCardExtraScaleTemplates", "reportCardComments", "reportCardAttendanceStudentValues", "reportCardAttendanceClassValues", "reportCardTermSettingGroups",
   "assessmentRecords", "historicalTermTotals", "assessmentEditingPolicies", "sessionScoringRegradeJobs", "sessionScoringPolicyEvents", "sessionScoringPolicies", "schoolAssessmentSettings", "gradingBands",
