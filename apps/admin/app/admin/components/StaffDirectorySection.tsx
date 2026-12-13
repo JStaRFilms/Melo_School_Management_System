@@ -1,11 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
-import { useAction, useMutation } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import { Archive, Users, X } from "lucide-react";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
-import { getUserFacingErrorMessage, hasEffectiveCapability } from "@school/shared";
+import { ADMIN_PERMISSIONS_PATH, getUserFacingErrorMessage, hasEffectiveCapability } from "@school/shared";
 import { appToast } from "@school/shared/toast";
 import { useAuth } from "@/AuthProvider";
 import { useDraftConnection } from "@/useDraftConnection";
@@ -35,6 +36,12 @@ export function StaffDirectorySection({ schoolId }: { schoolId: Id<"schools"> })
     api.functions.academic.academicSetup.setStaffAccountArchive,
   );
   const canOnboard = hasEffectiveCapability(workspaceAccess, "staff.onboard");
+  const canReviewPermissions = useQuery(
+    api.functions.academic.rbac.hasViewerCapability,
+    canOnboard && session?.user.id && workspaceAccess?.state === "ready" && workspaceAccess.branch.schoolId === schoolId
+      ? { schoolId, capability: "staff.permissions.manage" }
+      : "skip",
+  );
   const canArchive = hasEffectiveCapability(
     workspaceAccess,
     "staff.account.suspend",
@@ -112,7 +119,13 @@ export function StaffDirectorySection({ schoolId }: { schoolId: Id<"schools"> })
       {canOnboard && session?.user.id && (
         <div className="border-t border-slate-200/60 pt-5">
           <TeacherCreationForm
+            key={schoolId}
             accountKind="staff"
+            renderProvisionAction={result => canReviewPermissions && "membershipId" in result && result.membershipId && (
+              <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-ui-accent-fg underline" href={`${ADMIN_PERMISSIONS_PATH}?${new URLSearchParams({ membershipId: result.membershipId })}`}>
+                Review permissions for this staff member
+              </Link>
+            )}
             isSubmitting={busy}
             draftContext={{ schoolId, accountId: session.user.id, connection }}
             onProvision={async (

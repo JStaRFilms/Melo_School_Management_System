@@ -65,7 +65,7 @@ describe("Private registered draft lifecycle", () => {
       schemaVersion: 1,
       payload: { name: "Synthetic Teacher", email: "teacher@example.test" },
     });
-    const teacherId = await h.user.mutation(
+    const { teacherId } = await h.user.mutation(
       internal.functions.academic.academicSetup.createTeacherRecordInternal,
       {
         schoolId: h.schoolId,

@@ -6,6 +6,7 @@ import type { WorkspaceAccessSummary } from "@school/shared/workspace-access";
 import { StaffWorkspace } from "../lib/StaffWorkspace";
 import { BranchSwitcher, type BranchSummary } from "../../../packages/shared/src/components/BranchSwitcher";
 import { WorkspaceNavbar } from "../../../packages/shared/src/components/WorkspaceNavbar";
+import { deriveSchoolTheme } from "@school/shared/theme";
 import { DraftHeaderStatus } from "@school/shared/drafts";
 import { DepartureGuardProvider, useDepartureGuard, useDirtyForm } from "../../../packages/shared/src/drafts/DepartureGuard";
 
@@ -111,15 +112,26 @@ describe("default-school shell", () => {
     expect(screen.queryByText("Connected")).not.toBeInTheDocument();
     const draftSlot = view.container.querySelector("[data-workspace-status-slot]");
     expect(draftSlot).toBeEmptyDOMElement();
-    fireEvent.click(screen.getByRole("button", { name: "Switch to dark mode" }));
-    expect(screen.getByRole("main").closest(".melo-first-bell")).toHaveClass("dark");
+    const primary = "#173731";
+    const accent = "#1d4ed8";
+    mocks.query.mockImplementation((_query: unknown, args: unknown) => args === "skip" ? undefined : {
+      schoolId: "default", name: "Default School", status: "active", theme: { primaryColor: primary, accentColor: accent },
+    });
+    view.rerender(<StaffWorkspace><p>Home content</p></StaffWorkspace>);
+    const shell = screen.getByRole("main").closest<HTMLElement>(".melo-first-bell");
+    expect(shell?.style.getPropertyValue("--school-primary-surface")).toBe(deriveSchoolTheme(primary, accent, "light")["--school-primary-surface"]);
+    fireEvent.change(screen.getByRole("combobox", { name: "Color theme" }), { target: { value: "dark" } });
+    expect(shell).toHaveClass("dark");
+    expect(shell?.style.getPropertyValue("--school-primary-surface")).toBe(deriveSchoolTheme(primary, accent, "dark")["--school-primary-surface"]);
     view.unmount();
     mocks.connected = false;
     render(<StaffWorkspace><DraftHeaderStatus><button type="button">Save draft</button></DraftHeaderStatus></StaffWorkspace>);
     const header = within(screen.getByRole("banner"));
     expect(header.getByRole("status")).toHaveTextContent("Server reconnecting");
     expect(screen.getByRole("button", { name: "Save draft" }).closest("[data-workspace-status-slot]")).not.toBeNull();
-    fireEvent.click(header.getByRole("button", { name: "Switch to light mode" }));
+    const theme = header.getByRole("combobox", { name: "Color theme" });
+    expect(theme).toHaveValue("dark");
+    fireEvent.change(theme, { target: { value: "light" } });
     expect(screen.getByRole("main").closest(".melo-first-bell")).not.toHaveClass("dark");
   });
 
@@ -363,7 +375,7 @@ describe("default-school shell", () => {
     fireEvent.click(screen.getByRole("button", { name: "Search pages and records" }));
     expect(within(screen.getByRole("dialog")).getByRole("link", { name: "Import Students" })).toHaveAttribute("href", "/students/import");
     expect(screen.queryByText(/Branch switching is unavailable/)).not.toBeInTheDocument();
-    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Active branch" })).not.toBeInTheDocument();
   });
   it("switches only on a scoped route after guard approval and scopes branding to the target", async () => {
     path = "/admin/permissions";

@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { Suspense, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../../../../packages/convex/_generated/api";
@@ -75,15 +76,24 @@ export default function PermissionsPage() {
           </p>
         </section>
       ) : (
-        schoolId && <PermissionWorkspace schoolId={schoolId} />
+        schoolId && <Suspense fallback={<p role="status">Loading staff permissions…</p>}>
+          <PermissionWorkspaceLink schoolId={schoolId} />
+        </Suspense>
       )}
     </main>
   );
 }
 
-function PermissionWorkspace({ schoolId }: { schoolId: Id<"schools"> }) {
+function PermissionWorkspaceLink({ schoolId }: { schoolId: Id<"schools"> }) {
+  const requestedId = useSearchParams().get("membershipId");
+  return <PermissionWorkspace key={`${schoolId}:${requestedId ?? ""}`} schoolId={schoolId} requestedId={requestedId} />;
+}
+
+function PermissionWorkspace({ schoolId, requestedId }: { schoolId: Id<"schools">; requestedId: string | null }) {
   const workspace = useQuery(rbac.getPermissionWorkspace, { schoolId });
-  const [memberId, setMemberId] = useState<Id<"branchMemberships">>();
+  const [selection, setSelection] = useState<string | null>(requestedId);
+  const member = workspace?.members.find(m => m.membershipId === selection);
+  const memberId = member?.membershipId;
   const [tab, setTab] = useState<"members" | "templates">("members");
   const config = useQuery(
     rbac.getMemberPermissionConfiguration,
@@ -117,13 +127,7 @@ function PermissionWorkspace({ schoolId }: { schoolId: Id<"schools"> }) {
             <select
               className={input}
               value={memberId ?? ""}
-              onChange={(e) =>
-                setMemberId(
-                  workspace.members.find(
-                    (m) => m.membershipId === e.target.value,
-                  )?.membershipId,
-                )
-              }
+              onChange={event => setSelection(event.target.value || null)}
             >
               <option value="">Select a canonical branch member</option>
               {workspace.members.map((m) => (
@@ -135,24 +139,22 @@ function PermissionWorkspace({ schoolId }: { schoolId: Id<"schools"> }) {
               ))}
             </select>
           </label>
+          {selection && !member && <p role="status" className="text-sm text-ui-fg-muted">That staff member isn’t available in this branch.</p>}
           {workspace.members.length === 0 && (
             <p className="rounded-xl border bg-white p-5 text-sm">
               No canonical active members. Identity reconciliation is a separate
               reviewed process; no roles will be seeded automatically.
             </p>
           )}
-          {memberId &&
+          {member &&
             (!config ? (
               <p role="status">Loading access configuration…</p>
             ) : (
               <MemberEditor
                 key={`${memberId}`}
                 schoolId={schoolId}
-                memberId={memberId}
-                name={
-                  workspace.members.find((m) => m.membershipId === memberId)
-                    ?.name ?? "Selected member"
-                }
+                memberId={member.membershipId}
+                name={member.name}
                 workspace={workspace}
                 initial={config}
                 currentRevision={config.revision}

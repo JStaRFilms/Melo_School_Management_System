@@ -4,7 +4,7 @@ import { AdminSurface } from "@/components/ui/AdminSurface";
 import { PersonNameFields, emptyPersonName } from "@school/shared";
 import { normalizeStructuredPersonName } from "@school/shared/name-format";
 import { Check, Copy, Link2, Send, UserCheck } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useDirtyForm, type DraftConnection, type DraftPayload } from "@school/shared/drafts";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { PersistentFormDraftControls } from "@/components/drafts/PersistentFormDraftControls";
@@ -16,7 +16,7 @@ import { AccountNoticePanel } from "../../students/components/AccountNoticePanel
 type ProvisionResult = {
   email: string;
   temporaryPassword: string;
-} & ({ teacherId: string } | { userId: string });
+} & ({ teacherId: string } | { userId: string; membershipId?: Id<"branchMemberships"> });
 
 export interface InviteResult {
   invitationId: string;
@@ -56,6 +56,7 @@ interface TeacherCreationFormProps {
     joiningDay?: string,
   ) => Promise<ProvisionResult>;
   accountKind?: "teacher" | "staff";
+  renderProvisionAction?: (result: ProvisionResult) => ReactNode;
   onPromoteParent?: (parentUserId: Id<"users">) => Promise<InviteResult | null | void>;
   promotableParents?: PromotableParent[];
   isSubmitting: boolean;
@@ -88,6 +89,7 @@ export function TeacherCreationForm({
   onInvite,
   onProvision,
   accountKind = "teacher",
+  renderProvisionAction,
   onPromoteParent,
   promotableParents = [],
   isSubmitting,
@@ -344,6 +346,7 @@ export function TeacherCreationForm({
         <AccountNoticePanel
           userId={("teacherId" in result ? result.teacherId : result.userId) as Id<"users">}
         />
+        {renderProvisionAction?.(result)}
         <button
           type="button"
           onClick={() => {
