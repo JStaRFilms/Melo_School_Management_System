@@ -1577,6 +1577,29 @@ test("test and live deliveries with the same provider event ID are never mistake
   expect(await f.invoice(invoiceId)).toMatchObject({ amountPaid: 50, balanceDue: 50 });
 });
 
+test("a verified transfer with an existing non-family bank receipt needs an explicit correction", async () => {
+  const f = await fixture();
+  const [invoiceId] = f.invoiceIds;
+  const reference = "grant-transfer";
+  await f.maker.mutation(finance.billing.recordManualPayment, {
+    invoiceId, reference, amountReceived: 50, paymentMethod: "bank_transfer", fundingSource: "grant",
+  });
+
+  const result = await f.t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal, {
+    ...gatewayEvent(f.schoolId, reference, 5000), invoiceId,
+  });
+  expect(result.payment).toBeNull();
+  const { page: [transfer] } = await f.maker.query(finance.billingReconciliation.listUnmatchedTransfers, {
+    schoolId: f.schoolId, paginationOpts,
+  });
+  const preview = await f.maker.query(finance.billingReconciliation.previewUnmatchedTransfer, {
+    schoolId: f.schoolId, invoiceId, transferId: transfer._id,
+  });
+  expect(preview).toMatchObject({ conflict: "Transfer conflicts with an existing receipt", appliedMinor: 0 });
+  expect(preview.replaceableEntryId).not.toBeNull();
+  expect(await f.invoice(invoiceId)).toMatchObject({ amountPaid: 50, balanceDue: 50 });
+});
+
 test("a verified alias of a manual receipt cannot be claimed in another mode", async () => {
   const f = await fixture();
   const [invoiceId] = f.invoiceIds;
@@ -1658,6 +1681,29 @@ test("the live merchant webhook queues a signed refund and charge that share a t
     expect(await readAttempt()).toEqual(testAttemptBefore);
     expect(await f.invoice(testInvoiceId)).toMatchObject({ amountPaid: 0 });
   } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+test("portal payment verification requires a matching reference and explicit currency", async () => {
+  const f = await fixture();
+  const [invoiceId] = f.invoiceIds;
+  const reference = "portal-verification";
+  await checkoutAttempt(f, reference, invoiceId);
+  try {
+    await configurePaystack(f);
+    const fetchGateway = vi.fn();
+    vi.stubGlobal("fetch", fetchGateway);
+    const providerTransaction = { reference, amount: 5000, status: "success", currency: "NGN" };
+    for (const mismatch of [{ reference: "different-payment" }, { currency: undefined }]) {
+      fetchGateway.mockResolvedValueOnce(Response.json({ status: true, data: { ...providerTransaction, ...mismatch } }));
+      await expect(f.parent.action(finance.billing.verifyPortalOnlinePaymentByReference, { reference }))
+        .rejects.toThrow(/did not match the payment reference|response was incomplete/);
+    }
+    expect(await f.ledger()).toEqual([]);
+    expect(await f.invoice(invoiceId)).toMatchObject({ amountPaid: 0, balanceDue: 100 });
+  } finally {
+    vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   }
 });
