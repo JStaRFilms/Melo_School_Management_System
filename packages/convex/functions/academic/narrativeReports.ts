@@ -7,6 +7,7 @@ import { assertTeacherAssignment, teacherHasClassAccess } from "./teacherAccess"
 import { listActiveClassSubjectAggregations } from "./subjectAggregationHelpers";
 import { deriveNarrativeSubjectSelectionIds } from "./subjectAggregationSelectionHelpers";
 import { requireCapability } from "./rbac";
+import type { ReportReleaseKind } from "@school/shared/exam-recording";
 import { resolveStudentTermIssuedReports } from "./issuedReportRevisions";
 import { recordAuditEventHelper } from "./audit";
 import { resolvePortalStudentContext } from "./portalIdentity";
@@ -561,6 +562,7 @@ export const getIssuedForPortal = query({
 // Resolve historical membership from bounded, same-school period evidence. An
 // inactive session without evidence must not inherit today's class by guesswork.
 async function resolvePeriodClass(ctx: QueryCtx, args: {
+  releaseKind?: ReportReleaseKind;
   schoolId: Id<"schools">; studentId: Id<"students">; sessionId: Id<"academicSessions">;
   termId: Id<"academicTerms">; currentClassId: Id<"classes">; isActive: boolean;
   graduatingClassId?: Id<"classes">; graduatingSessionId?: Id<"academicSessions">;
@@ -569,7 +571,7 @@ async function resolvePeriodClass(ctx: QueryCtx, args: {
   const { schoolId, studentId, sessionId, termId } = args;
   const narrativeIssue = await issuedFor(ctx, { studentId, sessionId, termId });
   const graded = await resolveStudentTermIssuedReports(ctx, {
-    studentId, sessionId, termId, expectedSchoolId: schoolId,
+    studentId, sessionId, termId, expectedSchoolId: schoolId, releaseKind: args.releaseKind,
   });
   if (graded.status === "conflict") throw new ConvexError("Conflicting report records");
   const gradedIssue = graded.status === "active" ? graded.active : null;
@@ -647,11 +649,12 @@ export const getStaffPeriodReportMode = query({
 
 // Resolve before either the portal or staff touches a graded report builder.
 export async function resolveAuthorizedPortalReportSelection(ctx: QueryCtx, args: {
+  releaseKind?: ReportReleaseKind;
   studentId: Id<"students">; sessionId: Id<"academicSessions">; termId: Id<"academicTerms">;
 }) {
     const { student, schoolId, session, issued } = await portalSelection(ctx, args);
     const { classId, gradedIssue } = await resolvePeriodClass(ctx, {
-      schoolId, studentId: student._id, sessionId: session._id, termId: args.termId,
+      schoolId, studentId: student._id, sessionId: session._id, termId: args.termId, releaseKind: args.releaseKind,
       currentClassId: student.classId, isActive: session.isActive,
       graduatingClassId: student.graduatingClassId, graduatingSessionId: student.graduatingSessionId,
       student,

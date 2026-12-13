@@ -1,4 +1,5 @@
 import { ConvexError } from "convex/values";
+import type { ReportReleaseKind } from "@school/shared/exam-recording";
 import { isCumulativeAnnualMode } from "@school/shared/cumulative-results";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { QueryCtx } from "../../_generated/server";
@@ -117,10 +118,11 @@ export async function resolveUnissuedReportClass(
 
 export async function loadReportCardClassPeriod(
   ctx: QueryCtx, period: ReportCardPeriod, classId: Id<"classes">,
-  { forceActiveGradingPolicy = false }: { forceActiveGradingPolicy?: boolean } = {},
+  { forceActiveGradingPolicy = false, releaseKind }: { forceActiveGradingPolicy?: boolean; releaseKind?: ReportReleaseKind } = {},
 ) {
   const { school, session, term } = period;
   const historicalWithoutPolicy = !forceActiveGradingPolicy && period.historicalWithoutPolicy;
+  const rawCaOnly = releaseKind === "midterm_ca" && term.midtermReportSettings?.midtermGradingMode !== "scaled_100";
   const schoolId = school._id;
   const sessionId = session._id;
   const terms = ctx.db.query("academicTerms").withIndex("by_session", q => q.eq("sessionId", sessionId))
@@ -130,7 +132,7 @@ export async function loadReportCardClassPeriod(
     ctx.db.get(classId),
     ctx.db.query("classSubjects").withIndex("by_class", q => q.eq("classId", classId)).collect(),
     resolveSessionScoringPolicy(ctx, schoolId, sessionId),
-    historicalWithoutPolicy ? [] : resolveEffectiveGradingBands(ctx, schoolId),
+    historicalWithoutPolicy || rawCaOnly ? [] : resolveEffectiveGradingBands(ctx, schoolId),
     terms.then(sessionTerms => resolveEffectiveReportCardTermSettings(ctx, { schoolId, classId, termId: term._id },
       { term, sessionTerms })),
     listActiveClassSubjectAggregations(ctx, { schoolId, classId }),

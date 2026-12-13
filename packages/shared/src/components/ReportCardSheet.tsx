@@ -2,7 +2,9 @@
 import { resolveGradeColor } from "../exam-recording/grade-policy";
 import { deriveSchoolTheme } from "../theme/themeDerivation";
 
-export type ReportCardSheetData = {
+import type { MidtermScoreBreakdown, ReportReleaseMetadata } from "../exam-recording/report-release";
+
+export type ReportCardSheetData = ReportReleaseMetadata & {
   certifiedAt?: number;
   revision?: number;
   templateId?: "classic" | "modern";
@@ -85,7 +87,7 @@ export type ReportCardSheetData = {
       computedAverage: number | null;
       finalTotalOverride: number | null;
     } | null;
-  }>;
+  } & Partial<MidtermScoreBreakdown>>;
   extras?: Array<{
     bundleId: string;
     bundleName: string;

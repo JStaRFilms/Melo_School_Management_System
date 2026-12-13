@@ -102,6 +102,7 @@ import type * as functions_academic_lessonKnowledgeUploadHttp from "../functions
 import type * as functions_academic_metering from "../functions/academic/metering.js";
 import type * as functions_academic_migrateSplitBranches from "../functions/academic/migrateSplitBranches.js";
 import type * as functions_academic_migrateSplitBranchesAction from "../functions/academic/migrateSplitBranchesAction.js";
+import type * as functions_academic_midtermReportSettings from "../functions/academic/midtermReportSettings.js";
 import type * as functions_academic_migrationAuth from "../functions/academic/migrationAuth.js";
 import type * as functions_academic_migrationAutosave from "../functions/academic/migrationAutosave.js";
 import type * as functions_academic_migrationIngest from "../functions/academic/migrationIngest.js";
@@ -364,6 +365,7 @@ declare const fullApi: ApiFromModules<{
   "functions/academic/metering": typeof functions_academic_metering;
   "functions/academic/migrateSplitBranches": typeof functions_academic_migrateSplitBranches;
   "functions/academic/migrateSplitBranchesAction": typeof functions_academic_migrateSplitBranchesAction;
+  "functions/academic/midtermReportSettings": typeof functions_academic_midtermReportSettings;
   "functions/academic/migrationAuth": typeof functions_academic_migrationAuth;
   "functions/academic/migrationAutosave": typeof functions_academic_migrationAutosave;
   "functions/academic/migrationIngest": typeof functions_academic_migrationIngest;

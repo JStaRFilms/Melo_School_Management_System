@@ -279,6 +279,7 @@ async function resolveActiveClassStudents(
                   .eq("sessionId", args.session._id)
                   .eq("termId", args.termId!),
               )
+              .filter(q => q.neq(q.field("releaseKind"), "midterm_ca"))
               .take(MAX_CLASS_ROSTER * 3 + 1)
           : Promise.resolve([]),
         args.termId
@@ -505,6 +506,7 @@ async function evaluateClassEngagement(
             .eq("termId", args.termId)
             .eq("classId", args.classId),
         )
+        .filter(q => q.neq(q.field("releaseKind"), "midterm_ca"))
         .take(MAX_EXCLUSIONS + 1),
     ]);
     if (inclusions.length > MAX_CLASS_ROSTER || exclusions.length > MAX_EXCLUSIONS) {
@@ -1151,6 +1153,7 @@ export const getSchoolResultCloseoutSummary = query({
             .eq("sessionId", args.sessionId)
             .eq("termId", args.termId),
         )
+        .filter(q => q.neq(q.field("releaseKind"), "midterm_ca"))
         .take(MAX_PUBLICATIONS + 1),
       ctx.db
         .query("resultViewReceipts")
@@ -1290,6 +1293,7 @@ export const getSchoolResultCloseoutSummary = query({
                 .eq("sessionId", args.sessionId)
                 .eq("termId", args.termId),
             )
+            .filter(q => q.neq(q.field("releaseKind"), "midterm_ca"))
             .take(MAX_CLASS_ROSTER * 3 + 1),
           ctx.db
             .query("classResultExclusions")
@@ -1300,6 +1304,7 @@ export const getSchoolResultCloseoutSummary = query({
                 .eq("termId", args.termId)
                 .eq("classId", klass._id),
             )
+            .filter(q => q.neq(q.field("releaseKind"), "midterm_ca"))
             .take(MAX_EXCLUSIONS + 1),
         ]);
         if (issuedCards.length > MAX_CLASS_ROSTER * 3 || exclusions.length > MAX_EXCLUSIONS) {

@@ -67,7 +67,7 @@ export async function timelineChanges(ctx: QueryCtx, schoolId: Id<"schools">, si
 export async function resultReleases(ctx: QueryCtx, schoolId: Id<"schools">) {
   const rows = await Promise.all((["released", undefined] as const).map(status =>
     ctx.db.query("classResultPublications").withIndex("by_school_and_status", q =>
-      q.eq("schoolId", schoolId).eq("status", status)).order("desc").take(activityLimit)));
+      q.eq("schoolId", schoolId).eq("status", status)).filter(q => q.neq(q.field("releaseKind"), "midterm_ca")).order("desc").take(activityLimit)));
   const recent = rows.flat().sort((a, b) => b.releasedAt - a.releasedAt).slice(0, activityLimit);
   const releases = await Promise.all(recent.map(async release => {
     const [klass, session, term] = await Promise.all([
