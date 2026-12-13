@@ -58,6 +58,10 @@ export function isPayable({ invoice }: InvoiceRow) {
   return invoice.balanceDue > 0 && !["cancelled", "draft"].includes(invoice.status);
 }
 
+export function supportsSingleInvoicePayment(row: InvoiceRow) {
+  return !row.invoice.requiresOldestFirstPayment && isPayable(row);
+}
+
 export function PaymentDetails({ row, invoice, canViewSettlements, onViewInvoice }: {
   row: PaymentRow; invoice?: InvoiceRow; canViewSettlements: boolean; onViewInvoice: () => void;
 }) {

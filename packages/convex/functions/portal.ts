@@ -6,6 +6,7 @@ import { isOnlineCheckoutOffered, oldestFirstPaymentsEnabled } from "./foundatio
 import { resolveSchoolModuleFeatures } from "@school/shared/product-modules";
 import { fundingSource, receiptAllocationSplit } from "../schema/v2Finance";
 import { matchesPortalCheckoutPeriod, paymentRefundTotals, receiptStatus, unmatchedBySettlement } from "./billingLedger";
+import { resumableOldestFirstCheckout } from "./billingOutstandingFees";
 import { minorToNaira, nairaToMinor } from "./billingShared";
 import { resolveEffectiveSchoolRouting } from "./academic/splitBilling";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -1063,7 +1064,7 @@ export const getBillingData = query({
         dueDate: invoice.dueDate,
         issuedAt: invoice.issuedAt,
         status: invoice.status,
-        canPayOnline: isOnlineCheckoutOffered({
+        canPayOnline: !invoice.manualOutstandingFee && isOnlineCheckoutOffered({
           allowOnlinePayments: Boolean(settingsRecord?.allowOnlinePayments),
           invoice: { balanceDue: invoice.balanceDue, status: invoice.status },
         }),
@@ -1145,7 +1146,11 @@ export const getOwnPaymentReturn = query({
           return { ...neutral, state: "verified_unapplied" as const };
         }
       }
-      if (!attempt.paymentId) return neutral;
+      if (!attempt.paymentId) {
+        const resumeCheckout = access.portalMembership.role === "parent" && attempt.oldestFirstReview
+          ? await resumableOldestFirstCheckout(ctx, attempt, access.portalMembership.user._id) : null;
+        return { ...neutral, resumeCheckout };
+      }
       const [payment, entries] = await Promise.all([
         ctx.db.get("billingPayments", attempt.paymentId),
         ctx.db.query("ledgerEntries").withIndex("by_school_and_provider_and_external_settlement_ref", q =>
@@ -1170,8 +1175,8 @@ export const getOwnPaymentReturn = query({
           JSON.stringify(allocations) !== JSON.stringify(payment.allocationSplit))) return neutral;
       const appliedMinor = entry.effect.paidMinor;
       const appliedRefund = refunds.refunded > refunds.unapplied;
-      const balanceMinor = allocations ? null : nairaToMinor(invoice.balanceDue);
-      const cleared = entry.closingInvoiceVersion !== undefined &&
+      const balanceMinor = allocations && (allocations.length !== 1 || allocations[0].invoiceId !== invoice._id) ? null : nairaToMinor(invoice.balanceDue);
+      const cleared = (!allocations || (allocations.length === 1 && allocations[0].invoiceId === invoice._id)) && entry.closingInvoiceVersion !== undefined &&
         entry.closingInvoiceVersion === invoice.ledgerVersion && invoice.lastPaymentId === payment._id &&
         invoice.status === "paid" && balanceMinor === 0 && appliedMinor > 0;
       return { bill, balanceMinor, receipt: appliedMinor > 0 ? {

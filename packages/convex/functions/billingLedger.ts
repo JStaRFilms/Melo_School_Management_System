@@ -253,6 +253,18 @@ async function applyInvoiceEffect(ctx: MutationCtx, invoice: Invoice, effect: Ef
   });
 }
 
+export function splitRefundDeltas(original: Entry, refundedMinor: number, remainingMinor: number) {
+  let beforeRefund = original.amountMinor - refundedMinor;
+  let afterRefund = remainingMinor;
+  return original.allocationSplit?.flatMap(row => {
+    const before = Math.min(row.amountMinor, beforeRefund);
+    const after = Math.min(row.amountMinor, afterRefund);
+    beforeRefund -= before;
+    afterRefund -= after;
+    return after === before ? [] : [{ invoiceId: row.invoiceId, invoiceNumber: row.invoiceNumber, amountMinor: after - before }];
+  });
+}
+
 /** The only settlement and invoice-balance writer. Calls participate in the caller's mutation. */
 export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promise<Id<"ledgerEntries">> {
   const { schoolId, idempotencyKey, request, actor, reason, externalReference, evidenceAssetId } = command;
@@ -416,7 +428,9 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
           (await ledgerBySettlement(ctx, schoolId, "manual", splitAttempt.reference))?.kind === "sponsor_credit") {
         throw new ConvexError("This payment reference has already been recorded");
       }
-      const review = await ctx.runQuery(internal.functions.billingOutstandingFees.readOldestFirstReview, oldestFirstAttemptScope(splitAttempt));
+      const review = await ctx.runQuery(internal.functions.billingOutstandingFees.readOldestFirstReview, {
+        ...oldestFirstAttemptScope(splitAttempt), verifiedRecovery: command.kind === "payment" && command.reviewRecovery ? true : undefined,
+      });
       if (review.reviewedVersion !== approvedVersion) throw new ConvexError("The reviewed fee split changed");
       allocationSplit = review.rows.filter(row => row.appliedMinor > 0).map(row => ({
         invoiceId: row.invoiceId, invoiceNumber: row.invoiceNumber, amountMinor: row.appliedMinor, balanceAfterMinor: row.afterMinor,
@@ -455,18 +469,8 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
       effect.waiverMinor = -prior.waiverMinor;
       effect.discountMinor = -prior.discountMinor;
     }
-    if (original.allocationSplit) {
-      // Refund the last allocation first. Previously refunded cents must not be reversed twice.
-      let beforeRefund = original.amountMinor - refunded;
-      let afterRefund = command.kind === "payment_refund" ? original.amountMinor - command.cumulativeRefundMinor : 0;
-      allocationSplit = original.allocationSplit.flatMap(row => {
-        const before = Math.min(row.amountMinor, beforeRefund);
-        const after = Math.min(row.amountMinor, afterRefund);
-        beforeRefund -= before;
-        afterRefund -= after;
-        return after === before ? [] : [{ invoiceId: row.invoiceId, invoiceNumber: row.invoiceNumber, amountMinor: after - before }];
-      });
-    }
+    // Refund the last allocation first. Previously refunded cents must not be reversed twice.
+    allocationSplit = splitRefundDeltas(original, refunded, command.kind === "payment_refund" ? original.amountMinor - command.cumulativeRefundMinor : 0);
   }
 
   if (invoice && allocationSplit) {
@@ -476,6 +480,13 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
         throw new ConvexError("An allocation bill is outside this payment's scope");
       }
       if (target.ledgerVersion === undefined) await reconcileInvoiceOpening(ctx, target, { role: "opening_balance" });
+      if (command.kind === "payment" && allocationSplit.length === 1 && target._id === invoice._id &&
+          allocation.balanceAfterMinor === 0 && allocation.amountMinor === nairaToMinor(target.balanceDue) && allocation.amountMinor > 0 &&
+          splitAttempt?.checkoutOrigin === "family_portal" && splitAttempt.gatewayReference === command.externalSettlementRef && !splitAttempt.paymentId &&
+          command.receipt.paymentMethod === "online" && await matchesPortalCheckoutPeriod(ctx, splitAttempt, target)) {
+        const opened = await ctx.db.get("studentInvoices", target._id);
+        if (opened) closingInvoiceVersion = (opened.ledgerVersion ?? 0) + 1;
+      }
       await applyInvoiceEffect(ctx, target, { ...emptyEffect, paidMinor: allocation.amountMinor }, fundingSource, now,
         allocation.amountMinor > 0 && paymentId && command.kind === "payment"
           ? { lastPaymentId: paymentId, lastPaymentAt: command.receipt.receivedAt } : {});

@@ -75,6 +75,18 @@ it("waits for the exact authorized posting even after verification reports succe
   expect(screen.getByRole("link", { name: "Back to Billing" })).toHaveAttribute("href", "/billing?studentId=student");
 });
 
+it("offers only the original checkout while resumable and removes it once funds are verified", () => {
+  mocks.read.mockReturnValue({ bill, state: "not_confirmed", balanceMinor: null, receipt: null,
+    resumeCheckout: { authorizationUrl: "https://checkout.paystack.com/original", grossMinor: 923_858 } });
+  const view = render(<PaystackReturnClient reference="exact-ref" />);
+  expect(screen.getByText(/Original checkout total: ₦9,238.58/)).toBeVisible();
+  expect(screen.getByRole("link", { name: "Resume original checkout" })).toHaveAttribute("href", "https://checkout.paystack.com/original");
+  mocks.read.mockReturnValue({ bill, state: "verified_unapplied", balanceMinor: null, receipt: null });
+  view.rerender(<PaystackReturnClient reference="exact-ref" />);
+  expect(screen.queryByRole("link", { name: "Resume original checkout" })).not.toBeInTheDocument();
+  expect(mocks.verify).not.toHaveBeenCalled();
+});
+
 it("keeps the original unapplied reference and shows one itemized receipt only after posting", () => {
   mocks.read.mockReturnValue({ bill, state: "verified_unapplied", balanceMinor: null, receipt: null });
   const view = render(<PaystackReturnClient reference="exact-ref" />);

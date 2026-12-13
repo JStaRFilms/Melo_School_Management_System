@@ -17,7 +17,7 @@ import { feePlanSignature, feePlanValidation } from "./fee-plan-validation";
 
 import { BillingOverview } from "./components/BillingOverview";
 import { BillingNoticeReview, type BillingNoticeScope } from "./components/BillingNoticeReview";
-import { InvoiceDetails, isPayable, PaymentDetails } from "./components/BillingRecordDetails";
+import { InvoiceDetails, isPayable, PaymentDetails, supportsSingleInvoicePayment } from "./components/BillingRecordDetails";
 import { BillingTabs, type BillingTab } from "./components/BillingTabs";
 import { FeePlanList } from "./components/FeePlanList";
 import { InvoiceTable } from "./components/InvoiceTable";
@@ -424,7 +424,7 @@ export default function BillingPage() {
 
   const handleGenerateFinancePackPaymentLink = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!data || !selectedFinanceInvoice || !allowLink) {
+    if (!data || !selectedFinanceInvoice || selectedFinanceInvoice.invoice.requiresOldestFirstPayment || !allowLink) {
       return;
     }
     if (selectedFinanceInvoice.invoice.balanceDue <= 0) {
@@ -584,8 +584,8 @@ export default function BillingPage() {
             setInspector({ kind: "invoice", id: payment.payment.invoiceId });
           }} />}
           {invoice && <InvoiceDetails row={invoice}
-            onRecord={allowRecord && isPayable(invoice) ? () => setInspector({ kind: "record", invoiceId: invoice.invoice._id }) : undefined}
-            onCreateLink={allowLink && isPayable(invoice) ? () => setInspector({ kind: "link", invoiceId: invoice.invoice._id }) : undefined}
+            onRecord={allowRecord && supportsSingleInvoicePayment(invoice) ? () => setInspector({ kind: "record", invoiceId: invoice.invoice._id }) : undefined}
+            onCreateLink={allowLink && supportsSingleInvoicePayment(invoice) ? () => setInspector({ kind: "link", invoiceId: invoice.invoice._id }) : undefined}
             onPreviewAllocation={canReviewAllocation && isPayable(invoice) ? () => setInspector({ kind: "allocation", id: invoice.invoice._id }) : undefined}
             onReviewArrears={features?.collectionsV2 && canIssueInvoices && invoice.invoice.status !== "draft" ? () => setInspector({ kind: "arrears", id: invoice.invoice._id }) : undefined}
             onPrint={canUseLegacyBillingOperations ? () => handleOpenFinancePack("invoice", invoice.invoice._id) : undefined}

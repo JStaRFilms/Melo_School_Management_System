@@ -102,6 +102,7 @@ export const billingInvoiceValidator = v.object({
   feePlanId: v.optional(v.id("feePlans")),
   origin: v.optional(v.union(v.literal("fee_plan"), v.literal("adhoc"))),
   feePlanApplicationId: v.union(v.id("feePlanApplications"), v.null()),
+  requiresOldestFirstPayment: v.optional(v.boolean()),
   studentId: v.id("students"),
   classId: v.id("classes"),
   sessionId: v.id("academicSessions"),
