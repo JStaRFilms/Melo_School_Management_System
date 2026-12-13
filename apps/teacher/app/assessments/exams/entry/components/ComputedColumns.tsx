@@ -37,20 +37,20 @@ export function ComputedColumns({
 
   return (
     <>
-      {/* Scaled /40 - exact mockup: bg-indigo-50/20, font-heading font-black text-xs text-indigo-600 */}
+      {/* Exam contribution when raw scores need scaling. */}
       {showScaledColumn && (
-        <td className="bg-indigo-50/20 text-center font-heading font-black text-xs text-indigo-600 leading-none">
+        <td className="bg-ui-surface-subtle text-center font-heading font-black text-xs text-ui-accent-fg leading-none">
           {examScaledScore !== null ? examScaledScore.toFixed(2) : "--"}
           {showMaxLabel && <span className="block text-[10px]">/{policy?.examContributionMax ?? 40}</span>}
         </td>
       )}
 
       {/* Total /100 - exact mockup: font-heading font-black text-lg text-obsidian-950 */}
-      <td className="text-center font-heading font-black text-lg text-obsidian-950">
+      <td className="text-center font-heading font-black text-lg text-ui-fg">
         {isComplete && total !== null ? total.toFixed(2) : "--"}
       </td>
 
-      {/* Grade - exact mockup: text-sm font-black text-emerald-600 italic lg:not-italic */}
+      {/* Keep the school grading-policy color separate from theme colors. */}
       <td>
         <span
           className="text-sm font-black italic lg:not-italic" style={{color: gradeColor}}
@@ -61,7 +61,7 @@ export function ComputedColumns({
 
       {/* Remark - exact mockup: text-[9px] font-bold editorial-spacing text-obsidian-400 */}
       <td>
-        <span className="text-[9px] font-bold editorial-spacing text-obsidian-400">
+        <span className="text-[9px] font-bold editorial-spacing text-ui-fg-muted">
           {remark ?? "--"}
         </span>
       </td>

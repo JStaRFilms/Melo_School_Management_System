@@ -103,8 +103,8 @@ function CreateSchoolForm() {
   if (success) {
     return (
       <div className="max-w-lg mx-auto">
-        <div className="bg-white rounded-lg border border-slate-200 p-6 text-center">
-          <div className="w-12 h-12 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4">
+        <div className="bg-ui-surface rounded-lg border border-ui-border p-6 text-center">
+          <div className="w-12 h-12 bg-status-success-bg rounded-full flex items-center justify-center mx-auto mb-4">
             <svg
               xmlns="http://www.w3.org/2000/svg"
               width="24"
@@ -115,15 +115,15 @@ function CreateSchoolForm() {
               strokeWidth="2"
               strokeLinecap="round"
               strokeLinejoin="round"
-              className="text-green-600"
+              className="text-status-success-fg"
             >
               <polyline points="20,6 9,17 4,12" />
             </svg>
           </div>
-          <h2 className="text-lg font-bold text-slate-900 mb-1">
+          <h2 className="text-lg font-bold text-ui-fg mb-1">
             School Created
           </h2>
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-ui-fg-muted">
             Redirecting to schools list...
           </p>
         </div>
@@ -137,16 +137,16 @@ function CreateSchoolForm() {
       <div className="mb-6">
         <button
           onClick={() => router.push("/schools")}
-          className="text-xs font-bold text-slate-400 hover:text-slate-600 transition-colors uppercase tracking-wider"
+          className="text-xs font-bold text-ui-fg-muted hover:text-ui-fg-muted transition-colors uppercase tracking-wider"
         >
           &larr; Back to Schools
         </button>
       </div>
 
-      <div className="bg-white rounded-lg border border-slate-200 shadow-sm">
-        <div className="p-6 border-b border-slate-200">
-          <h1 className="text-xl font-bold text-slate-900">Create School</h1>
-          <p className="text-sm text-slate-500 mt-1">
+      <div className="bg-ui-surface rounded-lg border border-ui-border shadow-sm">
+        <div className="p-6 border-b border-ui-border">
+          <h1 className="text-xl font-bold text-ui-fg">Create School</h1>
+          <p className="text-sm text-ui-fg-muted mt-1">
             Add a new school tenant to the platform.
           </p>
         </div>
@@ -156,7 +156,7 @@ function CreateSchoolForm() {
           <div>
             <label
               htmlFor="name"
-              className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5"
+              className="block text-xs font-bold text-ui-fg uppercase tracking-wider mb-1.5"
             >
               School Name *
             </label>
@@ -176,7 +176,7 @@ function CreateSchoolForm() {
           <div>
             <label
               htmlFor="slug"
-              className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5"
+              className="block text-xs font-bold text-ui-fg uppercase tracking-wider mb-1.5"
             >
               School Slug *
             </label>
@@ -189,7 +189,7 @@ function CreateSchoolForm() {
               className="editor-input font-mono"
               disabled={isSubmitting}
             />
-            <p className="text-xs text-slate-400 mt-1">
+            <p className="text-xs text-ui-fg-muted mt-1">
               Unique URL identifier. Lowercase, alphanumeric, hyphens only.
               Immutable after creation.
             </p>
@@ -200,7 +200,7 @@ function CreateSchoolForm() {
             <button
               type="submit"
               disabled={isSubmitting}
-              className="flex-1 py-2.5 px-4 bg-slate-900 text-white rounded-md text-sm font-bold hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className="flex-1 py-2.5 px-4 bg-ui-accent text-ui-accent-contrast rounded-md text-sm font-bold hover:brightness-95 focus:outline-none focus:ring-2 focus:ring-ui-accent-fg focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
               {isSubmitting ? "Creating..." : "Create School"}
             </button>
@@ -208,7 +208,7 @@ function CreateSchoolForm() {
               type="button"
               onClick={() => router.push("/schools")}
               disabled={isSubmitting}
-              className="py-2.5 px-4 text-sm font-bold text-slate-600 hover:bg-slate-100 rounded-md transition-colors"
+              className="py-2.5 px-4 text-sm font-bold text-ui-fg-muted hover:bg-ui-surface-subtle rounded-md transition-colors"
             >
               Cancel
             </button>
@@ -223,11 +223,11 @@ export default function CreateSchoolPage() {
   if (!isConvexConfigured()) {
     return (
       <div className="max-w-lg mx-auto">
-        <div className="bg-white rounded-lg border border-amber-200 p-8 text-center">
-          <h2 className="text-lg font-bold text-slate-900 mb-2">
+        <div className="bg-ui-surface rounded-lg border border-status-warning-border p-8 text-center">
+          <h2 className="text-lg font-bold text-ui-fg mb-2">
             Convex Not Configured
           </h2>
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-ui-fg-muted">
             Set <code>NEXT_PUBLIC_CONVEX_URL</code> to enable school creation.
           </p>
         </div>
@@ -239,8 +239,8 @@ export default function CreateSchoolPage() {
     <Suspense
       fallback={
         <div className="max-w-lg mx-auto">
-          <div className="bg-white rounded-lg border border-slate-200 p-8 text-center">
-            <p className="text-slate-500">Loading...</p>
+          <div className="bg-ui-surface rounded-lg border border-ui-border p-8 text-center">
+            <p className="text-ui-fg-muted">Loading...</p>
           </div>
         </div>
       }

@@ -6,7 +6,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Activity, CreditCard, KeyRound, Layers, LogOut, Menu, Plus, School, ShieldCheck } from "lucide-react";
 import { ChangePasswordModal, MeloLoader } from "@school/shared";
-import { WorkspaceDialog, workspaceControlClass } from "@school/ui";
+import { ThemeToggle, useThemePreference, WorkspaceDialog, workspaceControlClass } from "@school/ui";
 import { useAuth } from "@/AuthProvider";
 import { authClient } from "@/auth-client";
 import { isConvexConfigured } from "@/convex-runtime";
@@ -28,6 +28,7 @@ export function PlatformLayoutClient({ children, pageOwnsMain = false }: { child
   const [passwordOpen, setPasswordOpen] = useState(false);
   const configured = isConvexConfigured();
   const menuOpen = menuAt === pathname;
+  const { preference, onChange } = useThemePreference(!configured || (!isLoading && isAuthenticated && isPlatformAdmin));
 
   useEffect(() => {
     if (!configured || isLoading) return;
@@ -62,7 +63,7 @@ export function PlatformLayoutClient({ children, pageOwnsMain = false }: { child
     <button className={workspaceControlClass} type="button" onClick={handleSignOut}><LogOut className="size-4" aria-hidden="true" /> Sign out</button>
   </>;
 
-  return <div className={`min-h-screen ${pathname === "/commercial" ? `bg-ui-bg text-ui-fg ${shellFont}` : "bg-slate-50 text-slate-900"}`}>
+  return <div className={`min-h-screen bg-ui-bg text-ui-fg ${shellFont}`}>
     <header className={`sticky top-0 z-40 border-b border-ui-border bg-ui-surface text-ui-fg ${shellFont}`}>
       <div className="mx-auto flex min-h-16 w-full max-w-[1440px] items-center justify-between gap-2 px-4 sm:px-6">
         <div className="flex min-w-0 items-center gap-2.5">
@@ -70,7 +71,7 @@ export function PlatformLayoutClient({ children, pageOwnsMain = false }: { child
           <div className="min-w-0"><p className="text-sm font-extrabold">Melo Platform</p><p className="text-xs font-semibold text-ui-fg-muted">Super Admin</p></div>
         </div>
         <nav className="hidden items-center gap-1 xl:flex" aria-label="Platform navigation">{links(false)}</nav>
-        <div className="hidden items-center gap-2 xl:flex">{accountActions}</div>
+        <div className="hidden items-center gap-2 xl:flex"><ThemeToggle preference={preference} onChange={onChange} />{accountActions}</div>
         <button className={`${workspaceControlClass} shrink-0 xl:hidden`} type="button" aria-haspopup="dialog" aria-expanded={menuOpen} onClick={() => setMenuAt(pathname)}><Menu className="size-4" aria-hidden="true" /> Platform menu</button>
       </div>
     </header>
@@ -79,10 +80,12 @@ export function PlatformLayoutClient({ children, pageOwnsMain = false }: { child
       <Link href="/schools/create" className={`${workspaceControlClass} my-4`} onClick={closeMenu}><Plus className="size-4" aria-hidden="true" /> New school</Link>
       <section className="space-y-2 border-t border-ui-border pt-3" aria-label="Account">
         <p className="font-extrabold">Account</p><p className="text-sm text-ui-fg-muted [overflow-wrap:anywhere]">{userLabel}</p>
-        <div className="flex flex-wrap gap-2">{accountActions}</div>
+        <div className="flex flex-wrap gap-2"><ThemeToggle preference={preference} onChange={onChange} />{accountActions}</div>
       </section>
     </WorkspaceDialog></div>}
     {pageOwnsMain ? children : <main className="mx-auto w-full max-w-7xl px-4 py-6 pb-12 sm:px-8 sm:py-8 lg:px-12">{children}</main>}
-    <ChangePasswordModal isOpen={passwordOpen} onClose={() => setPasswordOpen(false)} onChangePassword={args => authClient.changePassword(args)} />
+    <div className="text-[var(--melo-forest)] [color-scheme:light]">
+      <ChangePasswordModal isOpen={passwordOpen} onClose={() => setPasswordOpen(false)} onChangePassword={args => authClient.changePassword(args)} />
+    </div>
   </div>;
 }

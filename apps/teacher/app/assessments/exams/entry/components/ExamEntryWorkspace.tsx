@@ -1,6 +1,7 @@
 "use client";
 
 import { scoreRowPolicy } from "@school/shared/exam-recording";
+import { PageHeader, WorkspacePanel } from "@school/ui";
 
 import {
 countErrors,
@@ -465,46 +466,42 @@ export function ExamEntryWorkspace({
   const editingState = sheetData?.editingState;
   return (
     <div className="space-y-6">
-      <div className="space-y-1">
-        <h1 className="text-2xl font-black text-obsidian-950">
-          Exam Score Entry
-        </h1>
-        <p className="text-obsidian-500 text-sm font-medium">
-          Enter continuous assessment and exam scores for your assigned classes.
-        </p>
-      </div>
+      <PageHeader tone="first-bell" eyebrow="Assessments" title="Exam score entry"
+        description="Enter continuous assessment and exam scores for your assigned classes." />
 
       {modeNotice ? (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900">
+        <div className="rounded-lg border border-status-warning-border bg-status-warning-bg px-4 py-3 text-sm font-medium text-status-warning-fg">
           {modeNotice}
         </div>
       ) : null}
 
-      <SelectionBar
-        sessions={sessions}
-        terms={terms}
-        classes={classes}
-        subjects={subjects}
-        selection={selection}
-        isLoadingSessions={isLoadingSessions}
-        isLoadingTerms={isLoadingTerms}
-        isLoadingClasses={isLoadingClasses}
-        isLoadingSubjects={isLoadingSubjects}
-        onBeforeSelectionChange={handleBeforeSelectionChange}
-      />
+      <WorkspacePanel title="Choose a score sheet" compact>
+        <SelectionBar
+          sessions={sessions}
+          terms={terms}
+          classes={classes}
+          subjects={subjects}
+          selection={selection}
+          isLoadingSessions={isLoadingSessions}
+          isLoadingTerms={isLoadingTerms}
+          isLoadingClasses={isLoadingClasses}
+          isLoadingSubjects={isLoadingSubjects}
+          onBeforeSelectionChange={handleBeforeSelectionChange}
+        />
+      </WorkspacePanel>
 
-      {draftHasMissingBaseline && <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">This saved draft cannot be matched to the latest scores. Discard it, check the current scores, and re-enter your changes.</div>}
+      {draftHasMissingBaseline && <div role="alert" className="rounded-lg border border-status-warning-border bg-status-warning-bg p-3 text-sm text-status-warning-fg">This saved draft cannot be matched to the latest scores. Discard it, check the current scores, and re-enter your changes.</div>}
 
-      {showErrorBanner && extraErrorSummaries.length > 0 && <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">{extraErrorSummaries.map((error, index) => <p key={index}>{error.studentName}: {error.message}</p>)}</div>}
+      {showErrorBanner && extraErrorSummaries.length > 0 && <div role="alert" className="rounded-lg border border-status-warning-border bg-status-warning-bg p-3 text-sm text-status-warning-fg">{extraErrorSummaries.map((error, index) => <p key={index}>{error.studentName}: {error.message}</p>)}</div>}
 
-      {policyChanged && <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">The scoring policy changed while this draft was unsaved. Check every score against the new limits before saving. <button type="button" className="underline font-bold" onClick={() => setReviewedPolicyStamp(policyStamp)}>I reviewed this draft</button></div>}
+      {policyChanged && <div role="alert" className="rounded-lg border border-status-warning-border bg-status-warning-bg p-3 text-sm text-status-warning-fg">The scoring policy changed while this draft was unsaved. Check every score against the new limits before saving. <button type="button" className="underline font-bold" onClick={() => setReviewedPolicyStamp(policyStamp)}>I reviewed this draft</button></div>}
 
       {editingState?.hasPolicy ? (
         <div
           className={`rounded-lg border px-4 py-3 text-sm font-medium ${
             editingState.canEdit
-              ? "border-emerald-200 bg-emerald-50 text-emerald-900"
-              : "border-amber-200 bg-amber-50 text-amber-900"
+              ? "border-status-success-border bg-status-success-bg text-status-success-fg"
+              : "border-status-warning-border bg-status-warning-bg text-status-warning-fg"
           }`}
         >
           {editingState.message}
@@ -512,9 +509,9 @@ export function ExamEntryWorkspace({
       ) : null}
 
       {subjectUnavailable ? (
-        <p role="status" className="rounded-lg border border-slate-200 bg-slate-50 p-6 text-sm text-slate-700">Choose an available subject from the selector to load a score sheet.</p>
+        <p role="status" className="rounded-lg border border-ui-border bg-ui-surface-subtle p-6 text-sm text-ui-fg">Choose an available subject from the selector to load a score sheet.</p>
       ) : isLoadingSubjects && selection.subjectId ? (
-        <p role="status" className="p-6 text-sm text-slate-600">Loading available subjects...</p>
+        <p role="status" className="p-6 text-sm text-ui-fg-muted">Loading available subjects...</p>
       ) : isLoadingSheet ? (
         <LoadingSkeleton />
       ) : !isSheetReady ? (
@@ -542,16 +539,16 @@ export function ExamEntryWorkspace({
       )}
 
       {clearedScoreCount > 0 ? (
-        <div className="fixed bottom-24 left-1/2 z-50 w-[min(38rem,calc(100vw-2rem))] -translate-x-1/2 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-2xl">
+        <div className="fixed bottom-24 left-1/2 z-50 w-[min(38rem,calc(100vw-2rem))] -translate-x-1/2 rounded-2xl border border-ui-border bg-ui-surface px-4 py-3 shadow-2xl">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <p className="text-sm font-black text-slate-950">{clearedScoreCount} saved score{clearedScoreCount === 1 ? "" : "s"} cleared</p>
-              <p className="text-xs font-medium text-slate-500">Previous values are kept until you save. Restore them or enter new scores.</p>
+              <p className="text-sm font-black text-ui-fg">{clearedScoreCount} saved score{clearedScoreCount === 1 ? "" : "s"} cleared</p>
+              <p className="text-xs font-medium text-ui-fg-muted">Previous values are kept until you save. Restore them or enter new scores.</p>
             </div>
             <button
               type="button"
               onClick={handleRestoreClearedScores}
-              className="rounded-xl bg-slate-950 px-4 py-2 text-xs font-black uppercase tracking-wider text-white hover:bg-slate-800"
+              className="rounded-xl bg-ui-accent px-4 py-2 text-xs font-black uppercase tracking-wider text-ui-accent-contrast hover:brightness-95"
             >
               Restore previous values
             </button>

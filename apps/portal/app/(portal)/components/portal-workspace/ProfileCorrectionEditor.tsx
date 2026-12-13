@@ -11,8 +11,8 @@ import { ProfileCorrectionChanges } from "@school/shared/components/ProfileCorre
 import { DraftHeaderStatus, DraftStatusIndicator } from "@school/shared/drafts";
 import type { CorrectionDetail, CorrectionWorkspace } from "./ProfileCorrections";
 const refs = api.functions.academic.profileCorrections;
-const buttonClass = "rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold disabled:opacity-50";
-const inputClass = "mt-1 block w-full rounded border border-slate-300 p-2";
+const buttonClass = "rounded-lg border border-ui-border px-3 py-2 text-sm font-semibold disabled:opacity-50";
+const inputClass = "mt-1 block w-full rounded border border-ui-border p-2";
 export function CorrectionEditor({ schoolId, request, workspace }: { schoolId: Id<"schools">; request: CorrectionDetail; workspace: CorrectionWorkspace }) {
   const convex = useConvex(); const save = useMutation(refs.saveDraft); const discard = useMutation(refs.discardDraft); const refresh = useMutation(refs.refreshBaseline); const submit = useMutation(refs.submit);
   const [payload, setPayload] = useState<CorrectionPayload>({});
@@ -76,7 +76,7 @@ export function CorrectionEditor({ schoolId, request, workspace }: { schoolId: I
       <button className={buttonClass} disabled={pending || !matchingRevision} onClick={() => void operation(async () => { await discard(version); edit({}); setKnownRevision(knownRevision + 1); setSavedFingerprint("{}"); })}>Discard draft</button>
       <button className={buttonClass} disabled={pending || dirty || !matchingRevision || request.stale} onClick={() => void operation(async () => { setAcknowledged(false); setReviewed(await convex.query(refs.review, version)); setReviewStamp(contextStamp); })}>Review saved changes</button>
     </div>
-    {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
+    {error && <p role="alert" className="text-sm text-status-error-fg">{error}</p>}
     {reviewed && reviewStamp === contextStamp && <section aria-label="Review profile changes" className="space-y-4">
       <h3 className="font-semibold">Review actual changes</h3><ProfileCorrectionChanges changes={reviewed.changes} />
       <p><strong>{PROFILE_CORRECTION_WARNING}</strong></p>

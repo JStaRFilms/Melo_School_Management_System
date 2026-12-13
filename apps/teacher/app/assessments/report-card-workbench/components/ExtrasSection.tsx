@@ -148,7 +148,7 @@ export function ExtrasSection({
 
   if (isLoading && !entry) {
     return (
-      <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-5 py-3 text-center text-sm text-slate-500">
+      <div className="rounded-2xl border border-dashed border-ui-border bg-ui-surface-subtle px-5 py-3 text-center text-sm text-ui-fg-muted">
         Loading extras...
       </div>
     );
@@ -156,18 +156,18 @@ export function ExtrasSection({
 
   if (!entry || bundles.length === 0) {
     return (
-      <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-5 py-3 text-center text-sm text-slate-500">
+      <div className="rounded-2xl border border-dashed border-ui-border bg-ui-surface-subtle px-5 py-3 text-center text-sm text-ui-fg-muted">
         No report extras are assigned to this class yet.
       </div>
     );
   }
 
   return (
-    <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm group">
+    <div className="bg-ui-surface border border-ui-border rounded-xl overflow-hidden shadow-sm group">
       <button
         type="button"
         onClick={() => setIsExpanded(!isExpanded)}
-        className="w-full px-5 py-4 cursor-pointer flex items-center justify-between outline-none hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-slate-900 transition-colors border-none"
+        className="w-full px-5 py-4 cursor-pointer flex items-center justify-between outline-none hover:bg-ui-surface-subtle focus-visible:ring-2 focus-visible:ring-ui-accent-fg transition-colors border-none"
       >
         <div className="flex items-center gap-4">
           <svg
@@ -179,21 +179,21 @@ export function ExtrasSection({
             strokeWidth="2"
             strokeLinecap="round"
             strokeLinejoin="round"
-            className={`text-slate-400 transition-transform duration-200 ${isExpanded ? "rotate-90" : "rotate-0"}`}
+            className={`text-ui-fg-muted transition-transform duration-200 ${isExpanded ? "rotate-90" : "rotate-0"}`}
           >
             <path d="m9 18 6-6-6-6" />
           </svg>
-          <span className="text-xs font-bold uppercase tracking-widest text-slate-500 group-hover:text-slate-900 transition-colors">
+          <span className="text-xs font-bold uppercase tracking-widest text-ui-fg-muted group-hover:text-ui-fg transition-colors">
             Report Extras
           </span>
         </div>
-        <div className="text-[11px] font-semibold text-slate-900 flex items-center gap-3">
+        <div className="text-[11px] font-semibold text-ui-fg flex items-center gap-3">
           <span>{bundles.length} bundle{bundles.length === 1 ? "" : "s"}</span>
           {reportCard ? (
             <>
-              <span className="text-slate-300 hidden sm:inline-block">|</span>
+              <span className="text-ui-fg-muted hidden sm:inline-block">|</span>
               <span className="hidden sm:inline-block">
-                Student: <span className="font-bold text-slate-900">{reportCard.student.name}</span>
+                Student: <span className="font-bold text-ui-fg">{reportCard.student.name}</span>
               </span>
             </>
           ) : null}
@@ -201,22 +201,22 @@ export function ExtrasSection({
       </button>
 
       {isExpanded ? (
-        <div className="border-t border-slate-100 bg-white">
+        <div className="border-t border-ui-border bg-ui-surface">
           <div className="px-5">
             {bundles.map((bundle) => (
               <div key={bundle._id} className="pb-8">
-                <div className="py-5 border-b border-slate-100">
-                  <h3 className="text-sm font-bold text-slate-900">{bundle.name}</h3>
+                <div className="py-5 border-b border-ui-border">
+                  <h3 className="text-sm font-bold text-ui-fg">{bundle.name}</h3>
                   {bundle.description ? (
-                    <p className="mt-0.5 text-xs text-slate-500">{bundle.description}</p>
+                    <p className="mt-0.5 text-xs text-ui-fg-muted">{bundle.description}</p>
                   ) : null}
                 </div>
 
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-6 pt-6">
                   {bundle.sections.map((section) => (
                     <div key={section.id} className="space-y-6">
-                      <div className="flex items-center gap-2 border-b border-slate-100 pb-2">
-                        <h4 className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                      <div className="flex items-center gap-2 border-b border-ui-border pb-2">
+                        <h4 className="text-[10px] font-bold uppercase tracking-widest text-ui-fg-muted">
                           {section.label}
                         </h4>
                       </div>
@@ -225,17 +225,17 @@ export function ExtrasSection({
                         {section.fields.map((field) => (
                           <div key={field.id} className="flex flex-col mb-1.5">
                             <div className="flex justify-between items-center mb-1.5">
-                              <label className="text-[11px] font-bold uppercase tracking-widest text-slate-600">
+                              <label className="text-[11px] font-bold uppercase tracking-widest text-ui-fg-muted">
                                 {field.label}
                               </label>
                               {field.printable ? (
-                                <span className="text-[9px] uppercase font-bold tracking-widest text-slate-400">
+                                <span className="text-[9px] uppercase font-bold tracking-widest text-ui-fg-muted">
                                   Printable
                                 </span>
                               ) : null}
                             </div>
                             {field.helperText ? (
-                              <div className="mb-1.5 text-[11px] text-slate-500">
+                              <div className="mb-1.5 text-[11px] text-ui-fg-muted">
                                 {field.helperText}
                               </div>
                             ) : null}
@@ -266,18 +266,18 @@ export function ExtrasSection({
             ))}
           </div>
 
-          <div className="bg-slate-50 border-t border-slate-200 px-5 py-3 flex items-center justify-between">
+          <div className="bg-ui-surface-subtle border-t border-ui-border px-5 py-3 flex items-center justify-between">
             <div className="text-[11px] font-semibold">
               {status.type === "success" ? (
-                <span className="text-emerald-600">{status.message}</span>
+                <span className="text-status-success-fg">{status.message}</span>
               ) : status.type === "error" ? (
-                <span className="text-rose-600">{status.message}</span>
+                <span className="text-status-error-fg">{status.message}</span>
               ) : !canEdit ? (
-                <span className="text-amber-700">Only the form teacher can edit extras for this class.</span>
+                <span className="text-status-warning-fg">Only the form teacher can edit extras for this class.</span>
               ) : !hasEditableFields ? (
-                <span className="text-slate-500">These fields are admin-managed or calculated automatically.</span>
+                <span className="text-ui-fg-muted">These fields are admin-managed or calculated automatically.</span>
               ) : (
-                <span className="text-slate-500">Unsaved changes will be lost if not saved.</span>
+                <span className="text-ui-fg-muted">Unsaved changes will be lost if not saved.</span>
               )}
             </div>
             <div className="flex gap-2">
@@ -287,7 +287,7 @@ export function ExtrasSection({
                   setDraft(buildDraft(entry));
                   setStatus({ type: "idle" });
                 }}
-                className="text-[11px] font-bold uppercase tracking-widest text-slate-500 hover:text-slate-900 px-3 py-1.5 transition-colors"
+                className="text-[11px] font-bold uppercase tracking-widest text-ui-fg-muted hover:text-ui-fg px-3 py-1.5 transition-colors"
               >
                 Reset
               </button>
@@ -295,7 +295,7 @@ export function ExtrasSection({
                 type="button"
                 onClick={() => void handleSave()}
                 disabled={!hasEditableFields || status.type === "saving"}
-                className="bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold uppercase tracking-widest px-4 py-1.5 rounded-md transition-colors shadow-sm disabled:cursor-not-allowed disabled:opacity-50"
+                className="bg-ui-accent hover:brightness-95 text-ui-accent-contrast text-[11px] font-bold uppercase tracking-widest px-4 py-1.5 rounded-md transition-colors shadow-sm disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {status.type === "saving" ? "Saving..." : "Save Extras"}
               </button>
@@ -319,11 +319,11 @@ function ExtrasInput({
   onChange: (value: Partial<DraftValue>) => void;
 }) {
   const inputClass =
-    "w-full text-sm font-medium bg-white border border-slate-200 rounded-lg px-3 py-2 outline-none focus:border-slate-900 focus:ring-1 focus:ring-slate-900 transition-all placeholder:text-slate-300 disabled:cursor-not-allowed disabled:opacity-50";
+    "w-full text-sm font-medium bg-ui-surface border border-ui-border rounded-lg px-3 py-2 outline-none focus:border-ui-border focus:ring-1 focus:ring-ui-accent-fg transition-all placeholder:text-ui-fg-muted disabled:cursor-not-allowed disabled:opacity-50";
 
   if (!field.canEdit) {
     return (
-      <div className="w-full rounded-lg border border-slate-200 bg-slate-100 px-3 py-2 text-sm font-medium text-slate-700">
+      <div className="w-full rounded-lg border border-ui-border bg-ui-surface-subtle px-3 py-2 text-sm font-medium text-ui-fg">
         {field.value.printValue ?? "Not set"}
       </div>
     );
@@ -371,8 +371,8 @@ function ExtrasInput({
               onClick={() => onChange({ booleanValue: opt.id as DraftValue["booleanValue"] })}
               className={`flex-1 h-9 flex items-center justify-center border text-[13px] font-semibold transition-all -ml-px first:ml-0 first:rounded-l-md last:rounded-r-md ${
                 isSelected
-                  ? "bg-slate-900 border-slate-900 text-white z-10"
-                  : "bg-white border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-900 hover:z-10 disabled:opacity-50 disabled:cursor-not-allowed"
+                  ? "bg-ui-accent border-ui-accent text-ui-accent-contrast z-10"
+                  : "bg-ui-surface border-ui-border text-ui-fg-muted hover:bg-ui-surface-subtle hover:text-ui-fg hover:z-10 disabled:opacity-50 disabled:cursor-not-allowed"
               }`}
             >
               {opt.label}
@@ -384,7 +384,7 @@ function ExtrasInput({
   }
 
   if (field.scaleOptions.length === 0) {
-    return <p className="text-[11px] text-slate-600">Rating scale unavailable. Ask a school admin to check this add-on.</p>;
+    return <p className="text-[11px] text-ui-fg-muted">Rating scale unavailable. Ask a school admin to check this add-on.</p>;
   }
 
   // Scale fields use the pill segmented controls
@@ -401,8 +401,8 @@ function ExtrasInput({
               onClick={() => onChange({ scaleOptionId: opt.id })}
               className={`min-w-[40px] px-3 h-9 flex items-center justify-center border text-[13px] font-semibold transition-all -ml-px first:ml-0 first:rounded-l-md last:rounded-r-md ${
                 isSelected
-                  ? "bg-slate-900 border-slate-900 text-white z-10"
-                  : "bg-white border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-900 hover:z-10 disabled:opacity-50 disabled:cursor-not-allowed"
+                  ? "bg-ui-accent border-ui-accent text-ui-accent-contrast z-10"
+                  : "bg-ui-surface border-ui-border text-ui-fg-muted hover:bg-ui-surface-subtle hover:text-ui-fg hover:z-10 disabled:opacity-50 disabled:cursor-not-allowed"
               }`}
             >
               {opt.shortLabel || opt.label}

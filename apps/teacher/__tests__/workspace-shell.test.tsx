@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
+import { deriveSchoolTheme } from "@school/shared/theme";
 import type { WorkspaceAccessSummary } from "@school/shared/workspace-access";
 import type { BranchSummary } from "@school/shared";
 import { StaffWorkspace } from "../lib/StaffWorkspace";
@@ -40,6 +41,7 @@ const branchAccess: Extract<WorkspaceAccessSummary, { state: "ready" }> = {
 beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
   vi.clearAllMocks();
+  localStorage.clear();
   path = "/assessments/exams/entry";
   access = defaultAccess;
   selectedSchoolId = null;
@@ -58,6 +60,31 @@ beforeEach(() => {
 });
 
 describe("teacher selected-branch shell", () => {
+  it("re-derives branch tokens as the selected system color scheme changes", () => {
+    const primaryColor = "#173731";
+    const accentColor = "#1d4ed8";
+    const media = Object.assign(new EventTarget(), { matches: true });
+    vi.stubGlobal("matchMedia", () => media);
+    mocks.query.mockImplementation((reference: Parameters<typeof getFunctionName>[0], args: unknown) => {
+      if (args === "skip") return undefined;
+      if (getFunctionName(reference).includes("hasTeacherAssignments")) return true;
+      return { schoolId: "default", name: "School", status: "active", theme: { primaryColor, accentColor } };
+    });
+
+    try {
+      render(<StaffWorkspace><p>Exam records</p></StaffWorkspace>);
+      const shell = screen.getByRole("main").closest<HTMLElement>(".melo-first-bell");
+      fireEvent.change(screen.getByRole("combobox", { name: "Color theme" }), { target: { value: "system" } });
+      expect(shell).toHaveClass("dark");
+      expect(shell?.style.getPropertyValue("--school-primary-surface")).toBe(deriveSchoolTheme(primaryColor, accentColor, "dark")["--school-primary-surface"]);
+      act(() => { media.matches = false; media.dispatchEvent(new Event("change")); });
+      expect(shell).not.toHaveClass("dark");
+      expect(shell?.style.getPropertyValue("--school-primary-surface")).toBe(deriveSchoolTheme(primaryColor, accentColor, "light")["--school-primary-surface"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it.each(["forbidden", "reconciliation_required"] as const)("shows the server's %s message and recovery actions", (state) => {
     access = { state, message: "Your school administrator needs to review this account." };
     selectedSchoolId = "revoked";
@@ -167,7 +194,7 @@ describe("teacher selected-branch shell", () => {
     });
     denied.rerender(<StaffWorkspace><p>Branch student data</p></StaffWorkspace>);
     expect(screen.getByRole("alert")).toHaveTextContent("No class or subject assignment yet");
-    expect(screen.getByRole("navigation")).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Primary workspace navigation" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Exam Entry" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Report Cards" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Go to teacher dashboard" }));
@@ -200,7 +227,7 @@ describe("teacher selected-branch shell", () => {
 
     expect(screen.getByText("Teacher dashboard content")).toBeInTheDocument();
     expect(screen.getByText("No class or subject has been assigned yet.").closest('[role="status"]')).toHaveTextContent("No class or subject has been assigned yet");
-    expect(screen.getByRole("link", { name: "Planning" })).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Teacher tools" })).getByRole("link", { name: "Planning" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Exam Entry" })).not.toBeInTheDocument();
   });
 

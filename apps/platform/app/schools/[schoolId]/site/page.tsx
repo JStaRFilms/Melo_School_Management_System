@@ -8,7 +8,7 @@ import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
 
 const sites = api.functions.sites;
-const button = "rounded border border-slate-300 bg-white px-3 py-2 disabled:opacity-50";
+const button = "rounded border border-ui-border bg-ui-surface px-3 py-2 disabled:opacity-50";
 function dnsRecommendations(records: {rank: number; value: string | string[]}[]): string {
   return records.length ? [...records].sort((a, b) => a.rank - b.rank).map(record => `rank ${record.rank}: ${Array.isArray(record.value) ? record.value.join(", ") : record.value}`).join("; ") : "not supplied";
 }
