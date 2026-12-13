@@ -112,6 +112,7 @@ export class BrowserHarness {
     this.directory = directory;
     this.state = state;
     this.result = { ...request, scope, status: 'blocked', checks: [], screenshots: [], gifs: [] };
+    this.recordVideo = request.mode !== 'snapshots' || request.record === true;
     this.diagnostics = [];
     this.planned = [];
     this.roleSessions = new Map();
@@ -180,11 +181,11 @@ export class BrowserHarness {
       // Credentials and sign-in requests are excluded from video/trace/GIF artifacts.
       // Cached role sessions exist only in this process memory.
       await context.close();
-      const screenshotsOnly = this.result.mode === 'snapshots';
-      const recording = screenshotsOnly ? {} : { recordVideo: { dir: path.join(this.directory, `private-video-${key}`) } };
+      const isSnapshots = this.result.mode === 'snapshots';
+      const recording = this.recordVideo ? { recordVideo: { dir: path.join(this.directory, `private-video-${key}`) } } : {};
       context = await this.browser.newContext({ baseURL: origin, storageState: session, viewport: { width: 1440, height: 1000 }, ...recording });
       await configure(context);
-      if (!screenshotsOnly) await installRecordingOverlay(context);
+      if (this.recordVideo) await installRecordingOverlay(context);
       page = await context.newPage();
       observe(page);
       if (phase) {
@@ -192,11 +193,11 @@ export class BrowserHarness {
         const current = response.ok() ? await response.json() : null;
         if (current?.user?.email !== account.email) throw new Error('Cached fixture session could not be verified; no phase actions executed.');
       }
-      if (!screenshotsOnly) await context.tracing.start({ screenshots: true, snapshots: true });
+      if (!isSnapshots) await context.tracing.start({ screenshots: true, snapshots: true });
       return { role, phase, key, origin, page, context, diagnostics, expect, result: this.result,
         capture: async (name, element) => {
           if (!/^[a-z0-9-]+$/.test(name)) throw new Error('Use a URL-safe screenshot name.');
-          const filename = screenshotsOnly ? `${name}.png` : `${key}-${name}.png`;
+          const filename = isSnapshots ? `${name}.png` : `${key}-${name}.png`;
           if (this.result.screenshots.includes(filename)) throw new Error('Screenshot names must be unique within the run.');
           if (element) await element.screenshot({ path: path.join(this.directory, filename), mask: [page.locator('input[type="password"]')] });
           else await page.screenshot({ path: path.join(this.directory, filename), fullPage: true, mask: [page.locator('input[type="password"]')] });
@@ -237,7 +238,7 @@ export class BrowserHarness {
         beforeAuth,
         onBeforeAuthStep: () => { this.record(plan[position++], 'passed'); },
       });
-      video = actor.page?.video?.() ?? null;
+      if (this.recordVideo) video = actor.page?.video?.() ?? null;
       actor.shared = shared;
       this.record(plan[position++], 'passed');
       for (const step of steps) {

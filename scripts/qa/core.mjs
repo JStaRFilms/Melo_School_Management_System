@@ -96,7 +96,7 @@ export function machineQaProfilePath(env = process.env, homedir = os.homedir()) 
   return path.join(env.XDG_CONFIG_HOME || path.join(homedir, '.config'), 'melo', 'qa.env.local');
 }
 
-export const QA_PROFILE_SETUP = 'Run pnpm setup:qa --from <checkout-or-env-file> once on this machine (default: ~/.config/melo/qa.env.local), or pass --env-file <path>.';
+export const QA_PROFILE_SETUP = 'Run pnpm setup:qa (default cache: ~/.config/melo/qa.env.local), use pnpm setup:qa --from <checkout-or-env-file> offline, or pass --env-file <path>.';
 
 export function resolveQaProfilePath({ explicitPath, env = process.env, previousProfile, root = ROOT, homedir, gitCommonDir } = {}) {
   const file = value => {

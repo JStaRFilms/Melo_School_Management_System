@@ -5,8 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import { BrowserHarness, expect } from './browser-harness.mjs';
-import { browserRun, options, validateOptions } from './cli.mjs';
-import { ROOT, TARGET } from './core.mjs';
+import { browserRun, finalizePendingGifs, options, validateOptions } from './cli.mjs';
+import { readJson, ROOT, TARGET } from './core.mjs';
 import { workflowRequirements } from './exploration.mjs';
 import { reportHtml } from './report.mjs';
 import { parseSnapshotPaths, runSnapshotJourney } from './snapshots.mjs';
@@ -16,7 +16,12 @@ const request = { id: 'qa-snapshots-test', mode: 'snapshots', ...workflowRequire
 
 test('snapshots CLI selects exactly one app and maps portal to the parent fixture', () => {
   validateOptions('snapshots', flags);
-  assert.deepEqual(request, { id: 'qa-snapshots-test', mode: 'snapshots', role: 'parent', apps: ['portal'], paths: ['/home', '/learning'], dark: true, mobile: true });
+  assert.deepEqual(request, { id: 'qa-snapshots-test', mode: 'snapshots', role: 'parent', apps: ['portal'], paths: ['/home', '/learning'], dark: true, mobile: true, record: false });
+  const recording = options(['--record']);
+  validateOptions('snapshots', recording);
+  assert.equal(workflowRequirements('snapshots', { ...flags, ...recording }).record, true);
+  assert.throws(() => options(['--record', '--record']), /unsupported/i);
+  assert.throws(() => validateOptions('check', recording), /Unsupported/);
   for (const role of ['admin', 'teacher']) assert.deepEqual(workflowRequirements('snapshots', { ...flags, '--role': role }).apps, [role]);
   for (const role of [undefined, 'parent', 'teacher,admin', 'platform']) {
     assert.throws(() => workflowRequirements('snapshots', { ...flags, '--role': role }), /requires --role/);
@@ -130,6 +135,79 @@ test('one sign-in captures multiple routes sequentially and reports how dark mod
   assert.match(html, /Dark mode selected using the Color theme control/);
   assert.match(html, /applied the \.dark class to the page only/);
   assert.match(html, /src="learning-mobile.png"/);
+});
+
+test('snapshot recording is opt-in and starts only after the sign-in context closes', async t => {
+  const previousExit = process.exitCode;
+  t.after(() => { process.exitCode = previousExit; });
+  for (const record of [false, true]) {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'melo-snapshot-recording-'));
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    const harness = new BrowserHarness(directory, { ...request, record }, { apps: request.apps }, 'Test snapshots');
+    const events = [];
+    const session = { cookies: [], origins: [] };
+    const privateDir = path.join(directory, 'private-video-parent');
+    const webmPath = path.join(privateDir, 'walkthrough.webm');
+    let contextCount = 0;
+    class Locator {
+      constructor(selector) { this.selector = selector; }
+      async _expect() { return { matches: true }; }
+      async fill() { events.push(`fill ${this.selector}`); }
+    }
+    harness.browser = { async close() {}, async newContext(opts) {
+      const authenticated = ++contextCount === 2;
+      events.push(authenticated ? 'open walkthrough' : 'open sign-in');
+      assert.deepEqual(opts.recordVideo, authenticated && record ? { dir: privateDir } : undefined);
+      assert.equal(opts.storageState, authenticated ? session : undefined);
+      return {
+        route() {}, routeWebSocket() {},
+        async addInitScript(fn) { assert.equal(typeof fn, 'function'); events.push('overlay'); },
+        async storageState() { events.push('save session'); return session; },
+        async close() {
+          events.push(authenticated ? 'close walkthrough' : 'close sign-in');
+          if (authenticated && record) {
+            fs.mkdirSync(privateDir);
+            fs.writeFileSync(webmPath, 'mock video');
+          }
+        },
+        async newPage() {
+          return {
+            setDefaultTimeout() {}, on() {},
+            async waitForResponse() {},
+            async goto(route) { assert.equal(route, '/sign-in'); assert.equal(authenticated, false); },
+            async waitForURL() { events.push('signed in'); },
+            locator: selector => new Locator(selector),
+            getByRole: () => ({ click: async () => { events.push('submit sign-in'); } }),
+            async screenshot(opts) {
+              assert.equal(authenticated, true);
+              assert.deepEqual(opts.mask.map(locator => locator.selector), ['input[type="password"]']);
+              fs.writeFileSync(opts.path, 'mock screenshot');
+            },
+            video() {
+              assert.ok(authenticated && record);
+              return { path: async () => webmPath };
+            },
+          };
+        },
+      };
+    } };
+    assert.equal(await harness.runSteps('parent', [{ name: 'capture', run: actor => actor.capture('home-desktop') }]), true);
+    await harness.finish();
+    assert.deepEqual(events, ['open sign-in', 'fill #email', 'fill #password', 'submit sign-in', 'signed in', 'save session', 'close sign-in',
+      'open walkthrough', ...(record ? ['overlay'] : []), 'close walkthrough']);
+    const gifs = await finalizePendingGifs(directory, {
+      probeFfmpeg: () => { assert.equal(record, true); return true; },
+      async convert(input, output) { assert.equal(input, webmPath); fs.writeFileSync(output, 'GIF89a'); },
+    });
+    assert.deepEqual(gifs, record ? ['parent.gif'] : []);
+    const result = readJson(path.join(directory, 'result.json'));
+    assert.deepEqual(result.screenshots, ['home-desktop.png']);
+    assert.deepEqual(result.gifs, gifs);
+    const html = reportHtml(result);
+    assert.equal(html.includes('src="parent.gif"'), record);
+    assert.doesNotMatch(html, /\.webm/);
+    assert.equal(fs.existsSync(webmPath), record);
+  }
 });
 
 test('snapshots distinguish duplicate slugs and fail on mobile overflow or a dark capture 5xx', async t => {

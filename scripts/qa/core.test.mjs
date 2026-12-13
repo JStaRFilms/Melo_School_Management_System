@@ -186,13 +186,17 @@ test('backend lease check only blocks the owning worktree, and pending GIFs fina
   assert.equal(hasWorktreeBackendLease('/worktree-b', lockDir), true);
 
   const runDir = temporary(t);
+  assert.deepEqual(await finalizePendingGifs(runDir, {
+    probeFfmpeg: () => assert.fail('No recording should skip the ffmpeg probe'),
+    convert: () => assert.fail('No recording should skip GIF conversion'),
+  }), []);
   const webm = path.join(runDir, 'video.webm');
   fs.writeFileSync(webm, 'fake-webm');
   fs.writeFileSync(path.join(runDir, 'result.json'), JSON.stringify({ id: 'qa-gif', gifs: [] }));
   fs.writeFileSync(path.join(runDir, 'private-pending-gifs.json'), JSON.stringify([{ gifName: 'admin.gif', webmPath: webm }]));
   const converted = [];
   const generated = await finalizePendingGifs(runDir, {
-    ffmpegAvailable: true,
+    probeFfmpeg: () => true,
     convert: async (src, dst) => { converted.push([src, dst]); fs.writeFileSync(dst, 'GIF89a'); return { gifPath: dst, bytes: 6 }; },
   });
   assert.deepEqual(generated, ['admin.gif']);
