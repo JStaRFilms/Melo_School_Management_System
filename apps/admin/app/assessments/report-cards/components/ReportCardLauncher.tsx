@@ -10,6 +10,7 @@ import { ChevronRight, Printer, Search } from "lucide-react";
 import type { ReportCardBatchStudent } from "@school/shared";
 import { PageHeader, WorkspacePanel, WorkspaceQueueRow, workspaceContentClass, workspaceControlClass, workspaceInputClass } from "@school/ui";
 import { ClassWorkspaceContext } from "@/ClassWorkspaceContext";
+import { ReportTypeSelect, useReportType } from "./ReportTypeSelect";
 import { GradedClassRoster } from "./GradedClassRoster";
 
 type Option = { id: string; name: string };
@@ -32,6 +33,7 @@ export function ReportCardLauncher({ schoolId, branchName = "Default branch", ca
 }) {
   const router = useRouter();
   const params = useSearchParams();
+  const { releaseKind } = useReportType();
   const sessions = useQuery(api.functions.academic.adminSelectors.getAdminSessions, { schoolId });
   const classId = params.get("classId");
   const requestedSession = params.get("sessionId") ?? sessions?.[0]?.id;
@@ -50,12 +52,12 @@ export function ReportCardLauncher({ schoolId, branchName = "Default branch", ca
   const students = useQuery(api.functions.academic.reportCards.getStudentsForReportCardBatch, selection ? { schoolId, ...selection } : "skip");
   const [search, setSearch] = useState("");
   const matches = (name: string, number: string) => [name, number].some(value => value.toLowerCase().includes(search.trim().toLowerCase()));
-  const studentHref = (studentId: string) => `${reportPath}?${new URLSearchParams({ schoolId, ...selection, studentId })}`;
+  const studentHref = (studentId: string) => `${reportPath}?${new URLSearchParams({ schoolId, ...selection, studentId, releaseKind })}`;
   const changeSelection = (sessionId: string, termId: string, classId: string) => {
     if (sessionId === (session?.id ?? "") && termId === (term?.id ?? "") && classId === (klass?.id ?? "")) return;
     setSearch("");
     // Same route: update the URL without reloading the workspace or leaving old results on screen.
-    window.history.replaceState(null, "", `${reportPath}?${new URLSearchParams({ schoolId, sessionId, termId, classId })}`);
+    window.history.replaceState(null, "", `${reportPath}?${new URLSearchParams({ schoolId, sessionId, termId, classId, releaseKind })}`);
   };
   const firstStudent = students?.[0];
   const printClass = mode === "narrative" && selection
@@ -77,7 +79,7 @@ export function ReportCardLauncher({ schoolId, branchName = "Default branch", ca
       title="Results & Report Cards" description={mode === "narrative" ? "Review individual progress reports and print issued copies." : "Review individual reports, then release the class results to families."}
       actions={<>
         <Link className={workspaceControlClass} href={`/assessments/report-card-extras?${new URLSearchParams({ schoolId, ...selection })}`}>Term defaults &amp; remarks</Link>
-        <Link className={workspaceControlClass} href={`${reportPath}/release?${new URLSearchParams({ schoolId, ...(mode === "graded" ? selection : null) })}`}>Release history &amp; settings</Link>
+        <Link className={workspaceControlClass} href={`${reportPath}/release?${new URLSearchParams({ schoolId, releaseKind, ...(mode === "graded" ? selection : null) })}`}>Release history &amp; settings</Link>
       </>} />
     {selection && klass && term && session && <ClassWorkspaceContext selection={{ schoolId, ...selection }}
       className={klass.name} termName={term.name} sessionName={session.name} />}
@@ -91,9 +93,10 @@ export function ReportCardLauncher({ schoolId, branchName = "Default branch", ca
     </section>
     {unavailable && <p role="status" className="text-sm font-bold text-ui-fg">This class or term isn’t available in your branch. Choose a new selection above.</p>}
     {selection && klass ? <>
+      {mode === "graded" && <ReportTypeSelect />}
       {tools}
       {mode === undefined ? <p role="status" className="px-2 py-4 text-sm text-ui-fg-muted">Checking report type…</p>
-        : mode === "graded" ? <GradedClassRoster key={`${selection.sessionId}:${selection.termId}:${selection.classId}`} schoolId={schoolId} selection={selection}
+        : mode === "graded" ? <GradedClassRoster key={`${selection.sessionId}:${selection.termId}:${selection.classId}:${releaseKind}`} schoolId={schoolId} selection={selection} releaseKind={releaseKind}
           className={klass.name} students={students} matches={matches} studentHref={studentHref} canCertify={canCertify}>
           <ReportStudentList title={`${klass.name} roster`} students={students} matches={matches} studentHref={studentHref} />
         </GradedClassRoster> : <ReportStudentList title={`${klass.name} roster`} students={students} matches={matches} studentHref={studentHref} narrative />}

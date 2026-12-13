@@ -3,6 +3,7 @@ import { resolveGradeColor } from "@school/shared/exam-recording";
 
 import { useState } from "react";
 import type { ReportCardSheetData } from "@school/shared";
+import { WorkspacePanel } from "@school/ui";
 
 
 function fmtScore(v: number | null) {
@@ -32,6 +33,29 @@ export function ResultsSummary({
   const { results, summary } = reportCard;
   const [isExpanded, setIsExpanded] = useState(false);
   const isCumulativeAnnual = reportCard.resultCalculationMode === "cumulative_annual";
+  if (reportCard.excludesFinalExam) {
+    const slots = reportCard.includedCaSlots ?? [];
+    const scaled = reportCard.midtermGradingMode === "scaled_100";
+    return <WorkspacePanel title={reportCard.reportTitle ?? "Midterm / CA Progress Report"} description="Excludes final exam">
+      {reportCard.reportSubtitle && <p className="p-3 text-sm text-ui-fg-muted">{reportCard.reportSubtitle}</p>}
+      <div className="overflow-x-auto print:overflow-visible">
+        <table className="w-full text-sm">
+          <thead className="border-b border-ui-border bg-ui-surface-subtle text-ui-fg-muted"><tr>
+            <th scope="col" className="p-2 text-left">Subject</th>
+            {slots.map(slot => <th scope="col" className="p-2 text-right" key={slot}>{slot.toUpperCase()}</th>)}
+            <th scope="col" className="p-2 text-right">CA total</th>
+            {scaled && <><th scope="col" className="p-2 text-right">Percentage</th><th scope="col" className="p-2 text-right">Grade</th></>}
+          </tr></thead>
+          <tbody>{results.map(row => <tr key={row.subjectId} className="border-b border-ui-border print:break-inside-avoid">
+            <th scope="row" className="p-2 text-left">{row.subjectName}{!row.isRecorded && <span className="block text-xs text-status-warning-fg">Scores missing</span>}</th>
+            {slots.map(slot => <td key={slot} className="p-2 text-right tabular-nums">{fmtScore(row[slot])}</td>)}
+            <td className="whitespace-nowrap p-2 text-right tabular-nums">{row.isRecorded ? `${fmtScore(row.caEarned ?? null)} / ${fmtScore(row.caMax ?? null)}` : "—"}</td>
+            {scaled && <><td className="p-2 text-right">{row.scaledPercentage == null ? "—" : `${fmtScore(row.scaledPercentage)}%`}</td><td className="p-2 text-right">{row.gradeLetter || "—"}</td></>}
+          </tr>)}</tbody>
+        </table>
+      </div>
+    </WorkspacePanel>;
+  }
 
   return (
     <div className="bg-ui-surface border border-ui-border rounded-xl overflow-hidden shadow-sm group">

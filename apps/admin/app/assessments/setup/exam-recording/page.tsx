@@ -5,7 +5,10 @@ import { useMutation, useQuery } from "convex/react";
 import { Calendar, ChevronDown, SlidersHorizontal } from "lucide-react";
 import { useDepartureGuard, useDirtyForm } from "@school/shared/drafts";
 
-import { PageHeader } from "@school/ui";
+import { PageHeader, workspaceInputClass } from "@school/ui";
+import { api } from "@school/convex/_generated/api";
+import type { Id as ConvexId } from "@school/convex/_generated/dataModel";
+import { MidtermSettings } from "./components/MidtermSettings";
 import { SessionScoringEditor } from "./components/SessionScoringEditor";
 import { SettingsActionBar } from "./components/SettingsActionBar";
 import {
@@ -39,13 +42,15 @@ function SelectedBranchExamSettingsPage() {
   const { workspaceAccess } = useAuth();
   if (workspaceAccess?.state !== "ready") return null;
   const schoolId = workspaceAccess.branch.schoolId as Id<"schools">;
+  const canEditMidterm = workspaceAccess.compatibility.legacyIsSchoolAdmin &&
+    workspaceAccess.effectiveCapabilities.includes("academic.grading_bands.manage");
   if (workspaceAccess.compatibility.legacyDefaultSchoolId !== schoolId) {
-    return <BranchSessionScoringPage key={schoolId} schoolId={schoolId} />;
+    return <BranchSessionScoringPage key={schoolId} schoolId={schoolId} canEditMidterm={canEditMidterm} />;
   }
-  return <LiveExamSettingsPage key={schoolId} schoolId={schoolId} />;
+  return <LiveExamSettingsPage key={schoolId} schoolId={schoolId} canEditMidterm={canEditMidterm} />;
 }
 
-function BranchSessionScoringPage({ schoolId }: { schoolId: Id<"schools"> }) {
+function BranchSessionScoringPage({ schoolId, canEditMidterm }: { schoolId: Id<"schools">; canEditMidterm: boolean }) {
   const sessions = useQuery(
     "functions/academic/adminSelectors:getAdminSessions" as never,
     { schoolId } as never
@@ -93,7 +98,7 @@ function BranchSessionScoringPage({ schoolId }: { schoolId: Id<"schools"> }) {
       </div>
 
       <main className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 pb-20">
+        <div className="max-w-5xl mx-auto space-y-6 px-4 sm:px-6 py-6 pb-20">
           {selectedSessionId ? (
             <SessionScoringEditor
               key={selectedSessionId}
@@ -114,13 +119,29 @@ function BranchSessionScoringPage({ schoolId }: { schoolId: Id<"schools"> }) {
               </p>
             </div>
           )}
+          {selectedSessionId && canEditMidterm && <BranchMidtermSettings key={selectedSessionId} schoolId={schoolId} sessionId={selectedSessionId} />}
         </div>
       </main>
     </div>
   );
 }
 
-function LiveExamSettingsPage({ schoolId }: { schoolId: Id<"schools"> }) {
+function BranchMidtermSettings({ schoolId, sessionId }: { schoolId: Id<"schools">; sessionId: Id<"academicSessions"> }) {
+  const terms = useQuery(api.functions.academic.adminSelectors.getTermsBySession, { schoolId: schoolId as ConvexId<"schools">, sessionId: sessionId as ConvexId<"academicSessions">, excludeArchived: true });
+  const [chosenTerm, setChosenTerm] = useState("");
+  const termId = (terms?.find(term => term.id === chosenTerm) ?? terms?.[0])?.id as Id<"academicTerms"> | undefined;
+  return <div className="space-y-3">
+    <label className="block max-w-sm space-y-1 text-sm font-semibold">Midterm report term
+      <select className={workspaceInputClass} value={termId ?? ""} disabled={!termId} onChange={event => setChosenTerm(event.target.value)}>
+        {!termId && <option value="">{terms ? "No available terms" : "Loading terms…"}</option>}
+        {terms?.map(term => <option key={term.id} value={term.id}>{term.name}</option>)}
+      </select>
+    </label>
+    {termId && <MidtermSettings key={termId} schoolId={schoolId} termId={termId} />}
+  </div>;
+}
+
+function LiveExamSettingsPage({ schoolId, canEditMidterm }: { schoolId: Id<"schools">; canEditMidterm: boolean }) {
   const { requestDeparture } = useDepartureGuard();
   const sessions = useQuery(
     "functions/academic/adminSelectors:getAdminSessions" as never,
@@ -287,6 +308,7 @@ function LiveExamSettingsPage({ schoolId }: { schoolId: Id<"schools"> }) {
       onSave={handleSave}
       onDiscard={handleDiscard}
       sessionScoringSessionId={policyDraft.sessionId}
+      midtermSettings={canEditMidterm && policyDraft.termId && terms?.some(term => term.id === policyDraft.termId) ? <MidtermSettings key={policyDraft.termId} schoolId={schoolId} termId={policyDraft.termId} /> : null}
     />
   );
 }
@@ -407,6 +429,7 @@ interface ExamSettingsContentProps {
   onSave: () => Promise<void>;
   onDiscard: () => void;
   sessionScoringSessionId?: Id<"academicSessions"> | null;
+  midtermSettings?: React.ReactNode;
 }
 
 function ExamSettingsContent({
@@ -423,6 +446,7 @@ function ExamSettingsContent({
   onSave,
   onDiscard,
   sessionScoringSessionId,
+  midtermSettings,
 }: ExamSettingsContentProps) {
   const policyDateError = getEditingWindowError(policyDraft);
   const activeSessionName = sessions.find(
@@ -521,6 +545,8 @@ function ExamSettingsContent({
               </p>
             </section>
           )}
+
+          {midtermSettings}
 
           {/* Card 2: Term Editing Window */}
           <AssessmentEditingPolicy

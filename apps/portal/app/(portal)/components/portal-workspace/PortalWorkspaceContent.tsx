@@ -22,7 +22,9 @@ import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { buildPortalHref, formatDate, formatMoney, formatScore, getGreeting } from "./format";
 import { NarrativeReport } from "./NarrativeReport";
-import { PublishedResults } from "./PublishedResults";
+import { MidtermHistory, PublishedResults } from "./PublishedResults";
+import { ReleasedTermReports } from "./ReleasedTermReports";
+import type { ReportReleaseKind } from "@school/shared/exam-recording";
 import { useResultView } from "./useResultView";
 import { PageHeader, StatusBadge, WorkspacePanel, workspaceControlClass, workspacePrimaryClass } from "@school/ui";
 import { OldestFirstCheckoutReview } from "./OldestFirstCheckoutReview";
@@ -191,6 +193,7 @@ export function PortalWorkspaceContent({ mode }: { mode: PortalWorkspaceMode }) 
     params.delete("sessionId");
     params.delete("termId");
     params.delete("resultKind");
+    params.delete("releaseKind");
     setPendingSelection({ from: selectionKey, to: params.toString() });
     router.replace(params.toString() ? `${pathname}?${params.toString()}` : pathname);
   };
@@ -207,6 +210,7 @@ export function PortalWorkspaceContent({ mode }: { mode: PortalWorkspaceMode }) 
 
     params.set("sessionId", item.sessionId);
     params.set("termId", item.termId);
+    params.delete("releaseKind");
     params.set("resultKind", item.mode === "needs_review" ? "end_of_term" : item.resultKind ?? "end_of_term");
     setPendingSelection({ from: selectionKey, to: params.toString() });
     router.replace(`${pathname}?${params.toString()}`);
@@ -254,6 +258,7 @@ export function PortalWorkspaceContent({ mode }: { mode: PortalWorkspaceMode }) 
     return (
       <PortalReportCardLayout
         workspace={workspace}
+        preferredKind={searchParams.get("releaseKind") === "midterm_ca" ? "midterm_ca" : "full_term"}
 
         onSelectHistoryItem={handleSelectHistoryItem}
         onSelectStudent={handleSelectStudent}
@@ -539,23 +544,23 @@ export function PortalReportCardLayout({
   workspace,
   onSelectHistoryItem,
   onSelectStudent,
+  preferredKind = "full_term",
 }: {
   workspace: PortalWorkspaceData;
   onSelectHistoryItem: (item: PortalHistoryItem) => void;
   onSelectStudent: (studentId: string) => void;
+  preferredKind?: ReportReleaseKind;
 }) {
-  const selectedReportCard = selectedIssuedReport(workspace);
   const { selectedStudentId, selectedSessionId, selectedTermId, selectedReportMode } = workspace;
-  const trackable = !workspace.selectedReportNeedsReview && workspace.selectedResultState === "released" &&
-    (selectedReportMode === "narrative" ? workspace.selectedNarrativeReport : selectedReportCard);
   const schoolId = workspace.school?.id;
-  const recordExport = useResultView(trackable && schoolId && selectedStudentId && selectedSessionId && selectedTermId && selectedReportMode ? {
+  const period = schoolId && selectedStudentId && selectedSessionId && selectedTermId ? {
     schoolId: schoolId as Id<"schools">,
     studentId: selectedStudentId as Id<"students">,
     sessionId: selectedSessionId as Id<"academicSessions">,
     termId: selectedTermId as Id<"academicTerms">,
-    reportKind: selectedReportMode,
-  } : null);
+  } : null;
+  const recordExport = useResultView(period && selectedReportMode === "narrative" && workspace.selectedNarrativeReport &&
+    !workspace.selectedReportNeedsReview && workspace.selectedResultState === "released" ? { ...period, reportKind: "narrative" } : null);
 
   return (
     <div className="portal-report-layout lg:h-full lg:min-h-0 lg:overflow-hidden print:h-auto print:overflow-visible flex flex-col bg-ui-surface-subtle">
@@ -602,7 +607,7 @@ export function PortalReportCardLayout({
 
               <div className="space-y-2">
                 <p className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-ui-fg-muted">
-                  Result History
+                  Full-term and narrative reports
                 </p>
                 <div className="grid gap-2">
                   {workspace.history.map((item) => {
@@ -638,11 +643,12 @@ export function PortalReportCardLayout({
                   })}
                   {workspace.history.length === 0 && (
                     <div className="rounded-2xl border border-dashed border-ui-border bg-ui-surface-subtle p-4 text-center text-sm text-ui-fg-muted">
-                      No published report cards yet.
+                      No full-term or narrative reports published yet.
                     </div>
                   )}
                 </div>
               </div>
+              {selectedStudentId && selectedSessionId && <MidtermHistory studentId={selectedStudentId as Id<"students">} sessionId={selectedSessionId as Id<"academicSessions">} />}
             </div>
           </div>
         </aside>
@@ -650,19 +656,20 @@ export function PortalReportCardLayout({
         {/* Main Content Bucket - The Report Card Sheet */}
         <section aria-label="Report preview" className="portal-report-preview flex-1 min-w-0 lg:h-full lg:overflow-y-auto custom-scrollbar p-3.5 sm:p-5 lg:p-8 lg:order-2">
           <div className="mx-auto animate-in fade-in slide-in-from-bottom-4 duration-700 pb-20 print:pb-0">
-            {workspace.selectedReportNeedsReview ? (
-              <div className="mx-auto" style={{ maxWidth: "210mm" }}><HistoricalReviewNotice /></div>
-            ) : workspace.selectedReportMode === "narrative" ? (
+            {workspace.selectedReportMode === "narrative" && !workspace.selectedReportNeedsReview ? (
               workspace.selectedNarrativeReport ? <>
                 <div className="rc-no-print mx-auto mb-4 flex justify-end print:hidden" style={{ maxWidth: "210mm" }}><button type="button" className={workspacePrimaryClass} onClick={() => { recordExport(); window.print(); }}>Print issued report</button></div>
                 <NarrativeReport report={workspace.selectedNarrativeReport} />
               </> : <div className="mx-auto rounded-xl border border-ui-border bg-ui-surface p-6 text-ui-fg" style={{ maxWidth: "210mm" }}><h2 className="font-bold">Report not ready</h2><p className="mt-2">The school has not published this term&apos;s progress report yet.</p></div>
-            ) : selectedReportCard ? (
-              <IssuedReportCard
-                key={`${selectedReportCard.student._id}:${workspace.selectedSessionId}:${workspace.selectedTermId}`}
-                reportCard={selectedReportCard}
-                onExport={recordExport}
-                backHref={buildPortalHref("/results", { studentId: workspace.selectedStudentId })}
+            ) : selectedStudentId && selectedSessionId && selectedTermId ? (
+              <ReleasedTermReports
+                key={`${selectedStudentId}:${selectedSessionId}:${selectedTermId}:${preferredKind}`}
+                studentId={selectedStudentId as Id<"students">}
+                sessionId={selectedSessionId as Id<"academicSessions">}
+                termId={selectedTermId as Id<"academicTerms">}
+                preferredKind={preferredKind}
+                renderFullTerm={report => <IssuedReportCard reportCard={report} receipt={period ? { ...period, reportKind: "graded" } : null} backHref={buildPortalHref("/results", { studentId: selectedStudentId })} />}
+                empty={workspace.selectedReportNeedsReview ? <HistoricalReviewNotice /> : <p className="p-4 text-ui-fg">{selectedResultMessage(workspace.selectedResultState)}</p>}
               />
             ) : (
               <div className="mx-auto px-4 py-6 md:px-6" style={{ maxWidth: "210mm" }}>
@@ -678,7 +685,8 @@ export function PortalReportCardLayout({
   );
 }
 
-function IssuedReportCard({ reportCard, backHref, onExport }: { reportCard: ReportCardSheetData; backHref: string; onExport: () => void }) {
+function IssuedReportCard({ reportCard, backHref, receipt }: { reportCard: ReportCardSheetData; backHref: string; receipt: Parameters<typeof useResultView>[0] }) {
+  const onExport = useResultView(receipt);
   const [viewMode, setViewMode] = useState<"digital" | "print">("digital");
   const [printWarning, setPrintWarning] = useState(false);
   const reportCards = useMemo(() => [reportCard], [reportCard]);

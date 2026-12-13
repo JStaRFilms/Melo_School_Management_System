@@ -116,6 +116,34 @@ afterEach(() => {
 });
 
 describe("Parent Comms & Scheduled Release UI", () => {
+  it.each([["none_entered", 0], ["partial", 1]] as const)("keeps %s exam coverage advisory and releases the reviewed lane", async (status, entered) => {
+    mocks.release.mockResolvedValue({ releasedAt: 123, eligibleCount: 30, certifiedCount: 30, excludedCount: 0 });
+    const switchLane = vi.fn();
+    mocks.query.mockImplementation((name: string, args: { releaseKind: string }) => {
+      if (!name.endsWith(":getClassReadiness")) return undefined;
+      return { rows: [], eligibleCount: 30, certifiedCount: 30, excludedCount: 0, ready: true, reviewKey: args.releaseKind,
+        examCoverageSummary: args.releaseKind === "midterm_ca" ? null : { status, totalStudents: 30, totalExams: 30, examsEnteredCount: entered, examsBlankCount: 30 - entered,
+          subjects: [{ subjectId: "math", subjectName: "Mathematics", totalStudents: 30, examsEnteredCount: entered, examsBlankCount: 30 - entered, status }] } };
+    });
+    const context = { school: "School", session: "2026", term: "First term", klass: "Year 1", canRelease: true, canExclude: false, canSendParentEmails: false };
+    const view = render(<ClassReleasePanel key="full" schoolId={schoolId} selection={selection} context={context} releaseKind="full_term" onSwitchToMidterm={switchLane} />);
+    expect(screen.getByText(`Mathematics: ${entered} of 30 entered, ${30 - entered} blank`)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open Score Entry" })).toHaveAttribute("href", expect.stringContaining("/assessments/results/entry?"));
+    fireEvent.click(screen.getByRole("button", { name: "Switch to Midterm / CA Report" }));
+    expect(switchLane).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Review release" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /includes blank exam scores/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Release class results" }));
+    await waitFor(() => expect(mocks.release).toHaveBeenCalledWith(expect.objectContaining({ releaseKind: "full_term", acknowledgeIncompleteExams: true, reviewedKey: "full_term" })));
+    view.rerender(<ClassReleasePanel key="midterm" schoolId={schoolId} selection={selection} context={context} releaseKind="midterm_ca" />);
+    expect(screen.queryByText(/Mathematics:/)).toBeNull();
+    expect(screen.getByText(/Midterm \/ CA Progress Report/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Review release" }));
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: "Release class results" }));
+    await waitFor(() => expect(mocks.release).toHaveBeenLastCalledWith(expect.objectContaining({ releaseKind: "midterm_ca", reviewedKey: "midterm_ca" })));
+    expect(mocks.release.mock.lastCall?.[0]).not.toHaveProperty("acknowledgeIncompleteExams");
+  });
   it("supports cooldown scheduling, live parent email preview, and settings link in ClassReleasePanel", async () => {
     mocks.release.mockResolvedValue({ status: "scheduled", scheduledFor: Date.now() + 600_000 });
     mocks.query.mockImplementation((name: string) => {

@@ -52,6 +52,7 @@ interface SaveArgs {
     ca2: number;
     ca3: number;
     examRawScore: number;
+    examScoreEntered: boolean;
     expectedRow: ScoreRowBaseline;
   }>;
 }
@@ -175,6 +176,7 @@ function LiveAdminScoreEntryPage({
         ca2: number;
         ca3: number;
         examRawScore: number;
+        examScoreEntered: boolean;
       }>;
     }) =>
       (await upsertAssessmentRecordsBulk({ ...args, schoolId } as never)) as UpsertResponse,
@@ -249,6 +251,7 @@ function MockAdminScoreEntryPage({
         ca2: number;
         ca3: number;
         examRawScore: number;
+        examScoreEntered: boolean;
       }>;
     }) => {
       await new Promise((resolve) => setTimeout(resolve, 150));
@@ -375,7 +378,7 @@ function AdminScoreEntryContent({
 
       const rosterEntry = rosterById.get(studentId);
       const previousValue = rosterEntry?.assessmentRecord?.[field] ?? null;
-      const isClearingSavedScore = value === null && previousValue !== null;
+      const isClearingSavedScore = field !== "examRawScore" && value === null && previousValue !== null;
 
       if (isClearingSavedScore) {
         appToast.info("Saved score cleared", {
@@ -440,7 +443,7 @@ function AdminScoreEntryContent({
     let count = 0;
     for (const [studentId, scores] of draftScores.entries()) {
       const rosterEntry = rosterById.get(studentId);
-      for (const field of ["ca1", "ca2", "ca3", "examRawScore"] as ScoreField[]) {
+      for (const field of ["ca1", "ca2", "ca3"] as const) {
         if (scores[field] === null && (rosterEntry?.assessmentRecord?.[field] ?? null) !== null) {
           count += 1;
         }
@@ -457,7 +460,7 @@ function AdminScoreEntryContent({
       for (const [studentId, scores] of prev.entries()) {
         const rosterEntry = rosterById.get(studentId);
         const rest = { ...scores };
-        for (const field of ["ca1", "ca2", "ca3", "examRawScore"] as ScoreField[]) {
+        for (const field of ["ca1", "ca2", "ca3"] as const) {
           if (scores[field] === null && (rosterEntry?.assessmentRecord?.[field] ?? null) !== null) {
             delete rest[field];
             restoredStudentIds.add(studentId);
@@ -523,7 +526,7 @@ function AdminScoreEntryContent({
         "examRawScore",
       ] as ScoreField[]) {
         const value = scores[field];
-        if (value === undefined) {
+        if (value === undefined || (field === "examRawScore" && value === null)) {
           continue;
         }
 
@@ -558,30 +561,26 @@ function AdminScoreEntryContent({
 
     for (const [studentId, scores] of draftScores.entries()) {
       const rosterEntry = rosterById.get(studentId);
-      const ca1 = scores.ca1 ?? rosterEntry?.assessmentRecord?.ca1 ?? null;
-      const ca2 = scores.ca2 ?? rosterEntry?.assessmentRecord?.ca2 ?? null;
-      const ca3 = scores.ca3 ?? rosterEntry?.assessmentRecord?.ca3 ?? null;
-      const examRawScore =
-        scores.examRawScore ??
-        rosterEntry?.assessmentRecord?.examRawScore ??
-        null;
-
-      if (
-        ca1 !== null &&
-        ca2 !== null &&
-        ca3 !== null &&
-        examRawScore !== null
-      ) {
-        records.push({ studentId, ca1, ca2, ca3, examRawScore, expectedRow: draftBaselines.get(studentId)! });
+      const record = rosterEntry?.assessmentRecord;
+      const rowPolicy = scoreRowPolicy(examInputMode, scorePolicy, record);
+      const ca1 = scores.ca1 ?? record?.ca1 ?? (rowPolicy.ca1Max === 0 ? 0 : null);
+      const ca2 = scores.ca2 ?? record?.ca2 ?? (rowPolicy.ca2Max === 0 ? 0 : null);
+      const ca3 = scores.ca3 ?? record?.ca3 ?? (rowPolicy.ca3Max === 0 ? 0 : null);
+      const exam = scores.examRawScore === undefined
+        ? (record?.examScoreEntered === false ? null : record?.examRawScore ?? null)
+        : scores.examRawScore;
+      const expectedRow = draftBaselines.get(studentId);
+      if (ca1 !== null && ca2 !== null && ca3 !== null && expectedRow !== undefined) {
+        records.push({ studentId, ca1, ca2, ca3, examRawScore: exam ?? 0, examScoreEntered: exam !== null, expectedRow });
       }
     }
 
     if (records.length === 0) {
       appToast.warning("Review required before saving", {
         id: ADMIN_RESULTS_ENTRY_SAVE_BLOCKED_TOAST_ID,
-        description: "Complete at least one full row, then try saving again.",
+        description: "Enter the required CA scores for at least one student before saving.",
       });
-      throw createHandledSaveError("No complete rows to save yet.");
+      throw createHandledSaveError("No complete CA scores to save yet.");
     }
 
     const result = await onSaveRecords({
