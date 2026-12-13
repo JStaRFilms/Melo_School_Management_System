@@ -1,11 +1,12 @@
 "use client";
 
-import { PageHeader, WorkspacePanel, workspaceContentClass, workspacePrimaryClass } from "@school/ui";
+import { PageHeader, WorkspacePanel, workspaceContentClass, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { isConvexConfigured } from "@/convex-runtime";
 import { appToast, getErrorMessage } from "@school/shared/toast";
+import { DEFAULT_REPORT_AUTHORITY_TITLE, REPORT_AUTHORITY_TITLE_MAX_LENGTH, REPORT_AUTHORITY_TITLE_MIN_LENGTH } from "@school/shared/report-authority";
 import { deriveSchoolTheme, normalizeThemeColor } from "@school/shared/theme";
 import { ConfirmationModal } from "@/components/ui/ConfirmationModal";
 import { api } from "@school/convex/_generated/api";
@@ -33,6 +34,8 @@ import {
 } from "lucide-react";
 
 const schoolBranding = api.functions.academic.schoolBranding;
+
+const AUTHORITY_TITLE_SUGGESTIONS = [DEFAULT_REPORT_AUTHORITY_TITLE, "Principal", "Head of School", "Proprietress", "Director"];
 
 const PRESET_PALETTES = [
   { name: "Slate Navy & Amber Gold", primary: "#0f172a", accent: "#d97706" },
@@ -75,6 +78,14 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
   const [name, setName] = useState("");
   const [motto, setMotto] = useState("");
   const [headTeacherName, setHeadTeacherName] = useState<string>();
+  const [reportAuthorityTitle, setReportAuthorityTitle] = useState<string>();
+  const [authorityTitleError, setAuthorityTitleError] = useState(false);
+  const savedAuthorityTitle = branding?.reportAuthorityTitle ?? DEFAULT_REPORT_AUTHORITY_TITLE;
+  const authorityTitle = reportAuthorityTitle ?? savedAuthorityTitle;
+  const updateAuthorityTitle = (title: string) => {
+    setReportAuthorityTitle(title);
+    setAuthorityTitleError(false);
+  };
   const [reportCardTemplateId, setReportCardTemplateId] = useState<ReportCardTemplateId>();
   const [primaryColor, setPrimaryColor] = useState("#0f172a");
   const [accentColor, setAccentColor] = useState("#d97706");
@@ -143,7 +154,12 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!branding || !canEditHeadTeacherName) return;
+    if (!branding || !canEditHeadTeacherName || isSaving) return;
+    const title = canManageBranding ? reportAuthorityTitle?.trim() : undefined;
+    if (title && (title.length < REPORT_AUTHORITY_TITLE_MIN_LENGTH || title.length > REPORT_AUTHORITY_TITLE_MAX_LENGTH || /[\r\n]/.test(title))) {
+      setAuthorityTitleError(true);
+      return;
+    }
     if (canEditProfile && !name.trim()) {
       appToast.warning("School name required", {
         description: "Please enter your official school name.",
@@ -183,6 +199,7 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
         name: canEditProfile ? name.trim() : branding.name,
         motto: canEditProfile ? motto.trim() || undefined : branding.motto,
         headTeacherName,
+        ...(title === undefined ? {} : { reportAuthorityTitle: title }),
         reportCardTemplateId: canManageBranding ? reportCardTemplateId : undefined,
         theme: canManageBranding
           ? {
@@ -197,12 +214,11 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
         address: canEditProfile ? address.trim() || undefined : branding.address,
       });
       setHeadTeacherName(undefined);
+      setReportAuthorityTitle(undefined);
       setReportCardTemplateId(undefined);
       setContactEmailDirty(false);
 
-      appToast.success("Settings saved", {
-        description: "School profile, branding, and contact info updated.",
-      });
+      appToast.success("Settings saved");
     } catch (err) {
       appToast.error("Failed to save settings", {
         description: getErrorMessage(err, "Could not update school profile."),
@@ -531,14 +547,29 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
         <WorkspacePanel compact title="Report card sign-off & stamp">
           <div className="space-y-4 border-t border-ui-border p-3.5 min-[721px]:p-5">
           <p className="text-sm text-ui-fg-muted">Changes do not affect already certified reports.</p>
+          <div className="grid gap-2">
+            <label htmlFor="report-authority-title" className="text-sm font-bold">School head title on reports</label>
+            <input id="report-authority-title" type="text" value={authorityTitle}
+              placeholder={DEFAULT_REPORT_AUTHORITY_TITLE} maxLength={REPORT_AUTHORITY_TITLE_MAX_LENGTH}
+              aria-invalid={authorityTitleError} aria-describedby={authorityTitleError ? "authority-title-help authority-title-error" : "authority-title-help"}
+              disabled={!canManageBranding || isSaving} onChange={(event) => updateAuthorityTitle(event.target.value)}
+              className={`${workspaceInputClass} max-w-md`} />
+            <p id="authority-title-help" className="text-xs text-ui-fg-muted">Use the title your school prints on reports. Clear the field to use {DEFAULT_REPORT_AUTHORITY_TITLE}.</p>
+            {authorityTitleError && <p id="authority-title-error" role="alert" className="text-sm text-status-error-fg">Use {REPORT_AUTHORITY_TITLE_MIN_LENGTH} to {REPORT_AUTHORITY_TITLE_MAX_LENGTH} characters on one line.</p>}
+            {canManageBranding && <div className="flex flex-wrap gap-2">
+              {AUTHORITY_TITLE_SUGGESTIONS.map(title => <button key={title} type="button" className={workspaceControlClass}
+                aria-pressed={(authorityTitle.trim() || DEFAULT_REPORT_AUTHORITY_TITLE) === title}
+                disabled={isSaving} onClick={() => updateAuthorityTitle(title === DEFAULT_REPORT_AUTHORITY_TITLE ? "" : title)}>{title}</button>)}
+            </div>}
+          </div>
           <label className="block max-w-md space-y-1 text-sm font-medium text-ui-fg">
-            Head teacher name
+            {savedAuthorityTitle} name
             <input type="text" value={headTeacherName ?? branding.headTeacherName ?? ""}
               onChange={(event) => setHeadTeacherName(event.target.value)}
               disabled={!canEditHeadTeacherName || isSaving}
               className="block w-full rounded-lg border border-ui-border px-3 py-2 disabled:bg-ui-surface-subtle" />
           </label>
-          <p className="text-xs text-ui-fg-muted">Use Save settings for the name and template. Image uploads save immediately.</p>
+          <p className="text-xs text-ui-fg-muted">Use Save settings for the title, name and template. Image uploads save immediately.</p>
           <SchoolReportAssets schoolId={schoolId} images={branding} canManageBranding={canManageBranding} />
           <div className="border-t border-ui-border pt-4">
             <SchoolReportTemplatePicker

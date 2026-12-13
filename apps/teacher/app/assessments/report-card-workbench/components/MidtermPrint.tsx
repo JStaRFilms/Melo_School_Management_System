@@ -1,5 +1,6 @@
 "use client";
 
+import { DEFAULT_REPORT_AUTHORITY_TITLE } from "@school/shared/report-authority";
 import type { ReportCardSheetData } from "@school/shared";
 import { workspacePrimaryClass } from "@school/ui";
 import { ResultsSummary } from "./ResultsSummary";
@@ -24,7 +25,7 @@ export function MidtermPrint({ reports, draftNotices }: { reports: ReportCardShe
       </header>
       <ResultsSummary reportCard={report} />
       {report.classTeacherComment && <p><strong>Class teacher:</strong> {report.classTeacherComment}</p>}
-      {report.headTeacherComment && <p><strong>Head teacher:</strong> {report.headTeacherComment}</p>}
+      <p className="break-words"><strong>{report.reportAuthorityTitle ?? DEFAULT_REPORT_AUTHORITY_TITLE}:</strong> {report.headTeacherComment || "—"}</p>
     </article>)}
   </div>;
 }

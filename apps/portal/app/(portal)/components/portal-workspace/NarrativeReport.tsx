@@ -1,5 +1,6 @@
 "use client";
 import type { PortalWorkspaceData } from "@/portal-types";
+import { DEFAULT_REPORT_AUTHORITY_TITLE } from "@school/shared/report-authority";
 import { deriveSchoolTheme } from "@school/shared/theme";
 import type { CSSProperties } from "react";
 
@@ -44,6 +45,9 @@ export function NarrativeReport({ report }: { report: NonNullable<PortalWorkspac
         <p className="mt-2 whitespace-pre-wrap break-words text-[15px] leading-relaxed">{subject.comment}</p>
       </section>)}
     </div>
-    <footer className="border-t border-slate-300 pt-4 text-xs text-slate-600">Issued {new Date(issuedAt).toLocaleDateString("en-GB")}</footer>
+    <footer className="border-t border-slate-300 pt-4 text-xs text-slate-600">
+      <p className="break-words">School head title: {snapshot.reportAuthorityTitle ?? DEFAULT_REPORT_AUTHORITY_TITLE}</p>
+      <p>Issued {new Date(issuedAt).toLocaleDateString("en-GB")}</p>
+    </footer>
   </div>;
 }

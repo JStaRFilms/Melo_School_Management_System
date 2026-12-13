@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   exclude: vi.fn(),
   restore: vi.fn(),
   updateCommsSettings: vi.fn(),
+  updateProfile: vi.fn(),
   cancelCampaign: vi.fn(),
   retryFailed: vi.fn(),
   sendTestEmail: vi.fn(),
@@ -52,6 +53,7 @@ vi.mock("convex/react", () => ({
     if (name.endsWith(":revokeClassRelease")) return mocks.revokeRelease;
     if (name.endsWith(":excludeStudent")) return mocks.exclude;
     if (name.endsWith(":restoreExcludedStudent")) return mocks.restore;
+    if (name.endsWith(":updateSchoolProfile")) return mocks.updateProfile;
     if (name.endsWith(":updateSchoolCommsSettings")) return mocks.updateCommsSettings;
     if (name.endsWith(":cancelCommsCampaign")) return mocks.cancelCampaign;
     if (name.endsWith(":retryFailedCommsDeliveries")) return mocks.retryFailed;
@@ -548,6 +550,40 @@ describe("Parent Comms & Scheduled Release UI", () => {
     expect(mocks.loadMore).toHaveBeenCalledWith(50);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("loads, validates, saves and resets the school head’s report card title", async () => {
+    mocks.capabilities = ["settings.branding.manage"];
+    const branding = { schoolId, name: "Olive School", slug: "olive", reportAuthorityTitle: "Principal",
+      theme: { primaryColor: "#0f172a", accentColor: "#d97706" } };
+    mocks.query.mockImplementation((name: string) => name.endsWith(":getCurrentSchoolBranding") ? branding : undefined);
+    mocks.updateProfile.mockRejectedValueOnce(new Error("Offline")).mockResolvedValue(null);
+    const view = render(<SchoolSettingsPage />);
+    const input = screen.getByLabelText("School head title on reports");
+    const save = screen.getByRole("button", { name: "Save settings" });
+    expect(input).toHaveValue("Principal");
+    fireEvent.change(input, { target: { value: "A" } });
+    fireEvent.click(save);
+    expect(screen.getByRole("alert")).toHaveTextContent("2 to 60 characters");
+    expect(mocks.updateProfile).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: "Academic Director" } });
+    fireEvent.click(save);
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalled());
+    expect(input).toHaveValue("Academic Director");
+    expect(mocks.toastSuccess).not.toHaveBeenCalled();
+    fireEvent.click(save);
+    await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalled());
+    expect(mocks.updateProfile).toHaveBeenLastCalledWith(expect.objectContaining({ reportAuthorityTitle: "Academic Director", schoolId }));
+    fireEvent.click(screen.getByRole("button", { name: "Head Teacher" }));
+    fireEvent.click(save);
+    await waitFor(() => expect(mocks.updateProfile).toHaveBeenLastCalledWith(expect.objectContaining({ reportAuthorityTitle: "" })));
+    await waitFor(() => expect(save).toBeEnabled());
+    mocks.capabilities = ["settings.general.edit"];
+    view.rerender(<SchoolSettingsPage />);
+    expect(input).toBeDisabled();
+    fireEvent.click(save);
+    await waitFor(() => expect(mocks.updateProfile.mock.calls).toHaveLength(4));
+    expect(mocks.updateProfile.mock.lastCall?.[0]).not.toHaveProperty("reportAuthorityTitle");
   });
 
   it("hides CommunicationsSettingsCard for branding-only users and rejects nonexistent DST wall-clock times", () => {

@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "convex/react";
+import { DEFAULT_REPORT_AUTHORITY_TITLE } from "@school/shared/report-authority";
 import type { Id } from "@school/convex/_generated/dataModel";
 import Link from "next/link";
 import {
@@ -208,7 +209,10 @@ function TeacherReportCardPageContent() {
       />
       {isSinglePrintBlocked && <ReportCardPrintBlockedNotice />}
       {viewMode === "digital" ? (
-        reportCard.excludesFinalExam ? <ResultsSummary reportCard={reportCard} /> : <ReportCardDigitalView reportCard={reportCard} />
+        reportCard.excludesFinalExam ? <>
+          <ResultsSummary reportCard={reportCard} />
+          <p className="break-words p-3 text-sm text-ui-fg"><strong>{reportCard.reportAuthorityTitle ?? DEFAULT_REPORT_AUTHORITY_TITLE}:</strong> {reportCard.headTeacherComment || "—"}</p>
+        </> : <ReportCardDigitalView reportCard={reportCard} />
       ) : reportCard.excludesFinalExam ? (
         <MidtermPrint reports={singleReport} />
       ) : (

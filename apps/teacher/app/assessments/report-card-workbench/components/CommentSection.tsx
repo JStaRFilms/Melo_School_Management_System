@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { DEFAULT_REPORT_AUTHORITY_TITLE } from "@school/shared/report-authority";
 import type { ReportCardSheetData } from "@school/shared";
 
 export function CommentSection({
@@ -27,6 +28,7 @@ export function CommentSection({
   >({ type: "idle" });
 
   const initialClassVal = reportCard?.classTeacherComment || "";
+  const authorityTitle = reportCard?.reportAuthorityTitle ?? DEFAULT_REPORT_AUTHORITY_TITLE;
   const initialHeadVal = reportCard?.headTeacherComment || "";
   const txRef = useRef<number | null>(null);
 
@@ -86,7 +88,7 @@ export function CommentSection({
         <div className="flex flex-col rounded-xl border border-ui-border bg-ui-surface p-5 shadow-sm overflow-hidden">
           <div className="mb-3 flex items-center justify-between">
             <label className="text-[10px] font-bold uppercase tracking-widest text-ui-fg-muted">
-              Head Teacher Comment
+              {authorityTitle} comment
             </label>
 
             {/* Inline Saving Status */}
@@ -139,7 +141,7 @@ export function CommentSection({
         <div className="relative flex flex-col overflow-hidden rounded-xl border border-ui-border bg-ui-surface-subtle p-4">
           <div className="absolute left-0 top-0 h-full w-1 bg-ui-surface-subtle" />
           <label className="mb-1.5 text-[10px] font-bold uppercase tracking-widest text-ui-fg-muted">
-            Head Teacher Comment
+            {authorityTitle} comment
           </label>
           <p className="text-[13px] font-medium leading-relaxed text-ui-fg-muted">
             {reportCard.headTeacherComment ||

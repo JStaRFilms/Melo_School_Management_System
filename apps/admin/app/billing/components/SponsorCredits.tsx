@@ -8,14 +8,29 @@ import { formatBillingMinor } from "../utils";
 import { readSponsorAllocationAttempt, sponsorAllocationStorageKey } from "../sponsor-allocation-recovery";
 import { billingDate, type InvoiceRow } from "./BillingRecordDetails";
 import { SponsorAllocation } from "./SponsorAllocation";
+import { SponsorProfiles } from "./SponsorProfiles";
 
 const credits = api.functions.billingCredits;
 const money = (minor: number) => formatBillingMinor(minor, "NGN");
 const pageSize = 20;
 
-export function SponsorCredits({ schoolId, onOpen, onDeposit }: {
-  schoolId: Id<"schools">; onOpen: (id: Id<"sponsorCredits">) => void; onDeposit?: () => void;
+type SponsorCreditsProps = { schoolId: Id<"schools">; onOpen: (id: Id<"sponsorCredits">) => void; onDeposit?: () => void };
+
+export function SponsorPaymentsWorkspace({ invoices, canSearchRoster, ...props }: SponsorCreditsProps & {
+  invoices: InvoiceRow[]; canSearchRoster: boolean;
 }) {
+  const [view, setView] = useState<"deposits" | "profiles">("deposits");
+  return <>
+    <div role="group" aria-label="Sponsor payment views" className="flex flex-wrap gap-2">
+      <button type="button" className={view === "deposits" ? workspacePrimaryClass : workspaceControlClass} aria-pressed={view === "deposits"} onClick={() => setView("deposits")}>Deposits</button>
+      <button type="button" className={view === "profiles" ? workspacePrimaryClass : workspaceControlClass} aria-pressed={view === "profiles"} onClick={() => setView("profiles")}>Sponsor profiles</button>
+    </div>
+    {view === "deposits" ? <SponsorCredits {...props} /> : <SponsorProfiles schoolId={props.schoolId} invoices={invoices}
+      canManage={Boolean(props.onDeposit)} canSearchRoster={canSearchRoster} />}
+  </>;
+}
+
+function SponsorCredits({ schoolId, onOpen, onDeposit }: SponsorCreditsProps) {
   const { results, status, loadMore } = usePaginatedQuery(credits.listSponsorCredits, { schoolId }, { initialNumItems: pageSize });
   return <WorkspaceDetail title="Sponsor payments" description="Only credit applied to invoices counts toward student balances.">
     <div className="grid gap-3">

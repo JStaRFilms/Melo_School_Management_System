@@ -4,14 +4,14 @@ import { beforeEach, expect, it, vi } from "vitest";
 import BillingPage from "../app/billing/page";
 import type { BillingDashboardData, PaystackProviderModeState } from "../app/billing/types";
 
-const mocks = vi.hoisted(() => ({ managed: false, record: vi.fn(), link: vi.fn(), billingData: vi.fn(),
+const mocks = vi.hoisted(() => ({ managed: false, schoolAdmin: false, record: vi.fn(), link: vi.fn(), billingData: vi.fn(),
   capabilities: ["finance.reports.view"], params: "", preview: vi.fn(), request: vi.fn(), apply: vi.fn(), decide: vi.fn(), decisionPreview: vi.fn(),
   policy: vi.fn(), savePolicy: vi.fn(), successToast: vi.fn(), approvals: vi.fn(),
-  query: vi.fn(), pages: vi.fn(), deposit: vi.fn(), allocate: vi.fn(), reverse: vi.fn(),
+  query: vi.fn(), pages: vi.fn(), deposit: vi.fn(), allocate: vi.fn(), reverse: vi.fn(), saveProfile: vi.fn(), setProfileStatus: vi.fn(),
 }));
 vi.mock("@/AuthProvider", () => ({ useAuth: () => ({
   session: { user: { id: "staff", role: "admin" } },
-  workspaceAccess: { state: "ready", branch: { schoolId: "school" }, compatibility: { permissionManaged: mocks.managed }, effectiveCapabilities: mocks.capabilities },
+  workspaceAccess: { state: "ready", branch: { schoolId: "school" }, compatibility: { permissionManaged: mocks.managed, legacyIsSchoolAdmin: mocks.schoolAdmin }, effectiveCapabilities: mocks.capabilities },
 }) }));
 vi.mock("@/useDraftConnection", () => ({ useDraftConnection: () => "online" }));
 vi.mock("@/usePersistentFormDraft", () => ({ usePersistentFormDraft: () => ({}) }));
@@ -32,13 +32,15 @@ vi.mock("convex/react", () => ({
     ["functions/billingApprovals:applyInvoiceReductionDirectly", mocks.apply],
     ["functions/billingApprovals:saveInvoiceReductionPolicy", mocks.savePolicy],
     ["functions/billingApprovals:decideReliefApproval", mocks.decide],
+    ["functions/billingSponsorProfiles:saveSponsorProfile", mocks.saveProfile],
+    ["functions/billingSponsorProfiles:setSponsorProfileStatus", mocks.setProfileStatus],
     ["functions/billingCredits:recordSponsorCredit", mocks.deposit],
     ["functions/billingCredits:allocateSponsorCredit", mocks.allocate],
     ["functions/billingCredits:reverseLedgerEntry", mocks.reverse],
   ]).get(getFunctionName(ref)) ?? mocks.record,
   useAction: () => mocks.link,
   useConvex: () => ({ query: (ref: FunctionReference<"query">, args: unknown) => mocks.preview(getFunctionName(ref), args) }),
-  usePaginatedQuery: (ref: FunctionReference<"query">, ...args: unknown[]) => getFunctionName(ref).startsWith("functions/billingCredits:")
+  usePaginatedQuery: (ref: FunctionReference<"query">, ...args: unknown[]) => /^functions\/billing(?:Credits|SponsorProfiles):/.test(getFunctionName(ref))
     ? mocks.pages(getFunctionName(ref), ...args) : mocks.approvals(ref, ...args),
 }));
 vi.mock("../app/billing/hooks/useBillingData", () => ({ useBillingData: mocks.billingData }));
@@ -68,10 +70,11 @@ beforeEach(() => {
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
   mocks.managed = false;
+  mocks.schoolAdmin = false;
   mocks.capabilities = ["finance.reports.view"];
   mocks.params = "";
   for (const mock of [mocks.preview, mocks.request, mocks.apply, mocks.decide, mocks.decisionPreview, mocks.policy, mocks.savePolicy, mocks.successToast, mocks.approvals]) mock.mockReset();
-  for (const mock of [mocks.query, mocks.pages, mocks.deposit, mocks.allocate, mocks.reverse]) mock.mockReset();
+  for (const mock of [mocks.query, mocks.pages, mocks.deposit, mocks.allocate, mocks.reverse, mocks.saveProfile, mocks.setProfileStatus]) mock.mockReset();
   mocks.pages.mockReturnValue({ results: [], status: "Exhausted" });
   mocks.record.mockReset();
   mocks.link.mockReset();
@@ -454,9 +457,143 @@ it("recovers the exact sponsor allocation after a committed reply is lost and Bi
   expect(window.sessionStorage.getItem('melo.billing.sponsor-allocation.v1:["staff","school","credit"]')).toBeNull();
   expect(posted.size).toBe(1);
   expect(mocks.deposit).toHaveBeenCalledTimes(1);
+  expect(mocks.deposit.mock.lastCall?.[0]).not.toHaveProperty("sponsorProfileId");
   expect(mocks.allocate.mock.calls).toEqual([[expect.objectContaining({ sponsorCreditId: "credit", reviewedVersion: "reviewed" })], mocks.allocate.mock.calls[0]]);
   expect(mocks.record).not.toHaveBeenCalled();
   expect(mocks.link).not.toHaveBeenCalled();
+});
+
+const profile = { _id: "sponsor", name: "Olive Foundation", sponsorType: "foundation", status: "active", linkedStudentCount: 1, totalCreditRecordedMinor: 103_025 };
+const linkedStudent = { studentId: "student", name: "Ada Cole", admissionNumber: "A/01", className: "Primary 4", status: "active" };
+
+function openSponsorProfiles() {
+  fireEvent.click(screen.getByRole("button", { name: "Sponsor payments" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sponsor profiles" }));
+  return within(screen.getByRole("region", { name: "Sponsor profiles" }));
+}
+
+it("searches and filters sponsor profiles and shows read-only linked students and paged financial history", () => {
+  const loadMore = vi.fn();
+  mocks.pages.mockImplementation((_name: string, args: { status: string }) => ({ status: "CanLoadMore", results: args.status === "active" ? [profile] : [], loadMore }));
+  mocks.query.mockImplementation((name: string, args: { historyPaginationOpts?: { cursor: string | null } }) => name.endsWith(":getSponsorProfileDetail") ? {
+    profile: { ...profile, contactName: "Oliver", contactEmail: "olive@example.org" }, linkedStudents: [linkedStudent, { ...linkedStudent, studentId: "other-student", name: "June", admissionNumber: "A/02", status: "inactive" }],
+    history: args.historyPaginationOpts?.cursor ? { isDone: true, page: [{ entryId: "allocation", kind: "sponsor_allocation", amountMinor: 6_025, currency: "NGN", reversed: false, recordedAt: 1764831600000 }] }
+      : { isDone: false, continueCursor: "next", page: [{ entryId: "deposit", kind: "sponsor_credit", amountMinor: 103_025, currency: "NGN", reversed: true, reversedAt: 1764831600000, recordedAt: 1764831600000, reference: "BANK-REF" }] },
+  } : undefined);
+  render(<BillingPage />);
+  const directory = openSponsorProfiles();
+  expect(directory.getByText("Gross credit recorded")).toBeVisible();
+  expect(directory.getByText(/1,030\.25/)).toBeVisible();
+  expect(directory.getByText("Foundation · 1 linked student")).toBeVisible();
+  expect(directory.queryByRole("button", { name: "New sponsor" })).toBeNull();
+  fireEvent.change(directory.getByRole("searchbox", { name: "Sponsor name" }), { target: { value: "Olive" } });
+  fireEvent.change(directory.getByLabelText("Profile status"), { target: { value: "archived" } });
+  expect(mocks.pages).toHaveBeenLastCalledWith("functions/billingSponsorProfiles:listSponsorProfiles", { schoolId: "school", search: "Olive", status: "archived" }, expect.anything());
+  fireEvent.change(directory.getByLabelText("Profile status"), { target: { value: "active" } });
+  fireEvent.click(directory.getByRole("button", { name: "Load more sponsors" }));
+  expect(loadMore).toHaveBeenCalledWith(20);
+  fireEvent.click(directory.getByRole("button", { name: "View Olive Foundation" }));
+  const detail = within(screen.getByRole("dialog", { name: "Olive Foundation" }));
+  expect(detail.getByText("olive@example.org")).toBeVisible();
+  expect(detail.getByText("A/01 · Primary 4")).toBeVisible();
+  expect(detail.getByText("Inactive")).toBeVisible();
+  expect(detail.getByText(/Reversed/)).toBeVisible();
+  expect(detail.getByText(/BANK-REF/)).toBeVisible();
+  expect(detail.queryByRole("button", { name: "Edit profile" })).toBeNull();
+  expect(detail.queryByRole("button", { name: "Review archive" })).toBeNull();
+  fireEvent.click(detail.getByRole("button", { name: "Next history page" }));
+  expect(detail.getByText(/Allocation · .*60\.25/)).toBeVisible();
+  fireEvent.click(detail.getByRole("button", { name: "Previous history page" }));
+  expect(detail.getByText(/Reversed/)).toBeVisible();
+});
+
+it("reviews and saves sponsor student links, then reviews archive and restore without changing history", async () => {
+  mocks.capabilities.push("finance.payments.record_manual");
+  let status = "active";
+  let students: string[] = [];
+  mocks.pages.mockImplementation((_name: string, args: { status: string }) => ({ status: "Exhausted", results: args.status === status ? [{ ...profile, status }] : [] }));
+  mocks.query.mockImplementation((name: string, args: { status: string }) => name.endsWith(":previewSetSponsorProfileStatus")
+    ? { currentStatus: status, status: args.status, linkedStudentCount: students.length }
+    : name.endsWith(":getSponsorProfileDetail") ? { profile: { ...profile, status, linkedStudentIds: students }, linkedStudents: students.length ? [linkedStudent] : [], history: { isDone: true, page: [] } } : undefined);
+  mocks.preview.mockImplementation(async (_name: string, args: { name: string; linkedStudentIds: string[] }) => ({ name: args.name,
+    linkedStudentCount: args.linkedStudentIds.length, addedStudentIds: args.linkedStudentIds.filter(id => !students.includes(id)), removedStudentIds: students.filter(id => !args.linkedStudentIds.includes(id)) }));
+  mocks.saveProfile.mockImplementation(async (args: { linkedStudentIds: string[] }) => { students = args.linkedStudentIds; return "sponsor"; });
+  mocks.setProfileStatus.mockImplementation(async (args: { status: string }) => { status = args.status; return "sponsor"; });
+  render(<BillingPage />);
+  const directory = openSponsorProfiles();
+  fireEvent.click(directory.getByRole("button", { name: "New sponsor" }));
+  const form = within(screen.getByRole("dialog", { name: "New sponsor profile" }));
+  fireEvent.change(form.getByLabelText("Sponsor name"), { target: { value: profile.name } });
+  fireEvent.change(form.getByLabelText("Sponsor type"), { target: { value: "foundation" } });
+  fireEvent.change(form.getByLabelText("Find a student"), { target: { value: "Ada" } });
+  expect(form.getByText(/students with invoices at this school/)).toBeVisible();
+  expect(mocks.query).not.toHaveBeenCalledWith("functions/adminSearch:searchAdminRecords", expect.objectContaining({ search: "Ada" }));
+  fireEvent.click(form.getByRole("button", { name: /Add Ada Cole/ }));
+  fireEvent.click(form.getByRole("button", { name: "Review changes" }));
+  expect(await form.findByRole("region", { name: "Review sponsor profile" })).toHaveTextContent(/Add to profile.*Ada Cole/);
+  expect(mocks.preview).toHaveBeenCalledWith("functions/billingSponsorProfiles:previewSaveSponsorProfile", expect.objectContaining({ schoolId: "school", linkedStudentIds: ["student"], sponsorType: "foundation" }));
+  expect(mocks.saveProfile).not.toHaveBeenCalled();
+  fireEvent.click(form.getByRole("button", { name: "Save profile" }));
+  const detail = within(await screen.findByRole("dialog", { name: profile.name }));
+  expect(mocks.saveProfile).toHaveBeenCalledWith(expect.objectContaining({ linkedStudentIds: ["student"], idempotencyKey: expect.any(String) }));
+  fireEvent.click(detail.getByRole("button", { name: "Edit profile" }));
+  const editor = within(screen.getByRole("dialog", { name: "Edit sponsor profile" }));
+  fireEvent.click(editor.getByRole("button", { name: /Remove Ada Cole/ }));
+  fireEvent.click(editor.getByRole("button", { name: "Review changes" }));
+  expect(await editor.findByRole("region", { name: "Review sponsor profile" })).toHaveTextContent(/Remove from profile.*Ada Cole/);
+  fireEvent.click(editor.getByRole("button", { name: "Save profile" }));
+  await screen.findByRole("dialog", { name: profile.name });
+  expect(mocks.saveProfile).toHaveBeenLastCalledWith(expect.objectContaining({ linkedStudentIds: [], sponsorProfileId: "sponsor", idempotencyKey: expect.any(String) }));
+  expect(mocks.saveProfile.mock.calls[0][0].idempotencyKey).not.toBe(mocks.saveProfile.mock.calls[1][0].idempotencyKey);
+  for (const [action, next] of [["Archive", "archived"], ["Restore", "active"]]) {
+    const current = within(screen.getByRole("dialog", { name: profile.name }));
+    fireEvent.click(current.getByRole("button", { name: `Review ${action.toLowerCase()}` }));
+    const review = within(screen.getByRole("dialog", { name: `${action} sponsor profile` }));
+    expect(review.getByText(/financial history stay/i)).toBeVisible();
+    expect(mocks.query).toHaveBeenCalledWith("functions/billingSponsorProfiles:previewSetSponsorProfileStatus", { schoolId: "school", sponsorProfileId: "sponsor", status: next });
+    fireEvent.click(review.getByRole("button", { name: `${action} sponsor` }));
+    expect(await screen.findByText(`Sponsor ${action.toLowerCase()}d.`)).toBeVisible();
+    expect(mocks.setProfileStatus).toHaveBeenLastCalledWith({ schoolId: "school", sponsorProfileId: "sponsor", status: next, idempotencyKey: expect.any(String) });
+  }
+  expect(mocks.setProfileStatus.mock.calls[0][0].idempotencyKey).not.toBe(mocks.setProfileStatus.mock.calls[1][0].idempotencyKey);
+});
+
+it("can find an unbilled student when the operator also has school enrollment access", () => {
+  mocks.schoolAdmin = true;
+  mocks.capabilities.push("finance.payments.record_manual", "enrollment.intakes.manage");
+  mocks.query.mockImplementation((name: string, args: { search?: string }) => name.endsWith(":searchAdminRecords") && args.search === "June"
+    ? { students: [{ id: "unbilled", label: "June", subtitle: "Primary 5" }] } : undefined);
+  render(<BillingPage />);
+  fireEvent.click(openSponsorProfiles().getByRole("button", { name: "New sponsor" }));
+  const form = within(screen.getByRole("dialog", { name: "New sponsor profile" }));
+  fireEvent.change(form.getByLabelText("Find a student"), { target: { value: "June" } });
+  expect(mocks.query).toHaveBeenCalledWith("functions/adminSearch:searchAdminRecords", { schoolId: "school", search: "June" });
+  fireEvent.click(form.getByRole("button", { name: "Add June · Primary 5" }));
+  expect(within(form.getByRole("list", { name: "Selected students" })).getByText("June · Primary 5")).toBeVisible();
+});
+
+it("passes the optional active sponsor to both deposit preview and recording", async () => {
+  mocks.capabilities.push("finance.payments.record_manual");
+  mocks.pages.mockImplementation((name: string) => ({ status: "Exhausted", results: name.endsWith(":listSponsorProfiles") ? [profile] : [] }));
+  mocks.query.mockImplementation((name: string) => name.endsWith(":getSponsorCredit") ? sponsorCredit : undefined);
+  mocks.preview.mockResolvedValue({ conflict: null });
+  mocks.deposit.mockResolvedValue("credit");
+  render(<BillingPage />);
+  fireEvent.click(screen.getByRole("button", { name: "Sponsor payments" }));
+  fireEvent.click(screen.getByRole("button", { name: "Record sponsor payment" }));
+  const form = within(screen.getByRole("dialog", { name: "Record sponsor payment" }));
+  expect(mocks.pages).toHaveBeenCalledWith("functions/billingSponsorProfiles:listSponsorProfiles", { schoolId: "school", status: "active", search: undefined }, expect.anything());
+  fireEvent.change(form.getByLabelText("Sponsor profile (optional)"), { target: { value: "sponsor" } });
+  fireEvent.change(form.getByLabelText("Amount received (NGN)"), { target: { value: "1030.25" } });
+  fireEvent.change(form.getByLabelText("Original transfer reference"), { target: { value: "SPONSOR-BANK-1" } });
+  fireEvent.change(form.getByLabelText("Sponsor and what the payment covers"), { target: { value: "Tuition" } });
+  fireEvent.click(form.getByRole("button", { name: "Review deposit" }));
+  const post = await form.findByRole("button", { name: "Record deposit" });
+  expect(form.getByText(profile.name)).toBeVisible();
+  expect(mocks.preview).toHaveBeenCalledWith("functions/billingCredits:previewSponsorCredit", expect.objectContaining({ schoolId: "school", sponsorProfileId: "sponsor", amountMinor: 103025 }));
+  fireEvent.click(post);
+  await screen.findByRole("dialog", { name: "Sponsor deposit" });
+  expect(mocks.deposit).toHaveBeenCalledWith(expect.objectContaining({ sponsorProfileId: "sponsor", amountMinor: 103025, idempotencyKey: expect.any(String) }));
 });
 
 it("reviews a sponsor correction and bars deposit reversal until allocations are reversed", async () => {
