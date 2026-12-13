@@ -280,6 +280,24 @@ test("accepts a prior offline clearance only within the roster lease for the cur
   expect(events.map(event => event.entryStatusAtCapture)).toEqual(["cleared", "hold"]);
 }, 30_000);
 
+test("invalidates roster clearance when the school saves a new policy revision", async () => {
+  const f = await fixture();
+  const lease = await f.guard.mutation(gate.startGateRosterLease, f.scope);
+  const draft = { schoolId: f.schoolId, termId: f.termId, expectedVersion: 0, enabled: false, milestones: [] };
+  const { confirmation } = await f.finance.query(clearance.previewSaveFeeClearancePolicy, draft);
+  await f.finance.mutation(clearance.saveFeeClearancePolicy, { ...draft, confirmation, idempotencyKey: "new-policy" });
+
+  await expect(f.guard.query(gate.getGateRosterLeaseExpiry, f.scope)).resolves.toBe(0);
+  const roster = await f.guard.query(gate.getGateRoster, { ...f.scope, paginationOpts: paging });
+  expect(roster.page).toMatchObject([{ entryStatus: "hold", leaseExpiresAt: 0 }]);
+
+  const event = { ...f.event, capturedAt: lease.leaseExpiresAt - 24 * 3600_000, observedEntryStatus: "cleared" as const };
+  const [result] = await f.guard.mutation(gate.syncOfflineGateEvents, { ...f.scope, events: [event] });
+  expect(result.status).toBe("recorded");
+  if (result.status !== "recorded") throw new Error("Missing recorded attendance");
+  await expect(f.t.run(ctx => ctx.db.get(result.eventId))).resolves.toMatchObject({ entryStatusAtCapture: "hold" });
+}, 30_000);
+
 test("re-verifies the real Better Auth credential before narrowly revealing and auditing the requested field", async () => {
   const f = await fixture();
   vi.stubEnv("BETTER_AUTH_SECRET", "synthetic-gate-verification-test-secret");

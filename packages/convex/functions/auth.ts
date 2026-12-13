@@ -86,7 +86,11 @@ async function resolveViewerAccess(
     const membership = context.membershipId ? await ctx.db.get(context.membershipId) : null;
     const user = context.userId ? await ctx.db.get(context.userId) : null;
     const isAdmin = user?.role === "admin" || user?.isSchoolAdmin === true;
-    const effectiveDefaultSchoolId = legacy?.schoolId ?? canonicalDefaultSchoolId;
+    // Older APIs can resolve different defaults. Do not mount legacy pages when
+    // a canonical default and the surviving legacy projection disagree.
+    const effectiveDefaultSchoolId = legacy && canonicalDefaultSchoolId && legacy.schoolId !== canonicalDefaultSchoolId
+      ? null
+      : legacy?.schoolId ?? canonicalDefaultSchoolId;
     return {
       state: "ready",
       ...(user && !context.isPlatformAdmin ? { viewerName: user.name } : {}),

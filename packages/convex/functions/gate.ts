@@ -46,8 +46,9 @@ export const startGateRosterLease = mutation({
     const lease = await findRosterLease(ctx, membershipId, sessionId, deviceId);
     const issuedAt = Date.now();
     const policy = await activeGateClearancePolicy(ctx, schoolId);
-    const expiresAt = gateLeaseExpiry({ issuedAt }, policy);
-    const leaseData = { issuedAt, expiresAt, clearancePolicyId: policy?._id };
+    const clearancePolicyId = policy?._id;
+    const expiresAt = gateLeaseExpiry({ issuedAt, clearancePolicyId }, policy);
+    const leaseData = { issuedAt, expiresAt, clearancePolicyId };
     if (lease) await ctx.db.patch(lease._id, leaseData);
     else await ctx.db.insert("gateRosterLeases", { schoolId, membershipId, sessionId, deviceId, ...leaseData });
     return { syncLeaseHours, leaseExpiresAt: expiresAt };
@@ -64,7 +65,7 @@ export const getGateRosterLeaseExpiry = query({
     const lease = await findRosterLease(ctx, membershipId, sessionId, deviceId);
     if (!lease) return 0;
     const policy = await activeGateClearancePolicy(ctx, schoolId);
-    return lease.clearancePolicyId === policy?._id ? gateLeaseExpiry(lease, policy) : 0;
+    return gateLeaseExpiry(lease, policy);
   },
 });
 
@@ -80,7 +81,7 @@ export const getGateRoster = query({
       throw new ConvexError("Use 1 to 40 students per roster page.");
     }
     const policy = await activeGateClearancePolicy(ctx, schoolId);
-    const leaseExpiresAt = lease.clearancePolicyId === policy?._id ? gateLeaseExpiry(lease, policy) : 0;
+    const leaseExpiresAt = gateLeaseExpiry(lease, policy);
     const result = await ctx.db.query("students")
       .withIndex("by_school", q => q.eq("schoolId", schoolId))
       .paginate({ ...paginationOpts, maximumRowsRead: 40 });
@@ -90,7 +91,7 @@ export const getGateRoster = query({
       const name = getReadableUserName(row.user);
       const [photoUrl, entryStatus, { emergencyContact }] = await Promise.all([
         getSafeReportImageUrl(ctx, student.photoStorageId),
-        gateEntryStatusForStudent(ctx, student, policy, lease.issuedAt),
+        leaseExpiresAt === 0 ? "hold" as const : gateEntryStatusForStudent(ctx, student, policy, lease.issuedAt),
         studentContactDetails(ctx, student),
       ]);
       return {
