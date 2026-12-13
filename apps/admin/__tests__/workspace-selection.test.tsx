@@ -1,7 +1,9 @@
+import "fake-indexeddb/auto";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
 import { AuthProvider, useAuth } from "../lib/AuthProvider";
+import { gateStore, purgeGateStorage, type GateEvent } from "../lib/gate-store";
 import type { WorkspaceAccessSummary } from "@school/shared/workspace-access";
 
 const mocks = vi.hoisted(() => ({
@@ -90,7 +92,8 @@ const branches = [
   { schoolId: "branch-two", name: "Branch Two", slug: "branch-two", status: "active" as const, isHeadquarters: false },
 ];
 
-beforeEach(() => {
+beforeEach(async () => {
+  await purgeGateStorage();
   localStorage.clear();
   mocks.query.mockReset();
   mocks.viewerAccessOverride = undefined;
@@ -137,6 +140,35 @@ it("refreshes displayed names from the authorized school identity without changi
   mocks.storedName = "Edited school name";
   view.rerender(<AuthProvider><Probe /></AuthProvider>);
   expect(screen.getByTestId("stored-name")).toHaveTextContent("Edited school name");
+});
+
+it.each(["sign-out", "branch switch", "revocation"])("purges the Gate cache on %s even outside Gate", async reason => {
+  localStorage.setItem("melo:selected-school:account-1", "branch-two");
+  const activeAccess = {
+    ...ready("branch-two"), authSessionId: "session", effectiveCapabilities: ["gate.scan"],
+  };
+  mocks.viewerAccessOverride = activeAccess;
+  const store = gateStore({ schoolId: "branch-two", branchId: "branch-two", sessionId: "session", deviceId: "gate" });
+  await store.open();
+  await store.saveRoster({ students: [], expiresAt: 123 });
+  await store.enqueue({ studentId: "student" as GateEvent["studentId"], direction: "in", captureMethod: "search", capturedAt: 1, clientEventId: "event" });
+  mocks.signOut.mockResolvedValue({ data: { success: true } });
+  const view = render(<AuthProvider><Probe /></AuthProvider>);
+  await waitFor(() => expect(screen.getByTestId("access")).toHaveTextContent("branch-two"));
+  expect(await store.list()).toHaveLength(1);
+  if (reason === "sign-out") {
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(mocks.signOut).toHaveBeenCalledOnce());
+  } else if (reason === "branch switch") {
+    mocks.viewerAccessOverride = undefined;
+    fireEvent.click(screen.getByRole("button", { name: "Default" }));
+    await waitFor(() => expect(screen.getByTestId("access")).toHaveTextContent("default"));
+  } else {
+    mocks.viewerAccessOverride = { ...activeAccess, effectiveCapabilities: [] };
+    view.rerender(<AuthProvider><Probe /></AuthProvider>);
+  }
+  await waitFor(async () => expect(await store.list()).toEqual([]));
+  expect(await store.open()).toBeNull();
 });
 
 describe("account-scoped selected school", () => {
@@ -287,7 +319,7 @@ describe("authentication synchronization and query gating", () => {
     mocks.query.mockClear();
 
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
-    expect(mocks.signOut).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(mocks.signOut).toHaveBeenCalledTimes(1));
     expect(queryArgsAtSignOut.length).toBeGreaterThan(0);
     expect(queryArgsAtSignOut.every((args) => args === "skip")).toBe(true);
     expect(screen.getByTestId("is-loading")).toHaveTextContent("true");
@@ -316,6 +348,7 @@ describe("authentication synchronization and query gating", () => {
     expect(screen.getByTestId("is-loading")).toHaveTextContent("true");
     expect(mocks.query.mock.calls.every(([, args]) => args === "skip")).toBe(true);
     mocks.query.mockClear();
+    await waitFor(() => expect(mocks.signOut).toHaveBeenCalledOnce());
 
     await act(async () => {
       if (failure === "rejects") signOut.reject(new Error("Failed"));

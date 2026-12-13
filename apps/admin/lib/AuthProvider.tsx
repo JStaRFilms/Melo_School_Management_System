@@ -15,7 +15,8 @@ import { useConvexAuth, useQuery } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import type { WorkspaceAccessSummary } from "@school/shared/workspace-access";
 import { persistFaviconBranch } from "@school/shared/tenant-favicon";
-import type { BranchSummary } from "@school/shared";
+import { getWorkspaceCapabilityDenial, type BranchSummary } from "@school/shared";
+import { purgeGateStorage } from "@/gate-store";
 import type { Id } from "@school/convex/_generated/dataModel";
 
 import type { AuthSession } from "@school/auth";
@@ -216,7 +217,10 @@ function AuthProviderInternal({
     };
     load();
     const sync = (event: StorageEvent) => {
-      if (event.key === key) setSelectedSchoolId(event.newValue);
+      if (event.key === key && event.oldValue !== event.newValue) {
+        void purgeGateStorage().catch(() => undefined);
+        setSelectedSchoolId(event.newValue);
+      }
     };
     window.addEventListener("storage", sync);
     return () => window.removeEventListener("storage", sync);
@@ -348,6 +352,9 @@ function AuthProviderInternal({
           ? resolvedWorkspaceAccess.compatibility.legacyDefaultSchoolId
           : null;
       const persisted = schoolId === defaultSchoolId ? null : schoolId;
+      if (resolvedWorkspaceAccess?.state !== "ready" || schoolId !== resolvedWorkspaceAccess.branch.schoolId) {
+        void purgeGateStorage().catch(() => undefined);
+      }
       if (persisted) window.localStorage.setItem(selectedSchoolKey(accountId), persisted);
       else window.localStorage.removeItem(selectedSchoolKey(accountId));
       setSelectedSchoolId(persisted);
@@ -356,6 +363,7 @@ function AuthProviderInternal({
   );
 
   const clearSelectedSchool = useCallback(() => {
+    if (effectiveSelectedSchoolId) void purgeGateStorage().catch(() => undefined);
     if (accountId) {
       try {
         window.localStorage.removeItem(selectedSchoolKey(accountId));
@@ -364,7 +372,7 @@ function AuthProviderInternal({
       }
     }
     setSelectedSchoolId(null);
-  }, [accountId]);
+  }, [accountId, effectiveSelectedSchoolId]);
 
   const isConvexAuthPending =
     isConfigured && Boolean(session?.user) && convexAuth.isLoading;
@@ -450,6 +458,7 @@ function AuthProviderInternal({
     setAuthError(null);
     // Drop the subscriptions before the sign-out request can invalidate the session.
     flushSync(() => setIsSigningOut(true));
+    await purgeGateStorage().catch(() => undefined);
     try {
       const result = await authClient.signOut();
       if (result && typeof result === "object" && "error" in result && result.error) {
@@ -484,6 +493,20 @@ function AuthProviderInternal({
 
   const isLoading =
     isSigningOut || isPending || isConvexAuthLoading || isWaitingForConvexData;
+
+  const gateSchoolId = workspaceAccess?.state === "ready" &&
+    workspaceAccess.authSessionId === authSessionId &&
+    !getWorkspaceCapabilityDenial("gate", "/gate", workspaceAccess)
+    ? workspaceAccess.branch.schoolId : undefined;
+  useEffect(() => {
+    if (!isLoading && isConfigured) {
+      // A settled session or branch change invalidates every other local Gate scope,
+      // even if the user moved to a different route before signing out or switching.
+      void purgeGateStorage(gateSchoolId && authSessionId ? {
+        schoolId: gateSchoolId, branchId: gateSchoolId, sessionId: authSessionId,
+      } : undefined).catch(() => undefined);
+    }
+  }, [authSessionId, gateSchoolId, isConfigured, isLoading]);
 
   const value: AuthContextValue = {
     session: mappedSession,

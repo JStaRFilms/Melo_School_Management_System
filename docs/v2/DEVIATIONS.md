@@ -33,4 +33,12 @@ This file is the auditable record of **deliberate human overrides** that depart 
 
 ## Active Log
 
-*(No deviations recorded yet — clean `v2-foundation-v0` baseline.)*
+### DEV-002 — Gate browser QA deferred
+- **Date:** 2026-12-13
+- **Branch:** `feat/v2-gate-attendance-ui`
+- **Requested by:** John
+- **Rule overridden:** `AGENTS.md` Browser verification and `.agents/skills/verify-melo/SKILL.md` browser evidence for the `/gate` UI.
+- **Risk:** Automated tests do not verify real mobile layout or browser behavior during network loss.
+- **Decision:** Proceed with the approved Doop design and automated checks without blocking this PR on browser QA. No dev server or deployment is part of this task.
+- **Follow-up:** Verify phone and desktop guard flows on an isolated QA deployment before pilot rollout.
+- **Audit status:** Pending review.
