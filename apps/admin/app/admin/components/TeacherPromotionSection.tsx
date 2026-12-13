@@ -50,28 +50,28 @@ export function TeacherPromotionSection({
 
 
   return (
-    <AdminSurface intensity="low" rounded="lg" className="p-4 ring-1 ring-slate-950/5">
-      <div className="mb-4 flex items-start justify-between gap-4 border-b border-slate-950/5 pb-2.5">
+    <AdminSurface intensity="low" rounded="lg" className="p-4 ring-1 ring-ui-border">
+      <div className="mb-4 flex items-start justify-between gap-4 border-b border-ui-border pb-2.5">
         <div className="space-y-1">
-          <h2 className="font-display text-base font-bold tracking-tight text-slate-950">
+          <h2 className="font-display text-base font-bold tracking-tight text-ui-fg">
             Promote Teacher
           </h2>
         </div>
-        <div className="rounded-lg bg-white p-1.5 text-slate-400 shadow-sm ring-1 ring-slate-950/5">
+        <div className="rounded-lg bg-ui-surface p-1.5 text-ui-fg-muted shadow-sm ring-1 ring-ui-border">
           <Sparkles className="h-3.5 w-3.5" />
         </div>
       </div>
 
       <div className="space-y-4">
         <div className="space-y-1">
-          <label className="text-[9px] font-bold uppercase tracking-[0.2em] text-slate-400 pl-1">
+          <label className="text-[9px] font-bold uppercase tracking-[0.2em] text-ui-fg-muted pl-1">
             Select Teacher
           </label>
           <div className="relative">
             <select
               value={selectedTeacherId}
               onChange={(e) => setSelectedTeacherId(e.target.value)}
-              className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-slate-950 outline-none transition-all focus:border-slate-950 focus:ring-4 focus:ring-slate-950/5 appearance-none cursor-pointer"
+              className="h-9 w-full rounded-lg border border-ui-border bg-ui-surface px-3 text-xs font-bold text-ui-fg outline-none transition-all focus:border-ui-accent-fg focus:ring-4 focus:ring-ui-border appearance-none cursor-pointer"
               style={{
                 backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%2394a3b8'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E")`,
                 backgroundRepeat: 'no-repeat',
@@ -93,7 +93,7 @@ export function TeacherPromotionSection({
           type="button"
           disabled={!selectedTeacherId || isBusy}
           onClick={() => void submitPromoteTeacher()}
-          className="group relative inline-flex h-9 w-full items-center justify-center gap-2 overflow-hidden rounded-lg bg-emerald-600 px-6 text-[10px] font-bold uppercase tracking-[0.2em] text-white transition-all hover:bg-emerald-700 hover:shadow-xl hover:shadow-emerald-600/20 disabled:opacity-50"
+          className="group relative inline-flex h-9 w-full items-center justify-center gap-2 overflow-hidden rounded-lg bg-status-success-bg px-6 text-[10px] font-bold uppercase tracking-[0.2em] text-status-success-fg transition-all hover:bg-status-success-bg hover:shadow-xl hover:shadow-emerald-600/20 disabled:opacity-50"
         >
           {isBusy ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />

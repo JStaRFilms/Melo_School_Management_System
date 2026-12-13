@@ -5,7 +5,10 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { getFunctionName, type FunctionReference } from "convex/server";
 import { afterEach, expect, it, vi } from "vitest";
+import AcademicStudentImportPage from "../app/academic/students/import/page";
+import StudentImportPage from "../app/students/import/page";
 import { DataMigrationWorkbench } from "../../../packages/shared/src/components/migration/DataMigrationWorkbench";
 
 const mocks = vi.hoisted(() => ({
@@ -15,6 +18,8 @@ const mocks = vi.hoisted(() => ({
   status: "reviewing",
   reviewed: false,
 }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+
 const record = {
   _id: "row",
   rowNumber: 1,
@@ -49,8 +54,10 @@ vi.mock("convex/react", () => ({
     if (name.endsWith(":reviewStagedRecord")) return mocks.review;
     return vi.fn();
   },
-  useQuery: (name: string, args: unknown) => {
+  useQuery: (ref: string | FunctionReference<"query">, args: unknown) => {
+    const name = typeof ref === "string" ? ref : getFunctionName(ref);
     if (args === "skip") return undefined;
+    if (name.endsWith(":getCurrentSchoolBranding")) return { schoolId: "school" };
     if (name.endsWith(":listWorkspaces"))
       return [
         {
@@ -100,8 +107,13 @@ afterEach(() => {
   mocks.reviewed = false;
 });
 
-it("truthfully gates commit until explicit row review and plan approval", async () => {
-  render(<DataMigrationWorkbench schoolId="school" mode="school_admin" />);
+it.each([
+  ["/students/import", StudentImportPage],
+  ["/academic/students/import", AcademicStudentImportPage],
+])("%s gates commit until explicit row review and plan approval", async (_route, ImportPage) => {
+  render(<ImportPage />);
+  expect(screen.getByRole("heading", { name: "Student records" })).toBeVisible();
+  expect(screen.getByRole("list", { name: "Import steps" })).toHaveTextContent("Review and approve rows");
   expect(screen.getByText(/AI interpretation unavailable/)).toBeTruthy();
   fireEvent.click(screen.getByText("Private import"));
   expect(

@@ -9,16 +9,13 @@ import {
   isValidPhoneNumber,
   MeloLoader,
 } from "@school/shared";
-import { workspaceInputClass } from "@school/ui";
+import { MetricCard, workspaceInputClass } from "@school/ui";
 import { appToast } from "@school/shared/toast";
 import {
   ArrowRight,
-  BookOpen,
   FileSpreadsheet,
   Plus,
   Search,
-  Sparkles,
-  Users,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -28,9 +25,8 @@ import {
   humanNameTypingStrict,
 } from "@/human-name";
 
-import { AdminHeader } from "@/components/ui/AdminHeader";
+import { PageHeader, workspaceContentClass, workspaceControlClass } from "@school/ui";
 import { ConfirmationModal } from "@/components/ui/ConfirmationModal";
-import { StatGroup } from "@/components/ui/StatGroup";
 import { AttestationLetterModal } from "./components/AttestationLetterModal";
 import type { AdmissionCounterDecision } from "./components/AdmissionNumberGovernanceFields";
 import { EnrollmentFilters } from "./components/EnrollmentFilters";
@@ -77,7 +73,7 @@ export default function StudentsPage() {
 
 function StudentsPageFallback() {
   return (
-    <div className="flex h-screen w-full items-center justify-center bg-surface-100">
+    <div className="flex h-screen w-full items-center justify-center bg-ui-bg">
       <MeloLoader message="Loading student records..." />
     </div>
   );
@@ -1130,10 +1126,10 @@ function StudentsPageContent() {
   if (pendingTerm || classes === undefined || sessions === undefined) {
     return (
       <div className="mx-auto max-w-[1600px] px-2.5 py-6 md:px-6 animate-pulse">
-        <div className="h-10 w-48 rounded-lg bg-slate-100" />
+        <div className="h-10 w-48 rounded-lg bg-ui-surface-subtle" />
         <div className="mt-8 grid gap-10 lg:grid-cols-3">
-          <div className="lg:col-span-2 h-96 rounded-xl bg-slate-50" />
-          <div className="h-96 rounded-xl bg-slate-50" />
+          <div className="lg:col-span-2 h-96 rounded-xl bg-ui-surface-subtle" />
+          <div className="h-96 rounded-xl bg-ui-surface-subtle" />
         </div>
       </div>
     );
@@ -1141,7 +1137,7 @@ function StudentsPageContent() {
 
   const rosterTerm = linkedTerm ?? classTerms?.find(term => term.id === selectedSessionTerms?.find(option => option.isActive)?._id) ?? classTerms?.[0];
   return (
-    <div className="lg:h-full lg:min-h-0 lg:overflow-hidden flex flex-col bg-surface-200 overflow-x-hidden">
+    <div className="lg:h-full lg:min-h-0 lg:overflow-hidden flex flex-col bg-ui-bg overflow-x-hidden">
       <style dangerouslySetInnerHTML={{ __html: `
         .custom-scrollbar::-webkit-scrollbar {
           width: 4px;
@@ -1194,48 +1190,34 @@ function StudentsPageContent() {
 
       <div className="flex-1 flex flex-col lg:flex-row lg:overflow-hidden">
         {/* Main Bucket - Content Primary */}
-        <main className="flex-1 lg:h-full lg:overflow-y-auto custom-scrollbar p-4 md:p-8 overflow-x-hidden">
-          <div className="max-w-[1400px] mx-auto space-y-8">
+        <main className="flex-1 lg:h-full lg:overflow-y-auto custom-scrollbar min-w-0 overflow-x-hidden">
+          <div className={workspaceContentClass}>
             <div className="space-y-4">
-              <AdminHeader
-                title="Student Enrollment"
+              <PageHeader className="[&_h1]:font-[family-name:var(--melo-font-ui)]"
+                tone="first-bell" eyebrow="People / Students" title="Student directory" description="Find student records and manage class enrollment."
                 actions={
                   <div className="flex w-full flex-col items-end gap-2 sm:w-auto">
-                    <StatGroup
-                      stats={[
-                        {
-                          label: "Registered",
-                          value: matrixSummary.totalStudents,
-                          icon: <Users className="h-4 w-4" />,
-                        },
-                        {
-                          label: "Subjects",
-                          value: matrixSummary.totalSubjects,
-                          icon: <BookOpen className="h-4 w-4" />,
-                        },
-                        {
-                          label: "Session",
-                          value: activeSessionName,
-                          icon: <Sparkles className="h-4 w-4" />,
-                        },
-                      ]}
-                    />
+                    <div className="grid max-w-lg grid-cols-2 gap-2">
+                      <MetricCard compact label="Students" value={String(matrixSummary.totalStudents)} />
+                      <MetricCard compact label="Subjects" value={String(matrixSummary.totalSubjects)} />
+                      <MetricCard compact label="Session" value={activeSessionName} className="col-span-2" />
+                    </div>
                     <div className="flex flex-wrap items-center justify-end gap-2">
-                      <Link href="/academic/students/profile-corrections" className="text-xs font-semibold underline">Parent profile corrections</Link>
-                      {transferWorkspace?.allowed && <Link href="/academic/students/transfers" className="text-xs font-semibold underline">Within-group transfers</Link>}
+                      <Link href="/academic/students/profile-corrections" className={workspaceControlClass}>Profile corrections</Link>
+                      {transferWorkspace?.allowed && <Link href="/academic/students/transfers" className={workspaceControlClass}>Student transfers</Link>}
                       <Link 
                         href="/students/import"
-                        className="flex items-center gap-1.5 text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 px-3.5 py-1.5 rounded-xl border border-indigo-200 transition-colors shadow-2xs"
+                        className={workspaceControlClass}
                       >
                         <FileSpreadsheet className="h-3.5 w-3.5" />
-                        Data Migration
+                        Import students
                       </Link>
                       {isMobile && (
                         <Link 
                           href="/academic/students/onboarding"
-                          className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-indigo-600 bg-indigo-50 px-3 py-1.5 rounded-lg border border-indigo-100 animate-in fade-in slide-in-from-right-4 duration-700"
+                          className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-ui-accent-fg bg-[color:var(--melo-nav-selected)] px-3 py-1.5 rounded-lg border border-ui-border animate-in fade-in slide-in-from-right-4 duration-700"
                         >
-                          Bulk Onboarding <ArrowRight className="h-2.5 w-2.5" />
+                          New student <ArrowRight className="h-2.5 w-2.5" />
                         </Link>
                       )}
                     </div>
@@ -1322,12 +1304,12 @@ function StudentsPageContent() {
                   />
                 </>
               ) : (
-                <div className="py-20 flex flex-col items-center justify-center rounded-3xl border border-dashed border-slate-200 bg-slate-50/50 text-center">
-                  <div className="rounded-2xl bg-white p-4 text-slate-200 shadow-xl ring-1 ring-slate-950/5 animate-in fade-in zoom-in duration-700">
+                <div className="py-20 flex flex-col items-center justify-center rounded-3xl border border-dashed border-ui-border bg-ui-surface-subtle text-center">
+                  <div className="rounded-2xl bg-ui-surface p-4 text-ui-fg-muted shadow-xl ring-1 ring-ui-accent-fg animate-in fade-in zoom-in duration-700">
                     <Search className="h-8 w-8" />
                   </div>
-                  <p className="mt-8 text-[11px] font-bold text-slate-400 uppercase tracking-[0.2em]">Select Context Above</p>
-                  <p className="mt-2 text-xs font-medium text-slate-400 max-w-[200px]">Management matrix will appear once a class and session are chosen.</p>
+                  <p className="mt-8 text-[11px] font-bold text-ui-fg-muted uppercase tracking-[0.2em]">Select Context Above</p>
+                  <p className="mt-2 text-xs font-medium text-ui-fg-muted max-w-[200px]">Management matrix will appear once a class and session are chosen.</p>
                 </div>
               )}
             </div>
@@ -1335,16 +1317,16 @@ function StudentsPageContent() {
         </main>
 
         {/* Sidebar Bucket - Desktop Management */}
-        <aside className="hidden lg:block w-[450px] h-full overflow-y-auto border-l border-slate-200/60 bg-white/40 backdrop-blur-xl custom-scrollbar p-8">
+        <aside className="hidden lg:block w-[min(35%,420px)] shrink-0 h-full overflow-y-auto border-l border-ui-border bg-ui-bg custom-scrollbar p-4 xl:p-5">
           <div className="space-y-6">
-            <div className="sticky top-0 z-10 -mx-2 flex items-center justify-between gap-2 border-b border-slate-200/70 bg-white/90 px-2 pb-3 pt-1 backdrop-blur-xl">
+            <div className="sticky top-0 z-10 -mx-2 flex items-center justify-between gap-2 border-b border-ui-border bg-ui-surface px-2 pb-3 pt-1 backdrop-blur-xl">
               <button
                 type="button"
                 onClick={handleNewAdmission}
                 className={`inline-flex h-9 items-center gap-2 rounded-full px-3 text-xs font-bold transition-all active:scale-[0.98] ${
                   selectedStudentId
-                    ? "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-                    : "bg-slate-900 text-white shadow-lg shadow-slate-950/10"
+                    ? "border border-ui-border bg-ui-surface text-ui-fg hover:bg-ui-surface-subtle"
+                    : "bg-ui-accent text-ui-accent-contrast shadow-lg shadow-[color:var(--melo-border)]"
                 }`}
               >
                 <Plus className="h-3.5 w-3.5" />
@@ -1352,7 +1334,7 @@ function StudentsPageContent() {
               </button>
               <Link
                 href="/academic/students/onboarding"
-                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-indigo-100 bg-indigo-50 px-3 text-[10px] font-black uppercase tracking-wider text-indigo-700 transition-colors hover:bg-indigo-100"
+                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-ui-border bg-[color:var(--melo-nav-selected)] px-3 text-[10px] font-black uppercase tracking-wider text-ui-accent-fg transition-colors hover:bg-[color:var(--melo-nav-selected)]"
               >
                 Bulk Onboarding <ArrowRight className="h-3 w-3" />
               </Link>
@@ -1431,9 +1413,9 @@ function StudentsPageContent() {
               </div>
             )}
 
-            <div className="pt-6 border-t border-slate-200/60 group">
-              <h4 className="text-[11px] font-bold uppercase tracking-[0.2em] text-slate-300 group-hover:text-slate-500 transition-colors">Quick Reference</h4>
-              <p className="mt-2 text-xs leading-relaxed font-medium text-slate-400">
+            <div className="pt-6 border-t border-ui-border group">
+              <h4 className="text-[11px] font-bold uppercase tracking-[0.2em] text-ui-fg-muted group-hover:text-ui-fg-muted transition-colors">Quick Reference</h4>
+              <p className="mt-2 text-xs leading-relaxed font-medium text-ui-fg-muted">
                 Enrollment changes are pushed live. Updates to identity, family links, and subject selections reflect across academic records for the active session.
               </p>
             </div>
@@ -1446,7 +1428,7 @@ function StudentsPageContent() {
         <div className="fixed bottom-8 right-6 z-50">
           <button
             onClick={handleNewAdmission}
-            className="flex h-14 w-14 items-center justify-center rounded-full bg-slate-900 text-white shadow-2xl shadow-slate-950/40 ring-4 ring-white active:scale-95 transition-all"
+            className="flex h-14 w-14 items-center justify-center rounded-full bg-ui-accent text-ui-accent-contrast shadow-2xl shadow-[color:var(--melo-border)] ring-4 ring-ui-border active:scale-95 transition-all"
           >
             <Plus className="h-6 w-6" />
           </button>
@@ -1457,20 +1439,20 @@ function StudentsPageContent() {
       {isMobile && isCreationSheetOpen && (
         <div className="fixed inset-0 z-[70]">
           <div 
-            className="absolute inset-0 bg-slate-950/40 backdrop-blur-sm animate-overlay-fade-in"
+            className="absolute inset-0 bg-[color:var(--melo-scrim)] backdrop-blur-sm animate-overlay-fade-in"
             onClick={() => void closeCreationSheet()}
           />
-          <div className="absolute inset-x-0 bottom-0 top-12 flex flex-col rounded-t-[32px] bg-white shadow-2xl animate-sheet-slide-up ease-out">
-            <div className="flex shrink-0 items-center justify-between border-b border-slate-100 p-6">
+          <div className="absolute inset-x-0 bottom-0 top-12 flex flex-col rounded-t-[32px] bg-ui-surface shadow-2xl animate-sheet-slide-up ease-out">
+            <div className="flex shrink-0 items-center justify-between border-b border-ui-border p-6">
               <div className="space-y-1">
-                <h3 className="text-xl font-black tracking-tight text-slate-950">New Admission</h3>
-                <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">
+                <h3 className="text-xl font-black tracking-tight text-ui-fg">New Admission</h3>
+                <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-ui-fg-muted">
                   Enrolling to {selectedClassName}
                 </p>
               </div>
               <button 
                 onClick={() => void closeCreationSheet()}
-                className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-50 text-slate-400"
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-ui-surface-subtle text-ui-fg-muted"
               >
                 <X className="h-5 w-5" />
               </button>

@@ -71,12 +71,12 @@ export function StudentLifecyclePanel({
 
   return (
     <section
-      className="space-y-3.5 rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs"
+      className="space-y-3.5 rounded-xl border border-ui-border bg-ui-surface p-4 shadow-2xs"
       aria-label="Student enrollment"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="space-y-0.5">
-          <h2 className="text-xs font-bold uppercase tracking-[0.14em] text-slate-500">
+          <h2 className="text-xs font-bold uppercase tracking-[0.14em] text-ui-fg-muted">
             Enrollment: {formatLifecycleStatus(profile.enrollmentStatus)}
           </h2>
         </div>
@@ -90,15 +90,15 @@ export function StudentLifecyclePanel({
       {saved && (
         <p
           role="status"
-          className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800"
+          className="rounded-lg border border-status-success-border bg-status-success-bg px-3 py-2 text-xs font-medium text-status-success-fg"
         >
           {saved}
         </p>
       )}
 
       {profile.enrollmentStatus === "transferred_out" ? (
-        <div className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
-          <ArrowRightLeft className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
+        <div className="flex items-start gap-2.5 rounded-xl border border-ui-border bg-ui-surface-subtle p-3 text-xs text-ui-fg">
+          <ArrowRightLeft className="mt-0.5 h-4 w-4 shrink-0 text-ui-fg-muted" aria-hidden="true" />
           <div className="space-y-1.5">
             <p className="leading-relaxed">
               Read-only source-school record. The source account remains archived. Use the transfer workflow for any reversal.
@@ -113,8 +113,8 @@ export function StudentLifecyclePanel({
         </div>
       ) : (
         profile.enrollmentStatus !== "active" && (
-          <div className="flex items-start gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 text-xs text-slate-600">
-            <Info className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+          <div className="flex items-start gap-2.5 rounded-xl border border-ui-border bg-ui-surface-subtle p-3 text-xs text-ui-fg-muted">
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-ui-fg-muted" aria-hidden="true" />
             <p className="leading-relaxed">
               Profile and family contacts remain editable. Class placement and subjects can only change through a reviewed return. Released reports and existing bills stay accessible.
             </p>
@@ -123,7 +123,7 @@ export function StudentLifecyclePanel({
       )}
 
       {profile.enrollmentStatus === "graduated" && (
-        <div className="space-y-2.5 rounded-xl border border-indigo-200/70 bg-indigo-50/40 p-3 text-xs text-slate-700">
+        <div className="space-y-2.5 rounded-xl border border-ui-border bg-[color:var(--melo-nav-selected)] p-3 text-xs text-ui-fg">
           <p className="leading-relaxed">
             Ordinary re-enrollment is unavailable for graduated students. If this graduation was recorded by mistake, use the guarded correction below.
           </p>
@@ -178,7 +178,7 @@ export function StudentLifecyclePanel({
         {correctionError && (
           <p
             role="alert"
-            className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700"
+            className="rounded-lg border border-status-error-border bg-status-error-bg px-3 py-2 text-xs font-medium text-status-error-fg"
           >
             {correctionError}
           </p>
@@ -224,18 +224,18 @@ export function StudentEnrollmentHistory({
   if (!allowed) return null;
 
   return (
-    <details className="group rounded-xl border border-slate-200/80 bg-slate-50/40">
-      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-3.5 py-2.5 text-xs font-semibold text-slate-800 hover:text-slate-950">
+    <details className="group rounded-xl border border-ui-border bg-ui-surface-subtle">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-3.5 py-2.5 text-xs font-semibold text-ui-fg hover:text-ui-fg">
         <span className="inline-flex items-center gap-2">
-          <History className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+          <History className="h-3.5 w-3.5 text-ui-fg-muted" aria-hidden="true" />
           Enrollment periods and history
         </span>
         <ChevronDown
-          className="h-4 w-4 text-slate-400 transition-transform group-open:rotate-180"
+          className="h-4 w-4 text-ui-fg-muted transition-transform group-open:rotate-180"
           aria-hidden="true"
         />
       </summary>
-      <div className="space-y-4 border-t border-slate-200/70 px-3.5 py-3.5">
+      <div className="space-y-4 border-t border-ui-border px-3.5 py-3.5">
         <LifecyclePeriods
           periods={periods.results}
           events={history.results}
@@ -302,7 +302,7 @@ function StudentTransitionControls({
       {pendingTransfer && (
         <div
           role="alert"
-          className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+          className="flex items-start gap-2 rounded-lg border border-status-warning-border bg-status-warning-bg px-3 py-2 text-xs text-status-warning-fg"
         >
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <span>

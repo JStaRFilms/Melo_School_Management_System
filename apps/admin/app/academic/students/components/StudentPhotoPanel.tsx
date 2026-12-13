@@ -169,7 +169,7 @@ export function StudentPhotoPanel({
       {visiblePreviewUrl ? (
         <div className="space-y-2">
           {/* Active Photo Frame */}
-          <div className="relative mx-auto aspect-[3/4] w-full max-w-[180px] overflow-hidden rounded-xl border border-slate-200/90 bg-slate-900 shadow-sm ring-1 ring-slate-100">
+          <div className="relative mx-auto aspect-[3/4] w-full max-w-[180px] overflow-hidden rounded-xl border border-ui-border bg-ui-accent shadow-sm ring-1 ring-ui-border">
             <Image
               src={visiblePreviewUrl}
               alt={name}
@@ -188,8 +188,8 @@ export function StudentPhotoPanel({
               }
             />
             {isCropping && (
-              <div className="absolute inset-0 flex items-center justify-center bg-slate-950/40 backdrop-blur-[1px]">
-                <span className="rounded-full bg-white px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-slate-900 shadow">
+              <div className="absolute inset-0 flex items-center justify-center bg-[color:var(--melo-scrim)] backdrop-blur-[1px]">
+                <span className="rounded-full bg-ui-surface px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-ui-fg shadow">
                   Optimizing...
                 </span>
               </div>
@@ -206,7 +206,7 @@ export function StudentPhotoPanel({
                   "flex flex-1 h-7 items-center justify-center gap-1 rounded-lg border text-[10px] font-bold transition-colors shadow-sm",
                   showCropAdjuster
                     ? "border-brand-primary bg-brand-primary/10 text-brand-primary"
-                    : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                    : "border-ui-border bg-ui-surface text-ui-fg hover:bg-ui-surface-subtle"
                 )}
               >
                 <SlidersHorizontal className="h-3 w-3" />
@@ -217,9 +217,9 @@ export function StudentPhotoPanel({
               <button
                 type="button"
                 onClick={() => inputRef.current?.click()}
-                className="flex flex-1 h-7 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white text-[10px] font-bold text-slate-700 hover:bg-slate-50 transition-colors shadow-sm"
+                className="flex flex-1 h-7 items-center justify-center gap-1 rounded-lg border border-ui-border bg-ui-surface text-[10px] font-bold text-ui-fg hover:bg-ui-surface-subtle transition-colors shadow-sm"
               >
-                <Upload className="h-3 w-3 text-slate-400" />
+                <Upload className="h-3 w-3 text-ui-fg-muted" />
                 <span>Change</span>
               </button>
             )}
@@ -228,7 +228,7 @@ export function StudentPhotoPanel({
                 type="button"
                 onClick={handleRemovePhoto}
                 title="Clear Selection"
-                className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-400 hover:border-red-200 hover:bg-red-50 hover:text-red-600 transition-colors shrink-0 shadow-sm"
+                className="flex h-7 w-7 items-center justify-center rounded-lg border border-ui-border bg-ui-surface text-ui-fg-muted hover:border-status-error-border hover:bg-status-error-bg hover:text-status-error-fg transition-colors shrink-0 shadow-sm"
               >
                 <Trash2 className="h-3 w-3" />
               </button>
@@ -250,18 +250,18 @@ export function StudentPhotoPanel({
         <button
           type="button"
           onClick={() => inputRef.current?.click()}
-          className="group mx-auto flex aspect-[3/4] w-full max-w-[180px] flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-200/90 bg-slate-50/40 p-4 text-center transition-all hover:border-brand-primary/50 hover:bg-brand-primary/[0.02]"
+          className="group mx-auto flex aspect-[3/4] w-full max-w-[180px] flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-ui-border bg-ui-surface-subtle p-4 text-center transition-all hover:border-brand-primary/50 hover:bg-brand-primary/[0.02]"
         >
-          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white shadow-sm ring-1 ring-slate-200/60 transition-transform group-hover:scale-110">
-            <Camera className="h-4 w-4 text-slate-400 group-hover:text-brand-primary transition-colors" />
+          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-ui-surface shadow-sm ring-1 ring-ui-border transition-transform group-hover:scale-110">
+            <Camera className="h-4 w-4 text-ui-fg-muted group-hover:text-brand-primary transition-colors" />
           </div>
           <div className="space-y-0.5">
-            <p className="text-xs font-bold text-slate-700 group-hover:text-brand-primary transition-colors font-display">Upload Photo</p>
-            <p className="text-[9px] font-medium text-slate-400">{helperText}</p>
+            <p className="text-xs font-bold text-ui-fg group-hover:text-brand-primary transition-colors font-display">Upload Photo</p>
+            <p className="text-[9px] font-medium text-ui-fg-muted">{helperText}</p>
           </div>
         </button>
       ) : (
-        <div role="note" className="mx-auto w-full max-w-[180px] rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+        <div role="note" className="mx-auto w-full max-w-[180px] rounded-xl border border-status-warning-border bg-status-warning-bg p-3 text-xs text-status-warning-fg">
           Photo upload unavailable until secure tenant ownership, quota reservation, and abandoned-upload cleanup are supported.
         </div>
       )}

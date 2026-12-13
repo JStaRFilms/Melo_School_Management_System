@@ -42,18 +42,18 @@ export function SubjectSelectionDesktopTable({
       <table className="w-full border-separate border-spacing-0">
         <thead>
           <tr>
-            <th className="sticky left-0 z-30 min-w-[340px] w-[340px] border-b border-r-2 border-b-slate-200 border-r-slate-100 bg-slate-50 px-4 py-3 text-left text-[9px] font-black uppercase tracking-[0.15em] text-slate-950">
+            <th className="sticky left-0 z-30 min-w-[340px] w-[340px] border-b border-r-2 border-b-slate-200 border-r-slate-100 bg-ui-surface-subtle px-4 py-3 text-left text-[9px] font-black uppercase tracking-[0.15em] text-ui-fg">
               Student Identity & Enrollment
             </th>
             {matrix.subjects.length === 0 ? (
-              <th className="border-b border-b-slate-200 bg-slate-50 p-3 text-left text-[9px] font-extrabold uppercase tracking-[0.05em] text-slate-500">
+              <th className="border-b border-b-slate-200 bg-ui-surface-subtle p-3 text-left text-[9px] font-extrabold uppercase tracking-[0.05em] text-ui-fg-muted">
                 Subject Enrollment Status
               </th>
             ) : (
               matrix.subjects.map((subject) => (
                 <th
                   key={subject._id}
-                  className="min-w-[64px] border-b border-b-slate-200 bg-slate-50 p-3 text-center text-[9px] font-extrabold uppercase tracking-[0.05em] text-slate-600"
+                  className="min-w-[64px] border-b border-b-slate-200 bg-ui-surface-subtle p-3 text-center text-[9px] font-extrabold uppercase tracking-[0.05em] text-ui-fg-muted"
                 >
                   <div className="truncate" title={subject.name}>
                     {subject.code}
@@ -63,18 +63,18 @@ export function SubjectSelectionDesktopTable({
             )}
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-100">
+        <tbody className="divide-y divide-ui-border">
           {matrix.students.map((student) => {
             const isSelectedForPromotion = promotionStudentIdSet.has(student._id);
 
             return (
               <tr
                 key={student._id}
-                className={`transition-colors hover:bg-slate-50/80 ${
-                  selectedStudentId === student._id ? "bg-indigo-50/60" : ""
-                } ${isSelectedForPromotion ? "bg-indigo-50/30 ring-1 ring-inset ring-indigo-200" : ""}`}
+                className={`transition-colors hover:bg-ui-surface-subtle ${
+                  selectedStudentId === student._id ? "bg-[color:var(--melo-nav-selected)]" : ""
+                } ${isSelectedForPromotion ? "bg-[color:var(--melo-nav-selected)] ring-1 ring-inset ring-ui-accent-fg" : ""}`}
               >
-                <td className="sticky left-0 z-20 min-w-[340px] w-[340px] border-r-2 border-r-slate-100 bg-white p-3.5">
+                <td className="sticky left-0 z-20 min-w-[340px] w-[340px] border-r-2 border-r-slate-100 bg-ui-surface p-3.5">
                   <div className="flex items-start gap-3">
                     {/* Checkbox */}
                     <div className="pt-1 shrink-0">
@@ -82,7 +82,7 @@ export function SubjectSelectionDesktopTable({
                         type="checkbox"
                         checked={isSelectedForPromotion}
                         onChange={() => onTogglePromotionStudent?.(student._id)}
-                        className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                        className="h-4 w-4 rounded border-ui-border text-ui-accent-fg focus:ring-ui-accent-fg cursor-pointer"
                         aria-label={`Select ${student.studentName} for promotion`}
                       />
                     </div>
@@ -95,10 +95,10 @@ export function SubjectSelectionDesktopTable({
                         width={36}
                         height={36}
                         unoptimized
-                        className="h-9 w-9 shrink-0 rounded-xl border border-slate-200 object-cover"
+                        className="h-9 w-9 shrink-0 rounded-xl border border-ui-border object-cover"
                       />
                     ) : (
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 border border-slate-200 text-[10px] font-bold text-slate-500">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-ui-surface-subtle border border-ui-border text-[10px] font-bold text-ui-fg-muted">
                         {studentInitials(humanNameFinalStrict(student.studentName))}
                       </div>
                     )}
@@ -112,10 +112,10 @@ export function SubjectSelectionDesktopTable({
                           onClick={() => onSelectStudent?.(student._id)}
                           className="min-w-0 flex-1 truncate text-left group cursor-pointer"
                         >
-                          <p className="truncate text-xs font-bold text-slate-900 group-hover:text-indigo-600 transition-colors">
+                          <p className="truncate text-xs font-bold text-ui-fg group-hover:text-ui-accent-fg transition-colors">
                             {humanNameFinalStrict(student.studentName)}
                           </p>
-                          <p className="truncate text-[10px] font-semibold text-slate-400">
+                          <p className="truncate text-[10px] font-semibold text-ui-fg-muted">
                             {student.admissionNumber}
                           </p>
                         </button>
@@ -132,7 +132,7 @@ export function SubjectSelectionDesktopTable({
                                 student.selectedSubjectIds.length ===
                                 matrix.subjects.length
                               }
-                              className="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wider text-slate-600 transition hover:border-slate-300 hover:bg-white disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                              className="rounded-md border border-ui-border bg-ui-surface-subtle px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wider text-ui-fg-muted transition hover:border-ui-border hover:bg-ui-surface disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
                               title={`Select all subjects for ${student.studentName}`}
                             >
                               All
@@ -141,7 +141,7 @@ export function SubjectSelectionDesktopTable({
                               type="button"
                               onClick={() => onSetStudentSubjects(student._id, [])}
                               disabled={student.selectedSubjectIds.length === 0}
-                              className="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wider text-slate-400 transition hover:border-slate-300 hover:bg-white hover:text-slate-700 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                              className="rounded-md border border-ui-border bg-ui-surface-subtle px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wider text-ui-fg-muted transition hover:border-ui-border hover:bg-ui-surface hover:text-ui-fg disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
                               title={`Clear subjects for ${student.studentName}`}
                             >
                               Clear
@@ -153,8 +153,8 @@ export function SubjectSelectionDesktopTable({
                       {/* Bottom Row: Promotion Badge or Status */}
                       {student.graduationStatus?.isGraduated ? (
                         <div className="flex items-center pt-0.5">
-                          <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-100 border border-emerald-300 px-2 py-0.5 text-[10px] font-bold text-emerald-950 max-w-full shadow-2xs">
-                            <GraduationCap className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
+                          <span className="inline-flex items-center gap-1.5 rounded-lg bg-status-success-bg border border-status-success-border px-2 py-0.5 text-[10px] font-bold text-status-success-fg max-w-full shadow-2xs">
+                            <GraduationCap className="h-3.5 w-3.5 text-status-success-fg shrink-0" />
                             <span className="truncate">
                               🎓 Graduated (Alumnus)
                             </span>
@@ -165,7 +165,7 @@ export function SubjectSelectionDesktopTable({
                                   e.stopPropagation();
                                   onViewAttestation(student._id);
                                 }}
-                                className="ml-1 text-[9px] font-bold text-emerald-800 hover:text-emerald-950 underline cursor-pointer"
+                                className="ml-1 text-[9px] font-bold text-status-success-fg hover:text-status-success-fg underline cursor-pointer"
                                 title="View Official Letter of Attestation"
                               >
                                 Attestation
@@ -178,7 +178,7 @@ export function SubjectSelectionDesktopTable({
                                   e.stopPropagation();
                                   onCancelGraduation(student._id);
                                 }}
-                                className="ml-1 rounded p-0.5 text-emerald-700 hover:bg-emerald-200/80 hover:text-rose-700 transition cursor-pointer shrink-0"
+                                className="ml-1 rounded p-0.5 text-status-success-fg hover:bg-status-success-bg hover:text-status-error-fg transition cursor-pointer shrink-0"
                                 title="Cancel graduation"
                               >
                                 <X className="h-3 w-3" />
@@ -188,15 +188,15 @@ export function SubjectSelectionDesktopTable({
                         </div>
                       ) : student.promotionStatus?.isPromoted ? (
                         <div className="flex items-center pt-0.5">
-                          <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 border border-emerald-200/90 px-2 py-0.5 text-[10px] font-medium text-emerald-900 max-w-full">
-                            <GraduationCap className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                          <span className="inline-flex items-center gap-1.5 rounded-lg bg-status-success-bg border border-status-success-border px-2 py-0.5 text-[10px] font-medium text-status-success-fg max-w-full">
+                            <GraduationCap className="h-3.5 w-3.5 text-status-success-fg shrink-0" />
                             <span className="truncate">
                               Promoted &rarr;{" "}
-                              <strong className="font-bold text-emerald-950">
+                              <strong className="font-bold text-status-success-fg">
                                 {student.promotionStatus.targetClassName}
                               </strong>
                               {student.promotionStatus.targetSessionName && (
-                                <span className="ml-1 text-emerald-700/80 font-normal">
+                                <span className="ml-1 text-status-success-fg font-normal">
                                   (
                                   {student.promotionStatus.targetSessionName
                                     .replace(/ Academic Session/i, "")
@@ -212,7 +212,7 @@ export function SubjectSelectionDesktopTable({
                                   e.stopPropagation();
                                   onCancelPromotion(student._id);
                                 }}
-                                className="ml-1 rounded p-0.5 text-emerald-700 hover:bg-emerald-200/60 hover:text-rose-700 transition cursor-pointer shrink-0"
+                                className="ml-1 rounded p-0.5 text-status-success-fg hover:bg-status-success-bg hover:text-status-error-fg transition cursor-pointer shrink-0"
                                 title="Cancel staged promotion"
                               >
                                 <X className="h-3 w-3" />
@@ -222,7 +222,7 @@ export function SubjectSelectionDesktopTable({
                         </div>
                       ) : isPromotionMode ? (
                         <div className="pt-0.5">
-                          <span className="inline-flex items-center rounded-md bg-slate-100 px-1.5 py-0.5 text-[9px] font-semibold text-slate-500">
+                          <span className="inline-flex items-center rounded-md bg-ui-surface-subtle px-1.5 py-0.5 text-[9px] font-semibold text-ui-fg-muted">
                             Unpromoted
                           </span>
                         </div>
@@ -231,12 +231,12 @@ export function SubjectSelectionDesktopTable({
                   </div>
                 </td>
                 {matrix.subjects.length === 0 ? (
-                  <td className="border-b border-b-slate-100 p-3.5 text-xs text-slate-400 bg-white">
+                  <td className="border-b border-b-slate-100 p-3.5 text-xs text-ui-fg-muted bg-ui-surface">
                     <div className="flex items-center gap-2">
                       <span>No subjects offered for this class yet.</span>
                       <Link
                         href="/academic/classes"
-                        className="inline-flex items-center font-bold text-indigo-600 hover:text-indigo-800 hover:underline"
+                        className="inline-flex items-center font-bold text-ui-accent-fg hover:text-ui-accent-fg hover:underline"
                       >
                         Assign subjects in Classes &rarr;
                       </Link>
@@ -256,8 +256,8 @@ export function SubjectSelectionDesktopTable({
                           onClick={() => onToggle(student._id, subject._id)}
                           className={`relative inline-flex h-5 w-5 rounded border-[2px] transition-all cursor-pointer ${
                             isSelected
-                              ? "border-indigo-600 bg-indigo-600 shadow-xs"
-                              : "border-slate-200 hover:border-slate-400 bg-white"
+                              ? "border-ui-accent-fg bg-ui-accent shadow-xs"
+                              : "border-ui-border hover:border-ui-accent-fg bg-ui-surface"
                           }`}
                           aria-label={`${isSelected ? "Remove" : "Add"} ${subject.name} for ${student.studentName}`}
                         >

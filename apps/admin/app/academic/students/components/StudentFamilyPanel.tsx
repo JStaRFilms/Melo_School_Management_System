@@ -21,7 +21,7 @@ type ContactEdit = {
   email: string; phone: string; relationship: string; isPrimaryContact: boolean; confirmPrimaryChange: boolean;
   addressMode: "residential" | "different" | "legacy"; addressOverride: string;
 };
-const inputClass = "mt-1 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-900";
+const inputClass = "mt-1 h-10 w-full rounded-lg border border-ui-border px-3 text-sm text-ui-fg";
 
 export function StudentFamilyPanel({ studentId, studentName, onNotice }: { studentId: string; studentName: string; onNotice: (notice: EnrollmentNotice) => void }) {
   const profile = useQuery(api.functions.academic.studentEnrollment.getStudentFamilyProfile, { studentId: studentId as Id<"students"> });
@@ -120,13 +120,13 @@ export function StudentFamilyPanel({ studentId, studentName, onNotice }: { stude
       </ul>}
       <button type="button" onClick={() => setHousehold({ name: profile.family?.name ?? "", residentialAddress: profile.family?.residentialAddress ?? "" })}>Edit household label and address</button>
       <button type="button" className="ml-3" onClick={() => setReview("unlinkStudent")}>Unlink student from household</button>
-    </div> : <p className="text-xs text-slate-500">No household linked yet.</p>}
+    </div> : <p className="text-xs text-ui-fg-muted">No household linked yet.</p>}
     {household && <form className="space-y-3" onSubmit={(event: FormEvent) => { event.preventDefault(); setReview("household"); }}>
       <label className="block text-xs">Household label<input required className={inputClass} value={household.name} onChange={event => setHousehold({ ...household, name: event.target.value })} /></label>
       <label className="block text-xs">Household residential address<input className={inputClass} value={household.residentialAddress} onChange={event => setHousehold({ ...household, residentialAddress: event.target.value })} /></label>
       <button type="submit">Review household change</button><button type="button" className="ml-3" onClick={() => setHousehold(null)}>Cancel household edit</button>
     </form>}
-    {profile.parents.map(parent => <article key={parent._id} className="space-y-3 border-t border-slate-200 pt-4 text-xs">
+    {profile.parents.map(parent => <article key={parent._id} className="space-y-3 border-t border-ui-border pt-4 text-xs">
       <p className="font-bold">{parent.name} · {parent.relationship || "Relationship unspecified"}{parent.isPrimaryContact ? " · Primary contact" : ""}</p>
       <p className="break-words">{parent.email}{parent.phone ? ` · ${parent.phone}` : ""}</p>
       <p>Contact address: {parent.effectiveAddress || "Not recorded"} · {parent.addressSource}</p>
