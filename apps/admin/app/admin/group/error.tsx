@@ -12,7 +12,7 @@ export default function GroupError({ error, reset }: { error: Error; reset: () =
         This directory requires active canonical ownership. Your access may have
         changed, or the request could not complete.
       </p>
-      <button onClick={reset} className="rounded-lg border px-4 py-2">
+      <button onClick={reset} className="rounded-lg border border-ui-border px-4 py-2">
         Retry
       </button>
       <Link href="/admin" className="ml-4 underline">

@@ -1,10 +1,11 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import type { Id } from "../../../packages/convex/_generated/dataModel";
 import { ClassReleasePanel } from "../app/assessments/report-cards/release/ClassReleasePanel";
 import { CommunicationsSettingsCard } from "../app/admin/settings/components/CommunicationsSettingsCard";
 import { EventCreationForm } from "../app/academic/events/components/EventCreationForm";
+import EventsPage from "../app/academic/events/page";
 import CommunicationsPage from "../app/admin/communications/page";
 import SchoolSettingsPage from "../app/admin/settings/page";
 import { parseWallClockInTimezone } from "../lib/commsSchedule";
@@ -22,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   cancelCampaign: vi.fn(),
   retryFailed: vi.fn(),
   sendTestEmail: vi.fn(),
+  archiveEvent: vi.fn(),
   toastSuccess: vi.fn(),
   toastInfo: vi.fn(),
   toastWarning: vi.fn(),
@@ -53,6 +55,7 @@ vi.mock("convex/react", () => ({
     if (name.endsWith(":updateSchoolCommsSettings")) return mocks.updateCommsSettings;
     if (name.endsWith(":cancelCommsCampaign")) return mocks.cancelCampaign;
     if (name.endsWith(":retryFailedCommsDeliveries")) return mocks.retryFailed;
+    if (name.endsWith(":archiveEvent")) return mocks.archiveEvent;
     return mocks.release;
   },
   useAction: () => mocks.sendTestEmail,
@@ -92,6 +95,8 @@ const selection = { sessionId: "session-1", termId: "term-1", classId: "class-1"
 
 beforeEach(() => {
   vi.clearAllMocks();
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
   mocks.capabilities = [
     "comms.outbox.view",
     "comms.parents.send",
@@ -386,6 +391,36 @@ describe("Parent Comms & Scheduled Release UI", () => {
     );
   });
 
+  it("keeps archive confirmation available above the mobile event editor", async () => {
+    vi.stubGlobal("innerWidth", 390);
+    mocks.query.mockImplementation((name: string) => name.endsWith(":listEvents") ? [{
+      _id: "event-1", title: "Sports day", description: null, location: null, isAllDay: true,
+      startDate: Date.parse("2027-02-01"), endDate: Date.parse("2027-02-02"), createdAt: 1,
+    }] : undefined);
+    mocks.archiveEvent.mockResolvedValue(null);
+
+    try {
+      render(<EventsPage />);
+      fireEvent.click(screen.getByRole("button", { name: "Sports day" }));
+      const editor = screen.getByRole("dialog", { name: "Edit event" });
+      fireEvent.click(within(editor).getByRole("button", { name: "Archive Event" }));
+      const confirmation = await screen.findByRole("dialog", { name: "Archive Sports day?" });
+      expect(confirmation.tagName).toBe("DIALOG");
+      expect(mocks.archiveEvent).not.toHaveBeenCalled();
+      fireEvent.click(within(confirmation).getByRole("button", { name: "Archive event" }));
+      await waitFor(() => expect(mocks.archiveEvent).toHaveBeenCalledWith({ eventId: "event-1" }));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("does not show zero campaign totals while history is loading", () => {
+    mocks.query.mockReturnValue(undefined);
+    render(<CommunicationsPage />);
+    expect(screen.getByRole("status")).toHaveTextContent("Loading campaigns");
+    expect(screen.queryByText("Recent campaigns")).not.toBeInTheDocument();
+  });
+
   it("renders Communications Outbox campaigns, paginated recipients modal, cancel, retry, and test email status", async () => {
     mocks.cancelCampaign.mockResolvedValue({ cancelledCount: 1 });
     mocks.retryFailed.mockResolvedValue({ requeuedCount: 0, unconfirmedCount: 1 });
@@ -479,9 +514,12 @@ describe("Parent Comms & Scheduled Release UI", () => {
     expect(mocks.toastSuccess).not.toHaveBeenCalledWith("Retry queued", expect.anything());
 
     fireEvent.click(screen.getAllByRole("button", { name: "View recipients" })[0]);
+    expect(screen.getByRole("dialog", { name: "Campaign recipients" })).toBeInTheDocument();
     expect(screen.getByText("parent@olive.edu")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Load more recipients" }));
     expect(mocks.loadMore).toHaveBeenCalledWith(50);
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("hides CommunicationsSettingsCard for branding-only users and rejects nonexistent DST wall-clock times", () => {

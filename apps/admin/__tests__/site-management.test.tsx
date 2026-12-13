@@ -142,6 +142,8 @@ it("uses the returned publish version for the next intentional save", async () =
   fireEvent.change(screen.getByLabelText("intro (required)"),{target:{value:"Next fictional introduction"}});
   fireEvent.click(screen.getByRole("button",{name:"Save draft"}));
   await waitFor(() => expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({expectedDraftVersion:2})));
+  expect(await screen.findByText(/Draft saved\. The public website has not changed\./)).toBeInTheDocument();
+  expect(mocks.publish).toHaveBeenCalledTimes(1);
   confirm.mockRestore();
 });
 it("keeps a typed synthetic draft on version conflict without silently publishing", async () => {

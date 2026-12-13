@@ -29,11 +29,11 @@ export function AuditScopeEditor({
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
   return (
-    <details className="rounded-xl border bg-white p-5">
+    <details className="rounded-xl border border-ui-border bg-ui-surface p-5">
       <summary className="cursor-pointer font-semibold">
         Proprietor: configure delegated audit visibility
       </summary>
-      <p className="my-3 text-sm text-slate-600">
+      <p className="my-3 text-sm text-ui-fg-muted">
         A member also needs audit-view capability. Choosing modules here never
         grants that capability. Clearing every module revokes delegated audit
         visibility.
@@ -70,7 +70,7 @@ export function AuditScopeEditor({
             Audit reader
             <select
               required
-              className="mt-1 w-full rounded-lg border p-3"
+              className="mt-1 w-full rounded-lg border border-ui-border p-3"
               value={target?.id ?? ""}
               onChange={(e) => {
                 const member = members?.find(
@@ -129,7 +129,7 @@ export function AuditScopeEditor({
               required
               minLength={8}
               maxLength={240}
-              className="mt-1 w-full rounded-lg border p-3"
+              className="mt-1 w-full rounded-lg border border-ui-border p-3"
               value={reason}
               onChange={(e) => {
                 setReason(e.target.value);
@@ -153,7 +153,7 @@ export function AuditScopeEditor({
           disabled={
             pending || !target || !confirmed || reason.trim().length < 8
           }
-          className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+          className="rounded-lg bg-ui-accent px-4 py-2 text-sm font-semibold text-ui-accent-contrast disabled:opacity-50"
         >
           {pending ? "Saving…" : "Confirm audit scope"}
         </button>
