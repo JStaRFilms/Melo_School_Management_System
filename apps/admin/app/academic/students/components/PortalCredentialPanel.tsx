@@ -147,29 +147,29 @@ function PortalCredentialPanelContent({
 
   if (result && result.userId === userId) {
     return (
-      <section className="space-y-4 pt-6 border-t border-slate-200/60">
+      <section className="space-y-4 pt-6 border-t border-ui-border">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
-            <BadgeCheck className="h-4 w-4 text-emerald-700" />
-            <p className="text-[10px] font-black uppercase tracking-[0.16em] text-emerald-700">
+            <BadgeCheck className="h-4 w-4 text-status-success-fg" />
+            <p className="text-[10px] font-black uppercase tracking-[0.16em] text-status-success-fg">
               Portal Access Ready
             </p>
           </div>
-          <h4 className="text-sm font-black text-emerald-950">{title}</h4>
+          <h4 className="text-sm font-black text-status-success-fg">{title}</h4>
           {description && (
-            <p className="text-xs font-medium leading-relaxed text-emerald-900/75">
+            <p className="text-xs font-medium leading-relaxed text-status-success-fg">
               {description}
             </p>
           )}
         </div>
 
-        <div className="space-y-2 rounded-xl border border-emerald-100 bg-white p-4 shadow-sm">
+        <div className="space-y-2 rounded-xl border border-status-success-border bg-ui-surface p-4 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">
+            <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-ui-fg-muted">
               Login ID
             </span>
             <div className="flex min-w-0 items-center gap-2">
-              <span className="break-all font-mono text-xs font-bold text-slate-950">{result.email}</span>
+              <span className="break-all font-mono text-xs font-bold text-ui-fg">{result.email}</span>
               <button
                 type="button"
                 onClick={() => {
@@ -187,23 +187,23 @@ function PortalCredentialPanelContent({
                     });
                 }}
                 aria-label="Copy login ID"
-                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 text-[10px] font-bold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-ui-border bg-ui-surface-subtle px-2 text-[10px] font-bold text-ui-fg-muted transition hover:bg-ui-surface-subtle hover:text-ui-fg"
               >
-                {loginIdCopied ? <BadgeCheck className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                {loginIdCopied ? <BadgeCheck className="h-3 w-3 text-status-success-fg" /> : <Copy className="h-3 w-3" />}
                 <span>{loginIdCopied ? "Copied" : "Copy"}</span>
               </button>
             </div>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">
+            <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-ui-fg-muted">
               Temporary Password
             </span>
-            <span className="text-sm font-black text-slate-950">{result.temporaryPassword}</span>
+            <span className="text-sm font-black text-ui-fg">{result.temporaryPassword}</span>
           </div>
           <button
             type="button"
             onClick={() => void copyCredentials()}
-            className="flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-xs font-black uppercase tracking-[0.12em] text-white transition hover:bg-emerald-500"
+            className="flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-status-success-bg px-4 text-xs font-black uppercase tracking-[0.12em] text-status-success-fg transition hover:bg-status-success-bg"
           >
             {copied ? <BadgeCheck className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
             {copied ? "Copied" : "Copy Login Details"}
@@ -217,7 +217,7 @@ function PortalCredentialPanelContent({
             setResult(null);
             setCopied(false);
           }}
-          className="flex h-9 w-full items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-white px-4 text-[11px] font-bold uppercase tracking-[0.14em] text-emerald-800 transition hover:bg-emerald-50"
+          className="flex h-9 w-full items-center justify-center gap-2 rounded-xl border border-status-success-border bg-ui-surface px-4 text-[11px] font-bold uppercase tracking-[0.14em] text-status-success-fg transition hover:bg-status-success-bg"
         >
           <RefreshCw className="h-3.5 w-3.5" />
           Set Another Temporary Password
@@ -227,24 +227,24 @@ function PortalCredentialPanelContent({
   }
 
   return (
-    <section className="space-y-4 pt-6 border-t border-slate-200/60">
+    <section className="space-y-4 pt-6 border-t border-ui-border">
       <div className="space-y-1">
         <div className="flex items-center gap-2">
-          <KeyRound className="h-4 w-4 text-slate-500" />
-          <p className="text-[10px] font-black uppercase tracking-[0.16em] text-slate-400">
+          <KeyRound className="h-4 w-4 text-ui-fg-muted" />
+          <p className="text-[10px] font-black uppercase tracking-[0.16em] text-ui-fg-muted">
             {title}
           </p>
         </div>
-        <p className="text-xs font-medium leading-relaxed text-slate-500">
+        <p className="text-xs font-medium leading-relaxed text-ui-fg-muted">
           {description}
         </p>
         <div className="space-y-1">
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 py-1.5">
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-ui-border bg-ui-surface-subtle px-2.5 py-1.5">
             <div className="min-w-0">
-              <span className="block text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">
+              <span className="block text-[10px] font-bold uppercase tracking-[0.12em] text-ui-fg-muted">
                 Login ID
               </span>
-              <span className="block break-all font-mono text-[11px] font-bold text-slate-800">
+              <span className="block break-all font-mono text-[11px] font-bold text-ui-fg">
                 {effectiveEmail}
               </span>
             </div>
@@ -265,42 +265,42 @@ function PortalCredentialPanelContent({
                   });
               }}
               aria-label="Copy login ID"
-              className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[10px] font-bold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+              className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-ui-border bg-ui-surface px-2 text-[10px] font-bold text-ui-fg-muted transition hover:bg-ui-surface-subtle hover:text-ui-fg"
             >
-              {loginIdCopied ? <BadgeCheck className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+              {loginIdCopied ? <BadgeCheck className="h-3 w-3 text-status-success-fg" /> : <Copy className="h-3 w-3" />}
               <span>{loginIdCopied ? "Copied" : "Copy"}</span>
             </button>
           </div>
           {isSyntheticStudentLogin && (
-            <p className="text-[11px] font-medium text-slate-400">
+            <p className="text-[11px] font-medium text-ui-fg-muted">
               School login ID (not an email inbox).
             </p>
           )}
         </div>
       </div>
 
-      <p className="text-xs font-semibold text-slate-600"><PortalStateLabel state={account?.state} /></p>
+      <p className="text-xs font-semibold text-ui-fg-muted"><PortalStateLabel state={account?.state} /></p>
       {account?.state === "provisioned" && <AccountNoticePanel userId={userId as Id<"users">} />}
 
       {!isSyntheticStudentLogin &&
         (account?.canInvite ?? account?.state === "not_provisioned") && (
-        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
-          <p className="text-xs font-semibold text-slate-800">
+        <div className="rounded-xl border border-ui-border bg-ui-surface-subtle p-3 space-y-2">
+          <p className="text-xs font-semibold text-ui-fg">
             {account?.state === "reconciliation_required"
               ? "Link or recover via invite link"
               : "Invite by link (recommended)"}
           </p>
-          <p className="text-[11px] text-slate-500">
+          <p className="text-[11px] text-ui-fg-muted">
             {account?.state === "reconciliation_required"
               ? "Manual temporary-password provisioning is locked because this email may already have a Melo login or an incomplete setup. Send an invite link so the parent can safely link their existing account or set their password."
               : "Lets the parent set their own password or link an existing Melo account from another school."}
           </p>
           {inviteLink ? (
             <div className="space-y-2">
-              <p className="text-[11px] font-mono break-all rounded-lg border border-slate-200 bg-white p-2 text-slate-700">
+              <p className="text-[11px] font-mono break-all rounded-lg border border-ui-border bg-ui-surface p-2 text-ui-fg">
                 {inviteLink.url}
               </p>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px] text-ui-fg-muted">
                 {inviteLink.deliveryState === "not_configured"
                   ? "Email sending is not configured — copy and share this link."
                   : inviteLink.deliveryState === "accepted"
@@ -327,7 +327,7 @@ function PortalCredentialPanelContent({
                       });
                     });
                 }}
-                className="flex h-9 w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-500 transition"
+                className="flex h-9 w-full items-center justify-center gap-2 rounded-lg bg-status-success-bg px-3 text-xs font-bold text-status-success-fg hover:bg-status-success-bg transition"
               >
                 {inviteCopied ? <BadgeCheck className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                 {inviteCopied ? "Copied Invite Link" : "Copy Invite Link"}
@@ -338,7 +338,7 @@ function PortalCredentialPanelContent({
               type="button"
               disabled={isInviting}
               onClick={() => void handleSendParentInvite()}
-              className="flex h-9 w-full items-center justify-center gap-2 rounded-lg bg-slate-950 px-3 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-50 transition"
+              className="flex h-9 w-full items-center justify-center gap-2 rounded-lg bg-ui-accent px-3 text-xs font-bold text-ui-accent-contrast hover:brightness-95 disabled:opacity-50 transition"
             >
               <Link2 className="h-3.5 w-3.5" />
               {isInviting ? "Creating invite…" : "Send / copy portal invite link"}
@@ -350,7 +350,7 @@ function PortalCredentialPanelContent({
       {!isSyntheticStudentLogin &&
         account?.state === "reconciliation_required" &&
         account.canInvite === false && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-3 text-xs leading-relaxed text-amber-900">
+        <div className="rounded-xl border border-status-warning-border bg-status-warning-bg p-3 text-xs leading-relaxed text-status-warning-fg">
           {account.hasActiveSchoolLogin ? (
             <>
               This account is already linked to a login in this school, but the last credential operation did not finish cleanly. Ask the user to reset their password via <span className="font-semibold">Forgot password?</span> on the sign-in page, or review the account before retrying.
@@ -364,13 +364,13 @@ function PortalCredentialPanelContent({
       )}
 
       {account?.state === "provisioned" && account.selfManaged ? (
-        <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 text-xs leading-relaxed text-slate-600">
-          This login is self-managed or shared across schools. If the user forgets their password, they can reset it anytime using <span className="font-semibold text-slate-800">Forgot password?</span> on the sign-in page.
+        <div className="rounded-xl border border-ui-border bg-ui-surface-subtle p-3 text-xs leading-relaxed text-ui-fg-muted">
+          This login is self-managed or shared across schools. If the user forgets their password, they can reset it anytime using <span className="font-semibold text-ui-fg">Forgot password?</span> on the sign-in page.
         </div>
       ) : (
         <form className="space-y-3" onSubmit={handleSubmit}>
           <label className="space-y-1.5">
-            <span className="block text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">
+            <span className="block text-[10px] font-bold uppercase tracking-[0.12em] text-ui-fg-muted">
               Temporary Password
             </span>
             <input
@@ -386,9 +386,9 @@ function PortalCredentialPanelContent({
           <button
             type="submit"
             disabled={isSubmitting || !account || !["not_provisioned", "provisioned"].includes(account.state)}
-            className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-indigo-200/80 bg-indigo-50/70 hover:bg-indigo-100/80 px-4 text-xs font-bold text-indigo-900 transition-all disabled:cursor-not-allowed disabled:opacity-50 shadow-xs"
+            className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-ui-border bg-[color:var(--melo-nav-selected)] hover:bg-[color:var(--melo-nav-selected)] px-4 text-xs font-bold text-ui-accent-fg transition-all disabled:cursor-not-allowed disabled:opacity-50 shadow-xs"
           >
-            <KeyRound className="h-3.5 w-3.5 text-indigo-600" />
+            <KeyRound className="h-3.5 w-3.5 text-ui-accent-fg" />
             <span>{isSubmitting ? "Updating..." : account?.state === "provisioned" ? "Reset password" : "Provision access"}</span>
           </button>
         </form>
@@ -398,4 +398,4 @@ function PortalCredentialPanelContent({
 }
 
 const fieldInputClassName =
-  "h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-800 outline-none transition-all focus:border-slate-950 focus:ring-2 focus:ring-slate-950/5 placeholder:text-slate-300";
+  "h-9 w-full rounded-lg border border-ui-border bg-ui-surface px-3 text-xs font-medium text-ui-fg outline-none transition-all focus:border-ui-accent-fg focus:ring-2 focus:ring-ui-border placeholder:text-ui-fg-muted";

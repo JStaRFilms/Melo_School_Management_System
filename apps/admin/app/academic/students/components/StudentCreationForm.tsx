@@ -166,15 +166,15 @@ export function StudentCreationForm({
     <div ref={sectionRef} className="space-y-6">
       <div className="space-y-1">
         <div className="flex items-center gap-2">
-          <div className="rounded-lg bg-indigo-50 p-2 text-indigo-600">
+          <div className="rounded-lg bg-[color:var(--melo-nav-selected)] p-2 text-ui-accent-fg">
             <UserPlus className="h-4 w-4" />
           </div>
-          <h2 className="text-sm font-bold uppercase tracking-[0.1em] text-slate-900">
+          <h2 className="text-sm font-bold uppercase tracking-[0.1em] text-ui-fg">
             Admit student
           </h2>
         </div>
-        <p className="text-xs font-medium text-slate-500">
-          Enrolling to <span className="font-bold text-slate-900">{selectedClassName}</span>. Profile details can be updated later.
+        <p className="text-xs font-medium text-ui-fg-muted">
+          Enrolling to <span className="font-bold text-ui-fg">{selectedClassName}</span>. Profile details can be updated later.
         </p>
       </div>
 
@@ -195,14 +195,14 @@ export function StudentCreationForm({
         )}
         {classes && onClassIdChange && (
           <div className="animate-in fade-in slide-in-from-top-1">
-            <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.1em] text-slate-400">
+            <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.1em] text-ui-fg-muted">
               Target Class
             </label>
             <select
               aria-label="Target class"
               value={selectedClassId ?? ""}
               onChange={(e) => onClassIdChange(e.target.value)}
-              className="h-10 w-full rounded-lg border border-indigo-100 bg-indigo-50/30 px-3 text-sm font-bold text-slate-950 outline-none transition-all focus:border-indigo-600 focus:ring-4 focus:ring-indigo-600/5"
+              className="h-10 w-full rounded-lg border border-ui-border bg-[color:var(--melo-nav-selected)] px-3 text-sm font-bold text-ui-fg outline-none transition-all focus:border-ui-accent-fg focus:ring-4 focus:ring-ui-accent-fg"
               required
             >
               <option value="">Select a class</option>
@@ -218,7 +218,7 @@ export function StudentCreationForm({
         <div className="space-y-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div>
-              <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.1em] text-slate-400">
+              <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.1em] text-ui-fg-muted">
                 First Name
               </label>
               <input
@@ -228,16 +228,16 @@ export function StudentCreationForm({
                 value={studentFirstName}
                 onChange={(event) => onStudentFirstNameChange(event.target.value)}
                 onBlur={(event) => onStudentFirstNameBlur(event.target.value)}
-                className="h-10 w-full rounded-lg border border-slate-200 bg-white/50 px-3 text-sm font-bold text-slate-950 outline-none transition-all focus:border-indigo-600 focus:ring-4 focus:ring-indigo-600/5 placeholder:text-slate-300"
+                className="h-10 w-full rounded-lg border border-ui-border bg-ui-surface px-3 text-sm font-bold text-ui-fg outline-none transition-all focus:border-ui-accent-fg focus:ring-4 focus:ring-ui-accent-fg placeholder:text-ui-fg-muted"
                 placeholder="Maryam"
                 required
               />
             </div>
-            <label className="text-[10px] font-bold text-slate-400">Middle name (optional)
-              <input type="text" value={studentMiddleName} onChange={event => onStudentMiddleNameChange(event.target.value)} className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-950" />
+            <label className="text-[10px] font-bold text-ui-fg-muted">Middle name (optional)
+              <input type="text" value={studentMiddleName} onChange={event => onStudentMiddleNameChange(event.target.value)} className="mt-1.5 h-10 w-full rounded-lg border border-ui-border px-3 text-sm text-ui-fg" />
             </label>
             <div>
-              <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.1em] text-slate-400">
+              <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.1em] text-ui-fg-muted">
                 Last Name
               </label>
               <input
@@ -246,7 +246,7 @@ export function StudentCreationForm({
                 value={studentLastName}
                 onChange={(event) => onStudentLastNameChange(event.target.value)}
                 onBlur={(event) => onStudentLastNameBlur(event.target.value)}
-                className="h-10 w-full rounded-lg border border-slate-200 bg-white/50 px-3 text-sm font-bold text-slate-950 outline-none transition-all focus:border-indigo-600 focus:ring-4 focus:ring-indigo-600/5 placeholder:text-slate-300"
+                className="h-10 w-full rounded-lg border border-ui-border bg-ui-surface px-3 text-sm font-bold text-ui-fg outline-none transition-all focus:border-ui-accent-fg focus:ring-4 focus:ring-ui-accent-fg placeholder:text-ui-fg-muted"
                 placeholder="Hassan"
                 required
               />
@@ -255,17 +255,17 @@ export function StudentCreationForm({
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.1em] text-slate-400">
+              <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.1em] text-ui-fg-muted">
                 Admission ID
               </label>
               {numberingPolicyLoading ? (
-                <p role="status" className="text-xs font-medium text-slate-500">
+                <p role="status" className="text-xs font-medium text-ui-fg-muted">
                   Loading numbering policy…
                 </p>
               ) : numberingPolicyConfigured ? (
                 <fieldset className="space-y-2">
                   <legend className="sr-only">Admission number source</legend>
-                  <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
+                  <label className="flex items-center gap-2 text-xs font-medium text-ui-fg">
                     <input
                       type="radio"
                       name={admissionNumberSourceName}
@@ -274,10 +274,10 @@ export function StudentCreationForm({
                     />
                     Assign automatically on enrollment
                   </label>
-                  <p className="rounded-lg bg-slate-100 px-3 py-2 font-mono text-xs font-bold text-slate-800">
+                  <p className="rounded-lg bg-ui-surface-subtle px-3 py-2 font-mono text-xs font-bold text-ui-fg">
                     {numberingPreview ?? "Number assigned in the enrollment transaction"}
                   </p>
-                  <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
+                  <label className="flex items-center gap-2 text-xs font-medium text-ui-fg">
                     <input
                       type="radio"
                       name={admissionNumberSourceName}
@@ -293,7 +293,7 @@ export function StudentCreationForm({
                       type="text"
                       value={admissionNumber}
                       onChange={(event) => onAdmissionNumberChange(event.target.value)}
-                      className="h-10 w-full rounded-lg border border-slate-200 bg-white/50 px-3 font-mono text-xs font-bold text-slate-950 outline-none transition-all focus:border-indigo-600 focus:ring-4 focus:ring-indigo-600/5 placeholder:text-slate-300"
+                      className="h-10 w-full rounded-lg border border-ui-border bg-ui-surface px-3 font-mono text-xs font-bold text-ui-fg outline-none transition-all focus:border-ui-accent-fg focus:ring-4 focus:ring-ui-accent-fg placeholder:text-ui-fg-muted"
                       placeholder="Historical admission number"
                       required
                     />
@@ -306,25 +306,25 @@ export function StudentCreationForm({
                     aria-label="Admission ID"
                     value={admissionNumber}
                     onChange={(event) => onAdmissionNumberChange(event.target.value)}
-                    className="h-10 w-full rounded-lg border border-slate-200 bg-white/50 px-3 font-mono text-xs font-bold text-slate-950 outline-none transition-all focus:border-indigo-600 focus:ring-4 focus:ring-indigo-600/5 placeholder:text-slate-300"
+                    className="h-10 w-full rounded-lg border border-ui-border bg-ui-surface px-3 font-mono text-xs font-bold text-ui-fg outline-none transition-all focus:border-ui-accent-fg focus:ring-4 focus:ring-ui-accent-fg placeholder:text-ui-fg-muted"
                     placeholder="4A-0951"
                     required
                   />
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-ui-fg-muted">
                     This branch has not configured automatic numbering, so its existing manual-ID workflow remains active.
                   </p>
                 </>
               )}
             </div>
             <div>
-              <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.1em] text-slate-400">
+              <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.1em] text-ui-fg-muted">
                 Gender
               </label>
               <select
                 aria-label="Gender"
                 value={gender}
                 onChange={(event) => onGenderChange(event.target.value)}
-                className="h-10 w-auto min-w-full rounded-lg border border-slate-200 bg-white/50 px-3 text-sm font-bold text-slate-950 outline-none transition-all focus:border-indigo-600 focus:ring-4 focus:ring-indigo-600/5"
+                className="h-10 w-auto min-w-full rounded-lg border border-ui-border bg-ui-surface px-3 text-sm font-bold text-ui-fg outline-none transition-all focus:border-ui-accent-fg focus:ring-4 focus:ring-ui-accent-fg"
                 required
               >
                 <option value="">Select</option>
@@ -394,9 +394,9 @@ export function StudentCreationForm({
               !gender.trim() ||
               !selectedClassId
             }
-            className="group relative flex h-11 w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-slate-900 px-6 text-sm font-bold text-white transition-all hover:bg-slate-800 disabled:opacity-50"
+            className="group relative flex h-11 w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-ui-accent px-6 text-sm font-bold text-ui-accent-contrast transition-all hover:brightness-95 disabled:opacity-50"
           >
-            <Sparkles className="h-4 w-4 text-indigo-400" />
+            <Sparkles className="h-4 w-4 text-ui-accent-fg" />
             <span>{isSubmitting ? "Admitting student..." : isPhotoProcessing ? "Preparing photo..." : locked ? "Retry reviewed admission" : "Admit student"}</span>
           </button>
         </div>

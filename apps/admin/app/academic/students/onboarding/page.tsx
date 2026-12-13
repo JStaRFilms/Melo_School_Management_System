@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PageHeader, WorkspacePanel, workspaceContentClass, workspaceControlClass } from "@school/ui";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { FunctionArgs } from "convex/server";
@@ -157,8 +158,12 @@ export default function StudentOnboardingPage() {
   };
   const onSubmit = async (event: FormEvent) => { event.preventDefault(); await submit(); };
   if (!classes) return <p role="status">Loading onboarding...</p>;
-  return <div className="mx-auto w-full max-w-3xl space-y-5 overflow-auto p-4 sm:p-6">
-    <h1 className="text-xl font-bold text-slate-900">Admit student</h1>
+  return <main className={workspaceContentClass}>
+    <PageHeader tone="first-bell" className="[&_h1]:font-[family-name:var(--melo-font-ui)]" eyebrow="People / Students" title="New student"
+      description="Enter student and family details, then choose a class." />
+    <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+    <WorkspacePanel compact title="Student details">
+      <div className="space-y-4 border-t border-ui-border p-3 sm:p-4">
     <PersistentFormDraftControls draft={draft} formTitle="student admission" isDirty={dirty} excludedFieldsNotice="Photos and passwords are not saved. Reselect the photo after recovery." onDiscard={async () => { await draft.handleDiscardDraft(); resetForm(); setDraftInstanceKey(key => key + 1); }} />
     {hasReviewedRequest && !isSubmitting && <p role="status">A reviewed request is pending. Retry sends the same details. Discard the form before starting a different admission.</p>}
       <StudentCreationForm selectedClassName={classes.find(item => item._id === selectedClassId)?.name ?? "Select class"}
@@ -179,13 +184,21 @@ export default function StudentOnboardingPage() {
         contact={contact} onContactChange={setContact} photoPreviewUrl={previewUrl} photoResetKey={studentPhotoResetKey} onPhotoChange={setStudentPhotoFile}
         onRemovePhoto={() => setStudentPhotoFile(null)} onPhotoValidationError={message => showNotice({ tone: "error", message })}
         sectionRef={sectionRef} inputRef={firstNameInputRef} isSubmitting={isSubmitting} onSubmit={onSubmit} />
-    <button type="button" onClick={() => void requestDeparture({ kind: "close" })}>Discard admission</button>
-    {completedStudentId && profile && <section className="space-y-3 border-t border-slate-200 pt-4">
+    <button type="button" className={workspaceControlClass} onClick={() => void requestDeparture({ kind: "close" })}>Discard admission</button>
+      </div>
+    </WorkspacePanel>
+    <WorkspacePanel compact title="Enrollment">
+      <div className="space-y-3 border-t border-ui-border p-3 sm:p-4">
+        <p className="text-sm text-ui-fg-muted">{classes.find(item => item._id === selectedClassId)?.name ?? "Choose a class to enroll this student."}</p>
+    {completedStudentId && profile && <section className="space-y-3 border-t border-ui-border pt-4">
       <h2 className="font-bold">Completed admission: {profile.displayName}</h2>
       <Link href={`/academic/students?studentId=${completedStudentId}&classId=${profile.classId}&tab=profile`}>Open student profile</Link>
       <PortalCredentialPanel key={profile.userId} title="Student portal access" userId={profile.userId} userName={profile.displayName} email={profile.email} onNotice={showNotice} />
       {family?.parents.map(parent => <PortalCredentialPanel key={parent.parentUserId} title={`Portal access for ${parent.name}`} userId={parent.parentUserId} userName={parent.name} email={parent.email} onNotice={showNotice} />)}
     </section>}
+      </div>
+    </WorkspacePanel>
+    </div>
     <ConfirmationModal isOpen={duplicateReview} onClose={() => setDuplicateReview(false)} onConfirm={() => { setDuplicateReview(false); void submit(true); }} title="Join existing household?" description="The contact already belongs to a household. This student will join that household. Stored identity and credentials will not change. Any confirmed primary-contact change affects all linked students." confirmLabel="Confirm household link" confirmVariant="warning" />
-  </div>;
+  </main>;
 }

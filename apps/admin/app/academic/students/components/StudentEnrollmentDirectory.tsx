@@ -3,14 +3,13 @@
 import { useState } from "react";
 import { usePaginatedQuery } from "convex/react";
 import type { FunctionArgs } from "convex/server";
-import { Search, Users } from "lucide-react";
+import { Search } from "lucide-react";
+import { WorkspacePanel, workspaceInputClass } from "@school/ui";
 import { api } from "@school/convex/_generated/api";
-import { AdminSurface } from "@/components/ui/AdminSurface";
 import {
   LifecycleLoadMore,
   LifecycleStatusBadge,
 } from "@/components/lifecycle/LifecycleHistory";
-import { lifecycleInput } from "@/components/lifecycle/LifecycleContextFields";
 
 type Status = FunctionArgs<
   typeof api.functions.academic.studentEnrollment.listStudentEnrollmentDirectory
@@ -48,33 +47,15 @@ export function StudentEnrollmentDirectory({
   );
 
   return (
-    <AdminSurface
-      intensity="medium"
-      rounded="xl"
-      className="p-4 md:p-5 space-y-4"
-      aria-label="Student directory"
-    >
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
-            <Users className="h-4 w-4" aria-hidden="true" />
-          </div>
-          <div>
-            <h2 className="text-sm font-bold text-slate-950">Student directory</h2>
-            <p className="text-xs text-slate-500">
-              Browse active, suspended, withdrawn, graduated, or transferred-out records.
-            </p>
-          </div>
-        </div>
-      </div>
-
+    <WorkspacePanel compact title="Enrollment records">
+      <div className="space-y-3 border-t border-ui-border p-3 sm:p-4">
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block space-y-1">
-          <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">
+          <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-ui-fg-muted">
             Enrollment filter
           </span>
           <select
-            className={lifecycleInput}
+            className={workspaceInputClass}
             value={status}
             onChange={(e) => {
               const next = STATUS_OPTIONS.find((o) => o.value === e.target.value);
@@ -90,17 +71,17 @@ export function StudentEnrollmentDirectory({
         </label>
 
         <label className="block space-y-1">
-          <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">
+          <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-ui-fg-muted">
             Search students
           </span>
           <div className="relative">
             <Search
-              className="pointer-events-none absolute left-3 top-1/2 mt-0.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+              className="pointer-events-none absolute left-3 top-1/2 mt-0.5 h-3.5 w-3.5 -translate-y-1/2 text-ui-fg-muted"
               aria-hidden="true"
             />
             <input
               type="search"
-              className={`${lifecycleInput} pl-9`}
+              className={`${workspaceInputClass} pl-9`}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Name or admission number"
@@ -110,18 +91,18 @@ export function StudentEnrollmentDirectory({
       </div>
 
       {directory.status === "LoadingFirstPage" ? (
-        <p role="status" className="py-4 text-center text-xs font-medium text-slate-500">
+        <p role="status" className="py-4 text-center text-xs font-medium text-ui-fg-muted">
           Loading students...
         </p>
       ) : rows.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-6 text-center">
-          <p className="text-xs font-medium text-slate-600">
+        <div className="rounded-xl border border-dashed border-ui-border bg-ui-surface-subtle px-4 py-6 text-center">
+          <p className="text-xs font-medium text-ui-fg-muted">
             No matching students found in loaded records.
             {directory.status !== "Exhausted" ? " Load more to continue searching." : ""}
           </p>
         </div>
       ) : (
-        <ul className="grid gap-2 sm:grid-cols-2">
+        <ul className="divide-y divide-ui-border overflow-hidden rounded-lg border border-ui-border">
           {rows.map((row) => {
             const isSelected = row.studentId === selectedStudentId;
             return (
@@ -130,17 +111,17 @@ export function StudentEnrollmentDirectory({
                   type="button"
                   aria-pressed={isSelected}
                   onClick={() => onSelect(row.studentId)}
-                  className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left transition cursor-pointer ${
+                  className={`flex min-h-12 w-full items-center justify-between gap-3 border-l-2 px-3.5 py-2.5 text-left transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ui-accent-fg ${
                     isSelected
-                      ? "border-brand-primary bg-brand-primary/5 ring-1 ring-brand-primary/20"
-                      : "border-slate-200/80 bg-white hover:border-slate-300 hover:bg-slate-50/70"
+                      ? "border-l-ui-accent-fg bg-[color:var(--melo-nav-selected)]"
+                      : "border-transparent hover:bg-ui-surface-subtle"
                   }`}
                 >
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-slate-900">
+                    <p className="truncate text-sm font-semibold text-ui-fg">
                       {row.studentName}
                     </p>
-                    <p className="mt-0.5 font-mono text-[11px] text-slate-500">
+                    <p className="mt-0.5 font-mono text-[11px] text-ui-fg-muted">
                       {row.admissionNumber}
                     </p>
                   </div>
@@ -161,6 +142,7 @@ export function StudentEnrollmentDirectory({
           />
         </div>
       )}
-    </AdminSurface>
+      </div>
+    </WorkspacePanel>
   );
 }

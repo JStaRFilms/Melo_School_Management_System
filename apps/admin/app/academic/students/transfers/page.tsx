@@ -2,6 +2,7 @@
 
 import { Suspense, useState } from "react";
 import Link from "next/link";
+import { PageHeader, WorkspacePanel, workspaceContentClass, workspaceControlClass } from "@school/ui";
 import { useSearchParams } from "next/navigation";
 import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -20,7 +21,7 @@ type Transfer = FunctionReturnType<
   typeof transfers.listTransfersBySchool
 >["page"][number];
 const control =
-  "block w-full rounded border border-slate-300 bg-white p-2 text-slate-900";
+  "block w-full rounded border border-ui-border bg-ui-surface p-2 text-ui-fg";
 
 export default function TransfersPage() {
   return (
@@ -85,105 +86,101 @@ function TransferWorkspace({
   const loadingTransfers =
     outgoing.status === "LoadingFirstPage" || incoming.status === "LoadingFirstPage";
   return (
-    <main className="mx-auto max-w-4xl space-y-6 p-4 text-slate-900 sm:p-6">
-      <nav className="flex flex-wrap gap-4">
-        <Link className="underline" href="/academic/students">
-          Students
-        </Link>
-        <Link className="underline" href="/admin/settings/admission-numbering">
-          Numbering settings
-        </Link>
-      </nav>
-      <header>
-        <h1 className="text-2xl font-semibold">
-          Within-group student transfers
-        </h1>
-        <p>
-          {workspace.schoolName} · Source history stays in its original branch.
-        </p>
-      </header>
-      {!selected ? (
-        <Proposal
-          schoolId={schoolId}
-          workspace={workspace}
-          onCreated={setSelected}
-        />
-      ) : (
-        <button
-          className="underline"
-          onClick={async () => {
-            if (await requestDeparture({ kind: "close" }))
-              setSelected(undefined);
-          }}
-        >
-          New transfer proposal
-        </button>
-      )}
-      <section className="space-y-3">
-        <h2 className="text-lg font-semibold">
-          Incoming, outgoing and finalized transfers
-        </h2>
-        {loadingTransfers ? (
-          <p role="status">Loading transfers…</p>
-        ) : !records.length ? (
-          <p>No transfers in this branch.</p>
-        ) : (
-          <ul className="divide-y rounded border">
-            {records.map((record) => (
-              <li
-                key={record._id}
-                className="flex flex-wrap items-center justify-between gap-3 p-3"
-              >
-                <span>
-                  {record.studentName} ·{" "}
-                  {record.sourceSchoolId === schoolId ? "Outgoing" : "Incoming"}{" "}
-                  · {record.status.replaceAll("_", " ")}
-                </span>
-                <button
-                  className="underline"
-                  onClick={async () => {
-                    if (await requestDeparture({ kind: "close" }))
-                      setSelected(record._id);
-                  }}
+    <main className={workspaceContentClass}>
+      <PageHeader tone="first-bell" className="[&_h1]:font-[family-name:var(--melo-font-ui)]" eyebrow="People / Students" title="Student transfers"
+        description={`${workspace.schoolName} · Source history stays in its original branch.`}
+        actions={<>
+          <Link className={workspaceControlClass} href="/academic/students">Students</Link>
+          <Link className={workspaceControlClass} href="/admin/settings/admission-numbering">Numbering settings</Link>
+        </>}
+      />
+      <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)]">
+        <WorkspacePanel compact title="Transfer requests" description="Incoming, outgoing and finalized transfers">
+          <div className="space-y-3 border-t border-ui-border p-3 sm:p-4">
+          {loadingTransfers ? (
+            <p role="status">Loading transfers…</p>
+          ) : !records.length ? (
+            <p>No transfers in this branch.</p>
+          ) : (
+            <ul className="divide-y divide-ui-border rounded-lg border border-ui-border">
+              {records.map((record) => (
+                <li
+                  key={record._id}
+                  className="flex flex-wrap items-center justify-between gap-3 p-3"
                 >
-                  Review {record.studentName}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <div className="flex flex-wrap gap-3">
-          {outgoing.status !== "Exhausted" && (
+                  <span className="text-sm">
+                    <strong>{record.studentName}</strong> ·{" "}
+                    {record.sourceSchoolId === schoolId ? "Outgoing" : "Incoming"}{" "}
+                    · {record.status.replaceAll("_", " ")}
+                  </span>
+                  <button
+                    type="button"
+                    aria-pressed={selected === record._id}
+                    className={workspaceControlClass}
+                    onClick={async () => {
+                      if (await requestDeparture({ kind: "close" }))
+                        setSelected(record._id);
+                    }}
+                  >
+                    Review {record.studentName}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="flex flex-wrap gap-3">
+            {outgoing.status !== "Exhausted" && (
+              <button
+                className={workspaceControlClass}
+                disabled={outgoing.status !== "CanLoadMore"}
+                onClick={() => outgoing.loadMore(50)}
+              >
+                {outgoing.status === "LoadingMore" ? "Loading outgoing…" : "Load more outgoing"}
+              </button>
+            )}
+            {incoming.status !== "Exhausted" && (
+              <button
+                className={workspaceControlClass}
+                disabled={incoming.status !== "CanLoadMore"}
+                onClick={() => incoming.loadMore(50)}
+              >
+                {incoming.status === "LoadingMore" ? "Loading incoming…" : "Load more incoming"}
+              </button>
+            )}
+          </div>
+          </div>
+        </WorkspacePanel>
+        <div className="min-w-0 space-y-3">
+          {!selected ? (
+            <Proposal
+              schoolId={schoolId}
+              workspace={workspace}
+              onCreated={setSelected}
+            />
+          ) : (
             <button
-              className="underline disabled:opacity-50"
-              disabled={outgoing.status !== "CanLoadMore"}
-              onClick={() => outgoing.loadMore(50)}
+              className={workspaceControlClass}
+              onClick={async () => {
+                if (await requestDeparture({ kind: "close" }))
+                  setSelected(undefined);
+              }}
             >
-              {outgoing.status === "LoadingMore" ? "Loading outgoing…" : "Load more outgoing"}
+              New transfer proposal
             </button>
           )}
-          {incoming.status !== "Exhausted" && (
-            <button
-              className="underline disabled:opacity-50"
-              disabled={incoming.status !== "CanLoadMore"}
-              onClick={() => incoming.loadMore(50)}
-            >
-              {incoming.status === "LoadingMore" ? "Loading incoming…" : "Load more incoming"}
-            </button>
+          {selected && (
+            <Review
+              key={selected}
+              transferId={selected}
+              schoolId={schoolId}
+              workspace={workspace}
+              onHistory={setHistoryStudent}
+            />
           )}
         </div>
-      </section>
-      {selected && (
-        <Review
-          key={selected}
-          transferId={selected}
-          schoolId={schoolId}
-          workspace={workspace}
-          onHistory={setHistoryStudent}
-        />
-      )}
+      </div>
       {historyStudent && <History studentId={historyStudent} />}
-      <p className="text-sm text-slate-600">
+      <p className="text-sm text-ui-fg-muted">
         Only identity and explicitly supplied academic/attendance summaries are
         shared. No financial, health, safeguarding or disciplinary records are
         copied. Independent-school transfers and institution signing are not
@@ -887,7 +884,7 @@ function Review({
         </fieldset>
       )}
       {record.status === "completed" && (
-        <fieldset disabled={pending || !!retry} className="space-y-3 rounded border border-amber-300 p-3">
+        <fieldset disabled={pending || !!retry} className="space-y-3 rounded border border-status-warning-border p-3">
           <legend className="font-medium">Completed-transfer correction</legend>
           <p>This governed reversal requires transfer authority in both branches. It restores the source enrollment, archives the destination projection, and permanently preserves the destination admission-number history.</p>
           <label>
@@ -899,7 +896,7 @@ function Review({
             I reviewed both branch records and confirm this completed-transfer reversal.
           </label>
           <button
-            className="rounded border border-amber-500 p-2"
+            className="rounded border border-status-warning-border p-2"
             disabled={!confirmed || reason.trim().length < 12}
             onClick={() => void perform(() => reverseCompleted({ transferId, reason, confirmation: "REVERSE COMPLETED TRANSFER" }))}
           >
