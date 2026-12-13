@@ -81,7 +81,8 @@ test('rejects unlisted, missing, invalid magic-header, and symlinked PNG/GIF fil
 
 test('uses the local QA profile to read only the two R2 credentials from Infisical', async t => {
   const { root } = fixture(t);
-  const env = { QA_INFISICAL_CLIENT_SECRET: 'private-bootstrap' };
+  const configHome = path.join(root, 'config');
+  const env = { XDG_CONFIG_HOME: configHome, QA_INFISICAL_CLIENT_SECRET: 'private-bootstrap' };
   const profile = path.join(root, '.env.qa.local');
   fs.writeFileSync(profile, 'QA_INFISICAL_CLIENT_ID=publisher\nQA_INFISICAL_PROJECT_ID=melo\nDEMO_SEED_OPERATOR_TOKEN=unrelated\n');
   const calls = [];
@@ -94,7 +95,13 @@ test('uses the local QA profile to read only the two R2 credentials from Infisic
   assert.deepEqual(calls, ['R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'].map(secretName => ({
     projectId: 'melo', environment: 'dev', secretPath: '/qa', includeImports: false, expandSecretReferences: false, secretName,
   })));
-  await assert.rejects(loadEvidenceCredentials({ root, env: { INFISICAL_CLIENT_SECRET: 'app-only' }, client }), /QA Infisical identity/);
+  const isolated = { XDG_CONFIG_HOME: configHome, INFISICAL_CLIENT_SECRET: 'app-only' };
+  await assert.rejects(loadEvidenceCredentials({ root, env: isolated, client }), /QA Infisical identity/);
+  fs.unlinkSync(profile);
+  const config = path.join(configHome, 'melo');
+  fs.mkdirSync(config, { recursive: true });
+  fs.writeFileSync(path.join(config, 'qa-infisical.env'), 'QA_INFISICAL_CLIENT_ID=publisher\nQA_INFISICAL_PROJECT_ID=melo\nQA_INFISICAL_CLIENT_SECRET=private-bootstrap\n');
+  assert.deepEqual(await loadEvidenceCredentials({ root, env: isolated, client }), { accessKey: '1'.repeat(32), secretKey: '2'.repeat(64) });
   const denied = { ...client, secrets: () => ({ getSecret: async () => { throw new Error('private service response'); } }) };
   await assert.rejects(loadEvidenceCredentials({ root, env, client: denied }), { message: 'Could not read the two Infisical secrets in dev /qa. Check the identity and folder permissions.' });
 });

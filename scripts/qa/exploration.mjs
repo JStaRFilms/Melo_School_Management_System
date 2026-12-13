@@ -66,6 +66,7 @@ export function workflowRequirements(mode, opts) {
       paths: parseSnapshotPaths(opts['--paths']),
       mobile: opts.mobile === true,
       dark: opts.dark === true,
+      record: opts.record === true,
     };
   }
   return { apps: ['admin'] };

@@ -22,6 +22,7 @@ export function options(args) {
     if (key === '--recovery') { values.recovery = true; continue; }
     if (key === '--mobile') { values.mobile = true; continue; }
     if (key === '--dark') { values.dark = true; continue; }
+    if (key === '--record' && !values.record) { values.record = true; continue; }
     if (!['--env-file', '--apps', '--run', '--roles', '--role', '--script', '--path', '--paths', '--expect-text'].includes(key) || !args[index + 1] || args[index + 1].startsWith('--') || values[key]) {
       throw new Error('Use the documented QA flags; unsupported, duplicate, or missing values are refused.');
     }
@@ -42,7 +43,7 @@ export function validateOptions(command, opts) {
     explore: ['--env-file', '--role', '--script', 'allowWrites'],
     workflow: ['--env-file', '--apps', '--script', 'allowWrites', 'recovery'],
     check: ['--env-file', '--role', '--path', 'mobile', '--expect-text'],
-    snapshots: ['--env-file', '--role', '--paths', 'mobile', 'dark'],
+    snapshots: ['--env-file', '--role', '--paths', 'mobile', 'dark', 'record'],
     report: ['--run', 'publish'],
   };
   const allowed = allowedByCommand[command] ?? [];
@@ -228,7 +229,7 @@ async function start(opts, { allowRecovery = false, ephemeral = false } = {}) {
 }
 
 export async function finalizePendingGifs(directory, {
-  ffmpegAvailable = hasFfmpeg(),
+  probeFfmpeg = hasFfmpeg,
   convert = convertWebmToGif,
   signals = process,
 } = {}) {
@@ -243,7 +244,7 @@ export async function finalizePendingGifs(directory, {
   signals.on('SIGTERM', onSignal);
   const generated = [];
   try {
-    if (ffmpegAvailable && Array.isArray(pending)) {
+    if (Array.isArray(pending) && probeFfmpeg()) {
       for (const { gifName, webmPath } of pending) {
         if (controller.signal.aborted) break;
         if (!/^[a-z0-9-]+\.gif$/.test(gifName ?? '') || !webmPath || !fs.existsSync(webmPath)) continue;
