@@ -23,7 +23,7 @@ afterEach(() => { cleanup(); state.push.mockClear(); state.mode = "narrative"; s
 it("offers issued narrative batch without a graded roster and never supplies a seed student", () => {
   render(<ReportCardLauncher schoolId={"school" as import("@school/convex/_generated/dataModel").Id<"schools">} />);
   fireEvent.click(screen.getByRole("button", { name: "Print issued reports" }));
-  expect(state.push).toHaveBeenCalledWith("/assessments/report-cards?sessionId=session&termId=term&classId=class&printClass=1");
+  expect(state.push).toHaveBeenCalledWith("/assessments/report-cards?schoolId=school&sessionId=session&termId=term&classId=class&printClass=1");
   expect(screen.getByText("No students found")).toBeTruthy();
   expect(screen.getByText(/Use Print issued reports to check published reports/)).toBeTruthy();
 });

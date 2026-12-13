@@ -48,7 +48,7 @@ export function ContextBar({
         >
           {tabs.map((tab) => {
             const tabClass = [
-              "inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium transition-colors",
+              "inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-bold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ui-accent-fg",
               tab.active
                 ? "border-ui-accent text-ui-fg"
                 : "border-transparent text-ui-fg-muted hover:text-ui-fg",

@@ -7,7 +7,7 @@ import { useQuery } from "convex/react";
 import { api } from "@school/convex/_generated/api";
 import {
   AuthoritativeForbiddenView, BranchSwitcher, MeloLoader, WorkspaceNavbar,
-  getAdminWorkspaceAccess, getWorkspaceModuleDenial,
+  findAdminWorkspacePage, getAdminWorkspaceAccess, getWorkspaceModuleDenial,
   isWorkspaceBranchScopedRoute, LEGACY_BRANCH_SWITCH_REASON,
 } from "@school/shared";
 import { ThemeToggle, useThemePreference } from "@school/ui";
@@ -58,7 +58,15 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
 
   useEffect(() => {
     if (configured && !isLoading && decision.state === "unauthenticated") {
-      router.replace(`/sign-in?callbackUrl=${encodeURIComponent(pathname)}`);
+      const context = new URLSearchParams();
+      if (findAdminWorkspacePage(pathname)?.classContext) {
+        const params = new URLSearchParams(window.location.search);
+        for (const key of ["schoolId", "classId", "sessionId", "termId"]) {
+          const value = params.get(key);
+          if (value !== null) context.set(key, value);
+        }
+      }
+      router.replace(`/sign-in?callbackUrl=${encodeURIComponent(context.size ? `${pathname}?${context}` : pathname)}`);
     }
   }, [configured, isLoading, decision.state, pathname, router]);
 

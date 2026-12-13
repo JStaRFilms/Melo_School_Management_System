@@ -5,6 +5,7 @@ export * from "./components/ContextBar";
 export * from "./components/DomainNav";
 export * from "./components/MetricCard";
 export * from "./components/PageHeader";
+export * from "./components/PageDirectory";
 export * from "./components/StatusBadge";
 export * from "./components/StandaloneRoleWorkspace";
 export * from "./components/ThemeToggle";

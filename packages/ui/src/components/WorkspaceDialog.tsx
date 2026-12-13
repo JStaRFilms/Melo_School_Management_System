@@ -8,7 +8,7 @@ export function WorkspaceDialog({ title, description, onClose, children, placeme
   description?: string;
   onClose: () => void;
   children: ReactNode;
-  placement?: "center" | "right";
+  placement?: "center" | "right" | "directory";
   wide?: boolean;
   closeDisabled?: boolean;
 }) {
@@ -31,7 +31,7 @@ export function WorkspaceDialog({ title, description, onClose, children, placeme
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
       onCancel={event => { event.preventDefault(); dismiss(); }}
-      className={`rc-no-print m-0 h-full max-h-none w-full max-w-none overflow-y-auto overscroll-contain bg-ui-surface p-0 text-ui-fg backdrop:bg-[color:var(--melo-scrim)] ${placement === "right" ? `min-[721px]:inset-y-2.5 min-[721px]:left-auto min-[721px]:right-2.5 min-[721px]:h-auto ${wide ? "min-[721px]:w-[476px]" : "min-[721px]:w-[444px]"} min-[721px]:rounded-2xl min-[721px]:border min-[721px]:border-ui-border min-[721px]:shadow-xl` : "sm:m-auto sm:h-auto sm:max-h-[80dvh] sm:max-w-lg sm:rounded-xl sm:border sm:border-ui-border"}`}
+      className={`rc-no-print m-0 h-full max-h-none w-full max-w-none overflow-y-auto overscroll-contain bg-ui-surface p-0 text-ui-fg backdrop:bg-[color:var(--melo-scrim)] ${placement === "right" ? `min-[721px]:inset-y-2.5 min-[721px]:left-auto min-[721px]:right-2.5 min-[721px]:h-auto ${wide ? "min-[721px]:w-[476px]" : "min-[721px]:w-[444px]"} min-[721px]:rounded-2xl min-[721px]:border min-[721px]:border-ui-border min-[721px]:shadow-xl` : placement === "directory" ? "min-[721px]:mx-auto min-[721px]:mt-[88px] min-[721px]:h-auto min-[721px]:max-h-[calc(100dvh_-_108px)] min-[721px]:w-[min(746px,calc(100%_-_32px))] min-[721px]:rounded-2xl min-[721px]:border min-[721px]:border-ui-border min-[721px]:shadow-xl" : "sm:m-auto sm:h-auto sm:max-h-[80dvh] sm:max-w-lg sm:rounded-xl sm:border sm:border-ui-border"}`}
     >
       <header className="sticky top-0 z-10 flex min-h-14 items-center justify-between gap-3 border-b border-ui-border bg-ui-surface px-4">
         <div className="min-w-0 py-2">

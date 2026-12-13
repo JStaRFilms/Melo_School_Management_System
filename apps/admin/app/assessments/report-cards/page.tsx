@@ -16,6 +16,7 @@ import {
 import { ArrowLeft } from "lucide-react";
 import { workspaceContentClass, workspaceControlClass } from "@school/ui";
 import { LearnerReportReview } from "./components/LearnerReportReview";
+import { ClassWorkspaceContext, UnavailableClassSelection } from "@/ClassWorkspaceContext";
 import { ReportCardLauncher } from "./components/ReportCardLauncher";
 import { formatChangedArea } from "./components/certificationLabels";
 import { useAuth } from "@/AuthProvider";
@@ -72,14 +73,14 @@ function AdminReportCardPageContent({ schoolId, resetTuple, branchName, canEnter
   const linkedSchoolId = searchParams.get("schoolId");
   const wrongBranch = linkedSchoolId !== null && linkedSchoolId !== schoolId;
   useEffect(() => {
-    if (!clearingTuple) return;
+    if (!clearingTuple || wrongBranch) return;
     const clean = new URLSearchParams(searchParamsString);
     for (const key of ["schoolId", "studentId", "sessionId", "termId", "classId", "printClass", "view", "preview", "returnTo"])
       clean.delete(key);
     if (clean.toString() !== searchParamsString)
       router.replace(`/assessments/report-cards${clean.size ? `?${clean}` : ""}`);
     else setClearingTuple(false);
-  }, [clearingTuple, router, searchParamsString]);
+  }, [clearingTuple, router, searchParamsString, wrongBranch]);
 
   const [showCaBreakdown, setShowCaBreakdown] = useState(false);
   const previewFocus = useRef<HTMLButtonElement>(null);
@@ -97,7 +98,7 @@ function AdminReportCardPageContent({ schoolId, resetTuple, branchName, canEnter
       ? { studentId, sessionId, termId } as never : "skip") as { classId: string; mode: "graded" | "narrative" } | null | undefined;
   const selectedClassId = classIdParam ?? inferred?.classId ?? null;
   const explicitMode = useQuery("functions/academic/narrativeReports:getClassMode" as never,
-    !clearingTuple && !wrongBranch && classIdParam && sessionId ? { classId: classIdParam, sessionId } as never : "skip") as "graded" | "narrative" | undefined;
+    !clearingTuple && !wrongBranch && (studentId || isPrintClassMode) && classIdParam && sessionId ? { classId: classIdParam, sessionId } as never : "skip") as "graded" | "narrative" | undefined;
   const mode = classIdParam ? explicitMode : inferred?.mode;
   const queriedReport = useQuery(
     "functions/academic/reportCards:getStudentReportCard" as never,
@@ -196,13 +197,9 @@ function AdminReportCardPageContent({ schoolId, resetTuple, branchName, canEnter
     setPreviewOverride({ context: batchContext, mode: nextMode });
   };
 
-  if (clearingTuple) return <ReportCardPageFallback message="Loading report card workspace..." />;
+  if (wrongBranch) return <div className={workspaceContentClass}><UnavailableClassSelection href={pathname} /></div>;
 
-  if (wrongBranch) return (
-    <div role="status" className="p-6 text-sm text-ui-fg-muted">
-      This report belongs to a different branch. <Link href="/assessments/report-cards" className={workspaceControlClass}>Back to report cards</Link>
-    </div>
-  );
+  if (clearingTuple) return <ReportCardPageFallback message="Loading report card workspace..." />;
 
   // Narrative class printing uses issued snapshots, not a graded roster.
   if (isPrintClassMode && classIdParam && sessionId && termId) {
@@ -217,7 +214,7 @@ function AdminReportCardPageContent({ schoolId, resetTuple, branchName, canEnter
   if (!classIdParam && inferred === undefined) return <ReportCardPageFallback message="Checking reporting mode..." />;
   if (!selectedClassId) return <div className={`${workspaceContentClass} text-sm text-ui-fg-muted`}>No verified class was found for this period. <Link href="/assessments/report-cards" className={`${workspaceControlClass} justify-self-start`}>Choose a class</Link></div>;
   if (mode === undefined) return <ReportCardPageFallback message="Checking reporting mode..." />;
-  if (mode === "narrative") return <NarrativeReview key={`${schoolId}-${studentId}-${sessionId}-${termId}-${selectedClassId}`} studentId={studentId} sessionId={sessionId} termId={termId} classId={selectedClassId} />;
+  if (mode === "narrative") return <NarrativeReview schoolId={schoolId} key={`${schoolId}-${studentId}-${sessionId}-${termId}-${selectedClassId}`} studentId={studentId} sessionId={sessionId} termId={termId} classId={selectedClassId} />;
 
   if (isPrintClassMode) {
     if (classReportCards === undefined) return <ReportCardPageFallback message="Preparing full class batch print..." />;
@@ -288,6 +285,8 @@ function AdminReportCardPageContent({ schoolId, resetTuple, branchName, canEnter
           trailingAction={isPrintable && <button ref={previewFocus} type="button" onClick={togglePreview} className={`${workspaceControlClass} whitespace-nowrap`}>Back to review</button>} />
       </div>
     </header>
+    {!isPrintable && reportCard && <ClassWorkspaceContext selection={{ schoolId, classId: selectedClassId, sessionId, termId }}
+      className={reportCard.className} termName={reportCard.termName} sessionName={reportCard.sessionName} />}
     {reportCard === undefined ? <p role="status" className="rc-no-print p-3 text-sm text-ui-fg-muted">Loading student report card…</p>
       : reportCard === null ? <div className="rc-no-print rounded-lg border border-ui-border bg-ui-surface p-4 text-sm">
         <h1 className="font-extrabold">Report card not found</h1>

@@ -75,14 +75,14 @@ describe("report card branch handoff", () => {
     mocks.params.set("schoolId", "branch-a");
     mocks.params.set("printClass", "1");
     render(<ReportCardPage />);
-    expect(screen.getByText(/different branch/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Choose a new selection" })).toBeInTheDocument();
     expect(mocks.query).not.toHaveBeenCalledWith("functions/academic/reportCards:getStudentReportCard", expect.any(Object));
     expect(screen.queryByText("Student B")).not.toBeInTheDocument();
     expect(mocks.query).not.toHaveBeenCalledWith("functions/academic/reportCards:getClassReportCards", expect.any(Object));
     expect(screen.queryByText("Batch PDF")).not.toBeInTheDocument();
   });
 
-  it("removes the old tuple and skips requests on a branch change", () => {
+  it("prompts before replacing an explicitly linked tuple on a branch change", () => {
     const { rerender } = render(<ReportCardPage />);
     mocks.query.mockClear();
     mocks.branch = "";
@@ -91,8 +91,8 @@ describe("report card branch handoff", () => {
     expect(mocks.query).not.toHaveBeenCalledWith("functions/academic/reportCards:getStudentReportCard", expect.any(Object));
     mocks.branch = "branch-a";
     rerender(<ReportCardPage />);
-    expect(screen.getByText("Loading report card workspace...")).toBeInTheDocument();
-    expect(mocks.replace).toHaveBeenCalledWith("/assessments/report-cards");
+    expect(screen.getByRole("link", { name: "Choose a new selection" })).toHaveAttribute("href", "/assessments/report-cards");
+    expect(mocks.replace).not.toHaveBeenCalled();
     expect(mocks.query).not.toHaveBeenCalledWith("functions/academic/reportCards:getStudentReportCard", expect.any(Object));
   });
 

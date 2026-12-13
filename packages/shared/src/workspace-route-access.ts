@@ -181,6 +181,11 @@ export function getWorkspaceCapabilityDenial(workspace: AccessWorkspace, path: s
   return hasRuleCapability(rule, access) ? null : forbiddenCapability;
 }
 
+/** Related links require the route's actual capability, even in a legacy workspace. */
+export function hasAdminRouteCapability(path: string, access: WorkspaceAccessSummary | undefined) {
+  return access?.state === "ready" && hasRuleCapability(getCapabilityRule("admin", normalizePath(path)), access);
+}
+
 export function getAdminWorkspaceAccess(
   path: string,
   access?: WorkspaceAccessSummary,

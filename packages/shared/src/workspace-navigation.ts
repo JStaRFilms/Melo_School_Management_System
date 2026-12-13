@@ -1,6 +1,6 @@
 import type { WorkspaceAccessSummary } from "./workspace-access";
 import { getAdminWorkspaceAccess, getBranchScopedWorkspaceAccess, getLegacyWorkspaceAccess, getWorkspaceModuleDenial, getWorkspaceCapabilityDenial, isTeacherAssignmentRequiredRoute, isWorkspaceBranchScopedRoute, type WorkspaceFeatures } from "./workspace-route-access";
-import { WORKSPACE_ROUTE_REGISTRY, type AdminDomain, type LegacyNavGroup } from "./workspace-route-registry";
+import { ADMIN_TASK_DESCRIPTIONS, WORKSPACE_ROUTE_REGISTRY, type AdminDomain, type LegacyNavGroup, type WorkspaceRoute } from "./workspace-route-registry";
 
 export type WorkspaceKey = "admin" | "teacher" | "portal";
 
@@ -11,6 +11,8 @@ export interface WorkspaceSection {
   legacyGroup?: LegacyNavGroup;
   domain?: AdminDomain;
   searchKeywords?: readonly string[];
+  task?: string;
+  classContext?: WorkspaceRoute["classContext"];
 }
 
 export interface WorkspaceDefinition {
@@ -47,9 +49,9 @@ function resolveTailscaleWorkspaceOrigin(currentOrigin: string, workspace: Works
 }
 
 function registeredSections(workspace: "admin" | "teacher"): WorkspaceSection[] {
-  return WORKSPACE_ROUTE_REGISTRY.flatMap(({ workspace: owner, path, nav, domain, searchKeywords }) =>
+  return WORKSPACE_ROUTE_REGISTRY.flatMap(({ workspace: owner, path, nav, domain, group, searchKeywords, classContext }) =>
     owner === workspace && nav
-      ? [{ href: path, label: nav.label, matchers: nav.matchers ?? [path], legacyGroup: nav.legacyGroup, domain, searchKeywords }]
+      ? [{ href: path, label: nav.label, matchers: nav.matchers ?? [path], legacyGroup: nav.legacyGroup, domain, searchKeywords, task: group, classContext }]
       : [],
   );
 }
@@ -143,6 +145,20 @@ export function getAccessibleWorkspaceSections(
         : !getWorkspaceCapabilityDenial(workspace, section.href, options.access))) &&
     !(workspace === "portal" && section.href === "/learning/topics" && options.userRole !== "student")
   );
+}
+
+export function groupAdminDirectorySections(sections: readonly WorkspaceSection[]) {
+  const groups = new Map<string, WorkspaceSection[]>();
+  for (const section of sections) {
+    if (!section.task) continue;
+    const group = groups.get(section.task);
+    if (group) group.push(section);
+    else groups.set(section.task, [section]);
+  }
+  return Object.entries(ADMIN_TASK_DESCRIPTIONS).flatMap(([title, description]) => {
+    const links = groups.get(title);
+    return links ? [{ title, description, links }] : [];
+  });
 }
 
 export function isWorkspaceSectionActive(section: WorkspaceSection, pathname: string) {
