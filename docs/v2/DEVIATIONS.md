@@ -60,6 +60,16 @@ This file is the auditable record of **deliberate human overrides** that depart 
 - **Follow-up:** Run the isolated browser acceptance steps in [Operating costs and purchases](../features/OperatingCostsAndPurchases.md#browser-acceptance) before pilot rollout.
 - **Audit status:** Pending review.
 
+#### Wave 3A: Maintenance and payroll
+
+- **Branch:** `feat/v2-maintenance-and-payroll-ui`
+- **Requested by:** John
+- **Rule overridden:** The same browser verification requirement applies to Maintenance & Vendors and Payroll Obligations, including recurring drafts.
+- **Risk:** Automated checks do not verify real phone layouts, browser controls or end-to-end sign-in and persistence.
+- **Decision:** Build from the approved Doop designs and run automated checks without a browser session, dev server or deployment.
+- **Follow-up:** Verify vendor and work-order history, separate payroll reviewer access, and draft review on phones and desktops in isolated QA before pilot rollout.
+- **Audit status:** Pending review.
+
 #### Task 03d-waivers: Invoice discounts, waivers, and sibling reductions (#242)
 
 - **Branch:** `feat/v2-billing-waivers-242`.

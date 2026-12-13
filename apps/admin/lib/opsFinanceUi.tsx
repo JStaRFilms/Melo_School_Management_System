@@ -21,7 +21,7 @@ export function useOpsConfirmation<Args extends object, Impact>({
   block,
 }: {
   preview: (args: Args) => Promise<Impact>;
-  commit: (args: Args & { idempotencyKey: string }) => Promise<unknown>;
+  commit: (args: Args & { idempotencyKey: string }, impact: Impact) => Promise<unknown>;
   onConfirm: (args: Args) => void;
   block?: (impact: Impact) => string | null;
 }) {
@@ -56,7 +56,7 @@ export function useOpsConfirmation<Args extends object, Impact>({
     setAttempted(true);
     setError("");
     try {
-      await commit({ ...review.args, idempotencyKey: review.key });
+      await commit({ ...review.args, idempotencyKey: review.key }, review.impact);
       onConfirm(review.args);
     } catch {
       setError("Couldn’t confirm the change. Try again here, or close and check the list before starting over.");
