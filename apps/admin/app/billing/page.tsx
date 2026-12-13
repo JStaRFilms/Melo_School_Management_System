@@ -659,7 +659,7 @@ function BillingWorkspace() {
             onPreviewAllocation={canReviewAllocation && isPayable(invoice) ? () => setInspector({ kind: "allocation", id: invoice.invoice._id }) : undefined}
             onReviewArrears={features?.collectionsV2 && canIssueInvoices && invoice.invoice.status !== "draft" ? () => setInspector({ kind: "arrears", id: invoice.invoice._id }) : undefined}
             onWaiver={canRequestWaiver && isPayable(invoice) ? () => setInspector({ kind: "waiver", id: invoice.invoice._id }) : undefined}
-            onSponsorPayment={schoolId && canRecordSponsor && invoice.invoice.currency === "NGN" && isPayable(invoice)
+            onSponsorPayment={schoolId && canRecordSponsor && invoice.invoice.currency === "NGN" && supportsSingleInvoicePayment(invoice)
               ? () => setInspector({ kind: "sponsor-deposit", schoolId, invoiceId: invoice.invoice._id }) : undefined}
             onPrint={canUseLegacyBillingOperations ? () => handleOpenFinancePack("invoice", invoice.invoice._id) : undefined}
             onStatement={canUseLegacyBillingOperations ? () => handleOpenFinancePack("statement", invoice.invoice._id) : undefined}

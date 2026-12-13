@@ -8,7 +8,7 @@ import { getUserFacingErrorMessage } from "@school/shared";
 import { WorkspaceDetail, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { formatBillingMinor, parseBillingMinor } from "../utils";
 import { readSponsorAllocationAttempt, type SponsorAllocationAttempt } from "../sponsor-allocation-recovery";
-import { isPayable, type InvoiceRow } from "./BillingRecordDetails";
+import { supportsSingleInvoicePayment, type InvoiceRow } from "./BillingRecordDetails";
 
 const credits = api.functions.billingCredits;
 const money = (minor: number) => formatBillingMinor(minor, "NGN");
@@ -20,7 +20,7 @@ export function SponsorAllocation({ schoolId, creditId, storageKey, invoices, in
 }) {
   const client = useConvex();
   const allocate = useMutation(credits.allocateSponsorCredit);
-  const eligible = invoices.filter(row => row.invoice.currency === "NGN" && isPayable(row));
+  const eligible = invoices.filter(row => row.invoice.currency === "NGN" && supportsSingleInvoicePayment(row));
   const [picked, setPicked] = useState("");
   const [amounts, setAmounts] = useState<Record<string, string>>(() => {
     const invoice = eligible.find(row => row.invoice._id === initialInvoiceId);

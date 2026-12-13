@@ -121,6 +121,7 @@ async function previewAllocation(ctx: QueryCtx, args: {
     const invoice = await financeInvoice(ctx, args.schoolId, target.invoiceId);
     const beforeMinor = nairaToMinor(invoice.balanceDue);
     const conflict = invoice.status === "cancelled" || invoice.status === "draft" ? "Invoice is not open"
+      : invoice.manualOutstandingFee ? "This bill requires an oldest-first payment review."
       : invoice.currency !== "NGN" ? "Invoice currency does not match the credit"
       : target.amountMinor > beforeMinor ? "Allocation exceeds the unpaid balance" : null;
     return { invoice, amountMinor: target.amountMinor, beforeMinor, conflict };

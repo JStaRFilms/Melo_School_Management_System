@@ -902,6 +902,12 @@ test("a prepaid sponsor receipt can fund multiple siblings; reversing allocation
   await expect(f.maker.mutation(finance.billingCredits.allocateSponsorCredit, { ...allocation, reviewedVersion: undefined,
     targets: [{ invoiceId: first, amountMinor: 10_000 }, { invoiceId: second, amountMinor: 6000 }] })).rejects.toThrow(/allocation conflicts/i);
   expect(await f.invoice(second)).toMatchObject({ amountPaid: 0, balanceDue: 100 });
+  await f.t.run(ctx => ctx.db.patch("studentInvoices", second, { manualOutstandingFee: { sourceReference: "ARREARS", asOf: 1 } }));
+  const arrearsQuote = await f.maker.query(finance.billingCredits.previewSponsorAllocation, { ...scope, sponsorCreditId, targets });
+  expect(arrearsQuote.rows[1].conflict).toMatch(/oldest-first/);
+  await expect(f.maker.mutation(finance.billingCredits.allocateSponsorCredit, { ...allocation, reviewedVersion: arrearsQuote.version })).rejects.toThrow(/allocation conflicts/i);
+  expect(await f.invoice(first)).toMatchObject({ amountPaid: 0, balanceDue: 100 });
+  await f.t.run(ctx => ctx.db.patch("studentInvoices", second, { manualOutstandingFee: undefined }));
   const [firstEntry, secondEntry] = await f.maker.mutation(finance.billingCredits.allocateSponsorCredit, allocation);
   expect(await f.maker.mutation(finance.billingCredits.allocateSponsorCredit, allocation)).toEqual([firstEntry, secondEntry]);
   expect(await f.invoice(second)).toMatchObject({ amountPaid: 50.01, balanceDue: 49.99, collectionFundingMinor: { sponsor: 5001 } });

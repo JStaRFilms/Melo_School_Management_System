@@ -122,10 +122,12 @@ function SponsorReversal({ schoolId, entryId, deposit, onCancel, onReversed, onB
     } finally { running.current = false; setBusy(false); onBusy(false); }
   }
 
+  const amountMinor = deposit && preview && "amountMinor" in preview.entry
+    ? preview.entry.amountMinor : preview?.invoiceBalanceChangeMinor;
   return <form className="grid gap-3" onSubmit={submit}>
     <WorkspaceDetail title={deposit ? "Reverse deposit" : "Reverse allocation"}
       description={deposit ? "Remove the available credit without editing the original deposit." : "Return credit to the deposit and restore the invoice balance. The original receipt stays on file."}
-      rows={preview ? [[deposit ? "Credit to remove" : "Invoice balance increase", money(deposit ? preview.entry.amountMinor : preview.invoiceBalanceChangeMinor)]] : undefined} />
+      rows={amountMinor == null ? undefined : [[deposit ? "Credit to remove" : "Invoice balance increase", money(amountMinor)]]} />
     {!preview && <p role="status">Checking reversal…</p>}
     {preview?.alreadyReversed && <p role="status">This record has already been reversed.</p>}
     {(error || preview?.blockedReason) && <p role="alert" className="text-sm text-status-error-fg">{error || preview?.blockedReason}</p>}
