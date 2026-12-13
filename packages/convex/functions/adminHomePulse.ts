@@ -1,4 +1,4 @@
-import { ConvexError } from "convex/values";
+import { ConvexError, getDocumentSize, type Value } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { adminPath } from "./adminReadScope";
@@ -17,6 +17,9 @@ const MAX_CLASS_ROSTER = 200;
 const MAX_SCHOOL_ROSTER_ROWS = 4_000;
 const MAX_SCHOOL_RECEIPTS = 4_000;
 const MAX_PUBLISHED_REPORTS = 1_000;
+// One document can cross this budget by up to 1 MiB. Leave the rest of the
+// 16 MiB transaction allowance for the other Home reads, including holds.
+const MAX_ACADEMICS_READ_BYTES = 4 * 1024 * 1024;
 const MAX_EXCLUSIONS = 750;
 const MAX_ATTENDANCE_ROWS = 750;
 const DATE_KEY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -231,11 +234,24 @@ export async function activeTermAcademicsPulse(
     },
   };
 
-  const classRows = await ctx.db
+  let bytesRemaining = MAX_ACADEMICS_READ_BYTES;
+  function withinReadBudget(row: Record<string, Value>) {
+    bytesRemaining -= getDocumentSize(row);
+    return bytesRemaining >= 0;
+  }
+  async function readRows<T extends Record<string, Value>>(query: AsyncIterable<T>, limit: number) {
+    const rows: T[] = [];
+    for await (const row of query) {
+      if (!withinReadBudget(row) || rows.length === limit) return null;
+      rows.push(row);
+    }
+    return rows;
+  }
+
+  const classRows = await readRows(ctx.db
     .query("classes")
-    .withIndex("by_school", (q) => q.eq("schoolId", schoolId))
-    .take(MAX_CLASSES + 1);
-  if (classRows.length > MAX_CLASSES) return limitReached;
+    .withIndex("by_school", (q) => q.eq("schoolId", schoolId)), MAX_CLASSES);
+  if (!classRows) return limitReached;
   const activeClasses = classRows.filter((klass) => !klass.isArchived);
 
   if (!term) {
@@ -250,33 +266,24 @@ export async function activeTermAcademicsPulse(
     };
   }
 
-  const [modeRows, publications, receipts] = await Promise.all([
-    ctx.db
-      .query("classSessionReportModes")
-      .withIndex("by_schoolId_and_sessionId", (q) =>
-        q.eq("schoolId", schoolId).eq("sessionId", term.sessionId),
-      )
-      .take(MAX_CLASS_MODES + 1),
-    ctx.db
-      .query("classResultPublications")
-      .withIndex("by_school_and_session_and_term_and_class", (q) =>
-        q.eq("schoolId", schoolId).eq("sessionId", term.sessionId).eq("termId", term._id),
-      )
-      .take(MAX_PUBLICATIONS + 1),
-    ctx.db
-      .query("resultViewReceipts")
-      .withIndex("by_school_session_term", (q) =>
-        q.eq("schoolId", schoolId).eq("sessionId", term.sessionId).eq("termId", term._id),
-      )
-      .take(MAX_SCHOOL_RECEIPTS + 1),
-  ]);
-  if (
-    modeRows.length > MAX_CLASS_MODES ||
-    publications.length > MAX_PUBLICATIONS ||
-    receipts.length > MAX_SCHOOL_RECEIPTS
-  ) {
-    return limitReached;
-  }
+  const modeRows = await readRows(ctx.db
+    .query("classSessionReportModes")
+    .withIndex("by_schoolId_and_sessionId", (q) =>
+      q.eq("schoolId", schoolId).eq("sessionId", term.sessionId),
+    ), MAX_CLASS_MODES);
+  if (!modeRows) return limitReached;
+  const publications = await readRows(ctx.db
+    .query("classResultPublications")
+    .withIndex("by_school_and_session_and_term_and_class", (q) =>
+      q.eq("schoolId", schoolId).eq("sessionId", term.sessionId).eq("termId", term._id),
+    ), MAX_PUBLICATIONS);
+  if (!publications) return limitReached;
+  const receipts = await readRows(ctx.db
+    .query("resultViewReceipts")
+    .withIndex("by_school_session_term", (q) =>
+      q.eq("schoolId", schoolId).eq("sessionId", term.sessionId).eq("termId", term._id),
+    ), MAX_SCHOOL_RECEIPTS);
+  if (!receipts) return limitReached;
 
   const narrativeClassIds = new Set<Id<"classes">>();
   for (const mode of modeRows) {
@@ -314,18 +321,17 @@ export async function activeTermAcademicsPulse(
     const rosterLimit = Math.min(MAX_CLASS_ROSTER, rosterRowsRemaining);
     const openedInClass = parentOpenedByClass.get(klass._id);
     if (narrativeClassIds.has(klass._id)) {
-      const narratives = await ctx.db
-        .query("issuedNarrativeReports")
+      const students = new Set<Id<"students">>();
+      const narratives = ctx.db.query("issuedNarrativeReports")
         .withIndex("by_classId_and_sessionId_and_termId", (q) =>
           q.eq("classId", klass._id).eq("sessionId", term.sessionId).eq("termId", term._id),
-        )
-        .take(rosterLimit + 1);
-      if (narratives.length > rosterLimit) return limitReached;
-      rosterRowsRemaining -= narratives.length;
-      const students = new Set<Id<"students">>();
-      for (const row of narratives) {
+        );
+      let rowsRead = 0;
+      for await (const row of narratives) {
+        if (!withinReadBudget(row) || ++rowsRead > rosterLimit) return limitReached;
         if (row.schoolId === schoolId) students.add(row.studentId);
       }
+      rosterRowsRemaining -= rowsRead;
       if (students.size > 0) {
         releasedClasses += 1;
         totalReleasedStudents += students.size;
@@ -338,11 +344,10 @@ export async function activeTermAcademicsPulse(
 
     const pub = releasedPubByClass.get(klass._id);
     if (!pub) continue;
-    const inclusions = await ctx.db
+    const inclusions = await readRows(ctx.db
       .query("classResultPublicationStudents")
-      .withIndex("by_publication_and_student", (q) => q.eq("publicationId", pub._id))
-      .take(rosterLimit + 1);
-    if (inclusions.length > rosterLimit) return limitReached;
+      .withIndex("by_publication_and_student", (q) => q.eq("publicationId", pub._id)), rosterLimit);
+    if (!inclusions) return limitReached;
     rosterRowsRemaining -= inclusions.length;
     const students = new Set<Id<"students">>();
     for (const row of inclusions) {
@@ -373,11 +378,7 @@ export async function activeTermAcademicsPulse(
 
   if (reportAverageLimitReached) {
     return {
-      publishedReportAverage: {
-        status: "limit_reached",
-        averageScore: null,
-        gradedReportCount: 0,
-      },
+      publishedReportAverage: limitReached.publishedReportAverage,
       closeoutPulse,
     };
   }
@@ -389,12 +390,15 @@ export async function activeTermAcademicsPulse(
     };
   }
 
-  const cards = await Promise.all([...releasedReportCardIds].map((id) => ctx.db.get(id)));
   let scoreSum = 0;
   let gradedReportCount = 0;
-  for (const card of cards) {
+  for (const id of releasedReportCardIds) {
+    const card = await ctx.db.get(id);
+    if (!card) continue;
+    if (!withinReadBudget(card)) {
+      return { publishedReportAverage: limitReached.publishedReportAverage, closeoutPulse };
+    }
     if (
-      !card ||
       card.schoolId !== schoolId ||
       card.supersededByReportCardId !== undefined ||
       card.report.summary.averageScore === null

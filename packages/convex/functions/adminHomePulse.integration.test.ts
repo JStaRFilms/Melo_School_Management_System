@@ -78,8 +78,8 @@ function makeReportSnapshot(args: {
   };
 }
 
-async function setupPulseFixture(additionalReleasedStudents = 0) {
-  const t = convexTest(schema, modules);
+async function setupPulseFixture({ additionalReleasedStudents = 0, gradedComment = "" } = {}) {
+  const t = convexTest({ schema, modules, transactionLimits: { bytesRead: 6 * 1024 * 1024 } });
   const now = Date.parse("2026-10-15T12:00:00Z"); // 2026-10-15 in Africa/Lagos
   const dateKey = "2026-10-15";
 
@@ -333,7 +333,10 @@ async function setupPulseFixture(additionalReleasedStudents = 0) {
       const { studentId } = await addStudent(`Additional student ${index}`, gradedClassId, `EXTRA-${index}`);
       const issuedReportCardId = await ctx.db.insert("issuedReportCards", {
         schoolId, studentId, sessionId, termId, classId: gradedClassId, issuedAt: 200, issuedBy: ownerUserId,
-        report: makeReportSnapshot({ studentId, classId: gradedClassId, averageScore: 80 }),
+        report: {
+          ...makeReportSnapshot({ studentId, classId: gradedClassId, averageScore: 80 }),
+          classTeacherComment: gradedComment || null,
+        },
       });
       await ctx.db.insert("classResultPublicationStudents", {
         schoolId, publicationId: pubId, studentId, sessionId, termId, classId: gradedClassId, releasedAt: 300, issuedReportCardId,
@@ -752,6 +755,9 @@ async function setupPulseFixture(additionalReleasedStudents = 0) {
     return {
       schoolId,
       siblingSchoolId,
+      sessionId,
+      termId,
+      ownerUserId,
       s1: s1.studentId,
       s2: s2.studentId,
       correctionId,
@@ -772,12 +778,106 @@ async function setupPulseFixture(additionalReleasedStudents = 0) {
 
 describe("Slice B: First Bell Home observability pulse & school comms health", () => {
   test("keeps the result hold count available when a published roster exceeds the closeout limit", async () => {
-    const f = await setupPulseFixture(199);
+    const f = await setupPulseFixture({ additionalReleasedStudents: 199 });
     const home = await f.viewer("owner").query(getAdminHomeSummary, { schoolId: f.schoolId });
     expect(home.finance?.resultHoldCount).toBe(1);
     expect(home.academics).toMatchObject({
       publishedReportAverage: { status: "limit_reached" },
       closeoutPulse: { status: "limit_reached", parentOpenRatePercent: null },
+    });
+  });
+
+  test("keeps holds available when 21 rosters of 191 each cross the school-wide cap", async () => {
+    const f = await setupPulseFixture();
+    const { schoolId, sessionId, termId, ownerUserId } = f;
+    for (let c = 0; c < 21; c++) {
+      await f.t.run(async (ctx) => {
+        const classId = await ctx.db.insert("classes", {
+          ...stamp, schoolId, name: `Graded class ${c}`, level: "Junior",
+        });
+        const publicationId = await ctx.db.insert("classResultPublications", {
+          schoolId, classId, sessionId, termId, releasedAt: 300, releasedBy: ownerUserId,
+          reviewKey: `review-${c}`, eligibleCount: 191, certifiedCount: 191, excludedCount: 0,
+          status: "released",
+        });
+        for (let i = 0; i < 191; i++) {
+          const code = `ROSTER-${c}-${i}`;
+          const userId = await ctx.db.insert("users", {
+            ...stamp, schoolId, authId: code, name: code, email: `${code}@north.local`, role: "student",
+          });
+          const studentId = await ctx.db.insert("students", {
+            ...stamp, schoolId, classId, userId, admissionNumber: code,
+          });
+          const issuedReportCardId = await ctx.db.insert("issuedReportCards", {
+            schoolId, studentId, sessionId, termId, classId, issuedAt: 200, issuedBy: ownerUserId,
+            report: makeReportSnapshot({ studentId, classId, averageScore: 80 }),
+          });
+          await ctx.db.insert("classResultPublicationStudents", {
+            schoolId, publicationId, studentId, sessionId, termId, classId, releasedAt: 300, issuedReportCardId,
+          });
+        }
+      });
+    }
+    const home = await f.viewer("owner").query(getAdminHomeSummary, { schoolId });
+    expect(home.finance?.resultHoldCount).toBe(1);
+    expect(home.academics).toMatchObject({
+      publishedReportAverage: { status: "limit_reached" },
+      closeoutPulse: { status: "limit_reached", parentOpenRatePercent: null },
+    });
+  });
+
+  test("stops reading narrative snapshots across classes at the shared byte budget", async () => {
+    const f = await setupPulseFixture();
+    const { schoolId, sessionId, termId, ownerUserId } = f;
+    await f.t.run(async (ctx) => {
+      const subjects = [];
+      for (let i = 0; i < 14; i++) {
+        const name = `Subject ${i}`;
+        const subjectId = await ctx.db.insert("subjects", { ...stamp, schoolId, name, code: `SUB-${i}` });
+        subjects.push({ subjectId, name, order: i, comment: "é".repeat(9_000) });
+      }
+      for (let c = 0; c < 3; c++) {
+        const className = `Narrative class ${c}`;
+        const classId = await ctx.db.insert("classes", { ...stamp, schoolId, name: className, level: "Early Years" });
+        await ctx.db.insert("classSessionReportModes", {
+          schoolId, classId, sessionId, mode: "narrative", updatedAt: 100, updatedBy: ownerUserId,
+        });
+        for (let i = 0; i < 10; i++) {
+          const code = `NARRATIVE-${c}-${i}`;
+          const userId = await ctx.db.insert("users", {
+            ...stamp, schoolId, authId: code, name: code, email: `${code}@north.local`, role: "student",
+          });
+          const studentId = await ctx.db.insert("students", {
+            ...stamp, schoolId, classId, userId, admissionNumber: code,
+          });
+          await ctx.db.insert("issuedNarrativeReports", {
+            schoolId, classId, studentId, sessionId, termId, issuedAt: 320, issuedBy: ownerUserId,
+            snapshot: {
+              schoolName: "North Academy", studentName: code, admissionNumber: code, className,
+              sessionName: "2026/2027", termName: "First Term", subjects,
+            },
+          });
+        }
+      }
+    });
+    const home = await f.viewer("owner").query(getAdminHomeSummary, { schoolId });
+    expect(home.finance?.resultHoldCount).toBe(1);
+    expect(home.academics).toMatchObject({
+      publishedReportAverage: { status: "limit_reached", averageScore: null },
+      closeoutPulse: { status: "limit_reached", parentOpenRatePercent: null },
+    });
+  });
+
+  test("keeps closeout and holds available when graded snapshots reach the byte budget", async () => {
+    const f = await setupPulseFixture({
+      additionalReleasedStudents: 32,
+      gradedComment: "a".repeat(240 * 1024),
+    });
+    const home = await f.viewer("owner").query(getAdminHomeSummary, { schoolId: f.schoolId });
+    expect(home.finance?.resultHoldCount).toBe(1);
+    expect(home.academics).toMatchObject({
+      publishedReportAverage: { status: "limit_reached", averageScore: null, gradedReportCount: 0 },
+      closeoutPulse: { status: "available", totalClasses: 3, releasedClasses: 2, parentOpenRatePercent: 3 },
     });
   });
 
