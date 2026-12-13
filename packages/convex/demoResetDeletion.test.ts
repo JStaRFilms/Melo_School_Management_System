@@ -4,6 +4,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { internal } from "./_generated/api";
 import schema from "./schema";
 import { subtleSha256 } from "./functions/academic/demoResetDigest";
+import { recordMaintenanceBatch } from "./functions/platform/auditMaintenance";
 
 const modules = import.meta.glob("./**/*.ts");
 const endpoint = internal.functions.academic.demoResetDeletion.deleteReviewedDemoRowsBatchInternal;
@@ -22,6 +23,12 @@ async function fixture() {
     const inventory = [];
     const userId = await ctx.db.insert("users", { schoolId, authId: "fixture", name: "Fixture", email: "fixture@example.test", role: "admin", createdAt: 1, updatedAt: 1 });
     inventory.push({ table: "users", id: userId, digest: await subtleSha256(await ctx.db.get(userId)) });
+    await recordMaintenanceBatch(ctx, "legacy_portal_credentials", { schoolId, idempotencyKey: "demo-fixture",
+      reviewToken: "a".repeat(64) }, "auth", "Reviewed fixture credentials");
+    const batch = await ctx.db.query("auditMaintenanceBatches").withIndex("by_school", (q) => q.eq("schoolId", schoolId)).unique();
+    if (!batch) throw new Error("Missing fixture maintenance receipt");
+    inventory.push({ table: "auditMaintenanceBatches", id: batch._id, digest: await subtleSha256(batch) });
+    inventory.push({ table: "auditEvents", id: batch.auditEventId, digest: await subtleSha256(await ctx.db.get(batch.auditEventId)) });
     const eventIds = [];
     for (let i = 0; i < 53; i++) {
       const id = await ctx.db.insert("schoolEvents", { schoolId, title: `event-${i}`, startDate: 1, endDate: 2, isAllDay: true, createdAt: 1, updatedAt: 1, updatedBy: userId });
@@ -70,9 +77,10 @@ test("a mid-batch retry uses the stored cursor and never repeats deleted IDs", a
   const f = await fixture();
   const first = await f.run();
   expect(first).toEqual({ cursor: 50, status: "deleting" });
-  expect((await f.t.run((ctx) => ctx.db.query("schoolEvents").collect()))).toHaveLength(3);
+  expect((await f.t.run((ctx) => ctx.db.query("schoolEvents").collect()))).toHaveLength(5);
   const result = await f.run();
-  expect(result).toEqual({ cursor: 55, status: "storage_pending" });
+  expect(result).toEqual({ cursor: 57, status: "storage_pending" });
+  expect(await f.t.run((ctx) => ctx.db.query("auditMaintenanceBatches").take(1))).toEqual([]);
   expect((await f.t.run((ctx) => ctx.db.get(f.operationId)))?.deletionPhase).toBe("storage_pending");
   await expect(f.run()).rejects.toThrow("not in row deletion phase");
 });

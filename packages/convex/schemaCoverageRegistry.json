@@ -1936,6 +1936,25 @@
     "storage": {},
     "shape": "1989:77fd1c42:89237ac2"
   },
+  "auditMaintenanceBatches": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned audit maintenance receipts; both tenant purge and demo reset delete the receipt. It does not own the linked audit event.",
+    "references": [
+      {
+        "path": "auditEventId",
+        "target": "auditEvents",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "494:ebd638b8:257b7c08"
+  },
   "billingPaymentAttempts": {
     "ownership": "direct-indexed",
     "reason": "schoolId with by_school; indexed tenant purge candidate, demo reset needs separate review",
@@ -6459,7 +6478,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "3541:398e8e16:912cd9d2"
+    "shape": "3615:87b490e5:b77159c3"
   },
   "classResultExclusions": {
     "ownership": "direct-indexed",

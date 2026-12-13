@@ -6,6 +6,7 @@ import { TENANT_SCHOOL_TABLES } from "../tenantPurgeManifest";
 import { TENANT_STORAGE_TABLES } from "../tenantPurgeAction";
 import { ADMISSIONS_GUARDIAN_REFERENCE_TABLES, ALL_DUPLICATION_TABLES, SCHOOL_PURGE_TABLES } from "../branchSplitV2";
 import { DEMO_SCHOOL_TABLES } from "../seed";
+import { recordMaintenanceBatch } from "../../platform/auditMaintenance";
 
 const root = new URL("../../../", import.meta.url).pathname;
 const modules = Object.fromEntries(
@@ -227,6 +228,8 @@ it("purges only the exact development tenant in bounded dependency order", async
     const narrativeIds = [];
     const commsIds = [];
     for (const schoolId of [target, retained]) {
+      await recordMaintenanceBatch(ctx, "direct_melo_refunds", { schoolId, idempotencyKey: "purge-fixture",
+        reviewToken: "a".repeat(64) }, "commercial", "Reviewed a fixture payment");
       const classId = await ctx.db.insert("classes", { schoolId, name: "Narrative", level: "Y2", createdAt: 1, updatedAt: 1 });
       const sessionId = await ctx.db.insert("academicSessions", { schoolId, name: "2025", startDate: 1, endDate: 2, isActive: true, createdAt: 1, updatedAt: 1 });
       const termId = await ctx.db.insert("academicTerms", { schoolId, sessionId, name: "First", startDate: 1, endDate: 2, isActive: true, createdAt: 1, updatedAt: 1 });
@@ -288,6 +291,7 @@ it("purges only the exact development tenant in bounded dependency order", async
     membership: await ctx.db.get(fixture.membershipId),
     reservation: await ctx.db.get(fixture.reservationId),
     grant: await ctx.db.get(fixture.grantId),
+    maintenanceBatches: await ctx.db.query("auditMaintenanceBatches").take(2),
     targetFingerprint: await ctx.db.get(fixture.targetFingerprintId),
     retainedFingerprint: await ctx.db.get(fixture.retainedFingerprintId),
     narrative: await Promise.all(fixture.narrativeIds.map(async ids => ({
@@ -308,6 +312,7 @@ it("purges only the exact development tenant in bounded dependency order", async
   expect(state.membership).toBeNull();
   expect(state.reservation).toBeNull();
   expect(state.grant).toBeNull();
+  expect(state.maintenanceBatches).toMatchObject([{ schoolId: fixture.retained }]);
   expect(state.targetFingerprint).toBeNull();
   expect(state.retainedFingerprint).not.toBeNull();
   expect(state.comms[0]).toEqual({ campaign: null, delivery: null });
