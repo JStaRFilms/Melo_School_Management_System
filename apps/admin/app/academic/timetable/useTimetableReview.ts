@@ -6,13 +6,14 @@ import { ConvexError } from "convex/values";
 type Review<Input, Impact> = { input: Input; impact: Impact; key: string };
 
 /** Confirmation uses the reviewed intent and an idempotency key even if a response is lost. */
-export function useTimetableReview<Input, Impact extends { conflicts: readonly string[] }>({
-  preview, save, sameImpact, onSaved,
+export function useTimetableReview<Input, Impact extends { conflicts: readonly string[] }, Result>({
+  preview, save, sameImpact, onSaved, confirmationError = "The change wasn’t confirmed. Check the timetable before trying again.",
 }: {
   preview: (input: Input) => Promise<Impact>;
-  save: (input: Input, key: string) => Promise<unknown>;
-  sameImpact: (reviewed: Impact, latest: Impact) => boolean;
-  onSaved: (input: Input) => void;
+  save: (input: Input, key: string, impact: Impact) => Promise<Result>;
+  sameImpact?: (reviewed: Impact, latest: Impact) => boolean;
+  onSaved: (input: Input, result: Result) => void;
+  confirmationError?: string;
 }) {
   const [review, setReview] = useState<Review<Input, Impact>>();
   const [busy, setBusy] = useState(false);
@@ -37,16 +38,18 @@ export function useTimetableReview<Input, Impact extends { conflicts: readonly s
   function confirm() {
     if (!review || review.impact.conflicts.length) return;
     return run(async () => {
-      const latest = await preview(review.input);
-      if (latest.conflicts.length || !sameImpact(review.impact, latest)) {
-        setReview(undefined);
-        setIssue("The timetable changed. Review the latest details before confirming.");
-        return;
+      if (sameImpact) {
+        const latest = await preview(review.input);
+        if (latest.conflicts.length || !sameImpact(review.impact, latest)) {
+          setReview(undefined);
+          setIssue("The timetable changed. Review the latest details before confirming.");
+          return;
+        }
       }
-      await save(review.input, review.key);
+      const result = await save(review.input, review.key, review.impact);
       setReview(undefined);
-      onSaved(review.input);
-    }, "The change wasn’t confirmed. Check the timetable before trying again.");
+      onSaved(review.input, result);
+    }, confirmationError);
   }
   return { review, busy, issue, prepare, confirm, reset };
 }

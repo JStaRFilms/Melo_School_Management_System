@@ -5,6 +5,7 @@ export type PlatformRouteArea = PlatformCoreAreaDefinition["key"] | ProductModul
 export const ADMIN_PERMISSIONS_PATH = "/admin/permissions";
 export const ADMIN_TIMETABLE_PATH = "/academic/timetable";
 export const ADMIN_COVER_DESK_PATH = `${ADMIN_TIMETABLE_PATH}/cover`;
+export const ADMIN_AGENT_COVER_PATH = "/academic/agent-cover";
 
 export const ADMIN_DOMAINS = ["home", "finance", "academics", "people", "admissions", "operations"] as const;
 export type AdminDomain = (typeof ADMIN_DOMAINS)[number];
@@ -55,6 +56,7 @@ const routes: readonly WorkspaceRouteDefinition[] = [
   { id: "events-calendar", workspace: "admin", path: "/academic/events", domain: "operations", group: "School calendar", nav: { legacyGroup: "people", label: "Events & Calendar" }, access: { requiredCapabilities: ["academic.classes.manage"] }, platform: { area: "operations", order: 10, group: "School setup", label: "Events & Calendar" } },
   { id: "timetable", workspace: "admin", path: ADMIN_TIMETABLE_PATH, domain: "academics", group: "Timetable", nav: { legacyGroup: "academics", label: "Timetable & Cover" }, branchScoped: true, requiresExplicitCapability: true, access: { requiredCapabilities: ["academic.timetables.manage"], requiresManagedMembership: true }, platform: { area: "mondayOps", order: 1, group: "Schedule", label: "Timetable & Cover" } },
   { id: "cover-desk", workspace: "admin", path: ADMIN_COVER_DESK_PATH, domain: "academics", group: "Timetable", branchScoped: true, requiresExplicitCapability: true },
+  { id: "agent-cover", workspace: "admin", path: ADMIN_AGENT_COVER_PATH, domain: "academics", group: "Timetable", nav: { legacyGroup: "academics", label: "Cover Assistant" }, branchScoped: true, requiresExplicitCapability: true, access: { exact: true, requiredCapabilities: ["academic.timetables.manage"], requiresManagedMembership: true }, platform: { area: "mondayOps", order: 3, group: "Schedule", label: "Cover Assistant", match: "exact" } },
   { id: "score-entry", workspace: "admin", path: "/assessments/results/entry", domain: "academics", group: "Assessments", nav: { legacyGroup: "academics", label: "Score Entry" }, access: { requiredCapabilities: ["academic.assessments.enter"] }, platform: { area: "assessment", order: 1, group: "Assessment", label: "Score Entry" } },
   { id: "report-cards", workspace: "admin", path: "/assessments/report-cards", domain: "academics", group: "Report cards", nav: { legacyGroup: "academics", label: "Report Cards", matchers: ["/assessments/report-cards", "/assessments/report-card-extras"] }, access: { requiredCapabilities: ["academic.report_cards.preview"] }, platform: { area: "assessment", order: 4, group: "Reporting", label: "Report Cards" } },
   { id: "exam-setup", workspace: "admin", path: "/assessments/setup/exam-recording", domain: "academics", group: "Assessments", nav: { legacyGroup: "academics", label: "Exam Setup" }, branchScoped: true, platform: { area: "assessment", order: 2, group: "Assessment", label: "Exam Setup" } },

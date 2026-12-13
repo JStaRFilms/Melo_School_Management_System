@@ -321,9 +321,12 @@ test("the external Class Cover pilot is off by default and approved proposals us
   const endpoint = "/api/v2/agent/class-cover";
   vi.stubEnv("MELO_AGENT_COVER_ENABLED", "");
   try {
+    await expect(reviewer.session.query(agent.getPilotStatus, scope)).resolves.toEqual({ enabled: false });
+    await expect(teacher.session.query(agent.getPilotStatus, scope)).rejects.toThrow("permission");
     await expect(scheduler.session.action(credentials.issueCredential, issue)).rejects.toThrow("not enabled");
     expect((await f.t.fetch(endpoint, { method: "POST" })).status).toBe(404);
     vi.stubEnv("MELO_AGENT_COVER_ENABLED", "true");
+    await expect(reviewer.session.query(agent.getPilotStatus, scope)).resolves.toEqual({ enabled: true });
     const { token, credentialId } = await scheduler.session.action(credentials.issueCredential, issue);
     if (!token) throw new Error("Credential not issued");
     expect(token).toMatch(/^melo_cover_[0-9a-f]{64}$/);
@@ -349,6 +352,10 @@ test("the external Class Cover pilot is off by default and approved proposals us
     const result = await call(proposal);
     expect(result.status).toBe(201);
     const { proposalId } = await result.json();
+    const details = await reviewer.session.query(agent.getProposalDetails, { ...scope, proposalId });
+    expect(details).toMatchObject({ lesson: { className: "Primary 1", day, startMinute: 540, endMinute: 600, changed: false } });
+    expect(JSON.stringify(details)).not.toContain(token);
+    await expect(tenantNeighbor.session.query(agent.getProposalDetails, { schoolId: f.otherSchoolId, proposalId })).rejects.toThrow("not found");
     expect((await call(proposal)).status).toBe(200);
     expect((await call({ ...proposal, expectedSlotVersion: 2 })).status).toBe(409);
     expect((await call({ ...preview, kind: "approve" })).status).toBe(400);
@@ -371,6 +378,7 @@ test("the external Class Cover pilot is off by default and approved proposals us
     await expect(reviewer.session.mutation(agent.reviewProposal, { ...review, idempotencyKey: "decision" })).resolves.toMatchObject({ replayed: true });
     await expect(reviewer.session.mutation(agent.reviewProposal, { ...review, proposalId: staleId, idempotencyKey: "decision" })).rejects.toThrow("different request");
     await expect(reviewer.session.mutation(agent.reviewProposal, { ...review, proposalId: staleId, idempotencyKey: "outdated" })).rejects.toThrow("changed");
+    await expect(reviewer.session.query(agent.getProposalDetails, { ...scope, proposalId: staleId })).resolves.toMatchObject({ lesson: { changed: true } });
     await expect(f.t.run((ctx) => ctx.db.get(slotId))).resolves.toMatchObject({ version: 2, coverTeacherId: substitute.userId });
     const stored = await f.t.run((ctx) => ctx.db.get(credentialId));
     expect(stored?.secretDigest).toMatch(/^[a-f0-9]{64}$/);

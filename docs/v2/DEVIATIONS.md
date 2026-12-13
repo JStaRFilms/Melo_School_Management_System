@@ -70,6 +70,16 @@ This file is the auditable record of **deliberate human overrides** that depart 
 - **Follow-up:** Verify vendor and work-order history, separate payroll reviewer access, and draft review on phones and desktops in isolated QA before pilot rollout.
 - **Audit status:** Pending review.
 
+#### Wave 3B (06d): Cover Assistant and staff timetable
+
+- **Branch:** `feat/v2-agent-control-and-staff-ops-ui`
+- **Requested by:** John
+- **Rule overridden:** Browser verification for the Class Cover pilot, staff arrivals, range absences, cover suggestions, and weekly templates.
+- **Risk:** Automated tests do not check real browser clipboard and focus behavior, phone layouts, or end-to-end permissions and persistence.
+- **Decision:** Build from the approved Doop designs and run automated checks without a browser session, dev server, or deployment.
+- **Follow-up:** Verify staff and reviewer roles, one-time secret handling, and timetable confirmation flows on phone and desktop in isolated QA before pilot rollout.
+- **Audit status:** Pending review.
+
 #### Task 03d-waivers: Invoice discounts, waivers, and sibling reductions (#242)
 
 - **Branch:** `feat/v2-billing-waivers-242`.

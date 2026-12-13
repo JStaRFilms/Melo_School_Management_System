@@ -64,7 +64,6 @@ export function Calendar({ scope, options, location, onLocation, heading }: { sc
       </nav>
       <div className="flex flex-wrap gap-2">
         <button ref={addButton} type="button" className={workspaceControlClass} onClick={() => setEditor({ day })} disabled={!options.classes.length || !options.teachers.length}><Plus aria-hidden="true" size={14} /> Add lesson</button>
-        <Link href={timetableHref(location, { day })} className={workspaceControlClass}>Cover desk</Link>
         {view !== "day" && <button type="button" aria-pressed={expanded} className={`${workspaceControlClass} hidden lg:inline-flex`} onClick={() => setExpanded(!expanded)}>{expanded ? "Restore sidebar" : "Expand calendar"}</button>}
       </div>
     </div>
