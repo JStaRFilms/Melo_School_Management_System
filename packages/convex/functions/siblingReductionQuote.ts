@@ -13,10 +13,10 @@ const enrolled = (student: Doc<"students">) => !student.isArchived && (!student.
 const sameScope = (invoice: Doc<"studentInvoices">, anchor: Doc<"studentInvoices">) => invoice.schoolId === anchor.schoolId &&
   invoice.sessionId === anchor.sessionId && invoice.termId === anchor.termId && invoice.currency === anchor.currency;
 
-export const percentMinor = (baseMinor: number, rateBps: number) => Number((BigInt(baseMinor) * BigInt(rateBps) + 5000n) / 10000n);
+export const percentMinor = (baseMinor: number, rateBps: number) => Number((BigInt(baseMinor) * BigInt(rateBps) + BigInt(5000)) / BigInt(10000));
 
 export function distributeFamilyReduction(bases: number[], totalMinor: number) {
-  const denominator = bases.reduce((sum, base) => sum + BigInt(base), 0n);
+  const denominator = bases.reduce((sum, base) => sum + BigInt(base), BigInt(0));
   if (!denominator) return bases.map(() => 0);
   const parts = bases.map((base, index) => {
     const numerator = BigInt(totalMinor) * BigInt(base);

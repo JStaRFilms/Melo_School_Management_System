@@ -75,7 +75,7 @@ export function ReductionReversal({ schoolId, entryId, onClose }: { schoolId: Id
   }
 
   return <WorkspaceDialog title="Reverse reduction" placement="right" wide onClose={onClose} closeDisabled={busy}>
-    {!preview ? <p role="status">Checking reversal…</p> : !eligible ? <p role="status">This reduction cannot be reversed here.</p>
+    {!preview ? <p role="status">Checking reversal…</p> : !eligible || preview.invoiceBalanceChangeMinor === null ? <p role="status">This reduction cannot be reversed here.</p>
       : confirmed || preview.alreadyReversed ? <p role="status">Reduction reversed. The original record was kept.</p>
       : <form className="grid gap-3" onSubmit={submit}>
         <WorkspaceDetail title="Reversal impact" description="The original reduction and receipts stay on file." rows={[

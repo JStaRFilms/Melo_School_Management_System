@@ -378,7 +378,7 @@ test("household linking stops on conflicting and multiple verified contact house
   await f.t.run(ctx => ctx.db.insert("familyMembers", { schoolId: f.ids.schoolId, familyId: secondHousehold,
     parentUserId: first.parentUserId, isPrimaryContact: false, createdBy: f.ids.adminId, updatedBy: f.ids.adminId, createdAt: 1, updatedAt: 1 }));
   await expect(f.actor.mutation(enrollment.upsertStudentFamilyLink, { ...selected, studentId: f.studentId })).rejects.toThrow(/conflicting household links/);
-  expect((await f.actor.query(enrollment.getStudentFamilyProfile, { studentId: other })).family?._id).toBe(profile.family._id);
+  expect((await f.actor.query(enrollment.getStudentFamilyProfile, { studentId: other })).family?._id).toBe(secondHousehold);
   expect((await f.actor.query(enrollment.getStudentFamilyProfile, { studentId: f.studentId })).family?._id).toBe(first.familyId);
 });
 
