@@ -4,7 +4,7 @@ import { mutation, query, type QueryCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
 import { financeAdjustment } from "../schema/v2Finance";
 import { financeActor, financeInvoice, financePage, requireUniqueBatch, runFinanceBatch } from "./billingFinanceAccess";
-import { findCompatibleReceipt, financeKey, financeReason, fullLedgerReversal, ledgerBySettlement, paymentRefundTotals, paystackTransfersForReference, postLedgerEntry, requirePositiveMinor } from "./billingLedger";
+import { findCompatibleReceipt, financeKey, financeReason, fullLedgerReversal, ledgerBySettlement, paymentRefundTotals, paystackTransfersForReference, postLedgerEntry, requirePositiveMinor, splitRefundDeltas } from "./billingLedger";
 import { nairaToMinor } from "./billingShared";
 
 const scope = { schoolId: v.id("schools") };
@@ -121,6 +121,11 @@ export const previewLedgerReversal = query({
     const invoice = entry.invoiceId ? await financeInvoice(ctx, args.schoolId, entry.invoiceId) : null;
     const effect = entry.effect;
     const { refunded, unapplied } = await paymentRefundTotals(ctx, entry);
+    if (entry.allocationSplit) {
+      const deltas = reversal ? [] : splitRefundDeltas(entry, refunded, 0) ?? [];
+      return { entry, alreadyReversed: reversal !== null, invoiceBalanceChangeMinor: null,
+        invoiceBalanceChanges: deltas.map(row => ({ invoiceId: row.invoiceId, invoiceNumber: row.invoiceNumber, changeMinor: -row.amountMinor })) };
+    }
     const changeMinor = effect
       ? effect.paidMinor - Math.max(0, refunded - unapplied) + effect.waiverMinor + effect.discountMinor - effect.subtotalMinor
       : 0;

@@ -88,8 +88,10 @@ function PaymentReturn({ reference, accountId, connected, connectionCount, initi
   if (!payment) return <Unavailable text="We couldn’t confirm this reference for your account. Check Billing for your payment history." />;
   const { bill, state, receipt, balanceMinor } = payment;
   const billingHref = `/billing?studentId=${encodeURIComponent(bill.studentId)}`;
+  const resumeCheckout = "resumeCheckout" in payment ? payment.resumeCheckout : null;
   if (state === "pending" || state === "not_confirmed") return <PaymentCheck reference={reference} billingHref={billingHref}
     checking={checking} billName={bill.billName} invoiceNumber={bill.invoiceNumber} onCheck={() => void check()}
+    resume={resumeCheckout ? { url: resumeCheckout.authorizationUrl, total: formatMoneyMajor(resumeCheckout.grossMinor / 100, bill.currency) } : undefined}
     onRetryFocus={focused => { retryFocused.current = focused; }} />;
   if (state === "verified_unapplied") return <>
     <PageHeader eyebrow="Family Portal / Payment return" title="Payment received, not yet applied"
@@ -148,8 +150,9 @@ function PaymentReturn({ reference, accountId, connected, connectionCount, initi
   </>;
 }
 
-function PaymentCheck({ reference, billingHref, checking, billName, invoiceNumber, onCheck, onRetryFocus }: {
+function PaymentCheck({ reference, billingHref, checking, billName, invoiceNumber, onCheck, onRetryFocus, resume }: {
   reference: string; billingHref: string; checking: boolean; billName: string; invoiceNumber: string;
+  resume?: { url: string; total: string };
   onCheck: () => void; onRetryFocus: (focused: boolean) => void;
 }) {
   return <>
@@ -158,10 +161,12 @@ function PaymentCheck({ reference, billingHref, checking, billName, invoiceNumbe
     <WorkspacePanel title="This bill"><div className="space-y-2 px-4 py-3 text-sm sm:px-5">
       <p className="font-semibold">{billName} · {invoiceNumber}</p>
       <p className="text-ui-fg-muted">Payment reference <span className="break-all">{reference}</span></p>
+      {resume && <p className="text-ui-fg-muted">Original checkout total: {resume.total}. If you already paid, check this reference instead of paying again.</p>}
     </div></WorkspacePanel>
     <div className="flex flex-wrap gap-2">
       <button type="button" className={secondary} aria-disabled={checking} onClick={onCheck}
         onFocus={() => onRetryFocus(true)} onBlur={event => { if (event.relatedTarget) onRetryFocus(false); }}>Check this payment again</button>
+      {resume && !checking && <a className={secondary} href={resume.url}>Resume original checkout</a>}
       <Link className={secondary} href={billingHref}>Back to Billing</Link>
     </div>
   </>;

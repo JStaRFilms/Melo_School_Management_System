@@ -5,7 +5,7 @@ import type { Id } from "@school/convex/_generated/dataModel";
 import { getUserFacingErrorMessage } from "@school/shared";
 import { WorkspaceDetail, WorkspaceDialog, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { formatMoney } from "../utils";
-import { isPayable, type InvoiceRow } from "./BillingRecordDetails";
+import { supportsSingleInvoicePayment, type InvoiceRow } from "./BillingRecordDetails";
 
 type Outcome =
   | { kind: "recorded"; amount: number; due: number; reference: string }
@@ -16,8 +16,8 @@ const label = "grid gap-1 text-xs font-extrabold";
 export function PaymentAction({ kind, schoolId, invoices, invoiceId, onClose }: {
   kind: "record" | "link"; schoolId: Id<"schools">; invoices: InvoiceRow[]; invoiceId?: string; onClose: () => void;
 }) {
-  const [picked, setPicked] = useState(invoiceId ?? "");
-  const invoice = invoices.find(row => row.invoice._id === picked);
+  const [picked, setPicked] = useState(() => invoices.some(row => row.invoice._id === invoiceId && supportsSingleInvoicePayment(row)) ? invoiceId ?? "" : "");
+  const invoice = invoices.find(row => row.invoice._id === picked && !row.invoice.requiresOldestFirstPayment);
   const recording = kind === "record";
   const [amount, setAmount] = useState(() => recording ? "" : invoice?.invoice.balanceDue.toString() ?? "");
   const [reference, setReference] = useState({ value: "", generated: false });
@@ -51,7 +51,7 @@ export function PaymentAction({ kind, schoolId, invoices, invoiceId, onClose }: 
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!invoice || !isPayable(invoice) || submitting.current || outcome) return;
+    if (!invoice || !supportsSingleInvoicePayment(invoice) || submitting.current || outcome) return;
     const value = Number(amount);
     if (!Number.isFinite(value) || value <= 0) return;
     const invoiceId = invoice.invoice._id as Id<"studentInvoices">;
@@ -114,7 +114,7 @@ export function PaymentAction({ kind, schoolId, invoices, invoiceId, onClose }: 
           setPicked(event.target.value);
           setAmount(recording ? "" : next?.invoice.balanceDue.toString() ?? "");
         }}><option value="">Select an invoice</option>
-          {invoices.filter(row => row.invoice._id === picked || isPayable(row)).map(row => <option key={row.invoice._id} value={row.invoice._id}>{row.invoice.invoiceNumber} · {row.studentName}</option>)}
+          {invoices.filter(row => !row.invoice.requiresOldestFirstPayment && (row.invoice._id === picked || supportsSingleInvoicePayment(row))).map(row => <option key={row.invoice._id} value={row.invoice._id}>{row.invoice.invoiceNumber} · {row.studentName}</option>)}
         </select></label>
         {invoice && <p className="text-xs text-ui-fg-muted">{invoice.className} · {invoice.termName} · {invoice.sessionName} · {money(invoice.invoice.balanceDue)} due</p>}
         <div className={`grid gap-2 ${recording ? "grid-cols-2" : ""}`}>
@@ -146,7 +146,7 @@ export function PaymentAction({ kind, schoolId, invoices, invoiceId, onClose }: 
         </> : <label className={label}>Payer email<input className={workspaceInputClass} type="email" required value={email} onChange={event => setEmail(event.target.value)} /></label>}
       </fieldset>
       {outcome?.kind === "unconfirmed" ? <button type="button" className={workspaceControlClass} onClick={onClose}>Back to Payments</button> : <div className="flex flex-wrap gap-2">
-        <button type="submit" disabled={pending || !invoice || !isPayable(invoice)} className={`${workspacePrimaryClass} flex-1`}>{pending ? (recording ? "Recording…" : "Creating link…") : recording ? "Record payment" : "Create payment link"}</button>
+        <button type="submit" disabled={pending || !invoice || !supportsSingleInvoicePayment(invoice)} className={`${workspacePrimaryClass} flex-1`}>{pending ? (recording ? "Recording…" : "Creating link…") : recording ? "Record payment" : "Create payment link"}</button>
         <button type="button" disabled={pending} className={`${workspaceControlClass} flex-1`} onClick={onClose}>Cancel</button>
       </div>}
     </form>}
