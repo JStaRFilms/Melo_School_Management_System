@@ -2,10 +2,13 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PaystackReturnClient } from "../../portal/app/payments/paystack/return/PaystackReturnClient";
 import PaystackReturnPage from "../../portal/app/payments/paystack/return/page";
+import { OldestFirstCheckoutReview } from "../../portal/app/(portal)/components/portal-workspace/OldestFirstCheckoutReview";
+import type { Id } from "@school/convex/_generated/dataModel";
 
-const mocks = vi.hoisted(() => ({ read: vi.fn(), verify: vi.fn(), reduced: false, connected: true, connectionCount: 1 }));
+const mocks = vi.hoisted(() => ({ query: vi.fn(), read: vi.fn(), verify: vi.fn(), reduced: false, connected: true, connectionCount: 1 }));
 vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ isLoading: false, session: { user: { id: "guardian" }, session: { id: "session" } } }) }));
 vi.mock("convex/react", () => ({
+  useConvex: () => ({ query: mocks.query }),
   useConvexAuth: () => ({ isLoading: false, isAuthenticated: true }),
   useConvexConnectionState: () => ({ isWebSocketConnected: mocks.connected, connectionCount: mocks.connectionCount }),
   useQuery: (_: unknown, args: "skip" | { reference: string; readKey: string }) => args === "skip" ? undefined : mocks.read(args.reference, args.readKey),
@@ -70,6 +73,61 @@ it("waits for the exact authorized posting even after verification reports succe
   expect(dialog.getByText("exact-ref")).toBeVisible();
   expect(dialog.getByText("₦55,000.00")).toBeVisible();
   expect(screen.getByRole("link", { name: "Back to Billing" })).toHaveAttribute("href", "/billing?studentId=student");
+});
+
+it("offers only the original checkout while resumable and removes it once funds are verified", () => {
+  mocks.read.mockReturnValue({ bill, state: "not_confirmed", balanceMinor: null, receipt: null,
+    resumeCheckout: { authorizationUrl: "https://checkout.paystack.com/original", grossMinor: 923_858 } });
+  const view = render(<PaystackReturnClient reference="exact-ref" />);
+  expect(screen.getByText(/Original checkout total: ₦9,238.58/)).toBeVisible();
+  expect(screen.getByRole("link", { name: "Resume original checkout" })).toHaveAttribute("href", "https://checkout.paystack.com/original");
+  mocks.read.mockReturnValue({ bill, state: "verified_unapplied", balanceMinor: null, receipt: null });
+  view.rerender(<PaystackReturnClient reference="exact-ref" />);
+  expect(screen.queryByRole("link", { name: "Resume original checkout" })).not.toBeInTheDocument();
+  expect(mocks.verify).not.toHaveBeenCalled();
+});
+
+it("keeps the original unapplied reference and shows one itemized receipt only after posting", () => {
+  mocks.read.mockReturnValue({ bill, state: "verified_unapplied", balanceMinor: null, receipt: null });
+  const view = render(<PaystackReturnClient reference="exact-ref" />);
+  expect(screen.getByRole("heading", { name: "Payment received, not yet applied" })).toBeVisible();
+  expect(screen.getByText("exact-ref")).toBeVisible();
+  expect(screen.getByText(/Don’t pay again/)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "View receipt" })).not.toBeInTheDocument();
+  expect(mocks.verify).not.toHaveBeenCalled();
+  mocks.read.mockReturnValue({ bill, state: "applied", balanceMinor: null, receipt: { ...receipt, allocations: [
+    { invoiceId: "first", invoiceNumber: "OLDER-1", amountMinor: 5_000_000, balanceAfterMinor: 0 },
+    { invoiceId: "second", invoiceNumber: "OLDER-2", amountMinor: 500_000, balanceAfterMinor: 100_000 },
+  ] } });
+  view.rerender(<PaystackReturnClient reference="exact-ref" />);
+  fireEvent.click(screen.getByRole("button", { name: "View receipt" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Payment receipt" }));
+  expect(dialog.getByText("exact-ref")).toBeVisible();
+  expect(dialog.getByText("OLDER-1")).toBeVisible();
+  expect(dialog.getByText("OLDER-2")).toBeVisible();
+  expect(dialog.getByText("Balance after this payment: ₦1,000.00")).toBeVisible();
+  expect(screen.queryByTestId("paid-in-full-confetti")).not.toBeInTheDocument();
+});
+
+it("shows the fee and remaining backlog separately and only starts checkout after confirmation", async () => {
+  const invoiceId = "invoice" as Id<"studentInvoices">;
+  const onPay = vi.fn(async () => undefined);
+  mocks.query.mockResolvedValue({ canStart: true, confirmation: "reviewed", periodLabel: "First Term", amountMinor: 800_000,
+    feeMinor: 123_858, grossMinor: 923_858, totalAfterMinor: 2_000_000, rows: [
+      { invoiceId: "early", invoiceNumber: "OLDER", termName: "First Term", sessionName: "2026/27", beforeMinor: 800_000, appliedMinor: 800_000, afterMinor: 0 },
+      { invoiceId, invoiceNumber: "NEWER", termName: "Second Term", sessionName: "2026/27", beforeMinor: 2_000_000, appliedMinor: 0, afterMinor: 2_000_000 },
+    ] });
+  render(<OldestFirstCheckoutReview invoiceId={invoiceId} currency="NGN" busy={false} onClose={() => undefined} onPay={onPay} />);
+  fireEvent.change(screen.getByLabelText("Amount to review (NGN)"), { target: { value: "28000" } });
+  fireEvent.click(screen.getByRole("button", { name: "Review fee allocation" }));
+  const confirm = await screen.findByRole("button", { name: "Confirm and continue to Paystack" });
+  expect(screen.getByText("₦1,238.58")).toBeVisible();
+  expect(screen.getByText("₦20,000.00")).toBeVisible();
+  expect(screen.getAllByRole("listitem")[1]).toHaveTextContent("To this bill: ₦0.00");
+  expect(onPay).not.toHaveBeenCalled();
+  fireEvent.click(confirm);
+  expect(onPay).toHaveBeenCalledWith({ oldestFirst: { amountMinor: 2_800_000, confirmation: "reviewed" } });
+  expect(onPay).toHaveBeenCalledTimes(1);
 });
 
 it("rejects conflicting or repeated return aliases before lookup and accepts matching trimmed aliases", async () => {

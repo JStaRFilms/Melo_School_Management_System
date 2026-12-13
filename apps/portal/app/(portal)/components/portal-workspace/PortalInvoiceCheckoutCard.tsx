@@ -7,7 +7,7 @@ import { api } from "../../../../../../packages/convex/_generated/api";
 import type { Id } from "../../../../../../packages/convex/_generated/dataModel";
 import type { PortalBillingInvoice } from "@/portal-types";
 
-export type PortalCheckoutOptions = { requestedAmount?: number; quote: string };
+export type PortalCheckoutOptions = { requestedAmount?: number; quote: string } | { oldestFirst: { amountMinor: number; confirmation: string } };
 
 function formatMoney(amount: number, currency: string) {
   try {
