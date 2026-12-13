@@ -57,6 +57,28 @@ describe("dated timetable and cover desk access", () => {
   });
 });
 
+describe("maintenance and payroll routes", () => {
+  it.each([
+    ["maintenance", "mondayOps", "ops.maintenance.manage"],
+    ["payroll", "payroll", "finance.payroll.manage"],
+    ["payroll", "payroll", "finance.payroll.approve"],
+  ] as const)("gates %s by its module and %s access", (route, feature, capability) => {
+    const path = `/admin/operations/${route}`;
+    const access: typeof ready = { ...ready,
+      membership: { personId: "staff", membershipId: "branch-member", displayTitle: null, isProprietor: false },
+      compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true, legacyUserId: null, legacyRole: null },
+      effectiveCapabilities: [capability],
+    };
+    expect(findAdminWorkspacePage(path)?.domain).toBe("operations");
+    expect(isWorkspaceBranchScopedRoute("admin", path)).toBe(true);
+    expect(getAdminWorkspaceAccess(path, access).state).toBe("allowed");
+    expect(getAdminWorkspaceAccess(path, { ...ready, effectiveCapabilities: [capability] }).state).toBe("forbidden");
+    expect(getAdminWorkspaceAccess(path, { ...access, effectiveCapabilities: ["ops.inventory.manage", "finance.reports.view"] }).state).toBe("forbidden");
+    expect(getWorkspaceModuleDenial("admin", path, { [feature]: false })?.state).toBe("module_disabled");
+    expect(getWorkspaceModuleDenial("admin", path, { [feature]: true })).toBeNull();
+  });
+});
+
 describe("selected branch session scoring route", () => {
   it("admits only a member with grading policy capability", () => {
     const access = { ...ready, branch: { ...ready.branch, schoolId: "branch" },
