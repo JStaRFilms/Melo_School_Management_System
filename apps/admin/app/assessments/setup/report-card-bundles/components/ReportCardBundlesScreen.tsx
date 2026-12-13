@@ -1,5 +1,7 @@
 "use client";
 
+import { PageHeader } from "@school/ui";
+
 import {
   ChevronRight,
   Layers,
@@ -281,7 +283,7 @@ export const ReportCardBundlesScreen = memo(function ReportCardBundlesScreen({
   }, [bundleDirty, handleSaveBundle]);
 
   return (
-    <div className="relative min-h-full lg:h-full w-full flex flex-col lg:overflow-hidden bg-slate-50/50">
+    <div className="relative min-h-full lg:h-full w-full flex flex-col lg:overflow-hidden bg-ui-surface-subtle">
       <style dangerouslySetInnerHTML={{ __html: `
         .custom-scrollbar::-webkit-scrollbar { width: 4px; }
         .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
@@ -293,7 +295,7 @@ export const ReportCardBundlesScreen = memo(function ReportCardBundlesScreen({
       <div className="relative flex-1 flex flex-col lg:flex-row min-h-0 lg:h-full lg:overflow-hidden">
 
         {/* PANE 1: Left Catalog Sidebar (300px - 320px) */}
-        <aside className="w-full lg:w-[280px] xl:w-[300px] lg:h-full lg:overflow-hidden flex flex-col border-b lg:border-b-0 lg:border-r border-slate-200/60 bg-white/40 backdrop-blur-xl shrink-0 order-2 lg:order-1">
+        <aside className="w-full lg:w-[280px] xl:w-[300px] lg:h-full lg:overflow-hidden flex flex-col border-b lg:border-b-0 lg:border-r border-ui-border bg-ui-surface backdrop-blur-xl shrink-0 order-2 lg:order-1">
           <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
             {tab === "bundles" ? (
               <BundleList
@@ -315,47 +317,42 @@ export const ReportCardBundlesScreen = memo(function ReportCardBundlesScreen({
         <main className="flex-1 min-w-0 lg:h-full lg:overflow-y-auto custom-scrollbar p-6 lg:p-8 order-1 lg:order-2">
           <div className={`${tab === "scales" ? "max-w-3xl" : "max-w-[960px]"} mx-auto space-y-6 pb-28`}>
             <div className="space-y-3">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.2em] text-slate-400">
-                <span className="hover:text-slate-900 transition-colors cursor-default">Assessments</span>
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.2em] text-ui-fg-muted">
+                <span className="hover:text-ui-fg transition-colors cursor-default">Assessments</span>
                 <ChevronRight size={10} className="opacity-50" />
-                <span className="text-slate-900">Setup</span>
+                <span className="text-ui-fg">Setup</span>
               </div>
 
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900">
-                    Report Card Add-ons & Traits
-                  </h1>
-                  <p className="text-xs font-medium text-slate-500 max-w-xl">
-                    Configure affective domain traits, psychomotor ratings, and custom remarks directly on the report card sheet.
-                  </p>
-                </div>
+                <PageHeader tone="first-bell" className="[&_h1]:font-[family-name:var(--melo-font-ui)]" eyebrow="Academics / Report card bundles"
+                  title={(tab === "bundles" ? bundleDraft.name : scaleDraft.name) || "Report card bundles"}
+                  description="Edit the ratings and remarks that appear on report cards." />
               </div>
 
               {/* 3-STEP GUIDED WORKFLOW STEPPER */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 p-1.5 bg-slate-200/50 rounded-2xl">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 p-1.5 bg-ui-surface-subtle rounded-2xl">
                 {/* Step 1 */}
                 <button
                   type="button"
                   onClick={() => setTab("scales")}
                   className={`flex items-center gap-3 p-3 rounded-xl text-left transition-all ${
                     tab === "scales"
-                      ? "bg-white shadow-sm ring-1 ring-slate-900/5 text-slate-900"
-                      : "text-slate-500 hover:text-slate-900 hover:bg-white/50"
+                      ? "bg-ui-surface shadow-sm ring-1 ring-ui-accent-fg text-ui-fg"
+                      : "text-ui-fg-muted hover:text-ui-fg hover:bg-ui-surface"
                   }`}
                 >
                   <div
                     className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs font-black shrink-0 ${
                       tab === "scales"
-                        ? "bg-indigo-600 text-white shadow-xs"
-                        : "bg-slate-200 text-slate-600"
+                        ? "bg-status-info-border text-ui-accent-contrast shadow-xs"
+                        : "bg-ui-surface-subtle text-ui-fg-muted"
                     }`}
                   >
                     1
                   </div>
                   <div className="min-w-0">
                     <div className="text-[11px] font-black uppercase tracking-wider">Rating Scales</div>
-                    <div className="text-[10px] text-slate-400 font-medium truncate">1–5, Letter grades (A–E)</div>
+                    <div className="text-[10px] text-ui-fg-muted font-medium truncate">1–5, Letter grades (A–E)</div>
                   </div>
                 </button>
 
@@ -368,22 +365,22 @@ export const ReportCardBundlesScreen = memo(function ReportCardBundlesScreen({
                   }}
                   className={`flex items-center gap-3 p-3 rounded-xl text-left transition-all ${
                     tab === "bundles" && bundleSubTab === "designer"
-                      ? "bg-white shadow-sm ring-1 ring-slate-900/5 text-slate-900"
-                      : "text-slate-500 hover:text-slate-900 hover:bg-white/50"
+                      ? "bg-ui-surface shadow-sm ring-1 ring-ui-accent-fg text-ui-fg"
+                      : "text-ui-fg-muted hover:text-ui-fg hover:bg-ui-surface"
                   }`}
                 >
                   <div
                     className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs font-black shrink-0 ${
                       tab === "bundles" && bundleSubTab === "designer"
-                        ? "bg-indigo-600 text-white shadow-xs"
-                        : "bg-slate-200 text-slate-600"
+                        ? "bg-status-info-border text-ui-accent-contrast shadow-xs"
+                        : "bg-ui-surface-subtle text-ui-fg-muted"
                     }`}
                   >
                     2
                   </div>
                   <div className="min-w-0">
                     <div className="text-[11px] font-black uppercase tracking-wider">Design Add-on Sheet</div>
-                    <div className="text-[10px] text-slate-400 font-medium truncate">Traits, remarks & metrics</div>
+                    <div className="text-[10px] text-ui-fg-muted font-medium truncate">Traits, remarks & metrics</div>
                   </div>
                 </button>
 
@@ -396,22 +393,22 @@ export const ReportCardBundlesScreen = memo(function ReportCardBundlesScreen({
                   }}
                   className={`flex items-center gap-3 p-3 rounded-xl text-left transition-all ${
                     tab === "bundles" && bundleSubTab === "distribution"
-                      ? "bg-white shadow-sm ring-1 ring-slate-900/5 text-slate-900"
-                      : "text-slate-500 hover:text-slate-900 hover:bg-white/50"
+                      ? "bg-ui-surface shadow-sm ring-1 ring-ui-accent-fg text-ui-fg"
+                      : "text-ui-fg-muted hover:text-ui-fg hover:bg-ui-surface"
                   }`}
                 >
                   <div
                     className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs font-black shrink-0 ${
                       tab === "bundles" && bundleSubTab === "distribution"
-                        ? "bg-indigo-600 text-white shadow-xs"
-                        : "bg-slate-200 text-slate-600"
+                        ? "bg-status-info-border text-ui-accent-contrast shadow-xs"
+                        : "bg-ui-surface-subtle text-ui-fg-muted"
                     }`}
                   >
                     3
                   </div>
                   <div className="min-w-0">
                     <div className="text-[11px] font-black uppercase tracking-wider">Assign to Classes</div>
-                    <div className="text-[10px] text-slate-400 font-medium truncate">Link to Primary / Secondary</div>
+                    <div className="text-[10px] text-ui-fg-muted font-medium truncate">Link to Primary / Secondary</div>
                   </div>
                 </button>
               </div>
@@ -421,7 +418,7 @@ export const ReportCardBundlesScreen = memo(function ReportCardBundlesScreen({
             {isMobile && (
               <button
                 onClick={() => (tab === "bundles" ? handleSelectBundle("new") : handleSelectScale("new"))}
-                className="w-full h-12 flex items-center justify-center gap-2 bg-slate-900 text-white rounded-xl text-xs font-bold uppercase tracking-[0.2em] shadow-xl shadow-slate-900/10 active:scale-95 transition-all"
+                className="w-full h-12 flex items-center justify-center gap-2 bg-ui-accent text-ui-accent-contrast rounded-xl text-xs font-bold uppercase tracking-[0.2em] shadow-xl shadow-black/10 active:scale-95 transition-all"
                 type="button"
               >
                 <Plus className="w-4 h-4" />
@@ -444,19 +441,19 @@ export const ReportCardBundlesScreen = memo(function ReportCardBundlesScreen({
                     )}
                     {bundleSubTab === "distribution" && (
                       <div className="animate-in fade-in slide-in-from-bottom-2 duration-300 space-y-4">
-                        <div className="flex items-center justify-between bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
+                        <div className="flex items-center justify-between bg-ui-surface p-4 rounded-xl border border-ui-border shadow-xs">
                           <div className="space-y-0.5">
-                            <span className="text-[10px] font-black uppercase tracking-wider text-indigo-600">
+                            <span className="text-[10px] font-black uppercase tracking-wider text-status-info-fg">
                               Step 3 &bull; Class Distribution
                             </span>
-                            <h3 className="text-xs font-bold text-slate-900">
+                            <h3 className="text-xs font-bold text-ui-fg">
                               Assigning: {bundleDraft.name || "Untitled Add-on"}
                             </h3>
                           </div>
                           <button
                             type="button"
                             onClick={() => setBundleSubTab("designer")}
-                            className="text-xs font-bold text-slate-600 hover:text-slate-900 transition-colors"
+                            className="text-xs font-bold text-ui-fg-muted hover:text-ui-fg transition-colors"
                           >
                             ← Back to Sheet Designer
                           </button>
@@ -473,19 +470,19 @@ export const ReportCardBundlesScreen = memo(function ReportCardBundlesScreen({
                     onChange={handleScaleChange}
                     hidePreview={true}
                   />
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl bg-white border border-slate-200 shadow-xs">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl bg-ui-surface border border-ui-border shadow-xs">
                     <button
                       type="button"
                       onClick={handleSaveScaleAndCreateNew}
-                      className="px-4 py-2.5 rounded-xl border border-slate-200 hover:border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-bold transition-all flex items-center justify-center gap-1.5 active:scale-95"
+                      className="px-4 py-2.5 rounded-xl border border-ui-border hover:border-ui-border hover:bg-ui-surface-subtle text-ui-fg text-xs font-bold transition-all flex items-center justify-center gap-1.5 active:scale-95"
                     >
-                      <Plus className="w-3.5 h-3.5 text-indigo-600" />
+                      <Plus className="w-3.5 h-3.5 text-status-info-fg" />
                       <span>{scaleDirty ? "Save & Create Another Scale" : "+ Create Another Scale"}</span>
                     </button>
                     <button
                       type="button"
                       onClick={handleSaveScaleAndNext}
-                      className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold uppercase tracking-wider transition-all shadow-xs active:scale-95 flex items-center justify-center gap-2"
+                      className="px-5 py-2.5 rounded-xl bg-ui-accent hover:bg-ui-accent text-ui-accent-contrast text-xs font-bold uppercase tracking-wider transition-all shadow-xs active:scale-95 flex items-center justify-center gap-2"
                     >
                       <span>{scaleDirty ? "Save & Next: Design Add-on Sheet" : "Next: Design Add-on Sheet"}</span>
                       <span>→</span>
@@ -499,25 +496,25 @@ export const ReportCardBundlesScreen = memo(function ReportCardBundlesScreen({
 
         {/* PANE 3: Pinned Right Live Scale Preview (Only on Rating Scales tab) */}
         {tab === "scales" && (
-          <aside className="hidden xl:flex xl:w-[380px] 2xl:w-[420px] flex-col h-full overflow-y-auto custom-scrollbar border-l border-slate-200/80 bg-white/60 backdrop-blur-md p-6 shrink-0 order-3 space-y-4">
-            <div className="sticky top-0 z-10 bg-white/95 backdrop-blur-md pb-3 border-b border-slate-100 flex items-center justify-between">
+          <aside className="hidden xl:flex xl:w-[380px] 2xl:w-[420px] flex-col h-full overflow-y-auto custom-scrollbar border-l border-ui-border bg-ui-surface backdrop-blur-md p-6 shrink-0 order-3 space-y-4">
+            <div className="sticky top-0 z-10 bg-ui-surface backdrop-blur-md pb-3 border-b border-ui-border flex items-center justify-between">
               <div className="space-y-0.5">
-                <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                <span className="text-[10px] font-black uppercase tracking-wider text-ui-fg-muted">
                   Step 1 &bull; Live Visualizer
                 </span>
-                <h3 className="text-xs font-black uppercase tracking-wider text-slate-900">
+                <h3 className="text-xs font-black uppercase tracking-wider text-ui-fg">
                   Report Card Preview
                 </h3>
               </div>
-              <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">
+              <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-ui-surface-subtle text-ui-fg-muted">
                 PINNED
               </span>
             </div>
 
             <ScaleLiveCanvas draft={scaleDraft} />
 
-            <div className="p-4 rounded-xl bg-slate-50/80 border border-slate-200/80 text-[11px] text-slate-500 leading-relaxed">
-              <p className="font-bold text-slate-800 mb-1">Live Table Key & Grid Preview</p>
+            <div className="p-4 rounded-xl bg-ui-surface-subtle border border-ui-border text-[11px] text-ui-fg-muted leading-relaxed">
+              <p className="font-bold text-ui-fg mb-1">Live Table Key & Grid Preview</p>
               Shows how this scale&apos;s symbol keys (e.g. 5–1 or A–E) and rating markers will render in trait assessment matrices on official student report sheets.
             </div>
           </aside>

@@ -51,15 +51,15 @@ const ScaleOptionRow = memo(function ScaleOptionRow({
 }: ScaleOptionRowProps) {
   return (
     <div className="group animate-in fade-in slide-in-from-top-1 duration-200">
-      <div className="flex items-center gap-3 border border-slate-200 bg-white p-3 rounded-xl hover:border-slate-300 hover:shadow-xs transition-all shadow-2xs">
-        <div className="w-6 h-6 rounded-lg bg-slate-100 border border-slate-200/80 text-xs font-black text-slate-700 tabular-nums flex items-center justify-center shrink-0">
+      <div className="flex items-center gap-3 border border-ui-border bg-ui-surface p-3 rounded-xl hover:border-ui-border hover:shadow-xs transition-all shadow-2xs">
+        <div className="w-6 h-6 rounded-lg bg-ui-surface-subtle border border-ui-border text-xs font-black text-ui-fg tabular-nums flex items-center justify-center shrink-0">
           {index + 1}
         </div>
         
         <div className="flex-1 grid gap-3 grid-cols-1 sm:grid-cols-2">
           <div>
             <input
-              className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50/50 px-3 text-xs font-bold text-slate-900 placeholder:text-slate-400 placeholder:font-normal focus:bg-white focus:border-slate-400 outline-none transition-all"
+              className="h-9 w-full rounded-lg border border-ui-border bg-ui-surface-subtle px-3 text-xs font-bold text-ui-fg placeholder:text-ui-fg-muted placeholder:font-normal focus:bg-ui-surface focus:border-ui-accent-fg outline-none transition-all"
               onChange={(event) => onUpdate(index, event.target.value, option.shortLabel)}
               placeholder="e.g. Excellent, Always, 5"
               value={option.label}
@@ -67,7 +67,7 @@ const ScaleOptionRow = memo(function ScaleOptionRow({
           </div>
           <div>
             <input
-              className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50/50 px-3 text-xs font-bold text-slate-900 placeholder:text-slate-400 placeholder:font-normal focus:bg-white focus:border-slate-400 outline-none transition-all"
+              className="h-9 w-full rounded-lg border border-ui-border bg-ui-surface-subtle px-3 text-xs font-bold text-ui-fg placeholder:text-ui-fg-muted placeholder:font-normal focus:bg-ui-surface focus:border-ui-accent-fg outline-none transition-all"
               onChange={(event) => onUpdate(index, option.label, event.target.value)}
               placeholder="e.g. 5 or A (Table Column Key)"
               value={option.shortLabel}
@@ -77,7 +77,7 @@ const ScaleOptionRow = memo(function ScaleOptionRow({
 
         <div className="flex items-center gap-1 shrink-0">
           <button
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 hover:bg-slate-100 disabled:opacity-20 transition-colors cursor-pointer"
+            className="p-1.5 rounded-lg text-ui-fg-muted hover:text-ui-fg hover:bg-ui-surface-subtle disabled:opacity-20 transition-colors cursor-pointer"
             disabled={isFirst}
             onClick={() => onMove(index, -1)}
             type="button"
@@ -86,7 +86,7 @@ const ScaleOptionRow = memo(function ScaleOptionRow({
             <ChevronUp className="h-4 w-4" />
           </button>
           <button
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 hover:bg-slate-100 disabled:opacity-20 transition-colors cursor-pointer"
+            className="p-1.5 rounded-lg text-ui-fg-muted hover:text-ui-fg hover:bg-ui-surface-subtle disabled:opacity-20 transition-colors cursor-pointer"
             disabled={isLast}
             onClick={() => onMove(index, 1)}
             type="button"
@@ -95,7 +95,7 @@ const ScaleOptionRow = memo(function ScaleOptionRow({
             <ChevronDown className="h-4 w-4" />
           </button>
           <button
-            className="p-1.5 rounded-lg text-slate-300 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-20 transition-colors cursor-pointer"
+            className="p-1.5 rounded-lg text-ui-fg-muted hover:text-status-error-fg hover:bg-status-error-bg disabled:opacity-20 transition-colors cursor-pointer"
             disabled={!canDelete}
             onClick={() => onDelete(index)}
             type="button"
@@ -148,63 +148,63 @@ export const ScaleTemplateEditor = memo(function ScaleTemplateEditor({
   return (
     <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-500">
       {/* Starter Rating Scales Bar */}
-      <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-3 sm:px-4 sm:py-3 shadow-2xs space-y-2.5">
+      <div className="rounded-xl border border-ui-border bg-ui-surface-subtle p-3 sm:px-4 sm:py-3 shadow-2xs space-y-2.5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
-            <div className="w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-600 shrink-0 shadow-2xs">
+            <div className="w-7 h-7 rounded-lg bg-ui-surface border border-ui-border flex items-center justify-center text-ui-fg-muted shrink-0 shadow-2xs">
               <SlidersHorizontal className="w-3.5 h-3.5" />
             </div>
             <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-slate-800">
+              <span className="text-xs font-bold text-ui-fg">
                 Standard Rating Scale Presets
               </span>
-              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold bg-white text-slate-500 border border-slate-200">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold bg-ui-surface text-ui-fg-muted border border-ui-border">
                 Presets
               </span>
             </div>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-200/60">
+        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-ui-border">
           {STARTER_SCALE_TEMPLATES.map((preset, idx) => (
             <button
               key={preset.name}
               type="button"
               onClick={() => handleLoadPreset(idx)}
-              className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 hover:border-slate-300 text-xs font-semibold text-slate-700 transition-all shadow-2xs active:scale-95 flex items-center gap-1.5 cursor-pointer"
+              className="px-3 py-1.5 rounded-lg border border-ui-border bg-ui-surface hover:bg-ui-surface-subtle hover:border-ui-border text-xs font-semibold text-ui-fg transition-all shadow-2xs active:scale-95 flex items-center gap-1.5 cursor-pointer"
             >
-              <Plus className="w-3 h-3 text-slate-400" />
+              <Plus className="w-3 h-3 text-ui-fg-muted" />
               <span>{preset.name}</span>
             </button>
           ))}
         </div>
       </div>
 
-      <AdminSurface intensity="low" className="p-4 sm:p-6 space-y-5 bg-white border border-slate-200/80 rounded-2xl shadow-xs">
-        <div className="flex items-center gap-3 border-b border-slate-100 pb-4">
-          <div className="p-2 bg-slate-100 text-slate-700 rounded-xl">
+      <AdminSurface intensity="low" className="p-4 sm:p-6 space-y-5 bg-ui-surface border border-ui-border rounded-2xl shadow-xs">
+        <div className="flex items-center gap-3 border-b border-ui-border pb-4">
+          <div className="p-2 bg-ui-surface-subtle text-ui-fg rounded-xl">
             <Layers className="w-4 h-4" />
           </div>
           <div className="space-y-0.5">
-            <h2 className="text-xs font-black uppercase tracking-wider text-slate-900">Rating Scale Details</h2>
-            <p className="text-[11px] font-medium text-slate-500">Define evaluation levels to reuse across report add-on tables</p>
+            <h2 className="text-xs font-black uppercase tracking-wider text-ui-fg">Rating Scale Details</h2>
+            <p className="text-[11px] font-medium text-ui-fg-muted">Define evaluation levels to reuse across report add-on tables</p>
           </div>
         </div>
 
         <div className="grid gap-4 md:grid-cols-2">
           <label className="space-y-1.5">
-            <span className="text-xs font-bold text-slate-700">Scale Name</span>
+            <span className="text-xs font-bold text-ui-fg">Scale Name</span>
             <input
-              className="w-full h-10 rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 text-xs font-bold text-slate-900 outline-none transition focus:border-slate-400 focus:bg-white placeholder:text-slate-400 placeholder:font-normal"
+              className="w-full h-10 rounded-xl border border-ui-border bg-ui-surface-subtle px-3.5 text-xs font-bold text-ui-fg outline-none transition focus:border-ui-accent-fg focus:bg-ui-surface placeholder:text-ui-fg-muted placeholder:font-normal"
               onChange={(event) => onChange({ ...draft, name: event.target.value })}
               placeholder="e.g. 5-Point Rating Scale"
               value={draft.name}
             />
           </label>
           <label className="space-y-1.5">
-            <span className="text-xs font-bold text-slate-700">Description (Optional)</span>
+            <span className="text-xs font-bold text-ui-fg">Description (Optional)</span>
             <input
-              className="w-full h-10 rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 text-xs font-bold text-slate-900 outline-none transition focus:border-slate-400 focus:bg-white placeholder:text-slate-400 placeholder:font-normal"
+              className="w-full h-10 rounded-xl border border-ui-border bg-ui-surface-subtle px-3.5 text-xs font-bold text-ui-fg outline-none transition focus:border-ui-accent-fg focus:bg-ui-surface placeholder:text-ui-fg-muted placeholder:font-normal"
               onChange={(event) => onChange({ ...draft, description: event.target.value })}
               placeholder="e.g. Used for Primary affective evaluation"
               value={draft.description}
@@ -217,13 +217,13 @@ export const ScaleTemplateEditor = memo(function ScaleTemplateEditor({
       <div className="space-y-3">
         <div className="flex items-center justify-between px-1">
           <div className="flex items-center gap-2">
-            <ListOrdered className="w-4 h-4 text-slate-500" />
-            <h3 className="text-xs font-black uppercase tracking-wider text-slate-900">
+            <ListOrdered className="w-4 h-4 text-ui-fg-muted" />
+            <h3 className="text-xs font-black uppercase tracking-wider text-ui-fg">
               Evaluation Levels ({draft.options.length})
             </h3>
           </div>
           <button
-            className="flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-slate-800 transition-all active:scale-95 cursor-pointer"
+            className="flex items-center gap-1.5 rounded-xl bg-ui-accent px-3.5 py-2 text-xs font-bold text-ui-accent-contrast shadow-xs hover:bg-ui-accent transition-all active:scale-95 cursor-pointer"
             onClick={() => onChange({ ...draft, options: [...draft.options, createEmptyScaleOption()] })}
             type="button"
           >
@@ -233,7 +233,7 @@ export const ScaleTemplateEditor = memo(function ScaleTemplateEditor({
         </div>
 
         {/* Column Headers */}
-        <div className="hidden sm:grid grid-cols-[24px_1fr_1fr_90px] gap-3 px-4 text-[10px] font-black uppercase tracking-wider text-slate-400">
+        <div className="hidden sm:grid grid-cols-[24px_1fr_1fr_90px] gap-3 px-4 text-[10px] font-black uppercase tracking-wider text-ui-fg-muted">
           <span>#</span>
           <span>Full Level Label (e.g. Excellent)</span>
           <span>Short Symbol / Column Key (e.g. 5 or A)</span>
@@ -257,10 +257,10 @@ export const ScaleTemplateEditor = memo(function ScaleTemplateEditor({
         </div>
 
         {draft.options.length === 0 && (
-          <div className="py-10 flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-white text-center p-6">
-            <p className="text-xs font-bold text-slate-600">No evaluation levels defined</p>
+          <div className="py-10 flex flex-col items-center justify-center rounded-2xl border border-dashed border-ui-border bg-ui-surface text-center p-6">
+            <p className="text-xs font-bold text-ui-fg-muted">No evaluation levels defined</p>
             <button
-              className="mt-3 text-xs font-bold text-slate-900 hover:underline cursor-pointer"
+              className="mt-3 text-xs font-bold text-ui-fg hover:underline cursor-pointer"
               onClick={() => onChange({ ...draft, options: [...draft.options, createEmptyScaleOption()] })}
             >
               + Add First Rating Level
@@ -271,9 +271,9 @@ export const ScaleTemplateEditor = memo(function ScaleTemplateEditor({
 
       {/* Integrated In-flow Live Preview Section for smaller screens */}
       {!hidePreview && (
-        <div className="pt-4 border-t border-slate-200/80 space-y-3 xl:hidden">
-          <div className="flex items-center gap-2 text-xs font-bold text-slate-700">
-            <Eye className="w-4 h-4 text-slate-500" />
+        <div className="pt-4 border-t border-ui-border space-y-3 xl:hidden">
+          <div className="flex items-center gap-2 text-xs font-bold text-ui-fg">
+            <Eye className="w-4 h-4 text-ui-fg-muted" />
             <span>Live Scale Preview (How it looks on report cards)</span>
           </div>
           <ScaleLiveCanvas draft={draft} />

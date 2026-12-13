@@ -5,7 +5,7 @@ import { useMutation, useQuery } from "convex/react";
 import { Calendar, ChevronDown, SlidersHorizontal } from "lucide-react";
 import { useDepartureGuard, useDirtyForm } from "@school/shared/drafts";
 
-import { AdminHeader } from "@/components/ui/AdminHeader";
+import { PageHeader } from "@school/ui";
 import { SessionScoringEditor } from "./components/SessionScoringEditor";
 import { SettingsActionBar } from "./components/SettingsActionBar";
 import {
@@ -59,17 +59,17 @@ function BranchSessionScoringPage({ schoolId }: { schoolId: Id<"schools"> }) {
     : null;
 
   return (
-    <div className="flex flex-col h-full min-h-0 bg-slate-50/50">
-      <div className="shrink-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur-md">
+    <div className="flex flex-col h-full min-h-0 bg-ui-surface-subtle">
+      <div className="shrink-0 z-20 border-b border-ui-border bg-ui-surface backdrop-blur-md">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <AdminHeader
+          <PageHeader tone="first-bell" className="[&_h1]:font-[family-name:var(--melo-font-ui)]"
+            eyebrow="Academics / Exam recording"
             title="Session scoring policy"
-            description="Configure CA and exam weights for an academic session in this branch."
-            compact
+            description="Set the CA and exam weights for each session."
           />
 
-          <label className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-1.5 text-xs font-semibold text-slate-600 shrink-0">
-            <Calendar className="w-3.5 h-3.5 text-slate-400" />
+          <label className="flex items-center gap-2.5 rounded-xl border border-ui-border bg-ui-surface-subtle px-3 py-1.5 text-xs font-semibold text-ui-fg-muted shrink-0">
+            <Calendar className="w-3.5 h-3.5 text-ui-fg-muted" />
             <span>Session</span>
             <select
               value={selectedSessionId ?? ""}
@@ -79,7 +79,7 @@ function BranchSessionScoringPage({ schoolId }: { schoolId: Id<"schools"> }) {
                 )
               }
               disabled={!sessions}
-              className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-900 outline-none transition focus:border-brand-primary focus:ring-2 focus:ring-brand-focus disabled:opacity-50"
+              className="h-8 rounded-lg border border-ui-border bg-ui-surface px-2.5 text-xs font-semibold text-ui-fg outline-none transition focus:border-brand-primary focus:ring-2 focus:ring-brand-focus disabled:opacity-50"
             >
               <option value="">Select Session</option>
               {sessions?.map((session) => (
@@ -101,14 +101,14 @@ function BranchSessionScoringPage({ schoolId }: { schoolId: Id<"schools"> }) {
               sessionLabel={selectedSession?.name}
             />
           ) : (
-            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center space-y-2">
-              <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-500">
+            <div className="rounded-2xl border border-dashed border-ui-border bg-ui-surface p-10 text-center space-y-2">
+              <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-ui-surface-subtle text-ui-fg-muted">
                 <SlidersHorizontal className="w-5 h-5" />
               </div>
-              <p className="text-sm font-semibold text-slate-900">
+              <p className="text-sm font-semibold text-ui-fg">
                 Choose a session to manage scoring weights
               </p>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-ui-fg-muted">
                 Select an academic session above to view or update its CA and
                 exam breakdown.
               </p>
@@ -433,23 +433,23 @@ function ExamSettingsContent({
   )?.name;
 
   return (
-    <div className="flex flex-col h-full min-h-0 bg-slate-50/50">
+    <div className="flex flex-col h-full min-h-0 bg-ui-surface-subtle">
       {/* Pinned Top Header + Academic Context Scope */}
-      <div className="shrink-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur-md">
+      <div className="shrink-0 z-20 border-b border-ui-border bg-ui-surface backdrop-blur-md">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <AdminHeader
-            title="Exam Recording Setup"
+          <PageHeader tone="first-bell" className="[&_h1]:font-[family-name:var(--melo-font-ui)]"
+            eyebrow="Academics / Assessment setup"
+            title="Exam recording"
             description="Set scoring weights for each session and editing windows for each term."
-            compact
           />
 
           <div
-            className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/80 p-1.5 self-start md:self-auto shrink-0"
+            className="flex flex-wrap items-center gap-2 rounded-xl border border-ui-border bg-ui-surface-subtle p-1.5 self-start md:self-auto shrink-0"
             role="group"
             aria-label="Academic session and term scope"
           >
-            <div className="flex items-center gap-1.5 pl-2 pr-1 text-xs font-semibold text-slate-500">
-              <Calendar className="w-3.5 h-3.5 text-slate-400" />
+            <div className="flex items-center gap-1.5 pl-2 pr-1 text-xs font-semibold text-ui-fg-muted">
+              <Calendar className="w-3.5 h-3.5 text-ui-fg-muted" />
               <span className="hidden sm:inline">Scope</span>
             </div>
 
@@ -459,7 +459,7 @@ function ExamSettingsContent({
                 value={policyDraft.sessionId ?? ""}
                 onChange={(e) => onSessionChange(e.target.value)}
                 disabled={isLoadingSessions}
-                className="h-9 appearance-none rounded-lg border border-slate-200 bg-white pl-3 pr-8 text-xs font-semibold text-slate-900 outline-none transition hover:border-slate-300 focus:border-brand-primary focus:ring-2 focus:ring-brand-focus disabled:opacity-50"
+                className="h-9 appearance-none rounded-lg border border-ui-border bg-ui-surface pl-3 pr-8 text-xs font-semibold text-ui-fg outline-none transition hover:border-ui-border focus:border-brand-primary focus:ring-2 focus:ring-brand-focus disabled:opacity-50"
               >
                 <option value="">Select Session</option>
                 {sessions.map((s) => (
@@ -469,7 +469,7 @@ function ExamSettingsContent({
                 ))}
               </select>
               <ChevronDown
-                className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400"
+                className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-ui-fg-muted"
                 aria-hidden="true"
               />
             </div>
@@ -480,7 +480,7 @@ function ExamSettingsContent({
                 value={policyDraft.termId ?? ""}
                 onChange={(e) => onTermChange(e.target.value)}
                 disabled={!policyDraft.sessionId || isLoadingTerms}
-                className="h-9 appearance-none rounded-lg border border-slate-200 bg-white pl-3 pr-8 text-xs font-semibold text-slate-900 outline-none transition hover:border-slate-300 focus:border-brand-primary focus:ring-2 focus:ring-brand-focus disabled:opacity-50"
+                className="h-9 appearance-none rounded-lg border border-ui-border bg-ui-surface pl-3 pr-8 text-xs font-semibold text-ui-fg outline-none transition hover:border-ui-border focus:border-brand-primary focus:ring-2 focus:ring-brand-focus disabled:opacity-50"
               >
                 <option value="">Select Term</option>
                 {terms.map((t) => (
@@ -490,7 +490,7 @@ function ExamSettingsContent({
                 ))}
               </select>
               <ChevronDown
-                className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400"
+                className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-ui-fg-muted"
                 aria-hidden="true"
               />
             </div>
@@ -511,12 +511,12 @@ function ExamSettingsContent({
           ) : (
             <section
               aria-label="Session scoring policy"
-              className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center space-y-1.5"
+              className="rounded-2xl border border-dashed border-ui-border bg-ui-surface p-8 text-center space-y-1.5"
             >
-              <p className="text-sm font-semibold text-slate-900">
+              <p className="text-sm font-semibold text-ui-fg">
                 Select a session to configure scoring weights
               </p>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-ui-fg-muted">
                 Choose an academic session in the scope selector above.
               </p>
             </section>

@@ -32,12 +32,13 @@ export function BandRow({
 
   return (
     <tr
-      className={`group hover:bg-slate-50/50 transition-colors ${hasError ? "bg-rose-50/30" : ""}`}
+      className={`group hover:bg-ui-surface-subtle transition-colors ${hasError ? "bg-status-error-bg" : ""}`}
     >
       <td className="p-2.5 px-6">
         <input
           type="text"
           aria-label={`Grade label for tier ${index + 1}`}
+          aria-invalid={hasNameError}
           style={{ color: gradeDisplayColor(band.colorHex) }}
           value={band.gradeLetter}
           onChange={(e) => {
@@ -47,10 +48,10 @@ export function BandRow({
           placeholder="?"
           maxLength={4}
           spellCheck={false}
-          className={`w-12 h-9 px-0 text-center uppercase font-bold tracking-widest rounded-lg border bg-white transition-all focus:ring-2 focus:ring-blue-500/10 focus:border-blue-500 outline-none ${badgeClass} ${
+          className={`w-12 h-9 px-0 text-center uppercase font-bold tracking-widest rounded-lg border bg-ui-surface transition-all focus:ring-2 focus:ring-blue-500/10 focus:border-blue-500 outline-none ${badgeClass} ${
             hasNameError
-              ? "border-rose-500 bg-rose-50/90 text-rose-800 ring-1 ring-rose-500/20"
-              : "border-slate-200"
+              ? "border-status-error-border bg-status-error-bg text-status-error-fg ring-1 ring-status-error-border"
+              : "border-ui-border"
           }`}
           title={hasNameError ? "Duplicate or missing grade label" : undefined}
         />
@@ -60,6 +61,7 @@ export function BandRow({
           <input
             type="number"
             aria-label={`Minimum score for tier ${index + 1}`}
+            aria-invalid={hasRangeError}
             value={band.minScore ?? ""}
             onChange={(e) => {
               const v =
@@ -69,10 +71,10 @@ export function BandRow({
             min={0}
             max={100}
             placeholder="0"
-            className={`w-14 h-9 text-center font-mono font-bold text-[11px] rounded-lg border bg-white transition-all focus:ring-2 focus:ring-blue-500/10 focus:border-blue-500 outline-none ${
+            className={`w-14 h-9 text-center font-mono font-bold text-[11px] rounded-lg border bg-ui-surface transition-all focus:ring-2 focus:ring-blue-500/10 focus:border-blue-500 outline-none ${
               hasRangeError
-                ? "border-rose-500 bg-rose-50/90 text-rose-800 ring-1 ring-rose-500/20"
-                : "border-slate-200"
+                ? "border-status-error-border bg-status-error-bg text-status-error-fg ring-1 ring-status-error-border"
+                : "border-ui-border"
             }`}
             title={
               hasRangeError
@@ -80,10 +82,11 @@ export function BandRow({
                 : undefined
             }
           />
-          <span className="text-slate-200 font-bold px-0.5">&ndash;</span>
+          <span className="text-ui-fg-muted font-bold px-0.5">&ndash;</span>
           <input
             type="number"
             aria-label={`Maximum score for tier ${index + 1}`}
+            aria-invalid={hasRangeError}
             value={band.maxScore ?? ""}
             onChange={(e) => {
               const v =
@@ -93,10 +96,10 @@ export function BandRow({
             min={0}
             max={100}
             placeholder="100"
-            className={`w-14 h-9 text-center font-mono font-bold text-[11px] rounded-lg border bg-white transition-all focus:ring-2 focus:ring-blue-500/10 focus:border-blue-500 outline-none ${
+            className={`w-14 h-9 text-center font-mono font-bold text-[11px] rounded-lg border bg-ui-surface transition-all focus:ring-2 focus:ring-blue-500/10 focus:border-blue-500 outline-none ${
               hasRangeError
-                ? "border-rose-500 bg-rose-50/90 text-rose-800 ring-1 ring-rose-500/20"
-                : "border-slate-200"
+                ? "border-status-error-border bg-status-error-bg text-status-error-fg ring-1 ring-status-error-border"
+                : "border-ui-border"
             }`}
             title={
               hasRangeError
@@ -113,7 +116,7 @@ export function BandRow({
           value={band.remark}
           onChange={(e) => onChange(index, "remark", e.target.value)}
           placeholder="Remark..."
-          className="w-full h-9 px-4 bg-slate-50/50 border border-slate-200 rounded-lg text-[10px] font-bold text-slate-700 focus:bg-white focus:border-blue-500/50 outline-none transition-all"
+          className="w-full h-9 px-4 bg-ui-surface-subtle border border-ui-border rounded-lg text-[10px] font-bold text-ui-fg focus:bg-ui-surface focus:border-blue-500/50 outline-none transition-all"
         />
       </td>
       <td className="p-2.5">
@@ -127,7 +130,7 @@ export function BandRow({
         <button
           aria-label={`Delete tier ${index + 1}`}
           onClick={() => onDelete(index)}
-          className="opacity-100 text-slate-300 hover:text-rose-500 p-2 transition-all"
+          className="opacity-100 text-ui-fg-muted hover:text-status-error-fg p-2 transition-all"
         >
           <Trash2 className="w-4 h-4" />
         </button>

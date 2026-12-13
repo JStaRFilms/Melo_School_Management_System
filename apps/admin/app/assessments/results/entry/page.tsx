@@ -2,7 +2,8 @@
 
 import { scoreRowPolicy } from "@school/shared/exam-recording";
 
-import { AdminHeader } from "@/components/ui/AdminHeader";
+import { PageHeader, WorkspaceDialog, workspaceControlClass, workspaceInputClass } from "@school/ui";
+import { humanNameFinalStrict } from "@/human-name";
 import { isConvexConfigured } from "@/convex-runtime";
 import { useAuth } from "@/AuthProvider";
 import {
@@ -34,7 +35,7 @@ import type { ScoreRowBaseline } from "@school/shared/drafts";
 import { useMutation,useQuery } from "convex/react";
 import { ChevronLeft } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { useCallback,useEffect,useMemo,useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AdminRosterGrid } from "./components/AdminRosterGrid";
 import { LiveNarrativeEntry } from "./components/LiveNarrativeEntry";
 import { AdminSaveActionBar } from "./components/AdminSaveActionBar";
@@ -333,6 +334,17 @@ function AdminScoreEntryContent({
   const [recordErrors, setRecordErrors] =
     useState<Map<Id<"students">, string>>(new Map());
   const [showErrorBanner, setShowErrorBanner] = useState(false);
+  const [showSelector, setShowSelector] = useState(false);
+  const [studentSearch, setStudentSearch] = useState<string | null>(null);
+  const pendingStudentJump = useRef<string | null>(null);
+  useEffect(() => {
+    if (studentSearch !== null || !pendingStudentJump.current) return;
+    const prefix = window.matchMedia?.("(min-width: 860px)").matches ? "student" : "mobile-student";
+    const row = document.getElementById(`${prefix}-${pendingStudentJump.current}`);
+    pendingStudentJump.current = null;
+    row?.scrollIntoView?.({ block: "center" });
+    row?.querySelector("input")?.focus({ preventScroll: true });
+  }, [studentSearch]);
   const [extraErrorSummaries, setExtraErrorSummaries] = useState<
     Array<{ studentName: string; message: string }>
   >([]);
@@ -685,12 +697,15 @@ function AdminScoreEntryContent({
   }, [hasUnsavedChanges]);
 
   const roster = useMemo(() => sheetData?.roster ?? [], [sheetData?.roster]);
+  const matchingStudents = studentSearch === null ? [] : roster.filter((student) =>
+    humanNameFinalStrict(student.studentName).toLowerCase().includes(studentSearch.trim().toLowerCase())
+  );
   const examInputMode: ExamInputMode =
     sheetData?.settings?.examInputMode ?? "raw40";
   const editingState = sheetData?.editingState;
     const selectedSubjectName = humanNameFinal(
     subjects.find((subject) => subject.id === selection.subjectId)?.name ??
-      "Score Entry"
+      "Score entry"
   );
     const selectedClassName = humanNameFinal(
     classes.find((classOption) => classOption.id === selection.classId)?.name ??
@@ -704,35 +719,25 @@ function AdminScoreEntryContent({
     sessions.find((session) => session.id === selection.sessionId)?.name ??
       "Select Session"
   );
-  const sheetLabel = `${selectedSubjectName} \u2022 ${selectedClassName}`;
   return (
-    <div className="lg:h-full lg:min-h-0 lg:overflow-hidden flex flex-col bg-slate-50">
-      <style jsx global>{`
-        .custom-scrollbar::-webkit-scrollbar {
-          width: 5px;
-          height: 5px;
-        }
-        .custom-scrollbar::-webkit-scrollbar-track {
-          background: transparent;
-        }
-        .custom-scrollbar::-webkit-scrollbar-thumb {
-          background: transparent;
-          border-radius: 10px;
-        }
-        .custom-scrollbar:hover::-webkit-scrollbar-thumb {
-          background: rgba(15, 23, 42, 0.15);
-        }
-      `}</style>
-
-      <div className="flex flex-col lg:flex-row-reverse flex-1 min-h-0">
-        {/* Sidebar Bucket: Control Center */}
-        <aside className="w-full lg:w-[320px] lg:h-full lg:overflow-y-auto border-l border-slate-200 bg-slate-50/50 shrink-0 z-20">
-          <div className="p-6 space-y-6">
-            <div className="pb-4">
-               <h4 className="text-[10px] font-black uppercase tracking-[0.25em] text-slate-400 mb-1 leading-none">Score Entry</h4>
-               <h2 className="text-lg font-black tracking-tight text-slate-950">Entry Selector</h2>
-            </div>
-
+    <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-3 px-3.5 py-4 min-[721px]:gap-5 min-[721px]:px-[25px] lg:h-full lg:min-h-0">
+      <PageHeader
+        tone="first-bell"
+        className="[&_h1]:font-[family-name:var(--melo-font-ui)]"
+        eyebrow="Academics / Score entry"
+        title={selectedSubjectName}
+        description={isSheetReady ? `${selectedClassName} · ${selectedTermName} · ${selectedSessionName}` : undefined}
+      />
+      <div className="grid min-h-0 gap-3 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(13rem,16rem)] lg:grid-rows-[minmax(0,1fr)] lg:gap-4">
+        <aside className="min-w-0 self-start rounded-xl border border-ui-border bg-ui-surface lg:col-start-2 lg:row-start-1 lg:max-h-full lg:overflow-y-auto">
+          <button type="button" aria-expanded={showSelector || !isSheetReady} aria-controls="score-sheet-selector"
+            className={`${workspaceControlClass} ${isSheetReady ? "" : "!hidden"} w-full !justify-start border-0 text-ui-fg lg:hidden`}
+            onClick={() => setShowSelector(!showSelector)}
+          >
+            {showSelector ? "Hide score sheet choices" : "Change score sheet"}
+          </button>
+          <div id="score-sheet-selector" className={`${showSelector || !isSheetReady ? "block" : "hidden"} space-y-3 p-3 lg:block lg:p-4`}>
+            <h2 className="border-b border-ui-border pb-2 text-lg font-extrabold tracking-tight">Choose a score sheet</h2>
             <AdminSelectionBar
               sessions={sessions}
               terms={terms}
@@ -746,38 +751,37 @@ function AdminScoreEntryContent({
               onBeforeSelectionChange={handleBeforeSelectionChange}
             />
           </div>
+          {isSheetReady && roster.length > 0 && (
+            <div className="hidden border-t border-ui-border p-4 lg:block">
+              <h2 className="mb-2 text-base font-extrabold tracking-tight">Jump to student</h2>
+              <button type="button" className={`${workspaceControlClass} w-full`} onClick={() => setStudentSearch("")}>Find student</button>
+            </div>
+          )}
         </aside>
 
-        {/* Main Bucket: Score Sheet */}
-        <main className="flex-1 lg:h-full lg:overflow-y-auto custom-scrollbar relative bg-white">
-          <div className="max-w-[1280px] mx-auto px-6 py-8 md:px-12 md:py-10 space-y-6 pb-32">
-            <AdminHeader
-              title={selectedSubjectName}
-              label="Class Score Sheet"
-              description={`${selectedClassName} \u2022 ${selectedTermName} \u2022 ${selectedSessionName}`}
-              className="!gap-2"
-            />
+        <div className="flex min-h-0 min-w-0 flex-col lg:col-start-1 lg:row-start-1">
+          <div className="flex min-w-0 flex-col gap-3 lg:min-h-0 lg:flex-1">
 
             {modeNotice && (
-              <div className="rounded-lg border border-amber-200 bg-amber-50/50 px-5 py-3">
-                 <p className="text-[9px] font-black uppercase tracking-widest text-amber-900/50 mb-0.5">Preview Mode</p>
-                 <p className="text-sm font-bold text-amber-900/80">{modeNotice}</p>
+              <div className="rounded-lg border border-status-warning-border bg-status-warning-bg px-5 py-3">
+                 <p className="mb-0.5 text-xs font-extrabold text-status-warning-fg">Preview</p>
+                 <p className="text-sm font-bold text-status-warning-fg">{modeNotice}</p>
               </div>
             )}
 
-            {draftHasMissingBaseline && <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">This saved draft cannot be matched to the latest scores. Discard it, check the current scores, and re-enter your changes.</div>}
+            {draftHasMissingBaseline && <div role="alert" className="rounded-lg border border-status-warning-border bg-status-warning-bg p-3 text-sm text-status-warning-fg">This saved draft cannot be matched to the latest scores. Discard it, check the current scores, and re-enter your changes.</div>}
 
-            {showErrorBanner && extraErrorSummaries.length > 0 && <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">{extraErrorSummaries.map((error, index) => <p key={index}>{error.studentName}: {error.message}</p>)}</div>}
+            {showErrorBanner && extraErrorSummaries.length > 0 && <div role="alert" className="rounded-lg border border-status-warning-border bg-status-warning-bg p-3 text-sm text-status-warning-fg">{extraErrorSummaries.map((error, index) => <p key={index}>{error.studentName}: {error.message}</p>)}</div>}
 
-            {policyChanged && <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">The scoring policy changed while this draft was unsaved. Check every score against the new limits before saving. <button type="button" className="underline font-bold" onClick={() => setReviewedPolicyStamp(policyStamp)}>I reviewed this draft</button></div>}
+            {policyChanged && <div role="alert" className="rounded-lg border border-status-warning-border bg-status-warning-bg p-3 text-sm text-status-warning-fg">The scoring policy changed while this draft was unsaved. Check every score against the new limits before saving. <button type="button" className="underline font-bold" onClick={() => setReviewedPolicyStamp(policyStamp)}>I reviewed this draft</button></div>}
 
             {editingState && editingState.hasPolicy && (
                <div className={`rounded-lg border px-5 py-3 flex items-center justify-between ${
-                editingState.canEdit ? "border-slate-100 bg-slate-50/50" : "border-amber-100 bg-amber-50/50"
+                editingState.canEdit ? "border-ui-border bg-ui-surface-subtle" : "border-status-warning-border bg-status-warning-bg"
               }`}>
                 <div className="flex items-center gap-4">
-                   <div className={`w-2 h-2 rounded-full ${editingState.canEdit ? "bg-emerald-500" : "bg-amber-500"}`} />
-                   <p className={`text-[13px] font-bold ${editingState.canEdit ? "text-slate-600" : "text-amber-950"}`}>
+                   <div className={`w-2 h-2 rounded-full ${editingState.canEdit ? "bg-status-success-border" : "bg-status-warning-border"}`} />
+                   <p className={`text-[13px] font-bold ${editingState.canEdit ? "text-ui-fg-muted" : "text-status-warning-fg"}`}>
                      {editingState.message}
                    </p>
                 </div>
@@ -785,28 +789,28 @@ function AdminScoreEntryContent({
             )}
 
             {subjectUnavailable ? (
-              <p role="status" className="rounded-lg border border-slate-200 bg-slate-50 p-6 text-sm text-slate-700">Choose an available subject from the selector to load a score sheet.</p>
+              <p role="status" className="rounded-lg border border-ui-border bg-ui-surface-subtle p-6 text-sm text-ui-fg">Choose an available subject from the selector to load a score sheet.</p>
             ) : isLoadingSubjects && selection.subjectId ? (
-              <p role="status" className="p-6 text-sm text-slate-600">Loading available subjects...</p>
+              <p role="status" className="p-6 text-sm text-ui-fg-muted">Loading available subjects...</p>
             ) : isLoadingSheet ? (
               <div className="flex flex-col items-center justify-center py-24 space-y-4">
-                <div className="w-10 h-10 border-4 border-slate-200 border-t-slate-950 rounded-full animate-spin" />
-                <p className="text-xs font-black uppercase tracking-widest text-slate-400">Loading Score Sheet...</p>
+                <div className="w-10 h-10 border-4 border-ui-border border-t-ui-border rounded-full animate-spin" />
+                <p className="text-xs font-black uppercase tracking-widest text-ui-fg-muted">Loading Score Sheet...</p>
               </div>
             ) : !isSheetReady ? (
-              <div className="flex flex-col items-center justify-center py-32 rounded-3xl border-2 border-dashed border-slate-100 bg-slate-50/50 text-center">
-                <div className="w-16 h-16 rounded-2xl bg-white shadow-sm ring-1 ring-slate-900/5 flex items-center justify-center mb-6">
-                   <ChevronLeft className="w-6 h-6 text-slate-300" />
+              <div className="flex flex-col items-center justify-center py-32 rounded-3xl border-2 border-dashed border-ui-border bg-ui-surface-subtle text-center">
+                <div className="w-16 h-16 rounded-2xl bg-ui-surface shadow-sm ring-1 ring-ui-accent-fg flex items-center justify-center mb-6">
+                   <ChevronLeft className="w-6 h-6 text-ui-fg-muted" />
                 </div>
-                <h3 className="text-lg font-black tracking-tight text-slate-950">Select a class and subject</h3>
-                <p className="mt-2 text-sm font-bold text-slate-400 max-w-[280px]">
-                  Choose a session, term, class, and subject from the panel on the right to load the score sheet.
+                <h3 className="text-lg font-black tracking-tight text-ui-fg">Select a class and subject</h3>
+                <p className="mt-2 text-sm font-bold text-ui-fg-muted max-w-[280px]">
+                  Choose a session, term, class, and subject to load the score sheet.
                 </p>
               </div>
             ) : roster.length === 0 ? (
               <div className="text-center py-24">
-                <p className="text-xl font-black tracking-tighter">No Active Enrollment</p>
-                <p className="text-sm font-bold text-slate-400 mt-2 max-w-sm mx-auto">
+                <p className="text-xl font-black tracking-tighter">No enrolled students</p>
+                <p className="text-sm font-bold text-ui-fg-muted mt-2 max-w-sm mx-auto">
                   This class currently has no students registered for this session and term.
                 </p>
               </div>
@@ -820,7 +824,6 @@ function AdminScoreEntryContent({
                 draftScores={draftScores}
                 validationErrors={validationErrors}
                 recordErrors={recordErrors}
-                sheetLabel={sheetLabel}
                 sessionId={selection.sessionId ?? ""}
                 termId={selection.termId ?? ""}
                 classId={selection.classId ?? ""}
@@ -831,16 +834,16 @@ function AdminScoreEntryContent({
           </div>
 
           {clearedScoreCount > 0 ? (
-            <div className="fixed bottom-24 left-1/2 z-[60] w-[min(38rem,calc(100vw-2rem))] -translate-x-1/2 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-2xl">
+            <div className="fixed bottom-24 left-1/2 z-[60] w-[min(38rem,calc(100vw-2rem))] -translate-x-1/2 rounded-2xl border border-ui-border bg-ui-surface px-4 py-3 shadow-2xl">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <p className="text-sm font-black text-slate-950">{clearedScoreCount} saved score{clearedScoreCount === 1 ? "" : "s"} cleared</p>
-                  <p className="text-xs font-medium text-slate-500">Previous values are kept until you save. Restore them or enter new scores.</p>
+                  <p className="text-sm font-black text-ui-fg">{clearedScoreCount} saved score{clearedScoreCount === 1 ? "" : "s"} cleared</p>
+                  <p className="text-xs font-medium text-ui-fg-muted">Previous values are kept until you save. Restore them or enter new scores.</p>
                 </div>
                 <button
                   type="button"
                   onClick={handleRestoreClearedScores}
-                  className="rounded-xl bg-slate-950 px-4 py-2 text-xs font-black uppercase tracking-wider text-white hover:bg-slate-800"
+                  className="rounded-xl bg-ui-accent px-4 py-2 text-xs font-black uppercase tracking-wider text-ui-accent-contrast hover:bg-ui-accent"
                 >
                   Restore previous values
                 </button>
@@ -849,23 +852,37 @@ function AdminScoreEntryContent({
           ) : null}
 
           {isSheetReady && roster.length > 0 && (
-            <div className="sticky bottom-0 left-0 right-0 p-3 sm:p-6 bg-white/90 backdrop-blur-md border-t border-slate-200 z-50 shadow-[0_-8px_32px_rgba(0,0,0,0.05)]">
-              <div className="max-w-[1400px] mx-auto flex items-center justify-between">
+            <div className="sticky bottom-0 z-30 rounded-b-xl border border-ui-border bg-ui-surface p-3">
                 <AdminSaveActionBar
                   hasUnsavedChanges={hasUnsavedChanges}
                   hasValidationErrors={hasAnyErrors(validationErrors)}
                   errorCount={countErrors(validationErrors)}
                   onSave={handleSave}
+                  findStudent={<button type="button" className={`${workspaceControlClass} lg:hidden`} onClick={() => setStudentSearch("")}>Find student</button>}
                   onCancel={handleCancel}
                   dirtyCount={draftScores.size}
                   isEditingLocked={!(editingState?.canEdit ?? true)}
                   lockMessage={editingState?.message}
                 />
-              </div>
             </div>
           )}
-        </main>
+        </div>
       </div>
+      {studentSearch !== null && (
+        <WorkspaceDialog title="Find student" description="Jump to a student without leaving this score sheet." onClose={() => setStudentSearch(null)}>
+          <input type="search" aria-label="Student name" placeholder="Search by name" value={studentSearch} onChange={(event) => setStudentSearch(event.target.value)} className={workspaceInputClass} />
+          {matchingStudents.length ? <ul className="mt-2 max-h-[50dvh] divide-y divide-ui-border overflow-y-auto">
+            {matchingStudents.map((student) => (
+              <li key={student.studentId}>
+                <button type="button" className="min-h-11 w-full rounded-lg px-2 text-left text-sm font-bold hover:bg-ui-surface-subtle focus-visible:outline focus-visible:outline-ui-accent-fg"
+                  onClick={() => { pendingStudentJump.current = student.studentId; setStudentSearch(null); }}>
+                  {humanNameFinalStrict(student.studentName)}
+                </button>
+              </li>
+            ))}
+          </ul> : <p role="status" className="py-3 text-sm text-ui-fg-muted">No students match that name.</p>}
+        </WorkspaceDialog>
+      )}
     </div>
   );
 }

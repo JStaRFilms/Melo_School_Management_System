@@ -1,10 +1,12 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { Loader2 } from "lucide-react";
+import { StatusBadge, workspaceControlClass, workspacePrimaryClass } from "@school/ui";
 import { useSaveAction } from "@school/shared/examSelection/client";
 import type { SaveBarProps } from "@school/shared/examSelection";
 
-type AdminSaveActionBarProps = SaveBarProps;
+type AdminSaveActionBarProps = SaveBarProps & { findStudent: ReactNode };
 
 export function AdminSaveActionBar({
   hasUnsavedChanges,
@@ -14,6 +16,7 @@ export function AdminSaveActionBar({
   onCancel,
   dirtyCount,
   isEditingLocked = false,
+  findStudent,
 
 }: AdminSaveActionBarProps) {
   const { isSaving, handleSave } = useSaveAction({
@@ -30,72 +33,24 @@ export function AdminSaveActionBar({
   const isDisabled = isEditingLocked || !hasUnsavedChanges || isSaving;
 
   return (
-    <div className="flex flex-col gap-4 w-full">
-      {/* Action Bar Content */}
-      <div className="flex flex-col sm:flex-row items-center justify-between w-full h-auto py-2 px-1">
-        <div className="flex items-center gap-4 w-full sm:w-auto">
-          {hasUnsavedChanges ? (
-            <div className="flex flex-col">
-              <div className="flex items-center gap-2">
-                 <div className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
-                 <span className="text-[10px] font-black text-slate-950 uppercase tracking-[0.15em] leading-none whitespace-nowrap">
-                   MODIFICATIONS PENDING
-                 </span>
-              </div>
-               <p className="hidden sm:block mt-1 text-[9px] font-bold text-slate-400 uppercase tracking-widest opacity-60">
-                 {dirtyCount} local modification{dirtyCount !== 1 ? "s" : ""} pending commit
-               </p>
-            </div>
-          ) : (
-            <div className="flex items-center gap-2 opacity-40">
-               <div className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-               <span className="text-[9px] font-black text-slate-900 uppercase tracking-[0.15em]">Synced</span>
-            </div>
-          )}
-
-          {hasUnsavedChanges && (
-            <div className="sm:hidden ml-auto">
-              <button
-                onClick={onCancel}
-                disabled={isSaving}
-                className="h-8 px-3 rounded-lg text-[9px] font-black uppercase tracking-widest bg-slate-100 text-slate-500 active:bg-slate-200 transition-all"
-              >
-                Discard
-              </button>
-            </div>
-          )}
-        </div>
-
-        <div className="mt-2 sm:mt-0 flex items-center gap-3 w-full sm:w-auto">
-          <button
-            onClick={onCancel}
-            disabled={isSaving || !hasUnsavedChanges}
-            className="hidden sm:block h-10 px-6 rounded-md text-[11px] font-black uppercase tracking-widest text-slate-400 hover:text-slate-900 border border-transparent hover:border-slate-200 transition-all disabled:opacity-0 disabled:pointer-events-none"
-          >
-            Discard
-          </button>
-          
-          <button
-            onClick={handleSave}
-            disabled={isDisabled}
-            className={`flex-1 sm:flex-none justify-center h-10 sm:h-10 px-8 rounded-xl sm:rounded-md font-black text-[11px] uppercase tracking-[0.15em] transition-all flex items-center gap-2 shadow-xl shadow-slate-950/10 active:scale-95 ${
-              hasUnsavedChanges 
-                ? "bg-slate-950 text-white hover:bg-slate-800" 
-                : "bg-slate-100 text-slate-400 pointer-events-none opacity-50"
-            }`}
-          >
-            {isSaving ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>SAVING...</span>
-              </>
-            ) : (
-              <>
-                {isEditingLocked ? "LOCKED" : hasValidationErrors ? "FIX SCORES" : "COMMIT BATCH"}
-              </>
-            )}
-          </button>
-        </div>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="min-w-0">
+        {hasUnsavedChanges ? (
+          <StatusBadge tone="warning" borderStyle="dashed" label={`Draft · ${dirtyCount} changed ${dirtyCount === 1 ? "row" : "rows"}`} />
+        ) : <StatusBadge label={isEditingLocked ? "Editing locked" : "No unsaved changes"} />}
+        <p className="mt-1 text-xs text-ui-fg-muted">
+          {hasValidationErrors ? `Check ${errorCount} ${errorCount === 1 ? "score" : "scores"} before saving.` : "Saving does not release report cards."}
+        </p>
+      </div>
+      <div className="flex flex-1 items-center justify-end gap-2 sm:flex-none">
+        {findStudent}
+        {hasUnsavedChanges && (
+          <button type="button" onClick={onCancel} disabled={isSaving} className={workspaceControlClass}>Discard</button>
+        )}
+        <button type="button" onClick={handleSave} disabled={isDisabled} className={workspacePrimaryClass}>
+          {isSaving && <Loader2 aria-hidden="true" className="size-4 animate-spin" />}
+          {isSaving ? "Saving…" : isEditingLocked ? "Editing locked" : hasValidationErrors ? "Check scores" : "Save scores"}
+        </button>
       </div>
     </div>
   );

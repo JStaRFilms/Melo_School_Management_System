@@ -1,6 +1,6 @@
 "use client";
 
-import { AdminHeader } from "@/components/ui/AdminHeader";
+import { PageHeader } from "@school/ui";
 import { AdminSheet } from "@/components/ui/AdminSheet";
 import { ConfirmationModal } from "@/components/ui/ConfirmationModal";
 import { StatGroup } from "@/components/ui/StatGroup";
@@ -362,10 +362,10 @@ export default function ClassesPage() {
     return (
       <div className="mx-auto max-w-[1600px] px-3 py-10 md:px-8">
         <div className="animate-pulse space-y-10">
-          <div className="h-10 w-48 rounded-lg bg-slate-100" />
+          <div className="h-10 w-48 rounded-lg bg-ui-surface-subtle" />
           <div className="grid gap-10 lg:grid-cols-3">
-             <div className="lg:col-span-2 space-y-8 h-96 rounded-xl bg-slate-50" />
-             <div className="h-96 rounded-xl bg-slate-50" />
+             <div className="lg:col-span-2 space-y-8 h-96 rounded-xl bg-ui-surface-subtle" />
+             <div className="h-96 rounded-xl bg-ui-surface-subtle" />
           </div>
         </div>
       </div>
@@ -373,8 +373,8 @@ export default function ClassesPage() {
   }
 
   return (
-    <div className="relative min-h-full lg:h-full w-full flex flex-col lg:overflow-hidden bg-surface-200/50">
-      <div className="absolute inset-0 bg-surface-200 pointer-events-none" />
+    <div className="relative min-h-full lg:h-full w-full flex flex-col lg:overflow-hidden bg-ui-bg/50">
+      <div className="absolute inset-0 bg-ui-bg pointer-events-none" />
 
       {/* Confirmation Modal for Archiving */}
       <ConfirmationModal
@@ -437,7 +437,7 @@ export default function ClassesPage() {
 
       <div className="relative flex-1 flex flex-col lg:flex-row-reverse min-h-0 lg:h-full lg:overflow-hidden">
         {/* Sidebar Bucket - Locked & Pinned */}
-        <aside className="w-full lg:w-[400px] xl:w-[420px] lg:h-full lg:overflow-hidden flex flex-col justify-between border-t lg:border-t-0 lg:border-l border-slate-200/60 bg-white/40 backdrop-blur-xl p-4 md:p-5 z-10 shrink-0 gap-2">
+        <aside className="w-full lg:w-[400px] xl:w-[420px] lg:h-full lg:overflow-hidden flex flex-col justify-between border-t lg:border-t-0 lg:border-l border-ui-border bg-ui-surface backdrop-blur-xl p-4 md:p-5 z-10 shrink-0 gap-2">
           <div id="class-builder-section" className="flex-1 min-h-0 flex flex-col">
             <div className="hidden lg:flex lg:flex-col h-full min-h-0">
               {!isMobile && selectedClassId && currentClass ? (
@@ -482,18 +482,18 @@ export default function ClassesPage() {
           </div>
 
           {!selectedClassId && (
-            <div className="pt-3 border-t border-slate-200/60 shrink-0">
+            <div className="pt-3 border-t border-ui-border shrink-0">
               <div className="flex items-center justify-between">
                 <div>
-                  <h4 className="text-[10px] font-bold uppercase tracking-[0.15em] text-slate-400">Class Lifecycle</h4>
-                  <p className="text-[10px] font-medium text-slate-400">
+                  <h4 className="text-[10px] font-bold uppercase tracking-[0.15em] text-ui-fg-muted">Class Lifecycle</h4>
+                  <p className="text-[10px] font-medium text-ui-fg-muted">
                     Archiving preserves past grades.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => router.push("/academic/archived-records")}
-                  className="flex items-center gap-1.5 text-[10px] font-bold tracking-wider text-slate-500 hover:text-slate-950 transition-colors bg-slate-100/70 py-1.5 px-2.5 rounded-lg border border-slate-200/50 cursor-pointer"
+                  className="flex items-center gap-1.5 text-[10px] font-bold tracking-wider text-ui-fg-muted hover:text-ui-fg transition-colors bg-ui-surface-subtle py-1.5 px-2.5 rounded-lg border border-ui-border cursor-pointer"
                 >
                   <Database className="h-3 w-3" />
                   <span>Archives</span>
@@ -506,8 +506,9 @@ export default function ClassesPage() {
         {/* Main Content Bucket - Independent Scroll */}
         <main className="flex-1 min-w-0 lg:h-full lg:overflow-y-auto px-4 py-6 md:px-10 md:py-12 custom-scrollbar">
           <div className="max-w-[1200px] mx-auto space-y-8">
-            <AdminHeader
-              title="Class Management"
+            <PageHeader tone="first-bell" className="[&_h1]:font-[family-name:var(--melo-font-ui)]"
+              eyebrow="Academics / Setup"
+              title="Classes"
               actions={
                 <StatGroup
                   stats={[
@@ -526,12 +527,12 @@ export default function ClassesPage() {
               }
             />
 
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-slate-950/5 pb-4">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-ui-accent-fg pb-4">
               <div className="space-y-1">
-                <h3 className="font-display text-xl font-bold tracking-tight text-slate-950 uppercase">
+                <h3 className="font-[family-name:var(--melo-font-ui)] text-xl font-bold tracking-tight text-ui-fg uppercase">
                   Academic Units
                 </h3>
-                <p className="text-xs font-medium text-slate-500">
+                <p className="text-xs font-medium text-ui-fg-muted">
                   Search across grade names, class labels, and form teachers.
                 </p>
               </div>
@@ -541,7 +542,7 @@ export default function ClassesPage() {
                     <select
                       value={selectedSessionId ?? ""}
                       onChange={(e) => setSelectedSessionId(e.target.value)}
-                      className="h-10 w-full appearance-none rounded-xl border border-slate-200 bg-white pl-3.5 pr-8 text-xs font-bold text-slate-900 outline-none transition-all focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/10 cursor-pointer"
+                      className="h-10 w-full appearance-none rounded-xl border border-ui-border bg-ui-surface pl-3.5 pr-8 text-xs font-bold text-ui-fg outline-none transition-all focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/10 cursor-pointer"
                     >
                       {sessions.map((s) => (
                         <option key={s._id} value={s._id}>
@@ -549,16 +550,16 @@ export default function ClassesPage() {
                         </option>
                       ))}
                     </select>
-                    <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                    <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-ui-fg-muted" />
                   </div>
                 )}
                 <div className="relative w-full sm:max-w-xs flex-1">
-                  <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                  <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-ui-fg-muted" />
                   <input
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Filter records..."
-                    className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-4 text-sm font-bold text-slate-950 outline-none transition-all focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/10 placeholder:text-slate-300"
+                    className="h-10 w-full rounded-xl border border-ui-border bg-ui-surface pl-9 pr-4 text-sm font-bold text-ui-fg outline-none transition-all focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/10 placeholder:text-ui-fg-muted"
                   />
                 </div>
               </div>
@@ -570,7 +571,7 @@ export default function ClassesPage() {
                 title="Nursery Section"
                 level="Nursery"
                 accent="N"
-                accentClass="bg-amber-50 text-amber-600 border border-amber-200/60"
+                accentClass="bg-status-warning-bg text-status-warning-fg border border-status-warning-border"
                 classes={nurseryClasses}
                 selectedClassId={selectedClassId}
                 onSelect={(id) => guardUnsavedAction(() => setSelectedClassId(id))}
@@ -582,7 +583,7 @@ export default function ClassesPage() {
                 title="Primary Section"
                 level="Primary"
                 accent="P"
-                accentClass="bg-emerald-50 text-emerald-700 border border-emerald-200/60"
+                accentClass="bg-status-success-bg text-status-success-fg border border-status-success-border"
                 classes={primaryClasses}
                 selectedClassId={selectedClassId}
                 onSelect={(id) => guardUnsavedAction(() => setSelectedClassId(id))}
@@ -594,7 +595,7 @@ export default function ClassesPage() {
                 title="Secondary Section"
                 level="Secondary"
                 accent="S"
-                accentClass="bg-blue-50 text-blue-700 border border-blue-200/60"
+                accentClass="bg-status-info-bg text-status-info-fg border border-status-info-border"
                 classes={secondaryClasses}
                 selectedClassId={selectedClassId}
                 onSelect={(id) => guardUnsavedAction(() => setSelectedClassId(id))}

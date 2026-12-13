@@ -54,20 +54,21 @@ function BandMobileCard({
   return (
     <div
       className={`p-4 space-y-3.5 transition-colors ${
-        hasError ? "bg-rose-50/40" : "bg-white hover:bg-slate-50/50"
+        hasError ? "bg-status-error-bg" : "bg-ui-surface hover:bg-ui-surface-subtle"
       }`}
     >
       {/* Tier Header: Number, Grade Badge Input, Error Action, Delete */}
       <div className="flex items-center justify-between gap-2.5">
         <div className="flex items-center gap-2.5">
-          <span className="w-6 h-6 rounded-lg bg-slate-100 border border-slate-200 text-xs font-black text-slate-700 tabular-nums flex items-center justify-center">
+          <span className="w-6 h-6 rounded-lg bg-ui-surface-subtle border border-ui-border text-xs font-black text-ui-fg tabular-nums flex items-center justify-center">
             {index + 1}
           </span>
           <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-slate-600">Grade:</span>
+            <span className="text-xs font-bold text-ui-fg-muted">Grade:</span>
             <input
               type="text"
               aria-label={`Grade label for tier ${index + 1}`}
+              aria-invalid={hasNameError}
               style={{ color: gradeDisplayColor(band.colorHex) }}
               value={band.gradeLetter}
               onChange={(e) => {
@@ -77,10 +78,10 @@ function BandMobileCard({
               placeholder="A"
               maxLength={4}
               spellCheck={false}
-              className={`w-14 h-9 px-0 text-center uppercase font-black tracking-widest text-sm rounded-lg border bg-white transition-all focus:ring-2 focus:ring-indigo-500/10 focus:border-indigo-600 outline-none ${badgeClass} ${
+              className={`w-14 h-9 px-0 text-center uppercase font-black tracking-widest text-sm rounded-lg border bg-ui-surface transition-all focus:ring-2 focus:ring-status-info-border focus:border-status-info-border outline-none ${badgeClass} ${
                 hasNameError
-                  ? "border-rose-500 bg-rose-50 text-rose-800 ring-1 ring-rose-500/20"
-                  : "border-slate-200 text-slate-900"
+                  ? "border-status-error-border bg-status-error-bg text-status-error-fg ring-1 ring-status-error-border"
+                  : "border-ui-border text-ui-fg"
               }`}
             />
           </div>
@@ -91,10 +92,10 @@ function BandMobileCard({
             <button
               type="button"
               onClick={handleScrollToErrors}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-800 border border-rose-200 text-[10px] font-black uppercase tracking-wider transition-all active:scale-95 shadow-2xs"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-status-error-bg hover:bg-status-error-bg text-status-error-fg border border-status-error-border text-[10px] font-black uppercase tracking-wider transition-all active:scale-95 shadow-2xs"
               title="Scroll to error details"
             >
-              <AlertCircle className="w-3 h-3 text-rose-600 shrink-0" />
+              <AlertCircle className="w-3 h-3 text-status-error-fg shrink-0" />
               <span>Show error</span>
             </button>
           )}
@@ -102,7 +103,7 @@ function BandMobileCard({
           <button
             type="button"
             onClick={() => onDelete(index)}
-            className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+            className="p-2 rounded-lg text-ui-fg-muted hover:text-status-error-fg hover:bg-status-error-bg transition-colors"
             title="Delete tier"
           >
             <Trash2 className="w-4 h-4" />
@@ -113,11 +114,12 @@ function BandMobileCard({
       {/* Score Range (Min to Max) */}
       <div className="grid grid-cols-2 gap-3">
         <label className="space-y-1">
-          <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
+          <span className="text-[10px] font-black uppercase tracking-wider text-ui-fg-muted block">
             Min Score (%)
           </span>
           <input
             type="number"
+            aria-invalid={hasRangeError}
             value={band.minScore ?? ""}
             onChange={(e) => {
               const v = e.target.value === "" ? null : parseInt(e.target.value, 10);
@@ -126,19 +128,20 @@ function BandMobileCard({
             min={0}
             max={100}
             placeholder="0"
-            className={`w-full h-10 px-3 text-center font-mono font-bold text-xs rounded-xl border bg-white transition-all focus:ring-2 focus:ring-indigo-500/10 focus:border-indigo-600 outline-none ${
+            className={`w-full h-10 px-3 text-center font-mono font-bold text-xs rounded-xl border bg-ui-surface transition-all focus:ring-2 focus:ring-status-info-border focus:border-status-info-border outline-none ${
               hasRangeError
-                ? "border-rose-500 bg-rose-50 text-rose-800 ring-1 ring-rose-500/20"
-                : "border-slate-200 text-slate-900"
+                ? "border-status-error-border bg-status-error-bg text-status-error-fg ring-1 ring-status-error-border"
+                : "border-ui-border text-ui-fg"
             }`}
           />
         </label>
         <label className="space-y-1">
-          <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
+          <span className="text-[10px] font-black uppercase tracking-wider text-ui-fg-muted block">
             Max Score (%)
           </span>
           <input
             type="number"
+            aria-invalid={hasRangeError}
             value={band.maxScore ?? ""}
             onChange={(e) => {
               const v = e.target.value === "" ? null : parseInt(e.target.value, 10);
@@ -147,10 +150,10 @@ function BandMobileCard({
             min={0}
             max={100}
             placeholder="100"
-            className={`w-full h-10 px-3 text-center font-mono font-bold text-xs rounded-xl border bg-white transition-all focus:ring-2 focus:ring-indigo-500/10 focus:border-indigo-600 outline-none ${
+            className={`w-full h-10 px-3 text-center font-mono font-bold text-xs rounded-xl border bg-ui-surface transition-all focus:ring-2 focus:ring-status-info-border focus:border-status-info-border outline-none ${
               hasRangeError
-                ? "border-rose-500 bg-rose-50 text-rose-800 ring-1 ring-rose-500/20"
-                : "border-slate-200 text-slate-900"
+                ? "border-status-error-border bg-status-error-bg text-status-error-fg ring-1 ring-status-error-border"
+                : "border-ui-border text-ui-fg"
             }`}
           />
         </label>
@@ -159,7 +162,7 @@ function BandMobileCard({
       <GradeColorControl grade={band.gradeLetter} value={band.colorHex} onChange={value => onChange(index, "colorHex", value)} />
       {/* Transcript Remark */}
       <label className="space-y-1 block">
-        <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
+        <span className="text-[10px] font-black uppercase tracking-wider text-ui-fg-muted block">
           Transcript Remark
         </span>
         <input
@@ -167,7 +170,7 @@ function BandMobileCard({
           value={band.remark}
           onChange={(e) => onChange(index, "remark", e.target.value)}
           placeholder="e.g. Excellent, Credit, Pass, Fail"
-          className="w-full h-10 px-3.5 bg-slate-50/50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:bg-white focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500/10 outline-none transition-all placeholder:text-slate-400 placeholder:font-normal"
+          className="w-full h-10 px-3.5 bg-ui-surface-subtle border border-ui-border rounded-xl text-xs font-bold text-ui-fg focus:bg-ui-surface focus:border-status-info-border focus:ring-2 focus:ring-status-info-border outline-none transition-all placeholder:text-ui-fg-muted placeholder:font-normal"
         />
       </label>
     </div>
@@ -263,7 +266,7 @@ export function BandTable({
               <th className="table-th w-16 border-b" />
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100/60">
+          <tbody className="divide-y divide-ui-border">
             {bands.map((band, index) => (
               <BandRow
                 key={index}
@@ -281,7 +284,7 @@ export function BandTable({
       </div>
 
       {/* Mobile Card List View (< md) */}
-      <div className="md:hidden divide-y divide-slate-100">
+      <div className="md:hidden divide-y divide-ui-border">
         {bands.map((band, index) => (
           <BandMobileCard
             key={index}
