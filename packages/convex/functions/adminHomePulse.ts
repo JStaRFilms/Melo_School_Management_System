@@ -14,6 +14,7 @@ const MAX_CLASSES = 100;
 const MAX_CLASS_MODES = 500;
 const MAX_PUBLICATIONS = 500;
 const MAX_CLASS_ROSTER = 200;
+const MAX_SCHOOL_ROSTER_ROWS = 4_000;
 const MAX_SCHOOL_RECEIPTS = 4_000;
 const MAX_PUBLISHED_REPORTS = 1_000;
 const MAX_EXCLUSIONS = 750;
@@ -178,36 +179,17 @@ export async function activeTermResultHoldCount(
     }
   }
 
-  const manualExclusions = exclusions.filter(
-    (ex) => isActiveExclusion(ex) && !isPolicyExclusion(ex),
-  );
-  if (!manualExclusions.length) return 0;
-
-  const releasedClassesToCheck = new Set<Id<"classes">>();
-  for (const ex of manualExclusions) {
-    if (releasedPubByClass.has(ex.classId)) releasedClassesToCheck.add(ex.classId);
-  }
-
-  const releasedStudentsByClass = new Map<Id<"classes">, Set<Id<"students">>>();
-  for (const classId of releasedClassesToCheck) {
-    const pub = releasedPubByClass.get(classId)!;
-    const inclusions = await ctx.db
-      .query("classResultPublicationStudents")
-      .withIndex("by_publication_and_student", (q) => q.eq("publicationId", pub._id))
-      .take(MAX_CLASS_ROSTER + 1);
-    if (inclusions.length > MAX_CLASS_ROSTER) return null;
-    releasedStudentsByClass.set(
-      classId,
-      new Set(inclusions.map((row) => row.studentId)),
-    );
-  }
-
   const heldStudents = new Set<Id<"students">>();
-  for (const ex of manualExclusions) {
+  for (const ex of exclusions) {
+    if (!isActiveExclusion(ex) || isPolicyExclusion(ex) || heldStudents.has(ex.studentId)) continue;
     const pub = releasedPubByClass.get(ex.classId);
     if (pub) {
       if (!exclusionFrozenFor(ex, pub)) continue;
-      if (releasedStudentsByClass.get(ex.classId)?.has(ex.studentId)) continue;
+      // A hold only needs the release evidence for this student, not the class roster.
+      const inclusion = await ctx.db.query("classResultPublicationStudents")
+        .withIndex("by_publication_and_student", (q) => q.eq("publicationId", pub._id).eq("studentId", ex.studentId))
+        .first();
+      if (inclusion?.schoolId === schoolId) continue;
     }
     heldStudents.add(ex.studentId);
   }
@@ -326,8 +308,10 @@ export async function activeTermAcademicsPulse(
   let totalParentOpened = 0;
   const releasedReportCardIds = new Set<Id<"issuedReportCards">>();
   let reportAverageLimitReached = false;
+  let rosterRowsRemaining = MAX_SCHOOL_ROSTER_ROWS;
 
   for (const klass of activeClasses) {
+    const rosterLimit = Math.min(MAX_CLASS_ROSTER, rosterRowsRemaining);
     const openedInClass = parentOpenedByClass.get(klass._id);
     if (narrativeClassIds.has(klass._id)) {
       const narratives = await ctx.db
@@ -335,8 +319,9 @@ export async function activeTermAcademicsPulse(
         .withIndex("by_classId_and_sessionId_and_termId", (q) =>
           q.eq("classId", klass._id).eq("sessionId", term.sessionId).eq("termId", term._id),
         )
-        .take(MAX_CLASS_ROSTER + 1);
-      if (narratives.length > MAX_CLASS_ROSTER) return limitReached;
+        .take(rosterLimit + 1);
+      if (narratives.length > rosterLimit) return limitReached;
+      rosterRowsRemaining -= narratives.length;
       const students = new Set<Id<"students">>();
       for (const row of narratives) {
         if (row.schoolId === schoolId) students.add(row.studentId);
@@ -356,8 +341,9 @@ export async function activeTermAcademicsPulse(
     const inclusions = await ctx.db
       .query("classResultPublicationStudents")
       .withIndex("by_publication_and_student", (q) => q.eq("publicationId", pub._id))
-      .take(MAX_CLASS_ROSTER + 1);
-    if (inclusions.length > MAX_CLASS_ROSTER) return limitReached;
+      .take(rosterLimit + 1);
+    if (inclusions.length > rosterLimit) return limitReached;
+    rosterRowsRemaining -= inclusions.length;
     const students = new Set<Id<"students">>();
     for (const row of inclusions) {
       students.add(row.studentId);

@@ -78,7 +78,7 @@ function makeReportSnapshot(args: {
   };
 }
 
-async function setupPulseFixture() {
+async function setupPulseFixture(additionalReleasedStudents = 0) {
   const t = convexTest(schema, modules);
   const now = Date.parse("2026-10-15T12:00:00Z"); // 2026-10-15 in Africa/Lagos
   const dateKey = "2026-10-15";
@@ -324,11 +324,21 @@ async function setupPulseFixture() {
       releasedAt: 300,
       releasedBy: ownerUserId,
       reviewKey: "rev-1",
-      eligibleCount: 3,
-      certifiedCount: 2,
+      eligibleCount: 3 + additionalReleasedStudents,
+      certifiedCount: 2 + additionalReleasedStudents,
       excludedCount: 1,
       status: "released",
     });
+    for (let index = 0; index < additionalReleasedStudents; index++) {
+      const { studentId } = await addStudent(`Additional student ${index}`, gradedClassId, `EXTRA-${index}`);
+      const issuedReportCardId = await ctx.db.insert("issuedReportCards", {
+        schoolId, studentId, sessionId, termId, classId: gradedClassId, issuedAt: 200, issuedBy: ownerUserId,
+        report: makeReportSnapshot({ studentId, classId: gradedClassId, averageScore: 80 }),
+      });
+      await ctx.db.insert("classResultPublicationStudents", {
+        schoolId, publicationId: pubId, studentId, sessionId, termId, classId: gradedClassId, releasedAt: 300, issuedReportCardId,
+      });
+    }
     await ctx.db.insert("classResultPublicationStudents", {
       schoolId,
       publicationId: pubId,
@@ -761,6 +771,16 @@ async function setupPulseFixture() {
 }
 
 describe("Slice B: First Bell Home observability pulse & school comms health", () => {
+  test("keeps the result hold count available when a published roster exceeds the closeout limit", async () => {
+    const f = await setupPulseFixture(199);
+    const home = await f.viewer("owner").query(getAdminHomeSummary, { schoolId: f.schoolId });
+    expect(home.finance?.resultHoldCount).toBe(1);
+    expect(home.academics).toMatchObject({
+      publishedReportAverage: { status: "limit_reached" },
+      closeoutPulse: { status: "limit_reached", parentOpenRatePercent: null },
+    });
+  });
+
   test("populates unified decisionQueue, finance collection rate & holds, academics pulse, honest gate attendance, and commsHealth with RBAC isolation", async () => {
     const f = await setupPulseFixture();
 

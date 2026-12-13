@@ -144,7 +144,7 @@ export function StudentFamilyPanel({ studentId, studentName, onNotice }: { stude
         {edit.isPrimaryContact && !parent.isPrimaryContact && profile.parents.some(item => item.isPrimaryContact) && <label className="flex gap-2"><input type="checkbox" required checked={edit.confirmPrimaryChange} onChange={event => setEdit({ ...edit, confirmPrimaryChange: event.target.checked })} />I confirm changing the primary contact for all linked students.</label>}
         <button disabled={busy} type="submit">Save contact</button><button type="button" className="ml-3" onClick={() => setEdit(null)}>Cancel contact edit</button>
       </form>}
-      {parent.role === "parent" && <PortalCredentialPanel key={parent.parentUserId} title={`Portal access for ${parent.name}`} userId={parent.parentUserId} userName={parent.name} email={parent.email} defaultPassword="" onNotice={onNotice} />}
+      {parent.role === "parent" && <PortalCredentialPanel key={parent.parentUserId} title={`Portal access for ${parent.name}`} userId={parent.parentUserId} userName={parent.name} email={parent.email} onNotice={onNotice} />}
     </article>)}
     <form onSubmit={event => { event.preventDefault(); void submitLink(); }} className="space-y-3">
       <AdmissionContactFields value={contact} onChange={setContact} />
