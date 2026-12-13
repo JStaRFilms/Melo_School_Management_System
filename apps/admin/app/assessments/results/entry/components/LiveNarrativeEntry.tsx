@@ -3,6 +3,8 @@ import { useMutation, useQuery } from "convex/react";
 import { useRouter } from "next/navigation";
 import { NarrativeSubjectEntry, type CommentRow } from "@school/shared";
 import type { Id, SelectionState } from "@/types";
+import { PageHeader, workspaceContentClass } from "@school/ui";
+import styles from "./narrative.module.css";
 
 export function LiveNarrativeEntry({ selection, schoolId }: { selection: SelectionState; schoolId: Id<"schools"> }) {
   const router = useRouter();
@@ -14,12 +16,16 @@ export function LiveNarrativeEntry({ selection, schoolId }: { selection: Selecti
   const ready = selection.sessionId && selection.termId && selection.classId && selection.subjectId && validSubject;
   const rows = useQuery("functions/academic/narrativeEntrySheet:getSheet" as never, ready ? { schoolId, sessionId: selection.sessionId, termId: selection.termId, classId: selection.classId, subjectId: selection.subjectId } as never : "skip") as CommentRow[] | undefined;
   const save = useMutation("functions/academic/narrativeReports:saveDraft" as never);
-  return <NarrativeSubjectEntry selection={selection} sessions={sessions ?? []} terms={terms ?? []} classes={classes ?? []} subjects={subjects ?? []} rows={ready ? rows : undefined} subjectUnavailable={Boolean(selection.subjectId && subjects && !validSubject)} onSelect={(field, value) => {
+  const className = classes?.find((item) => item.id === selection.classId)?.name;
+  return <div className={workspaceContentClass}>
+    <PageHeader tone="first-bell" className="[&_h1]:font-[family-name:var(--melo-font-ui)]" eyebrow="Academics / Score entry" title={className ?? "Subject comments"} description="Narrative reporting" />
+    <div className={styles.narrative}><NarrativeSubjectEntry selection={selection} sessions={sessions ?? []} terms={terms ?? []} classes={classes ?? []} subjects={subjects ?? []} rows={ready ? rows : undefined} subjectUnavailable={Boolean(selection.subjectId && subjects && !validSubject)} onSelect={(field, value) => {
     const params = new URLSearchParams(window.location.search);
     if (value) params.set(field, value); else params.delete(field);
     if (field === "sessionId") { params.delete("termId"); params.delete("classId"); params.delete("subjectId"); }
     if (field === "termId") { params.delete("classId"); params.delete("subjectId"); }
     if (field === "classId") params.delete("subjectId");
     router.replace(`?${params.toString()}`);
-  }} onSave={async (studentId, comment) => { if (!ready) throw new Error("Select a subject first"); await save({ schoolId, studentId, comment, sessionId: selection.sessionId, termId: selection.termId, classId: selection.classId, subjectId: selection.subjectId } as never); }} />;
+  }} onSave={async (studentId, comment) => { if (!ready) throw new Error("Select a subject first"); await save({ schoolId, studentId, comment, sessionId: selection.sessionId, termId: selection.termId, classId: selection.classId, subjectId: selection.subjectId } as never); }} /></div>
+  </div>;
 }

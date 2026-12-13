@@ -25,7 +25,7 @@ export function SubjectCard({
       intensity={isSelected ? "high" : "medium"}
       rounded="lg"
       className={`relative p-3.5 transition-all duration-300 cursor-pointer group ${
-        isSelected ? "ring-2 ring-slate-950 shadow-md" : "hover:border-slate-300 hover:shadow-md"
+        isSelected ? "ring-2 ring-ui-accent-fg shadow-md" : "hover:border-ui-border hover:shadow-md"
       }`}
       onClick={onSelect}
     >
@@ -37,15 +37,15 @@ export function SubjectCard({
             fallback=""
             roundedClass="rounded-lg"
             className={`text-xs font-bold transition-colors ${
-              isSelected ? "bg-slate-950 text-white shadow-sm" : "bg-slate-100 text-slate-500 group-hover:bg-slate-200"
+              isSelected ? "bg-ui-accent text-ui-accent-contrast shadow-sm" : "bg-ui-surface-subtle text-ui-fg-muted group-hover:bg-ui-surface-subtle"
             }`}
           />
           <div className="min-w-0 space-y-0 text-left">
-            <h4 className="font-display text-sm font-bold tracking-tight text-slate-950 truncate">
+            <h4 className="font-[family-name:var(--melo-font-ui)] text-sm font-bold tracking-tight text-ui-fg truncate">
               {subject.name}
             </h4>
             <div className="flex flex-col">
-               <p className="text-[11px] font-bold text-slate-400 uppercase tracking-widest truncate">
+               <p className="text-[11px] font-bold text-ui-fg-muted uppercase tracking-widest truncate">
                 {subject.code}
               </p>
             </div>
@@ -53,23 +53,23 @@ export function SubjectCard({
         </div>
         
         <div className="hidden shrink-0 text-right sm:block">
-          <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-300">
+          <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-ui-fg-muted">
             Added on
           </p>
-          <p className="font-display text-[11px] font-bold text-slate-500">
+          <p className="font-[family-name:var(--melo-font-ui)] text-[11px] font-bold text-ui-fg-muted">
             {new Date(subject.createdAt).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}
           </p>
         </div>
       </div>
 
-      <div className="mt-2.5 flex items-center gap-3 border-t border-slate-50 pt-2.5">
+      <div className="mt-2.5 flex items-center gap-3 border-t border-ui-border pt-2.5">
         <div className="flex-1 min-w-0">
-          <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-300">
+          <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-ui-fg-muted">
             Status
           </p>
           <div className="mt-0.5 flex flex-wrap gap-1">
             {/* Archived subjects are filtered out upstream by listSubjects(), so this view only renders active records. */}
-            <span className="inline-flex h-5 items-center px-1.5 rounded-md bg-emerald-50 border border-emerald-100 text-[9px] font-bold uppercase tracking-widest text-emerald-600">
+            <span className="inline-flex h-5 items-center px-1.5 rounded-md bg-status-success-bg border border-status-success-border text-[9px] font-bold uppercase tracking-widest text-status-success-fg">
               Active
             </span>
           </div>
@@ -81,7 +81,7 @@ export function SubjectCard({
             e.stopPropagation();
             onArchive();
           }}
-          className="inline-flex h-7 items-center gap-1 rounded-lg border border-rose-100 bg-white px-2 text-[10px] font-bold uppercase tracking-widest text-rose-500 transition-all hover:bg-rose-50"
+          className="inline-flex h-7 items-center gap-1 rounded-lg border border-status-error-border bg-ui-surface px-2 text-[10px] font-bold uppercase tracking-widest text-status-error-fg transition-all hover:bg-status-error-bg"
         >
           <Archive className="h-3 w-3 opacity-60" />
           Archive

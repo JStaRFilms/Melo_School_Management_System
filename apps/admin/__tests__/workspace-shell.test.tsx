@@ -168,8 +168,11 @@ describe("default-school shell", () => {
     expect(within(screen.getByRole("banner")).getByText("Default School", { selector: "div" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Account menu" })).toBe(account);
     fireEvent.click(account);
-    expect(screen.getByRole("button", { name: "Change password" })).toBeInTheDocument();
-    fireEvent.click(account);
+    fireEvent.click(screen.getByRole("button", { name: "Change password" }));
+    expect(screen.getByPlaceholderText("Enter current password")).toHaveAttribute("autocomplete", "current-password");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByPlaceholderText("Enter current password")).not.toBeInTheDocument();
+    expect(note).toHaveValue("Draft");
     expect(mocks.departure).not.toHaveBeenCalled();
     expect(mocks.push).not.toHaveBeenCalled();
     expect(selectSchool).not.toHaveBeenCalled();

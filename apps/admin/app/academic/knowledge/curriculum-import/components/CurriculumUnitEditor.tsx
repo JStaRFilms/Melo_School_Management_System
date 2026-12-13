@@ -34,12 +34,12 @@ export function CurriculumUnitEditor({ unit, busy, onClose, onSave }: Props) {
 
   if (!unit) {
     return (
-      <div className="flex min-h-80 flex-col items-center justify-center p-8 text-center text-slate-400">
-        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400 mb-3">
+      <div className="flex min-h-80 flex-col items-center justify-center p-8 text-center text-ui-fg-muted">
+        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-ui-surface-subtle text-ui-fg-muted mb-3">
           <PencilLine className="h-6 w-6" />
         </div>
-        <p className="text-sm font-bold text-slate-700">Select a Unit to Inspect</p>
-        <p className="mt-1 text-xs leading-relaxed text-slate-500 max-w-xs">
+        <p className="text-sm font-bold text-ui-fg">Select a Unit to Inspect</p>
+        <p className="mt-1 text-xs leading-relaxed text-ui-fg-muted max-w-xs">
           Click &ldquo;Edit Details&rdquo; on any proposed unit card in the queue to refine its title, objectives, and duration before approval.
         </p>
       </div>
@@ -63,19 +63,19 @@ export function CurriculumUnitEditor({ unit, busy, onClose, onSave }: Props) {
         });
       }}
     >
-      <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3.5">
+      <div className="flex items-start justify-between gap-3 border-b border-ui-border pb-3.5">
         <div>
           <div className="flex items-center gap-2">
-            <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-[10px] font-black uppercase tracking-wider">
+            <span className="px-2 py-0.5 rounded-md bg-status-info-bg text-status-info-fg text-[10px] font-black uppercase tracking-wider">
               {unit.weekNumber ? `Week ${unit.weekNumber}` : "Unscheduled"}
             </span>
           </div>
-          <h3 className="mt-1 text-sm font-extrabold text-slate-900">Unit Inspector</h3>
+          <h3 className="mt-1 text-sm font-extrabold text-ui-fg">Unit Inspector</h3>
         </div>
         <button
           type="button"
           onClick={onClose}
-          className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors cursor-pointer"
+          className="rounded-xl p-1.5 text-ui-fg-muted hover:bg-ui-surface-subtle hover:text-ui-fg transition-colors cursor-pointer"
           aria-label="Close editor"
         >
           <X className="h-4 w-4" />
@@ -86,7 +86,7 @@ export function CurriculumUnitEditor({ unit, busy, onClose, onSave }: Props) {
         <input
           value={title}
           onChange={(event) => setTitle(event.target.value)}
-          className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition-all"
+          className="h-10 w-full rounded-xl border border-ui-border bg-ui-surface px-3 text-xs font-bold text-ui-fg outline-none focus:border-status-info-border focus:ring-2 focus:ring-status-info-border transition-all"
         />
       </EditorField>
 
@@ -95,7 +95,7 @@ export function CurriculumUnitEditor({ unit, busy, onClose, onSave }: Props) {
           value={subtopics}
           onChange={(event) => setSubtopics(event.target.value)}
           rows={3}
-          className="w-full resize-none rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs leading-5 text-slate-800 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition-all custom-scrollbar"
+          className="w-full resize-none rounded-xl border border-ui-border bg-ui-surface px-3 py-2 text-xs leading-5 text-ui-fg outline-none focus:border-status-info-border focus:ring-2 focus:ring-status-info-border transition-all custom-scrollbar"
         />
       </EditorField>
 
@@ -104,7 +104,7 @@ export function CurriculumUnitEditor({ unit, busy, onClose, onSave }: Props) {
           value={objectives}
           onChange={(event) => setObjectives(event.target.value)}
           rows={5}
-          className="w-full resize-none rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs leading-5 text-slate-800 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition-all custom-scrollbar"
+          className="w-full resize-none rounded-xl border border-ui-border bg-ui-surface px-3 py-2 text-xs leading-5 text-ui-fg outline-none focus:border-status-info-border focus:ring-2 focus:ring-status-info-border transition-all custom-scrollbar"
         />
       </EditorField>
 
@@ -113,22 +113,22 @@ export function CurriculumUnitEditor({ unit, busy, onClose, onSave }: Props) {
           value={duration}
           onChange={(event) => setDuration(event.target.value)}
           placeholder="e.g. 40 minutes"
-          className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition-all"
+          className="h-10 w-full rounded-xl border border-ui-border bg-ui-surface px-3 text-xs text-ui-fg outline-none focus:border-status-info-border focus:ring-2 focus:ring-status-info-border transition-all"
         />
       </EditorField>
 
-      <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
+      <div className="pt-2 border-t border-ui-border flex items-center justify-end gap-2">
         <button
           type="button"
           onClick={onClose}
-          className="h-10 rounded-xl border border-slate-200 bg-white px-4 text-xs font-bold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+          className="h-10 rounded-xl border border-ui-border bg-ui-surface px-4 text-xs font-bold text-ui-fg hover:bg-ui-surface-subtle transition-colors cursor-pointer"
         >
           Cancel
         </button>
         <button
           type="submit"
           disabled={busy || !canSave}
-          className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-slate-950 px-5 text-xs font-black uppercase tracking-wider text-white hover:bg-slate-800 transition-all shadow-md shadow-slate-950/20 active:scale-98 disabled:opacity-40 cursor-pointer"
+          className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-ui-accent px-5 text-xs font-black uppercase tracking-wider text-ui-accent-contrast hover:bg-ui-accent transition-all shadow-md shadow-black/20 active:scale-98 disabled:opacity-40 cursor-pointer"
         >
           <Check className="h-4 w-4" />
           <span>Save Changes</span>
@@ -141,9 +141,9 @@ export function CurriculumUnitEditor({ unit, busy, onClose, onSave }: Props) {
 function EditorField({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
     <label className="block space-y-1.5">
-      <span className="flex justify-between text-[9px] font-black uppercase tracking-wider text-slate-500">
+      <span className="flex justify-between text-[9px] font-black uppercase tracking-wider text-ui-fg-muted">
         <span>{label}</span>
-        {hint && <span className="font-semibold normal-case tracking-normal text-slate-400">{hint}</span>}
+        {hint && <span className="font-semibold normal-case tracking-normal text-ui-fg-muted">{hint}</span>}
       </span>
       {children}
     </label>

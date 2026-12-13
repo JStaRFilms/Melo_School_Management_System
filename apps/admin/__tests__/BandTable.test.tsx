@@ -110,11 +110,8 @@ describe("BandTable", () => {
       />
     );
 
-    const rows = document.querySelectorAll(".bg-rose-50\\/30");
-    const fields = document.querySelectorAll(".border-rose-500");
-
-    expect(rows.length).toBeGreaterThan(0);
-    expect(fields.length).toBeGreaterThan(0);
+    expect(screen.getByRole("spinbutton", { name: "Minimum score for tier 1" })).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("spinbutton", { name: "Maximum score for tier 2" })).toHaveAttribute("aria-invalid", "true");
   });
 
   it("renders table headers", () => {

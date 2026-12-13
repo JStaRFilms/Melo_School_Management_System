@@ -81,21 +81,21 @@ export function AssessmentEditingPolicy({
   return (
     <section
       aria-label="Score editing window"
-      className="rounded-2xl border border-slate-200/90 bg-white shadow-sm overflow-hidden flex flex-col"
+      className="rounded-2xl border border-ui-border bg-ui-surface shadow-sm overflow-hidden flex flex-col"
     >
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 px-5 py-4 sm:px-6 sm:py-5">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-ui-border px-5 py-4 sm:px-6 sm:py-5">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-base sm:text-lg font-bold text-slate-950 tracking-tight">
+            <h2 className="text-base sm:text-lg font-bold text-ui-fg tracking-tight">
               Score Editing Window
             </h2>
             {termLabel && (
-              <span className="inline-flex items-center rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+              <span className="inline-flex items-center rounded-md border border-ui-border bg-ui-surface-subtle px-2 py-0.5 text-[11px] font-semibold text-ui-fg">
                 {termLabel}
               </span>
             )}
           </div>
-          <p className="text-xs sm:text-sm text-slate-600">
+          <p className="text-xs sm:text-sm text-ui-fg-muted">
             Control when teachers can enter or edit scores for the selected term.
           </p>
         </div>
@@ -109,12 +109,12 @@ export function AssessmentEditingPolicy({
       </div>
 
       <div className="p-5 sm:p-6 space-y-5 flex-1">
-        <div className="flex items-center justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-3.5">
+        <div className="flex items-center justify-between gap-4 rounded-xl border border-ui-border bg-ui-surface-subtle px-4 py-3.5">
           <div className="space-y-0.5">
-            <p className="text-sm font-semibold text-slate-900">
+            <p className="text-sm font-semibold text-ui-fg">
               Restrict editing dates
             </p>
-            <p className="text-xs text-slate-600">
+            <p className="text-xs text-ui-fg-muted">
               {draft.restrictionsEnabled
                 ? "Score entry is open only during the scheduled window below."
                 : "Teachers can enter and update scores anytime during this term."}
@@ -130,7 +130,7 @@ export function AssessmentEditingPolicy({
               onChange={(event) => handleCheckedChange(event, onToggleChange)}
               className="peer sr-only"
             />
-            <div className="peer h-6 w-11 rounded-full bg-slate-200 transition-colors after:absolute after:left-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow-sm after:transition-transform after:content-[''] peer-checked:bg-brand-primary peer-checked:after:translate-x-5 peer-focus-visible:ring-2 peer-focus-visible:ring-brand-focus peer-focus-visible:ring-offset-2 peer-disabled:cursor-not-allowed peer-disabled:opacity-50" />
+            <div className="peer h-6 w-11 rounded-full bg-ui-surface-subtle transition-colors after:absolute after:left-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:bg-ui-surface after:shadow-sm after:transition-transform after:content-[''] peer-checked:bg-brand-primary peer-checked:after:translate-x-5 peer-focus-visible:ring-2 peer-focus-visible:ring-brand-focus peer-focus-visible:ring-offset-2 peer-disabled:cursor-not-allowed peer-disabled:opacity-50" />
           </label>
         </div>
 
@@ -140,7 +140,7 @@ export function AssessmentEditingPolicy({
               <div className="space-y-1.5">
                 <label
                   htmlFor={startId}
-                  className="block text-xs font-semibold text-slate-700"
+                  className="block text-xs font-semibold text-ui-fg"
                 >
                   Window Open
                 </label>
@@ -152,14 +152,14 @@ export function AssessmentEditingPolicy({
                   onChange={(event) =>
                     onDateChange("editingStartsAt", event.target.value)
                   }
-                  className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-xs font-medium text-slate-900 outline-none transition focus:border-brand-primary focus:ring-2 focus:ring-brand-focus disabled:cursor-not-allowed disabled:bg-slate-50"
+                  className="h-10 w-full rounded-xl border border-ui-border bg-ui-surface px-3 font-mono text-xs font-medium text-ui-fg outline-none transition focus:border-brand-primary focus:ring-2 focus:ring-brand-focus disabled:cursor-not-allowed disabled:bg-ui-surface-subtle"
                 />
               </div>
 
               <div className="space-y-1.5">
                 <label
                   htmlFor={endId}
-                  className="block text-xs font-semibold text-slate-700"
+                  className="block text-xs font-semibold text-ui-fg"
                 >
                   Window Close
                 </label>
@@ -171,7 +171,7 @@ export function AssessmentEditingPolicy({
                   onChange={(event) =>
                     onDateChange("editingEndsAt", event.target.value)
                   }
-                  className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-xs font-medium text-slate-900 outline-none transition focus:border-brand-primary focus:ring-2 focus:ring-brand-focus disabled:cursor-not-allowed disabled:bg-slate-50"
+                  className="h-10 w-full rounded-xl border border-ui-border bg-ui-surface px-3 font-mono text-xs font-medium text-ui-fg outline-none transition focus:border-brand-primary focus:ring-2 focus:ring-brand-focus disabled:cursor-not-allowed disabled:bg-ui-surface-subtle"
                 />
               </div>
             </div>
@@ -179,9 +179,9 @@ export function AssessmentEditingPolicy({
             {editingDateError && (
               <p
                 role="alert"
-                className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800"
+                className="flex items-center gap-2 rounded-xl border border-status-error-border bg-status-error-bg px-3.5 py-2.5 text-xs font-medium text-status-error-fg"
               >
-                <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                <AlertCircle className="w-4 h-4 shrink-0 text-status-error-fg" />
                 {editingDateError}
               </p>
             )}
@@ -193,8 +193,8 @@ export function AssessmentEditingPolicy({
             />
           </div>
         ) : (
-          <div className="flex items-center gap-3 rounded-xl border border-dashed border-slate-200 bg-slate-50/40 px-4 py-3.5 text-xs text-slate-600">
-            <CalendarClock className="w-4 h-4 shrink-0 text-slate-400" />
+          <div className="flex items-center gap-3 rounded-xl border border-dashed border-ui-border bg-ui-surface-subtle px-4 py-3.5 text-xs text-ui-fg-muted">
+            <CalendarClock className="w-4 h-4 shrink-0 text-ui-fg-muted" />
             <span>
               {isTargetReady
                 ? `Enable date restrictions above to set opening and closing times for ${termLabel ?? "this term"}.`

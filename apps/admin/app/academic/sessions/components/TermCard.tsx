@@ -203,22 +203,22 @@ export function TermCard({ term, sessionName }: TermCardProps) {
         aria-label={`Academic term ${term.name}`}
         className={`relative flex flex-col justify-between p-4 sm:p-5 transition-all duration-300 ${
           justActivated
-            ? "bg-emerald-100/50 border-l-4 lg:border-l-0 lg:border-t-4 border-emerald-500"
+            ? "bg-status-success-bg border-l-4 lg:border-l-0 lg:border-t-4 border-status-success-border"
             : term.isActive
-              ? "bg-emerald-50/30 border-l-4 lg:border-l-0 lg:border-t-4 border-emerald-500"
-              : "hover:bg-slate-50/60"
+              ? "bg-status-success-bg border-l-4 lg:border-l-0 lg:border-t-4 border-status-success-border"
+              : "hover:bg-ui-surface-subtle"
         }`}
       >
         <div className="space-y-2.5">
           {/* Header Row: Term Name + Status / Action */}
           <div className="flex items-center justify-between gap-2 min-w-0">
             <div className="flex items-center gap-2 min-w-0">
-              <h4 className="font-display text-sm font-bold text-slate-950 truncate">
+              <h4 className="font-[family-name:var(--melo-font-ui)] text-sm font-bold text-ui-fg truncate">
                 {term.name}
               </h4>
               {term.isActive && (
-                <span className="flex items-center gap-1 rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider shrink-0">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 animate-pulse" />
+                <span className="flex items-center gap-1 rounded-full bg-status-success-bg text-status-success-fg px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider shrink-0">
+                  <span className="h-1.5 w-1.5 rounded-full bg-status-success-border animate-pulse" />
                   Active
                 </span>
               )}
@@ -230,7 +230,7 @@ export function TermCard({ term, sessionName }: TermCardProps) {
                   type="button"
                   onClick={() => setIsActivateConfirmOpen(true)}
                   disabled={isActivating}
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-700 hover:bg-slate-900 hover:text-white transition-all cursor-pointer disabled:opacity-50 active:scale-95"
+                  className="rounded-lg border border-ui-border bg-ui-surface px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-ui-fg hover:bg-ui-accent hover:text-ui-accent-contrast transition-all cursor-pointer disabled:opacity-50 active:scale-95"
                 >
                   Make Active
                 </button>
@@ -239,7 +239,7 @@ export function TermCard({ term, sessionName }: TermCardProps) {
               <button
                 type="button"
                 onClick={() => void toggleDateEditing()}
-                className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-900 transition cursor-pointer shrink-0"
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-ui-fg-muted hover:bg-ui-surface-subtle hover:text-ui-fg transition cursor-pointer shrink-0"
                 title="Edit term dates"
               >
                 <Pencil className="h-3.5 w-3.5" />
@@ -249,20 +249,20 @@ export function TermCard({ term, sessionName }: TermCardProps) {
 
           {/* Date Range Display or Inline Editor */}
           {!isEditingDates ? (
-            <div className="flex items-center gap-2 text-xs text-slate-600">
-              <CalendarDays className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+            <div className="flex items-center gap-2 text-xs text-ui-fg-muted">
+              <CalendarDays className="h-3.5 w-3.5 text-ui-fg-muted shrink-0" />
               <span className="font-medium">
                 {formatDateRange(term.startDate, term.endDate)}
               </span>
             </div>
           ) : (
-            <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3 space-y-2 animate-in fade-in duration-150">
-              <p className="text-[9px] font-bold uppercase tracking-wider text-amber-800">
+            <div className="rounded-xl border border-status-warning-border bg-status-warning-bg p-3 space-y-2 animate-in fade-in duration-150">
+              <p className="text-[9px] font-bold uppercase tracking-wider text-status-warning-fg">
                 Modify Calendar Dates
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div>
-                  <label className="text-[9px] font-bold text-slate-500 uppercase tracking-widest block mb-0.5">
+                  <label className="text-[9px] font-bold text-ui-fg-muted uppercase tracking-widest block mb-0.5">
                     Start Date
                   </label>
                   <input
@@ -270,11 +270,11 @@ export function TermCard({ term, sessionName }: TermCardProps) {
                     value={startDate}
                     disabled={isSavingDates}
                     onChange={(e) => setStartDate(e.target.value)}
-                    className="w-full h-8 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 outline-none focus:border-slate-900"
+                    className="w-full h-8 rounded-lg border border-ui-border bg-ui-surface px-2 py-1 text-xs text-ui-fg outline-none focus:border-ui-accent-fg"
                   />
                 </div>
                 <div>
-                  <label className="text-[9px] font-bold text-slate-500 uppercase tracking-widest block mb-0.5">
+                  <label className="text-[9px] font-bold text-ui-fg-muted uppercase tracking-widest block mb-0.5">
                     End Date
                   </label>
                   <input
@@ -283,7 +283,7 @@ export function TermCard({ term, sessionName }: TermCardProps) {
                     min={startDate}
                     disabled={isSavingDates}
                     onChange={(e) => setEndDate(e.target.value)}
-                    className="w-full h-8 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 outline-none focus:border-slate-900"
+                    className="w-full h-8 rounded-lg border border-ui-border bg-ui-surface px-2 py-1 text-xs text-ui-fg outline-none focus:border-ui-accent-fg"
                   />
                 </div>
               </div>
@@ -293,7 +293,7 @@ export function TermCard({ term, sessionName }: TermCardProps) {
                   type="button"
                   onClick={cancelDateEditing}
                   disabled={isSavingDates}
-                  className="flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold text-slate-600 hover:bg-slate-200/60 transition cursor-pointer"
+                  className="flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold text-ui-fg-muted hover:bg-ui-surface-subtle transition cursor-pointer"
                 >
                   <X className="h-3 w-3" /> Cancel
                 </button>
@@ -301,7 +301,7 @@ export function TermCard({ term, sessionName }: TermCardProps) {
                   type="button"
                   onClick={handleRequestSaveDates}
                   disabled={isSavingDates}
-                  className="flex items-center gap-1 rounded-lg bg-brand-primary px-3 py-1 text-[10px] font-bold text-white hover:opacity-90 transition cursor-pointer disabled:opacity-50 shadow-xs"
+                  className="flex items-center gap-1 rounded-lg bg-brand-primary px-3 py-1 text-[10px] font-bold text-ui-accent-contrast hover:opacity-90 transition cursor-pointer disabled:opacity-50 shadow-xs"
                 >
                   <Save className="h-3 w-3" /> Save
                 </button>
@@ -318,7 +318,7 @@ export function TermCard({ term, sessionName }: TermCardProps) {
                   e.target.value as "standalone" | "cumulative_annual"
                 )
               }
-              className="w-full rounded-lg border border-slate-200 bg-slate-50/50 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 outline-none transition hover:bg-white focus:border-slate-900 cursor-pointer"
+              className="w-full rounded-lg border border-ui-border bg-ui-surface-subtle px-2.5 py-1.5 text-[11px] font-medium text-ui-fg outline-none transition hover:bg-ui-surface focus:border-ui-accent-fg cursor-pointer"
             >
               <option value="standalone">Single-Term Results (1st / 2nd Term)</option>
               <option value="cumulative_annual">Cumulative Annual Results (Final Term)</option>

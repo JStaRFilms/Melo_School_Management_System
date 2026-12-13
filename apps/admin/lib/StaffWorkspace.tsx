@@ -18,6 +18,7 @@ import { authClient } from "@/auth-client";
 import { isConvexConfigured } from "@/convex-runtime";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { AdminWorkspaceFrame, getAdminHomeFocus, getAdminRoleLabel } from "./AdminWorkspaceFrame";
+import styles from "./staff-workspace.module.css";
 
 const sidebarPreferenceKey = "melo:admin-sidebar-collapsed";
 
@@ -96,6 +97,7 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
   const branchSwitcher = access?.state === "ready" ? <BranchSwitcher
     currentBranch={availableBranches?.find(branch => branch.schoolId === access.branch.schoolId) ?? { ...access.branch, status: "active", isHeadquarters: false }}
     availableBranches={availableBranches ?? []}
+    className="admin-branch-switcher"
     onSelectBranch={branchScopedRoute ? async target => {
       if (!await requestDeparture({ kind: "branch", schoolId: target.schoolId })) return false;
       selectSchool(target.schoolId);
@@ -105,6 +107,7 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
     disabledReason={branchScopedRoute ? undefined : LEGACY_BRANCH_SWITCH_REASON}
   /> : undefined;
   return (
+    <div className={`${styles.workspace} ${themeMode === "dark" ? "melo-first-bell dark" : "melo-first-bell"}`}>
     <WorkspaceNavbar
       key={`${session?.user.id ?? "demo"}:${access?.state === "ready" ? access.branch.schoolId : "default"}`}
       workspace="admin"
@@ -145,6 +148,7 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
     >
       {moduleDenial?.state === "module_disabled" ? <AuthoritativeForbiddenView moduleTitle="This module" state="module_disabled" message={moduleDenial.message} onReturnToDashboard={() => router.push("/")} /> : children}
     </WorkspaceNavbar>
+    </div>
   );
 }
 

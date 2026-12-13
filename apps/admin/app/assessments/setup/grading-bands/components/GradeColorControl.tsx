@@ -46,11 +46,11 @@ export function GradeColorControl({
             onChange={(e) => onChange(e.target.value)}
             maxLength={7}
             spellCheck={false}
-            className="block w-24 rounded border border-slate-300 p-2 font-mono text-xs"
+            className="block w-24 rounded border border-ui-border p-2 font-mono text-xs"
           />
         </label>
         <span
-          className="rounded border border-slate-200 bg-white px-2 py-1 text-sm font-bold"
+          className="rounded border border-ui-border bg-ui-surface px-2 py-1 text-sm font-bold"
           style={{ color: gradeDisplayColor(selected) }}
           aria-label={`Safe preview: ${grade || "Grade"}`}
         >
@@ -66,13 +66,13 @@ export function GradeColorControl({
             aria-pressed={selected.toLowerCase() === band.colorHex.toLowerCase()}
             title={`${band.remark} (${band.colorHex})`}
             onClick={() => onChange(band.colorHex)}
-            className="h-7 w-7 rounded border-2 border-white ring-1 ring-slate-300 focus-visible:outline-2 focus-visible:outline-offset-2 hover:scale-105 transition-transform"
+            className="h-7 w-7 rounded border-2 border-ui-border ring-1 ring-ui-border focus-visible:outline-2 focus-visible:outline-offset-2 hover:scale-105 transition-transform"
             style={{ backgroundColor: band.colorHex }}
           />
         ))}
       </div>
       {!valid && (
-        <p role="alert" className="text-xs text-red-700">
+        <p role="alert" className="text-xs text-status-error-fg">
           Use # followed by six hex digits.
         </p>
       )}

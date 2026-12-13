@@ -44,7 +44,7 @@ export function GradeGovernance({
     }
   };
   return (
-    <section className="border-b bg-white p-4 text-sm space-y-2">
+    <section className="border-b bg-ui-surface p-4 text-sm space-y-2">
       <p>
         {governance.groupName}:{" "}
         <strong>
@@ -134,7 +134,7 @@ export function GradeGovernance({
         </details>
       )}
       {error && (
-        <p role="alert" className="text-red-700">
+        <p role="alert" className="text-status-error-fg">
           {error}
         </p>
       )}
