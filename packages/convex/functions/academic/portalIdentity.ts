@@ -47,6 +47,14 @@ export async function getPortalRole(
   return null;
 }
 
+function rejectRevokedPortalSession(user: Doc<"users">, authenticatedAt: unknown) {
+  const cutoff = user.portalSessionsRevokedAt;
+  if (cutoff !== undefined &&
+      (typeof authenticatedAt !== "number" || !Number.isFinite(authenticatedAt) || authenticatedAt <= cutoff)) {
+    throw identityError("FORBIDDEN", "This session ended. Sign in again.");
+  }
+}
+
 /** Canonical token -> person -> explicit active branch membership -> linked user. */
 export async function resolvePortalMemberships(
   ctx: QueryCtx,
@@ -126,6 +134,8 @@ export async function resolvePortalMemberships(
       }
       const role = await getPortalRole(ctx, user);
       if (role) {
+        // Convex JWTs issued before a session was deleted can still be presented until expiry.
+        rejectRevokedPortalSession(user, identity.authenticatedAt);
         memberships.push({
           user,
           role,
@@ -162,6 +172,7 @@ export async function resolvePortalMemberships(
   }
   const role = await getPortalRole(ctx, legacy);
   if (!role) throw identityError("FORBIDDEN", "Unauthorized");
+  rejectRevokedPortalSession(legacy, identity.authenticatedAt);
   const school = await ctx.db.get(legacy.schoolId);
   if (!school || school.status !== "active") {
     throw identityError("FORBIDDEN", "School workspace is inactive");

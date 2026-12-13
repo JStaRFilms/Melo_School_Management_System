@@ -13,6 +13,7 @@ import { api, internal } from "../../_generated/api";
 import { isGroupPlatformOperator } from "./groups";
 import { requireCapability } from "./rbac";
 import { recordAuditEventHelper } from "./audit";
+import { findDirectMeloSettlement, matchesDirectMeloSettlement, readDirectRefundEvidence } from "./directMeloRefundEvidence";
 import { getPortalStudentAccess, resolvePortalMemberships } from "./portalIdentity";
 import { isBillableStudent } from "../foundation/commercialContract";
 import { ledgerByKey, ledgerBySettlement, paymentRefundTotals, paymentReversal, postLedgerEntry } from "../billingLedger";
@@ -1764,7 +1765,7 @@ export const recordVerifiedMeloDirectPaymentInternal = internalMutation({
   },
   handler: async (ctx, args) => {
     const record = await ctx.db.get(args.platformPaymentId);
-    if (!record || record.schoolId !== args.schoolId) {
+    if (!record || record.schoolId !== args.schoolId || record.provider !== "paystack") {
       throw new ConvexError("Melo SaaS payment record not found");
     }
     if (record.reference !== args.reference.trim()) {
@@ -1799,16 +1800,20 @@ export const recordVerifiedMeloDirectPaymentInternal = internalMutation({
       const reversalKind: "refund" | "dispute" =
         args.financialOutcome === "reversed" ? "dispute" : "refund";
 
-      let settlement = await ctx.db
-        .query("settlementLedgers")
-        .withIndex("by_school_and_ref", (q) =>
-          q.eq("schoolId", args.schoolId).eq("transactionRef", record.reference),
-        )
-        .first();
+      const { settlement, ambiguous } = await findDirectMeloSettlement(ctx, args.schoolId, record.reference);
+      if (ambiguous || (settlement && !matchesDirectMeloSettlement(settlement, record))) {
+        throw new ConvexError("Melo SaaS refund settlement requires review");
+      }
+      const history = settlement ? await readDirectRefundEvidence(ctx, settlement) : null;
+      if (history?.seen.has(evidenceRef)) return { status: record.status };
+      if (history && (!history.complete || history.conflictingEvidence)) {
+        throw new ConvexError("Melo SaaS refund history requires review");
+      }
 
-      if (!settlement) {
+      let settlementId = settlement?._id;
+      if (!settlementId) {
         // Out-of-order reversal before charge.success: anchor a ledger row so reversal leg is preserved monotonically.
-        const settlementId = await ctx.db.insert("settlementLedgers", {
+        settlementId = await ctx.db.insert("settlementLedgers", {
           schoolId: args.schoolId,
           transactionRef: record.reference,
           providerMode: recordMode,
@@ -1826,46 +1831,22 @@ export const recordVerifiedMeloDirectPaymentInternal = internalMutation({
           status: reversalKind === "dispute" ? "held_dispute" : "pending_clearing",
           createdAt: now,
         });
-        settlement = await ctx.db.get(settlementId);
+      }
+      await ctx.db.insert("settlementLegs", {
+        schoolId: args.schoolId,
+        settlementId,
+        kind: reversalKind,
+        amountMinor: -args.amountKobo,
+        evidenceReference: evidenceRef,
+        createdAt: now,
+      });
+      if (settlement && reversalKind === "dispute") {
+        await ctx.db.patch(settlementId, { status: "held_dispute" });
       }
 
-      let legAdded = false;
-      let cumulativeRefundedKobo = record.refundedAmountKobo ?? 0;
-      if (settlement) {
-        const existingLegs = await ctx.db
-          .query("settlementLegs")
-          .withIndex("by_settlementId", (q) => q.eq("settlementId", settlement._id))
-          .take(100);
-        const alreadyRecorded = existingLegs.some((leg) => leg.evidenceReference === evidenceRef);
-        if (!alreadyRecorded) {
-          await ctx.db.insert("settlementLegs", {
-            schoolId: args.schoolId,
-            settlementId: settlement._id,
-            kind: reversalKind,
-            amountMinor: -Math.abs(args.amountKobo),
-            evidenceReference: evidenceRef,
-            createdAt: now,
-          });
-          legAdded = true;
-          if (reversalKind === "dispute") {
-            await ctx.db.patch(settlement._id, { status: "held_dispute" });
-          }
-          const previousLegTotal = existingLegs
-            .filter((leg) => leg.kind === "refund" || leg.kind === "dispute")
-            .reduce((sum, leg) => sum + Math.abs(leg.amountMinor), 0);
-          cumulativeRefundedKobo = Math.min(
-            record.amountKobo,
-            previousLegTotal + Math.abs(args.amountKobo),
-          );
-        }
-      }
-
-      if (!legAdded) {
-        return { status: record.status };
-      }
-
-      const prevRefunded = record.refundedAmountKobo ?? 0;
-      const effectiveDeltaReversed = Math.max(0, cumulativeRefundedKobo - prevRefunded);
+      const previousLegTotal = history?.refundedKobo ?? 0;
+      const cumulativeRefundedKobo = previousLegTotal + Math.min(args.amountKobo, record.amountKobo - previousLegTotal);
+      const effectiveDeltaReversed = cumulativeRefundedKobo - (record.refundedAmountKobo ?? 0);
       const isFullReversal = cumulativeRefundedKobo >= record.amountKobo;
       const nextStatus = isFullReversal ? ("reversed" as const) : record.status;
 
@@ -1876,8 +1857,8 @@ export const recordVerifiedMeloDirectPaymentInternal = internalMutation({
         updatedAt: now,
       });
 
-      // Only decrement receivables if this payment had already credited receivables (`paid`).
-      if (record.status === "paid" && record.billingPeriodKey && effectiveDeltaReversed > 0) {
+      // Only adjust receivables if this payment had already credited them.
+      if (record.status === "paid" && record.billingPeriodKey && effectiveDeltaReversed !== 0) {
         await upsertPeriodAggregateDelta(ctx, {
           schoolId: args.schoolId,
           billingPeriodKey: record.billingPeriodKey,

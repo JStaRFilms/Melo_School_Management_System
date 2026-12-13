@@ -94,6 +94,7 @@ export const TENANT_SCHOOL_TABLES = [
   "assetStorageReconciliationIssues",
   "assetUploadIntents",
   "auditAlerts",
+  "auditMaintenanceBatches",
   "auditEvents",
   "billingPaymentAttempts",
   "billingPayments",

@@ -17,6 +17,7 @@ import { v2AgentCover } from "./schema/v2AgentCover";
 import { v2BulkCertification } from "./schema/v2BulkCertification";
 import { examCoverageSummaryValidator, midtermSettingsValidator, releaseKindValidator, v2MidtermReports } from "./schema/v2MidtermReports";
 import { portalCheckoutPeriod, v2SplitBilling } from "./schema/v2SplitBilling";
+import { v2AuditMaintenance } from "./schema/v2AuditMaintenance";
 import { v2Observability } from "./schema/v2Observability";
 import { v } from "convex/values";
 import { v2Gate } from "./schema/v2Gate";
@@ -282,6 +283,7 @@ export default defineSchema({
   ...v2Observability,
   ...v2Gate,
   ...v2SplitBilling,
+  ...v2AuditMaintenance,
   // Platform super admin accounts (not school-scoped)
   platformAdmins: defineTable({
     authId: v.string(),
@@ -1597,6 +1599,7 @@ export default defineSchema({
     firstName: v.optional(v.string()),
     middleName: v.optional(v.string()),
     lastName: v.optional(v.string()),
+    portalSessionsRevokedAt: v.optional(v.number()),
     lastCredentialOperation: v.optional(v.object({
       operationId: v.string(),
       kind: v.union(v.literal("ready"), v.literal("reset")),
@@ -4678,6 +4681,7 @@ export default defineSchema({
     amountMinor: v.number(), evidenceReference: v.string(), createdAt: v.number(),
   })
     .index("by_settlementId", ["settlementId"])
+    .index("by_settlement_and_evidence", { fields: ["settlementId", "evidenceReference"], staged: true })
     .index("by_school", ["schoolId"]),
   settlementLedgers: defineTable({
     schoolId: v.id("schools"),
