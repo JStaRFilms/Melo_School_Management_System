@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { getWorkspaceFaviconBranding } from "@school/auth/src/tenant-favicon-server";
 import { faviconBranchCookie, faviconBranchForSession, tenantFaviconHref } from "@school/shared/tenant-favicon";
+import "@school/ui/tokens.css";
 import "./globals.css";
 import { AuthProvider } from "@/lib/AuthProvider";
 import { ConvexClientProvider } from "@/lib/ConvexClientProvider";

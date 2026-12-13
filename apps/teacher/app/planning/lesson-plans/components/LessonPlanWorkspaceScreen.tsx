@@ -27,6 +27,7 @@ import {
   FileText,
 } from "lucide-react";
 import { getUserFacingErrorMessage, MobileProgressIndicator } from "@school/shared";
+import { workspaceControlClass, workspacePrimaryClass } from "@school/ui";
 import { DraftHeaderStatus, DraftStatusIndicator, useDirtyForm, type DraftStatus } from "@school/shared/drafts";
 import { useDraftConnection } from "@/lib/useDraftConnection";
 import { appToast } from "@school/shared/toast";
@@ -555,17 +556,17 @@ export function LessonPlanWorkspaceScreen({
         lastSavedAt={lastSavedAt}
       />
       {/* ── LEFT COLUMN: Library Attachments (Pinned on desktop with internal scroll) ── */}
-      <aside className="hidden xl:block w-[260px] 2xl:w-[280px] shrink-0 h-full overflow-y-auto border-r border-slate-200/80 p-4 space-y-4 custom-scrollbar bg-slate-50/20">
-        <section className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs">
+      <aside className="hidden xl:block w-[260px] 2xl:w-[280px] shrink-0 h-full overflow-y-auto border-r border-ui-border p-4 space-y-4 custom-scrollbar bg-ui-surface-subtle">
+        <section className="rounded-xl border border-ui-border bg-ui-surface p-3.5 shadow-2xs">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <p className="text-[9px] font-black uppercase tracking-[0.15em] text-slate-400">Library</p>
-              <h2 className="mt-0.5 text-xs font-bold tracking-tight text-slate-950">Attachments</h2>
+              <p className="text-[9px] font-black uppercase tracking-[0.15em] text-ui-fg-muted">Library</p>
+              <h2 className="mt-0.5 text-xs font-bold tracking-tight text-ui-fg">Attachments</h2>
             </div>
             <button
               type="button"
               onClick={() => void openLibrary()}
-              className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[10px] font-bold text-slate-700 transition-all hover:bg-slate-50 cursor-pointer"
+              className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-ui-border bg-ui-surface px-2.5 text-[10px] font-bold text-ui-fg transition-all hover:bg-ui-surface-subtle cursor-pointer"
             >
               <BookOpenText className="h-3 w-3" />
               Library
@@ -575,33 +576,33 @@ export function LessonPlanWorkspaceScreen({
           <div className="mt-4 space-y-2">
             {workspace.selectedSources.length > 0 ? (
               workspace.selectedSources.map((source) => (
-                <div key={source._id} className="group relative rounded-lg border border-slate-100 bg-white p-2.5 transition hover:border-slate-300">
+                <div key={source._id} className="group relative rounded-lg border border-ui-border bg-ui-surface p-2.5 transition hover:border-ui-border">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="truncate text-[10px] font-bold text-slate-950">{source.title}</p>
-                      <p className="mt-0.5 text-[8px] font-medium text-slate-400 uppercase tracking-wider">{source.sourceType.replace("_", " ")}</p>
+                      <p className="truncate text-[10px] font-bold text-ui-fg">{source.title}</p>
+                      <p className="mt-0.5 text-[8px] font-medium text-ui-fg-muted uppercase tracking-wider">{source.sourceType.replace("_", " ")}</p>
                     </div>
                     <button
                       type="button"
                       aria-label={`Remove source ${source.title}`}
                       onClick={() => void removeSource(source._id)}
-                      className="opacity-0 group-hover:opacity-100 p-1 text-slate-300 hover:text-rose-500 transition-all cursor-pointer"
+                      className="opacity-0 group-hover:opacity-100 p-1 text-ui-fg-muted hover:text-status-error-fg transition-all cursor-pointer"
                     >
                       <Trash2 className="h-3 w-3" />
                     </button>
                   </div>
                   <div className="mt-2 flex flex-wrap gap-1">
-                    <span className="rounded bg-slate-50 px-1 py-0.5 text-[7px] font-black uppercase tracking-tighter text-slate-400">
+                    <span className="rounded bg-ui-surface-subtle px-1 py-0.5 text-[7px] font-black uppercase tracking-tighter text-ui-fg-muted">
                       {source.visibility.replace("_", " ")}
                     </span>
-                    <span className="rounded bg-slate-50 px-1 py-0.5 text-[7px] font-black uppercase tracking-tighter text-slate-400">
+                    <span className="rounded bg-ui-surface-subtle px-1 py-0.5 text-[7px] font-black uppercase tracking-tighter text-ui-fg-muted">
                       {source.reviewStatus}
                     </span>
                   </div>
                 </div>
               ))
             ) : (
-              <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50/50 p-4 text-[10px] text-slate-400 text-center">
+              <div className="rounded-lg border border-dashed border-ui-border bg-ui-surface-subtle p-4 text-[10px] text-ui-fg-muted text-center">
                 No attachments loaded.
               </div>
             )}
@@ -610,28 +611,28 @@ export function LessonPlanWorkspaceScreen({
       </aside>
 
       {/* ── MIDDLE COLUMN: Main Content Area (Independent smooth scrolling) ── */}
-      <main className="flex-1 min-w-0 h-full overflow-y-auto p-4 md:p-6 lg:p-8 custom-scrollbar">
+      <section aria-label="Draft editor" className="flex-1 min-w-0 h-full overflow-y-auto p-4 md:p-6 lg:p-8 custom-scrollbar">
         <div className="max-w-4xl mx-auto space-y-6">
           {/* FAB for Mobile Resources */}
           <div className="fixed bottom-6 right-6 z-40 xl:hidden">
             <button
               onClick={() => setIsSidebarOpen(true)}
-              className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-950 text-white shadow-2xl shadow-slate-950/40 ring-4 ring-white transition-all hover:scale-110 active:scale-95 cursor-pointer"
+              className="flex h-12 w-12 items-center justify-center rounded-full bg-ui-accent text-ui-accent-contrast shadow-2xl shadow-slate-950/40 ring-4 ring-ui-surface transition-all hover:scale-110 active:scale-95 cursor-pointer"
             >
               <Layers className="h-6 w-6" />
               {workspace.selectedSourceCount + workspace.revisions.length > 0 && (
-                <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-rose-500 text-[10px] font-black text-white ring-2 ring-white">
+                <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-status-error-bg text-[10px] font-black text-status-error-fg ring-2 ring-ui-surface">
                   {workspace.selectedSourceCount + workspace.revisions.length}
                 </span>
               )}
             </button>
           </div>
 
-          <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs md:p-6 lg:p-7">
+          <section className="rounded-2xl border border-ui-border bg-ui-surface p-4 shadow-xs md:p-6 lg:p-7">
             <div className="flex flex-col gap-6">
               {/* Output Tabs & Sync Status */}
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1 rounded-lg border border-slate-100 bg-slate-50/50 p-1">
+                <div className="flex items-center gap-1 rounded-lg border border-ui-border bg-ui-surface-subtle p-1">
                   {outputTypeOptions.map((option) => {
                     const selected = option.value === workspace.outputType;
                     return (
@@ -641,8 +642,8 @@ export function LessonPlanWorkspaceScreen({
                         onClick={() => handleOutputTypeChange(option.value)}
                         className={`rounded px-2.5 py-1 text-[9px] font-black uppercase tracking-tight transition-all cursor-pointer ${
                           selected 
-                            ? "bg-white text-slate-950 shadow-2xs ring-1 ring-slate-200" 
-                            : "text-slate-400 hover:text-slate-600"
+                            ? "bg-ui-surface text-ui-fg shadow-2xs ring-1 ring-ui-border"
+                            : "text-ui-fg-muted hover:text-ui-fg"
                         }`}
                       >
                         {option.label}
@@ -656,23 +657,23 @@ export function LessonPlanWorkspaceScreen({
 
               {/* Primary Topic Title */}
               <div>
-                <h2 className="text-xl font-black tracking-tight text-slate-950 uppercase sm:text-2xl">
-                  {workspace.planningContext?.topicTitle ?? workspace.sourceContext.topicLabel ?? "General Objective"}
+                <h2 className="text-xl font-extrabold tracking-tight text-ui-fg sm:text-2xl">
+                  {workspace.outputTypeLabel}
                 </h2>
                 <div className="mt-2 flex flex-wrap items-center gap-3">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-[9px] font-black uppercase tracking-[0.1em] text-slate-400">Sources</span>
-                    <span className="text-[10px] font-bold text-slate-900">{workspace.selectedSourceCount}</span>
+                    <span className="text-[9px] font-black uppercase tracking-[0.1em] text-ui-fg-muted">Sources</span>
+                    <span className="text-[10px] font-bold text-ui-fg">{workspace.selectedSourceCount}</span>
                   </div>
-                  <div className="h-3 w-[1px] bg-slate-200" />
+                  <div className="h-3 w-[1px] bg-ui-surface-subtle" />
                   <div className="flex items-center gap-1.5">
-                    <span className="text-[9px] font-black uppercase tracking-[0.1em] text-slate-400">Revision</span>
-                    <span className="text-[10px] font-bold text-slate-900">v{revisionNumber || workspace.draft.revisionNumber || 0}</span>
+                    <span className="text-[9px] font-black uppercase tracking-[0.1em] text-ui-fg-muted">Revision</span>
+                    <span className="text-[10px] font-bold text-ui-fg">v{revisionNumber || workspace.draft.revisionNumber || 0}</span>
                   </div>
-                  <div className="h-3 w-[1px] bg-slate-200" />
+                  <div className="h-3 w-[1px] bg-ui-surface-subtle" />
                   <div className="flex items-center gap-1.5">
-                    <span className="text-[9px] font-black uppercase tracking-[0.1em] text-slate-400">Modified</span>
-                    <span className="text-[10px] font-bold text-slate-900">{formatRelativeTime(lastSavedAt)}</span>
+                    <span className="text-[9px] font-black uppercase tracking-[0.1em] text-ui-fg-muted">Modified</span>
+                    <span className="text-[10px] font-bold text-ui-fg">{formatRelativeTime(lastSavedAt)}</span>
                   </div>
                 </div>
               </div>
@@ -685,12 +686,12 @@ export function LessonPlanWorkspaceScreen({
                   setTitle(event.target.value);
                   setSaveState("idle");
                 }}
-                className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-950 outline-none transition-all focus:border-slate-950 focus:ring-2 focus:ring-slate-950/5"
+                className="w-full rounded-xl border border-ui-border bg-ui-surface px-4 py-2.5 text-sm font-bold text-ui-fg outline-none transition-all focus:border-ui-border focus:ring-2 focus:ring-ui-accent-fg"
                 placeholder="Document Title..."
               />
 
-              <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-1">
-                <div className="flex flex-wrap gap-0.5 mb-1 p-1 border-b border-slate-100 overflow-x-auto no-scrollbar">
+              <div className="rounded-xl border border-ui-border bg-ui-surface-subtle p-1">
+                <div className="flex flex-wrap gap-0.5 mb-1 p-1 border-b border-ui-border overflow-x-auto no-scrollbar">
                   {toolbarActions.map((action) => {
                     const Icon = action.icon;
                     return (
@@ -699,7 +700,7 @@ export function LessonPlanWorkspaceScreen({
                         type="button"
                         onMouseDown={(event) => event.preventDefault()}
                         onClick={() => applyToolbarAction(action.id)}
-                        className="shrink-0 inline-flex h-7 items-center gap-1 rounded border border-transparent bg-transparent px-2 text-[10px] font-bold text-slate-500 transition-all hover:bg-white hover:text-slate-950 hover:shadow-2xs cursor-pointer"
+                        className="shrink-0 inline-flex h-7 items-center gap-1 rounded border border-transparent bg-transparent px-2 text-[10px] font-bold text-ui-fg-muted transition-all hover:bg-ui-surface hover:text-ui-fg hover:shadow-2xs cursor-pointer"
                       >
                         <Icon className="h-3 w-3" />
                         <span className="hidden sm:inline">{action.label}</span>
@@ -717,44 +718,44 @@ export function LessonPlanWorkspaceScreen({
                     setSaveState("idle");
                   }}
                   rows={24}
-                  className="min-h-[45vh] xl:min-h-[55vh] w-full rounded-lg border-none bg-white px-5 py-4 text-sm leading-relaxed text-slate-900 outline-none transition-all placeholder:text-slate-300 resize-none font-mono"
+                  className="min-h-[45vh] xl:min-h-[55vh] w-full rounded-lg border-none bg-ui-surface px-5 py-4 text-sm leading-relaxed text-ui-fg outline-none transition-all placeholder:text-ui-fg-muted resize-none font-mono"
                   placeholder="Start drafting..."
                 />
               </div>
 
               {isGenerating || isRestoring ? (
-                <div className="rounded-xl border border-amber-200 bg-amber-50/50 px-4 py-3">
+                <div className="rounded-xl border border-status-warning-border bg-status-warning-bg px-4 py-3">
                   <div className="flex items-center gap-3">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-600" />
-                    <span className="text-[10px] font-bold text-amber-900 tracking-tight">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-status-warning-fg" />
+                    <span className="text-[10px] font-bold text-status-warning-fg tracking-tight">
                       {isRestoring ? "Restoring revision content..." : generationStatusMessage}
                     </span>
                   </div>
-                  <div className="mt-2.5 h-1 overflow-hidden rounded-full bg-amber-100">
-                    <div className="h-full w-1/3 animate-[shimmer_1.5s_infinite] bg-amber-500" />
+                  <div className="mt-2.5 h-1 overflow-hidden rounded-full bg-status-warning-bg">
+                    <div className="h-full w-1/3 animate-[shimmer_1.5s_infinite] bg-status-warning-border" />
                   </div>
                 </div>
               ) : null}
 
               {generationBlockedReason && (
-                <div className="flex items-start gap-2.5 rounded-xl border border-amber-200/90 bg-amber-50/80 px-3.5 py-2.5 text-xs text-amber-900">
-                  <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                <div className="flex items-start gap-2.5 rounded-xl border border-status-warning-border bg-status-warning-bg px-3.5 py-2.5 text-xs text-status-warning-fg">
+                  <AlertTriangle className="h-4 w-4 text-status-warning-fg shrink-0 mt-0.5" />
                   <div className="space-y-0.5 min-w-0">
-                    <p className="font-bold text-[11px] text-amber-950">Draft Generation Notice</p>
-                    <p className="text-[11px] leading-relaxed text-amber-800">{generationBlockedReason}</p>
+                    <p className="font-bold text-[11px] text-status-warning-fg">Draft Generation Notice</p>
+                    <p className="text-[11px] leading-relaxed text-status-warning-fg">{generationBlockedReason}</p>
                   </div>
                 </div>
               )}
 
               <p role="status" className="text-sm">Generation uses your school&apos;s AI allowance. Check the allowance before starting: a failed run may still use part of it.</p>
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-ui-border">
                 <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center sm:gap-1.5">
                   {saveState === "conflict" && (
                     <button
                       type="button"
                       onClick={loadLatestRevision}
                       disabled={!hasNewerReactiveRevision}
-                      className="inline-flex disabled:opacity-50 h-9 items-center justify-center rounded-xl border border-amber-300 bg-amber-50 px-3.5 text-[10px] font-bold text-amber-900"
+                      className="inline-flex disabled:opacity-50 h-9 items-center justify-center rounded-xl border border-status-warning-border bg-status-warning-bg px-3.5 text-[10px] font-bold text-status-warning-fg"
                     >
                       Load latest revision
                     </button>
@@ -763,17 +764,17 @@ export function LessonPlanWorkspaceScreen({
                     type="button"
                     onClick={() => void handleManualSave().catch(() => {})}
                     disabled={isGenerating || !dirty || saveState === "saving" || saveState === "conflict" || !canAutosave}
-                    className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-[10px] font-bold text-slate-700 transition-all hover:bg-slate-50 disabled:opacity-30 cursor-pointer shadow-2xs"
+                    className={workspaceControlClass}
                   >
                     {saveState === "saving" ? <Loader2 className="h-3 w-3 animate-spin" /> : <Save className="h-3 w-3" />}
-                    Save Snapshot
+                    Save draft
                   </button>
                   <button
                     type="button"
                     onClick={handleGenerate}
                     disabled={!canGenerate}
-                    title={generationBlockedReason ?? "Review a quote before one provider call"}
-                    className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-slate-950 px-4 text-[10px] font-bold text-white transition-all hover:bg-slate-800 shadow-sm disabled:opacity-40 disabled:hover:bg-slate-950 cursor-pointer"
+                    title={generationBlockedReason ?? undefined}
+                    className={workspacePrimaryClass}
                   >
                     {isGenerating ? <Loader2 className="h-3 w-3 animate-spin" /> : <FileText className="h-3 w-3" />}
                     {isGenerating ? "Reviewing or generating…" : "Review and generate"}
@@ -783,24 +784,24 @@ export function LessonPlanWorkspaceScreen({
             </div>
           </section>
         </div>
-      </main>
+      </section>
 
       {/* ── RIGHT COLUMN: Structure & History Snapshots (Pinned on desktop with internal scroll) ── */}
-      <aside className="hidden xl:block w-[280px] 2xl:w-[300px] shrink-0 h-full overflow-y-auto border-l border-slate-200/80 p-4 space-y-4 custom-scrollbar bg-slate-50/20">
-        <section className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs">
-          <p className="text-[9px] font-black uppercase tracking-[0.15em] text-slate-400">Structure</p>
-          <h2 className="mt-0.5 text-xs font-bold tracking-tight text-slate-950">Resolved Template</h2>
+      <aside className="hidden xl:block w-[280px] 2xl:w-[300px] shrink-0 h-full overflow-y-auto border-l border-ui-border p-4 space-y-4 custom-scrollbar bg-ui-surface-subtle">
+        <section className="rounded-xl border border-ui-border bg-ui-surface p-3.5 shadow-2xs">
+          <p className="text-[9px] font-black uppercase tracking-[0.15em] text-ui-fg-muted">Structure</p>
+          <h2 className="mt-0.5 text-xs font-bold tracking-tight text-ui-fg">Resolved Template</h2>
           {workspace.template ? (
             <div className="mt-4 space-y-2">
-              <div className="rounded-lg border border-slate-100 bg-slate-50/50 p-2">
-                <p className="text-[10px] font-bold text-slate-950">{workspace.template.title}</p>
-                <p className="mt-0.5 text-[9px] text-slate-500 truncate">{workspace.template.resolutionPath}</p>
+              <div className="rounded-lg border border-ui-border bg-ui-surface-subtle p-2">
+                <p className="text-[10px] font-bold text-ui-fg">{workspace.template.title}</p>
+                <p className="mt-0.5 text-[9px] text-ui-fg-muted truncate">{workspace.template.resolutionPath}</p>
               </div>
-              <div className="rounded-lg border border-slate-100 bg-slate-50/50 p-2 text-[9px] text-slate-600">
-                <p className="font-bold text-slate-900">Required Sections</p>
+              <div className="rounded-lg border border-ui-border bg-ui-surface-subtle p-2 text-[9px] text-ui-fg-muted">
+                <p className="font-bold text-ui-fg">Required Sections</p>
                 <div className="mt-1.5 flex flex-wrap gap-1">
                   {getTemplateSectionLabels(workspace.template).map((label) => (
-                    <span key={label} className="rounded border border-slate-200 bg-white px-1 py-0.5 font-bold text-[9px] text-slate-500">
+                    <span key={label} className="rounded border border-ui-border bg-ui-surface px-1 py-0.5 font-bold text-[9px] text-ui-fg-muted">
                       {label}
                     </span>
                   ))}
@@ -808,40 +809,40 @@ export function LessonPlanWorkspaceScreen({
               </div>
             </div>
           ) : (
-            <div className="mt-3 rounded-lg border border-amber-200/90 bg-amber-50/70 p-2.5 text-xs space-y-1 text-amber-900">
-              <p className="font-bold text-[10px] text-amber-950 flex items-center gap-1.5">
-                <AlertTriangle className="h-3 w-3 text-amber-600" />
+            <div className="mt-3 rounded-lg border border-status-warning-border bg-status-warning-bg p-2.5 text-xs space-y-1 text-status-warning-fg">
+              <p className="font-bold text-[10px] text-status-warning-fg flex items-center gap-1.5">
+                <AlertTriangle className="h-3 w-3 text-status-warning-fg" />
                 No Template Active
               </p>
-              <p className="text-[9px] leading-relaxed text-amber-800">
+              <p className="text-[9px] leading-relaxed text-status-warning-fg">
                 An administrator must configure a lesson template in Setup &gt; Lesson Templates.
               </p>
             </div>
           )}
         </section>
 
-        <section className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs">
-          <p className="text-[9px] font-black uppercase tracking-[0.15em] text-slate-400">History</p>
-          <h2 className="mt-0.5 text-xs font-bold tracking-tight text-slate-950">Snapshots</h2>
+        <section className="rounded-xl border border-ui-border bg-ui-surface p-3.5 shadow-2xs">
+          <p className="text-[9px] font-black uppercase tracking-[0.15em] text-ui-fg-muted">History</p>
+          <h2 className="mt-0.5 text-xs font-bold tracking-tight text-ui-fg">Snapshots</h2>
           <div className="mt-3 space-y-1.5 custom-scrollbar">
             {workspace.revisions.length > 0 ? (
               workspace.revisions.map((revision) => (
                 <button
                   key={revision._id}
                   onClick={() => handleRestoreRevision(revision._id)}
-                  className="w-full text-left rounded-lg border border-slate-100 bg-slate-50/40 p-2 transition hover:border-slate-300 hover:bg-white cursor-pointer"
+                  className="w-full text-left rounded-lg border border-ui-border bg-ui-surface-subtle p-2 transition hover:border-ui-border hover:bg-ui-surface cursor-pointer"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <p className="text-[10px] font-bold text-slate-950">v{revision.revisionNumber}</p>
-                    <span className="text-[8px] font-bold text-slate-400">
+                    <p className="text-[10px] font-bold text-ui-fg">v{revision.revisionNumber}</p>
+                    <span className="text-[8px] font-bold text-ui-fg-muted">
                       {new Date(revision.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
                     </span>
                   </div>
-                  <p className="mt-1 text-[9px] leading-relaxed text-slate-500 line-clamp-2">{revision.snippet}</p>
+                  <p className="mt-1 text-[9px] leading-relaxed text-ui-fg-muted line-clamp-2">{revision.snippet}</p>
                 </button>
               ))
             ) : (
-              <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50/50 p-3 text-[10px] text-slate-400 text-center">
+              <div className="rounded-lg border border-dashed border-ui-border bg-ui-surface-subtle p-3 text-[10px] text-ui-fg-muted text-center">
                 No snapshots yet.
               </div>
             )}
@@ -851,42 +852,42 @@ export function LessonPlanWorkspaceScreen({
 
       {isSidebarOpen && createPortal(
         <div
-          className={`fixed inset-0 z-[9999] flex flex-col bg-slate-950/40 backdrop-blur-md xl:hidden ${
+          className={`fixed inset-0 z-[9999] flex flex-col bg-[var(--melo-scrim)] backdrop-blur-md xl:hidden ${
             isDrawerClosing ? "animate-out fade-out duration-250" : "animate-in fade-in duration-300"
           }`}
           onClick={closeDrawer}
         >
           <div
-            className={`mt-auto flex max-h-[85vh] w-full flex-col rounded-t-[2.5rem] bg-white shadow-[0_-20px_50px_-12px_rgba(0,0,0,0.3)] ${
+            className={`mt-auto flex max-h-[85vh] w-full flex-col rounded-t-[2.5rem] bg-ui-surface shadow-[0_-20px_50px_-12px_rgba(0,0,0,0.3)] ${
               isDrawerClosing ? "animate-out slide-out-to-bottom duration-250" : "animate-in slide-in-from-bottom duration-300"
             }`}
             onClick={(e) => e.stopPropagation()}
             onAnimationEnd={handleDrawerAnimationEnd}
           >
             {/* Handle Bar */}
-            <div className="mx-auto mt-3 h-1 w-12 rounded-full bg-slate-200" />
+            <div className="mx-auto mt-3 h-1 w-12 rounded-full bg-ui-surface-subtle" />
             
             {/* Drawer Header */}
             <div className="flex items-center justify-between px-8 pt-6 pb-4">
               <div className="flex gap-6">
                 <button 
                   onClick={() => setDrawerTab("sources")}
-                  className={`relative pb-2 text-[10px] font-black uppercase tracking-[0.2em] transition-all ${drawerTab === "sources" ? "text-slate-950" : "text-slate-300"}`}
+                  className={`relative pb-2 text-[10px] font-black uppercase tracking-[0.2em] transition-all ${drawerTab === "sources" ? "text-ui-fg" : "text-ui-fg-muted"}`}
                 >
                   Sources
-                  {drawerTab === "sources" && <div className="absolute bottom-0 left-0 h-0.5 w-full bg-slate-950" />}
+                  {drawerTab === "sources" && <div className="absolute bottom-0 left-0 h-0.5 w-full bg-ui-accent" />}
                 </button>
                 <button 
                   onClick={() => setDrawerTab("history")}
-                  className={`relative pb-2 text-[10px] font-black uppercase tracking-[0.2em] transition-all ${drawerTab === "history" ? "text-slate-950" : "text-slate-300"}`}
+                  className={`relative pb-2 text-[10px] font-black uppercase tracking-[0.2em] transition-all ${drawerTab === "history" ? "text-ui-fg" : "text-ui-fg-muted"}`}
                 >
                   History
-                  {drawerTab === "history" && <div className="absolute bottom-0 left-0 h-0.5 w-full bg-slate-950" />}
+                  {drawerTab === "history" && <div className="absolute bottom-0 left-0 h-0.5 w-full bg-ui-accent" />}
                 </button>
               </div>
               <button
                 onClick={closeDrawer}
-                className="rounded-full bg-slate-100 p-2 text-slate-950 transition-all active:scale-90"
+                className="rounded-full bg-ui-surface-subtle p-2 text-ui-fg transition-all active:scale-90"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -897,18 +898,18 @@ export function LessonPlanWorkspaceScreen({
               {drawerTab === "sources" ? (
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
-                    <p className="text-[9px] font-black uppercase tracking-widest text-slate-400">Attached ({workspace.selectedSourceCount})</p>
-                    <button onClick={() => void openLibrary()} className="text-[10px] font-bold text-slate-900 underline underline-offset-4 decoration-slate-200">Library</button>
+                    <p className="text-[9px] font-black uppercase tracking-widest text-ui-fg-muted">Attached ({workspace.selectedSourceCount})</p>
+                    <button onClick={() => void openLibrary()} className="text-[10px] font-bold text-ui-fg underline underline-offset-4 decoration-ui-border">Library</button>
                   </div>
                   <div className="grid gap-3">
                     {workspace.selectedSources.map(source => (
-                      <div key={source._id} className="rounded-2xl border border-slate-100 bg-slate-50/50 p-4">
+                      <div key={source._id} className="rounded-2xl border border-ui-border bg-ui-surface-subtle p-4">
                         <div className="flex items-start justify-between gap-4">
                           <div className="min-w-0">
-                            <p className="truncate text-[11px] font-bold text-slate-950">{source.title}</p>
-                            <p className="mt-1 text-[8px] font-black uppercase tracking-widest text-slate-400">{source.sourceType}</p>
+                            <p className="truncate text-[11px] font-bold text-ui-fg">{source.title}</p>
+                            <p className="mt-1 text-[8px] font-black uppercase tracking-widest text-ui-fg-muted">{source.sourceType}</p>
                           </div>
-                          <button onClick={() => void removeSource(source._id)} className="text-[10px] font-black uppercase text-rose-500">Remove</button>
+                          <button onClick={() => void removeSource(source._id)} className="text-[10px] font-black uppercase text-status-error-fg">Remove</button>
                         </div>
                       </div>
                     ))}
@@ -916,19 +917,19 @@ export function LessonPlanWorkspaceScreen({
                 </div>
               ) : (
                 <div className="space-y-4">
-                  <p className="text-[9px] font-black uppercase tracking-widest text-slate-400">Snapshots ({workspace.revisions.length})</p>
+                  <p className="text-[9px] font-black uppercase tracking-widest text-ui-fg-muted">Snapshots ({workspace.revisions.length})</p>
                   <div className="grid gap-3">
                     {workspace.revisions.map(rev => (
                       <button
                          key={rev._id}
                          onClick={() => { handleRestoreRevision(rev._id); closeDrawer(); }}
-                         className="w-full text-left rounded-2xl border border-slate-100 bg-slate-50/50 p-4 transition-all active:bg-white active:ring-4 active:ring-slate-950/5"
+                         className="w-full text-left rounded-2xl border border-ui-border bg-ui-surface-subtle p-4 transition-all active:bg-ui-surface active:ring-4 active:ring-ui-accent-fg"
                        >
                         <div className="flex justify-between items-center">
-                          <p className="text-[10px] font-black text-slate-950 uppercase tracking-widest">v{rev.revisionNumber}</p>
-                          <span className="text-[8px] font-bold text-slate-400">{new Date(rev.createdAt).toLocaleDateString()}</span>
+                          <p className="text-[10px] font-black text-ui-fg uppercase tracking-widest">v{rev.revisionNumber}</p>
+                          <span className="text-[8px] font-bold text-ui-fg-muted">{new Date(rev.createdAt).toLocaleDateString()}</span>
                         </div>
-                        <p className="mt-2 text-[11px] leading-relaxed text-slate-600 line-clamp-2">{rev.snippet}</p>
+                        <p className="mt-2 text-[11px] leading-relaxed text-ui-fg-muted line-clamp-2">{rev.snippet}</p>
                       </button>
                     ))}
                   </div>

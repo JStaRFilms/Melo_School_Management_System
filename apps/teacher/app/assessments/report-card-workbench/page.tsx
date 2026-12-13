@@ -424,7 +424,7 @@ export default function TeacherReportCardWorkbenchPage() {
   );
 
   return (
-    <main className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6 sm:px-0 sm:py-8 pb-24">
+    <div className="mx-auto w-full max-w-5xl space-y-5">
       <WorkbenchHeader
         sessionName={
           normalizedSessions.find((o) => o.id === selection.sessionId)?.name ??
@@ -454,13 +454,13 @@ export default function TeacherReportCardWorkbenchPage() {
       />
 
       {!isSelectionReady ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-5 py-10 text-center text-sm font-semibold text-slate-500">
+        <div className="rounded-2xl border border-dashed border-ui-border bg-ui-surface-subtle px-5 py-10 text-center text-sm font-semibold text-ui-fg-muted">
           Pick a class and student above to get started.
         </div>
       ) : mode === "narrative" ? (
-        <div className="rounded-2xl border bg-white p-6 space-y-3"><h2 className="font-bold">Subject comments</h2><p>Save one draft per student and subject in the normal subject entry area. Drafts are not visible to families until an admin publishes the report.</p><Link className="underline" href={`/assessments/exams/entry?sessionId=${selection.sessionId}&termId=${selection.termId}&classId=${selection.classId}`}>Open subject comments entry</Link></div>
+        <div className="rounded-2xl border bg-ui-surface p-6 space-y-3"><h2 className="font-bold">Subject comments</h2><p>Save one draft per student and subject in the normal subject entry area. Drafts are not visible to families until an admin publishes the report.</p><Link className="underline" href={`/assessments/exams/entry?sessionId=${selection.sessionId}&termId=${selection.termId}&classId=${selection.classId}`}>Open subject comments entry</Link></div>
       ) : reportCard === undefined ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-5 py-10 text-center text-sm font-semibold text-slate-500">
+        <div className="rounded-2xl border border-dashed border-ui-border bg-ui-surface-subtle px-5 py-10 text-center text-sm font-semibold text-ui-fg-muted">
           Loading report card...
         </div>
       ) : (
@@ -499,6 +499,6 @@ export default function TeacherReportCardWorkbenchPage() {
           </div>
         </>
       )}
-    </main>
+    </div>
   );
 }

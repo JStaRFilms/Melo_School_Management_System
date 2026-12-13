@@ -18,7 +18,7 @@ export function StudentCountValue({ school }: { school: CountedSchool }) {
 
   if (school.currentStudentCount !== null) {
     return (
-      <span className="font-bold text-slate-900">
+      <span className="font-bold text-ui-fg">
         {school.currentStudentCount.toLocaleString()}
       </span>
     );
@@ -48,7 +48,7 @@ export function StudentCountValue({ school }: { school: CountedSchool }) {
       type="button"
       onClick={handleCalculate}
       disabled={isCalculating}
-      className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 disabled:text-slate-400"
+      className="text-xs font-semibold text-ui-accent-fg hover:text-ui-accent-fg disabled:text-ui-fg-muted"
     >
       {isCalculating ? "Calculating..." : "Calculate"}
     </button>

@@ -81,6 +81,8 @@ describe("portal report dispatch", () => {
       ],
     };
     render(<PortalWorkspaceContent mode="notifications" />);
+    expect(screen.getByRole("heading", { name: "School updates", level: 1 })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Recent notices" })).toBeTruthy();
     expect(screen.getByRole("link", { name: /Report card is available/ }).getAttribute("href")).toBe(href);
     expect(screen.queryByText("Unmatched report")).toBeNull();
     expect(screen.queryByText("Withheld comment")).toBeNull();

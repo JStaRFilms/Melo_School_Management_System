@@ -93,8 +93,8 @@ function AssignAdminForm() {
   if (school === undefined) {
     return (
       <div className="max-w-lg mx-auto">
-        <div className="bg-white rounded-lg border border-slate-200 p-8 text-center">
-          <p className="text-slate-500">Loading school details...</p>
+        <div className="bg-ui-surface rounded-lg border border-ui-border p-8 text-center">
+          <p className="text-ui-fg-muted">Loading school details...</p>
         </div>
       </div>
     );
@@ -104,16 +104,16 @@ function AssignAdminForm() {
   if (!school) {
     return (
       <div className="max-w-lg mx-auto">
-        <div className="bg-white rounded-lg border border-slate-200 p-8 text-center">
-          <h2 className="text-lg font-bold text-slate-900 mb-2">
+        <div className="bg-ui-surface rounded-lg border border-ui-border p-8 text-center">
+          <h2 className="text-lg font-bold text-ui-fg mb-2">
             School Not Found
           </h2>
-          <p className="text-sm text-slate-500 mb-4">
+          <p className="text-sm text-ui-fg-muted mb-4">
             The requested school could not be found.
           </p>
           <button
             onClick={() => router.push("/schools")}
-            className="px-4 py-2 bg-slate-900 text-white rounded-md text-sm font-bold hover:bg-slate-800 transition-colors"
+            className="px-4 py-2 bg-ui-accent text-ui-accent-contrast rounded-md text-sm font-bold hover:brightness-95 transition-colors"
           >
             Back to Schools
           </button>
@@ -129,13 +129,13 @@ function AssignAdminForm() {
         <div className="mb-6">
           <button
             onClick={() => router.push("/schools")}
-            className="text-xs font-bold text-slate-400 hover:text-slate-600 transition-colors uppercase tracking-wider"
+            className="text-xs font-bold text-ui-fg-muted hover:text-ui-fg-muted transition-colors uppercase tracking-wider"
           >
             &larr; Back to Schools
           </button>
         </div>
-        <div className="bg-white rounded-2xl border border-slate-200 p-8 shadow-sm">
-          <div className="w-12 h-12 bg-emerald-50 rounded-full flex items-center justify-center mx-auto mb-4 border border-emerald-100">
+        <div className="bg-ui-surface rounded-2xl border border-ui-border p-8 shadow-sm">
+          <div className="w-12 h-12 bg-status-success-bg rounded-full flex items-center justify-center mx-auto mb-4 border border-status-success-border">
             <svg
               xmlns="http://www.w3.org/2000/svg"
               width="24"
@@ -146,34 +146,34 @@ function AssignAdminForm() {
               strokeWidth="2"
               strokeLinecap="round"
               strokeLinejoin="round"
-              className="text-emerald-600"
+              className="text-status-success-fg"
             >
               <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
               <circle cx="9" cy="7" r="4" />
               <polyline points="16 11 18 13 22 9" />
             </svg>
           </div>
-          <h2 className="text-lg font-bold text-slate-900 mb-1 text-center">
+          <h2 className="text-lg font-bold text-ui-fg mb-1 text-center">
             Active School Administrator
           </h2>
-          <div className="my-5 p-4 rounded-xl bg-slate-50 border border-slate-100 text-left space-y-1.5">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Assigned Admin</div>
-            <div className="font-bold text-slate-900">{school.adminName}</div>
-            <div className="text-xs font-mono text-slate-500">{school.adminEmail}</div>
+          <div className="my-5 p-4 rounded-xl bg-ui-surface-subtle border border-ui-border text-left space-y-1.5">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-ui-fg-muted">Assigned Admin</div>
+            <div className="font-bold text-ui-fg">{school.adminName}</div>
+            <div className="text-xs font-mono text-ui-fg-muted">{school.adminEmail}</div>
           </div>
 
           <div className="grid grid-cols-2 gap-3 pt-2">
             <button
               type="button"
               onClick={() => setShowResetModal(true)}
-              className="py-2.5 px-3 bg-amber-500 text-white rounded-xl text-xs font-bold hover:bg-amber-600 transition-colors shadow-xs"
+              className="py-2.5 px-3 bg-status-warning-bg text-status-warning-fg rounded-xl text-xs font-bold hover:bg-status-warning-bg transition-colors shadow-xs"
             >
               Reset Admin Password
             </button>
             <button
               type="button"
               onClick={() => setShowFeaturesModal(true)}
-              className="py-2.5 px-3 border border-slate-200 bg-white text-slate-700 rounded-xl text-xs font-bold hover:bg-slate-50 transition-colors shadow-xs"
+              className="py-2.5 px-3 border border-ui-border bg-ui-surface text-ui-fg rounded-xl text-xs font-bold hover:bg-ui-surface-subtle transition-colors shadow-xs"
             >
               Manage Modules
             </button>
@@ -181,7 +181,7 @@ function AssignAdminForm() {
 
           <button
             onClick={() => router.push("/schools")}
-            className="w-full mt-3 py-2 text-xs font-bold text-slate-500 hover:text-slate-700 transition-colors"
+            className="w-full mt-3 py-2 text-xs font-bold text-ui-fg-muted hover:text-ui-fg transition-colors"
           >
             Return to Schools Overview
           </button>
@@ -206,8 +206,8 @@ function AssignAdminForm() {
   if (success) {
     return (
       <div className="max-w-lg mx-auto">
-        <div className="bg-white rounded-lg border border-slate-200 p-6 text-center">
-          <div className="w-12 h-12 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4">
+        <div className="bg-ui-surface rounded-lg border border-ui-border p-6 text-center">
+          <div className="w-12 h-12 bg-status-success-bg rounded-full flex items-center justify-center mx-auto mb-4">
             <svg
               xmlns="http://www.w3.org/2000/svg"
               width="24"
@@ -218,19 +218,19 @@ function AssignAdminForm() {
               strokeWidth="2"
               strokeLinecap="round"
               strokeLinejoin="round"
-              className="text-green-600"
+              className="text-status-success-fg"
             >
               <polyline points="20,6 9,17 4,12" />
             </svg>
           </div>
-          <h2 className="text-lg font-bold text-slate-900 mb-1">
+          <h2 className="text-lg font-bold text-ui-fg mb-1">
             Admin Assigned
           </h2>
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-ui-fg-muted">
             {adminName} can now sign in to the admin app for{" "}
             <strong>{school.name}</strong>.
           </p>
-          <p className="text-xs text-slate-400 mt-2">
+          <p className="text-xs text-ui-fg-muted mt-2">
             Redirecting to schools list...
           </p>
         </div>
@@ -244,18 +244,18 @@ function AssignAdminForm() {
       <div className="mb-6">
         <button
           onClick={() => router.push("/schools")}
-          className="text-xs font-bold text-slate-400 hover:text-slate-600 transition-colors uppercase tracking-wider"
+          className="text-xs font-bold text-ui-fg-muted hover:text-ui-fg-muted transition-colors uppercase tracking-wider"
         >
           &larr; Back to Schools
         </button>
       </div>
 
-      <div className="bg-white rounded-lg border border-slate-200 shadow-sm">
-        <div className="p-6 border-b border-slate-200">
-          <h1 className="text-xl font-bold text-slate-900">
+      <div className="bg-ui-surface rounded-lg border border-ui-border shadow-sm">
+        <div className="p-6 border-b border-ui-border">
+          <h1 className="text-xl font-bold text-ui-fg">
             Assign School Admin
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="text-sm text-ui-fg-muted mt-1">
             Create an admin account for <strong>{school.name}</strong>
           </p>
         </div>
@@ -267,7 +267,7 @@ function AssignAdminForm() {
           <div>
             <label
               htmlFor="adminEmail"
-              className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5"
+              className="block text-xs font-bold text-ui-fg uppercase tracking-wider mb-1.5"
             >
               Admin Email *
             </label>
@@ -280,7 +280,7 @@ function AssignAdminForm() {
               className="editor-input"
               disabled={isSubmitting}
             />
-            <p className="text-xs text-slate-400 mt-1">
+            <p className="text-xs text-ui-fg-muted mt-1">
               This email will be used for sign-in. Must be unique across the
               system.
             </p>
@@ -290,7 +290,7 @@ function AssignAdminForm() {
           <div>
             <label
               htmlFor="adminPassword"
-              className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5"
+              className="block text-xs font-bold text-ui-fg uppercase tracking-wider mb-1.5"
             >
               Temporary Password *
             </label>
@@ -303,7 +303,7 @@ function AssignAdminForm() {
               className="editor-input font-mono"
               disabled={isSubmitting}
             />
-            <p className="text-xs text-slate-400 mt-1">
+            <p className="text-xs text-ui-fg-muted mt-1">
               Share this password with the school admin securely. They can
               change it after first sign-in.
             </p>
@@ -314,7 +314,7 @@ function AssignAdminForm() {
             <button
               type="submit"
               disabled={isSubmitting}
-              className="flex-1 py-2.5 px-4 bg-indigo-600 text-white rounded-md text-sm font-bold hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className="flex-1 py-2.5 px-4 bg-ui-accent text-ui-accent-contrast rounded-md text-sm font-bold hover:brightness-95 focus:outline-none focus:ring-2 focus:ring-ui-accent-fg focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
               {isSubmitting ? "Provisioning..." : "Assign Admin"}
             </button>
@@ -322,7 +322,7 @@ function AssignAdminForm() {
               type="button"
               onClick={() => router.push("/schools")}
               disabled={isSubmitting}
-              className="py-2.5 px-4 text-sm font-bold text-slate-600 hover:bg-slate-100 rounded-md transition-colors"
+              className="py-2.5 px-4 text-sm font-bold text-ui-fg-muted hover:bg-ui-surface-subtle rounded-md transition-colors"
             >
               Cancel
             </button>
@@ -348,11 +348,11 @@ export default function AssignAdminPage() {
   if (!isConfigured) {
     return (
       <div className="max-w-lg mx-auto">
-        <div className="bg-white rounded-lg border border-amber-200 p-8 text-center">
-          <h2 className="text-lg font-bold text-slate-900 mb-2">
+        <div className="bg-ui-surface rounded-lg border border-status-warning-border p-8 text-center">
+          <h2 className="text-lg font-bold text-ui-fg mb-2">
             Convex Not Configured
           </h2>
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-ui-fg-muted">
             Set <code>NEXT_PUBLIC_CONVEX_URL</code> to assign school admins.
           </p>
         </div>
@@ -364,8 +364,8 @@ export default function AssignAdminPage() {
     <Suspense
       fallback={
         <div className="max-w-lg mx-auto">
-          <div className="bg-white rounded-lg border border-slate-200 p-8 text-center">
-            <p className="text-slate-500">Loading...</p>
+          <div className="bg-ui-surface rounded-lg border border-ui-border p-8 text-center">
+            <p className="text-ui-fg-muted">Loading...</p>
           </div>
         </div>
       }
