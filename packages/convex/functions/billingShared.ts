@@ -1,6 +1,6 @@
-import { v } from "convex/values";
-import { fundingSource } from "../schema/v2Finance";
-import type { Id } from "../_generated/dataModel";
+import { ConvexError, v } from "convex/values";
+import { fundingSource, receiptAllocationSplit } from "../schema/v2Finance";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { paymentInstructionsValidator } from "./foundation/bankInstructions";
 
@@ -102,6 +102,7 @@ export const billingInvoiceValidator = v.object({
   feePlanId: v.optional(v.id("feePlans")),
   origin: v.optional(v.union(v.literal("fee_plan"), v.literal("adhoc"))),
   feePlanApplicationId: v.union(v.id("feePlanApplications"), v.null()),
+  requiresOldestFirstPayment: v.optional(v.boolean()),
   studentId: v.id("students"),
   classId: v.id("classes"),
   sessionId: v.id("academicSessions"),
@@ -182,6 +183,7 @@ export const billingReconciliationStatusValidator = v.union(
 
 export const billingPaymentValidator = v.object({
   _id: v.id("billingPayments"),
+  allocationSplit: v.optional(receiptAllocationSplit),
   schoolId: v.id("schools"),
   invoiceId: v.id("studentInvoices"),
   fundingSource: v.optional(fundingSource),
@@ -499,6 +501,18 @@ export function generateBillingInvoiceNumber(args: {
   const invoiceSuffix = String(args.invoiceId).replace(/[^a-zA-Z0-9]/g, "").slice(-8).toUpperCase();
   const timestamp = Date.now().toString(36).toUpperCase();
   return `${args.prefix}-${timestamp}-${invoiceSuffix}`;
+}
+
+export function oldestFirstAttemptScope(attempt: Doc<"billingPaymentAttempts">) {
+  const review = attempt.oldestFirstReview;
+  if (!review) throw new ConvexError("This payment has no reviewed allocation");
+  if (attempt.routingMode !== "mode_b_split") return { schoolId: attempt.schoolId, invoiceId: attempt.invoiceId, amountMinor: review.amountMinor };
+  if (!review.scopeInvoiceId || !review.transactionKind || !attempt.billingPeriodKey ||
+      (attempt.billingPeriodKey !== `term:${review.termId}` && attempt.billingPeriodKey !== `session:${review.sessionId}`)) {
+    throw new ConvexError("This payment has no reviewed billing period");
+  }
+  return { schoolId: attempt.schoolId, invoiceId: review.scopeInvoiceId, amountMinor: review.amountMinor,
+    billingPeriodKey: attempt.billingPeriodKey, transactionKind: review.transactionKind };
 }
 
 export async function activeBillingProviderMode(ctx: QueryCtx, schoolId: Id<"schools">) {

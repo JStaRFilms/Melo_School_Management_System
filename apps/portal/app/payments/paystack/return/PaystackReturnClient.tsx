@@ -88,17 +88,25 @@ function PaymentReturn({ reference, accountId, connected, connectionCount, initi
   if (!payment) return <Unavailable text="We couldn’t confirm this reference for your account. Check Billing for your payment history." />;
   const { bill, state, receipt, balanceMinor } = payment;
   const billingHref = `/billing?studentId=${encodeURIComponent(bill.studentId)}`;
+  const resumeCheckout = "resumeCheckout" in payment ? payment.resumeCheckout : null;
   if (state === "pending" || state === "not_confirmed") return <PaymentCheck reference={reference} billingHref={billingHref}
     checking={checking} billName={bill.billName} invoiceNumber={bill.invoiceNumber} onCheck={() => void check()}
+    resume={resumeCheckout ? { url: resumeCheckout.authorizationUrl, total: formatMoneyMajor(resumeCheckout.grossMinor / 100, bill.currency) } : undefined}
     onRetryFocus={focused => { retryFocused.current = focused; }} />;
-  if (balanceMinor === null) return <Unavailable text="We couldn’t confirm the balance for this bill." />;
+  if (state === "verified_unapplied") return <>
+    <PageHeader eyebrow="Family Portal / Payment return" title="Payment received, not yet applied"
+      description="Don’t pay again. Give your school the original payment reference so they can review it." />
+    <WorkspacePanel title="Original payment reference"><p className="break-all px-4 py-3 font-semibold">{reference}</p></WorkspacePanel>
+    <Link className={secondary} href={billingHref}>Back to Billing</Link>
+  </>;
+  if (balanceMinor === null && !receipt?.allocations) return <Unavailable text="We couldn’t confirm the balance for this bill." />;
 
   const title = state === "paid_in_full" ? "Paid in full" : state === "reversed" ? "Payment reversed" :
     state === "refunded" ? "Payment partially refunded" : state === "unapplied" ? "Payment received" : "Payment applied";
   const description = state === "paid_in_full" ? "Your payment cleared this bill." : state === "reversed" ? "This payment no longer counts toward the bill. A reversal does not confirm a refund." :
     state === "refunded" ? "The refund changed how much of this payment counts toward the bill." :
     state === "unapplied" ? "This payment hasn’t been applied. Don’t pay again. Contact the school if you need help." :
-    balanceMinor > 0 ? "This bill has a balance left." : "This payment is recorded in Billing.";
+    balanceMinor !== null && balanceMinor > 0 ? "This bill has a balance left." : "This payment is recorded in Billing.";
   const tone = state === "paid_in_full" ? "border-status-success-fg bg-status-success-bg text-status-success-fg" : "border-ui-border bg-ui-surface text-ui-fg";
   return <>
     <div aria-live="polite" className={`relative rounded-xl border p-4 sm:p-5 ${tone}`}>
@@ -107,11 +115,11 @@ function PaymentReturn({ reference, accountId, connected, connectionCount, initi
       <p className="mt-1 text-sm leading-relaxed text-ui-fg-muted sm:text-base">{description}</p>
       {state === "paid_in_full" && receipt && <PaidInFullConfetti key={receipt.paymentId} paymentId={receipt.paymentId} />}
     </div>
-    <WorkspacePanel title="This bill">
+    <WorkspacePanel title={receipt?.allocations ? "This payment" : "This bill"}>
       <div className="space-y-3 px-4 py-3 sm:px-5">
-        <div><p className="text-sm font-semibold">{bill.billName}</p>
-          <p className="text-sm text-ui-fg-muted">{[bill.studentName, bill.schoolName, bill.invoiceNumber].filter(Boolean).join(" · ")}</p></div>
-        {state !== "unapplied" && <dl className="space-y-1 text-sm">
+        <div><p className="text-sm font-semibold">{receipt?.allocations ? reference : bill.billName}</p>
+          <p className="text-sm text-ui-fg-muted">{[bill.studentName, bill.schoolName, receipt?.allocations ? null : bill.invoiceNumber].filter(Boolean).join(" · ")}</p></div>
+        {state !== "unapplied" && balanceMinor !== null && <dl className="space-y-1 text-sm">
           <div className="flex justify-between gap-4"><dt>Balance on this bill</dt><dd className="font-semibold tabular-nums">{formatMoneyMajor(balanceMinor / 100, bill.currency)}</dd></div>
           {receipt && (state === "paid_in_full" || state === "applied") && <div className="flex justify-between gap-4"><dt>Payment applied to this bill</dt><dd className="tabular-nums">{formatMoneyMajor(receipt.appliedMinor / 100, bill.currency)}</dd></div>}
         </dl>}
@@ -124,19 +132,27 @@ function PaymentReturn({ reference, accountId, connected, connectionCount, initi
     </div>
     {receiptConnection === connectionCount && receipt && <WorkspaceDialog title="Payment receipt" description={bill.schoolName} onClose={() => setReceiptConnection(null)}>
       <dl className="space-y-3 text-sm">
-        <div><dt className="text-ui-fg-muted">Bill</dt><dd>{bill.billName} · {bill.invoiceNumber}</dd></div>
+        {!receipt.allocations && <div><dt className="text-ui-fg-muted">Bill</dt><dd>{bill.billName} · {bill.invoiceNumber}</dd></div>}
         <div><dt className="text-ui-fg-muted">Payment reference</dt><dd className="break-all">{receipt.reference}</dd></div>
         <div><dt className="text-ui-fg-muted">Applied at time of posting</dt><dd>{formatMoneyMajor(receipt.appliedMinor / 100, bill.currency)}</dd></div>
         <div><dt className="text-ui-fg-muted">Posted</dt><dd>{new Intl.DateTimeFormat("en-NG", { dateStyle: "long" }).format(receipt.postedAt)}</dd></div>
         {(state === "reversed" || state === "refunded") && <div><dt className="text-ui-fg-muted">Current status</dt><dd>{state === "reversed" ? "Reversed · Does not confirm a refund" : "Partially refunded"}</dd></div>}
       </dl>
+      {receipt.allocations && <ul aria-label="Where the payment went" className="mt-4 divide-y divide-ui-border text-sm">
+        {receipt.allocations.map(row => <li key={row.invoiceId} className="py-2">
+          <p className="font-semibold">{row.invoiceNumber}</p>
+          <p>Applied: {formatMoneyMajor(row.amountMinor / 100, bill.currency)}</p>
+          {row.balanceAfterMinor !== undefined && <p>Balance after this payment: {formatMoneyMajor(row.balanceAfterMinor / 100, bill.currency)}</p>}
+        </li>)}
+      </ul>}
       <p className="mt-4 text-sm text-ui-fg-muted">This receipt records one payment. It is not a statement that all school fees are paid.</p>
     </WorkspaceDialog>}
   </>;
 }
 
-function PaymentCheck({ reference, billingHref, checking, billName, invoiceNumber, onCheck, onRetryFocus }: {
+function PaymentCheck({ reference, billingHref, checking, billName, invoiceNumber, onCheck, onRetryFocus, resume }: {
   reference: string; billingHref: string; checking: boolean; billName: string; invoiceNumber: string;
+  resume?: { url: string; total: string };
   onCheck: () => void; onRetryFocus: (focused: boolean) => void;
 }) {
   return <>
@@ -145,10 +161,12 @@ function PaymentCheck({ reference, billingHref, checking, billName, invoiceNumbe
     <WorkspacePanel title="This bill"><div className="space-y-2 px-4 py-3 text-sm sm:px-5">
       <p className="font-semibold">{billName} · {invoiceNumber}</p>
       <p className="text-ui-fg-muted">Payment reference <span className="break-all">{reference}</span></p>
+      {resume && <p className="text-ui-fg-muted">Original checkout total: {resume.total}. If you already paid, check this reference instead of paying again.</p>}
     </div></WorkspacePanel>
     <div className="flex flex-wrap gap-2">
       <button type="button" className={secondary} aria-disabled={checking} onClick={onCheck}
         onFocus={() => onRetryFocus(true)} onBlur={event => { if (event.relatedTarget) onRetryFocus(false); }}>Check this payment again</button>
+      {resume && !checking && <a className={secondary} href={resume.url}>Resume original checkout</a>}
       <Link className={secondary} href={billingHref}>Back to Billing</Link>
     </div>
   </>;
