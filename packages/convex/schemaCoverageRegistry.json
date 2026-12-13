@@ -3326,7 +3326,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "1486:e0b8a384:c2b6d63c"
+    "shape": "1557:ca98b442:b164f98c"
   },
   "issuedReportCards": {
     "ownership": "direct-indexed",
@@ -3425,7 +3425,7 @@
       "schoolStampStorageId": "legacy-extractor",
       "studentPhotoStorageId": "legacy-extractor"
     },
-    "shape": "11325:ff153e77:67dfade9"
+    "shape": "11396:51bff6f:d55d1039"
   },
   "knowledgeMaterialChunks": {
     "ownership": "direct-indexed",
@@ -5198,7 +5198,7 @@
       "logoStorageId": "school-root",
       "schoolStampStorageId": "school-root"
     },
-    "shape": "3228:cafc4b78:7588d9cc"
+    "shape": "3299:6eb90070:6210f15c"
   },
   "schoolSiteAssets": {
     "ownership": "direct-indexed",
@@ -5525,11 +5525,93 @@
         "path": "schoolId",
         "target": "schools",
         "optional": false
+      },
+      {
+        "path": "sponsorProfileId",
+        "target": "sponsorProfiles",
+        "optional": true
       }
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "254:d4e2ff94:6cedd3b2"
+    "shape": "347:8ef4c546:cd7680f4"
+  },
+  "sponsorProfileLedgerEntries": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned references to immutable sponsor credit and allocation history.",
+    "bySchool": true,
+    "references": [
+      {
+        "path": "entryId",
+        "target": "ledgerEntries",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "sponsorCreditId",
+        "target": "sponsorCredits",
+        "optional": false
+      },
+      {
+        "path": "sponsorProfileId",
+        "target": "sponsorProfiles",
+        "optional": false
+      }
+    ],
+    "storage": {},
+    "shape": "374:47041ecb:3a2b7eeb"
+  },
+  "sponsorProfileOperations": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned replay records for sponsor profile changes.",
+    "bySchool": true,
+    "references": [
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "sponsorProfileId",
+        "target": "sponsorProfiles",
+        "optional": false
+      }
+    ],
+    "storage": {},
+    "shape": "328:2778e106:48c47748"
+  },
+  "sponsorProfiles": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned finance directory, linked students and ledger-derived recorded credit totals.",
+    "bySchool": true,
+    "references": [
+      {
+        "path": "createdBy",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "linkedStudentIds[]",
+        "target": "students",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "updatedBy",
+        "target": "users",
+        "optional": false
+      }
+    ],
+    "storage": {},
+    "shape": "1315:6e16eb62:32a983b0"
   },
   "stagedImportRecords": {
     "ownership": "direct-indexed",

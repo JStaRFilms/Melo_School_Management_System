@@ -9,6 +9,7 @@ import {
   type CumulativeTermKey, type CumulativeTermTotals,
 } from "@school/shared/cumulative-results";
 import type { reportCardResultValidator } from "../foundation/reportCardContract";
+import { DEFAULT_REPORT_AUTHORITY_TITLE } from "@school/shared/report-authority";
 import { getReadableUserName } from "./studentNameCompat";
 import { buildExtrasCollectionView, type ReportCardExtraSystemKey } from "./reportCardExtrasModel";
 import {
@@ -575,6 +576,7 @@ export async function calculateLiveReportCard(
     ...(midterm?.midtermGradingMode === "raw_ca_only" ? {} : { gradingPolicy }),
     schoolName: normalizeHumanName(school.name),
     headTeacherName: school.headTeacherName ?? null,
+    reportAuthorityTitle: school.reportAuthorityTitle?.trim() || DEFAULT_REPORT_AUTHORITY_TITLE,
     templateId: school.reportCardTemplateId ?? "classic",
     schoolAddress: school.address ?? null,
     schoolContact: [school.contactPhone, school.contactEmail].filter(Boolean).join(" • ") || null,
@@ -639,5 +641,6 @@ export async function hydrateReportCard(
     getSafeReportImageUrl(ctx, assets.studentPhotoStorageId, undefined, cache),
     getSchoolReportAssetUrls(ctx, schoolId, assets, cache),
   ]);
-  return { ...report, ...reportAssetUrls, schoolLogoUrl, student: { ...report.student, photoUrl } };
+  return { ...report, reportAuthorityTitle: report.reportAuthorityTitle ?? DEFAULT_REPORT_AUTHORITY_TITLE,
+    ...reportAssetUrls, schoolLogoUrl, student: { ...report.student, photoUrl } };
 }

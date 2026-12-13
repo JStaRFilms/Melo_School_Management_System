@@ -99,6 +99,12 @@ async function fixture() {
 
 test("projects only Gate data and defaults to Cleared without an enabled milestone", async () => {
   const f = await fixture();
+  const profiles = api.functions.billingSponsorProfiles;
+  const sponsorProfileId = await f.finance.mutation(profiles.saveSponsorProfile, {
+    schoolId: f.schoolId, name: "Sponsor Profile Secret", sponsorType: "organization", contactEmail: "sponsor@example.test",
+    linkedStudentIds: [f.studentId], idempotencyKey: "gate-privacy-fixture",
+  });
+  await expect(f.guard.query(profiles.getSponsorProfileDetail, { schoolId: f.schoolId, sponsorProfileId })).rejects.toThrow("Forbidden");
   const lease = await f.guard.mutation(gate.startGateRosterLease, f.scope);
   const args = { ...f.scope, paginationOpts: paging };
   const roster = await f.guard.query(gate.getGateRoster, args);

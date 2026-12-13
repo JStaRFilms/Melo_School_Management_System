@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { DEFAULT_REPORT_AUTHORITY_TITLE } from "@school/shared/report-authority";
 import { inferLegacySystemKey } from "./reportCardExtrasModel";
 import type { ReportCardContent, ReportExtraSystemKeys } from "./reportCardLive";
 
@@ -59,7 +60,8 @@ function projectReport(
       student.address, student.houseName, report.classId, report.className],
     presentation: [report.templateId ?? "classic", report.schoolName, report.schoolAddress ?? null,
       report.schoolContact ?? null, report.schoolMotto ?? null, report.headTeacherName ?? null, report.classTeacherName,
-      report.theme?.primaryColor || "#0f172a", report.theme?.accentColor || "#d97706"],
+      report.theme?.primaryColor || "#0f172a", report.theme?.accentColor || "#d97706",
+      ...(report.reportAuthorityTitle && report.reportAuthorityTitle !== DEFAULT_REPORT_AUTHORITY_TITLE ? [report.reportAuthorityTitle] : [])],
   };
 }
 

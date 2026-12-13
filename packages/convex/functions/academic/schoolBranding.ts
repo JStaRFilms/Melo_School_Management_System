@@ -24,6 +24,8 @@ import {
   resolveCanonicalDefaultSchoolId,
   resolveLegacyViewer,
 } from "./auth";
+import { DEFAULT_REPORT_AUTHORITY_TITLE, REPORT_AUTHORITY_TITLE_MAX_LENGTH, REPORT_AUTHORITY_TITLE_MIN_LENGTH } from "@school/shared/report-authority";
+import { recordAuditEventHelper } from "./audit";
 import { normalizeHumanName } from "@school/shared/name-format";
 import { resolveSchoolModuleFeatures } from "@school/shared/product-modules";
 import { schoolModuleFeaturesValidator } from "../foundation/moduleAccess";
@@ -51,6 +53,7 @@ export const schoolBrandingSummaryValidator = v.object({
   logoUrl: v.union(v.string(), v.null()),
   logoUpdatedAt: v.optional(v.number()),
   headTeacherName: v.optional(v.string()),
+  reportAuthorityTitle: v.optional(v.string()),
   headTeacherSignatureUrl: v.union(v.string(), v.null()),
   schoolStampUrl: v.union(v.string(), v.null()),
   reportCardTemplateId: v.optional(reportCardTemplateIdValidator),
@@ -143,6 +146,7 @@ export const getCurrentSchoolBranding = query({
         logoUrl,
         logoUpdatedAt: logoUrl ? school.logoUpdatedAt ?? school.updatedAt : undefined,
         headTeacherName: school.headTeacherName,
+        reportAuthorityTitle: school.reportAuthorityTitle?.trim() || DEFAULT_REPORT_AUTHORITY_TITLE,
         ...reportAssetUrls,
         reportCardTemplateId: school.reportCardTemplateId ?? "classic",
         motto: school.motto,
@@ -229,6 +233,7 @@ export const updateSchoolProfile = mutation({
     schoolId: v.optional(v.id("schools")),
     name: v.string(),
     headTeacherName: v.optional(v.string()),
+    reportAuthorityTitle: v.optional(v.string()),
     reportCardTemplateId: v.optional(reportCardTemplateIdValidator),
     motto: v.optional(v.string()),
     theme: v.optional(schoolBrandingThemeValidator),
@@ -238,7 +243,7 @@ export const updateSchoolProfile = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { schoolId } =
+    const { schoolId, userId } =
       await getAuthenticatedSchoolMembership(ctx, {
         schoolId: args.schoolId,
         capability: ["settings.general.edit", "settings.branding.manage"],
@@ -277,6 +282,13 @@ export const updateSchoolProfile = mutation({
     ) {
       await requireCapability(ctx, schoolId, "settings.branding.manage");
     }
+    const reportAuthorityTitle = args.reportAuthorityTitle?.trim() || undefined;
+    if (reportAuthorityTitle && (reportAuthorityTitle.length < REPORT_AUTHORITY_TITLE_MIN_LENGTH ||
+      reportAuthorityTitle.length > REPORT_AUTHORITY_TITLE_MAX_LENGTH || /[\r\n]/.test(reportAuthorityTitle))) {
+      throw new ConvexError("Enter a report authority title of 2 to 60 characters on one line.");
+    }
+    const titleActor = args.reportAuthorityTitle !== undefined && reportAuthorityTitle !== school.reportAuthorityTitle
+      ? await requireCapability(ctx, schoolId, "settings.branding.manage") : null;
     const groupBrandingControlled = args.theme
       ? await hasActiveGroupBranding(ctx, schoolId)
       : false;
@@ -295,6 +307,7 @@ export const updateSchoolProfile = mutation({
     await ctx.db.patch(schoolId, {
       name,
       ...(args.headTeacherName !== undefined ? { headTeacherName: args.headTeacherName.trim() || undefined } : {}),
+      ...(titleActor ? { reportAuthorityTitle } : {}),
       ...(args.reportCardTemplateId !== undefined ? { reportCardTemplateId: args.reportCardTemplateId } : {}),
       motto: args.motto?.trim() || undefined,
       ...(args.theme && !groupBrandingControlled ? { theme: args.theme } : {}),
@@ -305,6 +318,14 @@ export const updateSchoolProfile = mutation({
       address: args.address?.trim() || undefined,
       updatedAt: Date.now(),
     });
+    if (titleActor) {
+      await recordAuditEventHelper(ctx, {
+        schoolId, actorKind: "user", actorPersonId: titleActor.personId, actorMembershipId: titleActor.membershipId,
+        actorEmailSnapshot: (await ctx.db.get("users", userId))?.email ?? "School staff",
+        module: "settings", action: "report_authority_title.update", targetType: "schools", targetId: schoolId,
+        outcome: "success", safeSummary: reportAuthorityTitle ? "Changed report authority title" : "Reset report authority title",
+      });
+    }
 
     return null;
   },

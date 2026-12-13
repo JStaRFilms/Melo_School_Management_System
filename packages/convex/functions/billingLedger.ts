@@ -43,7 +43,8 @@ type Command = {
       externalSettlementRef: string; receipt: Receipt; allowUnapplied: boolean;
       supersedesEntryId?: Id<"ledgerEntries">; oldestFirstAttemptId?: Id<"billingPaymentAttempts">;
       reviewRecovery?: { transferId: Id<"unmatchedBillingTransfers">; reviewedVersion: string } }
-  | { kind: "sponsor_credit"; amountMinor: number; externalSettlementRef: string; sponsorPaymentMethod?: Entry["sponsorPaymentMethod"] }
+  | { kind: "sponsor_credit"; amountMinor: number; externalSettlementRef: string;
+      sponsorPaymentMethod?: Entry["sponsorPaymentMethod"]; sponsorProfileId?: Id<"sponsorProfiles"> }
   | { kind: "sponsor_allocation"; invoice: Invoice; amountMinor: number; sponsorCreditId: Id<"sponsorCredits"> }
   | { kind: "reversal"; reversesEntryId: Id<"ledgerEntries"> }
   | { kind: "payment_refund"; reversesEntryId: Id<"ledgerEntries">; cumulativeRefundMinor: number }
@@ -271,6 +272,14 @@ export function splitRefundDeltas(original: Entry, refundedMinor: number, remain
 
 export function canReverseLedgerKind(kind: Entry["kind"]) {
   return kind !== "opening_balance" && kind !== "reversal" && kind !== "payment_refund" && kind !== "adjustment";
+}
+
+export async function requireActiveSponsorProfile(ctx: QueryCtx, schoolId: Id<"schools">, id: Id<"sponsorProfiles">) {
+  const profile = await ctx.db.get("sponsorProfiles", id);
+  if (!profile || profile.schoolId !== schoolId || profile.status !== "active") {
+    throw new ConvexError("Choose an active sponsor from this school.");
+  }
+  return profile;
 }
 
 /** The only settlement and invoice-balance writer. Calls participate in the caller's mutation. */
@@ -550,6 +559,8 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
     await ctx.db.patch("sponsorCredits", credit._id, { remainingMinor });
   }
 
+  const profile = command.kind === "sponsor_credit" && command.sponsorProfileId
+    ? await requireActiveSponsorProfile(ctx, schoolId, command.sponsorProfileId) : null;
   const entryId = await ctx.db.insert("ledgerEntries", {
     schoolId, studentId: invoice?.studentId, invoiceId, kind, currency: invoice?.currency ?? "NGN",
     amountMinor, fundingSource, idempotencyKey, request, provider, externalSettlementRef,
@@ -563,10 +574,21 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
     sponsorPaymentMethod: command.kind === "sponsor_credit" ? command.sponsorPaymentMethod : undefined,
     recordedAt: now, effect: invoice ? effect : undefined,
   });
+  let linkedCreditId = credit?._id;
   if (command.kind === "opening_balance" && invoice) {
     await ctx.db.patch("studentInvoices", invoice._id, { ledgerVersion: 0 });
   } else if (command.kind === "sponsor_credit") {
-    await ctx.db.insert("sponsorCredits", { schoolId, entryId, remainingMinor: amountMinor });
+    linkedCreditId = await ctx.db.insert("sponsorCredits", { schoolId, entryId, remainingMinor: amountMinor, sponsorProfileId: profile?._id });
+    if (profile) {
+      const totalCreditRecordedMinor = profile.totalCreditRecordedMinor + amountMinor;
+      requirePositiveMinor(totalCreditRecordedMinor);
+      await ctx.db.patch("sponsorProfiles", profile._id, { totalCreditRecordedMinor });
+    }
+  }
+  // Index only references to original postings. Money and reversals remain in the ledger.
+  const profileId = profile?._id ?? (command.kind === "sponsor_allocation" ? credit?.sponsorProfileId : undefined);
+  if (profileId && linkedCreditId) {
+    await ctx.db.insert("sponsorProfileLedgerEntries", { schoolId, sponsorProfileId: profileId, sponsorCreditId: linkedCreditId, entryId });
   }
   if (invoice && reduction?.input.calculation.mode === "sibling") {
     await ctx.db.insert("financeOperations", { schoolId, idempotencyKey: siblingPostingKey(invoice._id), request, entryIds: [entryId] });

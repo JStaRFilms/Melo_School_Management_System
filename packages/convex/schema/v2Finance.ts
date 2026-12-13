@@ -1,3 +1,4 @@
+import { SPONSOR_PROFILE_STATUSES, SPONSOR_TYPES } from "@school/shared/sponsor-profiles";
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
 
@@ -58,7 +59,43 @@ export const transferInstructionCounts = v.object({
 });
 export const transferInstructionDecision = v.union(v.literal("approved"), v.literal("rejected"));
 
+export const sponsorProfileStatus = v.union(...SPONSOR_PROFILE_STATUSES.map(status => v.literal(status)));
+export const sponsorProfileFields = {
+  name: v.string(),
+  sponsorType: v.union(...SPONSOR_TYPES.map(type => v.literal(type))),
+  contactName: v.optional(v.string()),
+  contactEmail: v.optional(v.string()),
+  contactPhone: v.optional(v.string()),
+  notes: v.optional(v.string()),
+};
+
 export const v2Finance = {
+  sponsorProfiles: defineTable({
+    schoolId: v.id("schools"), ...sponsorProfileFields,
+    status: sponsorProfileStatus,
+    linkedStudentIds: v.array(v.id("students")),
+    // Gross deposits posted through the ledger writer; never used to compute available credit.
+    totalCreditRecordedMinor: v.number(),
+    createdAt: v.number(), updatedAt: v.number(),
+    createdBy: v.id("users"), updatedBy: v.id("users"),
+  }).index("by_school", ["schoolId"])
+    .index("by_school_and_status", ["schoolId", "status"])
+    .searchIndex("search_name", { searchField: "name", filterFields: ["schoolId", "status"] }),
+
+  sponsorProfileLedgerEntries: defineTable({
+    schoolId: v.id("schools"),
+    sponsorProfileId: v.id("sponsorProfiles"),
+    sponsorCreditId: v.id("sponsorCredits"),
+    entryId: v.id("ledgerEntries"),
+  }).index("by_school", ["schoolId"])
+    .index("by_school_and_profile", ["schoolId", "sponsorProfileId"]),
+
+  sponsorProfileOperations: defineTable({
+    schoolId: v.id("schools"), idempotencyKey: v.string(), requestHash: v.string(),
+    sponsorProfileId: v.id("sponsorProfiles"),
+  }).index("by_school", ["schoolId"])
+    .index("by_school_and_key", ["schoolId", "idempotencyKey"]),
+
   transferInstructionProposals: defineTable({
     ...transferInstructionScope,
     selection: v.union(v.literal("all"), v.literal("selected")),
@@ -132,6 +169,7 @@ export const v2Finance = {
     schoolId: v.id("schools"),
     entryId: v.id("ledgerEntries"),
     remainingMinor: v.number(),
+    sponsorProfileId: v.optional(v.id("sponsorProfiles")),
   }).index("by_school", ["schoolId"]).index("by_entry_id", ["entryId"])
     .index("by_school_and_remaining_minor", ["schoolId", "remainingMinor"]),
 

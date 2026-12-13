@@ -313,6 +313,7 @@ export default defineSchema({
     logoContentType: v.optional(v.string()),
     logoUpdatedAt: v.optional(v.number()),
     headTeacherName: v.optional(v.string()),
+    reportAuthorityTitle: v.optional(v.string()),
     headTeacherSignatureStorageId: v.optional(v.id("_storage")),
     headTeacherSignatureFileName: v.optional(v.string()),
     headTeacherSignatureContentType: v.optional(v.string()),
@@ -2547,6 +2548,7 @@ export default defineSchema({
     issuedBy: v.id("users"),
     snapshot: v.object({
       schoolName: v.string(),
+      reportAuthorityTitle: v.optional(v.string()),
       primaryColor: v.optional(v.string()),
       accentColor: v.optional(v.string()),
       studentName: v.string(),
