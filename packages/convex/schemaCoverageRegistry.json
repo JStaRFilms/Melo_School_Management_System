@@ -59,7 +59,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "926:7c5cfa01:ba113eef"
+    "shape": "1496:d5294af9:e71f4481"
   },
   "academicTimelineAuditEvents": {
     "ownership": "direct-indexed",
@@ -1714,7 +1714,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "3338:f0d55de2:d3cbb648"
+    "shape": "3406:b5a63f10:8930fd26"
   },
   "assetBranchShares": {
     "ownership": "indirect",
@@ -3406,7 +3406,7 @@
       "schoolStampStorageId": "legacy-extractor",
       "studentPhotoStorageId": "legacy-extractor"
     },
-    "shape": "10246:ffa57204:2585bc88"
+    "shape": "11325:ff153e77:67dfade9"
   },
   "knowledgeMaterialChunks": {
     "ownership": "direct-indexed",
@@ -4386,6 +4386,30 @@
     "bySchool": true,
     "storage": {},
     "shape": "759:eb38f6d6:48602970"
+  },
+  "midtermReportSettingRequests": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned replay receipts for term midterm settings edits; purged before the referenced term and actor records.",
+    "references": [
+      {
+        "path": "actorUserId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "termId",
+        "target": "academicTerms",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "shape": "994:560412f7:8ae4ddc9",
+    "storage": {}
   },
   "reportCardCertificationBatches": {
     "ownership": "direct-indexed",
@@ -6504,7 +6528,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "3344:907ec6e4:7611b49e"
+    "shape": "3794:f23e0652:5687cf10"
   },
   "classResultPublicationStudents": {
     "ownership": "direct-indexed",
@@ -6580,6 +6604,11 @@
         "optional": true
       },
       {
+        "path": "examCoverageSummary.subjects[].subjectId",
+        "target": "subjects",
+        "optional": true
+      },
+      {
         "path": "releasedBy",
         "target": "users",
         "optional": false
@@ -6627,7 +6656,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "1901:6747d68d:8028c9ff"
+    "shape": "3279:5bb792aa:97138404"
   },
   "commsCampaigns": {
     "ownership": "direct-indexed",

@@ -161,12 +161,14 @@ export async function activeTermResultHoldCount(
       .withIndex("by_school_and_session_and_term_and_class", (q) =>
         q.eq("schoolId", schoolId).eq("sessionId", term.sessionId).eq("termId", term._id),
       )
+      .filter(q => q.neq(q.field("releaseKind"), "midterm_ca"))
       .take(MAX_EXCLUSIONS + 1),
     ctx.db
       .query("classResultPublications")
       .withIndex("by_school_and_session_and_term_and_class", (q) =>
         q.eq("schoolId", schoolId).eq("sessionId", term.sessionId).eq("termId", term._id),
       )
+      .filter(q => q.neq(q.field("releaseKind"), "midterm_ca"))
       .take(MAX_PUBLICATIONS + 1),
   ]);
   if (exclusions.length > MAX_EXCLUSIONS || publications.length > MAX_PUBLICATIONS) {
@@ -276,7 +278,7 @@ export async function activeTermAcademicsPulse(
     .query("classResultPublications")
     .withIndex("by_school_and_session_and_term_and_class", (q) =>
       q.eq("schoolId", schoolId).eq("sessionId", term.sessionId).eq("termId", term._id),
-    ), MAX_PUBLICATIONS);
+    ).filter(q => q.neq(q.field("releaseKind"), "midterm_ca")), MAX_PUBLICATIONS);
   if (!publications) return limitReached;
   const receipts = await readRows(ctx.db
     .query("resultViewReceipts")

@@ -419,6 +419,7 @@ async function academicsMetric(
         .gte("issuedAt", startDate)
         .lt("issuedAt", endDate),
     )
+    .filter(q => q.neq(q.field("releaseKind"), "midterm_ca"))
     .take(SOURCE_ROW_LIMIT + 1);
   if (issued.length > SOURCE_ROW_LIMIT)
     return overflowMetric(

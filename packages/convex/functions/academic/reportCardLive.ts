@@ -2,7 +2,7 @@ import { ConvexError, type Infer } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { QueryCtx } from "../../_generated/server";
 import { formatClassDisplayName, normalizeHumanName } from "@school/shared/name-format";
-import { deriveGradeAndRemark, type GradingBand } from "@school/shared/exam-recording";
+import { deriveGradeAndRemark, round, type GradingBand, type MidtermReportSettings, type ReportReleaseKind } from "@school/shared/exam-recording";
 import { deriveAggregatedSubjectResult } from "@school/shared/subject-aggregation";
 import {
   deriveCumulativeAnnualResult,
@@ -20,12 +20,18 @@ import {
 import { pickMostRecentDoc } from "./docSelection";
 import { getSafeReportImageUrl, getSchoolReportAssetUrls, type ReportImageUrlCache } from "./assetStorageBoundary";
 
+import { resolveMidtermReportSettings } from "./midtermReportSettings";
+
 type Sheet = Infer<typeof reportCardResultValidator>;
 export type ReportCardContent = Omit<Sheet, "schoolLogoUrl" | "headTeacherSignatureUrl" | "schoolStampUrl" | "student"> & {
   student: Omit<Sheet["student"], "photoUrl">;
 };
 
 export type ReportExtraSystemKeys = ReadonlyMap<string, ReportCardExtraSystemKey | null>;
+
+export function usesGradingBands(report: Pick<ReportCardContent, "releaseKind" | "midtermGradingMode">) {
+  return report.releaseKind !== "midterm_ca" || report.midtermGradingMode !== "raw_ca_only";
+}
 
 function getReportExtraSystemKeys(view: Awaited<ReturnType<typeof buildExtrasCollectionView>>): ReportExtraSystemKeys {
   const keys = new Map<string, ReportCardExtraSystemKey | null>();
@@ -199,16 +205,42 @@ function buildRecordedResult(subject: {
   };
 }
 
+function midtermResult(
+  subject: Pick<Doc<"subjects">, "_id" | "name" | "code">,
+  scores: Pick<Doc<"assessmentRecords">, "ca1" | "ca2" | "ca3"> | undefined,
+  settings: MidtermReportSettings,
+  caMax: number,
+  bands: GradingBand[],
+): Sheet["results"][number] {
+  const pending = buildPendingResult(subject);
+  const caEarned = round(settings.includedCaSlots.reduce((sum, slot) => sum + (scores?.[slot] ?? 0), 0), 2);
+  const scaledPercentage = scores && settings.midtermGradingMode === "scaled_100" ? round(caEarned / caMax * 100, 2) : null;
+  const total = scaledPercentage ?? caEarned;
+  return {
+    ...pending, caEarned, caMax, scaledPercentage,
+    ca1: settings.includedCaSlots.includes("ca1") ? scores?.ca1 ?? null : null,
+    ca2: settings.includedCaSlots.includes("ca2") ? scores?.ca2 ?? null : null,
+    ca3: settings.includedCaSlots.includes("ca3") ? scores?.ca3 ?? null : null,
+    examScore: null, total, isRecorded: scores !== undefined, currentTermTotal: scores ? total : null,
+    missingHistoricalTerms: scores ? [] : pending.missingHistoricalTerms,
+    ...(scores ? scaledPercentage !== null ? deriveGradeAndRemark(scaledPercentage, bands) : { remark: "" } : {}),
+  };
+}
+
 export async function calculateLiveReportCard(
   ctx: QueryCtx,
   context: ReportCardClassPeriod,
   student: Doc<"students">,
   evidence?: Awaited<ReturnType<typeof loadReportCardStudentEvidence>> & { studentUser?: Doc<"users"> | null },
+  releaseKind?: ReportReleaseKind,
 ) {
   const { school, session, term, classDoc, classSubjectDocs, settings, activeGradingBands,
     gradingPolicy, effectiveTermSettings, aggregations, sessionTerms, classTeacher, classExtras, getSubject,
-    useCumulativeAnnualMode } = context;
-  const { resultCalculationMode } = effectiveTermSettings;
+  } = context;
+  const midterm = releaseKind === "midterm_ca" ? resolveMidtermReportSettings(term, settings.policy) : null;
+  const useCumulativeAnnualMode = !midterm && context.useCumulativeAnnualMode;
+  const resultCalculationMode = midterm ? "standalone" : effectiveTermSettings.resultCalculationMode;
+  if (midterm && !midterm.includedCaSlots.length) throw new ConvexError("Set up an active CA slot before preparing a midterm report");
   const reportCardClassId = classDoc._id;
   const selected = {
     schoolId: school._id, classId: reportCardClassId, studentId: student._id,
@@ -294,12 +326,13 @@ export async function calculateLiveReportCard(
     subjects.map((subject) => [subject._id, subject] as const)
   );
   const assessmentConfig = {
-    ca1Max: settings.policy.ca1Max,
-    ca2Max: settings.policy.ca2Max,
-    ca3Max: settings.policy.ca3Max,
-    examMax: settings.policy.examContributionMax,
-    examRawMax: settings.policy.examRawMax,
+    ca1Max: !midterm || midterm.includedCaSlots.includes("ca1") ? settings.policy.ca1Max : 0,
+    ca2Max: !midterm || midterm.includedCaSlots.includes("ca2") ? settings.policy.ca2Max : 0,
+    ca3Max: !midterm || midterm.includedCaSlots.includes("ca3") ? settings.policy.ca3Max : 0,
+    examMax: midterm ? 0 : settings.policy.examContributionMax,
+    examRawMax: midterm ? 0 : settings.policy.examRawMax,
   };
+  const caMax = assessmentConfig.ca1Max + assessmentConfig.ca2Max + assessmentConfig.ca3Max;
   const firstTermId = sessionTerms[0]?._id;
   const secondTermId = sessionTerms[1]?._id;
   const manualAdjustmentBySubjectId = new Map<
@@ -335,6 +368,7 @@ export async function calculateLiveReportCard(
     )
     .map((subject) => {
       const record = recordsBySubjectId.get(subject._id) ?? null;
+      if (midterm) return midtermResult(subject, record ?? undefined, midterm, caMax, activeGradingBands);
 
       if (!useCumulativeAnnualMode || !firstTermId || !secondTermId) {
         return record
@@ -370,6 +404,29 @@ export async function calculateLiveReportCard(
       const umbrellaSubject = subjectsById.get(aggregation.umbrellaSubjectId);
       if (!umbrellaSubject) {
         return null;
+      }
+
+      if (midterm) {
+        const components = aggregation.components.map(component => ({
+          component, record: recordsBySubjectId.get(component.componentSubjectId),
+        }));
+        const pendingComponentSubjects = components.filter(({ record }) => !record).map(({ component }) => ({
+          subjectId: component.componentSubjectId,
+          subjectName: normalizeHumanName(subjectsById.get(component.componentSubjectId)?.name ?? "Component subject"),
+        }));
+        // Keep relative contribution weights, but express each CA slot on its
+        // own configured scale. Full-term raw maxima and exam weights do not apply.
+        const weight = (component: typeof aggregation.components[number]) =>
+          aggregation.strategy === "fixed_contribution" ? component.contributionMax ?? 0 : 1;
+        const totalWeight = components.reduce((sum, { component }) => sum + weight(component), 0);
+        const average = (slot: "ca1" | "ca2" | "ca3") => round(components.reduce((sum, { component, record }) =>
+          sum + (record?.[slot] ?? 0) * weight(component), 0) / totalWeight, 2);
+        const scores = pendingComponentSubjects.length || totalWeight <= 0 ? undefined
+          : { ca1: average("ca1"), ca2: average("ca2"), ca3: average("ca3") };
+        return {
+          ...midtermResult(umbrellaSubject, scores, midterm, caMax, activeGradingBands),
+          ...(pendingComponentSubjects.length ? { pendingComponentSubjects } : {}),
+        };
       }
 
       const deriveForTerm = (termId: Id<"academicTerms">) =>
@@ -514,7 +571,8 @@ export async function calculateLiveReportCard(
   const recordedSubjects = results.filter((result) => result.isRecorded).length;
 
   const report: ReportCardContent = {
-    gradingPolicy,
+    ...(midterm ? { ...midterm, releaseKind: "midterm_ca" as const, excludesFinalExam: true } : {}),
+    ...(midterm?.midtermGradingMode === "raw_ca_only" ? {} : { gradingPolicy }),
     schoolName: normalizeHumanName(school.name),
     headTeacherName: school.headTeacherName ?? null,
     templateId: school.reportCardTemplateId ?? "classic",

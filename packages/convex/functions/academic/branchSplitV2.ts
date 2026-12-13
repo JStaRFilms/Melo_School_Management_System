@@ -156,6 +156,7 @@ export const SCHOOL_PURGE_TABLES = [
   "commsDeliveries",
   "commsCampaigns",
   "resultReleaseControls",
+  "midtermReportSettingRequests",
   "migrationFeatureSignals",
   "stagedImportRecords",
   "importWorkspaces",

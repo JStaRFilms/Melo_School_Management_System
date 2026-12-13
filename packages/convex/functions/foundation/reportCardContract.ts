@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { midtermSettingsValidator, releaseKindValidator } from "../../schema/v2MidtermReports";
 
 export const reportCardExtraFieldTypeValidator = v.union(
   v.literal("text"),
@@ -29,6 +30,9 @@ export const reportCardExtraPrintableValidator = v.array(
 );
 
 export const reportCardResultValidator = v.object({
+  ...midtermSettingsValidator.partial().fields,
+  releaseKind: v.optional(releaseKindValidator),
+  excludesFinalExam: v.optional(v.boolean()),
   gradingPolicy: v.optional(
     v.object({
       version: v.number(),
@@ -115,6 +119,9 @@ export const reportCardResultValidator = v.object({
       ca2: v.union(v.number(), v.null()),
       ca3: v.union(v.number(), v.null()),
       examScore: v.union(v.number(), v.null()),
+      caEarned: v.optional(v.number()),
+      caMax: v.optional(v.number()),
+      scaledPercentage: v.optional(v.union(v.number(), v.null())),
       total: v.number(),
       gradeLetter: v.string(),
       remark: v.string(),
