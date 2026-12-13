@@ -19,6 +19,7 @@ import type { Id } from "@school/convex/_generated/dataModel";
 import { AdminWorkspaceFrame, getAdminHomeFocus, getAdminRoleLabel } from "./AdminWorkspaceFrame";
 
 const themePreferenceKey = "melo:admin-theme";
+const sidebarPreferenceKey = "melo:admin-sidebar-collapsed";
 
 /** Selected-school context is mounted only for the audited branch-scoped route allowlist. */
 export function StaffWorkspace({ children, fullBleed = false }: { children: ReactNode; fullBleed?: boolean }) {
@@ -31,11 +32,19 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
   const router = useRouter();
   const configured = isConvexConfigured();
   const [themeMode, setThemeMode] = useState<ThemeMode>("light");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   useEffect(() => {
     try {
       if (localStorage.getItem(themePreferenceKey) === "dark") setThemeMode("dark");
-    } catch { /* The toggle still works for this visit. */ }
+      if (localStorage.getItem(sidebarPreferenceKey) === "true") setSidebarCollapsed(true);
+    } catch { /* Both toggles still work for this visit. */ }
   }, []);
+  const toggleSidebar = () => {
+    const next = !sidebarCollapsed;
+    setSidebarCollapsed(next);
+    // Admin route prefixes have separate layouts, so retain the choice across their mounts.
+    try { localStorage.setItem(sidebarPreferenceKey, String(next)); } catch { /* In-memory preference is enough. */ }
+  };
   const toggleTheme = () => {
     const next = themeMode === "light" ? "dark" : "light";
     setThemeMode(next);
@@ -120,6 +129,7 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
         branchName={access?.state === "ready" && access.branch.name !== schoolBranding?.name ? access.branch.name : undefined}
         themeMode={themeMode}
         onToggleTheme={toggleTheme}
+        sidebar={{ collapsed: sidebarCollapsed, onToggle: toggleSidebar }}
         connectionStatus={configured ? <LiveConnectionStatus /> : undefined}
         access={access}
         features={schoolBranding?.features}

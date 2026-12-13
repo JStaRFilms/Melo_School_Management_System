@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render as renderView, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render as renderView, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 const render = (ui: ReactNode) => renderView(ui);
 import type { WorkspaceAccessSummary } from "@school/shared/workspace-access";
@@ -66,6 +66,10 @@ beforeEach(() => {
   });
 });
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 describe("default-school shell", () => {
   it.each(["forbidden", "reconciliation_required"] as const)("shows the server's %s message and recovery actions", (state) => {
     access = { state, message: "Your school administrator needs to review this account." };
@@ -117,6 +121,114 @@ describe("default-school shell", () => {
     expect(screen.getByRole("button", { name: "Save draft" }).closest("[data-workspace-status-slot]")).not.toBeNull();
     fireEvent.click(header.getByRole("button", { name: "Switch to light mode" }));
     expect(screen.getByRole("main").closest(".melo-first-bell")).not.toHaveClass("dark");
+  });
+
+  it("keeps the toggle, account menu and unsaved content mounted when the sidebar changes", () => {
+    const child = <input aria-label="Class note" defaultValue="Original" />;
+    const view = render(<StaffWorkspace>{child}</StaffWorkspace>);
+    const primary = screen.getByRole("navigation", { name: "Primary workspace navigation" });
+    const mobile = screen.getByRole("navigation", { name: "Mobile workspace navigation" });
+    const collapse = screen.getByRole("button", { name: "Collapse sidebar" });
+    const note = screen.getByRole("textbox", { name: "Class note" });
+    const account = screen.getByRole("button", { name: "Account menu" });
+    expect(collapse).toHaveAttribute("aria-expanded", "true");
+    expect(collapse).toHaveAttribute("aria-controls", primary.id);
+    expect(primary.parentElement).toHaveClass("rc-no-print", "w-[205px]", "min-[721px]:flex");
+    expect(collapse.parentElement?.parentElement).toHaveClass("hidden", "min-[1200px]:block");
+    expect(collapse).toHaveClass("min-h-[44px]");
+    expect(mobile).toHaveClass("min-[721px]:hidden");
+
+    fireEvent.change(note, { target: { value: "Draft" } });
+    act(() => collapse.focus());
+    fireEvent.click(collapse);
+
+    const expand = screen.getByRole("button", { name: "Expand sidebar" });
+    expect(expand).toBe(collapse);
+    expect(expand).toHaveFocus();
+    expect(expand).toHaveAttribute("aria-expanded", "false");
+    expect(primary.parentElement).toHaveClass("min-[1200px]:w-[64px]", "w-[205px]");
+    expect(screen.getByRole("navigation", { name: "Mobile workspace navigation" })).toBe(mobile);
+    expect(within(mobile).getByRole("button", { name: "More" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Class note" })).toBe(note);
+    expect(note).toHaveValue("Draft");
+    expect(within(screen.getByRole("banner")).getByText("Default School", { selector: "div" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Account menu" })).toBe(account);
+    fireEvent.click(account);
+    expect(screen.getByRole("button", { name: "Change password" })).toBeInTheDocument();
+    fireEvent.click(account);
+    expect(mocks.departure).not.toHaveBeenCalled();
+    expect(mocks.push).not.toHaveBeenCalled();
+    expect(selectSchool).not.toHaveBeenCalled();
+
+    view.unmount();
+    render(<StaffWorkspace><p>Home content</p></StaffWorkspace>);
+    const restored = screen.getByRole("button", { name: "Expand sidebar" });
+    fireEvent.click(restored);
+    expect(screen.getByRole("button", { name: "Collapse sidebar" })).toBe(restored);
+    expect(restored).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("opens the permitted Finance dialog from the compact rail and retains the current destination", async () => {
+    access = { ...ready, effectiveCapabilities: ["finance.reports.view", "finance.settlements.view"], compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true } };
+    mocks.query.mockReturnValue({ schoolId: "default", name: "Default School", status: "active", features: { billing: true, collectionsV2: true } });
+    const wide = vi.fn(() => ({ matches: false }));
+    vi.stubGlobal("matchMedia", wide);
+    const view = render(<StaffWorkspace><p>Home content</p></StaffWorkspace>);
+    fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    const primary = within(screen.getByRole("navigation", { name: "Primary workspace navigation" }));
+    expect(primary.getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
+    expect(primary.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/admin/dashboard");
+    expect(primary.queryByRole("button", { name: "Academics" })).not.toBeInTheDocument();
+    expect(primary.queryByRole("link", { name: "Academics" })).not.toBeInTheDocument();
+
+    const finance = primary.getByRole("button", { name: "Finance" });
+    expect(finance).toHaveAttribute("aria-haspopup", "dialog");
+    fireEvent.mouseEnter(finance);
+    expect(primary.getAllByText("Finance")).toHaveLength(2);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(primary.getAllByText("Finance")).toHaveLength(1);
+    fireEvent.mouseLeave(finance);
+    act(() => finance.focus());
+    expect(primary.getAllByText("Finance")).toHaveLength(2);
+    fireEvent.keyDown(finance, { key: "Escape" });
+    expect(primary.getAllByText("Finance")).toHaveLength(1);
+    expect(finance).toHaveFocus();
+
+    const expand = screen.getByRole("button", { name: "Expand sidebar" });
+    act(() => expand.focus());
+    fireEvent.click(finance);
+    expect(wide).toHaveBeenCalledWith("(min-width: 1200px)");
+    expect(expand).toHaveFocus(); // jsdom's modal stub does not move focus into the dialog.
+    fireEvent(screen.getByRole("dialog", { name: "Finance" }), new Event("cancel", { cancelable: true }));
+
+    wide.mockReturnValue({ matches: true });
+    fireEvent.click(finance);
+    const dialog = screen.getByRole("dialog", { name: "Finance" });
+    expect(finance).toHaveFocus();
+    fireEvent(dialog, new Event("cancel", { cancelable: true }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(mocks.departure).not.toHaveBeenCalled();
+    fireEvent.click(finance);
+    const collections = within(screen.getByRole("dialog", { name: "Finance" })).getByRole("link", { name: "Collections" });
+    expect(collections).toHaveAttribute("href", "/billing/collections");
+    fireEvent.click(collections);
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith("/billing/collections"));
+    expect(mocks.departure).toHaveBeenCalledWith({ kind: "link", href: new URL("/billing/collections", window.location.href).href });
+
+    path = "/billing/collections";
+    view.rerender(<StaffWorkspace><p>Collections content</p></StaffWorkspace>);
+    expect(screen.getByRole("button", { name: "Expand sidebar" })).toHaveAttribute("aria-expanded", "false");
+    expect(within(screen.getByRole("banner")).getByText("/ Collections")).toBeInTheDocument();
+    const currentFinance = within(screen.getByRole("navigation", { name: "Primary workspace navigation" })).getByRole("button", { name: "Finance" });
+    expect(currentFinance).toHaveAttribute("aria-current", "true");
+    fireEvent.click(currentFinance);
+    expect(within(screen.getByRole("dialog", { name: "Finance" })).getByRole("link", { name: "Collections" })).toHaveAttribute("aria-current", "page");
+
+    path = "/billing/settlements";
+    view.rerender(<StaffWorkspace><p>Settlements content</p></StaffWorkspace>);
+    expect(within(screen.getByRole("banner")).getByText("/ Settlements")).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Primary workspace navigation" })).getByRole("button", { name: "Finance" }));
+    expect(within(screen.getByRole("dialog", { name: "Finance" })).queryByRole("link", { name: "Settlements" })).not.toBeInTheDocument();
   });
 
   it("opens notifications without requesting alerts for an account that lacks access", () => {
@@ -274,7 +386,12 @@ describe("default-school shell", () => {
     expect(screen.getByText("Scoped permissions")).toBeInTheDocument();
     expect(mocks.query).toHaveBeenCalledWith(expect.anything(), { schoolId: "branch-two" });
     expect(screen.queryByRole("link", { name: "Students" })).not.toBeInTheDocument();
-    fireEvent.change(screen.getByRole("combobox", { name: "Active branch" }), { target: { value: "default" } });
+    const branch = screen.getByRole("combobox", { name: "Active branch" });
+    fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    expect(screen.getByRole("combobox", { name: "Active branch" })).toBe(branch);
+    expect(branch).toHaveValue("branch-two");
+    expect(mocks.departure).not.toHaveBeenCalled();
+    fireEvent.change(branch, { target: { value: "default" } });
     await waitFor(() => expect(selectSchool).toHaveBeenCalledWith("default"));
   });
 
