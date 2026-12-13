@@ -5,7 +5,7 @@ import { getFunctionName } from "convex/server";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { ReportCardLauncher } from "../app/assessments/report-cards/components/ReportCardLauncher";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }), useSearchParams: () => new URLSearchParams(window.location.search) }));
+vi.mock("next/navigation", () => ({ usePathname: () => path, useRouter: () => ({ push: vi.fn(), replace: (href: string) => window.history.replaceState(null, "", href) }), useSearchParams: () => new URLSearchParams(window.location.search) }));
 
 const path = "/assessments/report-cards";
 const client = new ConvexReactClient("https://report-cards.invalid");
@@ -63,7 +63,16 @@ it("shows the release roster in review order and keeps exclusions out of the eli
   expect(roster.getByText("Report not certified")).toBeVisible();
   expect(screen.getByText("1 of 2 eligible students need attention before release.")).toBeVisible();
   expect(screen.getByRole("button", { name: "Review release" })).toBeDisabled();
-  expect(roster.getByRole("link", { name: "Open report for Ada Cole" })).toHaveAttribute("href", `${path}?schoolId=a&sessionId=session-a&termId=term-a&classId=class-a&studentId=ada`);
+  expect(roster.getByRole("link", { name: "Open report for Ada Cole" })).toHaveAttribute("href", `${path}?schoolId=a&sessionId=session-a&termId=term-a&classId=class-a&studentId=ada&releaseKind=full_term`);
+});
+
+it("keeps the selected report type in readiness and student links", () => {
+  const view = render(launcher());
+  fireEvent.change(screen.getByLabelText("Report type"), { target: { value: "midterm_ca" } });
+  view.rerender(launcher());
+  expect(screen.getByLabelText("Report type")).toHaveValue("midterm_ca");
+  expect(read).toHaveBeenCalledWith(expect.stringMatching(/:getClassReadiness$/), expect.objectContaining({ releaseKind: "midterm_ca" }));
+  expect(screen.getByRole("link", { name: "Open report for Ada Cole" })).toHaveAttribute("href", expect.stringContaining("releaseKind=midterm_ca"));
 });
 
 it("keeps a cleared class empty and clears dependent selections when changing session or term", () => {

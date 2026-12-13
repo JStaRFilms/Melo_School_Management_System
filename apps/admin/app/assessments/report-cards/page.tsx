@@ -17,6 +17,8 @@ import { ArrowLeft } from "lucide-react";
 import { workspaceContentClass, workspaceControlClass } from "@school/ui";
 import { LearnerReportReview } from "./components/LearnerReportReview";
 import { ClassWorkspaceContext, UnavailableClassSelection } from "@/ClassWorkspaceContext";
+import { ReportTypeSelect, useReportType } from "./components/ReportTypeSelect";
+import { MidtermPrint } from "./components/MidtermPrint";
 import { ReportCardLauncher } from "./components/ReportCardLauncher";
 import { formatChangedArea } from "./components/certificationLabels";
 import { useAuth } from "@/AuthProvider";
@@ -62,6 +64,7 @@ function AdminReportCardPageContent({ schoolId, resetTuple, branchName, canEnter
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const { releaseKind } = useReportType();
   const studentId = searchParams.get("studentId");
   const sessionId = searchParams.get("sessionId");
   const termId = searchParams.get("termId");
@@ -109,6 +112,7 @@ function AdminReportCardPageContent({ schoolId, resetTuple, branchName, canEnter
           sessionId,
           termId,
           classId: selectedClassId,
+          releaseKind,
         } as never)
       : ("skip" as never)
   ) as ReportCardSheetData | undefined | null;
@@ -122,6 +126,7 @@ function AdminReportCardPageContent({ schoolId, resetTuple, branchName, canEnter
           sessionId,
           termId,
           classId: selectedClassId,
+          releaseKind,
         } as never)
       : ("skip" as never)
   ) as unknown;
@@ -143,11 +148,11 @@ function AdminReportCardPageContent({ schoolId, resetTuple, branchName, canEnter
   const classReportCards = useQuery(
     "functions/academic/reportCards:getClassReportCards" as never,
     !clearingTuple && !wrongBranch && isPrintClassMode && mode === "graded" && sessionId && termId && resolvedClassId
-      ? ({ schoolId, classId: resolvedClassId, sessionId, termId } as never)
+      ? ({ schoolId, classId: resolvedClassId, sessionId, termId, releaseKind } as never)
       : ("skip" as never)
   ) as ReportCardSheetData[] | undefined;
 
-  const batchContext = `${sessionId}:${termId}:${resolvedClassId}:${studentId}`;
+  const batchContext = `${sessionId}:${termId}:${resolvedClassId}:${studentId}:${releaseKind}`;
   const hasLiveDriftPreview = Boolean(
     certificationState?.issued &&
       certificationState.drift === "outdated" &&
@@ -233,7 +238,9 @@ function AdminReportCardPageContent({ schoolId, resetTuple, branchName, canEnter
         onOpenStudent={handleSelectStudent}
         onBack={exitFullClassPrint}
       >
-        {({ selectedReportCards, draftNoticesByStudentId }) => (
+        {({ selectedReportCards, draftNoticesByStudentId }) => releaseKind === "midterm_ca" ? (
+          <MidtermPrint reports={selectedReportCards} draftNotices={draftNoticesByStudentId} />
+        ) : (
           <ReportCardPdfPrintView
             sessionKey={JSON.stringify([schoolId, sessionId, termId, resolvedClassId])}
             reportCards={selectedReportCards}
@@ -249,7 +256,7 @@ function AdminReportCardPageContent({ schoolId, resetTuple, branchName, canEnter
   const extrasHref = buildReportCardExtrasHref({ studentId, sessionId, termId, classId: resolvedClassId });
   const branchExtrasHref = extrasHref ? `${extrasHref}&schoolId=${encodeURIComponent(schoolId)}` : undefined;
   const baseReturnTo = searchParams.get("returnTo");
-  const fallbackBackHref = `/assessments/report-cards?${new URLSearchParams({ schoolId, sessionId, termId, classId: selectedClassId })}`;
+  const fallbackBackHref = `/assessments/report-cards?${new URLSearchParams({ schoolId, sessionId, termId, classId: selectedClassId, releaseKind })}`;
   const backHref =
     baseReturnTo?.startsWith("/") &&
     !baseReturnTo.startsWith("//") &&
@@ -285,6 +292,7 @@ function AdminReportCardPageContent({ schoolId, resetTuple, branchName, canEnter
           trailingAction={isPrintable && <button ref={previewFocus} type="button" onClick={togglePreview} className={`${workspaceControlClass} whitespace-nowrap`}>Back to review</button>} />
       </div>
     </header>
+    {!isPrintable && <ReportTypeSelect />}
     {!isPrintable && reportCard && <ClassWorkspaceContext selection={{ schoolId, classId: selectedClassId, sessionId, termId }}
       className={reportCard.className} termName={reportCard.termName} sessionName={reportCard.sessionName} />}
     {reportCard === undefined ? <p role="status" className="rc-no-print p-3 text-sm text-ui-fg-muted">Loading student report card…</p>
@@ -354,6 +362,7 @@ function AdminReportCardPageContent({ schoolId, resetTuple, branchName, canEnter
         {isPrintable && <div className="min-w-0 space-y-3">
           {reportCard.scoringPolicyWarning && activePreviewMode === "issued" && <p className="rounded-lg border border-status-warning-border bg-status-warning-bg p-3 text-sm text-status-warning-fg">{reportCard.scoringPolicyWarning}</p>}
           {blocked ? <p role="status" className="rounded-lg border border-status-warning-border bg-status-warning-bg p-3 text-sm text-status-warning-fg">Printing is blocked until missing prior-term scores are entered and annual averages are complete.</p>
+            : releaseKind === "midterm_ca" ? <MidtermPrint reports={singleReport} />
             : <ReportCardPdfPrintView key={batchContext} reportCards={singleReport} mode="single" allowLayoutControls />}
         </div>}
       </>}

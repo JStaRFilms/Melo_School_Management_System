@@ -6,7 +6,7 @@ import ClassReleasePage from "../app/assessments/report-cards/release/page";
 const mocks = vi.hoisted(() => ({ schoolId: "school" as string | null, url: "sessionId=session&termId=term&classId=class",
   push: vi.fn(), replace: vi.fn(), context: vi.fn(), pause: vi.fn(), selected: vi.fn(), readiness: vi.fn(), pages: vi.fn() }));
 const router = { push: mocks.push, replace: mocks.replace };
-vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(mocks.url), useRouter: () => router }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/assessments/report-cards/release", useSearchParams: () => new URLSearchParams(mocks.url), useRouter: () => router }));
 vi.mock("../lib/AuthProvider", () => ({ useAuth: () => ({ workspaceAccess: mocks.schoolId
   ? { state: "ready", branch: { schoolId: mocks.schoolId } } : { state: "loading" } }) }));
 vi.mock("convex/react", () => ({
@@ -102,24 +102,24 @@ describe("release page selectors", () => {
       name.endsWith(":listReleaseClasses") ? [active.klass, newer.klass] : [active.term, newer.term],
     status: "Exhausted", loadMore: vi.fn() }));
     const { rerender } = render(<ClassReleasePage />);
-    expect(screen.getByText("Example School / Year 1 / 2026 / First")).toBeInTheDocument();
+    expect(screen.getByText("Example School / Year 1 / 2026 / First · Full-Term Report Card")).toBeInTheDocument();
     fireEvent.change(screen.getByRole("combobox", { name: "Session" }), { target: { value: "session-2" } });
     expect(mocks.push).toHaveBeenCalledWith("/assessments/report-cards/release?sessionId=session-2");
-    expect(screen.queryByText("Example School / Year 1 / 2026 / First")).not.toBeInTheDocument();
+    expect(screen.queryByText("Example School / Year 1 / 2026 / First · Full-Term Report Card")).not.toBeInTheDocument();
     rerender(<ClassReleasePage />);
     expect(screen.getByRole("combobox", { name: "Term" })).toHaveValue("");
     expect(screen.getByRole("combobox", { name: "Class" })).toHaveValue("");
     expect(screen.queryByRole("button", { name: "Review release" })).not.toBeInTheDocument();
     mocks.url = "sessionId=session-2&termId=term-2&classId=class-2";
     rerender(<ClassReleasePage />);
-    expect(screen.getByText("Example School / Year 2 / 2027 / Second")).toBeInTheDocument();
+    expect(screen.getByText("Example School / Year 2 / 2027 / Second · Full-Term Report Card")).toBeInTheDocument();
     expect(mocks.readiness).toHaveBeenLastCalledWith(expect.objectContaining({ schoolId: "school", sessionId: "session-2", termId: "term-2", classId: "class-2" }));
     mocks.url = "sessionId=session&termId=term&classId=class";
     rerender(<ClassReleasePage />);
-    expect(screen.getByText("Example School / Year 1 / 2026 / First")).toBeInTheDocument();
+    expect(screen.getByText("Example School / Year 1 / 2026 / First · Full-Term Report Card")).toBeInTheDocument();
     mocks.url = "sessionId=session-2&termId=term-2&classId=class-2";
     rerender(<ClassReleasePage />);
-    expect(screen.getByText("Example School / Year 2 / 2027 / Second")).toBeInTheDocument();
+    expect(screen.getByText("Example School / Year 2 / 2027 / Second · Full-Term Report Card")).toBeInTheDocument();
   });
   it("uses the selected non-default branch for selectors and pause, then drops the old tuple on switch", async () => {
     mocks.schoolId = "branch-b";
@@ -132,7 +132,7 @@ describe("release page selectors", () => {
       expect(args.schoolId).toBe("branch-b");
       expect(name).toMatch(/listRelease/);
     }
-    expect(mocks.selected).toHaveBeenCalledWith({ schoolId: "branch-b", sessionId: "session", termId: "term", classId: "class" });
+    expect(mocks.selected).toHaveBeenCalledWith({ schoolId: "branch-b", sessionId: "session", termId: "term", classId: "class", releaseKind: "full_term" });
     fireEvent.click(screen.getByRole("button", { name: "Resume releases" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Reason" }), { target: { value: "Reviewed and ready to resume" } });
     fireEvent.click(screen.getByRole("checkbox", { name: /I confirm this change/ }));

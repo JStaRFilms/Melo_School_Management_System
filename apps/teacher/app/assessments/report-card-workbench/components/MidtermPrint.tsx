@@ -1,0 +1,30 @@
+"use client";
+
+import type { ReportCardSheetData } from "@school/shared";
+import { workspacePrimaryClass } from "@school/ui";
+import { ResultsSummary } from "./ResultsSummary";
+
+export function MidtermPrint({ reports, draftNotices }: { reports: ReportCardSheetData[]; draftNotices?: Record<string, string[]> }) {
+  return <div data-midterm-print className="space-y-4 print:space-y-0">
+    <style>{`@media print {
+      body:has([data-midterm-print]) .rc-no-print { display: none !important; }
+      body:has([data-midterm-print]) :is(.workspace-print-root, .workspace-print-pane, .workspace-print-scroll, .workspace-print-content) {
+        display: block !important; height: auto !important; min-height: 0 !important;
+        overflow: visible !important; margin: 0 !important; padding: 0 !important;
+        border: 0 !important; background: white !important; color: black !important;
+      }
+    }`}</style>
+    <button type="button" className={`${workspacePrimaryClass} rc-no-print print:hidden`} onClick={() => window.print()}>Print {reports.length === 1 ? "report" : "reports"}</button>
+    {reports.map(report => <article key={report.student._id} className="space-y-3 rounded-xl border border-ui-border bg-ui-surface p-4 text-ui-fg print:break-after-page print:border-0 print:bg-white print:p-0 print:text-black print:[&_*]:!border-black print:[&_*]:!bg-white print:[&_*]:!text-black print:last:break-after-auto">
+      <header className="space-y-1">
+        <p className="font-bold">{report.schoolName}</p>
+        <p>{report.student.displayName || report.student.name} · {report.student.admissionNumber}</p>
+        <p className="text-sm">{report.className} · {report.termName} · {report.sessionName}</p>
+        {!report.certifiedAt && <p className="font-bold">Draft — not certified{draftNotices?.[report.student._id]?.length ? `: ${draftNotices[report.student._id].join("; ")}` : ""}</p>}
+      </header>
+      <ResultsSummary reportCard={report} />
+      {report.classTeacherComment && <p><strong>Class teacher:</strong> {report.classTeacherComment}</p>}
+      {report.headTeacherComment && <p><strong>Head teacher:</strong> {report.headTeacherComment}</p>}
+    </article>)}
+  </div>;
+}

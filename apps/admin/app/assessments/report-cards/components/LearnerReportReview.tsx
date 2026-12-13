@@ -21,6 +21,7 @@ export function LearnerReportReview({ reportCard, schoolId, branchName, sessionI
   showCaBreakdown: boolean; onToggleCaBreakdown: () => void; previewAction: ReactNode; onPrintClass?: () => void; profileHref?: string;
 }) {
   const { student } = reportCard;
+  const midterm = reportCard.excludesFinalExam === true;
   const canEditComments =
     canEnterScores &&
     (!reportCard.certifiedAt || Boolean(certificationState?.canSaveDraftComments && certificationState.livePreview));
@@ -29,6 +30,7 @@ export function LearnerReportReview({ reportCard, schoolId, branchName, sessionI
     <header className="flex flex-wrap items-end justify-between gap-2 pt-1">
       <div className="min-w-0">
         <p className="text-[11px] font-bold text-ui-fg-muted sm:text-xs">{[branchName || reportCard.schoolName, reportCard.className, reportCard.termName, reportCard.sessionName].filter(Boolean).join(" · ")}</p>
+        {midterm && <div className="text-sm font-bold">{reportCard.reportTitle ?? "Midterm / CA Progress Report"} · Excludes final exam{reportCard.reportSubtitle && <p className="font-normal text-ui-fg-muted">{reportCard.reportSubtitle}</p>}</div>}
         <h1 className="mt-0.5 break-words text-[26px] font-extrabold leading-tight tracking-[-.045em] sm:text-[34px]">{student.displayName || student.name}</h1>
         <div className="mt-1 flex flex-wrap items-center gap-2">
           <span className="font-[family-name:var(--melo-font-mono)] text-xs font-semibold text-ui-fg-muted">{student.admissionNumber}</span>

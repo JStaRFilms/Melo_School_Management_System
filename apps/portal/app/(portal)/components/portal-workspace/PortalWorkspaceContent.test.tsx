@@ -5,7 +5,11 @@ import { getFunctionName } from "convex/server";
 import type { PortalWorkspaceData } from "@/portal-types";
 
 const state = vi.hoisted(() => ({ workspace: null as unknown }));
-vi.mock("convex/react", () => ({ useMutation: () => vi.fn().mockResolvedValue(undefined), useQuery: () => state.workspace, useAction: () => vi.fn(), usePaginatedQuery: (reference: Parameters<typeof getFunctionName>[0]) => ({ results: getFunctionName(reference).endsWith(":listResultSessions") ? [{ sessionId: "session", name: "2025" }] : (state.workspace as PortalWorkspaceData).history.filter(item => item.issued), status: "Exhausted", loadMore: vi.fn() }) }));
+vi.mock("convex/react", () => ({ useMutation: () => vi.fn().mockResolvedValue(undefined), useQuery: (reference: Parameters<typeof getFunctionName>[0]) => {
+  const data = state.workspace as PortalWorkspaceData;
+  return getFunctionName(reference).endsWith(":getReleasedTermReportCards")
+    ? { midtermCa: null, fullTerm: data.selectedResultState === "released" ? data.selectedReportCard : null } : data;
+}, useAction: () => vi.fn(), usePaginatedQuery: (reference: Parameters<typeof getFunctionName>[0]) => ({ results: getFunctionName(reference).endsWith(":listResultSessions") ? [{ sessionId: "session", name: "2025" }] : (state.workspace as PortalWorkspaceData).history.filter(item => item.issued), status: "Exhausted", loadMore: vi.fn() }) }));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/report-cards", useRouter: () => ({ replace: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),

@@ -20,6 +20,7 @@ import { api } from "../../../../../../packages/convex/_generated/api";
 import type { Id } from "../../../../../../packages/convex/_generated/dataModel";
 import { useAuth } from "@/AuthProvider";
 import { AdminSurface } from "@/components/ui/AdminSurface";
+import { ReportTypeSelect, useReportType } from "../components/ReportTypeSelect";
 import { ClassReleasePanel } from "./ClassReleasePanel";
 import { ReleasePauseControl } from "./ReleasePauseControl";
 
@@ -38,6 +39,7 @@ function ReleasePageContent({
   useDeepLink: boolean;
 }) {
   const params = useSearchParams();
+  const { releaseKind, setReleaseKind } = useReportType();
   const router = useRouter();
   const context = useQuery(api.functions.academic.resultPublication.getReleaseContext, {
     schoolId,
@@ -104,7 +106,7 @@ function ReleasePageContent({
   );
   const releases = usePaginatedQuery(
     api.functions.academic.resultPublication.listReleasedClasses,
-    authorized ? { schoolId } : "skip",
+    authorized ? { schoolId, releaseKind } : "skip",
     { initialNumItems: pageSize },
   );
   const hasTuple = !!(selection.sessionId && selection.termId && selection.classId);
@@ -116,6 +118,7 @@ function ReleasePageContent({
           sessionId: selection.sessionId as Id<"academicSessions">,
           termId: selection.termId as Id<"academicTerms">,
           classId: selection.classId as Id<"classes">,
+          releaseKind,
         }
       : "skip",
   );
@@ -155,7 +158,7 @@ function ReleasePageContent({
     !currentTerm.isArchived && !currentClass.isArchived;
   const eligiblePeriod = unarchivedTuple && currentSession.isActive && currentTerm.isActive;
 
-  const backToReportsParams = new URLSearchParams({ schoolId });
+  const backToReportsParams = new URLSearchParams({ schoolId, releaseKind });
   if (selection.sessionId) backToReportsParams.set("sessionId", selection.sessionId);
   if (selection.termId) backToReportsParams.set("termId", selection.termId);
   if (selection.classId) backToReportsParams.set("classId", selection.classId);
@@ -324,10 +327,13 @@ function ReleasePageContent({
           </div>
         </AdminSurface>
 
+        <ReportTypeSelect />
         {/* Primary Roster & Readiness Workspace */}
         {!navigating && (canInspect || eligiblePeriod) ? (
           <ClassReleasePanel
-            key={`${context.schoolId}:${selection.sessionId}:${selection.termId}:${selection.classId}`}
+            key={`${context.schoolId}:${selection.sessionId}:${selection.termId}:${selection.classId}:${releaseKind}`}
+            releaseKind={releaseKind}
+            onSwitchToMidterm={() => setReleaseKind("midterm_ca")}
             schoolId={schoolId}
             selection={selection}
             context={{

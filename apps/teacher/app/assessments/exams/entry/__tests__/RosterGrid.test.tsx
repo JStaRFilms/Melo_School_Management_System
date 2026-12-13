@@ -12,7 +12,7 @@ import type {
 function createStudent(
   id: string,
   name: string,
-  scores?: { ca1: number; ca2: number; ca3: number; examRawScore: number }
+  scores?: { ca1: number; ca2: number; ca3: number; examRawScore: number; examScoreEntered?: boolean }
 ): StudentRosterEntry {
   return {
     studentId: id as Id<"students">,
@@ -31,6 +31,7 @@ function createStudent(
           ca2: scores.ca2,
           ca3: scores.ca3,
           examRawScore: scores.examRawScore,
+          examScoreEntered: scores.examScoreEntered,
           examScaledScore: scores.examRawScore,
           total: scores.ca1 + scores.ca2 + scores.ca3 + scores.examRawScore,
           gradeLetter: "A",
@@ -46,6 +47,18 @@ function createStudent(
       : null,
   };
 }
+
+it("renders a stored blank exam differently from entered and legacy zeroes", () => {
+  const scores = { ca1: 12, ca2: 10, ca3: 8, examRawScore: 0 };
+  render(<RosterGrid roster={[
+    createStudent("blank", "Blank Exam", { ...scores, examScoreEntered: false }),
+    createStudent("entered", "Entered Zero", { ...scores, examScoreEntered: true }),
+    createStudent("legacy", "Legacy Zero", scores),
+  ]} examInputMode="raw40" gradingBands={standardBands} draftScores={new Map()} validationErrors={new Map()} onScoreChange={() => {}} />);
+  for (const [name, value] of [["Blank Exam", ""], ["Entered Zero", "0"], ["Legacy Zero", "0"]]) {
+    for (const input of screen.getAllByRole<HTMLInputElement>("textbox", { name: `${name} exam score out of 40` })) expect(input.value).toBe(value);
+  }
+});
 
 const standardBands: GradingBandResponse[] = [
   {
