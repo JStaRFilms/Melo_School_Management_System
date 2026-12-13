@@ -179,6 +179,8 @@ describe("billing registered functions", () => {
       const bulkFeePlanId = await ctx.db.insert("feePlans", {
         schoolId,
         name: "Bulk Activity Fee",
+        allowPartialPayments: true,
+        firstPaymentMinMinor: 180_000,
         currency: "NGN",
         billingMode: "class_default",
         targetClassIds: [],
@@ -354,6 +356,7 @@ describe("billing registered functions", () => {
     await expect(t.withIdentity({ subject: "snapshot-student-1", tokenIdentifier: "https://auth.school.test|snapshot-student-1" }).query(api.functions.portal.resolvePortalInvoicePaymentContext, { invoiceId: directInvoice._id })).rejects.toThrow();
     expect(bulkInvoices).toHaveLength(2);
     for (const invoice of bulkInvoices) {
+      expect(invoice).toMatchObject({ allowPartialPayments: true, firstPaymentMinMinor: 180_000 });
       expect(invoice.paymentInstructionsSnapshot).toMatchObject({
         bankAccountId: ids.secondBankId,
         bankName: "GTBank",

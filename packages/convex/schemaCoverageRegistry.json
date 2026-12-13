@@ -2849,7 +2849,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "2115:2c516d2f:8c6a2857"
+    "shape": "2258:a8258dfa:862c28ee"
   },
   "financeOperations": {
     "ownership": "direct-indexed",
@@ -2873,7 +2873,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "431:9d0fee31:da049899"
+    "shape": "638:7b69bcb:b9fd9cfb"
   },
   "formDrafts": {
     "ownership": "direct-indexed",
@@ -5678,7 +5678,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "4930:af7bd7b2:778895c0"
+    "shape": "5073:d82156ed:5f27b319"
   },
   "studentPromotions": {
     "ownership": "direct-indexed",
@@ -6686,7 +6686,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "4142:3b8bb881:8ace5209"
+    "shape": "4186:69ca13fe:19e476e8"
   },
   "commsDeliveries": {
     "ownership": "direct-indexed",

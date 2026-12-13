@@ -33,6 +33,7 @@ const TRIGGER_LABELS: Record<string, string> = {
   result_amendment: "Report amendment",
   calendar_event: "Calendar event",
   new_bill: "New school bill",
+  bill_cancelled: "Bill cancellation",
   fee_reminder: "Outstanding-fee reminder",
   required_contribution: "Required contribution",
   optional_contribution: "Optional contribution",
@@ -484,7 +485,7 @@ function CommunicationsOutbox({
                       canSendParents &&
                       campaign.audienceKind === "parents" &&
                       ["scheduled", "queued", "paused_quota"].includes(campaign.status);
-                    const billingNotice = campaign.triggerKind === "new_bill" || campaign.triggerKind === "fee_reminder" ||
+                    const billingNotice = campaign.triggerKind === "new_bill" || campaign.triggerKind === "fee_reminder" || campaign.triggerKind === "bill_cancelled" ||
                       campaign.triggerKind === "required_contribution" || campaign.triggerKind === "optional_contribution";
                     const canRetry =
                       canSendParents &&

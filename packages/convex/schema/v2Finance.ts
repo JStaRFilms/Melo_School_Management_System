@@ -172,6 +172,7 @@ export const v2Finance = {
     schoolId: v.id("schools"), idempotencyKey: v.string(), request: v.string(),
     entryIds: v.array(v.id("ledgerEntries")),
     legacyPaymentId: v.optional(v.id("billingPayments")),
+    batchCancellation: v.optional(v.object({ cancelledCount: v.number(), noticeCount: v.number() })),
   })
     .index("by_school", ["schoolId"])
     .index("by_school_and_idempotency_key", ["schoolId", "idempotencyKey"]),

@@ -216,6 +216,8 @@ export function initialFeePlanDraft(): FeePlanDraft {
     currency: "NGN",
     billingMode: "class_default",
     targetClassIds: [],
+    allowPartialPayments: true,
+    firstPaymentMinimum: "",
     installmentEnabled: false,
     installmentCount: "2",
     intervalDays: "30",

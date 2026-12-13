@@ -2527,6 +2527,7 @@ export async function computeInvoiceSplitPricingContext(
     currency: string;
     mode: ProviderMode;
     transactionKind?: SplitTransactionKind;
+    invoice?: Pick<Doc<"studentInvoices">, "allowPartialPayments" | "firstPaymentMinMinor" | "amountPaid">;
   },
 ): Promise<{
   routingMode: RoutingMode;
@@ -2569,7 +2570,10 @@ export async function computeInvoiceSplitPricingContext(
     ledger !== null ? Math.max(0, ledger.remainingKobo) : periodRate.effectiveRateKobo;
   const transactionKind = args.transactionKind ?? "tuition_invoice";
 
+  const allowPartialPayments = routing.allowPartialPayments && args.invoice?.allowPartialPayments !== false;
   const breakdown = calculateSplitPricing({
+    invoicePolicy: args.invoice && { allowPartialPayments,
+      firstPaymentMinMinor: nairaToKobo(args.invoice.amountPaid) === 0 ? args.invoice.firstPaymentMinMinor : undefined },
     routingMode: routing.routingMode,
     transactionKind,
     balanceDueKobo: args.balanceDueKobo,
@@ -2585,7 +2589,7 @@ export async function computeInvoiceSplitPricingContext(
     billingCadence: routing.billingCadence,
     billingPeriodKey,
     subaccountCode: getSubaccountForMode(routing, args.mode),
-    allowPartialPayments: routing.allowPartialPayments,
+    allowPartialPayments,
     convenienceFeeBps: routing.convenienceFeeBps,
     convenienceFeeCapKobo: routing.convenienceFeeCapKobo,
     meloSaasTargetKobo,
@@ -2607,6 +2611,7 @@ export function invoiceCheckoutQuote(
     invoice._id, invoice.schoolId, invoice.currency, mode, pricing.routingMode,
     pricing.billingPeriodKey, pricing.requestedAmountKobo, breakdown.grossAmountKobo,
     breakdown.schoolAmountKobo, breakdown.portalServiceFeeKobo, breakdown.invoiceBalanceAfterKobo,
+    breakdown.minimumPartialPaymentKobo,
   ]);
 }
 
@@ -2655,7 +2660,7 @@ export const getInvoiceSplitPreview = query({
   },
   handler: async (ctx, args) => {
     const invoice = await ctx.db.get(args.invoiceId);
-    if (!invoice || invoice.balanceDue <= 0) {
+    if (!invoice || invoice.balanceDue <= 0 || invoice.status === "draft" || invoice.status === "cancelled" || invoice.status === "waived" || invoice.status === "paid") {
       return null;
     }
 
@@ -2700,6 +2705,7 @@ export const getInvoiceSplitPreview = query({
         currency: invoice.currency,
         mode,
         transactionKind,
+        invoice,
       });
       return toPublicPreview(result, null);
     } catch (error) {
@@ -2713,6 +2719,7 @@ export const getInvoiceSplitPreview = query({
         currency: invoice.currency,
         mode,
         transactionKind,
+        invoice,
       });
       return toPublicPreview(
         fallback,

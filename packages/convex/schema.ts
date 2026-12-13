@@ -2987,6 +2987,8 @@ export default defineSchema({
     updatedBy: v.union(v.id("users"), v.null()),
   }).index("by_school", ["schoolId"]),
   feePlans: defineTable({
+    allowPartialPayments: v.optional(v.boolean()),
+    firstPaymentMinMinor: v.optional(v.number()),
     schoolId: v.id("schools"),
     bankAccountId: v.optional(v.id("schoolBankAccounts")),
     name: v.string(),
@@ -3064,6 +3066,8 @@ export default defineSchema({
   }).index("by_school", ["schoolId"]),
 
   studentInvoices: defineTable({
+    allowPartialPayments: v.optional(v.boolean()),
+    firstPaymentMinMinor: v.optional(v.number()),
     schoolId: v.id("schools"),
     manualOutstandingFee: v.optional(manualOutstandingFee),
     feePlanId: v.optional(v.id("feePlans")),

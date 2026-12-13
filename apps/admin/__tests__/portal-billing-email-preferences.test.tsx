@@ -31,7 +31,7 @@ beforeEach(() => {
 it("confirms the school-specific consequence before turning mail off and restores focus on cancel or Escape", async () => {
   mocks.save.mockResolvedValue({ revision: 2 });
   render(<EmailChoices school={first} />);
-  expect(screen.getByRole("switch", { name: "New bills" })).toHaveAttribute("aria-checked", "false");
+  expect(screen.getByRole("switch", { name: "Bill updates" })).toHaveAttribute("aria-checked", "false");
   const reminder = screen.getByRole("switch", { name: "Outstanding-fee reminders" });
   fireEvent.click(reminder);
   let dialog = screen.getByRole("dialog", { name: "Turn off outstanding-fee reminders?" });
@@ -56,20 +56,20 @@ it("retries the same save after an unknown response and ignores its completion i
   let finish: (value: { revision: number }) => void = () => undefined;
   mocks.save.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
   const view = render(<EmailChoices key={first.schoolId} school={first} />);
-  fireEvent.click(screen.getByRole("switch", { name: "New bills" }));
+  fireEvent.click(screen.getByRole("switch", { name: "Bill updates" }));
   fireEvent.click(await screen.findByRole("button", { name: "Retry save" }));
   expect(mocks.save.mock.calls[0]).toEqual(mocks.save.mock.calls[1]);
   view.rerender(<EmailChoices key={second.schoolId} school={second} />);
   await act(async () => finish({ revision: 1 }));
   expect(screen.queryByText("Email preference saved.")).not.toBeInTheDocument();
-  expect(screen.getByRole("switch", { name: "New bills" })).toHaveAttribute("aria-checked", "false");
+  expect(screen.getByRole("switch", { name: "Bill updates" })).toHaveAttribute("aria-checked", "false");
   expect(screen.queryByRole("button", { name: "Retry save" })).not.toBeInTheDocument();
 });
 
 it("acknowledges an old On receipt without contradicting a newer live Off choice", async () => {
   mocks.save.mockRejectedValueOnce(new Error("unknown save result")).mockResolvedValueOnce({ revision: 1 });
   const view = render(<EmailChoices school={first} />);
-  fireEvent.click(screen.getByRole("switch", { name: "New bills" }));
+  fireEvent.click(screen.getByRole("switch", { name: "Bill updates" }));
   const retry = await screen.findByRole("button", { name: "Retry save" });
   mocks.query.mockReturnValue({ canSave: true, deliveryEnabled: false, choices: [
     { category: "new_bill", enabled: false, reviewedVersion: "newer-off" },
@@ -79,8 +79,8 @@ it("acknowledges an old On receipt without contradicting a newer live Off choice
   fireEvent.click(retry);
   expect(await screen.findByText("Email preference saved.")).toBeInTheDocument();
   expect(mocks.save.mock.calls[0]).toEqual(mocks.save.mock.calls[1]);
-  expect(screen.queryByText("New bills: On.")).not.toBeInTheDocument();
-  expect(screen.getByRole("switch", { name: "New bills" })).toHaveAttribute("aria-checked", "false");
+  expect(screen.queryByText("Bill updates: On.")).not.toBeInTheDocument();
+  expect(screen.getByRole("switch", { name: "Bill updates" })).toHaveAttribute("aria-checked", "false");
 });
 
 it("links Billing to the authorized student for the entry and switched school, or shows plain text without one", () => {

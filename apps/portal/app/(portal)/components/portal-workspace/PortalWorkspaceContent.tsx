@@ -820,7 +820,7 @@ function BillingView({
                 <div>
                   <h3 className="text-base font-bold text-slate-900">{invoice.feePlanName}</h3>
                   <p className="mt-0.5 text-xs text-slate-500">
-                    {invoice.invoiceNumber} · Due {formatDate(invoice.dueDate)}
+                    {invoice.invoiceNumber}{invoice.status !== "cancelled" && ` · Due ${formatDate(invoice.dueDate)}`}
                   </p>
                 </div>
                 <span className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold ${
@@ -828,9 +828,11 @@ function BillingView({
                     ? "bg-emerald-50 text-emerald-700"
                     : invoice.status === "overdue"
                     ? "bg-rose-50 text-rose-700"
+                    : invoice.status === "cancelled"
+                    ? "border border-dashed border-[var(--melo-border)] text-[var(--melo-fg-muted)]"
                     : "bg-amber-50 text-amber-700"
                 }`}>
-                  {invoice.status}
+                  {invoice.status === "cancelled" ? "Cancelled" : invoice.status}
                 </span>
               </div>
 
@@ -864,12 +866,14 @@ function BillingView({
                     </span>
                   </div>
                 )}
-                <div className="flex justify-between text-[15px] pt-2 border-t border-dashed border-slate-200">
+                {invoice.status === "cancelled" ? <p className="border-t border-dashed border-[var(--melo-border)] pt-2 text-sm text-[var(--melo-fg-muted)]">
+                  The school cancelled this bill. You do not need to pay it.
+                </p> : <div className="flex justify-between text-[15px] pt-2 border-t border-dashed border-slate-200">
                   <span className="font-semibold text-slate-700">Balance due</span>
                   <span className="font-bold text-slate-900 tabular-nums">
                     {formatMoney(invoice.balanceDue, invoice.currency)}
                   </span>
-                </div>
+                </div>}
               </div>
 
               {/* Pay button & split checkout preview */}
