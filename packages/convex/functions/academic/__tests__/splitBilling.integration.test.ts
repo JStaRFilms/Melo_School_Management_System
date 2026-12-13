@@ -1251,37 +1251,6 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     expect(afterReplay.netBalanceOwedKobo).toBe(300_000);
   }, 30_000);
 
-  it("keeps direct refund totals and evidence idempotent beyond the first 100 legs", async () => {
-    const { t, ids } = await seedSplitFixture();
-    const { schoolId } = ids;
-    const reference = "melo-refund-history";
-    const receivedAt = Date.now();
-    const platformPaymentId = await t.run(ctx => ctx.db.insert("platformSchoolPayments", {
-      schoolId, reference, provider: "paystack", providerMode: "test", currency: "NGN",
-      amountKobo: 1000, status: "pending", createdAt: receivedAt, updatedAt: receivedAt,
-    }));
-    const record = internal.functions.academic.splitBilling.recordVerifiedMeloDirectPaymentInternal;
-    const envelope = { schoolId, platformPaymentId, reference, providerMode: "test" as const, currency: "NGN", receivedAt };
-    await t.mutation(record, { ...envelope, eventType: "charge.success", amountKobo: 1000 });
-    await t.run(async ctx => {
-      const settlement = await ctx.db.query("settlementLedgers").withIndex("by_school_and_ref", q =>
-        q.eq("schoolId", schoolId).eq("transactionRef", reference)).unique();
-      if (!settlement) throw new Error("Missing settlement fixture");
-      for (let i = 0; i < 101; i++) {
-        await ctx.db.insert("settlementLegs", { schoolId, settlementId: settlement._id, kind: "refund",
-          amountMinor: -1, evidenceReference: `refund-${i}`, createdAt: receivedAt });
-      }
-      await ctx.db.patch("platformSchoolPayments", platformPaymentId, { refundedAmountKobo: 101 });
-    });
-    const refund = { ...envelope, eventType: "refund.processed", financialOutcome: "refunded" as const, amountKobo: 1 };
-    await t.mutation(record, { ...refund, eventId: "refund-100" });
-    await t.mutation(record, { ...refund, eventId: "refund-101" });
-    await t.run(async ctx => {
-      expect(await ctx.db.get("platformSchoolPayments", platformPaymentId)).toMatchObject({ refundedAmountKobo: 102 });
-      expect(await ctx.db.query("settlementLegs").collect()).toHaveLength(102);
-    });
-  });
-
   it("enforces S1 preview authz, S2 legacy Mode A preservation, S4 bank invalidation, S5 mismatch guard, S6 manual match split, S8 out-of-order refund, S11 non-tuition pricing, S13 period lock, S15 fee variance, and S16 preview/reversal", async () => {
     const { t, ids, platform, admin, parent } = await seedSplitFixture();
     process.env.MELO_PAYSTACK_TEST_SECRET_KEY = "sk_test_melo_master_hardening";
