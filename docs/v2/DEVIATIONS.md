@@ -35,12 +35,12 @@ This file is the auditable record of **deliberate human overrides** that depart 
 
 ### DEV-002 — Browser QA deferred
 - **Date:** 2026-12-13
-- **Branch:** `feat/v2-gate-attendance-ui`
+- **Branches:** `feat/v2-gate-attendance-ui`; `feat/v2-fee-clearance-policy-244` (#244).
 - **Requested by:** John
-- **Rule overridden:** `AGENTS.md` Browser verification and `.agents/skills/verify-melo/SKILL.md` browser evidence for the `/gate` UI.
+- **Rule overridden:** `AGENTS.md` Browser verification and `.agents/skills/verify-melo/SKILL.md` browser evidence for `/gate` and the #244 Finance policy page.
 - **Risk:** Automated tests do not verify real mobile layout or browser behavior during network loss.
-- **Decision:** Proceed with the approved Doop design and automated checks without blocking this PR on browser QA. No dev server or deployment is part of this task.
-- **Follow-up:** Verify phone and desktop guard flows on an isolated QA deployment before pilot rollout.
+- **Decision:** Proceed with the approved Doop designs and automated checks without blocking these PRs on browser QA. No dev server or deployment is part of this work.
+- **Follow-up:** Verify phone and desktop guard flows, Finance policy updates, and offline expiry at a milestone on isolated QA before pilot rollout.
 - **Audit status:** Pending review.
 
 #### Task 07b: School-to-Melo payments

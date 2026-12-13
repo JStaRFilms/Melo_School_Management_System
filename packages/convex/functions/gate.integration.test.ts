@@ -5,6 +5,7 @@ import { ALL_SCHOOL_MODULE_FEATURES } from "@school/shared/product-modules";
 import { api, components } from "../_generated/api";
 import schema from "../schema";
 import { registerBetterAuth } from "./academic/__tests__/betterAuth.fixture";
+import { postLedgerEntry } from "./billingLedger";
 import rateLimiterSchema from "../node_modules/@convex-dev/rate-limiter/src/component/schema";
 
 const convexRoot = new URL("../", import.meta.url).pathname;
@@ -12,6 +13,7 @@ const modules = Object.fromEntries(Object.entries(import.meta.glob(["../**/*.ts"
   [`./${new URL(path, import.meta.url).pathname.slice(convexRoot.length)}`, load]));
 const rateModules = import.meta.glob("../node_modules/@convex-dev/rate-limiter/src/component/**/*.ts");
 const gate = api.functions.gate;
+const clearance = api.functions.feeClearance;
 const deviceId = "front-gate-device";
 const password = "Synthetic gate fixture 2026!";
 const paging = { cursor: null, numItems: 10 };
@@ -20,6 +22,7 @@ const identity = (subject: string) => ({ subject, issuer, tokenIdentifier: `${is
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.useRealTimers();
 });
 
 async function fixture() {
@@ -86,29 +89,115 @@ async function fixture() {
       issuedAt: now - 20_000, issuedBy: createdBy, ...stamp,
       collectionFundingMinor: { family: 0, sponsor: 200, grant: 0, loan: 0 },
     });
-    return { schoolId, foreignSchoolId, studentId, foreignStudentId, guardUserId, membershipId, personId, parentId, familyLinkId, scanGrant, revealGrant, invoiceId };
+    return { schoolId, foreignSchoolId, studentId, foreignStudentId, guardUserId, membershipId, personId, parentId, familyLinkId, scanGrant, revealGrant, invoiceId, termId };
   });
   const scope = { schoolId: ids.schoolId, deviceId };
   const guard = t.withIdentity({ ...identity("guard"), sessionId: "guard-session" });
   const event = { studentId: ids.studentId, capturedAt: now, captureMethod: "search", direction: "in", clientEventId: "event-one" } as const;
-  return { t, ...ids, scope, guard, event, now, stamp };
+  return { t, ...ids, scope, guard, finance: t.withIdentity(identity("legacy-admin")), event, now, stamp };
 }
 
-test("projects only Gate data, with a server-issued lease and ledger-backed status", async () => {
+test("projects only Gate data and defaults to Cleared without an enabled milestone", async () => {
   const f = await fixture();
   const lease = await f.guard.mutation(gate.startGateRosterLease, f.scope);
   const args = { ...f.scope, paginationOpts: paging };
   const roster = await f.guard.query(gate.getGateRoster, args);
   expect(lease).toEqual({ syncLeaseHours: 24, leaseExpiresAt: expect.any(Number) });
   expect(roster.page).toEqual([{
-    studentId: f.studentId, firstName: "Ada", className: "Primary 1", photoUrl: null, entryStatus: "hold",
+    studentId: f.studentId, firstName: "Ada", className: "Primary 1", photoUrl: null, entryStatus: "cleared",
     lastNameRedacted: true, hasEmergencyContact: true, leaseExpiresAt: lease.leaseExpiresAt,
   }]);
   expect(JSON.stringify(roster)).not.toMatch(/amount|balance|invoice|sponsor|98765|\bNGN\b|Hidden|ADMISSION-SECRET|parent@example|0805555/i);
-  await f.t.run(ctx => ctx.db.patch(f.invoiceId, { status: "paid", balanceDue: 0 }));
-  expect((await f.guard.query(gate.getGateRoster, args)).page[0].entryStatus).toBe("cleared");
   const otherSession = f.t.withIdentity({ ...identity("guard"), sessionId: "other-session" });
   await expect(otherSession.query(gate.getGateRoster, args)).rejects.toThrow("Refresh the Gate roster");
+}, 30_000);
+
+test("requires finance authority, previews without writes, and audits each version once", async () => {
+  const f = await fixture();
+  const scope = { schoolId: f.schoolId, termId: f.termId };
+  const draft = { ...scope, expectedVersion: 0, enabled: true, milestones: [
+    { effectiveOn: "2026-02-01", minimumPercent: 100 }, { effectiveOn: "2026-01-03", minimumPercent: 50 },
+  ] };
+  await expect(f.guard.query(clearance.getFeeClearancePolicy, scope)).rejects.toThrow();
+  await expect(f.guard.query(clearance.getTermClearanceOverview, { ...scope, asOf: f.now })).rejects.toThrow();
+  await expect(f.guard.query(clearance.previewSaveFeeClearancePolicy, draft)).rejects.toThrow();
+  await expect(f.finance.query(clearance.getFeeClearancePolicy, { ...scope, schoolId: f.foreignSchoolId })).rejects.toThrow();
+  await expect(f.finance.query(clearance.previewSaveFeeClearancePolicy, { ...draft, milestones: [
+    { effectiveOn: "2026-02-30", minimumPercent: 80 },
+  ] })).rejects.toThrow(/valid dates/);
+  const review = await f.finance.query(clearance.previewSaveFeeClearancePolicy, draft);
+  expect(review.milestones.map(row => row.minimumPercent)).toEqual([50, 100]);
+  expect(await f.finance.query(clearance.getFeeClearancePolicy, scope)).toEqual({ version: 0, enabled: false, milestones: [] });
+  const save = { ...draft, confirmation: review.confirmation, idempotencyKey: "schedule-1" };
+  await expect(f.guard.mutation(clearance.saveFeeClearancePolicy, save)).rejects.toThrow();
+  await expect(f.finance.mutation(clearance.saveFeeClearancePolicy, { ...save, enabled: false })).rejects.toThrow(/review/i);
+  expect(await f.finance.mutation(clearance.saveFeeClearancePolicy, save)).toEqual({ version: 1 });
+  const lease = await f.guard.mutation(gate.startGateRosterLease, f.scope);
+  expect(await f.guard.query(gate.getGateRosterLeaseExpiry, f.scope)).toBe(lease.leaseExpiresAt);
+  await expect(f.finance.mutation(clearance.saveFeeClearancePolicy, { ...save, idempotencyKey: "stale" })).rejects.toThrow(/changed/);
+  const disabled = { ...draft, enabled: false, expectedVersion: 1 };
+  const second = await f.finance.query(clearance.previewSaveFeeClearancePolicy, disabled);
+  await expect(f.finance.mutation(clearance.saveFeeClearancePolicy, { ...disabled, confirmation: second.confirmation,
+    idempotencyKey: save.idempotencyKey })).rejects.toThrow(/already used/);
+  expect(await f.finance.mutation(clearance.saveFeeClearancePolicy, { ...disabled, confirmation: second.confirmation,
+    idempotencyKey: "schedule-2" })).toEqual({ version: 2 });
+  expect(await f.finance.mutation(clearance.saveFeeClearancePolicy, save)).toEqual({ version: 1 });
+  expect(await f.finance.query(clearance.getFeeClearancePolicy, scope)).toMatchObject({ version: 2, enabled: false });
+  expect(await f.guard.query(gate.getGateRosterLeaseExpiry, f.scope)).toBe(0);
+  const audits = await f.t.run(ctx => ctx.db.query("auditEvents").take(3));
+  expect(audits.map(row => row.action)).toEqual(["fee_clearance.policy_saved", "fee_clearance.policy_saved"]);
+}, 30_000);
+
+test("caps the roster lease at the WAT milestone, records arrival on Hold, and reflects a ledger reversal", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const boundary = Date.parse("2026-01-02T23:00:00Z");
+  vi.setSystemTime(boundary - 1000);
+  const f = await fixture();
+  const scope = { schoolId: f.schoolId, termId: f.termId };
+  const draft = { ...scope, expectedVersion: 0, enabled: true,
+    milestones: [{ effectiveOn: "2026-01-03", minimumPercent: 50 }] };
+  const { confirmation } = await f.finance.query(clearance.previewSaveFeeClearancePolicy, draft);
+  await f.finance.mutation(clearance.saveFeeClearancePolicy, { ...draft, confirmation, idempotencyKey: "milestone" });
+  const roster = async (rosterScope = f.scope) => (await f.guard.query(gate.getGateRoster, { ...rosterScope, paginationOpts: paging })).page[0];
+  expect(await f.guard.mutation(gate.startGateRosterLease, f.scope)).toMatchObject({ leaseExpiresAt: boundary });
+  expect(await roster()).toMatchObject({ entryStatus: "cleared", leaseExpiresAt: boundary });
+  const overview = (asOf: number) => f.finance.query(clearance.getTermClearanceOverview, { ...scope, asOf });
+  expect(await overview(f.now)).toMatchObject({ current: null, nextAt: boundary, counts: { cleared: 1, hold: 0, exempt: 0 } });
+
+  vi.setSystemTime(boundary);
+  const result = await f.guard.mutation(gate.recordGateEvent, { ...f.scope, ...f.event, capturedAt: boundary });
+  expect(result.status).toBe("recorded");
+  const arrival = await f.t.run(ctx => ctx.db.query("gateEvents").first());
+  expect(arrival).toMatchObject({ capturedAt: boundary, entryStatusAtCapture: "hold" });
+  expect(await f.t.run(ctx => ctx.db.query("attendanceDaily").first())).toMatchObject({ firstArrivalAt: boundary });
+  const renewed = { ...f.scope, deviceId: "second-device" };
+  await f.guard.mutation(gate.startGateRosterLease, renewed);
+  expect(await roster(renewed)).toMatchObject({ entryStatus: "hold", leaseExpiresAt: boundary + 24 * 3600_000 });
+  expect(await overview(boundary)).toMatchObject({ current: draft.milestones[0], next: null, counts: { cleared: 0, hold: 1, exempt: 0 } });
+
+  const reversal = { schoolId: f.schoolId, actor: { role: "admin", userId: f.guardUserId }, reason: "Synthetic correction" };
+  const entryId = await f.t.run(async ctx => {
+    const invoice = await ctx.db.get(f.invoiceId);
+    if (!invoice) throw new Error("Missing fixture invoice");
+    return postLedgerEntry(ctx, { ...reversal, kind: "payment", invoice, amountMinor: 49_382_500,
+      fundingSource: "family", provider: "manual", idempotencyKey: "payment", request: "payment", externalSettlementRef: "payment",
+      allowUnapplied: false, receipt: { reference: "payment", paymentMethod: "cash", reconciliationStatus: "unreconciled", receivedAt: boundary,
+        payerName: undefined, payerEmail: undefined } });
+  });
+  expect((await roster(renewed)).entryStatus).toBe("cleared");
+  const offline = { ...f.event, clientEventId: "after-lease", capturedAt: boundary, observedEntryStatus: "cleared" as const };
+  const replay = (await f.guard.mutation(gate.syncOfflineGateEvents, { ...f.scope, events: [offline] }))[0];
+  expect(replay.status).toBe("recorded");
+  if (replay.status !== "recorded") throw new Error("Missing recorded replay");
+  expect(await f.t.run(ctx => ctx.db.get(replay.eventId))).toMatchObject({ entryStatusAtCapture: "hold" });
+  await f.t.run(ctx => postLedgerEntry(ctx, { ...reversal, kind: "reversal", reversesEntryId: entryId,
+    idempotencyKey: "reversal", request: "reversal" }));
+  expect((await roster(renewed)).entryStatus).toBe("hold");
+  await f.t.run(ctx => ctx.db.patch(f.invoiceId, { status: "waived", totalAmount: 0, balanceDue: 0, amountPaid: 0, waiverAmount: 987654 }));
+  const exempt = await roster(renewed);
+  expect(exempt.entryStatus).toBe("cleared");
+  expect(Object.keys(exempt).sort()).toEqual(["className", "entryStatus", "firstName", "hasEmergencyContact", "lastNameRedacted", "leaseExpiresAt", "photoUrl", "studentId"]);
+  expect(await overview(boundary)).toMatchObject({ counts: { cleared: 0, hold: 0, exempt: 1 } });
 }, 30_000);
 
 test("denies missing capabilities, unmanaged admins, foreign records and revoked retries", async () => {

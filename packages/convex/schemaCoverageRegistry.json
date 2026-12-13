@@ -7447,6 +7447,11 @@
     "reason": "School-scoped roster expiry metadata. Tenant purge; no storage.",
     "references": [
       {
+        "path": "clearancePolicyId",
+        "target": "feeClearancePolicies",
+        "optional": true
+      },
+      {
         "path": "membershipId",
         "target": "branchMemberships",
         "optional": false
@@ -7459,7 +7464,31 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "378:1ef73f73:1192a7eb"
+    "shape": "537:dff28298:64fb0f12"
+  },
+  "feeClearancePolicies": {
+    "ownership": "direct-indexed",
+    "reason": "School-scoped term clearance policy revisions. Tenant purge; no storage.",
+    "references": [
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "termId",
+        "target": "academicTerms",
+        "optional": false
+      },
+      {
+        "path": "updatedBy",
+        "target": "users",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "736:80266fb6:b1cf6546"
   },
   "resultViewReceipts": {
     "ownership": "direct-indexed",

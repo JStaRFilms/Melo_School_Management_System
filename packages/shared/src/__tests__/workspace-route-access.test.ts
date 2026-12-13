@@ -57,6 +57,15 @@ describe("timetable, cover desk and Cover Assistant access", () => {
   });
 });
 
+it("registers fee clearance under Finance and requires reporting access", () => {
+  const path = "/billing/clearance";
+  expect(findAdminWorkspacePage(path)).toMatchObject({ id: "billing-clearance", domain: "finance" });
+  expect(getAdminWorkspaceAccess(path, { ...ready, effectiveCapabilities: ["gate.scan"] }).state).toBe("forbidden");
+  expect(getAdminWorkspaceAccess(path, { ...ready, effectiveCapabilities: ["finance.reports.view"] }).state).toBe("allowed");
+  expect(getWorkspaceModuleDenial("admin", path, { billing: true })?.state).toBe("module_disabled");
+  expect(getWorkspaceModuleDenial("admin", path, { billing: true, collectionsV2: true })).toBeNull();
+});
+
 describe("maintenance and payroll routes", () => {
   it.each([
     ["maintenance", "mondayOps", "ops.maintenance.manage"],
