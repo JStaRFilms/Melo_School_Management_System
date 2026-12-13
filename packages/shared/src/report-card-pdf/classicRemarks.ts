@@ -1,6 +1,7 @@
 import {
   MARGIN, SLATE, WIDTH, atomicRow, stack, textRow, wholeRow, type FlowGroup, type TemplateContext, type TextMetrics,
 } from "./layout";
+import { DEFAULT_REPORT_AUTHORITY_TITLE } from "../report-authority";
 import { fitPdfText, pdfTextWidth, sanitizePdfText } from "./text";
 
 export function buildAdditionalAssessments(ctx: TemplateContext, metrics: TextMetrics, editorial = false): FlowGroup[] {
@@ -76,7 +77,7 @@ export function buildComments(ctx: TemplateContext, metrics: TextMetrics, editor
   const comments = [
     ["Class Teacher Name", card.classTeacherName],
     ["Class Teacher Comment", card.classTeacherComment],
-    ["Head Teacher Comment", card.headTeacherComment],
+    [`${card.reportAuthorityTitle ?? DEFAULT_REPORT_AUTHORITY_TITLE} Comment`, card.headTeacherComment],
   ];
   return comments.flatMap(([label, value]) => !value?.trim() ? [] : [{
     minLines: 3,

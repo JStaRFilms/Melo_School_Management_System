@@ -37,7 +37,7 @@ import { WaiverApprovals, WaiverDecision } from "./components/WaiverApprovals";
 import { WaiverRequest } from "./components/WaiverRequest";
 import { AppliedReductionHistory, OwnReductionHistory, ReductionReversal } from "./components/ReductionHistory";
 import { ReductionPolicySettings, SiblingPolicySettings } from "./components/ReductionPolicySettings";
-import { SponsorCreditDetail, SponsorCredits } from "./components/SponsorCredits";
+import { SponsorCreditDetail, SponsorPaymentsWorkspace } from "./components/SponsorCredits";
 import { SponsorDeposit } from "./components/SponsorDeposit";
 import { BulkApplicationForm } from "./components/forms/BulkApplicationForm";
 import { FeePlanForm } from "./components/forms/FeePlanForm";
@@ -137,6 +137,8 @@ function BillingWorkspace() {
   const policy = useQuery(api.functions.billingApprovals.getInvoiceReductionPolicy,
     schoolId && canLoadReductionPolicy ? { schoolId } : "skip");
   const canRecordSponsor = canViewCollections && workspaceAccess.effectiveCapabilities.includes("finance.payments.record_manual");
+  const canSearchSponsorRoster = canRecordSponsor && workspaceAccess.compatibility?.legacyIsSchoolAdmin === true &&
+    workspaceAccess.effectiveCapabilities.includes("enrollment.intakes.manage");
   const canReverseSponsor = canViewCollections && workspaceAccess.effectiveCapabilities.includes("finance.waivers.approve");
   const canAttachSponsorEvidence = canRecordSponsor && workspaceAccess.effectiveCapabilities.includes("assets.library.view") &&
     workspaceAccess.effectiveCapabilities.includes("assets.download.standard");
@@ -616,7 +618,8 @@ function BillingWorkspace() {
           <AppliedReductionHistory key={`applied:${schoolId}`} schoolId={schoolId} onReverse={id => setInspector({ kind: "reduction-reversal", id, schoolId })} />
         </>}
         {tab === "my-requests" && canRequestWaiver && schoolId && <OwnReductionHistory key={schoolId} schoolId={schoolId} />}
-        {tab === "sponsors" && schoolId && canViewCollections && <SponsorCredits key={schoolId} schoolId={schoolId}
+        {tab === "sponsors" && schoolId && data.school.id === schoolId && canViewCollections && <SponsorPaymentsWorkspace key={`sponsors:${schoolId}`} schoolId={schoolId}
+          invoices={data.invoices} canSearchRoster={canSearchSponsorRoster}
           onOpen={creditId => setInspector({ kind: "sponsor-credit", schoolId, creditId })}
           onDeposit={canRecordSponsor ? () => setInspector({ kind: "sponsor-deposit", schoolId }) : undefined} />}
         {tab === "guide" && <BillingGuide key={schoolId} canViewCollections={canViewCollections} canViewSettlements={canViewSettlements} />}

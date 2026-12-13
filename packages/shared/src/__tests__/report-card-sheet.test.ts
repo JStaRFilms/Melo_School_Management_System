@@ -71,6 +71,15 @@ function buildCumulativeReportCard(): ReportCardSheetData {
 }
 
 describe("ReportCardSheet cumulative layout", () => {
+  it.each([["Principal", "Principal"], [undefined, "Head Teacher"]])("uses the report’s authority title (%s) on paper", (reportAuthorityTitle, expected) => {
+    const markup = renderToStaticMarkup(createElement(ReportCardSheet, {
+      reportCard: { ...buildCumulativeReportCard(), reportAuthorityTitle, headTeacherComment: "Strong work." },
+      backHref: "/report-cards",
+    }));
+    expect(markup).toContain(`${expected}&#x27;s Comment`);
+    expect(markup).toContain("Strong work.");
+  });
+
   it("omits internal mode labels and stacks narrow assessment headings", () => {
     const markup = renderToStaticMarkup(
       createElement(ReportCardSheet, {

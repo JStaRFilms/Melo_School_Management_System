@@ -1,4 +1,5 @@
 "use client";
+import { DEFAULT_REPORT_AUTHORITY_TITLE } from "../report-authority";
 import { resolveGradeColor } from "../exam-recording/grade-policy";
 import { deriveSchoolTheme } from "../theme/themeDerivation";
 
@@ -809,7 +810,7 @@ export function ReportCardSheet({
             value={reportCard.classTeacherComment ?? "-"}
           />
           <CommentRow
-            label="Head Teacher's Comment"
+            label={`${reportCard.reportAuthorityTitle ?? DEFAULT_REPORT_AUTHORITY_TITLE}'s Comment`}
             value={reportCard.headTeacherComment ?? "-"}
             last
           />
@@ -863,7 +864,7 @@ export function ReportCardSheet({
                 value={reportCard.classTeacherComment ?? "-"}
               />
               <CommentRow
-                label="Head Teacher's Comment"
+                label={`${reportCard.reportAuthorityTitle ?? DEFAULT_REPORT_AUTHORITY_TITLE}'s Comment`}
                 value={reportCard.headTeacherComment ?? "-"}
                 last
               />

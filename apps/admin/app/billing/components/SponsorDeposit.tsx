@@ -7,6 +7,7 @@ import { WorkspaceDetail, WorkspaceDialog, workspaceControlClass, workspaceInput
 import { formatBillingMinor, parseBillingMinor } from "../utils";
 
 const credits = api.functions.billingCredits;
+type SponsorSelection = { _id: Id<"sponsorProfiles">; name: string };
 const label = "grid gap-1 text-xs font-extrabold";
 
 export function SponsorDeposit({ schoolId, invoiceNumber, canAttachEvidence, onRecorded, onClose }: {
@@ -18,6 +19,7 @@ export function SponsorDeposit({ schoolId, invoiceNumber, canAttachEvidence, onR
   const [amount, setAmount] = useState("");
   const [reference, setReference] = useState("");
   const [reason, setReason] = useState("");
+  const [sponsorProfile, setSponsorProfile] = useState<SponsorSelection>();
   const [paymentMethod, setMethod] = useState<"cash" | "bank_transfer">("bank_transfer");
   const [evidence, setEvidence] = useState<{ id: Id<"schoolAssets">; name: string }>();
   const [review, setReview] = useState<{ conflict: string | null; key: string }>();
@@ -33,7 +35,8 @@ export function SponsorDeposit({ schoolId, invoiceNumber, canAttachEvidence, onR
       setError("Enter the amount received, original reference and sponsor details.");
       return;
     }
-    const args = { schoolId, amountMinor, paymentMethod, reference: reference.trim(), reason: reason.trim(), evidenceAssetId: evidence?.id };
+    const args = { schoolId, amountMinor, paymentMethod, reference: reference.trim(), reason: reason.trim(), evidenceAssetId: evidence?.id,
+      ...(sponsorProfile ? { sponsorProfileId: sponsorProfile._id } : {}) };
     running.current = true;
     setBusy(true);
     setError("");
@@ -68,7 +71,8 @@ export function SponsorDeposit({ schoolId, invoiceNumber, canAttachEvidence, onR
       {review ? <WorkspaceDetail title="Review deposit" rows={[
         ["Amount received", formatBillingMinor(parseBillingMinor(amount) ?? 0, "NGN")],
         ["Payment method", paymentMethod === "cash" ? "Cash" : "Bank transfer"],
-        ["Original reference", reference.trim()], ["Sponsor and what the payment covers", reason.trim()],
+        ["Original reference", reference.trim()], ["Sponsor profile", sponsorProfile?.name ?? "Not linked"],
+        ["Sponsor and what the payment covers", reason.trim()],
         ...(evidence ? [["Evidence", evidence.name] as [string, string]] : []),
       ]} /> : <fieldset disabled={busy} className="grid min-w-0 gap-3">
         <label className={label}>Amount received (NGN)<input className={workspaceInputClass} required inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} /></label>
@@ -78,6 +82,7 @@ export function SponsorDeposit({ schoolId, invoiceNumber, canAttachEvidence, onR
         <label className={label}>{paymentMethod === "cash" ? "Cash receipt reference" : "Original transfer reference"}
           <input className={workspaceInputClass} required maxLength={200} value={reference} onChange={event => setReference(event.target.value)} />
         </label>
+        <SponsorProfilePicker schoolId={schoolId} selected={sponsorProfile} onSelect={setSponsorProfile} />
         <label className={label}>Sponsor and what the payment covers<textarea className={`${workspaceInputClass} min-h-20 py-2`} required maxLength={500} value={reason} onChange={event => setReason(event.target.value)} /></label>
         {canAttachEvidence && <SponsorEvidence schoolId={schoolId} selected={evidence?.id} onSelect={setEvidence} />}
       </fieldset>}
@@ -89,6 +94,28 @@ export function SponsorDeposit({ schoolId, invoiceNumber, canAttachEvidence, onR
       </div>
     </form>
   </WorkspaceDialog>;
+}
+
+function SponsorProfilePicker({ schoolId, selected, onSelect }: {
+  schoolId: Id<"schools">; selected?: SponsorSelection; onSelect: (profile?: SponsorSelection) => void;
+}) {
+  const [search, setSearch] = useState("");
+  const page = usePaginatedQuery(api.functions.billingSponsorProfiles.listSponsorProfiles,
+    { schoolId, status: "active", search: search.trim() || undefined }, { initialNumItems: 20 });
+  return <div className="grid gap-2">
+    <label className={label}>Find a sponsor profile<input className={workspaceInputClass} type="search" maxLength={120} value={search} onChange={event => setSearch(event.target.value)} /></label>
+    <label className={label}>Sponsor profile (optional)
+      <select className={workspaceInputClass} value={selected?._id ?? ""} onChange={event => onSelect(page.results.find(profile => profile._id === event.target.value))}>
+        <option value="">Don’t link a profile</option>
+        {selected && !page.results.some(profile => profile._id === selected._id) && <option value={selected._id}>{selected.name}</option>}
+        {page.results.map(profile => <option key={profile._id} value={profile._id}>{profile.name}</option>)}
+      </select>
+    </label>
+    {page.status === "LoadingFirstPage" && <p role="status" className="text-xs text-ui-fg-muted">Loading active sponsors…</p>}
+    {page.status === "Exhausted" && page.results.length === 0 && <p className="text-xs text-ui-fg-muted">{search.trim() ? "No active profiles match that name." : "No active sponsor profiles."}</p>}
+    {(page.status === "CanLoadMore" || page.status === "LoadingMore") && <button type="button" className={`${workspaceControlClass} justify-self-start`}
+      disabled={page.status === "LoadingMore"} onClick={() => page.loadMore(20)}>Load more sponsors</button>}
+  </div>;
 }
 
 function SponsorEvidence({ schoolId, selected, onSelect }: {

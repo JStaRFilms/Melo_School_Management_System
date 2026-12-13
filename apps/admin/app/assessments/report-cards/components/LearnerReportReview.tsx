@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { FileText, Printer } from "lucide-react";
+import { DEFAULT_REPORT_AUTHORITY_TITLE } from "@school/shared/report-authority";
 import type { ReportCardSheetData } from "@school/shared";
 import type { Id } from "@school/convex/_generated/dataModel";
 import type { ReportCardCertificationState } from "../../../../../../packages/convex/functions/academic/reportCardCertificationState";
@@ -51,9 +52,9 @@ export function LearnerReportReview({ reportCard, schoolId, branchName, sessionI
           <h2 className={heading}>Comments</h2>
           <dl className="divide-y divide-ui-border text-sm leading-relaxed">
             {([
-              ["Class teacher", reportCard.classTeacherComment, reportCard.classTeacherName],
-              ["Head teacher", reportCard.headTeacherComment, reportCard.headTeacherName],
-            ] as const).map(([role, comment, name]) => <div key={role} className="py-2 first:pt-0 last:pb-0">
+              ["class-teacher", "Class teacher", reportCard.classTeacherComment, reportCard.classTeacherName],
+              ["authority", reportCard.reportAuthorityTitle ?? DEFAULT_REPORT_AUTHORITY_TITLE, reportCard.headTeacherComment, reportCard.headTeacherName],
+            ] as const).map(([key, role, comment, name]) => <div key={key} className="py-2 first:pt-0 last:pb-0">
               <dt className="text-[11px] font-bold text-ui-fg-muted">{role}{name && <> · {name}</>}</dt>
               <dd className="whitespace-pre-wrap break-words">{comment || "No comment recorded."}</dd>
             </div>)}

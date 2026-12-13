@@ -99,6 +99,7 @@ export interface PortalWorkspaceData {
     issuedAt: number;
     snapshot: {
       schoolName: string;
+      reportAuthorityTitle?: string;
       primaryColor?: string;
       accentColor?: string;
       studentName: string;
