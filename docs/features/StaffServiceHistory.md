@@ -27,6 +27,10 @@ The endpoints are exported through `academicSetup` so generated API types can in
 - Canonical, legacy and foundation compatibility authorization deny departed staff. Active staff metrics include generic staff and exclude departures. New teacher/form/group assignment targets exclude departures.
 - Admin upsert, email-linked creation, role changes and group assignment cannot rehire a departed record or replace its identity/service metadata. Reviewed student import already rejects non-student staff targets and is regression-tested.
 
+## Permission review after creation
+
+After `createStaff` succeeds, viewers with `staff.permissions.manage` can open Staff permissions for the exact new branch membership returned by the action. The existing editor checks branch authority and uses the same preview and confirmation for assignments. Creating the account does not assign a Bursar role or grant finance permissions. No schema or teacher invitation changes are needed.
+
 ## Permission-reviewed rehire
 Rehire requires `staff.onboard` and a separate authorized access decision under `staff.permissions.manage`. An Admin title is insufficient once canonical permission management is active. Existing proprietor, delegation-ceiling, peer/superior and anti-self-edit checks still apply.
 

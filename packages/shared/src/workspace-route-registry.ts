@@ -2,6 +2,7 @@ import { TEACHER_PLANNING_CAPABILITIES, type PermissionCapability } from "./capa
 import type { PlatformCoreAreaDefinition, ProductModuleKey } from "./product-modules";
 
 export type PlatformRouteArea = PlatformCoreAreaDefinition["key"] | ProductModuleKey;
+export const ADMIN_PERMISSIONS_PATH = "/admin/permissions";
 export const ADMIN_TIMETABLE_PATH = "/academic/timetable";
 export const ADMIN_COVER_DESK_PATH = `${ADMIN_TIMETABLE_PATH}/cover`;
 
@@ -73,7 +74,7 @@ const routes: readonly WorkspaceRouteDefinition[] = [
   { id: "payroll", workspace: "admin", path: "/admin/operations/payroll", domain: "operations", group: "Payroll", nav: { legacyGroup: "governance", label: "Payroll Obligations" }, branchScoped: true, requiresExplicitCapability: true, access: { exact: true, requiresManagedMembership: true, requiredCapabilities: [], requiredAny: ["finance.payroll.manage", "finance.payroll.approve"] }, platform: { area: "payroll", order: 1, group: "Payroll", label: "Payroll Obligations", match: "exact" } },
   { id: "school-group", workspace: "admin", path: "/admin/group", domain: "operations", group: "Branches", nav: { legacyGroup: "governance", label: "School group" }, access: { requiredCapabilities: ["audit.group.view"] }, platform: { area: "administration", order: 1, group: "Governance", label: "School Group" } },
   { id: "audit", workspace: "admin", path: "/admin/audit", domain: "operations", group: "Governance", nav: { legacyGroup: "governance", label: "Audit" }, branchScoped: true, access: { requiredCapabilities: ["audit.branch.view"] }, platform: { area: "administration", order: 2, group: "Governance", label: "Audit" } },
-  { id: "permissions", workspace: "admin", path: "/admin/permissions", domain: "operations", group: "Governance", nav: { legacyGroup: "governance", label: "Permissions" }, branchScoped: true, access: { requiredCapabilities: ["staff.permissions.manage"] }, platform: { area: "administration", order: 3, group: "Governance", label: "Permissions" } },
+  { id: "permissions", workspace: "admin", path: ADMIN_PERMISSIONS_PATH, domain: "operations", group: "Governance", nav: { legacyGroup: "governance", label: "Permissions" }, branchScoped: true, access: { requiredCapabilities: ["staff.permissions.manage"] }, platform: { area: "administration", order: 3, group: "Governance", label: "Permissions" } },
   { id: "sessions-terms", workspace: "admin", path: "/academic/sessions", domain: "academics", group: "Academic setup", nav: { legacyGroup: "settings", label: "Sessions & Terms" }, access: { requiredCapabilities: ["academic.classes.manage"] }, platform: { area: "operations", order: 7, group: "School setup", label: "Sessions & Terms" } },
   { id: "classes", workspace: "admin", path: "/academic/classes", domain: "academics", group: "Academic setup", nav: { legacyGroup: "settings", label: "Classes" }, access: { requiredCapabilities: ["academic.classes.manage"] }, platform: { area: "operations", order: 8, group: "School setup", label: "Classes" } },
   { id: "subjects", workspace: "admin", path: "/academic/subjects", domain: "academics", group: "Academic setup", nav: { legacyGroup: "settings", label: "Subjects" }, access: { requiredCapabilities: ["academic.subjects.manage"] }, platform: { area: "operations", order: 9, group: "School setup", label: "Subjects" } },

@@ -26,14 +26,13 @@ function AuthorizedOps() {
   const branding = useQuery(api.functions.academic.schoolBranding.getCurrentSchoolBranding, schoolId ? { schoolId } : "skip");
   const active = branding?.schoolId === schoolId && branding?.status === "active" &&
     !getWorkspaceModuleDenial("ops", "/ops", branding.features);
-  const theme = { ...deriveSchoolTheme(
-    branding?.theme?.primaryColor ?? MELO_BRAND_PALETTE.pine,
-    branding?.theme?.accentColor ?? MELO_BRAND_PALETTE.lime,
-    "light",
-  ) } as CSSProperties;
 
   return <StandaloneRoleWorkspace name={access?.branch.name ?? "Purchases"} schoolName={active ? branding.name : undefined}
-    theme={theme} signOut={isAuthenticated && !isLoading ? signOut : undefined}>
+    theme={mode => ({ ...deriveSchoolTheme(
+      branding?.theme?.primaryColor ?? MELO_BRAND_PALETTE.pine,
+      branding?.theme?.accentColor ?? MELO_BRAND_PALETTE.lime,
+      mode,
+    ) }) as CSSProperties} signOut={isAuthenticated && !isLoading ? signOut : undefined}>
     {isLoading || (schoolId && branding === undefined) ? <p role="status">Checking purchase access…</p>
       : !isAuthenticated ? <Link className="inline-flex min-h-11 items-center text-ui-accent-fg underline" href="/sign-in?callbackUrl=%2Fops">Sign in to purchases</Link>
       : !schoolId || !active ? <p role="alert">You don’t have access to purchases at this school.</p>

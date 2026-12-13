@@ -1,6 +1,7 @@
 import { registerBetterAuth } from "./betterAuth.fixture";
 import { convexTest } from "convex-test";
 import type { FunctionReference } from "convex/server";
+import type { internal } from "../../../_generated/api";
 import type { Id } from "../../../_generated/dataModel";
 import { describe, expect, it } from "vitest";
 import schema from "../../../schema";
@@ -26,7 +27,7 @@ const createWorkspace = migrationWorkspace.createWorkspace as unknown as Mutatio
 const getPortalTopicIndexData = lessonKnowledgePortal.getPortalTopicIndexData as unknown as QueryRef;
 const getViewerAccess = auth.getViewerAccess as unknown as QueryRef;
 const listUserBranches = groups.listUserBranches as unknown as QueryRef;
-const createTeacherRecordInternal = academicSetup.createTeacherRecordInternal as unknown as MutationRef;
+const createTeacherRecordInternal = academicSetup.createTeacherRecordInternal as unknown as typeof internal.functions.academic.academicSetup.createTeacherRecordInternal;
 const updateTeacherRecordInternal = academicSetup.updateTeacherRecordInternal as unknown as MutationRef;
 const archiveTeacher = academicSetup.archiveTeacher as unknown as MutationRef;
 const restoreTeacher = academicSetup.restoreTeacher as unknown as MutationRef;
@@ -138,7 +139,7 @@ describe("token-first trusted legacy identity endpoints", () => {
         updatedAt: now,
       });
     });
-    const teacherId = await t.mutation(
+    const { teacherId: canonicalTeacherId, membershipId } = await t.mutation(
       createTeacherRecordInternal,
       {
         schoolId,
@@ -147,7 +148,6 @@ describe("token-first trusted legacy identity endpoints", () => {
         authId: "new-teacher",
       },
     );
-    const canonicalTeacherId = teacherId as Id<"users">;
     const records = await t.run(async (ctx) => {
       const teacher = await ctx.db.get(canonicalTeacherId);
       const person = teacher?.personId
@@ -173,6 +173,7 @@ describe("token-first trusted legacy identity endpoints", () => {
       primarySchoolId: schoolId,
     });
     expect(records.membership).toMatchObject({
+      _id: membershipId,
       schoolId,
       personId: records.person?._id,
       legacyUserId: canonicalTeacherId,

@@ -77,6 +77,14 @@ This file is the auditable record of **deliberate human overrides** that depart 
 - **Risk:** Automated checks do not verify phone layout, keyboard focus, or the end-to-end staff experience in a real browser.
 - **Decision and follow-up:** Use source review and automated checks for the `v2` PR. Run the [Billing acceptance checks](../features/Billing_Redesign.md#browser-acceptance) in separately authorized isolated QA before release. This exception does not authorize a dev server, deployment, or live payment or email changes.
 
+#### Wave 4A: Appearance and staff permission review (#184, #229)
+
+- **Branch:** `feat/v2-dark-mode-and-staff-permissions`.
+- **Requested by:** John.
+- **Rule overridden:** The Phase 2D visual QA gate and the Admin design approval and browser verification checkpoints for this slice.
+- **Risk:** Automated checks do not verify real mobile layout, native keyboard behavior, print output, or contrast on every affected page.
+- **Decision and follow-up:** Proceed with the existing First Bell design and automated checks. Verify those items and the staff review journey separately before pilot rollout. No dev server or deployment is authorized.
+
 #### Task 03d-sponsors: Sponsor payments and multi-student allocations (#228)
 
 - **Branch:** `feat/v2-billing-sponsors-228`.

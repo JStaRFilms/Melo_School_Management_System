@@ -8,8 +8,9 @@ import { api } from "@school/convex/_generated/api";
 import {
   AuthoritativeForbiddenView, BranchSwitcher, MeloLoader, WorkspaceNavbar,
   getAdminWorkspaceAccess, getWorkspaceModuleDenial,
-  isWorkspaceBranchScopedRoute, LEGACY_BRANCH_SWITCH_REASON, type ThemeMode,
+  isWorkspaceBranchScopedRoute, LEGACY_BRANCH_SWITCH_REASON,
 } from "@school/shared";
+import { ThemeToggle, useThemePreference } from "@school/ui";
 import { useDepartureGuard, WorkspaceConnectionStatus } from "@school/shared/drafts";
 import { useDraftConnection } from "@/useDraftConnection";
 import { useAuth } from "@/AuthProvider";
@@ -18,7 +19,6 @@ import { isConvexConfigured } from "@/convex-runtime";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { AdminWorkspaceFrame, getAdminHomeFocus, getAdminRoleLabel } from "./AdminWorkspaceFrame";
 
-const themePreferenceKey = "melo:admin-theme";
 const sidebarPreferenceKey = "melo:admin-sidebar-collapsed";
 
 /** Selected-school context is mounted only for the audited branch-scoped route allowlist. */
@@ -31,24 +31,17 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
   const pathname = usePathname();
   const router = useRouter();
   const configured = isConvexConfigured();
-  const [themeMode, setThemeMode] = useState<ThemeMode>("light");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   useEffect(() => {
     try {
-      if (localStorage.getItem(themePreferenceKey) === "dark") setThemeMode("dark");
       if (localStorage.getItem(sidebarPreferenceKey) === "true") setSidebarCollapsed(true);
-    } catch { /* Both toggles still work for this visit. */ }
+    } catch { /* The sidebar still works for this visit. */ }
   }, []);
   const toggleSidebar = () => {
     const next = !sidebarCollapsed;
     setSidebarCollapsed(next);
     // Admin route prefixes have separate layouts, so retain the choice across their mounts.
     try { localStorage.setItem(sidebarPreferenceKey, String(next)); } catch { /* In-memory preference is enough. */ }
-  };
-  const toggleTheme = () => {
-    const next = themeMode === "light" ? "dark" : "light";
-    setThemeMode(next);
-    try { localStorage.setItem(themePreferenceKey, next); } catch { /* In-memory preference is enough. */ }
   };
   const access = !isLoading && !isAuthenticated ? { state: "unauthenticated" as const } : workspaceAccess;
   const branchScopedRoute = isWorkspaceBranchScopedRoute("admin", pathname);
@@ -59,6 +52,9 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
     api.functions.academic.schoolBranding.getCurrentSchoolBranding,
     canLoad && activeSchoolId ? { schoolId: activeSchoolId } : "skip",
   );
+
+  const hasVerifiedBranding = Boolean(schoolBranding && access?.state === "ready" && schoolBranding.schoolId === access.branch.schoolId && schoolBranding.status === "active");
+  const { mode: themeMode, preference, onChange } = useThemePreference(!configured || (canLoad && hasVerifiedBranding));
 
   useEffect(() => {
     if (configured && !isLoading && decision.state === "unauthenticated") {
@@ -85,7 +81,7 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
       onSignOut={canReturnToDefault ? () => void handleSignOut() : undefined}
     />;
   }
-  if (configured && (!schoolBranding || access?.state !== "ready" || schoolBranding.schoolId !== access.branch.schoolId || schoolBranding.status !== "active")) {
+  if (configured && !hasVerifiedBranding) {
     return <AuthoritativeForbiddenView moduleTitle="Admin workspace" state="reconciliation_required" message="The default-school context could not be verified. No workspace data has been opened. Retry after your school administrator reviews access." returnLabel="Retry access check" onReturnToDashboard={() => window.location.reload()} onSignOut={() => void handleSignOut()} />;
   }
   const moduleDenial = getWorkspaceModuleDenial("admin", pathname, schoolBranding?.features);
@@ -128,7 +124,7 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
         branchSwitcher={branchSwitcher}
         branchName={access?.state === "ready" && access.branch.name !== schoolBranding?.name ? access.branch.name : undefined}
         themeMode={themeMode}
-        onToggleTheme={toggleTheme}
+        themeToggle={<ThemeToggle preference={preference} onChange={onChange} />}
         sidebar={{ collapsed: sidebarCollapsed, onToggle: toggleSidebar }}
         connectionStatus={configured ? <LiveConnectionStatus /> : undefined}
         access={access}

@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Banknote, Bell, ClipboardList, GraduationCap, House, LayoutGrid, Moon, Search, Settings, Sun, Users } from "lucide-react";
+import { Banknote, Bell, ClipboardList, GraduationCap, House, LayoutGrid, Search, Settings, Users } from "lucide-react";
 import { useQueries } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@school/convex/_generated/api";
@@ -46,7 +46,7 @@ type FrameProps = Parameters<NonNullable<WorkspaceNavbarProps["renderShell"]>>[0
   branchSwitcher: ReactNode;
   branchName?: string;
   themeMode: ThemeMode;
-  onToggleTheme: () => void;
+  themeToggle: ReactNode;
   sidebar: NonNullable<AppShellProps["sidebar"]>;
   connectionStatus?: ReactNode;
   notificationSchoolId?: Id<"schools">;
@@ -58,7 +58,7 @@ type FrameProps = Parameters<NonNullable<WorkspaceNavbarProps["renderShell"]>>[0
 
 export function AdminWorkspaceFrame({
   pathname, schoolName, brandMark, accountMenu, status, content, sections, style, onClickCapture,
-  fullBleed, focus, branchSwitcher, branchName, themeMode, onToggleTheme, sidebar, connectionStatus, notificationSchoolId,
+  fullBleed, focus, branchSwitcher, branchName, themeMode, themeToggle, sidebar, connectionStatus, notificationSchoolId,
   searchSchoolId, access, features, branchScopedOnly = false,
 }: FrameProps) {
   const [dialog, setDialog] = useState<AdminDomain | "more" | "search" | "notifications" | null>(null);
@@ -166,9 +166,7 @@ export function AdminWorkspaceFrame({
             <Search aria-hidden="true" className="h-4 w-4" /><span className="hidden min-[721px]:inline">Search</span><kbd aria-hidden="true" className="ml-auto hidden rounded border border-ui-border px-1 py-0.5 font-[family-name:var(--melo-font-mono)] text-[10px] min-[721px]:inline">{shortcut}</kbd>
           </button>}
           <button type="button" aria-label="Notifications" aria-haspopup="dialog" className={utilityButton} onClick={() => setDialog("notifications")}><Bell aria-hidden="true" className="h-4 w-4" /></button>
-          <button type="button" aria-label={themeMode === "dark" ? "Switch to light mode" : "Switch to dark mode"} className={utilityButton} onClick={onToggleTheme}>
-            {themeMode === "dark" ? <Sun aria-hidden="true" className="h-4 w-4" /> : <Moon aria-hidden="true" className="h-4 w-4" />}
-          </button>
+          {themeToggle}
         </>}
         headerRight={accountMenu}
         status={status}

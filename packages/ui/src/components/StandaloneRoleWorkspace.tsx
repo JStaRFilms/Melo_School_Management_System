@@ -1,14 +1,19 @@
+"use client";
+
 import type { CSSProperties, ReactNode } from "react";
+import type { ResolvedThemeMode } from "../tokens";
 import { AppShell } from "./AppShell";
+import { ThemeToggle, useThemePreference } from "./ThemeToggle";
 
 export function StandaloneRoleWorkspace({ children, name, schoolName, theme, signOut }: {
   children: ReactNode;
   name: string;
   schoolName?: string;
-  theme?: CSSProperties;
+  theme?: (mode: ResolvedThemeMode) => CSSProperties;
   signOut?: () => Promise<void>;
 }) {
-  return <AppShell standalone style={theme} brandSlot={<div className="min-w-0">
+  const { mode, preference, onChange } = useThemePreference();
+  return <AppShell standalone dark={mode === "dark"} style={theme?.(mode)} headerCenter={<ThemeToggle preference={preference} onChange={onChange} />} brandSlot={<div className="min-w-0">
     <p className="truncate text-sm font-extrabold">{schoolName ?? name}</p>
     {schoolName && <p className="truncate text-xs text-ui-fg-muted">{name}</p>}
   </div>} headerRight={signOut && <button type="button" className="min-h-11 rounded-lg border border-ui-border px-3 text-xs font-bold hover:bg-ui-surface-subtle" onClick={() => void signOut()}>Sign out</button>}

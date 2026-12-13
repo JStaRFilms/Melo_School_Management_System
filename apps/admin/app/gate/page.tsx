@@ -27,11 +27,6 @@ function AuthorizedGate() {
   const branding = useQuery(api.functions.academic.schoolBranding.getCurrentSchoolBranding, schoolId ? { schoolId } : "skip");
   const active = branding?.schoolId === schoolId && branding?.status === "active" &&
     !getWorkspaceModuleDenial("gate", "/gate", branding?.features);
-  const theme = { ...deriveSchoolTheme(
-    branding?.theme?.primaryColor ?? MELO_BRAND_PALETTE.pine,
-    branding?.theme?.accentColor ?? MELO_BRAND_PALETTE.lime,
-    "light",
-  ) } as CSSProperties;
   const [deviceId, setDeviceId] = useState<string>();
   const [deviceError, setDeviceError] = useState(false);
   const online = useGateOnline();
@@ -51,7 +46,11 @@ function AuthorizedGate() {
   [schoolId, authSessionId, deviceId]);
 
   return <StandaloneRoleWorkspace name={access?.branch.name ?? "Gate"} schoolName={active ? branding?.name : undefined}
-    theme={theme} signOut={isAuthenticated && !isLoading ? signOut : undefined}>
+    theme={mode => ({ ...deriveSchoolTheme(
+      branding?.theme?.primaryColor ?? MELO_BRAND_PALETTE.pine,
+      branding?.theme?.accentColor ?? MELO_BRAND_PALETTE.lime,
+      mode,
+    ) }) as CSSProperties} signOut={isAuthenticated && !isLoading ? signOut : undefined}>
     {isLoading || (schoolId && branding === undefined) ? <p role="status">Checking Gate access…</p>
       : !isAuthenticated ? <Link className="inline-flex min-h-11 items-center text-ui-accent-fg underline" href="/sign-in?callbackUrl=%2Fgate">Sign in to Gate</Link>
       : !schoolId || !active ? <p role="alert">You don’t have access to Gate attendance at this school.</p>
