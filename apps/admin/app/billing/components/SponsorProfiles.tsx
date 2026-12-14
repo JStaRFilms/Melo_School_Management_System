@@ -20,13 +20,13 @@ export function SponsorProfiles({ schoolId, canManage, canSearchRoster, invoices
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<SponsorProfileStatus>("active");
   const [selected, setSelected] = useState<Id<"sponsorProfiles"> | "new">();
-  const [notice, setNotice] = useState("");
+  const [profileOutcome, setProfileOutcome] = useState("");
   const page = usePaginatedQuery(profiles.listSponsorProfiles, { schoolId, status, search: search.trim() || undefined }, { initialNumItems: pageSize });
 
   function saved(id: Id<"sponsorProfiles">, nextStatus?: SponsorProfileStatus) {
     if (nextStatus) setStatus(nextStatus);
     setSelected(id);
-    setNotice(nextStatus === "archived" ? "Sponsor archived." : nextStatus === "active" ? "Sponsor restored." : "Sponsor profile saved.");
+    setProfileOutcome(nextStatus === "archived" ? "Sponsor archived." : nextStatus === "active" ? "Sponsor restored." : "Sponsor profile saved.");
   }
 
   return <WorkspaceDetail title="Sponsor profiles" description="Gross credit recorded includes reversed deposits. It is not the credit available to spend.">
@@ -40,9 +40,9 @@ export function SponsorProfiles({ schoolId, canManage, canSearchRoster, invoices
             <option value="active">Active</option><option value="archived">Archived</option>
           </select>
         </label>
-        {canManage && <button type="button" className={workspacePrimaryClass} onClick={() => { setNotice(""); setSelected("new"); }}>New sponsor</button>}
+        {canManage && <button type="button" className={workspacePrimaryClass} onClick={() => { setProfileOutcome(""); setSelected("new"); }}>New sponsor</button>}
       </div>
-      {notice && !selected && <p role="status" className="text-sm text-ui-fg-muted">{notice}</p>}
+      {profileOutcome && !selected && <p role="status" className="text-sm text-ui-fg-muted">{profileOutcome}</p>}
       {page.status === "LoadingFirstPage" && <p role="status" className="text-sm text-ui-fg-muted">Loading sponsors…</p>}
       {page.status === "Exhausted" && page.results.length === 0 && <p className="text-sm text-ui-fg-muted">{search.trim() ? "No sponsors match this name and status." : `No ${status} sponsor profiles.`}</p>}
       <ul className="divide-y divide-ui-border">
@@ -53,7 +53,7 @@ export function SponsorProfiles({ schoolId, canManage, canSearchRoster, invoices
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <p className="text-sm"><strong>{money(profile.totalCreditRecordedMinor)}</strong><span className="block text-xs text-ui-fg-muted">Gross credit recorded</span></p>
-            <button type="button" className={workspaceControlClass} onClick={() => { setNotice(""); setSelected(profile._id); }} aria-label={`View ${profile.name}`}>View profile</button>
+            <button type="button" className={workspaceControlClass} onClick={() => { setProfileOutcome(""); setSelected(profile._id); }} aria-label={`View ${profile.name}`}>View profile</button>
           </div>
         </li>)}
       </ul>
@@ -62,13 +62,13 @@ export function SponsorProfiles({ schoolId, canManage, canSearchRoster, invoices
     </div>
     {selected === "new" ? canManage && <SponsorProfileEditor schoolId={schoolId} invoices={invoices} canSearchRoster={canSearchRoster} onClose={() => setSelected(undefined)} onSaved={id => { setStatus("active"); setSearch(""); saved(id); }} />
       : selected && <SponsorDetail key={selected} schoolId={schoolId} sponsorProfileId={selected} canManage={canManage}
-        invoices={invoices} canSearchRoster={canSearchRoster} notice={notice} onSaved={saved} onClose={() => setSelected(undefined)} />}
+        invoices={invoices} canSearchRoster={canSearchRoster} profileOutcome={profileOutcome} onSaved={saved} onClose={() => setSelected(undefined)} />}
   </WorkspaceDetail>;
 }
 
-function SponsorDetail({ schoolId, sponsorProfileId, canManage, canSearchRoster, invoices, notice, onSaved, onClose }: {
+function SponsorDetail({ schoolId, sponsorProfileId, canManage, canSearchRoster, invoices, profileOutcome, onSaved, onClose }: {
   schoolId: Id<"schools">; sponsorProfileId: Id<"sponsorProfiles">; canManage: boolean; canSearchRoster: boolean;
-  invoices: InvoiceRow[]; notice: string; onSaved: (id: Id<"sponsorProfiles">, status?: SponsorProfileStatus) => void; onClose: () => void;
+  invoices: InvoiceRow[]; profileOutcome: string; onSaved: (id: Id<"sponsorProfiles">, status?: SponsorProfileStatus) => void; onClose: () => void;
 }) {
   const [mode, setMode] = useState<"detail" | "edit" | "status">("detail");
   const [cursors, setCursors] = useState<string[]>([]);
@@ -79,7 +79,7 @@ function SponsorDetail({ schoolId, sponsorProfileId, canManage, canSearchRoster,
     onClose={() => setMode("detail")} onSaved={(id, status) => { onSaved(id, status); setMode("detail"); }} />;
 
   return <WorkspaceDialog title={result?.profile.name ?? "Sponsor profile"} placement="right" wide onClose={onClose}>
-    {notice && <p role="status" className="mb-3 text-sm text-ui-fg-muted">{notice}</p>}
+    {profileOutcome && <p role="status" className="mb-3 text-sm text-ui-fg-muted">{profileOutcome}</p>}
     {result === undefined ? <p role="status">Loading sponsor profile…</p> : result === null ? <p>This sponsor profile is unavailable.</p> : <div className="grid gap-3">
       <WorkspaceDetail title="Profile details" rows={[
         ["Sponsor type", typeLabel(result.profile.sponsorType)], ["Status", statusLabel(result.profile.status)],

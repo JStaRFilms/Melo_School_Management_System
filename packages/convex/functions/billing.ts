@@ -44,7 +44,9 @@ import {
   normalizeBillingReference,
   normalizeBillingText,
   normalizeCurrencyCode,
+  matchesReviewedPeriodAllocations,
   oldestFirstAttemptScope,
+  periodAllocationsEqual,
   summarizeBillingCollections,
 } from "./billingShared";
 import { enqueueCampaign } from "./academic/comms";
@@ -1351,7 +1353,10 @@ async function upsertBillingPaymentAttemptRecord(args: {
         existingAttempt.oldestFirstReview.scopeInvoiceId !== args.oldestFirstReview.scopeInvoiceId ||
         existingAttempt.oldestFirstReview.requestedAmountMinor !== args.oldestFirstReview.requestedAmountMinor ||
         existingAttempt.oldestFirstReview.transactionKind !== args.oldestFirstReview.transactionKind ||
-        existingAttempt.oldestFirstReview.meloSaasTargetKobo !== args.oldestFirstReview.meloSaasTargetKobo || existingAttempt.invoiceId !== args.invoiceId ||
+        existingAttempt.oldestFirstReview.meloSaasTargetKobo !== args.oldestFirstReview.meloSaasTargetKobo ||
+        Boolean(existingAttempt.oldestFirstReview.multiBucket) !== Boolean(args.oldestFirstReview.multiBucket) ||
+        !periodAllocationsEqual(existingAttempt.oldestFirstReview.periodAllocations, args.oldestFirstReview.periodAllocations) ||
+        existingAttempt.invoiceId !== args.invoiceId ||
         existingAttempt.currency !== args.currency || existingAttempt.providerMode !== args.providerMode ||
         existingAttempt.grossAmountKobo !== args.grossAmountKobo)) {
       throw new ConvexError("This payment reference is already tied to a different fee review");
@@ -2783,7 +2788,9 @@ export const reserveOldestFirstPaymentInternal = internalMutation({
             pending.providerMode === checkout.mode && pending.billingPeriodKey === checkout.billingPeriodKey &&
             pending.subaccountCode === pricing.subaccountCode && pending.grossAmountKobo === pricing.breakdown.grossAmountKobo &&
             pending.meloSaasFeeKobo === pricing.breakdown.meloSaasFeeKobo && pending.meloConvenienceFeeKobo === pricing.breakdown.meloConvenienceFeeKobo &&
-            pending.estimatedPaystackFeeKobo === pricing.breakdown.estimatedPaystackFeeKobo && frozen.reviewedVersion === review.reviewedVersion) {
+            pending.estimatedPaystackFeeKobo === pricing.breakdown.estimatedPaystackFeeKobo && frozen.reviewedVersion === review.reviewedVersion &&
+            Boolean(frozen.multiBucket) === true &&
+            periodAllocationsEqual(frozen.periodAllocations, checkout.periodAllocations)) {
           const resume = await resumableOldestFirstCheckout(ctx, pending, guardianId);
           if (resume) return { existing: { provider: "paystack", reference: pending.reference, authorizationUrl: resume.authorizationUrl,
             accessCode: pending.accessCode, checkoutPayload: {} } };
@@ -2804,7 +2811,8 @@ export const reserveOldestFirstPaymentInternal = internalMutation({
       checkoutOrigin: "family_portal", checkoutPeriod: { sessionId: invoice.sessionId, termId: invoice.termId, cadence: pricing.billingCadence },
       oldestFirstReview: { amountMinor: review.amountMinor, reviewedVersion: review.reviewedVersion, scopeInvoiceId: args.invoiceId,
         requestedAmountMinor: args.amountMinor, guardianId, studentId: review.studentId, sessionId: invoice.sessionId, termId: invoice.termId,
-        transactionKind: checkout.transactionKind, meloSaasTargetKobo: pricing.meloSaasTargetKobo } });
+        transactionKind: checkout.transactionKind, meloSaasTargetKobo: pricing.meloSaasTargetKobo,
+        multiBucket: true, periodAllocations: checkout.periodAllocations } });
     return { prepared: { schoolId: school._id, schoolSlug: school.slug, invoiceId: invoice._id, invoiceNumber: invoice.invoiceNumber, currency: invoice.currency,
       sessionId: invoice.sessionId, termId: invoice.termId, mode: checkout.mode, pricing, quote: confirmation } };
   },
@@ -2830,6 +2838,8 @@ export const recordBillingPaymentAttemptGeneratedInternal = internalMutation({
             frozen.sessionId !== checkout.bookingSessionId || frozen.termId !== checkout.bookingTermId || frozen.studentId !== review.studentId ||
             review.reviewedVersion !== reviewedVersion || review.currency !== args.currency || amountMinor !== breakdown.schoolAmountKobo ||
             frozen.transactionKind !== checkout.transactionKind || frozen.meloSaasTargetKobo !== checkout.pricing.meloSaasTargetKobo ||
+            frozen.multiBucket !== true ||
+            !periodAllocationsEqual(frozen.periodAllocations, checkout.periodAllocations) ||
             args.grossAmountKobo !== breakdown.grossAmountKobo ||
             args.meloSaasFeeKobo !== breakdown.meloSaasFeeKobo || args.meloConvenienceFeeKobo !== breakdown.meloConvenienceFeeKobo ||
             args.estimatedPaystackFeeKobo !== breakdown.estimatedPaystackFeeKobo || args.isPartialPayment !== breakdown.isPartialPayment) {
@@ -2837,6 +2847,7 @@ export const recordBillingPaymentAttemptGeneratedInternal = internalMutation({
         }
       } else {
         if (frozen.scopeInvoiceId || frozen.transactionKind || frozen.requestedAmountMinor !== undefined || frozen.meloSaasTargetKobo !== undefined ||
+            frozen.multiBucket !== undefined || frozen.periodAllocations !== undefined ||
             (await resolveEffectiveSchoolRouting(ctx, args.schoolId)).routingMode === "mode_b_split") {
           throw new ConvexError("The checkout is missing the reviewed billing period");
         }
@@ -3073,7 +3084,8 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
       if (oldestFirst && attemptForEvent && !existing && !legacy) {
         try {
           const review = await reviewOldestFirstPayment(ctx, oldestFirstAttemptScope(attemptForEvent));
-          reviewCurrent = review.reviewedVersion === oldestFirst.reviewedVersion;
+          reviewCurrent = review.reviewedVersion === oldestFirst.reviewedVersion &&
+            matchesReviewedPeriodAllocations(review.rows, oldestFirst.periodAllocations);
         } catch (error) {
           if (!(error instanceof ConvexError)) throw error;
           reviewCurrent = false;
@@ -3134,6 +3146,7 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
             transactionKind: "school_fee",
             billingPeriodKey: attemptForEvent?.billingPeriodKey,
             reviewedSaasTargetKobo: oldestFirst?.meloSaasTargetKobo,
+            periodAllocations: oldestFirst?.periodAllocations,
             grossAmountKobo,
             schoolAmountKobo: invoiceCreditMinor,
             meloSaasFeeKobo,
@@ -3228,6 +3241,9 @@ export const recordVerifiedGatewayEventInternal = internalMutation({
                       sessionId: attemptInvoice.sessionId,
                       termId: attemptInvoice.termId,
                     }
+                  : {}),
+                ...(attemptForEvent.oldestFirstReview?.periodAllocations
+                  ? { periodAllocations: attemptForEvent.oldestFirstReview.periodAllocations }
                   : {}),
               },
             }

@@ -2,11 +2,11 @@
 
 ## Status
 
-Design blueprint for implementation. No code has been implemented as part of this task.
+The shared toast system is in use. First Bell styling and live light/dark switching are shared across the five app layouts below.
 
 ## Goal
 
-Create one consistent transient notification system for the `admin`, `teacher`, `platform`, and `portal` apps. Global action feedback should be visible regardless of scroll position, while detailed inline validation and the persistent product notification center remain separate concepts.
+Use one transient notification system across Admin, Teacher, Platform, Portal, and Apply. Global action feedback should be visible regardless of scroll position, while detailed inline validation and the persistent product notification center remain separate concepts.
 
 ## Audit Summary
 
@@ -28,14 +28,9 @@ Mount one toaster in each root layout:
 - `apps/teacher/app/layout.tsx`
 - `apps/platform/app/layout.tsx`
 - `apps/portal/app/layout.tsx`
+- `apps/apply/app/layout.tsx`
 
-All four layouts are server components wrapping `ConvexClientProvider` and `AuthProvider`. `AppToaster` must be a client component exported from `@school/shared/toast` and can be rendered from these server layouts.
-
-### Dependency state
-
-- `sonner` is not currently installed.
-- Add `sonner` to `packages/shared/package.json` dependencies because the wrapper and UI component live in the shared package.
-- `apps/platform/package.json` currently does not depend on `@school/shared`; add `"@school/shared": "workspace:*"` before importing the toaster there.
+Each layout mounts the client `AppToaster` from `@school/shared/toast` and imports `@school/ui/tokens.css`. Sites and the marketing site do not use `appToast` and do not mount a toaster.
 
 ## Architecture Decision
 
@@ -94,20 +89,19 @@ Owns visual presentation and Sonner `Toaster` configuration.
 Target files:
 
 - `packages/shared/src/toast/AppToaster.tsx`
-- Optional future file: `packages/shared/src/toast/toast-theme.ts`
+- `packages/ui/src/toast.css`, imported by `@school/ui/tokens.css`
 
 Responsibilities:
 
 - Render the Sonner `Toaster`.
-- Centralize placement, rich colors, close button, class names, z-index, and dark/light theme mapping.
-- Make future visual redesign possible by editing `AppToaster` and theme tokens only.
+- Follow the root `<html class="dark">` state without remounting the toaster or active toasts.
+- Use Melo surface, border, and text tokens and protected status colors rather than Sonner’s `richColors`.
 - Avoid leaking style options to app call sites.
 
 ## UX Defaults
 
 - Position: `top-center` for cross-app visibility.
-- Close button: enabled.
-- Rich colors: enabled unless custom styling supersedes it.
+- Close button: inline at the trailing edge.
 - Duration defaults:
   - Success: 5 seconds
   - Info: 5 seconds
@@ -115,7 +109,7 @@ Responsibilities:
   - Error: 10 seconds
 - Destructive or unrecoverable errors may be made persistent case-by-case by passing `duration: Infinity` only where justified.
 - Hover/focus behavior: rely on Sonner default pause-on-hover behavior; do not dismiss immediately while users are interacting.
-- Z-index: toaster should sit above dialogs/menus. Configure a high z-index in `AppToaster` classes if needed.
+- Toaster stacking sits above application chrome. Keep feedback needed inside an open native modal inline; root toasts do not render above the browser’s modal top layer.
 - Accessibility: use concise titles, helpful descriptions, and avoid relying on color alone. Toasts should complement, not replace, visible inline correction guidance.
 
 ## Error Message and Privacy Policy
@@ -263,7 +257,7 @@ If multiple agents are used:
 - System-layer agent owns `types`, `defaults`, `error-message`, `app-toast`, and exports.
 - UI-layer agent owns `AppToaster` and visual/theming configuration.
 
-If one agent implements both, they must self-check that the toast appearance can be redesigned by editing `AppToaster` only, with no changes to migrated app call sites.
+Keep toast styling and theme behavior in the shared UI layer so changes never require edits to app call sites.
 
 ## Non-goals
 
@@ -277,9 +271,9 @@ If one agent implements both, they must self-check that the toast appearance can
 
 - `@school/shared/toast` exports `AppToaster`, `appToast`, `getErrorMessage`, and relevant types.
 - Sonner is directly imported only inside the shared toast module.
-- Each of `admin`, `teacher`, `platform`, and `portal` mounts exactly one `AppToaster` in its root layout.
+- Each of `admin`, `teacher`, `platform`, `portal`, and `apply` mounts exactly one `AppToaster` in its root layout.
 - App call sites use `appToast` and do not own toast styling.
-- UI styling can be revised by editing `AppToaster` without changing the system API or app call sites.
+- UI styling can be revised in the shared UI stylesheet without changing the system API or app call sites.
 - Inline validation remains available where it provides actionable correction guidance.
 - Product/domain notification center behavior is not replaced or removed.
 - Verification results are documented for typecheck, lint, and build or scoped equivalents.

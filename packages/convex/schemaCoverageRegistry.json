@@ -1985,6 +1985,8 @@
         "optional": false
       },
       { "path": "oldestFirstReview.guardianId", "target": "users", "optional": true },
+      { "path": "oldestFirstReview.periodAllocations[].sessionId", "target": "academicSessions", "optional": true },
+      { "path": "oldestFirstReview.periodAllocations[].termId", "target": "academicTerms", "optional": true },
       { "path": "oldestFirstReview.scopeInvoiceId", "target": "studentInvoices", "optional": true },
       { "path": "oldestFirstReview.sessionId", "target": "academicSessions", "optional": true },
       { "path": "oldestFirstReview.studentId", "target": "students", "optional": true },
@@ -2002,7 +2004,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "4568:c08e3527:3dd4080f"
+    "shape": "5453:3ba45591:53543a51"
   },
   "billingPayments": {
     "ownership": "direct-indexed",
@@ -5357,6 +5359,16 @@
         "optional": true
       },
       {
+        "path": "periodAllocations[].sessionId",
+        "target": "academicSessions",
+        "optional": true
+      },
+      {
+        "path": "periodAllocations[].termId",
+        "target": "academicTerms",
+        "optional": true
+      },
+      {
         "path": "schoolId",
         "target": "schools",
         "optional": false
@@ -5369,7 +5381,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "2735:a5d57aed:523914bd"
+    "shape": "3557:17bdedda:5e208cfa"
   },
   "settlementLegs": {
     "ownership": "direct-indexed",
@@ -6234,6 +6246,16 @@
         "optional": true
       },
       {
+        "path": "splitBreakdown.periodAllocations[].sessionId",
+        "target": "academicSessions",
+        "optional": true
+      },
+      {
+        "path": "splitBreakdown.periodAllocations[].termId",
+        "target": "academicTerms",
+        "optional": true
+      },
+      {
         "path": "splitBreakdown.sessionId",
         "target": "academicSessions",
         "optional": true
@@ -6251,7 +6273,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "2524:fb429dac:83be6f10"
+    "shape": "3346:d53ac33f:f06eae97"
   },
   "usageAllowanceGrants": {
     "ownership": "direct-indexed",
@@ -7898,7 +7920,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "1255:fb1dc1e1:5b6aeba7"
+    "shape": "1327:5aa85bf4:9fc115c8"
   },
   "pendingSettlementReversals": {
     "ownership": "direct-indexed",

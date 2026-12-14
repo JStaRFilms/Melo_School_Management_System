@@ -120,6 +120,7 @@ export const v2SplitBilling = {
     saasFeePerStudentKobo: v.number(),
     billableStudentCount: v.optional(v.number()),
     excludedStudentCount: v.optional(v.number()),
+    billableRosterVersion: v.optional(v.number()),
     autoCollectedSplitsKobo: v.number(),
     overcollectedCreditKobo: v.number(),
     settledStudentCount: v.number(),

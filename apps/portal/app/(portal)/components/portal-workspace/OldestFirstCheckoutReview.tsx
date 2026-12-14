@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useConvex, useConvexConnectionState } from "convex/react";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { api } from "@school/convex/_generated/api";
@@ -9,73 +9,335 @@ import { getUserFacingErrorMessage } from "@school/shared";
 import { formatMoneyMajor } from "@school/shared/format";
 import { WorkspaceDialog, WorkspaceDetail, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 
-
 const previewQuery = api.functions.billingOutstandingFees.previewOwnOldestFirstCheckout;
+type PreviewResult = FunctionReturnType<typeof previewQuery>;
+
+function formatEditableAmount(minor: number): string {
+  return minor % 100 === 0 ? String(minor / 100) : (minor / 100).toFixed(2);
+}
+
+function parseAmountMinor(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!/^\d+(?:\.\d{1,2})?$/.test(trimmed)) return null;
+  const [whole, fraction = ""] = trimmed.split(".");
+  const minor = Number(`${whole}${fraction.padEnd(2, "0")}`);
+  return Number.isSafeInteger(minor) && minor > 0 ? minor : null;
+}
 
 export function OldestFirstCheckoutReview({ invoiceId, currency, busy, onClose, onPay }: {
   invoiceId: Id<"studentInvoices">; currency: string; busy: boolean;
   onClose: () => void;
   onPay: (options: Required<Pick<FunctionArgs<typeof api.functions.billing.initializePortalOnlinePayment>, "oldestFirst">>) => Promise<void>;
 }) {
-  const id = useId();
+  const amountInputId = useId();
   const convex = useConvex();
+  const convexRef = useRef(convex);
+  useEffect(() => {
+    convexRef.current = convex;
+  }, [convex]);
   const { isWebSocketConnected, connectionCount } = useConvexConnectionState();
-  const [amount, setAmount] = useState("");
-  const [result, setResult] = useState<{ review: FunctionReturnType<typeof previewQuery>; enteredMinor: number; connection: number }>();
-  const [checking, setChecking] = useState(false);
-  const [error, setError] = useState("");
-  const fresh = isWebSocketConnected && result?.connection === connectionCount ? result : undefined;
-  const reviewing = busy || checking;
+  const [paymentMode, setPaymentMode] = useState<"full" | "custom">("full");
+  const [customAmount, setCustomAmount] = useState("");
+  const [fullState, setFullState] = useState<{ review: PreviewResult; connection: number }>();
+  const [customState, setCustomState] = useState<{ review: PreviewResult; requestedMinor: number; connection: number }>();
+  const [loadingFull, setLoadingFull] = useState(false);
+  const [loadingCustom, setLoadingCustom] = useState(false);
+  const [serverError, setServerError] = useState("");
+  const fullRequestSeq = useRef(0);
+  const customRequestSeq = useRef(0);
+  const lastRequestedCustom = useRef<{ connection: number; minor: number } | null>(null);
+
   const money = (minor: number) => formatMoneyMajor(minor / 100, currency);
 
-  return <WorkspaceDialog title="Review how your payment will be applied" onClose={onClose} closeDisabled={reviewing} wide>
-    <div className="space-y-4">
-      <form className="space-y-2" onSubmit={async event => {
-        event.preventDefault();
-        if (reviewing || !isWebSocketConnected) return;
-        setResult(undefined);
-        setError("");
-        const raw = amount.trim();
-        const [whole, fraction = ""] = raw.split(".");
-        const enteredMinor = Number(`${whole}${fraction.padEnd(2, "0")}`);
-        if (!/^\d+(?:\.\d{1,2})?$/.test(raw) || !Number.isSafeInteger(enteredMinor) || enteredMinor <= 0) {
-          setError("Enter an amount above zero with no more than two decimal places.");
-          return;
-        }
-        setChecking(true);
-        try {
-          const review = await convex.query(previewQuery, { invoiceId, amountMinor: enteredMinor });
-          setResult({ review, enteredMinor, connection: connectionCount });
-        } catch (cause) { setError(getUserFacingErrorMessage(cause, "Couldn’t load the current fees. Try again.")); }
-        finally { setChecking(false); }
-      }}>
-        <label htmlFor={id} className="block text-sm font-semibold">Amount to review ({currency})</label>
-        <input id={id} inputMode="decimal" className={workspaceInputClass} maxLength={18} value={amount} disabled={reviewing}
-          onChange={event => { setAmount(event.target.value); setResult(undefined); setError(""); }} />
-        <button type="submit" className={workspacePrimaryClass} disabled={reviewing || !isWebSocketConnected}>
-          {checking ? "Checking fees…" : fresh ? "Review current fees" : "Review fee allocation"}
-        </button>
-      </form>
-      {!isWebSocketConnected && <p role="status" className="text-sm">Reconnect to review the latest fees.</p>}
-      {error && <p role="alert" className="text-sm">{error}</p>}
-      {fresh && <>
-        <WorkspaceDetail title="Oldest billing period first" rows={[["Period", fresh.review.periodLabel],
-          ["To school fees", money(fresh.review.amountMinor)], ["Checkout fees", money(fresh.review.feeMinor)],
-          ["Estimated checkout total", money(fresh.review.grossMinor)], ["Balance left after this payment", money(fresh.review.totalAfterMinor)]]} />
-        <WorkspaceDetail title="Fees in payment order">
-          <ol className="divide-y divide-ui-border text-sm">
-            {fresh.review.rows.map(row => <li key={row.invoiceId} className="space-y-1 py-2">
-              <p className="font-semibold">{row.invoiceNumber} · {row.termName} · {row.sessionName}</p>
-              <p>Before: {money(row.beforeMinor)} · To this bill: {money(row.appliedMinor)} · After: {money(row.afterMinor)}</p>
-            </li>)}
-          </ol>
-        </WorkspaceDetail>
-        <p className="text-sm text-ui-fg-muted">Bills left over need a new review and a separate confirmation.</p>
-        {fresh.review.canStart ? <button className={workspacePrimaryClass} type="button" disabled={reviewing} onClick={() => {
-          setResult(undefined);
-          void onPay({ oldestFirst: { amountMinor: fresh.enteredMinor, confirmation: fresh.review.confirmation } });
-        }}>{busy ? "Opening checkout…" : "Confirm and continue to Paystack"}</button> : <p className="text-sm">Checkout from this review is not available yet.</p>}
-      </>}
-    </div>
-  </WorkspaceDialog>;
+  const freshFull = isWebSocketConnected && fullState?.connection === connectionCount ? fullState.review : undefined;
+  const totalPayableMinor = freshFull ? (freshFull.totalPayableMinor ?? freshFull.totalBeforeMinor) : null;
+  const minimumPartialMinor = freshFull?.allowPartialPayments ? (freshFull.minimumPartialMinor ?? null) : null;
+  const canPayCustom = Boolean(
+    freshFull &&
+      freshFull.allowPartialPayments &&
+      minimumPartialMinor !== null &&
+      totalPayableMinor !== null &&
+      minimumPartialMinor < totalPayableMinor,
+  );
+
+  const fetchFullPreview = useCallback(async () => {
+    if (!isWebSocketConnected) return;
+    const seq = ++fullRequestSeq.current;
+    setLoadingFull(true);
+    setServerError("");
+    try {
+      const review = await convexRef.current.query(previewQuery, { invoiceId });
+      if (seq !== fullRequestSeq.current) return;
+      setFullState({ review, connection: connectionCount });
+    } catch (cause) {
+      if (seq !== fullRequestSeq.current) return;
+      setFullState(undefined);
+      setServerError(getUserFacingErrorMessage(cause, "Couldn’t load the current fees. Try again."));
+    } finally {
+      if (seq === fullRequestSeq.current) setLoadingFull(false);
+    }
+  }, [connectionCount, invoiceId, isWebSocketConnected]);
+
+  const fetchCustomPreview = useCallback(async (requestedMinor: number) => {
+    if (!isWebSocketConnected) return;
+    const seq = ++customRequestSeq.current;
+    lastRequestedCustom.current = { connection: connectionCount, minor: requestedMinor };
+    setLoadingCustom(true);
+    setServerError("");
+    try {
+      const review = await convexRef.current.query(previewQuery, { invoiceId, amountMinor: requestedMinor });
+      if (seq !== customRequestSeq.current) return;
+      setCustomState({ review, requestedMinor, connection: connectionCount });
+    } catch (cause) {
+      if (seq !== customRequestSeq.current) return;
+      setCustomState(undefined);
+      setServerError(getUserFacingErrorMessage(cause, "Couldn’t load the current fees. Try again."));
+    } finally {
+      if (seq === customRequestSeq.current) setLoadingCustom(false);
+    }
+  }, [connectionCount, invoiceId, isWebSocketConnected]);
+
+  // Auto-load the full unpaid balance review on open and on reconnect.
+  useEffect(() => {
+    if (!isWebSocketConnected) return;
+    void fetchFullPreview();
+  }, [fetchFullPreview, isWebSocketConnected]);
+
+  // Validate custom amount client-side before requesting a live allocation preview.
+  const trimmedCustom = customAmount.trim();
+  const parsedCustomMinor = paymentMode === "custom" ? parseAmountMinor(trimmedCustom) : null;
+
+  let clientValidationError = "";
+  if (paymentMode === "custom" && freshFull && totalPayableMinor !== null) {
+    if (!trimmedCustom) {
+      clientValidationError = "Enter the amount you want to pay now.";
+    } else if (parsedCustomMinor === null) {
+      clientValidationError = "Enter an amount above zero with no more than two decimal places.";
+    } else if (parsedCustomMinor > totalPayableMinor) {
+      clientValidationError = `Amount cannot exceed the total unpaid balance of ${money(totalPayableMinor)}.`;
+    } else if (minimumPartialMinor !== null && parsedCustomMinor < minimumPartialMinor) {
+      clientValidationError = `Enter at least ${money(minimumPartialMinor)}.`;
+    }
+  }
+
+  useEffect(() => {
+    if (paymentMode !== "custom" || !isWebSocketConnected || !freshFull || clientValidationError || parsedCustomMinor === null) {
+      customRequestSeq.current += 1;
+      lastRequestedCustom.current = null;
+      setLoadingCustom(false);
+      return;
+    }
+    if (
+      (customState?.connection === connectionCount && customState.requestedMinor === parsedCustomMinor) ||
+      (lastRequestedCustom.current?.connection === connectionCount && lastRequestedCustom.current.minor === parsedCustomMinor)
+    ) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void fetchCustomPreview(parsedCustomMinor);
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [
+    clientValidationError,
+    connectionCount,
+    customState?.connection,
+    customState?.requestedMinor,
+    fetchCustomPreview,
+    freshFull,
+    isWebSocketConnected,
+    parsedCustomMinor,
+    paymentMode,
+  ]);
+
+  const freshCustom =
+    paymentMode === "custom" &&
+    isWebSocketConnected &&
+    !clientValidationError &&
+    parsedCustomMinor !== null &&
+    customState?.connection === connectionCount &&
+    customState.requestedMinor === parsedCustomMinor
+      ? customState.review
+      : undefined;
+
+  const activeReview = paymentMode === "full" ? freshFull : freshCustom;
+  const checking =
+    loadingFull ||
+    loadingCustom ||
+    (paymentMode === "custom" &&
+      isWebSocketConnected &&
+      Boolean(freshFull) &&
+      !clientValidationError &&
+      parsedCustomMinor !== null &&
+      !freshCustom &&
+      !serverError);
+  const reviewing = busy || checking;
+  const validationMessage = clientValidationError || serverError;
+  const periodRowLabel = (activeReview?.coveredPeriods?.length ?? 0) > 1 ? "Periods" : "Period";
+
+  return (
+    <WorkspaceDialog title="Review how your payment will be applied" onClose={onClose} closeDisabled={busy} wide>
+      <div className="space-y-4">
+        {!isWebSocketConnected && (
+          <p role="status" className="text-sm text-ui-fg-muted">
+            Reconnect to review the latest fees.
+          </p>
+        )}
+
+        {isWebSocketConnected && !freshFull && loadingFull && (
+          <p role="status" className="text-sm text-ui-fg-muted">
+            Loading current fees…
+          </p>
+        )}
+
+        {isWebSocketConnected && freshFull && totalPayableMinor !== null && canPayCustom && (
+          <div className="space-y-3">
+            <div
+              role="group"
+              aria-label="Payment amount option"
+              className="inline-flex flex-wrap rounded-lg border border-ui-border bg-ui-surface-subtle p-0.5 text-xs font-semibold"
+            >
+              <button
+                type="button"
+                aria-pressed={paymentMode === "full"}
+                disabled={busy}
+                onClick={() => {
+                  setPaymentMode("full");
+                  setServerError("");
+                }}
+                className={`min-h-9 rounded-md px-3 py-1.5 transition-colors cursor-pointer disabled:opacity-50 ${
+                  paymentMode === "full"
+                    ? "bg-ui-surface text-ui-fg shadow-2xs"
+                    : "text-ui-fg-muted hover:text-ui-fg"
+                }`}
+              >
+                Pay full balance ({money(totalPayableMinor)})
+              </button>
+              <button
+                type="button"
+                aria-pressed={paymentMode === "custom"}
+                disabled={busy}
+                onClick={() => {
+                  if (minimumPartialMinor === null) return;
+                  setPaymentMode("custom");
+                  setServerError("");
+                  setCustomState(undefined);
+                  const nextInput = formatEditableAmount(minimumPartialMinor);
+                  setCustomAmount(nextInput);
+                  void fetchCustomPreview(minimumPartialMinor);
+                }}
+                className={`min-h-9 rounded-md px-3 py-1.5 transition-colors cursor-pointer disabled:opacity-50 ${
+                  paymentMode === "custom"
+                    ? "bg-ui-surface text-ui-fg shadow-2xs"
+                    : "text-ui-fg-muted hover:text-ui-fg"
+                }`}
+              >
+                Pay custom amount
+              </button>
+            </div>
+
+            {paymentMode === "custom" && (
+              <form
+                className="space-y-1.5"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (busy || !isWebSocketConnected || clientValidationError || parsedCustomMinor === null) return;
+                  void fetchCustomPreview(parsedCustomMinor);
+                }}
+              >
+                <label htmlFor={amountInputId} className="block text-xs font-semibold text-ui-fg-muted">
+                  Amount to pay now ({currency})
+                </label>
+                <input
+                  id={amountInputId}
+                  inputMode="decimal"
+                  className={workspaceInputClass}
+                  maxLength={18}
+                  value={customAmount}
+                  disabled={busy || !isWebSocketConnected}
+                  onChange={(event) => {
+                    setCustomAmount(event.target.value);
+                    setCustomState(undefined);
+                    setServerError("");
+                  }}
+                />
+                {minimumPartialMinor !== null && (
+                  <p className="text-xs text-ui-fg-muted">
+                    Minimum part payment: {money(minimumPartialMinor)} · Maximum: {money(totalPayableMinor)}
+                  </p>
+                )}
+              </form>
+            )}
+          </div>
+        )}
+
+        {isWebSocketConnected && validationMessage && (
+          <p role="alert" className="rounded-lg border border-status-error-border bg-status-error-bg px-3 py-2 text-sm font-medium text-status-error-fg">
+            {validationMessage}
+          </p>
+        )}
+
+        {isWebSocketConnected && paymentMode === "custom" && checking && !validationMessage && (
+          <p role="status" className="text-sm text-ui-fg-muted">
+            Updating fee breakdown…
+          </p>
+        )}
+
+        {isWebSocketConnected && activeReview && !validationMessage && (
+          <>
+            <WorkspaceDetail
+              title="Oldest unpaid fees first"
+              rows={[
+                [periodRowLabel, activeReview.periodLabel],
+                ["To school fees", money(activeReview.amountMinor)],
+                ["Checkout fees", money(activeReview.feeMinor)],
+                ["Estimated checkout total", money(activeReview.grossMinor)],
+                ["Balance left after this payment", money(activeReview.totalAfterMinor)],
+              ]}
+            />
+            <WorkspaceDetail title="Fees in payment order">
+              <ol className="divide-y divide-ui-border text-sm">
+                {activeReview.rows.map((row) => (
+                  <li key={row.invoiceId} className="space-y-1 py-2">
+                    <p className="font-semibold text-ui-fg">
+                      {row.invoiceNumber} · {row.termName} · {row.sessionName}
+                    </p>
+                    <p className="text-xs text-ui-fg-muted tabular-nums">
+                      Before: {money(row.beforeMinor)} · To this bill: {money(row.appliedMinor)} · After: {money(row.afterMinor)}
+                    </p>
+                  </li>
+                ))}
+              </ol>
+            </WorkspaceDetail>
+            {activeReview.totalAfterMinor > 0 && (
+              <p className="text-sm text-ui-fg-muted">
+                Any remaining balance can be paid in a separate checkout later.
+              </p>
+            )}
+            {activeReview.canStart ? (
+              <button
+                className={workspacePrimaryClass}
+                type="button"
+                disabled={reviewing}
+                onClick={() => {
+                  const validatedMinor = activeReview.requestedMinor ?? activeReview.amountMinor;
+                  setFullState(undefined);
+                  setCustomState(undefined);
+                  void onPay({
+                    oldestFirst: {
+                      amountMinor: validatedMinor,
+                      confirmation: activeReview.confirmation,
+                    },
+                  });
+                }}
+              >
+                {busy ? "Opening checkout…" : "Confirm and continue to Paystack"}
+              </button>
+            ) : (
+              <p className="text-sm text-ui-fg-muted">Checkout from this review is not available yet.</p>
+            )}
+          </>
+        )}
+      </div>
+    </WorkspaceDialog>
+  );
 }

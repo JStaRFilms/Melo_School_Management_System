@@ -1,0 +1,96 @@
+/* Keep Sonner's live region and stacking; style its shared toast slots here. */
+.app-toaster[data-sonner-toaster] {
+  z-index: 10000;
+  font-family: var(--melo-font-ui, "Manrope", system-ui, sans-serif);
+}
+
+.app-toaster .app-toast[data-sonner-toast] {
+  background: var(--melo-surface);
+  color: var(--melo-fg);
+  border: 1px solid var(--melo-border);
+  border-inline-start: 3px solid var(--toast-accent, var(--melo-border));
+  border-radius: 12px;
+  box-shadow: 0 6px 20px color-mix(in srgb, var(--melo-scrim) 28%, transparent);
+  padding: 10px 12px;
+  gap: 10px;
+}
+
+.app-toast[data-type="success"] {
+  --toast-accent: var(--melo-status-success-border);
+  --toast-icon: var(--melo-status-success-fg);
+}
+
+.app-toast[data-type="error"] {
+  --toast-accent: var(--melo-status-error-border);
+  --toast-icon: var(--melo-status-error-fg);
+}
+
+.app-toast[data-type="warning"] {
+  --toast-accent: var(--melo-status-warning-border);
+  --toast-icon: var(--melo-status-warning-fg);
+}
+
+.app-toast[data-type="info"] {
+  --toast-accent: var(--melo-status-info-border);
+  --toast-icon: var(--melo-status-info-fg);
+}
+
+.app-toaster .app-toast[data-sonner-toast] .app-toast-icon {
+  color: var(--toast-icon, var(--melo-fg-muted));
+  margin: 0;
+}
+
+.app-toaster .app-toast[data-sonner-toast] .app-toast-title {
+  font-weight: 750;
+}
+
+.app-toaster .app-toast[data-sonner-toast] .app-toast-description {
+  color: var(--melo-fg-muted);
+}
+
+.app-toaster .app-toast[data-sonner-toast] [data-content] {
+  flex: 1;
+  min-width: 0;
+}
+
+.app-toaster[data-sonner-toaster] .app-toast[data-sonner-toast][data-styled="true"] :is(.app-toast-action, .app-toast-cancel, .app-toast-close) {
+  margin: 0;
+  color: var(--melo-fg-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+.app-toaster[data-sonner-toaster] .app-toast[data-sonner-toast][data-styled="true"] :is(.app-toast-action, .app-toast-cancel) {
+  background: var(--melo-surface-subtle);
+  color: var(--melo-fg);
+  border-color: var(--melo-border);
+  height: auto;
+  min-height: 32px;
+  max-width: 35%;
+  padding: 4px 8px;
+}
+
+.app-toaster[data-sonner-toaster] .app-toast[data-sonner-toast][data-styled="true"] .app-toast-close {
+  order: 1;
+  position: static;
+  transform: none;
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  flex: 0 0 36px;
+}
+
+.app-toaster[data-sonner-toaster] .app-toast[data-sonner-toast][data-styled="true"] :is(.app-toast-action, .app-toast-cancel, .app-toast-close):hover {
+  background: var(--melo-surface-subtle);
+  color: var(--melo-fg);
+  border-color: var(--melo-border);
+}
+
+.app-toaster .app-toast[data-sonner-toast]:focus-visible,
+.app-toaster[data-sonner-toaster] .app-toast[data-sonner-toast][data-styled="true"] :is(.app-toast-action, .app-toast-cancel, .app-toast-close):focus-visible {
+  outline: 2px solid var(--melo-fg-muted);
+  outline-offset: 2px;
+  box-shadow: none;
+}

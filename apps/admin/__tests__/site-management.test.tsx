@@ -1,7 +1,10 @@
 import { beforeEach, expect, it, vi } from "vitest";
+import { appToast } from "@school/shared/toast";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import SiteSettingsPage from "../app/admin/settings/site/page";
+vi.mock("@school/shared/toast", () => ({ appToast: { success: vi.fn() } }));
+
 const mocks = vi.hoisted(() => ({ read: vi.fn(), save: vi.fn(), publish: vi.fn(), preview: vi.fn(), candidate: vi.fn(), approve: vi.fn(), revert: vi.fn(), query: vi.fn(), validate: vi.fn() }));
 vi.mock("@/convex-runtime", () => ({isConvexConfigured: () => true}));
 vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ workspaceAccess: {state:"ready",branch:{schoolId:"schoolSynthetic01"}} }) }));
@@ -82,7 +85,7 @@ it("copies only an explicitly requested same-school logo through the authenticat
     fireEvent.change(await screen.findByLabelText("Alternative text"),{target:{value:"School crest"}});
     expect(fetcher).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button",{name:"Copy Admin logo privately"}));
-    expect(await screen.findByRole("status")).toHaveTextContent("Admin logo copied privately as copiedWebsiteLogo01");
+    await waitFor(() => expect(appToast.success).toHaveBeenCalledWith(expect.stringContaining("Admin logo copied privately.")));
     expect(mocks.query).toHaveBeenCalledWith(expect.anything(),{schoolId:"schoolSynthetic01"});
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(fetcher.mock.calls[1][0]).toBe("/api/site-assets/upload");
@@ -142,7 +145,7 @@ it("uses the returned publish version for the next intentional save", async () =
   fireEvent.change(screen.getByLabelText("intro (required)"),{target:{value:"Next fictional introduction"}});
   fireEvent.click(screen.getByRole("button",{name:"Save draft"}));
   await waitFor(() => expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({expectedDraftVersion:2})));
-  expect(await screen.findByText(/Draft saved\. The public website has not changed\./)).toBeInTheDocument();
+  await waitFor(() => expect(appToast.success).toHaveBeenCalledWith(expect.stringContaining("Draft saved. The public website has not changed.")));
   expect(mocks.publish).toHaveBeenCalledTimes(1);
   confirm.mockRestore();
 });

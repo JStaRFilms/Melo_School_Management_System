@@ -9,7 +9,7 @@ import {
   findCompatibleReceipt, financeAudit, financeKey, financeReason, hasPaystackReceiptInOtherMode, ledgerBySettlement,
   paymentLedgerEntry, paymentReversal, postLedgerEntry, reconcileInvoiceOpening, unmatchedBySettlement,
 } from "./billingLedger";
-import { activeBillingProviderMode, nairaToMinor, oldestFirstAttemptScope } from "./billingShared";
+import { activeBillingProviderMode, matchesReviewedPeriodAllocations, nairaToMinor, oldestFirstAttemptScope } from "./billingShared";
 import { oldestFirstPaymentsEnabled } from "./foundation/billingGate";
 import {
   applyPendingSettlementReversalsForRef,
@@ -104,7 +104,12 @@ async function previewMatch(ctx: QueryCtx, args: {
       conflict = "The verified payment does not match the original fee checkout";
     } else {
       try {
-        oldestFirst = await reviewOldestFirstPayment(ctx, { ...oldestFirstAttemptScope(attempt), verifiedRecovery: true });
+        const candidate = await reviewOldestFirstPayment(ctx, { ...oldestFirstAttemptScope(attempt), verifiedRecovery: true });
+        if (!matchesReviewedPeriodAllocations(candidate.rows, attempt.oldestFirstReview.periodAllocations)) {
+          conflict = "The original payment cannot be allocated to the current unpaid fees";
+        } else {
+          oldestFirst = candidate;
+        }
       } catch (error) {
         if (!(error instanceof ConvexError)) throw error;
         conflict = "The original payment cannot be allocated to the current unpaid fees";
@@ -214,6 +219,7 @@ export const matchUnmatchedTransfer = mutation({
         transactionKind: "school_fee",
         billingPeriodKey: split.billingPeriodKey,
         reviewedSaasTargetKobo: attempt?.oldestFirstReview?.meloSaasTargetKobo,
+        periodAllocations: split.periodAllocations ?? attempt?.oldestFirstReview?.periodAllocations,
         grossAmountKobo: split.grossAmountKobo,
         schoolAmountKobo: split.schoolAmountKobo,
         meloSaasFeeKobo: split.meloSaasFeeKobo,

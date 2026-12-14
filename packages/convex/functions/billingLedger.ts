@@ -7,7 +7,7 @@ import { buildBillingPeriodKey } from "./foundation/splitPricing";
 import { requireCapability } from "./academic/rbac";
 import { canManageInvoiceReductions, currentInvoiceReductionPolicy, directReductionPermission, siblingPostingKey } from "./invoiceReductionRules";
 import {
-  deriveBillingInvoiceStatus, minorToNaira, nairaToMinor, normalizeBillingText, oldestFirstAttemptScope,
+  deriveBillingInvoiceStatus, matchesReviewedPeriodAllocations, minorToNaira, nairaToMinor, normalizeBillingText, oldestFirstAttemptScope,
 } from "./billingShared";
 
 type Invoice = Doc<"studentInvoices">;
@@ -463,7 +463,10 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
       const review = await ctx.runQuery(internal.functions.billingOutstandingFees.readOldestFirstReview, {
         ...oldestFirstAttemptScope(splitAttempt), verifiedRecovery: command.kind === "payment" && command.reviewRecovery ? true : undefined,
       });
-      if (review.reviewedVersion !== approvedVersion) throw new ConvexError("The reviewed fee split changed");
+      if (review.reviewedVersion !== approvedVersion ||
+          !matchesReviewedPeriodAllocations(review.rows, splitAttempt.oldestFirstReview.periodAllocations)) {
+        throw new ConvexError("The reviewed fee split changed");
+      }
       allocationSplit = review.rows.filter(row => row.appliedMinor > 0).map(row => ({
         invoiceId: row.invoiceId, invoiceNumber: row.invoiceNumber, amountMinor: row.appliedMinor, balanceAfterMinor: row.afterMinor,
       }));

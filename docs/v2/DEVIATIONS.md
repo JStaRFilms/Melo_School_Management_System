@@ -43,6 +43,18 @@ This file is the auditable record of **deliberate human overrides** that depart 
 - **Follow-up:** Verify phone and desktop guard flows, Finance policy updates, and offline expiry at a milestone on isolated QA before pilot rollout.
 - **Audit status:** Pending review.
 
+#### First Bell toast styling (#299)
+
+- **Branch:** `fix/v2-299-first-bell-toast-system`.
+- **Decision:** Use focused automated checks and defer browser QA. No dev server or deployment is part of this PR.
+- **Follow-up:** In isolated QA, verify toast appearance, keyboard dismissal, and action buttons at phone and desktop widths in light and dark mode. Check a theme switch while a toast is visible.
+
+#### Portal payment return theme (#292)
+
+- **Branch:** `fix/v2-292-portal-paystack-return-theme`.
+- **Decision:** Verify with focused automated checks and defer browser QA. No dev server or deployment is part of this PR.
+- **Follow-up:** In isolated QA, verify the Paystack return and Billing receipt link on desktop and phone, in light and dark mode. Include the signed-out callback and a family with children at different schools.
+
 #### Wave 4B-1: Billing follow-ups
 
 - **Branch:** `feat/v2-billing-followups-243-235-240`.
@@ -119,3 +131,10 @@ This file is the auditable record of **deliberate human overrides** that depart 
 - **Branch:** `feat/v2-first-bell-navigation-bc`.
 - **Decision:** John approved the B and C designs with bold task headings and deferred browser verification. Run automated checks without a dev server or deployment.
 - **Follow-up:** Verify phone layout, native dialog focus, and the cross-domain class journey with Back and a restricted staff account in isolated QA before pilot rollout.
+
+#### Multi-bill oldest-first checkout & review modal (#289, #291)
+
+- **Branch:** `feat/v2-289-291-oldest-first-multi-bill`.
+- **Rule overridden:** Browser verification for `OldestFirstCheckoutReview` and end-to-end multi-bill / multi-term oldest-first Paystack checkout.
+- **Risk:** Automated tests do not verify phone layout, native modal keyboard focus, or live Paystack redirect behavior in a real browser.
+- **Decision and follow-up:** Verify with focused Convex integration tests, schema coverage checks, React Testing Library UI tests, TypeScript, ESLint, and theme token audits for the `v2` PR. Defer browser QA to isolated QA before rollout. No dev server, deployment, or live payment changes are part of this work.

@@ -535,11 +535,16 @@ test("same-term mixed-origin fees use due date then issue date, including for th
       manualOutstandingFee: { sourceReference: "SAME-DUE", asOf: invoice.issuedAt - 2 } });
   });
   const review = await f.maker.query(finance.billingOutstandingFees.previewOldestFirstCheckout, { schoolId: f.schoolId, invoiceId, amountMinor: 1_200_000 });
-  expect(review).toMatchObject({ amountMinor: 800_000, totalAfterMinor: 400_000, checkout: { grossMinor: 923_858 }, rows: [
-    { invoiceNumber: "V1-0", manuallyRecorded: false, appliedMinor: 800_000 },
-    { invoiceNumber: "ISSUED-LATER", manuallyRecorded: true, appliedMinor: 0 },
-    { invoiceNumber: "DUE-LATER", manuallyRecorded: true, appliedMinor: 0 },
+  // Full multi-bucket payment covers tuition (₦8,000 + ₦1,000 SaaS) and both non-tuition manual arrears (₦4,000 + ₦40 convenience) in one checkout.
+  expect(review).toMatchObject({ amountMinor: 1_200_000, totalAfterMinor: 0, checkout: { feeMinor: 134_010, grossMinor: 1_334_010 }, rows: [
+    { invoiceNumber: "V1-0", manuallyRecorded: false, appliedMinor: 800_000, afterMinor: 0 },
+    { invoiceNumber: "ISSUED-LATER", manuallyRecorded: true, appliedMinor: 200_000, afterMinor: 0 },
+    { invoiceNumber: "DUE-LATER", manuallyRecorded: true, appliedMinor: 200_000, afterMinor: 0 },
   ] });
+  // Over-max amount is rejected cleanly instead of silently clamping.
+  await expect(f.maker.query(finance.billingOutstandingFees.previewOldestFirstCheckout, {
+    schoolId: f.schoolId, invoiceId, amountMinor: 1_200_001,
+  })).rejects.toThrow(/cannot exceed the total unpaid balance/i);
 });
 
 test("Mode B starts in the oldest term, freezes the net split and refunds the original period", async () => {
@@ -547,7 +552,7 @@ test("Mode B starts in the oldest term, freezes the net split and refunds the or
   expect(await f.preview(400_000)).toMatchObject({ amountMinor: 350_000, rows: [
     { invoiceId: f.oldest, appliedMinor: 350_000 }, { invoiceId: f.second, appliedMinor: 0 }, { invoiceId: f.invoiceId, appliedMinor: 0 },
   ] });
-  const reviewed = await f.preview(2_800_000);
+  const reviewed = await f.preview(800_000);
   expect(reviewed).toMatchObject({ amountMinor: 800_000, totalAfterMinor: 2_000_000, checkout: {
     termName: "Prior term", annually: false, requestedMinor: 800_000, feeMinor: 123_858, grossMinor: 923_858,
   }, rows: [ { invoiceId: f.oldest, appliedMinor: 600_000 }, { invoiceId: f.second, appliedMinor: 200_000 }, { invoiceId: f.invoiceId, appliedMinor: 0 } ] });
@@ -558,7 +563,9 @@ test("Mode B starts in the oldest term, freezes the net split and refunds the or
     meloSaasFeeKobo: 100_000, meloConvenienceFeeKobo: 0, estimatedPaystackFeeKobo: 23_858, isPartialPayment: false,
     billingPeriodKey: `term:${f.priorTermId}`, oldestFirstReview: { amountMinor: reviewed.amountMinor, reviewedVersion: reviewed.reviewedVersion,
       studentId: f.studentIds[0], sessionId: f.sessionId, termId: f.priorTermId, scopeInvoiceId: f.invoiceId,
-      requestedAmountMinor: 2_800_000, meloSaasTargetKobo: 100_000, transactionKind: "tuition_invoice" as const } };
+      requestedAmountMinor: 800_000, meloSaasTargetKobo: 100_000, transactionKind: "tuition_invoice" as const,
+      multiBucket: true, periodAllocations: [{ billingPeriodKey: `term:${f.priorTermId}`, sessionId: f.sessionId, termId: f.priorTermId,
+        cadence: "termly" as const, targetKobo: 100_000, schoolAmountKobo: 800_000, meloSaasFeeKobo: 100_000 }] } };
   await expect(f.t.mutation(open, { ...input, invoiceId: f.invoiceId, billingPeriodKey: `term:${f.termId}` })).rejects.toThrow(/oldest billing period/);
   await expect(f.t.mutation(open, { ...input, meloSaasFeeKobo: 0 })).rejects.toThrow(/oldest billing period/);
   const attempt = await f.t.mutation(open, input);
@@ -617,7 +624,7 @@ test("family oldest-first confirmation reserves one mocked checkout and returns 
   const f = await twoTermModeB("termly");
   await f.t.run(ctx => ctx.db.insert("schoolBillingSettings", { schoolId: f.schoolId, invoicePrefix: "LEDGER", defaultCurrency: "NGN",
     defaultDueDays: 14, allowOnlinePayments: true, allowManualPayments: true, preferredProvider: "paystack", paymentProviderMode: "test", updatedBy: f.adminId, createdAt: 1, updatedAt: 1 }));
-  const amountMinor = 2_800_000;
+  const amountMinor = 800_000;
   const invoiceId = f.invoiceId;
   const fetchMock = vi.fn(async () => new Response(JSON.stringify({ status: true, data: { authorization_url: "https://checkout.paystack.com/backlog" } }), { status: 200 }));
   vi.stubGlobal("fetch", fetchMock);
@@ -625,7 +632,8 @@ test("family oldest-first confirmation reserves one mocked checkout and returns 
   vi.stubEnv("MELO_PAYSTACK_TEST_SECRET_KEY", "sk_test_oldest_first_fixture");
   try {
     const preview = await f.parent.query(finance.billingOutstandingFees.previewOwnOldestFirstCheckout, { invoiceId, amountMinor });
-    expect(preview).toMatchObject({ canStart: false, amountMinor: 800_000, grossMinor: 923_858, totalAfterMinor: 2_000_000 });
+    expect(preview).toMatchObject({ canStart: false, amountMinor: 800_000, requestedMinor: 800_000, totalPayableMinor: 2_800_000,
+      grossMinor: 923_858, totalAfterMinor: 2_000_000 });
     await expect(f.maker.query(finance.billingOutstandingFees.previewOwnOldestFirstCheckout, { invoiceId, amountMinor })).rejects.toThrow();
     const args = { invoiceId, oldestFirst: { amountMinor, confirmation: preview.confirmation } };
     await expect(f.parent.action(finance.billing.initializePortalOnlinePayment, args)).rejects.toThrow(/not available/);
@@ -716,7 +724,9 @@ test("an exact one-bill oldest-first checkout retains the paid-in-full proof unt
     estimatedPaystackFeeKobo: gross - 700_000, isPartialPayment: false, billingPeriodKey: `term:${f.priorTermId}`,
     checkoutOrigin: "family_portal", checkoutPeriod: { sessionId: f.sessionId, termId: f.priorTermId, cadence: "termly" },
     oldestFirstReview: { amountMinor: 600_000, reviewedVersion: quote.reviewedVersion, studentId: f.studentIds[0], sessionId: f.sessionId,
-      termId: f.priorTermId, scopeInvoiceId: f.invoiceId, requestedAmountMinor: 600_000, meloSaasTargetKobo: 100_000, transactionKind: "tuition_invoice" },
+      termId: f.priorTermId, scopeInvoiceId: f.invoiceId, requestedAmountMinor: 600_000, meloSaasTargetKobo: 100_000, transactionKind: "tuition_invoice",
+      multiBucket: true, periodAllocations: [{ billingPeriodKey: `term:${f.priorTermId}`, sessionId: f.sessionId, termId: f.priorTermId,
+        cadence: "termly", targetKobo: 100_000, schoolAmountKobo: 600_000, meloSaasFeeKobo: 100_000 }] },
   });
   const event = gatewayEvent(f.schoolId, reference, gross, f.oldest);
   const post = internal.functions.billing.recordVerifiedGatewayEventInternal;
@@ -735,14 +745,213 @@ test("an exact one-bill oldest-first checkout retains the paid-in-full proof unt
   expect(await lookup()).toMatchObject({ state: "reversed" });
 });
 
-test("Mode B annual review can include two terms in the same persisted session", async () => {
+test("Mode B annual review includes mixed-kind bills across two terms without double-charging annual SaaS", async () => {
   const f = await twoTermModeB("annually");
   expect(await f.preview(2_800_000)).toMatchObject({ amountMinor: 2_800_000, totalAfterMinor: 0, checkout: { annually: true, grossMinor: 2_954_315 },
     rows: [{ invoiceId: f.oldest, appliedMinor: 600_000 }, { invoiceId: f.second, appliedMinor: 200_000 }, { invoiceId: f.invoiceId, appliedMinor: 2_000_000 }] });
   await f.t.run(ctx => ctx.db.patch("studentInvoices", f.second, { lineItems: [{ id: "transport", label: "Transport", category: "transport", amount: 2000, order: 0 }] }));
-  expect(await f.preview(2_800_000)).toMatchObject({ amountMinor: 600_000, totalAfterMinor: 2_200_000,
-    rows: [{ invoiceId: f.oldest, appliedMinor: 600_000 }, { invoiceId: f.second, appliedMinor: 0 }, { invoiceId: f.invoiceId, appliedMinor: 0 }] });
+  // Annual SaaS (₦1,000) is charged once for the session; transport carries 1% convenience (₦20); single Paystack gross-up across ₦29,020 net -> ₦29,563.45.
+  expect(await f.preview(2_800_000)).toMatchObject({ amountMinor: 2_800_000, totalAfterMinor: 0,
+    checkout: { annually: true, feeMinor: 156_345, grossMinor: 2_956_345 },
+    rows: [{ invoiceId: f.oldest, appliedMinor: 600_000 }, { invoiceId: f.second, appliedMinor: 200_000 }, { invoiceId: f.invoiceId, appliedMinor: 2_000_000 }] });
   expect(await f.ledger()).toEqual([]);
+});
+
+test("multi-bucket oldest-first checkout clears same-term non-tuition arrears and tuition in one transaction and enforces partial and over-max rules", async () => {
+  const f = await fixture("mode_b_split");
+  await enableTestCheckout(f);
+  const [tuitionId] = f.invoiceIds;
+  const arrearsId = await f.t.run(async ctx => {
+    const tuition = await ctx.db.get("studentInvoices", tuitionId);
+    if (!tuition) throw new Error("Missing tuition invoice");
+    const { _id, _creationTime, ...fields } = tuition;
+    await ctx.db.patch("studentInvoices", tuitionId, {
+      subtotal: 64_500, totalAmount: 64_500, balanceDue: 64_500,
+      lineItems: [{ id: "tuition", label: "School fees", amount: 64_500, category: "tuition", order: 0 }],
+      allowPartialPayments: true, firstPaymentMinMinor: 1_000_000,
+    });
+    return ctx.db.insert("studentInvoices", {
+      ...fields, origin: "adhoc", invoiceNumber: "ARR-95K",
+      subtotal: 95_000, totalAmount: 95_000, balanceDue: 95_000,
+      dueDate: tuition.dueDate - 86_400_000, issuedAt: tuition.issuedAt - 86_400_000,
+      lineItems: [{ id: "arrears", label: "Documented arrears", amount: 95_000, category: "other", order: 0 }],
+      manualOutstandingFee: { sourceReference: "REG-95K", asOf: tuition.issuedAt - 100_000 },
+    });
+  });
+
+  const fetchMock = vi.fn(async () => new Response(JSON.stringify({ status: true, data: { authorization_url: "https://checkout.paystack.com/multi-bucket" } }), { status: 200 }));
+  vi.stubGlobal("fetch", fetchMock);
+  vi.stubEnv("MELO_OLDEST_FIRST_ENABLED", "true");
+  vi.stubEnv("MELO_PAYSTACK_TEST_SECRET_KEY", "sk_test_multi_bucket");
+  try {
+    // Omitting amountMinor defaults to the full combined balance (₦95,000 arrears + ₦64,500 tuition = ₦159,500).
+    const fullPreview = await f.parent.query(finance.billingOutstandingFees.previewOwnOldestFirstCheckout, { invoiceId: tuitionId });
+    expect(fullPreview).toMatchObject({
+      amountMinor: 15_950_000,
+      requestedMinor: 15_950_000,
+      totalPayableMinor: 15_950_000,
+      totalAfterMinor: 0,
+      allowPartialPayments: true,
+      minimumPartialMinor: 100_000,
+      isPartialPayment: false,
+      // ₦1,000 SaaS + ₦500 convenience cap + ₦2,000 single Paystack cap = ₦3,500 total checkout fees.
+      feeMinor: 350_000,
+      grossMinor: 16_300_000,
+      canStart: true,
+      rows: [
+        { invoiceId: arrearsId, invoiceNumber: "ARR-95K", appliedMinor: 9_500_000, afterMinor: 0 },
+        { invoiceId: tuitionId, appliedMinor: 6_450_000, afterMinor: 0 },
+      ],
+    });
+
+    // Reject over-max amounts cleanly instead of silently clamping.
+    await expect(f.parent.query(finance.billingOutstandingFees.previewOwnOldestFirstCheckout, {
+      invoiceId: tuitionId, amountMinor: 10_000_000_000,
+    })).rejects.toThrow(/cannot exceed the total unpaid balance/i);
+    await expect(f.parent.query(finance.billingOutstandingFees.previewOwnOldestFirstCheckout, {
+      invoiceId: tuitionId, amountMinor: 15_950_001,
+    })).rejects.toThrow(/cannot exceed the total unpaid balance/i);
+
+    // Partial remainder spilling onto the tuition bill below its ₦10,000 firstPaymentMinMinor is rejected.
+    await expect(f.parent.query(finance.billingOutstandingFees.previewOwnOldestFirstCheckout, {
+      invoiceId: tuitionId, amountMinor: 9_900_000,
+    })).rejects.toThrow(/10,000/);
+
+    // Valid partial payment spanning arrears (full) + tuition (partial >= ₦10,000) applies proportional SaaS slice.
+    const partialPreview = await f.parent.query(finance.billingOutstandingFees.previewOwnOldestFirstCheckout, {
+      invoiceId: tuitionId, amountMinor: 12_000_000,
+    });
+    expect(partialPreview).toMatchObject({
+      requestedMinor: 12_000_000,
+      amountMinor: 11_961_240,
+      isPartialPayment: true,
+      rows: [
+        { invoiceId: arrearsId, appliedMinor: 9_500_000, afterMinor: 0 },
+        { invoiceId: tuitionId, appliedMinor: 2_461_240, afterMinor: 3_988_760 },
+      ],
+    });
+
+    // Start ONE Paystack checkout for the full combined balance and settle atomically.
+    const { reference } = await f.parent.action(finance.billing.initializePortalOnlinePayment, {
+      invoiceId: tuitionId,
+      oldestFirst: { amountMinor: fullPreview.requestedMinor, confirmation: fullPreview.confirmation },
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const post = internal.functions.billing.recordVerifiedGatewayEventInternal;
+    await f.t.mutation(post, gatewayEvent(f.schoolId, reference, fullPreview.grossMinor, arrearsId));
+
+    expect(await f.invoice(arrearsId)).toMatchObject({ status: "paid", balanceDue: 0, amountPaid: 95_000 });
+    expect(await f.invoice(tuitionId)).toMatchObject({ status: "paid", balanceDue: 0, amountPaid: 64_500 });
+    expect(await f.t.run(ctx => ctx.db.query("studentPlatformFeeLedger").collect())).toMatchObject([
+      { billingPeriodKey: `term:${f.termId}`, targetKobo: 100_000, collectedViaSplitKobo: 100_000, remainingKobo: 0, status: "settled" },
+    ]);
+    expect(await f.parent.query(finance.portal.getOwnPaymentReturn, { reference, accountId: "parent" })).toMatchObject({
+      state: "applied",
+      receipt: {
+        reference,
+        appliedMinor: 15_950_000,
+        allocations: [
+          { invoiceId: arrearsId, invoiceNumber: "ARR-95K", amountMinor: 9_500_000, balanceAfterMinor: 0 },
+          { invoiceId: tuitionId, amountMinor: 6_450_000, balanceAfterMinor: 0 },
+        ],
+      },
+    });
+  } finally {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  }
+});
+
+test("multi-term oldest-first checkout settles and reverses per-period SaaS ledgers and aggregates atomically", async () => {
+  const f = await twoTermModeB("termly");
+  await enableTestCheckout(f);
+  const fetchMock = vi.fn(async () => new Response(JSON.stringify({ status: true, data: { authorization_url: "https://checkout.paystack.com/multi-term" } }), { status: 200 }));
+  vi.stubGlobal("fetch", fetchMock);
+  vi.stubEnv("MELO_OLDEST_FIRST_ENABLED", "true");
+  vi.stubEnv("MELO_PAYSTACK_TEST_SECRET_KEY", "sk_test_multi_term");
+  try {
+    const preview = await f.parent.query(finance.billingOutstandingFees.previewOwnOldestFirstCheckout, { invoiceId: f.invoiceId });
+    expect(preview).toMatchObject({
+      amountMinor: 2_800_000,
+      requestedMinor: 2_800_000,
+      totalPayableMinor: 2_800_000,
+      totalAfterMinor: 0,
+      feeMinor: 255_838,
+      grossMinor: 3_055_838,
+      coveredPeriods: ["Prior term · 2026/2027", "First Term · 2026/2027"],
+      rows: [
+        { invoiceId: f.oldest, appliedMinor: 600_000, afterMinor: 0 },
+        { invoiceId: f.second, appliedMinor: 200_000, afterMinor: 0 },
+        { invoiceId: f.invoiceId, appliedMinor: 2_000_000, afterMinor: 0 },
+      ],
+    });
+
+    const { reference } = await f.parent.action(finance.billing.initializePortalOnlinePayment, {
+      invoiceId: f.invoiceId,
+      oldestFirst: { amountMinor: preview.requestedMinor, confirmation: preview.confirmation },
+    });
+    const post = internal.functions.billing.recordVerifiedGatewayEventInternal;
+    const charge = gatewayEvent(f.schoolId, reference, preview.grossMinor, f.oldest);
+    await f.t.mutation(post, charge);
+
+    expect(await f.invoice(f.oldest)).toMatchObject({ status: "paid", balanceDue: 0 });
+    expect(await f.invoice(f.second)).toMatchObject({ status: "paid", balanceDue: 0 });
+    expect(await f.invoice(f.invoiceId)).toMatchObject({ status: "paid", balanceDue: 0 });
+
+    const saasLedgers = await f.t.run(ctx => ctx.db.query("studentPlatformFeeLedger").collect());
+    expect(saasLedgers).toHaveLength(2);
+    expect(saasLedgers).toEqual(expect.arrayContaining([
+      expect.objectContaining({ billingPeriodKey: `term:${f.priorTermId}`, collectedViaSplitKobo: 100_000, remainingKobo: 0, status: "settled" }),
+      expect.objectContaining({ billingPeriodKey: `term:${f.termId}`, collectedViaSplitKobo: 100_000, remainingKobo: 0, status: "settled" }),
+    ]));
+
+    const aggregates = await f.t.run(ctx => ctx.db.query("schoolReceivablesPeriodAggregates").collect());
+    expect(aggregates).toEqual(expect.arrayContaining([
+      expect.objectContaining({ billingPeriodKey: `term:${f.priorTermId}`, autoCollectedSplitsKobo: 100_000, settledStudentCount: 1 }),
+      expect.objectContaining({ billingPeriodKey: `term:${f.termId}`, autoCollectedSplitsKobo: 100_000, settledStudentCount: 1 }),
+    ]));
+
+    expect(await f.parent.query(finance.portal.getOwnPaymentReturn, { reference, accountId: "parent" })).toMatchObject({
+      state: "applied",
+      receipt: {
+        reference,
+        appliedMinor: 2_800_000,
+        allocations: [
+          { invoiceId: f.oldest, amountMinor: 600_000, balanceAfterMinor: 0 },
+          { invoiceId: f.second, amountMinor: 200_000, balanceAfterMinor: 0 },
+          { invoiceId: f.invoiceId, amountMinor: 2_000_000, balanceAfterMinor: 0 },
+        ],
+      },
+    });
+
+    // Partial refund reopens only the newest bill first while keeping both SaaS ledgers settled.
+    const refund = { ...charge, eventType: "refund.processed", financialOutcome: "refunded" as const };
+    await f.t.mutation(post, { ...refund, eventId: "multi-term-partial-refund", amountMinor: 500_000 });
+    expect(await f.invoice(f.oldest)).toMatchObject({ balanceDue: 0 });
+    expect(await f.invoice(f.second)).toMatchObject({ balanceDue: 0 });
+    expect((await f.invoice(f.invoiceId))?.balanceDue).toBeGreaterThan(0);
+
+    // Full refund reopens all 3 bills and reverses BOTH periods' SaaS ledgers and receivables aggregates.
+    await f.t.mutation(post, { ...refund, eventId: "multi-term-full-refund", amountMinor: preview.grossMinor - 500_000 });
+    expect(await f.invoice(f.oldest)).toMatchObject({ balanceDue: 6000 });
+    expect(await f.invoice(f.second)).toMatchObject({ balanceDue: 2000 });
+    expect(await f.invoice(f.invoiceId)).toMatchObject({ balanceDue: 20_000 });
+
+    const reopenedLedgers = await f.t.run(ctx => ctx.db.query("studentPlatformFeeLedger").collect());
+    expect(reopenedLedgers).toEqual(expect.arrayContaining([
+      expect.objectContaining({ billingPeriodKey: `term:${f.priorTermId}`, collectedViaSplitKobo: 0, remainingKobo: 100_000, status: "unpaid" }),
+      expect.objectContaining({ billingPeriodKey: `term:${f.termId}`, collectedViaSplitKobo: 0, remainingKobo: 100_000, status: "unpaid" }),
+    ]));
+
+    const reopenedAggregates = await f.t.run(ctx => ctx.db.query("schoolReceivablesPeriodAggregates").collect());
+    expect(reopenedAggregates).toEqual(expect.arrayContaining([
+      expect.objectContaining({ billingPeriodKey: `term:${f.priorTermId}`, autoCollectedSplitsKobo: 0, settledStudentCount: 0 }),
+      expect.objectContaining({ billingPeriodKey: `term:${f.termId}`, autoCollectedSplitsKobo: 0, settledStudentCount: 0 }),
+    ]));
+  } finally {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  }
 });
 
 test("a guardian can read line items on an issued upcoming-term tuition invoice", async () => {
