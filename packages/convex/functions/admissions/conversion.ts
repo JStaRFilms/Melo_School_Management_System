@@ -4,6 +4,7 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx } from "../../_generated/server";
 import { normalizeCapability } from "../academic/rbac";
 import { createCanonicalStudentEnrollmentHelper } from "../academic/studentEnrollment";
+import { checkEnrollmentCapacity } from "./capacityPolicy";
 import { resolveStoredUserNameFields } from "../academic/studentNameCompat";
 import { claimOnboardingDeliveryRef, conversionTransactionRef, finishOnboardingDeliveryRef, processConversionRef, processOnboardingRef, queueOnboardingRef } from "./refs";
 import { configuredApplicationOrigin } from "../foundation/applicationLinks";
@@ -114,6 +115,7 @@ export const executeAcceptedConversion = mutation({
     if (application.state !== "accepted" || application.financialHoldAt !== undefined || !decision || decision.state !== "accepted" || decision.applicationId !== application._id || decision.schoolId !== args.schoolId || !snapshot || snapshot.applicationId !== application._id || snapshot.schoolId !== args.schoolId || (decision.snapshotId !== undefined && decision.snapshotId !== snapshot._id) || !entitlement || entitlement.schoolId !== args.schoolId || entitlement.guardianId !== application.guardianId || entitlement.applicationId !== application._id || entitlement.state !== "consumed" || !purchase || purchase.schoolId !== args.schoolId || purchase.guardianId !== application.guardianId || purchase.state !== "paid" || (purchase.entitlementId !== undefined && purchase.entitlementId !== entitlement._id)) admissionsError("CONVERSION_RESOLUTION_REQUIRED", "Only the current accepted paid submission can be converted");
     if (existing && existing.state !== "failed_retryable") return pendingResult(existing, true);
     if (!selectedClass || selectedClass.schoolId !== args.schoolId || selectedClass.isArchived) admissionsError("NOT_FOUND_OR_DENIED", "Class not found");
+    await checkEnrollmentCapacity(ctx, { schoolId: args.schoolId, classId: selectedClass._id, sourceApplicationId: application._id });
     const requestedAdmissionNumber = args.admissionNumber.trim();
     if (numberingPolicy && requestedAdmissionNumber && !new Set(actor.capabilities.map(normalizeCapability)).has(normalizeCapability("enrollment.admissions.override_number"))) admissionsError("FORBIDDEN", "Manual admission numbering requires enrollment.admissions.override_number");
     const now = Date.now();
@@ -290,7 +292,7 @@ export const claimOnboardingDelivery = internalMutation({
     const attemptNumber = (row.attemptCount ?? 0) + 1;
     if (attemptNumber > 5) return null;
     const conversion = await ctx.db.get(row.conversionId);
-    if (!conversion || conversion.state !== "succeeded" || !conversion.guardianUserId || !conversion.studentUserId || !conversion.studentId || !conversion.familyId || !row.applicationId) {
+    if (!conversion || conversion.schoolId !== row.schoolId || conversion.applicationId !== row.applicationId || conversion.state !== "succeeded" || !conversion.guardianUserId || !conversion.studentUserId || !conversion.studentId || !conversion.familyId || !row.applicationId) {
       await ctx.db.patch(row._id, { state: "failed", attemptCount: attemptNumber, nextAttemptAt: args.now, lastErrorCode: "ONBOARDING_DELIVERY_CONTEXT_INVALID", updatedAt: args.now });
       return null;
     }
@@ -302,7 +304,11 @@ export const claimOnboardingDelivery = internalMutation({
       student ? ctx.db.get(student.userId) : Promise.resolve(null),
       ctx.db.query("familyMembers").withIndex("by_family_and_parent", (q) => q.eq("familyId", conversion.familyId!).eq("parentUserId", conversion.guardianUserId!)).unique(),
     ]);
-    if (!application || application.schoolId !== row.schoolId || application.guardianId !== row.recipientGuardianId || application.conversionId !== conversion._id || !guardian?.emailVerifiedAt || !school || !student || student.familyId !== conversion.familyId || !studentUser || studentUser._id !== conversion.studentUserId || student.userId !== studentUser._id || studentUser.schoolId !== row.schoolId || !member) {
+    if (!application || application.schoolId !== row.schoolId || application.guardianId !== row.recipientGuardianId || application.conversionId !== conversion._id ||
+        guardian?.status !== "active" || guardian.emailVerifiedAt === undefined || school?.status !== "active" ||
+        !student || student.schoolId !== row.schoolId || student.isArchived || student.familyId !== conversion.familyId ||
+        !studentUser || studentUser._id !== conversion.studentUserId || studentUser.schoolId !== row.schoolId || studentUser.isArchived ||
+        member?.schoolId !== row.schoolId) {
       await ctx.db.patch(row._id, { state: "failed", attemptCount: attemptNumber, nextAttemptAt: args.now, lastErrorCode: "ONBOARDING_DELIVERY_CONTEXT_INVALID", updatedAt: args.now });
       return null;
     }

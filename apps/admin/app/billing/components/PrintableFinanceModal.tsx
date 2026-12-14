@@ -69,7 +69,7 @@ export function PrintableFinanceModal({
     setMounted(true);
   }, []);
 
-  const canShowPaymentLink = invoice.invoice.balanceDue > 0;
+  const canShowPaymentLink = invoice.invoice.balanceDue > 0 && !invoice.invoice.requiresOldestFirstPayment;
   const reusableGeneratedLink =
     amountsMatch(generatedPaymentLink?.amount, invoice.invoice.balanceDue) &&
     generatedPaymentLink?.currency === invoice.invoice.currency
@@ -335,7 +335,7 @@ export function PrintableFinanceModal({
               </div>
 
               {/* Online Payment Link & QR Checkout Box */}
-              {invoice.invoice.balanceDue > 0 && (
+              {canShowPaymentLink && (
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 sm:p-5 flex flex-col sm:flex-row items-center gap-5">
                   {safePaymentUrl ? (
                     <>

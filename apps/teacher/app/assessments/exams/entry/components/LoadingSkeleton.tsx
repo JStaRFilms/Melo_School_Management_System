@@ -1,8 +1,8 @@
 export function LoadingSkeleton() {
   return (
-    <div className="bg-white border border-obsidian-200 rounded-3xl overflow-hidden shadow-sm">
+    <div className="bg-ui-surface border border-ui-border rounded-3xl overflow-hidden shadow-sm">
       {/* Header skeleton - exact match from states mockup */}
-      <div className="bg-obsidian-50 p-6 border-b border-obsidian-200">
+      <div className="bg-ui-surface-subtle p-6 border-b border-ui-border">
         <div className="skeleton h-4 w-32 rounded-full" />
       </div>
 

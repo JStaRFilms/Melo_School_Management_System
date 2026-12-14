@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHeader, WorkspacePanel, workspaceContentClass, workspaceControlClass } from "@school/ui";
 import { useState, useRef } from "react";
 import Link from "next/link";
 import { useMutation, useQuery } from "convex/react";
@@ -139,12 +140,12 @@ export default function AdmissionNumberingPage() {
       <div className="mx-auto max-w-5xl p-6">
         <div
           role="alert"
-          className="flex items-center gap-3 rounded-2xl border border-rose-200 bg-rose-50/90 p-6 text-rose-900 shadow-2xs"
+          className="flex items-center gap-3 rounded-2xl border border-status-error-border bg-status-error-bg p-6 text-status-error-fg shadow-2xs"
         >
-          <AlertCircle className="h-5 w-5 text-rose-600 shrink-0" />
+          <AlertCircle className="h-5 w-5 text-status-error-fg shrink-0" />
           <div>
             <h2 className="text-sm font-bold">Access Denied</h2>
-            <p className="mt-1 text-xs text-rose-700">
+            <p className="mt-1 text-xs text-status-error-fg">
               Numbering settings access denied. You do not have enrollment administration capabilities.
             </p>
           </div>
@@ -156,9 +157,9 @@ export default function AdmissionNumberingPage() {
   if (!data || !schoolId) {
     return (
       <div className="mx-auto max-w-5xl p-6">
-        <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-200/80 bg-white p-16 text-center shadow-2xs">
-          <Loader2 className="h-7 w-7 animate-spin text-slate-400" />
-          <p className="mt-4 text-xs font-semibold text-slate-600">
+        <div className="flex flex-col items-center justify-center rounded-2xl border border-ui-border bg-ui-surface p-16 text-center shadow-2xs">
+          <Loader2 className="h-7 w-7 animate-spin text-ui-fg-muted" />
+          <p className="mt-4 text-xs font-semibold text-ui-fg-muted">
             Loading numbering policy…
           </p>
         </div>
@@ -328,45 +329,36 @@ export default function AdmissionNumberingPage() {
     confirmation.trim() === String(value.currentSequence);
 
   return (
-    <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6 pb-24">
+    <main className={workspaceContentClass}>
       {/* Header */}
-      <div className="space-y-4 border-b border-slate-200/80 pb-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-950">
-              Admission Numbering Policy
-            </h1>
-            <p className="mt-1 text-xs text-slate-500">
-              Customize student ID formats and starting numbers for new enrollments.
-            </p>
-          </div>
-
+      <PageHeader tone="first-bell" eyebrow="School settings / Admissions" title="Admission numbering"
+        description="Set the format and starting number for new admissions. Existing numbers stay the same."
+        actions={
           <button
             type="button"
+            aria-expanded={showHowItWorks}
             onClick={() => setShowHowItWorks(!showHowItWorks)}
-            className="inline-flex items-center gap-1.5 self-start sm:self-auto rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-all cursor-pointer shadow-2xs"
+            className={workspaceControlClass}
           >
-            <HelpCircle className="h-3.5 w-3.5 text-indigo-500" />
+            <HelpCircle className="h-3.5 w-3.5 text-ui-accent-fg" />
             <span>How numbering works</span>
             {showHowItWorks ? (
-              <ChevronUp className="h-3.5 w-3.5 text-slate-400" />
+              <ChevronUp className="h-3.5 w-3.5 text-ui-fg-muted" />
             ) : (
-              <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+              <ChevronDown className="h-3.5 w-3.5 text-ui-fg-muted" />
             )}
           </button>
-        </div>
-
-        <SettingsNavigationTabs />
-      </div>
+        } />
+      <SettingsNavigationTabs />
 
       {/* Optional Collapsible Guidance */}
       {showHowItWorks && (
-        <div className="rounded-2xl border border-indigo-100 bg-indigo-50/40 p-5 shadow-2xs space-y-2">
-          <div className="flex items-center gap-2 text-xs font-bold text-indigo-950">
-            <BookmarkCheck className="h-4 w-4 text-indigo-600 shrink-0" />
+        <div className="rounded-2xl border border-ui-border bg-ui-surface-subtle p-5 shadow-2xs space-y-2">
+          <div className="flex items-center gap-2 text-xs font-bold text-ui-accent-fg">
+            <BookmarkCheck className="h-4 w-4 text-ui-accent-fg shrink-0" />
             <span>How Student Numbering Works</span>
           </div>
-          <p className="text-xs leading-relaxed text-slate-600">
+          <p className="text-xs leading-relaxed text-ui-fg-muted">
             Every new student enrolled receives an auto-generated admission ID based on your pattern template below.
             Existing student IDs will never be overwritten. If your school has different sections (like Nursery or High School)
             that need their own separate ID counter, you can configure those in the section below.
@@ -378,14 +370,14 @@ export default function AdmissionNumberingPage() {
       {data.sessionYear === null && (
         <div
           role="alert"
-          className="rounded-2xl border border-rose-200 bg-rose-50/90 p-5 text-rose-950 shadow-2xs"
+          className="rounded-2xl border border-status-error-border bg-status-error-bg p-5 text-status-error-fg shadow-2xs"
         >
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-start gap-3">
-              <Calendar className="mt-0.5 h-5 w-5 text-rose-600 shrink-0" />
+              <Calendar className="mt-0.5 h-5 w-5 text-status-error-fg shrink-0" />
               <div>
                 <p className="text-sm font-bold">Active Academic Session Required</p>
-                <p className="mt-1 text-xs text-rose-800 leading-relaxed">
+                <p className="mt-1 text-xs text-status-error-fg leading-relaxed">
                   Student admission numbers require an active academic session to determine the enrollment year.
                   Please create or activate an academic session first before saving this policy.
                 </p>
@@ -393,7 +385,7 @@ export default function AdmissionNumberingPage() {
             </div>
             <Link
               href="/academic/sessions"
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-rose-700 transition-all shrink-0 shadow-xs"
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-status-error-border bg-status-error-bg px-4 py-2.5 text-xs font-bold text-status-error-fg hover:brightness-95 transition-all shrink-0 shadow-xs"
             >
               <span>Manage Sessions</span>
               <ArrowRight className="h-3.5 w-3.5" />
@@ -404,9 +396,9 @@ export default function AdmissionNumberingPage() {
 
       {/* Friendly Notice: First-Time Setup */}
       {!data.policy && (
-        <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-4 text-amber-950 shadow-2xs">
+        <div className="rounded-2xl border border-status-warning-border bg-status-warning-bg p-4 text-status-warning-fg shadow-2xs">
           <div className="flex items-center gap-2.5">
-            <AlertCircle className="h-4 w-4 text-amber-600 shrink-0" />
+            <AlertCircle className="h-4 w-4 text-status-warning-fg shrink-0" />
             <p className="text-xs font-semibold">
               First-time setup: Enter your school code, campus code, and preferred ID format below to activate numbering.
             </p>
@@ -421,6 +413,7 @@ export default function AdmissionNumberingPage() {
         </div>
       )}
 
+      <div className="grid items-start gap-3.5 xl:grid-cols-[minmax(0,2fr)_minmax(16rem,1fr)]">
       {/* Form 1: Main Admission Number Format */}
       <form
         onSubmit={(event) => {
@@ -444,73 +437,46 @@ export default function AdmissionNumberingPage() {
             "Policy saved for new enrollments only.",
           );
         }}
-        className="rounded-2xl border border-slate-200/80 bg-white p-6 sm:p-7 shadow-2xs space-y-6"
+        className="rounded-2xl border border-ui-border bg-ui-surface p-6 sm:p-7 shadow-2xs space-y-6"
       >
         {/* Section Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-ui-border pb-4">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-ui-surface-subtle text-ui-accent-fg">
               <Sliders className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="font-bold text-slate-900 text-sm">
-                Student ID Format & Sequence
+              <h2 className="text-[17px] font-extrabold tracking-tight text-ui-fg">
+                Numbering rule
               </h2>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px] text-ui-fg-muted">
                 Choose the template for new student IDs and set your starting number.
               </p>
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-[11px] font-semibold text-slate-700">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-ui-surface-subtle px-3 py-1 text-[11px] font-semibold text-ui-fg">
+              <span className="h-1.5 w-1.5 rounded-full bg-status-success-border" />
               Source: {data.formatSource.toUpperCase()} {data.formatVersion ? `v${data.formatVersion}` : "(Local)"}
             </span>
           </div>
         </div>
 
-        {/* Live Preview Card */}
-        <div className="rounded-xl border border-indigo-100/90 bg-gradient-to-r from-indigo-50/70 via-purple-50/20 to-slate-50 p-5 sm:p-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="space-y-1.5">
-              <div className="flex items-center gap-1.5 text-[11px] font-bold tracking-wider text-indigo-700 uppercase">
-                <Hash className="h-3.5 w-3.5 text-indigo-600" />
-                <span>Live ID Preview</span>
-              </div>
-              <div>
-                <span className="font-mono text-2xl sm:text-3xl font-extrabold tracking-tight text-indigo-950">
-                  {preview}
-                </span>
-              </div>
-              <p className="text-xs text-slate-500">
-                Sample preview of how the next enrolled student ID will appear.
-              </p>
-            </div>
 
-            <div className="flex sm:flex-col items-center sm:items-end justify-between border-t sm:border-t-0 border-indigo-100/80 pt-3 sm:pt-0">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                Next In Line
-              </span>
-              <span className="font-mono text-base font-bold text-slate-900 bg-white border border-slate-200/80 px-3 py-1 rounded-lg shadow-2xs">
-                #{String(value.currentSequence).padStart(4, "0")}
-              </span>
-            </div>
-          </div>
-        </div>
 
         {/* Form Inputs: School Code, Campus Code, Pattern */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
           <div className="space-y-1.5">
             <label
               htmlFor="schoolCode"
-              className="block text-xs font-bold uppercase tracking-wider text-slate-600"
+              className="block text-xs font-bold uppercase tracking-wider text-ui-fg-muted"
             >
               schoolCode
             </label>
             <input
               id="schoolCode"
               aria-label="schoolCode"
-              className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:border-indigo-600 focus:outline-none"
+              className="w-full rounded-xl border border-ui-border bg-ui-surface px-4 py-2.5 text-sm font-semibold text-ui-fg placeholder:text-ui-fg-muted focus:border-ui-accent-fg focus:outline-none"
               placeholder="e.g. MCA"
               required
               value={value.schoolCode}
@@ -518,7 +484,7 @@ export default function AdmissionNumberingPage() {
                 setDraft({ ...value, schoolCode: event.target.value })
               }
             />
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[11px] text-ui-fg-muted">
               Short school initials (e.g. MCA, OXF, SCH).
             </p>
           </div>
@@ -526,14 +492,14 @@ export default function AdmissionNumberingPage() {
           <div className="space-y-1.5">
             <label
               htmlFor="campusCode"
-              className="block text-xs font-bold uppercase tracking-wider text-slate-600"
+              className="block text-xs font-bold uppercase tracking-wider text-ui-fg-muted"
             >
               campusCode
             </label>
             <input
               id="campusCode"
               aria-label="campusCode"
-              className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:border-indigo-600 focus:outline-none"
+              className="w-full rounded-xl border border-ui-border bg-ui-surface px-4 py-2.5 text-sm font-semibold text-ui-fg placeholder:text-ui-fg-muted focus:border-ui-accent-fg focus:outline-none"
               placeholder="e.g. MAIN"
               required
               value={value.campusCode}
@@ -541,7 +507,7 @@ export default function AdmissionNumberingPage() {
                 setDraft({ ...value, campusCode: event.target.value })
               }
             />
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[11px] text-ui-fg-muted">
               Campus or branch location code (e.g. MAIN, NORTH).
             </p>
           </div>
@@ -549,7 +515,7 @@ export default function AdmissionNumberingPage() {
           <div className="space-y-2 sm:col-span-2">
             <label
               htmlFor="pattern"
-              className="block text-xs font-bold uppercase tracking-wider text-slate-600"
+              className="block text-xs font-bold uppercase tracking-wider text-ui-fg-muted"
             >
               pattern
             </label>
@@ -557,7 +523,7 @@ export default function AdmissionNumberingPage() {
               ref={patternInputRef}
               id="pattern"
               aria-label="pattern"
-              className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 font-mono text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:border-indigo-600 focus:outline-none"
+              className="w-full rounded-xl border border-ui-border bg-ui-surface px-4 py-2.5 font-mono text-sm font-semibold text-ui-fg placeholder:text-ui-fg-muted focus:border-ui-accent-fg focus:outline-none"
               required
               value={value.pattern}
               onChange={(event) =>
@@ -567,8 +533,8 @@ export default function AdmissionNumberingPage() {
 
             {/* Token Selector Pills */}
             <div className="pt-1 space-y-1.5">
-              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
-                <Tag className="h-3 w-3 text-slate-400" />
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-ui-fg-muted">
+                <Tag className="h-3 w-3 text-ui-fg-muted" />
                 <span>Click a token to insert at your cursor position:</span>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -578,9 +544,9 @@ export default function AdmissionNumberingPage() {
                     key={token}
                     onClick={() => handleInsertToken(token)}
                     title={`${label} (${desc})`}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-mono font-medium text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/70 hover:text-indigo-700 transition-all cursor-pointer shadow-2xs"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-ui-border bg-ui-surface-subtle px-3 py-1.5 text-xs font-mono font-medium text-ui-fg hover:border-ui-border hover:bg-ui-surface-subtle hover:text-ui-accent-fg transition-all cursor-pointer shadow-2xs"
                   >
-                    <Plus className="h-3 w-3 text-slate-400" />
+                    <Plus className="h-3 w-3 text-ui-fg-muted" />
                     <span>{token}</span>
                   </button>
                 ))}
@@ -590,18 +556,18 @@ export default function AdmissionNumberingPage() {
         </div>
 
         {/* Counter Configuration Controls */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 border-t border-slate-100 pt-5">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 border-t border-ui-border pt-5">
           <div className="space-y-1.5">
             <label
               htmlFor="counterStatus"
-              className="block text-xs font-bold uppercase tracking-wider text-slate-600"
+              className="block text-xs font-bold uppercase tracking-wider text-ui-fg-muted"
             >
               Default counter status
             </label>
             <select
               id="counterStatus"
               aria-label="Default counter status"
-              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:border-indigo-600 focus:outline-none"
+              className="w-full rounded-xl border border-ui-border bg-ui-surface px-3.5 py-2.5 text-sm font-medium text-ui-fg focus:border-ui-accent-fg focus:outline-none"
               value={value.counterStatus}
               onChange={(event) =>
                 setDraft({
@@ -613,7 +579,7 @@ export default function AdmissionNumberingPage() {
               <option value="active">Active (Counting up)</option>
               <option value="paused">Paused (Temporarily held)</option>
             </select>
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[11px] text-ui-fg-muted">
               When paused, automatic ID generation is held.
             </p>
           </div>
@@ -621,14 +587,14 @@ export default function AdmissionNumberingPage() {
           <div className="space-y-1.5">
             <label
               htmlFor="resetFrequency"
-              className="block text-xs font-bold uppercase tracking-wider text-slate-600"
+              className="block text-xs font-bold uppercase tracking-wider text-ui-fg-muted"
             >
               Reset
             </label>
             <select
               id="resetFrequency"
               aria-label="Reset"
-              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:border-indigo-600 focus:outline-none"
+              className="w-full rounded-xl border border-ui-border bg-ui-surface px-3.5 py-2.5 text-sm font-medium text-ui-fg focus:border-ui-accent-fg focus:outline-none"
               value={value.resetFrequency}
               onChange={(event) =>
                 setDraft({
@@ -641,7 +607,7 @@ export default function AdmissionNumberingPage() {
               <option value="session">Each academic year</option>
               <option value="calendar">Each calendar year (Jan 1)</option>
             </select>
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[11px] text-ui-fg-muted">
               {FREQUENCY_LABELS[value.resetFrequency]?.desc}
             </p>
           </div>
@@ -649,7 +615,7 @@ export default function AdmissionNumberingPage() {
           <div className="space-y-1.5">
             <label
               htmlFor="nextSequence"
-              className="block text-xs font-bold uppercase tracking-wider text-slate-600"
+              className="block text-xs font-bold uppercase tracking-wider text-ui-fg-muted"
             >
               Next sequence
             </label>
@@ -658,8 +624,8 @@ export default function AdmissionNumberingPage() {
               aria-label="Next sequence"
               className={`w-full rounded-xl border px-4 py-2.5 font-mono text-sm font-bold focus:outline-none transition-colors ${
                 isSequenceMovedBackwards
-                  ? "border-rose-300 bg-rose-50/30 text-rose-950 focus:border-rose-500"
-                  : "border-slate-200 bg-white text-slate-900 focus:border-indigo-600"
+                  ? "border-status-error-border bg-status-error-bg text-status-error-fg focus:border-status-error-border"
+                  : "border-ui-border bg-ui-surface text-ui-fg focus:border-ui-accent-fg"
               }`}
               type="number"
               min={minSequenceAllowed}
@@ -674,7 +640,7 @@ export default function AdmissionNumberingPage() {
               }
             />
             {isSequenceMovedBackwards ? (
-              <div className="flex items-center justify-between gap-2 pt-1 text-[11px] font-semibold text-rose-600">
+              <div className="flex items-center justify-between gap-2 pt-1 text-[11px] font-semibold text-status-error-fg">
                 <span className="flex items-center gap-1">
                   <AlertCircle className="h-3.5 w-3.5 shrink-0" />
                   <span>Cannot be lower than #{minSequenceAllowed}</span>
@@ -685,14 +651,14 @@ export default function AdmissionNumberingPage() {
                     setDraft({ ...value, currentSequence: minSequenceAllowed });
                     setConfirmation(String(minSequenceAllowed));
                   }}
-                  className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 hover:text-indigo-800 underline cursor-pointer"
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-ui-accent-fg hover:text-ui-accent-fg underline cursor-pointer"
                 >
                   <RotateCcw className="h-3 w-3" />
                   <span>Reset to #{minSequenceAllowed}</span>
                 </button>
               </div>
             ) : (
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11px] text-ui-fg-muted">
                 The number assigned to the next new student (minimum #{minSequenceAllowed}).
               </p>
             )}
@@ -700,18 +666,18 @@ export default function AdmissionNumberingPage() {
         </div>
 
         {/* Safety Confirmation Card */}
-        <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-5 space-y-3">
-          <div className="flex items-center gap-2 text-xs font-bold text-amber-900">
-            <ShieldCheck className="h-4 w-4 text-amber-600 shrink-0" />
+        <div className="rounded-xl border border-status-warning-border bg-status-warning-bg p-5 space-y-3">
+          <div className="flex items-center gap-2 text-xs font-bold text-status-warning-fg">
+            <ShieldCheck className="h-4 w-4 text-status-warning-fg shrink-0" />
             <span>Confirm Starting Number</span>
           </div>
-          <p className="text-xs text-amber-800 leading-relaxed">
+          <p className="text-xs text-status-warning-fg leading-relaxed">
             To prevent accidental skips or duplicate student IDs, please re-type your starting number below to confirm.
           </p>
           <div className="space-y-2 max-w-md">
             <label
               htmlFor="confirmationSequence"
-              className="block text-xs font-bold uppercase tracking-wider text-amber-900"
+              className="block text-xs font-bold uppercase tracking-wider text-status-warning-fg"
             >
               Confirm next sequence
             </label>
@@ -719,10 +685,10 @@ export default function AdmissionNumberingPage() {
               <input
                 id="confirmationSequence"
                 aria-label="Confirm next sequence"
-                className={`w-full rounded-xl border px-4 py-2.5 text-sm font-mono font-bold placeholder:text-slate-400 focus:outline-none transition-all ${
+                className={`w-full rounded-xl border px-4 py-2.5 text-sm font-mono font-bold placeholder:text-ui-fg-muted focus:outline-none transition-all ${
                   isConfirmationMatching
-                    ? "border-emerald-300 bg-white text-emerald-950 focus:border-emerald-500"
-                    : "border-amber-300 bg-white text-slate-900 focus:border-amber-600"
+                    ? "border-status-success-border bg-ui-surface text-status-success-fg focus:border-status-success-border"
+                    : "border-status-warning-border bg-ui-surface text-ui-fg focus:border-status-warning-border"
                 }`}
                 type="number"
                 min="1"
@@ -737,15 +703,15 @@ export default function AdmissionNumberingPage() {
                 <button
                   type="button"
                   onClick={() => setConfirmation(String(value.currentSequence))}
-                  className="inline-flex items-center gap-1 rounded-xl border border-amber-300 bg-amber-100/70 px-3 py-2.5 text-xs font-bold text-amber-900 hover:bg-amber-200/80 transition cursor-pointer shrink-0"
+                  className="inline-flex items-center gap-1 rounded-xl border border-status-warning-border bg-status-warning-bg px-3 py-2.5 text-xs font-bold text-status-warning-fg hover:bg-status-warning-bg transition cursor-pointer shrink-0"
                 >
                   <span>Match #{value.currentSequence}</span>
                 </button>
               )}
             </div>
             {isConfirmationMatching && (
-              <p className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 pt-0.5">
-                <Check className="h-3.5 w-3.5 text-emerald-600" />
+              <p className="flex items-center gap-1.5 text-xs font-semibold text-status-success-fg pt-0.5">
+                <Check className="h-3.5 w-3.5 text-status-success-fg" />
                 <span>Confirmed: Starting number verified as #{value.currentSequence}</span>
               </p>
             )}
@@ -758,9 +724,9 @@ export default function AdmissionNumberingPage() {
             (data.branchCounter?.configVersion ?? 0)) && (
           <div
             role="alert"
-            className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs font-bold text-rose-800"
+            className="flex items-center gap-2 rounded-xl border border-status-error-border bg-status-error-bg p-4 text-xs font-bold text-status-error-fg"
           >
-            <AlertCircle className="h-4 w-4 text-rose-600 shrink-0" />
+            <AlertCircle className="h-4 w-4 text-status-error-fg shrink-0" />
             <span>Policy or counter was updated in another tab. Click Discard below to load the latest.</span>
           </div>
         )}
@@ -776,7 +742,7 @@ export default function AdmissionNumberingPage() {
                   ? `Next sequence cannot be less than #${minSequenceAllowed}`
                   : undefined
               }
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-6 py-2.5 text-xs font-bold text-white shadow-md hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-ui-accent px-6 py-2.5 text-xs font-bold text-ui-accent-contrast shadow-md hover:brightness-95 disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer"
             >
               {pending ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -794,31 +760,62 @@ export default function AdmissionNumberingPage() {
                 setConfirmation("");
                 setFeedback(null);
               }}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 transition-all cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-ui-border bg-ui-surface px-4 py-2.5 text-xs font-semibold text-ui-fg hover:bg-ui-surface-subtle disabled:opacity-50 transition-all cursor-pointer"
             >
-              <RotateCcw className="h-3.5 w-3.5 text-slate-500" />
+              <RotateCcw className="h-3.5 w-3.5 text-ui-fg-muted" />
               <span>Discard / load latest</span>
             </button>
           </div>
 
-          <p className="text-[11px] text-slate-500 leading-relaxed">
+          <p className="text-[11px] text-ui-fg-muted leading-relaxed">
             This saves your numbering format for upcoming student admissions. Existing students keep their current ID numbers.
           </p>
         </div>
       </form>
+        {/* Live Preview Card */}
+        <WorkspacePanel compact title="Next number preview">
+        <div className="rounded-b-[14px] border-t border-ui-border bg-ui-surface-subtle p-3.5 sm:p-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold tracking-wider text-ui-accent-fg uppercase">
+                <Hash className="h-3.5 w-3.5 text-ui-accent-fg" />
+                <span>Sample number</span>
+              </div>
+              <div>
+                <span className="font-mono text-2xl sm:text-3xl font-extrabold tracking-tight text-ui-accent-fg">
+                  {preview}
+                </span>
+              </div>
+              <p className="text-xs text-ui-fg-muted">
+                Sample preview of how the next enrolled student ID will appear.
+              </p>
+            </div>
+
+            <div className="flex sm:flex-col items-center sm:items-end justify-between border-t sm:border-t-0 border-ui-border pt-3 sm:pt-0">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-ui-fg-muted">
+                Next In Line
+              </span>
+              <span className="font-mono text-base font-bold text-ui-fg bg-ui-surface border border-ui-border px-3 py-1 rounded-lg shadow-2xs">
+                #{String(value.currentSequence).padStart(4, "0")}
+              </span>
+            </div>
+          </div>
+        </div>
+        </WorkspacePanel>
+      </div>
 
       {/* Section 2: Custom Counters for Specific Sections */}
-      <section className="rounded-2xl border border-slate-200/80 bg-white p-6 sm:p-7 shadow-2xs space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+      <section className="rounded-2xl border border-ui-border bg-ui-surface p-6 sm:p-7 shadow-2xs space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-ui-border pb-4">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-ui-surface-subtle text-ui-accent-fg">
               <Layers className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="font-bold text-slate-900 text-sm">
+              <h2 className="text-[17px] font-extrabold tracking-tight text-ui-fg">
                 Grade-Level & Custom Counters (Optional)
               </h2>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px] text-ui-fg-muted">
                 Create dedicated number sequences if specific levels (like Nursery or High School) need separate counters.
               </p>
             </div>
@@ -844,9 +841,9 @@ export default function AdmissionNumberingPage() {
                   ? "Save the main numbering policy first before setting a default"
                   : undefined
               }
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-ui-border bg-ui-surface px-3 py-2 text-xs font-semibold text-ui-fg hover:bg-ui-surface-subtle disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer"
             >
-              <RotateCcw className="h-3.5 w-3.5 text-slate-400" />
+              <RotateCcw className="h-3.5 w-3.5 text-ui-fg-muted" />
               <span>Use main counter as default</span>
             </button>
 
@@ -863,7 +860,7 @@ export default function AdmissionNumberingPage() {
                   expectedConfigVersion: 0,
                 })
               }
-              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-indigo-500 transition-all cursor-pointer shadow-xs"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-ui-accent px-3.5 py-2 text-xs font-bold text-ui-accent-contrast hover:brightness-95 transition-all cursor-pointer shadow-xs"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>Add custom counter</span>
@@ -873,12 +870,12 @@ export default function AdmissionNumberingPage() {
 
         {/* Sequence List / Cards */}
         {data.sequences.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-slate-200 p-8 text-center">
-            <Layers className="mx-auto h-7 w-7 text-slate-300" />
-            <p className="mt-2 text-xs font-semibold text-slate-600">
+          <div className="rounded-xl border border-dashed border-ui-border p-8 text-center">
+            <Layers className="mx-auto h-7 w-7 text-ui-fg-muted" />
+            <p className="mt-2 text-xs font-semibold text-ui-fg-muted">
               No section-specific counters configured
             </p>
-            <p className="mt-0.5 text-[11px] text-slate-400 max-w-sm mx-auto">
+            <p className="mt-0.5 text-[11px] text-ui-fg-muted max-w-sm mx-auto">
               All students currently draw from the main counter above. Add a counter if you want separate numbering for specific grades or sections.
             </p>
           </div>
@@ -887,47 +884,47 @@ export default function AdmissionNumberingPage() {
             {data.sequences.map((sequence) => (
               <div
                 key={sequence.key}
-                className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 transition-all hover:bg-slate-50 hover:border-slate-300"
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-ui-border bg-ui-surface-subtle p-4 transition-all hover:bg-ui-surface-subtle hover:border-ui-border"
               >
                 <div className="space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-bold text-slate-900 text-sm">
+                    <span className="text-[17px] font-extrabold tracking-tight text-ui-fg">
                       {sequence.name}
                     </span>
-                    <code className="rounded-md bg-slate-200/80 px-2 py-0.5 font-mono text-[11px] text-slate-700">
+                    <code className="rounded-md bg-ui-surface-subtle px-2 py-0.5 font-mono text-[11px] text-ui-fg">
                       {sequence.key}
                     </code>
                     {sequence.level ? (
-                      <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 border border-indigo-200/60">
+                      <span className="rounded-md bg-ui-surface-subtle px-2 py-0.5 text-[11px] font-semibold text-ui-accent-fg border border-ui-border">
                         Level: {sequence.level}
                       </span>
                     ) : (
-                      <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 border border-slate-200">
+                      <span className="rounded-md bg-ui-surface-subtle px-2 py-0.5 text-[11px] font-semibold text-ui-fg-muted border border-ui-border">
                         Campus Wide
                       </span>
                     )}
                     <span
                       className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${
                         sequence.status === "active"
-                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200/60"
-                          : "bg-amber-50 text-amber-700 border border-amber-200/60"
+                          ? "bg-status-success-bg text-status-success-fg border border-status-success-border"
+                          : "bg-status-warning-bg text-status-warning-fg border border-status-warning-border"
                       }`}
                     >
                       <span
                         className={`h-1.5 w-1.5 rounded-full ${
                           sequence.status === "active"
-                            ? "bg-emerald-500"
-                            : "bg-amber-500"
+                            ? "bg-status-success-border"
+                            : "bg-status-warning-border"
                         }`}
                       />
                       {sequence.status === "active" ? "Active" : "Paused"}
                     </span>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
+                  <div className="flex flex-wrap items-center gap-3 text-xs text-ui-fg-muted">
                     <span>
                       Next:{" "}
-                      <strong className="font-mono text-slate-900">
+                      <strong className="font-mono text-ui-fg">
                         #{sequence.currentSequence}
                       </strong>
                     </span>
@@ -937,7 +934,7 @@ export default function AdmissionNumberingPage() {
                 </div>
 
                 {/* Actions */}
-                <div className="flex items-center gap-2 shrink-0 border-t sm:border-t-0 pt-2 sm:pt-0 border-slate-200">
+                <div className="flex items-center gap-2 shrink-0 border-t sm:border-t-0 pt-2 sm:pt-0 border-ui-border">
                   <button
                     type="button"
                     onClick={() =>
@@ -951,9 +948,9 @@ export default function AdmissionNumberingPage() {
                         expectedConfigVersion: sequence.configVersion,
                       })
                     }
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:border-slate-300 transition-all cursor-pointer shadow-2xs"
+                    className="inline-flex items-center gap-1 rounded-lg border border-ui-border bg-ui-surface px-2.5 py-1.5 text-xs font-semibold text-ui-fg hover:bg-ui-surface-subtle hover:border-ui-border transition-all cursor-pointer shadow-2xs"
                   >
-                    <Edit3 className="h-3 w-3 text-slate-500" />
+                    <Edit3 className="h-3 w-3 text-ui-fg-muted" />
                     <span>Edit</span>
                   </button>
 
@@ -977,9 +974,9 @@ export default function AdmissionNumberingPage() {
                           ? "Save the main numbering policy first before setting a default"
                           : undefined
                       }
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:border-slate-300 disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer shadow-2xs"
+                      className="inline-flex items-center gap-1 rounded-lg border border-ui-border bg-ui-surface px-2.5 py-1.5 text-xs font-semibold text-ui-fg hover:bg-ui-surface-subtle hover:border-ui-border disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer shadow-2xs"
                     >
-                      <Check className="h-3 w-3 text-emerald-600" />
+                      <Check className="h-3 w-3 text-status-success-fg" />
                       <span>Set as default</span>
                     </button>
                   )}
@@ -998,7 +995,7 @@ export default function AdmissionNumberingPage() {
                         `Archived sequence ${sequence.name}.`,
                       )
                     }
-                    className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-all cursor-pointer shadow-2xs"
+                    className="inline-flex items-center gap-1 rounded-lg border border-status-error-border bg-ui-surface px-2.5 py-1.5 text-xs font-semibold text-status-error-fg hover:bg-status-error-bg transition-all cursor-pointer shadow-2xs"
                   >
                     <Archive className="h-3 w-3" />
                     <span>Archive</span>
@@ -1030,10 +1027,10 @@ export default function AdmissionNumberingPage() {
                 `Saved counter ${sequenceDraft.name}.`,
               );
             }}
-            className="rounded-xl border border-indigo-100 bg-slate-50/70 p-5 space-y-4"
+            className="rounded-xl border border-ui-border bg-ui-surface-subtle p-5 space-y-4"
           >
-            <div className="flex items-center justify-between border-b border-slate-200/80 pb-3">
-              <h3 className="font-bold text-slate-900 text-xs uppercase tracking-wider">
+            <div className="flex items-center justify-between border-b border-ui-border pb-3">
+              <h3 className="font-bold text-ui-fg text-xs uppercase tracking-wider">
                 {sequenceDraft.expectedConfigVersion === 0
                   ? "Add Custom Counter"
                   : `Edit Counter (${sequenceDraft.name})`}
@@ -1041,7 +1038,7 @@ export default function AdmissionNumberingPage() {
               <button
                 type="button"
                 onClick={() => setSequenceDraft(null)}
-                className="rounded-lg p-1 text-slate-400 hover:text-slate-700 hover:bg-slate-200/50 cursor-pointer"
+                className="rounded-lg p-1 text-ui-fg-muted hover:text-ui-fg hover:bg-ui-surface-subtle cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1049,11 +1046,11 @@ export default function AdmissionNumberingPage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="space-y-1">
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted">
                   Unique Key
                 </label>
                 <input
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs font-semibold text-slate-900 focus:border-indigo-600 focus:outline-none"
+                  className="w-full rounded-lg border border-ui-border bg-ui-surface px-3 py-2 font-mono text-xs font-semibold text-ui-fg focus:border-ui-accent-fg focus:outline-none"
                   placeholder="e.g. primary_main"
                   required
                   value={sequenceDraft.key}
@@ -1064,11 +1061,11 @@ export default function AdmissionNumberingPage() {
               </div>
 
               <div className="space-y-1">
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted">
                   Display Name
                 </label>
                 <input
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-indigo-600 focus:outline-none"
+                  className="w-full rounded-lg border border-ui-border bg-ui-surface px-3 py-2 text-xs font-semibold text-ui-fg focus:border-ui-accent-fg focus:outline-none"
                   placeholder="e.g. Primary Section"
                   required
                   value={sequenceDraft.name}
@@ -1079,11 +1076,11 @@ export default function AdmissionNumberingPage() {
               </div>
 
               <div className="space-y-1">
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted">
                   Level Code (Optional)
                 </label>
                 <input
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-indigo-600 focus:outline-none"
+                  className="w-full rounded-lg border border-ui-border bg-ui-surface px-3 py-2 text-xs font-semibold text-ui-fg focus:border-ui-accent-fg focus:outline-none"
                   placeholder="e.g. Primary (leave empty for all)"
                   value={sequenceDraft.level}
                   onChange={(e) =>
@@ -1096,11 +1093,11 @@ export default function AdmissionNumberingPage() {
               </div>
 
               <div className="space-y-1">
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted">
                   Next Number
                 </label>
                 <input
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs font-semibold text-slate-900 focus:border-indigo-600 focus:outline-none"
+                  className="w-full rounded-lg border border-ui-border bg-ui-surface px-3 py-2 font-mono text-xs font-semibold text-ui-fg focus:border-ui-accent-fg focus:outline-none"
                   type="number"
                   min="1"
                   step="1"
@@ -1116,11 +1113,11 @@ export default function AdmissionNumberingPage() {
               </div>
 
               <div className="space-y-1">
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted">
                   Reset Rule
                 </label>
                 <select
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-indigo-600 focus:outline-none"
+                  className="w-full rounded-lg border border-ui-border bg-ui-surface px-3 py-2 text-xs font-medium text-ui-fg focus:border-ui-accent-fg focus:outline-none"
                   value={sequenceDraft.resetFrequency}
                   onChange={(e) =>
                     setSequenceDraft({
@@ -1136,11 +1133,11 @@ export default function AdmissionNumberingPage() {
               </div>
 
               <div className="space-y-1">
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted">
                   Status
                 </label>
                 <select
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-indigo-600 focus:outline-none"
+                  className="w-full rounded-lg border border-ui-border bg-ui-surface px-3 py-2 text-xs font-medium text-ui-fg focus:border-ui-accent-fg focus:outline-none"
                   value={sequenceDraft.status}
                   onChange={(e) =>
                     setSequenceDraft({
@@ -1159,14 +1156,14 @@ export default function AdmissionNumberingPage() {
               <button
                 type="submit"
                 disabled={pending}
-                className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-500 disabled:opacity-50 cursor-pointer shadow-xs"
+                className="rounded-lg bg-ui-accent px-4 py-2 text-xs font-bold text-ui-accent-contrast hover:brightness-95 disabled:opacity-50 cursor-pointer shadow-xs"
               >
                 Save Counter
               </button>
               <button
                 type="button"
                 onClick={() => setSequenceDraft(null)}
-                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                className="rounded-lg border border-ui-border bg-ui-surface px-3 py-2 text-xs font-semibold text-ui-fg hover:bg-ui-surface-subtle cursor-pointer"
               >
                 Cancel
               </button>
@@ -1177,23 +1174,23 @@ export default function AdmissionNumberingPage() {
 
       {/* Section 3: Group Format Governance (Only if campus belongs to a school group) */}
       {data.governance?.groupId && (
-        <section className="rounded-2xl border border-slate-200/80 bg-white p-6 sm:p-7 shadow-2xs space-y-6">
-          <div className="flex items-center gap-2.5 border-b border-slate-100 pb-4">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
+        <section className="rounded-2xl border border-ui-border bg-ui-surface p-6 sm:p-7 shadow-2xs space-y-6">
+          <div className="flex items-center gap-2.5 border-b border-ui-border pb-4">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-ui-surface-subtle text-ui-accent-fg">
               <Network className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="font-bold text-slate-900 text-sm">
+              <h2 className="text-[17px] font-extrabold tracking-tight text-ui-fg">
                 Multi-Campus Group Settings
               </h2>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px] text-ui-fg-muted">
                 Manage shared group formatting across campuses.
               </p>
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600 leading-relaxed">
-            Mode: <strong className="text-slate-900">{data.governance.mode}</strong> (Group v
+          <div className="rounded-xl border border-ui-border bg-ui-surface-subtle p-4 text-xs text-ui-fg-muted leading-relaxed">
+            Mode: <strong className="text-ui-fg">{data.governance.mode}</strong> (Group v
             {data.governance.groupVersion}, Campus rev {data.governance.branchRevision}).
             Only the pattern template is shared; numbers and counters remain unique to each campus.
           </div>
@@ -1201,14 +1198,14 @@ export default function AdmissionNumberingPage() {
           <div className="space-y-1.5 max-w-sm">
             <label
               htmlFor="groupConfirmation"
-              className="block text-xs font-bold uppercase tracking-wider text-slate-600"
+              className="block text-xs font-bold uppercase tracking-wider text-ui-fg-muted"
             >
               Confirmation slug
             </label>
             <input
               id="groupConfirmation"
               aria-label="Confirmation slug"
-              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-indigo-600 focus:outline-none"
+              className="w-full rounded-xl border border-ui-border bg-ui-surface px-3.5 py-2 text-sm font-medium text-ui-fg placeholder:text-ui-fg-muted focus:border-ui-accent-fg focus:outline-none"
               placeholder="e.g. branch or group slug"
               value={groupConfirmation}
               onChange={(event) => setGroupConfirmation(event.target.value)}
@@ -1232,7 +1229,7 @@ export default function AdmissionNumberingPage() {
                   "Group format published from this campus; counters unchanged.",
                 )
               }
-              className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-50 transition-all cursor-pointer"
+              className="inline-flex items-center gap-2 rounded-xl bg-ui-accent px-4 py-2 text-xs font-bold text-ui-accent-contrast hover:brightness-95 disabled:opacity-50 transition-all cursor-pointer"
             >
               Publish campus format as group default
             </button>
@@ -1256,7 +1253,7 @@ export default function AdmissionNumberingPage() {
                     `Campus format set to ${mode}; counters unchanged.`,
                   )
                 }
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 transition-all cursor-pointer"
+                className="inline-flex items-center gap-2 rounded-xl border border-ui-border bg-ui-surface px-3.5 py-2 text-xs font-semibold text-ui-fg hover:bg-ui-surface-subtle disabled:opacity-50 transition-all cursor-pointer"
               >
                 Use {mode === "inherit" ? "group format" : "local campus format"}
               </button>

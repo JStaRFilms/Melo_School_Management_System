@@ -2,7 +2,7 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback } from "react";
-import { ChevronDown } from "lucide-react";
+import { workspaceInputClass } from "@school/ui";
 import type { SelectionState, SelectorOption, Id } from "@/types";
 import {
   buildSelectionQueryParams,
@@ -61,127 +61,31 @@ export function AdminSelectionBar({
     [onBeforeSelectionChange, router, searchParams]
   );
 
+  const fields = [
+    { key: "sessionId", label: "Session", options: sessions, loading: isLoadingSessions, needs: undefined },
+    { key: "termId", label: "Term", options: terms, loading: isLoadingTerms, needs: !selection.sessionId ? "session" : undefined },
+    { key: "classId", label: "Class", options: classes, loading: isLoadingClasses, needs: !selection.termId ? "term" : undefined },
+    { key: "subjectId", label: "Subject", options: subjects, loading: isLoadingSubjects, needs: !selection.classId ? "class" : undefined },
+  ] as const;
+
   return (
-    <div className="space-y-6">
-      <div className="space-y-3">
-        {/* Session Selector */}
-        <div className="space-y-1">
-          <label className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] leading-none mb-1 block">
-            Session
-          </label>
-          <div className="relative group">
-            <select
-              value={selection.sessionId ?? ""}
-              onChange={(e) =>
-                updateSelection("sessionId", e.target.value || null)
-              }
-              disabled={isLoadingSessions}
-              className="w-full h-10 px-3 bg-slate-50/50 border border-slate-200/60 rounded-md text-[11px] font-bold text-slate-950 outline-none transition-all focus:border-slate-950 focus:ring-0 disabled:opacity-50 appearance-none pr-8 cursor-pointer group-hover:bg-white group-hover:border-slate-400"
-            >
-              <option value="">
-                {isLoadingSessions ? "..." : "SELECT SESSION"}
-              </option>
-              {sessions.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-            <ChevronDown className="w-3 h-3 absolute right-3 top-1/2 -translate-y-1/2 text-slate-300 pointer-events-none group-hover:text-slate-950 transition-colors" />
-          </div>
-        </div>
-
-        {/* Term Selector */}
-        <div className="space-y-1">
-          <label className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] leading-none mb-1 block">
-            Academic Term
-          </label>
-          <div className="relative group">
-            <select
-              value={selection.termId ?? ""}
-              onChange={(e) => updateSelection("termId", e.target.value || null)}
-              disabled={!selection.sessionId || isLoadingTerms}
-              className="w-full h-10 px-3 bg-slate-50/50 border border-slate-200/60 rounded-md text-[11px] font-bold text-slate-950 outline-none transition-all focus:border-slate-950 focus:ring-0 disabled:opacity-50 appearance-none pr-8 cursor-pointer group-hover:bg-white group-hover:border-slate-400"
-            >
-              <option value="">
-                {!selection.sessionId
-                  ? "AWAITING SESSION"
-                  : isLoadingTerms
-                    ? "..."
-                    : "SELECT TERM"}
-              </option>
-              {terms.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-            <ChevronDown className="w-3 h-3 absolute right-3 top-1/2 -translate-y-1/2 text-slate-300 pointer-events-none group-hover:text-slate-950 transition-colors" />
-          </div>
-        </div>
-
-        {/* Class Selector */}
-        <div className="space-y-1">
-          <label className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] leading-none mb-1 block">
-            Class Stream
-          </label>
-          <div className="relative group">
-            <select
-              value={selection.classId ?? ""}
-              onChange={(e) =>
-                updateSelection("classId", e.target.value || null)
-              }
-              disabled={!selection.termId || isLoadingClasses}
-              className="w-full h-10 px-3 bg-slate-50/50 border border-slate-200/60 rounded-md text-[11px] font-bold text-slate-950 outline-none transition-all focus:border-slate-950 focus:ring-0 disabled:opacity-50 appearance-none pr-8 cursor-pointer group-hover:bg-white group-hover:border-slate-400"
-            >
-              <option value="">
-                {!selection.termId
-                  ? "AWAITING TERM"
-                  : isLoadingClasses
-                    ? "..."
-                    : "SELECT CLASS"}
-              </option>
-              {classes.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-            <ChevronDown className="w-3 h-3 absolute right-3 top-1/2 -translate-y-1/2 text-slate-300 pointer-events-none group-hover:text-slate-950 transition-colors" />
-          </div>
-        </div>
-
-        {/* Subject Selector */}
-        <div className="space-y-1">
-          <label className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] leading-none mb-1 block">
-            Academic Subject
-          </label>
-          <div className="relative group">
-            <select
-              value={selection.subjectId ?? ""}
-              onChange={(e) =>
-                updateSelection("subjectId", e.target.value || null)
-              }
-              disabled={!selection.classId || isLoadingSubjects}
-              className="w-full h-10 px-3 bg-slate-50/50 border border-slate-200/60 rounded-md text-[11px] font-bold text-slate-950 outline-none transition-all focus:border-slate-950 focus:ring-0 disabled:opacity-50 appearance-none pr-8 cursor-pointer group-hover:bg-white group-hover:border-slate-400"
-            >
-              <option value="">
-                {!selection.classId
-                  ? "AWAITING CLASS"
-                  : isLoadingSubjects
-                    ? "..."
-                    : "SELECT SUBJECT"}
-              </option>
-              {subjects.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-            <ChevronDown className="w-3 h-3 absolute right-3 top-1/2 -translate-y-1/2 text-slate-300 pointer-events-none group-hover:text-slate-950 transition-colors" />
-          </div>
-        </div>
-      </div>
+    <div className="space-y-2">
+      {fields.map((field) => (
+        <label key={field.key} className="block space-y-1 text-xs font-extrabold">
+          <span>{field.label}</span>
+          <select
+            value={selection[field.key] ?? ""}
+            onChange={(event) => updateSelection(field.key, event.target.value || null)}
+            disabled={Boolean(field.needs) || field.loading}
+            className={workspaceInputClass}
+          >
+            <option value="">
+              {field.needs ? `Choose a ${field.needs} first` : field.loading ? "Loading…" : `Choose a ${field.label.toLowerCase()}`}
+            </option>
+            {field.options.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
+          </select>
+        </label>
+      ))}
     </div>
   );
 }

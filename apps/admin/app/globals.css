@@ -35,6 +35,37 @@ h3 {
   letter-spacing: -0.025em;
 }
 
+.admin-branch-switcher select {
+  min-height: 44px;
+  max-width: 100%;
+  border-color: var(--melo-border);
+  background: var(--melo-surface);
+  color: var(--melo-fg);
+}
+.admin-branch-switcher select:hover {
+  background: var(--melo-surface-subtle);
+}
+.admin-branch-switcher select:focus-visible {
+  outline: 2px solid var(--school-primary-foreground, var(--melo-brand-primary));
+  outline-offset: -2px;
+  box-shadow: none;
+}
+.admin-branch-switcher svg,
+.admin-branch-switcher [role="status"] {
+  color: var(--melo-fg-muted);
+}
+.admin-branch-switcher [role="alert"] {
+  color: var(--melo-status-error-fg);
+}
+@media (min-width: 1200px) {
+  [data-sidebar-compact="true"] .admin-branch-switcher select:not(:focus-visible) {
+    color: transparent;
+  }
+  [data-sidebar-compact="true"] .admin-branch-switcher option {
+    color: var(--melo-fg);
+  }
+}
+
 /* Compact Nav (from mockup) */
 .compact-nav {
   background: white;
@@ -67,39 +98,38 @@ h3 {
   background-color: #fef2f2 !important;
 }
 
-/* Score Input (from bulk-score-entry mockup) */
+/* Gradebook inputs retain a visible edit state in both themes. */
 .score-input {
-  width: 50px;
-  height: 40px;
-  border: 1px solid #e2e8f0;
+  width: 3rem;
+  height: 44px;
+  border: 1px solid var(--melo-border);
   border-radius: 0.375rem;
+  background: var(--melo-surface);
+  color: var(--melo-fg);
   text-align: center;
-  font-weight: 500;
-  font-family: "JetBrains Mono", monospace;
-  font-size: 0.8125rem;
-  color: #0f172a;
-  outline: none;
-  transition: all 0.2s;
+  font-size: 0.75rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
 }
-
 .score-input:focus {
-  border-color: #2563eb;
-  background-color: #eff6ff;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+  outline: 2px solid var(--school-primary-foreground, var(--melo-brand-primary));
+  outline-offset: -2px;
+  background: var(--melo-nav-selected);
+}
+.score-input:disabled {
+  opacity: 0.65;
 }
 
 /* Table Headers (from mockups) */
 .table-th {
-  background-color: #f8fafc;
+  background-color: var(--melo-surface-subtle);
   padding: 0.75rem 1rem;
   text-align: left;
   font-size: 11px;
   font-weight: 800;
-  color: #94a3b8;
+  color: var(--melo-fg);
   white-space: nowrap;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  border-bottom: 2px solid #f1f5f9;
+  border-bottom: 1px solid var(--melo-border);
 }
 
 .table-td {
@@ -119,22 +149,20 @@ h3 {
   box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
 }
 
-/* Sticky Column (from mockup) */
 .sticky-column {
   position: sticky;
   left: 0;
-  background: white;
-  z-index: 10;
-  border-right: 2px solid #f1f5f9;
+  z-index: 1;
+  background: var(--melo-surface);
 }
-
-/* Roster Grid Wrapper */
-.roster-grid-wrapper {
-  position: relative;
-  overflow-x: auto;
-  border: 1px solid #e2e8f0;
-  border-radius: 0.75rem;
-  background: white;
+thead .sticky-column {
+  background: var(--melo-surface-subtle);
+}
+.score-exam-cell, .score-input-exam {
+  background: color-mix(in srgb, var(--school-accent, var(--melo-brand-accent)) 14%, var(--melo-surface));
+}
+.score-total-cell {
+  background: color-mix(in srgb, var(--melo-fg) 10%, var(--melo-surface));
 }
 
 /* Custom Scrollbar (from mockup) */
@@ -153,39 +181,23 @@ h3 {
 }
 
 .custom-scrollbar:hover::-webkit-scrollbar-thumb {
-  background: rgba(15, 23, 42, 0.15);
-}
-
-.score-input-exam {
-  background-color: rgba(251, 191, 36, 0.1);
-  border-color: rgb(252 211 77);
-  color: rgb(120 53 15);
-  font-weight: 700;
+  background: var(--melo-border);
 }
 
 .score-input.error,
 .score-input.score-input-exam.error {
-  border-color: #ef4444;
-  background-color: #fef2f2;
-  color: #991b1b;
-  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.14);
+  border-color: var(--melo-status-error-border);
+  background: var(--melo-status-error-bg);
+  color: var(--melo-status-error-fg);
 }
-
-.score-input.error:focus,
-.score-input.score-input-exam.error:focus {
-  border-color: #dc2626;
-  background-color: #fef2f2;
-  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.22);
+.score-input.error:focus {
+  outline-color: var(--melo-status-error-fg);
 }
-
-.score-row-error,
 .score-row-error td:not(.score-total-cell) {
-  background-color: #fff1f2;
+  background: var(--melo-status-error-bg);
 }
-
 .score-row-error .sticky-column {
-  background-color: #fff1f2;
-  box-shadow: inset 4px 0 0 #e11d48;
+  box-shadow: inset 3px 0 var(--melo-status-error-border);
 }
 
 /* Hide scrollbars Utility */
@@ -196,14 +208,6 @@ h3 {
 .scrollbar-hide {
   -ms-overflow-style: none;  /* IE and Edge */
   scrollbar-width: none;  /* Firefox */
-}
-
-/* Mobile Card System (from mockup) */
-.mobile-focus-container {
-  min-height: calc(100vh - 200px);
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
 }
 
 .active-student-card {

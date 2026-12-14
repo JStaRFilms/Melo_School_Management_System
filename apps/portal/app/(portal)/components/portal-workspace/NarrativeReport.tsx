@@ -1,15 +1,16 @@
 "use client";
 import type { PortalWorkspaceData } from "@/portal-types";
+import { DEFAULT_REPORT_AUTHORITY_TITLE } from "@school/shared/report-authority";
 import { deriveSchoolTheme } from "@school/shared/theme";
 import type { CSSProperties } from "react";
 
 export function NarrativeReport({ report }: { report: NonNullable<PortalWorkspaceData["selectedNarrativeReport"]> }) {
   const { snapshot, issuedAt } = report;
   const theme = deriveSchoolTheme(snapshot.primaryColor, snapshot.accentColor);
-  return <div className="narrative-paper mx-auto bg-white p-6 text-slate-900 shadow-sm sm:p-10" style={{ ...theme, maxWidth: "210mm" } as CSSProperties}>
+  return <div className="narrative-paper mx-auto bg-white p-6 text-slate-900 shadow-sm [color-scheme:light] sm:p-10" style={{ ...theme, maxWidth: "210mm" } as CSSProperties}>
     <style>{`@media print {
       @page { size: A4; margin: 14mm; }
-      body { background: white !important; }
+      body { background: white !important; color-scheme: light; }
       .rc-no-print { display: none !important; }
       .portal-report-sidebar { display: none !important; }
       .workspace-print-root:has(.narrative-paper) > aside,
@@ -20,7 +21,7 @@ export function NarrativeReport({ report }: { report: NonNullable<PortalWorkspac
       .workspace-print-root:has(.narrative-paper) .workspace-print-content,
       .portal-report-layout,
       .portal-report-shell,
-      .portal-report-shell > main { display: block !important; position: static !important; height: auto !important; max-height: none !important; min-height: 0 !important; overflow: visible !important; width: auto !important; max-width: none !important; margin: 0 !important; padding: 0 !important; }
+      .portal-report-preview { display: block !important; position: static !important; height: auto !important; max-height: none !important; min-height: 0 !important; overflow: visible !important; width: auto !important; max-width: none !important; margin: 0 !important; padding: 0 !important; }
       .narrative-paper { position: static !important; width: 100% !important; max-width: none !important; padding: 0 !important; box-shadow: none !important; color: #111827 !important; font-size: 11pt; }
       .narrative-paper header { break-after: avoid; }
       .narrative-paper, .narrative-paper * { color: #111827 !important; background: white !important; }
@@ -44,6 +45,9 @@ export function NarrativeReport({ report }: { report: NonNullable<PortalWorkspac
         <p className="mt-2 whitespace-pre-wrap break-words text-[15px] leading-relaxed">{subject.comment}</p>
       </section>)}
     </div>
-    <footer className="border-t border-slate-300 pt-4 text-xs text-slate-600">Issued {new Date(issuedAt).toLocaleDateString("en-GB")}</footer>
+    <footer className="border-t border-slate-300 pt-4 text-xs text-slate-600">
+      <p className="break-words">School head title: {snapshot.reportAuthorityTitle ?? DEFAULT_REPORT_AUTHORITY_TITLE}</p>
+      <p>Issued {new Date(issuedAt).toLocaleDateString("en-GB")}</p>
+    </footer>
   </div>;
 }

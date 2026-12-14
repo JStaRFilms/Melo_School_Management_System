@@ -1,4 +1,4 @@
-import { ACADEMIC_CONTEXT_CAPABILITIES } from "../../../shared/src/workspace-capability-matrix";
+import { ACADEMIC_CONTEXT_CAPABILITIES } from "../../../shared/src/capability-contract";
 import { mutation, query, type MutationCtx, type QueryCtx } from "../../_generated/server";
 import { v, ConvexError } from "convex/values";
 import type { Id } from "../../_generated/dataModel";

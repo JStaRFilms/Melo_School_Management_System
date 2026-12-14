@@ -114,20 +114,20 @@ export function TeacherBranchTransferPanel({
   };
 
   return (
-    <div className="pt-4 border-t border-slate-100 space-y-3">
+    <div className="pt-4 border-t border-ui-border space-y-3">
       <div className="flex items-center justify-between gap-2">
         <div>
-          <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">
+          <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-ui-fg-muted">
             Group Branches
           </p>
-          <p className="text-[11px] text-slate-400 font-medium">
+          <p className="text-[11px] text-ui-fg-muted font-medium">
             Move or share within {eligible.groupName}.
           </p>
         </div>
         <button
           type="button"
           onClick={() => setIsOpen((open) => !open)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[10px] font-bold uppercase tracking-wider text-slate-700 hover:bg-slate-50 transition"
+          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-ui-border bg-ui-surface px-2.5 text-[10px] font-bold uppercase tracking-wider text-ui-fg hover:bg-ui-surface-subtle transition"
         >
           <ArrowRightLeft className="h-3 w-3" />
           {isOpen ? "Close" : "Move / Share"}
@@ -135,25 +135,25 @@ export function TeacherBranchTransferPanel({
       </div>
 
       {isOpen && preflight && (
-        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-3">
+        <div className="rounded-xl border border-ui-border bg-ui-surface-subtle p-3 space-y-3">
           {!preflight.canonicalReady ? (
-            <p className="text-xs text-amber-800">
+            <p className="text-xs text-status-warning-fg">
               This teacher must accept an invitation or complete account linking before moving across branches.
             </p>
           ) : availableBranches.length === 0 ? (
-            <p className="text-xs text-slate-600">
+            <p className="text-xs text-ui-fg-muted">
               No other eligible branches are available for this action.
             </p>
           ) : (
             <>
-              <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-slate-200/60 p-1">
+              <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-ui-surface-subtle p-1">
                 <button
                   type="button"
                   onClick={() => setMode("permanent_move")}
                   className={`rounded-md py-1.5 text-[11px] font-semibold transition ${
                     mode === "permanent_move"
-                      ? "bg-white text-slate-950 shadow-2xs"
-                      : "text-slate-600 hover:text-slate-900"
+                      ? "bg-ui-surface text-ui-fg shadow-2xs"
+                      : "text-ui-fg-muted hover:text-ui-fg"
                   }`}
                 >
                   Permanent move
@@ -163,8 +163,8 @@ export function TeacherBranchTransferPanel({
                   onClick={() => setMode("shared_assignment")}
                   className={`rounded-md py-1.5 text-[11px] font-semibold transition ${
                     mode === "shared_assignment"
-                      ? "bg-white text-slate-950 shadow-2xs"
-                      : "text-slate-600 hover:text-slate-900"
+                      ? "bg-ui-surface text-ui-fg shadow-2xs"
+                      : "text-ui-fg-muted hover:text-ui-fg"
                   }`}
                 >
                   Teach at both
@@ -172,13 +172,13 @@ export function TeacherBranchTransferPanel({
               </div>
 
               <div className="space-y-1">
-                <label className="block text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">
+                <label className="block text-[10px] font-bold uppercase tracking-[0.14em] text-ui-fg-muted">
                   Destination branch
                 </label>
                 <select
                   value={destinationSchoolId}
                   onChange={(e) => setDestinationSchoolId(e.target.value)}
-                  className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-900 outline-none focus:border-slate-950"
+                  className="h-9 w-full rounded-lg border border-ui-border bg-ui-surface px-2.5 text-xs font-semibold text-ui-fg outline-none focus:border-ui-accent-fg"
                 >
                   <option value="">Select branch…</option>
                   {availableBranches.map((branch) => (
@@ -191,18 +191,18 @@ export function TeacherBranchTransferPanel({
               </div>
 
               {mode === "permanent_move" && preflight.hasActiveFamilyLinks && (
-                <p className="rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-2 text-[11px] text-sky-900">
+                <p className="rounded-lg border border-status-info-border bg-status-info-bg px-2.5 py-2 text-[11px] text-status-info-fg">
                   This teacher is also linked as a parent here. Moving them permanently removes teacher access in this branch while keeping their Family Portal access.
                 </p>
               )}
 
               {needsHandoff && (
-                <div className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 space-y-2">
-                  <p className="text-[11px] font-semibold text-amber-950">
+                <div className="rounded-lg border border-status-warning-border bg-status-warning-bg p-2.5 space-y-2">
+                  <p className="text-[11px] font-semibold text-status-warning-fg">
                     Active assignments ({blockers.length}): {blockers.slice(0, 3).join(", ")}
                     {blockers.length > 3 ? ` +${blockers.length - 3} more` : ""}
                   </p>
-                  <div className="space-y-1.5 text-[11px] text-amber-950">
+                  <div className="space-y-1.5 text-[11px] text-status-warning-fg">
                     <label className="flex items-center gap-2 cursor-pointer">
                       <input
                         type="radio"
@@ -216,7 +216,7 @@ export function TeacherBranchTransferPanel({
                       <select
                         value={replacementTeacherId}
                         onChange={(e) => setReplacementTeacherId(e.target.value)}
-                        className="h-8 w-full rounded-lg border border-amber-300 bg-white px-2 text-xs text-slate-900"
+                        className="h-8 w-full rounded-lg border border-status-warning-border bg-ui-surface px-2 text-xs text-ui-fg"
                       >
                         <option value="">Choose replacement…</option>
                         {preflight.replacementTeachers.map((candidate) => (
@@ -244,14 +244,14 @@ export function TeacherBranchTransferPanel({
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
                 placeholder="Reason (optional)"
-                className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-800 outline-none focus:border-slate-950"
+                className="h-8 w-full rounded-lg border border-ui-border bg-ui-surface px-2.5 text-xs text-ui-fg outline-none focus:border-ui-accent-fg"
               />
 
               <button
                 type="button"
                 disabled={!selectedBranch || isSubmitting}
                 onClick={() => void handleSubmit()}
-                className="w-full h-9 rounded-lg bg-slate-950 text-[11px] font-bold uppercase tracking-wider text-white hover:bg-slate-800 disabled:opacity-50 transition"
+                className="w-full h-9 rounded-lg bg-ui-accent text-[11px] font-bold uppercase tracking-wider text-ui-accent-contrast hover:brightness-95 disabled:opacity-50 transition"
               >
                 {isSubmitting
                   ? "Saving…"

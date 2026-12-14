@@ -1,12 +1,18 @@
+import "fake-indexeddb/auto";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
 import { AuthProvider, useAuth } from "../lib/AuthProvider";
+import { gateStore, purgeGateStorage, type GateEvent } from "../lib/gate-store";
 import type { WorkspaceAccessSummary } from "@school/shared/workspace-access";
 
 const mocks = vi.hoisted(() => ({
   storedName: "Stored school name",
   query: vi.fn(),
+  branchQuery: vi.fn(),
+  viewerAccessOverride: undefined as WorkspaceAccessSummary | undefined,
+  signIn: vi.fn(),
+  getSession: vi.fn(),
   signOut: vi.fn(),
   refetch: vi.fn(),
   hasSession: true,
@@ -16,6 +22,10 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("convex/react", () => ({
   useQuery: (...args: unknown[]) => mocks.query(...args),
+  useQueries: (queries: { branches?: { query: Parameters<typeof getFunctionName>[0]; args: object } }) => {
+    const branch = queries.branches;
+    return branch ? { branches: mocks.branchQuery(branch.query, branch.args) } : {};
+  },
   useConvexAuth: () => mocks.convexAuth(),
 }));
 vi.mock("@/convex-runtime", () => ({
@@ -32,7 +42,8 @@ vi.mock("@/auth-client", () => ({
       error: null,
       refetch: mocks.refetch,
     }),
-    signIn: { email: vi.fn() },
+    signIn: { email: mocks.signIn },
+    getSession: mocks.getSession,
     signOut: mocks.signOut,
   },
 }));
@@ -81,9 +92,11 @@ const branches = [
   { schoolId: "branch-two", name: "Branch Two", slug: "branch-two", status: "active" as const, isHeadquarters: false },
 ];
 
-beforeEach(() => {
+beforeEach(async () => {
+  await purgeGateStorage();
   localStorage.clear();
   mocks.query.mockReset();
+  mocks.viewerAccessOverride = undefined;
   mocks.signOut.mockReset();
   mocks.refetch.mockReset();
   mocks.hasSession = true;
@@ -95,10 +108,30 @@ beforeEach(() => {
   mocks.query.mockImplementation((reference: unknown, args: unknown) => {
     if (args === "skip") return undefined;
     const functionName = getFunctionName(reference as Parameters<typeof getFunctionName>[0]);
+    if (functionName.includes("getViewerContext")) return { name: mocks.storedName };
     if (functionName.includes("listUserBranches")) return branches;
+    if (mocks.viewerAccessOverride) return mocks.viewerAccessOverride;
     const schoolId = (args as { schoolId?: string }).schoolId ?? "default";
     return { ...ready(schoolId), viewerName: mocks.storedName };
   });
+});
+
+it("binds successful sign-in to the session created by those credentials", async () => {
+  const result = vi.fn();
+  function SignInProbe() {
+    const { signIn } = useAuth();
+    return <button onClick={async () => result(await signIn("owner@example.test", "test-password"))}>Sign in</button>;
+  }
+
+  mocks.signIn.mockResolvedValue({ data: { token: "new-token" } });
+  mocks.getSession.mockResolvedValueOnce({ data: { session: { id: "old-session", token: "old-token" } } });
+  mocks.getSession.mockResolvedValueOnce({ data: { session: { id: "new-session", token: "new-token" } } });
+  render(<AuthProvider><SignInProbe /></AuthProvider>);
+
+  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  await waitFor(() => expect(result).toHaveBeenNthCalledWith(1, { success: false, error: expect.any(String) }));
+  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  await waitFor(() => expect(result).toHaveBeenNthCalledWith(2, { success: true, sessionId: "new-session" }));
 });
 
 it("refreshes displayed names from the authorized school identity without changing the auth-session name", async () => {
@@ -107,6 +140,35 @@ it("refreshes displayed names from the authorized school identity without changi
   mocks.storedName = "Edited school name";
   view.rerender(<AuthProvider><Probe /></AuthProvider>);
   expect(screen.getByTestId("stored-name")).toHaveTextContent("Edited school name");
+});
+
+it.each(["sign-out", "branch switch", "revocation"])("purges the Gate cache on %s even outside Gate", async reason => {
+  localStorage.setItem("melo:selected-school:account-1", "branch-two");
+  const activeAccess = {
+    ...ready("branch-two"), authSessionId: "session", effectiveCapabilities: ["gate.scan"],
+  };
+  mocks.viewerAccessOverride = activeAccess;
+  const store = gateStore({ schoolId: "branch-two", branchId: "branch-two", sessionId: "session", deviceId: "gate" });
+  await store.open();
+  await store.saveRoster({ students: [], expiresAt: 123 });
+  await store.enqueue({ studentId: "student" as GateEvent["studentId"], direction: "in", captureMethod: "search", capturedAt: 1, clientEventId: "event" });
+  mocks.signOut.mockResolvedValue({ data: { success: true } });
+  const view = render(<AuthProvider><Probe /></AuthProvider>);
+  await waitFor(() => expect(screen.getByTestId("access")).toHaveTextContent("branch-two"));
+  expect(await store.list()).toHaveLength(1);
+  if (reason === "sign-out") {
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(mocks.signOut).toHaveBeenCalledOnce());
+  } else if (reason === "branch switch") {
+    mocks.viewerAccessOverride = undefined;
+    fireEvent.click(screen.getByRole("button", { name: "Default" }));
+    await waitFor(() => expect(screen.getByTestId("access")).toHaveTextContent("default"));
+  } else {
+    mocks.viewerAccessOverride = { ...activeAccess, effectiveCapabilities: [] };
+    view.rerender(<AuthProvider><Probe /></AuthProvider>);
+  }
+  await waitFor(async () => expect(await store.list()).toEqual([]));
+  expect(await store.open()).toBeNull();
 });
 
 describe("account-scoped selected school", () => {
@@ -159,6 +221,19 @@ describe("account-scoped selected school", () => {
 });
 
 describe("authentication synchronization and query gating", () => {
+  it("settles an identity mismatch without discovering branches or loading a profile", () => {
+    localStorage.setItem("melo:selected-school:account-1", "branch-two");
+    mocks.viewerAccessOverride = { state: "reconciliation_required", message: "Identity or branch mapping requires review", authSessionId: "session" };
+    render(<AuthProvider><Probe /></AuthProvider>);
+
+    expect(screen.getByTestId("access")).toHaveTextContent("reconciliation_required");
+    expect(screen.getByTestId("is-loading")).toHaveTextContent("false");
+    expect(screen.getByTestId("stored-name")).toBeEmptyDOMElement();
+    const branchCalls = mocks.query.mock.calls.filter(([reference]) =>
+      getFunctionName(reference as Parameters<typeof getFunctionName>[0]) === "functions/academic/groups:listUserBranches");
+    expect(branchCalls.every(([, args]) => args === "skip")).toBe(true);
+  });
+
   it("passes skip to both Convex queries and exposes isLoading true while Convex auth is loading", async () => {
     mocks.convexAuth.mockReturnValue({ isLoading: true, isAuthenticated: false });
     render(<AuthProvider><Probe /></AuthProvider>);
@@ -244,7 +319,7 @@ describe("authentication synchronization and query gating", () => {
     mocks.query.mockClear();
 
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
-    expect(mocks.signOut).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(mocks.signOut).toHaveBeenCalledTimes(1));
     expect(queryArgsAtSignOut.length).toBeGreaterThan(0);
     expect(queryArgsAtSignOut.every((args) => args === "skip")).toBe(true);
     expect(screen.getByTestId("is-loading")).toHaveTextContent("true");
@@ -273,6 +348,7 @@ describe("authentication synchronization and query gating", () => {
     expect(screen.getByTestId("is-loading")).toHaveTextContent("true");
     expect(mocks.query.mock.calls.every(([, args]) => args === "skip")).toBe(true);
     mocks.query.mockClear();
+    await waitFor(() => expect(mocks.signOut).toHaveBeenCalledOnce());
 
     await act(async () => {
       if (failure === "rejects") signOut.reject(new Error("Failed"));

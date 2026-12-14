@@ -1,12 +1,18 @@
 # Identity and admission
 
-## Current evidence limit
+## Sub-features
 
-B2 has focused component tests and TypeScript checks. Browser verification is blocked because this worktree has no private `.env.qa.local`. No UI journey, reload, mobile or keyboard result below has browser evidence yet. Admin, Teacher and Portal are the only runner-attested apps. Apply guardian signup and Platform bootstrap/assign-admin need separately approved isolated fixtures and origins.
+Unified admission, household and emergency contacts, class and subject membership, structured names, portal credentials, and student login suffixes.
 
-Use the worktree and backend attestation procedure from `verify-melo`. Do not borrow another checkout's profile or use normal development or production. B2 does not authorize deployments or real email/provider calls.
+## How to get to it (user POV)
 
-## Admin journeys
+In Admin, open Academic > Students or Students > Onboarding for admission. Reopen the pupil profile or family editor for existing records, and use Settings > Email domains for login suffixes. Name checks also cover Teacher and Admin creation, import review, Portal headers, and application forms in Apply.
+
+## Driving it with qa
+
+Use the worktree and backend attestation procedure from `verify-melo`.
+
+### Admin journeys
 
 - Open Academic > Students and the standalone Students > Onboarding entry. Both must use the same admission form. Capture first/middle/compound surname, DOB, gender, house, residential address, emergency source and details, contact relationship and photo. Reopen the created profile and household, then compare every captured field. A combined display name alone does not prove round-trip preservation.
 - Try none, existing and new contact modes. Search the authorized bounded directory, including an empty page and loading/error state. Select a stored contact and confirm identity remains read-only. For an exact-email match, choose the stored contact; mistyped names/phones must not become an edit. Check custom relationships and explicitly different contact addresses. Reusing a household must not replace its residential address.
@@ -17,7 +23,7 @@ Use the worktree and backend attestation procedure from `verify-melo`. Do not bo
 - Reopen portal credentials without clicking an operation. Check backend loading, not-provisioned, pending, provisioned and reconciliation/error states. Display the actual persisted ID. Passwords may appear only after the current successful operation and must disappear when the target changes or the panel closes. Provider-backed provisioning/reset journeys remain blocked until their isolated conditions are approved.
 - Open Admin > Settings > Email domains. Verify backend edit authority, the namespaced default and verified owned/shared choices. Pending or unavailable choices must not be selectable. Confirm a change affects only new identities; cancel and stale-version rejection must not save. Do not confuse login suffixes with mailboxes or sender settings.
 
-## Names and display
+### Names and display
 
 - On Teacher and Admin creation, enter `Mary Jane` as first name with an empty middle, and `De la Cruz` as surname. Blur and verify `Mary`, `Jane`, `De La Cruz`. With an explicit middle already present, retain both first-name words. Verify saved structured parts after reopening.
 - Edit a full-name-only legacy teacher/contact/import row without guessed parts or blank first/last validation. Enter structured parts only deliberately. Import review exposes an explicit `Save row name` action; its saved name must still go through the existing row/plan review gates.
@@ -25,3 +31,9 @@ Use the worktree and backend attestation procedure from `verify-melo`. Do not bo
 - For Apply fixtures, reopen student/contact names, retain unrelated demographics and existing contact addresses, and exercise same/different residential address selection. Full-name-only contacts remain editable. Guardian account signup formats its auth display name from entered parts; the application contact stores structured parts separately.
 
 Repeat affected journeys at mobile width and using keyboard-only input. Check validation, cancellation, loading/error and applicable role-denial paths. Retain reviewed screenshots and assertions only after the attested browser run. Mark provider and unsupported-origin paths blocked rather than calling them passed.
+
+## Gotchas
+
+B2 has focused component tests and TypeScript checks. Browser verification is blocked because this worktree has no private `.env.qa.local`. No UI journey, reload, mobile or keyboard result above has browser evidence yet. Admin, Teacher and Portal are the only runner-attested apps. Apply guardian signup and Platform bootstrap/assign-admin need separately approved isolated fixtures and origins.
+
+Do not borrow another checkout's profile or use normal development or production. B2 does not authorize deployments or real email/provider calls.

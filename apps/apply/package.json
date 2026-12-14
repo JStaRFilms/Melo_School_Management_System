@@ -19,6 +19,7 @@
     "@school/convex": "workspace:*",
     "@school/observability": "workspace:*",
     "@school/shared": "workspace:*",
+    "@school/ui": "workspace:*",
     "better-auth": "^1.2.0",
     "convex": "^1.0.0",
     "next": "^16.2.4",

@@ -272,32 +272,32 @@ export const InteractiveSheetEditor = memo(function InteractiveSheetEditor({
   return (
     <div className="w-full space-y-6">
       {/* Curriculum Templates Bar */}
-      <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-3 sm:px-4 sm:py-3 shadow-2xs space-y-2.5">
+      <div className="rounded-xl border border-ui-border bg-ui-surface-subtle p-3 sm:px-4 sm:py-3 shadow-2xs space-y-2.5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
-            <div className="w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-600 shrink-0 shadow-2xs">
+            <div className="w-7 h-7 rounded-lg bg-ui-surface border border-ui-border flex items-center justify-center text-ui-fg-muted shrink-0 shadow-2xs">
               <BookOpen className="w-3.5 h-3.5" />
             </div>
             <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-slate-800">
+              <span className="text-xs font-bold text-ui-fg">
                 Curriculum Templates
               </span>
-              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold bg-white text-slate-500 border border-slate-200">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold bg-ui-surface text-ui-fg-muted border border-ui-border">
                 {isDraftHasContent ? "Appends Section" : "1-Click Setup"}
               </span>
             </div>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-200/60">
+        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-ui-border">
           {STARTER_BUNDLE_PRESETS.map((preset, idx) => (
             <button
               key={preset.name}
               type="button"
               onClick={() => handleLoadPreset(idx)}
-              className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100/80 hover:border-slate-300 text-xs font-semibold text-slate-700 transition-all shadow-2xs active:scale-95 flex items-center gap-1.5 cursor-pointer"
+              className="px-3 py-1.5 rounded-lg border border-ui-border bg-ui-surface hover:bg-ui-surface-subtle hover:border-ui-border text-xs font-semibold text-ui-fg transition-all shadow-2xs active:scale-95 flex items-center gap-1.5 cursor-pointer"
             >
-              <Plus className="w-3 h-3 text-slate-400" />
+              <Plus className="w-3 h-3 text-ui-fg-muted" />
               <span>{getShortPresetName(idx)}</span>
             </button>
           ))}
@@ -305,61 +305,61 @@ export const InteractiveSheetEditor = memo(function InteractiveSheetEditor({
       </div>
 
       {/* THE INTERACTIVE A4 REPORT CARD SHEET */}
-      <div className="w-full rounded-2xl border border-slate-200/90 bg-white p-6 sm:p-10 shadow-2xl shadow-slate-900/5 space-y-8 transition-all">
+      <div className="w-full rounded-2xl border border-ui-border bg-ui-surface p-6 sm:p-10 shadow-2xl shadow-black/5 space-y-8 transition-all">
         {/* Official Report Card Top Header */}
-        <div className="border-b-2 border-slate-900/10 pb-6 space-y-4">
+        <div className="border-b-2 border-ui-accent-fg pb-6 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3.5">
-              <div className="w-12 h-12 rounded-2xl bg-slate-900 text-white flex items-center justify-center font-black text-base shadow-lg shadow-slate-900/10 shrink-0">
+              <div className="w-12 h-12 rounded-2xl bg-ui-accent text-ui-accent-contrast flex items-center justify-center font-black text-base shadow-lg shadow-black/10 shrink-0">
                 <GraduationCap className="w-6 h-6" />
               </div>
               <div className="space-y-0.5">
-                <h3 className="text-sm font-black uppercase tracking-wider text-slate-900">
+                <h3 className="text-sm font-black uppercase tracking-wider text-ui-fg">
                   Melo Comprehensive Academy
                 </h3>
-                <p className="text-xs font-bold text-slate-400 uppercase tracking-widest">
+                <p className="text-xs font-bold text-ui-fg-muted uppercase tracking-widest">
                   Official Student Termly Assessment Report
                 </p>
               </div>
             </div>
 
             <div className="flex items-center gap-2">
-              <span className="text-[10px] font-black uppercase tracking-widest px-2.5 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full flex items-center gap-1.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              <span className="text-[10px] font-black uppercase tracking-widest px-2.5 py-1 bg-status-success-bg text-status-success-fg border border-status-success-border rounded-full flex items-center gap-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-status-success-border animate-pulse" />
                 Interactive Document Sheet
               </span>
             </div>
           </div>
 
           {/* Sample Student Details Banner */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50/90 p-3.5 rounded-xl border border-slate-100 text-xs text-slate-600 font-medium">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-ui-surface-subtle p-3.5 rounded-xl border border-ui-border text-xs text-ui-fg-muted font-medium">
             <div>
-              <span className="text-slate-400 block text-[10px] uppercase font-bold tracking-wider">Student Name:</span>
-              <span className="font-bold text-slate-900">Favour Adebayo</span>
+              <span className="text-ui-fg-muted block text-[10px] uppercase font-bold tracking-wider">Student Name:</span>
+              <span className="font-bold text-ui-fg">Favour Adebayo</span>
             </div>
             <div>
-              <span className="text-slate-400 block text-[10px] uppercase font-bold tracking-wider">Class / Arm:</span>
-              <span className="font-bold text-slate-900">Primary 4B</span>
+              <span className="text-ui-fg-muted block text-[10px] uppercase font-bold tracking-wider">Class / Arm:</span>
+              <span className="font-bold text-ui-fg">Primary 4B</span>
             </div>
             <div>
-              <span className="text-slate-400 block text-[10px] uppercase font-bold tracking-wider">Academic Session:</span>
-              <span className="font-bold text-slate-900">2026/2027</span>
+              <span className="text-ui-fg-muted block text-[10px] uppercase font-bold tracking-wider">Academic Session:</span>
+              <span className="font-bold text-ui-fg">2026/2027</span>
             </div>
             <div>
-              <span className="text-slate-400 block text-[10px] uppercase font-bold tracking-wider">Term:</span>
-              <span className="font-bold text-slate-900">First Term</span>
+              <span className="text-ui-fg-muted block text-[10px] uppercase font-bold tracking-wider">Term:</span>
+              <span className="font-bold text-ui-fg">First Term</span>
             </div>
           </div>
         </div>
 
         {/* INLINE EDITABLE ADD-ON HEADER */}
-        <div className="space-y-3 bg-slate-50/50 p-4 sm:p-5 rounded-2xl border border-slate-100/80">
+        <div className="space-y-3 bg-ui-surface-subtle p-4 sm:p-5 rounded-2xl border border-ui-border">
           <div className="space-y-1">
-            <span className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">
+            <span className="text-[10px] font-black uppercase tracking-[0.2em] text-ui-fg-muted">
               Report Card Add-on Name (Click to edit)
             </span>
             <input
-              className="w-full bg-transparent text-lg sm:text-xl font-black text-slate-900 outline-none border-b border-dashed border-slate-300 focus:border-slate-900 py-1 transition-colors placeholder:text-slate-300"
+              className="w-full bg-transparent text-lg sm:text-xl font-black text-ui-fg outline-none border-b border-dashed border-ui-border focus:border-ui-accent-fg py-1 transition-colors placeholder:text-ui-fg-muted"
               onChange={(e) => onChange((current) => ({ ...current, name: e.target.value }))}
               placeholder="e.g. Primary Affective & Behavioral Domain"
               value={draft.name}
@@ -367,7 +367,7 @@ export const InteractiveSheetEditor = memo(function InteractiveSheetEditor({
           </div>
           <div>
             <input
-              className="w-full bg-transparent text-xs font-medium text-slate-500 outline-none border-b border-transparent focus:border-slate-200 py-0.5 placeholder:text-slate-300"
+              className="w-full bg-transparent text-xs font-medium text-ui-fg-muted outline-none border-b border-transparent focus:border-ui-border py-0.5 placeholder:text-ui-fg-muted"
               onChange={(e) => onChange((current) => ({ ...current, description: e.target.value }))}
               placeholder="Optional notes: e.g. Used for all primary classes across 1st, 2nd, and 3rd terms."
               value={draft.description}
@@ -415,17 +415,17 @@ export const InteractiveSheetEditor = memo(function InteractiveSheetEditor({
           ))}
 
           {/* Add Section Bar */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 space-y-3">
+          <div className="rounded-xl border border-ui-border bg-ui-surface-subtle p-4 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <div className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 shadow-2xs">
+                <div className="p-1.5 rounded-lg bg-ui-surface border border-ui-border text-ui-fg-muted shadow-2xs">
                   <FolderPlus className="w-4 h-4" />
                 </div>
                 <div>
-                  <h4 className="text-xs font-black uppercase tracking-wider text-slate-800">
+                  <h4 className="text-xs font-black uppercase tracking-wider text-ui-fg">
                     Add Report Card Section
                   </h4>
-                  <p className="text-[11px] font-medium text-slate-500">
+                  <p className="text-[11px] font-medium text-ui-fg-muted">
                     Add a blank section or insert a standard curriculum domain
                   </p>
                 </div>
@@ -433,15 +433,15 @@ export const InteractiveSheetEditor = memo(function InteractiveSheetEditor({
               <button
                 type="button"
                 onClick={handleAddBlankSection}
-                className="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 shrink-0 self-start sm:self-auto active:scale-95 cursor-pointer"
+                className="px-3.5 py-1.5 rounded-lg bg-ui-accent hover:bg-ui-accent text-ui-accent-contrast text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 shrink-0 self-start sm:self-auto active:scale-95 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Blank Section</span>
               </button>
             </div>
 
-            <div className="pt-2.5 border-t border-slate-200/70 flex flex-wrap items-center gap-1.5">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">
+            <div className="pt-2.5 border-t border-ui-border flex flex-wrap items-center gap-1.5">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-ui-fg-muted mr-1">
                 Or insert template:
               </span>
               {STARTER_BUNDLE_PRESETS.map((preset, idx) => (
@@ -449,9 +449,9 @@ export const InteractiveSheetEditor = memo(function InteractiveSheetEditor({
                   key={preset.name}
                   type="button"
                   onClick={() => handleAddPresetSection(idx)}
-                  className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 hover:border-slate-300 text-xs font-semibold text-slate-700 transition-all shadow-2xs flex items-center gap-1.5 active:scale-95 cursor-pointer"
+                  className="px-2.5 py-1 rounded-lg border border-ui-border bg-ui-surface hover:bg-ui-surface-subtle hover:border-ui-border text-xs font-semibold text-ui-fg transition-all shadow-2xs flex items-center gap-1.5 active:scale-95 cursor-pointer"
                 >
-                  <Plus className="w-3 h-3 text-slate-400" />
+                  <Plus className="w-3 h-3 text-ui-fg-muted" />
                   <span>{getShortPresetName(idx)}</span>
                 </button>
               ))}
@@ -460,18 +460,18 @@ export const InteractiveSheetEditor = memo(function InteractiveSheetEditor({
         </div>
 
         {/* Flow Navigation & Sheet Footer */}
-        <div className="border-t border-slate-100 pt-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+        <div className="border-t border-ui-border pt-6 flex flex-col sm:flex-row items-center justify-between gap-4">
           {onNavigateToScales ? (
             <button
               type="button"
               onClick={onNavigateToScales}
-              className="text-xs font-bold text-slate-500 hover:text-slate-900 transition-colors flex items-center gap-1.5 cursor-pointer"
+              className="text-xs font-bold text-ui-fg-muted hover:text-ui-fg transition-colors flex items-center gap-1.5 cursor-pointer"
             >
               ← Step 1: Manage Rating Scales
             </button>
           ) : (
-            <span className="flex items-center gap-2 text-xs font-semibold text-slate-400">
-              <ShieldCheck className="w-4 h-4 text-emerald-500" />
+            <span className="flex items-center gap-2 text-xs font-semibold text-ui-fg-muted">
+              <ShieldCheck className="w-4 h-4 text-status-success-fg" />
               Official Report Card Schema
             </span>
           )}
@@ -480,7 +480,7 @@ export const InteractiveSheetEditor = memo(function InteractiveSheetEditor({
             <button
               type="button"
               onClick={onProceedToDistribution}
-              className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold uppercase tracking-wider transition-all shadow-sm active:scale-95 flex items-center gap-2 cursor-pointer"
+              className="px-4 py-2.5 rounded-xl bg-ui-accent hover:bg-ui-accent text-ui-accent-contrast text-xs font-bold uppercase tracking-wider transition-all shadow-sm active:scale-95 flex items-center gap-2 cursor-pointer"
             >
               <span>Next: Assign to Classes</span>
               <span>→</span>
@@ -553,16 +553,16 @@ const InteractiveSectionCard = memo(function InteractiveSectionCard({
   const scaleOptions = scaleMap[currentScaleId]?.options ?? [];
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white overflow-visible shadow-sm space-y-4 p-5 sm:p-6 transition-all hover:border-slate-300">
+    <div className="rounded-2xl border border-ui-border bg-ui-surface overflow-visible shadow-sm space-y-4 p-5 sm:p-6 transition-all hover:border-ui-border">
       {/* Section Header with Editable Title and Ordering */}
-      <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-4">
+      <div className="flex items-center justify-between gap-3 border-b border-ui-border pb-4">
         <div className="flex items-center gap-3 flex-1 min-w-0">
-          <GripVertical className="w-4 h-4 text-slate-300 shrink-0" />
-          <span className="text-xs font-black text-slate-400 uppercase tracking-wider shrink-0">
+          <GripVertical className="w-4 h-4 text-ui-fg-muted shrink-0" />
+          <span className="text-xs font-black text-ui-fg-muted uppercase tracking-wider shrink-0">
             #{sectionIndex + 1}
           </span>
           <input
-            className="flex-1 text-sm font-black uppercase tracking-wider text-slate-900 bg-transparent outline-none border-b border-transparent focus:border-slate-400 py-0.5 placeholder:text-slate-300"
+            className="flex-1 text-sm font-black uppercase tracking-wider text-ui-fg bg-transparent outline-none border-b border-transparent focus:border-ui-accent-fg py-0.5 placeholder:text-ui-fg-muted"
             onChange={(e) => onUpdateSectionLabel(e.target.value)}
             placeholder="Section Title (e.g. Affective & Behavioral Domain)"
             value={section.label}
@@ -576,17 +576,17 @@ const InteractiveSectionCard = memo(function InteractiveSectionCard({
             <button
               type="button"
               onClick={() => setIsPresetMenuOpen((prev) => !prev)}
-              className="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 hover:border-slate-300 text-slate-600 text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer"
+              className="px-2.5 py-1 rounded-lg border border-ui-border bg-ui-surface-subtle hover:bg-ui-surface-subtle hover:border-ui-border text-ui-fg-muted text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer"
               title="Load a template into this section"
             >
-              <BookOpen className="w-3.5 h-3.5 text-slate-500" />
+              <BookOpen className="w-3.5 h-3.5 text-ui-fg-muted" />
               <span className="hidden sm:inline">Template</span>
-              <ChevronDown className="w-3 h-3 text-slate-400" />
+              <ChevronDown className="w-3 h-3 text-ui-fg-muted" />
             </button>
 
             {isPresetMenuOpen && (
-              <div className="absolute right-0 top-full mt-1.5 w-72 rounded-xl bg-white border border-slate-200 shadow-xl py-1 z-30 divide-y divide-slate-100">
-                <div className="px-3 py-1.5 text-[10px] font-black uppercase tracking-wider text-slate-400 bg-slate-50/50">
+              <div className="absolute right-0 top-full mt-1.5 w-72 rounded-xl bg-ui-surface border border-ui-border shadow-xl py-1 z-30 divide-y divide-ui-border">
+                <div className="px-3 py-1.5 text-[10px] font-black uppercase tracking-wider text-ui-fg-muted bg-ui-surface-subtle">
                   Replace Section #{sectionIndex + 1} Content
                 </div>
                 <div className="p-1 space-y-0.5">
@@ -600,14 +600,14 @@ const InteractiveSectionCard = memo(function InteractiveSectionCard({
                           setIsPresetMenuOpen(false);
                           onApplyPreset(pIdx);
                         }}
-                        className="w-full text-left px-2.5 py-2 rounded-lg text-xs font-medium text-slate-700 hover:bg-slate-100 hover:text-slate-900 flex items-start gap-2.5 transition-colors cursor-pointer"
+                        className="w-full text-left px-2.5 py-2 rounded-lg text-xs font-medium text-ui-fg hover:bg-ui-surface-subtle hover:text-ui-fg flex items-start gap-2.5 transition-colors cursor-pointer"
                       >
-                        <div className="p-1 rounded-md bg-slate-100 text-slate-600 mt-0.5 shrink-0">
+                        <div className="p-1 rounded-md bg-ui-surface-subtle text-ui-fg-muted mt-0.5 shrink-0">
                           <Icon className="w-3.5 h-3.5" />
                         </div>
                         <div className="min-w-0">
-                          <span className="block font-bold text-slate-800 truncate">{preset.name}</span>
-                          <span className="block text-[11px] text-slate-500 line-clamp-1">
+                          <span className="block font-bold text-ui-fg truncate">{preset.name}</span>
+                          <span className="block text-[11px] text-ui-fg-muted line-clamp-1">
                             {preset.description}
                           </span>
                         </div>
@@ -623,7 +623,7 @@ const InteractiveSectionCard = memo(function InteractiveSectionCard({
             type="button"
             disabled={sectionIndex === 0}
             onClick={() => onMoveSection(-1)}
-            className="p-1.5 text-slate-400 hover:text-slate-900 disabled:opacity-20 transition-colors cursor-pointer"
+            className="p-1.5 text-ui-fg-muted hover:text-ui-fg disabled:opacity-20 transition-colors cursor-pointer"
             title="Move section up"
           >
             <ChevronUp className="w-4 h-4" />
@@ -632,7 +632,7 @@ const InteractiveSectionCard = memo(function InteractiveSectionCard({
             type="button"
             disabled={sectionIndex === totalSections - 1}
             onClick={() => onMoveSection(1)}
-            className="p-1.5 text-slate-400 hover:text-slate-900 disabled:opacity-20 transition-colors cursor-pointer"
+            className="p-1.5 text-ui-fg-muted hover:text-ui-fg disabled:opacity-20 transition-colors cursor-pointer"
             title="Move section down"
           >
             <ChevronDown className="w-4 h-4" />
@@ -641,7 +641,7 @@ const InteractiveSectionCard = memo(function InteractiveSectionCard({
             type="button"
             disabled={totalSections === 1}
             onClick={onDeleteSection}
-            className="p-1.5 text-slate-300 hover:text-rose-600 disabled:opacity-20 transition-colors ml-1 cursor-pointer"
+            className="p-1.5 text-ui-fg-muted hover:text-status-error-fg disabled:opacity-20 transition-colors ml-1 cursor-pointer"
             title="Delete section"
           >
             <Trash2 className="w-4 h-4" />
@@ -651,15 +651,15 @@ const InteractiveSectionCard = memo(function InteractiveSectionCard({
 
       {/* SECTION CONTENT: Empty State Setup OR Active Fields Table */}
       {isSectionEmpty ? (
-        <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/40 p-6 text-center space-y-4">
-          <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 text-slate-600 flex items-center justify-center mx-auto shadow-2xs">
-            <BookOpen className="w-5 h-5 text-slate-500" />
+        <div className="rounded-xl border border-dashed border-ui-border bg-ui-surface-subtle p-6 text-center space-y-4">
+          <div className="w-10 h-10 rounded-xl bg-ui-surface border border-ui-border text-ui-fg-muted flex items-center justify-center mx-auto shadow-2xs">
+            <BookOpen className="w-5 h-5 text-ui-fg-muted" />
           </div>
           <div className="space-y-1">
-            <h4 className="text-xs font-black uppercase tracking-wider text-slate-800">
+            <h4 className="text-xs font-black uppercase tracking-wider text-ui-fg">
               Section #{sectionIndex + 1} is Empty
             </h4>
-            <p className="text-xs font-medium text-slate-500 max-w-md mx-auto">
+            <p className="text-xs font-medium text-ui-fg-muted max-w-md mx-auto">
               Select a curriculum template to populate this section, or add items manually.
             </p>
           </div>
@@ -673,47 +673,47 @@ const InteractiveSectionCard = memo(function InteractiveSectionCard({
                   key={preset.name}
                   type="button"
                   onClick={() => onApplyPreset(idx)}
-                  className="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 hover:border-slate-300 text-xs font-bold text-slate-800 transition-all shadow-2xs flex items-center gap-2 cursor-pointer active:scale-95"
+                  className="px-3 py-2 rounded-xl border border-ui-border bg-ui-surface hover:bg-ui-surface-subtle hover:border-ui-border text-xs font-bold text-ui-fg transition-all shadow-2xs flex items-center gap-2 cursor-pointer active:scale-95"
                 >
-                  <Icon className="w-3.5 h-3.5 text-slate-500" />
+                  <Icon className="w-3.5 h-3.5 text-ui-fg-muted" />
                   <span>{preset.name}</span>
                 </button>
               );
             })}
           </div>
 
-          <div className="pt-2 flex items-center justify-center gap-2 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
-            <span className="w-12 h-px bg-slate-200" />
+          <div className="pt-2 flex items-center justify-center gap-2 text-[10px] font-bold text-ui-fg-muted uppercase tracking-widest">
+            <span className="w-12 h-px bg-ui-surface-subtle" />
             <span>Or Start Manually</span>
-            <span className="w-12 h-px bg-slate-200" />
+            <span className="w-12 h-px bg-ui-surface-subtle" />
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-2">
             <button
               type="button"
               onClick={() => onAddField("scale", "teacher_manual")}
-              className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold border border-slate-200 shadow-2xs transition-colors cursor-pointer"
+              className="px-3 py-1.5 rounded-lg bg-ui-surface hover:bg-ui-surface-subtle text-ui-fg text-xs font-bold border border-ui-border shadow-2xs transition-colors cursor-pointer"
             >
               + Rating Trait Table
             </button>
             <button
               type="button"
               onClick={() => onAddField("text", "teacher_manual")}
-              className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold border border-slate-200 shadow-2xs transition-colors cursor-pointer"
+              className="px-3 py-1.5 rounded-lg bg-ui-surface hover:bg-ui-surface-subtle text-ui-fg text-xs font-bold border border-ui-border shadow-2xs transition-colors cursor-pointer"
             >
               + Written Remark
             </button>
             <button
               type="button"
               onClick={() => onAddField("text", "system_term")}
-              className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold border border-slate-200 shadow-2xs transition-colors cursor-pointer"
+              className="px-3 py-1.5 rounded-lg bg-ui-surface hover:bg-ui-surface-subtle text-ui-fg text-xs font-bold border border-ui-border shadow-2xs transition-colors cursor-pointer"
             >
               + Resumption Date
             </button>
             <button
               type="button"
               onClick={() => onAddField("number", "system_attendance")}
-              className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold border border-slate-200 shadow-2xs transition-colors cursor-pointer"
+              className="px-3 py-1.5 rounded-lg bg-ui-surface hover:bg-ui-surface-subtle text-ui-fg text-xs font-bold border border-ui-border shadow-2xs transition-colors cursor-pointer"
             >
               + Attendance Summary
             </button>
@@ -723,13 +723,13 @@ const InteractiveSectionCard = memo(function InteractiveSectionCard({
         <>
           {/* Trait Rating Scale Selector (if section has scale fields) */}
           {scaleFields.length > 0 && (
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/70 p-3 rounded-xl border border-slate-100">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-ui-surface-subtle p-3 rounded-xl border border-ui-border">
               <div className="flex items-center gap-2">
-                <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                <span className="text-[10px] font-black uppercase tracking-wider text-ui-fg-muted">
                   Evaluation Scale:
                 </span>
                 <select
-                  className="bg-white border border-slate-200 rounded-lg px-2.5 py-1 text-xs font-bold text-slate-800 outline-none focus:border-slate-400 shadow-2xs cursor-pointer"
+                  className="bg-ui-surface border border-ui-border rounded-lg px-2.5 py-1 text-xs font-bold text-ui-fg outline-none focus:border-ui-accent-fg shadow-2xs cursor-pointer"
                   onChange={(e) => onUpdateSectionScale(e.target.value)}
                   aria-label={`Evaluation scale for ${section.label}`}
                   value={currentScaleId}
@@ -745,29 +745,29 @@ const InteractiveSectionCard = memo(function InteractiveSectionCard({
                 </select>
               </div>
 
-              <div className="text-[11px] font-semibold text-slate-400">
+              <div className="text-[11px] font-semibold text-ui-fg-muted">
                 {scaleFields.length} {scaleFields.length === 1 ? "trait" : "traits"}
               </div>
             </div>
           )}
 
           {hasUnavailableScale && (
-            <p className="text-xs text-slate-700">
+            <p className="text-xs text-ui-fg">
               Some traits have no rating scale available in this branch. Select a branch rating scale for this section, then save the add-on.
             </p>
           )}
 
           {/* Scale Ratings Table */}
           {scaleFields.length > 0 && (
-            <div className="border border-slate-200 rounded-xl overflow-x-auto shadow-2xs">
+            <div className="border border-ui-border rounded-xl overflow-x-auto shadow-2xs">
               <table className="w-full text-left border-collapse min-w-[500px]">
                 <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50/80 text-[10px] font-black uppercase tracking-wider text-slate-400">
+                  <tr className="border-b border-ui-border bg-ui-surface-subtle text-[10px] font-black uppercase tracking-wider text-ui-fg-muted">
                     <th className="p-2 sm:p-3 w-1/2">Trait / Evaluation Item</th>
                     {scaleOptions.map((opt, idx) => (
-                      <th key={opt.id ?? `scale-opt-${idx}`} className="p-2 text-center text-slate-600 font-bold">
-                        <span className="block text-xs text-slate-900">{opt.shortLabel || opt.label}</span>
-                        <span className="text-[9px] font-normal text-slate-400 uppercase truncate max-w-[80px] inline-block">
+                      <th key={opt.id ?? `scale-opt-${idx}`} className="p-2 text-center text-ui-fg-muted font-bold">
+                        <span className="block text-xs text-ui-fg">{opt.shortLabel || opt.label}</span>
+                        <span className="text-[9px] font-normal text-ui-fg-muted uppercase truncate max-w-[80px] inline-block">
                           {opt.label}
                         </span>
                       </th>
@@ -775,7 +775,7 @@ const InteractiveSectionCard = memo(function InteractiveSectionCard({
                     <th className="p-2 sm:p-3 text-right">Options</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-ui-border">
                   {scaleFields.map((field) => {
                     const originalIndex = section.fields.findIndex((f) => f.key === field.key);
                     const scaleTraitIndex = scaleFields.findIndex((f) => f.key === field.key);
@@ -801,7 +801,7 @@ const InteractiveSectionCard = memo(function InteractiveSectionCard({
           {/* Free Text / System / Number Non-Scale Fields */}
           {otherFields.length > 0 && (
             <div className="space-y-3 pt-2">
-              <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
+              <span className="text-[10px] font-black uppercase tracking-wider text-ui-fg-muted block">
                 Additional Observations & Narrative Fields:
               </span>
               <div className="grid gap-3 sm:grid-cols-2">
@@ -823,44 +823,44 @@ const InteractiveSectionCard = memo(function InteractiveSectionCard({
           )}
 
           {/* Section Footer: Quick Add Trait or Field */}
-          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
-            <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 mr-1">
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-ui-border">
+            <span className="text-[10px] font-black uppercase tracking-wider text-ui-fg-muted mr-1">
               Add To Section:
             </span>
             <button
               type="button"
               onClick={() => onAddField("scale", "teacher_manual")}
-              className="px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-700 text-[11px] font-bold border border-slate-200 transition-colors cursor-pointer"
+              className="px-2.5 py-1 rounded-lg bg-ui-surface-subtle hover:bg-ui-surface-subtle text-ui-fg text-[11px] font-bold border border-ui-border transition-colors cursor-pointer"
             >
               + Rating Trait
             </button>
             <button
               type="button"
               onClick={() => onAddField("text", "teacher_manual")}
-              className="px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-700 text-[11px] font-bold border border-slate-200 transition-colors cursor-pointer"
+              className="px-2.5 py-1 rounded-lg bg-ui-surface-subtle hover:bg-ui-surface-subtle text-ui-fg text-[11px] font-bold border border-ui-border transition-colors cursor-pointer"
             >
               + Written Remark
             </button>
             <button
               type="button"
               onClick={() => onAddField("text", "system_term")}
-              className="px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-700 text-[11px] font-bold border border-slate-200 transition-colors cursor-pointer"
+              className="px-2.5 py-1 rounded-lg bg-ui-surface-subtle hover:bg-ui-surface-subtle text-ui-fg text-[11px] font-bold border border-ui-border transition-colors cursor-pointer"
             >
               + Resumption Date
             </button>
             <button
               type="button"
               onClick={() => onAddField("number", "system_attendance")}
-              className="px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-700 text-[11px] font-bold border border-slate-200 transition-colors cursor-pointer"
+              className="px-2.5 py-1 rounded-lg bg-ui-surface-subtle hover:bg-ui-surface-subtle text-ui-fg text-[11px] font-bold border border-ui-border transition-colors cursor-pointer"
             >
               + Attendance Summary
             </button>
             <button
               type="button"
               onClick={() => setIsPresetMenuOpen((prev) => !prev)}
-              className="px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-700 text-[11px] font-bold border border-slate-200 transition-colors flex items-center gap-1 cursor-pointer"
+              className="px-2.5 py-1 rounded-lg bg-ui-surface-subtle hover:bg-ui-surface-subtle text-ui-fg text-[11px] font-bold border border-ui-border transition-colors flex items-center gap-1 cursor-pointer"
             >
-              <BookOpen className="w-3 h-3 text-slate-500" />
+              <BookOpen className="w-3 h-3 text-ui-fg-muted" />
               Template...
             </button>
           </div>
@@ -891,15 +891,15 @@ const InteractiveTableRow = memo(function InteractiveTableRow({
   canDelete,
 }: InteractiveTableRowProps) {
   return (
-    <tr className="group/row hover:bg-slate-50/50 transition-colors">
+    <tr className="group/row hover:bg-ui-surface-subtle transition-colors">
       {/* Trait Name Input */}
       <td className="p-2 sm:p-3">
         <div className="flex items-center gap-2">
-          <span className="text-[10px] font-black text-slate-300 w-4 tabular-nums">
+          <span className="text-[10px] font-black text-ui-fg-muted w-4 tabular-nums">
             {rowNumber}
           </span>
           <input
-            className="flex-1 h-8 bg-transparent text-xs font-bold text-slate-900 outline-none border-b border-transparent focus:border-indigo-500 placeholder:text-slate-300 px-1"
+            className="flex-1 h-8 bg-transparent text-xs font-bold text-ui-fg outline-none border-b border-transparent focus:border-status-info-border placeholder:text-ui-fg-muted px-1"
             onChange={(e) => onUpdate({ ...field, label: e.target.value })}
             placeholder="e.g. Attentiveness & Focus"
             value={field.label}
@@ -912,11 +912,11 @@ const InteractiveTableRow = memo(function InteractiveTableRow({
         <td key={opt.id ?? `opt-${optIdx}`} className="p-2 text-center">
           <div className="flex items-center justify-center">
             {optIdx === 0 ? (
-              <div className="w-4 h-4 rounded-full bg-indigo-600 text-white flex items-center justify-center shadow-xs">
+              <div className="w-4 h-4 rounded-full bg-status-info-bg text-status-info-fg flex items-center justify-center shadow-xs">
                 <CheckCircle2 className="w-3 h-3" />
               </div>
             ) : (
-              <div className="w-3.5 h-3.5 rounded-full border-2 border-slate-200 hover:border-slate-300" />
+              <div className="w-3.5 h-3.5 rounded-full border-2 border-ui-border hover:border-ui-border" />
             )}
           </div>
         </td>
@@ -928,7 +928,7 @@ const InteractiveTableRow = memo(function InteractiveTableRow({
           <button
             type="button"
             onClick={() => onMove(-1)}
-            className="p-1 text-slate-300 transition-colors hover:text-slate-700 cursor-pointer"
+            className="p-1 text-ui-fg-muted transition-colors hover:text-ui-fg cursor-pointer"
             title="Move trait up"
           >
             <ChevronUp className="h-3.5 w-3.5" />
@@ -936,7 +936,7 @@ const InteractiveTableRow = memo(function InteractiveTableRow({
           <button
             type="button"
             onClick={() => onMove(1)}
-            className="p-1 text-slate-300 transition-colors hover:text-slate-700 cursor-pointer"
+            className="p-1 text-ui-fg-muted transition-colors hover:text-ui-fg cursor-pointer"
             title="Move trait down"
           >
             <ChevronDown className="h-3.5 w-3.5" />
@@ -946,8 +946,8 @@ const InteractiveTableRow = memo(function InteractiveTableRow({
             onClick={() => onUpdate({ ...field, printable: !field.printable })}
             className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider transition-colors cursor-pointer ${
               field.printable
-                ? "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
-                : "bg-amber-50 text-amber-700 hover:bg-amber-100"
+                ? "bg-status-success-bg text-status-success-fg hover:bg-status-success-bg"
+                : "bg-status-warning-bg text-status-warning-fg hover:bg-status-warning-bg"
             }`}
             title={field.printable ? "Printed on Report Card" : "Internal only"}
           >
@@ -957,7 +957,7 @@ const InteractiveTableRow = memo(function InteractiveTableRow({
             type="button"
             onClick={onDelete}
             disabled={!canDelete}
-            className="p-1 text-slate-300 hover:text-rose-600 disabled:opacity-20 transition-colors cursor-pointer"
+            className="p-1 text-ui-fg-muted hover:text-status-error-fg disabled:opacity-20 transition-colors cursor-pointer"
             title="Delete trait"
           >
             <Trash2 className="w-3.5 h-3.5" />
@@ -990,13 +990,13 @@ const InteractiveCardField = memo(function InteractiveCardField({
         : [];
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-slate-50/40 p-3.5 space-y-2 relative group/card">
+    <div className="rounded-xl border border-ui-border bg-ui-surface-subtle p-3.5 space-y-2 relative group/card">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          {field.source === "system_term" && <Calendar className="w-3.5 h-3.5 text-indigo-600" />}
-          {field.source === "system_attendance" && <Clock className="w-3.5 h-3.5 text-emerald-600" />}
-          {field.source.includes("manual") && <FileText className="w-3.5 h-3.5 text-slate-400" />}
-          <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+          {field.source === "system_term" && <Calendar className="w-3.5 h-3.5 text-status-info-fg" />}
+          {field.source === "system_attendance" && <Clock className="w-3.5 h-3.5 text-status-success-fg" />}
+          {field.source.includes("manual") && <FileText className="w-3.5 h-3.5 text-ui-fg-muted" />}
+          <span className="text-[10px] font-black uppercase tracking-wider text-ui-fg-muted">
             {field.source === "system_term"
               ? "System Term"
               : field.source === "system_attendance"
@@ -1009,7 +1009,7 @@ const InteractiveCardField = memo(function InteractiveCardField({
           <button
             type="button"
             onClick={() => onMove(-1)}
-            className="p-1 text-slate-300 transition-colors hover:text-slate-700 cursor-pointer"
+            className="p-1 text-ui-fg-muted transition-colors hover:text-ui-fg cursor-pointer"
             title="Move field up"
           >
             <ChevronUp className="h-3.5 w-3.5" />
@@ -1017,7 +1017,7 @@ const InteractiveCardField = memo(function InteractiveCardField({
           <button
             type="button"
             onClick={() => onMove(1)}
-            className="p-1 text-slate-300 transition-colors hover:text-slate-700 cursor-pointer"
+            className="p-1 text-ui-fg-muted transition-colors hover:text-ui-fg cursor-pointer"
             title="Move field down"
           >
             <ChevronDown className="h-3.5 w-3.5" />
@@ -1026,7 +1026,7 @@ const InteractiveCardField = memo(function InteractiveCardField({
             type="button"
             onClick={() => onUpdate({ ...field, printable: !field.printable })}
             className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider cursor-pointer ${
-              field.printable ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"
+              field.printable ? "bg-status-success-bg text-status-success-fg" : "bg-status-warning-bg text-status-warning-fg"
             }`}
           >
             {field.printable ? "Printed" : "Internal"}
@@ -1034,7 +1034,7 @@ const InteractiveCardField = memo(function InteractiveCardField({
           <button
             type="button"
             onClick={onDelete}
-            className="p-1 text-slate-300 hover:text-rose-600 transition-colors cursor-pointer"
+            className="p-1 text-ui-fg-muted hover:text-status-error-fg transition-colors cursor-pointer"
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>
@@ -1042,7 +1042,7 @@ const InteractiveCardField = memo(function InteractiveCardField({
       </div>
 
       <input
-        className="w-full h-8 bg-white rounded-lg border border-slate-200 px-2.5 text-xs font-bold text-slate-900 outline-none focus:border-indigo-500 placeholder:text-slate-300"
+        className="w-full h-8 bg-ui-surface rounded-lg border border-ui-border px-2.5 text-xs font-bold text-ui-fg outline-none focus:border-status-info-border placeholder:text-ui-fg-muted"
         onChange={(e) => onUpdate({ ...field, label: e.target.value })}
         placeholder="Field Label (e.g. Class Teacher's Remark)"
         value={field.label}
@@ -1050,11 +1050,11 @@ const InteractiveCardField = memo(function InteractiveCardField({
 
       {canonicalOptions.length > 0 && (
         <div className="space-y-1">
-          <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">
+          <span className="text-[9px] font-bold text-ui-fg-muted uppercase tracking-wider block">
             Map to system value:
           </span>
           <select
-            className="w-full h-7 rounded-md border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700 outline-none focus:border-indigo-500 cursor-pointer"
+            className="w-full h-7 rounded-md border border-ui-border bg-ui-surface px-2 text-xs font-semibold text-ui-fg outline-none focus:border-status-info-border cursor-pointer"
             onChange={(e) => onUpdate({ ...field, systemKey: (e.target.value as any) || null })}
             value={field.systemKey ?? ""}
           >

@@ -4,6 +4,7 @@ import React, { createContext, useContext, useMemo } from "react";
 import {
   deriveSchoolTheme,
   SchoolThemeDerivation,
+  ThemeMode,
   DEFAULT_PRIMARY_COLOR,
   DEFAULT_ACCENT_COLOR,
 } from "./themeDerivation";
@@ -11,13 +12,15 @@ import {
 export interface SchoolThemeContextValue {
   primaryColor: string;
   accentColor: string;
+  mode: ThemeMode;
   tokens: SchoolThemeDerivation;
 }
 
 export const SchoolThemeContext = createContext<SchoolThemeContextValue>({
   primaryColor: DEFAULT_PRIMARY_COLOR,
   accentColor: DEFAULT_ACCENT_COLOR,
-  tokens: deriveSchoolTheme(DEFAULT_PRIMARY_COLOR, DEFAULT_ACCENT_COLOR),
+  mode: "light",
+  tokens: deriveSchoolTheme(DEFAULT_PRIMARY_COLOR, DEFAULT_ACCENT_COLOR, "light"),
 });
 
 export function useSchoolTheme(): SchoolThemeContextValue {
@@ -27,6 +30,7 @@ export function useSchoolTheme(): SchoolThemeContextValue {
 export interface SchoolThemeProviderProps {
   primaryColor?: string | null;
   accentColor?: string | null;
+  mode?: ThemeMode;
   children: React.ReactNode;
   className?: string;
   style?: React.CSSProperties;
@@ -40,6 +44,7 @@ export interface SchoolThemeProviderProps {
 export function SchoolThemeProvider({
   primaryColor,
   accentColor,
+  mode = "light",
   children,
   className,
   style,
@@ -49,16 +54,17 @@ export function SchoolThemeProvider({
   const effectiveAccent = accentColor || DEFAULT_ACCENT_COLOR;
 
   const tokens = useMemo(() => {
-    return deriveSchoolTheme(effectivePrimary, effectiveAccent);
-  }, [effectivePrimary, effectiveAccent]);
+    return deriveSchoolTheme(effectivePrimary, effectiveAccent, mode);
+  }, [effectivePrimary, effectiveAccent, mode]);
 
   const contextValue = useMemo(
     () => ({
       primaryColor: effectivePrimary,
       accentColor: effectiveAccent,
+      mode,
       tokens,
     }),
-    [effectivePrimary, effectiveAccent, tokens]
+    [effectivePrimary, effectiveAccent, mode, tokens]
   );
 
   return (

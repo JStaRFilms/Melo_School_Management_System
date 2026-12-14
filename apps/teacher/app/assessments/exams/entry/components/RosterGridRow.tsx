@@ -110,20 +110,20 @@ export function RosterGridRow({
   return (
     <tr
       data-row-error={hasRowError ? "true" : undefined}
-      className={`roster-row ${hasRowError ? "score-row-error bg-rose-50/80" : ""}`}
+      className={`roster-row ${hasRowError ? "score-row-error bg-status-error-bg" : ""}`}
     >
       {/* Student - exact mockup: sticky-column, w-6 h-6 rounded bg-obsidian-50 */}
       <td className="sticky-column">
         <div className="flex items-center gap-2">
-          <div className="w-6 h-6 rounded bg-obsidian-50 flex items-center justify-center font-bold text-[8px] text-obsidian-500">
+          <div className="w-6 h-6 rounded bg-ui-surface-subtle flex items-center justify-center font-bold text-[8px] text-ui-fg-muted">
             {getInitials(displayStudentName)}
           </div>
           <div>
-            <span className="font-bold text-sm text-obsidian-900">
+            <span className="font-bold text-sm text-ui-fg">
               {displayStudentName}
             </span>
             {recordError && (
-              <p role="alert" className="mt-0.5 text-[11px] font-semibold text-rose-700">
+              <p role="alert" className="mt-0.5 text-[11px] font-semibold text-status-error-fg">
                 {recordError}
               </p>
             )}
@@ -131,7 +131,7 @@ export function RosterGridRow({
               {reportCardHref ? (
                 <Link
                   href={reportCardHref}
-                  className="text-[9px] font-bold uppercase tracking-[0.12em] text-indigo-600"
+                  className="text-[9px] font-bold uppercase tracking-[0.12em] text-ui-accent-fg"
                 >
                   View Report Card
                 </Link>
@@ -139,7 +139,7 @@ export function RosterGridRow({
               {reportCardExtrasHref ? (
                 <Link
                   href={reportCardExtrasHref}
-                  className="ml-3 text-[9px] font-bold uppercase tracking-[0.12em] text-emerald-700"
+                  className="ml-3 text-[9px] font-bold uppercase tracking-[0.12em] text-status-success-fg"
                 >
                   Edit Report Card
                 </Link>
@@ -191,7 +191,7 @@ export function RosterGridRow({
         />
       </td>
 
-      {/* Exam - exact mockup: bg-amber-50/20 border-amber-200 */}
+      {/* Raw exam score */}
       <td>
         <ScoreInput
           studentName={displayStudentName}

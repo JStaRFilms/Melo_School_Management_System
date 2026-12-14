@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NEW_SCHOOL_MODULE_DEFAULTS } from "@school/shared";
 import { ManageFeaturesModal, type SchoolFeatureSet } from "../app/schools/ManageFeaturesModal";
 
 const mocks = vi.hoisted(() => ({
@@ -17,13 +18,7 @@ vi.mock("@school/shared/toast", () => ({
   getErrorMessage: (_error: unknown, fallback: string) => fallback,
 }));
 
-const disabledModules: SchoolFeatureSet = {
-  familyPortal: false,
-  billing: false,
-  curriculum: false,
-  knowledgeLibrary: false,
-  admissions: false,
-};
+const disabledModules: SchoolFeatureSet = { ...NEW_SCHOOL_MODULE_DEFAULTS };
 
 beforeEach(() => {
   mocks.updateFeatures.mockReset().mockResolvedValue({ success: true });
@@ -51,12 +46,20 @@ describe("school module access", () => {
     expect(screen.queryByRole("switch", { name: /school group/i })).not.toBeInTheDocument();
 
     expect(screen.getByRole("switch", { name: "Online admissions: disabled" })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Collections and ledger: disabled" })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Gate attendance: disabled" })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Operating costs and inventory: disabled" })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Bulk report certification: disabled" })).toBeInTheDocument();
     expect(screen.getByText("Campaigns & Applications")).toBeInTheDocument();
     expect(screen.getByText("Applicant Account")).toBeInTheDocument();
+    expect(screen.getByText("Seat Capacity & Waitlists")).toBeInTheDocument();
+    expect(screen.queryByText("/gate")).not.toBeInTheDocument();
+    expect(screen.queryByText("/ops")).not.toBeInTheDocument();
+    expect(screen.getAllByText("Access can be configured now. Standalone workspace screens are pending release.")).toHaveLength(2);
     expect(screen.queryByText("New-student onboarding and reviewed student imports.")).not.toBeInTheDocument();
   });
 
-  it("saves explicit manual module selections", async () => {
+  it("saves explicit manual module selections including V2 modules", async () => {
     const onClose = vi.fn();
     render(
       <ManageFeaturesModal
@@ -67,13 +70,14 @@ describe("school module access", () => {
     );
 
     fireEvent.click(screen.getByRole("switch", { name: "Family portal: disabled" }));
-    expect(screen.getByRole("status")).toHaveTextContent("1 module change ready to save");
+    fireEvent.click(screen.getByRole("switch", { name: "Collections and ledger: disabled" }));
+    expect(screen.getByRole("status")).toHaveTextContent("2 module changes ready to save");
     fireEvent.click(screen.getByRole("button", { name: "Save access" }));
 
     await waitFor(() => {
       expect(mocks.updateFeatures).toHaveBeenCalledWith({
         schoolId: "school-1",
-        features: { ...disabledModules, familyPortal: true },
+        features: { ...disabledModules, familyPortal: true, collectionsV2: true },
       });
     });
     expect(mocks.success).toHaveBeenCalledWith("Module access updated", expect.any(Object));

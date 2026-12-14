@@ -59,7 +59,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "926:7c5cfa01:ba113eef"
+    "shape": "1496:d5294af9:e71f4481"
   },
   "academicTimelineAuditEvents": {
     "ownership": "direct-indexed",
@@ -842,6 +842,115 @@
     "storage": {},
     "shape": "1001:4a034587:e0db7337"
   },
+  "admissionsOpsRequests": {
+    "ownership": "direct-indexed",
+    "reason": "Idempotency results belong to the school that executed the request.",
+    "references": [
+      {
+        "path": "actorPersonId",
+        "target": "persons",
+        "optional": false
+      },
+      {
+        "path": "resultId",
+        "target": "admissionsWaitlist",
+        "optional": false
+      },
+      {
+        "path": "resultId",
+        "target": "agentCoverCredentials",
+        "optional": false
+      },
+      {
+        "path": "resultId",
+        "target": "agentCoverProposals",
+        "optional": false
+      },
+      {
+        "path": "resultId",
+        "target": "classSeatCapacities",
+        "optional": false
+      },
+      {
+        "path": "resultId",
+        "target": "classTimetableSlots",
+        "optional": false
+      },
+      {
+        "path": "resultId",
+        "target": "maintenanceVendors",
+        "optional": false
+      },
+      {
+        "path": "resultId",
+        "target": "maintenanceWorkOrders",
+        "optional": false
+      },
+      {
+        "path": "resultId",
+        "target": "operatingExpenseEntries",
+        "optional": false
+      },
+      {
+        "path": "resultId",
+        "target": "opsProcurementLogs",
+        "optional": false
+      },
+      {
+        "path": "resultId",
+        "target": "payrollObligations",
+        "optional": false
+      },
+      {
+        "path": "resultId",
+        "target": "recurringPayrollDrafts",
+        "optional": false
+      },
+      {
+        "path": "resultId",
+        "target": "recurringPayrollRates",
+        "optional": false
+      },
+      {
+        "path": "resultId",
+        "target": "recurringPayrollSchedules",
+        "optional": false
+      },
+      {
+        "path": "resultId",
+        "target": "staffArrivalRules",
+        "optional": false
+      },
+      {
+        "path": "resultId",
+        "target": "staffAttendanceDaily",
+        "optional": false
+      },
+      {
+        "path": "resultId",
+        "target": "teacherAbsenceDays",
+        "optional": false
+      },
+      {
+        "path": "resultId",
+        "target": "weeklyTimetablePatterns",
+        "optional": false
+      },
+      {
+        "path": "resultId",
+        "target": "weeklyTimetableRuns",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1268:94f7659:f2ecb8e3"
+  },
   "admissionsPaymentEvents": {
     "ownership": "direct-indexed",
     "reason": "schoolId with by_school; indexed tenant purge candidate, demo reset needs separate review",
@@ -969,7 +1078,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "2061:1303d0d4:83d52e70"
+    "shape": "2563:81b25e5e:ed37a080"
   },
   "admissionsPurchaseGuards": {
     "ownership": "direct-indexed",
@@ -1164,6 +1273,123 @@
     "storage": {},
     "shape": "1137:aa9908bc:14cb813e"
   },
+  "admissionsWaitlist": {
+    "ownership": "direct-indexed",
+    "reason": "Applicants and seat offers belong to one school.",
+    "references": [
+      {
+        "path": "academicSessionId",
+        "target": "academicSessions",
+        "optional": false
+      },
+      {
+        "path": "applicationId",
+        "target": "admissionsApplications",
+        "optional": true
+      },
+      {
+        "path": "branchId",
+        "target": "schools",
+        "optional": true
+      },
+      {
+        "path": "capacityOverride.capacityId",
+        "target": "classSeatCapacities",
+        "optional": true
+      },
+      {
+        "path": "classId",
+        "target": "classes",
+        "optional": false
+      },
+      {
+        "path": "offeredByPersonId",
+        "target": "persons",
+        "optional": true
+      },
+      {
+        "path": "offeredByUserId",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "studentId",
+        "target": "students",
+        "optional": true
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1549:aaf549c:a90a74ba"
+  },
+  "agentCoverCredentials": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned revocable Class Cover credential hashes, with no plaintext secrets; indexed tenant purge and demo reset.",
+    "references": [
+      {
+        "path": "issuedForMembershipId",
+        "target": "branchMemberships",
+        "optional": false
+      },
+      {
+        "path": "issuedForPersonId",
+        "target": "persons",
+        "optional": false
+      },
+      {
+        "path": "revocation.personId",
+        "target": "persons",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1004:2206887c:eb1a6b0e"
+  },
+  "agentCoverProposals": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned, version-bound Class Cover proposals; purged before their credential and timetable slot references.",
+    "references": [
+      {
+        "path": "coverTeacherId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "credentialId",
+        "target": "agentCoverCredentials",
+        "optional": false
+      },
+      {
+        "path": "decision.personId",
+        "target": "persons",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "slotId",
+        "target": "classTimetableSlots",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "974:170ed569:a653857"
+  },
   "aiImportWorkspaces": {
     "ownership": "direct-indexed",
     "reason": "schoolId with by_school; indexed tenant purge candidate, demo reset needs separate review",
@@ -1260,6 +1486,60 @@
     "bySchool": true,
     "storage": {},
     "shape": "3348:1ed72f84:2ed3c6b2"
+  },
+  "approvalRequests": {
+    "ownership": "direct-indexed",
+    "reason": "School-scoped finance data indexed for authorized tenant and demo cleanup",
+    "references": [
+      {
+        "path": "decision.decidedBy",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "decision.entryIds[]",
+        "target": "ledgerEntries",
+        "optional": true
+      },
+      {
+        "path": "reduction.input.calculation.selectedInvoiceIds[]",
+        "target": "studentInvoices",
+        "optional": true
+      },
+      {
+        "path": "reduction.input.invoiceId",
+        "target": "studentInvoices",
+        "optional": true
+      },
+      {
+        "path": "reduction.shares[].invoiceId",
+        "target": "studentInvoices",
+        "optional": true
+      },
+      {
+        "path": "requestedBy",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "requestedByPersonId",
+        "target": "persons",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "targets[].invoiceId",
+        "target": "studentInvoices",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "3281:acfc3a0f:8f09e81"
   },
   "assessmentBankItems": {
     "ownership": "direct-indexed",
@@ -1434,7 +1714,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "3338:f0d55de2:d3cbb648"
+    "shape": "3406:b5a63f10:8930fd26"
   },
   "assetBranchShares": {
     "ownership": "indirect",
@@ -1656,6 +1936,25 @@
     "storage": {},
     "shape": "1989:77fd1c42:89237ac2"
   },
+  "auditMaintenanceBatches": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned audit maintenance receipts; both tenant purge and demo reset delete the receipt. It does not own the linked audit event.",
+    "references": [
+      {
+        "path": "auditEventId",
+        "target": "auditEvents",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "494:ebd638b8:257b7c08"
+  },
   "billingPaymentAttempts": {
     "ownership": "direct-indexed",
     "reason": "schoolId with by_school; indexed tenant purge candidate, demo reset needs separate review",
@@ -1664,6 +1963,16 @@
         "path": "checkoutPayload",
         "target": "opaque-any",
         "optional": false
+      },
+      {
+        "path": "checkoutPeriod.sessionId",
+        "target": "academicSessions",
+        "optional": true
+      },
+      {
+        "path": "checkoutPeriod.termId",
+        "target": "academicTerms",
+        "optional": true
       },
       {
         "path": "gatewayEventId",
@@ -1675,6 +1984,13 @@
         "target": "studentInvoices",
         "optional": false
       },
+      { "path": "oldestFirstReview.guardianId", "target": "users", "optional": true },
+      { "path": "oldestFirstReview.periodAllocations[].sessionId", "target": "academicSessions", "optional": true },
+      { "path": "oldestFirstReview.periodAllocations[].termId", "target": "academicTerms", "optional": true },
+      { "path": "oldestFirstReview.scopeInvoiceId", "target": "studentInvoices", "optional": true },
+      { "path": "oldestFirstReview.sessionId", "target": "academicSessions", "optional": true },
+      { "path": "oldestFirstReview.studentId", "target": "students", "optional": true },
+      { "path": "oldestFirstReview.termId", "target": "academicTerms", "optional": true },
       {
         "path": "paymentId",
         "target": "billingPayments",
@@ -1688,12 +2004,13 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "2461:44de25eb:8767e871"
+    "shape": "5453:3ba45591:53543a51"
   },
   "billingPayments": {
     "ownership": "direct-indexed",
     "reason": "schoolId with by_school; indexed tenant purge candidate, demo reset needs separate review",
     "references": [
+      { "path": "allocationSplit[].invoiceId", "target": "studentInvoices", "optional": true },
       {
         "path": "invoiceId",
         "target": "studentInvoices",
@@ -1717,7 +2034,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "2353:876306df:5579dec3"
+    "shape": "3486:17f6839f:6cfba3c3"
   },
   "branchMemberships": {
     "ownership": "direct-indexed",
@@ -1776,6 +2093,84 @@
     "bySchool": true,
     "storage": {},
     "shape": "7735:67e964af:b81b02e7"
+  },
+  "classSeatCapacities": {
+    "ownership": "direct-indexed",
+    "reason": "Capacity settings belong to a school, session and class.",
+    "references": [
+      {
+        "path": "academicSessionId",
+        "target": "academicSessions",
+        "optional": false
+      },
+      {
+        "path": "branchId",
+        "target": "schools",
+        "optional": true
+      },
+      {
+        "path": "classId",
+        "target": "classes",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "termId",
+        "target": "academicTerms",
+        "optional": true
+      },
+      {
+        "path": "updatedByPersonId",
+        "target": "persons",
+        "optional": false
+      },
+      {
+        "path": "updatedByUserId",
+        "target": "users",
+        "optional": true
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "798:b8c5cfad:79f33597"
+  },
+  "classTimetableSlots": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned dated timetable and cover assignments; indexed tenant purge and demo reset.",
+    "references": [
+      {
+        "path": "classId",
+        "target": "classes",
+        "optional": false
+      },
+      {
+        "path": "coverTeacherId",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "subjectId",
+        "target": "subjects",
+        "optional": false
+      },
+      {
+        "path": "teacherId",
+        "target": "users",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "720:ca1cce22:366bd86c"
   },
   "classes": {
     "ownership": "direct-indexed",
@@ -2475,7 +2870,31 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "2115:2c516d2f:8c6a2857"
+    "shape": "2258:a8258dfa:862c28ee"
+  },
+  "financeOperations": {
+    "ownership": "direct-indexed",
+    "reason": "School-scoped finance data indexed for authorized tenant and demo cleanup",
+    "references": [
+      {
+        "path": "entryIds[]",
+        "target": "ledgerEntries",
+        "optional": false
+      },
+      {
+        "path": "legacyPaymentId",
+        "target": "billingPayments",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "638:7b69bcb:b9fd9cfb"
   },
   "formDrafts": {
     "ownership": "direct-indexed",
@@ -2909,7 +3328,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "1486:e0b8a384:c2b6d63c"
+    "shape": "1557:ca98b442:b164f98c"
   },
   "issuedReportCards": {
     "ownership": "direct-indexed",
@@ -3008,7 +3427,7 @@
       "schoolStampStorageId": "legacy-extractor",
       "studentPhotoStorageId": "legacy-extractor"
     },
-    "shape": "10246:ffa57204:2585bc88"
+    "shape": "11396:51bff6f:d55d1039"
   },
   "knowledgeMaterialChunks": {
     "ownership": "direct-indexed",
@@ -3244,6 +3663,149 @@
     "storage": {},
     "shape": "1074:ac0b6845:8d198de1"
   },
+  "invoiceReductionPolicies": {
+    "ownership": "direct-indexed",
+    "reason": "Immutable school-scoped reduction settings, indexed for tenant and demo cleanup.",
+    "references": [
+      { "path": "savedBy", "target": "users", "optional": false },
+      { "path": "schoolId", "target": "schools", "optional": false }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1425:50eb24f0:5caa4332"
+  },
+  "ledgerEntries": {
+    "ownership": "direct-indexed",
+    "reason": "School-scoped finance data indexed for authorized tenant and demo cleanup",
+    "references": [
+      {
+        "path": "actorUserId",
+        "target": "users",
+        "optional": true
+      },
+      { "path": "allocationSplit[].invoiceId", "target": "studentInvoices", "optional": true },
+      {
+        "path": "approvalRequestId",
+        "target": "approvalRequests",
+        "optional": true
+      },
+      {
+        "path": "evidenceAssetId",
+        "target": "schoolAssets",
+        "optional": true
+      },
+      {
+        "path": "invoiceId",
+        "target": "studentInvoices",
+        "optional": true
+      },
+      {
+        "path": "paymentId",
+        "target": "billingPayments",
+        "optional": true
+      },
+      {
+        "path": "reduction.input.calculation.selectedInvoiceIds[]",
+        "target": "studentInvoices",
+        "optional": true
+      },
+      {
+        "path": "reduction.input.invoiceId",
+        "target": "studentInvoices",
+        "optional": true
+      },
+      {
+        "path": "reduction.shares[].invoiceId",
+        "target": "studentInvoices",
+        "optional": true
+      },
+      {
+        "path": "reversesEntryId",
+        "target": "ledgerEntries",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "sponsorCreditId",
+        "target": "sponsorCredits",
+        "optional": true
+      },
+      {
+        "path": "studentId",
+        "target": "students",
+        "optional": true
+      },
+      {
+        "path": "supersedesEntryId",
+        "target": "ledgerEntries",
+        "optional": true
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "5543:9e007d4e:d403e9e8"
+  },
+  "maintenanceVendors": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned maintenance directory; indexed tenant purge and demo reset.",
+    "references": [
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "398:733c833e:a5fc0200"
+  },
+  "maintenanceWorkOrderEvents": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned append-only work order history; removed before orders during tenant purge and demo reset.",
+    "references": [
+      {
+        "path": "actorPersonId",
+        "target": "persons",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "workOrderId",
+        "target": "maintenanceWorkOrders",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "519:49bde73e:9820577e"
+  },
+  "maintenanceWorkOrders": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned vendor work orders; removed before vendors during tenant purge and demo reset.",
+    "references": [
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "vendorId",
+        "target": "maintenanceVendors",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "495:3ccf3569:fa0457b9"
+  },
   "membershipDirectGrants": {
     "ownership": "indirect",
     "reason": "No direct schoolId; resolve typed references before touching this row, including shared owners",
@@ -3396,6 +3958,93 @@
     "storage": {},
     "shape": "709:ff81bb2a:eed8c33c"
   },
+  "operatingExpenseEntries": {
+    "ownership": "direct-indexed",
+    "reason": "Operating expenses and their reversals belong to one school.",
+    "references": [
+      {
+        "path": "branchId",
+        "target": "schools",
+        "optional": true
+      },
+      {
+        "path": "receiptStorageId",
+        "target": "_storage",
+        "optional": true
+      },
+      {
+        "path": "recordedByPersonId",
+        "target": "persons",
+        "optional": false
+      },
+      {
+        "path": "recordedByUserId",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "reversesEntryId",
+        "target": "operatingExpenseEntries",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {
+      "receiptStorageId": "legacy-extractor"
+    },
+    "shape": "1383:61991121:fc5cf6ed"
+  },
+  "opsProcurementLogs": {
+    "ownership": "direct-indexed",
+    "reason": "Purchase records and their reviews belong to one school.",
+    "references": [
+      {
+        "path": "approvedByUserId",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "branchId",
+        "target": "schools",
+        "optional": true
+      },
+      {
+        "path": "loggedByPersonId",
+        "target": "persons",
+        "optional": false
+      },
+      {
+        "path": "loggedByUserId",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "receiptStorageId",
+        "target": "_storage",
+        "optional": true
+      },
+      {
+        "path": "reviewedByPersonId",
+        "target": "persons",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {
+      "receiptStorageId": "legacy-extractor"
+    },
+    "shape": "1494:edb363fe:f8cdf03a"
+  },
   "paymentAllocations": {
     "ownership": "direct-indexed",
     "reason": "schoolId with by_school; indexed tenant purge candidate, demo reset needs separate review",
@@ -3467,6 +4116,50 @@
     "bySchool": true,
     "storage": {},
     "shape": "1034:aeab98d2:3f291fa2"
+  },
+  "payrollObligations": {
+    "ownership": "direct-indexed",
+    "reason": "Restricted school-owned payroll obligations; removed before operating expenses during tenant purge and demo reset.",
+    "references": [
+      {
+        "path": "decision.actorPersonId",
+        "target": "persons",
+        "optional": true
+      },
+      {
+        "path": "decision.expenseEntryId",
+        "target": "operatingExpenseEntries",
+        "optional": true
+      },
+      {
+        "path": "payeeUserId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "reversal.actorPersonId",
+        "target": "persons",
+        "optional": true
+      },
+      {
+        "path": "reversal.expenseEntryId",
+        "target": "operatingExpenseEntries",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "submittedByPersonId",
+        "target": "persons",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1884:cc637852:d2e152f8"
   },
   "pdfCompressionCandidates": {
     "ownership": "direct-indexed",
@@ -3541,6 +4234,107 @@
     "storage": {},
     "shape": "1100:757f0847:21fca181"
   },
+  "recurringPayrollDrafts": {
+    "ownership": "direct-indexed",
+    "reason": "Private school payroll draft snapshots, including discarded drafts and retained pay-rate evidence.",
+    "references": [
+      {
+        "path": "excludedPayeeIds[]",
+        "target": "recurringPayrollPayees",
+        "optional": false
+      },
+      {
+        "path": "lines[].changes[].rateId",
+        "target": "recurringPayrollRates",
+        "optional": false
+      },
+      {
+        "path": "lines[].payeeId",
+        "target": "recurringPayrollPayees",
+        "optional": false
+      },
+      {
+        "path": "lines[].payeeUserId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "lines[].rateAtStart.rateId",
+        "target": "recurringPayrollRates",
+        "optional": false
+      },
+      {
+        "path": "scheduleId",
+        "target": "recurringPayrollSchedules",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "3244:6638de3e:2a077928"
+  },
+  "recurringPayrollPayees": {
+    "ownership": "direct-indexed",
+    "reason": "School-local payroll group members; user links do not confer independent ownership.",
+    "references": [
+      {
+        "path": "payeeUserId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "scheduleId",
+        "target": "recurringPayrollSchedules",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "486:a2e5767a:afc118cc"
+  },
+  "recurringPayrollRates": {
+    "ownership": "direct-indexed",
+    "reason": "Append-only school payroll agreements and end dates; retained with payroll history.",
+    "references": [
+      {
+        "path": "payeeId",
+        "target": "recurringPayrollPayees",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "648:4b4da45d:2e357815"
+  },
+  "recurringPayrollSchedules": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned reusable period dates and pause state; never schedules a job.",
+    "references": [
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "488:5d5fcd72:3d2e4424"
+  },
   "reportCardAttendanceClassValues": {
     "ownership": "direct-indexed",
     "reason": "schoolId with by_school; indexed tenant purge candidate, demo reset needs separate review",
@@ -3613,6 +4407,54 @@
     "bySchool": true,
     "storage": {},
     "shape": "759:eb38f6d6:48602970"
+  },
+  "midtermReportSettingRequests": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned replay receipts for term midterm settings edits; purged before the referenced term and actor records.",
+    "references": [
+      {
+        "path": "actorUserId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "termId",
+        "target": "academicTerms",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "shape": "994:560412f7:8ae4ddc9",
+    "storage": {}
+  },
+  "reportCardCertificationBatches": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned exact replay receipts for report certification, purged with school academic records.",
+    "references": [
+      {
+        "path": "actorUserId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "outcomes[].studentId",
+        "target": "students",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "shape": "1744:50207f35:4e4289a1",
+    "storage": {}
   },
   "reportCardComments": {
     "ownership": "direct-indexed",
@@ -4080,7 +4922,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "1202:fa3af97a:3e183ad2"
+    "shape": "1546:6ae86df5:29a60b73"
   },
   "schoolBillingSettings": {
     "ownership": "direct-indexed",
@@ -4358,7 +5200,7 @@
       "logoStorageId": "school-root",
       "schoolStampStorageId": "school-root"
     },
-    "shape": "2776:8a0eeb7c:bbed6a28"
+    "shape": "3299:6eb90070:6210f15c"
   },
   "schoolSiteAssets": {
     "ownership": "direct-indexed",
@@ -4517,14 +5359,29 @@
         "optional": true
       },
       {
+        "path": "periodAllocations[].sessionId",
+        "target": "academicSessions",
+        "optional": true
+      },
+      {
+        "path": "periodAllocations[].termId",
+        "target": "academicTerms",
+        "optional": true
+      },
+      {
         "path": "schoolId",
         "target": "schools",
         "optional": false
+      },
+      {
+        "path": "studentId",
+        "target": "students",
+        "optional": true
       }
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "1625:e1c84dac:a60bfb1e"
+    "shape": "3557:17bdedda:5e208cfa"
   },
   "settlementLegs": {
     "ownership": "direct-indexed",
@@ -4666,6 +5523,107 @@
     "bySchool": true,
     "storage": {},
     "shape": "3563:94ef12a4:142c8ec8"
+  },
+  "sponsorCredits": {
+    "ownership": "direct-indexed",
+    "reason": "School-scoped finance data indexed for authorized tenant and demo cleanup",
+    "references": [
+      {
+        "path": "entryId",
+        "target": "ledgerEntries",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "sponsorProfileId",
+        "target": "sponsorProfiles",
+        "optional": true
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "347:8ef4c546:cd7680f4"
+  },
+  "sponsorProfileLedgerEntries": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned references to immutable sponsor credit and allocation history.",
+    "bySchool": true,
+    "references": [
+      {
+        "path": "entryId",
+        "target": "ledgerEntries",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "sponsorCreditId",
+        "target": "sponsorCredits",
+        "optional": false
+      },
+      {
+        "path": "sponsorProfileId",
+        "target": "sponsorProfiles",
+        "optional": false
+      }
+    ],
+    "storage": {},
+    "shape": "374:47041ecb:3a2b7eeb"
+  },
+  "sponsorProfileOperations": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned replay records for sponsor profile changes.",
+    "bySchool": true,
+    "references": [
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "sponsorProfileId",
+        "target": "sponsorProfiles",
+        "optional": false
+      }
+    ],
+    "storage": {},
+    "shape": "328:2778e106:48c47748"
+  },
+  "sponsorProfiles": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned finance directory, linked students and ledger-derived recorded credit totals.",
+    "bySchool": true,
+    "references": [
+      {
+        "path": "createdBy",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "linkedStudentIds[]",
+        "target": "students",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "updatedBy",
+        "target": "users",
+        "optional": false
+      }
+    ],
+    "storage": {},
+    "shape": "1315:6e16eb62:32a983b0"
   },
   "stagedImportRecords": {
     "ownership": "direct-indexed",
@@ -4812,7 +5770,7 @@
       {
         "path": "feePlanId",
         "target": "feePlans",
-        "optional": false
+        "optional": true
       },
       {
         "path": "issuedBy",
@@ -4857,7 +5815,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "4211:87a4101f:dd2886d1"
+    "shape": "5073:d82156ed:5f27b319"
   },
   "studentPromotions": {
     "ownership": "direct-indexed",
@@ -5210,6 +6168,25 @@
     "storage": {},
     "shape": "810:47ce6bd4:b221898"
   },
+  "teacherAbsenceDays": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned teacher availability, with optional reason and time window; indexed tenant purge and demo reset.",
+    "references": [
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "teacherId",
+        "target": "users",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "800:c178384e:efc9cc18"
+  },
   "teacherAssignments": {
     "ownership": "direct-indexed",
     "reason": "schoolId with by_school; indexed tenant purge candidate, demo reset needs separate review",
@@ -5238,6 +6215,65 @@
     "bySchool": true,
     "storage": {},
     "shape": "461:5a793328:9654feae"
+  },
+  "unmatchedBillingTransfers": {
+    "ownership": "direct-indexed",
+    "reason": "School-scoped finance data indexed for authorized tenant and demo cleanup",
+    "references": [
+      {
+        "path": "gatewayEventId",
+        "target": "paymentGatewayEvents",
+        "optional": false
+      },
+      {
+        "path": "resolution.paymentId",
+        "target": "billingPayments",
+        "optional": true
+      },
+      {
+        "path": "resolution.replaceEntryId",
+        "target": "ledgerEntries",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "splitBreakdown.invoiceId",
+        "target": "studentInvoices",
+        "optional": true
+      },
+      {
+        "path": "splitBreakdown.periodAllocations[].sessionId",
+        "target": "academicSessions",
+        "optional": true
+      },
+      {
+        "path": "splitBreakdown.periodAllocations[].termId",
+        "target": "academicTerms",
+        "optional": true
+      },
+      {
+        "path": "splitBreakdown.sessionId",
+        "target": "academicSessions",
+        "optional": true
+      },
+      {
+        "path": "splitBreakdown.studentId",
+        "target": "students",
+        "optional": true
+      },
+      {
+        "path": "splitBreakdown.termId",
+        "target": "academicTerms",
+        "optional": true
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "3346:d53ac33f:f06eae97"
   },
   "usageAllowanceGrants": {
     "ownership": "direct-indexed",
@@ -5546,7 +6582,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "3541:398e8e16:912cd9d2"
+    "shape": "3615:87b490e5:b77159c3"
   },
   "classResultExclusions": {
     "ownership": "direct-indexed",
@@ -5615,7 +6651,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "3344:907ec6e4:7611b49e"
+    "shape": "3794:f23e0652:5687cf10"
   },
   "classResultPublicationStudents": {
     "ownership": "direct-indexed",
@@ -5691,6 +6727,11 @@
         "optional": true
       },
       {
+        "path": "examCoverageSummary.subjects[].subjectId",
+        "target": "subjects",
+        "optional": true
+      },
+      {
         "path": "releasedBy",
         "target": "users",
         "optional": false
@@ -5738,12 +6779,42 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "1901:6747d68d:8028c9ff"
+    "shape": "3279:5bb792aa:97138404"
   },
   "commsCampaigns": {
     "ownership": "direct-indexed",
     "reason": "School communications outbox; tenant purge and demo reset remove campaigns after deliveries",
     "references": [
+      {
+        "path": "billingNoticeInvoiceIds[]",
+        "target": "studentInvoices",
+        "optional": true
+      },
+      {
+        "path": "billingNoticeSnapshot.classId",
+        "target": "classes",
+        "optional": true
+      },
+      {
+        "path": "billingNoticeSnapshot.contributionId",
+        "target": "eventContributions",
+        "optional": true
+      },
+      {
+        "path": "billingNoticeSnapshot.invoices[].invoiceId",
+        "target": "studentInvoices",
+        "optional": true
+      },
+      {
+        "path": "billingNoticeSnapshot.sessionId",
+        "target": "academicSessions",
+        "optional": true
+      },
+      {
+        "path": "billingNoticeSnapshot.termId",
+        "target": "academicTerms",
+        "optional": true
+      },
       {
         "path": "cancelledBy",
         "target": "users",
@@ -5767,12 +6838,33 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "2465:4d8e2be7:70a17931"
+    "shape": "4186:69ca13fe:19e476e8"
   },
   "commsDeliveries": {
     "ownership": "direct-indexed",
     "reason": "School-scoped delivery history contains recipient contacts and is removed with the school",
     "references": [
+      {
+        "path": "billingEmailBindings[].familyId",
+        "target": "families",
+        "optional": true
+      },
+      {
+        "path": "billingEmailBindings[].guardianId",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "billingEmailBindings[].invoiceId",
+        "target": "studentInvoices",
+        "optional": true
+      },
+      {
+        "path": "billingEmailBindings[].personId",
+        "target": "persons",
+        "optional": true
+      },
+      { "path": "billingEmailBindings[].studentId", "target": "students", "optional": true },
       {
         "path": "campaignId",
         "target": "commsCampaigns",
@@ -5791,7 +6883,91 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "1342:c8bf358:d71f3692"
+    "shape": "1955:ad3b6afe:c6fa8b08"
+  },
+  "eventContributionInvitees": {
+    "ownership": "direct-indexed",
+    "reason": "Current optional invitation index scoped to a school and student; removed with the school",
+    "references": [
+      { "path": "contributionId", "target": "eventContributions", "optional": false },
+      { "path": "schoolId", "target": "schools", "optional": false },
+      { "path": "studentId", "target": "students", "optional": false }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "341:5386d8b3:935bf2c5"
+  },
+  "eventContributions": {
+    "ownership": "direct-indexed",
+    "reason": "Private school contribution reviews; remove with the owning school during purge or demo reset",
+    "references": [
+      { "path": "actorId", "target": "users", "optional": false },
+      { "path": "eventId", "target": "schoolEvents", "optional": false },
+      { "path": "inviteFamilies[].familyId", "target": "families", "optional": true },
+      { "path": "inviteFamilies[].studentId", "target": "students", "optional": true },
+      { "path": "schoolId", "target": "schools", "optional": false },
+      { "path": "selection.bankAccountId", "target": "schoolBankAccounts", "optional": false },
+      { "path": "selection.invoiceId", "target": "studentInvoices", "optional": false },
+      { "path": "selection.studentIds[]", "target": "students", "optional": false }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1929:49d26ce8:39760d1a"
+  },
+  "billingNoticeRetryReceipts": {
+    "ownership": "direct-indexed",
+    "reason": "Exact billing notice retry responses belong to the school and are removed with its outbox",
+    "references": [
+      {
+        "path": "actorId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "campaignId",
+        "target": "commsCampaigns",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "533:7e34799e:b7d59428"
+  },
+  "guardianBillingEmailChoiceReceipts": {
+    "ownership": "direct-indexed",
+    "reason": "Private guardian preference save receipts; tenant purge and demo reset remove them with the school",
+    "references": [
+      { "path": "guardianId", "target": "users", "optional": false },
+      { "path": "personId", "target": "persons", "optional": false },
+      { "path": "schoolId", "target": "schools", "optional": false }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "713:3780b286:a6a316fe"
+  },
+  "guardianBillingEmailChoices": {
+    "ownership": "direct-indexed",
+    "reason": "Private guardian choices scoped to one school; tenant purge and demo reset remove them with that school",
+    "references": [
+      {
+        "path": "guardianId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1012:9c24fe02:2d415240"
   },
   "commsProviderUsageDaily": {
     "ownership": "shared-or-global",
@@ -5927,6 +7103,54 @@
     "bySchool": true,
     "storage": {},
     "shape": "1950:a1cb5dde:b40bc42c"
+  },
+  "staffArrivalRules": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned arrival settings; indexed tenant purge and demo reset.",
+    "references": [
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "updatedByPersonId",
+        "target": "persons",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "522:ea22481e:de8acb32"
+  },
+  "staffAttendanceDaily": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned staff clock and attendance records; purge does not imply ownership of linked identities.",
+    "references": [
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "staffMembershipId",
+        "target": "branchMemberships",
+        "optional": true
+      },
+      {
+        "path": "staffUserId",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "updatedByPersonId",
+        "target": "persons",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1413:4a3f209d:4c60aff5"
   },
   "staffBranchTransfers": {
     "ownership": "indirect",
@@ -6282,5 +7506,488 @@
     "bySchool": true,
     "storage": {},
     "shape": "1340:d21626a6:381dab02"
+  },
+  "attendanceDaily": {
+    "ownership": "direct-indexed",
+    "reason": "School-scoped daily attendance projection. Tenant purge; no storage.",
+    "references": [
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "studentId",
+        "target": "students",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "375:272c16d5:9cd2d513"
+  },
+  "gateEvents": {
+    "ownership": "direct-indexed",
+    "reason": "School-scoped immutable gate movement log. Tenant purge; no storage.",
+    "references": [
+      {
+        "path": "actorMembershipId",
+        "target": "branchMemberships",
+        "optional": false
+      },
+      {
+        "path": "actorUserId",
+        "target": "persons",
+        "optional": false
+      },
+      {
+        "path": "actorUserId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "branchId",
+        "target": "schools",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "studentId",
+        "target": "students",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1233:cf2459c9:5162856d"
+  },
+  "gateParentNotices": {
+    "ownership": "direct-indexed",
+    "reason": "School-scoped in-app notices for linked parents. Tenant purge; no storage.",
+    "references": [
+      {
+        "path": "gateEventId",
+        "target": "gateEvents",
+        "optional": false
+      },
+      {
+        "path": "recipientUserId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "studentId",
+        "target": "students",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "549:d7e134fe:59a9b606"
+  },
+  "gateRosterLeases": {
+    "ownership": "direct-indexed",
+    "reason": "School-scoped roster expiry metadata. Tenant purge; no storage.",
+    "references": [
+      {
+        "path": "clearancePolicyId",
+        "target": "feeClearancePolicies",
+        "optional": true
+      },
+      {
+        "path": "membershipId",
+        "target": "branchMemberships",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "537:dff28298:64fb0f12"
+  },
+  "feeClearancePolicies": {
+    "ownership": "direct-indexed",
+    "reason": "School-scoped term clearance policy revisions. Tenant purge; no storage.",
+    "references": [
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "termId",
+        "target": "academicTerms",
+        "optional": false
+      },
+      {
+        "path": "updatedBy",
+        "target": "users",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "736:80266fb6:b1cf6546"
+  },
+  "resultViewReceipts": {
+    "ownership": "direct-indexed",
+    "reason": "School-scoped parent and student result open receipts, purged with school academic records.",
+    "references": [
+      {
+        "path": "classId",
+        "target": "classes",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "sessionId",
+        "target": "academicSessions",
+        "optional": false
+      },
+      {
+        "path": "studentId",
+        "target": "students",
+        "optional": false
+      },
+      {
+        "path": "termId",
+        "target": "academicTerms",
+        "optional": false
+      },
+      {
+        "path": "viewerUserId",
+        "target": "users",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1183:7d570b18:caade0ac"
+  },
+  "resultReminderNotices": {
+    "ownership": "direct-indexed",
+    "reason": "School-scoped result reminder state and portal nudge badges, purged with school academic records.",
+    "references": [
+      {
+        "path": "classId",
+        "target": "classes",
+        "optional": false
+      },
+      {
+        "path": "lastCampaignId",
+        "target": "commsCampaigns",
+        "optional": true
+      },
+      {
+        "path": "lastSentByPersonId",
+        "target": "persons",
+        "optional": true
+      },
+      {
+        "path": "lastSentByUserId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "sessionId",
+        "target": "academicSessions",
+        "optional": false
+      },
+      {
+        "path": "studentId",
+        "target": "students",
+        "optional": false
+      },
+      {
+        "path": "termId",
+        "target": "academicTerms",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1100:f3302dab:46fe3969"
+  },
+  "resultReminderBatches": {
+    "ownership": "direct-indexed",
+    "reason": "School-scoped idempotent replay records for result reminder batches, purged with school academic records.",
+    "references": [
+      {
+        "path": "actorUserId",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "classId",
+        "target": "classes",
+        "optional": false
+      },
+      {
+        "path": "emailCampaignId",
+        "target": "commsCampaigns",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "sessionId",
+        "target": "academicSessions",
+        "optional": false
+      },
+      {
+        "path": "termId",
+        "target": "academicTerms",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1176:90e6b1d:5b2d56d7"
+  },
+  "weeklyTimetableOccurrences": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned generation receipts retain an original occurrence after a dated lesson moves or is cancelled.",
+    "references": [
+      {
+        "path": "classId",
+        "target": "classes",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "slotId",
+        "target": "classTimetableSlots",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "388:904a35e8:93616dca"
+  },
+  "weeklyTimetablePatterns": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned reusable class timetable; links existing offerings and assigned teachers.",
+    "references": [
+      {
+        "path": "allocations[].classSubjectId",
+        "target": "classSubjects",
+        "optional": false
+      },
+      {
+        "path": "allocations[].teacherId",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "classId",
+        "target": "classes",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "845:acd33cc5:67855b97"
+  },
+  "weeklyTimetableRuns": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned receipt links the confirmed date range and exactly the lessons added.",
+    "references": [
+      {
+        "path": "patternId",
+        "target": "weeklyTimetablePatterns",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "slotIds[]",
+        "target": "classTimetableSlots",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "498:2eaa7f6b:c2d8eed5"
+  },
+  "schoolCommercialRouting": {
+    "ownership": "direct-indexed",
+    "reason": "schoolId with by_school; indexed tenant purge and demo reset candidate for per-school commercial routing",
+    "references": [
+      {
+        "path": "payoutBankAccountId",
+        "target": "schoolBankAccounts",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1940:5bcb9965:1feb678d"
+  },
+  "studentPlatformFeeLedger": {
+    "ownership": "direct-indexed",
+    "reason": "schoolId with by_school; indexed tenant purge and demo reset candidate for per-student Melo SaaS fee ledger",
+    "references": [
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "sessionId",
+        "target": "academicSessions",
+        "optional": false
+      },
+      {
+        "path": "studentId",
+        "target": "students",
+        "optional": false
+      },
+      {
+        "path": "termId",
+        "target": "academicTerms",
+        "optional": true
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1344:572799ce:fc219192"
+  },
+  "platformSchoolPayments": {
+    "ownership": "direct-indexed",
+    "reason": "schoolId with by_school; indexed tenant purge and demo reset candidate for direct school-to-Melo SaaS payments",
+    "references": [
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1620:450b1671:54c232af"
+  },
+  "schoolReceivablesPeriodAggregates": {
+    "ownership": "direct-indexed",
+    "reason": "schoolId with by_school; indexed tenant purge and demo reset candidate for per-period school SaaS receivables aggregates",
+    "references": [
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1327:5aa85bf4:9fc115c8"
+  },
+  "pendingSettlementReversals": {
+    "ownership": "direct-indexed",
+    "reason": "schoolId with by_school; indexed tenant purge and demo reset candidate for out-of-order verified payment reversals",
+    "references": [
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "1066:de9dc969:b57a64f5"
+  },
+  "transferInstructionProposals": {
+    "ownership": "direct-indexed",
+    "reason": "Branch-scoped transfer instruction reviews and decisions; tenant and demo cleanup by school",
+    "references": [
+      {
+        "path": "bankAccountId",
+        "target": "schoolBankAccounts",
+        "optional": false
+      },
+      {
+        "path": "decision.decidedBy",
+        "target": "users",
+        "optional": true
+      },
+      {
+        "path": "requestedBy",
+        "target": "users",
+        "optional": false
+      },
+      {
+        "path": "requestedByMembershipId",
+        "target": "branchMemberships",
+        "optional": true
+      },
+      {
+        "path": "requestedByPersonId",
+        "target": "persons",
+        "optional": true
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "sessionId",
+        "target": "academicSessions",
+        "optional": false
+      },
+      {
+        "path": "targets[].invoiceId",
+        "target": "studentInvoices",
+        "optional": false
+      },
+      {
+        "path": "termId",
+        "target": "academicTerms",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "2780:fbee4fcd:1665b223"
   }
 }

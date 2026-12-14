@@ -99,6 +99,18 @@ beforeEach(() => {
 });
 
 describe("CertifyReportCard", () => {
+  it("certifies a raw CA report without grading bands or an exam score", async () => {
+    mocks.certify.mockResolvedValue(1700000000000);
+    const draft = buildReportCard();
+    const reportCard = buildReportCard({ releaseKind: "midterm_ca", excludesFinalExam: true,
+      midtermGradingMode: "raw_ca_only", gradingPolicy: undefined,
+      results: draft.results.map(row => ({ ...row, examScore: null, gradeLetter: "", total: 18, caEarned: 18, caMax: 20 })) });
+    render(<CertifyReportCard reportCard={reportCard} schoolId={schoolId} sessionId="session-1" termId="term-1" />);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "ADM/001" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm certification" }));
+    await waitFor(() => expect(mocks.certify).toHaveBeenCalledWith(expect.objectContaining({ releaseKind: "midterm_ca", reviewedKey: "review-key-1" })));
+    expect(await screen.findByRole("link", { name: "Open Class result release" })).toHaveAttribute("href", expect.stringContaining("releaseKind=midterm_ca"));
+  });
   it("explains pending standalone scores (with zero placeholders) and links to score entry even when admission number matches", () => {
     const reportCard = buildReportCard({
       assessmentConfig: {
@@ -411,14 +423,14 @@ describe("CertifyReportCard", () => {
 
     await waitFor(() =>
       expect(
-        screen.getByText(/does not publish it to parents/i),
+        screen.getByText(/Certified copy saved\. Certification locks this student's report/i),
       ).toBeInTheDocument(),
     );
     expect(
       screen.getByRole("link", { name: "Open Class result release" }),
     ).toHaveAttribute(
       "href",
-      "/assessments/report-cards/release?sessionId=session-1&termId=term-1&classId=class-1",
+      `/assessments/report-cards/release?sessionId=session-1&termId=term-1&classId=class-1&schoolId=${schoolId}&releaseKind=full_term`,
     );
     expect(mocks.certify).toHaveBeenCalledWith({
       schoolId,
@@ -427,6 +439,7 @@ describe("CertifyReportCard", () => {
       sessionId: "session-1",
       termId: "term-1",
       confirmation: "ADM/001",
+      releaseKind: "full_term",
       reviewedKey: "review-key-1",
     });
   });
@@ -503,6 +516,7 @@ describe("CertifyReportCard", () => {
         expectedIssuedReportCardId: "issued-1",
         expectedPublicationId: null,
         liveReviewedKey: "live-key-2",
+        releaseKind: "full_term",
         confirmation: "ADM/001",
         reason: "Updated Mathematics exam score after script review",
       }),
@@ -585,6 +599,7 @@ describe("CertifyReportCard", () => {
         expectedIssuedReportCardId: "issued-1",
         expectedPublicationId: "pub-1",
         liveReviewedKey: "live-key-post",
+        releaseKind: "full_term",
         confirmation: "ADM/001",
         reason: "Corrected exam recording error approved by principal",
         acknowledgeFamilyVisibility: true,

@@ -14,8 +14,7 @@ beforeEach(() => {
 it("skips admin-only academic selectors for a delegated billing manager", () => {
   renderHook(() => useBillingData(
     { classId: "", sessionId: "", termId: "", status: "", search: "" },
-    { classId: "", sessionId: "" },
-    { sessionId: "" },
+    { sessionId: "chosen-session" },
     false,
     true,
   ));
@@ -28,6 +27,9 @@ it("skips admin-only academic selectors for a delegated billing manager", () => 
   )?.[1]).toBe("skip");
   expect(mocks.query.mock.calls.find(
     ([name]) => name === "functions/academic/academicSetup:listSessions",
+  )?.[1]).toBe("skip");
+  expect(mocks.query.mock.calls.find(
+    ([name]) => name === "functions/academic/academicSetup:listTermsBySession",
   )?.[1]).toBe("skip");
   expect(mocks.query.mock.calls.find(
     ([name]) => name === "functions/billing:listFeePlanClassOptions",

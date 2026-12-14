@@ -33,17 +33,17 @@ export function AdmissionNumberGovernanceFields({
 
   if (!canOverride) {
     return (
-      <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs font-medium text-amber-900">
+      <p role="alert" className="rounded-lg border border-status-warning-border bg-status-warning-bg p-3 text-xs font-medium text-status-warning-fg">
         Changing or supplying a manual admission number requires the Override Admission Number permission.
       </p>
     );
   }
 
   return (
-    <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/60 p-3">
-      <p className="text-xs font-bold text-amber-950">Manual admission-number override</p>
+    <div className="space-y-3 rounded-xl border border-status-warning-border bg-status-warning-bg p-3">
+      <p className="text-xs font-bold text-status-warning-fg">Manual admission-number override</p>
       <label className="block space-y-1">
-        <span className="text-[10px] font-bold uppercase tracking-wider text-amber-900">
+        <span className="text-[10px] font-bold uppercase tracking-wider text-status-warning-fg">
           Audit reason
         </span>
         <textarea
@@ -52,15 +52,15 @@ export function AdmissionNumberGovernanceFields({
           minLength={8}
           maxLength={240}
           required
-          className="min-h-20 w-full rounded-lg border border-amber-200 bg-white p-2 text-sm text-slate-900 outline-none focus:border-amber-600"
+          className="min-h-20 w-full rounded-lg border border-status-warning-border bg-ui-surface p-2 text-sm text-ui-fg outline-none focus:border-status-warning-border"
           placeholder="Explain why this manual or historical number is required"
         />
       </label>
       <fieldset className="space-y-2">
-        <legend className="text-[10px] font-bold uppercase tracking-wider text-amber-900">
+        <legend className="text-[10px] font-bold uppercase tracking-wider text-status-warning-fg">
           Advance automatic counter to follow this override value?
         </legend>
-        <label className="flex items-start gap-2 text-xs font-medium text-amber-950">
+        <label className="flex items-start gap-2 text-xs font-medium text-status-warning-fg">
           <input
             type="radio"
             name={counterDecisionName}
@@ -69,7 +69,7 @@ export function AdmissionNumberGovernanceFields({
           />
           No, keep the automatic counter unchanged
         </label>
-        <label className="flex items-start gap-2 text-xs font-medium text-amber-950">
+        <label className="flex items-start gap-2 text-xs font-medium text-status-warning-fg">
           <input
             type="radio"
             name={counterDecisionName}
@@ -80,14 +80,14 @@ export function AdmissionNumberGovernanceFields({
           Yes, set an explicit next sequence
         </label>
         {!policyConfigured && (
-          <p className="text-[11px] text-amber-800">
+          <p className="text-[11px] text-status-warning-fg">
             No automatic policy exists, so the explicit decision must leave the counter unchanged.
           </p>
         )}
       </fieldset>
       {counterDecision === "advance" && (
         <label className="block space-y-1">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-amber-900">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-status-warning-fg">
             Exact next sequence
           </span>
           <input
@@ -98,11 +98,11 @@ export function AdmissionNumberGovernanceFields({
             value={advanceCounterTo}
             onChange={(event) => onAdvanceCounterToChange(event.target.value)}
             required
-            className="h-10 w-full rounded-lg border border-amber-200 bg-white px-3 text-sm font-bold text-slate-900 outline-none focus:border-amber-600"
+            className="h-10 w-full rounded-lg border border-status-warning-border bg-ui-surface px-3 text-sm font-bold text-ui-fg outline-none focus:border-status-warning-border"
           />
         </label>
       )}
-      <label className="flex items-start gap-2 text-xs font-medium text-amber-950">
+      <label className="flex items-start gap-2 text-xs font-medium text-status-warning-fg">
         <input
           type="checkbox"
           checked={confirmed}

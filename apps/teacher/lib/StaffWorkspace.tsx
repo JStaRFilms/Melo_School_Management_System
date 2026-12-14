@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { BookOpen, ClipboardList, Ellipsis, FileText, Home, ListChecks, Video } from "lucide-react";
+import { AppShell, NavControl, ThemeToggle, useThemePreference, WorkspaceDialog, WorkspacePanel } from "@school/ui";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useQuery } from "convex/react";
@@ -10,13 +12,20 @@ import {
   AuthoritativeForbiddenView, BranchSwitcher, MeloLoader, WorkspaceNavbar,
   getBranchScopedWorkspaceAccess, getLegacyWorkspaceAccess, getWorkspaceModuleDenial,
   getWorkspaceCapabilityDenial, isTeacherAssignmentRequiredRoute,
-  isWorkspaceBranchScopedRoute, LEGACY_BRANCH_SWITCH_REASON,
+  isWorkspaceBranchScopedRoute, isWorkspaceSectionActive, LEGACY_BRANCH_SWITCH_REASON,
+  type WorkspaceNavbarProps,
 } from "@school/shared";
 import { useAuth } from "@/lib/AuthProvider";
 import { useDepartureGuard, WorkspaceConnectionStatus } from "@school/shared/drafts";
 import { useDraftConnection } from "@/lib/useDraftConnection";
 import { authClient } from "@/lib/auth-client";
 import { isConvexConfigured } from "@/lib/convex-runtime";
+
+// Presentation only; destinations and eligibility still come from WorkspaceNavbar.
+const sectionIcons = new Map([
+  ["/", Home], ["/assessments/exams/entry", ListChecks], ["/assessments/report-card-workbench", ClipboardList],
+  ["/enrollment/subjects", FileText], ["/planning", BookOpen], ["/planning/library", BookOpen], ["/planning/videos", Video],
+]);
 
 /** Selected-school context is mounted only for fully explicit, assignment-checked teacher routes. */
 export function StaffWorkspace({ children, fullBleed = false }: { children: ReactNode; fullBleed?: boolean }) {
@@ -57,6 +66,14 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
     canLoad && activeSchoolId ? { schoolId: activeSchoolId } : "skip",
   );
 
+  const verifiedBranding = schoolBranding && access?.state === "ready" && schoolBranding.schoolId === access.branch.schoolId && schoolBranding.status === "active";
+  const showLoader = configured && (isLoading || capabilityDecision.state === "loading" ||
+    (assignmentQueryRequired && capabilityDecision.state === "allowed" && hasTeacherAssignments === undefined) ||
+    (capabilityDecision.state === "allowed" && schoolBranding === undefined));
+  const { mode, preference, onChange } = useThemePreference(showLoader || !configured || (canLoad && Boolean(verifiedBranding)));
+  const [moreAt, setMoreAt] = useState<string>();
+  const renderLink: WorkspaceNavbarProps["renderLink"] = ({ href, ...props }) => <Link key={href} href={href} {...props} />;
+
   useEffect(() => {
     if (configured && !isLoading && capabilityDecision.state === "unauthenticated") {
       router.replace(`/sign-in?callbackUrl=${encodeURIComponent(pathname)}`);
@@ -68,11 +85,7 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
     window.location.assign("/sign-in");
   };
 
-  if (configured && (isLoading || capabilityDecision.state === "loading" ||
-    (assignmentQueryRequired && capabilityDecision.state === "allowed" && hasTeacherAssignments === undefined) ||
-    (capabilityDecision.state === "allowed" && schoolBranding === undefined))) {
-    return <MeloLoader message="Checking workspace access…" />;
-  }
+  if (showLoader) return <MeloLoader fullScreen message="Checking workspace access…" />;
   if (configured && capabilityDecision.state !== "allowed" && capabilityDecision.state !== "loading") {
     const canReturnToDefault = Boolean(selectedSchoolId);
     const eligibleTeacherBranches = (availableBranches ?? []).filter((branch) => {
@@ -88,17 +101,17 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
       eligibleTeacherBranches.length > 0;
 
     return (
-      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center gap-4 px-4 py-10">
+      <div className="min-h-screen bg-ui-bg text-ui-fg flex flex-col items-center justify-center gap-4 px-4 py-10">
         {showWorkspacePicker && (
           <section
             aria-label="Switch teacher workspace"
-            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3"
+            className="w-full max-w-md rounded-xl border border-ui-border bg-ui-surface p-5 space-y-3"
           >
             <div className="space-y-1">
-              <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              <p className="text-xs font-bold uppercase tracking-wider text-ui-fg-muted">
                 Available teacher workspaces
               </p>
-              <p className="text-sm text-slate-600">
+              <p className="text-sm text-ui-fg-muted">
                 Your default school does not have teacher access. Select a school where you are a teacher to open the workspace.
               </p>
             </div>
@@ -111,10 +124,10 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
                     selectSchool(branch.schoolId);
                     router.replace(branchScopedRoute ? pathname : "/");
                   }}
-                  className="w-full flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-left text-sm font-semibold text-slate-900 hover:bg-slate-100 transition"
+                  className="flex min-h-11 w-full items-center justify-between rounded-lg border border-ui-border bg-ui-surface px-3.5 py-2.5 text-left text-sm font-semibold hover:bg-ui-surface-subtle"
                 >
                   <span>{branch.name}</span>
-                  <span className="text-xs font-medium text-slate-500">
+                  <span className="text-xs font-medium text-ui-fg-muted">
                     {branch.membershipRoleTitle ?? "Teacher"}
                   </span>
                 </button>
@@ -133,49 +146,81 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
       </div>
     );
   }
-  if (configured && (!schoolBranding || access?.state !== "ready" || schoolBranding.schoolId !== access.branch.schoolId || schoolBranding.status !== "active")) {
+  if (configured && !verifiedBranding) {
     return <AuthoritativeForbiddenView moduleTitle="Teacher workspace" state="reconciliation_required" message="The active school context could not be verified. No workspace data has been opened. Retry after your school administrator reviews access." returnLabel="Retry access check" onReturnToDashboard={() => window.location.reload()} onSignOut={() => void handleSignOut()} />;
   }
   const moduleDenial = getWorkspaceModuleDenial("teacher", pathname, schoolBranding?.features);
+  const branchSwitcher = access?.state === "ready" ? <BranchSwitcher
+    className="[&_select]:min-h-11 [&_select]:border-ui-border [&_select]:bg-ui-surface [&_select]:text-ui-fg [&_select:hover]:bg-ui-surface-subtle [&_select:focus]:ring-ui-accent-fg [&_svg]:text-ui-fg-muted"
+    currentBranch={availableBranches?.find(branch => branch.schoolId === access.branch.schoolId) ?? { ...access.branch, status: "active", isHeadquarters: false }}
+    availableBranches={availableBranches ?? []}
+    onSelectBranch={branchScopedRoute ? async target => {
+      if (!await requestDeparture({ kind: "branch", schoolId: target.schoolId })) return false;
+      selectSchool(target.schoolId);
+      router.replace(pathname);
+      return true;
+    } : undefined}
+    disabled={!branchScopedRoute}
+    disabledReason={branchScopedRoute ? undefined : LEGACY_BRANCH_SWITCH_REASON}
+  /> : undefined;
   return (
     <WorkspaceNavbar
       key={`${session?.user.id ?? "demo"}:${access?.state === "ready" ? access.branch.schoolId : "default"}`}
       workspace="teacher"
       currentPath={pathname}
-      fullBleed={fullBleed}
-      connectionStatus={configured ? <LiveConnectionStatus /> : undefined}
+      themeMode={mode}
       userName={session?.user.name}
       userRole={session?.user.role}
       workspaceAccess={access}
       branchScopedOnly={Boolean(selectedSchoolId)}
       teacherHasAssignments={!assignmentDenied}
       schoolBranding={schoolBranding ?? null}
+      syncSchoolFavicon
       onSignOut={handleSignOut}
       requestDeparture={requestDeparture}
-      onNavigate={href => router.push(href)}
+      onNavigate={href => { setMoreAt(undefined); router.push(href); }}
       onChangePassword={authClient.changePassword}
-      branchSwitcher={access?.state === "ready" ? <BranchSwitcher
-        currentBranch={availableBranches?.find(branch => branch.schoolId === access.branch.schoolId) ?? { ...access.branch, status: "active", isHeadquarters: false }}
-        availableBranches={availableBranches ?? []}
-        onSelectBranch={branchScopedRoute ? async target => {
-          if (!await requestDeparture({ kind: "branch", schoolId: target.schoolId })) return false;
-          selectSchool(target.schoolId);
-          router.replace(pathname);
-          return true;
-        } : undefined}
-        disabled={!branchScopedRoute}
-        disabledReason={branchScopedRoute ? undefined : LEGACY_BRANCH_SWITCH_REASON}
-      /> : undefined}
-      renderLink={props => <Link key={props.href} href={props.href} className={props.className}>{props.children}</Link>}
+      renderLink={renderLink}
+      renderShell={({ brandMark, accountMenu, status, content, sections, style, onClickCapture }) => {
+        const items = sections.map(section => {
+          const Icon = sectionIcons.get(section.href) ?? FileText;
+          return { id: section.href, href: section.href, label: section.label, icon: <Icon className="size-[18px]" />, active: isWorkspaceSectionActive(section, pathname) };
+        });
+        const dock = ["/", "/assessments/exams/entry", "/assessments/report-card-workbench", "/planning"].flatMap(href => items.filter(item => item.href === href));
+        const extra = items.filter(item => !dock.includes(item));
+        return <AppShell
+          dark={mode === "dark"}
+          style={style}
+          fullBleed={fullBleed}
+          contentClassName="mx-auto w-full max-w-[1360px] px-4 py-5 sm:px-6 sm:py-7"
+          onClickCapture={onClickCapture}
+          brandSlot={brandMark}
+          headerTitle="Teacher workspace"
+          headerRight={<><ThemeToggle preference={preference} onChange={onChange} />{accountMenu}</>}
+          status={<>{(branchSwitcher || configured) && <div className="rc-no-print flex flex-wrap items-center justify-between gap-2 border-b border-ui-border px-3.5 py-1 min-[721px]:px-[25px]">{branchSwitcher}{configured && <LiveConnectionStatus />}</div>}{status}</>}
+          navItems={items}
+          mobileNavItems={extra.length ? [...dock, { id: "more", label: "More", icon: <Ellipsis className="size-[18px]" />, active: extra.some(item => item.active), onSelect: () => setMoreAt(pathname) }] : dock}
+          renderLink={renderLink}
+          overlay={moreAt === pathname && extra.length > 0 && <WorkspaceDialog title="More teacher tools" onClose={() => setMoreAt(undefined)}>
+            <nav aria-label="More teacher tools">{extra.map(item => <NavControl key={item.id} item={item} renderLink={renderLink} />)}</nav>
+          </WorkspaceDialog>}
+        >{content}{pathname === "/" && dock.some(item => item.href !== "/") && <div className="mx-auto mt-5 max-w-4xl">
+          <WorkspacePanel title="Teacher tools">
+            <div className="divide-y divide-ui-border px-3">
+              {dock.filter(item => item.href !== "/").map(item => <NavControl key={item.id} item={item} renderLink={renderLink} />)}
+            </div>
+          </WorkspacePanel>
+        </div>}</AppShell>;
+      }}
     >
       {assignmentRouteDenied ? (
         <section role="alert" className="mx-auto flex min-h-[60vh] max-w-2xl items-center px-6 py-12" aria-labelledby="assignment-required-title">
-          <div className="w-full rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
-            <p className="text-sm font-semibold text-[var(--school-primary)]">You are signed in</p>
-            <h1 id="assignment-required-title" className="mt-2 text-2xl font-semibold text-slate-950">
+          <div className="w-full rounded-xl border border-ui-border bg-ui-surface p-6 text-center sm:p-8">
+            <p className="text-sm font-semibold text-ui-accent-fg">You are signed in</p>
+            <h1 id="assignment-required-title" className="mt-2 text-2xl font-extrabold text-ui-fg">
               No class or subject assignment yet
             </h1>
-            <p className="mt-3 text-sm leading-6 text-slate-600">
+            <p className="mt-3 text-sm leading-6 text-ui-fg-muted">
               {session?.user.name ? `${session.user.name}, ` : ""}your account is active at {schoolBranding?.name ?? "this school"}, but this page requires an active form-teacher or subject-teacher assignment. Contact your school administrator to receive one.
             </p>
             <button
@@ -195,9 +240,9 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
       ) : (
         <>
           {assignmentDenied && pathname === "/" ? (
-            <div role="status" className="mx-auto mt-6 max-w-5xl rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
-              <p className="font-semibold text-slate-950">No class or subject has been assigned yet.</p>
-              <p className="mt-1 text-sm text-slate-600">You can continue using the available Teacher tools. Contact your school administrator before using class-based assessment and enrollment pages.</p>
+            <div role="status" className="mx-auto mt-5 max-w-4xl rounded-xl border border-ui-border bg-ui-surface px-5 py-4">
+              <p className="font-semibold text-ui-fg">No class or subject has been assigned yet.</p>
+              <p className="mt-1 text-sm text-ui-fg-muted">You can continue using the available Teacher tools. Contact your school administrator before using class-based assessment and enrollment pages.</p>
             </div>
           ) : null}
           {children}

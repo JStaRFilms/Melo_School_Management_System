@@ -163,6 +163,15 @@ describe("Paystack admissions webhook normalization", () => {
       amountMinor: 250_000,
       currency: "NGN",
     });
+    // S7: Merchant-accepted dispute missing refund_amount must NOT fall back to original transaction.amount
+    const missingRefundAmount = {
+      ...accepted,
+      data: {
+        ...accepted.data,
+        refund_amount: undefined,
+      },
+    };
+    expect(extractPayloadMetadata(missingRefundAmount).amountMinor).toBeUndefined();
     expect(paystackAdmissionsFinancialOutcome(accepted, accepted.event)).toBe("reversed");
     expect(paystackAdmissionsFinancialOutcome(pending, pending.event)).toBeUndefined();
     expect(paystackAdmissionsFinancialOutcome(declined, declined.event)).toBeUndefined();

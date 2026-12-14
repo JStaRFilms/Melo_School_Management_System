@@ -19,7 +19,9 @@ import {
 import { api } from "../../../../../../packages/convex/_generated/api";
 import type { Id } from "../../../../../../packages/convex/_generated/dataModel";
 import { useAuth } from "@/AuthProvider";
+import { ClassWorkspaceContext, isDifferentClassBranch, UnavailableClassSelection } from "@/ClassWorkspaceContext";
 import { AdminSurface } from "@/components/ui/AdminSurface";
+import { ReportTypeSelect, useReportType } from "../components/ReportTypeSelect";
 import { ClassReleasePanel } from "./ClassReleasePanel";
 import { ReleasePauseControl } from "./ReleasePauseControl";
 
@@ -38,12 +40,12 @@ function ReleasePageContent({
   useDeepLink: boolean;
 }) {
   const params = useSearchParams();
+  const { releaseKind, setReleaseKind } = useReportType();
   const router = useRouter();
-  const context = useQuery(api.functions.academic.resultPublication.getReleaseContext, {
-    schoolId,
-  });
-  const authorized = !!context && context.schoolId === schoolId;
   const [resetRequired, setResetRequired] = useState(!useDeepLink);
+  const wrongBranch = !resetRequired && isDifferentClassBranch(params, schoolId);
+  const context = useQuery(api.functions.academic.resultPublication.getReleaseContext, wrongBranch ? "skip" : { schoolId });
+  const authorized = !wrongBranch && !!context && context.schoolId === schoolId;
   const [pendingNavigation, setPendingNavigation] = useState<{
     from: string;
     to: string;
@@ -53,6 +55,7 @@ function ReleasePageContent({
   useEffect(() => {
     if (!resetRequired) return;
     const clean = new URLSearchParams(url);
+    clean.delete("schoolId");
     clean.delete("sessionId");
     clean.delete("termId");
     clean.delete("classId");
@@ -90,13 +93,6 @@ function ReleasePageContent({
     authorized ? { schoolId } : "skip",
     { initialNumItems: pageSize },
   );
-  const terms = usePaginatedQuery(
-    api.functions.academic.resultPublication.listReleaseTerms,
-    authorized && selection.sessionId
-      ? { schoolId, sessionId: selection.sessionId as Id<"academicSessions"> }
-      : "skip",
-    { initialNumItems: pageSize },
-  );
   const classes = usePaginatedQuery(
     api.functions.academic.resultPublication.listReleaseClasses,
     authorized ? { schoolId } : "skip",
@@ -104,7 +100,7 @@ function ReleasePageContent({
   );
   const releases = usePaginatedQuery(
     api.functions.academic.resultPublication.listReleasedClasses,
-    authorized ? { schoolId } : "skip",
+    authorized ? { schoolId, releaseKind } : "skip",
     { initialNumItems: pageSize },
   );
   const hasTuple = !!(selection.sessionId && selection.termId && selection.classId);
@@ -116,8 +112,16 @@ function ReleasePageContent({
           sessionId: selection.sessionId as Id<"academicSessions">,
           termId: selection.termId as Id<"academicTerms">,
           classId: selection.classId as Id<"classes">,
+          releaseKind,
         }
       : "skip",
+  );
+
+  const verifiedSession = selected?.session.id ?? sessions.results.find(row => row.id === selection.sessionId)?.id;
+  const terms = usePaginatedQuery(
+    api.functions.academic.resultPublication.listReleaseTerms,
+    authorized && verifiedSession ? { schoolId, sessionId: verifiedSession } : "skip",
+    { initialNumItems: pageSize },
   );
 
   useEffect(() => {
@@ -125,6 +129,7 @@ function ReleasePageContent({
       setPauseTransition(null);
   }, [pauseTransition, context?.releasesPaused]);
 
+  if (wrongBranch || selected === null) return <UnavailableClassSelection href="/assessments/report-cards/release" />;
   if (!authorized || !context) {
     return (
       <main className="mx-auto max-w-6xl p-6 text-sm font-medium text-slate-500" role="status">
@@ -155,7 +160,7 @@ function ReleasePageContent({
     !currentTerm.isArchived && !currentClass.isArchived;
   const eligiblePeriod = unarchivedTuple && currentSession.isActive && currentTerm.isActive;
 
-  const backToReportsParams = new URLSearchParams({ schoolId });
+  const backToReportsParams = new URLSearchParams({ schoolId, releaseKind });
   if (selection.sessionId) backToReportsParams.set("sessionId", selection.sessionId);
   if (selection.termId) backToReportsParams.set("termId", selection.termId);
   if (selection.classId) backToReportsParams.set("classId", selection.classId);
@@ -206,14 +211,16 @@ function ReleasePageContent({
             </p>
           </div>
 
-          <Link
+          {!unarchivedTuple && <Link
             href={`/assessments/report-cards?${backToReportsParams}`}
             className="inline-flex min-h-11 items-center justify-center gap-2 self-start rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-xs transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-950 sm:self-auto"
           >
             <ArrowLeft className="h-4 w-4 text-slate-400" />
             <span>Report cards</span>
-          </Link>
+          </Link>}
         </header>
+        {unarchivedTuple && <ClassWorkspaceContext selection={{ schoolId, ...selection }}
+          className={currentClass.name} termName={currentTerm.name} sessionName={currentSession.name} releaseKind={releaseKind} />}
 
         {/* School release status control (compact bar when active, prominent alert when paused) */}
         <ReleasePauseControl
@@ -324,10 +331,13 @@ function ReleasePageContent({
           </div>
         </AdminSurface>
 
+        <ReportTypeSelect />
         {/* Primary Roster & Readiness Workspace */}
         {!navigating && (canInspect || eligiblePeriod) ? (
           <ClassReleasePanel
-            key={`${context.schoolId}:${selection.sessionId}:${selection.termId}:${selection.classId}`}
+            key={`${context.schoolId}:${selection.sessionId}:${selection.termId}:${selection.classId}:${releaseKind}`}
+            releaseKind={releaseKind}
+            onSwitchToMidterm={() => setReleaseKind("midterm_ca")}
             schoolId={schoolId}
             selection={selection}
             context={{
@@ -359,11 +369,9 @@ function ReleasePageContent({
               <p role="status" className="pt-1.5 text-sm font-medium text-slate-700">
                 {navigating || (hasTuple && selected === undefined)
                   ? "Loading release options..."
-                  : hasTuple && selected === null
-                    ? "This class, session or term is unavailable for this school."
-                    : hasTuple && !eligiblePeriod
-                      ? "New releases require an active session and term and a class that has not been archived. You can still review past releases."
-                      : "Select a session, term and class to review the roster."}
+                  : hasTuple && !eligiblePeriod
+                    ? "New releases require an active session and term and a class that has not been archived. You can still review past releases."
+                    : "Select a session, term and class to review the roster."}
               </p>
             </div>
           </AdminSurface>

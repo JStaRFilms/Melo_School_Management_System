@@ -7,7 +7,7 @@ const state = vi.hoisted(() => ({ issued: false }));
 vi.mock("convex/react", () => ({ useMutation: () => vi.fn(), useQuery: () => ({
   status: state.issued ? "issued" : "draft", issuedAt: state.issued ? 1750000000000 : null,
   reviewedKey: state.issued ? null : "review", snapshot: {
-    schoolName: "School", primaryColor: "#fefefe", accentColor: "#17324d", studentName: "Ada", admissionNumber: "A-01",
+    schoolName: "School", reportAuthorityTitle: state.issued ? "Principal" : "Director", primaryColor: "#fefefe", accentColor: "#17324d", studentName: "Ada", admissionNumber: "A-01",
     className: "Nursery", sessionName: "2025", termName: "Term 1",
     subjects: [{ subjectId: "art", name: "Art", comment: "Paints carefully." }],
   },
@@ -19,6 +19,7 @@ describe("staff narrative print", () => {
     const view = render(<NarrativeReview studentId="child" classId="class" sessionId="session" termId="term" />);
     expect(screen.getByText(/Draft, not published - not visible to families/)).toBeTruthy();
     expect(screen.queryByText("Print issued report")).toBeNull();
+    expect(screen.getByText("School head title: Director")).toBeTruthy();
     const paper = view.container.querySelector<HTMLElement>(".narrative-review-paper")!;
     const theme = deriveSchoolTheme("#fefefe", "#17324d");
     expect(paper.style.getPropertyValue("--school-primary")).toBe(theme["--school-primary"]);
@@ -40,6 +41,7 @@ describe("staff narrative print", () => {
     state.issued = true;
     view.rerender(<NarrativeReview studentId="child" classId="class" sessionId="session" termId="term" />);
     expect(screen.getByText("Print issued report")).toBeTruthy();
+    expect(screen.getByText("School head title: Principal")).toBeTruthy();
     expect(screen.queryByText(/Draft, not published/)).toBeNull();
   });
 });

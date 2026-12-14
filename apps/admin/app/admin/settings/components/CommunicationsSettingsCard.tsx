@@ -90,9 +90,9 @@ export function CommunicationsSettingsCard({
     return (
       <section
         id="communications"
-        className="scroll-mt-24 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs"
+        className="scroll-mt-24 rounded-2xl border border-ui-border bg-ui-surface p-6 shadow-xs"
       >
-        <p role="status" className="text-sm text-slate-500">
+        <p role="status" className="text-sm text-ui-fg-muted">
           Loading communications settings...
         </p>
       </section>
@@ -103,20 +103,20 @@ export function CommunicationsSettingsCard({
     <section
       id="communications"
       aria-labelledby="communications-settings-heading"
-      className="scroll-mt-24 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs space-y-5"
+      className="scroll-mt-24 rounded-2xl border border-ui-border bg-ui-surface p-6 shadow-xs space-y-5"
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
-            <Mail className="h-4 w-4 text-slate-500" aria-hidden="true" />
+            <Mail className="h-4 w-4 text-ui-fg-muted" aria-hidden="true" />
             <h2
               id="communications-settings-heading"
-              className="text-base font-extrabold tracking-tight text-slate-950"
+              className="text-base font-extrabold tracking-tight text-ui-fg"
             >
               Communications &amp; Email
             </h2>
           </div>
-          <p className="text-xs leading-relaxed text-slate-500 max-w-2xl">
+          <p className="text-xs leading-relaxed text-ui-fg-muted max-w-2xl">
             Configure your school&apos;s timezone, default scheduled result release time, sender
             name, and parent reply-to inbox. Parent emails always link to the Family Portal without
             including scores, grades, or event titles.
@@ -124,9 +124,9 @@ export function CommunicationsSettingsCard({
         </div>
         <Link
           href="/admin/communications"
-          className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-950"
+          className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl border border-ui-border bg-ui-surface px-3 py-1.5 text-xs font-semibold text-ui-fg transition hover:border-ui-border hover:bg-ui-surface-subtle hover:text-ui-fg"
         >
-          <Send className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+          <Send className="h-3.5 w-3.5 text-ui-fg-muted" aria-hidden="true" />
           <span>Open Communications Outbox</span>
         </Link>
       </div>
@@ -134,12 +134,12 @@ export function CommunicationsSettingsCard({
       {!settings.emailConfigured && (
         <div
           role="status"
-          className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/80 p-3.5 text-xs text-amber-950"
+          className="flex items-start gap-2.5 rounded-xl border border-status-warning-border bg-status-warning-bg p-3.5 text-xs text-status-warning-fg"
         >
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-status-warning-fg" aria-hidden="true" />
           <div>
             <p className="font-bold">Platform email sending is not yet configured</p>
-            <p className="mt-0.5 text-amber-900/90">
+            <p className="mt-0.5 text-status-warning-fg">
               You can save your school&apos;s timezone and reply-to settings now. Outbound parent
               emails will start sending once the platform email environment is configured.
             </p>
@@ -152,9 +152,9 @@ export function CommunicationsSettingsCard({
           <div className="space-y-1.5">
             <label
               htmlFor="comms-timezone"
-              className="flex items-center gap-1.5 text-xs font-bold text-slate-700"
+              className="flex items-center gap-1.5 text-xs font-bold text-ui-fg"
             >
-              <Globe className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+              <Globe className="h-3.5 w-3.5 text-ui-fg-muted" aria-hidden="true" />
               <span>School timezone</span>
             </label>
             <select
@@ -162,7 +162,7 @@ export function CommunicationsSettingsCard({
               value={timezone}
               onChange={(event) => setTimezone(event.target.value)}
               disabled={!canEdit || isSaving}
-              className="block min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-900 outline-none transition focus:border-slate-400 disabled:bg-slate-50 disabled:text-slate-500"
+              className="block min-h-11 w-full rounded-xl border border-ui-border bg-ui-surface px-3 py-2 text-sm font-medium text-ui-fg outline-none transition focus:border-ui-accent-fg disabled:bg-ui-surface-subtle disabled:text-ui-fg-muted"
             >
               {timezoneOptions.map((option) => (
                 <option key={option.value} value={option.value}>
@@ -170,7 +170,7 @@ export function CommunicationsSettingsCard({
                 </option>
               ))}
             </select>
-            <p className="text-[11px] text-slate-500">
+            <p className="text-[11px] text-ui-fg-muted">
               Used for scheduled result releases and calendar event timestamps.
             </p>
           </div>
@@ -178,9 +178,9 @@ export function CommunicationsSettingsCard({
           <div className="space-y-1.5">
             <label
               htmlFor="comms-default-release-time"
-              className="flex items-center gap-1.5 text-xs font-bold text-slate-700"
+              className="flex items-center gap-1.5 text-xs font-bold text-ui-fg"
             >
-              <Clock className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+              <Clock className="h-3.5 w-3.5 text-ui-fg-muted" aria-hidden="true" />
               <span>Default result release time</span>
             </label>
             <input
@@ -190,9 +190,9 @@ export function CommunicationsSettingsCard({
               onChange={(event) => setDefaultReleaseTime(event.target.value)}
               disabled={!canEdit || isSaving}
               required
-              className="block min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-900 outline-none transition focus:border-slate-400 disabled:bg-slate-50 disabled:text-slate-500"
+              className="block min-h-11 w-full rounded-xl border border-ui-border bg-ui-surface px-3 py-2 text-sm font-medium text-ui-fg outline-none transition focus:border-ui-accent-fg disabled:bg-ui-surface-subtle disabled:text-ui-fg-muted"
             />
-            <p className="text-[11px] text-slate-500">
+            <p className="text-[11px] text-ui-fg-muted">
               Pre-fills the release scheduler (24-hour local school time, default 08:00).
             </p>
           </div>
@@ -200,7 +200,7 @@ export function CommunicationsSettingsCard({
           <div className="space-y-1.5">
             <label
               htmlFor="comms-sender-display-name"
-              className="block text-xs font-bold text-slate-700"
+              className="block text-xs font-bold text-ui-fg"
             >
               Sender display name (optional)
             </label>
@@ -212,9 +212,9 @@ export function CommunicationsSettingsCard({
               onChange={(event) => setSenderDisplayName(event.target.value)}
               disabled={!canEdit || isSaving}
               placeholder={settings.schoolName}
-              className="block min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-slate-400 disabled:bg-slate-50 disabled:text-slate-500"
+              className="block min-h-11 w-full rounded-xl border border-ui-border bg-ui-surface px-3 py-2 text-sm font-medium text-ui-fg outline-none transition placeholder:text-ui-fg-muted focus:border-ui-accent-fg disabled:bg-ui-surface-subtle disabled:text-ui-fg-muted"
             />
-            <p className="text-[11px] text-slate-500">
+            <p className="text-[11px] text-ui-fg-muted">
               Leave blank to display your school name ({settings.schoolName}).
             </p>
           </div>
@@ -222,7 +222,7 @@ export function CommunicationsSettingsCard({
           <div className="space-y-1.5">
             <label
               htmlFor="comms-reply-to-email"
-              className="block text-xs font-bold text-slate-700"
+              className="block text-xs font-bold text-ui-fg"
             >
               Reply-To contact email
             </label>
@@ -236,9 +236,9 @@ export function CommunicationsSettingsCard({
               }}
               disabled={!canEdit || isSaving}
               placeholder="info@yourschool.com"
-              className="block min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-slate-400 disabled:bg-slate-50 disabled:text-slate-500"
+              className="block min-h-11 w-full rounded-xl border border-ui-border bg-ui-surface px-3 py-2 text-sm font-medium text-ui-fg outline-none transition placeholder:text-ui-fg-muted focus:border-ui-accent-fg disabled:bg-ui-surface-subtle disabled:text-ui-fg-muted"
             />
-            <p className="text-[11px] text-slate-500">
+            <p className="text-[11px] text-ui-fg-muted">
               Synced with your school&apos;s contact email. Parent replies go straight to this inbox.
             </p>
           </div>
@@ -247,9 +247,9 @@ export function CommunicationsSettingsCard({
         {!trimmedReplyTo && (
           <div
             role="status"
-            className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-950"
+            className="flex items-start gap-2.5 rounded-xl border border-status-warning-border bg-status-warning-bg p-3 text-xs text-status-warning-fg"
           >
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-status-warning-fg" aria-hidden="true" />
             <span>
               No Reply-To email is set. Add your school&apos;s contact email so parent replies reach
               your office directly.
@@ -258,14 +258,14 @@ export function CommunicationsSettingsCard({
         )}
 
         {/* Live Sender Preview */}
-        <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 space-y-1.5">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+        <div className="rounded-xl border border-ui-border bg-ui-surface-subtle p-4 space-y-1.5">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted">
             Live sender preview
           </p>
-          <p className="text-sm font-semibold text-slate-900 break-all">
+          <p className="text-sm font-semibold text-ui-fg break-all">
             From: <span className="font-mono text-xs">{effectiveFromPreview}</span>
           </p>
-          <p className="text-sm font-semibold text-slate-700 break-all">
+          <p className="text-sm font-semibold text-ui-fg break-all">
             Reply-To:{" "}
             <span className="font-mono text-xs">
               {trimmedReplyTo || "Not set (replies will not route to a school inbox)"}
@@ -278,7 +278,7 @@ export function CommunicationsSettingsCard({
             <button
               type="submit"
               disabled={isSaving}
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-slate-950 px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-slate-800 disabled:opacity-50"
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-ui-accent px-4 py-2 text-sm font-semibold text-ui-accent-contrast shadow-xs transition hover:brightness-95 disabled:opacity-50"
             >
               {isSaving ? (
                 <>

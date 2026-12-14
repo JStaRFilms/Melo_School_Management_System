@@ -2,56 +2,53 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
-import { api } from "../../../../../packages/convex/_generated/api";
-import type { Id } from "../../../../../packages/convex/_generated/dataModel";
+import { api } from "@school/convex/_generated/api";
+import type { Id } from "@school/convex/_generated/dataModel";
+import { PageHeader, workspaceContentClass, workspaceControlClass } from "@school/ui";
 import { useAuth } from "@/AuthProvider";
+import { MeloBalanceStatement } from "./MeloBalanceStatement";
+
 export default function SubscriptionPage() {
-  const { workspaceAccess } = useAuth();
-  const schoolId =
-    workspaceAccess?.state === "ready"
-      ? (workspaceAccess.branch.schoolId as Id<"schools">)
-      : undefined;
-  const allowed = useQuery(
-    api.functions.academic.rbac.hasViewerCapability,
-    schoolId ? { schoolId, capability: "finance.reports.view" } : "skip",
-  );
-  const canViewSettlements =
-    workspaceAccess?.state === "ready" &&
+  const { session, workspaceAccess } = useAuth();
+  const schoolId = workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId as Id<"schools"> : undefined;
+  const schoolName = workspaceAccess?.state === "ready" ? workspaceAccess.branch.name : "";
+  const allowed = useQuery(api.functions.academic.rbac.hasViewerCapability,
+    schoolId ? { schoolId, capability: "finance.reports.view" } : "skip");
+  const canCheckCheckout = workspaceAccess?.state === "ready" && workspaceAccess.compatibility.legacyDefaultSchoolId === schoolId && allowed === true;
+  const viewer = useQuery(api.functions.auth.getViewerContext,
+    canCheckCheckout ? { capability: "finance.reports.view" } : "skip");
+  const canViewSettlements = workspaceAccess?.state === "ready" &&
     workspaceAccess.effectiveCapabilities.includes("finance.settlements.view");
-  const requestChoice = useMutation(
-    api.functions.academic.commercial.requestContractChoice,
-  );
+  const requestChoice = useMutation(api.functions.academic.commercial.requestContractChoice);
   const [message, setMessage] = useState("");
-  const data = useQuery(
-    api.functions.academic.commercial.getCommercialWorkspace,
-    schoolId && allowed ? { schoolId } : "skip",
-  );
-  const group = useQuery(
-    api.functions.academic.commercial.getGroupCommercialSummary,
-    data?.commercialGroupId ? { groupId: data.commercialGroupId } : "skip",
-  );
+  const data = useQuery(api.functions.academic.commercial.getCommercialWorkspace,
+    schoolId && allowed ? { schoolId } : "skip");
+  const group = useQuery(api.functions.academic.commercial.getGroupCommercialSummary,
+    data?.commercialGroupId ? { groupId: data.commercialGroupId } : "skip");
+
   if (allowed === false) return <p role="alert">Subscription access denied.</p>;
-  if (!data) return <p role="status">Loading subscription…</p>;
+  if (!schoolId || allowed !== true) return <p role="status">Checking subscription access…</p>;
+  const accountId = session?.user.id;
+  const checkoutViewer = accountId && viewer?.authUserId === accountId && viewer.schoolId === schoolId && viewer.isSchoolAdmin ? viewer.appUserId : null;
   const money = (value: number, currency: string) =>
     `${currency} ${(value / 100).toLocaleString(undefined, { minimumFractionDigits: 2 })}`;
+
   return (
-    <main className="mx-auto max-w-4xl space-y-5 p-4">
-      <nav className="flex flex-wrap gap-4">
-        <Link href="/billing">School fee invoices</Link>
-        {canViewSettlements && (
-          <Link href="/billing/settlements">Collection settlements</Link>
-        )}
+    <main className={workspaceContentClass}>
+      <PageHeader tone="first-bell" eyebrow="Finance / Billing & Invoices" title="Melo subscription"
+        description="The school’s balance to Melo, separate from fees families owe." />
+      <nav className="flex flex-wrap gap-2" aria-label="Related billing pages">
+        <Link href="/billing#overview" className={workspaceControlClass}>Back to Billing</Link>
+        {canViewSettlements && <Link href="/billing/settlements" className={workspaceControlClass}>Collection settlements</Link>}
       </nav>
-      <h1 className="text-xl font-semibold">Melo SaaS subscription</h1>
-      <p>
-        Separate from school fees and usage top-ups. Catalog and contract
-        changes do not change issued invoice snapshots. No automatic payment or
-        entitlement activation.
-      </p>
+      <MeloBalanceStatement key={`${schoolId}:${session?.session.id ?? "signed-out"}:${accountId ?? "none"}:${checkoutViewer ?? "statement"}`}
+        schoolId={schoolId} schoolName={schoolName}
+        checkoutViewer={canCheckCheckout && viewer === undefined ? undefined : checkoutViewer} />
+      {!data ? <p role="status">Loading subscription records…</p> : <>
       {data.canRequestContract && (
-        <section className="space-y-2">
+        <section className="space-y-2 rounded-2xl border border-ui-border bg-ui-surface p-5">
           <h2 className="font-semibold">Request a configured catalog option</h2>
-          <p>
+          <p className="text-xs text-ui-fg-muted">
             This records a proprietor request only. It creates no contract,
             entitlement, invoice or payment.
           </p>
@@ -188,6 +185,7 @@ export default function SubscriptionPage() {
       </section>
       <section>
         <h2 className="font-semibold">Issued subscription invoices</h2>
+        <p className="text-xs text-ui-fg-muted">Paying the Melo balance does not mark these invoices paid.</p>
         {!data.invoices.length && <p>No subscription invoices issued.</p>}
         {data.invoices.map((i) => {
           const correction = data.corrections
@@ -221,11 +219,10 @@ export default function SubscriptionPage() {
             </article>
           );
         })}
-        <p>
-          Billable policy: explicitly active, nonarchived students with
-          same-school nonarchived student users, unique by user. Unclassified,
-          departed, archived and duplicate records excluded. Snapshot reflects
-          issuance time, not historical attendance.
+        <p className="text-xs text-ui-fg-muted">
+          Each active student with an active class and student account at this
+          school is counted once. Older records with no enrollment status count
+          as active unless archived.
         </p>
       </section>
       {data.commercialGroupId && !group && (
@@ -252,14 +249,6 @@ export default function SubscriptionPage() {
         </p>
       )}
       <section>
-        <h2 className="font-semibold">Usage top-ups</h2>
-        <p>
-          Separate charge class. No purchase or allowance is inferred from this
-          subscription. Usage purchase activation is unavailable pending
-          approved entitlement and provider gates.
-        </p>
-      </section>
-      <section>
         <h2 className="font-semibold">Payment and mandate status</h2>
         <p>
           Merchant connection: {data.gates.merchantConnection}. Recurring
@@ -275,7 +264,7 @@ export default function SubscriptionPage() {
         ))}
         <button disabled>Purchase / enable recurring unavailable</button>
       </section>
-      {!data.rates.length && <p>No versioned catalog published.</p>}
+      </>}
     </main>
   );
 }

@@ -1,900 +1,239 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useQuery } from "convex/react";
-import {
-  ArrowRight,
-  Banknote,
-  BookOpenText,
-  CalendarDays,
-  Check,
-  CheckCircle2,
-  ChevronRight,
-  ClipboardCheck,
-  GraduationCap,
-  Plus,
-  School,
-  Users,
-  AlertCircle,
-  Clock,
-  X,
-} from "lucide-react";
-
-import { AdminHeader } from "@/components/ui/AdminHeader";
-import { StatGroup } from "@/components/ui/StatGroup";
-import { useAuth } from "@/AuthProvider";
+import { ArrowRight, CalendarDays, ChevronRight } from "lucide-react";
+import { api } from "@school/convex/_generated/api";
+import type { Id } from "@school/convex/_generated/dataModel";
+import { listQueuePageRef } from "@school/convex/functions/admissions/refs";
+import { MetricCard, StatusBadge, WorkspaceComparison, WorkspacePanel, WorkspacePriority, WorkspaceQueueRow, type MetricCardProps } from "@school/ui";
 import { hasEffectiveCapability } from "@school/shared";
+import { useAuth } from "@/AuthProvider";
+import { getAdminHomeFocus, getAdminRoleLabel, useAdminSections } from "@/AdminWorkspaceFrame";
 
-type TeacherRecord = {
-  _id: string;
-  isArchived?: boolean;
-  name?: string;
-  email?: string;
-  role?: string;
+const academic = api.functions.academic.academicSetup;
+const schoolTimeZone = "Africa/Lagos";
+const date = new Intl.DateTimeFormat("en-NG", { day: "numeric", month: "short", year: "numeric", timeZone: schoolTimeZone });
+const headerDate = new Intl.DateTimeFormat("en-NG", { weekday: "short", day: "numeric", month: "short", timeZone: schoolTimeZone });
+const schoolHour = new Intl.DateTimeFormat("en-NG", { hour: "numeric", hourCycle: "h23", timeZone: schoolTimeZone });
+const number = new Intl.NumberFormat("en-NG");
+const changes = {
+  session_dates_updated: "Session dates updated",
+  term_dates_updated: "Term dates updated",
+  term_activated: "Term activated",
+  unused_timeline_deleted: "Unused dates removed",
+  production_timeline_repair: "Academic dates corrected",
 };
 
-type ClassRecord = {
-  _id: string;
-  isArchived?: boolean;
-  name: string;
-  level: string;
-  gradeName?: string;
-  classLabel?: string;
-  formTeacherId?: string;
-  formTeacherName?: string;
-  subjectNames: string[];
-  studentCount: number;
-};
-
-type SubjectRecord = {
-  _id: string;
-  isArchived?: boolean;
-  name: string;
-  code?: string;
-};
-
-type SessionRecord = {
-  _id: string;
-  isActive?: boolean;
-  isArchived?: boolean;
-  name: string;
-  startDate?: number;
-  endDate?: number;
-};
-
-type SchoolEvent = {
-  _id: string;
+interface Decision {
+  label: string;
   title: string;
-  description: string | null;
-  location: string | null;
-  startDate: number;
-  endDate: number;
-  isAllDay: boolean;
-  createdAt: number;
-};
-
-type TimelineAuditEvent = {
-  _id: string;
-  eventType:
-    | "session_dates_updated"
-    | "term_dates_updated"
-    | "term_activated"
-    | "unused_timeline_deleted"
-    | "production_timeline_repair";
-  entityType: "session" | "term";
-  entityName: string;
-  actorName: string;
-  actorLabel: string;
-  createdAt: number;
-  before: string;
-  after: string;
-};
-
-type BillingDashboard = {
-  summary: {
-    totalInvoiceAmount: number;
-    amountCollected: number;
-    outstandingBalance: number;
-    invoiceCount: number;
-    paymentCount: number;
-    overdueInvoices: number;
-  };
-  settings: { defaultCurrency: string } | null;
-};
-
-function formatMoney(value: number, currency = "NGN") {
-  return new Intl.NumberFormat("en-NG", {
-    style: "currency",
-    currency,
-    maximumFractionDigits: 0,
-  }).format(value);
+  detail?: string;
+  href: string;
+  action: string;
+  urgent?: boolean;
+  metric?: { value: string; label: string };
 }
 
-function formatRelativeTime(timestamp: number) {
-  const diff = Date.now() - timestamp;
-  const minutes = Math.floor(diff / (1000 * 60));
-  const hours = Math.floor(minutes / 60);
-  const days = Math.floor(hours / 24);
-
-  if (minutes < 1) return "Just now";
-  if (minutes < 60) return `${minutes}m ago`;
-  if (hours < 24) return `${hours}h ago`;
-  return `${days}d ago`;
-}
-
-function formatEventDate(timestamp: number, isAllDay: boolean) {
-  const date = new Date(timestamp);
-  const dateLabel = new Intl.DateTimeFormat("en-GB", {
-    month: "short",
-    day: "numeric",
-  }).format(date);
-
-  if (isAllDay) return `${dateLabel} · All day`;
-
-  return `${dateLabel}, ${new Intl.DateTimeFormat("en-GB", {
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(date)}`;
-}
+const eyebrow = "font-[family-name:var(--melo-font-mono)] text-[10px] font-semibold uppercase leading-tight tracking-[.13em] text-ui-fg-muted";
+const quietLink = "inline-flex min-h-11 items-center gap-2 rounded-lg px-1.5 text-xs font-[750] text-ui-accent-fg hover:bg-ui-surface-subtle";
+const panelText = "border-t border-ui-border px-[15px] py-3 text-xs font-semibold text-ui-fg-muted";
+const homeLabels = {
+  school: { queue: "Decisions to make", metrics: "School at a glance" },
+  academics: { queue: "Needs your attention", metrics: "School day at a glance" },
+  finance: { queue: "Collections to follow up", metrics: "Fees at a glance" },
+  admissions: { queue: "Applicant follow-ups", metrics: "Admissions at a glance" },
+};
 
 export default function AdminDashboardPage() {
-  const { workspaceAccess } = useAuth();
-  const canViewDashboardDetails =
-    hasEffectiveCapability(workspaceAccess, "staff.list.view") &&
-    hasEffectiveCapability(workspaceAccess, "academic.classes.manage");
-  const canViewBilling = hasEffectiveCapability(workspaceAccess, "finance.reports.view");
-  const canViewEnrollment = hasEffectiveCapability(workspaceAccess, "enrollment.intakes.manage");
-  const canEnterAssessments = hasEffectiveCapability(workspaceAccess, "academic.assessments.enter");
-  const canOnboardStaff = hasEffectiveCapability(workspaceAccess, "staff.onboard");
-  const canManageSubjects = hasEffectiveCapability(workspaceAccess, "academic.subjects.manage");
-  const queryArgs = canViewDashboardDetails ? ({} as never) : ("skip" as never);
-  const teachers = useQuery(
-    "functions/academic/academicSetup:listTeachers" as never,
-    queryArgs,
-  ) as TeacherRecord[] | undefined;
-  const classes = useQuery(
-    "functions/academic/academicSetup:listClasses" as never,
-    queryArgs,
-  ) as ClassRecord[] | undefined;
-  const subjects = useQuery(
-    "functions/academic/academicSetup:listSubjects" as never,
-    canViewDashboardDetails && canManageSubjects ? ({} as never) : ("skip" as never),
-  ) as SubjectRecord[] | undefined;
-  const sessions = useQuery(
-    "functions/academic/academicSetup:listSessions" as never,
-    queryArgs,
-  ) as SessionRecord[] | undefined;
-  const billing = useQuery(
-    "functions/billing:getBillingDashboard" as never,
-    canViewBilling ? ({} as never) : ("skip" as never),
-  ) as BillingDashboard | undefined;
-  const [eventsFromTimestamp] = useState(() => Date.now());
-  const events = useQuery(
-    "functions/academic/events:listEvents" as never,
-    canViewDashboardDetails ? ({} as never) : ("skip" as never),
-  ) as SchoolEvent[] | undefined;
-  const auditEvents = useQuery(
-    "functions/academic/academicSetup:listAcademicTimelineAuditEvents" as never,
-    queryArgs,
-  ) as TimelineAuditEvent[] | undefined;
+  const { session, workspaceAccess: access } = useAuth();
+  const sections = useAdminSections();
+  const canOpen = (href: string) => sections.some(section => section.href === href);
+  const can = (capability: string) => hasEffectiveCapability(access, capability);
+  // Academic setup still requires the legacy school-admin identity on the server.
+  const academicAdmin = access?.state === "ready" && (access.compatibility.legacyRole === "admin" || access.compatibility.legacyIsSchoolAdmin);
+  const canViewClasses = academicAdmin && can("academic.classes.manage");
+  const canViewTeachers = academicAdmin && can("staff.list.view");
+  const canViewSubjects = academicAdmin && can("academic.subjects.manage");
+  const canViewBilling = canOpen("/billing") && can("finance.reports.view");
+  const [now] = useState(() => Date.now());
+  const classes = useQuery(academic.listClasses, canViewClasses ? {} : "skip");
+  const teachers = useQuery(academic.listTeachers, canViewTeachers ? {} : "skip");
+  const subjects = useQuery(academic.listSubjects, canViewSubjects ? {} : "skip");
+  const sessions = useQuery(academic.listSessions, canViewClasses ? {} : "skip");
+  const activeSession = sessions?.find(item => item.isActive);
+  const terms = useQuery(academic.listTermsBySession, activeSession ? { sessionId: activeSession._id } : "skip");
+  const activeTerm = terms?.find(item => item.isActive);
+  const updates = useQuery(academic.listAcademicTimelineAuditEvents, canViewClasses ? {} : "skip");
+  const events = useQuery(api.functions.academic.events.listEvents, canViewClasses ? { fromTimestamp: now } : "skip");
+  const billing = useQuery(api.functions.billing.getBillingDashboard, canViewBilling ? {} : "skip");
+  const focus = getAdminHomeFocus(access);
+  const admissionsSchoolId = focus === "admissions" && access?.state === "ready" && access.membership && canOpen("/admin/admissions") && can("enrollment.applications.list")
+    ? access.branch.schoolId as Id<"schools"> : undefined;
+  const applications = useQuery(listQueuePageRef, admissionsSchoolId ? { schoolId: admissionsSchoolId, state: "submitted", paginationOpts: { cursor: null, numItems: 4 } } : "skip");
+  const labels = homeLabels[focus];
+  const money = new Intl.NumberFormat("en-NG", { style: "currency", currency: billing?.settings?.defaultCurrency ?? "NGN" });
+  const metrics: MetricCardProps[] = [];
+  const summary = billing?.summary;
+  const addFinanceMetric = (label: string, value: string) => metrics.push({ label, value, hint: "All terms" });
+  if (focus === "finance" && summary) {
+    addFinanceMetric("Collected", money.format(summary.amountCollected));
+    addFinanceMetric("Outstanding", money.format(summary.outstandingBalance));
+    addFinanceMetric("Payments recorded", number.format(summary.paymentCount));
+    addFinanceMetric("Overdue invoices", number.format(summary.overdueInvoices));
+  } else if (focus === "admissions") {
+    if (applications?.isDone) metrics.push({ label: "Submitted applications", value: number.format(applications.page.length), hint: "Awaiting first review" });
+  } else {
+    if (can("enrollment.intakes.manage") && classes && classes.every(item => item.studentCount !== undefined)) {
+      metrics.push({ label: "Students in classes", value: number.format(classes.reduce((count, item) => count + (item.studentCount ?? 0), 0)), hint: "Across active classes" });
+    }
+    if (classes) metrics.push({ label: "Active classes", value: number.format(classes.length) });
+    if (teachers) metrics.push({ label: "Teachers", value: number.format(teachers.length) });
+    if (focus === "school" && summary) addFinanceMetric("Outstanding fees", money.format(summary.outstandingBalance));
+    else if (subjects) metrics.push({ label: "Subjects", value: number.format(subjects.length) });
+  }
 
-  const [isReviewModalOpen, setIsReviewModalOpen] = useState(false);
-  const [isBannerDismissed, setIsBannerDismissed] = useState(true);
-
-  // Derived real database metrics
-  const activeSession = useMemo(
-    () => sessions?.find((session) => session.isActive && !session.isArchived) ?? null,
-    [sessions]
-  );
-  const activeTeachers = useMemo(() => teachers?.filter((t) => !t.isArchived) ?? [], [teachers]);
-  const activeClasses = useMemo(() => classes?.filter((c) => !c.isArchived) ?? [], [classes]);
-  const activeSubjects = useMemo(() => subjects?.filter((s) => !s.isArchived) ?? [], [subjects]);
-  const upcomingEvents = useMemo(
-    () => events?.filter((event) => event.endDate >= eventsFromTimestamp) ?? [],
-    [events, eventsFromTimestamp]
-  );
-
-  const totalEnrolledStudents = useMemo(
-    () => canViewEnrollment
-      ? activeClasses.reduce((sum, c) => sum + (c.studentCount || 0), 0)
-      : null,
-    [activeClasses, canViewEnrollment]
-  );
-  const unassignedClasses = useMemo(
-    () => activeClasses.filter((c) => !c.formTeacherId),
-    [activeClasses]
-  );
-
-  const currency = billing?.settings?.defaultCurrency ?? "NGN";
-  const outstandingBalance = billing?.summary?.outstandingBalance ?? 0;
-  const overdueInvoices = billing?.summary?.overdueInvoices ?? 0;
-
-  // 100% Real Setup Readiness Milestones
-  const setupMilestones = useMemo(() => {
-    return [
-      {
-        id: "session",
-        title: "Academic Session & Terms",
-        description: activeSession ? `Active: ${activeSession.name}` : "No active session set",
-        status: Boolean(activeSession),
-        href: "/academic/sessions",
-        actionLabel: "Configure Session",
-      },
-      {
-        id: "classes",
-        title: "Classrooms & Grade Arms",
-        description: activeClasses.length > 0 ? `${activeClasses.length} classes created` : "0 classrooms configured",
-        status: activeClasses.length > 0,
-        href: "/academic/classes",
-        actionLabel: "Create Classes",
-      },
-      {
-        id: "subjects",
-        title: "Subject Curriculum Catalog",
-        description: activeSubjects.length > 0 ? `${activeSubjects.length} subjects registered` : "0 subjects configured",
-        status: activeSubjects.length > 0,
-        href: "/academic/subjects",
-        actionLabel: "Add Subjects",
-      },
-      {
-        id: "teachers",
-        title: "Teaching Faculty Roster",
-        description:
-          activeTeachers.length > 0
-            ? `${activeTeachers.length} staff (${unassignedClasses.length} unassigned classes)`
-            : "0 teachers registered",
-        status: activeTeachers.length > 0,
-        href: "/academic/teachers",
-        actionLabel: "Add Teachers",
-      },
-      {
-        id: "students",
-        title: "Student Body Enrollment",
-        description:
-          (totalEnrolledStudents ?? 0) > 0
-            ? `${totalEnrolledStudents} students enrolled`
-            : "0 students enrolled",
-        status: (totalEnrolledStudents ?? 0) > 0,
-        href: "/academic/students",
-        actionLabel: "Enroll Students",
-      },
-    ].filter((milestone) =>
-      (milestone.id !== "students" || canViewEnrollment) &&
-      (milestone.id !== "subjects" || canManageSubjects),
-    );
-  }, [activeSession, activeClasses, activeSubjects, activeTeachers, unassignedClasses, totalEnrolledStudents, canViewEnrollment, canManageSubjects]);
-
-  const completedMilestones = setupMilestones.filter((m) => m.status).length;
-  const setupPercentage = Math.round((completedMilestones / setupMilestones.length) * 100);
-  const isSetupFullyComplete = completedMilestones === setupMilestones.length;
-
-  // 30-Day Expiry & Local Dismissal Tracking
+  const decisions: Decision[] = [];
+  const unassigned = classes?.filter(item => !item.formTeacherId) ?? [];
+  if (sessions && !activeSession) decisions.push({ label: "Setup", title: "No active academic session", href: "/academic/sessions", action: "Set active session" });
+  if (terms && !activeTerm) decisions.push({ label: "Setup", title: "No active term", href: "/academic/sessions", action: "Set active term" });
+  if (classes?.length === 0) decisions.push({ label: "Setup", title: "No classes yet", href: "/academic/classes", action: "Add a class" });
+  if (teachers?.length === 0) decisions.push({ label: "Setup", title: "No teachers yet", href: "/academic/teachers", action: "Open teachers" });
+  if (subjects?.length === 0) decisions.push({ label: "Setup", title: "No subjects yet", href: "/academic/subjects", action: "Add a subject" });
+  if (canViewTeachers && unassigned.length > 0) decisions.push({
+    label: "To assign", title: `${unassigned.length} ${unassigned.length === 1 ? "class needs" : "classes need"} a form teacher`,
+    detail: unassigned.slice(0, 3).map(item => item.name).join(", ") + (unassigned.length > 3 ? ` and ${unassigned.length - 3} more` : ""),
+    href: "/academic/classes", action: "Review classes", metric: { value: number.format(unassigned.length), label: "classes to assign" },
+  });
+  const overdue = summary?.overdueInvoices ?? 0;
+  if (overdue > 0) {
+    const item = { label: "Overdue", title: `Review ${overdue} overdue ${overdue === 1 ? "invoice" : "invoices"}`, detail: "Invoices past their due date across all terms.", href: "/billing", action: "Review invoices", urgent: true, metric: { value: number.format(overdue), label: "overdue invoices" } };
+    if (focus === "finance") decisions.unshift(item);
+    else decisions.push(item);
+  }
+  if (applications?.page.length) decisions.unshift({
+    label: "Submitted", title: "Review submitted applications", detail: "These applications are awaiting first review.",
+    href: "/admin/admissions", action: "View applications",
+    metric: applications.isDone ? { value: number.format(applications.page.length), label: "submitted applications" } : undefined,
+  });
+  const [first, ...queue] = decisions.filter(item => canOpen(item.href));
+  const shortcuts = (focus === "finance"
+    ? [{ href: "/billing/collections", label: "Collections" }, { href: "/billing", label: "Billing & invoices" }]
+    : focus === "admissions" ? [{ href: "/admin/admissions", label: "Admissions" }]
+    : [{ href: "/assessments/report-cards", label: "Report cards" }, { href: "/assessments/results/entry", label: "Score entry" }, { href: "/admin/admissions", label: "Admissions" }, { href: "/academic/events", label: "School calendar" }]
+  ).filter(item => canOpen(item.href));
+  const next = shortcuts[0];
+  const billingLoading = canViewBilling && billing === undefined;
+  const academicLoading = (canViewClasses && (!classes || !sessions || !updates || !events || Boolean(activeSession && !terms))) ||
+    (canViewTeachers && !teachers) || (canViewSubjects && !subjects);
+  const loading = access?.state !== "ready" || billingLoading || academicLoading || Boolean(admissionsSchoolId && !applications);
+  const context = (focus === "finance" ? [] : events ?? []).slice(0, 3);
+  const recentPayments = focus === "finance" ? billing?.payments
+    .filter(({ payment }) => payment.status === "successful" || payment.status === "reconciled")
+    .sort((a, b) => b.payment.receivedAt - a.payment.receivedAt)
+    .slice(0, 3) : undefined;
+  const visitKey = session?.user.id && access?.state === "ready" ? `melo:home-visit:${session.user.id}:${access.branch.schoolId}` : undefined;
+  const [lastVisit, setLastVisit] = useState(0);
+  const recordedVisit = useRef(false);
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (loading || !visitKey || recordedVisit.current) return;
+    recordedVisit.current = true;
+    try {
+      setLastVisit(Number(localStorage.getItem(visitKey)) || 0);
+      localStorage.setItem(visitKey, String(now));
+    } catch { /* Home still works when browser storage is disabled. */ }
+  }, [loading, now, visitKey]);
 
-    if (isSetupFullyComplete) {
-      const storedCompletedAt = localStorage.getItem("melo_setup_completed_at");
-      let completedAt = storedCompletedAt ? parseInt(storedCompletedAt, 10) : null;
-      if (!completedAt) {
-        completedAt = Date.now();
-        localStorage.setItem("melo_setup_completed_at", String(completedAt));
-      }
+  const latestPayment = recentPayments?.[0]?.payment;
+  const academicChange = updates?.[0];
+  const latest = focus === "finance"
+    ? latestPayment && { text: "Payment received", at: latestPayment.receivedAt }
+    : academicChange && { text: `${changes[academicChange.eventType]}: ${academicChange.entityName}`, at: academicChange.createdAt };
+  const description = latest
+    ? `${lastVisit > 0 && latest.at > lastVisit ? "Since your last visit: " : ""}${latest.text} · ${date.format(latest.at)}`
+    : focus === "finance" && summary ? "See which fees have been paid and what’s still due."
+    : focus === "admissions" && applications ? "See which applications are waiting for review." : undefined;
+  const name = session?.user.name?.trim();
+  const role = getAdminRoleLabel(access);
+  const hour = Number(schoolHour.format(now));
+  const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  // Lagos is UTC+1 year-round. Compare school calendar days, not elapsed hours.
+  const schoolDay = (timestamp: number) => Math.floor((timestamp + 3_600_000) / 86_400_000);
+  const week = activeTerm && schoolDay(now) >= schoolDay(activeTerm.startDate) && schoolDay(now) <= schoolDay(activeTerm.endDate)
+    ? Math.floor((schoolDay(now) - schoolDay(activeTerm.startDate)) / 7) + 1 : undefined;
+  const termLabel = activeTerm ? [activeTerm.name, week && `Week ${week}`].filter(Boolean).join(" · ") : undefined;
 
-      const dismissed = localStorage.getItem("melo_setup_banner_dismissed") === "true";
-      const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
-      const isExpired = Date.now() - completedAt > THIRTY_DAYS_MS;
-
-      setIsBannerDismissed(dismissed || isExpired);
+  const largestClasses = focus === "school" ? (classes ?? []).flatMap(item => item.studentCount === undefined ? [] : [{ label: item.name, value: item.studentCount }])
+    .sort((a, b) => b.value - a.value).slice(0, 4) : [];
+  const overdueByAge = focus === "finance" && overdue > 0 && billing?.invoices ? [
+    { label: "0–7 days", value: 0 }, { label: "8–14 days", value: 0 }, { label: "15–30 days", value: 0 }, { label: "31+ days", value: 0 },
+  ] : undefined;
+  if (overdueByAge && billing) {
+    for (const { invoice } of billing.invoices) {
+      if (invoice.status !== "overdue") continue;
+      const days = schoolDay(now) - schoolDay(invoice.dueDate);
+      overdueByAge[days <= 7 ? 0 : days <= 14 ? 1 : days <= 30 ? 2 : 3].value++;
     }
-  }, [isSetupFullyComplete]);
-
-  const handleDismissBanner = () => {
-    setIsBannerDismissed(true);
-    if (typeof window !== "undefined") {
-      localStorage.setItem("melo_setup_banner_dismissed", "true");
-    }
-  };
-
-  const isLoaded =
-    teachers !== undefined &&
-    classes !== undefined &&
-    (!canManageSubjects || subjects !== undefined) &&
-    sessions !== undefined &&
-    (!canViewBilling || billing !== undefined) &&
-    events !== undefined;
-
-  if (workspaceAccess?.state !== "ready") {
-    return <DashboardSkeleton />;
   }
-
-  if (!canViewDashboardDetails) {
-    return (
-      <main className="min-h-screen bg-slate-50/50 px-4 py-8 md:px-8">
-        <section className="mx-auto max-w-3xl rounded-xl border border-slate-200 bg-white p-6">
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-            School workspace
-          </p>
-          <h1 className="mt-2 text-2xl font-semibold text-slate-950">
-            Welcome to {workspaceAccess.branch.name}
-          </h1>
-          <p className="mt-3 text-sm text-slate-600">
-            Use the workspace navigation to open the areas assigned to you.
-            Operational dashboard details appear only for staff with academic
-            and directory access.
-          </p>
-        </section>
-      </main>
-    );
-  }
-
-  if (!isLoaded) {
-    return <DashboardSkeleton />;
-  }
+  const action = first ?? (next && { title: `Open ${next.label.toLowerCase()}`, href: next.href, action: next.label });
 
   return (
-    <main className="min-h-screen bg-slate-50/50 px-2 sm:px-4 py-3 sm:py-6 md:px-8">
-      <div className="mx-auto max-w-7xl space-y-4 sm:space-y-6">
-        
-        {/* ═══ COMMAND CENTER HEADER ═══════════════════════════ */}
-        <AdminHeader
-          label="School overview"
-          title="Admin Dashboard"
-          description="Setup progress, class activity, and recent actions."
-          actions={
-            <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-              {isSetupFullyComplete && (
-                <button
-                  type="button"
-                  onClick={() => setIsReviewModalOpen(true)}
-                  className="flex items-center gap-1.5 rounded-xl bg-white px-3 py-2 border border-slate-200 shadow-xs hover:border-slate-300 hover:bg-slate-50 text-slate-700 transition cursor-pointer text-xs font-bold shrink-0"
-                >
-                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
-                  <span>Review Setup</span>
-                </button>
-              )}
-
-              {activeSession ? (
-                <div className="flex items-center gap-2 rounded-xl bg-white px-3 py-2 border border-slate-200 shadow-xs shrink-0">
-                  <div className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                  <span className="text-xs font-bold text-slate-900">
-                    Active: <span className="font-extrabold text-brand-primary">{activeSession.name}</span>
-                  </span>
-                </div>
-              ) : (
-                <Link
-                  href="/academic/sessions"
-                  className="flex items-center gap-2 rounded-xl bg-amber-50 px-3.5 py-2 border border-amber-200 shadow-xs hover:bg-amber-100/70 transition shrink-0"
-                >
-                  <div className="h-2 w-2 rounded-full bg-amber-500 animate-pulse" />
-                  <span className="text-xs font-bold uppercase tracking-wider text-amber-900">
-                    Action Req: Set Active Session
-                  </span>
-                </Link>
-              )}
-            </div>
-          }
-        />
-
-        {/* ═══ SECTION 1: SETUP CHECKLIST (Flat, Breathable, Unboxed) ═══ */}
-        {!isSetupFullyComplete ? (
-          <div className="rounded-2xl border border-slate-200/80 bg-white p-3 sm:p-5 md:p-6 shadow-2xs space-y-3 sm:space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
-              <div className="space-y-0.5">
-                <div className="flex items-center gap-2">
-                  <span className="flex h-5 w-5 items-center justify-center rounded-md bg-brand-primary text-white text-[10px] font-black">
-                    {completedMilestones}
-                  </span>
-                  <h3 className="font-display text-sm font-bold text-slate-950">
-                    School Setup & Launch Checklist
-                  </h3>
-                </div>
-                <p className="text-xs text-slate-500">
-                  Complete these five steps to enable grading, attendance, and billing.
-                </p>
-              </div>
-
-              <div className="flex items-center gap-3 shrink-0 self-start sm:self-auto">
-                <div className="w-28 sm:w-36 bg-slate-100 rounded-full h-2 overflow-hidden border border-slate-200/60">
-                  <div
-                    className="bg-brand-primary h-2 rounded-full transition-all duration-500"
-                    style={{ width: `${setupPercentage}%` }}
-                  />
-                </div>
-                <span className="text-xs font-bold text-slate-900">{setupPercentage}%</span>
-              </div>
-            </div>
-
-            {/* Desktop: 5-Column Grid */}
-            <div className="hidden lg:grid lg:grid-cols-5 gap-3 pt-1">
-              {setupMilestones.map((m) => (
-                <div
-                  key={m.id}
-                  className={`flex flex-col justify-between p-3.5 rounded-xl border transition-all ${
-                    m.status
-                      ? "bg-slate-50/50 border-slate-200/60"
-                      : "bg-amber-50/30 border-amber-200/60 ring-1 ring-amber-500/10"
-                  }`}
-                >
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      {m.status ? (
-                        <span className="flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md border border-emerald-200/60">
-                          <Check className="h-3 w-3" /> Done
-                        </span>
-                      ) : (
-                        <span className="flex items-center gap-1 text-[10px] font-bold text-amber-700 bg-amber-100/60 px-1.5 py-0.5 rounded-md border border-amber-200/60">
-                          <AlertCircle className="h-3 w-3" /> Pending
-                        </span>
-                      )}
-                    </div>
-                    <h4 className="text-xs font-bold text-slate-950 leading-snug">{m.title}</h4>
-                    <p className="text-[11px] text-slate-500 leading-normal line-clamp-2">{m.description}</p>
-                  </div>
-
-                  {!m.status && (
-                    <Link
-                      href={m.href}
-                      className="mt-3 flex items-center justify-between rounded-lg bg-slate-950 px-2.5 py-1.5 text-[10px] font-bold text-white shadow-xs hover:bg-brand-primary transition-colors"
-                    >
-                      <span>{m.actionLabel}</span>
-                      <ArrowRight className="h-3 w-3" />
-                    </Link>
-                  )}
-                </div>
-              ))}
-            </div>
-
-            {/* Mobile / Tablet View: Flat, Space-Efficient List */}
-            <div className="divide-y divide-slate-100 lg:hidden">
-              {setupMilestones.map((m) => (
-                <div
-                  key={m.id}
-                  className="py-2.5 flex items-center justify-between gap-2.5 hover:bg-slate-50/50 rounded-lg px-0.5 transition-colors"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                    <div
-                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs ${
-                        m.status
-                          ? "bg-emerald-100 text-emerald-700"
-                          : "bg-amber-100 text-amber-800"
-                      }`}
-                    >
-                      {m.status ? (
-                        <Check className="h-3.5 w-3.5 stroke-[2.5]" />
-                      ) : (
-                        <AlertCircle className="h-3.5 w-3.5" />
-                      )}
-                    </div>
-
-                    <div className="min-w-0 flex-1">
-                      <h4 className="text-xs font-bold text-slate-950 leading-tight break-words">
-                        {m.title}
-                      </h4>
-                      <p className="text-[10px] text-slate-500 truncate">
-                        {m.description}
-                      </p>
-                    </div>
-                  </div>
-
-                  {m.status ? (
-                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 shrink-0">
-                      Done
-                    </span>
-                  ) : (
-                    <Link
-                      href={m.href}
-                      className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2 py-1 text-[10px] font-bold text-white hover:bg-brand-primary active:scale-95 transition shrink-0 shadow-2xs"
-                    >
-                      <span>
-                        {m.actionLabel
-                          .replace("Configure ", "")
-                          .replace("Create ", "")
-                          .replace("Add ", "")
-                          .replace("Enroll ", "")}
-                      </span>
-                      <ArrowRight className="h-2.5 w-2.5" />
-                    </Link>
-                  )}
-                </div>
-              ))}
-            </div>
+    <div className="flex flex-col gap-3.5 min-[721px]:gap-[18px]">
+      <header className="flex items-end justify-between gap-4">
+        <div className="min-w-0">
+          <p className={eyebrow}>{headerDate.format(now)}{role && <> <span className="mx-1">/</span> {role}</>}</p>
+          <h1 className="mb-1.5 mt-1.5 text-[27px] font-extrabold leading-[1.04] tracking-[-.05em] min-[721px]:mb-[7px] min-[721px]:text-[42px] min-[721px]:tracking-[-.061em]">{name ? `${greeting}, ${name}` : greeting}</h1>
+          {!loading && description && <p className="text-xs font-[650] text-ui-fg-muted min-[721px]:text-sm">{description}</p>}
+        </div>
+        {termLabel && <p className="hidden min-h-[34px] shrink-0 items-center gap-[7px] rounded-lg border border-ui-border px-2.5 text-[11px] font-bold text-ui-fg-muted min-[721px]:flex">
+          <CalendarDays aria-hidden="true" className="h-3.5 w-3.5" />{termLabel}
+        </p>}
+      </header>
+      {loading ? <p role="status" className="rounded-[14px] border border-ui-border px-4 py-4 text-sm text-ui-fg-muted">Loading school overview…</p> : <>
+        <WorkspacePriority title={action?.title ?? "Your school workspace"} description={first?.detail} metric={first?.metric} action={action && (
+          <Link href={action.href} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[color:var(--melo-lime)] px-3.5 text-[13px] font-[750] text-[color:var(--melo-hero)] hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--melo-lime)]">
+            {action.action}<ArrowRight aria-hidden="true" className="h-4 w-4" />
+          </Link>
+        )} />
+        <div className="contents min-[721px]:order-2 min-[721px]:grid min-[721px]:grid-cols-[minmax(0,1.42fr)_minmax(0,1fr)] min-[721px]:items-start min-[721px]:gap-[15px]">
+          <div className="order-1 min-w-0">
+            <WorkspacePanel compact title={labels.queue} action={next && <Link href={next.href} className={quietLink}>Open {next.label.toLowerCase()} <ArrowRight aria-hidden="true" className="h-4 w-4" /></Link>}>
+              {queue.length > 0 ? <ul>{queue.map(item => <WorkspaceQueueRow key={item.title} title={item.title} detail={item.detail}
+                status={<StatusBadge label={item.label} tone={item.urgent ? "error" : "warning"} borderStyle={item.urgent ? "dotted" : "dashed"} />}
+                action={<Link href={item.href} aria-label={item.action} className="grid h-11 w-11 place-items-center rounded-lg text-ui-accent-fg hover:bg-ui-surface-subtle"><ChevronRight aria-hidden="true" className="h-4 w-4" /></Link>}
+              />)}</ul> : <p className={panelText}>{first ? "No other items to review here." : "No items to review here."}</p>}
+            </WorkspacePanel>
           </div>
-        ) : !isBannerDismissed ? (
-          <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-3.5 shadow-2xs flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500 text-white shadow-xs shrink-0">
-                <Check className="h-4 w-4 stroke-[3]" />
-              </div>
-              <div className="min-w-0">
-                <h4 className="text-xs font-bold text-emerald-950 truncate">Setup complete</h4>
-                <p className="text-[11px] text-emerald-700 truncate">
-                  Sessions, classrooms, subjects, staff roster, and student body are configured.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3 shrink-0">
-              <button
-                type="button"
-                onClick={() => setIsReviewModalOpen(true)}
-                className="text-xs font-bold text-emerald-800 hover:text-emerald-950 underline underline-offset-4 cursor-pointer"
-              >
-                Review Setup
-              </button>
-              <button
-                type="button"
-                onClick={handleDismissBanner}
-                className="flex h-6 w-6 items-center justify-center rounded-md text-emerald-600 hover:bg-emerald-100/60 hover:text-emerald-900 transition-colors cursor-pointer"
-                title="Dismiss banner"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </div>
-        ) : null}
-
-        {/* ═══ REVIEW SETUP MODAL ═══════════════════════════════ */}
-        {isReviewModalOpen && (
-          <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 backdrop-blur-xs p-4 animate-in fade-in duration-150"
-            onClick={() => setIsReviewModalOpen(false)}
-          >
-            <div
-              className="w-full max-w-2xl rounded-2xl bg-white p-6 shadow-2xl border border-slate-200 space-y-5 animate-in zoom-in-95 duration-150"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 border border-emerald-100">
-                    <CheckCircle2 className="h-4 w-4" />
-                  </div>
-                  <div>
-                    <h3 className="font-display text-sm font-bold text-slate-950">
-                      School setup
-                    </h3>
-                    <p className="text-xs text-slate-500">
-                      All five setup steps are complete.
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsReviewModalOpen(false)}
-                  className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 text-slate-400 hover:bg-slate-50 hover:text-slate-700 transition cursor-pointer"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-
-              <div className="grid gap-2.5">
-                {setupMilestones.map((m) => (
-                  <div
-                    key={m.id}
-                    className="flex items-center justify-between p-3 rounded-xl border border-slate-100 bg-slate-50/60"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
-                        <Check className="h-3.5 w-3.5 stroke-[2.5]" />
-                      </div>
-                      <div>
-                        <h4 className="text-xs font-bold text-slate-900">{m.title}</h4>
-                        <p className="text-[11px] text-slate-500">{m.description}</p>
-                      </div>
-                    </div>
-
-                    <Link
-                      href={m.href}
-                      onClick={() => setIsReviewModalOpen(false)}
-                      className="text-xs font-bold text-brand-primary hover:opacity-80 flex items-center gap-1"
-                    >
-                      <span>Manage</span>
-                      <ChevronRight className="h-3.5 w-3.5" />
-                    </Link>
-                  </div>
-                ))}
-              </div>
-
-              <div className="flex justify-end pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setIsReviewModalOpen(false)}
-                  className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 transition cursor-pointer"
-                >
-                  Close Review
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* ═══ SECTION 2: LIVE OPERATIONAL PULSE (Real Data) ════ */}
-        <section className="w-full">
-          <StatGroup
-            variant="scroll"
-            stats={[
-              ...(canViewEnrollment ? [{
-                label: "Student Roll",
-                value: String(totalEnrolledStudents ?? 0),
-                icon: <GraduationCap />,
-                description: `${activeClasses.length} Classes Populated`,
-              }] : []),
-              {
-                label: "Teaching Staff",
-                value: String(activeTeachers.length),
-                icon: <Users />,
-                description:
-                  unassignedClasses.length === 0
-                    ? "Full Coverage"
-                    : `${unassignedClasses.length} Unassigned Arm${unassignedClasses.length > 1 ? "s" : ""}`,
-              },
-              ...(canManageSubjects ? [{
-                label: "Academic Structure",
-                value: `${activeClasses.length} / ${activeSubjects.length}`,
-                icon: <BookOpenText />,
-                description: "Classes / Subjects",
-              }] : []),
-              ...(canViewBilling
-                ? [{
-                    label: "Fee Balances",
-                    value: formatMoney(outstandingBalance, currency),
-                    icon: <Banknote />,
-                    description: `${overdueInvoices} Overdue Invoices`,
-                  }]
-                : []),
-            ]}
-          />
-        </section>
-
-        {/* ═══ SECTION 3: 1-CLICK DAILY ACTIONS STRIP ═══════════ */}
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-3 sm:p-4 shadow-2xs">
-          <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-slate-100">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              Quick actions
-            </span>
-            <span className="text-[11px] font-bold text-slate-600">Daily Operations</span>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
-            {canViewEnrollment && <Link
-              href="/academic/students"
-              className="flex items-center gap-2 p-2 rounded-xl border border-slate-200 hover:border-slate-300 hover:bg-slate-50 transition-all group"
-            >
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-700 group-hover:bg-brand-primary group-hover:text-white transition-colors">
-                <Plus className="h-3.5 w-3.5" />
-              </div>
-              <span className="text-xs font-bold text-slate-800 leading-tight">Enroll Student</span>
-            </Link>}
-
-            {canOnboardStaff && <Link
-              href="/academic/teachers"
-              className="flex items-center gap-2 p-2 rounded-xl border border-slate-200 hover:border-slate-300 hover:bg-slate-50 transition-all group"
-            >
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-700 group-hover:bg-brand-primary group-hover:text-white transition-colors">
-                <Plus className="h-3.5 w-3.5" />
-              </div>
-              <span className="text-xs font-bold text-slate-800 leading-tight">Add Teacher</span>
-            </Link>}
-
-            {canEnterAssessments && <Link
-              href="/assessments/results/entry"
-              className="flex items-center gap-2 p-2 rounded-xl border border-slate-200 hover:border-slate-300 hover:bg-slate-50 transition-all group"
-            >
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-700 group-hover:bg-brand-primary group-hover:text-white transition-colors">
-                <ClipboardCheck className="h-3.5 w-3.5" />
-              </div>
-              <span className="text-xs font-bold text-slate-800 leading-tight">Enter Scores</span>
-            </Link>}
-
-            {canViewBilling && (
-              <Link
-                href="/billing"
-                className="flex items-center gap-2 p-2 rounded-xl border border-slate-200 hover:border-slate-300 hover:bg-slate-50 transition-all group"
-              >
-                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-700 group-hover:bg-brand-primary group-hover:text-white transition-colors">
-                  <Banknote className="h-3.5 w-3.5" />
-                </div>
-                <span className="text-xs font-bold text-slate-800 leading-tight">Billing Hub</span>
-              </Link>
-            )}
-
-            <Link
-              href="/academic/events"
-              className="flex items-center gap-2 p-2 rounded-xl border border-slate-200 hover:border-slate-300 hover:bg-slate-50 transition-all group sm:col-span-2 md:col-span-1"
-            >
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-700 group-hover:bg-brand-primary group-hover:text-white transition-colors">
-                <CalendarDays className="h-3.5 w-3.5" />
-              </div>
-              <span className="text-xs font-bold text-slate-800 leading-tight">School Events</span>
-            </Link>
+          <div className="order-3 min-w-0 space-y-3.5 empty:hidden">
+            {largestClasses.length > 0 && <WorkspacePanel compact title="Largest classes" description="Students enrolled by class">
+              <WorkspaceComparison rows={largestClasses} />
+            </WorkspacePanel>}
+            {overdueByAge && <WorkspacePanel compact title="Overdue invoices by age" description="Days past due · All terms">
+              <WorkspaceComparison rows={overdueByAge} />
+            </WorkspacePanel>}
+            {recentPayments && <WorkspacePanel compact title="Recent payments">
+              {recentPayments.length ? <ul>{recentPayments.map(({ payment, invoiceNumber }) =>
+                <li key={payment._id} className={`${panelText} flex items-center justify-between gap-2`}><div><p className="font-extrabold text-ui-fg">{invoiceNumber}</p><p className="text-[11px]">{date.format(payment.receivedAt)}</p></div><span className="shrink-0 font-bold tabular-nums text-ui-fg">{money.format(payment.amountReceived)}</span></li>
+              )}</ul> : <p className={panelText}>No payments to show.</p>}
+            </WorkspacePanel>}
+            {focus !== "finance" && canOpen("/academic/events") && events && (!largestClasses.length || context.length > 0) && <WorkspacePanel compact title="School calendar" action={<Link href="/academic/events" className={quietLink}>Open calendar <ArrowRight aria-hidden="true" className="h-4 w-4" /></Link>}>
+              {context.length ? <ul>{context.map(event => <li key={event._id} className={panelText}><p className="font-extrabold text-ui-fg">{event.title}</p><p className="text-[11px]">{date.format(event.startDate)}</p></li>)}</ul> : <p className={panelText}>No upcoming events.</p>}
+            </WorkspacePanel>}
+            {shortcuts.length > 1 && <WorkspacePanel compact title="Quick links"><div className="flex flex-wrap gap-x-2 border-t border-ui-border px-2.5">{shortcuts.slice(1).map(item => <Link key={item.href} href={item.href} className={quietLink}>{item.label}</Link>)}</div></WorkspacePanel>}
           </div>
         </div>
-
-        {/* ═══ SECTION 4: CLASSROOM CAPACITY & AUDIT STREAM ═════ */}
-        <div className="grid grid-cols-1 lg:grid-cols-[1.3fr_1fr] gap-4 sm:gap-6">
-          
-          {/* Left Panel: Classroom Roll & Capacity Breakdown */}
-          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 sm:p-5 md:p-6 shadow-2xs space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div>
-                <h3 className="font-display text-sm font-bold text-slate-950">Classroom Roll & Faculty</h3>
-                <p className="text-xs text-slate-500">Active class arms, student rolls, and assigned form teachers.</p>
-              </div>
-              <Link
-                href="/academic/classes"
-                className="text-xs font-bold text-brand-primary hover:opacity-80 flex items-center gap-1"
-              >
-                <span>View All</span>
-                <ChevronRight className="h-3.5 w-3.5" />
-              </Link>
-            </div>
-
-            {activeClasses.length === 0 ? (
-              <div className="py-8 text-center space-y-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-400 mx-auto">
-                  <School className="h-5 w-5" />
-                </div>
-                <div className="space-y-1">
-                  <p className="text-xs font-bold text-slate-950">No classes configured yet</p>
-                  <p className="text-[11px] text-slate-500">Create classes to begin enrolling students and assigning teachers.</p>
-                </div>
-                <Link
-                  href="/academic/classes"
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-brand-primary px-3.5 py-2 text-xs font-bold text-white hover:opacity-90 shadow-xs"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Create First Class
-                </Link>
-              </div>
-            ) : (
-              <div className="divide-y divide-slate-100">
-                {activeClasses.slice(0, 6).map((c) => (
-                  <div key={c._id} className="py-3 flex items-center justify-between hover:bg-slate-50/50 rounded-lg px-1 transition-colors">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-700 font-bold text-xs shrink-0">
-                        {c.name.slice(0, 3)}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <h4 className="text-xs font-bold text-slate-950 truncate">{c.name}</h4>
-                          <span className="text-[10px] font-medium text-slate-400">({c.level})</span>
-                        </div>
-                        <p className="text-[11px] text-slate-500 truncate">
-                          {c.formTeacherName ? (
-                            <span>Form Teacher: <span className="font-semibold text-slate-700">{c.formTeacherName}</span></span>
-                          ) : (
-                            <span className="text-amber-600 font-semibold">⚠️ No Form Teacher Assigned</span>
-                          )}
-                        </p>
-                      </div>
-                    </div>
-
-                    {canViewEnrollment && <div className="flex items-center gap-3 shrink-0">
-                      <div className="text-right">
-                        <span className="text-xs font-black text-slate-900">{c.studentCount}</span>
-                        <p className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Students</p>
-                      </div>
-                      <Link
-                        href="/academic/students"
-                        className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100"
-                        title="View students in this class"
-                      >
-                        <ChevronRight className="h-3.5 w-3.5" />
-                      </Link>
-                    </div>}
-                  </div>
-                ))}
-              </div>
-            )}
+        {metrics.length > 0 && <section aria-label={labels.metrics} className="order-2 min-[721px]:order-1">
+          <div className="mb-[7px] flex items-center justify-between gap-2">
+            <h2 className="text-[15px] font-extrabold leading-tight tracking-[-.027em] min-[721px]:text-[17px]">{labels.metrics}</h2>
+            {focus === "finance" && <p className={eyebrow}>All terms</p>}
           </div>
-
-          {/* Right Panel: Recent Activity & Calendar Timeline */}
-          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 sm:p-5 md:p-6 shadow-2xs space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div>
-                <h3 className="font-display text-sm font-bold text-slate-950">Recent Audit & Events</h3>
-                <p className="text-xs text-slate-500">Recent actions and upcoming events.</p>
-              </div>
-              <Link
-                href="/academic/events"
-                className="text-xs font-bold text-brand-primary hover:opacity-80 flex items-center gap-1"
-              >
-                <span>Calendar</span>
-                <ChevronRight className="h-3.5 w-3.5" />
-              </Link>
-            </div>
-
-            {/* Combined Timeline & Event Stream */}
-            <div className="space-y-3">
-              {/* Upcoming Events */}
-              <div className="space-y-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                  Upcoming Events
-                </span>
-                {upcomingEvents.length > 0 ? (
-                  upcomingEvents.slice(0, 2).map((ev) => (
-                    <div
-                      key={ev._id}
-                      className="flex items-start gap-3 p-2.5 rounded-xl border border-slate-200 bg-slate-50/60"
-                    >
-                      <CalendarDays aria-hidden="true" className="h-4 w-4 text-brand-primary shrink-0 mt-0.5" />
-                      <div className="min-w-0 flex-1">
-                        <p className="text-xs font-bold text-slate-950 truncate">{ev.title}</p>
-                        <p className="text-[10px] text-slate-500 mt-0.5">{formatEventDate(ev.startDate, ev.isAllDay)}</p>
-                      </div>
-                    </div>
-                  ))
-                ) : (
-                  <p className="text-xs text-slate-400">No upcoming events.</p>
-                )}
-              </div>
-
-              {/* Real Academic Audit Stream */}
-              <div className="space-y-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                  Recent Administrative Actions
-                </span>
-
-                {auditEvents && auditEvents.length > 0 ? (
-                  <div className="space-y-2">
-                    {auditEvents.slice(0, 5).map((log) => (
-                      <div key={log._id} className="flex items-start gap-2.5 text-xs py-1.5 border-b border-slate-50">
-                        <Clock className="h-3.5 w-3.5 text-slate-400 shrink-0 mt-0.5" />
-                        <div className="min-w-0 flex-1">
-                          <p className="text-slate-800 font-medium">
-                            <span className="font-bold text-slate-950">{log.actorName || "Admin"}</span>{" "}
-                            {log.eventType.replace(/_/g, " ")} for{" "}
-                            <span className="font-semibold">{log.entityName}</span>
-                          </p>
-                          <p className="text-[10px] text-slate-400 mt-0.5">{formatRelativeTime(log.createdAt)}</p>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="py-6 text-center text-xs text-slate-400">
-                    <p>No recent actions yet.</p>
-                    <p className="text-[11px] text-slate-400 mt-1">Actions appear here as they happen.</p>
-                  </div>
-                )}
-              </div>
-            </div>
+          <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[14px] border border-ui-border bg-ui-border min-[721px]:grid-cols-[repeat(var(--metric-count),minmax(0,1fr))]" style={{ "--metric-count": metrics.length } as CSSProperties}>
+            {metrics.map((metric, i) => <MetricCard key={metric.label} compact grouped {...metric} className={metrics.length % 2 !== 0 && i === metrics.length - 1 ? "col-span-2 min-[721px]:col-span-1" : undefined} />)}
           </div>
-
-        </div>
-
-      </div>
-    </main>
+        </section>}
+        {activeTerm && activeSession && <footer className="order-4 text-[11px] font-semibold text-ui-fg-muted">{activeTerm.name} · {activeSession.name}</footer>}
+      </>}
+    </div>
   );
 }
-
-function DashboardSkeleton() {
-  return (
-    <main className="min-h-screen bg-slate-50/50 px-4 py-6 md:px-8">
-      <div className="mx-auto max-w-7xl space-y-6 animate-pulse">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between pb-2">
-          <div className="space-y-2">
-            <div className="h-3 w-32 rounded bg-slate-200" />
-            <div className="h-6.5 w-64 rounded bg-slate-200" />
-            <div className="h-3 w-96 rounded bg-slate-200" />
-          </div>
-          <div className="h-9 w-40 rounded-xl bg-slate-200" />
-        </div>
-
-        <div className="h-36 rounded-2xl bg-white border border-slate-200/60 p-6 space-y-3" />
-
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {[...Array(4)].map((_, i) => (
-            <div key={i} className="h-20 rounded-xl bg-white border border-slate-200/60 p-4 space-y-2" />
-          ))}
-        </div>
-
-        <div className="grid gap-6 lg:grid-cols-[1.3fr_1fr]">
-          <div className="rounded-2xl border border-slate-200/60 bg-white p-6 h-64" />
-          <div className="rounded-2xl border border-slate-200/60 bg-white p-6 h-64" />
-        </div>
-      </div>
-    </main>
-  );
-}
-

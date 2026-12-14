@@ -49,6 +49,10 @@ Navigation uses existing branch, viewer and school records.
 - The shared workspace switcher remains the single route catalog for all app shells.
 - The admin workspace now exposes `/admin/admissions` under People and Operations, gated by `applications.list`, `applications.view_basic`, `enrollment.intakes.manage`, and `enrollment.decisions.record` in `packages/shared/src/workspace-capability-matrix.ts` and `packages/shared/src/workspace-route-access.ts`.
 
+## Admin appearance
+
+First Bell and the standalone Gate and Purchases workspaces share a Light, Dark and System preference on the Admin origin. Light is the default until a preference is saved on that browser. System follows the operating system. The active shell derives school colors for the selected mode; status and grade colors remain separate. Legacy layouts that do not mount these shells remain unchanged, and report print styles still apply.
+
 ## Regression Check
 
 - Admin academic and assessment routes must still enforce admin-only access.

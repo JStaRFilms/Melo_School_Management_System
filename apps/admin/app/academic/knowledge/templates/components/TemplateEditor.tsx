@@ -45,20 +45,20 @@ export function TemplateEditor({
 
           <AdminSurface intensity="low" className="p-4 lg:p-6 space-y-4 lg:space-y-6">
             <div className="flex items-center gap-3">
-              <div className="flex h-8 w-8 lg:h-10 lg:w-10 items-center justify-center rounded-xl bg-slate-950 text-white">
+              <div className="flex h-8 w-8 lg:h-10 lg:w-10 items-center justify-center rounded-xl bg-ui-accent text-ui-accent-contrast">
                 <BookOpenText className="h-4 w-4 lg:h-5 lg:w-5" />
               </div>
               <div className="space-y-0.5">
-                <h2 className="text-[10px] lg:text-xs font-black uppercase tracking-[0.2em] text-slate-400">Identity</h2>
-                <p className="text-xs lg:text-sm font-bold text-slate-900">Configure core template details</p>
+                <h2 className="text-[10px] lg:text-xs font-black uppercase tracking-[0.2em] text-ui-fg-muted">Identity</h2>
+                <p className="text-xs lg:text-sm font-bold text-ui-fg">Configure core template details</p>
               </div>
             </div>
 
             <div className="grid gap-3 lg:gap-4 sm:grid-cols-2">
               <label className="group sm:col-span-2">
-                <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 group-focus-within:text-slate-950 transition-colors">Title</span>
+                <span className="text-[10px] font-black uppercase tracking-widest text-ui-fg-muted group-focus-within:text-ui-fg transition-colors">Title</span>
                 <input
-                  className="mt-1.5 h-10 lg:h-11 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 text-sm font-medium outline-none transition focus:border-slate-950 focus:bg-white focus:ring-4 focus:ring-slate-950/5"
+                  className="mt-1.5 h-10 lg:h-11 w-full rounded-xl border border-ui-border bg-ui-surface-subtle px-4 text-sm font-medium outline-none transition focus:border-ui-accent-fg focus:bg-ui-surface focus:ring-4 focus:ring-ui-accent-fg"
                   onChange={(e) => onChange({ title: e.target.value })}
                   placeholder="e.g. Term 2 Math Lesson Plan"
                   value={draft.title}
@@ -66,9 +66,9 @@ export function TemplateEditor({
               </label>
               
               <label className="group sm:col-span-2">
-                <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 group-focus-within:text-slate-950 transition-colors">Internal Description</span>
+                <span className="text-[10px] font-black uppercase tracking-widest text-ui-fg-muted group-focus-within:text-ui-fg transition-colors">Internal Description</span>
                 <textarea
-                  className="mt-1.5 min-h-[60px] lg:min-h-[80px] w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-medium outline-none transition focus:border-slate-950 focus:bg-white focus:ring-4 focus:ring-slate-950/5"
+                  className="mt-1.5 min-h-[60px] lg:min-h-[80px] w-full rounded-xl border border-ui-border bg-ui-surface-subtle px-4 py-3 text-sm font-medium outline-none transition focus:border-ui-accent-fg focus:bg-ui-surface focus:ring-4 focus:ring-ui-accent-fg"
                   onChange={(e) => onChange({ description: e.target.value })}
                   placeholder="Optional notes for other admins..."
                   value={draft.description}
@@ -79,16 +79,16 @@ export function TemplateEditor({
 
           <AdminSurface intensity="low" className="p-3 lg:p-6 space-y-3 lg:space-y-6">
             <div className="flex items-center gap-3">
-              <div className="flex h-8 w-8 lg:h-10 lg:w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-600">
+              <div className="flex h-8 w-8 lg:h-10 lg:w-10 items-center justify-center rounded-xl bg-ui-surface-subtle text-ui-fg-muted">
                 <Layers3 className="h-4 w-4 lg:h-5 lg:w-5" />
               </div>
               <div className="space-y-0.5">
-                <h2 className="text-[10px] lg:text-xs font-black uppercase tracking-[0.2em] text-slate-400">Section Rules</h2>
-                <p className="text-xs lg:text-sm font-bold text-slate-900">Define structured content requirements</p>
+                <h2 className="text-[10px] lg:text-xs font-black uppercase tracking-[0.2em] text-ui-fg-muted">Section Rules</h2>
+                <p className="text-xs lg:text-sm font-bold text-ui-fg">Define structured content requirements</p>
               </div>
               <button
                 onClick={onAddSection}
-                className="ml-auto flex items-center gap-2 rounded-lg bg-slate-950 px-3 py-1.5 lg:py-2 text-[10px] font-black uppercase tracking-widest text-white transition-all hover:bg-slate-800 active:scale-95"
+                className="ml-auto flex items-center gap-2 rounded-lg bg-ui-accent px-3 py-1.5 lg:py-2 text-[10px] font-black uppercase tracking-widest text-ui-accent-contrast transition-all hover:bg-ui-accent active:scale-95"
               >
                 <Plus className="h-3 w-3" />
                 Add Row
@@ -111,12 +111,12 @@ export function TemplateEditor({
               
               <button
                 onClick={onAddSection}
-                className="group flex w-full items-center justify-center gap-3 rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-4 transition-all hover:border-slate-400 hover:bg-white hover:shadow-sm active:scale-[0.99]"
+                className="group flex w-full items-center justify-center gap-3 rounded-xl border border-dashed border-ui-border bg-ui-surface-subtle p-4 transition-all hover:border-ui-accent-fg hover:bg-ui-surface hover:shadow-sm active:scale-[0.99]"
               >
-                <div className="flex h-6 w-6 items-center justify-center rounded-lg bg-slate-100 text-slate-400 transition-colors group-hover:bg-slate-950 group-hover:text-white">
+                <div className="flex h-6 w-6 items-center justify-center rounded-lg bg-ui-surface-subtle text-ui-fg-muted transition-colors group-hover:bg-ui-accent group-hover:text-ui-accent-contrast">
                   <Plus className="h-3.5 w-3.5" />
                 </div>
-                <span className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400 transition-colors group-hover:text-slate-950">
+                <span className="text-[10px] font-black uppercase tracking-[0.2em] text-ui-fg-muted transition-colors group-hover:text-ui-fg">
                   Append New Section
                 </span>
               </button>
@@ -128,13 +128,13 @@ export function TemplateEditor({
         <div className="space-y-6">
           <div className="sticky top-6 space-y-6">
             <AdminSurface intensity="low" className="p-4 lg:p-6 space-y-4 lg:space-y-6">
-              <h2 className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">Parameters</h2>
+              <h2 className="text-[10px] font-black uppercase tracking-[0.2em] text-ui-fg-muted">Parameters</h2>
               
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-4">
                 <label className="block space-y-1.5">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Scope Mode</span>
+                  <span className="text-[10px] font-black uppercase tracking-widest text-ui-fg-muted">Scope Mode</span>
                   <select
-                    className="h-9 lg:h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-900 outline-none transition focus:border-slate-950"
+                    className="h-9 lg:h-10 w-full rounded-xl border border-ui-border bg-ui-surface px-3 text-xs font-bold text-ui-fg outline-none transition focus:border-ui-accent-fg"
                     onChange={(e) => onScopeChange(e.target.value as InstructionTemplateScope)}
                     value={draft.templateScope}
                   >
@@ -145,10 +145,10 @@ export function TemplateEditor({
                 </label>
 
                 <label className="block space-y-1.5">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Subject</span>
+                  <span className="text-[10px] font-black uppercase tracking-widest text-ui-fg-muted">Subject</span>
                   <select
                     disabled={draft.templateScope === "level_only" || draft.templateScope === "school_default"}
-                    className="h-9 lg:h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-900 outline-none transition focus:border-slate-950 disabled:opacity-30"
+                    className="h-9 lg:h-10 w-full rounded-xl border border-ui-border bg-ui-surface px-3 text-xs font-bold text-ui-fg outline-none transition focus:border-ui-accent-fg disabled:opacity-30"
                     onChange={(e) => onChange({ subjectId: e.target.value || null })}
                     value={draft.subjectId ?? ""}
                   >
@@ -160,10 +160,10 @@ export function TemplateEditor({
                 </label>
 
                 <label className="block space-y-1.5">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Level</span>
+                  <span className="text-[10px] font-black uppercase tracking-widest text-ui-fg-muted">Level</span>
                   <select
                     disabled={draft.templateScope === "subject_only" || draft.templateScope === "school_default"}
-                    className="h-9 lg:h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-900 outline-none transition focus:border-slate-950 disabled:opacity-30"
+                    className="h-9 lg:h-10 w-full rounded-xl border border-ui-border bg-ui-surface px-3 text-xs font-bold text-ui-fg outline-none transition focus:border-ui-accent-fg disabled:opacity-30"
                     onChange={(e) => onChange({ level: e.target.value })}
                     value={draft.level}
                   >
@@ -175,24 +175,24 @@ export function TemplateEditor({
                 </label>
               </div>
 
-              <div className="pt-4 border-t border-slate-100">
+              <div className="pt-4 border-t border-ui-border">
                 <button
                   onClick={() => onChange({ isSchoolDefault: !draft.isSchoolDefault })}
                   className={cn(
                     "flex w-full items-center justify-between rounded-xl border px-4 py-2.5 lg:py-3 transition-all",
                     draft.isSchoolDefault 
-                      ? "border-slate-950 bg-slate-950 text-white shadow-xl shadow-slate-900/10"
-                      : "border-slate-200 bg-white text-slate-400 hover:border-slate-300 hover:text-slate-900"
+                      ? "border-ui-accent-fg bg-ui-accent text-ui-accent-contrast shadow-xl shadow-black/10"
+                      : "border-ui-border bg-ui-surface text-ui-fg-muted hover:border-ui-border hover:text-ui-fg"
                   )}
                 >
                   <span className="text-[10px] font-black uppercase tracking-widest">School Default</span>
-                  <div className={cn("h-1.5 w-1.5 rounded-full", draft.isSchoolDefault ? "bg-emerald-400" : "bg-slate-200")} />
+                  <div className={cn("h-1.5 w-1.5 rounded-full", draft.isSchoolDefault ? "bg-status-success-bg" : "bg-ui-surface-subtle")} />
                 </button>
               </div>
             </AdminSurface>
 
             <AdminSurface intensity="low" className="p-4 lg:p-6 space-y-4 lg:space-y-6">
-              <h2 className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">Rules</h2>
+              <h2 className="text-[10px] font-black uppercase tracking-[0.2em] text-ui-fg-muted">Rules</h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3 lg:gap-4">
                 <NumberField 
                   label="Min. Objectives"
@@ -210,29 +210,29 @@ export function TemplateEditor({
                   onChange={(val) => onChange({ objectiveMinimums: { ...draft.objectiveMinimums, minimumSections: val } })}
                 />
               </div>
-              <p className="text-[10px] leading-relaxed text-slate-500">
+              <p className="text-[10px] leading-relaxed text-ui-fg-muted">
                 Minimum objectives is checked only when a section is named Learning Objectives, Lesson Objectives, Objectives, or Learning Outcomes. Add one to enforce this rule; otherwise the saved value is informational.
               </p>
             </AdminSurface>
 
             <div className="flex items-center justify-between px-2 pt-2">
-              <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Template Status</span>
+              <span className="text-[10px] font-black uppercase tracking-widest text-ui-fg-muted">Template Status</span>
               <button
                 onClick={() => onChange({ isActive: !draft.isActive })}
                 className="group flex items-center gap-3 outline-none"
               >
                 <span className={cn(
                   "text-[10px] font-black uppercase tracking-widest transition-colors",
-                  draft.isActive ? "text-emerald-600" : "text-slate-400 group-hover:text-slate-600"
+                  draft.isActive ? "text-status-success-fg" : "text-ui-fg-muted group-hover:text-ui-fg-muted"
                 )}>
                   {draft.isActive ? "Active" : "Inactive"}
                 </span>
                 <div className={cn(
                   "relative h-5 w-9 rounded-full transition-all duration-300",
-                  draft.isActive ? "bg-emerald-500 shadow-sm shadow-emerald-500/20" : "bg-slate-200"
+                  draft.isActive ? "bg-status-success-border shadow-sm shadow-black/10" : "bg-ui-surface-subtle"
                 )}>
                   <div className={cn(
-                    "absolute top-1 h-3 w-3 rounded-full bg-white transition-all duration-300",
+                    "absolute top-1 h-3 w-3 rounded-full bg-ui-surface transition-all duration-300",
                     draft.isActive ? "left-5" : "left-1"
                   )} />
                 </div>
@@ -264,7 +264,7 @@ function SectionRow({
 }) {
   return (
     <div
-      className="group relative flex flex-col lg:flex-row lg:flex-wrap lg:items-center gap-3 lg:gap-4 rounded-xl lg:rounded-2xl border border-slate-100 bg-white p-3 lg:p-2 transition-all hover:border-slate-200 hover:shadow-sm"
+      className="group relative flex flex-col lg:flex-row lg:flex-wrap lg:items-center gap-3 lg:gap-4 rounded-xl lg:rounded-2xl border border-ui-border bg-ui-surface p-3 lg:p-2 transition-all hover:border-ui-border hover:shadow-sm"
     >
       {/* Action Sidebar / Header */}
       <div className="flex items-center lg:flex-col gap-2 shrink-0">
@@ -272,14 +272,14 @@ function SectionRow({
           <button
             disabled={index === 0}
             onClick={() => onMoveSection(index, -1)}
-            className="p-1 text-slate-300 hover:text-slate-900 disabled:opacity-0"
+            className="p-1 text-ui-fg-muted hover:text-ui-fg disabled:opacity-0"
           >
             <ChevronUp className="h-3.5 w-3.5" />
           </button>
           <button
             disabled={index === totalCount - 1}
             onClick={() => onMoveSection(index, 1)}
-            className="p-1 text-slate-300 hover:text-slate-900 disabled:opacity-0"
+            className="p-1 text-ui-fg-muted hover:text-ui-fg disabled:opacity-0"
           >
             <ChevronDown className="h-3.5 w-3.5" />
           </button>
@@ -289,7 +289,7 @@ function SectionRow({
         <button
           disabled={totalCount === 1}
           onClick={() => onRemoveSection(index)}
-          className="ml-auto lg:hidden flex h-8 w-8 items-center justify-center rounded-lg text-slate-300 transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:opacity-0"
+          className="ml-auto lg:hidden flex h-8 w-8 items-center justify-center rounded-lg text-ui-fg-muted transition-colors hover:bg-status-error-bg hover:text-status-error-fg disabled:opacity-0"
         >
           <Trash2 className="h-4 w-4" />
         </button>
@@ -298,9 +298,9 @@ function SectionRow({
       <div className="grid flex-1 gap-4 grid-cols-1 md:grid-cols-[1fr_140px_100px]">
         {/* Label Field */}
         <div className="space-y-1">
-          <span className="text-[9px] font-black uppercase tracking-widest text-slate-400">Section Label</span>
+          <span className="text-[9px] font-black uppercase tracking-widest text-ui-fg-muted">Section Label</span>
           <input
-            className="h-8 lg:h-9 w-full bg-transparent text-sm font-bold text-slate-900 outline-none placeholder:text-slate-200"
+            className="h-8 lg:h-9 w-full bg-transparent text-sm font-bold text-ui-fg outline-none placeholder:text-ui-fg-muted"
             onChange={(e) => onSectionChange(index, { label: e.target.value })}
             placeholder="e.g. Introduction"
             value={section.label}
@@ -310,24 +310,24 @@ function SectionRow({
         {/* Requirements Grid (Mobile 2-col) */}
         <div className="grid grid-cols-2 md:contents gap-4">
           <div className="space-y-1">
-            <span className="text-[9px] font-black uppercase tracking-widest text-slate-400">Requirement</span>
+            <span className="text-[9px] font-black uppercase tracking-widest text-ui-fg-muted">Requirement</span>
             <button
               onClick={() => onToggleSectionRequired(index, !section.required)}
               className={cn(
                 "flex h-8 lg:h-9 w-full items-center justify-between rounded-lg border px-3 text-[10px] font-bold transition-all",
-                section.required ? "border-slate-900 bg-slate-950 text-white" : "border-slate-200 bg-white text-slate-400 hover:text-slate-900"
+                section.required ? "border-ui-accent-fg bg-ui-accent text-ui-accent-contrast" : "border-ui-border bg-ui-surface text-ui-fg-muted hover:text-ui-fg"
               )}
             >
               {section.required ? "Required" : "Optional"}
-              <div className={cn("h-1.5 w-1.5 rounded-full", section.required ? "bg-emerald-400" : "bg-slate-200")} />
+              <div className={cn("h-1.5 w-1.5 rounded-full", section.required ? "bg-status-success-bg" : "bg-ui-surface-subtle")} />
             </button>
           </div>
 
           <div className="space-y-1">
-            <span className="text-[9px] font-black uppercase tracking-widest text-slate-400">Min. Words</span>
+            <span className="text-[9px] font-black uppercase tracking-widest text-ui-fg-muted">Min. Words</span>
             <input
               type="number"
-              className="h-8 lg:h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-center text-sm font-bold text-slate-900 outline-none transition focus:border-slate-950 focus:ring-2 focus:ring-slate-950/5"
+              className="h-8 lg:h-9 w-full rounded-lg border border-ui-border bg-ui-surface px-2 text-center text-sm font-bold text-ui-fg outline-none transition focus:border-ui-accent-fg focus:ring-2 focus:ring-ui-accent-fg"
               onChange={(e) => onSectionChange(index, { minimumWordCount: e.target.value })}
               value={section.minimumWordCount}
             />
@@ -336,7 +336,7 @@ function SectionRow({
       </div>
 
       <div className="w-full space-y-2 lg:order-last lg:basis-full lg:pl-10">
-        <label className="block text-[10px] font-bold text-slate-500">
+        <label className="block text-[10px] font-bold text-ui-fg-muted">
           Guidance for AI, {section.label || `section ${index + 1}`}
           <textarea
             value={section.guidance}
@@ -344,12 +344,12 @@ function SectionRow({
             maxLength={1500}
             rows={2}
             placeholder="How should this section be written? Not shown in the document."
-            className="mt-1 block w-full rounded-lg border border-slate-200 bg-white p-2 text-xs text-slate-900"
+            className="mt-1 block w-full rounded-lg border border-ui-border bg-ui-surface p-2 text-xs text-ui-fg"
           />
         </label>
-        <label className="block text-[10px] font-bold text-slate-500">
+        <label className="block text-[10px] font-bold text-ui-fg-muted">
           Format, {section.label || `section ${index + 1}`}
-          <select value={section.formatHint} onChange={(event) => onSectionChange(index, { formatHint: event.target.value as InstructionTemplateSectionDraft["formatHint"] })} className="mt-1 block w-full rounded-lg border border-slate-200 bg-white p-2 text-xs text-slate-900">
+          <select value={section.formatHint} onChange={(event) => onSectionChange(index, { formatHint: event.target.value as InstructionTemplateSectionDraft["formatHint"] })} className="mt-1 block w-full rounded-lg border border-ui-border bg-ui-surface p-2 text-xs text-ui-fg">
             <option value="">No preference</option>
             <option value="paragraph">Paragraph</option>
             <option value="bullets">Bullets</option>
@@ -363,7 +363,7 @@ function SectionRow({
       <button
         disabled={totalCount === 1}
         onClick={() => onRemoveSection(index)}
-        className="hidden lg:flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-slate-300 transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:opacity-0"
+        className="hidden lg:flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-ui-fg-muted transition-colors hover:bg-status-error-bg hover:text-status-error-fg disabled:opacity-0"
       >
         <Trash2 className="h-4 w-4" />
       </button>
@@ -374,12 +374,12 @@ function SectionRow({
 function NumberField({ label, value, onChange }: { label: string; value: string; onChange: (val: string) => void }) {
   return (
     <label className="group flex items-center justify-between gap-4">
-      <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 transition-colors group-focus-within:text-slate-950">{label}</span>
+      <span className="text-[10px] font-black uppercase tracking-widest text-ui-fg-muted transition-colors group-focus-within:text-ui-fg">{label}</span>
       <input
         type="number"
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="h-8 w-16 rounded-lg border border-slate-100 bg-white px-2 text-right text-xs font-bold text-slate-900 outline-none transition focus:border-slate-950 focus:ring-2 focus:ring-slate-950/5"
+        className="h-8 w-16 rounded-lg border border-ui-border bg-ui-surface px-2 text-right text-xs font-bold text-ui-fg outline-none transition focus:border-ui-accent-fg focus:ring-2 focus:ring-ui-accent-fg"
       />
     </label>
   );

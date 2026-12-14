@@ -46,6 +46,46 @@ The current implementation now uses a **per-school Paystack merchant** model:
 - `packages/shared/src/workspace-navigation.ts`
 - `packages/shared/src/components/WorkspaceNavbar.tsx`
 
+## V2 ledger backend
+
+`postLedgerEntry` in `packages/convex/functions/billingLedger.ts` writes an entry and updates the invoice in the same Convex transaction. The ledger uses integer kobo. Existing invoice and receipt APIs still use naira. A request key prevents duplicate submissions; provider and settlement reference identify one payment across manual and Paystack recording. For an offline copy of a provider transfer, use the provider's original reference. A different reference cannot identify the same payment.
+
+The new finance API does not introduce any screens:
+
+| Module | API contract |
+| --- | --- |
+| `billingClassBills` | Preview and issue itemized bills for up to 50 selected students in a class and term. These invoices have `origin: "adhoc"` and no `feePlanId`. Issuance rechecks enrollment. |
+| `billingApprovals` | Preview waivers and sibling discounts, then request approval. A second person with `finance.waivers.approve` can approve or reject. The approval records the exact invoice versions, amounts and reason. A change to an invoice requires a fresh approval. Direct fee-plan invoice issuance no longer accepts a nonzero waiver or discount. |
+| `billingCredits` | Record a prepaid sponsor deposit and allocate it later across invoices. Reverse an allocation to restore available credit. A deposit can be reversed only after its allocations have been reversed. The original receipts do not change. |
+| `billingReconciliation` | Page through verified transfers that need matching. Preview how much will apply to the invoice and how much will remain unapplied. The invoice must be open and the currency and current Paystack mode must match. A checker can replace an incorrect V2 manual bank receipt. The original, its reversal, and the verified replacement are kept. |
+| `billingCollections` | Read expected, collected and unpaid amounts, class progress, funding totals and student status for a school, term and currency. Expected is net of approved relief; unallocated credit is not collected tuition. Historical payments without funding data are shown as unattributed. Use `getCollectionsPage` beyond 750 invoices and sum rows by class and student before assigning status. |
+
+To receive inbound Paystack charges that have no Melo checkout reference, register `/webhooks/payment/<schoolId>/<mode>` on that school's Paystack merchant, where `<mode>` is `test` or `live`. Melo verifies the charge with that merchant's key before queuing it. It does not use payload metadata to choose an invoice or count outbound Paystack transfers as tuition. The existing `/webhooks/payment` endpoint still accepts payments tied to a Melo checkout reference. Event retries are tracked separately for each merchant mode. If test and live charges share a reference already posted to the ledger, the later charge stays in the matching queue instead of crediting an invoice twice.
+
+### Outstanding fees (#236)
+
+In Admin Billing, open an unpaid invoice and choose **Review fee allocation**. Enter the amount to review. The preview separates the exact school fee credit from estimated checkout fees. The review shows each included bill, its due date, and its balance before and after the proposed allocation. **Review current fees** checks again and replaces any changed split. This action cannot start or record a payment.
+
+`billingOutstandingFees.previewOldestFirstPayment` requires school-scoped payment-recording access. It reviews one student’s unpaid bills in the same school and currency through the selected bill’s term. Earlier terms come first. Within each term, bills are ordered by due date, then issue date, then stable ID, regardless of how they were recorded. Paid, fully reduced, void and draft bills are not targets. The review refuses ambiguous periods, duplicate references, inconsistent balances, excess payments and incomplete history. Its version covers every eligible bill, even those receiving nothing.
+
+In Billing → Invoices, authorized staff can choose **Review documented arrears**, find the student by admission number, and select a session and term. No existing invoice is needed for that period. The same action on an issued invoice opens the review with the student and period already selected. A source reference already used for this student or matching an invoice reference is refused. Recording requires a matching review and confirmation that the source is not already billed. The writer creates one unpaid charge with a generated `OF-` reference, separate from the school reference, balance date and reason. It creates no payment or receipt and leaves prior bills intact.
+
+An authorized guardian can review the full eligible list in Portal Billing. Mode B prices only the oldest unpaid commercial period with the existing term or session key. It stops before the first change between tuition and other fees, which use different prices. Later bills show zero applied. The same checkout initializer checks the guardian’s confirmation, reserves one original reference, and freezes the exact net school amount and price before calling Paystack. An unresolved reference blocks another oldest-first checkout for that student. Settlement and refunds use the stored period; bills left over need a fresh review and another confirmation.
+
+Verified posting uses `postLedgerEntry` for one settlement and one immutable receipt, itemized with each allocation and its balance at posting. Refunds undo the latest allocation first; a full reversal compensates only what remains applied. If a reviewed bill changes, Portal shows **Payment received, not yet applied** with the original reference and no receipt. Authorized staff can look up that reference in Payments and review the split again. Recovery cannot reprice, use a different reference, or move school credit to another commercial period. A newer bill paid in the meantime can still define the scope of a verified recovery, but cannot receive any of the payment.
+
+The Admin and guardian reviews can run without payment activity. The new charge, checkout and recovery write controls require `MELO_OLDEST_FIRST_ENABLED=true`; leave it unset until release approval. A guardian can resume a known checkout from the original payment reference if its allocation is still current, even if a fresh quote would show a different fee. An uncertain initialization or a non-success status does not release the reservation. Before live rollout, require documented provider evidence that a reference can no longer be charged and a way to resolve that reservation safely. Do not infer this from elapsed time, abandonment or a missing provider record.
+
+### Family Portal payment return
+
+The authenticated Portal initializer records `checkoutOrigin: family_portal` and the invoice’s original session, term and checkout cadence on a new `billingPaymentAttempts` row. Existing attempts are not upgraded. The writer and return read match the stored period key to those IDs and the same invoice. A termly key names the term; an annual key names the session, so the snapshot also proves the original term. Changes to the active term or the school’s current cadence do not change this check. If period evidence is missing or conflicts, the return cannot confirm a receipt or a closing payment, but posting is unaffected.
+
+In the same transaction that posts a family-funded Paystack payment, `postLedgerEntry` stores `closingInvoiceVersion` only when the matching, period-bound Portal payment takes the bill from a positive balance to zero. The receipt, amounts and routing are unchanged.
+
+The return page rejects repeated parameters and conflicting reference aliases before any payment lookup. It reads the exact reference through `portal.getOwnPaymentReturn`. The server checks Portal access to the invoice and matches the attempt, immutable receipt, and ledger posting. The screen hides the balance and receipt while offline and waits for a new read after reconnecting, without automatically contacting Paystack again. **Paid in full** requires the same closing invoice version and no reversal or applied refund. An earlier partial payment does not become a closing payment after a later reduction. The exact receipt, when available, shows the amount applied at posting; the current balance and any reversal are shown separately. Confetti plays once per payment in the browser, across tabs with shared storage, and is skipped for reduced motion or when the browser cannot coordinate tabs. No email is sent from this screen.
+
+Before rollout, an authorized operator can page through `previewOpeningBalances` and `reconcileOpeningBalances` on the confirmed backend. The preview reports mismatched old totals; the write skips those rows. The first ledger write also records a missing opening balance. Opening balances preserve historical invoice amounts and do not rewrite receipts. Run the operation on copied data before scheduling any production backfill.
+
 ## Data Flow
 
 1. A school admin opens the billing workspace.
@@ -65,7 +105,16 @@ The current implementation now uses a **per-school Paystack merchant** model:
 15. Admins can open a printable student statement from an invoice row showing charge lines, payment date/times, invoice references, and calculated charge/payment/balance totals.
 16. A billing manager can permanently delete a fee plan only when it has no application run and no generated invoice.
 17. A billing manager can archive an active fee plan or restore an archived plan. Archived plans remain visible in the archive view but cannot issue invoices.
-18. A billing manager who can also issue invoices can revoke invoices from a fee plan. The operation archives the plan, cancels only unpaid invoices, leaves paid and partly paid invoices unchanged, records a reason on each cancelled invoice, and writes an append-only finance audit event.
+18. Staff with permission to manage fee plans and issue invoices can review and cancel one issuance batch. This does not archive the plan. See the cancellation rules below.
+
+
+### Billing guide, part payments and issuance batches
+
+The read-only Billing guide shows the school's selected routing and Test or Live setting without returning account details or credentials. A verified payment, an invoice posting and a bank payout are separate events. The guide does not turn on payments or billing email.
+
+A fee plan can allow part payments or require the full balance. The issued invoice stores that choice and any first part-payment minimum in kobo. Existing invoices without a snapshot keep the school routing default. The school-wide online payment settings still apply. The effective part-payment minimum is the highest of the ₦1,000 product floor, the server's checkout minimum and the optional first minimum when nothing is currently posted. A manual, sponsor or online payment counts once applied to the invoice. If reversals return the posted amount to zero, the first minimum applies again. Paying the full remaining balance never uses a part-payment minimum.
+
+Batch cancellation uses the exact `feePlanApplicationId`. The preview separates cancellable bills from those with posted or unresolved payments and shows a notice count. Confirmation checks the reviewed version again, cancels via the ledger and records an audit event. Existing bills, payments and receipts remain in history. A retry of the same request returns the original result. Ordinary online checkout reserves its payment reference before contacting Paystack so the cancellation check can see it. Only eligible guardians of issued bills actually cancelled can be queued for email, and only when billing email is enabled. Billing email remains off. Use **Stop future billing** to archive the plan while leaving all existing bills payable if open.
 
 ## Database Schema
 
@@ -104,9 +153,15 @@ The current implementation now uses a **per-school Paystack merchant** model:
 - optional revocation timestamp, actor, and reason on invoices cancelled through fee-plan revocation
 
 ### `billingPayments`
-- captures manual and gateway-backed payments
-- tracks applied and unapplied amounts
-- stores reconciliation state
+- immutable receipt for manual, gateway and sponsor allocation postings
+- stores the original applied and unapplied amounts and reconciliation state
+- read APIs derive reversed status from the compensating ledger entry
+
+### `schema/v2Finance.ts`
+- `ledgerEntries` stores opening balances, charges, receipts, relief, adjustments and reversals. Indexes scope request keys and settlement identities to the school.
+- `approvalRequests` stores the proposed amounts and invoice versions along with the checker's decision and the IDs posted in that transaction.
+- `sponsorCredits` tracks remaining prepaid funds and links to the original ledger entry. Allocation and reversal entries record changes to the credit.
+- `unmatchedBillingTransfers` links verified events to receipts once a bursar matches them. `financeOperations` stores request keys for batches and duplicate receipt lookups.
 
 ### `billingPaymentAttempts`
 - durable online-payment attempt records for generated Paystack links

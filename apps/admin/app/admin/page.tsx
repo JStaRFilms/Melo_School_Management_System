@@ -7,13 +7,7 @@ import type { Id } from "@school/convex/_generated/dataModel";
 import { useAuth } from "@/AuthProvider";
 import { getUserFacingErrorMessage, hasEffectiveCapability } from "@school/shared";
 import { appToast } from "@school/shared/toast";
-import {
-  ArrowRightLeft,
-  ShieldAlert,
-  Sparkles,
-} from "lucide-react";
-import { AdminHeader } from "@/components/ui/AdminHeader";
-import { StatGroup } from "@/components/ui/StatGroup";
+import { MetricCard, PageHeader, workspaceContentClass } from "@school/ui";
 import { AdminCreationForm } from "./components/AdminCreationForm";
 import { LeadProtectionSection } from "./components/LeadProtectionSection";
 import { StaffDirectorySection } from "./components/StaffDirectorySection";
@@ -98,16 +92,16 @@ export default function AdminManagementPage() {
       <div className="mx-auto max-w-7xl px-4 py-12 md:px-8">
         <div className="animate-pulse space-y-12">
           <div className="space-y-4">
-            <div className="h-10 w-48 rounded-lg bg-slate-100" />
+            <div className="h-10 w-48 rounded-lg bg-ui-surface-subtle" />
           </div>
           <div className="grid gap-10 lg:grid-cols-3">
             <div className="lg:col-span-2 space-y-12">
-              <div className="h-64 rounded-xl bg-slate-50" />
-              <div className="h-96 rounded-xl bg-slate-50" />
+              <div className="h-64 rounded-xl bg-ui-surface-subtle" />
+              <div className="h-96 rounded-xl bg-ui-surface-subtle" />
             </div>
             <div className="space-y-10">
-              <div className="h-48 rounded-xl bg-slate-50" />
-              <div className="h-48 rounded-xl bg-slate-50" />
+              <div className="h-48 rounded-xl bg-ui-surface-subtle" />
+              <div className="h-48 rounded-xl bg-ui-surface-subtle" />
             </div>
           </div>
         </div>
@@ -116,8 +110,8 @@ export default function AdminManagementPage() {
   }
 
   return (
-    <div className="lg:h-screen lg:overflow-hidden flex flex-col bg-[#f8fafc]">
-      <nav aria-label="Governance" className="flex flex-wrap gap-4 border-b bg-white px-4 py-3 text-sm">
+    <div className="lg:h-full lg:min-h-0 lg:overflow-hidden flex flex-col bg-ui-bg">
+      <nav aria-label="Governance" className="flex flex-wrap gap-4 border-b bg-ui-surface px-4 py-3 text-sm">
         {hasEffectiveCapability(workspaceAccess, "audit.group.view") && <Link className="underline" href="/admin/group">School group</Link>}
         {(hasEffectiveCapability(workspaceAccess, "staff.permissions.manage") || hasEffectiveCapability(workspaceAccess, "permissions.manage")) && <Link className="underline" href="/admin/permissions">Staff permissions</Link>}
         {(hasEffectiveCapability(workspaceAccess, "audit.branch.view") || hasEffectiveCapability(workspaceAccess, "audit.view")) && <Link className="underline" href="/admin/audit">Audit explorer</Link>}
@@ -140,8 +134,8 @@ export default function AdminManagementPage() {
 
       <div className="flex-1 flex flex-col lg:flex-row-reverse lg:overflow-hidden">
         {/* Sidebar Bucket */}
-        <aside className="w-full lg:w-[400px] lg:h-full lg:overflow-y-auto border-l border-slate-200/60 bg-white/40 backdrop-blur-xl custom-scrollbar shrink-0">
-          <div className="p-4 py-6 md:p-8 space-y-4 md:space-y-6">
+        <aside className="w-full lg:w-[400px] lg:h-full lg:overflow-y-auto border-t lg:border-t-0 lg:border-l border-ui-border bg-ui-bg custom-scrollbar shrink-0">
+          <div className="p-3.5 min-[721px]:p-5 space-y-4">
             {canOnboardAdmins && (
               <AdminCreationForm
                 onSuccess={(msg) =>
@@ -165,11 +159,11 @@ export default function AdminManagementPage() {
               />
             )}
 
-            <div className="pt-4 border-t border-slate-200/60 p-1">
-              <h4 className="text-[9px] font-bold uppercase tracking-[0.2em] text-slate-400">
+            <div className="pt-4 border-t border-ui-border p-1">
+              <h4 className="text-[9px] font-bold uppercase tracking-[0.2em] text-ui-fg-muted">
                 Audit Trail
               </h4>
-              <p className="mt-1 text-[10px] leading-relaxed font-medium text-slate-400">
+              <p className="mt-1 text-[10px] leading-relaxed font-medium text-ui-fg-muted">
                 Actions are logged and immutable.
               </p>
             </div>
@@ -179,30 +173,16 @@ export default function AdminManagementPage() {
         </aside>
 
         {/* Main Bucket */}
-        <main className="flex-1 lg:h-full lg:overflow-y-auto custom-scrollbar">
-          <div className="max-w-[1200px] mx-auto px-4 py-6 md:px-8 md:py-10 space-y-6 md:space-y-8">
-            <AdminHeader
-              title="Admins"
+        <main className="min-w-0 flex-1 lg:h-full lg:overflow-y-auto custom-scrollbar">
+          <div className={workspaceContentClass}>
+            <PageHeader className="[&_h1]:font-[family-name:var(--melo-font-ui)]"
+              tone="first-bell" eyebrow="People / Staff" title="School staff" description="Manage staff and admin access."
               actions={
-                <StatGroup
-                  stats={[
-                    {
-                      label: "Total",
-                      value: data.admins.length,
-                      icon: <ShieldAlert />,
-                    },
-                    {
-                      label: "Active",
-                      value: activeAdmins.length,
-                      icon: <Sparkles />,
-                    },
-                    {
-                      label: "Reports",
-                      value: viewerDirectReports,
-                      icon: <ArrowRightLeft />,
-                    },
-                  ]}
-                />
+                <div className="grid max-w-xl grid-cols-3 gap-2">
+                  <MetricCard compact label="Admin accounts" value={String(data.admins.length)} />
+                  <MetricCard compact label="Active admins" value={String(activeAdmins.length)} />
+                  <MetricCard compact label="Direct reports" value={String(viewerDirectReports)} />
+                </div>
               }
             />
 

@@ -45,3 +45,4 @@ export { resolveAssessmentEditingState } from "./editing-policy";
 export { FACTORY_DEFAULT_GRADING_BANDS, isGradeHex, gradeDisplayColor, resolveGradeColor } from "./grade-policy";
 export type { GradingBandItem } from "./grade-policy";
 export { reportCardReviewKey } from "./report-review";
+export * from "./report-release";

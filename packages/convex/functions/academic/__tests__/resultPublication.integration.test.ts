@@ -6,6 +6,7 @@ declare global {
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as auditBackend from "../audit";
+import { ALL_SCHOOL_MODULE_FEATURES } from "@school/shared/product-modules";
 import { api, internal } from "../../../_generated/api";
 import { reportCardReviewKey } from "@school/shared/exam-recording";
 import schema from "../../../schema";
@@ -26,7 +27,7 @@ async function fixture(transactionLimits?: true | typeof CLASS_RESULT_READ_LIMIT
   const t = convexTest({ schema, modules: mapped, transactionLimits });
   const ids = await t.run(async ctx => {
     const now = 1;
-    const schoolId = await ctx.db.insert("schools", { name: "School", slug: "release-test", status: "active", createdAt: now, updatedAt: now });
+    const schoolId = await ctx.db.insert("schools", { name: "School", slug: "release-test", status: "active", features: ALL_SCHOOL_MODULE_FEATURES, createdAt: now, updatedAt: now });
     const otherSchoolId = await ctx.db.insert("schools", { name: "Other", slug: "other-release", status: "active", createdAt: now, updatedAt: now });
     const adminId = await ctx.db.insert("users", { schoolId, authId: adminIdentity.subject,
       authTokenIdentifier: adminIdentity.tokenIdentifier, name: "Admin", email: "release-admin@test.invalid", role: "admin", isSchoolAdmin: true, createdAt: now, updatedAt: now });
@@ -67,6 +68,314 @@ async function fixture(transactionLimits?: true | typeof CLASS_RESULT_READ_LIMIT
   };
   return { t, ids, admin, officer, tuple, read, readiness, certify };
 }
+
+describe("midterm and exam coverage", () => {
+  const { assessmentRecords, bulkReportCertification, midtermReportSettings, reportCards, resultPublication } = api.functions.academic;
+  const { getReleasedTermReportCards } = api.functions.portalResultViews;
+
+  it("keeps exam values out of the midterm and releases both frozen cards to the linked family", async () => {
+    const f = await fixture();
+    const { schoolId, studentId, subjectId, termId, sessionId } = f.ids;
+    const midterm = { ...f.tuple, schoolId, releaseKind: "midterm_ca" as const };
+    const portalArgs = { studentId, termId, sessionId };
+    const parentIdentity = { subject: "midterm-parent", tokenIdentifier: "https://school.test|midterm-parent" };
+    const parent = f.t.withIdentity(parentIdentity);
+    await f.t.run(async ctx => {
+      const parentUserId = await ctx.db.insert("users", {
+        schoolId, authId: parentIdentity.subject, authTokenIdentifier: parentIdentity.tokenIdentifier,
+        name: "Parent", email: "midterm-parent@test.invalid", role: "parent", createdAt: 1, updatedAt: 1,
+      });
+      const familyId = await ctx.db.insert("families", { schoolId, name: "Family", createdAt: 1, updatedAt: 1, createdBy: parentUserId, updatedBy: parentUserId });
+      await ctx.db.insert("familyMembers", { schoolId, familyId, parentUserId, isPrimaryContact: true,
+        createdAt: 1, updatedAt: 1, createdBy: parentUserId, updatedBy: parentUserId });
+      await ctx.db.patch(studentId, { familyId });
+      const band = await ctx.db.query("gradingBands").first();
+      if (!band) throw new Error("Missing grading fixture");
+      await ctx.db.patch(band._id, { minScore: 60 });
+      await ctx.db.insert("gradingBands", { schoolId, minScore: 0, maxScore: 59.99, gradeLetter: "B", remark: "Keep practising", isActive: true, version: 1, createdAt: 1, updatedAt: 1, updatedBy: f.ids.adminId });
+    });
+    const readFamily = () => parent.query(getReleasedTermReportCards, portalArgs);
+    const readMidterm = () => f.admin.query(reportCards.getStudentReportCard, { ...midterm, studentId });
+    expect(await readFamily()).toEqual({ midtermCa: null, fullTerm: null });
+    await expect(f.t.query(getReleasedTermReportCards, portalArgs)).rejects.toThrow();
+    expect(await f.admin.query(midtermReportSettings.getMidtermReportSettings, { termId })).toMatchObject({
+      isCustomized: false, settings: { reportTitle: "Midterm / CA Progress Report", includedCaSlots: ["ca1", "ca2", "ca3"], midtermGradingMode: "raw_ca_only" },
+    });
+    const raw = await readMidterm();
+    expect(raw.gradingPolicy).toBeUndefined();
+    expect(raw.results[0]).toMatchObject({ ca1: 10, ca2: 10, ca3: 10, examScore: null, total: 30, caEarned: 30, caMax: 60, scaledPercentage: null, gradeLetter: "-" });
+
+    const config = { termId, settings: { includedCaSlots: (["ca2", "ca1"] satisfies ("ca1" | "ca2")[]), midtermGradingMode: "scaled_100" as const,
+      reportTitle: "CA Progress", reportSubtitle: "First half" } };
+    await expect(f.officer.mutation(midtermReportSettings.saveMidtermReportSettings, { ...config, idempotencyKey: "officer-cannot-save" })).rejects.toThrow();
+    expect(await f.admin.query(midtermReportSettings.previewMidtermReportSettings, config)).toMatchObject({ after: { includedCaSlots: ["ca1", "ca2"] } });
+    const save = { ...config, idempotencyKey: "set-midterm" };
+    expect((await f.admin.mutation(midtermReportSettings.saveMidtermReportSettings, save)).replayed).toBe(false);
+    expect((await f.admin.mutation(midtermReportSettings.saveMidtermReportSettings, save)).replayed).toBe(true);
+    await expect(f.admin.mutation(midtermReportSettings.saveMidtermReportSettings, { ...save, settings: null })).rejects.toThrow("different request");
+    await expect(f.admin.query(midtermReportSettings.previewMidtermReportSettings, { termId, settings: { includedCaSlots: [] } })).rejects.toThrow("Choose one or more");
+    const report = await readMidterm();
+    expect(report).toMatchObject({ releaseKind: "midterm_ca", excludesFinalExam: true, reportTitle: "CA Progress", reportSubtitle: "First half" });
+    expect(report.results[0]).toMatchObject({ ca3: null, examScore: null, caEarned: 20, caMax: 40, scaledPercentage: 50, total: 50, gradeLetter: "B" });
+    const { rows } = await f.officer.query(bulkReportCertification.previewClassCertification, midterm);
+    const selected = rows.flatMap(row => row.status === "ready" ? [{ studentId: row.studentId, reviewedKey: row.reviewedKey }] : []);
+    expect(selected).toHaveLength(1);
+    expect((await f.officer.mutation(bulkReportCertification.certifyClassReports, { ...midterm, selected, idempotencyKey: "certify-midterm" })).outcomes[0]?.status).toBe("certified");
+    expect(await readFamily()).toEqual({ midtermCa: null, fullTerm: null });
+    const reviewed = await f.officer.query(resultPublication.getClassReadiness, midterm);
+    expect(reviewed).toMatchObject({ ready: true, examCoverageSummary: null });
+
+    const writeScore = (examRawScore: number, examScoreEntered?: boolean) => f.admin.mutation(assessmentRecords.upsertAssessmentRecordsBulk, {
+      ...f.tuple, subjectId, records: [{ studentId, ca1: 10, ca2: 10, ca3: 10, examRawScore, examScoreEntered }],
+    });
+    const readScore = async () => (await f.admin.query(assessmentRecords.getExamEntrySheet, { ...f.tuple, subjectId })).roster[0]?.assessmentRecord;
+    expect(await writeScore(0, true)).toMatchObject({ updated: 1, errors: [] });
+    expect(await readScore()).toMatchObject({ examScoreEntered: true, examRawScore: 0 });
+    expect(await writeScore(999, false)).toMatchObject({ updated: 1, errors: [] });
+    expect(await readScore()).toMatchObject({ examScoreEntered: false, examRawScore: 0, examScaledScore: 0, total: 30 });
+    expect((await f.officer.query(resultPublication.getClassReadiness, midterm)).reviewKey).toBe(reviewed.reviewKey);
+    const publishedMidterm = await f.officer.mutation(resultPublication.releaseClassResults, { ...midterm, reviewedKey: reviewed.reviewKey!, confirmation });
+    const midtermOnly = await readFamily();
+    expect(midtermOnly.midtermCa?.results[0]).toMatchObject({ examScore: null, total: 50 });
+    expect(midtermOnly.fullTerm).toBeNull();
+    const historyArgs = { studentId, sessionId, resultKind: "end_of_term" as const, paginationOpts: { cursor: null, numItems: 5 } };
+    expect((await parent.query(api.functions.portal.listSessionResults, historyArgs)).page).toEqual([]);
+    expect((await parent.query(api.functions.portal.listSessionResults, { ...historyArgs, releaseKind: "midterm_ca" })).page)
+      .toMatchObject([{ termId, releaseKind: "midterm_ca", excludesFinalExam: true, reportTitle: "CA Progress" }]);
+    expect(await f.read()).toBeNull();
+    expect(await writeScore(0)).toMatchObject({ updated: 1, errors: [] });
+    expect(await readScore()).toMatchObject({ examScoreEntered: true, examRawScore: 0 });
+    await writeScore(0, false);
+    await f.certify();
+    const ready = await f.readiness();
+    expect(ready).toMatchObject({ ready: true, examCoverageSummary: { status: "none_entered", totalExams: 1, examsBlankCount: 1 } });
+    const fullTerm = await f.officer.mutation(resultPublication.releaseClassResults, { ...f.tuple, reviewedKey: ready.reviewKey!, confirmation, acknowledgeIncompleteExams: true });
+    expect(fullTerm._id).not.toBe(publishedMidterm._id);
+    expect(await readFamily()).toMatchObject({ fullTerm: { releaseKind: "full_term", excludesFinalExam: false, results: [{ examScore: 0, total: 30 }] } });
+    expect((await readFamily()).midtermCa).toEqual(midtermOnly.midtermCa);
+    expect(await f.t.run(async ctx => (await ctx.db.query("auditEvents").collect()).find(event => event.targetId === fullTerm._id)))
+      .toMatchObject({ action: "result_release.publish", afterSummary: expect.stringContaining("acknowledgeIncompleteExams=true; 0 of 1") });
+    await f.admin.mutation(midtermReportSettings.saveMidtermReportSettings, { ...config, idempotencyKey: "rename-midterm",
+      settings: { ...config.settings, reportTitle: "Updated CA Progress" } });
+    const state = await f.admin.query(reportCards.getStudentReportCardCertificationState, { ...midterm, studentId });
+    expect(state).toMatchObject({ drift: "outdated", canRecertify: true, changedAreas: ["term_settings"],
+      publication: { publicationId: publishedMidterm._id, isIncluded: true } });
+    await f.admin.mutation(reportCards.recertifyStudentReportCard, { ...midterm, studentId,
+      expectedIssuedReportCardId: state.issued!.id, expectedPublicationId: publishedMidterm._id, liveReviewedKey: state.liveReviewedKey!,
+      confirmation: "STU-1", reason: "Update the midterm title", acknowledgeFamilyVisibility: true });
+    expect(await readFamily()).toMatchObject({ midtermCa: { revision: 2, reportTitle: "Updated CA Progress" }, fullTerm: { revision: 1 } });
+    await f.admin.mutation(resultPublication.revokeClassRelease, { ...midterm,
+      confirmation: "I understand that revoking this release hides these reports from families and cancels unsent parent emails.", reason: "Withdraw the midterm release" });
+    expect(await readFamily()).toMatchObject({ midtermCa: null, fullTerm: { releaseKind: "full_term" } });
+  });
+
+  it("certifies and releases raw CA without a grade band or a final exam", async () => {
+    const f = await fixture();
+    const { schoolId, studentId, subjectId } = f.ids;
+    await f.t.run(async ctx => { for (const band of await ctx.db.query("gradingBands").collect()) await ctx.db.delete(band._id); });
+    const saved = await f.admin.mutation(assessmentRecords.upsertAssessmentRecordsBulk, { ...f.tuple, subjectId,
+      records: [{ studentId, ca1: 10, ca2: 10, ca3: 10, examRawScore: 0, examScoreEntered: false }] });
+    expect(saved).toMatchObject({ updated: 1, errors: [] });
+    const tuple = { ...f.tuple, schoolId, releaseKind: "midterm_ca" as const };
+    const report = await f.admin.query(reportCards.getStudentReportCard, { ...tuple, studentId });
+    await f.admin.mutation(reportCards.certifyStudentReportCard, { ...tuple, studentId, confirmation: "STU-1", reviewedKey: reportCardReviewKey(report) });
+    const reviewed = await f.officer.query(resultPublication.getClassReadiness, tuple);
+    expect(reviewed.ready).toBe(true);
+    await f.officer.mutation(resultPublication.releaseClassResults, { ...tuple, confirmation, reviewedKey: reviewed.reviewKey! });
+    const frozen = await f.t.run(ctx => getReleasedGradedReport(ctx, { ...tuple, studentId }));
+    expect(frozen?.report).toMatchObject({ excludesFinalExam: true, midtermGradingMode: "raw_ca_only",
+      results: [{ caEarned: 30, caMax: 60, scaledPercentage: null, examScore: null, gradeLetter: "-" }] });
+    expect(frozen?.report.gradingPolicy).toBeUndefined();
+  });
+
+  it("counts missing rows and real zeros per subject without making coverage a release gate", async () => {
+    const f = await fixture(true);
+    const marks = await f.t.run(async ctx => {
+      const mark = await ctx.db.query("assessmentRecords").first();
+      if (!mark) throw new Error("Missing fixture mark");
+      const { _id, _creationTime, ...fields } = mark;
+      await ctx.db.patch(_id, { examScoreEntered: true, examRawScore: 0, examScaledScore: 0, total: 30 });
+      const marks = [_id];
+      for (let n = 2; n <= 30; n++) {
+        const userId = await ctx.db.insert("users", { schoolId: mark.schoolId, authId: `coverage-${n}`, name: `Student ${n}`,
+          email: `coverage-${n}@test.invalid`, role: "student", createdAt: 1, updatedAt: 1 });
+        const studentId = await ctx.db.insert("students", { schoolId: mark.schoolId, classId: mark.classId, userId,
+          admissionNumber: `CA-${n}`, createdAt: 1, updatedAt: 1 });
+        await ctx.db.insert("studentSubjectSelections", { schoolId: mark.schoolId, studentId, classId: mark.classId, sessionId: mark.sessionId,
+          subjectId: mark.subjectId, createdAt: 1, updatedAt: 1 });
+        if (n < 30) marks.push(await ctx.db.insert("assessmentRecords", { ...fields, studentId, examScoreEntered: false, examRawScore: 0, examScaledScore: 0, total: 30 }));
+      }
+      return marks;
+    });
+    expect((await f.readiness()).examCoverageSummary).toMatchObject({ totalStudents: 30, totalExams: 30, status: "partial", examsEnteredCount: 1, examsBlankCount: 29,
+      subjects: [{ subjectId: f.ids.subjectId, subjectName: "Math", totalStudents: 30, status: "partial", examsEnteredCount: 1, examsBlankCount: 29 }] });
+    await f.t.run(async ctx => {
+      const missing = await ctx.db.query("students").order("desc").first();
+      const existing = await ctx.db.get(marks[0]);
+      if (!missing || !existing) throw new Error("Missing fixture student or mark");
+      const { _id, _creationTime, ...fields } = existing;
+      marks.push(await ctx.db.insert("assessmentRecords", { ...fields, studentId: missing._id, examScoreEntered: false }));
+      for (const id of marks.slice(1)) await ctx.db.patch(id, { examScoreEntered: undefined });
+    });
+    expect((await f.readiness()).examCoverageSummary).toMatchObject({ status: "complete", examsEnteredCount: 30, examsBlankCount: 0 });
+    await f.t.run(async ctx => { for (const id of marks.slice(1)) await ctx.db.patch(id, { examScoreEntered: false }); });
+    const tuple = { ...f.tuple, schoolId: f.ids.schoolId };
+    const certify = async (page?: { source: "students" | "promotions"; cursor: string | null }, batch = 1): Promise<void> => {
+      const preview = await f.officer.query(bulkReportCertification.previewClassCertification, { ...tuple, page });
+      const selected = preview.rows.flatMap(row => row.status === "ready" ? [{ studentId: row.studentId, reviewedKey: row.reviewedKey }] : []);
+      if (selected.length) await f.officer.mutation(bulkReportCertification.certifyClassReports, { ...tuple, selected, idempotencyKey: `coverage-${batch}` });
+      if (preview.nextPage) await certify(preview.nextPage, batch + 1);
+    };
+    await certify();
+    const reviewed = await f.readiness();
+    expect(reviewed).toMatchObject({ ready: true, certifiedCount: 30, examCoverageSummary: { status: "partial", examsEnteredCount: 1, examsBlankCount: 29 } });
+    await expect(f.officer.mutation(resultPublication.releaseClassResults, { ...tuple, reviewedKey: reviewed.reviewKey!, confirmation }))
+      .resolves.toMatchObject({ status: "released", certifiedCount: 30 });
+  });
+});
+
+describe("bulk initial report certification", () => {
+  const bulk = api.functions.academic.bulkReportCertification;
+
+  it("revalidates each reviewed report, writes only ready snapshots and returns the original outcomes on replay", async () => {
+    const f = await fixture(true);
+    const tuple = { ...f.tuple, schoolId: f.ids.schoolId };
+    const { otherReady, blockedId, otherMark } = await f.t.run(async (ctx) => {
+      async function student(name: string) {
+        const userId = await ctx.db.insert("users", { schoolId: tuple.schoolId, authId: name, name, email: `${name}@school.test`, role: "student", createdAt: 1, updatedAt: 1 });
+        return ctx.db.insert("students", { schoolId: tuple.schoolId, classId: tuple.classId, userId, admissionNumber: name, createdAt: 1, updatedAt: 1 });
+      }
+      const otherReady = await student("Second");
+      const blockedId = await student("Missing");
+      const original = await ctx.db.query("assessmentRecords").first();
+      if (!original) throw new Error("Missing fixture mark");
+      const { _id, _creationTime, ...fields } = original;
+      const otherMark = await ctx.db.insert("assessmentRecords", { ...fields, studentId: otherReady });
+      return { otherReady, blockedId, otherMark };
+    });
+    const preview = await f.officer.query(bulk.previewClassCertification, tuple);
+    expect(preview.rows).toHaveLength(3);
+    expect(preview.rows).toContainEqual(expect.objectContaining({ studentId: blockedId, status: "blocked", blockers: ["missing_scores"] }));
+    expect(await f.t.run((ctx) => ctx.db.query("issuedReportCards").first())).toBeNull();
+    const ready = preview.rows.flatMap((row) => row.status === "ready" ? [{ studentId: row.studentId, reviewedKey: row.reviewedKey }] : []);
+    expect(ready).toHaveLength(2);
+    await f.t.run((ctx) => ctx.db.patch(otherMark, { ca1: 11, total: 71 }));
+    const selected = [...ready, { studentId: blockedId, reviewedKey: ready[0].reviewedKey }];
+    const request = { ...tuple, selected, idempotencyKey: "certify-class" };
+    const [first, retry] = await Promise.all([
+      f.officer.mutation(bulk.certifyClassReports, request), f.officer.mutation(bulk.certifyClassReports, request),
+    ]);
+    expect([first.replayed, retry.replayed].sort()).toEqual([false, true]);
+    expect(first.outcomes).toEqual(retry.outcomes);
+    expect(first.outcomes).toEqual(expect.arrayContaining([
+      expect.objectContaining({ studentId: f.ids.studentId, status: "certified" }),
+      { studentId: otherReady, status: "changed" },
+      { studentId: blockedId, status: "blocked", blockers: ["missing_scores"] },
+    ]));
+    await expect(f.officer.mutation(bulk.certifyClassReports, { ...request, selected: ready })).rejects.toThrow("different request");
+    await expect(f.admin.mutation(bulk.certifyClassReports, request)).rejects.toThrow("different request");
+    const issued = await f.t.run((ctx) => ctx.db.query("issuedReportCards").collect());
+    expect(issued).toEqual([expect.objectContaining({ studentId: f.ids.studentId, issuedBy: f.ids.officerId, revision: 1,
+      report: expect.objectContaining({ gradingPolicy: expect.objectContaining({ source: "snapshot" }) }) })]);
+    expect(await f.read()).toBeNull();
+    expect(await f.t.run((ctx) => ctx.db.query("classResultPublications").first())).toBeNull();
+    expect(await f.t.run(async (ctx) => (await ctx.db.query("auditEvents").collect()).filter(({ action }) => action === "report_card.certify")))
+      .toEqual([expect.objectContaining({ targetId: f.ids.studentId, actorMembershipId: expect.any(String) })]);
+    expect((await f.officer.query(bulk.previewClassCertification, tuple)).rows).toContainEqual(expect.objectContaining({
+      studentId: f.ids.studentId, status: "already_certified", issuedByName: "Officer", issuedAt: issued[0].issuedAt,
+    }));
+    const previous = ready.find(({ studentId }) => studentId === f.ids.studentId);
+    if (!previous) throw new Error("Missing reviewed key");
+    await expect(f.officer.mutation(bulk.certifyClassReports, { ...tuple, selected: [previous], idempotencyKey: "after-issued" }))
+      .resolves.toMatchObject({ outcomes: [{ studentId: f.ids.studentId, status: "already_certified" }] });
+    await f.t.run((ctx) => ctx.db.patch(issued[0]._id, { issuedAt: issued[0].issuedAt + 1 }));
+    expect((await f.officer.query(bulk.previewClassCertification, tuple)).rows).toContainEqual(expect.objectContaining({
+      studentId: f.ids.studentId, status: "blocked", blockers: ["report_conflict"],
+    }));
+    await f.t.run((ctx) => ctx.db.patch(tuple.termId, { isActive: false }));
+    await expect(f.officer.mutation(bulk.certifyClassReports, request)).resolves.toEqual({ replayed: true, outcomes: first.outcomes });
+    await expect(f.officer.mutation(bulk.certifyClassReports, { ...request, idempotencyKey: "closed" })).rejects.toThrow("active class");
+  });
+
+  it("pages the active roster without skipping rows and rejects an oversized or duplicate selection", async () => {
+    const f = await fixture(true);
+    const tuple = { ...f.tuple, schoolId: f.ids.schoolId };
+    const placed = await f.t.run(async (ctx) => {
+      const fromClassId = await ctx.db.insert("classes", { schoolId: tuple.schoolId, name: "Previous class", level: "Junior", createdAt: 1, updatedAt: 1 });
+      const fromSessionId = await ctx.db.insert("academicSessions", { schoolId: tuple.schoolId, name: "Previous", startDate: 0, endDate: 1, isActive: false, createdAt: 1, updatedAt: 1 });
+      let promotedId = f.ids.studentId;
+      for (let i = 0; i < 10; i++) {
+        const name = `Roster ${i}`;
+        const userId = await ctx.db.insert("users", { schoolId: tuple.schoolId, authId: name, name, email: `roster${i}@school.test`, role: "student", createdAt: 1, updatedAt: 1 });
+        const studentId = await ctx.db.insert("students", { schoolId: tuple.schoolId, classId: i === 9 ? fromClassId : tuple.classId, userId, admissionNumber: `R-${i}`, createdAt: 1, updatedAt: 1 });
+        if (i !== 9) continue;
+        promotedId = studentId;
+        for (const createdAt of [1, 2]) await ctx.db.insert("studentPromotions", {
+          schoolId: tuple.schoolId, studentId, fromClassId, toClassId: tuple.classId, fromSessionId, toSessionId: tuple.sessionId,
+          subjectEnrollmentMode: "none", subjectEnrollmentCount: 0, batchKey: `promotion-${createdAt}`, createdAt, createdBy: f.ids.adminId,
+        });
+      }
+      return promotedId;
+    });
+    const first = await f.admin.query(bulk.previewClassCertification, tuple);
+    const rows = [...first.rows];
+    let next = first.nextPage;
+    for (let i = 0; next && i < 5; i++) {
+      const page = await f.admin.query(bulk.previewClassCertification, { ...tuple, page: next });
+      rows.push(...page.rows);
+      next = page.nextPage;
+    }
+    expect(first.rows).toHaveLength(first.maxBatchSize);
+    expect(next).toBeNull();
+    expect(rows).toHaveLength(11);
+    expect(new Set(rows.map(({ studentId }) => studentId)).size).toBe(11);
+    expect(rows).toContainEqual(expect.objectContaining({ studentId: placed }));
+    const selection = rows.map(({ studentId }) => ({ studentId, reviewedKey: "1".repeat(64) }));
+    for (const selected of [selection, [selection[0], selection[0]]]) {
+      await expect(f.admin.mutation(bulk.certifyClassReports, { ...tuple, selected, idempotencyKey: "invalid-selection" })).rejects.toThrow("distinct reports");
+    }
+  });
+
+  it("aborts a write on a read-budget error instead of returning or saving a student blocker", async () => {
+    const f = await fixture();
+    const tuple = { ...f.tuple, schoolId: f.ids.schoolId };
+    const [row] = (await f.officer.query(bulk.previewClassCertification, tuple)).rows;
+    if (row?.status !== "ready") throw new Error("Missing reviewed row");
+    const limit = CLASS_RESULT_READ_LIMITS.databaseQueries;
+    try {
+      CLASS_RESULT_READ_LIMITS.databaseQueries = 20;
+      await expect(f.officer.mutation(bulk.certifyClassReports, { ...tuple, idempotencyKey: "over-budget",
+        selected: [{ studentId: row.studentId, reviewedKey: row.reviewedKey }] })).rejects.toThrow("Retry with fewer reports");
+    } finally {
+      CLASS_RESULT_READ_LIMITS.databaseQueries = limit;
+    }
+    await expect(f.t.run(async (ctx) => [await ctx.db.query("issuedReportCards").first(), await ctx.db.query("reportCardCertificationBatches").first()])).resolves.toEqual([null, null]);
+  });
+
+  it("rejects foreign classes and rechecks the final certification capability on submit", async () => {
+    const f = await fixture();
+    const tuple = { ...f.tuple, schoolId: f.ids.schoolId };
+    await expect(f.t.query(bulk.previewClassCertification, tuple)).rejects.toThrow("Unauthorized");
+    await expect(f.officer.query(bulk.previewClassCertification, { ...tuple, classId: f.ids.otherClassId })).rejects.toThrow("Class not found");
+    const [row] = (await f.officer.query(bulk.previewClassCertification, tuple)).rows;
+    if (row?.status !== "ready") throw new Error("Missing reviewed row");
+    const request = { ...tuple, idempotencyKey: "denied", selected: [{ studentId: row.studentId, reviewedKey: row.reviewedKey }] };
+    for (const role of ["parent", "student"] as const) {
+      await f.t.run((ctx) => ctx.db.patch(f.ids.officerId, { role }));
+      await expect(f.officer.query(bulk.previewClassCertification, tuple)).rejects.toThrow("School staff access");
+      await expect(f.officer.mutation(bulk.certifyClassReports, request)).rejects.toThrow("School staff access");
+    }
+    await f.t.run(async (ctx) => {
+      await ctx.db.patch(f.ids.officerId, { role: "staff" });
+      const grant = (await ctx.db.query("membershipDirectGrants").collect()).find(({ capability }) => capability === "academic.report_cards.publish_final");
+      if (!grant) throw new Error("Missing approver grant");
+      await ctx.db.delete(grant._id);
+    });
+    await expect(f.officer.query(bulk.previewClassCertification, tuple)).rejects.toThrow("capability");
+    await expect(f.officer.mutation(bulk.certifyClassReports, { ...tuple, idempotencyKey: "denied",
+      selected: [{ studentId: row.studentId, reviewedKey: row.reviewedKey }] })).rejects.toThrow("capability");
+  });
+});
 
 describe("graded report certification state", () => {
   const reportCards = api.functions.academic.reportCards;
@@ -2691,5 +3000,18 @@ describe("session-scoped release roster boundaries", () => {
       status: "excluded",
       exclusionSource: "manual",
     });
+  });
+
+  it("blocks bulk report certification when the bulkCertification module is disabled", async () => {
+    const f = await fixture();
+    await f.t.run((ctx) => ctx.db.patch(f.ids.schoolId, {
+      features: { ...ALL_SCHOOL_MODULE_FEATURES, bulkCertification: false },
+    }));
+    await expect(f.officer.query(api.functions.academic.bulkReportCertification.previewClassCertification, {
+      schoolId: f.ids.schoolId,
+      classId: f.ids.classId,
+      sessionId: f.ids.sessionId,
+      termId: f.ids.termId,
+    })).rejects.toThrow("Bulk report certification is not enabled");
   });
 });

@@ -141,6 +141,8 @@ The following registry is the field-level implementation contract. “Owner” m
 | Navigation label/visibility for an existing route | Site content editor | only route IDs from renderer manifest; label length; visibility boolean | Preview existing code-owned nav; no add/reorder route control | Standard publish; route/component structure remains code-owned |
 | Analytics preference / public site ID | Platform delivery (where approved) | provider enum + public ID format; consent-policy compatibility | Preview never loads third-party script | Delivery-controlled publication; no arbitrary script/snippet/pixel field |
 
+Sites sets its tab icon and manifest icon from the published favicon or school logo. The URL uses the site’s publication timestamp so browsers refresh the icon when a new version goes live. Saving an Admin draft does not change the published icon.
+
 ### 4.2 Admissions catalogue and form fields (admissions domain / B3)
 
 | Editable semantic field(s) | Owner / editor | Validator and constraints | Preview rule | Publication rule |

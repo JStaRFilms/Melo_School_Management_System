@@ -54,6 +54,8 @@ const feePlan = z.object({
   currency: identifier.default("NGN"),
   billingMode: z.enum(["class_default", "manual_extra"]).default("class_default"),
   targetClassIds: z.array(identifier).max(200).default([]),
+  allowPartialPayments: z.boolean().default(true),
+  firstPaymentMinimum: identifier.default(""),
   installmentEnabled: z.boolean().default(false),
   installmentCount: identifier.default("2"),
   intervalDays: identifier.default("30"),

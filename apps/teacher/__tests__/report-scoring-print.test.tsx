@@ -4,13 +4,13 @@ import type { ReportCardSheetData } from "@school/shared";
 import ReportPage from "../app/assessments/report-cards/page";
 
 const state = vi.hoisted(() => ({
-  batch: false, stale: false, incomplete: false, student: "student1", classId: "class1",
+  midterm: false, batch: false, stale: false, incomplete: false, student: "student1", classId: "class1",
   nativePrint: vi.fn(), open: vi.fn(), replace: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/assessments/report-cards",
   useRouter: () => ({ push: vi.fn(), replace: state.replace }),
-  useSearchParams: () => new URLSearchParams(`studentId=${state.student}&sessionId=session1&termId=term1&classId=${state.classId}${state.batch ? "&printClass=1" : ""}`),
+  useSearchParams: () => new URLSearchParams(`studentId=${state.student}&sessionId=session1&termId=term1&classId=${state.classId}${state.batch ? "&printClass=1" : ""}${state.midterm ? "&releaseKind=midterm_ca" : ""}`),
 }));
 vi.mock("@/lib/AuthProvider", () => ({
   useAuth: () => ({
@@ -37,6 +37,7 @@ vi.mock("convex/react", () => ({
         examScore: 20, total: 80, gradeLetter: "-", remark: "", isRecorded: true,
         calculationMode: "cumulative_annual", isCumulativeComplete: false, missingHistoricalTerms: ["first"],
       }] : [],
+      ...(state.midterm ? { excludesFinalExam: true, reportAuthorityTitle: "Director", headTeacherComment: "Well done." } : {}),
       scoringPolicyWarning: state.stale ? "Issued report predates the completed regrade." : undefined,
     };
     if (name.endsWith(":getStudentReportCard")) return report;
@@ -56,7 +57,7 @@ vi.mock("@school/shared", async importOriginal => {
   return { ...original, ReportCardBatchNavigator: () => null, ReportCardDigitalView: () => <p>Digital results</p> };
 });
 beforeEach(() => {
-  Object.assign(state, { batch: false, stale: false, incomplete: false, student: "student1", classId: "class1" });
+  Object.assign(state, { midterm: false, batch: false, stale: false, incomplete: false, student: "student1", classId: "class1" });
   vi.clearAllMocks();
   vi.stubGlobal("print", state.nativePrint);
   vi.stubGlobal("open", state.open);
@@ -70,6 +71,14 @@ afterEach(() => {
   cleanup();
   Reflect.deleteProperty(navigator, "pdfViewerEnabled");
   vi.unstubAllGlobals();
+});
+
+it("keeps the authority title in the midterm preview and print sheet", () => {
+  state.midterm = true;
+  render(<ReportPage />);
+  expect(screen.getByText("Director:")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Export / Print" }));
+  expect(screen.getByText("Director:")).toBeInTheDocument();
 });
 
 it("opens the single PDF view and checks the scoring warning before print", async () => {

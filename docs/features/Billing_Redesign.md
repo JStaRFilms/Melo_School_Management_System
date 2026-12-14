@@ -1,47 +1,51 @@
-# Feature Blueprint: Billing Page Redesign
+# Billing & Invoices
 
-**Status:** Implemented (final component names differ from blueprint)
+[First Bell design](https://doop.design/c/yDCUiwC-AF?page=6UOvEFOiap) · [Desktop reference](https://doop.design/c/yDCUiwC-AF/proto?frame=sgFSPiiDEg) · [Phone reference](https://doop.design/c/yDCUiwC-AF/proto?frame=Rby3QFo5YV)
 
-## Goal
-Overhaul the `/billing` page to improve spacing, reduce card overuse, simplify typography, and align with the established Admin UI patterns. The current implementation is a 2800+ line "God Component" that needs to be decomposed.
+**Billing & Invoices** (`/billing`) opens on Payments. Open a payment, check how much was applied, and follow it to the invoice. The invoice shows the current balance and any actions available to the signed-in staff member. Inspectors open on the right on desktop and fill the screen on phones. **Collections** (`/billing/collections`) remains a separate read-only view by term, class and student.
 
-## UI/UX Redesign Strategy
-1. **Decomposition**: Split the massive `page.tsx` into smaller, functional components.
-2. **Layout Alignment**:
-   - Use `AdminHeader` with `StatGroup` for high-level metrics (Outstanding, Collected, Invoices, Overdue).
-   - Use a **Main + Sidebar** layout consistent with other Admin pages.
-   - **Main Area**: Interactive tables/lists for Invoices and Payments with robust filtering.
-   - **Sidebar Area**: Contextual forms (Create Fee Plan, Apply Fee Plan, Settings).
-3. **Visual Clean-up**:
-   - Remove "technical" explanations that clutter the UI (e.g., explaining how webhooks work).
-   - Improve spacing using Tailwind's `gap` and `padding` utilities.
-   - Replace redundant cards with `AdminSurface` or flat sections with clear hierarchies.
-   - Use a **Tabs** system to clean up the dashboard: `[Overview, Invoices, Payments, Fee Plans, Configuration]`.
+## Data and access
 
-## Components Structure
-Proposed split:
-- `page.tsx`: Entry point and data fetching orchestrator.
-- `components/SummaryCards.tsx`: Top stats.
-- `components/InvoiceManager.tsx`: Invoice list and filters.
-- `components/PaymentManager.tsx`: Payment list and filters.
-- `components/FeePlanList.tsx`: Fee plan management.
-- `components/BillingConfig.tsx`: All settings (Prefix, Gateway, Modes).
-- `components/PaymentLinkHandoff.tsx`: The front-desk payment tool.
-- `components/PrintableFinanceModal.tsx`: The invoice/statement print surface with payment URL, QR code, and statement ledger totals.
+- The existing `getBillingDashboard` query supplies invoice, payment, fee plan and settings records. Search within Billing matches the loaded payment reference, invoice number or learner; it does not change global search. Overview groups issued-invoice totals by currency.
+- In Record payment, staff can enter the cash receipt or bank transfer reference, or generate a Melo reference in an empty field. Generating a reference only fills the draft. It does not record a payment or provide proof of payment. Manual recording uses `recordManualPayment` and confirms the applied amount and balance from the response. If recording is not confirmed, the form keeps the submitted reference so staff can check Payments first. Payment links use `initializeOnlinePayment`; creating or copying a link does not change the invoice balance.
+- Staff with Finance report access can inspect records without write access. Existing server checks and limits on manual entry, links, fee plans, whole-class issuance, settings and bank accounts still apply. Whole-class issuance uses the existing operation and is not a new preview or approval flow.
+- `/billing/settlements` shows up to 100 records under its separate permission. A payment confirmation, an amount applied to an invoice, a settlement ledger status and verified clearing evidence are different facts. This page provides no reconciliation or payout actions.
+- The statement preview uses issued invoices in the selected invoice's currency and payments applied to those invoices. Printing still opens the existing white-paper invoice or statement layout. Collections uses the existing read path, with a unique invoiced-student count per class and the original invoice subtotal in the student inspector.
 
-## Data Flow
-- Unified Convex query `getBillingDashboard` provides initial state.
-- Real-time updates for payment status reconciliations.
-- Zod validation for all form inputs.
+## Invoice reductions
 
-## Performance Improvements
-- Use `useDeferredValue` for search filters.
-- Virtualize large lists or implement pagination at the Convex level.
-- Extract logic into a `useBilling` custom hook.
+Staff with reduction request access can open **Reduce invoice** on an unpaid issued invoice. Fixed and percentage waivers or student discounts need a reason. For percentages, the server shows the eligible school fees remaining and excludes checkout fees. It can calculate a mixed invoice while the selected balance is provable. If payments or earlier reductions make that balance uncertain, use an independently valid fixed reduction instead. Sending a request does not change the balance or record a payment. **My requests** shows only requests from the signed-in staff member at the current school. Without finance report access, the own-history API returns the status of their own sibling requests but omits invoices, totals and shares. It does not grant access to Billing or make **My requests** visible to staff who cannot open Billing.
 
-## Printable Finance Pack Outcome
+Staff with approval access can open **Approvals** or follow a Home notification. Another person must decide the request. A changed invoice or reviewed rule requires a new request. An authorized proprietor can enable direct apply by saving a positive NGN cap per reduction. The setup link opens only direct apply settings, not the payment gateway controls. Direct apply starts off, and a reduction above the cap still needs independent approval. The ledger checks the cap and review version when it posts. A correction adds a reversal; it does not edit the original reduction or any receipt. Admin and Portal read the same invoice balance.
 
-- Invoice table rows include `Invoice` and `Statement` print actions.
-- The invoice print surface reuses school-scoped dashboard invoice data and can generate a Paystack-first provider-agnostic payment handoff URL for the selected invoice without changing reconciliation rules.
-- The statement print surface is scoped to the selected invoice's student and shows charges, payments, date/times, invoice references, and charge/payment/balance totals.
-- Admin payment history labels the timestamp column as date/time and displays the full receipt timestamp.
+**Sibling discount** uses the canonical household link in the current school. Billing Settings allows the proprietor to set effective-dated rates at 2, 3, 4 and 5+ enrolled children; the highest qualifying rate applies once. Per-student review rounds on each selected invoice. Family review uses the full set of eligible unpaid invoices in the same school, session, term and currency. It blocks duplicate child identities and requires one issuance-time rule version across all unpaid issued invoices in scope, before excluding any by fee category. The eligible amount must be provable. Family review rounds half-up once in kobo, then splits by eligible fee weight. Spare kobo go to the largest fractional shares, breaking ties by oldest issue time and invoice ID. It creates no family invoice. A stale or incomplete review posts nothing; a reversal cannot make the same invoice eligible again.
+
+Setting up reductions and applying them directly use distinct proprietor capabilities. Staff with permission to edit enrollment can open Parents and guardians to verify a household. The link uses the existing editor, which stops conflicting and multiple household matches without moving or merging a household. Billing never shows contact details. Family review is bounded to 25 household records, 50 invoice records per active student, and 50 matching invoices per review; exceeding those limits blocks the review rather than posting a partial set.
+
+## Missing transfer details on issued invoices
+
+In **Invoices → Issued invoice transfer details**, staff with finance report and bank-detail management access in the active branch can review all matching invoices or choose specific invoices. The term and active bank account set the scope and currency. All-matching review refuses the entire scope if it exceeds 500 matching invoices or needs to scan more than 1,000 invoices in the term. The preview shows the masked destination, exact invoice references and skipped counts. Only issued, overdue or part-paid invoices with a balance and no saved instructions can be updated.
+
+A request needs a reason and does not change any invoice. A different staff member with the same branch permission must review and approve the exact request within 24 hours. If the destination, a target invoice or the requester's access changes, approval saves nothing. Rejection needs a reason and changes no invoices. A fresh request never replaces existing transfer details.
+
+Convex stores the reviewed scope, masked destination, invoice IDs and versions, requester and decision in `transferInstructionProposals`. Approval rechecks authority and freshness, then saves only the existing `paymentInstructionsSnapshot` field on each exact invoice in the same transaction as the decision and audit event. The existing Admin and Family Portal invoice views use that snapshot; amounts, routing, receipts and previously downloaded PDFs do not change.
+
+## Sponsor payments
+
+Open **Record sponsor payment** from an eligible unpaid NGN invoice or the **Sponsor payments** view. Bills that require an oldest-first payment review are not eligible for sponsor allocation. Enter the money received, its original cash receipt or bank transfer reference, and what the sponsor paid for. Staff with existing school file access can attach optional verified evidence. Confirming the deposit saves credit for the school; it does not change any invoice balance.
+
+To apply credit, open that deposit, choose one or more eligible invoices, and review the amounts and credit left before confirming. A changed invoice or credit requires a new review. If posting is unconfirmed, check the deposit's allocation history and retry the same allocation. Reopening the deposit in the same browser tab restores that review for the staff member who submitted it. Don't record the deposit again. An authorized reversal restores credit from an allocation without editing its receipt. Reverse all allocations before reversing their deposit.
+
+## Browser acceptance
+
+Use the isolated Admin QA site with synthetic billing fixtures. Do not write to copied-data Preview or a live merchant to test this UI.
+
+1. Start at `/billing` as a staff member who can view reports. Search an existing reference, open the payment, follow it to the invoice, then review the balance and statement. Check that the view-only account never sees legacy payment or settings actions.
+2. Repeat as an authorized test administrator. Open Record payment from the Payment desk and from Invoice details. On desktop and phone, check that **Generate reference** fills an empty draft without recording a payment and cannot replace a typed reference. Use the keyboard to generate a reference and switch back to entering the actual reference. Confirm that Create payment link does not show these controls.
+3. For submit checks, use an approved synthetic invoice and TEST-mode payment setup. Compare a confirmed manual recording with the invoice and then Collections. On an unconfirmed response, verify that the exact submitted reference stays visible, the form cannot generate another, and the UI directs staff to check Payments. Confirm that creating and copying a link leaves the invoice balance unchanged.
+4. Check Overview, active and archived fee plans, and the whole-class invoice form up to Cancel. Verify Settings and bank-account reads with the right permissions. Open a settlement record that has no clearing evidence and confirm no payout or date is inferred.
+5. Using an approved synthetic invoice and two staff accounts, request a fixed waiver and verify the balance stays the same. Open the request from Approvals or Home. Check that the requester cannot decide it, unrelated staff cannot open it, and an invoice changed since the request cannot be approved. Approve a current request and compare the Admin and Portal balances and original receipt.
+6. In isolated QA, review sibling rules with separate effective dates and the same eligible household in per-student and family modes. Verify exact rounding, stale and mixed-version stops, multiple/conflicting household links, and requester, approver, setup and apply permissions. Check that the existing shared toast follows confirmed settings saves and direct apply.
+7. With authorized staff and approved synthetic invoices, review and record a sponsor deposit. Confirm that the invoice balance is unchanged until allocation posts. Apply credit to one and several invoices, then check the remaining credit and receipts. Check insufficient credit, stale allocation review, duplicate reference recovery, wrong-school access and report-only access. Reverse allocations before reversing the deposit. Confirm original receipts are unchanged.
+8. Check light and dark on desktop and phone, including Escape and focus return, no clipped columns or horizontal scrolling, and the full-screen inspector. Follow the [Collections acceptance recipe](AdminCollections.md#browser-acceptance) for term changes, class counts, student balances and empty states.
+9. With two authorized staff accounts, review missing transfer details in both selection modes. Confirm that submitting a request leaves invoices unchanged, the requester cannot approve, and changes to a target or bank account block approval. After approval, compare the exact invoices in Admin print and the Family Portal. Check that the old PDF and existing payment receipts are unchanged.

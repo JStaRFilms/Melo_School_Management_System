@@ -47,7 +47,7 @@ export function ScoreInput({
         aria-describedby={errorDescriptionId}
         title={validationError ?? undefined}
         className={`hidden md:block score-input ${hasError ? "error" : ""} ${
-          isExamField && !hasError ? "bg-amber-50/20 border-amber-200" : ""
+          isExamField && !hasError ? "bg-status-warning-bg border-status-warning-border" : ""
         } ${disabled ? "cursor-not-allowed opacity-60" : ""}`}
       />
       {/* Mobile: exact mockup score-input-mobile */}
@@ -64,12 +64,12 @@ export function ScoreInput({
         aria-describedby={errorDescriptionId}
         title={validationError ?? undefined}
         className={`md:hidden score-input-mobile ${hasError ? "error" : ""} ${
-          isExamField && !hasError ? "bg-amber-50/20 border-amber-200" : ""
+          isExamField && !hasError ? "bg-status-warning-bg border-status-warning-border" : ""
         } ${disabled ? "cursor-not-allowed opacity-60" : ""}`}
       />
-      {showMaxLabel && <span className="hidden md:block text-[10px] text-obsidian-500">/{max}</span>}
+      {showMaxLabel && <span className="hidden md:block text-[10px] text-ui-fg-muted">/{max}</span>}
       {hasError && (
-        <p id={errorId} role="alert" className="max-w-28 text-center text-[10px] font-semibold leading-tight text-rose-600">
+        <p id={errorId} role="alert" className="max-w-28 text-center text-[10px] font-semibold leading-tight text-status-error-fg">
           {validationError}
         </p>
       )}

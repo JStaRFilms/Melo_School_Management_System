@@ -81,24 +81,24 @@ export function AttestationLetterModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-2 sm:p-4 md:p-6 animate-in fade-in duration-200 overflow-y-auto"
+      className="fixed inset-0 z-[9999] flex items-center justify-center bg-[color:var(--melo-scrim)] backdrop-blur-sm p-2 sm:p-4 md:p-6 animate-in fade-in duration-200 overflow-y-auto"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-3xl rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden flex flex-col my-auto max-h-[95vh]"
+        className="relative w-full max-w-3xl rounded-2xl bg-ui-surface shadow-2xl border border-ui-border overflow-hidden flex flex-col my-auto max-h-[95vh]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Top Action Bar (Hidden on print) */}
-        <div className="flex items-center justify-between px-5 py-3.5 bg-slate-900 text-white print:hidden shrink-0">
+        <div className="flex items-center justify-between px-5 py-3.5 bg-ui-accent text-ui-accent-contrast print:hidden shrink-0">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-status-success-bg text-status-success-fg border border-status-success-border">
               <FileCheck className="h-4 w-4" />
             </div>
             <div>
               <h3 className="text-xs font-bold uppercase tracking-wider font-display">
                 Official Letter of Attestation
               </h3>
-              <p className="text-[10px] text-slate-400">
+              <p className="text-[10px] text-ui-fg-muted">
                 Print or export verified institutional certificate
               </p>
             </div>
@@ -109,7 +109,7 @@ export function AttestationLetterModal({
               type="button"
               onClick={handlePrint}
               disabled={isLoading || !data}
-              className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition shadow-sm cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-lg bg-status-success-bg hover:bg-status-success-bg text-status-success-fg text-xs font-bold transition shadow-sm cursor-pointer disabled:opacity-50"
             >
               <Printer className="h-3.5 w-3.5" />
               <span>Print Letter</span>
@@ -117,7 +117,7 @@ export function AttestationLetterModal({
             <button
               type="button"
               onClick={onClose}
-              className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition cursor-pointer"
+              className="flex h-8 w-8 items-center justify-center rounded-lg bg-ui-accent hover:brightness-95 text-ui-fg-muted transition cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>

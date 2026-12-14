@@ -6,7 +6,8 @@ import {
   type TextMetrics,
 } from "./layout";
 import type { ReportCardPdfTemplateDefinition } from "./registry";
-import { fitPdfText, pdfTextWidth } from "./text";
+import { DEFAULT_REPORT_AUTHORITY_TITLE } from "../report-authority";
+import { fitPdfText, pdfTextWidth, wrapPdfText } from "./text";
 
 function masthead(ctx: TemplateContext): FlowGroup {
   const { card, images, primary, primaryInk, accent, accentContrast, bold, regular, italic } = ctx;
@@ -105,19 +106,20 @@ function signOff(ctx: TemplateContext): FlowGroup {
   const width = (WIDTH - 2 * gutter) / 3;
   const columns = [
     { label: "Class Teacher Signature / Date", image: null, detail: card.certifiedAt == null ? null : `Issued: ${printDate(card.certifiedAt)}` },
-    { label: "Head Teacher Signature", image: images.signature, detail: card.headTeacherName },
+    { label: `${card.reportAuthorityTitle ?? DEFAULT_REPORT_AUTHORITY_TITLE} Signature`, image: images.signature, detail: card.headTeacherName },
     { label: "School Stamp", image: images.stamp },
-  ];
+  ].map(column => ({ ...column, lines: wrapPdfText(column.label, bold, 9, width) }));
+  const extraHeight = (Math.max(...columns.map(column => column.lines.length)) - 1) * 11;
   return { rows: [atomicRow({
-    height: 78,
+    height: 78 + extraHeight,
     draw(page, top) {
       rule(page, MARGIN, top + 4, WIDTH, accent, 0.9);
-      for (const [index, { label, image, detail }] of columns.entries()) {
+      for (const [index, { lines, image, detail }] of columns.entries()) {
         const x = MARGIN + index * (width + gutter);
         if (image) drawImageInBox(page, image, x, top + 10, width, 34);
         else rule(page, x, top + 44, width, SLATE);
-        drawLineText(page, label, x, top + 50, bold, 9);
-        if (detail) drawLineText(page, fitPdfText(detail, regular, 8.5, width), x, top + 64, regular, 8.5, SLATE);
+        lines.forEach((line, row) => drawLineText(page, line, x, top + 50 + row * 11, bold, 9));
+        if (detail) drawLineText(page, fitPdfText(detail, regular, 8.5, width), x, top + 64 + extraHeight, regular, 8.5, SLATE);
       }
     },
   })] };

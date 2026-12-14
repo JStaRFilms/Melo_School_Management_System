@@ -1,0 +1,57 @@
+/* The shared workbench also serves Platform. Keep the Admin theme at this boundary. */
+.workbench {
+  min-width: 0;
+  color: var(--melo-fg);
+}
+
+.workbench > div { background: transparent; }
+.workbench > div > div:first-child:has(h1) {
+  border: 1px solid var(--melo-border);
+  border-radius: 14px;
+  padding: 12px;
+}
+.workbench > div > div:first-child:has(h1) > div {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.workbench > div > div:first-child:has(h1) > div > div:last-child { flex-wrap: wrap; }
+.workbench h1, .workbench h2 { overflow-wrap: anywhere; letter-spacing: -.025em; }
+.workbench :is(button, input:not([type="checkbox"], [type="radio"]), select) { min-height: 44px; }
+.workbench :is(button, input, select, textarea):focus-visible {
+  outline: 2px solid var(--school-primary-foreground, var(--melo-brand-primary));
+  outline-offset: -2px;
+}
+
+.workbench :global(:is(.bg-white, .bg-white\/60, .bg-white\/95)) { background-color: var(--melo-surface); }
+.workbench :global(:is([class^="bg-slate-50"], [class*=" bg-slate-50"], .bg-slate-100, .bg-slate-100\/80, .bg-slate-200, .bg-slate-200\/60)) { background-color: var(--melo-surface-subtle); }
+.workbench :global(:is([class^="border-slate-"], [class*=" border-slate-"])) { border-color: var(--melo-border); }
+.workbench :global(:is(.divide-slate-100, .divide-indigo-100\/60)) > * { border-color: var(--melo-border); }
+.workbench :global(:is(.text-slate-400, .text-slate-500, .text-slate-600)) { color: var(--melo-fg-muted); }
+.workbench :global(:is(.text-slate-700, .text-slate-800, .text-slate-900)) { color: var(--melo-fg); }
+.workbench :global(:is(.bg-indigo-100, [class^="bg-indigo-50"], [class*=" bg-indigo-50"])) { background-color: var(--melo-nav-selected); }
+.workbench :global(:is(.text-indigo-600, .text-indigo-700, .text-indigo-900, .text-indigo-950)) { color: var(--school-primary-foreground, var(--melo-brand-primary)); }
+.workbench :global(:is([class^="border-indigo-"], [class*=" border-indigo-"])) { border-color: var(--melo-border); }
+.workbench :global(:is(.bg-indigo-600, .bg-slate-900, .bg-emerald-600)) {
+  background-color: var(--school-primary, var(--melo-brand-primary));
+  color: var(--school-primary-contrast, var(--melo-brand-contrast));
+}
+.workbench :global(:is(.bg-indigo-600, .bg-slate-900, .bg-emerald-600)):hover:not(:disabled) { filter: brightness(.95); }
+.workbench :global(:is(.bg-indigo-600, .bg-emerald-600)):disabled { opacity: .5; }
+.workbench :global(:is(.bg-slate-900\/60, .bg-slate-950\/60)) { background-color: var(--melo-scrim); }
+
+.workbench :global(:is(.bg-amber-50, .bg-amber-50\/60, .bg-amber-100, .bg-amber-600)) { background-color: var(--melo-status-warning-bg); }
+.workbench :global(:is(.text-amber-600, .text-amber-700, .text-amber-800, .text-amber-900, .bg-amber-600.text-white)) { color: var(--melo-status-warning-fg); }
+.workbench :global(:is([class^="border-amber-"], [class*=" border-amber-"])) { border-color: var(--melo-status-warning-border); }
+.workbench :global(:is(.bg-rose-50, .bg-rose-50\/30, .bg-rose-600)) { background-color: var(--melo-status-error-bg); }
+.workbench :global(:is(.text-rose-600, .text-rose-700, .text-rose-800, .bg-rose-600.text-white)) { color: var(--melo-status-error-fg); }
+.workbench :global(:is([class^="border-rose-"], [class*=" border-rose-"])) { border-color: var(--melo-status-error-border); }
+.workbench :global(:is(.bg-emerald-50, .bg-emerald-50\/30)) { background-color: var(--melo-status-success-bg); }
+.workbench :global(:is(.text-emerald-600, .text-emerald-700)) { color: var(--melo-status-success-fg); }
+.workbench :global(:is([class^="border-emerald-"], [class*=" border-emerald-"])) { border-color: var(--melo-status-success-border); }
+
+@media (max-width: 639px) {
+  .workbench > div > div:nth-child(2) > :global(.max-w-7xl) { padding-inline: 8px; }
+  .workbench :global(.sticky.bottom-0) { padding: 8px; }
+  .workbench :global(.sticky.bottom-0) button { flex: 1; }
+  .workbench :global(.sticky.bottom-0) :global(.items-center.gap-3) { flex-wrap: wrap; }
+}

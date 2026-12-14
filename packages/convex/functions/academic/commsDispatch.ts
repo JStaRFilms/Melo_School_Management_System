@@ -6,8 +6,9 @@ import {
   CANCEL_DELIVERY_BUDGET, campaignDeliveries, cancelScheduledBatch, COMMS_BATCH_SIZE, drainCampaignDeliveries,
   getResendUsage, nextUtcQuotaResume, remainingDailyQuota, scheduleCommsBatch, utcDateOf,
 } from "./commsQueue";
-import { extractCalendarEventStartsAt } from "./commsTemplates";
-import { resolveConfiguredEmailSender } from "./emailSender";
+import { extractCalendarEventStartsAt, extractResultReminderContext, matchesBillingNoticeMessage } from "./commsTemplates";
+import { normalizeDeliverableEmail, resolveConfiguredEmailSender } from "./emailSender";
+import { billingNoticeDeliveryEnabled, isBillingNotice, suppressIneligibleBillingDeliveries } from "../billingNoticeEligibility";
 
 const BATCH_LEASE_MS = 5 * 60_000;
 const RATE_LIMIT_BACKOFF_MS = 60_000;
@@ -92,6 +93,11 @@ export const claimCommsBatch = internalMutation({
     let sourceInvalidReason: string | null = null;
     if (!school || school.status === "suspended") {
       sourceInvalidReason = "School workspace unavailable";
+    } else if (isBillingNotice(campaign.triggerKind) || isBillingNotice(campaign.templateKey)) {
+      if (!billingNoticeDeliveryEnabled) sourceInvalidReason = "Billing emails are not enabled for delivery.";
+      else if (!isBillingNotice(campaign.triggerKind) || !matchesBillingNoticeMessage(campaign, school, campaign.triggerKind)) {
+        sourceInvalidReason = "Reviewed billing email details are no longer current.";
+      }
     } else if (campaign.sourceId && campaign.sourceType === "classResultPublications") {
       const pubId = ctx.db.normalizeId("classResultPublications", campaign.sourceId);
       const publication = pubId ? await ctx.db.get(pubId) : null;
@@ -153,8 +159,24 @@ export const claimCommsBatch = internalMutation({
         await ctx.db.patch(_id, { state: "pending", nextAttemptAt: now, updatedAt: now });
       }
     }
-    const deliveries = (paused.length ? await campaignDeliveries(ctx, campaignId, "pending", COMMS_BATCH_SIZE) : pending)
+    const candidates = (paused.length ? await campaignDeliveries(ctx, campaignId, "pending", COMMS_BATCH_SIZE) : pending)
       .slice(0, Math.min(available, COMMS_BATCH_SIZE));
+    const kind = campaign.triggerKind;
+    const deliveries = kind === "result_reminder"
+      ? await filterUnopenedReminderDeliveries(ctx, campaign, candidates, now)
+      : isBillingNotice(kind) ? await suppressIneligibleBillingDeliveries(ctx, campaign, kind, candidates, now) : candidates;
+    if (isBillingNotice(kind) && deliveries.length < candidates.length) {
+      await ctx.db.patch(campaignId, { billingSkippedCount: (campaign.billingSkippedCount ?? 0) + candidates.length - deliveries.length });
+    }
+    if (!deliveries.length) {
+      const [nextPending] = await campaignDeliveries(ctx, campaignId, "pending", 1);
+      await ctx.db.patch(campaignId, {
+        status: nextPending ? "queued" : campaign.failedCount ? "completed_with_errors" : "completed",
+        scheduledJobId: nextPending ? await scheduleCommsBatch(ctx, campaignId, now) : undefined,
+        pauseResumeAt: undefined, pausedCount: 0, updatedAt: now,
+      });
+      return null;
+    }
     for (const row of deliveries) {
       await ctx.db.patch(row._id, { state: "sending", attemptCount: row.attemptCount + 1,
         nextAttemptAt: now + BATCH_LEASE_MS, lastErrorCode: undefined, updatedAt: now });
@@ -165,6 +187,92 @@ export const claimCommsBatch = internalMutation({
     return { campaign, deliveries, batchKey: batchKey(deliveries[0], deliveries[0].attemptCount + 1) };
   },
 });
+
+async function filterUnopenedReminderDeliveries(
+  ctx: MutationCtx,
+  campaign: Doc<"commsCampaigns">,
+  candidates: Doc<"commsDeliveries">[],
+  now: number,
+) {
+  if (!candidates.length) return [];
+  const skipUnverified = async () => {
+    for (const { _id } of candidates) {
+      await ctx.db.patch(_id, { state: "skipped", lastErrorCode: "reminder_context_unavailable", updatedAt: now });
+    }
+    return [];
+  };
+  const reminderContext = extractResultReminderContext(campaign.templateDataJson);
+  if (!reminderContext) return skipUnverified();
+  const sessionId = ctx.db.normalizeId("academicSessions", reminderContext.sessionId);
+  const termId = ctx.db.normalizeId("academicTerms", reminderContext.termId);
+  const classId = ctx.db.normalizeId("classes", reminderContext.classId);
+  if (!sessionId || !termId || !classId) return skipUnverified();
+
+  const targetStudentIds = reminderContext.studentIds
+    .map((id) => ctx.db.normalizeId("students", id))
+    .filter((id): id is Id<"students"> => id !== null);
+  if (!targetStudentIds.length) return skipUnverified();
+
+  const receipts = await ctx.db
+    .query("resultViewReceipts")
+    .withIndex("by_school_class_term", (q) =>
+      q.eq("schoolId", campaign.schoolId).eq("classId", classId).eq("sessionId", sessionId).eq("termId", termId),
+    )
+    .take(1001);
+  if (receipts.length > 1000) return skipUnverified();
+
+  const openedStudents = new Set<Id<"students">>();
+  for (const receipt of receipts) {
+    if (receipt.viewerRole === "parent") openedStudents.add(receipt.studentId);
+  }
+  const unopenedStudentIds = targetStudentIds.filter((id) => !openedStudents.has(id));
+  const unopenedParentUserIds = new Set<Id<"users">>();
+  const unopenedParentEmails = new Set<string>();
+  if (unopenedStudentIds.length) {
+    const students = await Promise.all(unopenedStudentIds.map((id) => ctx.db.get(id)));
+    const familyIds = new Set<Id<"families">>();
+    for (const student of students) {
+      if (student && student.schoolId === campaign.schoolId && !student.isArchived && student.familyId) {
+        familyIds.add(student.familyId);
+      }
+    }
+    const parentIds = new Set<Id<"users">>();
+    for (const familyId of familyIds) {
+      const family = await ctx.db.get(familyId);
+      if (family?.schoolId !== campaign.schoolId) continue;
+      const links = await ctx.db
+        .query("familyMembers")
+        .withIndex("by_family", (q) => q.eq("familyId", familyId))
+        .take(30);
+      for (const link of links) {
+        if (link.schoolId === campaign.schoolId) parentIds.add(link.parentUserId);
+      }
+    }
+    for (const parent of await Promise.all([...parentIds].map((id) => ctx.db.get(id)))) {
+      if (!parent || parent.schoolId !== campaign.schoolId || parent.role !== "parent" || parent.isArchived) continue;
+      unopenedParentUserIds.add(parent._id);
+      const email = normalizeDeliverableEmail(parent.email);
+      if (email) unopenedParentEmails.add(email);
+    }
+  }
+
+  const remaining: Doc<"commsDeliveries">[] = [];
+  for (const row of candidates) {
+    const email = normalizeDeliverableEmail(row.recipientEmail);
+    if (!email || !unopenedParentEmails.has(email)) {
+      // A linked guardian's ID explains the skip; only a current email can authorize delivery.
+      const stillLinked = row.recipientUserId && unopenedParentUserIds.has(row.recipientUserId);
+      await ctx.db.patch(row._id, {
+        state: "skipped",
+        lastErrorCode: stillLinked ? "recipient_no_longer_eligible" : "already_opened",
+        updatedAt: now,
+      });
+      continue;
+    }
+    remaining.push(row);
+  }
+  return remaining;
+}
 
 async function recordBatch(ctx: MutationCtx, campaign: Doc<"commsCampaigns">, deliveries: Doc<"commsDeliveries">[], outcome: CommsBatchOutcome, now: number) {
   if (!campaign.dispatchUtcDate) return;

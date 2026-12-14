@@ -1,4 +1,4 @@
-import { ACADEMIC_CONTEXT_CAPABILITIES } from "../../../shared/src/workspace-capability-matrix";
+import { ACADEMIC_CONTEXT_CAPABILITIES } from "../../../shared/src/capability-contract";
 import { query } from "../../_generated/server";
 import { v } from "convex/values";
 import { ConvexError } from "convex/values";
@@ -33,7 +33,7 @@ export const getAdminSessions = query({
 });
 
 export const getTermsBySession = query({
-  args: { sessionId: v.id("academicSessions"), schoolId: v.optional(v.id("schools")) },
+  args: { sessionId: v.id("academicSessions"), schoolId: v.optional(v.id("schools")), excludeArchived: v.optional(v.boolean()) },
   returns: v.array(v.object({ id: v.string(), name: v.string() })),
   handler: async (ctx, args) => {
     const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: ACADEMIC_CONTEXT_CAPABILITIES });
@@ -48,7 +48,7 @@ export const getTermsBySession = query({
       .collect();
 
     return terms
-      .filter((term: any) => term.schoolId === schoolId)
+      .filter(term => term.schoolId === schoolId && (!args.excludeArchived || !term.isArchived))
       .sort((a: any, b: any) => a.startDate - b.startDate)
       .map((term: any) => ({
         id: term._id,

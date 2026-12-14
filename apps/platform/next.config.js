@@ -10,6 +10,7 @@ const nextConfig = {
     "@school/convex",
     "@school/observability",
     "@school/shared",
+    "@school/ui",
     "better-auth",
   ],
 };

@@ -9,12 +9,10 @@ vi.mock("convex/react", () => ({
   useQuery: mocks.query,
   useMutation: (ref: string) => mocks.mutations.get(ref),
 }));
-vi.mock("../app/assessments/report-cards/components/CertifyReportCard", () => ({ CertifyReportCard: () => null }));
-vi.mock("next/link", () => ({ default: ({ children, ...props }: React.PropsWithChildren<{ href: string }>) => <a {...props}>{children}</a> }));
 
 const sheet = { student: { nextTermBegins: null }, results: [], classId: "class-b" } as unknown as ReportCardSheetData;
 const branch = "branch-b" as Id<"schools">;
-const props = { schoolId: branch, studentId: "student-b", sessionId: "session-b", termId: "term-b", reportCard: sheet };
+const props = { schoolId: branch, studentId: "student-b", sessionId: "session-b", termId: "term-b", reportCard: sheet, canEditComments: true, canManageGrading: true };
 const settings = { termId: "term-b", termEndDate: 50, nextTermBegins: null, linkedNextTermName: null, defaultTimesSchoolOpened: 15, resultCalculationMode: "standalone", groups: [{ _id: "group-b", name: "Existing", classIds: ["class-b"], nextTermBegins: null, timesSchoolOpened: 9 }] };
 const refs = {
   comments: "functions/academic/reportCards:saveStudentReportCardComments",
@@ -38,7 +36,7 @@ describe("report card Admin panel selected branch", () => {
     render(<ReportCardAdminPanel {...props} />);
     expect(mocks.query).toHaveBeenCalledWith("functions/academic/reportCardTermSettings:getTermReportCardSettings", { schoolId: branch, termId: "term-b" });
     expect(mocks.query).toHaveBeenCalledWith("functions/academic/adminSelectors:getAllClasses", { schoolId: branch });
-    fireEvent.click(screen.getByRole("button", { name: "Save Comments" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save comments" }));
     fireEvent.click(screen.getByRole("button", { name: "Save Defaults" }));
     await waitFor(() => expect(mocks.mutations.get(refs.comments)).toHaveBeenCalledWith(expect.objectContaining({ schoolId: branch, studentId: "student-b" })));
     await waitFor(() => expect(mocks.mutations.get(refs.defaults)).toHaveBeenCalledWith(expect.objectContaining({ schoolId: branch, termId: "term-b" })));
@@ -84,7 +82,7 @@ describe("report card Admin panel selected branch", () => {
     );
     expect(screen.getByText(/Draft edits/i)).toBeInTheDocument();
     expect(screen.getAllByRole("textbox")[0]).toHaveValue("Updated draft comment");
-    fireEvent.click(screen.getByRole("button", { name: "Save Comments" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save comments" }));
     await waitFor(() =>
       expect(mocks.mutations.get(refs.comments)).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -119,7 +117,7 @@ describe("report card Admin panel selected branch", () => {
         certificationState={{ canSaveDraftComments: true, livePreview: null } as never}
       />,
     );
-    expect(screen.queryByRole("button", { name: "Save Comments" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save comments" })).not.toBeInTheDocument();
 
     rerender(
       <ReportCardAdminPanel
@@ -128,6 +126,6 @@ describe("report card Admin panel selected branch", () => {
         certificationState={{ canSaveDraftComments: false } as never}
       />,
     );
-    expect(screen.queryByRole("button", { name: "Save Comments" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save comments" })).not.toBeInTheDocument();
   });
 });

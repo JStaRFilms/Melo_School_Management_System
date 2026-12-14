@@ -259,6 +259,7 @@ describe("Task B-03 / M2: Capability RBAC and Append-Only Audit Kernel (H2/F1)",
       managerMembershipId,
       staffMembershipId,
       bursarTemplateId,
+      legacyExamTemplateId,
     } = await t.run(async (ctx) => {
       const schoolId = await ctx.db.insert("schools", {
         name: "Olive Crest Ikoyi",
@@ -335,6 +336,10 @@ describe("Task B-03 / M2: Capability RBAC and Append-Only Audit Kernel (H2/F1)",
         managerMembershipId,
         staffMembershipId,
         bursarTemplateId: bursar!._id,
+        legacyExamTemplateId: await ctx.db.insert("roleTemplates", {
+          scope: "global", isSystem: true, code: "exam_officer", name: "Historical exam role",
+          capabilities: ["academic.assessments.enter"], createdAt: now, updatedAt: now,
+        }),
       };
     });
 
@@ -361,6 +366,11 @@ describe("Task B-03 / M2: Capability RBAC and Append-Only Audit Kernel (H2/F1)",
         roleTemplateId: bursarTemplateId,
       })
     ).rejects.toThrow("Delegation ceiling violation");
+
+    // The ceiling covers the stored rights, but not the template's compatibility rights.
+    await expect(carolSession.mutation(api.functions.academic.rbac.assignRoleToMembership, {
+      schoolId, targetMembershipId: staffMembershipId, roleTemplateId: legacyExamTemplateId,
+    })).rejects.toThrow("Delegation ceiling violation");
 
     // Attempt 3: Granting capability within ceiling ('academic.classes.manage') -> Must SUCCEED
     const grantResult = await carolSession.mutation(

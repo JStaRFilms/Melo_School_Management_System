@@ -233,4 +233,3 @@ export async function reportError(error: unknown, context: ErrorReportContext, t
     // Telemetry must not change the result of the code that reported the error.
   }
 }
-

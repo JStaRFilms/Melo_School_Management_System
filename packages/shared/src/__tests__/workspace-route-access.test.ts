@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { WorkspaceAccessSummary } from "../workspace-access";
 import {
+  getAdminWorkspaceAccess,
+  hasAdminRouteCapability,
   getBranchScopedWorkspaceAccess,
   getDefaultSchoolWorkspaceAccess,
   getLegacyWorkspaceAccess,
@@ -8,8 +10,10 @@ import {
   getWorkspaceCapabilityDenial,
   isTeacherAssignmentRequiredRoute,
   isWorkspaceBranchScopedRoute,
+  resolvePostSignInRoute,
 } from "../workspace-route-access";
-import { getAccessibleWorkspaceSections, isWorkspaceSectionActive } from "../workspace-navigation";
+import { ADMIN_DOMAINS, findAdminWorkspacePage, WORKSPACE_ROUTE_REGISTRY } from "../workspace-route-registry";
+import { getAccessibleWorkspaceSections, getWorkspaceSections, groupAdminDirectorySections, isWorkspaceSectionActive } from "../workspace-navigation";
 import {
   NEW_SCHOOL_MODULE_DEFAULTS,
   resolveSchoolModuleFeatures,
@@ -21,6 +25,130 @@ const ready: Extract<WorkspaceAccessSummary, { state: "ready" }> = {
   compatibility: { mode: "legacy_default", permissionManaged: false, legacyUserId: "user", legacyRole: "admin", legacyIsSchoolAdmin: false, adminParity: "review_required", legacyDefaultSchoolId: "default" },
   teacherAssignments: { source: "domain_checks_required", legacyTeacherId: null },
 };
+
+describe("Admin task directory", () => {
+  it("assigns every registered Admin navigation page to a described task in its canonical domain", () => {
+    const sections = getWorkspaceSections("admin");
+    const directory = ADMIN_DOMAINS.flatMap(domain => groupAdminDirectorySections(sections.filter(item => item.domain === domain)));
+    expect(directory.flatMap(group => group.links.map(item => item.href)).sort()).toEqual(sections.map(item => item.href).sort());
+    expect(directory.every(group => group.description.length > 0)).toBe(true);
+    expect(sections.some(item => item.href === "/gate" || item.href === "/ops")).toBe(false);
+  });
+
+  it.each([
+    ["finance", "finance.reports.view", "/billing/clearance", "Billing"],
+    ["academics", "academic.timetables.manage", "/academic/agent-cover", "Timetable"],
+    ["people", "enrollment.intakes.manage", "/academic/students", "Students"],
+    ["admissions", "enrollment.applications.list", "/admin/admissions/capacity", "Capacity & waitlists"],
+    ["operations", "finance.reports.view", "/admin/operations/monthly-costs", "Costs & purchases"],
+    ["operations", "finance.procurement.review", "/admin/operations/procurement-review", "Costs & purchases"],
+    ["operations", "ops.maintenance.manage", "/admin/operations/maintenance", "Maintenance"],
+    ["operations", "finance.payroll.approve", "/admin/operations/payroll", "Payroll"],
+  ] as const)("shows %s tasks only with access to %s", (domain, capability, href, task) => {
+    const access: typeof ready = { ...ready,
+      membership: { personId: "person", membershipId: "membership", displayTitle: null, isProprietor: false },
+      compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true },
+      effectiveCapabilities: [capability],
+    };
+    const features = { billing: true, collectionsV2: true, admissions: true, admissionsCapacity: true, opsFinance: true, mondayOps: true, payroll: true };
+    const sections = getAccessibleWorkspaceSections("admin", { access, features });
+    expect(groupAdminDirectorySections(sections.filter(page => page.domain === domain)).find(group => group.title === task)?.links.map(page => page.href)).toContain(href);
+    expect(getAccessibleWorkspaceSections("admin", { access: { ...access, effectiveCapabilities: [] }, features }).map(page => page.href)).not.toContain(href);
+    expect(WORKSPACE_ROUTE_REGISTRY.find(page => page.path === href)?.group).toBe(task);
+  });
+});
+
+describe("class workspace routes", () => {
+  const paths = ["/academic/students", "/assessments/results/entry", "/assessments/report-cards",
+    "/billing/collections", "/billing", "/academic/timetable", "/academic/classes", "/admin/admissions/capacity"];
+  const allCapabilities = ["academic.assessments.enter", "academic.report_cards.preview", "academic.timetables.manage",
+    "academic.classes.manage", "enrollment.intakes.manage", "finance.reports.view"] as const;
+
+  it("orders class views from the Admin registry without adding them to Teacher", () => {
+    expect(getWorkspaceSections("admin").filter(item => item.classContext)
+      .sort((a, b) => (a.classContext ?? 0) - (b.classContext ?? 0)).map(item => item.href)).toEqual(paths);
+    expect(getWorkspaceSections("teacher").some(item => item.classContext)).toBe(false);
+  });
+
+  it.each([
+    ["Bursar", ["finance.reports.view"], paths.slice(3, 5)],
+    ["Exam officer", ["academic.assessments.enter", "academic.report_cards.preview"], paths.slice(1, 3)],
+    ["Proprietor", allCapabilities, paths],
+  ] as const)("shows only the %s's authorized class views", (displayTitle, effectiveCapabilities, expected) => {
+    const access: typeof ready = { ...ready, displayTitle, effectiveCapabilities: [...effectiveCapabilities],
+      membership: { personId: "person", membershipId: "member", displayTitle, isProprietor: displayTitle === "Proprietor" },
+      compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true },
+    };
+    const sections = getAccessibleWorkspaceSections("admin", { access, features: {
+      billing: true, collectionsV2: true, admissions: true, admissionsCapacity: true, mondayOps: true,
+    } });
+    expect(sections.filter(item => item.classContext && hasAdminRouteCapability(item.href, access))
+      .sort((a, b) => (a.classContext ?? 0) - (b.classContext ?? 0)).map(item => item.href)).toEqual(expected);
+  });
+});
+
+describe("record profile routes", () => {
+  it.each([
+    ["student", "academic.report_cards.preview"],
+    ["staff", "staff.list.view"],
+    ["class", "academic.classes.manage"],
+  ] as const)("registers the %s profile with explicit access, including for legacy accounts", (kind, capability) => {
+    const path = `/admin/records/${kind}`;
+    expect(findAdminWorkspacePage(path)?.id).toBe(`${kind}-profile`);
+    expect(getAdminWorkspaceAccess(path, ready).state).toBe("forbidden");
+    expect(getAdminWorkspaceAccess(path, { ...ready, effectiveCapabilities: [capability] }).state).toBe("allowed");
+  });
+});
+
+describe("timetable, cover desk and Cover Assistant access", () => {
+  it("uses managed branch authority even for a scheduler without a legacy admin row", () => {
+    const scheduler: typeof ready = { ...ready,
+      membership: { personId: "scheduler", membershipId: "schedule-membership", displayTitle: null, isProprietor: false },
+      compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true, legacyUserId: null, legacyRole: null },
+      effectiveCapabilities: ["academic.timetables.manage"],
+    };
+    for (const path of ["/academic/timetable", "/academic/timetable/cover", "/academic/agent-cover"]) {
+      expect(findAdminWorkspacePage(path)?.domain).toBe("academics");
+      expect(getAdminWorkspaceAccess(path, scheduler).state).toBe("allowed");
+      expect(getAdminWorkspaceAccess(path, scheduler, true).state).toBe("allowed");
+      expect(getAdminWorkspaceAccess(path, { ...ready, effectiveCapabilities: scheduler.effectiveCapabilities }).state).toBe("forbidden");
+      expect(getAdminWorkspaceAccess(path, { ...scheduler, effectiveCapabilities: ["staff.list.view", "academic.classes.manage"] }).state).toBe("forbidden");
+      expect(getWorkspaceModuleDenial("admin", path, { mondayOps: false })?.state).toBe("module_disabled");
+      expect(getWorkspaceModuleDenial("admin", path, { mondayOps: true })).toBeNull();
+    }
+  });
+});
+
+it("registers fee clearance under Finance and requires reporting access", () => {
+  const path = "/billing/clearance";
+  expect(findAdminWorkspacePage(path)).toMatchObject({ id: "billing-clearance", domain: "finance" });
+  expect(getAdminWorkspaceAccess(path, { ...ready, effectiveCapabilities: ["gate.scan"] }).state).toBe("forbidden");
+  expect(getAdminWorkspaceAccess(path, { ...ready, effectiveCapabilities: ["finance.reports.view"] }).state).toBe("allowed");
+  expect(getWorkspaceModuleDenial("admin", path, { billing: true })?.state).toBe("module_disabled");
+  expect(getWorkspaceModuleDenial("admin", path, { billing: true, collectionsV2: true })).toBeNull();
+});
+
+describe("maintenance and payroll routes", () => {
+  it.each([
+    ["maintenance", "mondayOps", "ops.maintenance.manage"],
+    ["payroll", "payroll", "finance.payroll.manage"],
+    ["payroll", "payroll", "finance.payroll.approve"],
+  ] as const)("gates %s by its module and %s access", (route, feature, capability) => {
+    const path = `/admin/operations/${route}`;
+    const access: typeof ready = { ...ready,
+      membership: { personId: "staff", membershipId: "branch-member", displayTitle: null, isProprietor: false },
+      compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true, legacyUserId: null, legacyRole: null },
+      effectiveCapabilities: [capability],
+    };
+    expect(findAdminWorkspacePage(path)?.domain).toBe("operations");
+    expect(isWorkspaceBranchScopedRoute("admin", path)).toBe(true);
+    expect(getAdminWorkspaceAccess(path, access).state).toBe("allowed");
+    expect(getAdminWorkspaceAccess(path, { ...ready, effectiveCapabilities: [capability] }).state).toBe("forbidden");
+    expect(getAdminWorkspaceAccess(path, { ...access, effectiveCapabilities: ["ops.inventory.manage", "finance.reports.view"] }).state).toBe("forbidden");
+    expect(getWorkspaceModuleDenial("admin", path, { [feature]: false })?.state).toBe("module_disabled");
+    expect(getWorkspaceModuleDenial("admin", path, { [feature]: true })).toBeNull();
+  });
+});
 
 describe("selected branch session scoring route", () => {
   it("admits only a member with grading policy capability", () => {
@@ -89,8 +217,26 @@ describe("managed capability navigation and deep links", () => {
     }).state).toBe("forbidden");
   });
 
-  it("admits the managed-account landing shell without granting unreviewed routes", () => {
-    const access = { ...ready, compatibility: { ...ready.compatibility, permissionManaged: true } };
+  it("allows class capacity without granting application review", () => {
+    const path = "/admin/admissions/capacity";
+    const access: typeof ready = { ...ready,
+      membership: { personId: "person", membershipId: "member", displayTitle: null, isProprietor: false },
+      compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true },
+      effectiveCapabilities: ["enrollment.applications.list"] };
+    expect(getWorkspaceCapabilityDenial("admin", path, ready)?.state).toBe("forbidden");
+    expect(getWorkspaceCapabilityDenial("admin", path, access)).toBeNull();
+    expect(getWorkspaceCapabilityDenial("admin", "/admin/admissions/AP-demo", access)?.state).toBe("forbidden");
+    expect(getWorkspaceCapabilityDenial("admin", "/admin/admissions/AP-demo", {
+      ...access, effectiveCapabilities: ["enrollment.applications.view_basic"],
+    })).toBeNull();
+  });
+
+  it("requires the dashboard capability even before legacy cutover", () => {
+    expect(getWorkspaceCapabilityDenial("admin", "/admin/dashboard", ready)?.state).toBe("forbidden");
+    const managed = { ...ready, compatibility: { ...ready.compatibility, permissionManaged: true } };
+    expect(getWorkspaceCapabilityDenial("admin", "/admin/dashboard", managed)?.state).toBe("forbidden");
+    expect(getAccessibleWorkspaceSections("admin", { access: managed })).toEqual([]);
+    const access = { ...managed, effectiveCapabilities: ["settings.general.view"] };
     expect(getWorkspaceCapabilityDenial("admin", "/admin/dashboard", access)).toBeNull();
     expect(getAccessibleWorkspaceSections("admin", { access }).map(section => section.href)).toEqual(["/admin/dashboard"]);
     expect(getWorkspaceCapabilityDenial("admin", "/unknown", access)?.state).toBe("forbidden");
@@ -143,6 +289,67 @@ describe("managed capability navigation and deep links", () => {
     const platform = { ...ready, compatibility: { ...ready.compatibility, mode: "platform" as const } };
     expect(getLegacyWorkspaceAccess("admin", platform).state).toBe("forbidden");
     expect(getAccessibleWorkspaceSections("admin", { access: platform })).toEqual([]);
+  });
+});
+
+describe("post-sign-in routing and isolated workspaces", () => {
+  const managed = {
+    ...ready,
+    membership: { personId: "person", membershipId: "membership", displayTitle: null, isProprietor: false },
+    compatibility: { ...ready.compatibility, mode: "canonical" as const, permissionManaged: true },
+  };
+  const admin = { ...managed, effectiveCapabilities: ["settings.general.view"] };
+  const standaloneOnly = (capability: string) => ({
+    ...managed,
+    effectiveCapabilities: [capability],
+    compatibility: { ...managed.compatibility, legacyRole: null, legacyUserId: null },
+  });
+
+  it.each([["gate", "gate.scan"], ["ops", "ops.inventory.manage"]] as const)(
+    "admits %s only with canonical managed membership and its explicit capability", (workspace, cap) => {
+      const path = `/${workspace}`;
+      const standalone = standaloneOnly(cap);
+      for (const access of [
+        { ...ready, effectiveCapabilities: [cap] },
+        { ...standalone, membership: null },
+        { ...standalone, effectiveCapabilities: [] },
+        { ...standalone, compatibility: { ...standalone.compatibility, permissionManaged: false } },
+        { ...standalone, compatibility: { ...standalone.compatibility, mode: "platform" as const } },
+      ]) {
+        expect(getWorkspaceCapabilityDenial(workspace, path, access)?.state).toBe("forbidden");
+        expect(resolvePostSignInRoute(access)).not.toBe(path);
+      }
+      expect(getWorkspaceCapabilityDenial("admin", path, ready)?.state).toBe("forbidden");
+      expect(getWorkspaceCapabilityDenial(workspace, path, standalone)).toBeNull();
+      expect(getBranchScopedWorkspaceAccess(workspace, `${path}/detail`, standalone).state).toBe("allowed");
+      expect(getWorkspaceCapabilityDenial("admin", "/admin/dashboard", standalone)?.state).toBe("forbidden");
+      expect(resolvePostSignInRoute(standalone, { callbackUrl: "/admin/dashboard" })).toBe(path);
+    },
+  );
+
+  it("prefers Admin Home, then a permitted staff route, and picks Gate before Ops for dual access", () => {
+    const dual = ["gate.scan", "ops.inventory.manage"];
+    expect(resolvePostSignInRoute({ ...admin, effectiveCapabilities: [...admin.effectiveCapabilities, ...dual] })).toBe("/admin/dashboard");
+    expect(resolvePostSignInRoute({ ...standaloneOnly(dual[0]), effectiveCapabilities: dual })).toBe("/gate");
+    expect(resolvePostSignInRoute({ ...managed, effectiveCapabilities: ["academic.assessments.enter"] })).toBe("/assessments/results/entry");
+    expect(resolvePostSignInRoute({
+      ...managed, effectiveCapabilities: ["finance.reports.view"],
+      compatibility: { ...managed.compatibility, legacyRole: "teacher" },
+    })).toBe("/admin/dashboard");
+    expect(resolvePostSignInRoute({ ...managed, effectiveCapabilities: ["audit.branch.view"] }, { branchScopedOnly: true })).toBe("/admin/audit");
+    expect(resolvePostSignInRoute({ ...managed, effectiveCapabilities: [] })).toBeNull();
+    expect(resolvePostSignInRoute({ ...admin, branch: { ...admin.branch, status: "suspended" } })).toBeNull();
+  });
+
+  it("honors only registered authorized callback pages and keeps their query and fragment", () => {
+    const access = { ...admin, effectiveCapabilities: [...admin.effectiveCapabilities, "enrollment.applications.view_basic"] };
+    const callbackUrl = "/admin/admissions/application-1?tab=documents#review";
+    expect(resolvePostSignInRoute(access, { callbackUrl, features: { admissions: true } })).toBe(callbackUrl);
+    expect(resolvePostSignInRoute(access, { callbackUrl, features: { admissions: false } })).toBe("/admin/dashboard");
+    expect(resolvePostSignInRoute(admin, { callbackUrl })).toBe("/admin/dashboard");
+    for (const invalid of ["https://example.test/admin", "//example.test/admin", "admin", "/sign-in", "/admin/dashboard/unregistered", "/gate"]) {
+      expect(resolvePostSignInRoute(admin, { callbackUrl: invalid })).toBe("/admin/dashboard");
+    }
   });
 });
 
@@ -234,13 +441,20 @@ describe("selected branch route adapters", () => {
 });
 
 describe("module defaults", () => {
-  it("preserves legacy access while new schools start with optional modules disabled", () => {
+  it("preserves legacy access while new schools and V2 modules start disabled", () => {
     expect(resolveSchoolModuleFeatures(undefined)).toEqual({
       familyPortal: true,
       billing: true,
       curriculum: true,
       knowledgeLibrary: true,
       admissions: false,
+      collectionsV2: false,
+      bulkCertification: false,
+      admissionsCapacity: false,
+      gateAttendance: false,
+      opsFinance: false,
+      mondayOps: false,
+      payroll: false,
     });
     expect(NEW_SCHOOL_MODULE_DEFAULTS).toEqual({
       familyPortal: false,
@@ -248,7 +462,56 @@ describe("module defaults", () => {
       curriculum: false,
       knowledgeLibrary: false,
       admissions: false,
+      collectionsV2: false,
+      bulkCertification: false,
+      admissionsCapacity: false,
+      gateAttendance: false,
+      opsFinance: false,
+      mondayOps: false,
+      payroll: false,
     });
+  });
+});
+
+describe("V2 module route gating", () => {
+  it("gates Collections, Seat Capacity, Gate, and Ops routes independently from legacy defaults", () => {
+    expect(getWorkspaceModuleDenial("admin", "/billing", undefined)).toBeNull();
+    expect(getWorkspaceModuleDenial("admin", "/billing/collections", undefined)?.state).toBe("module_disabled");
+    expect(getWorkspaceModuleDenial("admin", "/billing/collections", { billing: false, collectionsV2: true })?.state).toBe("module_disabled");
+    expect(getWorkspaceModuleDenial("admin", "/billing/collections", { billing: true, collectionsV2: true })).toBeNull();
+
+    expect(getWorkspaceModuleDenial("admin", "/admin/admissions/capacity", { admissions: true })?.state).toBe("module_disabled");
+    expect(getWorkspaceModuleDenial("admin", "/admin/admissions/capacity", { admissions: false, admissionsCapacity: true })?.state).toBe("module_disabled");
+    expect(getWorkspaceModuleDenial("admin", "/admin/admissions/capacity", { admissions: true, admissionsCapacity: true })).toBeNull();
+
+    expect(getWorkspaceModuleDenial("gate", "/gate", undefined)?.state).toBe("module_disabled");
+    expect(getWorkspaceModuleDenial("gate", "/gate", { gateAttendance: true })).toBeNull();
+    expect(getWorkspaceModuleDenial("ops", "/ops", undefined)?.state).toBe("module_disabled");
+    expect(getWorkspaceModuleDenial("ops", "/ops", { opsFinance: true })).toBeNull();
+    for (const path of ["/admin/operations/monthly-costs", "/admin/operations/procurement-review"]) {
+      expect(getWorkspaceModuleDenial("admin", path, undefined)?.state).toBe("module_disabled");
+      expect(getWorkspaceModuleDenial("admin", path, { opsFinance: true })).toBeNull();
+    }
+
+    expect(getWorkspaceModuleDenial("admin", "/assessments/report-cards", { bulkCertification: false })).toBeNull();
+
+    const gateOnly = {
+      ...ready,
+      membership: { membershipId: "m-gate", personId: "p-gate", displayTitle: "Security", isProprietor: false },
+      effectiveCapabilities: ["gate.scan"],
+      compatibility: { ...ready.compatibility, mode: "canonical" as const, permissionManaged: true, legacyRole: "staff" },
+    };
+    expect(resolvePostSignInRoute(gateOnly, { features: { gateAttendance: false } })).toBeNull();
+    expect(resolvePostSignInRoute(gateOnly, { features: { gateAttendance: true } })).toBe("/gate");
+
+    const opsOnly = {
+      ...ready,
+      membership: { membershipId: "m-ops", personId: "p-ops", displayTitle: "Operations", isProprietor: false },
+      effectiveCapabilities: ["ops.inventory.manage"],
+      compatibility: { ...ready.compatibility, mode: "canonical" as const, permissionManaged: true, legacyRole: "staff" },
+    };
+    expect(resolvePostSignInRoute(opsOnly, { features: { opsFinance: false } })).toBeNull();
+    expect(resolvePostSignInRoute(opsOnly, { features: { opsFinance: true } })).toBe("/ops");
   });
 });
 

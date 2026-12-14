@@ -1,4 +1,5 @@
 import React from "react";
+import { DEFAULT_REPORT_AUTHORITY_TITLE } from "../report-authority";
 import { resolveGradeColor } from "../exam-recording/grade-policy";
 import { deriveSchoolTheme } from "../theme/themeDerivation";
 import { getInitials } from "./Avatar";
@@ -39,9 +40,9 @@ export function ReportCardDigitalView({ reportCard }: { reportCard: ReportCardSh
     { label: "Next term begins", value: student.nextTermBegins ? new Intl.DateTimeFormat("en-GB", { dateStyle: "long" }).format(student.nextTermBegins) : null },
   ];
   const comments = [
-    { label: "Class teacher", value: reportCard.classTeacherName },
-    { label: "Class teacher comment", value: reportCard.classTeacherComment },
-    { label: "Head teacher comment", value: reportCard.headTeacherComment },
+    { key: "teacher-name", label: "Class teacher", value: reportCard.classTeacherName },
+    { key: "teacher-comment", label: "Class teacher comment", value: reportCard.classTeacherComment },
+    { key: "authority-comment", label: `${reportCard.reportAuthorityTitle ?? DEFAULT_REPORT_AUTHORITY_TITLE} comment`, value: reportCard.headTeacherComment },
   ];
 
   return (
@@ -127,8 +128,8 @@ export function ReportCardDigitalView({ reportCard }: { reportCard: ReportCardSh
       <section className={`${panel} p-4`}>
         <h2 className="mb-3 font-bold">Comments</h2>
         <dl className="space-y-3 text-sm">
-          {comments.map(({ label, value }) => (
-            <div key={label}>
+          {comments.map(({ key, label, value }) => (
+            <div key={key}>
               <dt className="font-semibold">{label}</dt>
               <dd className="mt-0.5 whitespace-pre-wrap text-slate-700">{value || "—"}</dd>
             </div>

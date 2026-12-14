@@ -7,11 +7,11 @@ import net from 'node:net';
 import { EventEmitter } from 'node:events';
 import { execFileSync } from 'node:child_process';
 import {
-  TARGET, ROOT, parseEnv, assertTarget, parseApps, assertAppTargets, portAvailable, isEntryModule, resolvePnpmCommand, supervisorStopFile, requestSupervisorStop,
+  TARGET, ROOT, parseEnv, assertTarget, parseApps, assertAppTargets, resolveQaProfilePath, portAvailable, isEntryModule, resolvePnpmCommand, supervisorStopFile, requestSupervisorStop,
   acquireLease, releaseLease, withLease, ownsSupervisor, appEnvironment, escapeHtml, evidenceStatus, isBackendContractBlocker, preservationExpectation, validateQaInspection, validateRecoveryState, isCleanStoppedState, backendRecoveryFile,
 } from './core.mjs';
-import { options, validateOptions, waitForChild } from './cli.mjs';
-import { reportHtml } from './report.mjs';
+import { options, validateOptions, waitForChild, resolveServerReuse, waitForSupervisorReady, hasWorktreeBackendLease, finalizePendingGifs, browserRun } from './cli.mjs';
+import { reportHtml, publishReviewed } from './report.mjs';
 import { createRunnerLifecycle } from './browser-runner.mjs';
 
 function temporary(t) {
@@ -34,6 +34,50 @@ test('profile parsing preserves quoted hashes and strips CLI target comments', (
   assert.throws(() => parseEnv('TOKEN="unterminated'), /Invalid quoted/);
   assert.throws(() => parseEnv('TOKEN="value" garbage'), /Invalid quoted/);
 });
+test('profile discovery respects all six priorities and refuses missing explicit selectors', t => {
+  const base = temporary(t);
+  const root = path.join(base, 'worktree');
+  const homedir = path.join(base, 'home');
+  const main = path.join(base, 'main');
+  const gitCommonDir = path.relative(root, path.join(main, '.git'));
+  const paths = [path.join(root, 'flag.env'), path.join(root, 'shell.env'), path.join(root, 'remembered.env'),
+    path.join(root, '.env.qa.local'), path.join(main, '.env.qa.local'), path.join(homedir, '.config/melo/qa.env.local')];
+  for (const filename of paths) {
+    fs.mkdirSync(path.dirname(filename), { recursive: true });
+    fs.writeFileSync(filename, '');
+  }
+  const opts = { explicitPath: 'flag.env', env: { QA_ENV_FILE: 'shell.env' }, previousProfile: 'remembered.env', root, homedir, gitCommonDir };
+  for (const [index, filename] of paths.entries()) {
+    assert.equal(resolveQaProfilePath(opts), fs.realpathSync(filename));
+    fs.unlinkSync(filename);
+    if (index === 0) {
+      assert.throws(() => resolveQaProfilePath(opts), /--env-file does not name an existing QA profile/);
+      delete opts.explicitPath;
+    } else if (index === 1) {
+      assert.throws(() => resolveQaProfilePath(opts), /QA_ENV_FILE does not name an existing QA profile/);
+      delete opts.env.QA_ENV_FILE;
+    }
+  }
+  assert.throws(() => resolveQaProfilePath(opts), /pnpm setup:qa.*~\/\.config\/melo\/qa\.env\.local.*--env-file/);
+  const xdg = path.join(base, 'xdg');
+  const machine = path.join(xdg, 'melo/qa.env.local');
+  fs.mkdirSync(path.dirname(machine), { recursive: true });
+  fs.writeFileSync(machine, '');
+  assert.equal(resolveQaProfilePath({ ...opts, env: { XDG_CONFIG_HOME: xdg } }), fs.realpathSync(machine));
+  assert.throws(() => resolveQaProfilePath({ ...opts, env: { XDG_CONFIG_HOME: xdg, QA_ENV_FILE: '' } }), /QA_ENV_FILE/);
+});
+test('profile discovery reads Git common directory from a linked worktree', t => {
+  const base = temporary(t);
+  const main = path.join(base, 'main');
+  const root = path.join(base, 'linked');
+  const git = (...args) => execFileSync('git', args, { cwd: base, stdio: 'pipe' });
+  git('init', main);
+  git('-C', main, '-c', 'user.name=QA Test', '-c', 'user.email=qa@example.test', '-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-m', 'fixture');
+  git('-C', main, 'worktree', 'add', '--detach', root);
+  const filename = path.join(main, '.env.qa.local');
+  fs.writeFileSync(filename, '');
+  assert.equal(resolveQaProfilePath({ root, env: {}, homedir: base }), fs.realpathSync(filename));
+});
 test('only the approved development target is accepted, never production or normal dev', () => {
   assert.doesNotThrow(() => assertTarget(profile(), 'profile', true));
   for (const deployment of ['prod:content-poodle-172', 'dev:scrupulous-chinchilla-25', 'preview:branch', '']) {
@@ -52,10 +96,113 @@ test('app selection refuses unattested apps, duplicates, and extra arguments', (
   assert.deepEqual(parseApps('admin,teacher,portal'), ['admin', 'teacher', 'portal']);
   for (const value of ['admin,admin', 'platform', '', 'admin,', '__proto__']) assert.throws(() => parseApps(value));
   assert.deepEqual(options(['--apps', 'admin', '--publish-reviewed']), { '--apps': 'admin', publish: true });
-  for (const value of [['--reset'], ['--apps'], ['--apps', '--run'], ['--apps', 'admin', '--apps', 'teacher']]) assert.throws(() => options(value));
+  assert.deepEqual(options(['--role', 'admin', '--path', '/admin/dashboard', '--mobile']), { '--role': 'admin', '--path': '/admin/dashboard', mobile: true });
+  for (const value of [['--reset'], ['--run-trusted-module'], ['--apps'], ['--apps', '--run'], ['--apps', 'admin', '--apps', 'teacher']]) assert.throws(() => options(value));
   assert.throws(() => validateOptions('smoke', { '--apps': 'admin' }), /Unsupported/);
+  assert.doesNotThrow(() => validateOptions('smoke', { '--env-file': '.env.qa.local' }));
   assert.throws(() => validateOptions('start', { publish: true }), /Unsupported/);
   assert.doesNotThrow(() => validateOptions('report', { publish: true }));
+});
+test('server reuse auto-starts when stopped, reuses matching ready servers, and refuses mismatches', () => {
+  assert.deepEqual(resolveServerReuse({ state: null, requiredApps: ['admin'] }), { action: 'auto-start' });
+  assert.deepEqual(resolveServerReuse({ state: { root: ROOT, status: 'stopped', leases: [] }, requiredApps: ['admin'] }), { action: 'auto-start' });
+  assert.deepEqual(resolveServerReuse({
+    state: { root: ROOT, status: 'ready', apps: ['admin', 'teacher'], profile: '/p/.env.qa.local' },
+    supervisorAlive: true, requiredApps: ['admin'], requestedProfile: '/p/.env.qa.local',
+  }), { action: 'reuse' });
+  assert.throws(() => resolveServerReuse({
+    state: { root: ROOT, status: 'ready', apps: ['admin'], profile: '/p/.env.qa.local' },
+    supervisorAlive: true, requiredApps: ['portal'],
+  }), /do not include portal/);
+  assert.throws(() => resolveServerReuse({
+    state: { root: ROOT, status: 'ready', apps: ['admin'], profile: '/p/.env.qa.local' },
+    supervisorAlive: true, requiredApps: ['admin'], requestedProfile: '/p/other.env',
+  }), /different profile/);
+  assert.throws(() => resolveServerReuse({
+    state: { root: ROOT, status: 'ready', apps: ['admin'] },
+    supervisorAlive: false, requiredApps: ['admin'],
+  }), /not running/);
+  assert.throws(() => resolveServerReuse({
+    state: { root: ROOT, status: 'ready', apps: ['admin'], profile: '/p/.env.qa.local', ephemeral: true },
+    supervisorAlive: true, requiredApps: ['admin'], requestedProfile: '/p/.env.qa.local',
+  }), /auto-started these servers/);
+  assert.deepEqual(resolveServerReuse({
+    state: { root: ROOT, status: 'stopped', leases: [], ephemeral: true },
+    requiredApps: ['admin'],
+  }), { action: 'auto-start' });
+});
+test('interrupting browserRun during preflight stops before acquiring the backend lease and stops auto-started servers', async () => {
+  const signals = new EventEmitter();
+  let leaseAcquired = false;
+  const stopped = [];
+  await assert.rejects(
+    browserRun('check', { '--role': 'admin', '--path': '/admin/dashboard' }, {
+      signals,
+      getExistingState: () => null,
+      startServers: async (_opts, startOpts) => {
+        assert.equal(startOpts.ephemeral, true);
+        return { id: 'qa-auto-1', root: ROOT, profile: '.env.qa.local', apps: ['admin'], status: 'ready', ephemeral: true };
+      },
+      readConfig: () => ({ profile: { filename: '/tmp/.env.qa.local', values: profile() } }),
+      runDoctor: async () => {
+        signals.emit('SIGINT');
+        return { backend: { activePeriod: { session: 'S', term: 'T' }, baseline: { digest: 'a'.repeat(64) } } };
+      },
+      acquireBackend: async () => { leaseAcquired = true; },
+      stopServers: async args => { stopped.push(args); },
+    }),
+    /interrupted before browser launch/,
+  );
+  assert.equal(leaseAcquired, false);
+  assert.deepEqual(stopped, [{ expectedId: 'qa-auto-1', checkBackendLease: false }]);
+  assert.equal(signals.listenerCount('SIGINT'), 0);
+  assert.equal(signals.listenerCount('SIGTERM'), 0);
+});
+test('interrupting supervisor startup stops the exact spawned supervisor and releases signal listeners', async () => {
+  const signals = new EventEmitter();
+  let status = 'starting';
+  const stoppedIds = [];
+  const pending = waitForSupervisorReady({
+    id: 'qa-start-1',
+    readState: () => ({ id: 'qa-start-1', pid: 9999, status }),
+    isAlive: () => status === 'starting',
+    requestStop: state => { stoppedIds.push(state.id); status = 'stopped'; },
+    signals,
+    pollMs: 10,
+    timeoutMs: 5_000,
+    stopWaitMs: 1_000,
+  });
+  setTimeout(() => signals.emit('SIGINT'), 15);
+  await assert.rejects(pending, /startup interrupted/);
+  assert.deepEqual(stoppedIds, ['qa-start-1']);
+  assert.equal(signals.listenerCount('SIGINT'), 0);
+  assert.equal(signals.listenerCount('SIGTERM'), 0);
+});
+test('backend lease check only blocks the owning worktree, and pending GIFs finalize outside the browser run', async t => {
+  const lockDir = temporary(t);
+  assert.equal(hasWorktreeBackendLease('/worktree-a', lockDir), false);
+  fs.writeFileSync(path.join(lockDir, 'backend-content-poodle-172.json'), JSON.stringify({ id: 'qa-1', root: '/worktree-b' }));
+  assert.equal(hasWorktreeBackendLease('/worktree-a', lockDir), false);
+  assert.equal(hasWorktreeBackendLease('/worktree-b', lockDir), true);
+
+  const runDir = temporary(t);
+  assert.deepEqual(await finalizePendingGifs(runDir, {
+    probeFfmpeg: () => assert.fail('No recording should skip the ffmpeg probe'),
+    convert: () => assert.fail('No recording should skip GIF conversion'),
+  }), []);
+  const webm = path.join(runDir, 'video.webm');
+  fs.writeFileSync(webm, 'fake-webm');
+  fs.writeFileSync(path.join(runDir, 'result.json'), JSON.stringify({ id: 'qa-gif', gifs: [] }));
+  fs.writeFileSync(path.join(runDir, 'private-pending-gifs.json'), JSON.stringify([{ gifName: 'admin.gif', webmPath: webm }]));
+  const converted = [];
+  const generated = await finalizePendingGifs(runDir, {
+    probeFfmpeg: () => true,
+    convert: async (src, dst) => { converted.push([src, dst]); fs.writeFileSync(dst, 'GIF89a'); return { gifPath: dst, bytes: 6 }; },
+  });
+  assert.deepEqual(generated, ['admin.gif']);
+  assert.equal(converted.length, 1);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(runDir, 'result.json'), 'utf8')).gifs, ['admin.gif']);
+  assert.equal(fs.existsSync(path.join(runDir, 'private-pending-gifs.json')), false);
 });
 test('root and app target mismatches are refused instead of overwritten', t => {
   const root = temporary(t);
@@ -130,6 +277,7 @@ test('operator profile secrets are not inherited by frontend apps', () => {
   assert.equal(env.DEMO_SEED_DEPLOYMENT_IDENTITY, undefined);
   assert.equal(env.CONVEX_DEPLOY_KEY, undefined);
   assert.equal(env.CONVEX_SELF_HOSTED_ADMIN_KEY, undefined);
+  assert.match(env.NODE_OPTIONS, /--max-old-space-size=1536/);
 });
 test('preservation target comes only from fresh inspection or a matching recovery record', () => {
   const inspection = { baseline: { digest: 'a'.repeat(64) }, activePeriod: { session: 'Original session', term: 'Original term' } };
@@ -294,16 +442,61 @@ test('ordinary QA accepts attested additions without accepting reset readiness a
   assert.throws(() => validateQaInspection({ ...result, baselineStudents: 35 }), /QA identity/);
   assert.throws(() => validateQaInspection({ ...result, cloudUrl: 'https://scrupulous-chinchilla-25.eu-west-1.convex.cloud' }), /QA identity/);
 });
-test('HTML report escapes content and refuses unsafe evidence names', () => {
-  const run = { id: 'qa-test', mode: 'feature', status: 'blocked', deployment: TARGET.deployment, scope: '<script>alert(1)</script>', checks: [{ name: '<img onerror=oops>', status: 'blocked' }], screenshots: ['desktop.png'] };
+test('HTML report escapes content, refuses unsafe names, and publishReviewed avoids hardcoded hostnames', t => {
+  const run = { id: 'qa-test', mode: 'feature', status: 'blocked', deployment: TARGET.deployment, scope: '<script>alert(1)</script>', checks: [{ name: '<img onerror=oops>', status: 'blocked' }], screenshots: ['desktop.png'], gifs: ['admin.gif'] };
   const html = reportHtml(run);
   assert.ok(html.includes('&lt;script&gt;'));
   assert.ok(!html.includes('<img onerror=oops>'));
   assert.ok(html.includes('1 blocked'));
+  assert.ok(html.includes('admin.gif'));
   assert.throws(() => reportHtml({ ...run, screenshots: ['../secret.png'] }), /Unsafe/);
+  assert.throws(() => reportHtml({ ...run, gifs: ['../secret.gif'] }), /Unsafe/);
   assert.throws(() => reportHtml({ ...run, status: 'unknown' }), /Invalid/);
   assert.throws(() => reportHtml({ ...run, status: 'passed' }), /disagrees/);
   assert.equal(escapeHtml('"&<>'), '&quot;&amp;&lt;&gt;');
+
+  const fakeHome = temporary(t);
+  const runDir = path.join(ROOT, '.qa', 'runs', `qa-publish-test-${process.pid}-${Date.now()}`);
+  fs.mkdirSync(runDir, { recursive: true });
+  t.after(() => fs.rmSync(runDir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(runDir, 'desktop.png'), 'png');
+  fs.writeFileSync(path.join(runDir, 'admin.gif'), 'gif');
+  fs.writeFileSync(path.join(runDir, 'result.json'), JSON.stringify({
+    id: path.basename(runDir), mode: 'check', status: 'passed', deployment: TARGET.deployment,
+    scope: 'Test', checks: [{ name: 'ok', status: 'passed' }], screenshots: ['desktop.png'], gifs: ['admin.gif'],
+  }));
+  const localOut = publishReviewed(runDir, { env: { HOME: fakeHome } });
+  assert.ok(localOut.endsWith('index.html'));
+  assert.ok(!localOut.includes('macbook-air-2'));
+  assert.equal(fs.existsSync(path.join(path.dirname(localOut), 'admin.gif')), true);
+
+  const runDir2 = path.join(ROOT, '.qa', 'runs', `qa-publish-url-${process.pid}-${Date.now()}`);
+  fs.mkdirSync(runDir2, { recursive: true });
+  t.after(() => fs.rmSync(runDir2, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(runDir2, 'result.json'), JSON.stringify({
+    id: path.basename(runDir2), mode: 'check', status: 'passed', deployment: TARGET.deployment,
+    scope: 'Test', checks: [{ name: 'ok', status: 'passed' }], screenshots: [], gifs: [],
+  }));
+  const badUrlHome = temporary(t);
+  for (const badUrl of [
+    'http://insecure.local',
+    'https://workstation.tail.ts.net/melo-agent-qa?token=1',
+    'https://workstation.tail.ts.net/melo-agent-qa?',
+    'https://workstation.tail.ts.net/melo-agent-qa#section',
+    'https://workstation.tail.ts.net/melo-agent-qa#',
+    'https://user:pass@workstation.tail.ts.net/melo-agent-qa',
+  ]) {
+    assert.throws(
+      () => publishReviewed(runDir2, { env: { HOME: badUrlHome, QA_TAILSCALE_BASE_URL: badUrl } }),
+      /https:\/\//,
+    );
+  }
+  // Invalid QA_TAILSCALE_BASE_URL must fail before copying files so a corrected retry succeeds.
+  assert.equal(fs.existsSync(path.join(badUrlHome, 'tailscale-share', 'melo-agent-qa', path.basename(runDir2))), false);
+  assert.equal(
+    publishReviewed(runDir2, { env: { HOME: badUrlHome, QA_TAILSCALE_BASE_URL: 'https://workstation.tail.ts.net:3420/melo-agent-qa/' } }),
+    `https://workstation.tail.ts.net:3420/melo-agent-qa/${path.basename(runDir2)}/index.html`,
+  );
 });
 test('entry detection normalizes Windows and POSIX module paths', () => {
   assert.equal(
@@ -428,6 +621,6 @@ test('invoking cli.mjs directly runs doctor and surfaces startup errors instead 
       encoding: 'utf8',
       stdio: 'pipe',
     }),
-    error => error.status === 1 && /ENOENT|no such file/i.test(String(error.stderr)),
+    error => error.status === 1 && /--env-file does not name an existing QA profile/.test(String(error.stderr)),
   );
 });

@@ -1,5 +1,3 @@
-import { paymentMethods } from "./constants";
-
 export type DashboardFilters = {
   classId: string;
   sessionId: string;
@@ -44,6 +42,8 @@ export type FeePlanDraft = {
   currency: string;
   billingMode: "class_default" | "manual_extra";
   targetClassIds: string[];
+  allowPartialPayments: boolean;
+  firstPaymentMinimum: string;
   installmentEnabled: boolean;
   installmentCount: string;
   intervalDays: string;
@@ -57,28 +57,6 @@ export type FeePlanApplicationDraft = {
   classId: string;
   sessionId: string;
   termId: string;
-  notes: string;
-};
-
-export type InvoiceDraft = {
-  feePlanId: string;
-  classId: string;
-  sessionId: string;
-  termId: string;
-  studentId: string;
-  waiverAmount: string;
-  discountAmount: string;
-  dueDate: string;
-  notes: string;
-};
-
-export type PaymentDraft = {
-  invoiceId: string;
-  reference: string;
-  amountReceived: string;
-  paymentMethod: (typeof paymentMethods)[number]["value"];
-  payerName: string;
-  payerEmail: string;
   notes: string;
 };
 
@@ -126,14 +104,6 @@ export type PaystackGatewayConfigDraft = {
   secretKey: string;
 };
 
-export type PaymentLinkDraft = {
-  invoiceId: string;
-  amount: string;
-  email: string;
-  description: string;
-  callbackUrl: string;
-};
-
 export type PaymentLinkResult = {
   provider: string;
   reference: string;
@@ -157,12 +127,6 @@ export type SessionOption = {
 export type TermOption = {
   _id: string;
   name: string;
-};
-
-export type StudentOption = {
-  _id: string;
-  studentName: string;
-  admissionNumber: string;
 };
 
 export type BillingDashboardData = {
@@ -262,6 +226,7 @@ export type BillingDashboardData = {
       schoolId: string;
       feePlanId: string;
       feePlanApplicationId: string | null;
+      requiresOldestFirstPayment?: boolean;
       studentId: string;
       classId: string;
       sessionId: string;
@@ -312,6 +277,8 @@ export type BillingDashboardData = {
       gatewayReference: string | null;
       provider: string | null;
       paymentMethod: string;
+      allocationSplit?: { invoiceId: string; invoiceNumber: string; amountMinor: number; balanceAfterMinor?: number }[];
+      fundingSource?: "family" | "sponsor" | "grant" | "loan" | "waiver";
       amountReceived: number;
       amountApplied: number;
       unappliedAmount: number;
