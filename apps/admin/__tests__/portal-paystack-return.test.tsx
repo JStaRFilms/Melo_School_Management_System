@@ -4,19 +4,36 @@ import { PaystackReturnClient } from "../../portal/app/payments/paystack/return/
 import PaystackReturnPage from "../../portal/app/payments/paystack/return/page";
 import { OldestFirstCheckoutReview } from "../../portal/app/(portal)/components/portal-workspace/OldestFirstCheckoutReview";
 import type { Id } from "@school/convex/_generated/dataModel";
+import { getFunctionName } from "convex/server";
+import { deriveSchoolTheme } from "@school/shared/theme";
 
-const mocks = vi.hoisted(() => ({ query: vi.fn(), read: vi.fn(), verify: vi.fn(), reduced: false, connected: true, connectionCount: 1 }));
-vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ isLoading: false, session: { user: { id: "guardian" }, session: { id: "session" } } }) }));
+const mocks = vi.hoisted(() => ({
+  query: vi.fn(), read: vi.fn(), verify: vi.fn(), shell: vi.fn(), branding: vi.fn(),
+  reduced: false, connected: true, connectionCount: 1, authenticated: true,
+}));
+vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ isLoading: false, session: mocks.authenticated ? { user: { id: "guardian" }, session: { id: "session" } } : null }) }));
+vi.mock("@/auth-client", () => ({ authClient: {} }));
+vi.mock("@/convex-runtime", () => ({ isConvexConfigured: () => true }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("@school/shared/drafts", () => ({ WorkspaceConnectionStatus: () => null }));
 vi.mock("convex/react", () => ({
   useConvex: () => ({ query: mocks.query }),
-  useConvexAuth: () => ({ isLoading: false, isAuthenticated: true }),
+  useConvexAuth: () => ({ isLoading: false, isAuthenticated: mocks.authenticated }),
   useConvexConnectionState: () => ({ isWebSocketConnected: mocks.connected, connectionCount: mocks.connectionCount }),
-  useQuery: (_: unknown, args: "skip" | { reference: string; readKey: string }) => args === "skip" ? undefined : mocks.read(args.reference, args.readKey),
+  useQuery: (query: Parameters<typeof getFunctionName>[0], args: "skip" | { reference?: string; readKey?: string }) => {
+    if (args === "skip") return undefined;
+    switch (getFunctionName(query)) {
+      case "functions/portal:getOwnPaymentReturn": return mocks.read(args.reference, args.readKey);
+      case "functions/portal:getPortalShellContext": return mocks.shell(args);
+      case "functions/academic/schoolBranding:getCurrentSchoolBranding": return mocks.branding(args);
+    }
+  },
   useAction: () => mocks.verify,
 }));
 const bill = { studentId: "student", studentName: "Naya", billName: "School fees", schoolName: "Juniper Steps", invoiceNumber: "INV-1", currency: "NGN", test: false };
 const receipt = { paymentId: "exact-payment", reference: "exact-ref", appliedMinor: 5_500_000, postedAt: Date.UTC(2027, 1, 12) };
 const full = { bill, state: "paid_in_full", balanceMinor: 0, receipt };
+const brand = { primaryColor: "#173731", accentColor: "#1d4ed8" };
 const initialLocks = Object.getOwnPropertyDescriptor(navigator, "locks");
 
 beforeEach(() => {
@@ -25,6 +42,9 @@ beforeEach(() => {
   mocks.reduced = false;
   mocks.connected = true;
   mocks.connectionCount = 1;
+  mocks.authenticated = true;
+  mocks.shell.mockReturnValue({ schoolId: "school", selectedStudentId: bill.studentId, viewerRole: "parent", viewerName: "Example Guardian" });
+  mocks.branding.mockReturnValue({ schoolId: "school", status: "active", name: bill.schoolName, theme: brand });
   vi.stubGlobal("matchMedia", vi.fn().mockImplementation(() => ({ matches: mocks.reduced })));
   let pending = Promise.resolve();
   Object.defineProperty(navigator, "locks", { configurable: true, value: {
@@ -41,6 +61,45 @@ afterEach(() => {
   if (initialLocks) Object.defineProperty(navigator, "locks", initialLocks);
   else Reflect.deleteProperty(navigator, "locks");
   vi.unstubAllGlobals();
+});
+
+it.each(["light", "dark"] as const)("keeps the portal shell and receipt in the tenant’s %s theme", async (mode) => {
+  localStorage.setItem("melo:admin-theme", mode);
+  mocks.read.mockReturnValue({ ...full, state: "applied" });
+  render(await PaystackReturnPage({ searchParams: Promise.resolve({ reference: "exact-ref", studentId: "otherstudent" }) }));
+
+  const shell = screen.getByRole("main").closest<HTMLElement>(".melo-first-bell");
+  expect(shell?.classList.contains("dark")).toBe(mode === "dark");
+  expect(document.documentElement.classList.contains("dark")).toBe(mode === "dark");
+  expect(screen.getByRole("combobox", { name: "Color theme" })).toHaveValue(mode);
+  expect(mocks.shell).toHaveBeenCalledWith({ studentId: bill.studentId });
+  expect(mocks.branding).toHaveBeenCalledWith({ schoolId: "school" });
+  expect(shell?.style.getPropertyValue("--school-primary-surface")).toBe(deriveSchoolTheme(brand.primaryColor, brand.accentColor, mode)["--school-primary-surface"]);
+  const billing = within(screen.getByRole("navigation", { name: "Mobile workspace navigation" })).getByRole("link", { name: "Billing" });
+  expect(billing).toHaveAttribute("href", "/billing?studentId=student");
+  expect(billing).toHaveAttribute("aria-current", "page");
+
+  fireEvent.click(screen.getByRole("button", { name: "View receipt" }));
+  const dialog = screen.getByRole("dialog", { name: "Payment receipt" });
+  expect(dialog.closest(".melo-first-bell")).toBe(shell);
+  expect(within(dialog).getByText("exact-ref")).toBeVisible();
+});
+
+it("uses the saved theme without looking up payment or school data while signed out", async () => {
+  localStorage.setItem("melo:admin-theme", "dark");
+  mocks.authenticated = false;
+  render(await PaystackReturnPage({ searchParams: Promise.resolve({ trxref: "exact-ref", studentId: "student" }) }));
+
+  expect(document.documentElement).toHaveClass("dark");
+  expect(screen.getByRole("heading", { name: "Sign in to check your payment" })).toBeVisible();
+  const link = screen.getByRole("link", { name: "Sign in" });
+  expect(new URL(link.getAttribute("href") ?? "", "https://portal.example").searchParams.get("callbackUrl"))
+    .toBe("/payments/paystack/return?reference=exact-ref&studentId=student");
+  expect(screen.queryByText(bill.schoolName)).not.toBeInTheDocument();
+  expect(mocks.shell).not.toHaveBeenCalled();
+  expect(mocks.branding).not.toHaveBeenCalled();
+  expect(mocks.read).not.toHaveBeenCalled();
+  expect(mocks.verify).not.toHaveBeenCalled();
 });
 
 it("waits for the exact authorized posting even after verification reports success, and opens that receipt", async () => {
