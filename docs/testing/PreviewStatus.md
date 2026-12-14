@@ -8,6 +8,7 @@ This is the public status note for Melo's Preview environment, updated on 2026-1
 - Reviewed Admin, Parent Portal and Platform accounts opened their landing pages in real browsers. Those checks do not prove every role or feature works.
 - A narrow Platform identity repair is internal to the backend. The source reconciliation carries it to both branches without running the repair or deploying backend code. Key rotation remains internal in both branches.
 - The last source-only pushes used `[skip vercel]`. GitHub reported the seven linked Vercel evaluations skipped and canceled. These pushes did not create new frontend builds or deploy backend code.
+- On 2026-12-14, PR #297 (`7e9c184a`) merged `origin/v2` (`ba2d732c`) into `preview` with true merge ancestry (zero tree delta against `v2`, widen-only schema diff). Approved Preview frontend builds and backend sync follow separately.
 
 ## Work still open
 
