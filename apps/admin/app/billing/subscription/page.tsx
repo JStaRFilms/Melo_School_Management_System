@@ -220,9 +220,9 @@ export default function SubscriptionPage() {
           );
         })}
         <p className="text-xs text-ui-fg-muted">
-          Billable policy: explicitly active, nonarchived students with
-          same-school nonarchived student users, unique by user. Unclassified,
-          departed, archived and duplicate records excluded.
+          Each active student with an active class and student account at this
+          school is counted once. Older records with no enrollment status count
+          as active unless archived.
         </p>
       </section>
       {data.commercialGroupId && !group && (
