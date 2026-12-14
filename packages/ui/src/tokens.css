@@ -6,6 +6,8 @@
  * Layer 3: Protected semantic status tokens (never overridden by school tenant branding)
  */
 
+@import "./toast.css";
+
 :root {
   color-scheme: light;
   --melo-scrim: rgb(5 20 16 / 0.48);

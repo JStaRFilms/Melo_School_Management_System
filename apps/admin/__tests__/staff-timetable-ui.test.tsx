@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { appToast } from "@school/shared/toast";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Id } from "@school/convex/_generated/dataModel";
@@ -45,21 +46,21 @@ it("distinguishes no clock-in, records only the signed-in user’s clocks, and e
   expect(mock.query).toHaveBeenCalledWith("listStaffDailyArrivals", { ...scope, day: today, paginationOpts: { cursor: null, numItems: 30 } });
   expect(screen.getByText("No clock-in")).toBeTruthy();
   click("Clock me in");
-  expect(await screen.findByText("Your clock-in was recorded.")).toBeTruthy();
+  await waitFor(() => expect(appToast.success).toHaveBeenCalledWith("Your clock-in was recorded."));
   click("Clock me out");
-  expect(await screen.findByText("Your clock-out was recorded.")).toBeTruthy();
+  await waitFor(() => expect(appToast.success).toHaveBeenCalledWith("Your clock-out was recorded."));
   expect(mock.commit).toHaveBeenNthCalledWith(1, "recordStaffClockIn", { ...scope, ...request });
   expect(mock.commit).toHaveBeenNthCalledWith(2, "recordStaffClockOut", { ...scope, ...request });
   click("Edit attendance");
   change("Attendance", "late"); change("Reason", "official_duty");
   click("Save attendance");
-  await screen.findByText("Attendance saved.");
+  await waitFor(() => expect(appToast.success).toHaveBeenCalledWith("Attendance saved."));
   expect(mock.commit).toHaveBeenLastCalledWith("annotateStaffAttendanceDay", expect.objectContaining({ ...scope, ...request,
     day: today, staffUserId: teacherId, status: "late", reasonCategory: "official_duty", expectedVersion: 7 }));
   click("Arrival rules");
   change("Grace period in minutes", "15");
   click("Save rules");
-  await screen.findByText("Arrival rules saved.");
+  await waitFor(() => expect(appToast.success).toHaveBeenCalledWith("Arrival rules saved."));
   expect(mock.commit).toHaveBeenLastCalledWith("updateStaffArrivalRules", expect.objectContaining({ ...scope, ...request,
     expectedArrivalMinute: 480, lateGraceMinutes: 15, expectedVersion: 3 }));
 });
