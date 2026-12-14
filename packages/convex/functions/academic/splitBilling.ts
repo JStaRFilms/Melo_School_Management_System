@@ -335,6 +335,16 @@ async function countActiveBillableStudents(
   return { count, excludedCount: rows.length - count, truncated };
 }
 
+// Snapshots made before this version may have excluded active legacy enrollments.
+const BILLABLE_ROSTER_VERSION = 1;
+
+function currentBillableSnapshotCount(aggregate: Doc<"schoolReceivablesPeriodAggregates"> | null) {
+  // Recheck empty snapshots: students may have enrolled since they were written.
+  return aggregate?.billableRosterVersion === BILLABLE_ROSTER_VERSION
+    ? aggregate.billableStudentCount || null
+    : null;
+}
+
 function aggregateHasVerifiedActivity(
   agg: Doc<"schoolReceivablesPeriodAggregates"> | null,
 ): boolean {
@@ -527,7 +537,7 @@ async function upsertPeriodAggregateDelta(
   // historical period never overwrite or fabricate its historical roster count.
   const shouldRefreshBillable =
     isActivePeriod &&
-    (args.refreshBillableSnapshot === true || existing?.billableStudentCount === undefined);
+    (args.refreshBillableSnapshot === true || currentBillableSnapshotCount(existing) === null);
   const billableSnapshot = shouldRefreshBillable
     ? await countActiveBillableStudents(ctx, args.schoolId)
     : null;
@@ -536,11 +546,13 @@ async function upsertPeriodAggregateDelta(
       ? {
           billableStudentCount: billableSnapshot.count,
           excludedStudentCount: billableSnapshot.excludedCount,
+          billableRosterVersion: BILLABLE_ROSTER_VERSION,
         }
       : billableSnapshot?.truncated
         ? {
             billableStudentCount: undefined,
             excludedStudentCount: undefined,
+            billableRosterVersion: undefined,
           }
         : {};
 
@@ -605,6 +617,7 @@ async function upsertPeriodAggregateDelta(
       ? {
           billableStudentCount: billableSnapshot.count,
           excludedStudentCount: billableSnapshot.excludedCount,
+          billableRosterVersion: BILLABLE_ROSTER_VERSION,
         }
       : {}),
     autoCollectedSplitsKobo: baseline.autoCollectedSplitsKobo,
@@ -754,7 +767,6 @@ async function computeSchoolReceivablesMetrics(
     modeOverride?: ProviderMode;
     billingPeriodKeyOverride?: string;
     periodLabelOverride?: string;
-    preferCachedBillableCount?: boolean;
     includeRecentPayments?: boolean;
   },
 ) {
@@ -816,8 +828,7 @@ async function computeSchoolReceivablesMetrics(
     isHistoricalPeriod && aggregate?.billableStudentCount === undefined;
   const billable = historicalRosterUnavailable
     ? { count: 0, excludedCount: 0, truncated: true }
-    : (isHistoricalPeriod || options?.preferCachedBillableCount) &&
-        aggregate?.billableStudentCount !== undefined
+    : isHistoricalPeriod && aggregate?.billableStudentCount !== undefined
       ? {
           count: aggregate.billableStudentCount,
           excludedCount: aggregate.excludedStudentCount ?? 0,
@@ -1196,7 +1207,6 @@ export const getSchoolReceivablesStatement = query({
     const [statement, exactPayment] = await Promise.all([
       computeSchoolReceivablesMetrics(ctx, args.schoolId, {
         modeOverride: args.providerMode,
-        preferCachedBillableCount: false,
         includeRecentPayments: true,
       }),
       args.paymentReference ? readSchoolMeloCheckout(ctx, args.schoolId, args.paymentReference) : undefined,
@@ -1239,7 +1249,7 @@ export const getPlatformReceivablesSummary = query({
     const schools = await ctx.db.query("schools").order("desc").take(limit);
     const activeSchools = schools.filter((s) => s.status === "active");
 
-    let uncachedBudgetRemaining = 300;
+    let rosterScanBudgetRemaining = 300;
     const rows = [];
     for (const school of activeSchools) {
       const [routing, settings] = await Promise.all([
@@ -1259,16 +1269,12 @@ export const getPlatformReceivablesSummary = query({
         routing,
       });
 
-      let billableCount: number | null = aggregate?.billableStudentCount ?? null;
-      let rosterCountComplete = billableCount !== null;
-      if (billableCount === null && uncachedBudgetRemaining > 0) {
-        const cap = Math.min(50, uncachedBudgetRemaining);
+      let billableCount = currentBillableSnapshotCount(aggregate);
+      if (billableCount === null && rosterScanBudgetRemaining > 0) {
+        const cap = Math.min(100, rosterScanBudgetRemaining);
         const counted = await countActiveBillableStudents(ctx, school._id, cap);
-        uncachedBudgetRemaining -= Math.min(cap, counted.count + counted.excludedCount);
-        if (!counted.truncated) {
-          billableCount = counted.count;
-          rosterCountComplete = true;
-        }
+        rosterScanBudgetRemaining -= counted.count + counted.excludedCount;
+        if (!counted.truncated) billableCount = counted.count;
       }
 
       const baseline =
@@ -1292,7 +1298,7 @@ export const getPlatformReceivablesSummary = query({
           directPaymentsPaidKobo: 0,
         };
       const balanceComplete =
-        rosterCountComplete && (aggregate !== null || (baseline?.complete ?? true));
+        billableCount !== null && (aggregate !== null || (baseline?.complete ?? true));
 
       const autoCollectedSplitsKobo = totalsSource.autoCollectedSplitsKobo;
       const overcollectedCreditKobo = totalsSource.overcollectedCreditKobo;

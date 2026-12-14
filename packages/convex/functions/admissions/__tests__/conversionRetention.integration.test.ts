@@ -289,7 +289,21 @@ it("converts one accepted application transactionally, reuses canonical admissio
   if (!converted?.studentId || !converted.familyId) throw new Error("conversion did not succeed");
   const replay = await f.staff.mutation(conversionRef, args);
   expect(replay).toMatchObject({ conversionId: converted._id, studentId: converted.studentId, familyId: converted.familyId, admissionNumber: "ADM/2026/001", replayed: true, state: "succeeded" });
-  expect(await f.t.run((ctx) => ctx.db.query("students").withIndex("by_source_application", (q) => q.eq("sourceApplicationId", f.applicationId)).unique())).toMatchObject({ _id: converted.studentId, admissionNumber: "ADM/2026/001", familyId: converted.familyId, photoProvenance: "application_upload", photoSourceDocumentId: f.photoDocumentId, photoRetentionHold: true });
+  expect(await f.t.run((ctx) => ctx.db.query("students").withIndex("by_source_application", (q) => q.eq("sourceApplicationId", f.applicationId)).unique())).toMatchObject({ _id: converted.studentId, admissionNumber: "ADM/2026/001", enrollmentStatus: "active", familyId: converted.familyId, photoProvenance: "application_upload", photoSourceDocumentId: f.photoDocumentId, photoRetentionHold: true });
+  const platformIdentity = { subject: "conversion-platform", tokenIdentifier: "test|conversion-platform", issuer: "test" };
+  await f.t.run((ctx) => ctx.db.insert("platformAdmins", {
+    authId: platformIdentity.subject, authTokenIdentifier: platformIdentity.tokenIdentifier,
+    email: "platform@example.test", name: "Platform operator", isActive: true, createdAt: 1, updatedAt: 1,
+  }));
+  const platform = f.t.withIdentity(platformIdentity);
+  const split = api.functions.academic.splitBilling;
+  expect(await platform.query(split.getSchoolReceivablesStatement, { schoolId: f.schoolId })).toMatchObject({
+    activeBillableStudents: 1, excludedStudents: 0, balanceComplete: true,
+  });
+  const summary = await platform.query(split.getPlatformReceivablesSummary, {});
+  expect(summary.rows.find((row) => row.schoolId === f.schoolId)).toMatchObject({
+    activeBillableStudents: 1, rosterCountComplete: true,
+  });
   const convertedStudentId = converted.studentId;
   expect(await f.t.run((ctx) => ctx.db.get(f.link.waitlistEntryId))).toMatchObject({ status: "enrolled", studentId: convertedStudentId });
   await expect(f.staff.mutation(capacity.linkWaitlistApplication, linkRequest)).resolves.toEqual({ waitlistEntryId: f.link.waitlistEntryId, replayed: true });
