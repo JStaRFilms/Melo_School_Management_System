@@ -14,7 +14,7 @@ export default function PermissionsError({ error, reset }: { error: Error; reset
         review. Retry to revalidate access. No automatic ownership recovery is
         performed.
       </p>
-      <button className="rounded-lg border px-4 py-2" onClick={reset}>
+      <button className="rounded-lg border border-ui-border px-4 py-2" onClick={reset}>
         Retry
       </button>
       <Link className="ml-4 underline" href="/admin">

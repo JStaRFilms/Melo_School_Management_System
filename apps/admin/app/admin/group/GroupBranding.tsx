@@ -23,7 +23,7 @@ export default function GroupBranding({
     memberships?.some((member) => member.schoolId === branch.schoolId),
   );
   return (
-    <section className="space-y-4 rounded-xl border bg-white p-5">
+    <section className="space-y-4 rounded-xl border border-ui-border bg-ui-surface p-5">
       <h2 className="text-lg font-semibold">Shared branding defaults</h2>
       {!data ? (
         <p role="status">Loading group branding…</p>
@@ -33,7 +33,7 @@ export default function GroupBranding({
       <label className="block text-sm">
         Branch branding (explicit membership required)
         <select
-          className="mt-2 w-full rounded border p-2"
+          className="mt-2 w-full rounded border border-ui-border p-2"
           value={schoolId ?? ""}
           onChange={(event) =>
             setSchoolId(
@@ -81,9 +81,9 @@ export function BranchBrandingEditor({
   schoolId: Id<"schools">;
 }) {
   return (
-    <section className="space-y-4 rounded-xl border bg-white p-5">
+    <section className="space-y-4 rounded-xl border border-ui-border bg-ui-surface p-5">
       <h2 className="text-lg font-semibold">Branch branding</h2>
-      <p className="text-sm text-slate-600">
+      <p className="text-sm text-ui-fg-muted">
         Choose whether this branch inherits the school-group colors or uses an
         approved branch override.
       </p>
@@ -189,7 +189,7 @@ function DefaultEditor({ data }: { data: GroupBrandingData }) {
         <label className="block">
           Primary hex
           <input
-            className="ml-2 max-w-full rounded border p-2"
+            className="ml-2 max-w-full rounded border border-ui-border p-2"
             value={primaryColor}
             onChange={(e) => setPrimary(e.target.value)}
           />
@@ -197,7 +197,7 @@ function DefaultEditor({ data }: { data: GroupBrandingData }) {
         <label className="block">
           Accent hex
           <input
-            className="ml-2 max-w-full rounded border p-2"
+            className="ml-2 max-w-full rounded border border-ui-border p-2"
             value={accentColor}
             onChange={(e) => setAccent(e.target.value)}
           />
@@ -214,13 +214,13 @@ function DefaultEditor({ data }: { data: GroupBrandingData }) {
       {!preview ? (
         <button
           disabled={pending}
-          className="rounded border px-3 py-2"
+          className="rounded border border-ui-border px-3 py-2"
           onClick={review}
         >
           Preview change
         </button>
       ) : (
-        <div className="space-y-3 border-t pt-3">
+        <div className="space-y-3 border-t border-ui-border pt-3">
           <p>{preview.warning}</p>
           <p>
             Proposed version {preview.candidate.version}:{" "}
@@ -231,7 +231,7 @@ function DefaultEditor({ data }: { data: GroupBrandingData }) {
           <label className="block">
             Confirm group slug: {data.slug}
             <input
-              className="mt-1 w-full rounded border p-2"
+              className="mt-1 w-full rounded border border-ui-border p-2"
               value={confirmation}
               onChange={(e) => setConfirmation(e.target.value)}
             />
@@ -239,7 +239,7 @@ function DefaultEditor({ data }: { data: GroupBrandingData }) {
           <div className="flex flex-wrap gap-3">
             <button
               disabled={pending || confirmation !== data.slug}
-              className="rounded border px-3 py-2"
+              className="rounded border border-ui-border px-3 py-2"
               onClick={async () => {
                 setPending(true);
                 setMessage("");
@@ -318,7 +318,7 @@ function BranchForm({
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
   return (
-    <div className="space-y-3 border-t pt-3 text-sm">
+    <div className="space-y-3 border-t border-ui-border pt-3 text-sm">
       <p>
         Effective source: {data.source} · Group version {data.groupVersion} ·
         Branch revision {data.revision} · Stored mode: {data.mode}
@@ -351,7 +351,7 @@ function BranchForm({
         <label className="block">
           Proposed behavior
           <select
-            className="mt-1 w-full rounded border p-2"
+            className="mt-1 w-full rounded border border-ui-border p-2"
             value={mode}
             onChange={(e) =>
               setMode(e.target.value === "override" ? "override" : "inherit")
@@ -370,7 +370,7 @@ function BranchForm({
             <label className="block">
               Branch primary hex
               <input
-                className="mt-1 w-full rounded border p-2"
+                className="mt-1 w-full rounded border border-ui-border p-2"
                 value={primaryColor}
                 onChange={(e) => setPrimary(e.target.value)}
               />
@@ -378,7 +378,7 @@ function BranchForm({
             <label className="block">
               Branch accent hex
               <input
-                className="mt-1 w-full rounded border p-2"
+                className="mt-1 w-full rounded border border-ui-border p-2"
                 value={accentColor}
                 onChange={(e) => setAccent(e.target.value)}
               />
@@ -395,13 +395,13 @@ function BranchForm({
         <label className="block">
           Confirm branch slug: {data.slug}
           <input
-            className="mt-1 w-full rounded border p-2"
+            className="mt-1 w-full rounded border border-ui-border p-2"
             value={confirmation}
             onChange={(e) => setConfirmation(e.target.value)}
           />
         </label>
         <button
-          className="rounded border px-3 py-2"
+          className="rounded border border-ui-border px-3 py-2"
           disabled={confirmation !== data.slug}
           onClick={async () => {
             setPending(true);

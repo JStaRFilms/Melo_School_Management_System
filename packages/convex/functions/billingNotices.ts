@@ -39,6 +39,7 @@ async function noticeActor(ctx: QueryCtx, schoolId: Id<"schools">) {
 }
 
 async function reviewedInvoices(ctx: QueryCtx, { schoolId, kind, scope }: NoticeRequest) {
+  if (kind === "bill_cancelled") throw new ConvexError("Queue cancellation notices from the batch review.");
   if (kind === "new_bill" && scope.kind === "invoice") {
     const invoice = await ctx.db.get("studentInvoices", scope.invoiceId);
     if (!invoice || invoice.schoolId !== schoolId) throw new ConvexError("Invoice not found.");

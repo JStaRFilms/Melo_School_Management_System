@@ -25,7 +25,7 @@ it("sends the loaded revision, blocks stale overwrite, and explicitly loads reac
   const view = render(<DepartureGuardProvider><LessonPlanWorkspaceScreen {...props} /></DepartureGuardProvider>);
   expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "50");
   fireEvent.change(screen.getByPlaceholderText("Start drafting..."), { target: { value: "# Fractions\n\n## Local edits" } });
-  fireEvent.click(screen.getByText("Save Snapshot"));
+  fireEvent.click(screen.getByText("Save draft"));
   await screen.findAllByRole("button", { name: "Load latest revision" });
   expect(save).toHaveBeenCalledWith(expect.objectContaining({ expectedRevisionNumber: 1 }));
   expect(screen.getByText("Conflict detected")).toBeInTheDocument();
@@ -54,7 +54,7 @@ it("preserves edits made while a slow AI call is pending instead of replacing th
   }); });
   expect(screen.getByPlaceholderText("Document Title...")).toHaveValue("Teacher's newer title");
   expect(screen.getByPlaceholderText("Start drafting...")).toHaveValue("# Teacher's newer text");
-  expect(screen.getByRole("button", { name: "Save Snapshot" })).not.toBeDisabled();
+  expect(screen.getByRole("button", { name: "Save draft" })).not.toBeDisabled();
   expect(screen.getByRole("button", { name: /Review and generate/i })).not.toBeDisabled();
 });
 

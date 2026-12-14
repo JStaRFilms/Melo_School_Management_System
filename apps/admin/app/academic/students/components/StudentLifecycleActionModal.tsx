@@ -131,8 +131,8 @@ export function StudentLifecycleActionModal({
       confirmDisabled={!valid || stale}
     >
       <div className="space-y-4">
-        <div className="flex items-center justify-between rounded-xl border border-slate-200/80 bg-slate-50 px-3 py-2 text-xs">
-          <span className="font-medium text-slate-600">Current status</span>
+        <div className="flex items-center justify-between rounded-xl border border-ui-border bg-ui-surface-subtle px-3 py-2 text-xs">
+          <span className="font-medium text-ui-fg-muted">Current status</span>
           <LifecycleStatusBadge status={profile.enrollmentStatus} />
         </div>
 
@@ -151,14 +151,14 @@ export function StudentLifecycleActionModal({
         {returning && (
           <fieldset
             disabled={busy}
-            className="space-y-3 rounded-xl border border-slate-200/80 bg-slate-50/50 p-3.5 text-sm"
+            className="space-y-3 rounded-xl border border-ui-border bg-ui-surface-subtle p-3.5 text-sm"
           >
-            <legend className="px-1 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-600">
+            <legend className="px-1 text-[11px] font-bold uppercase tracking-[0.14em] text-ui-fg-muted">
               Review return placement
             </legend>
 
             <label className="block space-y-1">
-              <span className="text-xs font-semibold text-slate-700">Return class</span>
+              <span className="text-xs font-semibold text-ui-fg">Return class</span>
               <select
                 className={lifecycleInput}
                 value={classId ?? ""}
@@ -180,7 +180,7 @@ export function StudentLifecycleActionModal({
             {!context?.sessionId && (
               <div
                 role="alert"
-                className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800"
+                className="flex items-start gap-2 rounded-lg border border-status-error-border bg-status-error-bg px-3 py-2 text-xs text-status-error-fg"
               >
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>
@@ -190,12 +190,12 @@ export function StudentLifecycleActionModal({
             )}
 
             <div className="space-y-2">
-              <p className="text-xs text-slate-600">
+              <p className="text-xs text-ui-fg-muted">
                 Select subjects for the current session. Previous subjects are not restored automatically.
               </p>
 
               {classId && subjects === undefined && (
-                <p role="status" className="text-xs text-slate-500">
+                <p role="status" className="text-xs text-ui-fg-muted">
                   Loading class subjects...
                 </p>
               )}
@@ -205,11 +205,11 @@ export function StudentLifecycleActionModal({
                   {subjects.map((subject) => (
                     <label
                       key={subject.subjectId}
-                      className="flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50"
+                      className="flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border border-ui-border bg-ui-surface px-3 py-2 text-xs font-medium text-ui-fg hover:bg-ui-surface-subtle"
                     >
                       <input
                         type="checkbox"
-                        className="h-4 w-4 rounded border-slate-300 text-brand-primary focus:ring-brand-primary"
+                        className="h-4 w-4 rounded border-ui-border text-brand-primary focus:ring-brand-primary"
                         checked={subjectIds.includes(subject.subjectId)}
                         onChange={(e) => {
                           setSubjectIds(
@@ -227,16 +227,16 @@ export function StudentLifecycleActionModal({
               )}
 
               {subjects?.length === 0 && (
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-ui-fg-muted">
                   This class has no configured subjects yet.
                 </p>
               )}
             </div>
 
-            <label className="flex min-h-10 cursor-pointer items-start gap-2.5 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-xs font-medium text-slate-800">
+            <label className="flex min-h-10 cursor-pointer items-start gap-2.5 rounded-lg border border-ui-border bg-ui-surface px-3 py-2.5 text-xs font-medium text-ui-fg">
               <input
                 type="checkbox"
-                className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-brand-primary focus:ring-brand-primary"
+                className="mt-0.5 h-4 w-4 shrink-0 rounded border-ui-border text-brand-primary focus:ring-brand-primary"
                 checked={confirmed}
                 onChange={(e) =>
                   setConfirmedSessionId(
@@ -252,7 +252,7 @@ export function StudentLifecycleActionModal({
         {error && (
           <p
             role="alert"
-            className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700"
+            className="rounded-lg border border-status-error-border bg-status-error-bg px-3 py-2 text-xs font-medium text-status-error-fg"
           >
             {error}
           </p>
@@ -261,7 +261,7 @@ export function StudentLifecycleActionModal({
         {stale && (
           <p
             role="alert"
-            className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800"
+            className="rounded-lg border border-status-warning-border bg-status-warning-bg px-3 py-2 text-xs font-medium text-status-warning-fg"
           >
             This student&apos;s enrollment changed while the dialog was open. Close and reopen to review the updated record.
           </p>

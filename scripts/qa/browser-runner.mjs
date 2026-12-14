@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { BrowserHarness, ownedRequest, validateExploration, validateWorkflow } from './browser-harness.mjs';
 import { quickCheckSteps, roleJourneys, templateJourney } from './role-journeys.mjs';
 import { explorationScript, validateModuleEffects } from './exploration.mjs';
+import { runSnapshotJourney } from './snapshots.mjs';
 import { writeJson, ROOT, backendRecoveryFile, isEntryModule } from './core.mjs';
 
 export function createRunnerLifecycle({ request, harness, signals = process, writeRecovery = writeJson, exit = process.exit }) {
@@ -45,7 +46,7 @@ export function createRunnerLifecycle({ request, harness, signals = process, wri
 }
 
 export async function runBrowser(runDirectory = process.argv[2]) {
-  const { directory, request, state } = ownedRequest(runDirectory, ['smoke', 'layout', 'feature', 'roles', 'explore', 'workflow', 'check']);
+  const { directory, request, state } = ownedRequest(runDirectory, ['smoke', 'layout', 'feature', 'roles', 'explore', 'workflow', 'check', 'snapshots']);
   const defaultScope = request.mode === 'roles'
     ? 'Admin policy draft/discard, Teacher assigned roster selection/reload/mobile and UI denial from Admin, Parent linked-pupil learning search/detail/mobile. No scores, results, billing, providers, or cross-tenant behavior verified.'
     : request.mode === 'check'
@@ -65,6 +66,8 @@ export async function runBrowser(runDirectory = process.argv[2]) {
       harness.declareSteps(request.role, steps);
       await harness.begin();
       if (!lifecycle.interrupted) await harness.runSteps(request.role, steps);
+    } else if (request.mode === 'snapshots') {
+      await runSnapshotJourney(harness, request, lifecycle);
     } else if (request.mode === 'roles') {
       for (const role of request.roles) harness.declareSteps(role, roleJourneys[role]);
       await harness.begin();

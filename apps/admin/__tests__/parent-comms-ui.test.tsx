@@ -1,10 +1,11 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import type { Id } from "../../../packages/convex/_generated/dataModel";
 import { ClassReleasePanel } from "../app/assessments/report-cards/release/ClassReleasePanel";
 import { CommunicationsSettingsCard } from "../app/admin/settings/components/CommunicationsSettingsCard";
 import { EventCreationForm } from "../app/academic/events/components/EventCreationForm";
+import EventsPage from "../app/academic/events/page";
 import CommunicationsPage from "../app/admin/communications/page";
 import SchoolSettingsPage from "../app/admin/settings/page";
 import { parseWallClockInTimezone } from "../lib/commsSchedule";
@@ -19,9 +20,11 @@ const mocks = vi.hoisted(() => ({
   exclude: vi.fn(),
   restore: vi.fn(),
   updateCommsSettings: vi.fn(),
+  updateProfile: vi.fn(),
   cancelCampaign: vi.fn(),
   retryFailed: vi.fn(),
   sendTestEmail: vi.fn(),
+  archiveEvent: vi.fn(),
   toastSuccess: vi.fn(),
   toastInfo: vi.fn(),
   toastWarning: vi.fn(),
@@ -50,9 +53,11 @@ vi.mock("convex/react", () => ({
     if (name.endsWith(":revokeClassRelease")) return mocks.revokeRelease;
     if (name.endsWith(":excludeStudent")) return mocks.exclude;
     if (name.endsWith(":restoreExcludedStudent")) return mocks.restore;
+    if (name.endsWith(":updateSchoolProfile")) return mocks.updateProfile;
     if (name.endsWith(":updateSchoolCommsSettings")) return mocks.updateCommsSettings;
     if (name.endsWith(":cancelCommsCampaign")) return mocks.cancelCampaign;
     if (name.endsWith(":retryFailedCommsDeliveries")) return mocks.retryFailed;
+    if (name.endsWith(":archiveEvent")) return mocks.archiveEvent;
     return mocks.release;
   },
   useAction: () => mocks.sendTestEmail,
@@ -92,6 +97,8 @@ const selection = { sessionId: "session-1", termId: "term-1", classId: "class-1"
 
 beforeEach(() => {
   vi.clearAllMocks();
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
   mocks.capabilities = [
     "comms.outbox.view",
     "comms.parents.send",
@@ -111,6 +118,34 @@ afterEach(() => {
 });
 
 describe("Parent Comms & Scheduled Release UI", () => {
+  it.each([["none_entered", 0], ["partial", 1]] as const)("keeps %s exam coverage advisory and releases the reviewed lane", async (status, entered) => {
+    mocks.release.mockResolvedValue({ releasedAt: 123, eligibleCount: 30, certifiedCount: 30, excludedCount: 0 });
+    const switchLane = vi.fn();
+    mocks.query.mockImplementation((name: string, args: { releaseKind: string }) => {
+      if (!name.endsWith(":getClassReadiness")) return undefined;
+      return { rows: [], eligibleCount: 30, certifiedCount: 30, excludedCount: 0, ready: true, reviewKey: args.releaseKind,
+        examCoverageSummary: args.releaseKind === "midterm_ca" ? null : { status, totalStudents: 30, totalExams: 30, examsEnteredCount: entered, examsBlankCount: 30 - entered,
+          subjects: [{ subjectId: "math", subjectName: "Mathematics", totalStudents: 30, examsEnteredCount: entered, examsBlankCount: 30 - entered, status }] } };
+    });
+    const context = { school: "School", session: "2026", term: "First term", klass: "Year 1", canRelease: true, canExclude: false, canSendParentEmails: false };
+    const view = render(<ClassReleasePanel key="full" schoolId={schoolId} selection={selection} context={context} releaseKind="full_term" onSwitchToMidterm={switchLane} />);
+    expect(screen.getByText(`Mathematics: ${entered} of 30 entered, ${30 - entered} blank`)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open Score Entry" })).toHaveAttribute("href", expect.stringContaining("/assessments/results/entry?"));
+    fireEvent.click(screen.getByRole("button", { name: "Switch to Midterm / CA Report" }));
+    expect(switchLane).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Review release" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /includes blank exam scores/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Release class results" }));
+    await waitFor(() => expect(mocks.release).toHaveBeenCalledWith(expect.objectContaining({ releaseKind: "full_term", acknowledgeIncompleteExams: true, reviewedKey: "full_term" })));
+    view.rerender(<ClassReleasePanel key="midterm" schoolId={schoolId} selection={selection} context={context} releaseKind="midterm_ca" />);
+    expect(screen.queryByText(/Mathematics:/)).toBeNull();
+    expect(screen.getByText(/Midterm \/ CA Progress Report/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Review release" }));
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: "Release class results" }));
+    await waitFor(() => expect(mocks.release).toHaveBeenLastCalledWith(expect.objectContaining({ releaseKind: "midterm_ca", reviewedKey: "midterm_ca" })));
+    expect(mocks.release.mock.lastCall?.[0]).not.toHaveProperty("acknowledgeIncompleteExams");
+  });
   it("supports cooldown scheduling, live parent email preview, and settings link in ClassReleasePanel", async () => {
     mocks.release.mockResolvedValue({ status: "scheduled", scheduledFor: Date.now() + 600_000 });
     mocks.query.mockImplementation((name: string) => {
@@ -386,6 +421,36 @@ describe("Parent Comms & Scheduled Release UI", () => {
     );
   });
 
+  it("keeps archive confirmation available above the mobile event editor", async () => {
+    vi.stubGlobal("innerWidth", 390);
+    mocks.query.mockImplementation((name: string) => name.endsWith(":listEvents") ? [{
+      _id: "event-1", title: "Sports day", description: null, location: null, isAllDay: true,
+      startDate: Date.parse("2027-02-01"), endDate: Date.parse("2027-02-02"), createdAt: 1,
+    }] : undefined);
+    mocks.archiveEvent.mockResolvedValue(null);
+
+    try {
+      render(<EventsPage />);
+      fireEvent.click(screen.getByRole("button", { name: "Sports day" }));
+      const editor = screen.getByRole("dialog", { name: "Edit event" });
+      fireEvent.click(within(editor).getByRole("button", { name: "Archive Event" }));
+      const confirmation = await screen.findByRole("dialog", { name: "Archive Sports day?" });
+      expect(confirmation.tagName).toBe("DIALOG");
+      expect(mocks.archiveEvent).not.toHaveBeenCalled();
+      fireEvent.click(within(confirmation).getByRole("button", { name: "Archive event" }));
+      await waitFor(() => expect(mocks.archiveEvent).toHaveBeenCalledWith({ eventId: "event-1" }));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("does not show zero campaign totals while history is loading", () => {
+    mocks.query.mockReturnValue(undefined);
+    render(<CommunicationsPage />);
+    expect(screen.getByRole("status")).toHaveTextContent("Loading campaigns");
+    expect(screen.queryByText("Recent campaigns")).not.toBeInTheDocument();
+  });
+
   it("renders Communications Outbox campaigns, paginated recipients modal, cancel, retry, and test email status", async () => {
     mocks.cancelCampaign.mockResolvedValue({ cancelledCount: 1 });
     mocks.retryFailed.mockResolvedValue({ requeuedCount: 0, unconfirmedCount: 1 });
@@ -479,9 +544,46 @@ describe("Parent Comms & Scheduled Release UI", () => {
     expect(mocks.toastSuccess).not.toHaveBeenCalledWith("Retry queued", expect.anything());
 
     fireEvent.click(screen.getAllByRole("button", { name: "View recipients" })[0]);
+    expect(screen.getByRole("dialog", { name: "Campaign recipients" })).toBeInTheDocument();
     expect(screen.getByText("parent@olive.edu")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Load more recipients" }));
     expect(mocks.loadMore).toHaveBeenCalledWith(50);
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("loads, validates, saves and resets the school head’s report card title", async () => {
+    mocks.capabilities = ["settings.branding.manage"];
+    const branding = { schoolId, name: "Olive School", slug: "olive", reportAuthorityTitle: "Principal",
+      theme: { primaryColor: "#0f172a", accentColor: "#d97706" } };
+    mocks.query.mockImplementation((name: string) => name.endsWith(":getCurrentSchoolBranding") ? branding : undefined);
+    mocks.updateProfile.mockRejectedValueOnce(new Error("Offline")).mockResolvedValue(null);
+    const view = render(<SchoolSettingsPage />);
+    const input = screen.getByLabelText("School head title on reports");
+    const save = screen.getByRole("button", { name: "Save settings" });
+    expect(input).toHaveValue("Principal");
+    fireEvent.change(input, { target: { value: "A" } });
+    fireEvent.click(save);
+    expect(screen.getByRole("alert")).toHaveTextContent("2 to 60 characters");
+    expect(mocks.updateProfile).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: "Academic Director" } });
+    fireEvent.click(save);
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalled());
+    expect(input).toHaveValue("Academic Director");
+    expect(mocks.toastSuccess).not.toHaveBeenCalled();
+    fireEvent.click(save);
+    await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalled());
+    expect(mocks.updateProfile).toHaveBeenLastCalledWith(expect.objectContaining({ reportAuthorityTitle: "Academic Director", schoolId }));
+    fireEvent.click(screen.getByRole("button", { name: "Head Teacher" }));
+    fireEvent.click(save);
+    await waitFor(() => expect(mocks.updateProfile).toHaveBeenLastCalledWith(expect.objectContaining({ reportAuthorityTitle: "" })));
+    await waitFor(() => expect(save).toBeEnabled());
+    mocks.capabilities = ["settings.general.edit"];
+    view.rerender(<SchoolSettingsPage />);
+    expect(input).toBeDisabled();
+    fireEvent.click(save);
+    await waitFor(() => expect(mocks.updateProfile.mock.calls).toHaveLength(4));
+    expect(mocks.updateProfile.mock.lastCall?.[0]).not.toHaveProperty("reportAuthorityTitle");
   });
 
   it("hides CommunicationsSettingsCard for branding-only users and rejects nonexistent DST wall-clock times", () => {

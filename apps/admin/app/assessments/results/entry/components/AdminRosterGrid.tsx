@@ -18,8 +18,9 @@ import type { ExamInputMode } from "@school/shared";
 import { scoreRowPolicy, scoreRosterHasScaledColumn, type SessionScoringPolicy } from "@school/shared/exam-recording";
 import { buildReportCardExtrasHref,buildReportCardHref } from "@school/shared";
 import Link from "next/link";
+import { NotebookPen } from "lucide-react";
 import { ScoreNumberInput } from "@school/shared/drafts";
-import { useEffect,useRef,useState } from "react";
+import { useEffect, useRef } from "react";
 import { AdminRosterGridRow } from "./AdminRosterGridRow";
 
 interface AdminRosterGridProps {
@@ -30,7 +31,7 @@ interface AdminRosterGridProps {
   draftScores: DraftScores;
   validationErrors: ValidationErrors;
   recordErrors?: Map<Id<"students">, string>;
-  sheetLabel: string;
+  sheetLabel?: string;
   sessionId: string;
   termId: string;
   classId: string;
@@ -51,7 +52,7 @@ export function AdminRosterGrid({
   draftScores,
   validationErrors,
   recordErrors,
-
+  sheetLabel = "Score sheet",
   sessionId,
   termId,
   classId,
@@ -68,122 +69,57 @@ export function AdminRosterGrid({
       weights.examContributionMax !== sheetWeights.examContributionMax;
   });
   const examLabel = mixedLegacy ? "row limit" : `/${policy?.examRawMax ?? (examInputMode === "raw40" ? 40 : 60)}`;
-  const [selectedStudentId, setSelectedStudentId] = useState(roster[0]?.studentId ?? "");
+  const recordedCount = roster.filter((student) => student.assessmentRecord).length;
   const scrolledStudentRef = useRef<string | null>(null);
   useEffect(() => {
     const scrollKey = `${sessionId}:${termId}:${classId}:${highlightedStudentId}`;
     if (!highlightedStudentId || !roster.some(row => row.studentId === highlightedStudentId) || scrolledStudentRef.current === scrollKey) return;
-    const isDesktop = window.matchMedia?.("(min-width: 768px)").matches ?? true;
+    const isDesktop = window.matchMedia?.("(min-width: 860px)").matches ?? true;
     const row = document.getElementById(`${isDesktop ? "student" : "mobile-student"}-${highlightedStudentId}`);
-    if (row) { row.scrollIntoView({ block: "center" }); scrolledStudentRef.current = scrollKey; }
+    if (row) { row.scrollIntoView?.({ block: "center" }); scrolledStudentRef.current = scrollKey; }
   }, [highlightedStudentId, roster, sessionId, termId, classId]);
 
-  useEffect(() => {
-    if (roster.length === 0) {
-      setSelectedStudentId("");
-      return;
-    }
-
-    setSelectedStudentId((current) =>
-      roster.some((student) => student.studentId === highlightedStudentId)
-        ? highlightedStudentId!
-        : roster.some((student) => student.studentId === current) ? current : roster[0].studentId
-    );
-  }, [roster, highlightedStudentId]);
-
   return (
-    <section className="space-y-4">
-      {/* Mobile: Jump to Student (hidden on desktop) */}
-      <div className="md:hidden space-y-4">
-        <div className="flex items-center justify-between px-2">
-          <div className="flex flex-col">
-            <span className="text-[10px] font-black text-slate-400 uppercase tracking-[0.25em] leading-none mb-1">
-              Score entry
-            </span>
-            <span className="text-[11px] font-bold text-slate-900">
-              {roster.filter((s) => s.assessmentRecord).length} of {roster.length} students have score records
-            </span>
-          </div>
-          <div className="px-3 py-1.5 bg-slate-900 text-white rounded-lg text-[10px] font-black uppercase tracking-widest">
-            Roster
+    <section aria-label={sheetLabel} className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-ui-border bg-ui-surface lg:flex-1">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 bg-[color:var(--melo-hero)] px-3 py-3 text-[color:var(--melo-hero-fg)] sm:px-4">
+        <div className="flex items-center gap-2.5">
+          <NotebookPen aria-hidden="true" className="size-10 rounded-lg border border-current p-2" />
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-[color:var(--melo-hero-muted)]">Class gradebook</p>
+            <h2 className="font-[family-name:var(--melo-font-ui)] text-xl font-extrabold tracking-tight">Score sheet</h2>
           </div>
         </div>
-        <div className="relative group px-1">
-          <select
-            value={selectedStudentId}
-            onChange={(event) => {
-              const nextStudentId = event.target.value;
-              setSelectedStudentId(nextStudentId);
-              document.getElementById(`mobile-student-${nextStudentId}`)?.scrollIntoView({
-                behavior: "smooth",
-                block: "start",
-              });
-            }}
-            className="w-full h-11 bg-white border border-slate-200 rounded-xl px-4 appearance-none font-bold text-xs text-slate-900 focus:border-slate-950 focus:ring-4 focus:ring-slate-950/5 outline-none shadow-sm transition-all active:scale-[0.98]"
-          >
-            {roster.map((student) => (
-              <option key={student.studentId} value={student.studentId}>
-                {humanNameFinalStrict(student.studentName)}
-              </option>
-            ))}
-          </select>
-          <div className="absolute right-5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
-            <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M19 9l-7 7-7-7" />
-            </svg>
-          </div>
+        <div className="text-xs font-semibold">
+          <strong>{recordedCount} of {roster.length}</strong> score records
         </div>
-      </div>
-
+      </header>
       {/* Desktop: Spreadsheet Table (hidden on mobile) */}
-      <div className="hidden md:block roster-grid-wrapper custom-scrollbar border border-slate-100 rounded-lg overflow-hidden">
-        <table className="w-full border-separate border-spacing-0">
-          <thead className="bg-slate-50/80 backdrop-blur-sm">
+      <div className="hidden min-[860px]:block overflow-x-auto lg:overflow-auto">
+        <table className="w-full min-w-[35rem] border-separate border-spacing-0 text-xs [&_td]:border-t [&_td]:border-ui-border [&_td]:py-2 [&_th]:px-2 [&_th]:py-3">
+          <thead className="sticky top-0 z-[2] bg-ui-surface-subtle">
             <tr>
-              <th className="sticky-column !bg-slate-50/80 border-b border-slate-200 pl-6">
-                 <span className="text-[10px] font-black tracking-[0.2em] text-slate-400">ENROLLED ROSTER</span>
-              </th>
-              <th className="border-b border-slate-200">
-                <div className="flex flex-col items-center">
-                   <span className="text-[10px] font-black text-slate-900 leading-none mb-1">CA 01</span>
-                   <span className="text-[8px] font-bold text-slate-400 uppercase tracking-tighter">CONTRIB {mixedLegacy ? "/row limit" : `/${policy?.ca1Max ?? 20}`}</span>
-                </div>
-              </th>
-              <th className="border-b border-slate-200">
-                <div className="flex flex-col items-center">
-                   <span className="text-[10px] font-black text-slate-900 leading-none mb-1">CA 02</span>
-                   <span className="text-[8px] font-bold text-slate-400 uppercase tracking-tighter">CONTRIB {mixedLegacy ? "/row limit" : `/${policy?.ca2Max ?? 20}`}</span>
-                </div>
-              </th>
-              <th className="border-b border-slate-200">
-                <div className="flex flex-col items-center">
-                   <span className="text-[10px] font-black text-slate-900 leading-none mb-1">CA 03</span>
-                   <span className="text-[8px] font-bold text-slate-400 uppercase tracking-tighter">CONTRIB {mixedLegacy ? "/row limit" : `/${policy?.ca3Max ?? 20}`}</span>
-                </div>
-              </th>
-              <th className="bg-amber-50/50 text-amber-900 border-b border-amber-100 border-x border-amber-100/50">
-                <div className="flex flex-col items-center">
-                   <span className="text-[10px] font-black leading-none mb-1">EXAM</span>
-                   <span className="text-[8px] font-bold text-amber-600/70 uppercase tracking-tighter whitespace-nowrap">RECORDED {examLabel}</span>
-                </div>
+              <th scope="col" className="sticky-column text-left">Student</th>
+              {[policy?.ca1Max ?? 20, policy?.ca2Max ?? 20, policy?.ca3Max ?? 20].map((max, index) => (
+                <th scope="col" key={index} className="text-center">
+                  CA {index + 1}
+                  <span className="block text-[10px] text-ui-fg-muted">{mixedLegacy ? "Row limit" : `/${max}`}</span>
+                </th>
+              ))}
+              <th scope="col" className="score-exam-cell text-center">
+                Exam
+                <span className="block text-[10px] text-ui-fg-muted">{examLabel}</span>
               </th>
               {showScaledColumn && (
-                <th className="bg-indigo-50/50 text-indigo-700 border-b border-indigo-100">
-                  <div className="flex flex-col items-center">
-                     <span className="text-[10px] font-black leading-none mb-1">SCALED</span>
-                     <span className="text-[8px] font-bold text-indigo-400 uppercase tracking-tighter whitespace-nowrap">SYSTEM {mixedLegacy ? "/row limit" : `/${policy?.examContributionMax ?? 40}`}</span>
-                  </div>
+                <th scope="col" className="text-center">
+                  Scaled exam
+                  <span className="block text-[10px] text-ui-fg-muted">{mixedLegacy ? "Row limit" : `/${policy?.examContributionMax ?? 40}`}</span>
                 </th>
               )}
-              <th className="text-center bg-slate-950 text-white border-none py-3">
-                 <span className="text-[10px] font-black tracking-[0.1em]">TOTAL</span>
-              </th>
-              <th className="text-center border-b border-slate-200">
-                 <span className="text-[10px] font-black text-slate-900">GR.</span>
-              </th>
+              <th scope="col" className="score-total-cell text-center">Total<span className="block text-[10px] text-ui-fg-muted">/100</span></th>
+              <th scope="col" className="text-center">Grade</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody>
             {roster.map((student) => (
               <AdminRosterGridRow
                 key={student.studentId}
@@ -208,7 +144,7 @@ export function AdminRosterGrid({
       </div>
 
       {/* Mobile: Swipeable Focus Cards (hidden on desktop) */}
-      <div className="md:hidden mobile-focus-container space-y-4 pb-20">
+      <div className="space-y-2 p-2 min-[860px]:hidden">
         {roster.map((student) => {
           const rowPolicy = scoreRowPolicy(examInputMode, policy, student.assessmentRecord);
           const ca1 = getEffectiveValue(student.studentId, "ca1", draftScores, [student]);
@@ -227,12 +163,12 @@ export function AdminRosterGrid({
             max: number;
             isExam?: boolean;
           }> = [
-            { field: "ca1", label: "01", value: ca1, max: rowPolicy.ca1Max },
-            { field: "ca2", label: "02", value: ca2, max: rowPolicy.ca2Max },
-            { field: "ca3", label: "03", value: ca3, max: rowPolicy.ca3Max },
+            { field: "ca1", label: "CA 1", value: ca1, max: rowPolicy.ca1Max },
+            { field: "ca2", label: "CA 2", value: ca2, max: rowPolicy.ca2Max },
+            { field: "ca3", label: "CA 3", value: ca3, max: rowPolicy.ca3Max },
             {
               field: "examRawScore",
-              label: "EX",
+              label: "Exam",
               value: examRaw,
               max: rowPolicy.examRawMax,
               isExam: true,
@@ -243,43 +179,38 @@ export function AdminRosterGrid({
             <div
               key={student.studentId}
               id={`mobile-student-${student.studentId}`}
-              className={`p-3 rounded-xl border transition-all ${
-                isIncomplete ? "border-slate-100 bg-slate-50/20 grayscale" : "border-slate-200 bg-white"
-              }`}
+              className={`rounded-lg border border-ui-border p-2.5 ${isIncomplete ? "bg-ui-surface-subtle" : "bg-ui-surface"}`}
             >
               {/* Header: Name & Identity */}
               <div className="flex items-center justify-between mb-3">
                 <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-lg bg-slate-900 flex items-center justify-center font-bold text-[10px] text-white">
+                  <div className="grid size-8 shrink-0 place-items-center rounded-lg border border-ui-border bg-ui-surface-subtle text-[10px] font-bold">
                     {getInitials(student.studentName)}
                   </div>
                   <div>
-                    <h3 className="font-bold text-xs text-slate-900 leading-none mb-1">
+                    <h3 className="font-bold text-xs text-ui-fg leading-none mb-1">
                       {humanNameFinalStrict(student.studentName)}
                     </h3>
                     <div className="flex gap-3">
                        {reportCardHref && (
-                        <Link href={reportCardHref} className="text-[8px] font-bold uppercase tracking-widest text-indigo-500 underline underline-offset-2">
+                        <Link href={reportCardHref} className="text-[8px] font-bold uppercase tracking-widest text-status-info-fg underline underline-offset-2">
                           Report
                         </Link>
                       )}
                       {reportCardExtrasHref && (
-                        <Link href={reportCardExtrasHref} className="text-[8px] font-bold uppercase tracking-widest text-emerald-600 underline underline-offset-2">
+                        <Link href={reportCardExtrasHref} className="text-[8px] font-bold uppercase tracking-widest text-status-success-fg underline underline-offset-2">
                           Extras
                         </Link>
                       )}
                     </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
-                   <div className="text-right">
-                     <div className="text-[14px] font-black text-slate-950 italic leading-none">
-                       {derived.total !== null ? `${derived.total.toFixed(2)} /100` : "--"}
-                     </div>
-                   </div>
-                   <div className="w-6 h-6 rounded bg-white flex items-center justify-center text-[10px] font-black" style={{color: derived.gradeColor}}>
-                     {derived.gradeLetter ?? "-"}
-                   </div>
+                <div className="shrink-0 text-right">
+                  <div className="text-xs font-extrabold tabular-nums">{derived.total !== null ? `${derived.total.toFixed(2)}/100` : "—"}</div>
+                  {derived.gradeLetter && <div className="inline-flex items-center gap-1 text-[10px] font-bold text-ui-fg-muted">
+                    <span aria-hidden="true" className="size-2 rounded-full" style={{ backgroundColor: derived.gradeColor }} />
+                    Grade {derived.gradeLetter}
+                  </div>}
                 </div>
               </div>
 
@@ -290,11 +221,9 @@ export function AdminRosterGrid({
                   return (
                     <div
                       key={input.field}
-                      className={`relative p-2 rounded-lg border flex flex-col items-center ${
-                        input.isExam ? "bg-indigo-50/30 border-indigo-100" : "bg-slate-50 border-slate-100"
-                      } ${inputError ? "border-rose-200 bg-rose-50/50" : ""}`}
+                      className="min-w-0"
                     >
-                      <span className="text-[7px] font-black text-slate-400 uppercase tracking-widest mb-1">
+                      <span className="mb-1 block whitespace-nowrap text-[10px] font-bold">
                         {input.label} /{input.max}
                       </span>
                       <ScoreNumberInput
@@ -304,16 +233,14 @@ export function AdminRosterGrid({
                         onScoreChange={(next) => onScoreChange(student.studentId, input.field, next)}
                         placeholder="--"
                         aria-invalid={Boolean(inputError)}
-                        className={`w-full bg-transparent text-center font-black text-sm text-slate-900 outline-none tabular-nums p-0 ${
-                          inputError ? "text-rose-700" : ""
-                        }`}
+                        className={`score-input !w-full ${input.isExam ? "score-input-exam" : ""} ${inputError ? "error" : ""}`}
                       />
                     </div>
                   );
                 })}
               </div>
               {rowPolicy.examRawMax !== rowPolicy.examContributionMax && (
-                <p className="mt-2 text-xs font-semibold text-indigo-700">
+                <p className="mt-2 text-xs font-semibold text-status-info-fg">
                   Exam contribution /{rowPolicy.examContributionMax}: {derived.examScaledScore?.toFixed(2) ?? "--"}
                 </p>
               )}

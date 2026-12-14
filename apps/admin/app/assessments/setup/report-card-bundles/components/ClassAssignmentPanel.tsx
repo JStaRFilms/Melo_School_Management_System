@@ -172,44 +172,44 @@ const ClassAssignmentPanelContent = memo(function ClassAssignmentPanelContent({
   return (
     <div className="space-y-6">
       {/* Header Overview Card */}
-      <AdminSurface intensity="low" className="p-5 sm:p-6 bg-white border border-slate-200/80 rounded-2xl shadow-xs space-y-4">
+      <AdminSurface intensity="low" className="p-5 sm:p-6 bg-ui-surface border border-ui-border rounded-2xl shadow-xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
-              <span className="text-[10px] font-black uppercase tracking-wider text-slate-700 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-md">
+              <span className="text-[10px] font-black uppercase tracking-wider text-ui-fg bg-ui-surface-subtle border border-ui-border px-2 py-0.5 rounded-md">
                 Active Add-on
               </span>
-              <h2 className="text-base sm:text-lg font-bold text-slate-900">
+              <h2 className="text-base sm:text-lg font-bold text-ui-fg">
                 {activeBundle?.name || "Untitled Add-on"}
               </h2>
             </div>
-            <p className="text-xs font-medium text-slate-500">
+            <p className="text-xs font-medium text-ui-fg-muted">
               Select which classes should have this report add-on (traits, skills, and metrics) printed on their terminal report cards.
             </p>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <div className="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-bold flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4 text-emerald-600" />
+            <div className="px-3 py-1.5 rounded-xl bg-status-success-bg border border-status-success-border text-status-success-fg text-xs font-bold flex items-center gap-1.5">
+              <ShieldCheck className="w-4 h-4 text-status-success-fg" />
               <span>{stats.assignedThis} of {stats.total} Classes Assigned</span>
             </div>
           </div>
         </div>
 
         {/* Filter and Search Bar */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2 border-t border-slate-100">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2 border-t border-ui-border">
           <div className="relative flex-1 max-w-sm">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ui-fg-muted" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search classes..."
-              className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50/50 pl-9 pr-3 text-xs font-medium text-slate-800 outline-none transition focus:border-slate-400 focus:bg-white placeholder:text-slate-400"
+              className="h-10 w-full rounded-xl border border-ui-border bg-ui-surface-subtle pl-9 pr-3 text-xs font-medium text-ui-fg outline-none transition focus:border-ui-accent-fg focus:bg-ui-surface placeholder:text-ui-fg-muted"
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-100/80 rounded-xl">
+          <div className="flex flex-wrap items-center gap-1.5 p-1 bg-ui-surface-subtle rounded-xl">
             {[
               { id: "all", label: `All (${stats.total})` },
               { id: "assigned_this", label: `This Add-on (${stats.assignedThis})` },
@@ -222,8 +222,8 @@ const ClassAssignmentPanelContent = memo(function ClassAssignmentPanelContent({
                 onClick={() => setFilter(tab.id as typeof filter)}
                 className={`px-3 py-1.5 text-xs font-bold transition-all rounded-lg ${
                   filter === tab.id
-                    ? "bg-white text-slate-900 shadow-xs border border-slate-200/80 font-extrabold"
-                    : "text-slate-500 hover:text-slate-800"
+                    ? "bg-ui-surface text-ui-fg shadow-xs border border-ui-border font-extrabold"
+                    : "text-ui-fg-muted hover:text-ui-fg"
                 }`}
               >
                 {tab.label}
@@ -235,12 +235,12 @@ const ClassAssignmentPanelContent = memo(function ClassAssignmentPanelContent({
 
       {/* Batch Actions Bar */}
       {selectedClassIds.length > 0 && (
-        <div className="p-3.5 bg-slate-100 border border-slate-200 rounded-2xl flex flex-wrap items-center justify-between gap-3 shadow-xs animate-in fade-in slide-in-from-top-2 duration-300">
+        <div className="p-3.5 bg-ui-surface-subtle border border-ui-border rounded-2xl flex flex-wrap items-center justify-between gap-3 shadow-xs animate-in fade-in slide-in-from-top-2 duration-300">
           <div className="flex items-center gap-2">
-            <span className="w-6 h-6 rounded-lg bg-slate-900 text-white font-black text-xs flex items-center justify-center">
+            <span className="w-6 h-6 rounded-lg bg-ui-accent text-ui-accent-contrast font-black text-xs flex items-center justify-center">
               {selectedClassIds.length}
             </span>
-            <span className="text-xs font-bold text-slate-800">
+            <span className="text-xs font-bold text-ui-fg">
               {selectedClassIds.length === 1 ? "Class selected" : "Classes selected"}
             </span>
           </div>
@@ -249,21 +249,21 @@ const ClassAssignmentPanelContent = memo(function ClassAssignmentPanelContent({
             <button
               type="button"
               onClick={() => setSelectedClassIds([])}
-              className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-600 transition-colors cursor-pointer"
+              className="px-3 py-1.5 rounded-xl border border-ui-border bg-ui-surface hover:bg-ui-surface-subtle text-xs font-bold text-ui-fg-muted transition-colors cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="button"
               onClick={() => handleBulkApply(false)}
-              className="px-3.5 py-1.5 rounded-xl border border-rose-200 bg-white hover:bg-rose-50 text-xs font-bold text-rose-700 transition-colors cursor-pointer"
+              className="px-3.5 py-1.5 rounded-xl border border-status-error-border bg-ui-surface hover:bg-status-error-bg text-xs font-bold text-status-error-fg transition-colors cursor-pointer"
             >
               Remove from Selected
             </button>
             <button
               type="button"
               onClick={() => handleBulkApply(true)}
-              className="px-4 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-xs active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer"
+              className="px-4 py-1.5 rounded-xl bg-ui-accent hover:bg-ui-accent text-ui-accent-contrast text-xs font-bold shadow-xs active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer"
             >
               <Check className="w-3.5 h-3.5" />
               <span>Assign to Selected</span>
@@ -273,10 +273,10 @@ const ClassAssignmentPanelContent = memo(function ClassAssignmentPanelContent({
       )}
 
       {errorMessage && (
-        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-800 flex items-center justify-between">
+        <div className="p-3 rounded-xl bg-status-error-bg border border-status-error-border text-xs font-bold text-status-error-fg flex items-center justify-between">
           <span>{errorMessage}</span>
           <button type="button" onClick={() => setErrorMessage(null)}>
-            <X className="w-4 h-4 text-rose-500" />
+            <X className="w-4 h-4 text-status-error-fg" />
           </button>
         </div>
       )}
@@ -288,13 +288,13 @@ const ClassAssignmentPanelContent = memo(function ClassAssignmentPanelContent({
             <button
               type="button"
               onClick={() => handleSelectAllFiltered(filteredClasses.map((c) => c.id))}
-              className="flex items-center gap-2 text-xs font-bold text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
+              className="flex items-center gap-2 text-xs font-bold text-ui-fg-muted hover:text-ui-fg transition-colors cursor-pointer"
             >
               {filteredClasses.length > 0 &&
               filteredClasses.every((c) => selectedClassIds.includes(c.id)) ? (
-                <CheckCircle2 className="w-4 h-4 text-slate-900" />
+                <CheckCircle2 className="w-4 h-4 text-ui-fg" />
               ) : (
-                <Circle className="w-4 h-4 text-slate-300" />
+                <Circle className="w-4 h-4 text-ui-fg-muted" />
               )}
               <span>Select All Visible ({filteredClasses.length})</span>
             </button>
@@ -318,9 +318,9 @@ const ClassAssignmentPanelContent = memo(function ClassAssignmentPanelContent({
                 key={classItem.id}
                 className={`p-4 rounded-2xl border transition-all flex flex-col justify-between gap-3 ${
                   isAssignedToThis
-                    ? "bg-white border-slate-900/40 shadow-sm ring-1 ring-slate-900/10"
-                    : "bg-white border-slate-200/80 hover:border-slate-300 shadow-2xs"
-                } ${isSelected ? "ring-2 ring-slate-900" : ""}`}
+                    ? "bg-ui-surface border-ui-accent-fg shadow-sm ring-1 ring-ui-accent-fg"
+                    : "bg-ui-surface border-ui-border hover:border-ui-border shadow-2xs"
+                } ${isSelected ? "ring-2 ring-ui-accent-fg" : ""}`}
               >
                 <div className="space-y-2">
                   <div className="flex items-start justify-between gap-2">
@@ -330,38 +330,38 @@ const ClassAssignmentPanelContent = memo(function ClassAssignmentPanelContent({
                       className="flex items-center gap-2.5 text-left group cursor-pointer"
                     >
                       {isSelected ? (
-                        <CheckCircle2 className="w-4 h-4 text-slate-900 shrink-0" />
+                        <CheckCircle2 className="w-4 h-4 text-ui-fg shrink-0" />
                       ) : (
-                        <Circle className="w-4 h-4 text-slate-300 group-hover:text-slate-500 shrink-0 transition-colors" />
+                        <Circle className="w-4 h-4 text-ui-fg-muted group-hover:text-ui-fg-muted shrink-0 transition-colors" />
                       )}
                       <div className="space-y-0.5">
-                        <h4 className="text-xs font-bold text-slate-900 group-hover:text-slate-600 transition-colors">
+                        <h4 className="text-xs font-bold text-ui-fg group-hover:text-ui-fg-muted transition-colors">
                           {classItem.name}
                         </h4>
-                        <span className="text-[10px] font-medium text-slate-400 block">
+                        <span className="text-[10px] font-medium text-ui-fg-muted block">
                           Academic Class Arm
                         </span>
                       </div>
                     </button>
 
                     {isWorking && (
-                      <Loader2 className="w-3.5 h-3.5 text-slate-500 animate-spin shrink-0" />
+                      <Loader2 className="w-3.5 h-3.5 text-ui-fg-muted animate-spin shrink-0" />
                     )}
                   </div>
 
                   {/* Badges */}
                   <div className="flex flex-wrap gap-1 pt-1">
                     {isAssignedToThis ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-800">
-                        <Check className="w-3 h-3 text-emerald-600" />
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-status-success-bg border border-status-success-border text-[10px] font-bold text-status-success-fg">
+                        <Check className="w-3 h-3 text-status-success-fg" />
                         <span>Active on Report Card</span>
                       </span>
                     ) : otherBundleNames.length > 0 ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-[10px] font-medium text-amber-800">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-status-warning-bg border border-status-warning-border text-[10px] font-medium text-status-warning-fg">
                         Has {otherBundleNames.join(", ")}
                       </span>
                     ) : (
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-[10px] font-medium text-slate-500">
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-ui-surface-subtle text-[10px] font-medium text-ui-fg-muted">
                         No Add-on Assigned
                       </span>
                     )}
@@ -369,15 +369,15 @@ const ClassAssignmentPanelContent = memo(function ClassAssignmentPanelContent({
                 </div>
 
                 {/* 1-Click Action Button */}
-                <div className="pt-2 border-t border-slate-100">
+                <div className="pt-2 border-t border-ui-border">
                   <button
                     type="button"
                     disabled={isWorking}
                     onClick={() => handleToggleThisBundle(classItem.id)}
                     className={`w-full h-9 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 active:scale-95 cursor-pointer ${
                       isAssignedToThis
-                        ? "bg-emerald-50 hover:bg-rose-50 text-emerald-800 hover:text-rose-700 border border-emerald-200 hover:border-rose-200"
-                        : "bg-slate-900 hover:bg-slate-800 text-white shadow-xs"
+                        ? "bg-status-success-bg hover:bg-status-error-bg text-status-success-fg hover:text-status-error-fg border border-status-success-border hover:border-status-error-border"
+                        : "bg-ui-accent hover:bg-ui-accent text-ui-accent-contrast shadow-xs"
                     }`}
                   >
                     {isAssignedToThis ? (
@@ -399,10 +399,10 @@ const ClassAssignmentPanelContent = memo(function ClassAssignmentPanelContent({
         </div>
 
         {filteredClasses.length === 0 && (
-          <div className="py-16 text-center bg-white border border-slate-200/80 rounded-2xl space-y-2">
-            <GraduationCap className="w-8 h-8 text-slate-300 mx-auto" />
-            <p className="text-xs font-bold text-slate-700">No classes found</p>
-            <p className="text-xs text-slate-400">
+          <div className="py-16 text-center bg-ui-surface border border-ui-border rounded-2xl space-y-2">
+            <GraduationCap className="w-8 h-8 text-ui-fg-muted mx-auto" />
+            <p className="text-xs font-bold text-ui-fg">No classes found</p>
+            <p className="text-xs text-ui-fg-muted">
               {search ? "No classes match your search query." : "No classes are registered in this academic system."}
             </p>
           </div>

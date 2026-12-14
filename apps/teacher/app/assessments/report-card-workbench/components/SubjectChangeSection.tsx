@@ -65,7 +65,7 @@ export function SubjectSection({
   /* ---- Empty / loading ---- */
   if ((isLoading && !matrix) || !matrix || !selectedStudent) {
     return (
-      <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-5 py-3 text-center text-sm text-slate-500">
+      <div className="rounded-2xl border border-dashed border-ui-border bg-ui-surface-subtle px-5 py-3 text-center text-sm text-ui-fg-muted">
         {isLoading && !matrix
           ? "Loading subject matrix..."
           : !matrix
@@ -77,19 +77,19 @@ export function SubjectSection({
 
   if (matrix.subjects.length === 0) {
     return (
-      <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-5 py-3 text-center text-sm text-slate-500">
+      <div className="rounded-2xl border border-dashed border-ui-border bg-ui-surface-subtle px-5 py-3 text-center text-sm text-ui-fg-muted">
         No subjects configured for this class yet.
       </div>
     );
   }
 
   return (
-    <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm group">
+    <div className="bg-ui-surface border border-ui-border rounded-xl overflow-hidden shadow-sm group">
       {/* ---- Accordion pill ---- */}
       <button
         type="button"
         onClick={() => setIsExpanded(!isExpanded)}
-        className="w-full px-5 py-4 cursor-pointer flex items-center justify-between outline-none hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-slate-900 transition-colors border-none"
+        className="w-full px-5 py-4 cursor-pointer flex items-center justify-between outline-none hover:bg-ui-surface-subtle focus-visible:ring-2 focus-visible:ring-ui-accent-fg transition-colors border-none"
       >
         <div className="flex items-center gap-4">
           <svg
@@ -101,22 +101,22 @@ export function SubjectSection({
             strokeWidth="2"
             strokeLinecap="round"
             strokeLinejoin="round"
-            className={`text-slate-400 transition-transform duration-200 ${isExpanded ? "rotate-90" : "rotate-0"}`}
+            className={`text-ui-fg-muted transition-transform duration-200 ${isExpanded ? "rotate-90" : "rotate-0"}`}
           >
             <path d="m9 18 6-6-6-6" />
           </svg>
-          <span className="text-xs font-bold uppercase tracking-widest text-slate-500 group-hover:text-slate-900 transition-colors">
+          <span className="text-xs font-bold uppercase tracking-widest text-ui-fg-muted group-hover:text-ui-fg transition-colors">
             Subjects
           </span>
         </div>
-        <span className="text-[11px] font-semibold text-slate-900">
+        <span className="text-[11px] font-semibold text-ui-fg">
           <span className="font-bold">{draftIds.length}</span> of {matrix.subjects.length} selected
         </span>
       </button>
 
       {/* ---- Subject chips (Collapsible) ---- */}
       {isExpanded ? (
-        <div className="border-t border-slate-100 bg-white">
+        <div className="border-t border-ui-border bg-ui-surface">
           <div className="flex flex-wrap gap-2 px-5 py-5">
             {matrix.subjects.map((sub) => {
               const on = draftIds.includes(sub._id);
@@ -128,8 +128,8 @@ export function SubjectSection({
                   disabled={status.type === "saving"}
                   className={`rounded-full border px-3 py-1 text-[11px] font-semibold tracking-wide transition disabled:cursor-not-allowed disabled:opacity-50 ${
                     on
-                      ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
-                      : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                      ? "border-status-success-border bg-status-success-bg text-status-success-fg hover:bg-status-success-bg"
+                      : "border-ui-border bg-ui-surface-subtle text-ui-fg-muted hover:bg-ui-surface-subtle"
                   }`}
                 >
                   {sub.name}
@@ -139,14 +139,14 @@ export function SubjectSection({
           </div>
 
           {/* ---- Status + save ---- */}
-          <div className="flex items-center justify-between border-t border-slate-100 px-5 py-3 bg-slate-50/50">
+          <div className="flex items-center justify-between border-t border-ui-border px-5 py-3 bg-ui-surface-subtle">
             <div className="text-[11px]">
               {status.type === "success" ? (
-                <span className="font-semibold text-emerald-600">
+                <span className="font-semibold text-status-success-fg">
                   OK {status.message}
                 </span>
               ) : status.type === "error" ? (
-                <span className="font-semibold text-rose-600">
+                <span className="font-semibold text-status-error-fg">
                   {status.message}
                 </span>
               ) : null}
@@ -154,7 +154,7 @@ export function SubjectSection({
             <button
               onClick={handleSave}
               disabled={status.type === "saving"}
-              className="inline-flex h-8 items-center rounded-lg bg-slate-900 px-4 text-xs font-bold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-8 items-center rounded-lg bg-ui-accent px-4 text-xs font-bold text-ui-accent-contrast transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {status.type === "saving" ? "Saving..." : "Save subjects"}
             </button>

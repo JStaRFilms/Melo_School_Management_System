@@ -12,11 +12,14 @@ vi.mock("@school/shared", async importOriginal => ({
 }));
 
 const recordView = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
-vi.mock("convex/react", () => ({ useMutation: () => recordView }));
+const lanes = vi.hoisted(() => ({ fullTerm: null as ReportCardSheetData | null, midtermCa: null as ReportCardSheetData | null }));
+vi.mock("convex/react", () => ({ useMutation: () => recordView, useQuery: () => lanes,
+  usePaginatedQuery: () => ({ results: [], status: "Exhausted", loadMore: vi.fn() }) }));
 const print = vi.fn();
 const createUrl = vi.fn(() => "blob:issued-report");
 beforeEach(() => {
   vi.clearAllMocks();
+  lanes.midtermCa = null;
   vi.stubGlobal("print", print);
   vi.stubGlobal("URL", class extends URL {
     static createObjectURL = createUrl;
@@ -50,10 +53,33 @@ const workspace = (warning?: string, { studentId = "student1", sessionId = "sess
 };
 
 function layout(data: PortalWorkspaceData) {
+  lanes.fullTerm = data.selectedResultState === "released" ? data.selectedReportCard : null;
   return <PortalReportCardLayout workspace={data} onSelectHistoryItem={() => {}} onSelectStudent={() => {}} />;
 }
 
 describe("family report printing", () => {
+  it("shows both released lanes for one term and prints CA without an exam column", () => {
+    const data = workspace();
+    const fullTerm = data.selectedReportCard;
+    if (!fullTerm) throw new Error("Missing test fixture");
+    lanes.midtermCa = { ...fullTerm, reportAuthorityTitle: "Principal", releaseKind: "midterm_ca", excludesFinalExam: true, includedCaSlots: ["ca1"], midtermGradingMode: "scaled_100", reportTitle: "October progress", reportSubtitle: "First half of term", results: [
+      { subjectId: "math", subjectName: "Mathematics", subjectCode: "MAT", ca1: 15, ca2: null, ca3: null, examScore: null, caEarned: 15, caMax: 20, scaledPercentage: 75, total: 75, gradeLetter: "A", remark: "", isRecorded: true },
+    ] };
+    render(layout(data));
+    expect(screen.getByText("Issued results")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Midterm / CA Progress Report" }));
+    expect(screen.getByRole("heading", { name: "October progress" })).toBeTruthy();
+    expect(screen.getByText("Excludes final exam")).toBeTruthy();
+    expect(screen.getByText("Principal:")).toBeTruthy();
+    expect(screen.getByText(/15(?:\.00)? \/ 20/)).toBeTruthy();
+    expect(screen.getByText(/75(?:\.00)?%/)).toBeTruthy();
+    expect(screen.queryByRole("columnheader", { name: /exam/i })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Print midterm report" }));
+    expect(print).toHaveBeenCalledOnce();
+    expect(recordView).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Full-Term Report Card" }));
+    expect(screen.getByText("Issued results")).toBeTruthy();
+  });
   it("warns before opening Print View and before exporting an outdated issued copy", async () => {
     render(layout(workspace("Issued copy predates the regrade.")));
     expect(screen.getByRole("status").className).toContain("rc-no-print");

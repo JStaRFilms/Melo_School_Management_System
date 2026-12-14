@@ -1,76 +1,202 @@
 "use client";
-import { useState } from "react";
+
+import { useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import { api } from "@school/convex/_generated/api";
-import type { Id } from "../../../../packages/convex/_generated/dataModel";
-import type { UsageEntitlement } from "../../../../packages/convex/functions/foundation/usageContract";
-const input =
-  "block w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-600 font-medium placeholder:text-slate-400";
-const formCard =
-  "grid gap-3 sm:grid-cols-2 rounded-xl bg-slate-50 border border-slate-200 p-4";
-const primaryBtn =
-  "inline-flex items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-slate-800 disabled:opacity-50 transition-colors sm:col-span-2 w-full sm:w-auto";
-const label = "block text-xs font-bold text-slate-700";
-const FREE_STARTER_STORAGE_BYTES_PER_SCHOOL = 100 * 1024 * 1024;
-type LocalMutation = (args: Record<string, unknown>) => Promise<unknown>;
-function lines(value: FormDataEntryValue | null) { return String(value ?? "").split("\n").map(row => row.trim()).filter(Boolean); }
+import type { Id } from "@school/convex/_generated/dataModel";
+import type { UsageEntitlement } from "@school/convex/functions/foundation/usageContract";
+import { appToast } from "@school/shared/toast";
+import { WorkspaceDialog, WorkspacePanel, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
+import type { CommercialData } from "./CommercialRecordForms";
+import { commercialError, utcDay } from "./display";
+
+const usage = api.functions.academic.usageEntitlements;
+const ai = api.functions.academic.aiSpend;
+const labels = { ai_tokens: "AI tokens", ocr_pages: "OCR pages", storage_bytes: "Storage bytes" } as const;
+const tasks = ["teacher_lesson_plan", "teacher_assessment", "provider_ocr", "knowledge_upload", "curriculum_generation", "ai_import"] as const;
+const label = "grid gap-1 text-sm font-bold";
+const starterStorage = 100 * 1024 * 1024;
+const fileCap = 12 * 1024 * 1024;
+
+function meter(value: string) {
+  if (value === "ai_tokens" || value === "ocr_pages" || value === "storage_bytes") return value;
+  throw new Error("Use an AI token, OCR page or storage meter.");
+}
 function entitlement(form: FormData): UsageEntitlement {
+  const lines = (name: string) => String(form.get(name)).split("\n").map(line => line.trim()).filter(Boolean);
   return {
-    allowances: lines(form.get("allowances")).map(row => { const [meterType, baseUnits, graceUnits] = row.split(":"); if (meterType !== "ai_tokens" && meterType !== "ocr_pages" && meterType !== "storage_bytes") throw new Error("Allowance meter must be ai_tokens, ocr_pages or storage_bytes"); return { meterType, baseUnits: Number(baseUnits), graceUnits: Number(graceUnits) }; }),
+    allowances: lines("allowances").map(line => { const [type, base, grace] = line.split(":"); return { meterType: meter(type), baseUnits: Number(base), graceUnits: Number(grace) }; }),
     warningPercent: Number(form.get("warning")), criticalPercent: Number(form.get("critical")), hardStopPercent: Number(form.get("stop")), maxFileSizeBytes: Number(form.get("fileCap")), maxPagesPerOperation: Number(form.get("pageCap")),
-    profiles: lines(form.get("profiles")).map(row => { const [task, meterType, unitsPerItem, maxItems, modelProfile] = row.split(":"); const tasks = ["teacher_lesson_plan", "teacher_assessment", "provider_ocr", "knowledge_upload", "curriculum_generation", "ai_import"] as const; if (!tasks.includes(task as typeof tasks[number]) || (meterType !== "ai_tokens" && meterType !== "ocr_pages" && meterType !== "storage_bytes")) throw new Error("Invalid task profile line"); return { task: task as typeof tasks[number], meterType, unitsPerItem: Number(unitsPerItem), maxItems: Number(maxItems), modelProfile }; }),
+    profiles: lines("profiles").map(line => {
+      const [name, type, units, maxItems, modelProfile] = line.split(":");
+      const task = tasks.find(candidate => candidate === name);
+      if (!task) throw new Error("Check the task name in the allowed tasks list.");
+      return { task, meterType: meter(type), unitsPerItem: Number(units), maxItems: Number(maxItems), modelProfile };
+    }),
   };
 }
-export function EntitlementControls({ schoolId, contractIds }: { schoolId: Id<"schools">; contractIds: Id<"commercialContracts">[] }) {
-  const data = useQuery("functions/academic/usageEntitlements:getPlatformEntitlementWorkspace" as never, { schoolId } as never) as { versions: Array<{ _id: Id<"usageEntitlementVersions">; code: string; name: string; version: number; effectiveFrom: number; entitlement: UsageEntitlement }>; cycles: Array<{ _id: Id<"usageCycles">; code: string; version: number; startAt: number; endAt: number }>; requests: Array<{ _id: Id<"usageExceptionRequests">; units: number; meterType: string }>; storage: { status: "missing_entitlement" | "exhausted" | "ready"; allocatedBytes: number; availableBytes: number }; closingCycle: { _id: Id<"usageCycles">; code: string; endAt: number; meters: Array<{ meterType: "ai_tokens" | "ocr_pages" | "storage_bytes"; allocatedUnits: number; consumedUnits: number; reservedUnits: number }> } | null } | undefined;
-  const aiAttempts = useQuery(api.functions.academic.aiSpend.recent, { schoolId });
-  const unresolved = usePaginatedQuery(api.functions.academic.aiSpend.unresolved, { schoolId }, { initialNumItems: 50 });
-  const reconcile = useMutation(api.functions.academic.aiSpend.reconcile);
-  const reviewOverage = useMutation(api.functions.academic.aiSpend.reviewOverage);
-  const publish = useMutation("functions/academic/usageEntitlements:publishEntitlementVersion" as never) as unknown as LocalMutation;
-  const start = useMutation("functions/academic/usageEntitlements:startUsageCycle" as never) as unknown as LocalMutation;
-  const close = useMutation("functions/academic/usageEntitlements:closeUsageCycle" as never) as unknown as LocalMutation;
-  const grant = useMutation("functions/academic/usageEntitlements:recordTopUpGrant" as never) as unknown as LocalMutation;
-  const decide = useMutation("functions/academic/usageEntitlements:decideUsageException" as never) as unknown as LocalMutation;
-  const createPool = useMutation("functions/academic/usageEntitlements:createGroupPool" as never) as unknown as LocalMutation;
-  const [message, setMessage] = useState(""); const [pending, setPending] = useState(false);
-  const [poolCreationId, setPoolCreationId] = useState(() => crypto.randomUUID());
-  async function save(work: () => Promise<unknown>) { setPending(true); setMessage(""); try { await work(); setMessage("Recorded. No provider, payment or purchase was activated."); return true; } catch (error) { setMessage(error instanceof Error ? error.message : "Save failed; values retained."); return false; } finally { setPending(false); } }
-  if (!data) return <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5"><p role="status" className="text-sm text-slate-500">Loading entitlement configuration…</p></div>;
-  return <section className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 sm:p-6 space-y-4">
-    <div>
-      <h2 className="text-base font-bold text-slate-900">Versioned usage entitlements</h2>
-      <p className="mt-1 text-sm text-slate-600">Allowance configuration is separate from subscription prices. Publishing does not grant a school allowance; a contract-bound cycle is required.</p>
-      <p className="mt-1 text-xs text-slate-500">The Free/Starter-safe preset grants 100 MiB per school, keeping five schools at 500 MiB of Convex&apos;s 1 GB included file storage. Review provider usage before increasing it.</p>
-      <p className="mt-1 text-xs text-slate-600">To activate teacher AI, publish distinct teacher_lesson_plan and teacher_assessment profiles on ai_tokens. Each unitsPerItem must cover the worst prepared prompt for one capped call, and modelProfile must exactly match the approved OpenRouter model ID. Link an effective contract and start a cycle with one AI meter. A provider key alone grants nothing. OCR stays disabled.</p>
-      <p role="status" className="mt-2 inline-block rounded-lg bg-slate-50 border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700">Storage readiness: {data.storage.status === "ready" ? `${(data.storage.availableBytes / (1024 * 1024)).toFixed(1)} MiB available of ${(data.storage.allocatedBytes / (1024 * 1024)).toFixed(1)} MiB` : data.storage.status === "exhausted" ? "quota exhausted" : "no active contract-bound storage entitlement"}.</p>
-      {message && <p role="status" className="mt-2 rounded-lg bg-slate-50 border border-slate-200 p-3 text-xs text-slate-700">{message}</p>}
+
+function Input({ name, title, type = "text", initial, optional }: { name: string; title: string; type?: string; initial?: number | string; optional?: boolean }) {
+  return <label className={label}>{title}<input className={workspaceInputClass} name={name} type={type} required={!optional} defaultValue={initial} /></label>;
+}
+function Select({ name, title, children }: { name: string; title: string; children: ReactNode }) {
+  return <label className={label}>{title}<select className={workspaceInputClass} name={name} required>{children}</select></label>;
+}
+const meterOptions = Object.entries(labels).map(([key, text]) => <option key={key} value={key}>{text}</option>);
+
+export function EntitlementControls({ schoolId, data, contracts }: {
+  schoolId: Id<"schools">;
+  data: FunctionReturnType<typeof usage.getPlatformEntitlementWorkspace>;
+  contracts: CommercialData["contracts"];
+}) {
+  const [dialog, setDialog] = useState<"limits" | "review">();
+  return <WorkspacePanel compact title="Manage allowances" description="Publishing limits does not grant an allowance. A school needs a usage cycle tied to a contract.">
+    <div className="flex flex-wrap gap-2 px-3 pb-3 sm:px-4">
+      <button type="button" className={workspaceControlClass} aria-haspopup="dialog" onClick={() => setDialog("limits")}>Configure limits and cycles</button>
+      <button type="button" className={workspaceControlClass} aria-haspopup="dialog" onClick={() => setDialog("review")}>Review AI usage</button>
     </div>
-    <section className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2"><h3 className="text-sm font-bold">AI provider reconciliation</h3><p className="text-xs">Unknown usage stays held and blocks cycle close. Check real provider records before entering measured token counts. Missing price is not zero cost.</p>
-      <h4 className="text-xs font-semibold">Recent school AI attempts, last 100</h4><p className="text-xs">Token evidence is separate from provider prices. No price reported means cost is unknown, not zero.</p>
-      {!aiAttempts?.length && <p className="text-xs">No school AI attempts recorded.</p>}
-      {aiAttempts?.map(row => <p key={row.id} className="rounded bg-white p-2 text-xs">{row.id} · {row.status} · {row.modelId} · hold {row.estimate.toLocaleString()} · measured {row.inputTokens === null || row.outputTokens === null ? "unknown" : `${row.inputTokens} input + ${row.outputTokens} output`} · evidence {row.evidence ?? "pending"}{row.overage ? row.overageReviewedAt ? " · overage reviewed" : " · overage needs review" : ""}{row.status === "settled" && !row.resultId ? " · draft not saved; teacher can recover if staged" : ""}</p>)}
-      {!unresolved.results.length && <p className="text-xs">No unresolved attempts for this school.</p>}
-      {unresolved.results.map(row => <form key={row.id} className="grid gap-2 rounded border bg-white p-3 sm:grid-cols-2" onSubmit={event => { event.preventDefault(); const form = new FormData(event.currentTarget); void save(() => reconcile({ attemptId: row.id, inputTokens: Number(form.get("input")), outputTokens: Number(form.get("output")), outcome: form.get("outcome") === "succeeded" ? "succeeded" : "failed", evidence: String(form.get("evidence")), reason: String(form.get("reason")), confirmation: String(form.get("confirmation")) })); }}><p className="sm:col-span-2 text-xs">{row.id} · {row.modelId} · {row.estimatedUnits.toLocaleString()} held · {new Date(row.updatedAt).toLocaleString()}</p><label className={label}>Input tokens<input className={input} name="input" type="number" min="0" required /></label><label className={label}>Output tokens<input className={input} name="output" type="number" min="0" required /></label><label className={label}>Outcome<select className={input} name="outcome"><option value="failed">Failed</option><option value="succeeded">Succeeded</option></select></label><label className={label}>Provider evidence ID<input className={input} name="evidence" required /></label><label className={label}>Review reason<input className={input} name="reason" minLength={8} required /></label><label className={label}>Type RECONCILE<input className={input} name="confirmation" pattern="RECONCILE" required /></label><button className={primaryBtn} disabled={pending}>Reconcile from evidence</button></form>)}
-      {unresolved.status === "CanLoadMore" && <button type="button" onClick={() => unresolved.loadMore(50)} className="text-xs underline">Show more unresolved attempts</button>}
-      <form className="grid gap-2 sm:grid-cols-2" onSubmit={event => { event.preventDefault(); const form = new FormData(event.currentTarget); void save(() => reviewOverage({ attemptId: String(form.get("attemptId")) as Id<"usageOperationAttempts">, evidence: String(form.get("evidence")), reason: String(form.get("reason")), confirmation: String(form.get("confirmation")) })); }}><h4 className="sm:col-span-2 text-xs font-semibold">Review a settled overage</h4><label className={label}>Attempt ID<input className={input} name="attemptId" required /></label><label className={label}>Provider evidence ID<input className={input} name="evidence" required /></label><label className={label}>Reason<input className={input} name="reason" minLength={8} required /></label><label className={label}>Type REVIEW<input className={input} name="confirmation" pattern="REVIEW" required /></label><button className={primaryBtn} disabled={pending}>Record overage review</button></form>
-    </section>
-    <form className={formCard} onSubmit={event => { event.preventDefault(); const form = new FormData(event.currentTarget); void save(() => publish({ journalSchoolId: schoolId, code: String(form.get("code")), name: String(form.get("name")), expectedVersion: Math.max(0, ...data.versions.filter(row => row.code === form.get("code")).map(row => row.version)), effectiveFrom: Date.parse(String(form.get("effectiveFrom"))), entitlement: entitlement(form), confirmation: String(form.get("confirmation")) })); }}>
-      <div className="sm:col-span-2 text-xs font-bold text-slate-900">Publish entitlement version</div>
-      <label className={label}><span className="mb-1 block">Entitlement code</span><input className={input} name="code" defaultValue="free_starter_storage" required /></label><label className={label}><span className="mb-1 block">Name</span><input className={input} name="name" defaultValue="Free / Starter storage" required /></label><label className={label}><span className="mb-1 block">Effective UTC date</span><input className={input} name="effectiveFrom" type="date" required /></label><label className={label}><span className="mb-1 block">Thresholds (warn / critical / stop)</span><div className="grid grid-cols-3 gap-2"><input className={input} aria-label="Notice threshold" name="warning" type="number" defaultValue={75} required /><input className={input} aria-label="Urgent threshold" name="critical" type="number" defaultValue={90} required /><input className={input} aria-label="Hard stop threshold" name="stop" type="number" defaultValue={100} required /></div></label><label className={label}><span className="mb-1 block">Max file bytes</span><input className={input} name="fileCap" type="number" defaultValue={12 * 1024 * 1024} required /></label><label className={label}><span className="mb-1 block">Max pages per operation</span><input className={input} name="pageCap" type="number" defaultValue={80} required /></label>
-      <label className={label}><span className="mb-1 block">Allowances, one meter:base:grace per line</span><textarea className={input} name="allowances" rows={2} defaultValue={`storage_bytes:${FREE_STARTER_STORAGE_BYTES_PER_SCHOOL}:0`} required /></label><label className={label}><span className="mb-1 block">Task profiles, task:meter:unitsPerItem:maxItems:modelProfile</span><textarea className={input} name="profiles" rows={2} defaultValue={`knowledge_upload:storage_bytes:1:${12 * 1024 * 1024}:secure-upload`} required /></label><label className={label}><span className="mb-1 block">Type CONFIRM</span><input className={input} name="confirmation" pattern="CONFIRM" required /></label><button disabled={pending} className={primaryBtn}>Publish immutable entitlement version</button>
-    </form>
-    {data.versions.length > 0 && <div className="space-y-2">{data.versions.map(row => <p key={row._id} className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-xs text-slate-700"><span className="font-bold text-slate-900">{row.name} v{row.version}</span> · effective {new Date(row.effectiveFrom).toISOString().slice(0, 10)} · {row.entitlement.allowances.map(a => `${a.meterType} ${a.baseUnits}+${a.graceUnits} grace`).join("; ")}</p>)}</div>}
-    <form className={formCard} onSubmit={event => { event.preventDefault(); const form = new FormData(event.currentTarget); void save(() => start({ schoolId, contractId: String(form.get("contractId")) as Id<"commercialContracts">, entitlementVersionId: String(form.get("versionId")) as Id<"usageEntitlementVersions">, startAt: Date.parse(String(form.get("start"))), endAt: Date.parse(String(form.get("end"))), confirmation: String(form.get("confirmation")) })); }}><h3 className="sm:col-span-2 text-xs font-bold text-slate-900">Start explicit cycle</h3><label className={label}><span className="mb-1 block">Contract</span><select className={input} name="contractId" required>{contractIds.map(id => <option key={id} value={id}>{id}</option>)}</select></label><label className={label}><span className="mb-1 block">Entitlement version</span><select className={input} name="versionId" required>{data.versions.map(row => <option key={row._id} value={row._id}>{row.code} v{row.version}</option>)}</select></label><label className={label}><span className="mb-1 block">Start UTC</span><input className={input} name="start" type="date" required /></label><label className={label}><span className="mb-1 block">End UTC, exclusive</span><input className={input} name="end" type="date" required /></label><label className={label}><span className="mb-1 block">Type CONFIRM</span><input className={input} name="confirmation" pattern="CONFIRM" required /></label><button disabled={pending || !contractIds.length || !data.versions.length} className={primaryBtn}>Start cycle</button></form>
-    {data.cycles.length > 0 && <div className="space-y-2">{data.cycles.map(row => <p key={row._id} className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-xs text-slate-700">Cycle {row.code} v{row.version}: {new Date(row.startAt).toISOString().slice(0, 10)}–{new Date(row.endAt).toISOString().slice(0, 10)}</p>)}</div>}
-    {data.closingCycle && <form className={formCard} onSubmit={event => { event.preventDefault(); const form = new FormData(event.currentTarget); void save(() => close({ schoolId, cycleId: data.closingCycle!._id, expectedMeters: data.closingCycle!.meters.map(({ meterType, allocatedUnits, consumedUnits }) => ({ meterType, allocatedUnits, consumedUnits })), reconciliationNote: String(form.get("note")), confirmation: String(form.get("confirmation")) })); }}>
-      <h3 className="sm:col-span-2 text-xs font-bold text-slate-900">Close ended cycle {data.closingCycle.code}</h3>
-      <p className="sm:col-span-2 text-xs text-slate-500">Ended {new Date(data.closingCycle.endAt).toISOString().slice(0, 10)}. Review every effective-at-close balance before starting another cycle.</p>
-      <ul className="sm:col-span-2 space-y-1">{data.closingCycle.meters.map(meter => <li key={meter.meterType} className="rounded bg-white border border-slate-200 px-2 py-1 text-xs text-slate-600">{meter.meterType}: allocated {meter.allocatedUnits}, consumed {meter.consumedUnits}, reserved {meter.reservedUnits}</li>)}</ul>
-      <label className={label}><span className="mb-1 block">Reconciliation note</span><input className={input} name="note" minLength={8} required /></label><label className={label}><span className="mb-1 block">Type CLOSE</span><input className={input} name="confirmation" pattern="CLOSE" required /></label><button disabled={pending || data.closingCycle.meters.some(meter => meter.reservedUnits !== 0)} className={primaryBtn}>Close reviewed cycle</button>
-    </form>}
-    <form className={formCard} onSubmit={event => { event.preventDefault(); const form = new FormData(event.currentTarget); void save(() => grant({ schoolId, cycleId: String(form.get("cycleId")) as Id<"usageCycles">, meterType: String(form.get("meter")) as "ai_tokens" | "ocr_pages" | "storage_bytes", units: Number(form.get("units")), evidenceReference: String(form.get("reference")), reason: String(form.get("reason")), ...(form.get("expiry") ? { expiresAt: Date.parse(String(form.get("expiry"))) } : {}), confirmation: String(form.get("confirmation")) })); }}><h3 className="sm:col-span-2 text-xs font-bold text-slate-900">Record approved top-up grant (not a purchase)</h3><label className={label}><span className="mb-1 block">Cycle</span><select className={input} name="cycleId">{data.cycles.map(row => <option key={row._id} value={row._id}>{row.code} v{row.version}</option>)}</select></label><label className={label}><span className="mb-1 block">Meter</span><select className={input} name="meter"><option>ai_tokens</option><option>ocr_pages</option><option>storage_bytes</option></select></label><label className={label}><span className="mb-1 block">Units</span><input className={input} name="units" type="number" min={1} required /></label><label className={label}><span className="mb-1 block">Optional expiry</span><input className={input} name="expiry" type="date" /></label><label className={label}><span className="mb-1 block">Reviewed evidence reference</span><input className={input} name="reference" required /></label><label className={label}><span className="mb-1 block">Reason</span><input className={input} name="reason" required /></label><label className={label}><span className="mb-1 block">Type CONFIRM</span><input className={input} name="confirmation" pattern="CONFIRM" required /></label><button disabled={pending || !data.cycles.length} className={primaryBtn}>Record grant</button></form>
-    <section className="rounded-xl bg-slate-50 border border-slate-200 p-4"><h3 className="text-xs font-bold text-slate-900">Exception decisions</h3>{!data.requests.length && <p className="mt-1 text-xs text-slate-500">No pending/recent exception requests.</p>}{data.requests.map(request => <form className="mt-2 grid gap-2 rounded-lg bg-white border border-slate-200 p-3 sm:grid-cols-2" key={request._id} onSubmit={event => { event.preventDefault(); const form = new FormData(event.currentTarget); void save(() => decide({ schoolId, requestId: request._id, outcome: form.get("outcome") === "approved" ? "approved" : "declined", reason: String(form.get("reason")), confirmation: String(form.get("confirmation")) })); }}><p className="text-xs font-bold text-slate-900 sm:col-span-2">{request.units} {request.meterType}</p><label className={label}><span className="mb-1 block">Decision</span><select className={input} name="outcome"><option value="approved">Approve</option><option value="declined">Decline</option></select></label><label className={label}><span className="mb-1 block">Reason</span><input className={input} name="reason" required /></label><label className={label}><span className="mb-1 block">Type CONFIRM</span><input className={input} name="confirmation" pattern="CONFIRM" required /></label><button disabled={pending} className={primaryBtn}>Record append-only decision</button></form>)}</section>
-    <form className={formCard} onSubmit={event => { event.preventDefault(); const formElement = event.currentTarget; const form = new FormData(formElement); void save(() => createPool({ journalSchoolId: schoolId, groupId: String(form.get("groupId")) as Id<"schoolGroups">, entitlementVersionId: String(form.get("versionId")) as Id<"usageEntitlementVersions">, meterType: String(form.get("meter")) as "ai_tokens" | "ocr_pages" | "storage_bytes", idempotencyKey: poolCreationId, totalUnits: Number(form.get("units")), startAt: Date.parse(String(form.get("start"))), endAt: Date.parse(String(form.get("end"))), reason: String(form.get("reason")), confirmation: String(form.get("confirmation")) })).then(saved => { if (!saved) return; formElement.reset(); setPoolCreationId(crypto.randomUUID()); }); }}><h3 className="sm:col-span-2 text-xs font-bold text-slate-900">Create group pool</h3><label className={label}><span className="mb-1 block">Reviewed group ID</span><input className={input} name="groupId" required /></label><label className={label}><span className="mb-1 block">Entitlement version</span><select className={input} name="versionId">{data.versions.map(row => <option key={row._id} value={row._id}>{row.code} v{row.version}</option>)}</select></label><label className={label}><span className="mb-1 block">Meter</span><select className={input} name="meter"><option>ai_tokens</option><option>ocr_pages</option><option>storage_bytes</option></select></label><label className={label}><span className="mb-1 block">Total units</span><input className={input} name="units" type="number" min={1} required /></label><label className={label}><span className="mb-1 block">Start UTC</span><input className={input} name="start" type="date" required /></label><label className={label}><span className="mb-1 block">End UTC</span><input className={input} name="end" type="date" required /></label><label className={label}><span className="mb-1 block">Reason</span><input className={input} name="reason" required /></label><label className={label}><span className="mb-1 block">Type CONFIRM</span><input className={input} name="confirmation" pattern="CONFIRM" required /></label><button disabled={pending || !data.versions.length} className={primaryBtn}>Create pool without branch allocation</button></form>
-  </section>;
+    {dialog === "limits" && <LimitActions schoolId={schoolId} data={data} contracts={contracts} onClose={() => setDialog(undefined)} />}
+    {dialog === "review" && <AiReview schoolId={schoolId} onClose={() => setDialog(undefined)} />}
+  </WorkspacePanel>;
+}
+
+function ActionForm({ title, children, confirmation = "CONFIRM", pending, error, disabled, onSubmit }: {
+  title: string; children: ReactNode; confirmation?: string; pending: boolean; error?: string; disabled?: boolean; onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+}) {
+  return <form className="grid gap-3 rounded-lg border border-ui-border p-3 sm:grid-cols-2" onSubmit={onSubmit}>
+    <h3 className="font-extrabold sm:col-span-2">{title}</h3>{children}
+    <label className={label}>Type {confirmation}<input className={workspaceInputClass} name="confirmation" pattern={confirmation} required /></label>
+    {error && <p role="alert" className="break-words text-sm text-status-error-fg sm:col-span-2">{error}</p>}
+    <button className={`${workspacePrimaryClass} sm:col-span-2 sm:justify-self-start`} type="submit" disabled={pending || disabled}>{pending ? "Saving…" : title}</button>
+  </form>;
+}
+
+function useAllowanceAction() {
+  const [pendingKey, setPending] = useState<string>();
+  const [failure, setFailure] = useState<{ key: string; message: string }>();
+  function action(key: string, success: string, save: (form: FormData) => Promise<unknown>, afterSave?: () => void) {
+    return {
+      pending: pendingKey === key, disabled: pendingKey !== undefined, error: failure?.key === key ? failure.message : undefined,
+      onSubmit: async (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        if (pendingKey !== undefined) return;
+        const element = event.currentTarget;
+        const form = new FormData(element);
+        setPending(key);
+        setFailure(undefined);
+        try {
+          await save(form);
+          element.reset();
+          afterSave?.();
+          appToast.success(success);
+        } catch (error) {
+          setFailure({ key, message: commercialError(error, "Could not confirm the save. Review the record and try again.") });
+        } finally { setPending(undefined); }
+      },
+    };
+  }
+  return { action, busy: pendingKey !== undefined };
+}
+
+function LimitActions({ schoolId, contracts, data, onClose }: {
+  schoolId: Id<"schools">; contracts: CommercialData["contracts"]; data: FunctionReturnType<typeof usage.getPlatformEntitlementWorkspace>; onClose: () => void;
+}) {
+  const publish = useMutation(usage.publishEntitlementVersion);
+  const start = useMutation(usage.startUsageCycle);
+  const close = useMutation(usage.closeUsageCycle);
+  const grant = useMutation(usage.recordTopUpGrant);
+  const decide = useMutation(usage.decideUsageException);
+  const createPool = useMutation(usage.createGroupPool);
+  const [poolId, setPoolId] = useState(() => crypto.randomUUID());
+  const { action, busy } = useAllowanceAction();
+  const versionOptions = data.versions.map(row => <option key={row._id} value={row._id}>{row.name} · v{row.version} · {utcDay(row.effectiveFrom)}</option>);
+  const day = (form: FormData, name: string) => Date.parse(String(form.get(name)));
+  const closing = data.closingCycle;
+
+  return <WorkspaceDialog title="Limits and cycles" placement="right" wide closeDisabled={busy} onClose={onClose}>
+    <div className="grid gap-4">
+      {closing && <ActionForm title="Close reviewed cycle" confirmation="CLOSE" {...action("close", "Usage cycle closed", form => close({ schoolId, cycleId: closing._id, expectedMeters: closing.meters.map(({ meterType, allocatedUnits, consumedUnits }) => ({ meterType, allocatedUnits, consumedUnits })), reconciliationNote: String(form.get("reason")), confirmation: String(form.get("confirmation")) }))} disabled={busy || closing.meters.some(row => row.reservedUnits > 0)}>
+        <p className="text-sm sm:col-span-2">{closing.code} ended {utcDay(closing.endAt)} (UTC). Review the balances. Any held usage or unreviewed AI overage blocks closing.</p>
+        <ul className="text-sm sm:col-span-2">{closing.meters.map(row => <li key={row.meterType}>{labels[row.meterType]}: {row.allocatedUnits.toLocaleString()} allocated · {row.consumedUnits.toLocaleString()} used · {row.reservedUnits.toLocaleString()} held</li>)}</ul>
+        <Input name="reason" title="Reconciliation note" />
+      </ActionForm>}
+      <ActionForm title="Publish a limits version" {...action("publish", "Limits version published", form => publish({ journalSchoolId: schoolId, code: String(form.get("code")), name: String(form.get("name")), expectedVersion: Math.max(0, ...data.versions.filter(row => row.code === form.get("code")).map(row => row.version)), effectiveFrom: day(form, "effective"), entitlement: entitlement(form), confirmation: String(form.get("confirmation")) }))}>
+        <p className="text-sm text-ui-fg-muted sm:col-span-2">The Free / Starter preset is 100 MiB per school. Saving a version does not grant storage or activate a provider.</p>
+        <Input name="code" title="Limits code" initial="free_starter_storage" /><Input name="name" title="Name" initial="Free / Starter storage" /><Input name="effective" title="Effective date (UTC)" type="date" />
+        <Input name="warning" title="Notice threshold (%)" type="number" initial={75} /><Input name="critical" title="Urgent threshold (%)" type="number" initial={90} /><Input name="stop" title="Hard stop (%)" type="number" initial={100} />
+        <Input name="fileCap" title="Maximum file size (bytes)" type="number" initial={fileCap} /><Input name="pageCap" title="Maximum pages per task" type="number" initial={80} />
+        <label className={`${label} sm:col-span-2`}>Allowances (meter:base units:extra units)<textarea className={workspaceInputClass} name="allowances" rows={2} defaultValue={`storage_bytes:${starterStorage}:0`} required /></label>
+        <label className={`${label} sm:col-span-2`}>Task limits (task:meter:units per item:max items:model)<textarea className={workspaceInputClass} name="profiles" rows={2} defaultValue={`knowledge_upload:storage_bytes:1:${fileCap}:secure-upload`} required /></label>
+        <details className="break-words text-xs text-ui-fg-muted sm:col-span-2"><summary className="cursor-pointer py-2 font-bold text-ui-accent-fg">Meter and task names</summary><p>Meters: {Object.keys(labels).join(", ")}</p><p>Tasks: {tasks.join(", ")}</p><p>Teacher planning and assessment need separate AI token task limits. Each limit must cover the largest allowed prompt and match the approved OpenRouter model. OCR remains unavailable.</p></details>
+      </ActionForm>
+      <ActionForm title="Start a usage cycle" {...action("start", "Usage cycle started", form => {
+        const contract = contracts.find(row => row._id === form.get("contract"));
+        const version = data.versions.find(row => row._id === form.get("version"));
+        if (!contract || !version) throw new Error("Choose a contract and limits version.");
+        return start({ schoolId, contractId: contract._id, entitlementVersionId: version._id, startAt: day(form, "start"), endAt: day(form, "end"), confirmation: String(form.get("confirmation")) });
+      })} disabled={busy || contracts.length === 0 || data.versions.length === 0}>
+        <Select name="contract" title="School contract">{contracts.map(row => <option key={row._id} value={row._id}>{row.code} · v{row.version} · {utcDay(row.effectiveFrom)} to {utcDay(row.effectiveTo)}</option>)}</Select>
+        <Select name="version" title="Limits version">{versionOptions}</Select><Input name="start" title="Start (UTC)" type="date" /><Input name="end" title="End (UTC, end date excluded)" type="date" />
+      </ActionForm>
+      <ActionForm title="Record an approved top-up" {...action("grant", "Usage top-up recorded", form => {
+        const cycle = data.cycles.find(row => row._id === form.get("cycle"));
+        if (!cycle) throw new Error("Choose the usage cycle.");
+        return grant({ schoolId, cycleId: cycle._id, meterType: meter(String(form.get("meter"))), units: Number(form.get("units")), evidenceReference: String(form.get("reference")), reason: String(form.get("reason")), expiresAt: form.get("expiry") ? day(form, "expiry") : undefined, confirmation: String(form.get("confirmation")) });
+      })} disabled={busy || data.cycles.length === 0}>
+        <p className="text-sm text-ui-fg-muted sm:col-span-2">Adds approved units to a current cycle. No purchase takes place.</p>
+        <Select name="cycle" title="Usage cycle">{data.cycles.map(row => <option key={row._id} value={row._id}>{row.code} · {utcDay(row.startAt)} to {utcDay(row.endAt)}</option>)}</Select>
+        <Select name="meter" title="Allowance">{meterOptions}</Select><Input name="units" title="Units" type="number" /><Input name="expiry" title="Expiry (optional, UTC)" type="date" optional /><Input name="reference" title="Reviewed evidence reference" /><Input name="reason" title="Reason" />
+      </ActionForm>
+      <section className="space-y-3"><h3 className="font-extrabold">Allowance exceptions</h3>
+        {!data.requests.length && <p className="text-sm text-ui-fg-muted">No pending requests among the latest 100.</p>}
+        {data.requests.map(request => <ActionForm key={request._id} title={`Decide request for ${request.units.toLocaleString()} ${labels[request.meterType]}`} {...action(request._id, "Exception decision recorded", form => decide({ schoolId, requestId: request._id, outcome: form.get("outcome") === "approved" ? "approved" : "declined", reason: String(form.get("reason")), confirmation: String(form.get("confirmation")) }))}>
+          <Select name="outcome" title="Decision"><option value="approved">Approve</option><option value="declined">Decline</option></Select><Input name="reason" title="Reason" />
+        </ActionForm>)}
+      </section>
+      <ActionForm title="Create a group pool" {...action("pool", "Group pool created", form => {
+        const version = data.versions.find(row => row._id === form.get("version"));
+        if (!version) throw new Error("Choose a limits version.");
+        return createPool({ journalSchoolId: schoolId, groupId: String(form.get("group")) as Id<"schoolGroups">, entitlementVersionId: version._id, meterType: meter(String(form.get("meter"))), idempotencyKey: poolId, totalUnits: Number(form.get("units")), startAt: day(form, "start"), endAt: day(form, "end"), reason: String(form.get("reason")), confirmation: String(form.get("confirmation")) });
+      }, () => setPoolId(crypto.randomUUID()))} disabled={busy || data.versions.length === 0}>
+        <p className="text-sm text-ui-fg-muted sm:col-span-2">Creating a pool does not allocate units to any branch or charge the group.</p>
+        <Input name="group" title="Reviewed group ID" /><Select name="version" title="Limits version">{versionOptions}</Select><Select name="meter" title="Allowance">{meterOptions}</Select><Input name="units" title="Total units" type="number" />
+        <Input name="start" title="Start (UTC)" type="date" /><Input name="end" title="End (UTC, end date excluded)" type="date" /><Input name="reason" title="Reason" />
+      </ActionForm>
+    </div>
+  </WorkspaceDialog>;
+}
+
+function AiReview({ schoolId, onClose }: { schoolId: Id<"schools">; onClose: () => void }) {
+  const recent = useQuery(ai.recent, { schoolId });
+  const unresolved = usePaginatedQuery(ai.unresolved, { schoolId }, { initialNumItems: 50 });
+  const reconcile = useMutation(ai.reconcile);
+  const review = useMutation(ai.reviewOverage);
+  const { action, busy } = useAllowanceAction();
+  return <WorkspaceDialog title="Review AI usage" placement="right" wide onClose={onClose} closeDisabled={busy}>
+    <div className="space-y-3">
+      <p className="text-sm text-ui-fg-muted">Check the provider records before entering token counts. Unresolved usage stays held and blocks cycle close. Token counts are not provider prices.</p>
+      <h3 className="font-extrabold">Unresolved attempts</h3>
+      {unresolved.status === "LoadingFirstPage" ? <p role="status">Loading unresolved attempts…</p> : unresolved.results.length === 0 && <p className="text-sm">No unresolved attempts for this school.</p>}
+      {unresolved.results.map(row => <ActionForm key={row.id} title="Reconcile from provider evidence" confirmation="RECONCILE" {...action(row.id, "AI usage reconciled", form => reconcile({ attemptId: row.id, inputTokens: Number(form.get("input")), outputTokens: Number(form.get("output")), outcome: form.get("outcome") === "succeeded" ? "succeeded" : "failed", evidence: String(form.get("evidence")), reason: String(form.get("reason")), confirmation: String(form.get("confirmation")) }))}>
+        <p className="text-xs [overflow-wrap:anywhere] sm:col-span-2">{row.modelId} · {row.estimatedUnits.toLocaleString()} held · {row.id} · {new Date(row.updatedAt).toISOString()}</p>
+        <Input name="input" title="Measured input tokens" type="number" /><Input name="output" title="Measured output tokens" type="number" /><Select name="outcome" title="Outcome"><option value="failed">Failed</option><option value="succeeded">Succeeded</option></Select>
+        <Input name="evidence" title="Provider evidence ID" /><Input name="reason" title="Review reason" />
+      </ActionForm>)}
+      {unresolved.status === "CanLoadMore" && <button className={workspaceControlClass} type="button" onClick={() => unresolved.loadMore(50)}>Load more unresolved attempts</button>}
+      <ActionForm title="Review a settled overage" confirmation="REVIEW" {...action("overage", "Overage review recorded", form => review({ attemptId: String(form.get("attempt")) as Id<"usageOperationAttempts">, evidence: String(form.get("evidence")), reason: String(form.get("reason")), confirmation: String(form.get("confirmation")) }))}>
+        <Input name="attempt" title="Attempt ID" /><Input name="evidence" title="Provider evidence ID" /><Input name="reason" title="Reason" />
+      </ActionForm>
+      <details className="rounded-lg border border-ui-border p-3 text-sm [overflow-wrap:anywhere]">
+        <summary className="cursor-pointer py-2 font-bold text-ui-accent-fg">Recent school AI attempts</summary>
+        <p className="text-xs text-ui-fg-muted">AI attempts among the latest 100 usage attempts. No price reported means cost is unknown.</p>
+        {!recent ? <p role="status">Loading attempts…</p> : recent.length === 0 ? <p>No AI attempts in the recent records.</p> : <ul className="divide-y divide-ui-border">{recent.map(row => <li key={row.id} className="py-2 text-xs">
+          <p className="font-bold">{row.modelId} · {row.status.replaceAll("_", " ")}</p><p>Estimated {row.estimate.toLocaleString()} · measured {row.inputTokens === null || row.outputTokens === null ? "unknown" : `${row.inputTokens} input + ${row.outputTokens} output`}</p>
+          {row.overage && <p>{row.overageReviewedAt ? "Overage reviewed" : "Overage needs review"}</p>}
+          {row.status === "settled" && !row.resultId && <p>No draft saved.</p>}
+          <p>{row.id} · Evidence {row.evidence ?? "pending"}</p>
+        </li>)}</ul>}
+      </details>
+    </div>
+  </WorkspaceDialog>;
 }

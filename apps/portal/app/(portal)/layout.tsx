@@ -1,8 +1,10 @@
 "use client";
 
-import { Suspense, useEffect } from "react";
+import { Suspense, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { Bell, BookOpen, ClipboardList, CreditCard, Ellipsis, FileText, Home } from "lucide-react";
+import { AppShell, NavControl, ThemeToggle, useThemePreference, WorkspaceDialog } from "@school/ui";
 import { useQuery, useConvexAuth, useConvexConnectionState } from "convex/react";
 import { WorkspaceConnectionStatus } from "@school/shared/drafts";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -14,10 +16,18 @@ import {
   MeloLoader,
   SchoolSuspendedLockScreen,
   getWorkspaceModuleDenial,
+  isWorkspaceSectionActive,
+  type WorkspaceNavbarProps,
 } from "@school/shared";
 import { authClient } from "@/auth-client";
 import { useAuth } from "@/AuthProvider";
 import { isConvexConfigured } from "@/convex-runtime";
+
+// Presentation only; destinations and eligibility still come from WorkspaceNavbar.
+const sectionIcons = new Map([
+  ["/", Home], ["/report-cards", FileText], ["/results", ClipboardList],
+  ["/learning/topics", BookOpen], ["/notifications", Bell], ["/billing", CreditCard],
+]);
 
 function withStudentContext(href: string, studentId: Id<"students">) {
   const url = new URL(href, "http://portal.local");
@@ -27,7 +37,7 @@ function withStudentContext(href: string, studentId: Id<"students">) {
 
 export default function PortalLayout({ children }: { children: ReactNode }) {
   return (
-    <Suspense fallback={<div className="flex min-h-screen w-full items-center justify-center bg-slate-50"><MeloLoader message="Preparing your portal..." /></div>}>
+    <Suspense fallback={<MeloLoader fullScreen message="Preparing your portal…" />}>
       <PortalLayoutContent>{children}</PortalLayoutContent>
     </Suspense>
   );
@@ -48,6 +58,20 @@ function PortalLayoutContent({ children }: { children: ReactNode }) {
   const schoolBranding = useQuery(api.functions.academic.schoolBranding.getCurrentSchoolBranding,
     isConvexConfigured() && isAuthenticated && shellContext ? { schoolId: shellContext.schoolId } : "skip");
 
+  const accessDenied = isConvexConfigured() && !isLoading && isAuthenticated && canAccessPortal === false;
+  const showLoader = isConvexConfigured() && !accessDenied && (
+    isLoading || !isAuthenticated || canAccessPortal !== true || shellContext === undefined || schoolBranding === undefined
+  );
+  const { mode, preference, onChange } = useThemePreference(showLoader || !isConvexConfigured() || (
+    isAuthenticated && canAccessPortal === true && shellContext !== undefined && schoolBranding !== undefined && schoolBranding?.status !== "suspended"
+  ));
+  const [moreAt, setMoreAt] = useState<string>();
+  const locationKey = `${pathname}?${searchParams}`;
+  const renderLink: WorkspaceNavbarProps["renderLink"] = ({ href, ...props }) => {
+    const destination = shellContext ? withStudentContext(href, shellContext.selectedStudentId) : href;
+    return <Link key={destination} href={destination} {...props} onClick={() => setMoreAt(undefined)} />;
+  };
+
   useEffect(() => {
     if (!isConvexConfigured() || isLoading) {
       return;
@@ -64,25 +88,11 @@ function PortalLayoutContent({ children }: { children: ReactNode }) {
     window.location.href = "/sign-in";
   };
 
-  if (isConvexConfigured() && !isLoading && isAuthenticated && canAccessPortal === false) {
+  if (accessDenied) {
     return <AuthoritativeForbiddenView moduleTitle="Family portal" message="This account is not linked to an accessible student or family. Staff branch membership does not grant family portal access." returnLabel="Sign out / use another account" onReturnToDashboard={() => void handleSignOut()} />;
   }
 
-  if (
-    isConvexConfigured() &&
-    (isLoading ||
-      !isAuthenticated ||
-      canAccessPortal === undefined ||
-      !canAccessPortal ||
-      shellContext === undefined ||
-      schoolBranding === undefined)
-  ) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 w-full">
-        <MeloLoader message="Preparing your portal..." />
-      </div>
-    );
-  }
+  if (showLoader) return <MeloLoader fullScreen message="Preparing your portal…" />;
 
   if (schoolBranding?.status === "suspended") {
     return (
@@ -102,9 +112,8 @@ function PortalLayoutContent({ children }: { children: ReactNode }) {
   return (
     <WorkspaceNavbar
       workspace="portal"
-      connectionStatus={isConvexConfigured() ? <LiveConnectionStatus /> : undefined}
       currentPath={pathname}
-      fullBleed={true}
+      themeMode={mode}
       userName={shellContext?.viewerName}
       userRole={shellContext?.viewerRole}
       schoolBranding={schoolBranding ?? null}
@@ -113,15 +122,30 @@ function PortalLayoutContent({ children }: { children: ReactNode }) {
       onNavigate={href => router.push(href)}
       onChangePassword={authClient.changePassword}
       accountSettingsHref={shellContext?.viewerRole === "parent" ? `/settings?schoolId=${shellContext.schoolId}` : undefined}
-      renderLink={(props) => {
-        const href = shellContext
-          ? withStudentContext(props.href, shellContext.selectedStudentId)
-          : props.href;
-        return (
-          <Link key={href} href={href} className={props.className}>
-            {props.children}
-          </Link>
-        );
+      renderLink={renderLink}
+      renderShell={({ brandMark, accountMenu, status, content, sections, style }) => {
+        const items = sections.map(section => {
+          const Icon = sectionIcons.get(section.href) ?? FileText;
+          return { id: section.href, href: section.href, label: section.label, icon: <Icon className="size-[18px]" />, active: isWorkspaceSectionActive(section, pathname) };
+        });
+        const dock = ["/", "/report-cards", "/billing", "/notifications"].flatMap(href => items.filter(item => item.href === href));
+        const extra = items.filter(item => !dock.includes(item));
+        return <AppShell
+          dark={mode === "dark"}
+          fullBleed={pathname === "/report-cards"}
+          contentClassName="w-full"
+          style={style}
+          brandSlot={brandMark}
+          headerTitle="Family portal"
+          headerRight={<><ThemeToggle preference={preference} onChange={onChange} />{accountMenu}</>}
+          status={<>{isConvexConfigured() && <div className="rc-no-print px-3.5"><LiveConnectionStatus /></div>}{status}</>}
+          navItems={items}
+          mobileNavItems={extra.length ? [...dock, { id: "more", label: "More", icon: <Ellipsis className="size-[18px]" />, active: extra.some(item => item.active), onSelect: () => setMoreAt(locationKey) }] : dock}
+          renderLink={renderLink}
+          overlay={moreAt === locationKey && extra.length > 0 && <WorkspaceDialog title="More family tools" onClose={() => setMoreAt(undefined)}>
+            <nav aria-label="More family tools">{extra.map(item => <NavControl key={item.id} item={item} renderLink={renderLink} />)}</nav>
+          </WorkspaceDialog>}
+        >{content}</AppShell>;
       }}
     >
       {moduleDenial?.state === "module_disabled" ? (

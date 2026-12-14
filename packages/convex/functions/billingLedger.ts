@@ -4,6 +4,8 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { recordAuditEventHelper } from "./academic/audit";
 import { buildBillingPeriodKey } from "./foundation/splitPricing";
+import { requireCapability } from "./academic/rbac";
+import { canManageInvoiceReductions, currentInvoiceReductionPolicy, directReductionPermission, siblingPostingKey } from "./invoiceReductionRules";
 import {
   deriveBillingInvoiceStatus, minorToNaira, nairaToMinor, normalizeBillingText, oldestFirstAttemptScope,
 } from "./billingShared";
@@ -32,13 +34,17 @@ type Command = {
   | { kind: "opening_balance" | "cancel"; invoice: Invoice }
   | { kind: "charge"; invoice: Invoice; amountMinor: number }
   | { kind: "adjustment"; invoice: Invoice; amountMinor: number; lineItems: Invoice["lineItems"] }
-  | { kind: "waiver" | "discount"; invoice: Invoice; amountMinor: number; approvalRequestId: Id<"approvalRequests"> }
+  | ({ kind: "waiver" | "discount"; invoice: Invoice; amountMinor: number } & (
+    { approvalRequestId: Id<"approvalRequests"> } |
+    { direct: { policyRevision: number; invoiceVersion: string; reduction: NonNullable<Entry["reduction"]> } }
+  ))
   | { kind: "payment"; invoice: Invoice; amountMinor: number; fundingSource: "family" | "grant" | "loan";
       provider: NonNullable<Entry["provider"]>; providerMode?: Entry["providerMode"];
       externalSettlementRef: string; receipt: Receipt; allowUnapplied: boolean;
       supersedesEntryId?: Id<"ledgerEntries">; oldestFirstAttemptId?: Id<"billingPaymentAttempts">;
       reviewRecovery?: { transferId: Id<"unmatchedBillingTransfers">; reviewedVersion: string } }
-  | { kind: "sponsor_credit"; amountMinor: number; externalSettlementRef: string }
+  | { kind: "sponsor_credit"; amountMinor: number; externalSettlementRef: string;
+      sponsorPaymentMethod?: Entry["sponsorPaymentMethod"]; sponsorProfileId?: Id<"sponsorProfiles"> }
   | { kind: "sponsor_allocation"; invoice: Invoice; amountMinor: number; sponsorCreditId: Id<"sponsorCredits"> }
   | { kind: "reversal"; reversesEntryId: Id<"ledgerEntries"> }
   | { kind: "payment_refund"; reversesEntryId: Id<"ledgerEntries">; cumulativeRefundMinor: number }
@@ -171,8 +177,7 @@ export async function findCompatibleReceipt(ctx: QueryCtx, schoolId: Id<"schools
   ]);
   const matches = [...new Map([...byReference, ...byGatewayReference].map(row => [row._id, row])).values()]
     .filter(row => (row.fundingSource === undefined && (row.provider ?? "manual") === provider) ||
-      (provider === "paystack" && (row.provider ?? "manual") === "manual" && row.paymentMethod === "bank_transfer" &&
-        (row.fundingSource === undefined || row.fundingSource === "family")));
+      (provider === "paystack" && (row.provider ?? "manual") === "manual" && row.paymentMethod === "bank_transfer"));
   if (matches.length > 1) throw new ConvexError("Multiple old receipts share this reference. Review them before posting.");
   return matches[0];
 }
@@ -265,6 +270,18 @@ export function splitRefundDeltas(original: Entry, refundedMinor: number, remain
   });
 }
 
+export function canReverseLedgerKind(kind: Entry["kind"]) {
+  return kind !== "opening_balance" && kind !== "reversal" && kind !== "payment_refund" && kind !== "adjustment";
+}
+
+export async function requireActiveSponsorProfile(ctx: QueryCtx, schoolId: Id<"schools">, id: Id<"sponsorProfiles">) {
+  const profile = await ctx.db.get("sponsorProfiles", id);
+  if (!profile || profile.schoolId !== schoolId || profile.status !== "active") {
+    throw new ConvexError("Choose an active sponsor from this school.");
+  }
+  return profile;
+}
+
 /** The only settlement and invoice-balance writer. Calls participate in the caller's mutation. */
 export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promise<Id<"ledgerEntries">> {
   const { schoolId, idempotencyKey, request, actor, reason, externalReference, evidenceAssetId } = command;
@@ -282,8 +299,7 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
   const original = "reversesEntryId" in command
     ? await ctx.db.get("ledgerEntries", command.reversesEntryId) : null;
   if ("reversesEntryId" in command) {
-    if (!original || original.schoolId !== schoolId || original.kind === "opening_balance" ||
-        original.kind === "reversal" || original.kind === "payment_refund" || original.kind === "adjustment" ||
+    if (!original || original.schoolId !== schoolId || !canReverseLedgerKind(original.kind) ||
         (command.kind === "payment_refund" && (original.kind !== "payment" || original.provider !== "paystack"))) {
       throw new ConvexError("This entry cannot be reversed");
     }
@@ -337,6 +353,7 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
     approvedVersion = command.reviewRecovery.reviewedVersion;
   }
   let closingInvoiceVersion: number | undefined;
+  let reduction: Entry["reduction"];
   let provider: Entry["provider"];
   let externalSettlementRef: string | undefined;
   let sponsorCreditId = command.kind === "sponsor_allocation" ? command.sponsorCreditId : original?.sponsorCreditId;
@@ -401,14 +418,29 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
   } else if (command.kind === "charge" || command.kind === "adjustment") {
     effect.subtotalMinor = amountMinor;
   } else if (command.kind === "waiver" || command.kind === "discount") {
-    const approval = await ctx.db.get("approvalRequests", command.approvalRequestId);
-    if (!invoice || invoice.status === "cancelled" || invoice.status === "draft" || !approval ||
-        approval.schoolId !== schoolId || approval.kind !== command.kind || approval.decision ||
-        !actor.userId || actor.userId === approval.requestedBy ||
-        (actor.personId && actor.personId === approval.requestedByPersonId) || reason !== approval.reason ||
-        !approval.targets.some(target => target.invoiceId === invoice._id &&
-          target.amountMinor === amountMinor && target.version === invoiceVersion(invoice))) {
-      throw new ConvexError("Invoice details changed or this adjustment is not approved");
+    if (!invoice || invoice.status === "cancelled" || invoice.status === "draft") throw new ConvexError("Invoice is not open");
+    if ("direct" in command) {
+      const verified = await requireCapability(ctx, schoolId, directReductionPermission);
+      const policy = await currentInvoiceReductionPolicy(ctx, schoolId);
+      if (verified.isPlatformAdmin || !verified.userId || verified.userId !== actor.userId || !await canManageInvoiceReductions(ctx, schoolId, verified, directReductionPermission) ||
+          !policy?.directEnabled || policy.revision !== command.direct.policyRevision || !policy.directCapMinor ||
+          invoice.currency !== "NGN" || amountMinor > policy.directCapMinor || invoiceVersion(invoice) !== command.direct.invoiceVersion) {
+        throw new ConvexError("This reduction needs a new review or independent approval.");
+      }
+      reduction = { ...command.direct.reduction, policyRevision: policy.revision };
+    } else {
+      const approval = await ctx.db.get("approvalRequests", command.approvalRequestId);
+      if (!approval || approval.schoolId !== schoolId || approval.kind !== command.kind || approval.decision ||
+          !actor.userId || actor.userId === approval.requestedBy ||
+          (actor.personId && actor.personId === approval.requestedByPersonId) || reason !== approval.reason ||
+          !approval.targets.some(target => target.invoiceId === invoice._id &&
+            target.amountMinor === amountMinor && target.version === invoiceVersion(invoice))) {
+        throw new ConvexError("Invoice details changed or this adjustment is not approved");
+      }
+      reduction = approval.reduction;
+    }
+    if (reduction?.input.calculation.mode === "sibling" && await financeOperationByKey(ctx, schoolId, siblingPostingKey(invoice._id))) {
+      throw new ConvexError("A sibling discount was already applied to this invoice.");
     }
     fundingSource = "waiver";
     if (amountMinor > balanceMinor) throw new ConvexError("Relief cannot exceed the unpaid balance");
@@ -442,8 +474,9 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
     }
     fundingSource = command.kind === "payment" ? command.fundingSource : "sponsor";
     if (credit && credit.remainingMinor < amountMinor) throw new ConvexError("This allocation exceeds the available sponsor credit");
+    const deposit = credit && command.kind === "sponsor_allocation" ? await ctx.db.get("ledgerEntries", credit.entryId) : null;
     const receipt: Receipt = command.kind === "payment" ? command.receipt : {
-      reference: `SPONSOR-${idempotencyKey}`, receivedAt: now, paymentMethod: "bank_transfer", reconciliationStatus: "reconciled",
+      reference: `SPONSOR-${idempotencyKey}`, receivedAt: now, paymentMethod: deposit?.sponsorPaymentMethod ?? "bank_transfer", reconciliationStatus: "reconciled",
     };
     receiptNumber = receipt.reference;
     paymentId = await insertReceipt(ctx, invoice, receipt, {
@@ -526,6 +559,8 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
     await ctx.db.patch("sponsorCredits", credit._id, { remainingMinor });
   }
 
+  const profile = command.kind === "sponsor_credit" && command.sponsorProfileId
+    ? await requireActiveSponsorProfile(ctx, schoolId, command.sponsorProfileId) : null;
   const entryId = await ctx.db.insert("ledgerEntries", {
     schoolId, studentId: invoice?.studentId, invoiceId, kind, currency: invoice?.currency ?? "NGN",
     amountMinor, fundingSource, idempotencyKey, request, provider, externalSettlementRef,
@@ -534,15 +569,31 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
     reversesEntryId: original?._id, cumulativeRefundMinor, sponsorCreditId,
     supersedesEntryId: command.kind === "payment" ? command.supersedesEntryId : undefined,
     approvalRequestId: "approvalRequestId" in command ? command.approvalRequestId : undefined,
+    reduction,
     actorUserId: actor.userId, actorRole: actor.role, reason, externalReference, evidenceAssetId,
+    sponsorPaymentMethod: command.kind === "sponsor_credit" ? command.sponsorPaymentMethod : undefined,
     recordedAt: now, effect: invoice ? effect : undefined,
   });
+  let linkedCreditId = credit?._id;
   if (command.kind === "opening_balance" && invoice) {
     await ctx.db.patch("studentInvoices", invoice._id, { ledgerVersion: 0 });
   } else if (command.kind === "sponsor_credit") {
-    await ctx.db.insert("sponsorCredits", { schoolId, entryId, remainingMinor: amountMinor });
+    linkedCreditId = await ctx.db.insert("sponsorCredits", { schoolId, entryId, remainingMinor: amountMinor, sponsorProfileId: profile?._id });
+    if (profile) {
+      const totalCreditRecordedMinor = profile.totalCreditRecordedMinor + amountMinor;
+      requirePositiveMinor(totalCreditRecordedMinor);
+      await ctx.db.patch("sponsorProfiles", profile._id, { totalCreditRecordedMinor });
+    }
   }
-  await financeAudit(ctx, schoolId, actor, kind, "ledgerEntry", entryId, idempotencyKey);
+  // Index only references to original postings. Money and reversals remain in the ledger.
+  const profileId = profile?._id ?? (command.kind === "sponsor_allocation" ? credit?.sponsorProfileId : undefined);
+  if (profileId && linkedCreditId) {
+    await ctx.db.insert("sponsorProfileLedgerEntries", { schoolId, sponsorProfileId: profileId, sponsorCreditId: linkedCreditId, entryId });
+  }
+  if (invoice && reduction?.input.calculation.mode === "sibling") {
+    await ctx.db.insert("financeOperations", { schoolId, idempotencyKey: siblingPostingKey(invoice._id), request, entryIds: [entryId] });
+  }
+  await financeAudit(ctx, schoolId, actor, "direct" in command ? `direct_${kind}` : kind, "ledgerEntry", entryId, idempotencyKey);
   return entryId;
 }
 

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import {
-  ROOT, QA_DIR, TARGET, APPS, LOCK_DIR, readJson, writeJson, parseApps, loadProfile, isEntryModule,
+  ROOT, QA_DIR, TARGET, APPS, LOCK_DIR, readJson, readQaConfig, writeJson, parseApps, loadProfile, resolveQaProfilePath, isEntryModule,
   doctor, acquireLease, releaseLease, ownsSupervisor, processCommand, requestSupervisorStop, workspaceRevision, appEnvironment, withLease, evidenceStatus, preservationExpectation, isCleanStoppedState, backendRecoveryFile,
 } from './core.mjs';
 import { workflowRequirements } from './exploration.mjs';
@@ -21,7 +21,9 @@ export function options(args) {
     if (key === '--allow-synthetic-writes') { values.allowWrites = true; continue; }
     if (key === '--recovery') { values.recovery = true; continue; }
     if (key === '--mobile') { values.mobile = true; continue; }
-    if (!['--env-file', '--apps', '--run', '--roles', '--role', '--script', '--path', '--expect-text'].includes(key) || !args[index + 1] || args[index + 1].startsWith('--') || values[key]) {
+    if (key === '--dark') { values.dark = true; continue; }
+    if (key === '--record' && !values.record) { values.record = true; continue; }
+    if (!['--env-file', '--apps', '--run', '--roles', '--role', '--script', '--path', '--paths', '--expect-text'].includes(key) || !args[index + 1] || args[index + 1].startsWith('--') || values[key]) {
       throw new Error('Use the documented QA flags; unsupported, duplicate, or missing values are refused.');
     }
     values[key] = args[++index];
@@ -41,6 +43,7 @@ export function validateOptions(command, opts) {
     explore: ['--env-file', '--role', '--script', 'allowWrites'],
     workflow: ['--env-file', '--apps', '--script', 'allowWrites', 'recovery'],
     check: ['--env-file', '--role', '--path', 'mobile', '--expect-text'],
+    snapshots: ['--env-file', '--role', '--paths', 'mobile', 'dark', 'record'],
     report: ['--run', 'publish'],
   };
   const allowed = allowedByCommand[command] ?? [];
@@ -48,8 +51,8 @@ export function validateOptions(command, opts) {
 }
 
 function config(opts) {
-  const previous = fs.existsSync(configFile) ? readJson(configFile) : {};
-  const profile = loadProfile(opts['--env-file'] ?? process.env.QA_ENV_FILE ?? previous.profile ?? '.env.qa.local');
+  const previous = readQaConfig(configFile);
+  const profile = loadProfile(resolveQaProfilePath({ explicitPath: opts['--env-file'], previousProfile: previous.profile }));
   const apps = parseApps(opts['--apps'] ?? previous.apps?.join(',') ?? 'admin');
   return { profile, apps };
 }
@@ -226,7 +229,7 @@ async function start(opts, { allowRecovery = false, ephemeral = false } = {}) {
 }
 
 export async function finalizePendingGifs(directory, {
-  ffmpegAvailable = hasFfmpeg(),
+  probeFfmpeg = hasFfmpeg,
   convert = convertWebmToGif,
   signals = process,
 } = {}) {
@@ -241,7 +244,7 @@ export async function finalizePendingGifs(directory, {
   signals.on('SIGTERM', onSignal);
   const generated = [];
   try {
-    if (ffmpegAvailable && Array.isArray(pending)) {
+    if (Array.isArray(pending) && probeFfmpeg()) {
       for (const { gifName, webmPath } of pending) {
         if (controller.signal.aborted) break;
         if (!/^[a-z0-9-]+\.gif$/.test(gifName ?? '') || !webmPath || !fs.existsSync(webmPath)) continue;
@@ -267,7 +270,7 @@ export async function browserRun(mode, opts, {
   signals = process,
   runDoctor = doctor,
   acquireBackend = withLease,
-  readProfile = loadProfile,
+  readConfig = config,
   getExistingState = () => (fs.existsSync(stateFile) ? readJson(stateFile) : null),
   isSupervisorAlive = existing => ownsSupervisor(existing, processCommand(existing.pid)),
   startServers = start,
@@ -277,14 +280,15 @@ export async function browserRun(mode, opts, {
   const allowRecovery = mode === 'workflow' && opts.recovery === true;
   const existing = getExistingState();
   const supervisorAlive = existing ? isSupervisorAlive(existing) : false;
-  const requestedProfile = opts['--env-file'] ? readProfile(opts['--env-file']).filename : null;
-  const { action } = resolveServerReuse({ state: existing, supervisorAlive, requiredApps: requirements.apps, requestedProfile });
+  const appSelection = requirements.apps.join(',');
+  const { profile } = readConfig({ ...opts, '--apps': appSelection });
+  const { action } = resolveServerReuse({ state: existing, supervisorAlive, requiredApps: requirements.apps, requestedProfile: profile.filename });
 
   let autoStarted = false;
   let state;
   if (action === 'auto-start') {
     console.log(`Auto-starting required QA app(s): ${requirements.apps.join(', ')}`);
-    state = await startServers({ ...(opts['--env-file'] ? { '--env-file': opts['--env-file'] } : {}), '--apps': requirements.apps.join(',') }, { allowRecovery, ephemeral: true });
+    state = await startServers({ '--env-file': profile.filename, '--apps': appSelection }, { allowRecovery, ephemeral: true });
     autoStarted = true;
   } else {
     state = existing;
@@ -296,7 +300,6 @@ export async function browserRun(mode, opts, {
   signals.on('SIGINT', markInterrupted);
   signals.on('SIGTERM', markInterrupted);
   try {
-    const profile = readProfile(state.profile);
     const inspection = await runDoctor(profile, state.apps, { requireFreePorts: false, allowRecovery });
     if (interrupted) throw new Error('QA run interrupted before browser launch.');
     const recoveryFile = backendRecoveryFile(TARGET.deployment);
@@ -401,7 +404,7 @@ export async function main(command, opts) {
     await start(opts);
     console.log('Use qa:stop to stop only these owned servers.');
   } else if (command === 'stop') await stopSupervisor();
-  else if (['smoke', 'feature', 'layout', 'roles', 'explore', 'workflow', 'check'].includes(command)) await browserRun(command, opts);
+  else if (['smoke', 'feature', 'layout', 'roles', 'explore', 'workflow', 'check', 'snapshots'].includes(command)) await browserRun(command, opts);
   else if (command === 'report') {
     const id = opts['--run'] ?? readJson(path.join(QA_DIR, 'latest-run.json')).id;
     if (!/^qa-[a-z0-9-]+$/.test(id)) throw new Error('Invalid run ID.');
@@ -409,7 +412,7 @@ export async function main(command, opts) {
     const result = generateReport(directory);
     console.log(`Status: ${result.status}; local report: ${path.join(directory, 'index.html')}`);
     if (opts.publish) console.log(publishReviewed(directory));
-  } else throw new Error('Use doctor, start, stop, smoke, layout, feature, roles, check, explore, workflow, or report.');
+  } else throw new Error('Use doctor, start, stop, smoke, layout, feature, roles, check, snapshots, explore, workflow, or report.');
 }
 
 if (isEntryModule(process.argv[1], import.meta.url)) {

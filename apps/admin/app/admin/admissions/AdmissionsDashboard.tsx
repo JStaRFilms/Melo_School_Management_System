@@ -8,8 +8,7 @@ import type { Id } from "@school/convex/_generated/dataModel";
 import { hasEffectiveCapability } from "@school/shared";
 import { appToast } from "@school/shared/toast";
 import { useAuth } from "@/AuthProvider";
-import { AdminHeader } from "@/components/ui/AdminHeader";
-import { AdminSurface } from "@/components/ui/AdminSurface";
+import { PageHeader, StatusBadge, WorkspacePanel, workspaceContentClass, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
   approveCampaignPriceTermsRef, approveCampaignPublicationRequirementsRef, closeCampaignRef, createCampaignDraftRef, createReplacementDraftRef, editCampaignDraftRef, listCampaignsRef, listQueuePageRef, publishCampaignRef,
@@ -17,11 +16,11 @@ import {
 } from "@school/convex/functions/admissions/refs";
 import { createCampaignEditorValues, fieldChoiceOptions, nextCampaignDefinitionKey, parseDefinitions, slugifyCampaignValue, validateCampaign, withCleanChoiceOptions, type CampaignEditorValues } from "./admissions-model";
 
-const fieldClass = "w-full min-w-0 min-h-[44px] rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base text-slate-950 shadow-sm transition placeholder:text-slate-400 focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-200 disabled:bg-slate-100 disabled:text-slate-500 sm:rounded-lg sm:text-sm";
-const buttonClass = "inline-flex min-h-[44px] items-center justify-center rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-950 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50";
-const secondaryButtonClass = "inline-flex min-h-[44px] items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 hover:text-slate-900 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50";
-const dangerButtonClass = "inline-flex min-h-[44px] items-center justify-center rounded-xl border border-rose-300 bg-white px-4 py-2.5 text-sm font-semibold text-rose-700 shadow-sm transition hover:bg-rose-50 hover:border-rose-400 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50";
-const iconButtonClass = "inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-slate-300 bg-white text-lg font-bold leading-none text-slate-600 shadow-sm transition hover:bg-slate-50 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40";
+const fieldClass = workspaceInputClass;
+const buttonClass = workspacePrimaryClass;
+const secondaryButtonClass = workspaceControlClass;
+const dangerButtonClass = "inline-flex min-h-[44px] items-center justify-center rounded-xl border border-status-error-border bg-ui-surface px-4 py-2.5 text-sm font-semibold text-status-error-fg shadow-sm transition hover:bg-status-error-bg hover:border-status-error-border active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-status-error-border focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50";
+const iconButtonClass = "inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-ui-border bg-ui-surface text-lg font-bold leading-none text-ui-fg-muted shadow-sm transition hover:bg-ui-surface-subtle active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40";
 
 function localDate(value: number) { const offset = new Date(value).getTimezoneOffset() * 60_000; return new Date(value - offset).toISOString().slice(0, 16); }
 function editorFrom(bundle: CampaignBundle): CampaignEditorValues { return { programmeSlug: bundle.programmeSlug, programmeName: bundle.programmeName, programmeDescription: bundle.programmeDescription ?? "", intakeSlug: bundle.intakeSlug, intakeName: bundle.intakeName, cycleLabel: bundle.cycleLabel, opensAt: localDate(bundle.opensAt), closesAt: localDate(bundle.closesAt), schemaVersion: bundle.schemaVersion, declarationTitle: bundle.declarationTitle, declarationBody: bundle.declarationBody, declarationPurpose: bundle.declarationPurpose, productSlug: bundle.productSlug, productName: bundle.productName, amount: String(bundle.amountMinor / 100), currency: bundle.currency, refundPolicyKey: bundle.refundPolicyKey, feeDisclosure: bundle.feeDisclosure, priceApprovalEvidenceId: bundle.priceApprovalEvidenceId ? String(bundle.priceApprovalEvidenceId) : "", priceApprovalSubjectKey: bundle.priceApprovalSubjectKey, fieldsJson: JSON.stringify(bundle.fields, null, 2), requirementsJson: JSON.stringify(bundle.requirements, null, 2) }; }
@@ -48,31 +47,14 @@ function scrollInnerIntoView(element: HTMLElement, center = false) {
 }
 function useOfferingNow() { const [now, setNow] = useState(() => Date.now()); useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer); }, []); return now; }
 
-function campaignBadge(lifecycle: CampaignBundle["lifecycle"]) {
-  switch (lifecycle) {
-    case "published":
-      return "border-emerald-200 bg-emerald-50 text-emerald-700";
-    case "draft":
-    default:
-      return "border-amber-200 bg-amber-50 text-amber-800";
-  }
-}
-
-function queueBadge(state: string) {
+function queueTone(state: string) {
   switch (state) {
-    case "accepted":
-      return "border-emerald-200 bg-emerald-50 text-emerald-700";
-    case "rejected":
-      return "border-rose-200 bg-rose-50 text-rose-700";
+    case "accepted": return "success";
+    case "rejected": return "error";
     case "under_review":
-      return "border-amber-200 bg-amber-50 text-amber-800";
-    case "changes_requested":
-      return "border-orange-200 bg-orange-50 text-orange-800";
-    case "waitlisted":
-      return "border-purple-200 bg-purple-50 text-purple-800";
-    case "submitted":
-    default:
-      return "border-sky-200 bg-sky-50 text-sky-800";
+    case "changes_requested": return "warning";
+    case "waitlisted": return "info";
+    default: return "neutral";
   }
 }
 
@@ -269,141 +251,136 @@ export function AdmissionsDashboard() {
     } catch (error) { const message = errorText(error); setFeedback(message); appToast.error("Campaign action failed", { description: message }); } finally { setBusy(false); setConfirm(null); }
   }
 
-  return <main className="mx-auto w-full max-w-7xl space-y-4 sm:space-y-6">
-    <AdminHeader label="Enrollment" title="Admissions" description="Manage published application campaigns and review the redacted application queue." actions={<Link className={`${secondaryButtonClass} w-full sm:w-auto`} href="/admin/admissions/retention">Retention</Link>} />
-    <div role="status" aria-live="polite" className="rounded-lg border border-slate-200 bg-slate-50/80 px-3.5 py-2.5 text-sm font-medium text-slate-700 shadow-sm">
+  return <main className={workspaceContentClass}>
+    <PageHeader tone="first-bell" className="[&_h1]:font-[family-name:var(--melo-font-ui)]" eyebrow="Admissions" title={openDraftId ? (selected?.intakeName ?? "New campaign") : "Applications"}
+      description={openDraftId ? "Set up the application form for this intake." : "Review applications and manage intake campaigns."}
+      actions={<Link className={secondaryButtonClass} href="/admin/admissions/retention">Retention</Link>} />
+    <div role="status" aria-live="polite" className="rounded-lg border border-ui-border bg-ui-surface-subtle px-3 py-2.5 text-sm font-medium text-ui-fg">
       {feedback}
     </div>
-    {canManage ? <AdminSurface as="section" intensity="none" className="space-y-4">
-      {openDraftId ? <div ref={formTopRef} className="scroll-mt-2">
-        <button type="button" aria-label="Back to campaigns" onClick={cancelEdit} className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-2 py-2 text-sm font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 active:scale-[0.98]">
-          <span aria-hidden="true">←</span> Campaigns
-        </button>
-      </div> : null}
-      {openDraftId ? null : <div className="flex flex-col gap-3 border-b border-slate-100 pb-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-        <div className="min-w-0">
-          <h2 className="font-display text-lg font-bold text-slate-900">Campaigns and forms</h2>
-          <p className="text-xs sm:text-sm text-slate-500">Draft changes never alter the version already bound to an application.</p>
+    <div className={`grid items-start gap-3 ${canList && canManage && !openDraftId ? "xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]" : ""}`}>
+      {canList && !openDraftId ? <WorkspacePanel compact title="Application queue" description="Open an application to review the submitted details.">
+        <div className="space-y-3 border-t border-ui-border p-3 sm:p-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <label className="block text-xs font-semibold text-ui-fg sm:text-sm">
+            State
+            <select className={`${fieldClass} mt-1 sm:w-56`} value={queueState} onChange={(event) => { setQueueState(event.target.value as typeof queueState); setCursor(null); }}>
+              {[
+                ["submitted", "Submitted"],
+                ["under_review", "Under Review"],
+                ["changes_requested", "Changes Requested"],
+                ["waitlisted", "Waitlisted"],
+                ["accepted", "Accepted"],
+                ["rejected", "Rejected"],
+              ].map(([val, label]) => <option key={val} value={val}>{label}</option>)}
+            </select>
+          </label>
         </div>
-        <button className={`${buttonClass} w-full sm:w-auto`} onClick={() => begin()}>New campaign</button>
-      </div>}
-      {openDraftId ? null : <div className="grid gap-3 lg:grid-cols-2">
-        {campaigns?.map((item) => (
-          <article key={`${item.formVersionId}:${item.lifecycle}`} className="rounded-lg border border-slate-200/80 bg-white p-4 shadow-sm transition hover:border-slate-300">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <h3 className="font-semibold text-slate-900">{item.programmeName} — {item.intakeName}</h3>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  Form v{item.formVersion} · {item.cycleLabel} · {item.currency} {(item.amountMinor / 100).toLocaleString()}
-                </p>
+        {queue === undefined && <p role="status" className="text-sm text-ui-fg-muted">Loading applications…</p>}
+        {/* Mobile: card list (app feel, no sideways scroll, reference wraps safely) */}
+        <div className="grid gap-2 md:hidden">
+          {queue?.page.map((item) => (
+            <Link key={item.applicationId} href={`/admin/admissions/${encodeURIComponent(item.publicId)}`} className="block rounded-2xl border border-ui-border bg-ui-surface p-3.5 shadow-sm transition active:scale-[0.99]">
+              <div className="flex items-start justify-between gap-2">
+                <p className="min-w-0 break-all font-mono text-xs font-semibold leading-relaxed text-status-info-fg">{item.publicId}</p>
+                <StatusBadge label={statusLabel(item.state)} tone={queueTone(item.state)} borderStyle={item.state === "waitlisted" ? "dashed" : "solid"} className="shrink-0 capitalize" />
               </div>
-              <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wider ${campaignBadge(item.lifecycle)}`}>
-                {item.lifecycle}
-              </span>
-            </div>
-            <div className="mt-4 grid grid-cols-1 gap-2 border-t border-slate-100 pt-3 sm:flex sm:flex-wrap">
-              {item.lifecycle === "draft" ? (
-                <>
-                  <button className={`${buttonClass} w-full sm:w-auto`} onClick={() => begin(item)}>Edit</button>
-                  <button className={`${secondaryButtonClass} w-full sm:w-auto`} disabled={!canApproveForPublication(item)} title={!canApproveForPublication(item) ? "Additional approval permissions are required" : undefined} onClick={() => setConfirm({ action: "publish", campaign: item })}>{requiresPublicationApproval(item) ? canApproveForPublication(item) ? "Approve requirements & publish" : "Approval permissions required" : "Publish"}</button>
-                </>
-              ) : (
-                <>
-                  <button className={`${buttonClass} w-full sm:w-auto`} onClick={() => begin(item, true)}>New version</button>
-                  <button className={`${secondaryButtonClass} w-full sm:w-auto`} onClick={() => void navigator.clipboard.writeText(applicationLinkForAdmin(item.applicationLink.href)).then(() => setFeedback("Apply link copied."), () => setFeedback("The Apply link could not be copied. Open it and copy from the address bar."))}>Copy Apply link</button>
-                  <a className={`${secondaryButtonClass} w-full sm:w-auto`} href={applicationLinkForAdmin(item.applicationLink.href)} target="_blank" rel="noreferrer">Open Apply link</a>
-                  <button className={`${dangerButtonClass} w-full sm:w-auto`} onClick={() => setConfirm({ action: "close", campaign: item })}>Close</button>
-                </>
-              )}
-            </div>
-          </article>
-        ))}
-        {campaigns?.length === 0 ? <p className="text-sm text-slate-500 py-4">No campaigns yet.</p> : null}
-      </div>}
-      {openDraftId ? <CampaignForm values={values} update={update} errors={errors} busy={busy || (openDraftId !== "new" && !selected)} replacement={replacement} isNew={openDraftId === "new"} campaign={selected?.lifecycle === "draft" ? selected : null} canApproveFinance={canApproveFinance} customSlugs={customSlugs} onCustomizeSlug={(key) => setCustomSlugs((current) => ({ ...current, [key]: true }))} conflict={feedback.startsWith("This campaign changed")} onApprovePrice={() => void approveCurrentPrice()} onReload={reloadOpenDraft} onSave={() => void save()} onCancel={cancelEdit} /> : null}
-    </AdminSurface> : null}
-    {canList && !openDraftId ? <AdminSurface as="section" intensity="none" className="space-y-4">
-      <div className="flex flex-col gap-3 border-b border-slate-100 pb-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
-        <div className="min-w-0">
-          <h2 className="font-display text-lg font-bold text-slate-900">Application queue</h2>
-          <p className="text-xs sm:text-sm text-slate-500">This list is redacted. Open a record for submitted snapshot detail.</p>
+              <div className="mt-2 flex items-center justify-between gap-2 text-[11px] font-medium text-ui-fg-muted">
+                <span>r{item.currentRevision}</span>
+                <span className="truncate">{new Date(item.updatedAt).toLocaleString()}</span>
+              </div>
+            </Link>
+          ))}
+          {queue && queue.page.length === 0 ? (
+            <p className="rounded-2xl border border-dashed border-ui-border px-3.5 py-8 text-center text-sm text-ui-fg-muted">
+              No applications found in this state.
+            </p>
+          ) : null}
         </div>
-        <label className="block text-xs font-semibold text-slate-700 sm:text-sm">
-          State
-          <select className={`${fieldClass} mt-1 sm:w-56`} value={queueState} onChange={(event) => { setQueueState(event.target.value as typeof queueState); setCursor(null); }}>
-            {[
-              ["submitted", "Submitted"],
-              ["under_review", "Under Review"],
-              ["changes_requested", "Changes Requested"],
-              ["waitlisted", "Waitlisted"],
-              ["accepted", "Accepted"],
-              ["rejected", "Rejected"],
-            ].map(([val, label]) => <option key={val} value={val}>{label}</option>)}
-          </select>
-        </label>
-      </div>
-      {/* Mobile: card list (app feel, no sideways scroll, reference wraps safely) */}
-      <div className="grid gap-2 md:hidden">
-        {queue?.page.map((item) => (
-          <Link key={item.applicationId} href={`/admin/admissions/${encodeURIComponent(item.publicId)}`} className="block rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm transition active:scale-[0.99]">
-            <div className="flex items-start justify-between gap-2">
-              <p className="min-w-0 break-all font-mono text-xs font-semibold leading-relaxed text-sky-700">{item.publicId}</p>
-              <span className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${queueBadge(item.state)}`}>
-                {statusLabel(item.state)}
-              </span>
-            </div>
-            <div className="mt-2 flex items-center justify-between gap-2 text-[11px] font-medium text-slate-500">
-              <span>r{item.currentRevision}</span>
-              <span className="truncate">{new Date(item.updatedAt).toLocaleString()}</span>
-            </div>
-          </Link>
-        ))}
-        {queue && queue.page.length === 0 ? (
-          <p className="rounded-2xl border border-dashed border-slate-200 px-3.5 py-8 text-center text-sm text-slate-500">
-            No applications found in this state.
-          </p>
-        ) : null}
-      </div>
-      {/* Desktop: table */}
-      <div className="hidden overflow-x-auto rounded-lg border border-slate-200 md:block">
-        <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-          <thead className="bg-slate-50">
-            <tr>
-              <th className="px-3.5 py-2.5 text-xs font-semibold uppercase tracking-wider text-slate-600">Reference</th>
-              <th className="px-3.5 py-2.5 text-xs font-semibold uppercase tracking-wider text-slate-600">State</th>
-              <th className="px-3.5 py-2.5 text-xs font-semibold uppercase tracking-wider text-slate-600">Revision</th>
-              <th className="px-3.5 py-2.5 text-xs font-semibold uppercase tracking-wider text-slate-600">Updated</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100 bg-white">
-            {queue?.page.map((item) => (
-              <tr key={item.applicationId} className="transition hover:bg-slate-50/60">
-                <td className="px-3.5 py-2.5 font-medium">
-                  <Link className="font-semibold text-sky-700 hover:text-sky-900 hover:underline" href={`/admin/admissions/${encodeURIComponent(item.publicId)}`}>
-                    {item.publicId}
-                  </Link>
-                </td>
-                <td className="px-3.5 py-2.5">
-                  <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-semibold uppercase tracking-wide ${queueBadge(item.state)}`}>
-                    {statusLabel(item.state)}
-                  </span>
-                </td>
-                <td className="px-3.5 py-2.5 text-slate-600">r{item.currentRevision}</td>
-                <td className="px-3.5 py-2.5 text-slate-500">{new Date(item.updatedAt).toLocaleString()}</td>
-              </tr>
-            ))}
-            {queue && queue.page.length === 0 ? (
+        {/* Desktop: table */}
+        <div className="hidden overflow-x-auto rounded-lg border border-ui-border md:block">
+          <table className="min-w-full divide-y divide-ui-border text-left text-sm">
+            <thead className="bg-ui-surface-subtle">
               <tr>
-                <td colSpan={4} className="px-3.5 py-8 text-center text-sm text-slate-500">
-                  No applications found in this state.
-                </td>
+                <th className="px-3.5 py-2.5 text-xs font-semibold uppercase tracking-wider text-ui-fg-muted">Reference</th>
+                <th className="px-3.5 py-2.5 text-xs font-semibold uppercase tracking-wider text-ui-fg-muted">State</th>
+                <th className="px-3.5 py-2.5 text-xs font-semibold uppercase tracking-wider text-ui-fg-muted">Revision</th>
+                <th className="px-3.5 py-2.5 text-xs font-semibold uppercase tracking-wider text-ui-fg-muted">Updated</th>
               </tr>
-            ) : null}
-          </tbody>
-        </table>
-      </div>
-      {queue && !queue.isDone ? <button className={`${secondaryButtonClass} w-full sm:w-auto`} onClick={() => setCursor(queue.continueCursor)}>Next page</button> : null}
-    </AdminSurface> : null}
+            </thead>
+            <tbody className="divide-y divide-ui-border bg-ui-surface">
+              {queue?.page.map((item) => (
+                <tr key={item.applicationId} className="transition hover:bg-ui-surface-subtle">
+                  <td className="px-3.5 py-2.5 font-medium">
+                    <Link className="font-semibold text-status-info-fg hover:text-status-info-fg hover:underline" href={`/admin/admissions/${encodeURIComponent(item.publicId)}`}>
+                      {item.publicId}
+                    </Link>
+                  </td>
+                  <td className="px-3.5 py-2.5">
+                    <StatusBadge label={statusLabel(item.state)} tone={queueTone(item.state)} borderStyle={item.state === "waitlisted" ? "dashed" : "solid"} className="capitalize" />
+                  </td>
+                  <td className="px-3.5 py-2.5 text-ui-fg-muted">r{item.currentRevision}</td>
+                  <td className="px-3.5 py-2.5 text-ui-fg-muted">{new Date(item.updatedAt).toLocaleString()}</td>
+                </tr>
+              ))}
+              {queue && queue.page.length === 0 ? (
+                <tr>
+                  <td colSpan={4} className="px-3.5 py-8 text-center text-sm text-ui-fg-muted">
+                    No applications found in this state.
+                  </td>
+                </tr>
+              ) : null}
+            </tbody>
+          </table>
+        </div>
+        {queue && !queue.isDone ? <button className={`${secondaryButtonClass} w-full sm:w-auto`} onClick={() => setCursor(queue.continueCursor)}>Next page</button> : null}
+        </div>
+      </WorkspacePanel> : null}
+      {canManage ? <WorkspacePanel compact title={openDraftId ? "Application form" : "Campaigns and forms"}
+        action={!openDraftId && <button className={buttonClass} onClick={() => begin()}>New campaign</button>}>
+        <div className="space-y-3 border-t border-ui-border p-3 sm:p-4">
+        {openDraftId ? <div ref={formTopRef} className="scroll-mt-2">
+          <button type="button" aria-label="Back to campaigns" onClick={cancelEdit} className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-2 py-2 text-sm font-semibold text-ui-fg-muted transition hover:bg-ui-surface-subtle hover:text-ui-fg active:scale-[0.98]">
+            <span aria-hidden="true">←</span> Back to campaigns
+          </button>
+        </div> : null}
+
+        {openDraftId ? null : <div className="grid gap-3">
+          {campaigns?.map((item) => (
+            <article key={`${item.formVersionId}:${item.lifecycle}`} className="rounded-lg border border-ui-border bg-ui-surface p-4 shadow-sm transition hover:border-ui-border">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="font-semibold text-ui-fg">{item.programmeName} — {item.intakeName}</h3>
+                  <p className="mt-0.5 text-xs text-ui-fg-muted">
+                    Form v{item.formVersion} · {item.cycleLabel} · {item.currency} {(item.amountMinor / 100).toLocaleString()}
+                  </p>
+                </div>
+                <StatusBadge label={item.lifecycle} tone={item.lifecycle === "published" ? "success" : "warning"} borderStyle={item.lifecycle === "draft" ? "dashed" : "solid"} className="capitalize" />
+              </div>
+              <div className="mt-4 grid grid-cols-1 gap-2 border-t border-ui-border pt-3 sm:flex sm:flex-wrap">
+                {item.lifecycle === "draft" ? (
+                  <>
+                    <button className={`${buttonClass} w-full sm:w-auto`} onClick={() => begin(item)}>Edit</button>
+                    <button className={`${secondaryButtonClass} w-full sm:w-auto`} disabled={!canApproveForPublication(item)} title={!canApproveForPublication(item) ? "Additional approval permissions are required" : undefined} onClick={() => setConfirm({ action: "publish", campaign: item })}>{requiresPublicationApproval(item) ? canApproveForPublication(item) ? "Approve requirements & publish" : "Approval permissions required" : "Publish"}</button>
+                  </>
+                ) : (
+                  <>
+                    <button className={`${buttonClass} w-full sm:w-auto`} onClick={() => begin(item, true)}>New version</button>
+                    <button className={`${secondaryButtonClass} w-full sm:w-auto`} onClick={() => void navigator.clipboard.writeText(applicationLinkForAdmin(item.applicationLink.href)).then(() => setFeedback("Apply link copied."), () => setFeedback("The Apply link could not be copied. Open it and copy from the address bar."))}>Copy Apply link</button>
+                    <a className={`${secondaryButtonClass} w-full sm:w-auto`} href={applicationLinkForAdmin(item.applicationLink.href)} target="_blank" rel="noreferrer">Open Apply link</a>
+                    <button className={`${dangerButtonClass} w-full sm:w-auto`} onClick={() => setConfirm({ action: "close", campaign: item })}>Close</button>
+                  </>
+                )}
+              </div>
+            </article>
+          ))}
+          {campaigns === undefined && <p role="status" className="text-sm text-ui-fg-muted">Loading campaigns…</p>}
+          {campaigns?.length === 0 ? <p className="text-sm text-ui-fg-muted py-4">No campaigns yet.</p> : null}
+        </div>}
+        {openDraftId ? <CampaignForm values={values} update={update} errors={errors} busy={busy || (openDraftId !== "new" && !selected)} replacement={replacement} isNew={openDraftId === "new"} campaign={selected?.lifecycle === "draft" ? selected : null} canApproveFinance={canApproveFinance} customSlugs={customSlugs} onCustomizeSlug={(key) => setCustomSlugs((current) => ({ ...current, [key]: true }))} conflict={feedback.startsWith("This campaign changed")} onApprovePrice={() => void approveCurrentPrice()} onReload={reloadOpenDraft} onSave={() => void save()} onCancel={cancelEdit} /> : null}
+        </div>
+      </WorkspacePanel> : null}
+    </div>
     <ConfirmDialog open={Boolean(confirm)} title={confirm?.action === "publish" ? requiresPublicationApproval(confirm.campaign) ? "Approve requirements and publish?" : "Publish campaign version?" : "Close campaign?"} description={confirm?.action === "publish" ? requiresPublicationApproval(confirm.campaign) ? "This records your approval for the saved fee terms and controlled application requirements, then publishes the campaign." : "The public application route will begin using this immutable version when it is currently effective." : "New purchases will stop. Existing owned applications remain available."} confirmLabel={confirm?.action === "publish" ? requiresPublicationApproval(confirm.campaign) ? "Approve & publish" : "Publish" : "Close"} onConfirm={() => void confirmedAction()} onCancel={() => setConfirm(null)} />
   </main>;
 }
@@ -439,14 +416,14 @@ function ChoiceEditor({ field, onChange, onFocusOption, registerRef }: {
   };
   return (
     <div className="mt-2 space-y-2">
-      <span className="text-sm font-semibold text-slate-800">Choices</span>
+      <span className="text-sm font-semibold text-ui-fg">Choices</span>
       {rows.map((option, rowIndex) => (
         <div key={rowIndex} className="flex items-center gap-2">
-          <span aria-hidden="true" className={field.kind === "select" ? "h-[18px] w-[18px] shrink-0 rounded-full border-2 border-slate-300" : "h-[18px] w-[18px] shrink-0 rounded-[5px] border-2 border-slate-300"} />
+          <span aria-hidden="true" className={field.kind === "select" ? "h-[18px] w-[18px] shrink-0 rounded-full border-2 border-ui-border" : "h-[18px] w-[18px] shrink-0 rounded-[5px] border-2 border-ui-border"} />
           <input
             aria-label={`Option ${rowIndex + 1}`}
             ref={(element) => registerRef(`${field.fieldKey}:${rowIndex}`, element)}
-            className={`${fieldClass} flex-1${option.trim() === "" ? " !border-rose-300 !bg-rose-50/50" : ""}`}
+            className={`${fieldClass} flex-1${option.trim() === "" ? " !border-status-error-border !bg-status-error-bg" : ""}`}
             value={option}
             onChange={(event) => setRow(rowIndex, event.target.value)}
             onKeyDown={(event) => {
@@ -584,7 +561,7 @@ function CampaignForm({ values, update, errors, busy, replacement, isNew, campai
     },
   });
   const cardHighlight = (key: string) => movedCardKey === key || activeCardKey === key
-    ? " border-sky-400 ring-2 ring-sky-200"
+    ? " border-status-info-border ring-2 ring-status-info-border"
     : "";
   const changeField = (index: number, patch: Partial<CampaignFieldInput>) => {
     const current = fields[index];
@@ -641,25 +618,25 @@ function CampaignForm({ values, update, errors, busy, replacement, isNew, campai
   const priceApproved = Boolean(values.priceApprovalEvidenceId);
 
   return (
-    <form className="mx-auto min-w-0 w-full max-w-3xl space-y-6 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:space-y-7 sm:rounded-xl sm:p-6 [&_*:not(button)]:min-w-0" onSubmit={(event) => { event.preventDefault(); onSave(); }}>
-      <div className="border-b border-slate-200 pb-4">
-        <h3 className="font-display text-lg font-bold text-slate-900">{replacement ? "New campaign version" : "Set up an admissions campaign"}</h3>
-        <p className="mt-1 text-sm text-slate-600">Start with the essentials. Technical settings stay out of the way unless you need them.</p>
-        {replacement ? <p className="mt-2 text-xs font-medium text-slate-600">The programme, intake window, and product identity are locked because existing applications may already refer to them.</p> : null}
+    <form className="mx-auto min-w-0 w-full max-w-3xl space-y-6 rounded-2xl border border-ui-border bg-ui-surface p-3 shadow-sm sm:space-y-7 sm:rounded-xl sm:p-6 [&_*:not(button)]:min-w-0" onSubmit={(event) => { event.preventDefault(); onSave(); }}>
+      <div className="border-b border-ui-border pb-4">
+        <h3 className="font-display text-lg font-bold text-ui-fg">{replacement ? "New campaign version" : "Set up an admissions campaign"}</h3>
+        <p className="mt-1 text-sm text-ui-fg-muted">Start with the essentials. Technical settings stay out of the way unless you need them.</p>
+        {replacement ? <p className="mt-2 text-xs font-medium text-ui-fg-muted">The programme, intake window, and product identity are locked because existing applications may already refer to them.</p> : null}
       </div>
 
       <fieldset className="min-w-0 space-y-4">
-        <legend className="font-display text-base font-bold text-slate-900">1. Programme and intake</legend>
+        <legend className="font-display text-base font-bold text-ui-fg">1. Programme and intake</legend>
         <div className="grid gap-4 lg:grid-cols-2">
           <div className="space-y-2">
-            <label className="block text-sm font-semibold text-slate-800">
+            <label className="block text-sm font-semibold text-ui-fg">
               Programme name
               <input required disabled={replacement} className={`${fieldClass} mt-1`} value={values.programmeName} onChange={(event) => update("programmeName", event.target.value)} placeholder="For example, Primary School" />
             </label>
             <SlugControl label="Programme URL" value={values.programmeSlug} editable={isNew && customSlugs.programme} canCustomize={isNew && !customSlugs.programme} onCustomize={() => onCustomizeSlug("programme")} onChange={(value) => update("programmeSlug", value)} />
           </div>
           <div className="space-y-2">
-            <label className="block text-sm font-semibold text-slate-800">
+            <label className="block text-sm font-semibold text-ui-fg">
               Intake name
               <input required disabled={replacement} className={`${fieldClass} mt-1`} value={values.intakeName} onChange={(event) => update("intakeName", event.target.value)} placeholder="For example, 2026/2027 Main Intake" />
             </label>
@@ -667,32 +644,32 @@ function CampaignForm({ values, update, errors, busy, replacement, isNew, campai
           </div>
         </div>
         <div className="grid gap-4 sm:grid-cols-3">
-          <label className="text-sm font-semibold text-slate-800 sm:col-span-1">
+          <label className="text-sm font-semibold text-ui-fg sm:col-span-1">
             Academic cycle
             <input required disabled={replacement} className={`${fieldClass} mt-1`} value={values.cycleLabel} onChange={(event) => update("cycleLabel", event.target.value)} placeholder="2026/2027" />
           </label>
-          <label className="text-sm font-semibold text-slate-800 sm:col-span-2">
-            Description <span className="font-normal text-slate-500">(optional)</span>
+          <label className="text-sm font-semibold text-ui-fg sm:col-span-2">
+            Description <span className="font-normal text-ui-fg-muted">(optional)</span>
             <input disabled={replacement} className={`${fieldClass} mt-1`} value={values.programmeDescription} onChange={(event) => update("programmeDescription", event.target.value)} placeholder="A short description parents will understand" />
           </label>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <label className="text-sm font-semibold text-slate-800">Applications open<input required disabled={replacement} className={`${fieldClass} mt-1`} type="datetime-local" value={values.opensAt} onChange={(event) => update("opensAt", event.target.value)} /></label>
-          <label className="text-sm font-semibold text-slate-800">Applications close<input required disabled={replacement} className={`${fieldClass} mt-1`} type="datetime-local" value={values.closesAt} onChange={(event) => update("closesAt", event.target.value)} /></label>
+          <label className="text-sm font-semibold text-ui-fg">Applications open<input required disabled={replacement} className={`${fieldClass} mt-1`} type="datetime-local" value={values.opensAt} onChange={(event) => update("opensAt", event.target.value)} /></label>
+          <label className="text-sm font-semibold text-ui-fg">Applications close<input required disabled={replacement} className={`${fieldClass} mt-1`} type="datetime-local" value={values.closesAt} onChange={(event) => update("closesAt", event.target.value)} /></label>
         </div>
       </fieldset>
 
-      <fieldset className="min-w-0 space-y-4 border-t border-slate-200 pt-6">
-        <legend className="font-display text-base font-bold text-slate-900">2. Application fee</legend>
+      <fieldset className="min-w-0 space-y-4 border-t border-ui-border pt-6">
+        <legend className="font-display text-base font-bold text-ui-fg">2. Application fee</legend>
         <div className="grid gap-4 sm:grid-cols-3">
           <div className="space-y-2 sm:col-span-1">
-            <label className="block text-sm font-semibold text-slate-800">Fee name<input required disabled={replacement} className={`${fieldClass} mt-1`} value={values.productName} onChange={(event) => update("productName", event.target.value)} /></label>
+            <label className="block text-sm font-semibold text-ui-fg">Fee name<input required disabled={replacement} className={`${fieldClass} mt-1`} value={values.productName} onChange={(event) => update("productName", event.target.value)} /></label>
             <SlugControl label="Fee reference" value={values.productSlug} editable={isNew && customSlugs.product} canCustomize={isNew && !customSlugs.product} onCustomize={() => onCustomizeSlug("product")} onChange={(value) => update("productSlug", value)} />
           </div>
-          <label className="text-sm font-semibold text-slate-800">Amount<input required min="0.01" step="0.01" className={`${fieldClass} mt-1`} type="number" value={values.amount} onChange={(event) => update("amount", event.target.value)} placeholder="5000" /></label>
-          <label className="text-sm font-semibold text-slate-800">Currency<select className={`${fieldClass} mt-1`} value={values.currency} onChange={(event) => update("currency", event.target.value)}><option value="NGN">NGN</option><option value="USD">USD</option><option value="GBP">GBP</option><option value="GHS">GHS</option></select></label>
+          <label className="text-sm font-semibold text-ui-fg">Amount<input required min="0.01" step="0.01" className={`${fieldClass} mt-1`} type="number" value={values.amount} onChange={(event) => update("amount", event.target.value)} placeholder="5000" /></label>
+          <label className="text-sm font-semibold text-ui-fg">Currency<select className={`${fieldClass} mt-1`} value={values.currency} onChange={(event) => update("currency", event.target.value)}><option value="NGN">NGN</option><option value="USD">USD</option><option value="GBP">GBP</option><option value="GHS">GHS</option></select></label>
         </div>
-        <label className="block text-sm font-semibold text-slate-800">
+        <label className="block text-sm font-semibold text-ui-fg">
           Refund policy
           <select className={`${fieldClass} mt-1`} value={values.refundPolicyKey} onChange={(event) => update("refundPolicyKey", event.target.value)}>
             <option value="non-refundable">Non-refundable after payment</option>
@@ -701,39 +678,39 @@ function CampaignForm({ values, update, errors, busy, replacement, isNew, campai
             <option value="school-discretion">Refunds reviewed by the school</option>
           </select>
         </label>
-        <label className="block text-sm font-semibold text-slate-800">What parents see about this fee<textarea required className={`${fieldClass} mt-1 min-h-20`} value={values.feeDisclosure} onChange={(event) => update("feeDisclosure", event.target.value)} /></label>
-        <div className={`rounded-lg border p-4 ${priceApproved ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50"}`}>
-          <p className="text-sm font-bold text-slate-900">Finance approval</p>
-          {priceApproved ? <p className="mt-1 text-sm text-emerald-800">The current fee and refund terms are approved and ready to publish.</p> : campaign ? <div className="mt-1 flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-amber-900">Review and approve the saved fee terms before publishing.</p>{canApproveFinance ? <button type="button" className={`${buttonClass} w-full sm:w-auto`} disabled={busy} onClick={onApprovePrice}>Approve fee terms</button> : <p className="text-xs font-medium text-amber-900">A staff member with fee-plan authority must approve these terms.</p>}</div> : <p className="mt-1 text-sm text-amber-900">Save the draft first. The approval action will appear here afterward.</p>}
+        <label className="block text-sm font-semibold text-ui-fg">What parents see about this fee<textarea required className={`${fieldClass} mt-1 min-h-20`} value={values.feeDisclosure} onChange={(event) => update("feeDisclosure", event.target.value)} /></label>
+        <div className={`rounded-lg border p-4 ${priceApproved ? "border-status-success-border bg-status-success-bg" : "border-status-warning-border bg-status-warning-bg"}`}>
+          <p className="text-sm font-bold text-ui-fg">Finance approval</p>
+          {priceApproved ? <p className="mt-1 text-sm text-status-success-fg">The current fee and refund terms are approved and ready to publish.</p> : campaign ? <div className="mt-1 flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-status-warning-fg">Review and approve the saved fee terms before publishing.</p>{canApproveFinance ? <button type="button" className={`${buttonClass} w-full sm:w-auto`} disabled={busy} onClick={onApprovePrice}>Approve fee terms</button> : <p className="text-xs font-medium text-status-warning-fg">A staff member with fee-plan authority must approve these terms.</p>}</div> : <p className="mt-1 text-sm text-status-warning-fg">Save the draft first. The approval action will appear here afterward.</p>}
         </div>
       </fieldset>
 
-      <fieldset className="min-w-0 space-y-4 border-t border-slate-200 pt-6">
+      <fieldset className="min-w-0 space-y-4 border-t border-ui-border pt-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-          <div><legend className="font-display text-base font-bold text-slate-900">3. Extra questions</legend><p className="mt-1 text-sm text-slate-600">The child profile and primary contact are already included. Add only what the school still needs.</p><details className="mt-2 rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-1 text-sm"><summary className="flex min-h-[44px] cursor-pointer items-center font-semibold text-slate-700">See the details parents already fill in</summary><div className="grid gap-3 pb-3 sm:grid-cols-2"><div><p className="text-xs font-bold uppercase tracking-wider text-slate-500">Child</p><ul className="mt-1 list-disc space-y-0.5 pl-5 text-slate-600"><li>First name, last name, date of birth <span className="text-slate-400">(always required)</span></li><li>Middle name, gender, preferred name</li><li>Nationality, country of birth, home address</li></ul></div><div><p className="text-xs font-bold uppercase tracking-wider text-slate-500">Primary contact</p><ul className="mt-1 list-disc space-y-0.5 pl-5 text-slate-600"><li>Full name, relationship to the child <span className="text-slate-400">(always required)</span></li><li>Email, phone number, home address</li></ul></div></div></details></div>
+          <div><legend className="font-display text-base font-bold text-ui-fg">3. Extra questions</legend><p className="mt-1 text-sm text-ui-fg-muted">The child profile and primary contact are already included. Add only what the school still needs.</p><details className="mt-2 rounded-xl border border-ui-border bg-ui-surface-subtle px-3.5 py-1 text-sm"><summary className="flex min-h-[44px] cursor-pointer items-center font-semibold text-ui-fg">See the details parents already fill in</summary><div className="grid gap-3 pb-3 sm:grid-cols-2"><div><p className="text-xs font-bold uppercase tracking-wider text-ui-fg-muted">Child</p><ul className="mt-1 list-disc space-y-0.5 pl-5 text-ui-fg-muted"><li>First name, last name, date of birth <span className="text-ui-fg-muted">(always required)</span></li><li>Middle name, gender, preferred name</li><li>Nationality, country of birth, home address</li></ul></div><div><p className="text-xs font-bold uppercase tracking-wider text-ui-fg-muted">Primary contact</p><ul className="mt-1 list-disc space-y-0.5 pl-5 text-ui-fg-muted"><li>Full name, relationship to the child <span className="text-ui-fg-muted">(always required)</span></li><li>Email, phone number, home address</li></ul></div></div></details></div>
           <button type="button" className={`${secondaryButtonClass} w-full sm:w-auto`} onClick={addQuestion}>Add question</button>
         </div>
-        {fields.length ? <div className="space-y-3">{fields.map((field, index) => <div key={`${field.fieldKey}:${index}`} data-card-key={field.fieldKey} ref={(element) => { if (element) cardRefs.current.set(field.fieldKey, element); else cardRefs.current.delete(field.fieldKey); }} {...cardFocusProps(field.fieldKey)} className={`flex overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition sm:rounded-lg${cardHighlight(field.fieldKey)}`}><div aria-hidden="true" className="flex w-11 shrink-0 flex-col items-center gap-2 border-r border-slate-100 bg-slate-50/60 py-3 text-slate-400"><span className="flex h-6 w-6 items-center justify-center rounded-md bg-slate-950 text-[11px] font-bold text-white">{index + 1}</span></div><div className="min-w-0 flex-1 p-3 sm:p-4"><input aria-label="Question" className="w-full border-b-2 border-transparent bg-transparent pb-1 text-lg font-bold text-slate-950 placeholder:font-medium placeholder:text-slate-400 focus:border-sky-600 focus:outline-none" value={field.label} onChange={(event) => changeField(index, { label: event.target.value })} placeholder="For example, Previous school attended" /><div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2"><select aria-label="Answer type" className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800 shadow-sm transition focus:border-sky-600 focus:outline-none" value={field.kind} onChange={(event) => { const kind = event.target.value; changeField(index, { kind, validationJson: kind === "select" || kind === "multi_select" ? JSON.stringify({ options: ["", ""] }) : "{}" }); }}>{QUESTION_KINDS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><button type="button" role="switch" aria-checked={field.requiredMode === "required"} aria-label="Required" onClick={() => changeField(index, { requiredMode: field.requiredMode === "required" ? "optional" : "required" })} className="flex min-h-[44px] min-w-[44px] items-center gap-2 text-sm font-semibold text-slate-600"><span aria-hidden="true" className={`relative h-6 w-11 shrink-0 rounded-full transition ${field.requiredMode === "required" ? "bg-slate-950" : "bg-slate-300"}`}><span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${field.requiredMode === "required" ? "left-[22px]" : "left-0.5"}`} /></span>Required</button></div>{field.kind === "select" || field.kind === "multi_select" ? <ChoiceEditor field={field} onChange={(options) => setFieldOptions(index, options)} onFocusOption={(key) => setFocusOptionKey(key)} registerRef={(key, element) => { if (element) optionRefs.current.set(key, element); else optionRefs.current.delete(key); }} /> : null}<div className="mt-2 flex items-center gap-1 border-t border-slate-100 pt-2"><button type="button" className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-950 active:scale-[0.98]" onClick={() => duplicateField(index)} aria-label="Duplicate question">Duplicate</button><button type="button" className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-semibold text-rose-600 transition hover:bg-rose-50 hover:text-rose-700 active:scale-[0.98]" onClick={() => saveDefinitions(fields.filter((_, itemIndex) => itemIndex !== index), requirements)}>Delete</button><span className="ml-auto flex gap-1"><button type="button" className={iconButtonClass} onClick={() => moveField(index, -1)} disabled={index === 0} aria-label="Move question up">↑</button><button type="button" className={iconButtonClass} onClick={() => moveField(index, 1)} disabled={index === fields.length - 1} aria-label="Move question down">↓</button></span></div></div></div>)}</div> : <p className="rounded-lg border border-dashed border-slate-300 p-4 text-sm text-slate-600">No extra questions. Parents will still complete the standard child and contact details.</p>}{fields.length ? <button type="button" className={`${secondaryButtonClass} w-full sm:w-auto`} onClick={addQuestion}>Add another question</button> : null}
+        {fields.length ? <div className="space-y-3">{fields.map((field, index) => <div key={`${field.fieldKey}:${index}`} data-card-key={field.fieldKey} ref={(element) => { if (element) cardRefs.current.set(field.fieldKey, element); else cardRefs.current.delete(field.fieldKey); }} {...cardFocusProps(field.fieldKey)} className={`flex overflow-hidden rounded-2xl border border-ui-border bg-ui-surface shadow-sm transition sm:rounded-lg${cardHighlight(field.fieldKey)}`}><div aria-hidden="true" className="flex w-11 shrink-0 flex-col items-center gap-2 border-r border-ui-border bg-ui-surface-subtle py-3 text-ui-fg-muted"><span className="flex h-6 w-6 items-center justify-center rounded-md bg-ui-accent text-[11px] font-bold text-ui-accent-contrast">{index + 1}</span></div><div className="min-w-0 flex-1 p-3 sm:p-4"><input aria-label="Question" className="w-full border-b-2 border-transparent bg-transparent pb-1 text-lg font-bold text-ui-fg placeholder:font-medium placeholder:text-ui-fg-muted focus:border-status-info-border focus:outline-none" value={field.label} onChange={(event) => changeField(index, { label: event.target.value })} placeholder="For example, Previous school attended" /><div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2"><select aria-label="Answer type" className="min-h-[44px] rounded-xl border border-ui-border bg-ui-surface px-3 text-sm font-semibold text-ui-fg shadow-sm transition focus:border-status-info-border focus:outline-none" value={field.kind} onChange={(event) => { const kind = event.target.value; changeField(index, { kind, validationJson: kind === "select" || kind === "multi_select" ? JSON.stringify({ options: ["", ""] }) : "{}" }); }}>{QUESTION_KINDS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><button type="button" role="switch" aria-checked={field.requiredMode === "required"} aria-label="Required" onClick={() => changeField(index, { requiredMode: field.requiredMode === "required" ? "optional" : "required" })} className="flex min-h-[44px] min-w-[44px] items-center gap-2 text-sm font-semibold text-ui-fg-muted"><span aria-hidden="true" className={`relative h-6 w-11 shrink-0 rounded-full transition ${field.requiredMode === "required" ? "bg-ui-accent" : "bg-ui-surface-subtle"}`}><span className={`absolute top-0.5 h-5 w-5 rounded-full bg-ui-surface shadow transition-all ${field.requiredMode === "required" ? "left-[22px]" : "left-0.5"}`} /></span>Required</button></div>{field.kind === "select" || field.kind === "multi_select" ? <ChoiceEditor field={field} onChange={(options) => setFieldOptions(index, options)} onFocusOption={(key) => setFocusOptionKey(key)} registerRef={(key, element) => { if (element) optionRefs.current.set(key, element); else optionRefs.current.delete(key); }} /> : null}<div className="mt-2 flex items-center gap-1 border-t border-ui-border pt-2"><button type="button" className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-semibold text-ui-fg-muted transition hover:bg-ui-surface-subtle hover:text-ui-fg active:scale-[0.98]" onClick={() => duplicateField(index)} aria-label="Duplicate question">Duplicate</button><button type="button" className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-semibold text-status-error-fg transition hover:bg-status-error-bg hover:text-status-error-fg active:scale-[0.98]" onClick={() => saveDefinitions(fields.filter((_, itemIndex) => itemIndex !== index), requirements)}>Delete</button><span className="ml-auto flex gap-1"><button type="button" className={iconButtonClass} onClick={() => moveField(index, -1)} disabled={index === 0} aria-label="Move question up">↑</button><button type="button" className={iconButtonClass} onClick={() => moveField(index, 1)} disabled={index === fields.length - 1} aria-label="Move question down">↓</button></span></div></div></div>)}</div> : <p className="rounded-lg border border-dashed border-ui-border p-4 text-sm text-ui-fg-muted">No extra questions. Parents will still complete the standard child and contact details.</p>}{fields.length ? <button type="button" className={`${secondaryButtonClass} w-full sm:w-auto`} onClick={addQuestion}>Add another question</button> : null}
       </fieldset>
 
-      <fieldset className="min-w-0 space-y-4 border-t border-slate-200 pt-6">
+      <fieldset className="min-w-0 space-y-4 border-t border-ui-border pt-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-          <div><legend className="font-display text-base font-bold text-slate-900">4. Documents</legend><p className="mt-1 text-sm text-slate-600">Ask parents to upload documents, like a birth certificate. Leave this empty if nothing needs uploading.</p></div>
+          <div><legend className="font-display text-base font-bold text-ui-fg">4. Documents</legend><p className="mt-1 text-sm text-ui-fg-muted">Ask parents to upload documents, like a birth certificate. Leave this empty if nothing needs uploading.</p></div>
           <button type="button" className={`${secondaryButtonClass} w-full sm:w-auto`} onClick={addRequirement}>Add document</button>
         </div>
-        {requirements.length ? <div className="space-y-3">{requirements.map((requirement, index) => <div key={`${requirement.requirementKey}:${index}`} data-card-key={requirement.requirementKey} ref={(element) => { if (element) cardRefs.current.set(requirement.requirementKey, element); else cardRefs.current.delete(requirement.requirementKey); }} {...cardFocusProps(requirement.requirementKey)} className={`flex overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition sm:rounded-lg${cardHighlight(requirement.requirementKey)}`}><div aria-hidden="true" className="flex w-11 shrink-0 flex-col items-center gap-2 border-r border-slate-100 bg-slate-50/60 py-3 text-slate-400"><span className="flex h-6 w-6 items-center justify-center rounded-md bg-slate-950 text-[11px] font-bold text-white">{index + 1}</span></div><div className="min-w-0 flex-1 p-3 sm:p-4"><input aria-label="Document name" className="w-full border-b-2 border-transparent bg-transparent pb-1 text-lg font-bold text-slate-950 placeholder:font-medium placeholder:text-slate-400 focus:border-sky-600 focus:outline-none" value={requirement.label} onChange={(event) => changeRequirement(index, { label: event.target.value })} placeholder="For example, Birth certificate" /><div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2"><select aria-label="Category" className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800 shadow-sm transition focus:border-sky-600 focus:outline-none" value={requirement.category} onChange={(event) => { const category = event.target.value; changeRequirement(index, { category, ...(category === "identity" || category === "medical" ? { sensitivity: "highly_sensitive" } : {}) }); }}><option value="identity">Identity</option><option value="academic">Academic</option><option value="medical">Medical</option><option value="legal">Legal</option></select><select aria-label="Maximum size" className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800 shadow-sm transition focus:border-sky-600 focus:outline-none" value={String(requirement.maxBytes)} onChange={(event) => changeRequirement(index, { maxBytes: Number(event.target.value) })}><option value={2 * 1024 * 1024}>2 MB</option><option value={5 * 1024 * 1024}>5 MB</option><option value={10 * 1024 * 1024}>10 MB</option></select><button type="button" role="switch" aria-checked={requirement.requiredMode === "required"} aria-label="Required document" onClick={() => changeRequirement(index, { requiredMode: requirement.requiredMode === "required" ? "optional" : "required" })} className="flex min-h-[44px] min-w-[44px] items-center gap-2 text-sm font-semibold text-slate-600"><span aria-hidden="true" className={`relative h-6 w-11 shrink-0 rounded-full transition ${requirement.requiredMode === "required" ? "bg-slate-950" : "bg-slate-300"}`}><span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${requirement.requiredMode === "required" ? "left-[22px]" : "left-0.5"}`} /></span>Required</button></div><div className="mt-2 flex items-center gap-1 border-t border-slate-100 pt-2"><button type="button" className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-950 active:scale-[0.98]" onClick={() => duplicateRequirement(index)} aria-label="Duplicate document">Duplicate</button><button type="button" className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-semibold text-rose-600 transition hover:bg-rose-50 hover:text-rose-700 active:scale-[0.98]" onClick={() => saveDefinitions(fields, requirements.filter((_, itemIndex) => itemIndex !== index))}>Delete</button><span className="ml-auto flex gap-1"><button type="button" className={iconButtonClass} onClick={() => moveRequirement(index, -1)} disabled={index === 0} aria-label="Move document up">↑</button><button type="button" className={iconButtonClass} onClick={() => moveRequirement(index, 1)} disabled={index === requirements.length - 1} aria-label="Move document down">↓</button></span></div></div></div>)}</div> : <p className="rounded-lg border border-dashed border-slate-300 p-4 text-sm text-slate-600">No documents required for this campaign.</p>}{requirements.length ? <button type="button" className={`${secondaryButtonClass} w-full sm:w-auto`} onClick={addRequirement}>Add another document</button> : null}
+        {requirements.length ? <div className="space-y-3">{requirements.map((requirement, index) => <div key={`${requirement.requirementKey}:${index}`} data-card-key={requirement.requirementKey} ref={(element) => { if (element) cardRefs.current.set(requirement.requirementKey, element); else cardRefs.current.delete(requirement.requirementKey); }} {...cardFocusProps(requirement.requirementKey)} className={`flex overflow-hidden rounded-2xl border border-ui-border bg-ui-surface shadow-sm transition sm:rounded-lg${cardHighlight(requirement.requirementKey)}`}><div aria-hidden="true" className="flex w-11 shrink-0 flex-col items-center gap-2 border-r border-ui-border bg-ui-surface-subtle py-3 text-ui-fg-muted"><span className="flex h-6 w-6 items-center justify-center rounded-md bg-ui-accent text-[11px] font-bold text-ui-accent-contrast">{index + 1}</span></div><div className="min-w-0 flex-1 p-3 sm:p-4"><input aria-label="Document name" className="w-full border-b-2 border-transparent bg-transparent pb-1 text-lg font-bold text-ui-fg placeholder:font-medium placeholder:text-ui-fg-muted focus:border-status-info-border focus:outline-none" value={requirement.label} onChange={(event) => changeRequirement(index, { label: event.target.value })} placeholder="For example, Birth certificate" /><div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2"><select aria-label="Category" className="min-h-[44px] rounded-xl border border-ui-border bg-ui-surface px-3 text-sm font-semibold text-ui-fg shadow-sm transition focus:border-status-info-border focus:outline-none" value={requirement.category} onChange={(event) => { const category = event.target.value; changeRequirement(index, { category, ...(category === "identity" || category === "medical" ? { sensitivity: "highly_sensitive" } : {}) }); }}><option value="identity">Identity</option><option value="academic">Academic</option><option value="medical">Medical</option><option value="legal">Legal</option></select><select aria-label="Maximum size" className="min-h-[44px] rounded-xl border border-ui-border bg-ui-surface px-3 text-sm font-semibold text-ui-fg shadow-sm transition focus:border-status-info-border focus:outline-none" value={String(requirement.maxBytes)} onChange={(event) => changeRequirement(index, { maxBytes: Number(event.target.value) })}><option value={2 * 1024 * 1024}>2 MB</option><option value={5 * 1024 * 1024}>5 MB</option><option value={10 * 1024 * 1024}>10 MB</option></select><button type="button" role="switch" aria-checked={requirement.requiredMode === "required"} aria-label="Required document" onClick={() => changeRequirement(index, { requiredMode: requirement.requiredMode === "required" ? "optional" : "required" })} className="flex min-h-[44px] min-w-[44px] items-center gap-2 text-sm font-semibold text-ui-fg-muted"><span aria-hidden="true" className={`relative h-6 w-11 shrink-0 rounded-full transition ${requirement.requiredMode === "required" ? "bg-ui-accent" : "bg-ui-surface-subtle"}`}><span className={`absolute top-0.5 h-5 w-5 rounded-full bg-ui-surface shadow transition-all ${requirement.requiredMode === "required" ? "left-[22px]" : "left-0.5"}`} /></span>Required</button></div><div className="mt-2 flex items-center gap-1 border-t border-ui-border pt-2"><button type="button" className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-semibold text-ui-fg-muted transition hover:bg-ui-surface-subtle hover:text-ui-fg active:scale-[0.98]" onClick={() => duplicateRequirement(index)} aria-label="Duplicate document">Duplicate</button><button type="button" className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-semibold text-status-error-fg transition hover:bg-status-error-bg hover:text-status-error-fg active:scale-[0.98]" onClick={() => saveDefinitions(fields, requirements.filter((_, itemIndex) => itemIndex !== index))}>Delete</button><span className="ml-auto flex gap-1"><button type="button" className={iconButtonClass} onClick={() => moveRequirement(index, -1)} disabled={index === 0} aria-label="Move document up">↑</button><button type="button" className={iconButtonClass} onClick={() => moveRequirement(index, 1)} disabled={index === requirements.length - 1} aria-label="Move document down">↓</button></span></div></div></div>)}</div> : <p className="rounded-lg border border-dashed border-ui-border p-4 text-sm text-ui-fg-muted">No documents required for this campaign.</p>}{requirements.length ? <button type="button" className={`${secondaryButtonClass} w-full sm:w-auto`} onClick={addRequirement}>Add another document</button> : null}
       </fieldset>
 
-      <fieldset className="min-w-0 space-y-4 border-t border-slate-200 pt-6">
-        <legend className="font-display text-base font-bold text-slate-900">5. Guardian declaration</legend>
-        <label className="block text-sm font-semibold text-slate-800">Title<input required className={`${fieldClass} mt-1`} value={values.declarationTitle} onChange={(event) => update("declarationTitle", event.target.value)} /></label>
-        <label className="block text-sm font-semibold text-slate-800">Declaration shown before submission<textarea required className={`${fieldClass} mt-1 min-h-28`} value={values.declarationBody} onChange={(event) => update("declarationBody", event.target.value)} /></label>
+      <fieldset className="min-w-0 space-y-4 border-t border-ui-border pt-6">
+        <legend className="font-display text-base font-bold text-ui-fg">5. Guardian declaration</legend>
+        <label className="block text-sm font-semibold text-ui-fg">Title<input required className={`${fieldClass} mt-1`} value={values.declarationTitle} onChange={(event) => update("declarationTitle", event.target.value)} /></label>
+        <label className="block text-sm font-semibold text-ui-fg">Declaration shown before submission<textarea required className={`${fieldClass} mt-1 min-h-28`} value={values.declarationBody} onChange={(event) => update("declarationBody", event.target.value)} /></label>
       </fieldset>
 
-      {errors.length ? <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3.5 text-sm text-amber-900"><p className="font-bold">Check these details:</p><ul className="mt-1 list-disc space-y-0.5 pl-5">{errors.map((error) => <li key={error}>{error}</li>)}</ul></div> : null}
+      {errors.length ? <div role="alert" className="rounded-lg border border-status-warning-border bg-status-warning-bg p-3.5 text-sm text-status-warning-fg"><p className="font-bold">Check these details:</p><ul className="mt-1 list-disc space-y-0.5 pl-5">{errors.map((error) => <li key={error}>{error}</li>)}</ul></div> : null}
 
-      <div className="sticky bottom-[max(0.75rem,env(safe-area-inset-bottom))] grid grid-cols-1 items-center gap-2 rounded-2xl border border-slate-200 bg-white/95 p-3 shadow-lg backdrop-blur min-[400px]:grid-cols-2 sm:flex sm:flex-wrap sm:rounded-xl">
-        {conflict ? <button type="button" className="col-span-2 inline-flex min-h-[44px] items-center justify-center rounded-xl border border-amber-400 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-900" onClick={onReload}>Reload latest version</button> : null}
+      <div className="sticky bottom-[max(0.75rem,env(safe-area-inset-bottom))] grid grid-cols-1 items-center gap-2 rounded-2xl border border-ui-border bg-ui-surface p-3 shadow-lg backdrop-blur min-[400px]:grid-cols-2 sm:flex sm:flex-wrap sm:rounded-xl">
+        {conflict ? <button type="button" className="col-span-2 inline-flex min-h-[44px] items-center justify-center rounded-xl border border-status-warning-border bg-status-warning-bg px-4 py-2 text-sm font-semibold text-status-warning-fg" onClick={onReload}>Reload latest version</button> : null}
         <button className={`${buttonClass} w-full sm:w-auto`} disabled={busy || conflict || errors.length > 0}>{busy ? "Saving…" : "Save draft"}</button>
         <button type="button" className={`${secondaryButtonClass} w-full sm:w-auto`} onClick={onCancel}>Cancel</button>
       </div>
@@ -742,5 +719,5 @@ function CampaignForm({ values, update, errors, busy, replacement, isNew, campai
 }
 
 function SlugControl({ label, value, editable, canCustomize, onCustomize, onChange }: { label: string; value: string; editable: boolean; canCustomize: boolean; onCustomize: () => void; onChange: (value: string) => void }) {
-  return <div className="min-w-0 rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-600"><div className="flex flex-wrap items-center justify-between gap-2"><span className="min-w-0"><strong>{label}:</strong> <span className="font-mono break-all">{value || "generated from the name"}</span></span>{canCustomize ? <button type="button" className="font-semibold text-sky-700 hover:underline" onClick={onCustomize}>Customize</button> : null}</div>{editable ? <label className="mt-2 block font-semibold text-slate-700">Custom slug<input required className={`${fieldClass} mt-1`} value={value} onChange={(event) => onChange(slugifyCampaignValue(event.target.value))} /></label> : null}</div>;
+  return <div className="min-w-0 rounded-md bg-ui-surface-subtle px-3 py-2 text-xs text-ui-fg-muted"><div className="flex flex-wrap items-center justify-between gap-2"><span className="min-w-0"><strong>{label}:</strong> <span className="font-mono break-all">{value || "generated from the name"}</span></span>{canCustomize ? <button type="button" className="font-semibold text-status-info-fg hover:underline" onClick={onCustomize}>Customize</button> : null}</div>{editable ? <label className="mt-2 block font-semibold text-ui-fg">Custom slug<input required className={`${fieldClass} mt-1`} value={value} onChange={(event) => onChange(slugifyCampaignValue(event.target.value))} /></label> : null}</div>;
 }

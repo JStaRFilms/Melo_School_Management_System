@@ -1,5 +1,5 @@
 import type { CSSProperties, MouseEventHandler, ReactNode } from "react";
-import { DomainNav, NavControl, type NavLinkRenderer } from "./DomainNav";
+import { DomainNav, NavControl, type DomainNavProps, type NavLinkRenderer } from "./DomainNav";
 import type { UiNavItem } from "../types";
 
 export interface AppShellProps {
@@ -7,11 +7,13 @@ export interface AppShellProps {
   headerCenter?: ReactNode;
   headerRight?: ReactNode;
   headerTitle?: ReactNode;
+  compactHeaderContext?: ReactNode;
   status?: ReactNode;
   overlay?: ReactNode;
   navItems?: UiNavItem[];
   mobileNavItems?: UiNavItem[];
   railFooter?: ReactNode;
+  sidebar?: DomainNavProps["sidebar"];
   standalone?: boolean;
   dark?: boolean;
   fullBleed?: boolean;
@@ -26,6 +28,7 @@ export interface AppShellProps {
 export function AppShell({
   brandSlot,
   headerTitle,
+  compactHeaderContext,
   headerCenter,
   headerRight,
   status,
@@ -33,6 +36,7 @@ export function AppShell({
   navItems = [],
   mobileNavItems = navItems,
   railFooter,
+  sidebar,
   standalone = false,
   dark = false,
   fullBleed = false,
@@ -44,15 +48,19 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const bottomItems = standalone ? [] : mobileNavItems.slice(0, 5);
+  const desktopSidebar = standalone ? undefined : sidebar;
   return (
-    <div style={style} onClickCapture={onClickCapture} className={`melo-first-bell workspace-print-root flex h-screen w-full overflow-hidden bg-ui-bg font-[family-name:var(--melo-font-ui)] text-ui-fg supports-[height:100dvh]:h-[100dvh] ${dark ? "dark" : ""}`}>
+    <div style={style} onClickCapture={onClickCapture} data-sidebar-compact={desktopSidebar?.collapsed} className={`melo-first-bell workspace-print-root flex h-screen w-full overflow-hidden bg-ui-bg font-[family-name:var(--melo-font-ui)] text-ui-fg supports-[height:100dvh]:h-[100dvh] ${desktopSidebar ? "group/sidebar" : ""} ${dark ? "dark" : ""}`}>
       {!standalone && (
-        <DomainNav brand={brandSlot} items={navItems} footer={railFooter} onNavigate={onNavigate} renderLink={renderLink} />
+        <DomainNav brand={brandSlot} items={navItems} footer={railFooter} sidebar={desktopSidebar} onNavigate={onNavigate} renderLink={renderLink} />
       )}
       <div className="workspace-print-pane flex min-h-0 min-w-0 flex-1 flex-col bg-ui-bg min-[721px]:my-2.5 min-[721px]:mr-2.5 min-[721px]:rounded-2xl min-[721px]:border min-[721px]:border-ui-border min-[721px]:bg-ui-surface">
         <header className="rc-no-print relative z-40 flex min-h-[62px] shrink-0 items-center gap-1.5 border-b border-ui-border px-3.5 min-[721px]:min-h-[58px] min-[721px]:gap-2.5 min-[721px]:px-[25px]">
           <div className={standalone ? "min-w-0" : "min-w-0 min-[721px]:hidden"}>{brandSlot}</div>
           {!standalone && <div className="hidden min-w-0 truncate text-sm font-extrabold min-[721px]:block">{headerTitle}</div>}
+          {desktopSidebar?.collapsed && compactHeaderContext && (
+            <div className="hidden min-w-0 truncate border-l border-ui-border pl-3 text-[11px] font-semibold text-ui-fg-muted min-[1200px]:block">{compactHeaderContext}</div>
+          )}
           <div className="ml-auto flex shrink-0 items-center gap-1 min-[721px]:gap-2">{headerCenter}{headerRight}</div>
         </header>
         {status}

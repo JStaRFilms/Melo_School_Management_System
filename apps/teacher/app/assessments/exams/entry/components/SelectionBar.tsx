@@ -61,11 +61,11 @@ export function SelectionBar({
   );
 
   return (
-    <div className="bg-white border border-obsidian-200 rounded-lg p-4">
+    <div className="px-3 pb-3">
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         {/* Session Selector */}
         <div className="space-y-1.5">
-          <label htmlFor="exam-entry-session" className="text-[10px] font-bold editorial-spacing text-obsidian-400">
+          <label htmlFor="exam-entry-session" className="text-[10px] font-bold editorial-spacing text-ui-fg-muted">
             Session
           </label>
           <select
@@ -75,7 +75,7 @@ export function SelectionBar({
               updateSelection("sessionId", e.target.value || null)
             }
             disabled={isLoadingSessions}
-            className="w-full h-10 px-3 bg-obsidian-50 border border-obsidian-200 rounded-md text-sm font-bold text-obsidian-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10 disabled:opacity-50"
+            className="w-full h-10 px-3 bg-ui-surface-subtle border border-ui-border rounded-md text-sm font-bold text-ui-fg outline-none focus:border-ui-accent-fg focus:ring-2 focus:ring-ui-accent-fg disabled:opacity-50"
           >
             <option value="">
               {isLoadingSessions ? "Loading..." : "Select Session"}
@@ -90,7 +90,7 @@ export function SelectionBar({
 
         {/* Term Selector */}
         <div className="space-y-1.5">
-          <label htmlFor="exam-entry-term" className="text-[10px] font-bold editorial-spacing text-obsidian-400">
+          <label htmlFor="exam-entry-term" className="text-[10px] font-bold editorial-spacing text-ui-fg-muted">
             Term
           </label>
           <select
@@ -98,7 +98,7 @@ export function SelectionBar({
             value={selection.termId ?? ""}
             onChange={(e) => updateSelection("termId", e.target.value || null)}
             disabled={!selection.sessionId || isLoadingTerms}
-            className="w-full h-10 px-3 bg-obsidian-50 border border-obsidian-200 rounded-md text-sm font-bold text-obsidian-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10 disabled:opacity-50"
+            className="w-full h-10 px-3 bg-ui-surface-subtle border border-ui-border rounded-md text-sm font-bold text-ui-fg outline-none focus:border-ui-accent-fg focus:ring-2 focus:ring-ui-accent-fg disabled:opacity-50"
           >
             <option value="">
               {!selection.sessionId
@@ -117,7 +117,7 @@ export function SelectionBar({
 
         {/* Class Selector */}
         <div className="space-y-1.5">
-          <label htmlFor="exam-entry-class" className="text-[10px] font-bold editorial-spacing text-obsidian-400">
+          <label htmlFor="exam-entry-class" className="text-[10px] font-bold editorial-spacing text-ui-fg-muted">
             Class
           </label>
           <select
@@ -125,7 +125,7 @@ export function SelectionBar({
             value={selection.classId ?? ""}
             onChange={(e) => updateSelection("classId", e.target.value || null)}
             disabled={!selection.termId || isLoadingClasses}
-            className="w-full h-10 px-3 bg-obsidian-50 border border-obsidian-200 rounded-md text-sm font-bold text-obsidian-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10 disabled:opacity-50"
+            className="w-full h-10 px-3 bg-ui-surface-subtle border border-ui-border rounded-md text-sm font-bold text-ui-fg outline-none focus:border-ui-accent-fg focus:ring-2 focus:ring-ui-accent-fg disabled:opacity-50"
           >
             <option value="">
               {!selection.termId
@@ -144,7 +144,7 @@ export function SelectionBar({
 
         {/* Subject Selector */}
         <div className="space-y-1.5">
-          <label htmlFor="exam-entry-subject" className="text-[10px] font-bold editorial-spacing text-obsidian-400">
+          <label htmlFor="exam-entry-subject" className="text-[10px] font-bold editorial-spacing text-ui-fg-muted">
             Subject
           </label>
           <select
@@ -154,7 +154,7 @@ export function SelectionBar({
               updateSelection("subjectId", e.target.value || null)
             }
             disabled={!selection.classId || isLoadingSubjects}
-            className="w-full h-10 px-3 bg-obsidian-50 border border-obsidian-200 rounded-md text-sm font-bold text-obsidian-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10 disabled:opacity-50"
+            className="w-full h-10 px-3 bg-ui-surface-subtle border border-ui-border rounded-md text-sm font-bold text-ui-fg outline-none focus:border-ui-accent-fg focus:ring-2 focus:ring-ui-accent-fg disabled:opacity-50"
           >
             <option value="">
               {!selection.classId

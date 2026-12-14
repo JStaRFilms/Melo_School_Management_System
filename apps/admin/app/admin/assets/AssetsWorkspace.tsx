@@ -1,4 +1,5 @@
 "use client";
+import { PageHeader, StatusBadge, WorkspacePanel, workspaceContentClass, workspaceControlClass, workspaceInputClass } from "@school/ui";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
@@ -9,7 +10,7 @@ import { useAuth } from "@/AuthProvider";
 
 const assets = api.functions.academic.assets;
 type Area = "library" | "archive" | "trash";
-const control = "rounded border border-slate-300 bg-white px-3 py-2 text-slate-900 disabled:opacity-50";
+const control = workspaceControlClass;
 const bytes = (n: number | null) => n === null ? "not recorded" : `${n.toLocaleString()} bytes`;
 const date = (n: number | null) => n === null ? "not recorded" : new Date(n).toLocaleString();
 const canViewTrash = (capabilities: string[]) => ["assets.trash.manage", "assets.restore", "assets.holds.apply", "assets.holds.remove", "assets.permanent_delete"].some(capability => capabilities.includes(capability));
@@ -37,19 +38,15 @@ function Library({ schoolId, workspace, area }: { schoolId: Id<"schools">; works
   const inspectionTrigger = useRef<HTMLButtonElement | null>(null);
   const filtered = results.filter(a => `${a.fileName} ${a.description} ${a.category}`.toLowerCase().includes(search.toLowerCase()) && (!kind || a.mimeType.includes(kind)) && (!scan || a.scanStatus === scan) && (!category || a.category === category));
   const m = workspace.storage;
-  return <main className="mx-auto max-w-5xl space-y-4 p-4 text-slate-900">
-    <h1 className="text-xl font-semibold">School Assets {area === "library" ? "library" : area === "archive" ? "Archive" : "Trash"}</h1>
-    <nav aria-label="Asset workspaces" className="flex flex-wrap gap-4">
-      <Link aria-current={area === "library" ? "page" : undefined} href="/admin/assets">Library</Link>
-      {workspace.capabilities.includes("assets.archive.manage") && <Link aria-current={area === "archive" ? "page" : undefined} href="/admin/assets/archive">Asset Archive</Link>}
-      {canViewTrash(workspace.capabilities) && <Link aria-current={area === "trash" ? "page" : undefined} href="/admin/assets/trash">Trash</Link>}
+  return <main className={workspaceContentClass}>
+    <PageHeader tone="first-bell" eyebrow="Operations / School assets"
+      title={area === "library" ? "School asset library" : area === "archive" ? "Asset archive" : "Asset trash"}
+      description="Manage private branch files. Downloads and public links are unavailable." />
+    <nav aria-label="Asset workspaces" className="flex flex-wrap gap-2">
+      <Link className={area === "library" ? `${control} bg-ui-surface-subtle` : control} aria-current={area === "library" ? "page" : undefined} href="/admin/assets">Library</Link>
+      {workspace.capabilities.includes("assets.archive.manage") && <Link className={area === "archive" ? `${control} bg-ui-surface-subtle` : control} aria-current={area === "archive" ? "page" : undefined} href="/admin/assets/archive">Asset Archive</Link>}
+      {canViewTrash(workspace.capabilities) && <Link className={area === "trash" ? `${control} bg-ui-surface-subtle` : control} aria-current={area === "trash" ? "page" : undefined} href="/admin/assets/trash">Trash</Link>}
     </nav>
-    <p>Private branch-owned files, separate from lesson knowledge. Antivirus is unconfigured: no file is cleared for download, even with a recorded clean flag. No public links.</p>
-    <section aria-label="Storage accounting" className="space-y-1 border-y py-3">
-      {m ? <><p>Active (including Archive): {bytes(m.active)} · Trash: {bytes(m.trash)} · Temporary / rollback: {bytes(m.temp)}</p><p>Consumed: {bytes(m.consumed)} · Reserved: {bytes(m.reserved)} · Available: {bytes(m.available)} / {bytes(m.allocated)}</p></> : <p>No storage allocation recorded; uploads cannot finalize.</p>}
-      <p>Trash remains charged until deletion succeeds. Missing buckets are unknown, not zero. Knowledge-library and abandoned-upload coverage are not reconciled.</p>
-      <p>File cap: {bytes(workspace.maxFileSizeBytes)} ({workspace.policyReference ? `policy: ${workspace.policyReference}` : "25 MB technical default; plan entitlement not established"}). New Trash recovery policy: {workspace.trashRetentionDays} days; existing item deadlines and holds take precedence.</p>
-    </section>
     {area === "archive" && <p>Archive keeps files indefinitely without a Trash countdown and still charges active storage. Moving to Trash starts the configured recovery policy.</p>}
     {area === "trash" && <p>Restore retains original owner, archive status and explicit shares. Expired items still shown have not been purged: held or pending/failed cleanup. Bytes remain charged; authorized confirmed purge can retry deletion.</p>}
     {area === "library" && workspace.capabilities.includes("assets.upload") && (
@@ -57,22 +54,40 @@ function Library({ schoolId, workspace, area }: { schoolId: Id<"schools">; works
         ? <Upload schoolId={schoolId} cap={workspace.maxFileSizeBytes} onUploaded={setSelected} />
         : <p role="status">Uploads unavailable: secure tenant ownership, purchased-quota reservation, and abandoned-upload cleanup are not supported by the current storage transport.</p>
     )}
+    <div className="grid items-start gap-3.5 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      <WorkspacePanel compact title={area === "library" ? "Active assets" : area === "archive" ? "Archived assets" : "Trashed assets"}>
+        <div className="space-y-3 border-t border-ui-border p-3.5 text-sm">
     <div className="grid gap-3 sm:grid-cols-2">
-      <label>Search loaded assets<input className={`${control} w-full`} value={search} onChange={e => setSearch(e.target.value)} type="search" /></label>
-      <label>Kind<select className={`${control} w-full`} value={kind} onChange={e => setKind(e.target.value)}><option value="">All kinds</option><option value="pdf">PDF</option><option value="image/">Image</option><option value="wordprocessingml">Document</option><option value="spreadsheetml">Spreadsheet</option></select></label>
-      <label>Recorded scan state<select className={`${control} w-full`} value={scan} onChange={e => setScan(e.target.value)}><option value="">All states</option>{["quarantined", "scanning", "failed", "clean", "infected"].map(s => <option key={s}>{s}</option>)}</select></label>
-      <label>Category<select className={`${control} w-full`} value={category} onChange={e => setCategory(e.target.value)}><option value="">All categories</option>{[...new Set(results.map(a => a.category))].filter(Boolean).map(c => <option key={c}>{c}</option>)}</select></label>
+      <label>Search loaded assets<input className={workspaceInputClass} value={search} onChange={e => setSearch(e.target.value)} type="search" /></label>
+      <label>Kind<select className={workspaceInputClass} value={kind} onChange={e => setKind(e.target.value)}><option value="">All kinds</option><option value="pdf">PDF</option><option value="image/">Image</option><option value="wordprocessingml">Document</option><option value="spreadsheetml">Spreadsheet</option></select></label>
+      <label>Recorded scan state<select className={workspaceInputClass} value={scan} onChange={e => setScan(e.target.value)}><option value="">All states</option>{["quarantined", "scanning", "failed", "clean", "infected"].map(s => <option key={s}>{s}</option>)}</select></label>
+      <label>Category<select className={workspaceInputClass} value={category} onChange={e => setCategory(e.target.value)}><option value="">All categories</option>{[...new Set(results.map(a => a.category))].filter(Boolean).map(c => <option key={c}>{c}</option>)}</select></label>
     </div>
-    <p>Search and filters cover loaded records only. Load more to continue the inventory.</p>
-    {status === "LoadingFirstPage" ? <p role="status">Loading assets…</p> : !filtered.length ? <p role="status">No matching loaded assets.</p> : <ul className="divide-y">{filtered.map(a => <li key={a._id} className="space-y-1 py-3 [overflow-wrap:anywhere]">
+    <p className="text-xs text-ui-fg-muted">Filters apply to loaded files. Load more to search further.</p>
+    {status === "LoadingFirstPage" ? <p role="status">Loading assets…</p> : !filtered.length ? <p role="status">No matching loaded assets.</p> : <ul className="divide-y divide-ui-border">{filtered.map(a => <li key={a._id} className="space-y-1 py-3 [overflow-wrap:anywhere]">
       <button className={`${control} text-left`} onClick={e => { inspectionTrigger.current = e.currentTarget; setSelected(a._id); }} aria-label={`Inspect ${a.fileName}`}>{a.fileName}</button>
       <p>{a.mimeType} · {bytes(a.byteSize)} · {a.category || "Uncategorized"}</p>
-      <p>Recorded: {a.scanStatus}; signature: {a.validationStatus}. Download unavailable.</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <StatusBadge label={`Scan: ${a.scanStatus}`} tone={a.scanStatus === "infected" || a.scanStatus === "failed" ? "error" : "neutral"} />
+        <span className="text-xs text-ui-fg-muted">Download unavailable</span>
+      </div>
+      <p className="text-xs text-ui-fg-muted">File validation: {a.validationStatus}</p>
       {a.isTrashed && <p>Recovery deadline: {date(a.purgeScheduledAt)} · {a.purgeScheduledAt === null ? "Deadline unknown" : a.purgeScheduledAt <= Date.now() ? "Expired — retained/pending cleanup" : `${Math.ceil((a.purgeScheduledAt - Date.now()) / 86400000)} days remaining (unless held)`}</p>}
     </li>)}</ul>}
     {status !== "Exhausted" && <button className={control} disabled={status !== "CanLoadMore"} onClick={() => loadMore(30)}>{status === "LoadingMore" ? "Loading more…" : "Load more assets"}</button>}
-    {area === "library" && <section aria-label="Shared with this branch"><h2 className="font-semibold">Explicitly shared with this branch</h2><p>Read-only metadata; owner controls lifecycle. Shared bytes are charged to the owning branch, not duplicated here.</p>{shared?.rows.length ? <ul>{shared.rows.map(a => <li key={a._id} className="border-b py-2 [overflow-wrap:anywhere]"><details><summary>{a.fileName} — {a.ownerSchoolName}</summary><p>{a.description} · {a.category} · {a.mimeType} · {bytes(a.byteSize)}</p><p>Recorded scan: {a.scanStatus}; downloads and source-branch operational details remain unavailable.</p></details></li>)}</ul> : <p>{shared ? "No active explicit shares." : "Loading shared metadata…"}</p>}{shared?.truncated && <p>First 50 grants only; contact the owning branch for further inventory.</p>}</section>}
-    {selected && <Inspector key={selected} schoolId={schoolId} assetId={selected} capabilities={workspace.capabilities} close={() => { setSelected(null); inspectionTrigger.current?.focus(); }} />}
+        </div>
+      </WorkspacePanel>
+      <div className="min-w-0 space-y-3.5">
+        {selected && <Inspector key={selected} schoolId={schoolId} assetId={selected} capabilities={workspace.capabilities} close={() => { setSelected(null); inspectionTrigger.current?.focus(); }} />}
+    <WorkspacePanel compact title="Storage usage"><div className="space-y-2 border-t border-ui-border p-3.5 text-sm text-ui-fg-muted">
+      {m ? <><p>Active (including Archive): {bytes(m.active)} · Trash: {bytes(m.trash)} · Temporary / rollback: {bytes(m.temp)}</p><p>Consumed: {bytes(m.consumed)} · Reserved: {bytes(m.reserved)} · Available: {bytes(m.available)} / {bytes(m.allocated)}</p></> : <p>No storage allocation recorded; uploads cannot finalize.</p>}
+      <p>Trash remains charged until deletion succeeds. Missing buckets are unknown, not zero. Knowledge-library and abandoned-upload coverage are not reconciled.</p>
+      <p>File cap: {bytes(workspace.maxFileSizeBytes)} ({workspace.policyReference ? `policy: ${workspace.policyReference}` : "25 MB technical default; plan entitlement not established"}). New Trash recovery policy: {workspace.trashRetentionDays} days; existing item deadlines and holds take precedence.</p>
+    </div></WorkspacePanel>
+      </div>
+    </div>
+    {area === "library" && <section aria-label="Shared with this branch"><h2 className="font-semibold">Explicitly shared with this branch</h2><p>Read-only metadata; owner controls lifecycle. Shared bytes are charged to the owning branch, not duplicated here.</p>{shared?.rows.length ? <ul>{shared.rows.map(a => <li key={a._id} className="border-b border-ui-border py-2 [overflow-wrap:anywhere]"><details><summary>{a.fileName} — {a.ownerSchoolName}</summary><p>{a.description} · {a.category} · {a.mimeType} · {bytes(a.byteSize)}</p><p>Recorded scan: {a.scanStatus}; downloads and source-branch operational details remain unavailable.</p></details></li>)}</ul> : <p>{shared ? "No active explicit shares." : "Loading shared metadata…"}</p>}{shared?.truncated && <p>First 50 grants only; contact the owning branch for further inventory.</p>}</section>}
+
   </main>;
 }
 
@@ -118,7 +133,7 @@ function Upload({ schoolId, cap, onUploaded }: { schoolId: Id<"schools">; cap: n
     } catch (error) { setMessage(error instanceof Error ? error.message : "Upload failed. Retry finalization without uploading another copy."); }
     finally { setProgress(null); }
   };
-  return <section aria-label="Upload private asset" className="space-y-2 border-b pb-3">
+  return <section aria-label="Upload private asset" className="space-y-2 border-b border-ui-border pb-3">
     <label>Private file<input type="file" className="block w-full" disabled={progress !== null || !!pending} accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.xlsx" onChange={e => setFile(e.target.files?.[0] ?? null)} /></label>
     <p>Upload success is not a clean scan. Server checks storage size/type/quota; signature inspection is internal. Do not navigate away during upload or finalization retry.</p>
     <button className={control} disabled={progress !== null || (!file && !pending)} onClick={() => void upload()}>{pending ? "Retry finalization" : "Upload to quarantine"}</button>
@@ -144,8 +159,8 @@ function Inspector({ schoolId, assetId, capabilities, close }: { schoolId: Id<"s
   if (!asset) return <p role="status">Loading inspection…</p>;
   const can = (cap: string) => capabilities.includes(cap);
   const target = { schoolId, assetId };
-  return <section aria-label={`Inspect ${asset.fileName}`} className="space-y-3 border-t py-4 [overflow-wrap:anywhere]">
-    <div className="flex flex-wrap items-center justify-between gap-2"><h2 ref={heading} tabIndex={-1} className="font-semibold">Inspect {asset.fileName}</h2><button className={control} onClick={close}>Close inspection</button></div>
+  return <section aria-label={`Inspect ${asset.fileName}`} className="space-y-3 rounded-[14px] border border-ui-border bg-ui-surface p-3.5 text-sm [overflow-wrap:anywhere]">
+    <div className="flex flex-wrap items-center justify-between gap-2"><h2 ref={heading} tabIndex={-1} className="text-[17px] font-extrabold tracking-tight">Inspect {asset.fileName}</h2><button className={control} onClick={close}>Close inspection</button></div>
     {error && <p role="alert">{error}</p>}
     <p>Owner: {asset.ownerName} · Owning branch: {asset.schoolId} · Scope: private branch; explicit recipient shares only.</p>
     <p>Uploaded {date(asset.createdAt)} · Updated {date(asset.updatedAt)} · Trashed {date(asset.trashedAt)} by {asset.trashedByUserId ?? "not recorded"}</p>
@@ -169,7 +184,7 @@ function Inspector({ schoolId, assetId, capabilities, close }: { schoolId: Id<"s
     {!asset.holds.length && <p>No retention hold recorded.</p>}
     <ul>{asset.holds.map(h => <li key={h._id}>{h.reason} · {date(h.appliedAt)} {can("assets.holds.remove") ? <button className={control} disabled={busy} onClick={() => void run(() => release({ schoolId, holdId: h._id }))}>Release hold: {h.reason}</button> : <span>Proprietor hold-removal authority required.</span>}</li>)}</ul>
     {can("assets.holds.apply") && <div className="space-y-2"><label>Retention reason<input className={`${control} w-full`} value={reason} maxLength={200} onChange={e => setReason(e.target.value)} /></label><button className={control} disabled={busy || !reason.trim()} onClick={() => void run(() => hold({ ...target, holdReason: reason }))}>Apply retention hold</button></div>}
-    {asset.isTrashed && can("assets.permanent_delete") && <div className="space-y-2 border-t pt-3"><p>Permanent deletion cannot be undone. Exact target: {asset.fileName} ({assetId}). Active holds block deletion. Existing deadline: {date(asset.purgeScheduledAt)}.</p><label>Type PURGE {asset.fileName}<input className={`${control} w-full`} autoComplete="off" value={confirmation} onChange={e => setConfirmation(e.target.value)} /></label><button className={control} disabled={busy || !!asset.holds.length || !asset.accountingReady || confirmation !== `PURGE ${asset.fileName}`} onClick={() => void run(() => purge({ ...target, confirmation }), true)}>Permanently purge this asset</button></div>}
+    {asset.isTrashed && can("assets.permanent_delete") && <div className="space-y-2 border-t border-ui-border pt-3"><p>Permanent deletion cannot be undone. Exact target: {asset.fileName} ({assetId}). Active holds block deletion. Existing deadline: {date(asset.purgeScheduledAt)}.</p><label>Type PURGE {asset.fileName}<input className={`${control} w-full`} autoComplete="off" value={confirmation} onChange={e => setConfirmation(e.target.value)} /></label><button className={control} disabled={busy || !!asset.holds.length || !asset.accountingReady || confirmation !== `PURGE ${asset.fileName}`} onClick={() => void run(() => purge({ ...target, confirmation }), true)}>Permanently purge this asset</button></div>}
     <h3 className="font-semibold">Explicit branch sharing</h3>
     <p>Group membership alone grants nothing. Metadata sharing never enables file downloads. Restore preserves these grants.</p>
     <ul>{asset.shares.map(s => <li key={s._id}>{s.schoolId} {can("assets.group_share.manage") && <button className={control} disabled={busy} onClick={() => void run(() => share({ ...target, recipientSchoolId: s.schoolId, shared: false }))}>Revoke share</button>}</li>)}</ul>

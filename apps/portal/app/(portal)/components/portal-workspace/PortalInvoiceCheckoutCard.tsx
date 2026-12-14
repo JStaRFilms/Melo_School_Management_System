@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useQuery } from "convex/react";
 import { ExternalLink, Info } from "lucide-react";
 import { api } from "../../../../../../packages/convex/_generated/api";
@@ -42,6 +42,7 @@ export function PortalInvoiceCheckoutCard({
   ) => Promise<void>;
 }) {
   const [paymentMode, setPaymentMode] = useState<"full" | "partial">("full");
+  const amountInputId = useId();
   const [customAmountInput, setCustomAmountInput] = useState("");
   const [showInfo, setShowInfo] = useState(false);
 
@@ -62,18 +63,14 @@ export function PortalInvoiceCheckoutCard({
       ? Math.round(validCustomNumber * 100)
       : Math.round(invoice.balanceDue * 100);
 
-  const preview = useQuery(api.functions.academic.splitBilling.getInvoiceSplitPreview, {
-    invoiceId: invoice.invoiceId as Id<"studentInvoices">,
-    ...(paymentMode === "partial" && validCustomNumber !== undefined
-      ? { requestedAmount: validCustomNumber }
-      : {}),
-  });
-
-  const canPartial =
-    allowPartialPayments &&
-    preview?.allowPartialPayments !== false &&
-    preview?.breakdown.minimumPartialPaymentKobo !== null &&
-    preview?.breakdown.minimumPartialPaymentKobo !== undefined;
+  const invoiceId = invoice.invoiceId as Id<"studentInvoices">;
+  const fullPreview = useQuery(api.functions.academic.splitBilling.getInvoiceSplitPreview, { invoiceId });
+  const customPreview = useQuery(api.functions.academic.splitBilling.getInvoiceSplitPreview,
+    validCustomNumber === undefined ? "skip" : { invoiceId, requestedAmount: validCustomNumber });
+  const preview = validCustomNumber === undefined ? fullPreview : customPreview;
+  const minimumKobo = fullPreview?.breakdown.minimumPartialPaymentKobo;
+  const minimumNaira = allowPartialPayments && fullPreview?.allowPartialPayments && minimumKobo != null
+    ? minimumKobo / 100 : null;
 
   const isModeB = preview?.routingMode === "mode_b_split";
   const breakdown = preview?.breakdown;
@@ -110,7 +107,7 @@ export function PortalInvoiceCheckoutCard({
 
   return (
     <div className="border-t border-[var(--melo-border)] px-5 py-4 space-y-4">
-      {canPartial && (
+      {(minimumNaira !== null || paymentMode === "partial") && (
         <div className="space-y-2.5">
           <div className="inline-flex rounded-lg border border-[var(--melo-border)] bg-[var(--melo-surface-subtle)] p-0.5 text-xs font-semibold">
             <button
@@ -129,14 +126,11 @@ export function PortalInvoiceCheckoutCard({
             </button>
             <button
               type="button"
+              disabled={minimumNaira === null}
               onClick={() => {
+                if (minimumNaira === null) return;
                 setPaymentMode("partial");
-                if (!customAmountInput) {
-                  const half = Math.round((invoice.balanceDue / 2) * 100) / 100;
-                  const minNaira =
-                    (preview?.breakdown.minimumPartialPaymentKobo ?? 100000) / 100;
-                  setCustomAmountInput(String(Math.max(minNaira, half)));
-                }
+                setCustomAmountInput(String(minimumNaira));
               }}
               className={`rounded-md px-3 py-1.5 transition-colors cursor-pointer ${
                 paymentMode === "partial"
@@ -150,33 +144,23 @@ export function PortalInvoiceCheckoutCard({
 
           {paymentMode === "partial" && (
             <div className="space-y-1">
-              <label className="block text-xs font-semibold text-[var(--melo-fg-muted)]">
+              <label htmlFor={amountInputId} className="block text-xs font-semibold text-[var(--melo-fg-muted)]">
                 Amount to pay now ({invoice.currency})
               </label>
               <input
+                id={amountInputId}
                 type="number"
                 inputMode="decimal"
                 step="0.01"
-                min={(preview?.breakdown.minimumPartialPaymentKobo ?? 100000) / 100}
+                min={minimumNaira ?? undefined}
                 max={invoice.balanceDue}
                 value={customAmountInput}
                 onChange={(e) => setCustomAmountInput(e.target.value)}
-                placeholder={`Min ${formatMoney(
-                  (preview?.breakdown.minimumPartialPaymentKobo ?? 100000) / 100,
-                  invoice.currency,
-                )}`}
                 className="w-full rounded-xl border border-[var(--melo-border)] bg-[var(--melo-surface)] px-3.5 py-2.5 text-sm font-semibold text-[var(--melo-fg)] focus:border-[var(--melo-fg)] focus:outline-none"
               />
-              {preview?.breakdown.minimumPartialPaymentKobo && (
-                <p className="text-[11px] text-[var(--melo-fg-muted)]">
-                  Minimum partial payment:{" "}
-                  {formatMoney(
-                    preview.breakdown.minimumPartialPaymentKobo / 100,
-                    invoice.currency,
-                  )}{" "}
-                  · Maximum: {formatMoney(invoice.balanceDue, invoice.currency)}
-                </p>
-              )}
+              {minimumNaira !== null && <p className="text-[11px] text-[var(--melo-fg-muted)]">
+                Minimum part payment: {formatMoney(minimumNaira, invoice.currency)}
+              </p>}
               {validationError && (
                 <p role="alert" className="text-xs font-semibold text-[var(--melo-status-error-fg)]">
                   {validationError}

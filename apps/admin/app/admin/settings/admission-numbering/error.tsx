@@ -10,7 +10,7 @@ export default function NumberingError({ error, reset }: { error: Error; reset: 
         Access may have changed or the connection failed. No number was
         allocated by opening this page.
       </p>
-      <button className="border p-2" onClick={reset}>
+      <button className="border border-ui-border p-2" onClick={reset}>
         Retry
       </button>
     </section>

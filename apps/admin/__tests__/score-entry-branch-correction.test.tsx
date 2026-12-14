@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { getFunctionName } from "convex/server";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import AdminScoreEntryPage from "../app/assessments/results/entry/page";
 import { SessionScoringEditor } from "../app/assessments/setup/exam-recording/components/SessionScoringEditor";
-import { DepartureGuardProvider } from "@school/shared/drafts";
+import { DepartureGuardProvider, scoreSheetDraftKey } from "@school/shared/drafts";
 
 const state = vi.hoisted(() => ({
   schoolId: "branch-school",
@@ -13,11 +14,17 @@ const state = vi.hoisted(() => ({
 vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ session: { user: { id: "owner" } }, workspaceAccess: {
   state: "ready", branch: { schoolId: state.schoolId },
 } }) }));
+vi.mock("@/AdminWorkspaceFrame", () => ({ useAdminNavigation: () => ({
+  pathname: "/assessments/results/entry", access: { state: "ready", branch: { schoolId: state.schoolId },
+    compatibility: { permissionManaged: true }, effectiveCapabilities: ["academic.report_cards.preview"] },
+  sections: [{ href: "/assessments/report-cards", label: "Report Cards", classContext: 3 }],
+}) }));
 vi.mock("@/convex-runtime", () => ({ isConvexConfigured: () => true }));
 // These are the query parameters carried by an invalid-score example's correction link.
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(state.linkParams) }));
 vi.mock("convex/react", () => ({
-  useQuery: (name: string, args: unknown) => {
+  useQuery: (reference: Parameters<typeof getFunctionName>[0], args: unknown) => {
+    const name = getFunctionName(reference);
     state.calls.push({ name, args });
     if (name.endsWith(":getSessionScoringPolicy")) return { policy: { ca1Max: 20, ca2Max: 20, ca3Max: 20, examRawMax: 40, examContributionMax: 40 }, version: 0, source: "legacy" };
     if (name.endsWith(":getSessionScoringJob")) return { phase: "invalid", policy: { ca1Max: 20, ca2Max: 20, ca3Max: 10, examRawMax: 80, examContributionMax: 50 },
@@ -61,9 +68,9 @@ it("follows a non-default branch invalid-score link and saves the corrected row 
   expect(new URLSearchParams(state.linkParams).get("studentId")).toBe("branch-student");
   editor.unmount();
   state.calls = [];
-  render(<AdminScoreEntryPage />);
+  render(<DepartureGuardProvider><AdminScoreEntryPage /></DepartureGuardProvider>);
   expect(state.calls).toContainEqual({ name: "functions/academic/adminSelectors:getAdminSessions", args: { schoolId: "branch-school" } });
-  expect(state.calls).toContainEqual({ name: "functions/academic/adminSelectors:getTermsBySession", args: { schoolId: "branch-school", sessionId: "branch-session" } });
+  expect(state.calls).toContainEqual({ name: "functions/academic/adminSelectors:getTermsBySession", args: { schoolId: "branch-school", sessionId: "branch-session", excludeArchived: true } });
   expect(state.calls).toContainEqual({ name: "functions/academic/adminSelectors:getAllClasses", args: { schoolId: "branch-school" } });
   expect(state.calls).toContainEqual({ name: "functions/academic/adminSelectors:getSubjectsByClass", args: { schoolId: "branch-school", classId: "branch-class" } });
   expect(state.calls).toContainEqual({ name: "functions/academic/narrativeReports:getEntryClassMode", args: { schoolId: "branch-school", sessionId: "branch-session", classId: "branch-class" } });
@@ -73,5 +80,32 @@ it("follows a non-default branch invalid-score link and saves the corrected row 
   fireEvent.click(screen.getByRole("button", { name: "Correct Ada's score" }));
   fireEvent.click(screen.getByRole("button", { name: "Save scores" }));
   await waitFor(() => expect(state.saves).toEqual([{ schoolId: "branch-school", sessionId: "branch-session", termId: "branch-term",
-    classId: "branch-class", subjectId: "branch-subject", records: [{ studentId: "branch-student", ca1: 10, ca2: 10, ca3: 8, examRawScore: 30, expectedRow: { id: "branch-record", updatedAt: 1, ca1: 10, ca2: 10, ca3: 15, examRawScore: 30 } }] }]));
+    classId: "branch-class", subjectId: "branch-subject", records: [{ studentId: "branch-student", ca1: 10, ca2: 10, ca3: 8, examRawScore: 30, examScoreEntered: true, expectedRow: { id: "branch-record", updatedAt: 1, ca1: 10, ca2: 10, ca3: 15, examRawScore: 30 } }] }]));
+});
+
+it("keeps a dirty draft when staff cancel leaving via a class tab", async () => {
+  state.linkParams = "schoolId=branch-school&sessionId=branch-session&termId=branch-term&classId=branch-class&subjectId=branch-subject";
+  render(<DepartureGuardProvider><AdminScoreEntryPage /></DepartureGuardProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "Correct Ada's score" }));
+  const key = scoreSheetDraftKey("branch-school:owner", "branch-session", "branch-term", "branch-class", "branch-subject")!;
+  const link = screen.getByRole("link", { name: "Report Cards" });
+  expect(link.getAttribute("href")).toBe("/assessments/report-cards?schoolId=branch-school&classId=branch-class&sessionId=branch-session&termId=branch-term");
+  expect(fireEvent.click(link)).toBe(false);
+  await screen.findByRole("button", { name: "Save draft and leave" });
+  fireEvent.click(screen.getByRole("button", { name: /stay/i }));
+  expect(screen.queryByRole("button", { name: "Save draft and leave" })).toBeNull();
+  expect(window.sessionStorage.getItem(key)).toContain('"ca3":8');
+  expect(state.saves).toHaveLength(0);
+});
+
+it.each([
+  ["schoolId=other&sessionId=branch-session&termId=branch-term&classId=branch-class", ":getAdminSessions"],
+  ["schoolId=branch-school&sessionId=other-session&termId=branch-term&classId=branch-class", ":getTermsBySession"],
+  ["schoolId=branch-school&sessionId=branch-session&termId=other-term&classId=branch-class", ":getExamEntrySheet"],
+  ["schoolId=branch-school&sessionId=branch-session&termId=branch-term&classId=other-class", ":getSubjectsByClass"],
+])("does not start a scoped read for an unavailable score selection: %s", (query, forbiddenRead) => {
+  state.linkParams = query;
+  render(<DepartureGuardProvider><AdminScoreEntryPage /></DepartureGuardProvider>);
+  expect(screen.getByText(/isn’t available in your branch/)).toBeTruthy();
+  expect(state.calls.some(call => call.name.endsWith(forbiddenRead) && call.args !== "skip")).toBe(false);
 });

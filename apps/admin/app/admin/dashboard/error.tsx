@@ -1,8 +1,10 @@
 "use client";
 
 import { WorkspacePanel } from "@school/ui";
+import { useReportErrorBoundary } from "@school/observability/react";
 
-export default function HomeError({ reset }: { reset: () => void }) {
+export default function HomeError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+  useReportErrorBoundary(error, { app: "admin", boundary: "admin/dashboard" });
   return (
     <WorkspacePanel title="Couldn’t load Home">
       <div className="space-y-3 p-4" role="alert">

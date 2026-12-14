@@ -2,6 +2,14 @@
 
 A school can record staff clock-ins, mark teacher absences by date or time, and review cover before assigning it. These APIs require the `mondayOps` school feature. They do not change payroll, gradebook access, or the existing manual timetable APIs.
 
+## Admin workflow
+
+Academics → Timetable & Cover keeps the dated timetable and manual Cover desk. Staff Arrivals shows a selected school date and supports self clock-in and clock-out for the current school day. Staff need timetable access and `staff.list.view` or `staff.profiles.edit` to open the roster. Updating rules or correcting attendance requires `staff.profiles.edit`.
+
+The Cover desk previews a date range or a repeated partial-day absence before saving. Suggested cover checks the loaded, unassigned lessons and keeps existing assignments. Staff review the recommendations before assigning them; manual assignment and removal remain available.
+
+Weekly Template reads the active class offerings and eligible teachers using `weeklyTimetable.getClassSetup`. Staff preview and save a recurring template separately from adding dated lessons. When adding dated lessons, the server supplies a preview token. Staff choose new lessons without clashes; the server rejects an outdated preview, and existing dated lessons are not overwritten. The UI uses the existing `weeklyTimetablePatterns`, `weeklyTimetableOccurrences` and `weeklyTimetableRuns` tables. This work adds no tables or schema fields.
+
 ## Frontend API contract
 
 | Workflow | API under `api.functions` | Use |

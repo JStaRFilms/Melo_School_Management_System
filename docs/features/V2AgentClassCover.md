@@ -2,6 +2,12 @@
 
 [Issue #151](https://github.com/JStaRFilms/Melo_School_Management_System/issues/151) starts with one operation: an external tool can propose a substitute for an absent teacher. Only a signed-in Melo user with the timetable capability can accept the proposal. This is an HTTP pilot, not a general MCP server. It cannot browse a school, edit a timetable directly, change permissions, or access payroll or safeguarding data.
 
+## Admin workflow
+
+Open Academics → Cover Assistant. The workspace uses the selected school and requires a managed membership with `academic.timetables.manage` and the Monday Ops module. The pending queue reads the exact dated lesson and proposal details from school-scoped queries. Approving or rejecting requires a written reason and a server preview. With the pilot off, staff can reject pending proposals and revoke credentials, but cannot approve proposals or issue credentials.
+
+The credential drawer shows a new secret only until staff dismiss it or leave the workspace. It does not save the secret to browser storage. The UI does not accept plain-language prompts or trigger external proposals.
+
 ## Frontend handoff
 
 - Credential management uses `agentCoverCredentials.previewIssueCredential`, `issueCredential`, `listCredentials`, `previewRevokeCredential` and `revokeCredential`. It requires `academic.timetables.manage` in a managed membership. The server shows the bearer token only on first issue. A retry returns the credential ID and expiry but not the token. If the first response is lost, revoke that credential and issue a new one. Do not retain tokens in browser history, client telemetry or a conversation transcript.

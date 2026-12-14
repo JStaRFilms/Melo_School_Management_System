@@ -44,6 +44,8 @@ export const billingFeePlanBillingModeValidator = v.union(
 );
 
 export const billingFeePlanValidator = v.object({
+  allowPartialPayments: v.optional(v.boolean()),
+  firstPaymentMinMinor: v.optional(v.number()),
   bankAccountId: v.optional(v.id("schoolBankAccounts")),
   _id: v.id("feePlans"),
   schoolId: v.id("schools"),
@@ -96,6 +98,8 @@ export const billingInvoiceStatusValidator = v.union(
 );
 
 export const billingInvoiceValidator = v.object({
+  allowPartialPayments: v.optional(v.boolean()),
+  firstPaymentMinMinor: v.optional(v.number()),
   paymentInstructions: v.union(paymentInstructionsValidator, v.null()),
   _id: v.id("studentInvoices"),
   schoolId: v.id("schools"),

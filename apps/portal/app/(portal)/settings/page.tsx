@@ -21,7 +21,7 @@ export default function SettingsPage() {
   const sessionId = session?.session.id;
   return (
     <div className="mx-auto w-full max-w-3xl space-y-5 px-4 py-6 text-ui-fg sm:px-6 sm:py-8">
-      <PageHeader eyebrow="Settings" title="Email preferences" description="Choose which billing emails you receive from your school." />
+      <PageHeader tone="first-bell" eyebrow="Settings" title="Email preferences" description="Choose which billing emails you receive from your school." />
       {sessionId && isAuthenticated ? <SchoolChoices key={`${session?.user.id}:${sessionId}:${selectedSchool}:${studentId}`} initialSchool={selectedSchool} studentId={studentId} /> :
         <p role="status" className="text-sm text-ui-fg-muted">Loading your email preferences…</p>}
     </div>

@@ -11,7 +11,7 @@ export default function AuditError({ error, reset }: { error: Error; reset: () =
         Your branch, ownership or delegated audit scope may have changed, or the
         request could not complete. Retry to revalidate.
       </p>
-      <button className="rounded-lg border px-4 py-2" onClick={reset}>
+      <button className="rounded-lg border border-ui-border px-4 py-2" onClick={reset}>
         Retry
       </button>
       <Link className="ml-4 underline" href="/admin">

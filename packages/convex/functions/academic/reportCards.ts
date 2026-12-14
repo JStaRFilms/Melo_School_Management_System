@@ -1,6 +1,7 @@
 import { getSafeReportImageUrl, type ReportImageUrlCache } from "./assetStorageBoundary";
-import { reportCardReviewKey } from "@school/shared/exam-recording";
+import { reportCardReviewKey, type ReportReleaseKind } from "@school/shared/exam-recording";
 import { reportCardResultValidator } from "../foundation/reportCardContract";
+import { releaseKindValidator } from "../../schema/v2MidtermReports";
 export { reportCardResultValidator } from "../foundation/reportCardContract";
 import { resolveSessionScoringPolicy, assertSessionScoringAvailable } from "./sessionScoring";
 import { requireCapability } from "./rbac";
@@ -18,7 +19,7 @@ import { isCurrentEnrollment } from "./studentEnrollmentCounts";
 import { assertStudentParticipating } from "./studentLifecycle";
 import { pickMostRecentDoc } from "./docSelection";
 import { MAX_REVISIONS_PER_PERIOD, resolveStudentTermIssuedReports } from "./issuedReportRevisions";
-import { frozenManualExclusionFor, publicationFor, publicationInclusionFor, releaseControl, releasedInclusionsForStudent } from "./resultPublication";
+import { frozenManualExclusionFor, getReleasedGradedReport, publicationFor, publicationInclusionFor, releaseControl, releasedInclusionsForStudent } from "./resultPublication";
 import { enqueueParentCampaignHelper } from "./comms";
 import { compareReportCardDrift } from "./reportCardDrift";
 import {
@@ -26,7 +27,7 @@ import {
   loadReportCardPeriod, loadReportCardClassPeriod, loadReportCardStudentEvidence,
   resolveUnissuedReportClass, type ReportCardClassPeriod,
 } from "./reportCardLiveContext";
-import { calculateLiveReportCard, hydrateReportCard } from "./reportCardLive";
+import { calculateLiveReportCard, hydrateReportCard, usesGradingBands } from "./reportCardLive";
 import { buildReportCardCertificationState, reportCardCertificationStateValidator } from "./reportCardCertificationState";
 
 const MAX_COMMENT_LENGTH = 1000;
@@ -273,6 +274,7 @@ export async function buildStudentReportCard(
     sessionId: Id<"academicSessions">;
     termId: Id<"academicTerms">;
     preferredClassId?: Id<"classes">;
+    releaseKind?: ReportReleaseKind;
     skipRoleCheck?: boolean;
     imageUrlCache?: ReportImageUrlCache;
     loadClassPeriod?: () => Promise<ReportCardClassPeriod>;
@@ -308,8 +310,8 @@ export async function buildStudentReportCard(
     }, issued, args.imageUrlCache);
   }
 
-  const context = await (args.loadClassPeriod?.() ?? loadReportCardClassPeriod(ctx, period, classId));
-  const { report } = await calculateLiveReportCard(ctx, context, student, evidence);
+  const context = await (args.loadClassPeriod?.() ?? loadReportCardClassPeriod(ctx, period, classId, { releaseKind: args.releaseKind }));
+  const { report } = await calculateLiveReportCard(ctx, context, student, evidence, args.releaseKind);
   return hydrateReportCard(ctx, args.schoolId, report, {
     schoolLogoStorageId: period.school.logoStorageId,
     headTeacherSignatureStorageId: period.school.headTeacherSignatureStorageId,
@@ -318,16 +320,40 @@ export async function buildStudentReportCard(
   }, args.imageUrlCache);
 }
 
+// Portal callers must authorize the student and select the historical class first.
+export async function getReleasedStudentReportCard(ctx: QueryCtx, args: {
+  schoolId: Id<"schools">; studentId: Id<"students">; classId: Id<"classes">;
+  sessionId: Id<"academicSessions">; termId: Id<"academicTerms">; releaseKind?: ReportReleaseKind;
+}) {
+  const inclusions = await releasedInclusionsForStudent(ctx, args).catch(error => {
+    if (error instanceof ConvexError) return [];
+    throw error;
+  });
+  if (inclusions.length !== 1 || inclusions[0].classId !== args.classId) return null;
+  const frozen = await getReleasedGradedReport(ctx, args);
+  if (!frozen || frozen._id !== inclusions[0].issuedReportCardId) return null;
+  const issued = await resolveStudentTermIssuedReports(ctx, { ...args, expectedSchoolId: args.schoolId, expectedClassId: args.classId });
+  if (issued.status !== "active" || issued.active._id !== frozen._id) return null;
+  const policy = await ctx.db.query("sessionScoringPolicies")
+    .withIndex("by_school_and_sessionId", q => q.eq("schoolId", args.schoolId).eq("sessionId", args.sessionId)).unique();
+  const releaseKind = frozen.releaseKind ?? "full_term";
+  return hydrateReportCard(ctx, args.schoolId, {
+    ...frozen.report, releaseKind, excludesFinalExam: releaseKind === "midterm_ca",
+    revision: issued.revision, templateId: frozen.report.templateId ?? "classic",
+    ...(policy && policy.version > (frozen.scoringPolicyVersion ?? 0) ? { scoringPolicyWarning: "Session scores changed after this report was certified. This issued copy has not changed. Contact the school if you need confirmation of updated results." } : {}),
+  }, frozen);
+}
+
 // Query alongside an issued print. The issued payload is never mutated by a regrade.
 export const getIssuedReportScoringWarning = query({
   args: { studentId: v.id("students"), sessionId: v.id("academicSessions"),
-    termId: v.id("academicTerms"), classId: v.optional(v.id("classes")) },
+    termId: v.id("academicTerms"), classId: v.optional(v.id("classes")), releaseKind: v.optional(releaseKindValidator) },
   handler: async (ctx, args) => {
     const { userId, schoolId, role, isSchoolAdmin } =
       await getAuthenticatedSchoolMembership(ctx, { capability: "academic.report_cards.preview" });
     await buildStudentReportCard(ctx, {
       userId, schoolId, role, isSchoolAdmin, studentId: args.studentId,
-      sessionId: args.sessionId, termId: args.termId, preferredClassId: args.classId,
+      sessionId: args.sessionId, termId: args.termId, preferredClassId: args.classId, releaseKind: args.releaseKind,
     });
     const issued = await getIssuedReport(ctx, {
       ...args, expectedSchoolId: schoolId, expectedClassId: args.classId,
@@ -347,6 +373,7 @@ export const getStudentReportCard = query({
     termId: v.id("academicTerms"),
     classId: v.optional(v.id("classes")),
     schoolId: v.optional(v.id("schools")),
+    releaseKind: v.optional(releaseKindValidator),
   },
   returns: reportCardResultValidator,
   handler: async (ctx, args) => {
@@ -361,6 +388,7 @@ export const getStudentReportCard = query({
       sessionId: args.sessionId,
       termId: args.termId,
       preferredClassId: args.classId,
+      releaseKind: args.releaseKind,
     });
   },
 });
@@ -372,6 +400,7 @@ export const getStudentReportCardCertificationState = query({
     classId: v.id("classes"),
     sessionId: v.id("academicSessions"),
     termId: v.id("academicTerms"),
+    releaseKind: v.optional(releaseKindValidator),
   },
   returns: reportCardCertificationStateValidator,
   handler: async (ctx, args) => {
@@ -382,7 +411,7 @@ export const getStudentReportCardCertificationState = query({
       assertClassReportCardAccess(ctx, { ...args, ...auth }),
       loadReportCardPeriod(ctx, { ...args, schoolId: auth.schoolId }),
     ]);
-    return buildReportCardCertificationState(ctx, period, classDoc, args.studentId, auth.isSchoolAdmin);
+    return buildReportCardCertificationState(ctx, period, classDoc, args.studentId, auth.isSchoolAdmin, args.releaseKind);
   },
 });
 
@@ -423,6 +452,7 @@ export const getClassReportCards = query({
     sessionId: v.id("academicSessions"),
     termId: v.id("academicTerms"),
     schoolId: v.optional(v.id("schools")),
+    releaseKind: v.optional(releaseKindValidator),
   },
   returns: v.array(reportCardResultValidator),
   handler: async (ctx, args) => {
@@ -453,7 +483,7 @@ export const getClassReportCards = query({
     const imageUrlCache: ReportImageUrlCache = new Map();
     let classPeriod: Promise<ReportCardClassPeriod> | undefined;
     const loadClassPeriod = () => classPeriod ??= loadReportCardPeriod(ctx, { ...args, schoolId })
-      .then(period => loadReportCardClassPeriod(ctx, period, args.classId));
+      .then(period => loadReportCardClassPeriod(ctx, period, args.classId, { releaseKind: args.releaseKind }));
     return await Promise.all(
       roster.map((student) =>
         buildStudentReportCard(ctx, {
@@ -465,6 +495,7 @@ export const getClassReportCards = query({
           sessionId: args.sessionId,
           termId: args.termId,
           preferredClassId: args.classId,
+          releaseKind: args.releaseKind,
           skipRoleCheck: true,
           imageUrlCache,
           loadClassPeriod,
@@ -651,6 +682,7 @@ export const certifyStudentReportCard = mutation({
     confirmation: v.string(),
     reviewedKey: v.string(),
     schoolId: v.optional(v.id("schools")),
+    releaseKind: v.optional(releaseKindValidator),
   },
   returns: v.number(),
   handler: async (ctx, args) => {
@@ -691,11 +723,17 @@ export const certifyStudentReportCard = mutation({
       if (report.scoringPolicyWarning) throw new ConvexError(report.scoringPolicyWarning);
       return report.certifiedAt;
     }
-    if (report.gradingPolicy?.source !== "current")
+    if (args.releaseKind === "midterm_ca") {
+      const [period, klass] = await Promise.all([loadReportCardPeriod(ctx, { ...args, schoolId }), ctx.db.get(args.classId)]);
+      if (!klass || !isReportCardCorrectionWindow(period.session, period.term, klass, student)) {
+        throw new ConvexError("Choose an active class, session and term");
+      }
+    }
+    if (usesGradingBands(report) && report.gradingPolicy?.source !== "current")
       throw new ConvexError(
         "Historical reports without an issued policy cannot be certified using today's policy",
       );
-    if (!report.gradingPolicy.bands.length || report.gradingPolicy.version < 1)
+    if (usesGradingBands(report) && (!report.gradingPolicy?.bands.length || report.gradingPolicy.version < 1))
       throw new ConvexError(
         "Save a versioned grading policy before certification",
       );
@@ -723,23 +761,24 @@ export async function insertInitialCertification(ctx: MutationCtx, args: {
   student: Doc<"students">; report: Awaited<ReturnType<typeof buildStudentReportCard>>;
 }) {
   const { schoolId, userId, role, student, report, sessionId, termId, classId } = args;
-  if (report.gradingPolicy?.source !== "current") throw new ConvexError("A current grading policy is required for certification");
+  if (usesGradingBands(report) && report.gradingPolicy?.source !== "current") throw new ConvexError("A current grading policy is required for certification");
   const now = Date.now();
   const school = await ctx.db.get("schools", schoolId);
   await ctx.db.insert("issuedReportCards", {
     schoolId, studentId: student._id, sessionId, termId, classId, issuedAt: now, issuedBy: userId, revision: 1,
+    releaseKind: report.releaseKind,
     scoringPolicyVersion: (await resolveSessionScoringPolicy(ctx, schoolId, sessionId)).version,
     schoolLogoStorageId: report.schoolLogoUrl ? school?.logoStorageId : undefined,
     headTeacherSignatureStorageId: report.headTeacherSignatureUrl ? school?.headTeacherSignatureStorageId : undefined,
     schoolStampStorageId: report.schoolStampUrl ? school?.schoolStampStorageId : undefined,
     studentPhotoStorageId: report.student.photoUrl ? student.photoStorageId : undefined,
     report: { ...report, certifiedAt: now, headTeacherSignatureUrl: null, schoolStampUrl: null,
-      gradingPolicy: { ...report.gradingPolicy, source: "snapshot" } },
+      gradingPolicy: report.gradingPolicy ? { ...report.gradingPolicy, source: "snapshot" } : undefined },
   });
   await recordAuditEventHelper(ctx, {
     schoolId, actorKind: "user", actorPersonId: args.personId, actorMembershipId: args.membershipId, actorEmailSnapshot: role,
     module: "academic", action: "report_card.certify", targetType: "students", targetId: student._id, outcome: "success",
-    safeSummary: "Certified immutable report card and grading policy", alertTier: "tier1_critical",
+    safeSummary: report.releaseKind === "midterm_ca" ? "Certified midterm report" : "Certified immutable report card and grading policy", alertTier: "tier1_critical",
   });
   return now;
 }
@@ -756,6 +795,7 @@ export const recertifyStudentReportCard = mutation({
     liveReviewedKey: v.string(),
     confirmation: v.string(),
     reason: v.string(),
+    releaseKind: v.optional(releaseKindValidator),
     acknowledgeFamilyVisibility: v.optional(v.boolean()),
     notifyParents: v.optional(v.boolean()),
   },
@@ -775,7 +815,7 @@ export const recertifyStudentReportCard = mutation({
       throw new ConvexError("Provide a specific reason (10-500 characters)");
 
     const { classId, sessionId, termId, studentId } = args;
-    const tuple = { schoolId, classId, sessionId, termId };
+    const tuple = { schoolId, classId, sessionId, termId, releaseKind: args.releaseKind };
     const [classDoc, period, student] = await Promise.all([
       assertClassReportCardAccess(ctx, { ...tuple, userId, role, isSchoolAdmin }),
       loadReportCardPeriod(ctx, tuple),
@@ -828,13 +868,13 @@ export const recertifyStudentReportCard = mutation({
       throw new ConvexError("Conflicting release inclusions require reconciliation");
     }
 
-    const context = await loadReportCardClassPeriod(ctx, period, classId, { forceActiveGradingPolicy: true });
-    const { report, extraSystemKeys } = await calculateLiveReportCard(ctx, context, student);
+    const context = await loadReportCardClassPeriod(ctx, period, classId, { forceActiveGradingPolicy: true, releaseKind: args.releaseKind });
+    const { report, extraSystemKeys } = await calculateLiveReportCard(ctx, context, student, undefined, args.releaseKind);
     const { drift, liveReviewedKey } = await compareReportCardDrift(active.report, report, { extraSystemKeys });
     if (drift !== "outdated") throw new ConvexError("Report card already matches the latest saved records");
     if (liveReviewedKey !== args.liveReviewedKey)
       throw new ConvexError("Report changed since review. Review the latest preview before re-certifying.");
-    if (report.gradingPolicy?.source !== "current" || report.gradingPolicy.version < 1 || !report.gradingPolicy.bands.length)
+    if (usesGradingBands(report) && (report.gradingPolicy?.source !== "current" || report.gradingPolicy.version < 1 || !report.gradingPolicy.bands.length))
       throw new ConvexError("Save a versioned grading policy before re-certifying");
     if (report.summary.pendingSubjects > 0 ||
         report.results.some(row => row.calculationMode === "cumulative_annual" && !row.isCumulativeComplete))
@@ -861,7 +901,7 @@ export const recertifyStudentReportCard = mutation({
       report: {
         ...report, certifiedAt: issuedAt, revision, schoolLogoUrl: null,
         headTeacherSignatureUrl: null, schoolStampUrl: null, student: { ...report.student, photoUrl: null },
-        gradingPolicy: { ...report.gradingPolicy, source: "snapshot" },
+        gradingPolicy: report.gradingPolicy ? { ...report.gradingPolicy, source: "snapshot" } : undefined,
       },
     });
     await ctx.db.patch(active._id, { supersededByReportCardId: issuedReportCardId });

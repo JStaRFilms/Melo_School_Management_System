@@ -52,13 +52,13 @@ export function SettingsActionBar({
   const isDisabled = !hasUnsavedChanges || isSaving || hasValidationErrors;
 
   return (
-    <div className="border-t border-slate-100 bg-slate-50/60 px-5 py-3.5 sm:px-6 space-y-2.5">
+    <div className="border-t border-ui-border bg-ui-surface-subtle px-5 py-3.5 sm:px-6 space-y-2.5">
       {saveError && (
         <p
           role="alert"
-          className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-medium text-rose-800"
+          className="flex items-center gap-2 rounded-xl border border-status-error-border bg-status-error-bg px-3.5 py-2 text-xs font-medium text-status-error-fg"
         >
-          <AlertCircle className="w-3.5 h-3.5 shrink-0 text-rose-600" />
+          <AlertCircle className="w-3.5 h-3.5 shrink-0 text-status-error-fg" />
           <span>{saveError}</span>
         </p>
       )}
@@ -87,15 +87,15 @@ export function SettingsActionBar({
                 onDiscard();
               }}
               disabled={isSaving}
-              className="h-10 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3.5 text-xs font-semibold text-slate-700 transition disabled:opacity-50"
+              className="h-10 inline-flex items-center gap-1.5 rounded-xl border border-ui-border bg-ui-surface hover:bg-ui-surface-subtle px-3.5 text-xs font-semibold text-ui-fg transition disabled:opacity-50"
             >
-              <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
+              <RotateCcw className="w-3.5 h-3.5 text-ui-fg-muted" />
               <span>Discard</span>
             </button>
           )}
         </div>
 
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-ui-fg-muted">
           {hasUnsavedChanges
             ? hasValidationErrors
               ? "Fix date errors above before saving."

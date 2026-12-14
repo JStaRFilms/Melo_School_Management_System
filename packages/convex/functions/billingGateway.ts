@@ -49,7 +49,7 @@ export interface PaymentVerificationResult {
 
 export interface PaymentGateway {
   createPaymentLink(input: PaymentLinkInput): Promise<PaymentLinkResult>;
-  verifyPayment(reference: string): Promise<PaymentVerificationResult>;
+  verifyPayment(reference: string, options?: { requireCurrency: boolean }): Promise<PaymentVerificationResult>;
 }
 
 export interface BillingGatewayAdapterInput {
@@ -193,7 +193,7 @@ function buildPaystackGateway(secretKey: string, mode: "test" | "live" = "test")
       };
     },
 
-    async verifyPayment(reference: string) {
+    async verifyPayment(reference: string, options) {
       const normalizedReference = normalizeGatewayReference(reference);
       const response = await requestGateway(
         `${baseUrl}/transaction/verify/${encodeURIComponent(normalizedReference)}`,
@@ -215,6 +215,7 @@ function buildPaystackGateway(secretKey: string, mode: "test" | "live" = "test")
       const amountMinor = data?.amount;
       if (
         !verifiedReference ||
+        (options?.requireCurrency && (typeof data?.currency !== "string" || !data.currency.trim())) ||
         typeof amountMinor !== "number" ||
         !Number.isSafeInteger(amountMinor) ||
         amountMinor < 0 ||

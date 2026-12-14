@@ -15,17 +15,37 @@ pnpm install --frozen-lockfile
 pnpm test:e2e:install
 ```
 
-Copy `.env.qa.example` to the ignored `.env.qa.local` (or pass `--env-file /absolute/path/to/.env.qa.local` on any QA command). Keep operator tokens and deployment identities out of chat, commits, PRs, screenshots, and shell arguments.
+`pnpm setup:qa` refreshes the private machine profile from Infisical **Development (`dev`) → `/qa`**. Give a dedicated QA machine identity read access to that folder only. Set `QA_INFISICAL_CLIENT_ID`, `QA_INFISICAL_CLIENT_SECRET`, and `QA_INFISICAL_PROJECT_ID` privately in the shell or `~/.config/melo/qa-infisical.env` (`0600`). Both machine files live under `$XDG_CONFIG_HOME/melo/` when set. Bootstrap values in an existing valid machine profile also work.
+
+Store the Convex target and demo operator fields from `.env.qa.example` in `dev /qa`, plus any optional fixture password overrides. Setup validates the exact isolated target before it replaces the cache. With no identity or an unsuccessful fetch, default setup uses a valid cache if present. A fetched profile with the wrong target or missing required values fails without replacing the cache.
+
+```sh
+pnpm setup:qa                             # refresh the machine profile, or use a valid offline cache
+pnpm setup:qa --infisical --save-bootstrap # require a refresh and save the identity separately (0600)
+pnpm setup:qa --from /path/to/qa-checkout   # offline: copy .env.qa.local or the supplied profile file
+pnpm setup:qa --check                     # check the selected profile locally
+pnpm setup:qa --print-path                # print the machine profile path
+```
+
+Add `--from <file>` to `--infisical` to import bootstrap values from a private file (or `.env.qa.local` in a checkout) instead of copying the profile. `--infisical` never falls back to the cache as the source of profile values.
+
+QA looks for `--env-file`, then `QA_ENV_FILE`, the remembered path in `.qa/config.json`, this worktree's `.env.qa.local`, the main checkout's `.env.qa.local`, and finally `~/.config/melo/qa.env.local` (or `$XDG_CONFIG_HOME/melo/qa.env.local`). A missing `--env-file` or `QA_ENV_FILE` path fails instead of falling back. Any selected profile must match the isolated deployment. If you have no profile yet, use `.env.qa.example` to prepare an ignored `.env.qa.local` privately. Keep operator tokens and deployment identities out of chat, commits, PRs, screenshots, and shell arguments.
 
 `pnpm qa:doctor --apps admin` verifies Node 22+, pnpm, Chromium, root/app target agreement, port availability, and the read-only QA inspection endpoint. It remembers the profile path (never credentials) in ignored `.qa/config.json`.
 
 ## Single-command runs (auto-start and auto-stop)
 
-All browser commands automatically start **only the minimal app(s) they need**, run the checks, convert post-auth recordings to animated click-ripple GIFs (when `ffmpeg` is on `PATH`), generate the local HTML report, and shut down those servers in `finally`:
+Browser commands automatically start **only the apps they need**, run the checks, generate a local HTML report, and stop any servers they started. Commands that record a journey also convert post-sign-in recordings to click-ripple GIFs when `ffmpeg` is on `PATH`:
 
 ```sh
 # Check a single route on one app (boots only that role's app)
 pnpm qa:check --role admin --path /admin/dashboard --mobile --expect-text "Demo Academy"
+
+# Capture several routes with one server and one sign-in (PNG only)
+pnpm qa:snapshots --role admin --paths /admin/dashboard,/billing/collections --dark --mobile
+
+# Also record a post-sign-in walkthrough (install ffmpeg for GIF output)
+pnpm qa:snapshots --role admin --paths /admin/dashboard,/billing/collections --record
 
 # Built-in journeys
 pnpm qa:smoke
@@ -44,6 +64,7 @@ pnpm qa:workflow --script scripts/qa/school-workflow.mjs --allow-synthetic-write
 - **Browser safety:** every run enforces Playwright HTTP/WebSocket origin guards (owned localhost origins, `content-poodle-172`, and read-only Google Fonts), records uncaught page errors, console errors, and unexpected `5xx` responses on owned origins as failures, and takes a local backend lease (`backend-content-poodle-172`).
 - **Command reference:**
   - `qa:check` opens one route for a single role, asserts non-empty render, optional `--expect-text`, desktop (and optional `--mobile` 390px) overflow freedom, and zero browser/5xx errors.
+  - `qa:snapshots` visits up to 15 app paths in order for `admin`, `teacher`, or `portal` (the Parent fixture). It saves desktop PNGs and optional 390px mobile and dark PNGs. Video is off by default. `--record` adds a private post-sign-in video and, when `ffmpeg` is available and conversion succeeds, a GIF listed in `result.json` and `index.html`. The report says whether dark mode used the Color theme control or a temporary `.dark` class. Before each PNG, the runner waits up to 15 seconds for the workspace loader to disappear. If the loader stays visible, the step fails without saving a PNG for that view. These captures check rendering, overflow, and browser errors; they don't verify feature interactions.
   - `qa:smoke`, `qa:layout`, and `qa:feature` verify unauthenticated Admin redirect plus the inactive instruction-template workspace/editor lifecycle without activating templates or calling AI.
   - `qa:roles` checks Admin grading draft/discard, Teacher roster selection/reload/mobile and denial from Admin editing, and Parent topic search/detail/mobile.
   - `qa:explore` runs a worktree-contained `.mjs` module exporting `scope`, `effects` (`read-only` or `synthetic-writes`), and 1–30 uniquely named `steps`. Synthetic-write modules require `--allow-synthetic-writes`. See [the exploration recipe](../../.agents/skills/verify-melo/references/exploration.md).
@@ -51,7 +72,7 @@ pnpm qa:workflow --script scripts/qa/school-workflow.mjs --allow-synthetic-write
 
 ## Evidence, GIFs, and PR publication
 
-Each run writes a unique folder under `.qa/runs/<run-id>/` with `result.json`, `index.html`, screenshots (`*.png`), and best-effort post-auth animated GIFs (`*.gif` with subtle click ripples). Sign-in happens in a separate pre-recording context, password inputs are masked in screenshots, and raw `.webm` videos, traces, console logs, and failure stacks stay local and private.
+Each run writes a unique folder under `.qa/runs/<run-id>/` with `result.json`, `index.html`, and screenshots (`*.png`). Runs that record video can also produce post-sign-in GIFs (`*.gif` with click indicators). Sign-in happens in a separate pre-recording context, password inputs are masked in screenshots, and raw `.webm` videos, traces, console logs, and failure stacks stay local and private.
 
 ### Public screenshots and GIFs for GitHub PRs
 
@@ -74,7 +95,7 @@ Publication verifies byte-for-byte public URL integrity before returning Markdow
 #### One-time R2 / Infisical setup
 
 - **Cloudflare:** create an R2 token with **Object Read & Write** scoped only to `melo-pr-evidence`. Store `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` in Infisical **Development (`dev`) → `/qa`**.
-- **Infisical:** grant a dedicated QA machine identity read access to `dev /qa` only, and set `QA_INFISICAL_CLIENT_ID`, `QA_INFISICAL_CLIENT_SECRET`, and `QA_INFISICAL_PROJECT_ID` in `.env.qa.local` or the shell.
+- **Infisical:** use the QA identity from [Setup](#setup). The evidence uploader also accepts the existing `.env.qa.local` bootstrap fields.
 - Requires `curl` 7.75+ with AWS SigV4 support (`--comment` also uses authenticated `gh` CLI).
 
 #### Private Tailnet copy (optional)
@@ -105,7 +126,8 @@ Ordinary QA commands never deploy. Under [standing isolated authority](AgentQaAu
 
 ```sh
 pnpm qa:test
-pnpm exec eslint scripts/qa/*.mjs
+node --test scripts/setup-qa.test.mjs
+pnpm exec eslint scripts/qa/*.mjs scripts/setup-qa*.mjs
 ```
 
 The offline suite covers target refusal, profile parsing, port/lease ownership, auto-start/reuse decisions, frontend secret exclusion, origin/5xx guards, GIF/PNG R2 evidence validation, PR comment upsert, and skill link integrity.

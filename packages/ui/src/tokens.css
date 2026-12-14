@@ -128,3 +128,16 @@
   --melo-border: #3c5349;
   --melo-nav-selected: #2b4238;
 }
+
+@media print {
+  :root.dark:has(.melo-first-bell),
+  .melo-first-bell.dark {
+    color-scheme: light;
+  }
+
+  .melo-first-bell.workspace-print-root,
+  .melo-first-bell > .workspace-print-pane {
+    background: white;
+    color: black;
+  }
+}

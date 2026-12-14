@@ -1,5 +1,7 @@
 "use client";
 
+import { PageHeader } from "@school/ui";
+
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import {
@@ -287,7 +289,7 @@ export default function CurriculumImportPage() {
   };
 
   if (!context || !subjects || !sessions || (activeSession && !terms)) {
-    return <div className="p-6 text-sm font-bold text-slate-500">Loading curriculum workspace…</div>;
+    return <div className="p-6 text-sm font-bold text-ui-fg-muted">Loading curriculum workspace…</div>;
   }
   if (!activeSession) return <NoActiveSession />;
 
@@ -298,24 +300,22 @@ export default function CurriculumImportPage() {
       .every((u) => checkedUnitIds.has(u._id));
 
   return (
-    <main className="min-h-full bg-surface-200 lg:h-full lg:min-h-0 lg:overflow-hidden flex flex-col">
+    <main className="min-h-full bg-ui-bg lg:h-full lg:min-h-0 lg:overflow-hidden flex flex-col">
       {/* Sleek Top Header with integrated Action Bar */}
-      <div className="shrink-0 px-5 py-3 lg:px-8 bg-white border-b border-slate-200/80">
+      <div className="shrink-0 px-5 py-3 lg:px-8 bg-ui-surface border-b border-ui-border">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="space-y-0.5">
-            <p className="font-display text-[10px] font-bold uppercase tracking-[0.25em] text-slate-400/80">
+            <p className="font-[family-name:var(--melo-font-ui)] text-[10px] font-bold uppercase tracking-[0.25em] text-ui-fg-muted">
               Academic Knowledge
             </p>
             <div className="flex items-center gap-3">
-              <h1 className="font-display font-extrabold tracking-tight text-slate-950 text-xl lg:text-2xl">
-                Curriculum Intelligence
-              </h1>
+              <PageHeader tone="first-bell" className="[&_h1]:font-[family-name:var(--melo-font-ui)]" title={selectedImport?.subjectLabel || "Curriculum import"} />
               {selectedImport && (
-                <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold">
-                  <b className="text-slate-900">{selectedImport.sourceLabel}</b>
-                  <span className="text-slate-400">•</span>
+                <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-ui-surface-subtle text-ui-fg text-xs font-bold">
+                  <b className="text-ui-fg">{selectedImport.sourceLabel}</b>
+                  <span className="text-ui-fg-muted">•</span>
                   <span>{selectedImport.level}</span>
-                  <span className="text-slate-400">•</span>
+                  <span className="text-ui-fg-muted">•</span>
                   <span>{selectedImport.termLabel}</span>
                 </span>
               )}
@@ -327,18 +327,18 @@ export default function CurriculumImportPage() {
             <div className="flex flex-wrap items-center gap-2.5">
               {/* Search */}
               <div className="relative w-40 sm:w-48">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <Search className="w-3.5 h-3.5 text-ui-fg-muted absolute left-2.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Filter topics..."
-                  className="h-8 w-full rounded-lg border border-slate-200 bg-slate-50/70 pl-8 pr-6 text-xs text-slate-900 outline-none focus:border-indigo-500 focus:bg-white focus:ring-1 focus:ring-indigo-500/20 transition-all placeholder:text-slate-400"
+                  className="h-8 w-full rounded-lg border border-ui-border bg-ui-surface-subtle pl-8 pr-6 text-xs text-ui-fg outline-none focus:border-status-info-border focus:bg-ui-surface focus:ring-1 focus:ring-status-info-border transition-all placeholder:text-ui-fg-muted"
                 />
                 {searchQuery && (
                   <button
                     onClick={() => setSearchQuery("")}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-ui-fg-muted hover:text-ui-fg-muted cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -346,7 +346,7 @@ export default function CurriculumImportPage() {
               </div>
 
               {/* Status Filter Tabs */}
-              <div className="flex items-center bg-slate-100 p-0.5 rounded-lg">
+              <div className="flex items-center bg-ui-surface-subtle p-0.5 rounded-lg">
                 <TabButton active={filterTab === "all"} onClick={() => setFilterTab("all")} label={`All (${units.length})`} />
                 <TabButton active={filterTab === "proposed"} onClick={() => setFilterTab("proposed")} label={`Proposed (${proposedUnits.length})`} />
                 <TabButton active={filterTab === "approved"} onClick={() => setFilterTab("approved")} label={`Approved (${approvedUnits.length})`} />
@@ -359,7 +359,7 @@ export default function CurriculumImportPage() {
                   type="button"
                   disabled={busy || review?.status === "generating"}
                   onClick={() => setBulkApprovalUnits(proposedUnits)}
-                  className="inline-flex h-8 items-center gap-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black uppercase tracking-wider transition-all shadow-2xs active:scale-95 cursor-pointer disabled:opacity-50"
+                  className="inline-flex h-8 items-center gap-1.5 px-3 rounded-lg bg-status-success-bg hover:bg-status-success-bg text-status-success-fg text-[11px] font-black uppercase tracking-wider transition-all shadow-2xs active:scale-95 cursor-pointer disabled:opacity-50"
                 >
                   <CheckCheck className="w-3.5 h-3.5" />
                   <span>Approve All ({proposedUnits.length})</span>
@@ -398,10 +398,10 @@ export default function CurriculumImportPage() {
         />
 
         {/* Center Panel: Review Queue List */}
-        <section className="min-w-0 bg-slate-50/50 lg:h-full lg:overflow-y-auto custom-scrollbar flex flex-col">
+        <section className="min-w-0 bg-ui-surface-subtle lg:h-full lg:overflow-y-auto custom-scrollbar flex flex-col">
           {/* Sub-strip: Select all + Extraction status */}
           {selectedImport && review && (
-            <div className="sticky top-0 z-10 border-b border-slate-200/80 bg-white/95 px-5 py-2.5 backdrop-blur flex items-center justify-between text-xs text-slate-500 font-bold shadow-2xs">
+            <div className="sticky top-0 z-10 border-b border-ui-border bg-ui-surface px-5 py-2.5 backdrop-blur flex items-center justify-between text-xs text-ui-fg-muted font-bold shadow-2xs">
               <div className="flex items-center gap-3">
                 {filteredUnits.length > 0 && (
                   <label className="flex items-center gap-2 cursor-pointer select-none">
@@ -409,7 +409,7 @@ export default function CurriculumImportPage() {
                       type="checkbox"
                       checked={isAllSelectableChecked}
                       onChange={(e) => toggleSelectAllFiltered(e.target.checked)}
-                      className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500/20 cursor-pointer"
+                      className="h-4 w-4 rounded border-ui-border text-status-info-fg focus:ring-status-info-border cursor-pointer"
                     />
                     <span>Select All ({filteredUnits.filter((u) => u.reviewStatus !== "approved").length})</span>
                   </label>
@@ -418,11 +418,11 @@ export default function CurriculumImportPage() {
 
               <div className="flex items-center gap-2">
                 {review?.status === "generating" && (
-                  <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded">
-                    <LoaderCircle className="h-3 w-3 animate-spin text-indigo-600" /> Extracting…
+                  <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-status-info-fg bg-status-info-bg px-2 py-0.5 rounded">
+                    <LoaderCircle className="h-3 w-3 animate-spin text-status-info-fg" /> Extracting…
                   </span>
                 )}
-                <span className="text-[10px] uppercase tracking-wider text-slate-400">
+                <span className="text-[10px] uppercase tracking-wider text-ui-fg-muted">
                   Showing {filteredUnits.length} of {units.length}
                 </span>
               </div>
@@ -431,12 +431,12 @@ export default function CurriculumImportPage() {
 
           {/* Sticky Floating Action Bar when units are selected */}
           {checkedUnitIds.size > 0 && (
-            <div className="sticky top-12 z-20 mx-4 my-2 rounded-xl bg-slate-950 text-white p-2.5 px-3.5 shadow-xl border border-slate-800 flex items-center justify-between gap-3 animate-in fade-in slide-in-from-top-1 duration-150">
+            <div className="sticky top-12 z-20 mx-4 my-2 rounded-xl bg-ui-accent text-ui-accent-contrast p-2.5 px-3.5 shadow-xl border border-ui-accent-fg flex items-center justify-between gap-3 animate-in fade-in slide-in-from-top-1 duration-150">
               <div className="flex items-center gap-2">
-                <span className="flex h-5 w-5 items-center justify-center rounded-md bg-indigo-600 text-white text-[10px] font-black">
+                <span className="flex h-5 w-5 items-center justify-center rounded-md bg-status-info-bg text-status-info-fg text-[10px] font-black">
                   {checkedUnitIds.size}
                 </span>
-                <span className="font-bold text-xs text-slate-200">
+                <span className="font-bold text-xs text-ui-fg-muted">
                   {checkedUnitIds.size} selected
                 </span>
               </div>
@@ -446,7 +446,7 @@ export default function CurriculumImportPage() {
                   type="button"
                   disabled={busy}
                   onClick={() => setBulkApprovalUnits(selectedUnitsList)}
-                  className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-600 text-white hover:bg-emerald-500 text-[11px] font-black uppercase tracking-wider transition-all shadow-2xs active:scale-95 cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-status-success-bg text-status-success-fg hover:bg-status-success-bg text-[11px] font-black uppercase tracking-wider transition-all shadow-2xs active:scale-95 cursor-pointer disabled:opacity-50"
                 >
                   <Check className="h-3 w-3" />
                   <span>Approve ({checkedUnitIds.size})</span>
@@ -456,7 +456,7 @@ export default function CurriculumImportPage() {
                   type="button"
                   disabled={busy}
                   onClick={() => void handleBulkReject(selectedUnitsList)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/30 text-[11px] font-bold transition-all active:scale-95 cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-status-error-border hover:bg-status-error-border text-status-error-fg border border-status-error-border text-[11px] font-bold transition-all active:scale-95 cursor-pointer disabled:opacity-50"
                 >
                   <X className="h-3 w-3" />
                   <span>Reject</span>
@@ -465,7 +465,7 @@ export default function CurriculumImportPage() {
                 <button
                   type="button"
                   onClick={() => setCheckedUnitIds(new Set())}
-                  className="text-xs font-semibold text-slate-400 hover:text-white px-1.5 py-0.5 transition-colors cursor-pointer"
+                  className="text-xs font-semibold text-ui-fg-muted hover:text-ui-accent-contrast px-1.5 py-0.5 transition-colors cursor-pointer"
                 >
                   Clear
                 </button>
@@ -474,15 +474,15 @@ export default function CurriculumImportPage() {
           )}
 
           {selectedImport && !review && (
-            <div role="status" className="m-4 flex items-center gap-2 rounded-xl border border-slate-200 bg-white p-3.5 text-xs font-semibold text-slate-600">
-              <LoaderCircle className="h-4 w-4 animate-spin text-indigo-600" />
+            <div role="status" className="m-4 flex items-center gap-2 rounded-xl border border-ui-border bg-ui-surface p-3.5 text-xs font-semibold text-ui-fg-muted">
+              <LoaderCircle className="h-4 w-4 animate-spin text-status-info-fg" />
               Loading proposal details…
             </div>
           )}
 
           {/* Error Message */}
           {review?.status === "failed" && (
-            <div className="m-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs font-semibold text-rose-700">
+            <div className="m-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-status-error-border bg-status-error-bg p-3.5 text-xs font-semibold text-status-error-fg">
               <p>
                 {getCurriculumErrorMessage(
                   review.errorMessage,
@@ -493,7 +493,7 @@ export default function CurriculumImportPage() {
                 type="button"
                 disabled={busy}
                 onClick={() => void retryImport()}
-                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-rose-300 bg-white px-3 text-[10px] font-black uppercase tracking-wider text-rose-700 transition-colors hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-status-error-border bg-ui-surface px-3 text-[10px] font-black uppercase tracking-wider text-status-error-fg transition-colors hover:bg-status-error-bg disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {busy ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}
                 Retry extraction
@@ -529,16 +529,16 @@ export default function CurriculumImportPage() {
               />
             )}
 
-            {!selectedImport && <EmptyReview label="Choose an import proposal from the left sidebar to review" />}
+            {!selectedImport && <EmptyReview label="Choose an import to review its proposed topics." />}
           </div>
         </section>
 
         {/* Right Panel: Unit Inspector */}
-        <aside className="border-l border-slate-200/80 bg-white lg:h-full lg:overflow-y-auto custom-scrollbar flex flex-col">
-          <div className="sticky top-0 z-10 border-b border-slate-100 bg-white/95 px-5 py-3 backdrop-blur flex items-center justify-between">
-            <p className="text-[10px] font-black uppercase tracking-[.18em] text-slate-400">Inspector</p>
+        <aside className="border-l border-ui-border bg-ui-surface lg:h-full lg:overflow-y-auto custom-scrollbar flex flex-col">
+          <div className="sticky top-0 z-10 border-b border-ui-border bg-ui-surface px-5 py-3 backdrop-blur flex items-center justify-between">
+            <p className="text-[10px] font-black uppercase tracking-[.18em] text-ui-fg-muted">Inspector</p>
             {editingUnit && (
-              <span className="text-[9px] font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded">
+              <span className="text-[9px] font-bold text-status-info-fg bg-status-info-bg px-2 py-0.5 rounded">
                 Active
               </span>
             )}
@@ -581,8 +581,8 @@ function TabButton({
       onClick={onClick}
       className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer ${
         active
-          ? "bg-white text-slate-900 shadow-2xs font-extrabold"
-          : "text-slate-500 hover:text-slate-900"
+          ? "bg-ui-surface text-ui-fg shadow-2xs font-extrabold"
+          : "text-ui-fg-muted hover:text-ui-fg"
       }`}
     >
       {label}
@@ -592,33 +592,33 @@ function TabButton({
 
 function EmptyReview({ label = "No review units are available yet." }: { label?: string }) {
   return (
-    <div className="py-20 text-center text-slate-400 space-y-2">
-      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-400 mx-auto">
+    <div className="py-20 text-center text-ui-fg-muted space-y-2">
+      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-ui-surface-subtle text-ui-fg-muted mx-auto">
         <BookOpenCheck className="h-5 w-5" />
       </div>
-      <p className="text-xs font-bold text-slate-600">{label}</p>
+      <p className="text-xs font-bold text-ui-fg-muted">{label}</p>
     </div>
   );
 }
 
 function NoActiveSession() {
   return (
-    <main className="min-h-screen bg-surface-200 p-6">
+    <main className="min-h-screen bg-ui-bg p-6">
       <div className="mx-auto max-w-3xl space-y-4">
         <div className="space-y-1">
-          <p className="font-display text-[10px] font-bold uppercase tracking-[0.25em] text-slate-400/80">
+          <p className="font-[family-name:var(--melo-font-ui)] text-[10px] font-bold uppercase tracking-[0.25em] text-ui-fg-muted">
             Academic Knowledge
           </p>
-          <h1 className="font-display font-extrabold tracking-tight text-slate-950 text-2xl">
+          <h1 className="font-[family-name:var(--melo-font-ui)] font-extrabold tracking-tight text-ui-fg text-2xl">
             Curriculum Intelligence
           </h1>
-          <p className="text-xs text-slate-500">
-            Turn an extracted scheme of work into evidence-backed topics, one human approval at a time.
+          <p className="text-xs text-ui-fg-muted">
+            Review proposed topics before adding them to the curriculum.
           </p>
         </div>
-        <section className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-900 space-y-1.5">
+        <section className="rounded-2xl border border-status-warning-border bg-status-warning-bg p-6 text-sm text-status-warning-fg space-y-1.5">
           <b className="font-extrabold text-base">No active session is set up.</b>
-          <p className="text-xs leading-relaxed text-amber-800">
+          <p className="text-xs leading-relaxed text-status-warning-fg">
             Create and activate an academic school session before starting a curriculum proposal.
           </p>
         </section>

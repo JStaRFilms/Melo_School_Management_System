@@ -6,6 +6,7 @@ import { TENANT_SCHOOL_TABLES } from "../tenantPurgeManifest";
 import { TENANT_STORAGE_TABLES } from "../tenantPurgeAction";
 import { ADMISSIONS_GUARDIAN_REFERENCE_TABLES, ALL_DUPLICATION_TABLES, SCHOOL_PURGE_TABLES } from "../branchSplitV2";
 import { DEMO_SCHOOL_TABLES } from "../seed";
+import { recordMaintenanceBatch } from "../../platform/auditMaintenance";
 
 const root = new URL("../../../", import.meta.url).pathname;
 const modules = Object.fromEntries(
@@ -56,6 +57,12 @@ it("registers admissions and administrator-email records in tenant lifecycle bou
   for (const inventory of [TENANT_SCHOOL_TABLES, SCHOOL_PURGE_TABLES, DEMO_SCHOOL_TABLES]) {
     expect(inventory).toEqual(expect.arrayContaining(["commsDeliveries", "commsCampaigns"]));
     expect(inventory).not.toContain("commsProviderUsageDaily");
+  }
+  const sponsorTables = ["sponsorProfileLedgerEntries", "sponsorProfileOperations", "sponsorProfiles"];
+  for (const inventory of [TENANT_SCHOOL_TABLES, DEMO_SCHOOL_TABLES]) {
+    expect(inventory).toEqual(expect.arrayContaining(sponsorTables));
+    expect(inventory.indexOf("sponsorProfileLedgerEntries")).toBeLessThan(inventory.indexOf("sponsorCredits"));
+    expect(inventory.indexOf("sponsorCredits")).toBeLessThan(inventory.indexOf("sponsorProfiles"));
   }
   expect(ALL_DUPLICATION_TABLES).not.toContain("commsCampaigns");
   expect(ALL_DUPLICATION_TABLES).not.toContain("commsDeliveries");
@@ -227,6 +234,8 @@ it("purges only the exact development tenant in bounded dependency order", async
     const narrativeIds = [];
     const commsIds = [];
     for (const schoolId of [target, retained]) {
+      await recordMaintenanceBatch(ctx, "direct_melo_refunds", { schoolId, idempotencyKey: "purge-fixture",
+        reviewToken: "a".repeat(64) }, "commercial", "Reviewed a fixture payment");
       const classId = await ctx.db.insert("classes", { schoolId, name: "Narrative", level: "Y2", createdAt: 1, updatedAt: 1 });
       const sessionId = await ctx.db.insert("academicSessions", { schoolId, name: "2025", startDate: 1, endDate: 2, isActive: true, createdAt: 1, updatedAt: 1 });
       const termId = await ctx.db.insert("academicTerms", { schoolId, sessionId, name: "First", startDate: 1, endDate: 2, isActive: true, createdAt: 1, updatedAt: 1 });
@@ -251,6 +260,19 @@ it("purges only the exact development tenant in bounded dependency order", async
       });
       commsIds.push({ campaignId, deliveryId });
     }
+    const sponsorIds = await Promise.all([target, retained].map(async (schoolId) => {
+      const actor = await ctx.db.query("users").withIndex("by_school", q => q.eq("schoolId", schoolId)).first();
+      if (!actor) throw new Error("Missing sponsor fixture actor");
+      const sponsorProfileId = await ctx.db.insert("sponsorProfiles", { schoolId, name: "Sponsor", sponsorType: "foundation",
+        status: "archived", linkedStudentIds: [], totalCreditRecordedMinor: 100, createdBy: actor._id, updatedBy: actor._id,
+        createdAt: 1, updatedAt: 1 });
+      const entryId = await ctx.db.insert("ledgerEntries", { schoolId, kind: "sponsor_credit", fundingSource: "sponsor",
+        amountMinor: 100, currency: "NGN", actorRole: "admin", reason: "Fixture", idempotencyKey: "credit", request: "", recordedAt: 1 });
+      const sponsorCreditId = await ctx.db.insert("sponsorCredits", { schoolId, entryId, sponsorProfileId, remainingMinor: 100 });
+      const linkId = await ctx.db.insert("sponsorProfileLedgerEntries", { schoolId, entryId, sponsorProfileId, sponsorCreditId });
+      const operationId = await ctx.db.insert("sponsorProfileOperations", { schoolId, sponsorProfileId, idempotencyKey: "archive", requestHash: "fixture" });
+      return [sponsorProfileId, entryId, sponsorCreditId, linkId, operationId];
+    }));
     const usageId = await ctx.db.insert("commsProviderUsageDaily", { provider: "resend", utcDate: "2026-09-10",
       utcMonth: "2026-09", sentCount: 2, failedCount: 0, rateLimitedCount: 0, quotaPausedCount: 0, updatedAt: 1 });
     return {
@@ -258,6 +280,7 @@ it("purges only the exact development tenant in bounded dependency order", async
       retained,
       narrativeIds,
       commsIds,
+      sponsorIds,
       usageId,
       membershipId,
       reservationId,
@@ -273,7 +296,7 @@ it("purges only the exact development tenant in bounded dependency order", async
   })).rejects.toThrow("exact slug");
 
   let complete = false;
-  for (let batch = 0; batch < 20 && !complete; batch += 1) {
+  for (let batch = 0; batch < 30 && !complete; batch += 1) {
     const result = await t.mutation(purgeBatch, {
       schoolId: fixture.target,
       schoolSlug: "disposable-school",
@@ -288,6 +311,7 @@ it("purges only the exact development tenant in bounded dependency order", async
     membership: await ctx.db.get(fixture.membershipId),
     reservation: await ctx.db.get(fixture.reservationId),
     grant: await ctx.db.get(fixture.grantId),
+    maintenanceBatches: await ctx.db.query("auditMaintenanceBatches").take(2),
     targetFingerprint: await ctx.db.get(fixture.targetFingerprintId),
     retainedFingerprint: await ctx.db.get(fixture.retainedFingerprintId),
     narrative: await Promise.all(fixture.narrativeIds.map(async ids => ({
@@ -296,10 +320,13 @@ it("purges only the exact development tenant in bounded dependency order", async
     comms: await Promise.all(fixture.commsIds.map(async ({ campaignId, deliveryId }) => ({
       campaign: await ctx.db.get(campaignId), delivery: await ctx.db.get(deliveryId),
     }))),
+    sponsors: await Promise.all(fixture.sponsorIds.map(ids => Promise.all(ids.map(id => ctx.db.get(id))))),
     usage: await ctx.db.get(fixture.usageId),
   }));
   expect(state.target).toBeNull();
   expect(state.retained).not.toBeNull();
+  expect(state.sponsors[0]).toEqual(Array(5).fill(null));
+  expect(state.sponsors[1].every(row => row?.schoolId === fixture.retained)).toBe(true);
   expect(state.retainedClasses).toHaveLength(2);
   expect(state.narrative[0]).toEqual({ mode: null, draft: null, issued: null });
   expect(state.narrative[1].mode).not.toBeNull();
@@ -308,6 +335,7 @@ it("purges only the exact development tenant in bounded dependency order", async
   expect(state.membership).toBeNull();
   expect(state.reservation).toBeNull();
   expect(state.grant).toBeNull();
+  expect(state.maintenanceBatches).toMatchObject([{ schoolId: fixture.retained }]);
   expect(state.targetFingerprint).toBeNull();
   expect(state.retainedFingerprint).not.toBeNull();
   expect(state.comms[0]).toEqual({ campaign: null, delivery: null });

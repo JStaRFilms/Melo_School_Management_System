@@ -14,12 +14,12 @@ export function LiveNarrativeEntry({ selection, schoolId }: { selection: Selecti
   const ready = selection.sessionId && selection.termId && selection.classId && selection.subjectId && validSubject;
   const rows = useQuery("functions/academic/narrativeEntrySheet:getSheet" as never, ready ? { schoolId, sessionId: selection.sessionId, termId: selection.termId, classId: selection.classId, subjectId: selection.subjectId } as never : "skip") as CommentRow[] | undefined;
   const save = useMutation("functions/academic/narrativeReports:saveDraft" as never);
-  return <NarrativeSubjectEntry selection={selection} sessions={sessions?.map(s => ({ id: s._id, name: s.name })) ?? []} terms={terms ?? []} classes={classes?.map(c => ({ id: c._id, name: c.name })) ?? []} subjects={subjects ?? []} rows={ready ? rows : undefined} subjectUnavailable={Boolean(selection.subjectId && subjects && !validSubject)} onSelect={(field, value) => {
+  return <div className="teacher-narrative-entry"><NarrativeSubjectEntry selection={selection} sessions={sessions?.map(s => ({ id: s._id, name: s.name })) ?? []} terms={terms ?? []} classes={classes?.map(c => ({ id: c._id, name: c.name })) ?? []} subjects={subjects ?? []} rows={ready ? rows : undefined} subjectUnavailable={Boolean(selection.subjectId && subjects && !validSubject)} onSelect={(field, value) => {
     const params = new URLSearchParams(window.location.search);
     if (value) params.set(field, value); else params.delete(field);
     if (field === "sessionId") { params.delete("termId"); params.delete("classId"); params.delete("subjectId"); }
     if (field === "termId") { params.delete("classId"); params.delete("subjectId"); }
     if (field === "classId") params.delete("subjectId");
     router.replace(`?${params.toString()}`);
-  }} onSave={async (studentId, comment) => { if (!ready) throw new Error("Select a subject first"); await save({ studentId, comment, sessionId: selection.sessionId, termId: selection.termId, classId: selection.classId, subjectId: selection.subjectId } as never); }} />;
+  }} onSave={async (studentId, comment) => { if (!ready) throw new Error("Select a subject first"); await save({ studentId, comment, sessionId: selection.sessionId, termId: selection.termId, classId: selection.classId, subjectId: selection.subjectId } as never); }} /></div>;
 }

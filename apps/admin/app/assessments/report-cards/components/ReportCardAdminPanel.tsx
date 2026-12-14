@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { useMutation, useQuery } from "convex/react";
+import { DEFAULT_REPORT_AUTHORITY_TITLE } from "@school/shared/report-authority";
 import type { ReportCardSheetData } from "@school/shared";
 import type { Id } from "../../../../../../packages/convex/_generated/dataModel";
 import type { ReportCardCertificationState } from "../../../../../../packages/convex/functions/academic/reportCardCertificationState";
@@ -405,7 +406,7 @@ function ReportCardAdminPanelContent({
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="head-teacher-comment" className="text-xs font-bold">Head teacher comment</label>
+            <label htmlFor="head-teacher-comment" className="text-xs font-bold">{(reportCard.certifiedAt ? certificationState?.livePreview?.reportAuthorityTitle : reportCard.reportAuthorityTitle) ?? DEFAULT_REPORT_AUTHORITY_TITLE} comment</label>
             <textarea id="head-teacher-comment"
               value={headTeacherComment}
               onChange={(event) => {

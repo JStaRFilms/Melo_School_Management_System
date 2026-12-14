@@ -310,6 +310,32 @@ it("converts one accepted application transactionally, reuses canonical admissio
   vi.useRealTimers();
 });
 
+it.each(["school", "guardian"] as const)("keeps queued onboarding private when the %s is suspended", async (suspended) => {
+  vi.useFakeTimers();
+  try {
+    const f = await fixture();
+    const { conversionId } = await f.staff.mutation(conversionRef, {
+      schoolId: f.schoolId, applicationId: f.applicationId, idempotencyKey: "onboarding-status",
+      classId: f.classId, admissionNumber: "STATUS/001", familyResolution: { kind: "create" },
+    });
+    await f.t.mutation(processConversionRef, { conversionId });
+    await f.t.mutation(internal.functions.admissions.conversion.queueOnboarding, { conversionId });
+    const outboxId = await f.t.run(async (ctx) => {
+      const outbox = await ctx.db.query("admissionsCommunicationOutbox")
+        .withIndex("by_conversion_and_event_key", q => q.eq("conversionId", conversionId).eq("eventKey", "portal_parent_linkage"))
+        .unique();
+      if (!outbox) throw new Error("Missing queued onboarding fixture");
+      if (suspended === "school") await ctx.db.patch("schools", f.schoolId, { status: "suspended" });
+      else await ctx.db.patch("admissionsGuardians", f.guardianId, { status: "suspended" });
+      return outbox._id;
+    });
+    await expect(f.t.mutation(internal.functions.admissions.conversion.claimOnboardingDelivery, { outboxId, now: Date.now() })).resolves.toBeNull();
+    expect(await f.t.run(ctx => ctx.db.get(outboxId))).toMatchObject({ state: "failed", lastErrorCode: "ONBOARDING_DELIVERY_CONTEXT_INVALID" });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("keeps onboarding delivery failed when the email provider is not configured", async () => {
   vi.useFakeTimers();
   const priorKey = process.env.RESEND_API_KEY;

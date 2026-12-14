@@ -205,18 +205,24 @@ describe("report card registered functions", () => {
       return { adminId, schoolId, studentId, classId, historicalSessionId, termId, otherSessionId, otherTermId };
     });
 
-    const reportCard = await t.withIdentity(adminIdentity).query(api.functions.academic.reportCards.getStudentReportCard, {
-      studentId: ids.studentId,
-      classId: ids.classId,
-      sessionId: ids.historicalSessionId,
-      termId: ids.termId,
+    const admin = t.withIdentity(adminIdentity);
+    const setTitle = (reportAuthorityTitle: string) => admin.mutation(api.functions.academic.schoolBranding.updateSchoolProfile, {
+      schoolId: ids.schoolId, name: "Report School", reportAuthorityTitle,
     });
+    const reportArgs = { studentId: ids.studentId, classId: ids.classId, sessionId: ids.historicalSessionId, termId: ids.termId };
+    const getReport = () => admin.query(api.functions.academic.reportCards.getStudentReportCard, reportArgs);
+    expect((await getReport()).reportAuthorityTitle).toBe("Head Teacher");
+    await setTitle("Principal");
+    const reportCard = await getReport();
+    expect(reportCard.reportAuthorityTitle).toBe("Principal");
+    const legacyReview = { ...reportCard, reportAuthorityTitle: undefined };
+    expect(reportCardReviewKey(legacyReview)).toBe(reportCardReviewKey({ ...reportCard, reportAuthorityTitle: "Head Teacher" }));
+    expect(reportCardReviewKey(reportCard)).not.toBe(reportCardReviewKey(legacyReview));
 
     expect(reportCard.classTeacherName).toBe("Historical Teacher");
     expect(reportCard.schoolLogoUrl).toBeNull();
     expect(reportCard.student.photoUrl).toBeNull();
 
-    const admin = t.withIdentity(adminIdentity);
     const roster = await admin.query(
       api.functions.academic.reportCards.getStudentsForReportCardBatch,
       {
@@ -250,6 +256,8 @@ describe("report card registered functions", () => {
         reviewedKey: reportCardReviewKey(reportCard),
       },
     );
+    await setTitle("Director");
+    expect((await getReport()).reportAuthorityTitle).toBe("Principal");
     await t.run(async (ctx) => {
       const certified = await ctx.db
         .query("issuedReportCards")
@@ -261,6 +269,7 @@ describe("report card registered functions", () => {
             .eq("classId", ids.classId),
         )
         .unique();
+      expect(certified?.report.reportAuthorityTitle).toBe("Principal");
       expect(certified?.schoolLogoStorageId).toBeUndefined();
       expect(certified?.studentPhotoStorageId).toBeUndefined();
       if (certified) await ctx.db.delete(certified._id);
@@ -278,7 +287,7 @@ describe("report card registered functions", () => {
         issuedAt: 2,
         issuedBy: ids.adminId,
         report: {
-          ...reportCard,
+          ...legacyReview,
           certifiedAt: 2,
           schoolLogoUrl: "https://legacy.invalid/logo.png",
           student: {
@@ -302,6 +311,7 @@ describe("report card registered functions", () => {
         termId: ids.termId,
       },
     );
+    expect(issuedReport.reportAuthorityTitle).toBe("Head Teacher");
     expect(issuedReport.schoolLogoUrl).toBeNull();
     expect(issuedReport.student.photoUrl).toBeNull();
     await t.run(ctx => ctx.db.insert("sessionScoringPolicies", {

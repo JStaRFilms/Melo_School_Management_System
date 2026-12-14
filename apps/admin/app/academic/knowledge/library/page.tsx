@@ -23,7 +23,7 @@ import {
 } from "@school/shared";
 import { appToast } from "@school/shared/toast";
 
-import { AdminHeader } from "@/components/ui/AdminHeader";
+import { PageHeader } from "@school/ui";
 import { AdminSheet } from "@/components/ui/AdminSheet";
 import { StatGroup } from "@/components/ui/StatGroup";
 import { useIsMobile } from "@/hooks/useIsMobile";
@@ -85,24 +85,24 @@ function buildLevelOptions(classes: ClassOptionRecord[] | undefined): LevelOptio
 
 function LoadingShell() {
   return (
-    <div className="lg:h-full lg:overflow-hidden flex flex-col bg-surface-200">
+    <div className="lg:h-full lg:overflow-hidden flex flex-col bg-ui-bg">
       <div className="flex flex-1 min-h-0 flex-col lg:flex-row-reverse">
-        <aside className="w-full border-l bg-white/40 backdrop-blur-xl p-4 md:p-8 lg:h-full lg:w-[420px] lg:overflow-y-auto shrink-0">
+        <aside className="w-full border-l bg-ui-surface backdrop-blur-xl p-4 md:p-8 lg:h-full lg:w-[420px] lg:overflow-y-auto shrink-0">
           <div className="animate-pulse space-y-4">
-            <div className="h-12 rounded-2xl bg-slate-100/60" />
-            <div className="h-40 rounded-2xl bg-slate-100/60" />
-            <div className="h-72 rounded-2xl bg-slate-100/60" />
+            <div className="h-12 rounded-2xl bg-ui-surface-subtle" />
+            <div className="h-40 rounded-2xl bg-ui-surface-subtle" />
+            <div className="h-72 rounded-2xl bg-ui-surface-subtle" />
           </div>
         </aside>
         <main className="flex-1 min-w-0 lg:h-full lg:overflow-y-auto p-4 md:p-8">
           <div className="mx-auto max-w-[1400px] space-y-6 md:space-y-8 animate-pulse">
-            <div className="h-16 rounded-2xl bg-slate-100/60" />
-            <div className="h-48 rounded-2xl bg-slate-100/60" />
+            <div className="h-16 rounded-2xl bg-ui-surface-subtle" />
+            <div className="h-48 rounded-2xl bg-ui-surface-subtle" />
             <div className="grid gap-4 xl:grid-cols-2">
-              <div className="h-52 rounded-2xl bg-slate-100/60" />
-              <div className="h-52 rounded-2xl bg-slate-100/60" />
-              <div className="h-52 rounded-2xl bg-slate-100/60" />
-              <div className="h-52 rounded-2xl bg-slate-100/60" />
+              <div className="h-52 rounded-2xl bg-ui-surface-subtle" />
+              <div className="h-52 rounded-2xl bg-ui-surface-subtle" />
+              <div className="h-52 rounded-2xl bg-ui-surface-subtle" />
+              <div className="h-52 rounded-2xl bg-ui-surface-subtle" />
             </div>
           </div>
         </main>
@@ -574,7 +574,7 @@ export default function KnowledgeLibraryPage() {
   }
 
   return (
-    <div className="lg:h-full lg:overflow-hidden flex flex-col bg-surface-200">
+    <div className="lg:h-full lg:overflow-hidden flex flex-col bg-ui-bg">
       <style jsx global>{`
         .knowledge-scrollbar::-webkit-scrollbar {
           width: 5px;
@@ -607,7 +607,7 @@ export default function KnowledgeLibraryPage() {
           <div className="mt-8">
             <button
               onClick={() => setIsFiltersOpen(false)}
-              className="w-full h-11 rounded-xl bg-slate-950 text-white text-[11px] font-black uppercase tracking-widest hover:bg-slate-900 transition-all"
+              className="w-full h-11 rounded-xl bg-ui-accent text-ui-accent-contrast text-[11px] font-black uppercase tracking-widest hover:bg-ui-accent transition-all"
             >
               Apply Filters
             </button>
@@ -655,7 +655,7 @@ export default function KnowledgeLibraryPage() {
       </AdminSheet>
 
       <div className="flex flex-1 min-h-0 flex-col lg:flex-row-reverse">
-        <aside className="hidden lg:block w-full border-l bg-white/40 backdrop-blur-xl p-4 md:p-6 lg:h-full lg:w-[420px] lg:overflow-y-auto knowledge-scrollbar shrink-0">
+        <aside className="hidden lg:block w-full border-l bg-ui-surface backdrop-blur-xl p-4 md:p-6 lg:h-full lg:w-[420px] lg:overflow-y-auto knowledge-scrollbar shrink-0">
           <KnowledgeMaterialDetailPanel
             detail={activeDetail}
             subjects={subjects}
@@ -673,25 +673,25 @@ export default function KnowledgeLibraryPage() {
 
         <main className="flex-1 min-w-0 lg:h-full lg:overflow-y-auto knowledge-scrollbar p-4 md:p-5">
           <div className="mx-auto max-w-[1400px] space-y-1.5">
-            <AdminHeader
-              label="Academic Engine"
-              title="Library Console"
-              description="Review and manage school-wide knowledge materials and ingestion status."
-              className="gap-1.5"
+            <PageHeader tone="first-bell"
+              eyebrow="Academics / Knowledge library"
+              title="Curriculum and teaching resources"
+              description="Review and manage the materials available at your school."
+              className="gap-1.5 [&_h1]:font-[family-name:var(--melo-font-ui)]"
               actions={
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setIsUploadOpen(true)}
                     aria-label={canUploadMaterials ? "Upload material" : "Review upload readiness"}
-                    className="group flex h-7 items-center gap-1.5 rounded-lg bg-slate-950 px-2.5 text-[8px] font-black uppercase tracking-[0.2em] text-white shadow-sm transition-all hover:bg-slate-800"
+                    className="group flex h-7 items-center gap-1.5 rounded-lg bg-ui-accent px-2.5 text-[8px] font-black uppercase tracking-[0.2em] text-ui-accent-contrast shadow-sm transition-all hover:bg-ui-accent"
                   >
                     <Upload className="h-3 w-3" />
                     Upload
                   </button>
                   <Link
                     href="/academic/knowledge/assessment-profiles"
-                    className="group flex h-7 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[8px] font-black uppercase tracking-[0.2em] text-slate-500 shadow-sm transition-all hover:border-slate-950 hover:bg-slate-950 hover:text-white"
+                    className="group flex h-7 items-center gap-1.5 rounded-lg border border-ui-border bg-ui-surface px-2.5 text-[8px] font-black uppercase tracking-[0.2em] text-ui-fg-muted shadow-sm transition-all hover:border-ui-accent-fg hover:bg-ui-accent hover:text-ui-accent-contrast"
                   >
                     <Settings2 className="h-3 w-3 opacity-40 group-hover:opacity-100" />
                     Profiles
@@ -700,7 +700,7 @@ export default function KnowledgeLibraryPage() {
               }
             />
 
-            <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 pb-1.5">
+            <div className="flex flex-wrap items-center gap-2 border-b border-ui-border pb-1.5">
               <StatGroup
                 stats={[
                   { label: "Loaded", value: summary.loaded, icon: <BookOpenText className="h-3.5 w-3.5" /> },
@@ -724,30 +724,30 @@ export default function KnowledgeLibraryPage() {
               ) : (
                 <div className="flex items-center gap-2 py-2">
                   <div className="relative flex-1">
-                    <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-300" />
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ui-fg-muted" />
                     <input
                       value={filters.searchQuery}
                       onChange={(e) => setFilters(curr => ({ ...curr, searchQuery: e.target.value }))}
                       placeholder="Search title, owner..."
-                      className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-xs font-bold text-slate-950 outline-none transition-all placeholder:text-slate-300 focus:border-slate-950 shadow-sm"
+                      className="h-10 w-full rounded-xl border border-ui-border bg-ui-surface pl-9 pr-3 text-xs font-bold text-ui-fg outline-none transition-all placeholder:text-ui-fg-muted focus:border-ui-accent-fg shadow-sm"
                     />
                   </div>
                   <button
                     onClick={() => setIsFiltersOpen(true)}
-                    className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 shadow-sm transition-all hover:border-slate-950 hover:text-slate-950"
+                    className="flex h-10 w-10 items-center justify-center rounded-xl border border-ui-border bg-ui-surface text-ui-fg-muted shadow-sm transition-all hover:border-ui-accent-fg hover:text-ui-fg"
                   >
                     <Filter className="h-4 w-4" />
                   </button>
                 </div>
               )}
 
-              <div className="flex items-center justify-between border-b border-slate-950/5 pb-1">
+              <div className="flex items-center justify-between border-b border-ui-accent-fg pb-1">
                 <div className="flex items-center gap-1">
-                  <div className="h-1 w-1 rounded-full bg-emerald-500 animate-pulse" />
-                  <h2 className="font-display text-[9px] font-black uppercase tracking-[0.2em] text-slate-950">Resource Catalog</h2>
+                  <div className="h-1 w-1 rounded-full bg-status-success-border animate-pulse" />
+                  <h2 className="text-base font-extrabold tracking-tight text-ui-fg">Library materials</h2>
                 </div>
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-1 py-0.5 text-[7px] font-black uppercase tracking-[0.18em] text-slate-500">
-                  <Sparkles className="h-2 w-2 text-slate-400" />
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-ui-border bg-ui-surface px-1 py-0.5 text-[7px] font-black uppercase tracking-[0.18em] text-ui-fg-muted">
+                  <Sparkles className="h-2 w-2 text-ui-fg-muted" />
                   {filteredMaterials.length} Documents
                 </span>
               </div>

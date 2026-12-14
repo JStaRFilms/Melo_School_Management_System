@@ -409,7 +409,7 @@ export function TermCreationModal({
     >
       {/* Overlay Backdrop */}
       <div
-        className={`absolute inset-0 bg-slate-950/60 backdrop-blur-xs transition-opacity duration-400 ease-out ${
+        className={`absolute inset-0 bg-[color:var(--melo-scrim)] backdrop-blur-xs transition-opacity duration-400 ease-out ${
           isAnimating ? "opacity-100" : "opacity-0"
         }`}
         onClick={() => void requestClose()}
@@ -417,7 +417,7 @@ export function TermCreationModal({
 
       {/* Sheet / Modal Container */}
       <div
-        className={`relative flex w-full flex-col bg-white shadow-2xl ring-1 ring-slate-950/10 transition-all duration-400 ease-[cubic-bezier(0.16,1,0.3,1)]
+        className={`relative flex w-full flex-col bg-ui-surface shadow-2xl ring-1 ring-ui-accent-fg transition-all duration-400 ease-[cubic-bezier(0.16,1,0.3,1)]
           rounded-t-[2.5rem] sm:rounded-2xl sm:max-w-lg max-h-[92vh] sm:max-h-[85vh] overflow-hidden
           ${isAnimating ? "translate-y-0" : "translate-y-full sm:translate-y-8 sm:scale-95"}
         `}
@@ -425,21 +425,21 @@ export function TermCreationModal({
       >
         {/* Mobile Swipe Grab Handle */}
         <div className="flex justify-center py-3.5 sm:hidden">
-          <div className="h-1.5 w-12 rounded-full bg-slate-200" />
+          <div className="h-1.5 w-12 rounded-full bg-ui-surface-subtle" />
         </div>
 
         {/* Modal Header */}
-        <div className="flex items-center justify-between px-6 pb-3 pt-1 sm:pt-6 border-b border-slate-100">
+        <div className="flex items-center justify-between px-6 pb-3 pt-1 sm:pt-6 border-b border-ui-border">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-slate-100 text-slate-700 border border-slate-200 shrink-0">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-ui-surface-subtle text-ui-fg border border-ui-border shrink-0">
               <CalendarDays className="h-4 w-4" />
             </div>
             <div>
-              <h3 className="font-display text-sm font-bold text-slate-950">
+              <h3 className="font-[family-name:var(--melo-font-ui)] text-sm font-bold text-ui-fg">
                 Add Academic Term
               </h3>
-              <p className="text-[11px] sm:text-xs text-slate-500">
-                Creating term for <span className="font-semibold text-slate-700">{sessionName}</span>
+              <p className="text-[11px] sm:text-xs text-ui-fg-muted">
+                Creating term for <span className="font-semibold text-ui-fg">{sessionName}</span>
               </p>
             </div>
           </div>
@@ -447,7 +447,7 @@ export function TermCreationModal({
           <button
             type="button"
             onClick={() => void requestClose()}
-            className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 text-slate-400 hover:bg-slate-50 hover:text-slate-700 transition cursor-pointer shrink-0"
+            className="flex h-7 w-7 items-center justify-center rounded-lg border border-ui-border text-ui-fg-muted hover:bg-ui-surface-subtle hover:text-ui-fg transition cursor-pointer shrink-0"
           >
             <X className="h-4 w-4" />
           </button>
@@ -457,7 +457,7 @@ export function TermCreationModal({
         <div className="overflow-y-auto px-6 py-4 space-y-4 sm:space-y-5 custom-scrollbar pb-8 sm:pb-6">
           {/* Quick Term Presets */}
           <div className="space-y-1.5">
-            <label className="text-[9px] font-bold uppercase tracking-wider text-slate-400 block pl-0.5">
+            <label className="text-[9px] font-bold uppercase tracking-wider text-ui-fg-muted block pl-0.5">
               Quick Term Presets
             </label>
             <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
@@ -472,10 +472,10 @@ export function TermCreationModal({
                     onClick={() => handleSelectPreset(p.name, p.defaultMode, idx)}
                     className={`py-2 px-1.5 sm:px-3 rounded-xl border text-[11px] sm:text-xs font-bold transition text-center truncate ${
                       alreadyExists
-                        ? "border-slate-100 bg-slate-100/70 text-slate-400 cursor-not-allowed line-through"
+                        ? "border-ui-border bg-ui-surface-subtle text-ui-fg-muted cursor-not-allowed line-through"
                         : termName === p.name
-                          ? "border-slate-900 bg-brand-primary text-white shadow-xs cursor-pointer"
-                          : "border-slate-200 bg-slate-50/50 text-slate-600 hover:border-slate-300 hover:bg-white cursor-pointer"
+                          ? "border-ui-accent-fg bg-brand-primary text-ui-accent-contrast shadow-xs cursor-pointer"
+                          : "border-ui-border bg-ui-surface-subtle text-ui-fg-muted hover:border-ui-border hover:bg-ui-surface cursor-pointer"
                     }`}
                   >
                     {p.name}
@@ -487,7 +487,7 @@ export function TermCreationModal({
 
           <form onSubmit={handleSubmit} className="space-y-3.5 sm:space-y-4">
             <div className="space-y-1.5">
-              <label className="text-[9px] font-bold uppercase tracking-wider text-slate-500 block pl-0.5">
+              <label className="text-[9px] font-bold uppercase tracking-wider text-ui-fg-muted block pl-0.5">
                 Term Name
               </label>
               <input
@@ -497,13 +497,13 @@ export function TermCreationModal({
                 onChange={(e) => setTermName(humanNameTyping(e.target.value))}
                 onBlur={(e) => setTermName(humanNameFinal(e.target.value))}
                 placeholder="e.g., First Term"
-                className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2.5 text-xs font-medium text-slate-900 outline-none transition focus:border-slate-900 focus:bg-white"
+                className="w-full rounded-xl border border-ui-border bg-ui-surface-subtle px-3.5 py-2.5 text-xs font-medium text-ui-fg outline-none transition focus:border-ui-accent-fg focus:bg-ui-surface"
               />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
               <div className="space-y-1.5">
-                <label className="text-[9px] font-bold uppercase tracking-wider text-slate-500 block pl-0.5">
+                <label className="text-[9px] font-bold uppercase tracking-wider text-ui-fg-muted block pl-0.5">
                   Term Start Date
                 </label>
                 <input
@@ -514,11 +514,11 @@ export function TermCreationModal({
                   min={minAllowedStartDate ? formatInputDate(minAllowedStartDate) : undefined}
                   max={maxAllowedEndDate ? formatInputDate(maxAllowedEndDate) : undefined}
                   onChange={(e) => setStartDate(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2 text-xs font-medium text-slate-900 outline-none transition focus:border-slate-900 focus:bg-white disabled:opacity-50"
+                  className="w-full rounded-xl border border-ui-border bg-ui-surface-subtle px-3.5 py-2 text-xs font-medium text-ui-fg outline-none transition focus:border-ui-accent-fg focus:bg-ui-surface disabled:opacity-50"
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="text-[9px] font-bold uppercase tracking-wider text-slate-500 block pl-0.5">
+                <label className="text-[9px] font-bold uppercase tracking-wider text-ui-fg-muted block pl-0.5">
                   Term End Date
                 </label>
                 <input
@@ -529,26 +529,26 @@ export function TermCreationModal({
                   min={startDate || (minAllowedStartDate ? formatInputDate(minAllowedStartDate) : undefined)}
                   max={maxAllowedEndDate ? formatInputDate(maxAllowedEndDate) : undefined}
                   onChange={(e) => setEndDate(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2 text-xs font-medium text-slate-900 outline-none transition focus:border-slate-900 focus:bg-white disabled:opacity-50"
+                  className="w-full rounded-xl border border-ui-border bg-ui-surface-subtle px-3.5 py-2 text-xs font-medium text-ui-fg outline-none transition focus:border-ui-accent-fg focus:bg-ui-surface disabled:opacity-50"
                 />
               </div>
             </div>
             {hasNoAvailableDateRange ? (
-              <p role="alert" className="text-[11px] font-semibold text-rose-700 pl-0.5">
+              <p role="alert" className="text-[11px] font-semibold text-status-error-fg pl-0.5">
                 No non-overlapping dates remain in this session. Extend the session dates before adding another term.
               </p>
             ) : previousTerm && prefilledNextTermStart !== null && startDate === formatInputDate(prefilledNextTermStart) ? (
-              <p className="text-[11px] font-medium text-slate-500 pl-0.5">
+              <p className="text-[11px] font-medium text-ui-fg-muted pl-0.5">
                 Start date prefilled from {previousTerm.name}&apos;s &quot;Next term begins&quot; date.
               </p>
             ) : existingTerms.length > 0 ? (
-              <p className="text-[11px] font-medium text-slate-500 pl-0.5">
+              <p className="text-[11px] font-medium text-ui-fg-muted pl-0.5">
                 Dates cannot overlap existing terms in this session.
               </p>
             ) : null}
 
             <div className="space-y-1.5">
-              <label className="text-[9px] font-bold uppercase tracking-wider text-slate-500 block pl-0.5">
+              <label className="text-[9px] font-bold uppercase tracking-wider text-ui-fg-muted block pl-0.5">
                 Report Card Calculation Mode
               </label>
               <select
@@ -556,7 +556,7 @@ export function TermCreationModal({
                 onChange={(e) =>
                   setResultCalculationMode(e.target.value as ReportCardCalculationMode)
                 }
-                className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2 text-xs font-semibold text-slate-800 outline-none transition focus:border-slate-900 focus:bg-white cursor-pointer"
+                className="w-full rounded-xl border border-ui-border bg-ui-surface-subtle px-3.5 py-2 text-xs font-semibold text-ui-fg outline-none transition focus:border-ui-accent-fg focus:bg-ui-surface cursor-pointer"
               >
                 <option value="standalone">Standalone Term (Default for Term 1 & Term 2)</option>
                 <option value="cumulative_annual">
@@ -565,30 +565,30 @@ export function TermCreationModal({
               </select>
             </div>
 
-            <label className="flex items-center gap-2.5 rounded-xl border border-slate-100 bg-slate-50/60 p-3 text-xs text-slate-700 cursor-pointer">
+            <label className="flex items-center gap-2.5 rounded-xl border border-ui-border bg-ui-surface-subtle p-3 text-xs text-ui-fg cursor-pointer">
               <input
                 type="checkbox"
                 checked={activateTerm}
                 onChange={(e) => setActivateTerm(e.target.checked)}
-                className="h-4 w-4 rounded-md border-slate-300 text-slate-900 focus:ring-slate-900"
+                className="h-4 w-4 rounded-md border-ui-border text-ui-fg focus:ring-ui-accent-fg"
               />
-              <span className="font-semibold text-slate-800">
+              <span className="font-semibold text-ui-fg">
                 Set as the active term immediately
               </span>
             </label>
 
-            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 sm:gap-2.5 pt-3 border-t border-slate-100">
+            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 sm:gap-2.5 pt-3 border-t border-ui-border">
               <button
                 type="button"
                 onClick={() => void requestClose()}
-                className="w-full sm:w-auto rounded-xl border border-slate-200 bg-white px-4 py-2.5 sm:py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 transition cursor-pointer text-center"
+                className="w-full sm:w-auto rounded-xl border border-ui-border bg-ui-surface px-4 py-2.5 sm:py-2 text-xs font-bold text-ui-fg-muted hover:bg-ui-surface-subtle transition cursor-pointer text-center"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={isSaving || hasNoAvailableDateRange}
-                className="w-full sm:w-auto rounded-xl bg-brand-primary px-5 py-2.5 sm:py-2 text-xs font-bold text-white shadow-xs hover:opacity-90 transition cursor-pointer disabled:opacity-50 text-center"
+                className="w-full sm:w-auto rounded-xl bg-brand-primary px-5 py-2.5 sm:py-2 text-xs font-bold text-ui-accent-contrast shadow-xs hover:opacity-90 transition cursor-pointer disabled:opacity-50 text-center"
               >
                 {isSaving ? "Adding..." : "Add Term"}
               </button>

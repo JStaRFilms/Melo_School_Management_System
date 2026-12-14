@@ -1,12 +1,36 @@
 import { ConvexError, v } from "convex/values";
 import type { Id } from "../_generated/dataModel";
-import { mutation, type MutationCtx } from "../_generated/server";
+import { mutation, query, type MutationCtx } from "../_generated/server";
 import { resolveStudentTermIssuedReports } from "./academic/issuedReportRevisions";
 import { resolveAuthorizedPortalReportSelection } from "./academic/narrativeReports";
 import { resolvePortalStudentContext } from "./academic/portalIdentity";
+import { reportCardResultValidator } from "./foundation/reportCardContract";
+import { getReleasedStudentReportCard } from "./academic/reportCards";
 import { getReleasedGradedReport, releasedInclusionsForStudent } from "./academic/resultPublication";
 
 const DWELL_DEBOUNCE_MS = 60_000;
+
+// Keep result-open receipts on the existing full-term lane. Opening a midterm
+// must not clear a full-term reminder or count toward full-term engagement.
+export const getReleasedTermReportCards = query({
+  args: { studentId: v.id("students"), sessionId: v.id("academicSessions"), termId: v.id("academicTerms") },
+  returns: v.object({ midtermCa: v.union(reportCardResultValidator, v.null()), fullTerm: v.union(reportCardResultValidator, v.null()) }),
+  handler: async (ctx, args) => {
+    const { schoolId } = await resolvePortalStudentContext(ctx, { studentId: args.studentId });
+    const readLane = async (releaseKind: "midterm_ca" | "full_term") => {
+      try {
+        const selection = await resolveAuthorizedPortalReportSelection(ctx, { ...args, releaseKind });
+        if (selection.mode !== "graded") return null;
+        return await getReleasedStudentReportCard(ctx, { ...args, schoolId, releaseKind, classId: selection.classId });
+      } catch (error) {
+        if (error instanceof ConvexError) return null;
+        throw error;
+      }
+    };
+    const [midtermCa, fullTerm] = await Promise.all([readLane("midterm_ca"), readLane("full_term")]);
+    return { midtermCa, fullTerm };
+  },
+});
 
 async function resolveVisibleReleasedClassId(
   ctx: MutationCtx,

@@ -1,0 +1,65 @@
+/* WorkspaceNavbar mounts its shared password form beside the Admin shell. */
+.workspace > div:has(> div > form input[autocomplete="current-password"]) {
+  background: var(--melo-scrim);
+  font-family: var(--melo-font-ui);
+}
+
+.workspace > div > div:has(> form input[autocomplete="current-password"]) {
+  max-width: 32rem;
+  max-height: 100%;
+  overflow: auto;
+  border-color: var(--melo-border);
+  background: var(--melo-surface);
+  color: var(--melo-fg);
+}
+
+.workspace div:has(> form input[autocomplete="current-password"]) > div:first-child {
+  border-color: var(--melo-border);
+  background: var(--melo-hero);
+  color: var(--melo-hero-fg);
+}
+
+.workspace div:has(> form input[autocomplete="current-password"]) > div:first-child :is(h3, p, button, div:has(> svg)) {
+  border-color: currentColor;
+  background: transparent;
+  color: inherit;
+}
+
+.workspace div:has(> form input[autocomplete="current-password"]) h3 {
+  font-family: var(--melo-font-ui);
+  font-size: 1.125rem;
+}
+
+.workspace form:has(input[autocomplete="current-password"]) :is(label, button) { color: var(--melo-fg); }
+.workspace form:has(input[autocomplete="current-password"]) input[autocomplete] {
+  min-height: 44px;
+  border-color: var(--melo-border);
+  background: var(--melo-surface);
+  color: var(--melo-fg);
+}
+
+.workspace form:has(input[autocomplete="current-password"]) input[autocomplete]:disabled { background: var(--melo-surface-subtle); }
+.workspace form:has(input[autocomplete="current-password"]) input:focus-visible {
+  outline: 2px solid var(--melo-brand-primary);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
+.workspace form:has(input[autocomplete="current-password"]) div:last-child:has(> button[type="submit"]) { border-color: var(--melo-border); }
+.workspace form:has(input[autocomplete="current-password"]) button[type="submit"],
+.workspace form:has(input[autocomplete="current-password"]) button[type="submit"]:hover {
+  min-height: 44px;
+  background: var(--melo-brand-primary);
+  color: var(--melo-brand-contrast);
+}
+.workspace form:has(input[autocomplete="current-password"]) button[type="submit"]:hover { filter: brightness(0.95); }
+.workspace form:has(input[autocomplete="current-password"]) div:has(> button[type="submit"]) > button[type="button"] {
+  min-height: 44px;
+  border: 1px solid var(--melo-border);
+  background: var(--melo-surface);
+}
+
+@media (max-width: 639px) {
+  .workspace > div:has(> div > form input[autocomplete="current-password"]) { padding: 0.75rem; }
+  .workspace div:has(> form input[autocomplete="current-password"]) > form { padding: 0.875rem; }
+}

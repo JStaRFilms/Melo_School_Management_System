@@ -8,7 +8,7 @@ import { resolvePortalStudentContext } from "./academic/portalIdentity";
 import { requireSchoolModule } from "./foundation/moduleAccess";
 import { oldestFirstPaymentsEnabled } from "./foundation/billingGate";
 import { computeInvoiceSplitPricingContext, resolveEffectiveSchoolRouting } from "./academic/splitBilling";
-import { buildBillingPeriodKey, classifyInvoiceTransactionKind, type BillingCadence } from "./foundation/splitPricing";
+import { buildBillingPeriodKey, calculateSplitPricing, classifyInvoiceTransactionKind, type BillingCadence } from "./foundation/splitPricing";
 
 const reviewArgs = v.object({
   schoolId: v.id("schools"),
@@ -145,13 +145,31 @@ export async function quoteOldestFirstCheckout(ctx: QueryCtx, args: Infer<typeof
   let pricing: Awaited<ReturnType<typeof computeInvoiceSplitPricingContext>>;
   try {
     pricing = await computeInvoiceSplitPricingContext(ctx, { schoolId: args.schoolId, studentId: oldest.studentId,
-      sessionId: oldest.sessionId, termId: oldest.termId, currency: oldest.currency, balanceDueKobo, requestedAmountKobo, mode, transactionKind });
+      sessionId: oldest.sessionId, termId: oldest.termId, currency: oldest.currency, balanceDueKobo, requestedAmountKobo, mode, transactionKind,
+      invoice: pricedBills.length === 1 ? oldest : undefined });
   } catch (error) {
     if (!(error instanceof Error) || error instanceof ConvexError) throw error;
     throw new ConvexError(error.message);
   }
   if (pricing.breakdown.isPartialPayment && !pricing.allowPartialPayments) throw new ConvexError("Partial online payments are not enabled for this school");
   const review = await allocateFees(fees, pricing.breakdown.schoolAmountKobo, billingPeriodKey, transactionKind);
+  if (pricedBills.length > 1) {
+    for (const [index, { invoice }] of pricedBills.entries()) {
+      const row = review.rows[index];
+      if (!row?.appliedMinor || row.afterMinor === 0 || invoice.allowPartialPayments === undefined) continue;
+      try {
+        // Aggregate checkout fees do not count toward the amount applied to an individual bill.
+        calculateSplitPricing({ routingMode: "mode_a_direct", transactionKind, balanceDueKobo: row.beforeMinor,
+          requestedAmountKobo: row.appliedMinor, currency: invoice.currency, meloSaasRemainingKobo: 0,
+          invoicePolicy: { allowPartialPayments: pricing.allowPartialPayments && invoice.allowPartialPayments,
+            firstPaymentMinMinor: invoice.amountPaid === 0 ? invoice.firstPaymentMinMinor : undefined } });
+      } catch (error) {
+        if (!(error instanceof Error)) throw error;
+        throw new ConvexError(`${invoice.invoiceNumber}: ${error.message}`);
+      }
+    }
+  }
+
   return { review, checkout: { invoiceId: oldest._id, bookingSessionId: oldest.sessionId, bookingTermId: oldest.termId,
     termName: fees.eligible[0].period.name, sessionName: fees.eligible[0].sessionName, mode, billingPeriodKey, transactionKind,
     pricing, requestedAmountKobo }, history: fees.history };

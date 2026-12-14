@@ -34,14 +34,14 @@ export function StudentCreationOptionalFields({
   onAddressChange,
 }: StudentCreationOptionalFieldsProps) {
   return (
-    <div className="rounded-xl border border-slate-200/60 bg-white/40 p-4 space-y-4">
+    <div className="rounded-xl border border-ui-border bg-ui-surface p-4 space-y-4">
       <div className="flex items-start gap-2">
-        <Info className="mt-0.5 h-3 w-3 text-slate-400" />
+        <Info className="mt-0.5 h-3 w-3 text-ui-fg-muted" />
         <div className="space-y-0.5">
-          <p className="text-[10px] font-bold uppercase tracking-[0.1em] text-slate-400">
+          <p className="text-[10px] font-bold uppercase tracking-[0.1em] text-ui-fg-muted">
             Optional Details
           </p>
-          <p className="text-xs font-medium text-slate-400 leading-relaxed">
+          <p className="text-xs font-medium text-ui-fg-muted leading-relaxed">
             These can be empty for now and updated later.
           </p>
         </div>
@@ -66,7 +66,7 @@ export function StudentCreationOptionalFields({
             className={fieldInputClassName}
           />
         </Field>
-        <div className="col-span-2 space-y-2 text-xs text-slate-600">
+        <div className="col-span-2 space-y-2 text-xs text-ui-fg-muted">
           <p>The household&apos;s primary contact is used by default. Add separate details only if the emergency contact is someone else.</p>
           {emergencyContactMode === "legacy" && <p>Previously recorded guardian details. These are separate from the linked contact and will be retained unless you change the source.</p>}
           <label className="flex gap-2"><input type="checkbox" checked={emergencyContactMode !== "primary"} onChange={event => onEmergencyContactModeChange(event.target.checked ? "override" : "primary")} />Use a different emergency contact</label>
@@ -116,7 +116,7 @@ function Field({
 }) {
   return (
     <label className={className}>
-      <span className="mb-1 block text-[10px] font-bold uppercase tracking-[0.1em] text-slate-400">
+      <span className="mb-1 block text-[10px] font-bold uppercase tracking-[0.1em] text-ui-fg-muted">
         {label}
       </span>
       {children}
@@ -125,4 +125,4 @@ function Field({
 }
 
 const fieldInputClassName =
-  "h-9 w-full rounded-lg border border-slate-200 bg-white/60 px-3 text-xs font-bold text-slate-900 outline-none transition-all focus:border-slate-950 focus:ring-4 focus:ring-slate-950/5 placeholder:text-slate-200";
+  "h-9 w-full rounded-lg border border-ui-border bg-ui-surface px-3 text-xs font-bold text-ui-fg outline-none transition-all focus:border-ui-accent-fg focus:ring-4 focus:ring-ui-border placeholder:text-ui-fg-muted";

@@ -13,13 +13,14 @@ Project-local command wrapper. Use the existing QA runner rather than constructi
 ## Doctor and launch
 
 1. Work from the intended Git worktree. Read [QA authority](../../../docs/testing/AgentQaAuthority.md) and inspect `package.json` QA commands. Completion means the worktree and allowed backend are identified without revealing credentials.
-2. For a fresh checkout, configure `.env.qa.local` (or pass `--env-file`) using [setup](../../../docs/testing/AgentQa.md#setup). Run `pnpm qa:doctor --apps admin` to verify the isolated school and origins. An occupied unrelated port or wrong target is a blocker; use the owner's environment as it stands rather than killing it or guessing another port.
+2. New worktrees automatically look for the main checkout's `.env.qa.local` and `~/.config/melo/qa.env.local` (or `$XDG_CONFIG_HOME/melo/qa.env.local`). Use `pnpm setup:qa` to refresh the machine profile from Infisical `dev /qa`, or `pnpm setup:qa --from <checkout-or-env-file>` to install it offline. Use `pnpm setup:qa --check` to verify local discovery. See [setup](../../../docs/testing/AgentQa.md#setup) for precedence and overrides. Run `pnpm qa:doctor --apps admin` to verify the isolated school and origins. An occupied unrelated port or wrong target is a blocker; don't kill the process or guess another port.
 3. All browser commands auto-start **only the minimal app(s) they need** and stop them automatically in `finally`. For rapid multi-run iteration, you may optionally run `pnpm qa:start --apps admin,teacher,portal` once (subsequent runs reuse those owned servers) and finish with `pnpm qa:stop`.
 
 ## Drive the implemented feature
 
 4. Choose the smallest command that exercises the affected behavior:
    - Single-route smoke/responsive check: `pnpm qa:check --role admin --path /admin/dashboard --mobile`
+   - Multiple route screenshots in one sign-in: `pnpm qa:snapshots --role admin --paths /admin/dashboard,/billing/collections --dark --mobile`. This saves PNGs only. Add `--record` for a post-sign-in walkthrough GIF (requires `ffmpeg`); keep the raw video private. Check the report for the dark-mode method and review the captures. This checks rendering, not feature interactions.
    - Baseline role journeys: `pnpm qa:roles` (or `--roles parent` / `--roles teacher,parent`)
    - Template editor lifecycle: `pnpm qa:feature`
    - Graded result lifecycle: `pnpm qa:workflow --script scripts/qa/school-workflow.mjs --allow-synthetic-writes`

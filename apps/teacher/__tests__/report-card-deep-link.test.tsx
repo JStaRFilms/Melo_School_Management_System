@@ -6,12 +6,13 @@ import TeacherReportCardPage from "../app/assessments/report-cards/page";
 const state = vi.hoisted(() => ({
   mode: "graded" as "graded" | "narrative",
   schoolId: "school-default",
+  releaseKind: "full_term",
   selectedSchoolId: null as string | null,
   extrasHref: undefined as string | undefined,
   calls: [] as Array<{ name: string; args: unknown }>,
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), push: vi.fn() }), usePathname: () => "/assessments/report-cards",
-  useSearchParams: () => new URLSearchParams("studentId=student&sessionId=session&termId=term") }));
+  useSearchParams: () => new URLSearchParams(`studentId=student&sessionId=session&termId=term&releaseKind=${state.releaseKind}`) }));
 vi.mock("@/lib/AuthProvider", () => ({
   useAuth: () => ({
     selectedSchoolId: state.selectedSchoolId,
@@ -22,7 +23,8 @@ vi.mock("convex/react", () => ({ useQuery: (name: string, args: unknown) => {
   state.calls.push({ name, args });
   if (args === "skip") return undefined;
   if (name.endsWith("getStaffPeriodReportMode")) return { classId: "class", mode: state.mode };
-  if (name.endsWith("getStudentReportCard")) return { classId: "class", className: "Nursery", sessionName: "2025", termName: "First", student: { _id: "student", name: "Ada" }, summary: { pendingSubjects: 0 }, results: [] };
+  if (name.endsWith("getStudentReportCard")) return { classId: "class", className: "Nursery", sessionName: "2025", termName: "First", student: { _id: "student", name: "Ada" }, summary: { pendingSubjects: 0 },
+    ...(state.releaseKind === "midterm_ca" ? { excludesFinalExam: true, releaseKind: "midterm_ca", reportTitle: "CA progress", includedCaSlots: ["ca1"], midtermGradingMode: "raw_ca_only", results: [{ subjectId: "math", subjectName: "Math", ca1: 12, caEarned: 12, caMax: 20, isRecorded: true }] } : { results: [] }) };
   return [];
 } }));
 vi.mock("@school/shared", async (importOriginal) => ({
@@ -43,6 +45,7 @@ afterEach(() => {
   state.schoolId = "school-default";
   state.selectedSchoolId = null;
   state.extrasHref = undefined;
+  state.releaseKind = "full_term";
 });
 it("opens the verified graded report from a teacher legacy link", () => {
   state.mode = "graded";
@@ -61,6 +64,15 @@ it("threads the selected non-default schoolId through report-card queries and hi
   expect(state.calls.find(call => call.name.endsWith("getStudentReportCard"))?.args).toMatchObject({ classId: "class", schoolId: "school-branch-b" });
   expect(state.calls.find(call => call.name.endsWith("getStudentsForReportCardBatch"))?.args).toMatchObject({ classId: "class", schoolId: "school-branch-b" });
   expect(state.extrasHref).toBeUndefined();
+});
+it("opens a midterm report in its own lane without exam or grade columns in raw mode", () => {
+  state.mode = "graded";
+  state.releaseKind = "midterm_ca";
+  render(<TeacherReportCardPage />);
+  expect(state.calls.find(call => call.name.endsWith("getStudentReportCard"))?.args).toMatchObject({ releaseKind: "midterm_ca" });
+  expect(screen.getByText("CA progress")).toBeTruthy();
+  expect(screen.getByText("12.00 / 20.00")).toBeTruthy();
+  expect(screen.queryByRole("columnheader", { name: /exam|grade/i })).toBeNull();
 });
 it("keeps a narrative legacy link away from graded printing", () => {
   state.mode = "narrative";
