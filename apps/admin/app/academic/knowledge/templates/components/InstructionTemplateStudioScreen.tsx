@@ -2,7 +2,7 @@
 
 import { BookOpenText, Layers3, ShieldCheck, Sparkles, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AdminHeader } from "@/components/ui/AdminHeader";
+import { PageHeader } from "@school/ui";
 import { StatGroup } from "@/components/ui/StatGroup";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useDirtyForm } from "@school/shared/drafts";
@@ -153,29 +153,29 @@ export function InstructionTemplateStudioScreen({ subjects, levelOptions, templa
     onToggleSectionRequired: (index: number, required: boolean) => updateSection(index, { required, minimumWordCount: required && !draft.sections[index].minimumWordCount ? "80" : draft.sections[index].minimumWordCount }),
   };
   const workspace = <div className="mx-auto max-w-[1150px] space-y-6 pb-32">
-    <AdminHeader className="lg:flex-wrap" label="Knowledge Hub" title="Lesson/Notes Templates" description="Configure the structures used for school-owned teaching drafts." actions={<StatGroup variant="wrap" stats={[
+    <PageHeader tone="first-bell" className="[&_h1]:font-[family-name:var(--melo-font-ui)] lg:flex-wrap" eyebrow="Academics / Instruction templates" title={selectedTemplate?.title || "Instruction templates"} description="Choose the sections teachers see in lesson plan and notes drafts." actions={<StatGroup variant="wrap" stats={[
       { label: "Total", value: summary.total, icon: <BookOpenText className="h-3 w-3" /> },
       { label: "Active", value: summary.active, icon: <ShieldCheck className="h-3 w-3" /> },
       { label: "Default", value: summary.defaultCount, icon: <Layers3 className="h-3 w-3" /> },
       { label: "Inactive", value: summary.inactive, icon: <Sparkles className="h-3 w-3" /> },
     ]} />} />
-    {view === "welcome" ? <section className="rounded-2xl border border-slate-200 bg-white p-7">
-      <p className="text-xs font-bold uppercase tracking-widest text-slate-400">Recommended setup</p>
+    {view === "welcome" ? <section className="rounded-2xl border border-ui-border bg-ui-surface p-7">
+      <p className="text-xs font-bold uppercase tracking-widest text-ui-fg-muted">Recommended setup</p>
       <h2 className="mt-2 text-2xl font-bold">{summary.total === 0 && !searchQuery ? `Set up your first ${outputType.replaceAll("_", " ")}` : "Start with a template"}</h2>
-      <p className="mt-2 text-sm text-slate-600">Choose a starter structure or build your own. Nothing is saved until you commit it.</p>
-      <div className="mt-5 flex flex-wrap gap-2"><button type="button" onClick={browseGallery} className="rounded-lg bg-slate-950 px-4 py-3 text-sm font-bold text-white">Browse templates</button>
-      <button type="button" onClick={startRecommended} className="rounded-lg border border-slate-200 px-4 py-3 text-sm font-bold">Set up Melo defaults</button>
-      <button type="button" onClick={scratch} className="rounded-lg border border-slate-200 px-4 py-3 text-sm font-bold">Start From Scratch</button></div>
-      {recommendedQueue.length > 0 && <p className="mt-3 text-xs text-slate-500">Review and save each default separately before activating it.</p>}
-      {summary.total === 0 && !searchQuery && <div className="mt-8 border-t border-slate-200 pt-6"><TemplateGallery outputType={outputType} onUse={usePreset} onScratch={scratch} onBack={() => setView("welcome")} /></div>}
+      <p className="mt-2 text-sm text-ui-fg-muted">Choose a starter structure or build your own. Nothing is saved until you save the template.</p>
+      <div className="mt-5 flex flex-wrap gap-2"><button type="button" onClick={browseGallery} className="rounded-lg bg-ui-accent px-4 py-3 text-sm font-bold text-ui-accent-contrast">Browse templates</button>
+      <button type="button" onClick={startRecommended} className="rounded-lg border border-ui-border px-4 py-3 text-sm font-bold">Set up Melo defaults</button>
+      <button type="button" onClick={scratch} className="rounded-lg border border-ui-border px-4 py-3 text-sm font-bold">Start From Scratch</button></div>
+      {recommendedQueue.length > 0 && <p className="mt-3 text-xs text-ui-fg-muted">Review and save each default separately before activating it.</p>}
+      {summary.total === 0 && !searchQuery && <div className="mt-8 border-t border-ui-border pt-6"><TemplateGallery outputType={outputType} onUse={usePreset} onScratch={scratch} onBack={() => setView("welcome")} /></div>}
     </section> : view === "gallery" ? <TemplateGallery outputType={outputType} onUse={usePreset} onScratch={scratch} onBack={() => setView(galleryReturnView)} backLabel={galleryReturnView === "editor" ? "Return to editor" : "Back to saved"} /> : <>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
-        <div><p className="text-xs font-bold uppercase tracking-widest text-slate-400">Workspace</p><p className="text-sm font-bold">{selectedTemplate ? getInstructionTemplateScopeLabel(selectedTemplate) : draft.templateId ? draft.title : "New Template Config"}</p></div>
-        <div className="flex gap-2"><button type="button" onClick={() => setEditorMode("designer")} aria-pressed={editorMode === "designer"} className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-bold">Designer</button><button type="button" onClick={() => setEditorMode("monitor")} aria-pressed={editorMode === "monitor"} className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-bold">Monitor</button></div>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ui-border pb-4">
+        <div><p className="text-xs font-bold uppercase tracking-widest text-ui-fg-muted">Workspace</p><p className="text-sm font-bold">{selectedTemplate ? getInstructionTemplateScopeLabel(selectedTemplate) : draft.templateId ? draft.title : "New Template Config"}</p></div>
+        <div className="flex gap-2"><button type="button" onClick={() => setEditorMode("designer")} aria-pressed={editorMode === "designer"} className="rounded-lg border border-ui-border px-4 py-2 text-xs font-bold">Designer</button><button type="button" onClick={() => setEditorMode("monitor")} aria-pressed={editorMode === "monitor"} className="rounded-lg border border-ui-border px-4 py-2 text-xs font-bold">Monitor</button></div>
       </div>
-      {hiddenSelection && <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Editing {selectedTemplate?.title ?? draft.title}, hidden by the current search. <button type="button" onClick={() => onSearchQueryChange("")} className="font-bold underline">Clear search</button></p>}
-      {!selectedTemplate && draft.sourcePresetId && <p className="rounded-lg border border-slate-200 bg-white p-3 text-xs text-slate-600">Based on a Melo starter. Review the scope, sections, rules and inactive status before saving. {recommendedQueue.length > 0 ? `${recommendedQueue.length} more defaults to review.` : ""}</p>}
-      {!selectedTemplate && !draft.sourcePresetId && draft.title.startsWith("Copy of ") && <p className="rounded-lg border border-slate-200 bg-white p-3 text-xs">Copy of a school template. The original will remain unchanged.</p>}
+      {hiddenSelection && <p className="rounded-lg border border-status-warning-border bg-status-warning-bg p-3 text-xs text-status-warning-fg">Editing {selectedTemplate?.title ?? draft.title}, hidden by the current search. <button type="button" onClick={() => onSearchQueryChange("")} className="font-bold underline">Clear search</button></p>}
+      {!selectedTemplate && draft.sourcePresetId && <p className="rounded-lg border border-ui-border bg-ui-surface p-3 text-xs text-ui-fg-muted">Based on a Melo starter. Review the scope, sections, rules and inactive status before saving. {recommendedQueue.length > 0 ? `${recommendedQueue.length} more defaults to review.` : ""}</p>}
+      {!selectedTemplate && !draft.sourcePresetId && draft.title.startsWith("Copy of ") && <p className="rounded-lg border border-ui-border bg-ui-surface p-3 text-xs">Copy of a school template. The original will remain unchanged.</p>}
       {editorMode === "designer" ? <TemplateEditor {...editorProps} /> : <TemplateMonitor draft={draft} templates={templates} subjectLabel={editorProps.subjectLabel} scopeSummary={editorProps.scopeSummary} currentTemplateLabel={selectedTemplate?.title ?? "New template"} previewPathLabel={selectedTemplate ? getInstructionTemplateResolutionPathLabel(selectedTemplate) : editorProps.scopeSummary} validationIssue={validationIssue} />}
     </>}
   </div>;
@@ -194,10 +194,10 @@ export function InstructionTemplateStudioScreen({ subjects, levelOptions, templa
     setMobileOpen(false);
     setMobileWelcomeDismissed(true);
   })} />;
-  return <div className="flex min-h-0 flex-col bg-slate-50/50 lg:h-full lg:overflow-hidden">
-    <div className="flex min-h-0 flex-1 flex-col lg:flex-row"><aside className="w-full shrink-0 border-r border-slate-200 bg-white/40 lg:w-[400px] lg:overflow-y-auto"><TemplateListPanel templates={templates} summary={summary} outputType={outputType} searchQuery={searchQuery} selectedTemplateId={selectedTemplate?._id ?? null} onCreateTemplate={scratch} onOutputTypeChange={switchType} onSearchQueryChange={onSearchQueryChange} onSelectTemplate={(id) => { const item = templates.find((entry) => entry._id === id); if (item) select(item); }} onDuplicateTemplate={duplicate} onBrowseTemplates={browseGallery} /></aside>
+  return <div className="flex min-h-0 flex-col bg-ui-surface-subtle lg:h-full lg:overflow-hidden">
+    <div className="flex min-h-0 flex-1 flex-col lg:flex-row"><aside className="w-full shrink-0 border-r border-ui-border bg-ui-surface lg:w-[400px] lg:overflow-y-auto"><TemplateListPanel templates={templates} summary={summary} outputType={outputType} searchQuery={searchQuery} selectedTemplateId={selectedTemplate?._id ?? null} onCreateTemplate={scratch} onOutputTypeChange={switchType} onSearchQueryChange={onSearchQueryChange} onSelectTemplate={(id) => { const item = templates.find((entry) => entry._id === id); if (item) select(item); }} onDuplicateTemplate={duplicate} onBrowseTemplates={browseGallery} /></aside>
       <main className="hidden min-w-0 flex-1 overflow-y-auto p-8 lg:block">{workspace}</main></div>
-    {mobileOpen && <div className="fixed inset-0 z-[100] flex flex-col bg-slate-50 lg:hidden"><header className="flex h-14 shrink-0 items-center border-b border-slate-200 bg-white px-4"><button type="button" onClick={() => view === "gallery" && galleryReturnView === "editor" ? setView("editor") : closeMobile()} className="flex items-center gap-2 text-xs font-bold"><RotateCcw className="h-4 w-4" />Back</button></header><main className="min-h-0 flex-1 overflow-y-auto p-4">{workspace}</main>{actionBar}</div>}
+    {mobileOpen && <div className="fixed inset-0 z-[100] flex flex-col bg-ui-surface-subtle lg:hidden"><header className="flex h-14 shrink-0 items-center border-b border-ui-border bg-ui-surface px-4"><button type="button" onClick={() => view === "gallery" && galleryReturnView === "editor" ? setView("editor") : closeMobile()} className="flex items-center gap-2 text-xs font-bold"><RotateCcw className="h-4 w-4" />Back</button></header><main className="min-h-0 flex-1 overflow-y-auto p-4">{workspace}</main>{actionBar}</div>}
     <div className="hidden lg:block">{actionBar}</div>
     <ConfirmDialog open={pending !== null} title="Discard unsaved changes?" description={`Your changes to ${draft.title || "this template"} have not been saved. Discard them and continue?`} cancelLabel="Keep editing" confirmLabel="Discard and continue" onConfirm={confirm} onCancel={cancel} />
   </div>;

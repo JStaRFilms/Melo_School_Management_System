@@ -101,6 +101,7 @@ export const getExamEntrySheet = query({
             ca1: v.number(),
             ca2: v.number(),
             ca3: v.number(),
+            examScoreEntered: v.optional(v.boolean()),
             examRawScore: v.number(),
             examScaledScore: v.number(),
             total: v.number(),
@@ -405,6 +406,7 @@ export const upsertAssessmentRecordsBulk = mutation({
         ca2: v.number(),
         ca3: v.number(),
         examRawScore: v.number(),
+        examScoreEntered: v.optional(v.boolean()),
         // Optional to keep existing bulk-import callers compatible. Score-sheet drafts always supply it.
         expectedRow: v.optional(v.union(v.null(), v.object({
           id: v.string(), updatedAt: v.number(), ca1: v.number(), ca2: v.number(),
@@ -486,7 +488,7 @@ export const upsertAssessmentRecordsBulk = mutation({
     // Use the same effective local/inherited policy as previews and issued reports.
     const gradingBandsResult = await resolveEffectiveGradingBands(ctx, schoolId);
 
-    if (gradingBandsResult.length === 0) {
+    if (gradingBandsResult.length === 0 && args.records.some(record => record.examScoreEntered !== false)) {
       throw new ConvexError("Grading bands not configured");
     }
 
@@ -576,7 +578,10 @@ export const upsertAssessmentRecordsBulk = mutation({
             examRawMax: existingRecord.examRawMaxSnapshot,
             examContributionMax: existingRecord.assessmentPolicySnapshot?.examContributionMax ?? 40 }
         : settings.policy;
-      const validationErrors = validateScoresForPolicy(record, rowPolicy);
+      const examScoreEntered = record.examScoreEntered !== false;
+      const examRawScore = examScoreEntered ? record.examRawScore : 0;
+      const scores = { ...record, examRawScore };
+      const validationErrors = validateScoresForPolicy(scores, rowPolicy);
 
       if (validationErrors.length > 0) {
         // Add all validation errors for this record
@@ -591,7 +596,7 @@ export const upsertAssessmentRecordsBulk = mutation({
       }
 
       // Compute derived fields
-      const derived = deriveForSessionPolicy(record, rowPolicy, sortedBands);
+      const derived = deriveForSessionPolicy(scores, rowPolicy, sortedBands);
       const rowRecordedMode = sessionScoringSnapshotMode(rowPolicy);
       const rowRawMax = rowPolicy.examRawMax;
 
@@ -602,7 +607,8 @@ export const upsertAssessmentRecordsBulk = mutation({
           ca1: record.ca1,
           ca2: record.ca2,
           ca3: record.ca3,
-          examRawScore: record.examRawScore,
+          examScoreEntered,
+          examRawScore,
           examScaledScore: derived.examScaledScore,
           total: derived.total,
           gradeLetter: derived.gradeLetter,
@@ -635,7 +641,8 @@ export const upsertAssessmentRecordsBulk = mutation({
           ca1: record.ca1,
           ca2: record.ca2,
           ca3: record.ca3,
-          examRawScore: record.examRawScore,
+          examScoreEntered,
+          examRawScore,
           examScaledScore: derived.examScaledScore,
           total: derived.total,
           gradeLetter: derived.gradeLetter,

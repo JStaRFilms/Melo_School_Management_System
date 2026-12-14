@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { ClassWorkspaceContext, isDifferentClassBranch, UnavailableClassSelection, type ClassContextDetails } from "@/ClassWorkspaceContext";
 import { AdminSheet } from "@/components/ui/AdminSheet";
 import { ArrowRight, Banknote, ChevronRight, Link2, Search } from "lucide-react";
 import { PageHeader, WorkspaceDialog, WorkspacePriority, workspaceContentClass, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
@@ -8,13 +10,15 @@ import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { appToast } from "@school/shared/toast";
 import { useQuery } from "convex/react";
-import { useEffect,useMemo,useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { useDirtyForm, type DraftPayload } from "@school/shared/drafts";
 import { PersistentFormDraftControls } from "@/components/drafts/PersistentFormDraftControls";
 import { useDraftConnection } from "@/useDraftConnection";
 import { usePersistentFormDraft } from "@/usePersistentFormDraft";
 import { feePlanSignature, feePlanValidation } from "./fee-plan-validation";
 
+import { BillingGuide } from "./components/BillingGuide";
+import { BatchCancellation } from "./components/BatchCancellation";
 import { BillingOverview } from "./components/BillingOverview";
 import { BillingNoticeReview, type BillingNoticeScope } from "./components/BillingNoticeReview";
 import { InvoiceDetails, isPayable, PaymentDetails, supportsSingleInvoicePayment } from "./components/BillingRecordDetails";
@@ -29,6 +33,13 @@ import { PaymentTable } from "./components/PaymentTable";
 import { PrintableFinanceModal } from "./components/PrintableFinanceModal";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { StatementPreview } from "./components/StatementPreview";
+import { TransferInstructionWorkspace } from "./components/TransferInstructionWorkspace";
+import { WaiverApprovals, WaiverDecision } from "./components/WaiverApprovals";
+import { WaiverRequest } from "./components/WaiverRequest";
+import { AppliedReductionHistory, OwnReductionHistory, ReductionReversal } from "./components/ReductionHistory";
+import { ReductionPolicySettings, SiblingPolicySettings } from "./components/ReductionPolicySettings";
+import { SponsorCreditDetail, SponsorPaymentsWorkspace } from "./components/SponsorCredits";
+import { SponsorDeposit } from "./components/SponsorDeposit";
 import { BulkApplicationForm } from "./components/forms/BulkApplicationForm";
 import { FeePlanForm } from "./components/forms/FeePlanForm";
 
@@ -47,25 +58,27 @@ const billingDescription: Record<BillingTab, string> = {
   payments: "Record and review school fee payments.",
   plans: "Manage reusable fee plans for school invoices.",
   settings: "Manage billing defaults and payment setup.",
+  approvals: "Review requests to reduce unpaid fees.",
+  "my-requests": "Track the fee reductions you requested.",
+  sponsors: "Review sponsor deposits, credit and allocations.",
+  guide: "How billing and payments work for your school.",
 };
 
 const unfiltered: DashboardFilters = { classId: "", sessionId: "", termId: "", status: "", search: "" };
 
 type BillingInspector =
-  | { kind: "payment" | "invoice" | "allocation" | "arrears"; id: string }
+  | { kind: "payment" | "invoice" | "allocation" | "arrears" | "waiver" | "approval"; id: string }
+  | { kind: "reduction-reversal"; id: Id<"ledgerEntries">; schoolId: Id<"schools"> }
   | { kind: "record" | "link"; invoiceId?: string }
+  | { kind: "sponsor-deposit"; schoolId: Id<"schools">; invoiceId?: string }
+  | { kind: "sponsor-credit"; schoolId: Id<"schools">; creditId: Id<"sponsorCredits">; invoiceId?: string; justRecorded?: boolean }
+  | { kind: "cancel-batch"; id: Id<"feePlanApplications"> }
   | { kind: "application" | "plan" | "recovery" }
-  | { kind: "select-arrears"; schoolId: Id<"schools"> }
+  | { kind: "select-arrears" | "transfer-instructions"; schoolId: Id<"schools"> }
   | { kind: "notice"; schoolId: Id<"schools">; source?: BillingNoticeScope };
 
 type FeePlanDeletionResult = {
   status: "archived" | "deleted";
-  hasMore: boolean;
-  continueRunId: string | null;
-};
-
-type FeePlanRevocationResult = {
-  revokedCount: number;
   hasMore: boolean;
   continueRunId: string | null;
 };
@@ -82,7 +95,31 @@ type PaymentLinkActionResult = {
 };
 
 export default function BillingPage() {
-  const [activeTab, setActiveTab] = useState<BillingTab>("payments");
+  return <Suspense fallback={<p role="status">Loading billing records…</p>}><BillingSelection /></Suspense>;
+}
+
+function BillingSelection() {
+  const params = useSearchParams();
+  const { workspaceAccess } = useAuth();
+  const schoolId = workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId as Id<"schools"> : undefined;
+  const classId = params.get("classId");
+  const sessionId = params.get("sessionId");
+  const termId = params.get("termId");
+  const scoped = classId !== null || sessionId !== null || termId !== null || params.has("schoolId");
+  const wrongBranch = Boolean(schoolId && isDifferentClassBranch(params, schoolId));
+  const canCheck = scoped && !wrongBranch && workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities.includes("finance.reports.view");
+  const selection = canCheck && schoolId && classId && sessionId && termId ? { schoolId, classId, sessionId, termId } : null;
+  const context = useQuery(api.functions.billing.getBillingClassContext, selection ?? "skip");
+  if (!scoped) return <BillingWorkspace key={schoolId} />;
+  if (schoolId && (!selection || context === null)) return <UnavailableClassSelection href="/billing" />;
+  if (!selection || !context) return <p role="status">Checking class selection…</p>;
+  return <BillingWorkspace key={`${schoolId}:${classId}:${sessionId}:${termId}`} context={{ selection, ...context }} />;
+}
+
+function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
+  const approvalRequestId = useSearchParams().get("approvalRequestId");
+  const [activeTab, setActiveTab] = useState<BillingTab>(context ? "invoices" : "payments");
+  const [directSetup, setDirectSetup] = useState(false);
   const [search, setSearch] = useState("");
   const [inspector, setInspector] = useState<BillingInspector | null>(null);
   const [issuing, setIssuing] = useState(false);
@@ -102,20 +139,46 @@ export default function BillingPage() {
     workspaceAccess.effectiveCapabilities.includes("finance.fee_plans.manage");
   const canIssueInvoices = workspaceAccess?.state === "ready" &&
     workspaceAccess.effectiveCapabilities.includes("finance.invoices.issue");
-  const canRevokeFeePlanInvoices = canManageFeePlans && canIssueInvoices;
+  const canCancelBatch = canManageFeePlans && canIssueInvoices;
   const schoolId = workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId as Id<"schools"> : undefined;
   const draftConnection = useDraftConnection();
   const canViewSettlements = workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities.includes("finance.settlements.view");
-  const canViewCollections = workspaceAccess?.state === "ready" &&
-    workspaceAccess.effectiveCapabilities.includes("finance.reports.view") &&
-    features?.collectionsV2 === true;
+  const canViewMeloBalance = workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities.includes("finance.reports.view");
+  const canViewCollections = canViewMeloBalance && features?.collectionsV2 === true;
   const canReviewAllocation = workspaceAccess?.state === "ready" && features?.collectionsV2 === true &&
     workspaceAccess.effectiveCapabilities.includes("finance.payments.record_manual");
   const canManageBankAccounts = workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities.includes("finance.bank_details.manage");
+  const canReviewTransferInstructions = canViewCollections && canManageBankAccounts;
   const canReviewNotices = canViewCollections && features?.familyPortal === true && workspaceAccess.effectiveCapabilities.includes("comms.parents.send");
+  const canRequestWaiver = canViewCollections && workspaceAccess.effectiveCapabilities.includes("finance.waivers.request");
+  const canApproveWaiver = canViewCollections && workspaceAccess.effectiveCapabilities.includes("finance.waivers.approve");
+  const canLoadReductionPolicy = canViewCollections && workspaceAccess.effectiveCapabilities.includes("finance.waivers.configure");
+  const policy = useQuery(api.functions.billingApprovals.getInvoiceReductionPolicy,
+    schoolId && canLoadReductionPolicy ? { schoolId } : "skip");
+  const canRecordSponsor = canViewCollections && workspaceAccess.effectiveCapabilities.includes("finance.payments.record_manual");
+  const canSearchSponsorRoster = canRecordSponsor && workspaceAccess.compatibility?.legacyIsSchoolAdmin === true &&
+    workspaceAccess.effectiveCapabilities.includes("enrollment.intakes.manage");
+  const canReverseSponsor = canViewCollections && workspaceAccess.effectiveCapabilities.includes("finance.waivers.approve");
+  const canAttachSponsorEvidence = canRecordSponsor && workspaceAccess.effectiveCapabilities.includes("assets.library.view") &&
+    workspaceAccess.effectiveCapabilities.includes("assets.download.standard");
   useEffect(() => {
-    if (window.location.hash === "#settings") setActiveTab("settings");
+    if (!canApproveWaiver || !approvalRequestId) return;
+    setActiveTab("approvals");
+    setInspector({ kind: "approval", id: approvalRequestId });
+  }, [canApproveWaiver, approvalRequestId]);
+  useEffect(() => {
+    function syncHash() {
+      setDirectSetup(window.location.hash === "#direct-apply");
+      if (window.location.hash === "#settings") setActiveTab("settings");
+      if (window.location.hash === "#overview") setActiveTab("overview");
+    }
+    syncHash();
+    window.addEventListener("hashchange", syncHash);
+    return () => window.removeEventListener("hashchange", syncHash);
   }, []);
+  useEffect(() => {
+    if (directSetup && policy?.canConfigure) document.getElementById("direct-apply")?.focus();
+  }, [directSetup, policy?.canConfigure]);
   useEffect(() => {
     if (canManageFeePlans || inspector?.kind !== "plan") return;
     setInspector(null);
@@ -129,6 +192,8 @@ export default function BillingPage() {
     currency: feePlanDraft.currency,
     billingMode: feePlanDraft.billingMode,
     targetClassIds: feePlanDraft.targetClassIds,
+    allowPartialPayments: feePlanDraft.allowPartialPayments,
+    firstPaymentMinimum: feePlanDraft.firstPaymentMinimum,
     installmentEnabled: feePlanDraft.installmentEnabled,
     installmentCount: feePlanDraft.installmentCount,
     intervalDays: feePlanDraft.intervalDays,
@@ -152,6 +217,8 @@ export default function BillingPage() {
       currency: payload.currency,
       billingMode: payload.billingMode,
       targetClassIds: [...payload.targetClassIds],
+      allowPartialPayments: payload.allowPartialPayments,
+      firstPaymentMinimum: payload.firstPaymentMinimum,
       installmentEnabled: payload.installmentEnabled,
       installmentCount: payload.installmentCount,
       intervalDays: payload.intervalDays,
@@ -184,14 +251,20 @@ export default function BillingPage() {
   const [isGeneratingFinancePackPaymentLink, setIsGeneratingFinancePackPaymentLink] = useState(false);
 
   const { data, classes, sessions, classNameById, applicationTerms } = useBillingData(
-    unfiltered, feePlanApplicationDraft, canUseLegacyBillingOperations, canManageFeePlans,
+    context && activeTab === "invoices" ? {
+      ...unfiltered, classId: context.selection.classId, sessionId: context.selection.sessionId, termId: context.selection.termId,
+    } : unfiltered,
+    feePlanApplicationDraft, canUseLegacyBillingOperations, canManageFeePlans,
   );
   const allowRecord = canUseLegacyBillingOperations && data?.settings?.allowManualPayments !== false;
   const allowLink = canUseLegacyBillingOperations && data?.settings?.allowOnlinePayments === true && data.paymentGateway?.readyForPayments !== false;
-  const canShowSettings = canUseLegacyBillingOperations && Boolean(data?.paymentGateway);
-  const tab = activeTab === "settings" && !canShowSettings ? "payments" : activeTab;
+  const showGatewaySettings = canUseLegacyBillingOperations && Boolean(data?.paymentGateway);
+  const canShowSettings = showGatewaySettings || policy?.canConfigure === true;
+  const tab = (activeTab === "guide" && !canViewMeloBalance) || (activeTab === "settings" && !canShowSettings) || (activeTab === "approvals" && !canApproveWaiver) ||
+    (activeTab === "my-requests" && !canRequestWaiver) || (activeTab === "sponsors" && !canViewCollections) ? "payments" : activeTab;
   function changeTab(next: BillingTab) {
     setActiveTab(next);
+    if (context) setInspector(null);
     setSearch("");
   }
   const invoicesById = useMemo(() => new Map(data?.invoices.map(row => [row.invoice._id, row])), [data?.invoices]);
@@ -324,6 +397,9 @@ export default function BillingPage() {
           currency: feePlanDraft.currency || "NGN",
           billingMode: feePlanDraft.billingMode,
           targetClassIds: feePlanDraft.targetClassIds.length > 0 ? feePlanDraft.targetClassIds : undefined,
+          allowPartialPayments: feePlanDraft.allowPartialPayments,
+          firstPaymentMinMinor: feePlanDraft.allowPartialPayments && feePlanDraft.firstPaymentMinimum.trim()
+            ? Math.round(Number(feePlanDraft.firstPaymentMinimum) * 100) : undefined,
           installmentPolicy: {
             enabled: feePlanDraft.installmentEnabled,
             installmentCount: feePlanDraft.installmentEnabled ? Number(feePlanDraft.installmentCount) : 1,
@@ -381,16 +457,6 @@ export default function BillingPage() {
       }
     }, "Unused fee plan deleted", "Unable to delete this fee plan.");
 
-  const handleRevokeFeePlanInvoices = (feePlanId: string, reason: string) =>
-    actions.runAction(async () => {
-      let runId: string | null = null;
-      let hasMore = true;
-      while (hasMore) {
-        const result = await actions.revokeFeePlanInvoices({ feePlanId, reason, runId } as never) as FeePlanRevocationResult;
-        hasMore = result.hasMore;
-        runId = result.continueRunId;
-      }
-    }, "Eligible invoices revoked and fee plan archived", "Invoice revocation did not finish. Refresh the plan details before retrying because earlier batches may have succeeded.");
 
   const handleApplyFeePlan = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -506,11 +572,27 @@ export default function BillingPage() {
   const allocation = inspector?.kind === "allocation" ? invoicesById.get(inspector.id) : undefined;
   const arrears = inspector?.kind === "arrears" ? invoicesById.get(inspector.id) : undefined;
   const selectArrears = inspector?.kind === "select-arrears" && inspector.schoolId === schoolId;
+  const waiverInvoice = inspector?.kind === "waiver" ? invoicesById.get(inspector.id) : undefined;
+
+  if (directSetup) return <div className={workspaceContentClass}>
+    <PageHeader tone="first-bell" title="Reduction settings" />
+    <button type="button" className={`${workspaceControlClass} self-start`} onClick={() => {
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      setDirectSetup(false);
+    }}>Back to Billing</button>
+    {schoolId && canLoadReductionPolicy && policy?.canConfigure
+      ? <ReductionPolicySettings key={`direct:${schoolId}:${policy.revision}`} schoolId={schoolId} policy={policy} />
+      : <p role="status" className="text-sm text-ui-fg-muted">{canLoadReductionPolicy && policy === undefined
+        ? "Checking access to reduction settings…" : "You don’t have access to direct apply settings."}</p>}
+  </div>;
 
   return (
     <div id="settings" className={workspaceContentClass}>
       <PageHeader tone="first-bell" eyebrow={<>Finance <ChevronRight className="size-3" aria-hidden="true" /> Billing &amp; Invoices</>}
         title="Billing & Invoices" description={billingDescription[tab]} />
+      {context && tab === "invoices" && <ClassWorkspaceContext {...context} actions={
+        <Link href="/billing" className={workspaceControlClass}>Clear class filter</Link>
+      } />}
       {canManageFeePlans && (
         <PersistentFormDraftControls
           draft={persistentFeePlanDraft}
@@ -525,7 +607,7 @@ export default function BillingPage() {
         />
       )}
       {!data ? <p role="status" className="rounded-[14px] border border-ui-border bg-ui-surface p-4 text-sm text-ui-fg-muted">Loading billing records…</p> : <>
-        <BillingTabs activeTab={tab} onTabChange={changeTab} showSettings={canShowSettings} />
+        <BillingTabs activeTab={tab} onTabChange={changeTab} showSettings={canShowSettings} showApprovals={canApproveWaiver} showOwnRequests={canRequestWaiver} showSponsors={canViewCollections} showGuide={canViewMeloBalance} />
         {tab === "payments" && (allowRecord || allowLink) && <WorkspacePriority compact label="Payment desk"
           title={allowRecord ? "Record money already received" : "Request a payment"}
           description={allowRecord && allowLink ? "For a payer who hasn't paid yet, create a payment link instead." : undefined}
@@ -539,21 +621,34 @@ export default function BillingPage() {
             value={search} onChange={(event) => setSearch(event.target.value)} className={`${workspaceInputClass} pl-8 text-xs`} />
         </label>}
         {tab === "overview" && <BillingOverview invoices={data.invoices} defaultCurrency={data.settings?.defaultCurrency ?? "NGN"}
-          onViewPayments={() => changeTab("payments")} onViewInvoices={() => changeTab("invoices")} canViewCollections={canViewCollections} />}
+          onViewPayments={() => changeTab("payments")} onViewInvoices={() => changeTab("invoices")} canViewCollections={canViewCollections}
+          canViewMeloBalance={canViewMeloBalance} />}
         {tab === "payments" && canReviewAllocation && <button type="button" className={workspaceControlClass}
           onClick={() => setInspector({ kind: "recovery" })}>Check an existing payment reference</button>}
         {tab === "payments" && <PaymentTable payments={sortedPayments} invoices={invoicesById} sortKey={sortPreferences.payments.key}
           sortDirection={sortPreferences.payments.direction} onSortChange={handlePaymentSortChange}
           onSelect={id => setInspector({ kind: "payment", id })} searching={Boolean(search.trim())} />}
-        {tab === "invoices" && schoolId && canReviewNotices && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-ui-border bg-ui-surface px-3 py-2">
+        {tab === "invoices" && !context && schoolId && canReviewNotices && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-ui-border bg-ui-surface px-3 py-2">
           <div><p className="text-sm font-extrabold">Outstanding school fees</p><p className="text-xs text-ui-fg-muted">Review invoices and linked guardians before sending.</p></div>
           <button type="button" className={workspaceControlClass} onClick={() => setInspector({ kind: "notice", schoolId })}>Preview reminder</button>
         </div>}
-        {tab === "invoices" && schoolId && canIssueInvoices && features?.collectionsV2 && <button type="button" className={workspaceControlClass}
+        {tab === "invoices" && !context && schoolId && canIssueInvoices && features?.collectionsV2 && <button type="button" className={workspaceControlClass}
           onClick={() => setInspector({ kind: "select-arrears", schoolId })}>Review documented arrears</button>}
+        {tab === "invoices" && !context && schoolId && canReviewTransferInstructions && <button type="button" className={workspaceControlClass}
+          onClick={() => setInspector({ kind: "transfer-instructions", schoolId })}>Issued invoice transfer details</button>}
         {tab === "invoices" && <InvoiceTable invoices={sortedInvoices} sortKey={sortPreferences.invoices.key}
           sortDirection={sortPreferences.invoices.direction} onSortChange={handleInvoiceSortChange}
           onViewInvoice={id => setInspector({ kind: "invoice", id })} searching={Boolean(search.trim())} />}
+        {tab === "approvals" && canApproveWaiver && schoolId && <>
+          <WaiverApprovals key={schoolId} schoolId={schoolId} invoices={invoicesById} onOpen={id => setInspector({ kind: "approval", id })} />
+          <AppliedReductionHistory key={`applied:${schoolId}`} schoolId={schoolId} onReverse={id => setInspector({ kind: "reduction-reversal", id, schoolId })} />
+        </>}
+        {tab === "my-requests" && canRequestWaiver && schoolId && <OwnReductionHistory key={schoolId} schoolId={schoolId} />}
+        {tab === "sponsors" && schoolId && data.school.id === schoolId && canViewCollections && <SponsorPaymentsWorkspace key={`sponsors:${schoolId}`} schoolId={schoolId}
+          invoices={data.invoices} canSearchRoster={canSearchSponsorRoster}
+          onOpen={creditId => setInspector({ kind: "sponsor-credit", schoolId, creditId })}
+          onDeposit={canRecordSponsor ? () => setInspector({ kind: "sponsor-deposit", schoolId }) : undefined} />}
+        {tab === "guide" && <BillingGuide key={schoolId} canViewCollections={canViewCollections} canViewSettlements={canViewSettlements} />}
         {tab === "plans" && <FeePlanList plans={sortedFeePlans} classNameById={classNameById}
           sortKey={sortPreferences.plans.key} sortDirection={sortPreferences.plans.direction} onSortChange={handleFeePlanSortChange}
           onNewPlan={canManageFeePlans ? () => setInspector({ kind: "plan" }) : undefined}
@@ -566,8 +661,13 @@ export default function BillingPage() {
           onArchivePlan={canManageFeePlans ? handleArchiveFeePlan : undefined}
           onRestorePlan={canManageFeePlans ? handleRestoreFeePlan : undefined}
           onDeletePlan={canManageFeePlans ? handleDeleteFeePlan : undefined}
-          onRevokePlan={canRevokeFeePlanInvoices ? handleRevokeFeePlanInvoices : undefined} />}
-        {tab === "settings" && canShowSettings && data.paymentGateway && <SettingsPanel settingsDraft={billingSettingsDraft}
+          applications={data.applications}
+          onReviewBatch={canCancelBatch ? id => setInspector({ kind: "cancel-batch", id: id as Id<"feePlanApplications"> }) : undefined} />}
+        {tab === "settings" && schoolId && policy?.canConfigure && <>
+          <ReductionPolicySettings key={`direct:${schoolId}:${policy.revision}`} schoolId={schoolId} policy={policy} />
+          <SiblingPolicySettings key={`sibling:${schoolId}:${policy.revision}`} schoolId={schoolId} policy={policy} />
+        </>}
+        {tab === "settings" && showGatewaySettings && data.paymentGateway && <SettingsPanel settingsDraft={billingSettingsDraft}
           onSettingsChange={setBillingSettingsDraft} onSaveSettings={handleSaveBillingSettings} gatewayOverview={data.paymentGateway}
           gatewayConfigDraft={gatewayConfigDraft} onGatewayConfigChange={setGatewayConfigDraft} onSaveGatewayConfig={handleSaveGatewayConfig}
           onValidateGatewayConfig={handleValidateGatewayConfig} selectedGatewayMode={selectedGatewayMode} setSelectedGatewayMode={setSelectedGatewayMode}
@@ -583,16 +683,26 @@ export default function BillingPage() {
             changeTab("invoices");
             setInspector({ kind: "invoice", id: payment.payment.invoiceId });
           }} />}
+          {invoice?.invoice.feePlanApplicationId && canCancelBatch && <button type="button" className={workspaceControlClass}
+            onClick={() => setInspector({ kind: "cancel-batch", id: invoice.invoice.feePlanApplicationId as Id<"feePlanApplications"> })}>Review batch cancellation</button>}
           {invoice && <InvoiceDetails row={invoice}
             onRecord={allowRecord && supportsSingleInvoicePayment(invoice) ? () => setInspector({ kind: "record", invoiceId: invoice.invoice._id }) : undefined}
             onCreateLink={allowLink && supportsSingleInvoicePayment(invoice) ? () => setInspector({ kind: "link", invoiceId: invoice.invoice._id }) : undefined}
             onPreviewAllocation={canReviewAllocation && isPayable(invoice) ? () => setInspector({ kind: "allocation", id: invoice.invoice._id }) : undefined}
             onReviewArrears={features?.collectionsV2 && canIssueInvoices && invoice.invoice.status !== "draft" ? () => setInspector({ kind: "arrears", id: invoice.invoice._id }) : undefined}
+            onWaiver={canRequestWaiver && isPayable(invoice) ? () => setInspector({ kind: "waiver", id: invoice.invoice._id }) : undefined}
+            onSponsorPayment={schoolId && canRecordSponsor && invoice.invoice.currency === "NGN" && supportsSingleInvoicePayment(invoice)
+              ? () => setInspector({ kind: "sponsor-deposit", schoolId, invoiceId: invoice.invoice._id }) : undefined}
             onPrint={canUseLegacyBillingOperations ? () => handleOpenFinancePack("invoice", invoice.invoice._id) : undefined}
             onStatement={canUseLegacyBillingOperations ? () => handleOpenFinancePack("statement", invoice.invoice._id) : undefined}
             onNotifyGuardians={schoolId && canReviewNotices && isPayable(invoice) ? () => setInspector({ kind: "notice", schoolId,
               source: { kind: "invoice", invoiceId: invoice.invoice._id as Id<"studentInvoices"> } }) : undefined} />}
         </WorkspaceDialog>}
+        {canReviewTransferInstructions && schoolId && data.school.id === schoolId && inspector?.kind === "transfer-instructions" &&
+          inspector.schoolId === schoolId && <TransferInstructionWorkspace key={schoolId} schoolId={schoolId}
+            branchName={data.school.name} onClose={() => setInspector(null)} />}
+        {canCancelBatch && inspector?.kind === "cancel-batch" && <BatchCancellation key={inspector.id}
+          applicationId={inspector.id} onClose={() => setInspector(null)} />}
         {schoolId && canReviewAllocation && allocation && <WorkspaceDialog title="Review how this payment will be applied"
           description={allocation.invoice.invoiceNumber} placement="right" wide onClose={() => setInspector({ kind: "invoice", id: allocation.invoice._id })}>
           <OutstandingFeeReview key={`${schoolId}:${allocation.invoice._id}`} schoolId={schoolId} invoiceId={allocation.invoice._id as Id<"studentInvoices">}
@@ -607,6 +717,34 @@ export default function BillingPage() {
               sessionId: arrears.invoice.sessionId as Id<"academicSessions">, termId: arrears.invoice.termId as Id<"academicTerms"> }} />
             : <SelectDocumentedArrears key={schoolId} schoolId={schoolId} />}
         </WorkspaceDialog>}
+        {schoolId && data.school.id === schoolId && waiverInvoice && canRequestWaiver && <WaiverRequest key={`${schoolId}:${waiverInvoice.invoice._id}`}
+          schoolId={schoolId} row={waiverInvoice}
+          onSetupDirect={policy?.canConfigure && !policy.directEnabled ? () => {
+            window.history.pushState(null, "", "#direct-apply");
+            setInspector(null);
+            setDirectSetup(true);
+          } : undefined}
+          onClose={() => setInspector({ kind: "invoice", id: waiverInvoice.invoice._id })} />}
+        {schoolId && canApproveWaiver && inspector?.kind === "approval" && <WaiverDecision key={`${schoolId}:${inspector.id}`}
+          schoolId={schoolId} requestId={inspector.id} onClose={() => {
+            setInspector(null);
+            if (approvalRequestId) {
+              const url = new URL(window.location.href);
+              url.searchParams.delete("approvalRequestId");
+              window.history.replaceState(null, "", url);
+            }
+          }} />}
+        {schoolId && canApproveWaiver && inspector?.kind === "reduction-reversal" && inspector.schoolId === schoolId && <ReductionReversal
+          key={inspector.id} schoolId={schoolId} entryId={inspector.id} onClose={() => setInspector(null)} />}
+        {schoolId && data.school.id === schoolId && inspector?.kind === "sponsor-deposit" && inspector.schoolId === schoolId && canRecordSponsor && <SponsorDeposit
+          key={schoolId} schoolId={schoolId} canAttachEvidence={canAttachSponsorEvidence}
+          invoiceNumber={inspector.invoiceId ? invoicesById.get(inspector.invoiceId)?.invoice.invoiceNumber : undefined}
+          onClose={() => setInspector(inspector.invoiceId ? { kind: "invoice", id: inspector.invoiceId } : null)}
+          onRecorded={creditId => { changeTab("sponsors"); setInspector({ kind: "sponsor-credit", schoolId, creditId, invoiceId: inspector.invoiceId, justRecorded: true }); }} />}
+        {schoolId && data.school.id === schoolId && inspector?.kind === "sponsor-credit" && inspector.schoolId === schoolId && canViewCollections && <SponsorCreditDetail
+          key={`${session?.user.id}:${schoolId}:${inspector.creditId}`} schoolId={schoolId} creditId={inspector.creditId} invoices={data.invoices}
+          initialInvoiceId={inspector.invoiceId} allocationOperatorId={canRecordSponsor ? session?.user.id : undefined} canReverse={canReverseSponsor} justRecorded={inspector.justRecorded === true}
+          onClose={() => setInspector(null)} />}
         {schoolId && ((inspector?.kind === "record" && allowRecord) || (inspector?.kind === "link" && allowLink)) && <PaymentAction
           key={inspector.kind} kind={inspector.kind} schoolId={schoolId} invoices={data.invoices}
           invoiceId={inspector.invoiceId} onClose={() => { if (inspector.kind === "record") changeTab("payments"); setInspector(null); }} />}

@@ -11,7 +11,7 @@ import {
   Plus,
   ShieldCheck,
 } from "lucide-react";
-import { AdminHeader } from "@/components/ui/AdminHeader";
+import { PageHeader } from "@school/ui";
 import { StatGroup } from "@/components/ui/StatGroup";
 import { getUserFacingErrorMessage } from "@school/shared";
 import { appToast } from "@school/shared/toast";
@@ -138,33 +138,33 @@ export default function SessionsPage() {
 
   if (sessions === undefined) {
     return (
-      <main className="min-h-screen bg-slate-50/50 px-4 py-6 md:px-8">
+      <main className="min-h-screen bg-ui-surface-subtle px-4 py-6 md:px-8">
         <div className="mx-auto max-w-7xl space-y-6 animate-pulse">
           <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 pb-2">
             <div className="space-y-2">
-              <div className="h-3 w-28 rounded bg-slate-200" />
-              <div className="h-6 w-48 rounded bg-slate-200" />
-              <div className="h-3 w-72 rounded bg-slate-200" />
+              <div className="h-3 w-28 rounded bg-ui-surface-subtle" />
+              <div className="h-6 w-48 rounded bg-ui-surface-subtle" />
+              <div className="h-3 w-72 rounded bg-ui-surface-subtle" />
             </div>
-            <div className="h-10 w-64 rounded-xl bg-slate-200" />
+            <div className="h-10 w-64 rounded-xl bg-ui-surface-subtle" />
           </div>
 
-          <div className="h-36 rounded-2xl bg-white border border-slate-200/60 p-6" />
-          <div className="h-56 rounded-2xl bg-white border border-slate-200/60 p-6" />
+          <div className="h-36 rounded-2xl bg-ui-surface border border-ui-border p-6" />
+          <div className="h-56 rounded-2xl bg-ui-surface border border-ui-border p-6" />
         </div>
       </main>
     );
   }
 
   return (
-    <main className="min-h-screen bg-slate-50/50 px-4 py-6 md:px-8">
+    <main className="min-h-screen bg-ui-surface-subtle px-4 py-6 md:px-8">
       <div className="mx-auto max-w-7xl space-y-6">
         
         {/* ═══ ADMIN HEADER ════════════════════════════════════ */}
-        <AdminHeader
-          label="Institutional timeline & calendar"
-          title="Sessions & Terms"
-          description="Manage school academic years, term sequence dates, and report card calculation policies."
+        <PageHeader tone="first-bell" className="[&_h1]:font-[family-name:var(--melo-font-ui)]"
+          eyebrow="Academics / Sessions and terms"
+          title={activeSession?.name ?? "Sessions and terms"}
+          description="Manage term dates and report card rules for each school year."
           actions={
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full sm:w-auto">
               <div className="w-full sm:w-auto overflow-x-auto scrollbar-hide py-0.5">
@@ -193,7 +193,7 @@ export default function SessionsPage() {
               <button
                 type="button"
                 onClick={() => setIsNewSessionModalOpen(true)}
-                className="flex items-center justify-center gap-2 rounded-xl bg-brand-primary px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:opacity-90 active:scale-95 transition cursor-pointer shrink-0"
+                className="flex items-center justify-center gap-2 rounded-xl bg-brand-primary px-4 py-2.5 text-xs font-bold text-ui-accent-contrast shadow-xs hover:opacity-90 active:scale-95 transition cursor-pointer shrink-0"
               >
                 <Plus className="h-4 w-4" />
                 <span>New Session</span>
@@ -204,15 +204,15 @@ export default function SessionsPage() {
 
         {/* ═══ EMPTY STATE (0 SESSIONS) ════════════════════════ */}
         {sessions.length === 0 ? (
-          <div className="rounded-3xl border border-dashed border-slate-300 bg-white p-8 sm:p-12 text-center space-y-4 shadow-2xs">
-            <div className="flex h-12 w-12 sm:h-14 sm:w-14 items-center justify-center rounded-2xl bg-slate-100 text-slate-700 mx-auto shadow-xs">
+          <div className="rounded-3xl border border-dashed border-ui-border bg-ui-surface p-8 sm:p-12 text-center space-y-4 shadow-2xs">
+            <div className="flex h-12 w-12 sm:h-14 sm:w-14 items-center justify-center rounded-2xl bg-ui-surface-subtle text-ui-fg mx-auto shadow-xs">
               <Calendar className="h-6 w-6 sm:h-7 sm:w-7" />
             </div>
             <div className="space-y-1 max-w-md mx-auto">
-              <h3 className="font-display text-sm sm:text-base font-bold text-slate-950">
+              <h3 className="font-[family-name:var(--melo-font-ui)] text-sm sm:text-base font-bold text-ui-fg">
                 No Academic Sessions Created
               </h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-ui-fg-muted">
                 Setup your first school year to establish term calendar dates, student enrollment, and grading schedules.
               </p>
             </div>
@@ -221,7 +221,7 @@ export default function SessionsPage() {
               <button
                 type="button"
                 onClick={() => setIsNewSessionModalOpen(true)}
-                className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-brand-primary px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:opacity-90 transition cursor-pointer"
+                className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-brand-primary px-5 py-2.5 text-xs font-bold text-ui-accent-contrast shadow-sm hover:opacity-90 transition cursor-pointer"
               >
                 <Plus className="h-4 w-4" />
                 Create First Academic Session
@@ -243,13 +243,13 @@ export default function SessionsPage() {
               >
                 <div className="flex items-center justify-between px-1">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-                    <h4 className="text-[10px] sm:text-xs font-bold uppercase tracking-wider text-slate-400">
+                    <span className="h-2 w-2 rounded-full bg-status-success-border animate-pulse shrink-0" />
+                    <h4 className="text-[10px] sm:text-xs font-bold uppercase tracking-wider text-ui-fg-muted">
                       Active School Calendar
                     </h4>
 
                     {justPromotedSessionId === activeSession._id && (
-                      <span className="flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full animate-in zoom-in-75 duration-300">
+                      <span className="flex items-center gap-1 text-[10px] font-bold text-status-success-fg bg-status-success-bg px-2 py-0.5 rounded-full animate-in zoom-in-75 duration-300">
                         <ArrowUpDown className="h-3 w-3 animate-spin" /> Swapped to Active
                       </span>
                     )}
@@ -259,7 +259,7 @@ export default function SessionsPage() {
                 <div
                   className={`rounded-2xl transition-all duration-700 ${
                     justPromotedSessionId === activeSession._id
-                      ? "ring-4 ring-emerald-400/50 shadow-2xl shadow-emerald-500/10"
+                      ? "ring-4 ring-status-success-border shadow-2xl shadow-black/10"
                       : ""
                   }`}
                 >
@@ -278,7 +278,7 @@ export default function SessionsPage() {
             {otherSessions.length > 0 && (
               <div className="space-y-2.5 sm:space-y-3 pt-1">
                 <div className="flex items-center justify-between px-1">
-                  <h4 className="text-[10px] sm:text-xs font-bold uppercase tracking-wider text-slate-400">
+                  <h4 className="text-[10px] sm:text-xs font-bold uppercase tracking-wider text-ui-fg-muted">
                     Academic Year History ({otherSessions.length})
                   </h4>
                 </div>
@@ -289,7 +289,7 @@ export default function SessionsPage() {
                       key={session._id}
                       className={`transition-all duration-500 ${
                         swappingSessionId === session._id
-                          ? "opacity-60 scale-[0.99] ring-2 ring-indigo-400 animate-pulse"
+                          ? "opacity-60 scale-[0.99] ring-2 ring-status-info-border animate-pulse"
                           : "animate-in slide-in-from-top-4 fade-in-0 duration-500"
                       }`}
                     >
@@ -307,43 +307,43 @@ export default function SessionsPage() {
 
             {/* ═══ RECENT TIMELINE AUDIT ACTIVITY ══════════════ */}
             {auditEvents && auditEvents.length > 0 && (
-              <div className="rounded-2xl border border-slate-200/80 bg-white p-4 sm:p-6 shadow-2xs space-y-3 sm:space-y-4">
-                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="rounded-2xl border border-ui-border bg-ui-surface p-4 sm:p-6 shadow-2xs space-y-3 sm:space-y-4">
+                <div className="flex items-center justify-between pb-3 border-b border-ui-border">
                   <div className="flex items-center gap-2.5">
-                    <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100 text-slate-700 border border-slate-200 shrink-0">
+                    <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-ui-surface-subtle text-ui-fg border border-ui-border shrink-0">
                       <ShieldCheck className="h-4 w-4" />
                     </div>
                     <div>
-                      <h4 className="font-display text-xs font-bold text-slate-950">
+                      <h4 className="font-[family-name:var(--melo-font-ui)] text-xs font-bold text-ui-fg">
                         Academic Timeline Audit Trail
                       </h4>
-                      <p className="text-[10px] sm:text-[11px] text-slate-500">
+                      <p className="text-[10px] sm:text-[11px] text-ui-fg-muted">
                         Immutable record of session/term date changes and activation events.
                       </p>
                     </div>
                   </div>
                 </div>
 
-                <div className="divide-y divide-slate-100">
+                <div className="divide-y divide-ui-border">
                   {auditEvents.slice(0, 6).map((log) => (
                     <div
                       key={log._id}
-                      className="py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-4 hover:bg-slate-50/50 rounded-lg px-1 transition-colors"
+                      className="py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-4 hover:bg-ui-surface-subtle rounded-lg px-1 transition-colors"
                     >
                       <div className="flex items-start sm:items-center gap-2.5 min-w-0">
-                        <Clock className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-slate-400 shrink-0 mt-0.5 sm:mt-0" />
+                        <Clock className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-ui-fg-muted shrink-0 mt-0.5 sm:mt-0" />
                         <div className="min-w-0">
-                          <p className="text-xs font-semibold text-slate-900 leading-snug">
+                          <p className="text-xs font-semibold text-ui-fg leading-snug">
                             {timelineEventLabel(log.eventType)} ·{" "}
-                            <span className="font-bold text-slate-950">{log.entityName}</span>
+                            <span className="font-bold text-ui-fg">{log.entityName}</span>
                           </p>
-                          <p className="text-[10px] text-slate-400">
+                          <p className="text-[10px] text-ui-fg-muted">
                             By {log.actorName || "Administrator"}
                           </p>
                         </div>
                       </div>
 
-                      <time className="shrink-0 text-[10px] font-bold text-slate-400 pl-6 sm:pl-0">
+                      <time className="shrink-0 text-[10px] font-bold text-ui-fg-muted pl-6 sm:pl-0">
                         {formatRelativeTime(log.createdAt)}
                       </time>
                     </div>

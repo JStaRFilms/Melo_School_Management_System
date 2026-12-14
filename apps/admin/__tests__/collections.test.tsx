@@ -1,19 +1,34 @@
+import { useSyncExternalStore } from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { ConvexProvider, ConvexReactClient } from "convex/react";
 import { getFunctionName } from "convex/server";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { formatBillingMinor } from "../app/billing/utils";
 import CollectionsPage from "../app/billing/collections/page";
 
 vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ workspaceAccess: { state: "ready", branch: { schoolId: "school" } } }) }));
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/billing/collections",
+  useSearchParams: () => new URLSearchParams(useSyncExternalStore(
+    callback => {
+      window.addEventListener("popstate", callback);
+      return () => window.removeEventListener("popstate", callback);
+    }, () => window.location.search)),
+}));
+const replaceState = window.history.replaceState.bind(window.history);
 
 // Keep the real subscription hooks in the render. Stub the watch at the network boundary.
 const client = new ConvexReactClient("https://collections.invalid");
 const listeners = new Set<() => void>();
 const readTerms = vi.fn();
 const readPage = vi.fn();
+const readClass = vi.fn();
 vi.spyOn(client, "watchQuery").mockImplementation((...[query, args]) => ({
-  localQueryResult: () => getFunctionName(query) === "functions/billingCollections:listCollectionTerms" ? readTerms() : readPage(args),
+  localQueryResult: () => {
+    const name = getFunctionName(query);
+    return name.endsWith(":listCollectionTerms") ? readTerms() : name.endsWith(":getCollectionClass") ? readClass(args) : readPage(args);
+  },
   onUpdate(callback) {
     listeners.add(callback);
     return () => { listeners.delete(callback); };
@@ -33,6 +48,12 @@ const page = (rows: unknown[], next?: string) => ({ page: rows, isDone: next ===
 const term = (termId: string, termName: string, active: boolean) => ({ sessionId: "session", sessionName: "2026/2027", termId, termName, active });
 
 beforeEach(() => {
+  replaceState(null, "", "/billing/collections");
+  vi.spyOn(window.history, "replaceState").mockImplementation((...args) => {
+    replaceState(...args);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  readClass.mockReset().mockImplementation(({ classId }) => classId === "p4" ? { id: "p4", name: "Primary 4" } : classId === "p2" ? { id: "p2", name: "Primary 2" } : null);
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
   readTerms.mockReset().mockReturnValue({ currency: "NGN", terms: [term("second", "Second Term", false), term("first", "First Term", true)] });
@@ -51,6 +72,8 @@ beforeEach(() => {
     return page(classId === "p4" ? primary4 : classId === "p2" ? [primary2] : [...primary4, primary2]);
   });
 });
+
+afterEach(() => { vi.mocked(window.history.replaceState).mockRestore(); });
 
 it("opens the active term, then drills into a class and separates sponsor payments from waivers", () => {
   renderCollections();
@@ -174,8 +197,7 @@ it("updates the open class and inspector after a rename, then focuses the term p
   renderCollections();
   fireEvent.click(screen.getByRole("button", { name: /Primary 4/ }));
   fireEvent.click(screen.getByRole("button", { name: /Ada Cole.*Part-paid/i }));
-  readPage.mockImplementation((args) => page(initial(args).page.map((row: { classId: string; className: string }) =>
-    row.classId === "p4" ? { ...row, className: "Year 4" } : row)));
+  readClass.mockReturnValue({ id: "p4", name: "Year 4" });
   act(() => { listeners.forEach(callback => callback()); });
   expect(screen.getByRole("heading", { level: 1, name: "Year 4" })).toBeVisible();
   const dialog = screen.getByRole("dialog", { name: "Student balance" });
@@ -186,4 +208,25 @@ it("updates the open class and inspector after a rename, then focuses the term p
   act(() => { listeners.forEach(callback => callback()); });
   fireEvent.click(screen.getByRole("button", { name: "All classes" }));
   expect(screen.getByRole("combobox", { name: "Term" })).toHaveFocus();
+});
+
+
+it("opens a directly linked class and term, even if no invoices were issued", () => {
+  replaceState(null, "", "/billing/collections?schoolId=school&sessionId=session&termId=second&classId=p4");
+  renderCollections();
+  expect(screen.getByRole("heading", { level: 1, name: "Primary 4" })).toBeVisible();
+  expect(readPage).toHaveBeenCalledWith(expect.objectContaining({ sessionId: "session", termId: "second", classId: "p4" }));
+  expect(screen.queryByRole("region", { name: "Term totals" })).not.toBeInTheDocument();
+});
+
+it.each([
+  "schoolId=other&sessionId=session&termId=first&classId=p4",
+  "schoolId=school&sessionId=wrong&termId=first&classId=p4",
+  "schoolId=school&sessionId=session&termId=gone&classId=p4",
+  "schoolId=school&sessionId=session&termId=first&classId=gone",
+])("prompts instead of substituting records for an invalid context: %s", params => {
+  replaceState(null, "", `/billing/collections?${params}`);
+  renderCollections();
+  expect(screen.getByRole("link", { name: "Choose a new selection" })).toHaveAttribute("href", "/billing/collections");
+  expect(readPage).not.toHaveBeenCalled();
 });

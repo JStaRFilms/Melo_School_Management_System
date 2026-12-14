@@ -1,26 +1,31 @@
 "use client";
+
 import { useQuery } from "convex/react";
-import { api } from "../../../../packages/convex/_generated/api";
-import type { Id } from "../../../../packages/convex/_generated/dataModel";
+import { api } from "@school/convex/_generated/api";
+import type { Id } from "@school/convex/_generated/dataModel";
+import { WorkspacePanel } from "@school/ui";
+import { currencyAmount } from "./display";
 
 export function UsageCosts({ schoolId }: { schoolId: Id<"schools"> }) {
   const data = useQuery(api.functions.academic.metering.getPlatformUsageCosts, { schoolId });
-  if (!data)
-    return (
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5">
-        <p role="status" className="text-sm text-slate-500">Loading provider cost evidence…</p>
-      </div>
-    );
-  return <section className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 sm:p-6 space-y-3 min-w-0">
-    <h2 className="text-base font-bold text-slate-900">Internal provider usage economics</h2>
-    <p className="text-sm text-slate-600 break-words">This school only. The latest 100 usage records — not termly, group or all-time totals. Amounts are shown as-is with no currency conversion. These are our costs, not customer charges.</p>
-    <p className="text-xs text-slate-500 break-words">Automatic usage tracking is off. A failed or unknown task may still have cost us money; the school&apos;s allowance is tracked separately.</p>
-    {data.truncated && <p role="status" className="text-xs font-semibold text-amber-700 break-words">Older records aren&apos;t shown.</p>}
-    {!data.rows.length && <p className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-sm text-slate-600 break-words">No usage cost recorded yet. Spend is unknown, not zero.</p>}
-    <ul className="space-y-2 min-w-0">{data.rows.map(r => <li className="break-words min-w-0 rounded-lg bg-slate-50 border border-slate-200 px-3 py-2.5 text-xs text-slate-700" key={r._id}>
-      <p className="font-bold text-slate-900 break-words">{r.provider} / {r.model} · {r.outcome} · {r.currency} {r.costMinor.toLocaleString()} minor units</p>
-      <p className="mt-0.5 text-slate-500 break-words">Input tokens: {r.inputTokens?.toLocaleString() ?? "unknown"}; output tokens: {r.outputTokens?.toLocaleString() ?? "unknown"}; pages: {r.pages?.toLocaleString() ?? "unknown"}; bytes: {r.bytes?.toLocaleString() ?? "unknown"}</p>
-      <p className="mt-0.5 font-mono text-[11px] text-slate-400 break-all">Operation {r.operationId} · measured {new Date(r.measuredAt).toISOString()}</p>
-    </li>)}</ul>
-  </section>;
+  return <WorkspacePanel compact title="Recorded provider costs" description="This school only. Up to 100 recent records, not a term total. Currencies are not combined.">
+    <div className="space-y-3 px-3 pb-3 text-sm sm:px-4">
+      <p className="text-ui-fg-muted">These are expenses to Melo, not school charges or revenue. An unsuccessful task may still cost money.</p>
+      {!data ? <p role="status">Loading provider costs…</p> : data.rows.length === 0 ? <p>No cost records for this school. Spend is unknown, not zero.</p> : <>
+        <ul className="divide-y divide-ui-border border-y border-ui-border">{data.rows.map(row => <li className="py-3 [overflow-wrap:anywhere]" key={row._id}>
+          <div className="flex flex-wrap justify-between gap-2">
+            <div className="min-w-0"><p className="font-bold">{row.provider} · {row.model}</p><p className="text-xs text-ui-fg-muted">{row.outcome === "succeeded" ? "Completed" : row.outcome === "failed" ? "Failed" : "Outcome unknown"}</p></div>
+            <p className="font-bold tabular-nums">{currencyAmount(row.costMinor, row.currency)} · {row.currency}</p>
+          </div>
+          <details className="mt-1 text-xs text-ui-fg-muted">
+            <summary className="w-fit cursor-pointer py-2 font-bold text-ui-accent-fg">View usage record</summary>
+            <p>Input tokens: {row.inputTokens?.toLocaleString() ?? "Unknown"} · Output tokens: {row.outputTokens?.toLocaleString() ?? "Unknown"}</p>
+            <p>Pages: {row.pages?.toLocaleString() ?? "Unknown"} · Bytes: {row.bytes?.toLocaleString() ?? "Unknown"}</p>
+            <p>Operation {row.operationId} · {new Date(row.measuredAt).toISOString()}</p>
+          </details>
+        </li>)}</ul>
+        {data.truncated && <p className="text-ui-fg-muted">Older cost records are not shown.</p>}
+      </>}
+    </div>
+  </WorkspacePanel>;
 }

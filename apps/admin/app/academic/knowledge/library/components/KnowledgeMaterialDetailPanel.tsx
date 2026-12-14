@@ -84,18 +84,18 @@ function statusTone(value: string) {
   switch (value) {
     case "approved":
     case "indexed":
-      return "bg-emerald-50 text-emerald-700 border-emerald-100";
+      return "bg-status-success-bg text-status-success-fg border-status-success-border";
     case "pending_review":
     case "indexing":
     case "queued":
-      return "bg-amber-50 text-amber-700 border-amber-100";
+      return "bg-status-warning-bg text-status-warning-fg border-status-warning-border";
     case "rejected":
     case "failed":
-      return "bg-rose-50 text-rose-700 border-rose-100";
+      return "bg-status-error-bg text-status-error-fg border-status-error-border";
     case "archived":
-      return "bg-slate-100 text-slate-600 border-slate-200";
+      return "bg-ui-surface-subtle text-ui-fg-muted border-ui-border";
     default:
-      return "bg-slate-50 text-slate-600 border-slate-100";
+      return "bg-ui-surface-subtle text-ui-fg-muted border-ui-border";
   }
 }
 
@@ -127,7 +127,7 @@ function formatDate(value: number) {
 
 function sectionLabel(text: string) {
   return (
-    <p className="text-[10px] font-black uppercase tracking-[0.22em] text-slate-400">
+    <p className="text-[10px] font-black uppercase tracking-[0.22em] text-ui-fg-muted">
       {text}
     </p>
   );
@@ -135,15 +135,15 @@ function sectionLabel(text: string) {
 
 function DetailPlaceholder({ onClose }: { onClose?: () => void }) {
   return (
-    <div className="space-y-6 rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 p-5 text-center">
-      <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-white text-slate-200 shadow-sm ring-1 ring-slate-950/5">
+    <div className="space-y-6 rounded-2xl border border-dashed border-ui-border bg-ui-surface-subtle p-5 text-center">
+      <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-ui-surface text-ui-fg-muted shadow-sm ring-1 ring-ui-accent-fg">
         <BookOpenText className="h-7 w-7" />
       </div>
       <div className="space-y-1">
-        <h3 className="font-display text-lg font-black tracking-tight text-slate-950">
+        <h3 className="font-[family-name:var(--melo-font-ui)] text-lg font-black tracking-tight text-ui-fg">
           Select a material
         </h3>
-        <p className="text-[13px] font-medium leading-relaxed text-slate-500">
+        <p className="text-[13px] font-medium leading-relaxed text-ui-fg-muted">
           Choose a library item to inspect ownership, labels, state, and audit history.
         </p>
       </div>
@@ -151,7 +151,7 @@ function DetailPlaceholder({ onClose }: { onClose?: () => void }) {
         <button
           type="button"
           onClick={onClose}
-          className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-[10px] font-black uppercase tracking-[0.2em] text-slate-500 transition-colors hover:border-slate-300 hover:text-slate-950"
+          className="inline-flex items-center gap-2 rounded-lg border border-ui-border bg-ui-surface px-3 py-2 text-[10px] font-black uppercase tracking-[0.2em] text-ui-fg-muted transition-colors hover:border-ui-border hover:text-ui-fg"
         >
           Close
           <ArrowRight className="h-3.5 w-3.5" />
@@ -163,12 +163,12 @@ function DetailPlaceholder({ onClose }: { onClose?: () => void }) {
 
 function InfoRow({ label, value, icon }: { label: string; value: string; icon: ReactNode }) {
   return (
-    <div className="flex items-center justify-between py-1.5 border-b border-slate-950/5 last:border-0">
+    <div className="flex items-center justify-between py-1.5 border-b border-ui-accent-fg last:border-0">
       <div className="flex items-center gap-2">
-        <div className="text-slate-400 opacity-60">{icon}</div>
-        <span className="text-[9px] font-black uppercase tracking-widest text-slate-400">{label}</span>
+        <div className="text-ui-fg-muted opacity-60">{icon}</div>
+        <span className="text-[9px] font-black uppercase tracking-widest text-ui-fg-muted">{label}</span>
       </div>
-      <span className="text-[10px] font-bold text-slate-900">{value}</span>
+      <span className="text-[10px] font-bold text-ui-fg">{value}</span>
     </div>
   );
 }
@@ -284,12 +284,12 @@ export function KnowledgeMaterialDetailPanel({
   return (
     <div className="space-y-6 pb-12">
       {variant === "sidebar" && (
-        <div className="flex items-start justify-between gap-4 border-b border-slate-100 pb-3">
+        <div className="flex items-start justify-between gap-4 border-b border-ui-border pb-3">
           <div className="space-y-0.5">
-            <p className="text-[9px] font-black uppercase tracking-[0.22em] text-slate-400">
+            <p className="text-[9px] font-black uppercase tracking-[0.22em] text-ui-fg-muted">
               Academic Engine
             </p>
-            <h2 className="font-display text-lg font-black tracking-tight text-slate-950">
+            <h2 className="font-[family-name:var(--melo-font-ui)] text-lg font-black tracking-tight text-ui-fg">
               Material Inspector
             </h2>
           </div>
@@ -297,7 +297,7 @@ export function KnowledgeMaterialDetailPanel({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-full p-1.5 text-slate-300 transition-colors hover:bg-slate-50 hover:text-slate-950"
+              className="rounded-full p-1.5 text-ui-fg-muted transition-colors hover:bg-ui-surface-subtle hover:text-ui-fg"
             >
               <XCircle className="h-4 w-4" />
             </button>
@@ -308,13 +308,13 @@ export function KnowledgeMaterialDetailPanel({
       {/* Content & Source Access */}
       <section className="space-y-3">
         <div className="flex items-center gap-2">
-          <div className="h-1.5 w-1.5 rounded-full bg-slate-900" />
-          <h2 className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-950">Content Access</h2>
+          <div className="h-1.5 w-1.5 rounded-full bg-ui-accent" />
+          <h2 className="text-[10px] font-black uppercase tracking-[0.2em] text-ui-fg">Content Access</h2>
         </div>
 
         <div className="grid grid-cols-2 gap-2">
           {material.reviewStatus === "archived" ? (
-            <div className="col-span-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-4 text-[10px] font-bold uppercase tracking-widest text-slate-500">
+            <div className="col-span-2 rounded-xl border border-ui-border bg-ui-surface-subtle px-3 py-4 text-[10px] font-bold uppercase tracking-widest text-ui-fg-muted">
               Archived materials are hidden from library access. Restore this record to reopen source links.
             </div>
           ) : (
@@ -324,9 +324,9 @@ export function KnowledgeMaterialDetailPanel({
                   href={sourceProof.originalFileUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-[10px] font-black uppercase tracking-widest text-slate-950 shadow-sm transition-all hover:bg-slate-50 hover:shadow-md"
+                  className="flex items-center justify-center gap-2 rounded-xl border border-ui-border bg-ui-surface px-3 py-2.5 text-[10px] font-black uppercase tracking-widest text-ui-fg shadow-sm transition-all hover:bg-ui-surface-subtle hover:shadow-md"
                 >
-                  <FileText className="h-4 w-4 text-indigo-500" />
+                  <FileText className="h-4 w-4 text-status-info-fg" />
                   Open Source
                 </a>
               )}
@@ -335,14 +335,14 @@ export function KnowledgeMaterialDetailPanel({
                   href={material.externalUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-[10px] font-black uppercase tracking-widest text-slate-950 shadow-sm transition-all hover:bg-slate-50 hover:shadow-md"
+                  className="flex items-center justify-center gap-2 rounded-xl border border-ui-border bg-ui-surface px-3 py-2.5 text-[10px] font-black uppercase tracking-widest text-ui-fg shadow-sm transition-all hover:bg-ui-surface-subtle hover:shadow-md"
                 >
                   <Link2 className="h-4 w-4 text-blue-500" />
                   External Link
                 </a>
               )}
               {!sourceProof?.originalFileUrl && !material.externalUrl && (
-                <div className="col-span-2 flex items-center justify-center gap-2 rounded-xl border border-dashed border-slate-200 bg-slate-50/50 px-3 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+                <div className="col-span-2 flex items-center justify-center gap-2 rounded-xl border border-dashed border-ui-border bg-ui-surface-subtle px-3 py-4 text-[10px] font-bold text-ui-fg-muted uppercase tracking-widest">
                   No external source linked
                 </div>
               )}
@@ -351,19 +351,19 @@ export function KnowledgeMaterialDetailPanel({
         </div>
 
         {sourceProof?.extractedTextPreview && (
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="rounded-xl border border-ui-border bg-ui-surface p-4 shadow-sm">
             <div className="flex items-center justify-between mb-2">
-              <span className="text-[9px] font-black uppercase tracking-widest text-slate-400">Extracted Preview</span>
-              <span className="text-[8px] font-bold text-slate-300 uppercase">{sourceProof.extractedTextChunkCount} Chunks</span>
+              <span className="text-[9px] font-black uppercase tracking-widest text-ui-fg-muted">Extracted Preview</span>
+              <span className="text-[8px] font-bold text-ui-fg-muted uppercase">{sourceProof.extractedTextChunkCount} Chunks</span>
             </div>
             <div className="relative group">
-              <div className="max-h-[160px] overflow-y-auto text-[11px] font-medium leading-relaxed text-slate-600 custom-scrollbar pr-1">
+              <div className="max-h-[160px] overflow-y-auto text-[11px] font-medium leading-relaxed text-ui-fg-muted custom-scrollbar pr-1">
                 {sourceProof.extractedTextPreview}
-                <div className="h-8 w-full bg-gradient-to-t from-white to-transparent sticky bottom-0 pointer-events-none" />
+                <div className="h-8 w-full bg-gradient-to-t from-ui-border to-transparent sticky bottom-0 pointer-events-none" />
               </div>
               <p 
                 onClick={() => setShowFullText(true)}
-                className="mt-2 text-[10px] font-bold text-indigo-600 cursor-pointer hover:underline"
+                className="mt-2 text-[10px] font-bold text-status-info-fg cursor-pointer hover:underline"
               >
                 View full extracted record →
               </p>
@@ -374,22 +374,22 @@ export function KnowledgeMaterialDetailPanel({
 
       {/* Full Text Overlay - Portaled to Body to avoid clipping */}
       {showFullText && typeof document !== "undefined" && createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/40 backdrop-blur-md p-4 animate-in fade-in duration-300">
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-[color:var(--melo-scrim)] backdrop-blur-md p-4 animate-in fade-in duration-300">
           <div 
             className="fixed inset-0" 
             onClick={() => setShowFullText(false)} 
           />
-          <div className="relative w-full max-w-2xl flex flex-col max-h-[85vh] rounded-2xl border border-slate-200 bg-white shadow-[0_32px_64px_-12px_rgba(0,0,0,0.2)] animate-in zoom-in-95 duration-300">
-            <div className="flex items-center justify-between border-b border-slate-100 p-5">
+          <div className="relative w-full max-w-2xl flex flex-col max-h-[85vh] rounded-2xl border border-ui-border bg-ui-surface shadow-[0_32px_64px_-12px_rgba(0,0,0,0.2)] animate-in zoom-in-95 duration-300">
+            <div className="flex items-center justify-between border-b border-ui-border p-5">
               <div className="space-y-0.5">
-                <p className="text-[9px] font-black uppercase tracking-widest text-slate-400">Stored material</p>
-                <h3 className="font-display text-base font-black tracking-tight text-slate-950 truncate max-w-[400px]">
+                <p className="text-[9px] font-black uppercase tracking-widest text-ui-fg-muted">Stored material</p>
+                <h3 className="font-[family-name:var(--melo-font-ui)] text-base font-black tracking-tight text-ui-fg truncate max-w-[400px]">
                   {material.title}
                 </h3>
               </div>
               <button 
                 onClick={() => setShowFullText(false)}
-                className="rounded-full p-2 text-slate-400 hover:bg-slate-50 hover:text-slate-950 transition-colors"
+                className="rounded-full p-2 text-ui-fg-muted hover:bg-ui-surface-subtle hover:text-ui-fg transition-colors"
               >
                 <XCircle className="h-5 w-5" />
               </button>
@@ -397,26 +397,26 @@ export function KnowledgeMaterialDetailPanel({
             <div className="flex-1 overflow-y-auto p-8 knowledge-scrollbar">
               <div className="space-y-6">
                 <div className="space-y-3">
-                  <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Full Extracted Text</p>
-                  <div className="whitespace-pre-wrap text-[14px] font-medium leading-relaxed text-slate-700 selection:bg-indigo-50 font-sans">
+                  <p className="text-[10px] font-black uppercase tracking-widest text-ui-fg-muted">Full Extracted Text</p>
+                  <div className="whitespace-pre-wrap text-[14px] font-medium leading-relaxed text-ui-fg selection:bg-status-info-bg font-sans">
                     {detail?.material.searchText || "No extracted text found."}
                   </div>
                 </div>
                 
                 {sourceProof?.originalFileNotice && (
-                  <div className="rounded-xl border border-amber-100 bg-amber-50 p-5">
-                    <p className="text-[10px] font-black uppercase tracking-widest text-amber-600 mb-1.5">Processing Note</p>
-                    <p className="text-[12px] font-bold text-amber-900 leading-relaxed">
+                  <div className="rounded-xl border border-status-warning-border bg-status-warning-bg p-5">
+                    <p className="text-[10px] font-black uppercase tracking-widest text-status-warning-fg mb-1.5">Processing Note</p>
+                    <p className="text-[12px] font-bold text-status-warning-fg leading-relaxed">
                       {sourceProof.originalFileNotice}
                     </p>
                   </div>
                 )}
               </div>
             </div>
-            <div className="border-t border-slate-100 p-5 flex justify-end">
+            <div className="border-t border-ui-border p-5 flex justify-end">
               <button
                 onClick={() => setShowFullText(false)}
-                className="h-10 px-6 rounded-xl bg-slate-950 text-white text-[11px] font-black uppercase tracking-widest hover:bg-slate-900 transition-shadow hover:shadow-lg hover:shadow-slate-950/20 active:scale-95 transition-all"
+                className="h-10 px-6 rounded-xl bg-ui-accent text-ui-accent-contrast text-[11px] font-black uppercase tracking-widest hover:bg-ui-accent transition-shadow hover:shadow-lg hover:shadow-black/20 active:scale-95 transition-all"
               >
                 Close Record
               </button>
@@ -429,23 +429,23 @@ export function KnowledgeMaterialDetailPanel({
       {/* Primary Identity Info */}
       <section className="space-y-2">
         <div className="flex items-center gap-2">
-          <Database className="h-3.5 w-3.5 text-slate-400" />
-          <h2 className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-950">Material attributes</h2>
+          <Database className="h-3.5 w-3.5 text-ui-fg-muted" />
+          <h2 className="text-[10px] font-black uppercase tracking-[0.2em] text-ui-fg">Material attributes</h2>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="rounded-xl border border-ui-border bg-ui-surface p-4 shadow-sm">
           <div className="space-y-3">
             <div>
-              <span className="text-[9px] font-black uppercase tracking-widest text-slate-400 block mb-0.5">Title</span>
-              <p className="text-sm font-black leading-tight text-slate-950">{material.title}</p>
+              <span className="text-[9px] font-black uppercase tracking-widest text-ui-fg-muted block mb-0.5">Title</span>
+              <p className="text-sm font-black leading-tight text-ui-fg">{material.title}</p>
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <span className="text-[9px] font-black uppercase tracking-widest text-slate-400 block mb-0.5">Subject</span>
-                <p className="text-[11px] font-bold text-slate-700">{material.subjectName}</p>
+                <span className="text-[9px] font-black uppercase tracking-widest text-ui-fg-muted block mb-0.5">Subject</span>
+                <p className="text-[11px] font-bold text-ui-fg">{material.subjectName}</p>
               </div>
               <div>
-                <span className="text-[9px] font-black uppercase tracking-widest text-slate-400 block mb-0.5">Level</span>
-                <p className="text-[11px] font-bold text-slate-700">{material.level}</p>
+                <span className="text-[9px] font-black uppercase tracking-widest text-ui-fg-muted block mb-0.5">Level</span>
+                <p className="text-[11px] font-bold text-ui-fg">{material.level}</p>
               </div>
             </div>
           </div>
@@ -455,11 +455,11 @@ export function KnowledgeMaterialDetailPanel({
       {/* Review Action */}
       <section className="space-y-2">
         <div className="flex items-center gap-2">
-          <Shield className="h-3.5 w-3.5 text-slate-400" />
-          <h2 className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-950">Verification</h2>
+          <Shield className="h-3.5 w-3.5 text-ui-fg-muted" />
+          <h2 className="text-[10px] font-black uppercase tracking-[0.2em] text-ui-fg">Verification</h2>
         </div>
         
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/50 p-2.5">
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-ui-border bg-ui-surface-subtle p-2.5">
           <div className="flex gap-2">
             <span className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[9px] font-black uppercase tracking-widest ${badgeTone(material.reviewStatus)}`}>
               {material.reviewStatus.replace(/_/g, " ")}
@@ -472,14 +472,14 @@ export function KnowledgeMaterialDetailPanel({
             <button
               onClick={() => handleReview("approved")}
               disabled={isActionLoading || material.reviewStatus === "approved"}
-              className="h-7 items-center rounded-lg bg-slate-900 px-3 text-[9px] font-black uppercase tracking-widest text-white transition hover:bg-slate-950 disabled:opacity-30"
+              className="h-7 items-center rounded-lg bg-ui-accent px-3 text-[9px] font-black uppercase tracking-widest text-ui-accent-contrast transition hover:bg-ui-accent disabled:opacity-30"
             >
               Approve
             </button>
             <button
               onClick={() => handleReview("rejected")}
               disabled={isActionLoading || material.reviewStatus === "rejected"}
-              className="h-7 items-center rounded-lg border border-rose-200 bg-white px-3 text-[9px] font-black uppercase tracking-widest text-rose-600 transition hover:bg-rose-50 disabled:opacity-30"
+              className="h-7 items-center rounded-lg border border-status-error-border bg-ui-surface px-3 text-[9px] font-black uppercase tracking-widest text-status-error-fg transition hover:bg-status-error-bg disabled:opacity-30"
             >
               Reject
             </button>
@@ -490,11 +490,11 @@ export function KnowledgeMaterialDetailPanel({
       {/* Deployment */}
       <section className="space-y-2">
         <div className="flex items-center gap-2">
-          <Database className="h-3.5 w-3.5 text-slate-400" />
-          <h2 className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-950">Deployment scope</h2>
+          <Database className="h-3.5 w-3.5 text-ui-fg-muted" />
+          <h2 className="text-[10px] font-black uppercase tracking-[0.2em] text-ui-fg">Deployment scope</h2>
         </div>
         
-        <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-200 bg-white p-1.5">
+        <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-ui-border bg-ui-surface p-1.5">
           {(["private_owner", "staff_shared", "class_scoped", "student_approved"] as const).map((v) => (
             <button
               key={v}
@@ -502,15 +502,15 @@ export function KnowledgeMaterialDetailPanel({
               disabled={isActionLoading || material.visibility === v}
               className={`flex items-center gap-2 rounded-lg px-3 py-2 transition-all ${
                 material.visibility === v
-                  ? "bg-slate-950 text-white shadow-sm"
-                  : "bg-white text-slate-500 hover:bg-slate-50"
+                  ? "bg-ui-accent text-ui-accent-contrast shadow-sm"
+                  : "bg-ui-surface text-ui-fg-muted hover:bg-ui-surface-subtle"
               }`}
             >
               {visibilityIcon(v)}
               <span className="text-[9px] font-black uppercase tracking-tight">
                 {v.split("_")[0]}
               </span>
-              {material.visibility === v && <CheckCircle2 className="h-3 w-3 ml-auto text-emerald-400" />}
+              {material.visibility === v && <CheckCircle2 className="h-3 w-3 ml-auto text-status-success-fg" />}
             </button>
           ))}
         </div>
@@ -519,10 +519,10 @@ export function KnowledgeMaterialDetailPanel({
       {/* Metadata */}
       <section className="space-y-2">
         <div className="flex items-center gap-2">
-          <Database className="h-3.5 w-3.5 text-slate-400" />
-          <h2 className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-950">System attributes</h2>
+          <Database className="h-3.5 w-3.5 text-ui-fg-muted" />
+          <h2 className="text-[10px] font-black uppercase tracking-[0.2em] text-ui-fg">System attributes</h2>
         </div>
-        <div className="space-y-0 rounded-xl border border-slate-200 bg-white px-3 py-1 shadow-sm">
+        <div className="space-y-0 rounded-xl border border-ui-border bg-ui-surface px-3 py-1 shadow-sm">
           <InfoRow label="Owner" value={`${material.ownerName} (${material.ownerRole})`} icon={<BadgeCheck className="h-3.5 w-3.5" />} />
           <InfoRow label="Search index" value={`${material.chunkCount} chunks • ${material.searchStatus}`} icon={<Database className="h-3.5 w-3.5" />} />
           <InfoRow label="Modified" value={formatDate(material.updatedAt)} icon={<CalendarClock className="h-3.5 w-3.5" />} />
@@ -533,43 +533,43 @@ export function KnowledgeMaterialDetailPanel({
       {/* Timeline */}
       <section className="space-y-3">
         <div className="flex items-center gap-2">
-          <Clock3 className="h-3.5 w-3.5 text-slate-400" />
-          <h2 className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-950">Audit log</h2>
+          <Clock3 className="h-3.5 w-3.5 text-ui-fg-muted" />
+          <h2 className="text-[10px] font-black uppercase tracking-[0.2em] text-ui-fg">Audit log</h2>
         </div>
 
-        <div className="relative space-y-4 pl-3 before:absolute before:left-0 before:top-2 before:h-[calc(100%-8px)] before:w-px before:bg-slate-100">
+        <div className="relative space-y-4 pl-3 before:absolute before:left-0 before:top-2 before:h-[calc(100%-8px)] before:w-px before:bg-ui-surface-subtle">
           {auditEvents.length > 0 ? (
             auditEvents.slice(0, 5).map((event) => (
               <div key={event._id} className="relative group">
-                <div className="absolute -left-[13px] top-1.5 h-1.5 w-1.5 rounded-full border-2 border-white bg-slate-400 group-first:bg-indigo-500" />
+                <div className="absolute -left-[13px] top-1.5 h-1.5 w-1.5 rounded-full border-2 border-ui-border bg-ui-surface-subtle group-first:bg-status-info-border" />
                 <div className="space-y-1">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="text-[8px] font-black uppercase tracking-widest text-slate-400">
+                    <p className="text-[8px] font-black uppercase tracking-widest text-ui-fg-muted">
                       {event.actorName} • {formatDate(event.createdAt)}
                     </p>
                     <span className={`text-[7px] font-black uppercase tracking-widest px-1.5 py-0.5 rounded-full border ${statusTone(event.eventType)}`}>
                       {event.eventType}
                     </span>
                   </div>
-                  <p className="text-[11px] font-bold leading-tight text-slate-800">
+                  <p className="text-[11px] font-bold leading-tight text-ui-fg">
                     {event.changeSummary}
                   </p>
                 </div>
               </div>
             ))
           ) : (
-            <p className="text-[10px] font-medium text-slate-400 italic">No events recorded.</p>
+            <p className="text-[10px] font-medium text-ui-fg-muted italic">No events recorded.</p>
           )}
         </div>
       </section>
 
       {/* Destructive */}
-      <div className="pt-4 border-t border-slate-100">
+      <div className="pt-4 border-t border-ui-border">
         {material.reviewStatus === "archived" ? (
           <button
             onClick={handleRestore}
             disabled={isActionLoading || isSavingState}
-            className="flex h-8 w-full items-center justify-center gap-2 rounded-lg border border-emerald-100 bg-emerald-50 px-4 text-[9px] font-black uppercase tracking-widest text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-30"
+            className="flex h-8 w-full items-center justify-center gap-2 rounded-lg border border-status-success-border bg-status-success-bg px-4 text-[9px] font-black uppercase tracking-widest text-status-success-fg transition hover:bg-status-success-bg disabled:opacity-30"
           >
             <Archive className="h-3 w-3" />
             Restore Record
@@ -578,7 +578,7 @@ export function KnowledgeMaterialDetailPanel({
           <button
             onClick={handleArchive}
             disabled={isActionLoading || isSavingState}
-            className="flex h-8 w-full items-center justify-center gap-2 rounded-lg border border-rose-100 bg-rose-50 px-4 text-[9px] font-black uppercase tracking-widest text-rose-600 transition hover:bg-rose-100 disabled:opacity-30"
+            className="flex h-8 w-full items-center justify-center gap-2 rounded-lg border border-status-error-border bg-status-error-bg px-4 text-[9px] font-black uppercase tracking-widest text-status-error-fg transition hover:bg-status-error-bg disabled:opacity-30"
           >
             <Trash2 className="h-3 w-3" />
             Archive Record

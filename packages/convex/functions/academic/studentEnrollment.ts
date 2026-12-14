@@ -562,6 +562,7 @@ async function findFamiliesForParentUser(
   ctx: QueryCtx | MutationCtx,
   schoolId: Id<"schools">,
   parentUserId: Id<"users">,
+  requireExactSchool = false,
 ) {
   const familyLinks = await ctx.db
     .query("familyMembers")
@@ -573,6 +574,7 @@ async function findFamiliesForParentUser(
     familyLinks.map(async (familyLink) => {
       const family = await ctx.db.get(familyLink.familyId);
       if (!family || family.schoolId !== schoolId || familyLink.schoolId !== schoolId) {
+        if (requireExactSchool) throw new ConvexError("This contact has conflicting household links. No household was changed.");
         return null;
       }
 
@@ -778,6 +780,7 @@ export async function createCanonicalStudentEnrollmentHelper(
     classId: args.classId,
     userId: studentUserId,
     admissionNumber,
+    enrollmentStatus: "active",
     ...(args.gender ? { gender: args.gender } : {}),
     ...(args.dateOfBirth ? { dateOfBirth: args.dateOfBirth } : {}),
     ...(args.guardianName ? { guardianName: args.guardianName } : {}),
@@ -3833,6 +3836,11 @@ export const upsertStudentFamilyLink = mutation({
     let familyId = student.familyId;
     let createdHousehold = false;
     let familyDoc: Doc<"families"> | null = null;
+    const parentFamilies = await findFamiliesForParentUser(ctx, schoolId, parentUser._id, true);
+    const matchedHouseholds = new Set(parentFamilies.map(family => family._id));
+    if (matchedHouseholds.size > 1 || (familyId && matchedHouseholds.size === 1 && !matchedHouseholds.has(familyId))) {
+      throw new ConvexError("This contact has conflicting household links. Review the existing households before linking. No household was changed.");
+    }
 
     if (familyId) {
       familyDoc = await ctx.db.get(familyId);
@@ -3845,11 +3853,6 @@ export const upsertStudentFamilyLink = mutation({
         parentName: getReadableUserName(parentUser).displayName,
         familyName: args.familyName,
       });
-      const parentFamilies = await findFamiliesForParentUser(
-        ctx,
-        schoolId,
-        parentUser._id,
-      );
       if (parentFamilies.length > 0) {
         familyDoc = parentFamilies[0];
         familyId = familyDoc._id;

@@ -13,7 +13,7 @@ import { CorrectionEditor } from "./ProfileCorrectionEditor";
 const refs = api.functions.academic.profileCorrections;
 export type CorrectionWorkspace = FunctionReturnType<typeof refs.getWorkspace>;
 export type CorrectionDetail = FunctionReturnType<typeof refs.getRequest>;
-const buttonClass = "rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold disabled:opacity-50";
+const buttonClass = "rounded-lg border border-ui-border px-3 py-2 text-sm font-semibold disabled:opacity-50";
 export function ProfileCorrections(props: { schoolId: Id<"schools">; studentId?: Id<"students"> }) {
   return <CorrectionQueryBoundary key={`${props.schoolId}:${props.studentId ?? "own"}`}><CorrectionWorkspacePanel {...props} /></CorrectionQueryBoundary>;
 }
@@ -33,10 +33,10 @@ function CorrectionWorkspacePanel({ schoolId, studentId }: { schoolId: Id<"schoo
   const detail = useQuery(refs.getRequest, requestId ? { schoolId, requestId } : "skip");
   const targetWorkspace = useQuery(refs.getWorkspace, detail?.state === "granted" ? { schoolId, studentId: detail.requestedScope.childId } : "skip");
   if (!workspace) return <p role="status">Loading profile correction access...</p>;
-  return <section aria-label="Profile corrections" className="mt-8 space-y-4 border-t border-slate-200 pt-6">
+  return <section aria-label="Profile corrections" className="mt-8 space-y-4 border-t border-ui-border pt-6">
     <h2 className="text-lg font-bold">Your details and child profile</h2>
-    <p className="text-sm text-slate-600">Your recorded name: {workspace.parent.name}. Child: {workspace.child?.name ?? "None selected"}.</p>
-    <p className="text-sm text-slate-600">A school admin must approve the fields you can change. Saving a draft does not change your profile. Submitting your changes applies them immediately.</p>
+    <p className="text-sm text-ui-fg-muted">Your recorded name: {workspace.parent.name}. Child: {workspace.child?.name ?? "None selected"}.</p>
+    <p className="text-sm text-ui-fg-muted">A school admin must approve the fields you can change. Saving a draft does not change your profile. Submitting your changes applies them immediately.</p>
     {requestId ? detail ? <>
       <p role="status">Correction request: {detail.state}</p>
       {detail.state === "requested" && <p>The school is reviewing your permission request. No profile changes have been submitted.</p>}
@@ -70,8 +70,8 @@ function RequestCorrection({ schoolId, workspace, onRequested }: { schoolId: Id<
       {parentFields.includes("address") && <label className="block text-sm">Your household link<select className="ml-2 rounded border p-2" value={memberId ?? ""} onChange={e => { changed(); setMemberId(workspace.addresses.find(a => a.memberId === e.target.value)?.memberId); }}>{workspace.addresses.map(a => <option key={a.memberId} value={a.memberId}>{a.familyName}</option>)}</select></label>}
     </fieldset>
     {workspace.child && <fieldset disabled={pending}><legend className="mb-3 font-semibold">Request changes to {workspace.child.name}</legend>{requiresCorrectionNamePair(workspace.child) && <p className="mb-3 text-sm">Child name corrections need both first and last names. Selecting a name field includes both.</p>}<div className="flex flex-wrap gap-4">{CHILD_CORRECTION_FIELDS.map(field => <label key={field} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={childFields.includes(field)} onChange={e => { changed(); setChildFields(toggleCorrectionField(childFields, field, e.target.checked, requiresCorrectionNamePair(workspace.child ?? {}), CHILD_CORRECTION_FIELDS)); }} />{CORRECTION_FIELD_LABELS[field]}</label>)}</div></fieldset>}
-    <label className="block text-sm">Reason for correction<textarea className="mt-1 block w-full rounded border border-slate-300 p-2" maxLength={500} value={reason} disabled={pending} onChange={e => { changed(); setReason(e.target.value); }} /></label>
-    {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
+    <label className="block text-sm">Reason for correction<textarea className="mt-1 block w-full rounded border border-ui-border p-2" maxLength={500} value={reason} disabled={pending} onChange={e => { changed(); setReason(e.target.value); }} /></label>
+    {error && <p role="alert" className="text-sm text-status-error-fg">{error}</p>}
     <button className={buttonClass} disabled={pending || !reason.trim() || (!parentFields.length && !childFields.length)} onClick={() => void send()}>{pending ? "Requesting..." : "Request edit permission"}</button>
   </div>;
 }

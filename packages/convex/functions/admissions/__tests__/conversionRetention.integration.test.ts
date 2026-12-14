@@ -289,7 +289,21 @@ it("converts one accepted application transactionally, reuses canonical admissio
   if (!converted?.studentId || !converted.familyId) throw new Error("conversion did not succeed");
   const replay = await f.staff.mutation(conversionRef, args);
   expect(replay).toMatchObject({ conversionId: converted._id, studentId: converted.studentId, familyId: converted.familyId, admissionNumber: "ADM/2026/001", replayed: true, state: "succeeded" });
-  expect(await f.t.run((ctx) => ctx.db.query("students").withIndex("by_source_application", (q) => q.eq("sourceApplicationId", f.applicationId)).unique())).toMatchObject({ _id: converted.studentId, admissionNumber: "ADM/2026/001", familyId: converted.familyId, photoProvenance: "application_upload", photoSourceDocumentId: f.photoDocumentId, photoRetentionHold: true });
+  expect(await f.t.run((ctx) => ctx.db.query("students").withIndex("by_source_application", (q) => q.eq("sourceApplicationId", f.applicationId)).unique())).toMatchObject({ _id: converted.studentId, admissionNumber: "ADM/2026/001", enrollmentStatus: "active", familyId: converted.familyId, photoProvenance: "application_upload", photoSourceDocumentId: f.photoDocumentId, photoRetentionHold: true });
+  const platformIdentity = { subject: "conversion-platform", tokenIdentifier: "test|conversion-platform", issuer: "test" };
+  await f.t.run((ctx) => ctx.db.insert("platformAdmins", {
+    authId: platformIdentity.subject, authTokenIdentifier: platformIdentity.tokenIdentifier,
+    email: "platform@example.test", name: "Platform operator", isActive: true, createdAt: 1, updatedAt: 1,
+  }));
+  const platform = f.t.withIdentity(platformIdentity);
+  const split = api.functions.academic.splitBilling;
+  expect(await platform.query(split.getSchoolReceivablesStatement, { schoolId: f.schoolId })).toMatchObject({
+    activeBillableStudents: 1, excludedStudents: 0, balanceComplete: true,
+  });
+  const summary = await platform.query(split.getPlatformReceivablesSummary, {});
+  expect(summary.rows.find((row) => row.schoolId === f.schoolId)).toMatchObject({
+    activeBillableStudents: 1, rosterCountComplete: true,
+  });
   const convertedStudentId = converted.studentId;
   expect(await f.t.run((ctx) => ctx.db.get(f.link.waitlistEntryId))).toMatchObject({ status: "enrolled", studentId: convertedStudentId });
   await expect(f.staff.mutation(capacity.linkWaitlistApplication, linkRequest)).resolves.toEqual({ waitlistEntryId: f.link.waitlistEntryId, replayed: true });
@@ -308,6 +322,32 @@ it("converts one accepted application transactionally, reuses canonical admissio
   await expect(f.staff.mutation(reopenDecisionRef, { schoolId: f.schoolId, applicationId: f.applicationId, reasonCode: "POST_CONVERSION_REVIEW" })).rejects.toThrow("completed conversion");
   restoreEmail();
   vi.useRealTimers();
+});
+
+it.each(["school", "guardian"] as const)("keeps queued onboarding private when the %s is suspended", async (suspended) => {
+  vi.useFakeTimers();
+  try {
+    const f = await fixture();
+    const { conversionId } = await f.staff.mutation(conversionRef, {
+      schoolId: f.schoolId, applicationId: f.applicationId, idempotencyKey: "onboarding-status",
+      classId: f.classId, admissionNumber: "STATUS/001", familyResolution: { kind: "create" },
+    });
+    await f.t.mutation(processConversionRef, { conversionId });
+    await f.t.mutation(internal.functions.admissions.conversion.queueOnboarding, { conversionId });
+    const outboxId = await f.t.run(async (ctx) => {
+      const outbox = await ctx.db.query("admissionsCommunicationOutbox")
+        .withIndex("by_conversion_and_event_key", q => q.eq("conversionId", conversionId).eq("eventKey", "portal_parent_linkage"))
+        .unique();
+      if (!outbox) throw new Error("Missing queued onboarding fixture");
+      if (suspended === "school") await ctx.db.patch("schools", f.schoolId, { status: "suspended" });
+      else await ctx.db.patch("admissionsGuardians", f.guardianId, { status: "suspended" });
+      return outbox._id;
+    });
+    await expect(f.t.mutation(internal.functions.admissions.conversion.claimOnboardingDelivery, { outboxId, now: Date.now() })).resolves.toBeNull();
+    expect(await f.t.run(ctx => ctx.db.get(outboxId))).toMatchObject({ state: "failed", lastErrorCode: "ONBOARDING_DELIVERY_CONTEXT_INVALID" });
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("keeps onboarding delivery failed when the email provider is not configured", async () => {

@@ -260,10 +260,10 @@ export function StaffLifecycleActionModal({
       confirmDisabled={loading || !valid || stale}
     >
       <div className="space-y-4 text-sm">
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50 px-3 py-2 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-ui-border bg-ui-surface-subtle px-3 py-2 text-xs">
           <div className="min-w-0">
-            <p className="truncate font-semibold text-slate-900">{profile.email}</p>
-            <p className="capitalize text-slate-500">{profile.role}</p>
+            <p className="truncate font-semibold text-ui-fg">{profile.email}</p>
+            <p className="capitalize text-ui-fg-muted">{profile.role}</p>
           </div>
           <LifecycleStatusBadge status={profile.status} />
         </div>
@@ -285,7 +285,7 @@ export function StaffLifecycleActionModal({
         {returning && (
           <div className="space-y-3.5">
             {loading && (
-              <p role="status" className="text-xs text-slate-500">
+              <p role="status" className="text-xs text-ui-fg-muted">
                 Loading previous access...
               </p>
             )}
@@ -301,14 +301,14 @@ export function StaffLifecycleActionModal({
             {decision && (
               <fieldset
                 disabled={busy || reviewed}
-                className="space-y-3 rounded-xl border border-slate-200/80 bg-slate-50/50 p-3.5"
+                className="space-y-3 rounded-xl border border-ui-border bg-ui-surface-subtle p-3.5"
               >
-                <legend className="px-1 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-600">
+                <legend className="px-1 text-[11px] font-bold uppercase tracking-[0.14em] text-ui-fg-muted">
                   Access decision
                 </legend>
 
                 <label className="block space-y-1">
-                  <span className="text-xs font-semibold text-slate-700">
+                  <span className="text-xs font-semibold text-ui-fg">
                     Permission decision
                   </span>
                   <select
@@ -330,7 +330,7 @@ export function StaffLifecycleActionModal({
                 </label>
 
                 {!previous?.membershipId && (
-                  <p className="text-xs text-slate-600">
+                  <p className="text-xs text-ui-fg-muted">
                     Legacy staff accounts support retaining previous access only.
                   </p>
                 )}
@@ -338,7 +338,7 @@ export function StaffLifecycleActionModal({
                 {decision.mode === "replace" && workspace && (
                   <div className="space-y-3">
                     <label className="block space-y-1">
-                      <span className="text-xs font-semibold text-slate-700">
+                      <span className="text-xs font-semibold text-ui-fg">
                         Display title
                       </span>
                       <input
@@ -354,18 +354,18 @@ export function StaffLifecycleActionModal({
                     </label>
 
                     <fieldset className="space-y-2">
-                      <legend className="text-xs font-bold uppercase tracking-[0.14em] text-slate-600">
+                      <legend className="text-xs font-bold uppercase tracking-[0.14em] text-ui-fg-muted">
                         Role templates
                       </legend>
                       <div className="grid gap-1.5 sm:grid-cols-2">
                         {workspace.templates.map((template) => (
                           <label
                             key={template._id}
-                            className="flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50"
+                            className="flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border border-ui-border bg-ui-surface px-3 py-2 text-xs font-medium text-ui-fg hover:bg-ui-surface-subtle"
                           >
                             <input
                               type="checkbox"
-                              className="h-4 w-4 rounded border-slate-300 text-brand-primary focus:ring-brand-primary"
+                              className="h-4 w-4 rounded border-ui-border text-brand-primary focus:ring-brand-primary"
                               checked={decision.roleTemplateIds.includes(
                                 template._id,
                               )}
@@ -427,10 +427,10 @@ export function StaffLifecycleActionModal({
             )}
 
             {preview && (
-              <label className="flex min-h-10 cursor-pointer items-start gap-2.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-medium text-slate-800">
+              <label className="flex min-h-10 cursor-pointer items-start gap-2.5 rounded-xl border border-ui-border bg-ui-surface px-3 py-2.5 text-xs font-medium text-ui-fg">
                 <input
                   type="checkbox"
-                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-brand-primary focus:ring-brand-primary"
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-ui-border text-brand-primary focus:ring-brand-primary"
                   disabled={busy || reviewed}
                   checked={confirmed}
                   onChange={(e) => setConfirmed(e.target.checked)}
@@ -441,14 +441,14 @@ export function StaffLifecycleActionModal({
               </label>
             )}
 
-            <p className="text-[11px] leading-relaxed text-slate-500">
+            <p className="text-[11px] leading-relaxed text-ui-fg-muted">
               Review requires an 8–240 character reason. Recording a review does not restore access on its own, and independent archive or global suspension restrictions remain in effect.
             </p>
 
             {reviewed && (
               <p
                 role="status"
-                className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800"
+                className="rounded-lg border border-status-warning-border bg-status-warning-bg px-3 py-2 text-xs font-medium text-status-warning-fg"
               >
                 Access review recorded. Complete the rehire with this unchanged request, or cancel.
               </p>
@@ -459,7 +459,7 @@ export function StaffLifecycleActionModal({
         {error && (
           <p
             role="alert"
-            className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700"
+            className="rounded-lg border border-status-error-border bg-status-error-bg px-3 py-2 text-xs font-medium text-status-error-fg"
           >
             {error}
           </p>
@@ -468,7 +468,7 @@ export function StaffLifecycleActionModal({
         {stale && (
           <p
             role="alert"
-            className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800"
+            className="rounded-lg border border-status-warning-border bg-status-warning-bg px-3 py-2 text-xs font-medium text-status-warning-fg"
           >
             Status or permissions changed while this dialog was open. Close and reopen to review the latest record.
           </p>
@@ -493,59 +493,59 @@ function PermissionSummary({
       .join(", ") || "None";
 
   return (
-    <section className="space-y-2 rounded-xl border border-slate-200/80 bg-white p-3.5 text-xs">
-      <h4 className="font-bold text-slate-900">{title}</h4>
-      <dl className="grid gap-1.5 text-[11px] text-slate-600">
+    <section className="space-y-2 rounded-xl border border-ui-border bg-ui-surface p-3.5 text-xs">
+      <h4 className="font-bold text-ui-fg">{title}</h4>
+      <dl className="grid gap-1.5 text-[11px] text-ui-fg-muted">
         <div>
-          <dt className="inline font-semibold text-slate-800">Title: </dt>
+          <dt className="inline font-semibold text-ui-fg">Title: </dt>
           <dd className="inline">{configuration.displayTitle || "None"}</dd>
         </div>
         <div>
-          <dt className="inline font-semibold text-slate-800">Templates: </dt>
+          <dt className="inline font-semibold text-ui-fg">Templates: </dt>
           <dd className="inline break-words">{templates}</dd>
         </div>
         <div>
-          <dt className="inline font-semibold text-slate-800">Direct grants: </dt>
+          <dt className="inline font-semibold text-ui-fg">Direct grants: </dt>
           <dd className="inline break-words">
             {configuration.grants.join(", ") || "None"}
           </dd>
         </div>
         <div>
-          <dt className="inline font-semibold text-slate-800">Restrictions: </dt>
+          <dt className="inline font-semibold text-ui-fg">Restrictions: </dt>
           <dd className="inline break-words">
             {configuration.restrictions.join(", ") || "None"}
           </dd>
         </div>
         <div>
-          <dt className="inline font-semibold text-slate-800">Effective access: </dt>
+          <dt className="inline font-semibold text-ui-fg">Effective access: </dt>
           <dd className="inline break-words">
             {configuration.effective.join(", ") || "None"}
           </dd>
         </div>
         <div>
-          <dt className="inline font-semibold text-slate-800">Delegation ceiling: </dt>
+          <dt className="inline font-semibold text-ui-fg">Delegation ceiling: </dt>
           <dd className="inline break-words">
             {configuration.ceiling.join(", ") || "None"}
           </dd>
         </div>
         <div>
-          <dt className="inline font-semibold text-slate-800">Legacy baseline: </dt>
+          <dt className="inline font-semibold text-ui-fg">Legacy baseline: </dt>
           <dd className="inline">{configuration.legacyBaseline ? "Yes" : "No"}</dd>
         </div>
       </dl>
 
       {configuration.compatibilityGrants.length > 0 && (
-        <div className="border-t border-slate-100 pt-2">
-          <p className="mb-1 text-[11px] font-semibold text-slate-800">
+        <div className="border-t border-ui-border pt-2">
+          <p className="mb-1 text-[11px] font-semibold text-ui-fg">
             Scoped grants
           </p>
-          <ul className="space-y-1 text-[11px] text-slate-600">
+          <ul className="space-y-1 text-[11px] text-ui-fg-muted">
             {configuration.compatibilityGrants.map((grant) => (
               <li
                 key={grant.grantId}
-                className="rounded-md bg-slate-50 px-2 py-1 break-words"
+                className="rounded-md bg-ui-surface-subtle px-2 py-1 break-words"
               >
-                <span className="font-mono font-medium text-slate-800">
+                <span className="font-mono font-medium text-ui-fg">
                   {grant.capability}
                 </span>{" "}
                 · {grant.scope}

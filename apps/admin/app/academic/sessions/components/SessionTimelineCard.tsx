@@ -247,16 +247,16 @@ export function SessionTimelineCard({
         aria-label={`Academic session ${session.name}`}
         className={`rounded-2xl border transition-all duration-500 ease-out overflow-hidden ${
           justActivated
-            ? "border-emerald-500 bg-white shadow-xl shadow-emerald-500/10 ring-4 ring-emerald-400/50 scale-[1.005]"
+            ? "border-status-success-border bg-ui-surface shadow-xl shadow-black/10 ring-4 ring-status-success-border scale-[1.005]"
             : session.isActive
-              ? "border-slate-300/80 bg-white shadow-xs"
-              : "border-slate-200/80 bg-white shadow-2xs hover:border-slate-300"
+              ? "border-ui-border bg-ui-surface shadow-xs"
+              : "border-ui-border bg-ui-surface shadow-2xs hover:border-ui-border"
         }`}
       >
         {/* Session Top Bar (Clickable to toggle expansion) */}
         <div
           onClick={() => setIsExpanded(!isExpanded)}
-          className="p-4 sm:p-5 md:p-6 border-b border-slate-100 cursor-pointer hover:bg-slate-50/50 transition-colors select-none space-y-3 md:space-y-0"
+          className="p-4 sm:p-5 md:p-6 border-b border-ui-border cursor-pointer hover:bg-ui-surface-subtle transition-colors select-none space-y-3 md:space-y-0"
         >
           {/* DESKTOP VIEW (>= md): Unified Balanced Row */}
           <div className="hidden md:flex md:items-center justify-between gap-4">
@@ -264,8 +264,8 @@ export function SessionTimelineCard({
               <div
                 className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-all duration-300 ${
                   session.isActive
-                    ? "bg-brand-primary text-white shadow-xs"
-                    : "bg-slate-100 text-slate-500"
+                    ? "bg-brand-primary text-ui-accent-contrast shadow-xs"
+                    : "bg-ui-surface-subtle text-ui-fg-muted"
                 }`}
               >
                 {session.isActive ? (
@@ -277,17 +277,17 @@ export function SessionTimelineCard({
 
               <div className="min-w-0 space-y-1">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <h3 className="font-display text-base font-bold text-slate-950 leading-snug">
+                  <h3 className="font-[family-name:var(--melo-font-ui)] text-base font-bold text-ui-fg leading-snug">
                     {session.name}
                   </h3>
 
                   {session.isActive ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-emerald-700 border border-emerald-200 animate-in fade-in zoom-in-95 duration-300 shrink-0">
-                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                    <span className="inline-flex items-center gap-1 rounded-full bg-status-success-bg px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-status-success-fg border border-status-success-border animate-in fade-in zoom-in-95 duration-300 shrink-0">
+                      <span className="h-1.5 w-1.5 rounded-full bg-status-success-border animate-pulse" />
                       Active Session
                     </span>
                   ) : (
-                    <span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-500 shrink-0">
+                    <span className="inline-flex rounded-full bg-ui-surface-subtle px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-ui-fg-muted shrink-0">
                       Historical Record
                     </span>
                   )}
@@ -295,15 +295,15 @@ export function SessionTimelineCard({
                   {activeTerm && (
                     <span
                       key={activeTerm._id}
-                      className="inline-flex text-[11px] font-semibold text-slate-700 bg-slate-100 px-2.5 py-0.5 rounded-full border border-slate-200 animate-in fade-in zoom-in-90 duration-300 shrink-0"
+                      className="inline-flex text-[11px] font-semibold text-ui-fg bg-ui-surface-subtle px-2.5 py-0.5 rounded-full border border-ui-border animate-in fade-in zoom-in-90 duration-300 shrink-0"
                     >
-                      Current: <strong className="font-bold text-slate-900 ml-1">{activeTerm.name}</strong>
+                      Current: <strong className="font-bold text-ui-fg ml-1">{activeTerm.name}</strong>
                     </span>
                   )}
                 </div>
 
-                <div className="flex items-center gap-2 text-xs text-slate-500 flex-wrap">
-                  <CalendarDays className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                <div className="flex items-center gap-2 text-xs text-ui-fg-muted flex-wrap">
+                  <CalendarDays className="h-3.5 w-3.5 text-ui-fg-muted shrink-0" />
                   <span className="font-medium">{formatDateRange(session.startDate, session.endDate)}</span>
                   <button
                     type="button"
@@ -311,12 +311,12 @@ export function SessionTimelineCard({
                       e.stopPropagation();
                       void toggleDateEditing();
                     }}
-                    className="flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-900 transition cursor-pointer"
+                    className="flex h-5 w-5 items-center justify-center rounded text-ui-fg-muted hover:bg-ui-surface-subtle hover:text-ui-fg transition cursor-pointer"
                     title="Edit session dates & name"
                   >
                     <Pencil className="h-3 w-3" />
                   </button>
-                  <span className="text-slate-300">·</span>
+                  <span className="text-ui-fg-muted">·</span>
                   <span className="font-medium">{terms ? `${terms.length} Academic Term${terms.length === 1 ? "" : "s"}` : "Loading terms..."}</span>
                 </div>
               </div>
@@ -330,10 +330,10 @@ export function SessionTimelineCard({
               <button
                 type="button"
                 onClick={() => void toggleDateEditing()}
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 active:scale-95 transition cursor-pointer whitespace-nowrap"
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-ui-border bg-ui-surface px-3 py-2 text-xs font-bold text-ui-fg hover:bg-ui-surface-subtle active:scale-95 transition cursor-pointer whitespace-nowrap"
                 title="Edit session dates and name"
               >
-                <Pencil className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+                <Pencil className="h-3.5 w-3.5 text-ui-fg-muted shrink-0" />
                 <span>Edit Dates</span>
               </button>
 
@@ -341,9 +341,9 @@ export function SessionTimelineCard({
                 <button
                   type="button"
                   onClick={() => setIsActivateSessionConfirmOpen(true)}
-                  className="flex items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100 active:scale-95 transition cursor-pointer whitespace-nowrap"
+                  className="flex items-center justify-center gap-1.5 rounded-xl border border-status-success-border bg-status-success-bg px-3.5 py-2 text-xs font-bold text-status-success-fg hover:bg-status-success-bg active:scale-95 transition cursor-pointer whitespace-nowrap"
                 >
-                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                  <CheckCircle2 className="h-3.5 w-3.5 text-status-success-fg shrink-0" />
                   <span>Set As Active Session</span>
                 </button>
               )}
@@ -351,7 +351,7 @@ export function SessionTimelineCard({
               <button
                 type="button"
                 onClick={() => setIsAddTermModalOpen(true)}
-                className="flex items-center justify-center gap-1.5 rounded-xl bg-brand-primary px-3.5 py-2 text-xs font-bold text-white hover:opacity-90 active:scale-95 transition cursor-pointer shadow-xs whitespace-nowrap"
+                className="flex items-center justify-center gap-1.5 rounded-xl bg-brand-primary px-3.5 py-2 text-xs font-bold text-ui-accent-contrast hover:opacity-90 active:scale-95 transition cursor-pointer shadow-xs whitespace-nowrap"
               >
                 <Plus className="h-3.5 w-3.5 shrink-0" />
                 <span>Add Term</span>
@@ -361,7 +361,7 @@ export function SessionTimelineCard({
                 <button
                   type="button"
                   onClick={() => setIsArchiveConfirmOpen(true)}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 transition cursor-pointer"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-ui-border text-ui-fg-muted hover:border-status-error-border hover:bg-status-error-bg hover:text-status-error-fg transition cursor-pointer"
                   title="Archive session"
                 >
                   <Trash2 className="h-4 w-4" />
@@ -371,7 +371,7 @@ export function SessionTimelineCard({
               <button
                 type="button"
                 onClick={() => setIsExpanded(!isExpanded)}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-500 hover:bg-slate-100 transition-colors cursor-pointer"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-ui-border text-ui-fg-muted hover:bg-ui-surface-subtle transition-colors cursor-pointer"
                 aria-label={isExpanded ? "Collapse session" : "Expand session"}
                 title={isExpanded ? "Collapse" : "Expand"}
               >
@@ -384,19 +384,19 @@ export function SessionTimelineCard({
           {isEditingDates && (
             <div
               onClick={(e) => e.stopPropagation()}
-              className="mt-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 sm:p-4 space-y-3 animate-in fade-in duration-150"
+              className="mt-3 rounded-xl border border-status-warning-border bg-status-warning-bg p-3.5 sm:p-4 space-y-3 animate-in fade-in duration-150"
             >
               <div className="flex items-center justify-between">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-amber-900 flex items-center gap-1.5">
-                  <Pencil className="h-3.5 w-3.5 text-amber-600" />
+                <p className="text-[10px] font-bold uppercase tracking-wider text-status-warning-fg flex items-center gap-1.5">
+                  <Pencil className="h-3.5 w-3.5 text-status-warning-fg" />
                   Modify Session Calendar & Dates
                 </p>
-                <span className="text-[10px] text-amber-700/80 font-medium">Recorded in timeline audit trail</span>
+                <span className="text-[10px] text-status-warning-fg font-medium">Recorded in timeline audit trail</span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div>
-                  <label className="text-[9px] font-bold text-slate-600 uppercase tracking-widest block mb-1">
+                  <label className="text-[9px] font-bold text-ui-fg-muted uppercase tracking-widest block mb-1">
                     Session Name
                   </label>
                   <input
@@ -404,12 +404,12 @@ export function SessionTimelineCard({
                     value={sessionName}
                     disabled={isSavingDates}
                     onChange={(e) => setSessionName(e.target.value)}
-                    className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-800 outline-none focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
+                    className="w-full h-9 rounded-lg border border-ui-border bg-ui-surface px-2.5 py-1 text-xs font-semibold text-ui-fg outline-none focus:border-ui-accent-fg focus:ring-1 focus:ring-ui-accent-fg"
                     placeholder="e.g. 2026/2027"
                   />
                 </div>
                 <div>
-                  <label className="text-[9px] font-bold text-slate-600 uppercase tracking-widest block mb-1">
+                  <label className="text-[9px] font-bold text-ui-fg-muted uppercase tracking-widest block mb-1">
                     Start Date
                   </label>
                   <input
@@ -417,11 +417,11 @@ export function SessionTimelineCard({
                     value={startDate}
                     disabled={isSavingDates}
                     onChange={(e) => setStartDate(e.target.value)}
-                    className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-800 outline-none focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
+                    className="w-full h-9 rounded-lg border border-ui-border bg-ui-surface px-2.5 py-1 text-xs text-ui-fg outline-none focus:border-ui-accent-fg focus:ring-1 focus:ring-ui-accent-fg"
                   />
                 </div>
                 <div>
-                  <label className="text-[9px] font-bold text-slate-600 uppercase tracking-widest block mb-1">
+                  <label className="text-[9px] font-bold text-ui-fg-muted uppercase tracking-widest block mb-1">
                     End Date
                   </label>
                   <input
@@ -430,7 +430,7 @@ export function SessionTimelineCard({
                     min={startDate}
                     disabled={isSavingDates}
                     onChange={(e) => setEndDate(e.target.value)}
-                    className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-800 outline-none focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
+                    className="w-full h-9 rounded-lg border border-ui-border bg-ui-surface px-2.5 py-1 text-xs text-ui-fg outline-none focus:border-ui-accent-fg focus:ring-1 focus:ring-ui-accent-fg"
                   />
                 </div>
               </div>
@@ -440,7 +440,7 @@ export function SessionTimelineCard({
                   type="button"
                   onClick={cancelDateEditing}
                   disabled={isSavingDates}
-                  className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50 transition cursor-pointer"
+                  className="flex items-center gap-1 rounded-lg border border-ui-border bg-ui-surface px-3 py-1.5 text-xs font-bold text-ui-fg-muted hover:bg-ui-surface-subtle transition cursor-pointer"
                 >
                   <X className="h-3.5 w-3.5" /> Cancel
                 </button>
@@ -448,7 +448,7 @@ export function SessionTimelineCard({
                   type="button"
                   onClick={handleRequestSaveDates}
                   disabled={isSavingDates}
-                  className="flex items-center gap-1.5 rounded-lg bg-amber-900 px-4 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-amber-950 transition cursor-pointer disabled:opacity-50"
+                  className="flex items-center gap-1.5 rounded-lg bg-status-warning-bg px-4 py-1.5 text-xs font-bold text-status-warning-fg shadow-xs hover:bg-status-warning-bg transition cursor-pointer disabled:opacity-50"
                 >
                   <Save className="h-3.5 w-3.5" />
                   {isSavingDates ? "Saving..." : "Save Session Dates"}
@@ -465,8 +465,8 @@ export function SessionTimelineCard({
                 <div
                   className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-all ${
                     session.isActive
-                      ? "bg-brand-primary text-white shadow-xs"
-                      : "bg-slate-100 text-slate-500"
+                      ? "bg-brand-primary text-ui-accent-contrast shadow-xs"
+                      : "bg-ui-surface-subtle text-ui-fg-muted"
                   }`}
                 >
                   {session.isActive ? (
@@ -476,7 +476,7 @@ export function SessionTimelineCard({
                   )}
                 </div>
 
-                <h3 className="font-display text-sm font-bold text-slate-950 truncate">
+                <h3 className="font-[family-name:var(--melo-font-ui)] text-sm font-bold text-ui-fg truncate">
                   {session.name}
                 </h3>
               </div>
@@ -487,7 +487,7 @@ export function SessionTimelineCard({
                   e.stopPropagation();
                   setIsExpanded(!isExpanded);
                 }}
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-500 hover:bg-slate-100 transition-colors cursor-pointer"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-ui-border text-ui-fg-muted hover:bg-ui-surface-subtle transition-colors cursor-pointer"
                 aria-label={isExpanded ? "Collapse session" : "Expand session"}
                 title={isExpanded ? "Collapse" : "Expand"}
               >
@@ -499,12 +499,12 @@ export function SessionTimelineCard({
             <div className="space-y-1.5">
               <div className="flex items-center gap-1.5 flex-wrap">
                 {session.isActive ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-emerald-700 border border-emerald-200 shrink-0">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  <span className="inline-flex items-center gap-1 rounded-full bg-status-success-bg px-2.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-status-success-fg border border-status-success-border shrink-0">
+                    <span className="h-1.5 w-1.5 rounded-full bg-status-success-border animate-pulse" />
                     Active Session
                   </span>
                 ) : (
-                  <span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-slate-500 shrink-0">
+                  <span className="inline-flex rounded-full bg-ui-surface-subtle px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-ui-fg-muted shrink-0">
                     Historical Record
                   </span>
                 )}
@@ -512,15 +512,15 @@ export function SessionTimelineCard({
                 {activeTerm && (
                   <span
                     key={activeTerm._id}
-                    className="inline-flex text-[10px] font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded-full border border-slate-200 shrink-0"
+                    className="inline-flex text-[10px] font-semibold text-ui-fg bg-ui-surface-subtle px-2 py-0.5 rounded-full border border-ui-border shrink-0"
                   >
-                    Current: <strong className="font-bold text-slate-900 ml-1">{activeTerm.name}</strong>
+                    Current: <strong className="font-bold text-ui-fg ml-1">{activeTerm.name}</strong>
                   </span>
                 )}
               </div>
 
-              <div className="flex items-center gap-2 text-[11px] text-slate-500 flex-wrap">
-                <CalendarDays className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+              <div className="flex items-center gap-2 text-[11px] text-ui-fg-muted flex-wrap">
+                <CalendarDays className="h-3.5 w-3.5 text-ui-fg-muted shrink-0" />
                 <span className="font-medium">{formatDateRange(session.startDate, session.endDate)}</span>
                 <button
                   type="button"
@@ -528,12 +528,12 @@ export function SessionTimelineCard({
                     e.stopPropagation();
                     void toggleDateEditing();
                   }}
-                  className="flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-900 transition cursor-pointer"
+                  className="flex h-5 w-5 items-center justify-center rounded text-ui-fg-muted hover:bg-ui-surface-subtle hover:text-ui-fg transition cursor-pointer"
                   title="Edit session dates & name"
                 >
                   <Pencil className="h-3 w-3" />
                 </button>
-                <span className="text-slate-300">·</span>
+                <span className="text-ui-fg-muted">·</span>
                 <span className="font-medium">{terms ? `${terms.length} Academic Terms` : "Loading..."}</span>
               </div>
             </div>
@@ -541,22 +541,22 @@ export function SessionTimelineCard({
             {/* Mobile Actions: Never cuts off or overflows */}
             <div
               onClick={(e) => e.stopPropagation()}
-              className="pt-2 border-t border-slate-100"
+              className="pt-2 border-t border-ui-border"
             >
               {session.isActive ? (
                 <div className="grid grid-cols-[auto_1fr] gap-2 w-full">
                   <button
                     type="button"
                     onClick={() => void toggleDateEditing()}
-                    className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white py-2.5 px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 active:scale-95 transition"
+                    className="flex items-center justify-center gap-1.5 rounded-xl border border-ui-border bg-ui-surface py-2.5 px-3 text-xs font-bold text-ui-fg hover:bg-ui-surface-subtle active:scale-95 transition"
                   >
-                    <Pencil className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+                    <Pencil className="h-3.5 w-3.5 text-ui-fg-muted shrink-0" />
                     <span>Edit Dates</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setIsAddTermModalOpen(true)}
-                    className="w-full flex items-center justify-center gap-1.5 rounded-xl bg-brand-primary py-2.5 px-4 text-xs font-bold text-white hover:opacity-90 active:scale-95 transition shadow-xs"
+                    className="w-full flex items-center justify-center gap-1.5 rounded-xl bg-brand-primary py-2.5 px-4 text-xs font-bold text-ui-accent-contrast hover:opacity-90 active:scale-95 transition shadow-xs"
                   >
                     <Plus className="h-3.5 w-3.5 shrink-0" />
                     <span>Add Term</span>
@@ -567,25 +567,25 @@ export function SessionTimelineCard({
                   <button
                     type="button"
                     onClick={() => setIsActivateSessionConfirmOpen(true)}
-                    className="flex items-center justify-center gap-1 rounded-xl border border-emerald-300 bg-emerald-50 py-2.5 px-2.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 active:scale-95 transition truncate"
+                    className="flex items-center justify-center gap-1 rounded-xl border border-status-success-border bg-status-success-bg py-2.5 px-2.5 text-xs font-bold text-status-success-fg hover:bg-status-success-bg active:scale-95 transition truncate"
                   >
-                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                    <CheckCircle2 className="h-3.5 w-3.5 text-status-success-fg shrink-0" />
                     <span className="truncate">Set Active</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => void toggleDateEditing()}
-                    className="flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2.5 text-slate-700 hover:bg-slate-50 active:scale-95 transition"
+                    className="flex items-center justify-center rounded-xl border border-ui-border bg-ui-surface p-2.5 text-ui-fg hover:bg-ui-surface-subtle active:scale-95 transition"
                     title="Edit session dates & name"
                   >
-                    <Pencil className="h-4 w-4 text-slate-500" />
+                    <Pencil className="h-4 w-4 text-ui-fg-muted" />
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setIsAddTermModalOpen(true)}
-                    className="flex items-center justify-center gap-1.5 rounded-xl bg-brand-primary py-2.5 px-3 text-xs font-bold text-white hover:opacity-90 active:scale-95 transition shadow-xs whitespace-nowrap"
+                    className="flex items-center justify-center gap-1.5 rounded-xl bg-brand-primary py-2.5 px-3 text-xs font-bold text-ui-accent-contrast hover:opacity-90 active:scale-95 transition shadow-xs whitespace-nowrap"
                   >
                     <Plus className="h-3.5 w-3.5 shrink-0" />
                     <span>Add Term</span>
@@ -594,7 +594,7 @@ export function SessionTimelineCard({
                   <button
                     type="button"
                     onClick={() => setIsArchiveConfirmOpen(true)}
-                    className="h-10 w-10 flex items-center justify-center rounded-xl border border-slate-200 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 transition shrink-0"
+                    className="h-10 w-10 flex items-center justify-center rounded-xl border border-ui-border text-ui-fg-muted hover:border-status-error-border hover:bg-status-error-bg hover:text-status-error-fg transition shrink-0"
                     title="Archive session"
                   >
                     <Trash2 className="h-4 w-4" />
@@ -607,31 +607,31 @@ export function SessionTimelineCard({
 
         {/* Terms Unified Flat Sequence */}
         {isExpanded && (
-          <div className="border-t border-slate-100 bg-white animate-in fade-in duration-300">
+          <div className="border-t border-ui-border bg-ui-surface animate-in fade-in duration-300">
             {/* Header strip */}
-            <div className="flex items-center justify-between px-4 sm:px-6 py-2.5 bg-slate-50/60 border-b border-slate-100">
-              <h4 className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+            <div className="flex items-center justify-between px-4 sm:px-6 py-2.5 bg-ui-surface-subtle border-b border-ui-border">
+              <h4 className="text-[10px] font-extrabold uppercase tracking-wider text-ui-fg-muted">
                 Academic Term Sequence
               </h4>
-              <span className="text-[10px] sm:text-[11px] font-bold text-slate-500">
+              <span className="text-[10px] sm:text-[11px] font-bold text-ui-fg-muted">
                 {terms?.length ?? 0} of 3 terms defined
               </span>
             </div>
 
             {terms === undefined ? (
-              <div className="grid grid-cols-1 lg:grid-cols-3 divide-y lg:divide-y-0 lg:divide-x divide-slate-100">
+              <div className="grid grid-cols-1 lg:grid-cols-3 divide-y lg:divide-y-0 lg:divide-x divide-ui-border">
                 {[...Array(3)].map((_, i) => (
-                  <div key={i} className="h-32 p-5 animate-pulse bg-slate-50/20" />
+                  <div key={i} className="h-32 p-5 animate-pulse bg-ui-surface-subtle" />
                 ))}
               </div>
             ) : terms.length === 0 ? (
               <div className="p-8 sm:p-10 text-center space-y-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-600 mx-auto">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-ui-surface-subtle text-ui-fg-muted mx-auto">
                   <Calendar className="h-5 w-5" />
                 </div>
                 <div className="space-y-1">
-                  <h4 className="text-xs font-bold text-slate-900">No terms configured for this session yet</h4>
-                  <p className="text-[11px] text-slate-500 max-w-md mx-auto">
+                  <h4 className="text-xs font-bold text-ui-fg">No terms configured for this session yet</h4>
+                  <p className="text-[11px] text-ui-fg-muted max-w-md mx-auto">
                     Add First, Second, and Third terms to enable class assessments, attendance recording, and report cards.
                   </p>
                 </div>
@@ -641,7 +641,7 @@ export function SessionTimelineCard({
                     type="button"
                     onClick={handleAutoFillTerms}
                     disabled={isAutoFilling}
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl bg-brand-primary px-4 py-2.5 text-xs font-bold text-white hover:opacity-90 shadow-xs transition cursor-pointer disabled:opacity-50"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl bg-brand-primary px-4 py-2.5 text-xs font-bold text-ui-accent-contrast hover:opacity-90 shadow-xs transition cursor-pointer disabled:opacity-50"
                   >
                     <CalendarCheck className="h-3.5 w-3.5" />
                     {isAutoFilling ? "Creating..." : "Auto-Generate Standard 3 Terms"}
@@ -650,7 +650,7 @@ export function SessionTimelineCard({
                   <button
                     type="button"
                     onClick={() => setIsAddTermModalOpen(true)}
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl border border-ui-border bg-ui-surface px-4 py-2.5 text-xs font-bold text-ui-fg hover:bg-ui-surface-subtle transition cursor-pointer"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     Custom Term
@@ -658,7 +658,7 @@ export function SessionTimelineCard({
                 </div>
               </div>
             ) : (
-              <div className="grid grid-cols-1 lg:grid-cols-3 divide-y lg:divide-y-0 lg:divide-x divide-slate-100">
+              <div className="grid grid-cols-1 lg:grid-cols-3 divide-y lg:divide-y-0 lg:divide-x divide-ui-border">
                 {terms.map((term) => (
                   <TermCard key={term._id} term={term} sessionName={session.name} />
                 ))}
@@ -667,9 +667,9 @@ export function SessionTimelineCard({
                   <button
                     type="button"
                     onClick={() => setIsAddTermModalOpen(true)}
-                    className="flex items-center justify-center gap-2 p-5 text-slate-400 hover:bg-slate-50/80 hover:text-slate-900 transition cursor-pointer group min-h-[64px] lg:min-h-[140px]"
+                    className="flex items-center justify-center gap-2 p-5 text-ui-fg-muted hover:bg-ui-surface-subtle hover:text-ui-fg transition cursor-pointer group min-h-[64px] lg:min-h-[140px]"
                   >
-                    <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-dashed border-slate-300 text-slate-400 group-hover:border-slate-400 group-hover:text-slate-900 transition-colors shrink-0">
+                    <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-dashed border-ui-border text-ui-fg-muted group-hover:border-ui-accent-fg group-hover:text-ui-fg transition-colors shrink-0">
                       <Plus className="h-3.5 w-3.5" />
                     </div>
                     <span className="text-xs font-bold">Add Next Term</span>

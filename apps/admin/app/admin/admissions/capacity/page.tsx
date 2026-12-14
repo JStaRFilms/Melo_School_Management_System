@@ -11,7 +11,8 @@ import { hasEffectiveCapability } from "@school/shared";
 import { formatDateGBDay, formatMoneyMinor } from "@school/shared/format";
 import { PageHeader, StatusBadge, WorkspacePanel, WorkspacePriority, WorkspaceQueueRow, workspaceContentClass, workspaceControlClass, workspaceInputClass } from "@school/ui";
 import { useAuth } from "@/AuthProvider";
-import { admissionsPath, capacityHref, waitlistStatusFrom, waitlistStatuses, type WaitlistStatus } from "./navigation";
+import { ClassWorkspaceContext, isDifferentClassBranch, UnavailableClassSelection } from "@/ClassWorkspaceContext";
+import { admissionsPath, capacityHref, capacityPath, waitlistStatusFrom, waitlistStatuses, type WaitlistStatus } from "./navigation";
 import { OfferReview } from "./OfferReview";
 
 const capacity = api.functions.admissionsCapacity;
@@ -36,29 +37,35 @@ function CapacityWorkspace() {
   const ready = workspaceAccess?.state === "ready" ? workspaceAccess : null;
   const canView = ready?.compatibility.permissionManaged === true && (hasEffectiveCapability(ready, "enrollment.applications.list") || hasEffectiveCapability(ready, "enrollment.intakes.manage"));
   const schoolId = ready?.branch.schoolId as Id<"schools"> | undefined;
-  const context = useQuery(capacity.getCapacityWorkspaceContext, canView && schoolId ? { schoolId } : "skip");
+  const wrongBranch = Boolean(schoolId && isDifferentClassBranch(params, schoolId));
+  const context = useQuery(capacity.getCapacityWorkspaceContext, canView && schoolId && !wrongBranch ? { schoolId } : "skip");
   if (!workspaceAccess) return <p role="status">Checking access…</p>;
   if (!canView || !schoolId || !ready) return <p role="status">Your account can’t open seat capacity.</p>;
+  if (wrongBranch) return <UnavailableClassSelection href={capacityPath} />;
   if (context === undefined) return <p role="status">Loading the current academic period…</p>;
   if (context === null) return <p role="status">Set an active academic session to see seat capacity and waitlists.</p>;
-  const matchingPeriod = params.get("school") === schoolId && params.get("session") === context.session.id;
-  const chosen = matchingPeriod ? context.classes.find(row => row.id === params.get("class")) : undefined;
+  const classLink = params.has("classId") || params.has("sessionId") || params.has("termId") || params.has("schoolId");
+  const matchingPeriod = classLink
+    ? params.get("sessionId") === context.session.id && params.get("termId") === context.term?.id
+    : params.get("school") === schoolId && params.get("session") === context.session.id;
+  const chosen = matchingPeriod ? context.classes.find(row => row.id === params.get(classLink ? "classId" : "class")) : undefined;
+  if (classLink && !chosen) return <UnavailableClassSelection href={capacityPath} />;
   const selectedClass = chosen ?? context.classes[0];
   const status = chosen ? waitlistStatusFrom(params.get("status")) : "waiting";
   const entry = chosen ? params.get("entry") ?? undefined : undefined;
   const period = [ready.branch.name, context.session.name, context.term?.name].filter(Boolean).join(" · ");
+  const classPicker = selectedClass && <label className="min-w-32 max-w-full"><span className="sr-only">Class</span>
+    <select className={workspaceInputClass} value={selectedClass.id} onChange={event => router.replace(capacityHref({ school: schoolId, session: context.session.id, classId: event.target.value, status }), { scroll: false })}>
+      {context.classes.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+    </select>
+  </label>;
   return <>
-    <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-ui-border bg-ui-surface px-3 py-2.5">
-      <div><p className="mb-1 font-[family-name:var(--melo-font-mono)] text-[10px] font-semibold uppercase tracking-[.13em] text-ui-fg-muted">Academic period</p><p className="text-sm font-extrabold">{period}</p></div>
-      <div className="flex flex-wrap items-center gap-2">
-        <StatusBadge label="Active session" />
-        {selectedClass && <label className="min-w-32 max-w-full"><span className="sr-only">Class</span>
-          <select className={workspaceInputClass} value={selectedClass.id} onChange={event => router.replace(capacityHref({ school: schoolId, session: context.session.id, classId: event.target.value, status }), { scroll: false })}>
-            {context.classes.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
-          </select>
-        </label>}
-      </div>
-    </div>
+    {selectedClass && context.term ? <ClassWorkspaceContext
+      selection={{ schoolId, sessionId: context.session.id, termId: context.term.id, classId: selectedClass.id }}
+      className={selectedClass.name} sessionName={context.session.name} termName={context.term.name} actions={classPicker} />
+      : <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-ui-border bg-ui-surface px-3 py-2.5">
+        <p className="text-sm font-bold">{period}</p>{classPicker}
+      </div>}
     {params.has("entry") && !chosen && <p role="status" className="text-sm text-ui-fg-muted">The original class or academic period is no longer available.</p>}
     {selectedClass ? <ClassCapacity key={`${schoolId}:${context.session.id}:${selectedClass.id}:${status}`} schoolId={schoolId} context={context} selectedClass={selectedClass}
       status={status} entryId={entry} period={period} canSeeWaitlist={hasEffectiveCapability(ready, "enrollment.applications.view_sensitive")}

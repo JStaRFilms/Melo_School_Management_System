@@ -59,17 +59,17 @@ export function SchoolReportAssets({ schoolId, images, canManageBranding }: {
   };
 
   return <>
-    <p className="text-sm text-slate-600">PNG, JPEG, or WebP up to 768 KB. A transparent PNG works best for the signature.</p>
+    <p className="text-sm text-ui-fg-muted">PNG, JPEG, or WebP up to 768 KB. A transparent PNG works best for the signature.</p>
     <div className="grid gap-4 sm:grid-cols-2">
       {assets.map((asset) => {
         const url = images[asset.urlKey];
-        return <div key={asset.kind} className="space-y-2 rounded-xl border border-slate-200 p-3">
-          <h3 className="text-sm font-semibold text-slate-900">{asset.label}</h3>
-          <div className="relative grid h-20 place-items-center rounded-lg bg-slate-50 text-sm text-slate-500">
+        return <div key={asset.kind} className="space-y-2 rounded-xl border border-ui-border p-3">
+          <h3 className="text-sm font-semibold text-ui-fg">{asset.label}</h3>
+          <div className="relative grid h-20 place-items-center rounded-lg bg-ui-surface-subtle text-sm text-ui-fg-muted">
             {url ? <Image src={url} alt={asset.label} fill unoptimized className="object-contain p-2" /> : "No image uploaded"}
           </div>
           {canManageBranding && <div className="flex flex-wrap items-center gap-2">
-            <label className="cursor-pointer rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-900 focus-within:ring-2 focus-within:ring-slate-500 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50">
+            <label className="cursor-pointer rounded-lg border border-ui-border px-3 py-1.5 text-sm font-medium text-ui-fg focus-within:ring-2 focus-within:ring-ui-accent-fg has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50">
               Upload <span className="sr-only">{asset.label.toLowerCase()}</span>
               <input type="file" accept={SCHOOL_IMAGE_TYPES.join(",")} disabled={pending} className="sr-only" onChange={(event) => {
                 const file = event.currentTarget.files?.[0];
@@ -77,7 +77,7 @@ export function SchoolReportAssets({ schoolId, images, canManageBranding }: {
                 if (file) void upload(asset, file);
               }} />
             </label>
-            {url && <button type="button" disabled={pending} onClick={() => setConfirm(asset)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-900 disabled:opacity-50">
+            {url && <button type="button" disabled={pending} onClick={() => setConfirm(asset)} className="rounded-lg border border-ui-border px-3 py-1.5 text-sm font-medium text-ui-fg disabled:opacity-50">
               Remove <span className="sr-only">{asset.label.toLowerCase()}</span>
             </button>}
           </div>}

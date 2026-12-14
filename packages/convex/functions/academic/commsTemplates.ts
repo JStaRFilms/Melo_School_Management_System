@@ -5,6 +5,7 @@ import type { BillingNoticeKind } from "../billingNoticeEligibility";
 
 export const billingNoticeCopy = {
   new_bill: { title: "A new school bill is ready", body: "Sign in to the Family Portal to view the bill, its due date and payment options." },
+  bill_cancelled: { title: "A school bill was cancelled", body: "Sign in to the Family Portal to review the cancelled bill. You do not need to pay it." },
   fee_reminder: { title: "Reminder: school fees are outstanding", body: "Sign in to the Family Portal to check your current balance and payment options." },
   required_contribution: { title: "A school contribution is available", body: "Sign in to the Family Portal to view the required contribution on your school bill." },
   optional_contribution: { title: "A school contribution is available", body: "Giving is optional. Sign in to the Family Portal to view the invitation." },
@@ -56,6 +57,7 @@ export function prepareCommsTemplate(
     calendar_event: "New event on the school calendar",
     test: "Family Portal email preview",
     new_bill: billingNoticeCopy.new_bill.title,
+    bill_cancelled: billingNoticeCopy.bill_cancelled.title,
     fee_reminder: billingNoticeCopy.fee_reminder.title,
     required_contribution: billingNoticeCopy.required_contribution.title,
     optional_contribution: billingNoticeCopy.optional_contribution.title,
@@ -174,6 +176,7 @@ export function renderCommsTemplate(campaign: Pick<Doc<"commsCampaigns">, "templ
       path = "/notifications";
       break;
     case "new_bill":
+    case "bill_cancelled":
     case "fee_reminder":
     case "required_contribution":
     case "optional_contribution":

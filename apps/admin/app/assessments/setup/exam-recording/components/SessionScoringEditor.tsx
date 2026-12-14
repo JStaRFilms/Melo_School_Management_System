@@ -223,10 +223,10 @@ export function SessionScoringEditor({
     return (
       <section
         aria-label="Session scoring policy"
-        className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-sm"
+        className="rounded-2xl border border-ui-border bg-ui-surface p-6 shadow-sm"
       >
-        <div role="status" className="flex items-center gap-3 text-sm text-slate-600">
-          <Loader2 className="w-4 h-4 animate-spin text-slate-400" />
+        <div role="status" className="flex items-center gap-3 text-sm text-ui-fg-muted">
+          <Loader2 className="w-4 h-4 animate-spin text-ui-fg-muted" />
           <span>Loading session scoring policy…</span>
         </div>
       </section>
@@ -259,7 +259,7 @@ export function SessionScoringEditor({
     label: string
   ) => (
     <label key={field} className="block space-y-1.5">
-      <span className="block text-xs font-semibold text-slate-700">
+      <span className="block text-xs font-semibold text-ui-fg">
         {label}
       </span>
       <input
@@ -294,7 +294,7 @@ export function SessionScoringEditor({
             );
           }
         }}
-        className="h-10 block w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm font-semibold tabular-nums text-slate-950 outline-none transition focus:border-brand-primary focus:ring-2 focus:ring-brand-focus disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
+        className="h-10 block w-full rounded-xl border border-ui-border bg-ui-surface px-3 font-mono text-sm font-semibold tabular-nums text-ui-fg outline-none transition focus:border-brand-primary focus:ring-2 focus:ring-brand-focus disabled:cursor-not-allowed disabled:bg-ui-surface-subtle disabled:text-ui-fg-muted"
       />
     </label>
   );
@@ -305,33 +305,33 @@ export function SessionScoringEditor({
       : job.phase === "complete"
         ? {
             container:
-              "border-emerald-200/90 bg-emerald-50/50 text-emerald-950",
-            pill: "bg-white/90 text-emerald-900 border-emerald-200/80",
-            icon: <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />,
+              "border-status-success-border bg-status-success-bg text-status-success-fg",
+            pill: "bg-ui-surface text-status-success-fg border-status-success-border",
+            icon: <CheckCircle2 className="w-4 h-4 text-status-success-fg shrink-0 mt-0.5" />,
             title: "Regrade complete",
           }
         : job.phase === "ready"
           ? {
               container:
-                "border-emerald-200/90 bg-emerald-50/50 text-emerald-950",
-              pill: "bg-white/90 text-emerald-900 border-emerald-200/80",
-              icon: <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />,
+                "border-status-success-border bg-status-success-bg text-status-success-fg",
+              pill: "bg-ui-surface text-status-success-fg border-status-success-border",
+              icon: <CheckCircle2 className="w-4 h-4 text-status-success-fg shrink-0 mt-0.5" />,
               title: "Scan complete — ready to regrade",
             }
           : job.phase === "scanning" || job.phase === "regrading"
             ? {
-                container: "border-blue-200 bg-blue-50/60 text-blue-950",
-                pill: "bg-white/90 text-blue-900 border-blue-200",
-                icon: <Loader2 className="w-4 h-4 text-blue-600 animate-spin shrink-0 mt-0.5" />,
+                container: "border-status-info-border bg-status-info-bg text-status-info-fg",
+                pill: "bg-ui-surface text-status-info-fg border-status-info-border",
+                icon: <Loader2 className="w-4 h-4 text-status-info-fg animate-spin shrink-0 mt-0.5" />,
                 title:
                   job.phase === "scanning"
                     ? "Scanning session scores"
                     : "Session regrading in progress",
               }
             : {
-                container: "border-rose-200 bg-rose-50/70 text-rose-950",
-                pill: "bg-white/90 text-rose-900 border-rose-200",
-                icon: <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />,
+                container: "border-status-error-border bg-status-error-bg text-status-error-fg",
+                pill: "bg-ui-surface text-status-error-fg border-status-error-border",
+                icon: <AlertCircle className="w-4 h-4 text-status-error-fg shrink-0 mt-0.5" />,
                 title:
                   job.phase === "invalid"
                     ? "Scan blocked — scores exceed new limits"
@@ -343,31 +343,31 @@ export function SessionScoringEditor({
   return (
     <section
       aria-label="Session scoring policy"
-      className="rounded-2xl border border-slate-200/90 bg-white shadow-sm overflow-hidden"
+      className="rounded-2xl border border-ui-border bg-ui-surface shadow-sm overflow-hidden"
     >
       {/* Card Header */}
-      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 px-5 py-4 sm:px-6 sm:py-5">
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-ui-border px-5 py-4 sm:px-6 sm:py-5">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-base sm:text-lg font-bold text-slate-950 tracking-tight">
+            <h2 className="text-base sm:text-lg font-bold text-ui-fg tracking-tight">
               Session Scoring Policy
             </h2>
             {sessionLabel && (
-              <span className="inline-flex items-center rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+              <span className="inline-flex items-center rounded-md border border-ui-border bg-ui-surface-subtle px-2 py-0.5 text-[11px] font-semibold text-ui-fg">
                 {sessionLabel}
               </span>
             )}
             {current.source === "session" ? (
-              <span className="inline-flex items-center rounded-md border border-brand-primary-border bg-brand-primary-surface px-2 py-0.5 text-[11px] font-semibold text-[var(--school-primary-surface-contrast,#0f172a)]">
+              <span className="inline-flex items-center rounded-md border border-brand-primary-border bg-brand-primary-surface px-2 py-0.5 text-[11px] font-semibold text-[color:var(--school-primary-surface-contrast,var(--melo-fg))]">
                 Custom policy
               </span>
             ) : (
-              <span className="inline-flex items-center rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+              <span className="inline-flex items-center rounded-md border border-ui-border bg-ui-surface-subtle px-2 py-0.5 text-[11px] font-semibold text-ui-fg-muted">
                 Default weights
               </span>
             )}
           </div>
-          <p className="text-xs sm:text-sm text-slate-600">
+          <p className="text-xs sm:text-sm text-ui-fg-muted">
             Applies to {sessionLabel ? sessionLabel : "the selected session"}.
             Existing sessions keep their own weights; new sessions inherit your
             latest saved policy.
@@ -380,14 +380,14 @@ export function SessionScoringEditor({
         <div
           className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-xs font-bold tabular-nums shrink-0 ${
             totalValid
-              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-              : "border-rose-200 bg-rose-50 text-rose-800"
+              ? "border-status-success-border bg-status-success-bg text-status-success-fg"
+              : "border-status-error-border bg-status-error-bg text-status-error-fg"
           }`}
         >
           {totalValid ? (
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+            <CheckCircle2 className="w-3.5 h-3.5 text-status-success-fg" />
           ) : (
-            <AlertCircle className="w-3.5 h-3.5 text-rose-600" />
+            <AlertCircle className="w-3.5 h-3.5 text-status-error-fg" />
           )}
           <span>{Number.isFinite(total) ? total : "—"} / 100</span>
         </div>
@@ -397,23 +397,23 @@ export function SessionScoringEditor({
       <div className="p-5 sm:p-6 space-y-6">
         {/* Live Weight Distribution Visual */}
         <div className="space-y-2.5">
-          <div className="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden flex gap-0.5 p-0.5 border border-slate-200/70">
+          <div className="h-2.5 w-full rounded-full bg-ui-surface-subtle overflow-hidden flex gap-0.5 p-0.5 border border-ui-border">
             <div
-              className="h-full rounded-l-full bg-slate-400 transition-all duration-300"
+              className="h-full rounded-l-full bg-ui-surface-subtle transition-all duration-300"
               style={{
                 width: `${(safePositive(draft.ca1Max) / barDenominator) * 100}%`,
               }}
               title={`CA 1: ${safePositive(draft.ca1Max)}`}
             />
             <div
-              className="h-full bg-slate-500 transition-all duration-300"
+              className="h-full bg-ui-surface-subtle transition-all duration-300"
               style={{
                 width: `${(safePositive(draft.ca2Max) / barDenominator) * 100}%`,
               }}
               title={`CA 2: ${safePositive(draft.ca2Max)}`}
             />
             <div
-              className="h-full bg-slate-700 transition-all duration-300"
+              className="h-full bg-ui-accent transition-all duration-300"
               style={{
                 width: `${(safePositive(draft.ca3Max) / barDenominator) * 100}%`,
               }}
@@ -421,7 +421,7 @@ export function SessionScoringEditor({
             />
             <div
               className={`h-full rounded-r-full transition-all duration-300 ${
-                totalValid ? "bg-brand-primary" : "bg-rose-500"
+                totalValid ? "bg-brand-primary" : "bg-status-error-border"
               }`}
               style={{
                 width: `${
@@ -433,46 +433,46 @@ export function SessionScoringEditor({
             />
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-1.5 text-[11px] font-medium text-slate-600">
+          <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-1.5 text-[11px] font-medium text-ui-fg-muted">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-slate-400" />
+                <span className="h-2 w-2 rounded-full bg-ui-surface-subtle" />
                 CA 1{" "}
-                <strong className="font-mono tabular-nums text-slate-900">
+                <strong className="font-mono tabular-nums text-ui-fg">
                   {Number.isFinite(draft.ca1Max) ? draft.ca1Max : "—"}
                 </strong>
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-slate-500" />
+                <span className="h-2 w-2 rounded-full bg-ui-surface-subtle" />
                 CA 2{" "}
-                <strong className="font-mono tabular-nums text-slate-900">
+                <strong className="font-mono tabular-nums text-ui-fg">
                   {Number.isFinite(draft.ca2Max) ? draft.ca2Max : "—"}
                 </strong>
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-slate-700" />
+                <span className="h-2 w-2 rounded-full bg-ui-accent" />
                 CA 3{" "}
-                <strong className="font-mono tabular-nums text-slate-900">
+                <strong className="font-mono tabular-nums text-ui-fg">
                   {Number.isFinite(draft.ca3Max) ? draft.ca3Max : "—"}
                 </strong>
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span
                   className={`h-2 w-2 rounded-full ${
-                    totalValid ? "bg-brand-primary" : "bg-rose-500"
+                    totalValid ? "bg-brand-primary" : "bg-status-error-border"
                   }`}
                 />
                 Exam{" "}
-                <strong className="font-mono tabular-nums text-slate-900">
+                <strong className="font-mono tabular-nums text-ui-fg">
                   {Number.isFinite(draft.examContributionMax)
                     ? draft.examContributionMax
                     : "—"}
                 </strong>
               </span>
             </div>
-            <span className="text-slate-500">
+            <span className="text-ui-fg-muted">
               CA subtotal{" "}
-              <strong className="font-mono tabular-nums text-slate-800">
+              <strong className="font-mono tabular-nums text-ui-fg">
                 {caSubtotal}
               </strong>
             </span>
@@ -481,7 +481,7 @@ export function SessionScoringEditor({
 
         {/* Presets */}
         <div className="space-y-2">
-          <p className="text-xs font-semibold text-slate-500">Quick presets</p>
+          <p className="text-xs font-semibold text-ui-fg-muted">Quick presets</p>
           <div className="flex flex-wrap gap-2" aria-label="Preset starters">
             {SESSION_SCORING_PRESETS.map((preset, index) => {
               const isSelected = same(draft, preset);
@@ -493,8 +493,8 @@ export function SessionScoringEditor({
                   onClick={() => setDraft({ ...preset })}
                   className={`rounded-xl border px-3 py-2 text-xs font-semibold transition-all disabled:opacity-50 ${
                     isSelected
-                      ? "border-brand-primary bg-brand-primary-surface text-[var(--school-primary-surface-contrast,#0f172a)] shadow-xs"
-                      : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
+                      ? "border-brand-primary bg-brand-primary-surface text-[color:var(--school-primary-surface-contrast,var(--melo-fg))] shadow-xs"
+                      : "border-ui-border bg-ui-surface text-ui-fg hover:border-ui-border hover:bg-ui-surface-subtle"
                   }`}
                 >
                   {PRESET_LABELS[index]}
@@ -506,12 +506,12 @@ export function SessionScoringEditor({
 
         {/* 2-Group Structured Inputs */}
         <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
-          <div className="lg:col-span-3 rounded-xl border border-slate-200/80 bg-slate-50/60 p-4 space-y-3">
+          <div className="lg:col-span-3 rounded-xl border border-ui-border bg-ui-surface-subtle p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-slate-800">
+              <span className="text-xs font-bold text-ui-fg">
                 Continuous Assessment (CA)
               </span>
-              <span className="font-mono text-[11px] font-semibold tabular-nums text-slate-500">
+              <span className="font-mono text-[11px] font-semibold tabular-nums text-ui-fg-muted">
                 {caSubtotal} pts
               </span>
             </div>
@@ -520,12 +520,12 @@ export function SessionScoringEditor({
             </div>
           </div>
 
-          <div className="lg:col-span-2 rounded-xl border border-slate-200/80 bg-slate-50/60 p-4 space-y-3">
+          <div className="lg:col-span-2 rounded-xl border border-ui-border bg-ui-surface-subtle p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-slate-800">
+              <span className="text-xs font-bold text-ui-fg">
                 Final Exam
               </span>
-              <span className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold tabular-nums text-slate-500">
+              <span className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold tabular-nums text-ui-fg-muted">
                 {isDirectExam ? (
                   "Direct entry"
                 ) : (
@@ -549,7 +549,7 @@ export function SessionScoringEditor({
 
         {/* Summary & Pin Legacy */}
         <div className="space-y-3">
-          <p className="text-xs text-slate-600">
+          <p className="text-xs text-ui-fg-muted">
             CA and exam contributions total{" "}
             {Number.isFinite(total) ? total : "—"}/100.{" "}
             {isDirectExam
@@ -558,13 +558,13 @@ export function SessionScoringEditor({
           </p>
 
           {baseline.source === "legacy" && (
-            <label className="inline-flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs font-medium text-slate-700 cursor-pointer hover:bg-slate-50">
+            <label className="inline-flex items-center gap-2.5 rounded-xl border border-ui-border bg-ui-surface-subtle px-3.5 py-2.5 text-xs font-medium text-ui-fg cursor-pointer hover:bg-ui-surface-subtle">
               <input
                 type="checkbox"
                 checked={pinLegacy}
                 disabled={locked || busy || stale}
                 onChange={(event) => setPinLegacy(event.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-brand-primary focus:ring-brand-focus"
+                className="h-4 w-4 rounded border-ui-border text-brand-primary focus:ring-brand-focus"
               />
               <span>Save these weights for this session</span>
             </label>
@@ -575,11 +575,11 @@ export function SessionScoringEditor({
         {validation.length > 0 && (
           <ul
             role="alert"
-            className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 space-y-1 text-xs font-medium text-rose-800"
+            className="rounded-xl border border-status-error-border bg-status-error-bg px-4 py-3 space-y-1 text-xs font-medium text-status-error-fg"
           >
             {validation.map((message) => (
               <li key={message} className="flex items-start gap-2">
-                <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-rose-600" />
+                <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-status-error-fg" />
                 <span>{message}</span>
               </li>
             ))}
@@ -590,10 +590,10 @@ export function SessionScoringEditor({
         {stale && (
           <div
             role="alert"
-            className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs sm:text-sm text-amber-950 space-y-3"
+            className="rounded-xl border border-status-warning-border bg-status-warning-bg p-4 text-xs sm:text-sm text-status-warning-fg space-y-3"
           >
             <div className="flex items-start gap-2.5">
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-status-warning-fg" />
               <p>
                 This session&apos;s scoring policy changed while you were
                 editing. Your draft is intact. Review it against the latest
@@ -609,7 +609,7 @@ export function SessionScoringEditor({
                   setConfirmed(false);
                   setError(null);
                 }}
-                className="rounded-lg border border-amber-400 bg-white px-3 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-100/60 disabled:opacity-50"
+                className="rounded-lg border border-status-warning-border bg-ui-surface px-3 py-1.5 text-xs font-semibold text-status-warning-fg hover:bg-status-warning-bg disabled:opacity-50"
               >
                 Keep draft with latest policy
               </button>
@@ -624,7 +624,7 @@ export function SessionScoringEditor({
                   setConfirmed(false);
                   setError(null);
                 }}
-                className="rounded-lg border border-amber-300 bg-amber-100/50 px-3 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-100 disabled:opacity-50"
+                className="rounded-lg border border-status-warning-border bg-status-warning-bg px-3 py-1.5 text-xs font-semibold text-status-warning-fg hover:bg-status-warning-bg disabled:opacity-50"
               >
                 Discard draft and load current policy
               </button>
@@ -636,9 +636,9 @@ export function SessionScoringEditor({
         {error && (
           <p
             role="alert"
-            className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800"
+            className="flex items-center gap-2 rounded-xl border border-status-error-border bg-status-error-bg px-4 py-3 text-xs font-medium text-status-error-fg"
           >
-            <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+            <AlertCircle className="w-4 h-4 shrink-0 text-status-error-fg" />
             <span>{error}</span>
           </p>
         )}
@@ -700,18 +700,18 @@ export function SessionScoringEditor({
             </div>
 
             {job.invalidExamples.length > 0 && (
-              <ul className="space-y-1.5 border-t border-rose-200/80 pt-3 text-xs">
+              <ul className="space-y-1.5 border-t border-status-error-border pt-3 text-xs">
                 {job.invalidExamples.map((example, i) => (
                   <li
                     key={`${example.recordId}-${example.field}-${i}`}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white/80 px-3 py-2 border border-rose-200/70"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-ui-surface px-3 py-2 border border-status-error-border"
                   >
                     <span>
                       Student {example.studentId}, term {example.termId}, record{" "}
                       {example.recordId}: {example.field} {example.message}.
                     </span>
                     <a
-                      className="inline-flex items-center gap-1 font-semibold text-rose-900 underline underline-offset-2 hover:text-rose-700 shrink-0"
+                      className="inline-flex items-center gap-1 font-semibold text-status-error-fg underline underline-offset-2 hover:text-status-error-fg shrink-0"
                       href={`/assessments/results/entry?${new URLSearchParams({
                         sessionId,
                         termId: example.termId,
@@ -732,7 +732,7 @@ export function SessionScoringEditor({
 
         {/* Active Preview Summary (shown while matching a non-complete scan/regrade) */}
         {preview && matching && job?.phase !== "complete" && (
-          <p role="status" className="text-xs text-slate-600">
+          <p role="status" className="text-xs text-ui-fg-muted">
             {preview.warning}{" "}
             {preview.invalidCountIsPartial
               ? "Counts are partial."
@@ -742,14 +742,14 @@ export function SessionScoringEditor({
 
         {/* Regrade Confirmation Gate */}
         {ready && (
-          <div className="rounded-xl border border-amber-300 bg-amber-50/80 p-4 sm:p-5 text-xs sm:text-sm text-amber-950 space-y-4">
+          <div className="rounded-xl border border-status-warning-border bg-status-warning-bg p-4 sm:p-5 text-xs sm:text-sm text-status-warning-fg space-y-4">
             <div className="flex items-start gap-2.5">
-              <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+              <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-status-warning-fg" />
               <div className="space-y-1">
                 <p className="font-semibold">
                   Confirm regrading {preview.count} scores in this session
                 </p>
-                <p className="text-xs text-amber-900/90 leading-relaxed">
+                <p className="text-xs text-status-warning-fg leading-relaxed">
                   Other sessions will not change. Issued reports remain
                   unchanged; review affected report cards and re-certify them
                   after completion.
@@ -762,7 +762,7 @@ export function SessionScoringEditor({
                 type="checkbox"
                 checked={confirmed}
                 onChange={(event) => setConfirmed(event.target.checked)}
-                className="h-4 w-4 rounded border-amber-400 text-amber-900 focus:ring-amber-500"
+                className="h-4 w-4 rounded border-status-warning-border text-status-warning-fg focus:ring-status-warning-border"
               />
               <span>
                 I reviewed the complete scan and want to start the regrade.
@@ -784,7 +784,7 @@ export function SessionScoringEditor({
                     } as never)
                   )
                 }
-                className="h-10 rounded-xl bg-slate-900 hover:bg-slate-800 px-4 text-xs font-semibold text-white shadow-sm transition disabled:opacity-45 disabled:cursor-not-allowed"
+                className="h-10 rounded-xl bg-ui-accent hover:bg-ui-accent px-4 text-xs font-semibold text-ui-accent-contrast shadow-sm transition disabled:opacity-45 disabled:cursor-not-allowed"
               >
                 Start regrade
               </button>
@@ -794,7 +794,7 @@ export function SessionScoringEditor({
       </div>
 
       {/* Card Footer Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/60 px-5 py-3.5 sm:px-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-ui-border bg-ui-surface-subtle px-5 py-3.5 sm:px-6">
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
@@ -823,9 +823,9 @@ export function SessionScoringEditor({
                 type="button"
                 disabled={busy}
                 onClick={() => run(() => cancel({ sessionId } as never))}
-                className="h-10 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3.5 text-xs font-semibold text-slate-700 transition disabled:opacity-50"
+                className="h-10 inline-flex items-center gap-1.5 rounded-xl border border-ui-border bg-ui-surface hover:bg-ui-surface-subtle px-3.5 text-xs font-semibold text-ui-fg transition disabled:opacity-50"
               >
-                <XCircle className="w-3.5 h-3.5 text-slate-500" />
+                <XCircle className="w-3.5 h-3.5 text-ui-fg-muted" />
                 <span>Cancel scan and unlock</span>
               </button>
             )}
@@ -836,16 +836,16 @@ export function SessionScoringEditor({
                 type="button"
                 disabled={busy}
                 onClick={() => run(() => resume({ sessionId } as never))}
-                className="h-10 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3.5 text-xs font-semibold text-slate-700 transition disabled:opacity-50"
+                className="h-10 inline-flex items-center gap-1.5 rounded-xl border border-ui-border bg-ui-surface hover:bg-ui-surface-subtle px-3.5 text-xs font-semibold text-ui-fg transition disabled:opacity-50"
               >
-                <RefreshCw className="w-3.5 h-3.5 text-slate-500" />
+                <RefreshCw className="w-3.5 h-3.5 text-ui-fg-muted" />
                 <span>Resume job</span>
               </button>
             )}
         </div>
 
         {!dirty && !locked && (
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-ui-fg-muted">
             Change a weight above to scan and apply a new policy.
           </p>
         )}

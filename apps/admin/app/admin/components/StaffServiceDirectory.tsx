@@ -51,7 +51,7 @@ export function StaffServiceDirectory({
     >
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block space-y-1">
-          <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">
+          <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-ui-fg-muted">
             Service filter
           </span>
           <select
@@ -69,12 +69,12 @@ export function StaffServiceDirectory({
         </label>
 
         <label className="block space-y-1">
-          <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">
+          <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-ui-fg-muted">
             Search service directory
           </span>
           <div className="relative">
             <Search
-              className="pointer-events-none absolute left-3 top-1/2 mt-0.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+              className="pointer-events-none absolute left-3 top-1/2 mt-0.5 h-3.5 w-3.5 -translate-y-1/2 text-ui-fg-muted"
               aria-hidden="true"
             />
             <input
@@ -89,18 +89,18 @@ export function StaffServiceDirectory({
       </div>
 
       {directory.status === "LoadingFirstPage" ? (
-        <p role="status" className="py-4 text-center text-xs font-medium text-slate-500">
+        <p role="status" className="py-4 text-center text-xs font-medium text-ui-fg-muted">
           Loading staff...
         </p>
       ) : rows.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-6 text-center">
-          <p className="text-xs font-medium text-slate-600">
+        <div className="rounded-xl border border-dashed border-ui-border bg-ui-surface-subtle px-4 py-6 text-center">
+          <p className="text-xs font-medium text-ui-fg-muted">
             No matching staff found in loaded records.
             {directory.status !== "Exhausted" ? " Load more to continue searching." : ""}
           </p>
         </div>
       ) : (
-        <ul className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
+        <ul className="divide-y divide-ui-border overflow-hidden rounded-lg border border-ui-border">
           {rows.map((row) => {
             const isSelected = selectedUserId === row.userId;
             return (
@@ -109,18 +109,18 @@ export function StaffServiceDirectory({
                   type="button"
                   aria-pressed={isSelected}
                   onClick={() => onSelect(row.userId)}
-                  className={`flex w-full items-start justify-between gap-3 rounded-xl border px-3.5 py-3 text-left transition cursor-pointer ${
+                  className={`flex min-h-12 w-full items-center justify-between gap-3 border-l-2 px-3 py-2.5 text-left transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ui-accent-fg ${
                     isSelected
-                      ? "border-brand-primary bg-brand-primary/5 ring-1 ring-brand-primary/20"
-                      : "border-slate-200/80 bg-white hover:border-slate-300 hover:bg-slate-50/70"
+                      ? "border-l-ui-accent-fg bg-[color:var(--melo-nav-selected)]"
+                      : "border-transparent hover:bg-ui-surface-subtle"
                   }`}
                 >
                   <div className="min-w-0 space-y-0.5">
-                    <p className="truncate text-sm font-semibold text-slate-950">
+                    <p className="truncate text-sm font-semibold text-ui-fg">
                       {row.name}
                     </p>
-                    <p className="truncate text-xs text-slate-500">{row.email}</p>
-                    <p className="text-[11px] font-medium capitalize text-slate-400">
+                    <p className="truncate text-xs text-ui-fg-muted">{row.email}</p>
+                    <p className="text-[11px] font-medium capitalize text-ui-fg-muted">
                       {row.role}
                     </p>
                   </div>

@@ -226,7 +226,7 @@ export function SessionCreationModal({
     >
       {/* Overlay Backdrop */}
       <div
-        className={`absolute inset-0 bg-slate-950/60 backdrop-blur-xs transition-opacity duration-400 ease-out ${
+        className={`absolute inset-0 bg-[color:var(--melo-scrim)] backdrop-blur-xs transition-opacity duration-400 ease-out ${
           isAnimating ? "opacity-100" : "opacity-0"
         }`}
         onClick={() => void requestClose()}
@@ -234,7 +234,7 @@ export function SessionCreationModal({
 
       {/* Sheet / Modal Container */}
       <div
-        className={`relative flex w-full flex-col bg-white shadow-2xl ring-1 ring-slate-950/10 transition-all duration-400 ease-[cubic-bezier(0.16,1,0.3,1)]
+        className={`relative flex w-full flex-col bg-ui-surface shadow-2xl ring-1 ring-ui-accent-fg transition-all duration-400 ease-[cubic-bezier(0.16,1,0.3,1)]
           rounded-t-[2.5rem] sm:rounded-2xl sm:max-w-lg max-h-[92vh] sm:max-h-[85vh] overflow-hidden
           ${isAnimating ? "translate-y-0" : "translate-y-full sm:translate-y-8 sm:scale-95"}
         `}
@@ -242,20 +242,20 @@ export function SessionCreationModal({
       >
         {/* Mobile Swipe Grab Handle */}
         <div className="flex justify-center py-3.5 sm:hidden">
-          <div className="h-1.5 w-12 rounded-full bg-slate-200" />
+          <div className="h-1.5 w-12 rounded-full bg-ui-surface-subtle" />
         </div>
 
         {/* Modal Header */}
-        <div className="flex items-center justify-between px-6 pb-3 pt-1 sm:pt-6 border-b border-slate-100">
+        <div className="flex items-center justify-between px-6 pb-3 pt-1 sm:pt-6 border-b border-ui-border">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-slate-100 text-slate-700 border border-slate-200 shrink-0">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-ui-surface-subtle text-ui-fg border border-ui-border shrink-0">
               <CalendarCheck className="h-4 w-4" />
             </div>
             <div>
-              <h3 className="font-display text-sm font-bold text-slate-950">
+              <h3 className="font-[family-name:var(--melo-font-ui)] text-sm font-bold text-ui-fg">
                 New Academic Session
               </h3>
-              <p className="text-[11px] sm:text-xs text-slate-500">
+              <p className="text-[11px] sm:text-xs text-ui-fg-muted">
                 Create a school academic year with calendar dates.
               </p>
             </div>
@@ -264,7 +264,7 @@ export function SessionCreationModal({
           <button
             type="button"
             onClick={() => void requestClose()}
-            className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 text-slate-400 hover:bg-slate-50 hover:text-slate-700 transition cursor-pointer shrink-0"
+            className="flex h-7 w-7 items-center justify-center rounded-lg border border-ui-border text-ui-fg-muted hover:bg-ui-surface-subtle hover:text-ui-fg transition cursor-pointer shrink-0"
           >
             <X className="h-4 w-4" />
           </button>
@@ -274,7 +274,7 @@ export function SessionCreationModal({
         <div className="overflow-y-auto px-6 py-4 space-y-4 sm:space-y-5 custom-scrollbar pb-8 sm:pb-6">
           {/* Quick Session Year Presets */}
           <div className="space-y-1.5">
-            <label className="text-[9px] font-bold uppercase tracking-wider text-slate-400 block pl-0.5">
+            <label className="text-[9px] font-bold uppercase tracking-wider text-ui-fg-muted block pl-0.5">
               Quick Academic Year Presets
             </label>
             <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
@@ -289,8 +289,8 @@ export function SessionCreationModal({
                     onClick={() => handleApplyPreset(offset)}
                     className={`py-2 px-1.5 sm:px-3 rounded-xl border text-[11px] sm:text-xs font-bold transition cursor-pointer text-center truncate ${
                       isSelected
-                        ? "border-slate-900 bg-brand-primary text-white shadow-xs"
-                        : "border-slate-200 bg-slate-50/50 text-slate-600 hover:border-slate-300 hover:bg-white"
+                        ? "border-ui-accent-fg bg-brand-primary text-ui-accent-contrast shadow-xs"
+                        : "border-ui-border bg-ui-surface-subtle text-ui-fg-muted hover:border-ui-border hover:bg-ui-surface"
                     }`}
                   >
                     {label}
@@ -302,7 +302,7 @@ export function SessionCreationModal({
 
           <form onSubmit={handleSubmit} className="space-y-3.5 sm:space-y-4">
             <div className="space-y-1.5">
-              <label className="text-[9px] font-bold uppercase tracking-wider text-slate-500 block pl-0.5">
+              <label className="text-[9px] font-bold uppercase tracking-wider text-ui-fg-muted block pl-0.5">
                 Session Name
               </label>
               <input
@@ -312,13 +312,13 @@ export function SessionCreationModal({
                 onChange={(e) => setSessionName(humanNameTyping(e.target.value))}
                 onBlur={(e) => setSessionName(humanNameFinal(e.target.value))}
                 placeholder="e.g., 2025/2026"
-                className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2.5 text-xs font-medium text-slate-900 outline-none transition focus:border-slate-900 focus:bg-white"
+                className="w-full rounded-xl border border-ui-border bg-ui-surface-subtle px-3.5 py-2.5 text-xs font-medium text-ui-fg outline-none transition focus:border-ui-accent-fg focus:bg-ui-surface"
               />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
               <div className="space-y-1.5">
-                <label className="text-[9px] font-bold uppercase tracking-wider text-slate-500 block pl-0.5">
+                <label className="text-[9px] font-bold uppercase tracking-wider text-ui-fg-muted block pl-0.5">
                   Session Start Date
                 </label>
                 <input
@@ -326,11 +326,11 @@ export function SessionCreationModal({
                   required
                   value={startDate}
                   onChange={(e) => setStartDate(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2 text-xs font-medium text-slate-900 outline-none transition focus:border-slate-900 focus:bg-white"
+                  className="w-full rounded-xl border border-ui-border bg-ui-surface-subtle px-3.5 py-2 text-xs font-medium text-ui-fg outline-none transition focus:border-ui-accent-fg focus:bg-ui-surface"
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="text-[9px] font-bold uppercase tracking-wider text-slate-500 block pl-0.5">
+                <label className="text-[9px] font-bold uppercase tracking-wider text-ui-fg-muted block pl-0.5">
                   Session End Date
                 </label>
                 <input
@@ -339,42 +339,42 @@ export function SessionCreationModal({
                   value={endDate}
                   min={startDate}
                   onChange={(e) => setEndDate(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2 text-xs font-medium text-slate-900 outline-none transition focus:border-slate-900 focus:bg-white"
+                  className="w-full rounded-xl border border-ui-border bg-ui-surface-subtle px-3.5 py-2 text-xs font-medium text-ui-fg outline-none transition focus:border-ui-accent-fg focus:bg-ui-surface"
                 />
               </div>
             </div>
 
             {/* Options */}
             <div className="space-y-2 pt-1">
-              <label className="flex items-center gap-2.5 rounded-xl border border-slate-100 bg-slate-50/60 p-3 text-xs text-slate-700 cursor-pointer">
+              <label className="flex items-center gap-2.5 rounded-xl border border-ui-border bg-ui-surface-subtle p-3 text-xs text-ui-fg cursor-pointer">
                 <input
                   type="checkbox"
                   checked={activateSession}
                   onChange={(e) => setActivateSession(e.target.checked)}
-                  className="h-4 w-4 rounded-md border-slate-300 text-slate-900 focus:ring-slate-900"
+                  className="h-4 w-4 rounded-md border-ui-border text-ui-fg focus:ring-ui-accent-fg"
                 />
-                <span className="font-semibold text-slate-800">
+                <span className="font-semibold text-ui-fg">
                   Set as the active school session
                 </span>
               </label>
 
-              <label className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/80 p-3 text-xs text-slate-900 cursor-pointer">
+              <label className="flex items-center gap-2.5 rounded-xl border border-ui-border bg-ui-surface-subtle p-3 text-xs text-ui-fg cursor-pointer">
                 <input
                   type="checkbox"
                   checked={autoGenerateTerms}
                   onChange={(e) => setAutoGenerateTerms(e.target.checked)}
-                  className="h-4 w-4 rounded-md border-slate-300 text-slate-900 focus:ring-slate-900 shrink-0"
+                  className="h-4 w-4 rounded-md border-ui-border text-ui-fg focus:ring-ui-accent-fg shrink-0"
                 />
                 <div>
                   <span className="font-bold">Auto-create 3 Standard Terms</span>
-                  <p className="text-[11px] text-slate-500 font-normal">
+                  <p className="text-[11px] text-ui-fg-muted font-normal">
                     Generates First Term (Active), Second Term, and Third Term automatically.
                   </p>
                 </div>
               </label>
             </div>
 
-            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-3 border-t border-slate-100">
+            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-3 border-t border-ui-border">
               <div className="flex items-center">
                 <PersistentFormDraftControls
                   draft={persistentDraft}
@@ -392,14 +392,14 @@ export function SessionCreationModal({
                 <button
                   type="button"
                   onClick={() => void requestClose()}
-                  className="w-full sm:w-auto rounded-xl border border-slate-200 bg-white px-4 py-2.5 sm:py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 transition cursor-pointer text-center"
+                  className="w-full sm:w-auto rounded-xl border border-ui-border bg-ui-surface px-4 py-2.5 sm:py-2 text-xs font-bold text-ui-fg-muted hover:bg-ui-surface-subtle transition cursor-pointer text-center"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isSaving}
-                  className="w-full sm:w-auto rounded-xl bg-brand-primary px-5 py-2.5 sm:py-2 text-xs font-bold text-white shadow-xs hover:opacity-90 transition cursor-pointer disabled:opacity-50 text-center"
+                  className="w-full sm:w-auto rounded-xl bg-brand-primary px-5 py-2.5 sm:py-2 text-xs font-bold text-ui-accent-contrast shadow-xs hover:opacity-90 transition cursor-pointer disabled:opacity-50 text-center"
                 >
                   {isSaving ? "Creating..." : "Create Session"}
                 </button>

@@ -43,6 +43,7 @@ export interface SplitPricingInput {
   convenienceFeeCapKobo?: number;
   /** Currency code (gross-up formulas apply to NGN; other currencies fall back to 0 estimate). */
   currency?: string;
+  invoicePolicy?: { allowPartialPayments: boolean; firstPaymentMinMinor?: number };
 }
 
 export interface SplitPricingBreakdown {
@@ -248,7 +249,7 @@ export function calculateSplitPricing(input: SplitPricingInput): SplitPricingBre
 
   const isPartialPayment =
     input.transactionKind === "tuition_invoice" && requestedAmountKobo < balanceDueKobo;
-  const minimumPartialPaymentKobo =
+  let minimumPartialPaymentKobo =
     input.transactionKind === "tuition_invoice"
       ? computeMinimumPartialPaymentKobo({
           balanceDueKobo,
@@ -256,6 +257,19 @@ export function calculateSplitPricing(input: SplitPricingInput): SplitPricingBre
           routingMode: input.routingMode,
         })
       : null;
+
+  if (input.invoicePolicy) {
+    const minimum = input.transactionKind === "tuition_invoice" ? minimumPartialPaymentKobo : MIN_PARTIAL_PAYMENT_KOBO;
+    const effective = minimum === null ? null : Math.max(minimum, input.invoicePolicy.firstPaymentMinMinor ?? 0);
+    minimumPartialPaymentKobo = input.invoicePolicy.allowPartialPayments && effective !== null && effective < balanceDueKobo
+      ? effective : null;
+    if (requestedAmountKobo < balanceDueKobo) {
+      if (minimumPartialPaymentKobo === null) throw new Error("Pay the full remaining balance for this invoice.");
+      if (requestedAmountKobo < minimumPartialPaymentKobo) {
+        throw new Error(`Part payments start at ${(minimumPartialPaymentKobo / 100).toLocaleString("en-NG", { style: "currency", currency })}.`);
+      }
+    }
+  }
 
   if (input.routingMode === "mode_a_direct") {
     return {

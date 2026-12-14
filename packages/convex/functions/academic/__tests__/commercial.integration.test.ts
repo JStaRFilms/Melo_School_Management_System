@@ -603,21 +603,31 @@ it("keeps version/effective dates, contracts and issued snapshots immutable; inv
   await expect(
     f.platform.mutation(commercial.createContract, f.contractArgs),
   ).rejects.toThrow("overlap");
-  const id = await f.platform.mutation(
-    commercial.issueSubscriptionInvoice,
-    f.invoiceArgs,
-  );
+  await f.t.run(async (ctx) => {
+    const student = await ctx.db.get(f.studentId);
+    if (!student) throw new Error("Missing fixture student");
+    const userId = await ctx.db.insert("users", {
+      schoolId: f.schoolId, authId: "legacy-student", name: "Legacy Student",
+      email: "legacy-student@example.test", role: "student", createdAt: 1, updatedAt: 1,
+    });
+    await ctx.db.insert("students", {
+      schoolId: f.schoolId, classId: student.classId, userId,
+      admissionNumber: "legacy", createdAt: 1, updatedAt: 1,
+    });
+  });
+  const invoiceArgs = { ...f.invoiceArgs, expectedStudentCount: 2, expectedTotalMinor: 3_200_000 };
+  const id = await f.platform.mutation(commercial.issueSubscriptionInvoice, invoiceArgs);
   const original = await f.t.run((ctx) => ctx.db.get(id));
   expect(original).toMatchObject({
-    totalMinor: 3100000,
-    studentCount: 1,
+    totalMinor: 3_200_000,
+    studentCount: 2,
     excludedCount: 5,
     setupMinor: 3000000,
     discountMinor: 0,
     chargeClass: "saas_subscription",
   });
   await expect(
-    f.platform.mutation(commercial.issueSubscriptionInvoice, f.invoiceArgs),
+    f.platform.mutation(commercial.issueSubscriptionInvoice, invoiceArgs),
   ).rejects.toThrow("already covers");
   await f.platform.mutation(commercial.publishRateVersion, {
     ...f.publishArgs,
@@ -633,7 +643,7 @@ it("keeps version/effective dates, contracts and issued snapshots immutable; inv
     await f.t.run((ctx) =>
       ctx.db.query("subscriptionInvoiceStudents").collect(),
     ),
-  ).toHaveLength(1);
+  ).toHaveLength(2);
   expect(
     await f.t.run((ctx) => ctx.db.query("settlementLedgers").collect()),
   ).toHaveLength(0);

@@ -1,0 +1,64 @@
+/* The shared editor still owns selection, dirty-state warnings and per-student saves. */
+.narrative > main {
+  display: grid;
+  max-width: none;
+  gap: 0.75rem;
+  padding: 0;
+}
+
+.narrative > main > h1 {
+  margin: 0;
+  border-radius: 0.75rem;
+  padding: 0.75rem;
+  background: var(--melo-hero);
+  color: var(--melo-hero-fg);
+  font-size: 1.125rem;
+  font-weight: 800;
+}
+
+.narrative > main > p,
+.narrative section [role="status"] {
+  color: var(--melo-fg-muted);
+}
+
+.narrative main > div:has(select),
+.narrative main section {
+  margin: 0;
+  border: 1px solid var(--melo-border);
+  border-radius: 0.75rem;
+  background: var(--melo-surface);
+  padding: 0.75rem;
+}
+
+.narrative select,
+.narrative textarea {
+  border-color: var(--melo-border);
+  background: var(--melo-surface);
+  color: var(--melo-fg);
+}
+
+.narrative textarea:disabled { background: var(--melo-surface-subtle); }
+.narrative section button {
+  background: var(--school-primary, var(--melo-brand-primary));
+  color: var(--school-primary-contrast, var(--melo-brand-contrast));
+}
+
+.narrative :is(select, textarea, button):focus-visible {
+  outline: 2px solid var(--school-primary-foreground, var(--melo-brand-primary));
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
+@media (min-width: 1024px) {
+  .narrative > main {
+    grid-template-columns: minmax(0, 1fr) minmax(13rem, 16rem);
+    align-content: start;
+  }
+  .narrative > main > :not(:has(select)) { grid-column: 1; }
+  .narrative main > div:has(select) {
+    grid-column: 2;
+    grid-row: 1 / span 4;
+    grid-template-columns: minmax(0, 1fr);
+    align-self: start;
+  }
+}

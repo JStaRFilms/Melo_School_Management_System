@@ -14,7 +14,9 @@ import { api } from "../_generated/api";
 import { query, type QueryCtx } from "../_generated/server";
 import { formatClassDisplayName, normalizeHumanName } from "@school/shared/name-format";
 import { getPortalStudentAccess, resolvePortalMemberships, resolvePortalStudentContext, type PortalAuth } from "./academic/portalIdentity";
-import { reportCardResultValidator } from "./academic/reportCards";
+import { getReleasedStudentReportCard, reportCardResultValidator } from "./academic/reportCards";
+import type { ReportReleaseKind } from "@school/shared/exam-recording";
+import { releaseKindValidator } from "../schema/v2MidtermReports";
 import {
   exclusionFrozenFor, getReleasedGradedReport, isActiveExclusion, isPolicyExclusion, isReleasedPublication, isRevokedPolicyExclusion,
   latestRevokedPublicationFor, publicationFor, releasedInclusionsForStudent, releaseForInclusion,
@@ -63,6 +65,9 @@ const historyContext = {
 const portalHistoryItemValidator = v.union(v.object({
   ...historyContext,
   mode: v.literal("graded"),
+  releaseKind: v.optional(releaseKindValidator),
+  excludesFinalExam: v.optional(v.boolean()),
+  reportTitle: v.optional(v.string()),
   issued: v.boolean(),
   totalSubjects: v.number(),
   recordedSubjects: v.number(),
@@ -429,7 +434,7 @@ async function hasReleasedTupleWithoutEligibleRecord(
   if (exclusions.length > 512) return false;
   let exclusion: Doc<"classResultExclusions"> | undefined;
   for (const row of exclusions) {
-    if (!isActiveExclusion(row)) continue;
+    if (row.releaseKind === "midterm_ca" || !isActiveExclusion(row)) continue;
     if (isPolicyExclusion(row) && isRevokedPolicyExclusion(row, await ctx.db.get(row.publicationId))) continue;
     if (exclusion) return false;
     exclusion = row;
@@ -458,7 +463,7 @@ async function hasReleasedTupleWithoutEligibleRecord(
 // Only the precise enrollment ambiguity is safe to present as a review state.
 // Other failures keep the existing fail-closed behavior and reveal no report.
 async function resolvePortalSelectionForWorkspace(ctx: QueryCtx, args: {
-  studentId: Id<"students">; sessionId: Id<"academicSessions">; termId: Id<"academicTerms">;
+  studentId: Id<"students">; sessionId: Id<"academicSessions">; termId: Id<"academicTerms">; releaseKind?: ReportReleaseKind;
 }) {
   try {
     return { selection: await resolveAuthorizedPortalReportSelection(ctx, args), needsReview: false };
@@ -467,21 +472,25 @@ async function resolvePortalSelectionForWorkspace(ctx: QueryCtx, args: {
   }
 }
 
-async function publishedHistoryEntry(ctx: QueryCtx, schoolId: Id<"schools">, studentId: Id<"students">, sessionId: Id<"academicSessions">, termId: Id<"academicTerms">): Promise<Infer<typeof portalHistoryItemValidator> | null> {
-  const resolution = await resolvePortalSelectionForWorkspace(ctx, { studentId, sessionId, termId });
+async function publishedHistoryEntry(ctx: QueryCtx, schoolId: Id<"schools">, studentId: Id<"students">, sessionId: Id<"academicSessions">, termId: Id<"academicTerms">, releaseKind?: ReportReleaseKind): Promise<Infer<typeof portalHistoryItemValidator> | null> {
+  const resolution = await resolvePortalSelectionForWorkspace(ctx, { studentId, sessionId, termId, releaseKind });
   const selection = resolution.selection;
   if (!selection || resolution.needsReview) return null;
-  const href = buildPortalHref("/report-cards", { studentId, sessionId, termId, resultKind: "end_of_term" });
+  const midterm = releaseKind === "midterm_ca";
+  const href = buildPortalHref("/report-cards", { studentId, sessionId, termId, resultKind: "end_of_term", ...(midterm ? { releaseKind } : {}) });
   if (selection.mode === "narrative") {
-    if (!selection.issued || selection.issued.schoolId !== schoolId) return null;
+    if (midterm || !selection.issued || selection.issued.schoolId !== schoolId) return null;
     const snapshot = selection.issued.snapshot;
     return { resultKind: "end_of_term", mode: "narrative", issued: true, sessionId, termId,
       sessionName: snapshot.sessionName, termName: snapshot.termName, classId: selection.classId,
       className: snapshot.className, generatedAt: selection.issued.issuedAt, href, note: null };
   }
-  const report = await releasedPortalReport(ctx, schoolId, studentId, sessionId, termId);
+  const report = midterm
+    ? await getReleasedStudentReportCard(ctx, { schoolId, studentId, sessionId, termId, classId: selection.classId, releaseKind })
+    : await releasedPortalReport(ctx, schoolId, studentId, sessionId, termId);
   if (!report || report.classId !== selection.classId) return null;
   return { resultKind: "end_of_term", mode: "graded", issued: true, sessionId, termId,
+    ...(midterm ? { releaseKind, excludesFinalExam: true, reportTitle: report.reportTitle } : {}),
     sessionName: report.sessionName, termName: report.termName, classId: report.classId, className: report.className,
     generatedAt: report.generatedAt, totalSubjects: report.summary.totalSubjects,
     recordedSubjects: report.summary.recordedSubjects, pendingSubjects: report.summary.pendingSubjects,
@@ -502,7 +511,7 @@ export const listResultSessions = query({
 });
 
 export const listSessionResults = query({
-  args: { studentId: v.id("students"), sessionId: v.id("academicSessions"), resultKind: v.literal("end_of_term"), paginationOpts: paginationOptsValidator },
+  args: { studentId: v.id("students"), sessionId: v.id("academicSessions"), resultKind: v.literal("end_of_term"), paginationOpts: paginationOptsValidator, releaseKind: v.optional(releaseKindValidator) },
   returns: paginationResultValidator(portalHistoryItemValidator),
   handler: async (ctx, args) => {
     const { schoolId } = await resolvePortalStudentContext(ctx, args);
@@ -516,7 +525,7 @@ export const listSessionResults = query({
     const page: Array<Infer<typeof portalHistoryItemValidator>> = [];
     for (const term of result.page) {
       if (term.schoolId !== schoolId) continue;
-      const entry = await publishedHistoryEntry(ctx, schoolId, args.studentId, session._id, term._id);
+      const entry = await publishedHistoryEntry(ctx, schoolId, args.studentId, session._id, term._id, args.releaseKind);
       if (entry) page.push(entry);
     }
     return { ...result, page };
@@ -757,7 +766,8 @@ export const getWorkspaceData = query({
       let scanned = 0;
       for await (const row of inclusions) {
         if (++scanned > 512 || tuples.size === 48) break;
-        if (!isReleasedPublication(await releaseForInclusion(ctx, row))) continue;
+        const publication = await releaseForInclusion(ctx, row);
+        if (!isReleasedPublication(publication) || publication?.releaseKind === "midterm_ca") continue;
         const key = `${row.sessionId}:${row.termId}`;
         if (!tuples.has(key)) tuples.set(key, {
           sessionId: row.sessionId, termId: row.termId, at: row.releasedAt,

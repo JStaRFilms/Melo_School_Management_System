@@ -102,6 +102,7 @@ async function seedSplitFixture() {
       "finance.waivers.approve",
       "finance.settlements.view",
       "finance.bank_details.manage",
+      "enrollment.intakes.manage",
     ]) {
       await ctx.db.insert("membershipDirectGrants", {
         membershipId: adminMembershipId,
@@ -340,6 +341,90 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     delete process.env.MELO_PAYSTACK_TEST_SECRET_KEY;
     delete process.env.MELO_PAYSTACK_LIVE_SECRET_KEY;
     delete process.env.BILLING_PROVIDER_SECRET_ENCRYPTION_KEY;
+  });
+
+  it.each([50, 100])("repairs an old active snapshot with %i legacy records without publishing a partial balance", async (legacyCount) => {
+    const { t, ids, platform, admin } = await seedSplitFixture();
+    const { schoolId, classId, termId, studentA, studentB } = ids;
+    const now = Date.now();
+    const aggregateId = await t.run(async (ctx) => {
+      await ctx.db.patch(studentA, { enrollmentStatus: undefined });
+      await ctx.db.patch(studentB, { enrollmentStatus: "withdrawn" });
+      for (let index = 0; index < legacyCount; index += 1) {
+        const userId = await ctx.db.insert("users", {
+          schoolId, authId: `legacy-${index}`, name: `Legacy student ${index}`,
+          email: `legacy-${index}@example.test`, role: "student", createdAt: now, updatedAt: now,
+        });
+        await ctx.db.insert("students", {
+          schoolId, classId, userId, admissionNumber: `LEGACY-${index}`,
+          isArchived: index === 0, createdAt: now, updatedAt: now,
+        });
+      }
+      return await ctx.db.insert("schoolReceivablesPeriodAggregates", {
+        schoolId, billingPeriodKey: `term:${termId}`, providerMode: "test", cadence: "termly",
+        saasFeePerStudentKobo: 100_000, billableStudentCount: 0, excludedStudentCount: legacyCount + 2,
+        autoCollectedSplitsKobo: 0, overcollectedCreditKobo: 0, settledStudentCount: 0,
+        partiallySettledStudentCount: 0, convenienceMarginKobo: 0, paystackFeeVarianceKobo: 0,
+        directPaymentsPaidKobo: 0, updatedAt: now,
+      });
+    });
+    const manuallyEnrolledId = await admin.mutation(api.functions.academic.studentEnrollment.createStudent, {
+      classId, admissionNumber: "NEW-001", firstName: "New", lastName: "Student", gender: "Female",
+    });
+    expect(await t.run((ctx) => ctx.db.get(manuallyEnrolledId))).toMatchObject({ enrollmentStatus: "active" });
+
+    const activeBillableStudents = legacyCount + 1;
+    const expectedSaasKobo = activeBillableStudents * 100_000;
+    const balance = { activeBillableStudents, expectedSaasKobo, netBalanceOwedKobo: expectedSaasKobo };
+    expect(await admin.query(splitApi.getSchoolReceivablesStatement, { schoolId })).toMatchObject({
+      ...balance, excludedStudents: 2, balanceComplete: true,
+    });
+    expect((await platform.query(splitApi.getPlatformReceivablesSummary, {})).rows).toMatchObject([
+      legacyCount === 50
+        ? { schoolId, ...balance, rosterCountComplete: true }
+        : { schoolId, activeBillableStudents: null, netBalanceOwedKobo: null, rosterCountComplete: false },
+    ]);
+    expect(await t.run((ctx) => ctx.db.get(aggregateId))).toMatchObject({ billableStudentCount: 0 });
+
+    await platform.mutation(splitApi.recordManualSchoolSaasPayment, {
+      schoolId, amountKobo: 100_000, reference: "LEGACY-SNAPSHOT-PAYMENT", providerMode: "test", confirmation: "CONFIRM",
+    });
+    expect(await t.run((ctx) => ctx.db.get(aggregateId))).toMatchObject({
+      billableStudentCount: activeBillableStudents, excludedStudentCount: 2, directPaymentsPaidKobo: 100_000,
+    });
+    expect((await platform.query(splitApi.getPlatformReceivablesSummary, {})).rows).toMatchObject([
+      { schoolId, ...balance, netBalanceOwedKobo: expectedSaasKobo - 100_000, rosterCountComplete: true },
+    ]);
+  });
+
+  it("counts active students created by a demo seed batch on both balance surfaces", async () => {
+    const { t, platform } = await seedSplitFixture();
+    const { runId, schoolId } = await t.run(async (ctx) => {
+      const now = Date.now();
+      const schoolId = await ctx.db.insert("schools", {
+        name: "Seeded School", slug: "seeded-school", status: "active", createdAt: now, updatedAt: now,
+      });
+      const logoStorageId = await ctx.storage.store(new Blob(["demo logo"]));
+      const runId = await ctx.db.insert("demoSeedRuns", {
+        schoolId, seedProfile: "demo", status: "running", phase: "foundation", studentCursor: 0,
+        assessmentCursor: 0, billingCursor: 0, authIssuer: "https://demo.example.test",
+        adminAuthId: "seed-admin", teacherAuthId: "seed-teacher", portalAuthId: "seed-parent",
+        logoStorageId, portraitStorageIds: [], createdAt: now, updatedAt: now,
+      });
+      return { runId, schoolId };
+    });
+    const seed = internal.functions.academic.seed;
+    await t.mutation(seed.populateDemoFoundationInternal, { runId });
+    await t.mutation(seed.populateDemoStudentsBatchInternal, { runId });
+    const students = await t.run((ctx) => ctx.db.query("students").withIndex("by_school", (q) => q.eq("schoolId", schoolId)).take(13));
+    expect(students.map((student) => student.enrollmentStatus)).toEqual(Array(12).fill("active"));
+    expect(await platform.query(splitApi.getSchoolReceivablesStatement, { schoolId })).toMatchObject({
+      activeBillableStudents: 12, excludedStudents: 0, balanceComplete: true,
+    });
+    const summary = await platform.query(splitApi.getPlatformReceivablesSummary, {});
+    expect(summary.rows.find((row) => row.schoolId === schoolId)).toMatchObject({
+      activeBillableStudents: 12, rosterCountComplete: true,
+    });
   });
 
   it("requires a fresh quote when a partial payment credits less at the same gross", async () => {
@@ -1053,29 +1138,58 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     expect(beforePay.netBalanceOwedKobo).toBe(300_000);
 
     // School clicks "Pay Melo Balance" -> zero-split Paystack checkout to Melo master key
-    let initBody: Record<string, unknown> | null = null;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (_url: string, init?: RequestInit) => {
-        initBody = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
-        return new Response(
-          JSON.stringify({
-            status: true,
-            data: { authorization_url: "https://checkout.paystack.com/melo-direct", access_code: "MELO_DIR" },
-          }),
-          { status: 200, headers: { "content-type": "application/json" } },
-        );
-      }),
-    );
-
-    const checkout = await admin.action(splitApi.initializeSchoolMeloBalancePayment, {
-      schoolId: ids.schoolId,
-    });
-    expect(checkout.reference.startsWith("melo_")).toBe(true);
+    const fetchGateway = vi.fn(async (_url: string, _init?: RequestInit) => new Response(
+      JSON.stringify({ status: true, data: { authorization_url: "https://checkout.paystack.com/melo-direct", access_code: "MELO_DIR" } }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    ));
+    vi.stubGlobal("fetch", fetchGateway);
+    const returnOrigin = "https://admin.example.test";
+    vi.stubEnv("MELO_ADMIN_PAYMENT_RETURN_ORIGIN", returnOrigin);
+    const billingPeriodKey = beforePay.period.billingPeriodKey;
+    if (!billingPeriodKey) throw new Error("Missing fixture period");
+    const reviewedBalance = { amountKobo: 300_000, billingPeriodKey, providerMode: "test" as const };
+    const args = { schoolId: ids.schoolId, reviewedBalance, returnOrigin };
+    for (const change of [{ providerMode: "live" as const }, { billingPeriodKey: "term:older" }]) {
+      await expect(admin.action(splitApi.initializeSchoolMeloBalancePayment, { ...args, reviewedBalance: { ...reviewedBalance, ...change } })).rejects.toThrow(/MELO_BALANCE_CHANGED/);
+    }
+    for (const origin of ["https://untrusted.example.test", `${returnOrigin}/elsewhere`, `${returnOrigin}/?reference=x`, `${returnOrigin}/#return`]) {
+      await expect(admin.action(splitApi.initializeSchoolMeloBalancePayment, { ...args, returnOrigin: origin })).rejects.toThrow(/MELO_CHECKOUT_UNAVAILABLE/);
+    }
+    await expect(admin.action(splitApi.initializeSchoolMeloBalancePayment, { ...args, amountKobo: 300_000 })).rejects.toThrow(/Review the full school balance/);
+    expect(fetchGateway).not.toHaveBeenCalled();
+    const checkout = await admin.action(splitApi.initializeSchoolMeloBalancePayment, args);
+    expect(checkout.reference).toMatch(/^melo_[a-f0-9]{32}$/);
     expect(checkout.amountKobo).toBe(300_000);
-    const capturedInitBody = initBody as Record<string, unknown> | null;
-    expect(capturedInitBody).toMatchObject({ amount: 300_000 });
-    expect(capturedInitBody?.subaccount).toBeUndefined();
+    expect(fetchGateway).toHaveBeenCalledTimes(1);
+    const capturedInitBody = JSON.parse(String(fetchGateway.mock.calls[0][1]?.body));
+    expect(capturedInitBody).toMatchObject({ amount: 300_000, reference: checkout.reference,
+      callback_url: `${returnOrigin}/billing/subscription`, metadata: { billingPeriodKey, paymentDomain: "melo_saas" } });
+    expect(capturedInitBody.subaccount).toBeUndefined();
+    const saved = await t.query(internal.functions.academic.splitBilling.getMeloDirectPaymentByReferenceInternal, { reference: checkout.reference });
+    expect(saved).toMatchObject({ schoolId: ids.schoolId, billingPeriodKey, providerMode: "test", currency: "NGN", status: "pending" });
+    const verifyArgs = { schoolId: ids.schoolId, reference: checkout.reference };
+    const exactArgs = { schoolId: ids.schoolId, paymentReference: checkout.reference };
+    const foreignReference = `melo_${"c".repeat(32)}`;
+    const anotherSchool = await t.run(ctx => ctx.db.insert("schools", {
+      name: "Other School", slug: "other-direct-checkout", status: "active", createdAt: 1, updatedAt: 1,
+    }));
+    await t.mutation(internal.functions.academic.splitBilling.createPendingMeloDirectPaymentInternal, {
+      schoolId: anotherSchool, reference: foreignReference, providerMode: "test", billingPeriodKey, amountKobo: 300_000,
+    });
+    expect((await admin.query(splitApi.getSchoolReceivablesStatement, { ...exactArgs, paymentReference: foreignReference })).exactPayment).toBeNull();
+    expect((await admin.query(splitApi.getSchoolReceivablesStatement, exactArgs)).exactPayment).toEqual({
+      reference: checkout.reference, amountKobo: 300_000, providerMode: "test", billingPeriodKey, recordedStatus: "pending",
+    });
+    const observation = { reference: checkout.reference, currency: "NGN", amount: 300_000, status: "reversed" };
+    for (const mismatch of [{ reference: foreignReference }, { currency: "USD" }, { currency: undefined }, { amount: 299_999 }]) {
+      fetchGateway.mockResolvedValueOnce(Response.json({ status: true, data: { ...observation, ...mismatch } }));
+      await expect(admin.action(splitApi.verifySchoolMeloBalancePayment, verifyArgs)).rejects.toThrow(/did not match|response was incomplete/);
+    }
+    fetchGateway.mockResolvedValueOnce(Response.json({ status: true, data: observation }));
+    expect(await admin.action(splitApi.verifySchoolMeloBalancePayment, verifyArgs)).toMatchObject({
+      status: "reversed", providerStatus: "reversed", recordedStatus: "pending",
+    });
+    expect((await admin.query(splitApi.getSchoolReceivablesStatement, exactArgs)).netBalanceOwedKobo).toBe(300_000);
 
     // Webhook signed with Melo master key clears the school's balance
     const body = JSON.stringify({
@@ -1103,19 +1217,26 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     );
     expect(res.status).toBe(200);
 
-    const afterPay = await admin.query(splitApi.getSchoolReceivablesStatement, {
-      schoolId: ids.schoolId,
+    await t.run(async ctx => {
+      for (let i = 0; i < 26; i++) await ctx.db.insert("platformSchoolPayments", {
+        schoolId: ids.schoolId, billingPeriodKey, providerMode: "test", provider: "paystack", status: "pending",
+        reference: `newer-${i}`, amountKobo: 1, currency: "NGN", createdAt: Date.now(), updatedAt: Date.now(),
+      });
     });
+    const afterPay = await admin.query(splitApi.getSchoolReceivablesStatement, exactArgs);
     expect(afterPay.directPaymentsPaidKobo).toBe(300_000);
     expect(afterPay.netBalanceOwedKobo).toBe(0);
+    expect(afterPay.recentPayments.some(payment => payment.reference === checkout.reference)).toBe(false);
+    expect(afterPay.exactPayment?.recordedStatus).toBe("paid");
+    const confirmed = await admin.action(splitApi.verifySchoolMeloBalancePayment, verifyArgs);
+    expect(confirmed).toMatchObject({ reference: checkout.reference, status: "paid", recordedStatus: "paid", providerMode: "test", billingPeriodKey });
+    expect(await admin.action(splitApi.verifySchoolMeloBalancePayment, verifyArgs)).toEqual(confirmed);
+    expect(fetchGateway).toHaveBeenCalledTimes(6);
 
     // S3: Test-mode Melo payment MUST NOT reduce live receivables!
-    const liveStatement = await admin.query(splitApi.getSchoolReceivablesStatement, {
-      schoolId: ids.schoolId,
-      providerMode: "live",
-    });
-    expect(liveStatement.directPaymentsPaidKobo).toBe(0);
-    expect(liveStatement.netBalanceOwedKobo).toBe(300_000);
+    const liveStatement = await admin.query(splitApi.getSchoolReceivablesStatement, { ...exactArgs, providerMode: "live" });
+    expect(liveStatement).toMatchObject({ activeMode: "live", directPaymentsPaidKobo: 0, netBalanceOwedKobo: 300_000,
+      exactPayment: { recordedStatus: "paid", providerMode: "test" } });
 
     // S10: Failed refund and merchant-won dispute must NOT reverse a paid Melo payment;
     // verified refund reverses monotonically and blocks subsequent charge.success replay.
@@ -1194,11 +1315,8 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
         body: realRefundBody,
       }),
     );
-    const afterRealRefund = await admin.query(splitApi.getSchoolReceivablesStatement, {
-      schoolId: ids.schoolId,
-    });
-    expect(afterRealRefund.directPaymentsPaidKobo).toBe(0);
-    expect(afterRealRefund.netBalanceOwedKobo).toBe(300_000);
+    const afterRealRefund = await admin.query(splitApi.getSchoolReceivablesStatement, exactArgs);
+    expect(afterRealRefund).toMatchObject({ directPaymentsPaidKobo: 0, netBalanceOwedKobo: 300_000, exactPayment: { recordedStatus: "reversed" } });
 
     // Replaying charge.success after verified refund MUST NOT re-credit the school
     await handlePaymentWebhookRequest(
@@ -1749,8 +1867,8 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     expect(histPreviewNoSnapshot.afterOwedKobo).toBeNull();
 
     // S16: Historical term WITH a saved roster snapshot (5 students @ ₦1,000, distinct from today's 2 students) uses that snapshot!
-    await t.run(async (ctx) => {
-      await ctx.db.insert("schoolReceivablesPeriodAggregates", {
+    const historicalAggregateId = await t.run(async (ctx) => {
+      return await ctx.db.insert("schoolReceivablesPeriodAggregates", {
         schoolId: ids.schoolId,
         billingPeriodKey: `term:${historicalTermId}`,
         providerMode: "live",
@@ -1778,6 +1896,13 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     expect(histPreviewWithSnapshot.balanceUnavailable).toBe(false);
     expect(histPreviewWithSnapshot.currentOwedKobo).toBe(500_000);
     expect(histPreviewWithSnapshot.afterOwedKobo).toBe(400_000);
+    await platform.mutation(splitApi.recordManualSchoolSaasPayment, {
+      schoolId: ids.schoolId, amountKobo: 100_000, reference: "HIST-TERM-REF", providerMode: "live",
+      billingPeriodKey: `term:${historicalTermId}`, confirmation: "CONFIRM",
+    });
+    expect(await t.run((ctx) => ctx.db.get(historicalAggregateId))).toMatchObject({
+      billableStudentCount: 5, excludedStudentCount: 0, directPaymentsPaidKobo: 100_000,
+    });
 
     // S20: Legacy admissions settlement without billingPeriodKey MUST NOT bleed into another period's baseline
     await t.run(async (ctx) => {

@@ -6,8 +6,14 @@ import { admissionsOpsScope, expenseCategory, procurementDecision } from "../sch
 import { checkedInteger, countActiveEnrollment, finishOperation, requireAdmissionsOpsModule, requiredText, startOperation, type BranchScope, type ReadCtx } from "./admissionsOpsSupport";
 import type { PermissionCapability } from "./academic/rbac";
 
-const requireOpsFinanceAccess = (ctx: ReadCtx, scope: BranchScope, ...capabilities: PermissionCapability[]) =>
-  requireAdmissionsOpsModule(ctx, scope, ["opsFinance"], ...capabilities);
+async function requireOpsFinanceAccess(ctx: ReadCtx, scope: BranchScope, ...capabilities: PermissionCapability[]) {
+  const actor = await requireAdmissionsOpsModule(ctx, scope, ["opsFinance"], ...capabilities);
+  const school = await ctx.db.get(scope.schoolId);
+  if (!school || (school.status ?? "active") !== "active") {
+    throw new ConvexError("This school workspace is inactive.");
+  }
+  return actor;
+}
 
 const expenseWrite = "finance.operating_expenses.manage";
 const expenseRead = "finance.reports.view";

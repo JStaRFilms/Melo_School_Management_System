@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Plus } from "lucide-react";
-import { WorkspaceDetail, WorkspaceDialog, WorkspacePanel, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
+import { WorkspaceDetail, WorkspaceDialog, WorkspacePanel, workspaceControlClass, workspacePrimaryClass } from "@school/ui";
 import { BillingSort } from "./BillingRecordList";
 import { ConfirmationModal } from "@/components/ui/ConfirmationModal";
 import { formatMoney } from "../utils";
@@ -17,11 +17,12 @@ interface FeePlanListProps {
   onArchivePlan?: (planId: string) => Promise<boolean>;
   onRestorePlan?: (planId: string) => Promise<boolean>;
   onDeletePlan?: (planId: string, expectedName: string) => Promise<boolean>;
-  onRevokePlan?: (planId: string, reason: string) => Promise<boolean>;
+  applications?: BillingDashboardData["applications"];
+  onReviewBatch?: (applicationId: string) => void;
 }
 
 type FeePlan = BillingDashboardData["feePlans"][number];
-type LifecycleAction = "archive" | "restore" | "delete" | "revoke";
+type LifecycleAction = "archive" | "restore" | "delete";
 
 const sortOptions = [["date", "Date"], ["name", "Name"], ["amount", "Amount"], ["status", "Status"]] as const;
 
@@ -36,12 +37,12 @@ export function FeePlanList({
   onArchivePlan,
   onRestorePlan,
   onDeletePlan,
-  onRevokePlan,
+  applications = [],
+  onReviewBatch,
 }: FeePlanListProps) {
   const [selectedPlan, setSelectedPlan] = useState<FeePlan | null>(null);
   const [view, setView] = useState<"active" | "archived">("active");
   const [pendingAction, setPendingAction] = useState<{ action: LifecycleAction; plan: FeePlan } | null>(null);
-  const [revocationReason, setRevocationReason] = useState("");
   const [actionPending, setActionPending] = useState(false);
   const visiblePlans = plans.filter(plan => view === "active" ? plan.isActive : !plan.isActive);
   const targetClasses = (plan: FeePlan) => plan.targetClassIds.length ? plan.targetClassIds.map(id => classNameById.get(id) ?? "Class").join(", ") : "All classes";
@@ -53,7 +54,6 @@ export function FeePlanList({
   const closeAction = () => {
     if (actionPending) return;
     setPendingAction(null);
-    setRevocationReason("");
   };
 
   const confirmAction = async () => {
@@ -65,11 +65,9 @@ export function FeePlanList({
       if (action === "archive" && onArchivePlan) succeeded = await onArchivePlan(plan._id);
       if (action === "restore" && onRestorePlan) succeeded = await onRestorePlan(plan._id);
       if (action === "delete" && onDeletePlan) succeeded = await onDeletePlan(plan._id, plan.name);
-      if (action === "revoke" && onRevokePlan) succeeded = await onRevokePlan(plan._id, revocationReason.trim());
       if (succeeded) {
         setSelectedPlan(null);
         setPendingAction(null);
-        setRevocationReason("");
       }
     } finally {
       setActionPending(false);
@@ -78,9 +76,9 @@ export function FeePlanList({
 
   const actionCopy = pendingAction ? {
     archive: {
-      title: "Archive this fee plan?",
+      title: "Stop future billing from this plan?",
       description: "The plan will stop generating invoices and move to the archived view. Existing invoices and payments stay unchanged.",
-      label: "Archive plan",
+      label: "Stop future billing",
       variant: "warning" as const,
     },
     restore: {
@@ -93,12 +91,6 @@ export function FeePlanList({
       title: "Permanently delete this fee plan?",
       description: `Delete ${pendingAction.plan.name}. This is allowed only because it has no application runs or invoices. This action cannot be undone.`,
       label: "Delete permanently",
-      variant: "danger" as const,
-    },
-    revoke: {
-      title: "Revoke unpaid invoices?",
-      description: `${pendingAction.plan.usage.revocableInvoiceCount} unpaid invoice${pendingAction.plan.usage.revocableInvoiceCount === 1 ? "" : "s"} will be cancelled and this plan will be archived. ${pendingAction.plan.usage.blockedPaidInvoiceCount} paid or partly paid invoice${pendingAction.plan.usage.blockedPaidInvoiceCount === 1 ? "" : "s"} will remain unchanged.`,
-      label: "Revoke invoices",
       variant: "danger" as const,
     },
   }[pendingAction.action] : null;
@@ -130,12 +122,24 @@ export function FeePlanList({
         </ul> : <p className="p-3.5 text-sm text-ui-fg-muted">No {view} fee plans.</p>}
       </WorkspacePanel>
 
+      {onReviewBatch && applications.length > 0 && <WorkspacePanel compact title="Recent issuance batches"
+        description="Cancel unpaid bills from one batch without stopping its fee plan.">
+        <ul className="divide-y divide-ui-border">
+          {applications.map(({ application, feePlanName, className, termName, sessionName }) => <li key={application._id}
+            className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2">
+            <div><h3 className="text-sm font-extrabold">{feePlanName}</h3>
+              <p className="text-xs text-ui-fg-muted">{className} · {termName} · {sessionName} · {new Date(application.createdAt).toLocaleDateString("en-NG")} · {application.createdInvoiceCount} bills issued</p></div>
+            <button type="button" className={workspaceControlClass} onClick={() => onReviewBatch(application._id)}>Review batch cancellation</button>
+          </li>)}
+        </ul>
+      </WorkspacePanel>}
+
       {selectedPlan && !pendingAction && <WorkspaceDialog title="Fee plan details" description={selectedPlan.name} placement="right" wide onClose={() => setSelectedPlan(null)}>
         <div className="grid gap-3">
           <WorkspaceDetail title={selectedPlan.name} description={selectedPlan.description ?? undefined} rows={[
             ["Status", selectedPlan.isActive ? "Active" : "Archived"], ["Applies to", targetClasses(selectedPlan)],
             ["Payment schedule", selectedPlan.installmentPolicy.enabled ? `${selectedPlan.installmentPolicy.installmentCount} instalments` : "Full payment"],
-            ["Invoices issued", selectedPlan.usage.invoiceCount], ["Unpaid and eligible for revocation", selectedPlan.usage.revocableInvoiceCount],
+            ["Invoices issued", selectedPlan.usage.invoiceCount],
             ["Paid or partly paid", selectedPlan.usage.blockedPaidInvoiceCount],
           ]} />
           <WorkspaceDetail title="Fee breakdown" rows={[
@@ -143,9 +147,8 @@ export function FeePlanList({
             ["Required fees", total(selectedPlan, false)], ["Total including optional fees", total(selectedPlan, true)],
           ]} />
           <div className="flex flex-wrap gap-2">
-            {selectedPlan.isActive && onArchivePlan && <button type="button" className={workspaceControlClass} onClick={() => setPendingAction({ action: "archive", plan: selectedPlan })}>Archive</button>}
+            {selectedPlan.isActive && onArchivePlan && <button type="button" className={workspaceControlClass} onClick={() => setPendingAction({ action: "archive", plan: selectedPlan })}>Stop future billing</button>}
             {!selectedPlan.isActive && onRestorePlan && <button type="button" className={workspaceControlClass} onClick={() => setPendingAction({ action: "restore", plan: selectedPlan })}>Restore</button>}
-            {selectedPlan.usage.revocableInvoiceCount > 0 && onRevokePlan && <button type="button" className={workspaceControlClass} onClick={() => setPendingAction({ action: "revoke", plan: selectedPlan })}>Revoke invoices</button>}
             {selectedPlan.usage.canDelete && onDeletePlan && <button type="button" className={workspaceControlClass} onClick={() => setPendingAction({ action: "delete", plan: selectedPlan })}>Delete</button>}
           </div>
         </div>
@@ -160,24 +163,7 @@ export function FeePlanList({
         confirmLabel={actionCopy?.label}
         confirmVariant={actionCopy?.variant}
         isLoading={actionPending}
-        confirmDisabled={pendingAction?.action === "revoke" && revocationReason.trim().length < 5}
-      >
-        {pendingAction?.action === "revoke" && (
-          <label className="block space-y-1.5 text-xs font-bold text-ui-fg">
-            Reason for revocation
-            <textarea
-              value={revocationReason}
-              onChange={(event) => setRevocationReason(event.target.value)}
-              maxLength={500}
-              rows={3}
-              autoFocus
-              placeholder="For example, the approved fee amount changed."
-              className={`${workspaceInputClass} resize-none py-2`}
-            />
-            <span className="block text-[10px] font-medium text-ui-fg-muted">At least 5 characters. This reason is stored on every cancelled invoice.</span>
-          </label>
-        )}
-      </ConfirmationModal>
+      />
     </>
   );
 }

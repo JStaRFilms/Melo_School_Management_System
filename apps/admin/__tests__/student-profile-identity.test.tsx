@@ -71,6 +71,14 @@ it("reopens captured names, demographics, effective class, legacy emergency deta
   expect(screen.queryByLabelText("Confirm class assignment")).not.toBeInTheDocument();
 });
 
+it("leaves the student portal password empty when opening the profile", async () => {
+  mount();
+  const password = await screen.findByLabelText("Temporary Password");
+  expect(password).toHaveValue("");
+  expect(password).toHaveAttribute("type", "password");
+  expect(password).toBeRequired();
+});
+
 it("name-only edits omit reassignment, unchanged addresses/emergency and admission-number intent", async () => {
   mount();
   fireEvent.change(await screen.findByLabelText("First Name"), { target: { value: "Marie" } });

@@ -21,7 +21,7 @@ type ContactEdit = {
   email: string; phone: string; relationship: string; isPrimaryContact: boolean; confirmPrimaryChange: boolean;
   addressMode: "residential" | "different" | "legacy"; addressOverride: string;
 };
-const inputClass = "mt-1 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-900";
+const inputClass = "mt-1 h-10 w-full rounded-lg border border-ui-border px-3 text-sm text-ui-fg";
 
 export function StudentFamilyPanel({ studentId, studentName, onNotice }: { studentId: string; studentName: string; onNotice: (notice: EnrollmentNotice) => void }) {
   const profile = useQuery(api.functions.academic.studentEnrollment.getStudentFamilyProfile, { studentId: studentId as Id<"students"> });
@@ -41,6 +41,10 @@ export function StudentFamilyPanel({ studentId, studentName, onNotice }: { stude
   const [deleteTarget, setDeleteTarget] = useState<{ id: Id<"users">; name: string } | null>(null);
   const [lastUnlinked, setLastUnlinked] = useState<{ id: Id<"users">; name: string } | null>(null);
   useEffect(() => { setContact(emptyAdmissionContact); setEdit(null); setHousehold(null); setReview(null); setLastUnlinked(null); setDeleteTarget(null); }, [studentId]);
+  const loaded = Boolean(profile);
+  useEffect(() => {
+    if (loaded && window.location.hash === "#parents-and-guardians") document.getElementById("parents-and-guardians")?.focus();
+  }, [loaded, studentId]);
   const errorNotice = (error: unknown) => onNotice({ tone: "error", message: getUserFacingErrorMessage(error, "The change could not be completed.") });
   const submitLink = async (confirmed = false) => {
     if (busy) return;
@@ -106,20 +110,23 @@ export function StudentFamilyPanel({ studentId, studentName, onNotice }: { stude
   };
   if (!profile) return <p role="status">Loading household...</p>;
   return <section className="space-y-5">
-    <h3 className="text-sm font-bold">Parents and guardians</h3>
+    <h3 id="parents-and-guardians" tabIndex={-1} className="text-sm font-bold">Parents and guardians</h3>
     {profile.family ? <div className="space-y-2 text-xs">
       <p>Household label: <strong>{profile.family.name}</strong></p>
       <p>Residential address: {profile.family.residentialAddress || "Not recorded"}</p>
       <p>{profile.family.studentCount} linked students · {profile.family.parentCount} contacts</p>
+      {profile.students.length > 0 && <ul aria-label="Students in this household" className="list-inside list-disc">
+        {profile.students.map(student => <li key={student._id}>{student.studentName} · {student.className}</li>)}
+      </ul>}
       <button type="button" onClick={() => setHousehold({ name: profile.family?.name ?? "", residentialAddress: profile.family?.residentialAddress ?? "" })}>Edit household label and address</button>
       <button type="button" className="ml-3" onClick={() => setReview("unlinkStudent")}>Unlink student from household</button>
-    </div> : <p className="text-xs text-slate-500">No household linked yet.</p>}
+    </div> : <p className="text-xs text-ui-fg-muted">No household linked yet.</p>}
     {household && <form className="space-y-3" onSubmit={(event: FormEvent) => { event.preventDefault(); setReview("household"); }}>
       <label className="block text-xs">Household label<input required className={inputClass} value={household.name} onChange={event => setHousehold({ ...household, name: event.target.value })} /></label>
       <label className="block text-xs">Household residential address<input className={inputClass} value={household.residentialAddress} onChange={event => setHousehold({ ...household, residentialAddress: event.target.value })} /></label>
       <button type="submit">Review household change</button><button type="button" className="ml-3" onClick={() => setHousehold(null)}>Cancel household edit</button>
     </form>}
-    {profile.parents.map(parent => <article key={parent._id} className="space-y-3 border-t border-slate-200 pt-4 text-xs">
+    {profile.parents.map(parent => <article key={parent._id} className="space-y-3 border-t border-ui-border pt-4 text-xs">
       <p className="font-bold">{parent.name} · {parent.relationship || "Relationship unspecified"}{parent.isPrimaryContact ? " · Primary contact" : ""}</p>
       <p className="break-words">{parent.email}{parent.phone ? ` · ${parent.phone}` : ""}</p>
       <p>Contact address: {parent.effectiveAddress || "Not recorded"} · {parent.addressSource}</p>
@@ -137,7 +144,7 @@ export function StudentFamilyPanel({ studentId, studentName, onNotice }: { stude
         {edit.isPrimaryContact && !parent.isPrimaryContact && profile.parents.some(item => item.isPrimaryContact) && <label className="flex gap-2"><input type="checkbox" required checked={edit.confirmPrimaryChange} onChange={event => setEdit({ ...edit, confirmPrimaryChange: event.target.checked })} />I confirm changing the primary contact for all linked students.</label>}
         <button disabled={busy} type="submit">Save contact</button><button type="button" className="ml-3" onClick={() => setEdit(null)}>Cancel contact edit</button>
       </form>}
-      {parent.role === "parent" && <PortalCredentialPanel key={parent.parentUserId} title={`Portal access for ${parent.name}`} userId={parent.parentUserId} userName={parent.name} email={parent.email} defaultPassword="" onNotice={onNotice} />}
+      {parent.role === "parent" && <PortalCredentialPanel key={parent.parentUserId} title={`Portal access for ${parent.name}`} userId={parent.parentUserId} userName={parent.name} email={parent.email} onNotice={onNotice} />}
     </article>)}
     <form onSubmit={event => { event.preventDefault(); void submitLink(); }} className="space-y-3">
       <AdmissionContactFields value={contact} onChange={setContact} />

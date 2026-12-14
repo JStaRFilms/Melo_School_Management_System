@@ -6,7 +6,7 @@ import { deriveSchoolTheme } from "@school/shared/theme";
 
 const state = vi.hoisted(() => ({ empty: false }));
 vi.mock("convex/react", () => ({ useQuery: () => state.empty ? { skipped: 0, reports: [] } : { skipped: 1, reports: [{ issuedAt: 1750000000000, snapshot: {
-  schoolName: "School", primaryColor: "#fefefe", accentColor: "#17324d", studentName: "Ada", admissionNumber: "A-1", className: "Former class",
+  schoolName: "School", reportAuthorityTitle: "Head of School", primaryColor: "#fefefe", accentColor: "#17324d", studentName: "Ada", admissionNumber: "A-1", className: "Former class",
   sessionName: "2025", termName: "First", subjects: [{ subjectId: "art", name: "Art", order: 0,
     comment: "A long comment.\n".repeat(120) }],
 } }] } }));
@@ -14,6 +14,7 @@ afterEach(() => { cleanup(); state.empty = false; });
 it("prints only issued snapshots with skipped count and page-safe long comments", () => {
   const { container } = render(<NarrativeClassPrint classId="class" sessionId="session" termId="term" onExit={() => {}} />);
   expect(screen.getByText(/1 issued reports ready. 1 students skipped/)).toBeTruthy();
+  expect(screen.getByText("School head title: Head of School")).toBeTruthy();
   expect(screen.getByText(/Former class | 2025/)).toBeTruthy();
   expect(container.querySelectorAll(".batch-sheet")).toHaveLength(1);
   const paper = container.querySelector<HTMLElement>(".batch-sheet")!;

@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "convex/react";
+import { DEFAULT_REPORT_AUTHORITY_TITLE } from "@school/shared/report-authority";
 import type { Id } from "@school/convex/_generated/dataModel";
 import Link from "next/link";
 import {
@@ -17,6 +18,8 @@ import {
   type ReportCardBatchStudent,
   type ReportCardSheetData,
 } from "@school/shared";
+import { MidtermPrint } from "../report-card-workbench/components/MidtermPrint";
+import { ResultsSummary } from "../report-card-workbench/components/ResultsSummary";
 import { useAuth } from "@/lib/AuthProvider";
 
 export default function TeacherReportCardPage() {
@@ -41,6 +44,7 @@ function TeacherReportCardPageContent() {
   const studentId = searchParams.get("studentId");
   const sessionId = searchParams.get("sessionId");
   const termId = searchParams.get("termId");
+  const releaseKind = searchParams.get("releaseKind") === "midterm_ca" ? "midterm_ca" : "full_term";
   const classIdParam = searchParams.get("classId");
   const isPrintClassMode = searchParams.get("printClass") === "1";
   const searchParamsString = searchParams.toString();
@@ -63,6 +67,7 @@ function TeacherReportCardPageContent() {
           sessionId,
           termId,
           classId: selectedClassId,
+          releaseKind,
           ...schoolScopeArg,
         } as never)
       : ("skip" as never)
@@ -83,10 +88,10 @@ function TeacherReportCardPageContent() {
   const classReportCards = useQuery(
     "functions/academic/reportCards:getClassReportCards" as never,
     schoolScopeReady && isPrintClassMode && mode === "graded" && sessionId && termId && resolvedClassId
-      ? ({ classId: resolvedClassId, sessionId, termId, ...schoolScopeArg } as never)
+      ? ({ classId: resolvedClassId, sessionId, termId, releaseKind, ...schoolScopeArg } as never)
       : ("skip" as never)
   ) as ReportCardSheetData[] | undefined;
-  const reportContext = JSON.stringify([activeSchoolId, sessionId, termId, resolvedClassId, studentId]);
+  const reportContext = JSON.stringify([activeSchoolId, sessionId, termId, resolvedClassId, studentId, releaseKind]);
   const isSinglePrintBlocked = Boolean(reportCard && evaluateReportCardReadiness(reportCard).isCumulativeBlocked);
   const viewMode = printContext === reportContext && !isSinglePrintBlocked ? "print" : "digital";
   const singleReport = useMemo(() => reportCard ? [reportCard] : [], [reportCard]);
@@ -154,7 +159,9 @@ function TeacherReportCardPageContent() {
         onOpenStudent={handleSelectStudent}
         onBack={exitFullClassPrint}
       >
-        {({ selectedReportCards, draftNoticesByStudentId }) => (
+        {({ selectedReportCards, draftNoticesByStudentId }) => releaseKind === "midterm_ca" ? (
+          <MidtermPrint reports={selectedReportCards} draftNotices={draftNoticesByStudentId} />
+        ) : (
           <ReportCardPdfPrintView
             sessionKey={JSON.stringify([activeSchoolId, sessionId, termId, resolvedClassId])}
             reportCards={selectedReportCards}
@@ -202,7 +209,12 @@ function TeacherReportCardPageContent() {
       />
       {isSinglePrintBlocked && <ReportCardPrintBlockedNotice />}
       {viewMode === "digital" ? (
-        <ReportCardDigitalView reportCard={reportCard} />
+        reportCard.excludesFinalExam ? <>
+          <ResultsSummary reportCard={reportCard} />
+          <p className="break-words p-3 text-sm text-ui-fg"><strong>{reportCard.reportAuthorityTitle ?? DEFAULT_REPORT_AUTHORITY_TITLE}:</strong> {reportCard.headTeacherComment || "—"}</p>
+        </> : <ReportCardDigitalView reportCard={reportCard} />
+      ) : reportCard.excludesFinalExam ? (
+        <MidtermPrint reports={singleReport} />
       ) : (
         <ReportCardPdfPrintView key={reportContext} reportCards={singleReport} mode="single" allowLayoutControls />
       )}

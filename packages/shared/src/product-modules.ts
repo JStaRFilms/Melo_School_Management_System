@@ -296,7 +296,7 @@ export const PLATFORM_MODULE_DEFINITIONS: PlatformModuleDefinition[] = [
     availability: "preview",
     iconName: "Receipt",
     workspaceWide: "ops",
-    controlledRoutes: [],
+    controlledRoutes: platformRoutes("opsFinance"),
   },
   {
     key: "mondayOps",

@@ -2,6 +2,8 @@ import { ConvexError, v, type Infer } from "convex/values";
 import { reportCardReviewKey } from "@school/shared/exam-recording";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { mutation, query, type QueryCtx } from "../../_generated/server";
+import { releaseKindValidator } from "../../schema/v2MidtermReports";
+import { usesGradingBands } from "./reportCardLive";
 import { bulkCertificationBlocker, bulkCertificationOutcome } from "../../schema/v2BulkCertification";
 import { requiredText } from "../admissionsOpsSupport";
 import { requireSchoolModule } from "../foundation/moduleAccess";
@@ -23,6 +25,7 @@ const MAX_BATCH = 8;
 const capability = "academic.report_cards.publish_final";
 const tupleValidator = v.object({
   schoolId: v.id("schools"), classId: v.id("classes"), sessionId: v.id("academicSessions"), termId: v.id("academicTerms"),
+  releaseKind: v.optional(releaseKindValidator),
 });
 type Tuple = Infer<typeof tupleValidator>;
 type Blocker = Infer<typeof bulkCertificationBlocker>;
@@ -80,11 +83,11 @@ function buildClassReview(ctx: QueryCtx, tuple: Tuple, scope: CertificationClass
       if (narrative || issuedNarrative) return blocked("narrative_report");
       const report = await buildStudentReportCard(ctx, {
         ...scope.viewer, ...tuple, studentId, preferredClassId: tuple.classId, skipRoleCheck: true, imageUrlCache,
-        loadClassPeriod: () => classPeriod ??= loadReportCardClassPeriod(ctx, scope.period, tuple.classId),
+        loadClassPeriod: () => classPeriod ??= loadReportCardClassPeriod(ctx, scope.period, tuple.classId, { releaseKind: tuple.releaseKind }),
       });
       const blockers: Blocker[] = [];
       const policy = report.gradingPolicy;
-      if (policy?.source !== "current" || !policy.bands.length || policy.version < 1) blockers.push("grading_policy");
+      if (usesGradingBands(report) && (policy?.source !== "current" || !policy.bands.length || policy.version < 1)) blockers.push("grading_policy");
       const missingScores = report.results.flatMap(({ isRecorded, subjectId, subjectName, pendingComponentSubjects }) =>
         isRecorded ? [] : pendingComponentSubjects?.length ? pendingComponentSubjects : [{ subjectId, subjectName }]);
       const incomplete = report.results.filter((item) => item.calculationMode === "cumulative_annual" && !item.isCumulativeComplete);
@@ -169,7 +172,7 @@ export const certifyClassReports = mutation({
       throw new ConvexError(`Choose 1 to ${MAX_BATCH} distinct reports from the preview`);
     }
     const intentDigest = await digest(JSON.stringify([tuple.schoolId, tuple.classId, tuple.sessionId, tuple.termId,
-      selected.map(({ studentId, reviewedKey }) => [studentId, reviewedKey])]));
+      selected.map(({ studentId, reviewedKey }) => [studentId, reviewedKey]), ...(tuple.releaseKind === "midterm_ca" ? ["midterm_ca"] : [])]));
     const prior = await ctx.db.query("reportCardCertificationBatches").withIndex("by_school_and_idempotency_key", (q) =>
       q.eq("schoolId", tuple.schoolId).eq("idempotencyKey", key)).unique();
     if (prior) {

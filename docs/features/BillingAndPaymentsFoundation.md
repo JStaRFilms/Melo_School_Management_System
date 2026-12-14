@@ -105,7 +105,16 @@ Before rollout, an authorized operator can page through `previewOpeningBalances`
 15. Admins can open a printable student statement from an invoice row showing charge lines, payment date/times, invoice references, and calculated charge/payment/balance totals.
 16. A billing manager can permanently delete a fee plan only when it has no application run and no generated invoice.
 17. A billing manager can archive an active fee plan or restore an archived plan. Archived plans remain visible in the archive view but cannot issue invoices.
-18. A billing manager who can also issue invoices can revoke invoices from a fee plan. The operation archives the plan, cancels only unpaid invoices, leaves paid and partly paid invoices unchanged, records a reason on each cancelled invoice, and writes an append-only finance audit event.
+18. Staff with permission to manage fee plans and issue invoices can review and cancel one issuance batch. This does not archive the plan. See the cancellation rules below.
+
+
+### Billing guide, part payments and issuance batches
+
+The read-only Billing guide shows the school's selected routing and Test or Live setting without returning account details or credentials. A verified payment, an invoice posting and a bank payout are separate events. The guide does not turn on payments or billing email.
+
+A fee plan can allow part payments or require the full balance. The issued invoice stores that choice and any first part-payment minimum in kobo. Existing invoices without a snapshot keep the school routing default. The school-wide online payment settings still apply. The effective part-payment minimum is the highest of the ₦1,000 product floor, the server's checkout minimum and the optional first minimum when nothing is currently posted. A manual, sponsor or online payment counts once applied to the invoice. If reversals return the posted amount to zero, the first minimum applies again. Paying the full remaining balance never uses a part-payment minimum.
+
+Batch cancellation uses the exact `feePlanApplicationId`. The preview separates cancellable bills from those with posted or unresolved payments and shows a notice count. Confirmation checks the reviewed version again, cancels via the ledger and records an audit event. Existing bills, payments and receipts remain in history. A retry of the same request returns the original result. Ordinary online checkout reserves its payment reference before contacting Paystack so the cancellation check can see it. Only eligible guardians of issued bills actually cancelled can be queued for email, and only when billing email is enabled. Billing email remains off. Use **Stop future billing** to archive the plan while leaving all existing bills payable if open.
 
 ## Database Schema
 

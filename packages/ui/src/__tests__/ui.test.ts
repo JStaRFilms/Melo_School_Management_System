@@ -1,3 +1,5 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
   AppShell,
@@ -44,6 +46,16 @@ describe("@school/ui foundation tokens and contracts", () => {
       tone: "error",
       borderStyle: "dotted",
     });
+  });
+
+  it("keeps eight context destinations in one scrollable navigation with one current item", () => {
+    const tabs = Array.from({ length: 8 }, (_, index) => ({ id: `page-${index}`, label: `Page ${index + 1}`, active: index === 4 }));
+    const html = renderToStaticMarkup(createElement(ContextBar, { scopeLabel: "Class context", tabs }));
+    expect(html.match(/<nav\b/g)).toHaveLength(1);
+    expect(html).toMatch(/<nav[^>]*aria-label="Class context views"[^>]*overflow-x-auto/);
+    expect(html.match(/<button\b/g)).toHaveLength(8);
+    expect(html.match(/aria-current="page"/g)).toHaveLength(1);
+    expect(html).toMatch(/<button[^>]*aria-current="page"[^>]*><span>Page 5<\/span>/);
   });
 
   it("exports all 6 lean Option A shell primitives", () => {

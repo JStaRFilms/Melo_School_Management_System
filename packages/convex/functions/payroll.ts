@@ -6,6 +6,7 @@ import { admissionsOpsScope as scope } from "../schema/v2AdmissionsOps";
 import { payrollPayeeKind, payrollReviewDecision } from "../schema/v2Payroll";
 import { checkedInteger, checkSchoolDay, finishOperation, requireAdmissionsOpsModule, requiredText, startOperation, type BranchScope, type ReadCtx } from "./admissionsOpsSupport";
 import type { PermissionCapability } from "./academic/rbac";
+import { isActiveStaff } from "./staffAttendanceSupport";
 
 const requirePayrollAccess = (ctx: ReadCtx, scope: BranchScope, ...capabilities: PermissionCapability[]) =>
   requireAdmissionsOpsModule(ctx, scope, ["payroll"], ...capabilities);
@@ -182,7 +183,28 @@ export const listObligations = query({
   handler: async (ctx, args) => {
     await requirePayrollAccess(ctx, args, manage, approve);
     checkMonth(args.monthKey);
-    return ctx.db.query("payrollObligations").withIndex("by_school_and_month_key", (q) =>
-      q.eq("schoolId", args.schoolId).eq("monthKey", args.monthKey)).order("desc").paginate(args.paginationOpts);
+    const result = await ctx.db.query("payrollObligations").withIndex("by_school_and_month_key", (q) =>
+      q.eq("schoolId", args.schoolId).eq("monthKey", args.monthKey)).order("desc")
+      .paginate({ ...args.paginationOpts, maximumRowsRead: 100 });
+    return { ...result, page: await Promise.all(result.page.map(async (row) => {
+      const staff = await ctx.db.get(row.payeeUserId);
+      return { ...row, payeeName: staff?.schoolId === args.schoolId ? staff.name : null };
+    })) };
+  },
+});
+
+// Payroll managers may not have access to the general staff directory.
+export const searchPayees = query({
+  args: { ...scope, name: v.string(), payeeKind: payrollPayeeKind },
+  handler: async (ctx, args) => {
+    await requirePayrollAccess(ctx, args, manage);
+    const name = args.name.trim();
+    if (name.length < 2 || name.length > 100 || !/[\p{L}\p{N}]/u.test(name)) return [];
+    const staff = await ctx.db.query("users").withSearchIndex("search_name_and_school", (q) =>
+      q.search("name", name).eq("schoolId", args.schoolId))
+      .filter(q => args.payeeKind === "bus_driver" ? q.eq(q.field("role"), "staff") :
+        q.or(q.eq(q.field("role"), "staff"), q.eq(q.field("role"), "teacher"), q.eq(q.field("role"), "admin")))
+      .take(30);
+    return staff.filter(isActiveStaff).slice(0, 15).map(user => ({ userId: user._id, name: user.name, role: user.role }));
   },
 });

@@ -18,6 +18,13 @@ export function formatBillingMinor(amount: number, currency: string) {
   return formatMoney(amount / 100, currency);
 }
 
+export function parseBillingMinor(value: string) {
+  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(value.trim());
+  if (!match) return null;
+  const amount = Number(`${match[1]}${(match[2] ?? "").padEnd(2, "0")}`);
+  return Number.isSafeInteger(amount) && amount > 0 ? amount : null;
+}
+
 export function formatDateTime(value: number) {
   return formatDateTimeNG(value);
 }
@@ -209,6 +216,8 @@ export function initialFeePlanDraft(): FeePlanDraft {
     currency: "NGN",
     billingMode: "class_default",
     targetClassIds: [],
+    allowPartialPayments: true,
+    firstPaymentMinimum: "",
     installmentEnabled: false,
     installmentCount: "2",
     intervalDays: "30",

@@ -2,7 +2,7 @@ import { defineTable } from "convex/server";
 import { v } from "convex/values";
 
 export const contributionKinds = ["required_contribution", "optional_contribution"] as const;
-export const billingNoticeKinds = ["new_bill", "fee_reminder", ...contributionKinds] as const;
+export const billingNoticeKinds = ["new_bill", "fee_reminder", "bill_cancelled", ...contributionKinds] as const;
 export const billingNoticeKind = v.union(...billingNoticeKinds.map(kind => v.literal(kind)));
 export const guardianBillingCategory = v.union(v.literal("new_bill"), v.literal("fee_reminder"), v.literal("school_contributions"));
 export const contributionSelection = v.union(

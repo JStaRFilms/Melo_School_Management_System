@@ -1,3 +1,4 @@
+import { DEFAULT_REPORT_AUTHORITY_TITLE } from "../report-authority";
 import type { ReportCardSheetData } from "../components/ReportCardSheet";
 
 function ordered(value: unknown): unknown {
@@ -20,6 +21,7 @@ export function reportCardReviewKey(report: ReportCardSheetData): string {
     headTeacherSignatureUrl: _headTeacherSignatureUrl,
     schoolStampUrl: _schoolStampUrl,
     student,
+    reportAuthorityTitle,
     ...content
   } = report;
   let studentContent: Omit<
@@ -30,5 +32,7 @@ export function reportCardReviewKey(report: ReportCardSheetData): string {
     const { photoUrl: _photoUrl, ...safeStudent } = student;
     studentContent = safeStudent;
   }
-  return JSON.stringify(ordered({ ...content, student: studentContent }));
+  return JSON.stringify(ordered({ ...content, student: studentContent,
+    ...(reportAuthorityTitle && reportAuthorityTitle !== DEFAULT_REPORT_AUTHORITY_TITLE ? { reportAuthorityTitle } : {}),
+  }));
 }

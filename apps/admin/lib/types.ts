@@ -78,6 +78,7 @@ export interface AssessmentRecordResponse {
   ca2: number;
   ca3: number;
   examRawScore: number;
+  examScoreEntered?: boolean;
   examScaledScore: number;
   total: number;
   gradeLetter: string;

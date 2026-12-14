@@ -49,28 +49,28 @@ export function EventParentNotificationControl({
       : "[Event Date & Time]";
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
+    <div className="rounded-xl border border-ui-border bg-ui-surface-subtle p-3.5 space-y-3">
       <label className="flex cursor-pointer items-start gap-2.5">
         <input
           type="checkbox"
           checked={value.enabled}
           disabled={disabled}
           onChange={(e) => onChange({ ...value, enabled: e.target.checked })}
-          className="mt-0.5 h-4 w-4 rounded border-slate-300 bg-white text-slate-950 focus:ring-slate-950/10"
+          className="mt-0.5 h-4 w-4 rounded border-ui-border bg-ui-surface text-ui-fg focus:ring-ui-border"
         />
         <span className="space-y-0.5">
-          <span className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
-            <Mail className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+          <span className="flex items-center gap-1.5 text-xs font-bold text-ui-fg">
+            <Mail className="h-3.5 w-3.5 text-ui-fg-muted" aria-hidden="true" />
             <span>Notify parents by email</span>
           </span>
-          <span className="block text-[11px] text-slate-500">
+          <span className="block text-[11px] text-ui-fg-muted">
             Sends a date &amp; time teaser to active families with a Family Portal link.
           </span>
         </span>
       </label>
 
       {value.enabled && (
-        <div className="space-y-3 border-t border-slate-200/80 pt-3">
+        <div className="space-y-3 border-t border-ui-border pt-3">
           <div className="grid grid-cols-2 gap-2">
             {(
               [
@@ -88,8 +88,8 @@ export function EventParentNotificationControl({
                   onClick={() => onChange({ ...value, timing: option.id })}
                   className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
                     active
-                      ? "border-slate-900 bg-slate-900 text-white"
-                      : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
+                      ? "border-ui-accent-fg bg-ui-accent text-ui-accent-contrast"
+                      : "border-ui-border bg-ui-surface text-ui-fg hover:border-ui-border"
                   }`}
                 >
                   {option.label}
@@ -102,7 +102,7 @@ export function EventParentNotificationControl({
             <div className="space-y-1">
               <label
                 htmlFor="event-email-scheduled-for"
-                className="block text-[10px] font-bold uppercase tracking-wider text-slate-500"
+                className="block text-[10px] font-bold uppercase tracking-wider text-ui-fg-muted"
               >
                 Send email at ({timezone})
               </label>
@@ -112,29 +112,29 @@ export function EventParentNotificationControl({
                 value={value.scheduledForInput}
                 disabled={disabled}
                 onChange={(e) => onChange({ ...value, scheduledForInput: e.target.value })}
-                className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-900 outline-none focus:border-slate-400"
+                className="h-9 w-full rounded-lg border border-ui-border bg-ui-surface px-2.5 text-xs font-semibold text-ui-fg outline-none focus:border-ui-accent-fg"
               />
             </div>
           )}
 
           {/* Live recipient count preview */}
           {preview ? (
-            <div className="rounded-lg border border-slate-200 bg-white p-2.5 text-[11px] text-slate-700 space-y-1.5">
-              <p className="font-semibold text-slate-900">
+            <div className="rounded-lg border border-ui-border bg-ui-surface p-2.5 text-[11px] text-ui-fg space-y-1.5">
+              <p className="font-semibold text-ui-fg">
                 {preview.uniqueEmailCount}{" "}
                 {preview.uniqueEmailCount === 1 ? "parent email" : "parent emails"} across{" "}
                 {preview.deliverableGuardianCount}{" "}
                 {preview.deliverableGuardianCount === 1 ? "guardian" : "guardians"}
                 {preview.studentsWithoutEmail.length > 0 && (
-                  <span className="text-amber-800">
+                  <span className="text-status-warning-fg">
                     {" · "}
                     {preview.studentsWithoutEmail.length} without linked email
                   </span>
                 )}
               </p>
               {preview.willExceedDailyQuota && (
-                <p className="flex items-start gap-1.5 rounded-md border border-amber-200 bg-amber-50 p-2 font-semibold text-amber-950">
-                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+                <p className="flex items-start gap-1.5 rounded-md border border-status-warning-border bg-status-warning-bg p-2 font-semibold text-status-warning-fg">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-status-warning-fg" />
                   <span>
                     Exceeds today&apos;s remaining UTC quota ({preview.remainingDailyQuota}/
                     {preview.dailyQuotaLimit}). Remaining emails will auto-resume at 00:05 UTC.
@@ -143,27 +143,27 @@ export function EventParentNotificationControl({
               )}
             </div>
           ) : (
-            <p className="text-[11px] text-slate-500">Checking eligible parent recipients...</p>
+            <p className="text-[11px] text-ui-fg-muted">Checking eligible parent recipients...</p>
           )}
 
           {/* Teaser-only email copy preview */}
-          <div className="rounded-lg border border-slate-200/80 bg-white p-2.5 space-y-1">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+          <div className="rounded-lg border border-ui-border bg-ui-surface p-2.5 space-y-1">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-ui-fg-muted">
               Email preview (date &amp; time only — event title is never included)
             </p>
-            <p className="text-[11px] font-bold text-slate-900">
+            <p className="text-[11px] font-bold text-ui-fg">
               {schoolName}: New event on the school calendar
             </p>
-            <p className="text-[11px] leading-relaxed text-slate-600">
+            <p className="text-[11px] leading-relaxed text-ui-fg-muted">
               There is a new event on the {schoolName} school calendar scheduled for{" "}
-              <span className="font-semibold text-slate-900">{formattedDate}</span>. Sign in to the
+              <span className="font-semibold text-ui-fg">{formattedDate}</span>. Sign in to the
               Family Portal to view full details.
             </p>
           </div>
 
           <Link
             href="/admin/settings#communications"
-            className="inline-block text-[11px] font-semibold text-slate-700 underline underline-offset-2 hover:text-slate-950"
+            className="inline-block text-[11px] font-semibold text-ui-fg underline underline-offset-2 hover:text-ui-fg"
           >
             Configure email &amp; timezone settings
           </Link>

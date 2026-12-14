@@ -93,7 +93,7 @@ export function ResetSchoolAdminPasswordModal({
         onClose();
       }}
       icon={
-        <div aria-hidden="true" className="rounded-xl bg-amber-50 p-2.5 text-amber-600 border border-amber-100">
+        <div aria-hidden="true" className="rounded-xl bg-status-warning-bg p-2.5 text-status-warning-fg border border-status-warning-border">
           <KeyRound className="h-5 w-5" />
         </div>
       }
@@ -115,7 +115,7 @@ export function ResetSchoolAdminPasswordModal({
             type="submit"
             form="reset-school-admin-password-form"
             disabled={isSubmitting || newPassword.length < 8}
-            className={`${sheetPrimaryButton} bg-slate-900 hover:bg-slate-800`}
+            className={`${sheetPrimaryButton} bg-ui-accent text-ui-accent-contrast hover:brightness-95`}
           >
             {isSubmitting ? (
               <>
@@ -134,14 +134,14 @@ export function ResetSchoolAdminPasswordModal({
     >
       <form id="reset-school-admin-password-form" onSubmit={handleSubmit}>
         <div className="space-y-4">
-          <div className="rounded-xl bg-slate-50 p-3.5 border border-slate-100 space-y-1">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Target Admin Account</div>
-            <div className="text-sm font-bold text-slate-900">{school.adminName || "Assigned Administrator"}</div>
-            <div className="text-xs text-slate-500 font-mono">{school.adminEmail || "No email on file"}</div>
+          <div className="rounded-xl bg-ui-surface-subtle p-3.5 border border-ui-border space-y-1">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-ui-fg-muted">Target Admin Account</div>
+            <div className="text-sm font-bold text-ui-fg">{school.adminName || "Assigned Administrator"}</div>
+            <div className="text-xs text-ui-fg-muted font-mono">{school.adminEmail || "No email on file"}</div>
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="reset-school-admin-password" className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+            <label htmlFor="reset-school-admin-password" className="block text-xs font-bold text-ui-fg uppercase tracking-wider">
               New Temporary Password
             </label>
             <div className="relative">
@@ -155,7 +155,7 @@ export function ResetSchoolAdminPasswordModal({
                 autoFocus
                 aria-describedby="reset-school-admin-password-requirements"
                 disabled={isSubmitting}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-3 pr-12 text-base font-mono text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 disabled:opacity-50 sm:py-2.5 sm:text-sm"
+                className="w-full rounded-xl border border-ui-border bg-ui-surface px-3.5 py-3 pr-12 text-base font-mono text-ui-fg placeholder:text-ui-fg-muted focus:border-ui-accent-fg focus:outline-none focus:ring-2 focus:ring-ui-accent-fg disabled:opacity-50 sm:py-2.5 sm:text-sm"
               />
               <button
                 type="button"
@@ -163,12 +163,12 @@ export function ResetSchoolAdminPasswordModal({
                 disabled={isSubmitting}
                 aria-label={showPassword ? "Hide password" : "Show password"}
                 aria-pressed={showPassword}
-                className="absolute right-1 top-1/2 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center text-slate-400 hover:text-slate-600 disabled:opacity-50"
+                className="absolute right-1 top-1/2 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center text-ui-fg-muted hover:text-ui-fg-muted disabled:opacity-50"
               >
                 {showPassword ? <EyeOff aria-hidden="true" className="h-5 w-5" /> : <Eye aria-hidden="true" className="h-5 w-5" />}
               </button>
             </div>
-            <p id="reset-school-admin-password-requirements" className="text-[11px] text-slate-400">
+            <p id="reset-school-admin-password-requirements" className="text-[11px] text-ui-fg-muted">
               Use at least 8 characters. Setting a new password will revoke any active sessions for this admin user.
             </p>
           </div>

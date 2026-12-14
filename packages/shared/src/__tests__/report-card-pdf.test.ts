@@ -73,6 +73,19 @@ const paragraphs = (label: string, count: number) => Array.from({ length: count 
 )).join("\n\n");
 
 describe("deterministic report card PDF", () => {
+  it.each(templates)("prints the frozen authority title and the legacy fallback in the %s template", async (templateId) => {
+    const reportAuthorityTitle = "Executive Director for Learning and School Administration";
+    const source = { ...card(), templateId, headTeacherComment: "Strong work.", headTeacherName: "Ada Okoro" };
+    const custom = await renderReportCardPdf([{ ...source, reportAuthorityTitle }]);
+    const legacy = await renderReportCardPdf([source]);
+    const [page] = await readPages(custom.bytes);
+    expect(page).toContain(`${reportAuthorityTitle} Comment`);
+    expect(page).toContain(`${reportAuthorityTitle} Signature`);
+    expect(page).toContain("Ada Okoro");
+    expect(page).not.toContain("Head Teacher");
+    expect((await readPages(legacy.bytes))[0]).toContain("Head Teacher Signature");
+  });
+
   it.each(templates)("prints a sparse %s report on one spacious A4 page", async (templateId) => {
     const source = { ...card(), templateId, classTeacherComment: "Strong progress this term." };
     const result = await renderReportCardPdf([source]);

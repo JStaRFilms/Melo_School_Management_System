@@ -217,10 +217,17 @@ describe("staff service registered functions", () => {
     const f = await fixture();
     vi.stubEnv("CONVEX_SITE_URL", "https://auth.test");
     for (const role of ["teacher", "staff"] as const) {
-      const userId = await f.t.mutation(internal.functions.academic.academicSetup.createTeacherRecordInternal, { schoolId: f.ids.schoolId, name: `New ${role}`, email: `${role}@test.invalid`, authId: `new-${role}`, role, joiningDay: "2026-01-01", createdBy: f.ids.ownerId });
+      const { teacherId: userId, membershipId } = await f.t.mutation(internal.functions.academic.academicSetup.createTeacherRecordInternal, { schoolId: f.ids.schoolId, name: `New ${role}`, email: `${role}@test.invalid`, authId: `new-${role}`, role, joiningDay: "2026-01-01", createdBy: f.ids.ownerId });
       expect(await f.t.run(ctx => ctx.db.get(userId))).toMatchObject({ role, employmentStatus: "active", serviceRevision: 1, authTokenIdentifier: `https://auth.test|new-${role}` });
       const periods = await f.actor.query(service.getStaffServicePeriods, { schoolId: f.ids.schoolId, userId, paginationOpts: page });
       expect(periods.page[0]).toMatchObject({ startDay: "2026-01-01", startProvenance: "recorded", roleAtStart: role });
+      if (role === "staff") {
+        expect(await f.t.run(ctx => ctx.db.get(membershipId))).toMatchObject({
+          schoolId: f.ids.schoolId, legacyUserId: userId, status: "active",
+        });
+        const config = await f.actor.query(api.functions.academic.rbac.getMemberPermissionConfiguration, { schoolId: f.ids.schoolId, membershipId });
+        expect(config).toMatchObject({ roleTemplateIds: [], grants: [], effective: [] });
+      }
     }
     const { adminUserId } = await f.t.mutation(internal.functions.academic.adminLeadershipHelpers.upsertSchoolAdminRecordInternal, { schoolId: f.ids.schoolId, adminName: "New Admin", adminEmail: "new-admin@test.invalid", adminAuthId: "new-admin", managerUserId: f.ids.ownerId, makeLead: false, createdBy: f.ids.ownerId });
     const user = await f.t.run(ctx => ctx.db.get(adminUserId));

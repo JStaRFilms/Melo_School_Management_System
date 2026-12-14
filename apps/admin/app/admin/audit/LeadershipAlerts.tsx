@@ -14,9 +14,9 @@ export function LeadershipAlerts({ schoolId }: { schoolId: Id<"schools"> }) {
   const [pending, setPending] = useState<Id<"auditAlerts">>();
   const [error, setError] = useState("");
   return (
-    <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-5">
+    <section className="space-y-3 rounded-xl border border-ui-border bg-ui-surface p-5">
       <h2 className="text-lg font-semibold">Leadership alerts</h2>
-      <p className="text-sm text-slate-600">
+      <p className="text-sm text-ui-fg-muted">
         Recent addressed in-app alerts, up to 20. Acknowledgement is shared
         leadership status and is audited; it does not edit the event. No email
         or SMS delivery is implied.
@@ -29,7 +29,7 @@ export function LeadershipAlerts({ schoolId }: { schoolId: Id<"schools"> }) {
           full event history.
         </p>
       ) : (
-        <ul className="divide-y">
+        <ul className="divide-y divide-ui-border">
           {alerts.map((alert) => (
             <li key={alert._id} className="space-y-2 py-3">
               <h3 className="font-semibold">{alert.title}</h3>
@@ -38,7 +38,7 @@ export function LeadershipAlerts({ schoolId }: { schoolId: Id<"schools"> }) {
               </p>
               <button
                 disabled={Boolean(pending)}
-                className="rounded-lg border px-3 py-2 text-sm disabled:opacity-50"
+                className="rounded-lg border border-ui-border px-3 py-2 text-sm disabled:opacity-50"
                 onClick={async () => {
                   setPending(alert._id);
                   setError("");

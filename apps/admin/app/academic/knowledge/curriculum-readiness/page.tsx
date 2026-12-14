@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { BookOpenCheck, ClipboardCheck, FileCheck2, FileText, ListChecks, NotebookPen, Sparkles } from "lucide-react";
 import { useQuery } from "convex/react";
-import { AdminHeader } from "@/components/ui/AdminHeader";
+import { PageHeader } from "@school/ui";
 import { StatGroup } from "@/components/ui/StatGroup";
 import { ReadinessContextBar } from "./components/ReadinessContextBar";
 import { ReadinessEvidenceTable } from "./components/ReadinessEvidenceTable";
@@ -58,10 +58,10 @@ export default function CurriculumReadinessPage() {
   return (
     <div className="h-full w-full overflow-y-auto custom-scrollbar p-4 sm:p-6 lg:p-8">
       <div className="mx-auto max-w-[1400px] space-y-6 pb-20">
-        <AdminHeader
-          label="Curriculum Intelligence"
-          title="Readiness Map"
-          description="See preparation evidence for approved curriculum topics in any term of the active session."
+        <PageHeader tone="first-bell" className="[&_h1]:font-[family-name:var(--melo-font-ui)]"
+          eyebrow="Academics / Curriculum readiness"
+          title="Curriculum coverage"
+          description="See what is ready to teach for each subject, class and term."
         />
         <ReadinessContextBar
           subjects={subjectOptions}
@@ -84,11 +84,11 @@ export default function CurriculumReadinessPage() {
 }
 
 function ContextNotice({ message }: { message: string }) {
-  return <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900">{message}</div>;
+  return <div className="rounded-2xl border border-status-warning-border bg-status-warning-bg px-4 py-3 text-xs font-semibold text-status-warning-fg">{message}</div>;
 }
 
 function LoadingState() {
-  return <div className="animate-pulse space-y-4"><div className="h-20 rounded-2xl bg-slate-100" /><div className="h-64 rounded-2xl bg-slate-100" /></div>;
+  return <div className="animate-pulse space-y-4"><div className="h-20 rounded-2xl bg-ui-surface-subtle" /><div className="h-64 rounded-2xl bg-ui-surface-subtle" /></div>;
 }
 
 function ReadinessContent({ data }: { data: CurriculumReadinessResponse }) {
@@ -102,6 +102,6 @@ function ReadinessContent({ data }: { data: CurriculumReadinessResponse }) {
     published: <FileText className="h-4 w-4" />,
   };
   const stats = buildReadinessSummary(data.counts).map((item) => ({ ...item, icon: icons[item.icon] }));
-  if (!data.rows.length) return <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-12 text-center"><h2 className="font-display text-base font-bold text-slate-900">No approved topics in this context</h2><p className="mt-1 text-xs text-slate-500">Approve curriculum units or create topics for this subject, class, and term first.</p></div>;
+  if (!data.rows.length) return <div className="rounded-2xl border border-dashed border-ui-border bg-ui-surface px-5 py-12 text-center"><h2 className="font-[family-name:var(--melo-font-ui)] text-base font-bold text-ui-fg">No approved topics in this context</h2><p className="mt-1 text-xs text-ui-fg-muted">Approve curriculum units or create topics for this subject, class, and term first.</p></div>;
   return <div className="space-y-4"><StatGroup stats={stats} variant="grid" /><div className="rounded-2xl border border-sky-100 bg-sky-50/70 px-4 py-3 text-xs font-medium text-sky-950">{data.evidenceNotice}</div><ReadinessEvidenceTable rows={data.rows} /></div>;
 }

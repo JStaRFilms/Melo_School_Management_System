@@ -67,8 +67,8 @@ export function OutstandingFeeReview({ schoolId, invoiceId, studentName, period,
     {review && <>
       {changed && <p role="status" className="text-sm font-semibold">The review changed. Check the updated amounts below.</p>}
       {review.checkout && <WorkspaceDetail title="Oldest billing period first"
-        description="This payment starts with the oldest unpaid bills. Bills left over need a new review and a separate confirmation."
-        rows={[["Period", review.checkout.annually ? review.checkout.sessionName : `${review.checkout.termName} · ${review.checkout.sessionName}`],
+        description={review.totalAfterMinor > 0 ? "This payment starts with the oldest unpaid bills. Any remaining balance can be paid in a separate checkout later." : "This payment covers all unpaid bills in this review."}
+        rows={[[(review.checkout.coveredPeriods?.length ?? 0) > 1 ? "Periods" : "Period", review.checkout.periodLabel ?? (review.checkout.annually ? review.checkout.sessionName : `${review.checkout.termName} · ${review.checkout.sessionName}`)],
           ["To school fees", money(review.amountMinor)], ["Checkout fees", money(review.checkout.feeMinor)],
           ["Estimated checkout total", money(review.checkout.grossMinor)]]} />}
       <WorkspaceDetail title="Fees in payment order" description="Only this student’s bills at this school are included. Earlier terms come first.">

@@ -17,8 +17,6 @@ html {
 
 body {
   font-family: "Public Sans", sans-serif;
-  background-color: #f8fafc;
-  color: #0f172a;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -27,6 +25,10 @@ h2,
 h3 {
   font-family: "Space Grotesk", sans-serif;
   letter-spacing: -0.025em;
+}
+
+.melo-first-bell :is(h1, h2, h3, .font-display) {
+  font-family: var(--melo-font-ui);
 }
 
 .custom-scrollbar::-webkit-scrollbar {

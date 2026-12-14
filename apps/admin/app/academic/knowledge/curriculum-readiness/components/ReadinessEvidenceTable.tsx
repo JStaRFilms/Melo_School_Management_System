@@ -20,7 +20,7 @@ function EvidenceCell({ status }: { status: ReadinessStatus }) {
     <span
       aria-label={prepared ? "Preparation evidence recorded" : "No preparation evidence recorded"}
       className={`inline-flex h-6 w-6 items-center justify-center rounded-full transition-colors ${
-        prepared ? "bg-emerald-100 text-emerald-800 font-bold" : "bg-slate-100 text-slate-300"
+        prepared ? "bg-status-success-bg text-status-success-fg font-bold" : "bg-ui-surface-subtle text-ui-fg-muted"
       }`}
     >
       {prepared ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : <Minus className="h-3 w-3" strokeWidth={2.5} />}
@@ -30,14 +30,14 @@ function EvidenceCell({ status }: { status: ReadinessStatus }) {
 
 export function ReadinessEvidenceTable({ rows }: { rows: ReadinessRow[] }) {
   return (
-    <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
-      <div className="border-b border-slate-100 px-5 py-4 bg-slate-50/40">
-        <h2 className="font-display text-sm font-bold text-slate-950 uppercase tracking-wide">Topic Evidence Matrix</h2>
-        <p className="mt-0.5 text-xs text-slate-500">Live preparation coverage across instructional artifacts and assessments for this term.</p>
+    <section className="overflow-hidden rounded-2xl border border-ui-border bg-ui-surface shadow-sm">
+      <div className="border-b border-ui-border px-5 py-4 bg-ui-surface-subtle">
+        <h2 className="font-[family-name:var(--melo-font-ui)] text-sm font-bold text-ui-fg uppercase tracking-wide">Topic Evidence Matrix</h2>
+        <p className="mt-0.5 text-xs text-ui-fg-muted">Live preparation coverage across instructional artifacts and assessments for this term.</p>
       </div>
       <div className="overflow-x-auto">
         <table className="min-w-[720px] w-full text-left">
-          <thead className="bg-slate-50 text-[10px] font-black uppercase tracking-[0.15em] text-slate-500 border-b border-slate-200/60">
+          <thead className="bg-ui-surface-subtle text-[10px] font-black uppercase tracking-[0.15em] text-ui-fg-muted border-b border-ui-border">
             <tr>
               <th className="px-5 py-3">Topic Title</th>
               {columns.map((column) => (
@@ -47,10 +47,10 @@ export function ReadinessEvidenceTable({ rows }: { rows: ReadinessRow[] }) {
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100 text-xs">
+          <tbody className="divide-y divide-ui-border text-xs">
             {rows.map((row) => (
-              <tr key={row.topicId} className="hover:bg-slate-50/80 transition-colors">
-                <th scope="row" className="max-w-[300px] px-5 py-3.5 font-bold text-slate-900">
+              <tr key={row.topicId} className="hover:bg-ui-surface-subtle transition-colors">
+                <th scope="row" className="max-w-[300px] px-5 py-3.5 font-bold text-ui-fg">
                   {row.title}
                 </th>
                 {columns.map((column) => (

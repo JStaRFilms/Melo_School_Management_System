@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { DEFAULT_REPORT_AUTHORITY_TITLE } from "@school/shared/report-authority";
 import type { ReportCardSheetData } from "@school/shared";
 
 export function CommentSection({
@@ -27,6 +28,7 @@ export function CommentSection({
   >({ type: "idle" });
 
   const initialClassVal = reportCard?.classTeacherComment || "";
+  const authorityTitle = reportCard?.reportAuthorityTitle ?? DEFAULT_REPORT_AUTHORITY_TITLE;
   const initialHeadVal = reportCard?.headTeacherComment || "";
   const txRef = useRef<number | null>(null);
 
@@ -73,7 +75,7 @@ export function CommentSection({
   /* ---- Loading state ---- */
   if (isLoading || !reportCard) {
     return (
-      <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-5 py-6 text-center text-sm text-slate-500">
+      <div className="rounded-2xl border border-dashed border-ui-border bg-ui-surface-subtle px-5 py-6 text-center text-sm text-ui-fg-muted">
         Select a student above to write comments.
       </div>
     );
@@ -83,22 +85,22 @@ export function CommentSection({
     <section className="flex flex-col gap-4">
       {/* ---- Head Teacher Comment ---- */}
       {canEditHeadTeacherComment ? (
-        <div className="flex flex-col rounded-xl border border-slate-200 bg-white p-5 shadow-sm overflow-hidden">
+        <div className="flex flex-col rounded-xl border border-ui-border bg-ui-surface p-5 shadow-sm overflow-hidden">
           <div className="mb-3 flex items-center justify-between">
-            <label className="text-[10px] font-bold uppercase tracking-widest text-slate-500">
-              Head Teacher Comment
+            <label className="text-[10px] font-bold uppercase tracking-widest text-ui-fg-muted">
+              {authorityTitle} comment
             </label>
 
             {/* Inline Saving Status */}
             <div className="text-[10px] h-4 font-bold uppercase tracking-wider">
               {status.type === "saving" && (
-                <span className="animate-pulse text-slate-500">Saving...</span>
+                <span className="animate-pulse text-ui-fg-muted">Saving...</span>
               )}
               {status.type === "success" && (
-                <span className="text-emerald-600">Saved</span>
+                <span className="text-status-success-fg">Saved</span>
               )}
               {status.type === "error" && (
-                <span className="text-rose-600" title={status.message}>
+                <span className="text-status-error-fg" title={status.message}>
                   Error
                 </span>
               )}
@@ -109,14 +111,14 @@ export function CommentSection({
             value={headDraft}
             onChange={(e) => handleChange("head", e.target.value)}
             placeholder="Enter head teacher comments..."
-            className="min-h-[120px] w-full resize-y rounded-xl border border-slate-300 bg-white p-4 text-[13px] font-medium leading-relaxed text-slate-900 shadow-sm transition placeholder:text-slate-400 focus:border-slate-500 focus:ring-1 focus:ring-slate-500 outline-none"
+            className="min-h-[120px] w-full resize-y rounded-xl border border-ui-border bg-ui-surface p-4 text-[13px] font-medium leading-relaxed text-ui-fg shadow-sm transition placeholder:text-ui-fg-muted focus:border-ui-border focus:ring-1 focus:ring-ui-accent-fg outline-none"
           />
 
           {/* Action bar / Character count */}
           <div className="mt-3 flex items-center justify-between">
             <span
               className={`text-[10px] font-bold tracking-widest ${
-                headDraft.length >= 1000 ? "text-rose-600" : "text-slate-400"
+                headDraft.length >= 1000 ? "text-status-error-fg" : "text-ui-fg-muted"
               }`}
             >
               {headDraft.length}/1000
@@ -128,7 +130,7 @@ export function CommentSection({
                   setHeadDraft(initialHeadVal);
                   setStatus({ type: "idle" });
                 }}
-                className="text-[11px] font-semibold text-slate-500 transition hover:text-slate-800"
+                className="text-[11px] font-semibold text-ui-fg-muted transition hover:text-ui-fg"
               >
                 Revert
               </button>
@@ -136,12 +138,12 @@ export function CommentSection({
           </div>
         </div>
       ) : (
-        <div className="relative flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-slate-50 p-4">
-          <div className="absolute left-0 top-0 h-full w-1 bg-slate-300" />
-          <label className="mb-1.5 text-[10px] font-bold uppercase tracking-widest text-slate-400">
-            Head Teacher Comment
+        <div className="relative flex flex-col overflow-hidden rounded-xl border border-ui-border bg-ui-surface-subtle p-4">
+          <div className="absolute left-0 top-0 h-full w-1 bg-ui-surface-subtle" />
+          <label className="mb-1.5 text-[10px] font-bold uppercase tracking-widest text-ui-fg-muted">
+            {authorityTitle} comment
           </label>
-          <p className="text-[13px] font-medium leading-relaxed text-slate-500">
+          <p className="text-[13px] font-medium leading-relaxed text-ui-fg-muted">
             {reportCard.headTeacherComment ||
               "No comment provided yet by the head teacher."}
           </p>
@@ -149,22 +151,22 @@ export function CommentSection({
       )}
 
       {/* ---- Class Teacher Comment ---- */}
-      <div className="flex flex-col rounded-xl border border-slate-200 bg-white p-5 shadow-sm overflow-hidden">
+      <div className="flex flex-col rounded-xl border border-ui-border bg-ui-surface p-5 shadow-sm overflow-hidden">
         <div className="mb-3 flex items-center justify-between">
-          <label className="text-[10px] font-bold uppercase tracking-widest text-slate-500">
+          <label className="text-[10px] font-bold uppercase tracking-widest text-ui-fg-muted">
             Class Teacher Comment
           </label>
 
           {/* Inline Saving Status */}
           <div className="text-[10px] h-4 font-bold uppercase tracking-wider">
             {status.type === "saving" && (
-              <span className="animate-pulse text-slate-500">Saving...</span>
+              <span className="animate-pulse text-ui-fg-muted">Saving...</span>
             )}
             {status.type === "success" && (
-              <span className="text-emerald-600">Saved</span>
+              <span className="text-status-success-fg">Saved</span>
             )}
             {status.type === "error" && (
-              <span className="text-rose-600" title={status.message}>
+              <span className="text-status-error-fg" title={status.message}>
                 Error Saving
               </span>
             )}
@@ -175,14 +177,14 @@ export function CommentSection({
           value={classDraft}
           onChange={(e) => handleChange("class", e.target.value)}
           placeholder="Enter comments about this student's performance..."
-          className="min-h-[120px] w-full resize-y rounded-xl border border-slate-300 bg-white p-4 text-[13px] font-medium leading-relaxed text-slate-900 shadow-sm transition placeholder:text-slate-400 focus:border-slate-500 focus:ring-1 focus:ring-slate-500 outline-none"
+          className="min-h-[120px] w-full resize-y rounded-xl border border-ui-border bg-ui-surface p-4 text-[13px] font-medium leading-relaxed text-ui-fg shadow-sm transition placeholder:text-ui-fg-muted focus:border-ui-border focus:ring-1 focus:ring-ui-accent-fg outline-none"
         />
 
         {/* Action bar / Character count */}
         <div className="mt-3 flex items-center justify-between">
           <span
             className={`text-[10px] font-bold tracking-widest ${
-              classDraft.length >= 1000 ? "text-rose-600" : "text-slate-400"
+              classDraft.length >= 1000 ? "text-status-error-fg" : "text-ui-fg-muted"
             }`}
           >
             {classDraft.length}/1000
@@ -194,7 +196,7 @@ export function CommentSection({
                 setClassDraft(initialClassVal);
                 setStatus({ type: "idle" });
               }}
-              className="text-[11px] font-semibold text-slate-500 transition hover:text-slate-800"
+              className="text-[11px] font-semibold text-ui-fg-muted transition hover:text-ui-fg"
             >
               Revert
             </button>
