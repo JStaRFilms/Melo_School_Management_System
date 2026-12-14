@@ -30,6 +30,14 @@ async function fixture(canonical = true) {
 }
 
 describe("U1a selected workspace contract", () => {
+  it("tags allowed and denied access with the authenticated session claim", async () => {
+    const f = await fixture(false);
+    const viewer = f.t.withIdentity({ tokenIdentifier, subject: "viewer", issuer: "https://legacy-auth.test", sessionId: "new-session" });
+    await expect(viewer.query(accessQuery, {})).resolves.toMatchObject({ state: "ready", authSessionId: "new-session" });
+    await expect(viewer.query(accessQuery, { schoolId: f.schoolB })).resolves.toMatchObject({ state: "forbidden", authSessionId: "new-session" });
+    await expect(f.t.query(accessQuery, {})).resolves.toEqual({ state: "unauthenticated" });
+  });
+
   it("preserves default admin authority without claiming baseline parity or creating membership", async () => {
     const f = await fixture(false);
     const access = await f.viewer.query(accessQuery, {});
@@ -85,6 +93,31 @@ describe("U1a selected workspace contract", () => {
     if (!personId) throw new Error("Missing fixture person");
     await f.t.run((ctx) => ctx.db.patch(personId, { identityReconciliationState: "reconciliation_required" }));
     expect(await f.viewer.query(accessQuery, {})).toMatchObject({ state: "reconciliation_required" });
+  });
+
+  it("withholds legacy workspace compatibility while default branch mappings disagree", async () => {
+    const f = await fixture();
+    const { membershipId, personId } = f;
+    if (!membershipId || !personId) throw new Error("Missing canonical fixture");
+    await f.t.run(async ctx => {
+      await ctx.db.patch(membershipId, { isDefaultBranch: false });
+      const legacyUserId = await ctx.db.insert("users", {
+        schoolId: f.schoolB, personId, authId: "viewer-branch-b", role: "admin",
+        name: "Viewer", email: "same@test.invalid", createdAt: 1, updatedAt: 1,
+      });
+      await ctx.db.insert("branchMemberships", {
+        schoolId: f.schoolB, personId, legacyUserId, status: "active", isDefaultBranch: true, joinedAt: 1, updatedAt: 1,
+      });
+    });
+
+    await expect(f.viewer.run(ctx => getAuthenticatedSchoolMembership(ctx))).resolves.toMatchObject({ schoolId: f.schoolB });
+    await expect(f.viewer.query(accessQuery, {})).resolves.toMatchObject({
+      state: "ready", branch: { schoolId: f.schoolA }, compatibility: { legacyDefaultSchoolId: null },
+    });
+    await expect(f.viewer.query(api.functions.auth.getViewerContext, {})).resolves.toBeNull();
+    await expect(f.viewer.query(accessQuery, { schoolId: f.schoolB })).resolves.toMatchObject({
+      state: "ready", branch: { schoolId: f.schoolB }, compatibility: { legacyDefaultSchoolId: null },
+    });
   });
 
   it("returns one capability summary matching enforcement and ignores cosmetic titles", async () => {

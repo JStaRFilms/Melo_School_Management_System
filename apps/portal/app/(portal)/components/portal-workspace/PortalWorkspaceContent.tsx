@@ -16,15 +16,24 @@ PortalBillingInvoice,
 PortalHistoryItem,
 PortalNotificationItem,
 PortalWorkspaceData,
+PortalWorkspaceMode,
 } from "@/portal-types";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { buildPortalHref, formatDate, formatMoney, formatScore, getGreeting } from "./format";
 import { NarrativeReport } from "./NarrativeReport";
-import { PublishedResults } from "./PublishedResults";
+import { MidtermHistory, PublishedResults } from "./PublishedResults";
+import { ReleasedTermReports } from "./ReleasedTermReports";
+import type { ReportReleaseKind } from "@school/shared/exam-recording";
+import { useResultView } from "./useResultView";
+import { PageHeader, StatusBadge, WorkspacePanel, workspaceControlClass, workspacePrimaryClass } from "@school/ui";
+import { OldestFirstCheckoutReview } from "./OldestFirstCheckoutReview";
 import { ProfileCorrections } from "./ProfileCorrections";
+import { OptionalContributions } from "./OptionalContributions";
+import { PortalInvoiceCheckoutCard, type PortalCheckoutOptions } from "./PortalInvoiceCheckoutCard";
 import { useAction,useQuery } from "convex/react";
-import { ArrowRight,ChevronRight,ExternalLink } from "lucide-react";
+import { ConvexError } from "convex/values";
+import { ArrowRight,ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { usePathname,useRouter,useSearchParams } from "next/navigation";
 import { useEffect,useMemo,useRef,useState } from "react";
@@ -38,9 +47,16 @@ function selectedResultMessage(state: PortalWorkspaceData["selectedResultState"]
     : "No report card is available for this enrollment.";
 }
 
+function isResultReminder(notice: PortalNotificationItem) {
+  return notice.id.startsWith("result-reminder-");
+}
+
 function visibleNotifications(workspace: PortalWorkspaceData) {
   const selectedReportAvailable = selectedIssuedReport(workspace) || workspace.selectedNarrativeReport;
   return workspace.notifications.filter((notice) => {
+    if (isResultReminder(notice)) {
+      return workspace.history.some(item => item.issued && item.href === notice.href);
+    }
     if (notice.id.startsWith("report-available-")) {
       return workspace.history.some(item => item.issued && item.mode === "graded" && item.href === notice.href);
     }
@@ -87,7 +103,7 @@ function buildQueryArgs(
   return args;
 }
 
-export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types").PortalWorkspaceMode }) {
+export function PortalWorkspaceContent({ mode }: { mode: PortalWorkspaceMode }) {
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -115,7 +131,7 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
     };
   }, [showEvents]);
   const [pendingSelection, setPendingSelection] = useState<{ from: string; to: string } | null>(null);
-  const [billingNotice, setBillingNotice] = useState<string | null>(null);
+  const [billingNotice, setBillingNotice] = useState<{ message: string; reference?: string; studentId: string } | null>(null);
   const [payingInvoiceId, setPayingInvoiceId] = useState<string | null>(null);
   const paymentInitializingRef = useRef(false);
 
@@ -157,12 +173,12 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
   if (workspace === undefined || selectionPending || !matchesSelection) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
-        <p role="status" className="text-base text-slate-600">Loading results...</p>
+        <p role="status" className="text-base text-ui-fg-muted">Loading results...</p>
         <div className="animate-pulse space-y-6">
-          <div className="h-5 w-48 rounded bg-slate-100" />
-          <div className="h-8 w-72 rounded bg-slate-100" />
-          <div className="h-32 rounded-2xl bg-slate-100" />
-          <div className="h-48 rounded-2xl bg-slate-100" />
+          <div className="h-5 w-48 rounded bg-ui-surface-subtle" />
+          <div className="h-8 w-72 rounded bg-ui-surface-subtle" />
+          <div className="h-32 rounded-2xl bg-ui-surface-subtle" />
+          <div className="h-48 rounded-2xl bg-ui-surface-subtle" />
         </div>
       </div>
     );
@@ -177,6 +193,7 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
     params.delete("sessionId");
     params.delete("termId");
     params.delete("resultKind");
+    params.delete("releaseKind");
     setPendingSelection({ from: selectionKey, to: params.toString() });
     router.replace(params.toString() ? `${pathname}?${params.toString()}` : pathname);
   };
@@ -193,12 +210,16 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
 
     params.set("sessionId", item.sessionId);
     params.set("termId", item.termId);
+    params.delete("releaseKind");
     params.set("resultKind", item.mode === "needs_review" ? "end_of_term" : item.resultKind ?? "end_of_term");
     setPendingSelection({ from: selectionKey, to: params.toString() });
     router.replace(`${pathname}?${params.toString()}`);
   };
 
-  const handleStartPortalPayment = async (invoice: PortalBillingInvoice) => {
+  const handleStartPortalPayment = async (
+    invoice: PortalBillingInvoice,
+    options: PortalCheckoutOptions,
+  ) => {
     if (paymentInitializingRef.current || payingInvoiceId !== null) {
       return;
     }
@@ -208,12 +229,11 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
       setBillingNotice(null);
       setPayingInvoiceId(invoice.invoiceId);
       const callbackUrl = `${window.location.origin}/payments/paystack/return?studentId=${encodeURIComponent(invoice.studentId)}`;
-      const result = (await initializePortalPayment({
+      const result = await initializePortalPayment({
         invoiceId: invoice.invoiceId as Id<"studentInvoices">,
+        ...options,
         callbackUrl,
-      })) as {
-        authorizationUrl: string | null;
-      };
+      });
 
       if (!result.authorizationUrl) {
         throw new Error("Paystack did not return a checkout URL.");
@@ -222,7 +242,13 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
       window.location.href = result.authorizationUrl;
     } catch (error) {
       paymentInitializingRef.current = false;
-      setBillingNotice(getUserFacingErrorMessage(error, "Unable to start online payment."));
+      const rawMessage = error instanceof Error ? error.message : "";
+      const data = error instanceof ConvexError ? error.data : null;
+      const reference = data && typeof data === "object" && "code" in data && data.code === "CHECK_ORIGINAL_PAYMENT" &&
+        "reference" in data && typeof data.reference === "string" ? data.reference : undefined;
+      setBillingNotice({ studentId: invoice.studentId, reference, message: rawMessage.includes("QUOTE_CHANGED")
+        ? "Your payment breakdown or balance changed. Review the updated quote before paying."
+        : getUserFacingErrorMessage(error, "Unable to start online payment.") });
       setPayingInvoiceId(null);
     }
   };
@@ -232,6 +258,7 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
     return (
       <PortalReportCardLayout
         workspace={workspace}
+        preferredKind={searchParams.get("releaseKind") === "midterm_ca" ? "midterm_ca" : "full_term"}
 
         onSelectHistoryItem={handleSelectHistoryItem}
         onSelectStudent={handleSelectStudent}
@@ -249,6 +276,7 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
     <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:py-10">
       {/* ── Greeting Bar ── */}
       <PortalGreetingBar
+        mode={mode}
         workspace={workspace}
         selectedStudent={selectedStudent}
         onSelectStudent={handleSelectStudent}
@@ -269,15 +297,13 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
           />
         )}
         {mode === "notifications" && <NotificationsView workspace={notificationWorkspace} />}
-        {mode === "billing" && (
-          <BillingView
-            workspace={workspace}
-            billing={billing}
-            billingNotice={billingNotice}
-            payingInvoiceId={payingInvoiceId}
-            onPayNow={handleStartPortalPayment}
-          />
-        )}
+        {mode === "billing" && <div className="space-y-5">
+          <BillingView workspace={workspace} billing={billing} billingNotice={billingNotice}
+            payingInvoiceId={payingInvoiceId} onPayNow={handleStartPortalPayment} />
+          {workspace.viewer.role === "parent" && billing?.selectedStudentId === resolvedStudentId && resolvedStudentId &&
+            <OptionalContributions key={`${workspace.viewer.userId}:${workspace.school.id}:${resolvedStudentId}`}
+              studentId={resolvedStudentId as Id<"students">} />}
+        </div>}
       </div>
     </div>
   );
@@ -286,34 +312,25 @@ export function PortalWorkspaceContent({ mode }: { mode: import("@/portal-types"
 /* ─── Greeting Bar ─────────────────────────────────────────── */
 
 function PortalGreetingBar({
+  mode,
   workspace,
   selectedStudent,
   onSelectStudent,
 }: {
+  mode: PortalWorkspaceMode;
   workspace: PortalWorkspaceData;
   selectedStudent: PortalWorkspaceData["selectedStudent"];
   onSelectStudent: (studentId: string) => void;
 }) {
   const viewerFirstName = workspace.viewer.name.split(" ")[0];
+  const title = mode === "notifications" ? "School updates" : mode === "billing" ? "Fees & payments" : mode === "results" ? "Result history" : selectedStudent?.name ?? "No child linked";
+  const description = selectedStudent && [mode !== "dashboard" ? selectedStudent.name : null, selectedStudent.className, selectedStudent.admissionNumber, selectedStudent.schoolName].filter(Boolean).join(" · ");
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-sm font-medium text-slate-400">
-            {getGreeting()}, {viewerFirstName}
-          </p>
-          <h1 className="mt-0.5 text-2xl font-bold tracking-tight text-slate-900">
-            {selectedStudent?.name ?? "No child linked"}
-          </h1>
-          {selectedStudent && (
-            <p className="mt-1 text-sm text-slate-500">
-              {selectedStudent.className} · {selectedStudent.admissionNumber} · {selectedStudent.schoolName}
-            </p>
-          )}
-        </div>
-
-        {workspace.students.length > 1 && (
+      <PageHeader tone="first-bell" title={title} description={description ?? undefined}
+        eyebrow={mode === "dashboard" ? `${getGreeting()}, ${viewerFirstName}` : "Family portal"} />
+      {workspace.students.length > 1 && (
           <div className="flex flex-wrap gap-2">
             {workspace.students.map((student) => (
               <button
@@ -321,11 +338,7 @@ function PortalGreetingBar({
                 type="button"
                 onClick={() => onSelectStudent(student.studentId)}
                 aria-pressed={student.isActive}
-                className={`rounded-full px-4 py-1.5 text-sm font-semibold transition-colors cursor-pointer ${
-                  student.isActive
-                    ? "bg-slate-900 text-white"
-                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                }`}
+                className={student.isActive ? workspacePrimaryClass : workspaceControlClass}
               >
                 <span>{student.name.split(" ")[0]}</span>
                 <span className="ml-1 text-[10px] opacity-80">
@@ -334,11 +347,10 @@ function PortalGreetingBar({
               </button>
             ))}
           </div>
-        )}
-      </div>
+      )}
 
       {(workspace.activeSession || workspace.activeTerm) && (
-        <p className="text-xs font-medium text-slate-400">
+        <p className="text-xs font-medium text-ui-fg-muted">
           {workspace.activeSession?.name}
           {workspace.activeSession && workspace.activeTerm && " · "}
           {workspace.activeTerm?.name}
@@ -351,7 +363,7 @@ function PortalGreetingBar({
 }
 
 function HistoricalReviewNotice() {
-  return <p role="status" className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-700">Historical report needs school review.</p>;
+  return <p role="status" className="rounded-xl border border-ui-border bg-ui-surface p-4 text-sm text-ui-fg">Historical report needs school review.</p>;
 }
 
 /* ─── Dashboard View ───────────────────────────────────────── */
@@ -366,40 +378,33 @@ function DashboardView({
   const reportCard = selectedIssuedReport(workspace);
   const summary = reportCard?.summary;
   const studentFirstName = workspace.selectedStudent?.name.split(" ")[0] ?? "Your child";
+  const notifications = visibleNotifications(workspace);
+  const hasReminder = notifications.some(isResultReminder);
   const [correctionTarget, setCorrectionTarget] = useState<"own" | "child" | null>(null);
 
   return (
-    <div className="space-y-10">
-      {workspace.viewer.role === "parent" && <section aria-label="Parent and child profile">
-        <h2 className="text-lg font-bold">Profiles</h2>
-        <p className="mt-2 text-sm text-slate-600">{workspace.viewer.name} · {workspace.selectedStudent?.name ?? "No child selected"}</p>
-        <div className="mt-3 flex flex-wrap gap-3">
-          <button className="text-sm font-semibold underline" onClick={() => setCorrectionTarget(correctionTarget === "own" ? null : "own")}>Correct my details</button>
-          {workspace.selectedStudent?.enrollmentState === "active" && <button className="text-sm font-semibold underline" onClick={() => setCorrectionTarget(correctionTarget === "child" ? null : "child")}>Correct this child&apos;s profile</button>}
-        </div>
-        {correctionTarget && <ProfileCorrections key={`${workspace.viewer.userId}:${workspace.school.id}:${workspace.selectedStudentId}:${correctionTarget}`} schoolId={workspace.school.id as Id<"schools">} studentId={correctionTarget === "child" && workspace.selectedStudentId ? workspace.selectedStudentId as Id<"students"> : undefined} />}
-      </section>}
+    <div className="flex flex-col gap-6">
       {/* ── Term Snapshot ── */}
-      <section className="space-y-5">
-        <div className="flex items-start justify-between gap-4">
+      <section className="space-y-4 rounded-xl border border-ui-border bg-ui-surface p-4 sm:p-5">
+        <div className="flex flex-col items-start justify-between gap-3 sm:flex-row">
           <div>
-            <h2 className="text-lg font-bold text-slate-900">Term snapshot</h2>
+            <h2 className="text-lg font-bold text-ui-fg">Term snapshot</h2>
             {workspace.selectedReportNeedsReview ? (
               <div className="mt-2"><HistoricalReviewNotice /></div>
             ) : workspace.selectedReportMode === "narrative" ? (
-              <p className="mt-2 text-sm text-slate-600">{workspace.selectedNarrativeReport ? "Progress report available." : "Report not ready. The school has not published this term's progress report yet."}</p>
+              <p className="mt-2 text-sm text-ui-fg-muted">{workspace.selectedNarrativeReport ? "Progress report available." : "Report not ready. The school has not published this term's progress report yet."}</p>
             ) : summary ? (
-              <p className="mt-2 text-[15px] leading-relaxed text-slate-600">
+              <p className="mt-2 text-[15px] leading-relaxed text-ui-fg-muted">
                 {studentFirstName} scored an average of{" "}
-                <span className="font-bold text-slate-900">{formatScore(summary.averageScore)}%</span>
+                <span className="font-bold text-ui-fg">{formatScore(summary.averageScore)}%</span>
                 {" "}across{" "}
-                <span className="font-bold text-slate-900">{summary.recordedSubjects}</span>
+                <span className="font-bold text-ui-fg">{summary.recordedSubjects}</span>
                 {" "}subjects
                 {reportCard ? ` in ${reportCard.termName}` : ""}.
 
               </p>
             ) : (
-              <p className="mt-2 text-sm text-slate-500">
+              <p className="mt-2 text-sm text-ui-fg-muted">
                 {selectedResultMessage(workspace.selectedResultState)}
               </p>
             )}
@@ -411,7 +416,7 @@ function DashboardView({
                 sessionId: workspace.selectedSessionId,
                 termId: workspace.selectedTermId,
               })}
-              className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-slate-800 cursor-pointer"
+              className={`${workspacePrimaryClass} shrink-0`}
             >
               Full report
               <ArrowRight className="h-3.5 w-3.5" />
@@ -421,34 +426,34 @@ function DashboardView({
 
         {/* Mini subject table */}
         {reportCard && reportCard.results.length > 0 && (
-          <div className="overflow-hidden rounded-xl border border-slate-200">
+          <div className="overflow-hidden rounded-xl border border-ui-border">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-slate-100 bg-slate-50/80">
-                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-slate-500">Subject</th>
-                  <th className="px-4 py-2.5 text-right text-xs font-semibold text-slate-500">Score</th>
-                  <th className="px-4 py-2.5 text-right text-xs font-semibold text-slate-500">Grade</th>
+                <tr className="border-b border-ui-border bg-ui-surface-subtle">
+                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-ui-fg-muted">Subject</th>
+                  <th className="px-4 py-2.5 text-right text-xs font-semibold text-ui-fg-muted">Score</th>
+                  <th className="px-4 py-2.5 text-right text-xs font-semibold text-ui-fg-muted">Grade</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-ui-border">
                 {reportCard.results.slice(0, 5).map((result) => (
-                  <tr key={result.subjectId} className="hover:bg-slate-50/50 transition-colors">
-                    <td className="px-4 py-2.5 font-medium text-slate-700">{result.subjectName}</td>
-                    <td className="px-4 py-2.5 text-right font-bold text-slate-900 tabular-nums">{formatScore(result.total)}</td>
+                  <tr key={result.subjectId} className="hover:bg-ui-surface-subtle transition-colors">
+                    <td className="px-4 py-2.5 font-medium text-ui-fg">{result.subjectName}</td>
+                    <td className="px-4 py-2.5 text-right font-bold text-ui-fg tabular-nums">{formatScore(result.total)}</td>
                     <td className="px-4 py-2.5 text-right font-semibold" style={{color: resolveGradeColor(result.gradeLetter, reportCard.gradingPolicy?.bands ?? [])}}>{result.gradeLetter}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
             {reportCard.results.length > 5 && (
-              <div className="border-t border-slate-100 px-4 py-2 text-center">
+              <div className="border-t border-ui-border px-4 py-2 text-center">
                 <Link
                   href={buildPortalHref("/report-cards", {
                     studentId: workspace.selectedStudentId,
                     sessionId: workspace.selectedSessionId,
                     termId: workspace.selectedTermId,
                   })}
-                  className="text-xs font-semibold text-slate-500 hover:text-slate-700 transition-colors cursor-pointer"
+                  className="text-xs font-semibold text-ui-fg-muted hover:text-ui-fg transition-colors cursor-pointer"
                 >
                   +{reportCard.results.length - 5} more subjects →
                 </Link>
@@ -459,14 +464,14 @@ function DashboardView({
       </section>
 
       {/* ── Bottom Two-Column ── */}
-      <div className="grid gap-10 lg:grid-cols-2">
+      <div className="grid items-start gap-4 lg:grid-cols-2">
         {/* Recent Results */}
         <section className="space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-bold text-slate-900">Recent reports</h2>
+            <h2 className="text-lg font-bold text-ui-fg">Recent reports</h2>
             <Link
               href={buildPortalHref("/results", { studentId: workspace.selectedStudentId })}
-              className="text-sm font-semibold text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
+              className="text-sm font-semibold text-ui-fg-muted hover:text-ui-fg transition-colors cursor-pointer"
             >
               See all →
             </Link>
@@ -477,22 +482,22 @@ function DashboardView({
                 key={`${item.sessionId}-${item.termId}`}
                 type="button"
                 onClick={() => onSelectHistoryItem(item)}
-                className="group flex w-full items-center justify-between rounded-lg px-3 py-3 text-left transition-colors hover:bg-slate-50 cursor-pointer"
+                className="group flex w-full items-center justify-between rounded-lg px-3 py-3 text-left transition-colors hover:bg-ui-surface-subtle cursor-pointer"
               >
                 <div className="flex items-center gap-3">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-xs font-bold text-slate-600 group-hover:bg-slate-200 transition-colors tabular-nums">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-ui-surface-subtle text-xs font-bold text-ui-fg-muted tabular-nums">
                     {item.mode === "needs_review" ? "?" : item.mode === "narrative" ? (item.issued ? "✓" : "·") : formatScore(item.averageScore)}
                   </div>
                   <div>
-                    <p className="text-sm font-semibold text-slate-800">{item.termName}</p>
-                    <p className="text-xs text-slate-500">{item.sessionName}{item.mode === "needs_review" ? " · Needs school review" : item.mode === "narrative" ? ` · ${item.issued ? "Report available" : "Report not ready"}` : ""}</p>
+                    <p className="text-sm font-semibold text-ui-fg">{item.termName}</p>
+                    <p className="text-xs text-ui-fg-muted">{item.sessionName}{item.mode === "needs_review" ? " · Needs school review" : item.mode === "narrative" ? ` · ${item.issued ? "Report available" : "Report not ready"}` : ""}</p>
                   </div>
                 </div>
-                <ChevronRight className="h-4 w-4 text-slate-300 group-hover:text-slate-500 transition-colors" />
+                <ChevronRight className="h-4 w-4 text-ui-fg-muted group-hover:text-ui-fg transition-colors" />
               </button>
             ))}
             {workspace.history.length === 0 && (
-              <p className="py-4 text-sm text-slate-400 text-center">No published results yet.</p>
+              <p className="py-4 text-sm text-ui-fg-muted text-center">No published results yet.</p>
             )}
           </div>
         </section>
@@ -500,26 +505,33 @@ function DashboardView({
         {/* Updates */}
         <section className="space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-bold text-slate-900">Updates</h2>
-            {visibleNotifications(workspace).length > 3 && (
-              <Link
-                href={buildPortalHref("/notifications", { studentId: workspace.selectedStudentId })}
-                className="text-sm font-semibold text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
-              >
-                See all →
+            <h2 className="text-lg font-bold text-ui-fg">Updates</h2>
+            {(hasReminder || notifications.length > 3) && (
+              <Link href={buildPortalHref("/notifications", { studentId: workspace.selectedStudentId })}
+                className="inline-flex min-h-11 items-center rounded-md text-sm font-semibold text-ui-accent-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg">
+                {hasReminder ? <StatusBadge label="Report reminder" tone="warning" /> : "See all →"}
               </Link>
             )}
           </div>
           <div className="space-y-3">
-            {visibleNotifications(workspace).slice(0, 3).map((n) => (
+            {notifications.slice(0, 3).map((n) => (
               <NotificationRow key={n.id} notification={n} />
             ))}
-            {visibleNotifications(workspace).length === 0 && (
-              <p className="py-4 text-sm text-slate-400 text-center">No updates yet.</p>
+            {notifications.length === 0 && (
+              <p className="py-4 text-sm text-ui-fg-muted text-center">No updates yet.</p>
             )}
           </div>
         </section>
       </div>
+      {workspace.viewer.role === "parent" && <section aria-label="Parent and child profile" className="border-t border-ui-border pt-4">
+        <h2 className="text-lg font-extrabold">Profiles</h2>
+        <p className="mt-2 text-sm text-ui-fg-muted">{workspace.viewer.name} · {workspace.selectedStudent?.name ?? "No child selected"}</p>
+        <div className="mt-3 flex flex-wrap gap-3">
+          <button className="text-sm font-semibold underline" onClick={() => setCorrectionTarget(correctionTarget === "own" ? null : "own")}>Correct my details</button>
+          {workspace.selectedStudent?.enrollmentState === "active" && <button className="text-sm font-semibold underline" onClick={() => setCorrectionTarget(correctionTarget === "child" ? null : "child")}>Correct this child&apos;s profile</button>}
+        </div>
+        {correctionTarget && <ProfileCorrections key={`${workspace.viewer.userId}:${workspace.school.id}:${workspace.selectedStudentId}:${correctionTarget}`} schoolId={workspace.school.id as Id<"schools">} studentId={correctionTarget === "child" && workspace.selectedStudentId ? workspace.selectedStudentId as Id<"students"> : undefined} />}
+      </section>}
     </div>
   );
 }
@@ -532,30 +544,41 @@ export function PortalReportCardLayout({
   workspace,
   onSelectHistoryItem,
   onSelectStudent,
+  preferredKind = "full_term",
 }: {
   workspace: PortalWorkspaceData;
   onSelectHistoryItem: (item: PortalHistoryItem) => void;
   onSelectStudent: (studentId: string) => void;
+  preferredKind?: ReportReleaseKind;
 }) {
-  const selectedReportCard = selectedIssuedReport(workspace);
+  const { selectedStudentId, selectedSessionId, selectedTermId, selectedReportMode } = workspace;
+  const schoolId = workspace.school?.id;
+  const period = schoolId && selectedStudentId && selectedSessionId && selectedTermId ? {
+    schoolId: schoolId as Id<"schools">,
+    studentId: selectedStudentId as Id<"students">,
+    sessionId: selectedSessionId as Id<"academicSessions">,
+    termId: selectedTermId as Id<"academicTerms">,
+  } : null;
+  const recordExport = useResultView(period && selectedReportMode === "narrative" && workspace.selectedNarrativeReport &&
+    !workspace.selectedReportNeedsReview && workspace.selectedResultState === "released" ? { ...period, reportKind: "narrative" } : null);
 
   return (
-    <div className="portal-report-layout lg:h-full lg:min-h-0 lg:overflow-hidden print:h-auto print:overflow-visible flex flex-col bg-surface-200">
+    <div className="portal-report-layout lg:h-full lg:min-h-0 lg:overflow-hidden print:h-auto print:overflow-visible flex flex-col bg-ui-surface-subtle">
       <div className="portal-report-shell flex-1 min-h-0 flex flex-col lg:flex-row lg:overflow-hidden print:block print:overflow-visible">
         {/* Sidebar Bucket - Management & Navigation */}
-        <aside className="portal-report-sidebar print:hidden lg:w-[460px] lg:h-full lg:overflow-y-auto border-r border-slate-200/60 bg-white custom-scrollbar flex flex-col lg:order-1 pt-6 pb-10">
+        <aside className="portal-report-sidebar print:hidden lg:w-[460px] lg:h-full lg:overflow-y-auto border-r border-ui-border bg-ui-surface custom-scrollbar flex flex-col lg:order-1 pt-6 pb-10">
           <div className="space-y-8">
             <div className="space-y-6 px-5">
               <div>
-                <h1 className="text-xl font-extrabold text-slate-900">Report Cards</h1>
-                <p className="mt-1 text-sm text-slate-500">
+                <PageHeader tone="first-bell" eyebrow="Family portal" title="Report cards" />
+                <p className="mt-1 text-sm text-ui-fg-muted">
                   Select a child and term to view their academic records.
                 </p>
               </div>
 
               {workspace.students.length > 1 && (
                 <div className="space-y-2">
-                  <p className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-slate-400">
+                  <p className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-ui-fg-muted">
                     Select Child
                   </p>
                   <div className="grid gap-2">
@@ -566,13 +589,13 @@ export function PortalReportCardLayout({
                         aria-pressed={student.isActive}
                         className={`flex w-full items-center justify-between rounded-2xl border px-4 py-3 text-left transition text-sm ${
                           student.isActive
-                            ? "border-slate-300 bg-slate-50 font-bold text-slate-900 shadow-sm"
-                            : "border-slate-200 bg-white font-medium text-slate-600 hover:border-slate-300"
+                            ? "border-ui-border bg-ui-surface-subtle font-bold text-ui-fg shadow-sm"
+                            : "border-ui-border bg-ui-surface font-medium text-ui-fg-muted hover:border-ui-border"
                         }`}
                       >
                         <span>
                           <span className="block">{student.name}</span>
-                          <span className="mt-0.5 block text-xs font-medium text-slate-500">
+                          <span className="mt-0.5 block text-xs font-medium text-ui-fg-muted">
                             {student.schoolName} · {student.className} · {student.enrollmentState === "active" ? "Current enrollment" : "Historical enrollment"}
                           </span>
                         </span>
@@ -583,8 +606,8 @@ export function PortalReportCardLayout({
               )}
 
               <div className="space-y-2">
-                <p className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-slate-400">
-                  Result History
+                <p className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-ui-fg-muted">
+                  Full-term and narrative reports
                 </p>
                 <div className="grid gap-2">
                   {workspace.history.map((item) => {
@@ -598,20 +621,20 @@ export function PortalReportCardLayout({
                         onClick={() => onSelectHistoryItem(item)}
                         className={`flex w-full items-center justify-between rounded-2xl border px-4 py-3 text-left transition text-sm ${
                           isActive
-                            ? "border-slate-300 bg-slate-50 shadow-sm"
-                            : "border-slate-200 bg-white hover:border-slate-300"
+                            ? "border-ui-border bg-ui-surface-subtle shadow-sm"
+                            : "border-ui-border bg-ui-surface hover:border-ui-border"
                         }`}
                       >
                         <div>
-                          <p className={`font-bold ${isActive ? "text-slate-900" : "text-slate-700"}`}>
+                          <p className={`font-bold ${isActive ? "text-ui-fg" : "text-ui-fg"}`}>
                             {item.sessionName} · {item.termName}
                           </p>
-                          <p className="mt-0.5 text-xs text-slate-500">
+                          <p className="mt-0.5 text-xs text-ui-fg-muted">
                             {item.mode === "needs_review" ? item.note : item.className}
                           </p>
                         </div>
                         <span className={`rounded-xl px-2.5 py-1 text-[11px] font-extrabold ${
-                          isActive ? "bg-slate-200 text-slate-700" : "bg-slate-100 text-slate-500"
+                          isActive ? "bg-ui-surface-subtle text-ui-fg" : "bg-ui-surface-subtle text-ui-fg-muted"
                         }`}>
                           {item.mode === "needs_review" ? "Needs school review" : item.mode === "narrative" ? (item.issued ? "Report available" : "Not ready") : formatScore(item.averageScore)}
                         </span>
@@ -619,47 +642,51 @@ export function PortalReportCardLayout({
                     );
                   })}
                   {workspace.history.length === 0 && (
-                    <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-4 text-center text-sm text-slate-500">
-                      No published report cards yet.
+                    <div className="rounded-2xl border border-dashed border-ui-border bg-ui-surface-subtle p-4 text-center text-sm text-ui-fg-muted">
+                      No full-term or narrative reports published yet.
                     </div>
                   )}
                 </div>
               </div>
+              {selectedStudentId && selectedSessionId && <MidtermHistory studentId={selectedStudentId as Id<"students">} sessionId={selectedSessionId as Id<"academicSessions">} />}
             </div>
           </div>
         </aside>
 
         {/* Main Content Bucket - The Report Card Sheet */}
-        <main className="flex-1 min-w-0 lg:h-full lg:overflow-y-auto custom-scrollbar p-2.5 sm:p-4 lg:p-12 lg:order-2">
+        <section aria-label="Report preview" className="portal-report-preview flex-1 min-w-0 lg:h-full lg:overflow-y-auto custom-scrollbar p-3.5 sm:p-5 lg:p-8 lg:order-2">
           <div className="mx-auto animate-in fade-in slide-in-from-bottom-4 duration-700 pb-20 print:pb-0">
-            {workspace.selectedReportNeedsReview ? (
-              <div className="mx-auto" style={{ maxWidth: "210mm" }}><HistoricalReviewNotice /></div>
-            ) : workspace.selectedReportMode === "narrative" ? (
+            {workspace.selectedReportMode === "narrative" && !workspace.selectedReportNeedsReview ? (
               workspace.selectedNarrativeReport ? <>
-                <div className="rc-no-print mx-auto mb-4 flex justify-end print:hidden" style={{ maxWidth: "210mm" }}><button type="button" className="rounded-lg bg-slate-900 px-4 py-2 text-white" onClick={() => window.print()}>Print issued report</button></div>
+                <div className="rc-no-print mx-auto mb-4 flex justify-end print:hidden" style={{ maxWidth: "210mm" }}><button type="button" className={workspacePrimaryClass} onClick={() => { recordExport(); window.print(); }}>Print issued report</button></div>
                 <NarrativeReport report={workspace.selectedNarrativeReport} />
-              </> : <div className="mx-auto rounded-xl border border-slate-200 bg-white p-6 text-slate-700" style={{ maxWidth: "210mm" }}><h2 className="font-bold">Report not ready</h2><p className="mt-2">The school has not published this term&apos;s progress report yet.</p></div>
-            ) : selectedReportCard ? (
-              <IssuedReportCard
-                key={`${selectedReportCard.student._id}:${workspace.selectedSessionId}:${workspace.selectedTermId}`}
-                reportCard={selectedReportCard}
-                backHref={buildPortalHref("/results", { studentId: workspace.selectedStudentId })}
+              </> : <div className="mx-auto rounded-xl border border-ui-border bg-ui-surface p-6 text-ui-fg" style={{ maxWidth: "210mm" }}><h2 className="font-bold">Report not ready</h2><p className="mt-2">The school has not published this term&apos;s progress report yet.</p></div>
+            ) : selectedStudentId && selectedSessionId && selectedTermId ? (
+              <ReleasedTermReports
+                key={`${selectedStudentId}:${selectedSessionId}:${selectedTermId}:${preferredKind}`}
+                studentId={selectedStudentId as Id<"students">}
+                sessionId={selectedSessionId as Id<"academicSessions">}
+                termId={selectedTermId as Id<"academicTerms">}
+                preferredKind={preferredKind}
+                renderFullTerm={report => <IssuedReportCard reportCard={report} receipt={period ? { ...period, reportKind: "graded" } : null} backHref={buildPortalHref("/results", { studentId: selectedStudentId })} />}
+                empty={workspace.selectedReportNeedsReview ? <HistoricalReviewNotice /> : <p className="p-4 text-ui-fg">{selectedResultMessage(workspace.selectedResultState)}</p>}
               />
             ) : (
               <div className="mx-auto px-4 py-6 md:px-6" style={{ maxWidth: "210mm" }}>
-                <div className="rounded-2xl border border-slate-200 bg-white p-4 text-base text-slate-700">
+                <div className="rounded-2xl border border-ui-border bg-ui-surface p-4 text-base text-ui-fg">
                   {selectedResultMessage(workspace.selectedResultState)}
                 </div>
               </div>
             )}
           </div>
-        </main>
+        </section>
       </div>
     </div>
   );
 }
 
-function IssuedReportCard({ reportCard, backHref }: { reportCard: ReportCardSheetData; backHref: string }) {
+function IssuedReportCard({ reportCard, backHref, receipt }: { reportCard: ReportCardSheetData; backHref: string; receipt: Parameters<typeof useResultView>[0] }) {
+  const onExport = useResultView(receipt);
   const [viewMode, setViewMode] = useState<"digital" | "print">("digital");
   const [printWarning, setPrintWarning] = useState(false);
   const reportCards = useMemo(() => [reportCard], [reportCard]);
@@ -670,15 +697,17 @@ function IssuedReportCard({ reportCard, backHref }: { reportCard: ReportCardShee
 
   return (
     <>
-      {reportCard.scoringPolicyWarning && <p className="rc-no-print mx-auto mb-3 max-w-6xl rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" role="status">The school updated scoring settings after this report was issued. This copy has not changed. Contact the school if you need confirmation of updated results.</p>}
-      <ReportCardToolbar
-        studentName={reportCard.student.name}
-        backHref={backHref}
-        viewMode={viewMode}
-        onViewModeChange={changeView}
-        onPrint={() => changeView("print")}
-        hidePrintAction={viewMode === "print"}
-      />
+      {reportCard.scoringPolicyWarning && <p className="rc-no-print mx-auto mb-3 max-w-6xl rounded-lg border border-status-warning-border bg-status-warning-bg p-3 text-sm text-status-warning-fg" role="status">The school updated scoring settings after this report was issued. This copy has not changed. Contact the school if you need confirmation of updated results.</p>}
+      <div className="rc-no-print mb-4 rounded-xl border border-ui-border bg-ui-surface px-2 [&_h1]:!text-ui-fg [&_p]:!text-ui-fg-muted">
+        <ReportCardToolbar
+          studentName={reportCard.student.name}
+          backHref={backHref}
+          viewMode={viewMode}
+          onViewModeChange={changeView}
+          onPrint={() => changeView("print")}
+          hidePrintAction={viewMode === "print"}
+        />
+      </div>
       {printWarning && reportCard.scoringPolicyWarning && (
         <ReportScoringPrintWarning
           message="The school updated scoring settings after this report was issued. This copy has not changed."
@@ -690,7 +719,7 @@ function IssuedReportCard({ reportCard, backHref }: { reportCard: ReportCardShee
       {viewMode === "digital" ? (
         <ReportCardDigitalView reportCard={reportCard} />
       ) : (
-        <ReportCardPdfPrintView reportCards={reportCards} mode="single" allowLayoutControls={false} />
+        <ReportCardPdfPrintView reportCards={reportCards} mode="single" allowLayoutControls={false} onExport={onExport} />
       )}
     </>
   );
@@ -701,8 +730,8 @@ function IssuedReportCard({ reportCard, backHref }: { reportCard: ReportCardShee
 function ResultsView({ workspace }: { workspace: PortalWorkspaceData; onSelectHistoryItem: (item: PortalHistoryItem) => void }) {
   const issued = selectedIssuedReport(workspace) || workspace.selectedNarrativeReport;
   return <div className="space-y-4">
-    {workspace.selectedReportNeedsReview ? <HistoricalReviewNotice /> : !issued && <p className="text-sm text-slate-600">{workspace.selectedReportMode === "narrative" ? "Report not ready." : selectedResultMessage(workspace.selectedResultState)}</p>}
-    {issued && <Link className="inline-flex rounded-lg bg-slate-900 px-4 py-2 text-sm text-white" href={buildPortalHref("/report-cards", { studentId: workspace.selectedStudentId, sessionId: workspace.selectedSessionId, termId: workspace.selectedTermId, resultKind: "end_of_term" })}>{workspace.selectedNarrativeReport ? "Open progress report" : "Open report card"}</Link>}
+    {workspace.selectedReportNeedsReview ? <HistoricalReviewNotice /> : !issued && <p className="text-sm text-ui-fg-muted">{workspace.selectedReportMode === "narrative" ? "Report not ready." : selectedResultMessage(workspace.selectedResultState)}</p>}
+    {issued && <Link className="inline-flex rounded-lg bg-ui-accent px-4 py-2 text-sm text-ui-accent-contrast" href={buildPortalHref("/report-cards", { studentId: workspace.selectedStudentId, sessionId: workspace.selectedSessionId, termId: workspace.selectedTermId, resultKind: "end_of_term" })}>{workspace.selectedNarrativeReport ? "Open progress report" : "Open report card"}</Link>}
     {workspace.selectedStudentId ? <PublishedResults key={workspace.selectedStudentId} studentId={workspace.selectedStudentId as Id<"students">} initialSessionId={workspace.selectedSessionId as Id<"academicSessions"> | null} /> : <p>Select a child to see published reports.</p>}
   </div>;
 }
@@ -717,38 +746,42 @@ function BillingView({
 }: {
   workspace: PortalWorkspaceData;
   billing: PortalBillingData | undefined;
-  billingNotice: string | null;
+  billingNotice: { message: string; reference?: string; studentId: string } | null;
   payingInvoiceId: string | null;
-  onPayNow: (invoice: PortalBillingInvoice) => Promise<void>;
+  onPayNow: (
+    invoice: PortalBillingInvoice,
+    options: PortalCheckoutOptions,
+  ) => Promise<void>;
 }) {
+  const [reviewInvoiceId, setReviewInvoiceId] = useState<string>();
   if (billing === undefined) {
     return (
       <div className="animate-pulse space-y-6">
-        <div className="h-8 w-48 rounded bg-slate-100" />
-        <div className="h-40 rounded-2xl bg-slate-100" />
+        <div className="h-8 w-48 rounded bg-ui-surface-subtle" />
+        <div className="h-40 rounded-2xl bg-ui-surface-subtle" />
       </div>
     );
   }
 
   const summaryCurrency = billing.invoices[0]?.currency ?? billing.settings.defaultCurrency;
   const studentName = workspace.selectedStudent?.name ?? "your child";
+  const reviewInvoice = billing.settings.oldestFirstReviewAvailable ? billing.invoices.find(invoice => invoice.invoiceId === reviewInvoiceId &&
+    invoice.studentId === billing.selectedStudentId && invoice.balanceDue > 0) : undefined;
 
   return (
     <div className="space-y-8">
-      {/* Summary line */}
-      <div>
-        <h2 className="text-lg font-bold text-slate-900">Fees & payments</h2>
-        <p className="mt-2 text-[15px] text-slate-600">
+      <WorkspacePanel title="Fee summary" compact>
+        <p className="px-4 py-3 text-sm text-ui-fg-muted sm:px-5">
           {billing.studentSummary.outstandingBalance > 0 ? (
             <>
               {studentName} has{" "}
-              <span className="font-bold text-amber-600">
+              <span className="font-bold text-status-warning-fg">
                 {formatMoney(billing.studentSummary.outstandingBalance, summaryCurrency)}
               </span>{" "}
               outstanding across {billing.studentSummary.invoiceCount} invoice
               {billing.studentSummary.invoiceCount !== 1 ? "s" : ""}.
               {billing.studentSummary.totalPaid > 0 && (
-                <span className="text-slate-500">
+                <span className="text-ui-fg-muted">
                   {" "}
                   {formatMoney(billing.studentSummary.totalPaid, summaryCurrency)} paid so far.
                 </span>
@@ -756,50 +789,50 @@ function BillingView({
             </>
           ) : (
             <>
-              All fees for {studentName} are settled.{" "}
-              <span className="text-emerald-600 font-semibold">No outstanding balance.</span>
+              <span className="font-semibold text-status-success-fg">No outstanding balance</span> for {studentName}.
             </>
           )}
         </p>
-      </div>
+      </WorkspacePanel>
 
-      {billingNotice && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800">
-          {billingNotice}
+      {billingNotice?.studentId === billing.selectedStudentId && billingNotice && (
+        <div role="status" className="rounded-xl border border-[var(--melo-status-error-border)] bg-[var(--melo-status-error-bg)] px-4 py-3 text-sm font-medium text-[var(--melo-status-error-fg)]">
+          <p>{billingNotice.message}</p>
+          {billingNotice.reference && <Link className="inline-flex min-h-11 items-center underline" href={buildPortalHref("/payments/paystack/return", { reference: billingNotice.reference, studentId: billingNotice.studentId })}>Check original payment</Link>}
         </div>
       )}
 
+      {reviewInvoice && <OldestFirstCheckoutReview key={reviewInvoice.invoiceId}
+        invoiceId={reviewInvoice.invoiceId as Id<"studentInvoices">} currency={reviewInvoice.currency} busy={payingInvoiceId !== null}
+        onClose={() => setReviewInvoiceId(undefined)} onPay={async options => { setReviewInvoiceId(undefined); await onPayNow(reviewInvoice, options); }} />}
       {/* Invoices */}
       {billing.invoices.length > 0 ? (
-        <div className="space-y-6">
+        <section aria-labelledby="portal-bills-title" className="space-y-4">
+          <h2 id="portal-bills-title" className="text-lg font-extrabold">Bills</h2>
           {billing.invoices.map((invoice) => (
-            <div key={invoice.invoiceId} className="overflow-hidden rounded-xl border border-slate-200">
+            <div key={invoice.invoiceId} className="overflow-hidden rounded-xl border border-ui-border">
               {/* Invoice header */}
-              <div className="flex items-start justify-between gap-4 border-b border-slate-100 bg-slate-50/80 px-5 py-4">
+              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-ui-border bg-ui-surface-subtle px-4 py-4 sm:px-5">
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">{invoice.feePlanName}</h3>
-                  <p className="mt-0.5 text-xs text-slate-500">
-                    {invoice.invoiceNumber} · Due {formatDate(invoice.dueDate)}
+                  <h3 className="text-base font-bold text-ui-fg">{invoice.feePlanName}</h3>
+                  <p className="mt-0.5 text-xs text-ui-fg-muted">
+                    {invoice.invoiceNumber}{invoice.status !== "cancelled" && ` · Due ${formatDate(invoice.dueDate)}`}
                   </p>
                 </div>
-                <span className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold ${
-                  invoice.status === "paid"
-                    ? "bg-emerald-50 text-emerald-700"
-                    : invoice.status === "overdue"
-                    ? "bg-rose-50 text-rose-700"
-                    : "bg-amber-50 text-amber-700"
-                }`}>
-                  {invoice.status}
-                </span>
+                {invoice.status === "paid" ? <StatusBadge paymentStatus="paid" />
+                  : invoice.status === "partially_paid" ? <StatusBadge paymentStatus="part_paid" />
+                  : invoice.status === "overdue" ? <StatusBadge paymentStatus="unpaid" label="Overdue" />
+                  : invoice.status === "issued" && invoice.balanceDue > 0 ? <StatusBadge paymentStatus="unpaid" label="Issued" />
+                  : <StatusBadge label={{ cancelled: "Cancelled", draft: "Draft", issued: "Issued", waived: "Waived" }[invoice.status]} />}
               </div>
 
               {/* Line items — receipt style */}
               {invoice.lineItems.length > 0 && (
-                <div className="divide-y divide-slate-100 px-5">
+                <div className="divide-y divide-ui-border px-5">
                   {invoice.lineItems.map((item) => (
                     <div key={item.id} className="flex items-center justify-between py-3 text-sm">
-                      <span className="text-slate-600">{item.label}</span>
-                      <span className="font-semibold text-slate-900 tabular-nums">
+                      <span className="text-ui-fg-muted">{item.label}</span>
+                      <span className="font-semibold text-ui-fg tabular-nums">
                         {formatMoney(item.amount, invoice.currency)}
                       </span>
                     </div>
@@ -808,51 +841,52 @@ function BillingView({
               )}
 
               {/* Totals */}
-              <div className="border-t border-slate-200 bg-slate-50/50 px-5 py-4 space-y-2">
+              <div className="border-t border-ui-border bg-ui-surface-subtle px-5 py-4 space-y-2">
                 <div className="flex justify-between text-sm">
-                  <span className="text-slate-500">Total</span>
-                  <span className="font-bold text-slate-900 tabular-nums">
+                  <span className="text-ui-fg-muted">Total</span>
+                  <span className="font-bold text-ui-fg tabular-nums">
                     {formatMoney(invoice.totalAmount, invoice.currency)}
                   </span>
                 </div>
                 {invoice.amountPaid > 0 && (
                   <div className="flex justify-between text-sm">
-                    <span className="text-slate-500">Paid</span>
-                    <span className="font-semibold text-emerald-600 tabular-nums">
+                    <span className="text-ui-fg-muted">Paid</span>
+                    <span className="font-semibold text-status-success-fg tabular-nums">
                       −{formatMoney(invoice.amountPaid, invoice.currency)}
                     </span>
                   </div>
                 )}
-                <div className="flex justify-between text-[15px] pt-2 border-t border-dashed border-slate-200">
-                  <span className="font-semibold text-slate-700">Balance due</span>
-                  <span className="font-bold text-slate-900 tabular-nums">
+                {invoice.status === "cancelled" ? <p className="border-t border-dashed border-[var(--melo-border)] pt-2 text-sm text-[var(--melo-fg-muted)]">
+                  The school cancelled this bill. You do not need to pay it.
+                </p> : <div className="flex justify-between text-[15px] pt-2 border-t border-dashed border-ui-border">
+                  <span className="font-semibold text-ui-fg">Balance due</span>
+                  <span className="font-bold text-ui-fg tabular-nums">
                     {formatMoney(invoice.balanceDue, invoice.currency)}
                   </span>
-                </div>
+                </div>}
               </div>
 
-              {/* Pay button */}
-              <InvoicePaymentInstructions instructions={invoice.paymentInstructions} reference={invoice.invoiceNumber} payable={invoice.balanceDue > 0 && ["issued", "overdue", "partially_paid"].includes(invoice.status)} />
-              {invoice.canPayOnline && invoice.balanceDue > 0 && (
-                <div className="border-t border-slate-100 px-5 py-4">
-                  <button
-                    type="button"
-                    onClick={() => void onPayNow(invoice)}
-                    disabled={payingInvoiceId !== null}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-3 text-sm font-semibold text-white transition-colors hover:bg-slate-800 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
-                  >
-                    <ExternalLink className="h-4 w-4" />
-                    {payingInvoiceId === invoice.invoiceId
-                      ? "Opening Paystack..."
-                      : `Pay ${formatMoney(invoice.balanceDue, invoice.currency)} now`}
-                  </button>
-                </div>
+              {/* Pay button & split checkout preview */}
+              <div className="px-4 [&_section]:border-ui-border [&_section]:text-ui-fg sm:px-5">
+                <InvoicePaymentInstructions instructions={invoice.paymentInstructions} reference={invoice.invoiceNumber} payable={invoice.balanceDue > 0 && ["issued", "overdue", "partially_paid"].includes(invoice.status)} />
+              </div>
+              {billing.settings.oldestFirstReviewAvailable && invoice.balanceDue > 0 && ["issued", "overdue", "partially_paid"].includes(invoice.status) &&
+                <div className="px-5 py-3"><button className={workspaceControlClass} type="button" disabled={payingInvoiceId !== null}
+                  onClick={() => setReviewInvoiceId(invoice.invoiceId)}>Review oldest unpaid fees</button></div>}
+              {invoice.canPayOnline && invoice.balanceDue > 0 && !billing.settings.oldestFirstRequired && (
+                <PortalInvoiceCheckoutCard
+                  invoice={invoice}
+                  allowPartialPayments={billing.settings.allowPartialPayments !== false}
+                  isPaying={payingInvoiceId === invoice.invoiceId}
+                  disabled={payingInvoiceId !== null}
+                  onPayNow={onPayNow}
+                />
               )}
             </div>
           ))}
-        </div>
+        </section>
       ) : (
-        <div className="rounded-2xl border border-dashed border-slate-200 py-12 text-center text-sm text-slate-400">
+        <div className="rounded-2xl border border-dashed border-ui-border py-12 text-center text-sm text-ui-fg-muted">
           No invoices for {studentName} right now.
         </div>
       )}
@@ -860,24 +894,47 @@ function BillingView({
       {/* Payment history */}
       {billing.payments.length > 0 && (
         <section className="space-y-4">
-          <h3 className="text-base font-bold text-slate-900">Payment history</h3>
-          <div className="overflow-hidden rounded-xl border border-slate-200">
+          <h2 className="text-lg font-extrabold text-ui-fg">Payment history</h2>
+          <div className="overflow-x-auto rounded-xl border border-ui-border bg-ui-surface">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-slate-100 bg-slate-50/80">
-                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-slate-500">Invoice</th>
-                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-slate-500">Method</th>
-                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-slate-500">Date</th>
-                  <th className="px-4 py-2.5 text-right text-xs font-semibold text-slate-500">Amount</th>
+                <tr className="border-b border-ui-border bg-ui-surface-subtle">
+                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-ui-fg-muted">Invoice</th>
+                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-ui-fg-muted">Method</th>
+                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-ui-fg-muted">Date</th>
+                  <th className="px-4 py-2.5 text-right text-xs font-semibold text-ui-fg-muted">Amount</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-ui-border">
                 {billing.payments.map((payment) => (
                   <tr key={payment.paymentId}>
-                    <td className="px-4 py-3 font-medium text-slate-700">{payment.invoiceNumber}</td>
-                    <td className="px-4 py-3 text-slate-500">{payment.provider ?? payment.paymentMethod}</td>
-                    <td className="px-4 py-3 text-slate-500 tabular-nums">{formatDate(payment.receivedAt)}</td>
-                    <td className="px-4 py-3 text-right font-bold text-emerald-600 tabular-nums">
+                    <td className="px-4 py-3 font-medium text-ui-fg">
+                      {payment.allocationSplit?.length && payment.routingMode === "mode_b_split" ? <div>
+                        <p>{payment.allocationSplit.length} {payment.allocationSplit.length === 1 ? "bill" : "bills"}</p>
+                        <Link className="inline-flex min-h-11 items-center text-xs text-ui-accent-fg underline"
+                          href={buildPortalHref("/payments/paystack/return", { reference: payment.reference, studentId: billing.selectedStudentId })}>View itemized receipt</Link>
+                      </div> : <div>{payment.invoiceNumber}</div>}
+                      {payment.routingMode === "mode_b_split" &&
+                        payment.portalServiceFeeKobo !== undefined &&
+                        payment.portalServiceFeeKobo !== null &&
+                        payment.portalServiceFeeKobo > 0 && (
+                          <div className="mt-0.5 text-[11px] font-normal text-ui-fg-muted">
+                            Paid{" "}
+                            {formatMoney(
+                              (payment.grossAmountKobo ?? Math.round(payment.amountApplied * 100) + payment.portalServiceFeeKobo) /
+                                100,
+                              summaryCurrency,
+                            )}{" "}
+                            · Portal service fee:{" "}
+                            {formatMoney(payment.portalServiceFeeKobo / 100, summaryCurrency)} ·
+                            Applied to school fees:{" "}
+                            {formatMoney(payment.amountApplied, summaryCurrency)}
+                          </div>
+                        )}
+                    </td>
+                    <td className="px-4 py-3 text-ui-fg-muted">{payment.provider ?? payment.paymentMethod}</td>
+                    <td className="px-4 py-3 text-ui-fg-muted tabular-nums">{formatDate(payment.receivedAt)}</td>
+                    <td className="px-4 py-3 text-right font-bold text-status-success-fg tabular-nums">
                       {formatMoney(payment.amountApplied, summaryCurrency)}
                     </td>
                   </tr>
@@ -895,21 +952,17 @@ function BillingView({
 
 function NotificationsView({ workspace }: { workspace: PortalWorkspaceData }) {
   return (
-    <div className="space-y-6">
-      <h2 className="text-lg font-bold text-slate-900">School updates</h2>
-
+    <WorkspacePanel title="Recent notices" compact>
       {visibleNotifications(workspace).length > 0 ? (
-        <div className="space-y-1">
+        <div className="divide-y divide-ui-border px-2.5 min-[721px]:px-[15px]">
           {visibleNotifications(workspace).map((n) => (
             <NotificationRow key={n.id} notification={n} />
           ))}
         </div>
       ) : (
-        <div className="rounded-2xl border border-dashed border-slate-200 py-12 text-center text-sm text-slate-400">
-          Notifications will appear here when the school posts them.
-        </div>
+        <p className="px-4 pb-4 text-sm text-ui-fg-muted">No school updates yet.</p>
       )}
-    </div>
+    </WorkspacePanel>
   );
 }
 
@@ -917,20 +970,20 @@ function NotificationsView({ workspace }: { workspace: PortalWorkspaceData }) {
 
 function NotificationRow({ notification }: { notification: PortalNotificationItem }) {
   const dotColor = {
-    info: "bg-slate-400",
-    success: "bg-emerald-500",
-    warning: "bg-amber-500",
+    info: "bg-status-info-border",
+    success: "bg-status-success-border",
+    warning: "bg-status-warning-border",
   } as const;
 
   const content = (
-    <div className="group flex items-start gap-3 rounded-lg px-3 py-3 transition-colors hover:bg-slate-50">
-      <div className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${dotColor[notification.tone]}`} />
+    <div className="group flex items-start gap-3 rounded-lg px-3 py-3 transition-colors hover:bg-ui-surface-subtle">
+      <div aria-hidden="true" className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${dotColor[notification.tone]}`} />
       <div className="min-w-0">
-        <p className="text-sm font-semibold text-slate-800">{notification.title}</p>
-        <p className="mt-0.5 text-sm leading-relaxed text-slate-500">{notification.body}</p>
+        <p className="text-sm font-semibold text-ui-fg">{notification.title}</p>
+        <p className="mt-0.5 text-sm leading-relaxed text-ui-fg-muted">{notification.body}</p>
       </div>
       {notification.href && (
-        <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-slate-300 group-hover:text-slate-500 transition-colors" />
+        <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-ui-fg-muted group-hover:text-ui-fg transition-colors" />
       )}
     </div>
   );

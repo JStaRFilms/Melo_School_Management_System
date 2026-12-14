@@ -32,7 +32,7 @@ export default function GroupsPage() {
 
   if (!isConvexConfigured()) {
     return (
-      <div className="p-8 text-center text-slate-600">
+      <div className="p-8 text-center text-ui-fg-muted">
         School Group management requires a configured backend.
       </div>
     );
@@ -40,7 +40,7 @@ export default function GroupsPage() {
 
   if (auth.isLoading) {
     return (
-      <div className="py-12 text-center text-slate-500 text-sm">
+      <div className="py-12 text-center text-ui-fg-muted text-sm">
         Loading group workspace…
       </div>
     );
@@ -49,13 +49,13 @@ export default function GroupsPage() {
   if (!auth.isPlatformAdmin) {
     return (
       <main className="p-8 text-center">
-        <h1 className="text-xl font-bold text-slate-900">Permission Denied</h1>
-        <p className="mt-2 text-sm text-slate-600">
+        <h1 className="text-xl font-bold text-ui-fg">Permission Denied</h1>
+        <p className="mt-2 text-sm text-ui-fg-muted">
           Super Admin platform authority is required to manage school groups.
         </p>
         <Link
           href="/schools"
-          className="mt-4 inline-block text-sm font-semibold text-indigo-600 hover:underline"
+          className="mt-4 inline-block text-sm font-semibold text-ui-accent-fg hover:underline"
         >
           Return to Schools
         </Link>
@@ -213,14 +213,14 @@ function GroupWorkbench() {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-indigo-600 mb-1">
+          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-ui-accent-fg mb-1">
             <Layers className="w-3.5 h-3.5" />
             <span>Multi-School Network</span>
           </div>
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
+          <h1 className="text-2xl font-bold text-ui-fg tracking-tight">
             School Groups
           </h1>
-          <p className="text-sm text-slate-500 mt-1 max-w-2xl">
+          <p className="text-sm text-ui-fg-muted mt-1 max-w-2xl">
             Unite independent campus locations under a shared leadership umbrella.
             Each school retains its students and records, while groups enable organization-wide management.
           </p>
@@ -234,7 +234,7 @@ function GroupWorkbench() {
               setMessage("");
               setFailed(false);
             }}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg bg-slate-900 text-white hover:bg-slate-800 transition-colors shadow-sm self-start sm:self-auto"
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg bg-ui-accent text-ui-accent-contrast hover:brightness-95 transition-colors shadow-sm self-start sm:self-auto"
           >
             <Plus className="w-3.5 h-3.5" />
             Create New Group
@@ -244,35 +244,35 @@ function GroupWorkbench() {
 
       {/* Overview Stat Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex items-center gap-3">
-          <div className="w-10 h-10 rounded-lg bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 font-bold">
+        <div className="bg-ui-surface p-4 rounded-xl border border-ui-border shadow-xs flex items-center gap-3">
+          <div className="w-10 h-10 rounded-lg bg-ui-surface-subtle border border-ui-border flex items-center justify-center text-ui-accent-fg font-bold">
             <Layers className="w-5 h-5" />
           </div>
           <div>
-            <div className="text-xs font-semibold text-slate-500">Total Groups</div>
-            <div className="text-lg font-bold text-slate-900">{totalGroups}</div>
+            <div className="text-xs font-semibold text-ui-fg-muted">Total Groups</div>
+            <div className="text-lg font-bold text-ui-fg">{totalGroups}</div>
           </div>
         </div>
 
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex items-center gap-3">
-          <div className="w-10 h-10 rounded-lg bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600 font-bold">
+        <div className="bg-ui-surface p-4 rounded-xl border border-ui-border shadow-xs flex items-center gap-3">
+          <div className="w-10 h-10 rounded-lg bg-status-success-bg border border-status-success-border flex items-center justify-center text-status-success-fg font-bold">
             <Building2 className="w-5 h-5" />
           </div>
           <div>
-            <div className="text-xs font-semibold text-slate-500">Grouped Campuses</div>
-            <div className="text-lg font-bold text-slate-900">
-              {linkedSchoolsCount} <span className="text-xs font-normal text-slate-400">of {totalSchools} schools</span>
+            <div className="text-xs font-semibold text-ui-fg-muted">Grouped Campuses</div>
+            <div className="text-lg font-bold text-ui-fg">
+              {linkedSchoolsCount} <span className="text-xs font-normal text-ui-fg-muted">of {totalSchools} schools</span>
             </div>
           </div>
         </div>
 
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex items-center gap-3">
-          <div className="w-10 h-10 rounded-lg bg-amber-50 border border-amber-100 flex items-center justify-center text-amber-600 font-bold">
+        <div className="bg-ui-surface p-4 rounded-xl border border-ui-border shadow-xs flex items-center gap-3">
+          <div className="w-10 h-10 rounded-lg bg-status-warning-bg border border-status-warning-border flex items-center justify-center text-status-warning-fg font-bold">
             <School className="w-5 h-5" />
           </div>
           <div>
-            <div className="text-xs font-semibold text-slate-500">Available to Link</div>
-            <div className="text-lg font-bold text-slate-900">{availableUnlinkedSchools.length}</div>
+            <div className="text-xs font-semibold text-ui-fg-muted">Available to Link</div>
+            <div className="text-lg font-bold text-ui-fg">{availableUnlinkedSchools.length}</div>
           </div>
         </div>
       </div>
@@ -282,14 +282,14 @@ function GroupWorkbench() {
         <div
           className={`p-4 rounded-xl border text-sm flex items-center gap-3 ${
             failed
-              ? "bg-rose-50 border-rose-200 text-rose-800"
-              : "bg-emerald-50 border-emerald-200 text-emerald-800"
+              ? "bg-status-error-bg border-status-error-border text-status-error-fg"
+              : "bg-status-success-bg border-status-success-border text-status-success-fg"
           }`}
         >
           {failed ? (
-            <Info className="w-5 h-5 text-rose-500 shrink-0" />
+            <Info className="w-5 h-5 text-status-error-fg shrink-0" />
           ) : (
-            <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
+            <CheckCircle2 className="w-5 h-5 text-status-success-fg shrink-0" />
           )}
           <span>{message}</span>
         </div>
@@ -298,29 +298,29 @@ function GroupWorkbench() {
       {/* Main Workspace Layout */}
       <div className="grid gap-6 lg:grid-cols-[340px_1fr]">
         {/* Left Column: Groups Directory */}
-        <div className="bg-white rounded-xl border border-slate-200 shadow-xs flex flex-col h-fit">
-          <div className="p-4 border-b border-slate-100 flex items-center justify-between">
-            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <Layers className="w-4 h-4 text-indigo-600" />
+        <div className="bg-ui-surface rounded-xl border border-ui-border shadow-xs flex flex-col h-fit">
+          <div className="p-4 border-b border-ui-border flex items-center justify-between">
+            <h2 className="text-sm font-bold text-ui-fg flex items-center gap-2">
+              <Layers className="w-4 h-4 text-ui-accent-fg" />
               Groups Directory
             </h2>
-            <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+            <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-ui-surface-subtle text-ui-fg-muted">
               {directory.results.length}
             </span>
           </div>
 
-          <div className="p-3 divide-y divide-slate-100">
+          <div className="p-3 divide-y divide-ui-border">
             {directory.status === "LoadingFirstPage" ? (
-              <div className="py-8 text-center text-xs text-slate-400">
+              <div className="py-8 text-center text-xs text-ui-fg-muted">
                 Loading groups…
               </div>
             ) : directory.results.length === 0 ? (
               <div className="py-8 px-4 text-center">
-                <div className="w-10 h-10 rounded-full bg-slate-50 flex items-center justify-center mx-auto mb-2 text-slate-400">
+                <div className="w-10 h-10 rounded-full bg-ui-surface-subtle flex items-center justify-center mx-auto mb-2 text-ui-fg-muted">
                   <Layers className="w-5 h-5" />
                 </div>
-                <div className="text-xs font-bold text-slate-700">No Groups Found</div>
-                <div className="text-[11px] text-slate-400 mt-1">
+                <div className="text-xs font-bold text-ui-fg">No Groups Found</div>
+                <div className="text-[11px] text-ui-fg-muted mt-1">
                   Create your first school group to begin linking campuses.
                 </div>
               </div>
@@ -339,19 +339,19 @@ function GroupWorkbench() {
                     }}
                     className={`w-full text-left p-3 rounded-lg transition-all my-1 flex items-center justify-between ${
                       isSelected
-                        ? "bg-indigo-50/80 border border-indigo-200 shadow-xs"
-                        : "hover:bg-slate-50 border border-transparent"
+                        ? "bg-ui-surface-subtle border border-ui-border shadow-xs"
+                        : "hover:bg-ui-surface-subtle border border-transparent"
                     }`}
                   >
                     <div>
-                      <div className="text-xs font-bold text-slate-900">{g.name}</div>
-                      <div className="text-[11px] text-slate-500 font-mono mt-0.5">
+                      <div className="text-xs font-bold text-ui-fg">{g.name}</div>
+                      <div className="text-[11px] text-ui-fg-muted font-mono mt-0.5">
                         {g.slug}
                       </div>
                     </div>
                     <ChevronRight
                       className={`w-4 h-4 transition-transform ${
-                        isSelected ? "text-indigo-600 translate-x-0.5" : "text-slate-300"
+                        isSelected ? "text-ui-accent-fg translate-x-0.5" : "text-ui-fg-muted"
                       }`}
                     />
                   </button>
@@ -361,10 +361,10 @@ function GroupWorkbench() {
           </div>
 
           {directory.status === "CanLoadMore" && (
-            <div className="p-3 border-t border-slate-100 text-center">
+            <div className="p-3 border-t border-ui-border text-center">
               <button
                 type="button"
-                className="text-xs font-semibold text-indigo-600 hover:underline"
+                className="text-xs font-semibold text-ui-accent-fg hover:underline"
                 onClick={() => directory.loadMore(25)}
               >
                 Load More Groups
@@ -378,18 +378,18 @@ function GroupWorkbench() {
           {groupId ? (
             /* Selected Group Details & Management */
             <div className="space-y-5">
-              <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-6">
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-5 border-b border-slate-100">
+              <div className="bg-ui-surface rounded-xl border border-ui-border shadow-xs p-6">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-5 border-b border-ui-border">
                   <div>
                     <div className="flex items-center gap-2">
-                      <h2 className="text-xl font-bold text-slate-900">
+                      <h2 className="text-xl font-bold text-ui-fg">
                         {overview?.group.name ?? "Loading..."}
                       </h2>
-                      <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-status-success-bg text-status-success-fg border border-status-success-border">
                         Active
                       </span>
                     </div>
-                    <p className="text-xs font-mono text-slate-400 mt-1">
+                    <p className="text-xs font-mono text-ui-fg-muted mt-1">
                       slug: {overview?.group.slug}
                     </p>
                   </div>
@@ -397,7 +397,7 @@ function GroupWorkbench() {
                   <button
                     type="button"
                     onClick={() => setIsLinkingBranch(!isLinkingBranch)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 transition-colors shadow-xs self-start"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-lg bg-ui-accent text-ui-accent-contrast hover:brightness-95 transition-colors shadow-xs self-start"
                   >
                     <Link2 className="w-3.5 h-3.5" />
                     {isLinkingBranch ? "Close Branch Picker" : "Link Another Branch"}
@@ -408,19 +408,19 @@ function GroupWorkbench() {
                 {isLinkingBranch && (
                   <form
                     onSubmit={handleLinkBranch}
-                    className="mt-5 p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-4"
+                    className="mt-5 p-4 rounded-xl bg-ui-surface-subtle border border-ui-border space-y-4"
                   >
                     <div>
-                      <div className="text-xs font-bold text-slate-800">
+                      <div className="text-xs font-bold text-ui-fg">
                         Add a Branch Campus to this Group
                       </div>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
+                      <p className="text-[11px] text-ui-fg-muted mt-0.5">
                         Choose an active school that is not yet part of any group.
                       </p>
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      <label className="block text-xs font-semibold text-ui-fg mb-1">
                         Select School
                       </label>
                       <select
@@ -431,7 +431,7 @@ function GroupWorkbench() {
                             schools.results.find((s) => s.schoolId === e.target.value)?.schoolId,
                           )
                         }
-                        className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-600 font-medium"
+                        className="w-full rounded-lg border border-ui-border bg-ui-surface p-2.5 text-xs text-ui-fg focus:outline-none focus:ring-2 focus:ring-ui-accent-fg font-medium"
                       >
                         <option value="">Choose an available school…</option>
                         {availableUnlinkedSchools.map((s) => (
@@ -441,7 +441,7 @@ function GroupWorkbench() {
                         ))}
                       </select>
                       {availableUnlinkedSchools.length === 0 && (
-                        <p className="text-[11px] text-amber-600 mt-1 font-medium">
+                        <p className="text-[11px] text-status-warning-fg mt-1 font-medium">
                           All existing schools are currently linked to a group. Create a new school in the Schools tab first.
                         </p>
                       )}
@@ -451,14 +451,14 @@ function GroupWorkbench() {
                       <button
                         type="submit"
                         disabled={pending || !branchToLinkId}
-                        className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 disabled:opacity-50 transition-colors shadow-xs"
+                        className="px-4 py-2 rounded-lg bg-ui-accent text-ui-accent-contrast text-xs font-bold hover:brightness-95 disabled:opacity-50 transition-colors shadow-xs"
                       >
                         {pending ? "Linking Campus…" : "Confirm & Link Branch"}
                       </button>
                       <button
                         type="button"
                         onClick={() => setIsLinkingBranch(false)}
-                        className="px-3 py-2 rounded-lg text-slate-600 hover:bg-slate-200 text-xs font-semibold transition-colors"
+                        className="px-3 py-2 rounded-lg text-ui-fg-muted hover:bg-ui-surface-subtle text-xs font-semibold transition-colors"
                       >
                         Cancel
                       </button>
@@ -468,18 +468,18 @@ function GroupWorkbench() {
 
                 {/* Linked Branches Table */}
                 <div className="mt-6">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-ui-fg-muted mb-3">
                     Campuses in this Group
                   </h3>
 
                   {!overview ? (
-                    <div className="py-8 text-center text-xs text-slate-400">
+                    <div className="py-8 text-center text-xs text-ui-fg-muted">
                       Loading campus overview…
                     </div>
                   ) : (
-                    <div className="overflow-hidden rounded-xl border border-slate-200">
+                    <div className="overflow-hidden rounded-xl border border-ui-border">
                       <table className="w-full text-left text-xs">
-                        <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]">
+                        <thead className="bg-ui-surface-subtle border-b border-ui-border text-ui-fg-muted font-bold uppercase tracking-wider text-[10px]">
                           <tr>
                             <th className="px-4 py-3">Campus Name</th>
                             <th className="px-4 py-3">Slug</th>
@@ -487,31 +487,31 @@ function GroupWorkbench() {
                             <th className="px-4 py-3">Status</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100 bg-white">
+                        <tbody className="divide-y divide-ui-border bg-ui-surface">
                           {overview.branches.map((b) => (
-                            <tr key={b.schoolId} className="hover:bg-slate-50/60 transition-colors">
-                              <td className="px-4 py-3 font-semibold text-slate-900">
+                            <tr key={b.schoolId} className="hover:bg-ui-surface-subtle transition-colors">
+                              <td className="px-4 py-3 font-semibold text-ui-fg">
                                 <div className="flex items-center gap-2">
-                                  <School className="w-3.5 h-3.5 text-slate-400" />
+                                  <School className="w-3.5 h-3.5 text-ui-fg-muted" />
                                   <span>{b.name}</span>
                                 </div>
                               </td>
-                              <td className="px-4 py-3 font-mono text-slate-500">{b.slug}</td>
+                              <td className="px-4 py-3 font-mono text-ui-fg-muted">{b.slug}</td>
                               <td className="px-4 py-3">
                                 {b.isHeadquarters ? (
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 font-bold text-[10px] border border-amber-200">
-                                    <Sparkles className="w-2.5 h-2.5 text-amber-600" />
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-status-warning-bg text-status-warning-fg font-bold text-[10px] border border-status-warning-border">
+                                    <Sparkles className="w-2.5 h-2.5 text-status-warning-fg" />
                                     Headquarters
                                   </span>
                                 ) : (
-                                  <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold text-[10px]">
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-ui-surface-subtle text-ui-fg font-semibold text-[10px]">
                                     Branch Campus
                                   </span>
                                 )}
                               </td>
                               <td className="px-4 py-3">
-                                <span className="inline-flex items-center gap-1.5 text-emerald-700 font-semibold">
-                                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                                <span className="inline-flex items-center gap-1.5 text-status-success-fg font-semibold">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-status-success-border" />
                                   {b.status}
                                 </span>
                               </td>
@@ -534,22 +534,22 @@ function GroupWorkbench() {
             </div>
           ) : (
             /* Group Creation Form */
-            <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-6">
-              <div className="pb-5 border-b border-slate-100">
-                <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                  <Building2 className="w-5 h-5 text-indigo-600" />
+            <div className="bg-ui-surface rounded-xl border border-ui-border shadow-xs p-6">
+              <div className="pb-5 border-b border-ui-border">
+                <h2 className="text-lg font-bold text-ui-fg flex items-center gap-2">
+                  <Building2 className="w-5 h-5 text-ui-accent-fg" />
                   Create a New School Group
                 </h2>
-                <p className="text-xs text-slate-500 mt-1">
+                <p className="text-xs text-ui-fg-muted mt-1">
                   Start by giving your group a name, selecting the main Headquarters school, and designating an administrator as the Group Proprietor.
                 </p>
               </div>
 
               {/* Intuitive How-It-Works Box */}
-              <div className="my-5 p-4 rounded-xl bg-slate-50 border border-slate-200/80 flex items-start gap-3 text-xs text-slate-600">
-                <Info className="w-4 h-4 text-indigo-600 mt-0.5 shrink-0" />
+              <div className="my-5 p-4 rounded-xl bg-ui-surface-subtle border border-ui-border flex items-start gap-3 text-xs text-ui-fg-muted">
+                <Info className="w-4 h-4 text-ui-accent-fg mt-0.5 shrink-0" />
                 <div className="space-y-1">
-                  <div className="font-bold text-slate-800">How Multi-School Groups Work</div>
+                  <div className="font-bold text-ui-fg">How Multi-School Groups Work</div>
                   <div>
                     1. <strong>Campuses are created first</strong> in the Schools tab.
                   </div>
@@ -565,8 +565,8 @@ function GroupWorkbench() {
               <form onSubmit={handleCreateGroup} className="space-y-4">
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Group Name <span className="text-rose-500">*</span>
+                    <label className="block text-xs font-bold text-ui-fg mb-1">
+                      Group Name <span className="text-status-error-fg">*</span>
                     </label>
                     <input
                       required
@@ -574,13 +574,13 @@ function GroupWorkbench() {
                       value={name}
                       onChange={(e) => handleNameChange(e.target.value)}
                       placeholder="e.g. Olive Blessed Education Group"
-                      className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-600 font-medium placeholder:text-slate-400"
+                      className="w-full rounded-lg border border-ui-border bg-ui-surface p-2.5 text-xs text-ui-fg focus:outline-none focus:ring-2 focus:ring-ui-accent-fg font-medium placeholder:text-ui-fg-muted"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Group Slug (URL Identifier) <span className="text-rose-500">*</span>
+                    <label className="block text-xs font-bold text-ui-fg mb-1">
+                      Group Slug (URL Identifier) <span className="text-status-error-fg">*</span>
                     </label>
                     <input
                       required
@@ -592,14 +592,14 @@ function GroupWorkbench() {
                         setSlug(e.target.value);
                       }}
                       placeholder="e.g. olive-blessed-group"
-                      className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-xs text-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-indigo-600 placeholder:text-slate-400"
+                      className="w-full rounded-lg border border-ui-border bg-ui-surface p-2.5 text-xs text-ui-fg font-mono focus:outline-none focus:ring-2 focus:ring-ui-accent-fg placeholder:text-ui-fg-muted"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Headquarters Campus <span className="text-rose-500">*</span>
+                  <label className="block text-xs font-bold text-ui-fg mb-1">
+                    Headquarters Campus <span className="text-status-error-fg">*</span>
                   </label>
                   <select
                     required
@@ -610,7 +610,7 @@ function GroupWorkbench() {
                       setOwnerUserId(undefined);
                       setOwnerId(undefined);
                     }}
-                    className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-600 font-medium"
+                    className="w-full rounded-lg border border-ui-border bg-ui-surface p-2.5 text-xs text-ui-fg focus:outline-none focus:ring-2 focus:ring-ui-accent-fg font-medium"
                   >
                     <option value="">Select an active school to serve as Headquarters…</option>
                     {availableUnlinkedSchools.map((s) => (
@@ -620,7 +620,7 @@ function GroupWorkbench() {
                     ))}
                   </select>
                   {availableUnlinkedSchools.length === 0 && (
-                    <p className="text-[11px] text-amber-600 mt-1 font-medium">
+                    <p className="text-[11px] text-status-warning-fg mt-1 font-medium">
                       No unlinked active schools available. Please create a school first.
                     </p>
                   )}
@@ -628,8 +628,8 @@ function GroupWorkbench() {
 
                 {schoolId && (
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Group Proprietor <span className="text-rose-500">*</span>
+                    <label className="block text-xs font-bold text-ui-fg mb-1">
+                      Group Proprietor <span className="text-status-error-fg">*</span>
                     </label>
                     <select
                       required
@@ -641,7 +641,7 @@ function GroupWorkbench() {
                         setOwnerUserId(selected?.userId);
                         setOwnerId(selected?.personId);
                       }}
-                      className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-600 font-medium"
+                      className="w-full rounded-lg border border-ui-border bg-ui-surface p-2.5 text-xs text-ui-fg focus:outline-none focus:ring-2 focus:ring-ui-accent-fg font-medium"
                     >
                       <option value="">
                         {candidates === undefined
@@ -656,12 +656,12 @@ function GroupWorkbench() {
                     </select>
 
                     {candidates && candidates.length === 0 && (
-                      <div className="mt-2 p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs">
+                      <div className="mt-2 p-3 rounded-lg bg-status-warning-bg border border-status-warning-border text-status-warning-fg text-xs">
                         <span className="font-bold">No administrator assigned yet: </span>
                         This school does not have an active administrator. Please visit{" "}
                         <Link
                           href={`/schools/${schoolId}/assign-admin`}
-                          className="font-bold underline text-amber-900"
+                          className="font-bold underline text-status-warning-fg"
                         >
                           Assign Administrator
                         </Link>{" "}
@@ -670,7 +670,7 @@ function GroupWorkbench() {
                     )}
 
                     {ownerUserId && !ownerId && (
-                      <div className="mt-2 space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                      <div className="mt-2 space-y-2 rounded-lg border border-status-warning-border bg-status-warning-bg p-3 text-xs text-status-warning-fg">
                         <p>
                           <span className="font-bold">Administrator found. </span>
                           Confirm this existing account before using it as the
@@ -700,7 +700,7 @@ function GroupWorkbench() {
                               setPending(false);
                             }
                           }}
-                          className="rounded-lg bg-amber-900 px-3 py-2 font-bold text-white disabled:opacity-50"
+                          className="rounded-lg bg-status-warning-bg px-3 py-2 font-bold text-status-warning-fg disabled:opacity-50"
                         >
                           {pending ? "Confirming…" : "Confirm Administrator"}
                         </button>
@@ -710,8 +710,8 @@ function GroupWorkbench() {
                 )}
 
                 {selectedHeadquartersSchool && ownerId && (
-                  <div className="p-3.5 rounded-lg bg-indigo-50/60 border border-indigo-100 text-xs text-indigo-950 flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <div className="p-3.5 rounded-lg bg-ui-surface-subtle border border-ui-border text-xs text-ui-accent-fg flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-ui-accent-fg shrink-0" />
                     <span>
                       Ready to establish <strong>{name || "Group"}</strong> with{" "}
                       <strong>{selectedHeadquartersSchool.name}</strong> as Headquarters.
@@ -723,7 +723,7 @@ function GroupWorkbench() {
                   <button
                     type="submit"
                     disabled={pending || !name || !slug || !schoolId || !ownerId}
-                    className="w-full sm:w-auto px-6 py-2.5 rounded-lg bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 disabled:opacity-50 transition-colors shadow-xs flex items-center justify-center gap-2"
+                    className="w-full sm:w-auto px-6 py-2.5 rounded-lg bg-ui-accent text-ui-accent-contrast text-xs font-bold hover:brightness-95 disabled:opacity-50 transition-colors shadow-xs flex items-center justify-center gap-2"
                   >
                     {pending ? "Creating Group…" : "Create School Group"}
                     <ArrowRight className="w-3.5 h-3.5" />

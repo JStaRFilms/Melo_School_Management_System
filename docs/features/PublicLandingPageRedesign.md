@@ -1,6 +1,41 @@
 # Public Landing Page Redesign
 
-**Status:** Implemented
+**Status:** The V2 homepage opens with the invoice story and follows with a report-card chapter. The later sections of this document record the earlier design.
+
+## V2: Follow the invoice
+
+The public homepage follows one fictional First Term bill. On the school laptop, a guided cursor selects Primary 4, enters tuition, and issues the class invoices. A dotted trail leads into the Parent portal with a ripple across the screen. The example payment is verified on the phone, then the school’s original row holds on **Issued · ₦50,000 due** before switching to **Paid · ₦0 due**. Normal page scrolling drives the sequence in both directions. Reduced motion, short windows, and browsers without JavaScript get a readable summary instead.
+
+The homepage leads with a school fee question and describes Melo as school management software. The “What Melo does” section is the bridge from fees to reports, student records, and planning the term. It links to Features and Pricing. The existing demo and Features links stay in place. On phones, the headline fills most of the opening view, with just the top of the laptop visible until the reader scrolls. The masthead shows Skip and Request a demo before the story. On phones, it slides away during the full-screen Parent portal and returns with the laptop. Payment actions sit above the portal’s bottom navigation, which accounts for the phone’s safe area. Other public pages keep the standard navigation. The story components in `apps/www/components/public/invoice-story/` use local artwork and fictional data. They do not issue invoices, contact a payment provider, or update school records. There are no backend or database changes.
+
+### Browser acceptance
+
+- Cold-load `/` on desktop and a phone with JavaScript and the laptop WebP delayed. The headline, Skip and Request a demo are available immediately. The laptop appears in its opening position after its artwork decodes, without shifting the headline. If the image fails, the invoice remains readable. At widths up to 600px, the full-screen Parent portal needs no phone frame; confirm the browser does not request `phone.webp`.
+- Scroll from the opening through the invoice, the full-screen mobile Parent portal, and the laptop’s return. The site masthead leaves during the mobile portal, and payment actions stay above the portal navigation. Scroll back to restore the previous scene.
+- With reduced motion or JavaScript disabled, read the invoice story without waiting for artwork. Check that Skip, Features and Request a demo still reach their destinations. The story sends no data and makes no payment requests.
+
+## V2: Are the reports ready to go home?
+
+Under **What Melo does**, a short Results chapter follows the same fictional learner, Naya Kuro. The principal finds a missing Mathematics mark, reviews and certifies Naya’s First Term report once the mark is entered, then separately releases the class results. The last illustration shows Naya’s report in the Parent portal. The chapter does not read or write student records, send messages, or call a backend. The lime highlight, illustrations, and dotted route move as they scroll into view in browsers that support CSS scroll-driven animations. The illustrations lift slightly on pointer hover. Reduced-motion mode keeps the full chapter static.
+
+The [desktop reference](https://doop.design/c/yDCUiwC-AF/proto?frame=TqAOmgEZWU) puts the roster, report and phone inside one illustrated route. The mobile version gives each step a full-width band with copy on the left and a cropped illustration on the right, using cream, pale green and lime in order. Both use server-rendered text, CSS and an inline SVG. The Parent portal shows the opened report inside a portrait phone frame, a smaller version of the invoice story’s artwork that loads below the fold. The roster and school report are HTML, and there is no second pinned sequence.
+
+### Results chapter browser acceptance
+
+- Use **Skip to what Melo does** and read the Results chapter. Check that the missing mark, certification and release are distinct, and that **Request a demo** still links to `/contact`.
+- At desktop widths, check that the dotted route ties all three illustrations together and the captions sit underneath. On narrow phones, check that the three bands keep their text beside their illustrations without clipping at 320px. The phone retains its 1:2 proportions and shows the results table, teacher comment and Results tab above the device’s bottom edge.
+- Check the same content with JavaScript disabled and reduced motion enabled. The invoice sequence and Features link must still work as before.
+
+## V2: Pricing and public navigation
+
+The homepage masthead stays focused on Skip and Request a demo. **See pricing** lives under **What Melo does** and leads to `/pricing`. The public header and footer use the same Melo mark and Manrope wordmark on every route.
+
+Pricing shows the confirmed public software rates: ₦2,000 per active student per term or ₦5,000 per active student per year. Any setup charge is quoted separately. The page compares **School Direct**, where the school collects and pays Melo separately, and **Melo Managed Collections**, where eligible schools can use Melo’s checkout. Managed availability is not promised. The published rates are marketing copy, not a change to school contracts, the backend catalog, or payment settings.
+
+### Pricing browser acceptance
+
+- Use **See pricing** from the homepage on desktop and phone. Confirm both rates and both ways to collect fees, then open the part-payment and service-fee explanations.
+- Follow **Request a demo** to Contact without submitting the form. Confirm the same Melo mark and type in the header and footer on Home, Pricing, and Contact, then check the remaining public routes.
 
 ## Goal
 

@@ -188,23 +188,12 @@ function AuthProviderWithConvex({
     () => mapSession(session, viewerContext),
     [session, viewerContext]
   );
-  const sessionRole = (session?.user as { role?: string } | undefined)?.role ?? null;
-
-  const hasResolvedMembership = useMemo(() => {
-    if (!session?.user) {
-      return true;
-    }
-
-    if (viewerContext !== undefined && viewerContext !== null) {
-      return true;
-    }
-
-    return Boolean(sessionRole);
-  }, [session, sessionRole, viewerContext]);
+  // A null viewer is settled; the Portal access query decides access separately.
+  const isViewerPending = Boolean(session?.user && !session.user.role && viewerContext === undefined);
 
   const value: AuthContextValue = {
     session: mappedSession,
-    isLoading: isPending || (Boolean(session?.user) && !hasResolvedMembership),
+    isLoading: isPending || isViewerPending,
     isAuthenticated: Boolean(mappedSession),
     signIn,
     signOut,

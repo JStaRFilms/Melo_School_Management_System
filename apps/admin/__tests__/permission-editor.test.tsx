@@ -5,8 +5,10 @@ import PermissionsPage from "../app/admin/permissions/page";
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
   save: vi.fn(),
+  requestedId: "",
   capabilities: ["staff.permissions.manage"] as string[],
 }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(mocks.requestedId ? { membershipId: mocks.requestedId } : {}) }));
 vi.mock("convex/react", () => ({
   useQuery: mocks.query,
   useMutation: () => mocks.save,
@@ -25,6 +27,7 @@ let legacyBaseline: boolean;
 beforeEach(() => {
   vi.clearAllMocks();
   allowed = true;
+  mocks.requestedId = "";
   legacyBaseline = false;
   mocks.capabilities = ["staff.permissions.manage"];
   mocks.query.mockImplementation((ref: FunctionReference<"query">) => {
@@ -77,6 +80,16 @@ it("distinguishes checking from denied and does not mount the editor", () => {
   view.rerender(<PermissionsPage />);
   expect(screen.getByRole("alert")).toHaveTextContent("Permission denied");
   expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+});
+it.each(["member", "other-branch-member"])("opens only the exact active branch member requested (%s), without saving", (requestedId) => {
+  mocks.requestedId = requestedId;
+  render(<PermissionsPage />);
+  const available = requestedId === "member";
+  expect(screen.getByRole("combobox", { name: "Staff member" })).toHaveValue(available ? "member" : "");
+  const calls = mocks.query.mock.calls.filter(([ref]) => getFunctionName(ref).endsWith(":getMemberPermissionConfiguration"));
+  expect(calls.at(-1)?.[1]).toEqual(available ? { schoolId: "school", membershipId: "member" } : "skip");
+  if (!available) expect(screen.getByRole("status")).toHaveTextContent("isn’t available in this branch");
+  expect(mocks.save).not.toHaveBeenCalled();
 });
 it("requires review and reason; native checklist updates the candidate preview without writing", () => {
   render(<PermissionsPage />);

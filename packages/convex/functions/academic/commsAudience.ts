@@ -72,7 +72,8 @@ async function classRoster(ctx: QueryCtx, schoolId: Id<"schools">, scope: Extrac
   return active.filter((_, index) => effective[index]);
 }
 
-export async function resolveParentAudience(ctx: QueryCtx, schoolId: Id<"schools">, scope: Infer<typeof parentScope>) {
+export async function resolveParentAudience(ctx: QueryCtx, schoolId: Id<"schools">, scope: Infer<typeof parentScope>,
+  options?: { billingGuardians: true }) {
   let students: Doc<"students">[];
   if (scope.kind === "students") {
     const ids = [...new Set(scope.studentIds)];
@@ -80,7 +81,7 @@ export async function resolveParentAudience(ctx: QueryCtx, schoolId: Id<"schools
     students = [];
     for (const student of await Promise.all(ids.map((id) => ctx.db.get(id)))) {
       if (!student || student.schoolId !== schoolId) throw new ConvexError("Student not found");
-      if (!student.isArchived) students.push(student);
+      if (!student.isArchived && (!options?.billingGuardians || isCurrentEnrollment(student))) students.push(student);
     }
   } else if (scope.kind === "class") {
     students = await classRoster(ctx, schoolId, scope);
@@ -113,7 +114,7 @@ export async function resolveParentAudience(ctx: QueryCtx, schoolId: Id<"schools
   const guardians = new Map<Id<"users">, CommsRecipient>();
   const recipients = new Map<string, CommsRecipient>();
   for (const user of await Promise.all(guardianIds.map((id) => ctx.db.get(id)))) {
-    if (user?.schoolId !== schoolId || user.role !== "parent" || user.isArchived) continue;
+    if (user?.schoolId !== schoolId || (options?.billingGuardians ? user.role === "student" : user.role !== "parent" || user.isArchived)) continue;
     const email = normalizeDeliverableEmail(user.email);
     if (!email) continue;
     const recipient = { userId: user._id, email, name: user.name };
@@ -124,5 +125,10 @@ export async function resolveParentAudience(ctx: QueryCtx, schoolId: Id<"schools
   const studentsWithoutEmail = activeStudents.flatMap(({ student, name }) =>
     student.familyId && families.get(student.familyId)?.some((id) => guardians.has(id))
       ? [] : [{ studentId: student._id, name, admissionNumber: student.admissionNumber }]);
-  return { deliverableGuardianCount: guardians.size, recipients: [...recipients.values()], studentsWithoutEmail };
+  const linkedRecipients = activeStudents.flatMap(({ student }) => student.familyId
+    ? (families.get(student.familyId) ?? []).flatMap(id => {
+      const recipient = guardians.get(id);
+      return recipient ? [{ ...recipient, studentId: student._id, familyId: student.familyId }] : [];
+    }) : []);
+  return { deliverableGuardianCount: guardians.size, recipients: [...recipients.values()], studentsWithoutEmail, linkedRecipients };
 }

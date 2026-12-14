@@ -1,0 +1,1504 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Melo Schools V2 · Admin shell lab</title>
+<style>
+/* =========================================================
+   LAB CHROME (not part of the product)
+   ========================================================= */
+:root{
+  --lab-bg:#E7E5DE; --lab-panel:#FFFFFF; --lab-ink:#16201D; --lab-ink2:#5B6662; --lab-ink3:#8A938F;
+  --lab-line:#D3D0C6; --lab-chip:#F2F1EC; --lab-sel:#16201D; --lab-sel-ink:#FFFFFF;
+  --ui: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+body.dark{
+  --lab-bg:#0A0E0D; --lab-panel:#121816; --lab-ink:#E7ECE9; --lab-ink2:#9AA6A1; --lab-ink3:#6D7874;
+  --lab-line:#26302C; --lab-chip:#1A2220; --lab-sel:#E7ECE9; --lab-sel-ink:#0A0E0D;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{font-family:var(--ui);background:var(--lab-bg);color:var(--lab-ink);font-size:14px;line-height:1.45;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid #2E7DF6;outline-offset:2px;border-radius:6px}
+
+.lab-top{display:flex;align-items:center;gap:16px;padding:14px 22px 10px;flex-wrap:wrap}
+.lab-title{font-weight:700;letter-spacing:-.01em;font-size:15px;display:flex;align-items:center;gap:10px}
+.lab-title small{font-weight:500;color:var(--lab-ink2);font-size:13px}
+.lab-mark{width:22px;height:22px;border-radius:7px;background:#173731;display:grid;place-items:center}
+.lab-mark i{width:8px;height:8px;border-radius:50%;background:#D5EC7D;display:block}
+.lab-spacer{flex:1}
+.lab-controls{display:flex;gap:18px;flex-wrap:wrap;padding:0 22px 12px;align-items:flex-end}
+.ctl{display:flex;flex-direction:column;gap:5px}
+.ctl label{font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--lab-ink3);font-weight:650}
+.seg{display:inline-flex;background:var(--lab-chip);border:1px solid var(--lab-line);border-radius:10px;padding:3px;gap:2px;flex-wrap:wrap}
+.seg button{padding:6px 11px;border-radius:7px;font-size:13px;font-weight:550;color:var(--lab-ink2);white-space:nowrap}
+.seg button:hover{color:var(--lab-ink)}
+.seg button.on{background:var(--lab-sel);color:var(--lab-sel-ink)}
+.seg button b{font-weight:750;margin-right:5px;opacity:.6}
+.swatch{display:inline-flex;gap:3px;margin-right:6px;vertical-align:-2px}
+.swatch i{width:10px;height:10px;border-radius:3px;display:block}
+.lock-note{font-size:11.5px;color:var(--lab-ink2);display:flex;gap:6px;align-items:center;padding-bottom:6px}
+.lock-note span{display:inline-flex;gap:3px}
+.lock-note span i{width:9px;height:9px;border-radius:50%;display:block}
+
+.thesis{margin:0 22px 14px;background:var(--lab-panel);border:1px solid var(--lab-line);border-radius:14px;padding:14px 18px;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) minmax(0,1fr);gap:22px}
+.thesis h2{margin:0 0 4px;font-size:18px;letter-spacing:-.015em}
+.thesis .tag{font-size:11px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--lab-ink3)}
+.thesis p{margin:0;color:var(--lab-ink2);font-size:13.5px}
+.thesis .rolefit{border-left:1px solid var(--lab-line);padding-left:18px}
+.thesis .rolefit h4,.thesis .tries h4{margin:0 0 6px;font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--lab-ink3)}
+.thesis .rolefit p b{color:var(--lab-ink)}
+.thesis .tries{border-left:1px solid var(--lab-line);padding-left:18px;display:flex;flex-direction:column;gap:6px}
+.try{display:flex;justify-content:space-between;gap:10px;align-items:center;text-align:left;padding:7px 10px;border-radius:9px;background:var(--lab-chip);border:1px solid var(--lab-line);font-size:13px;font-weight:550}
+.try:hover{border-color:var(--lab-ink3)}
+.try em{font-style:normal;font-size:11.5px;color:var(--lab-ink3);font-weight:500;white-space:nowrap}
+.steals{margin-top:8px !important;font-size:12.5px !important}
+
+.stage{padding:0 22px 40px;display:flex;justify-content:center;position:relative}
+.device{position:relative;background:var(--lab-panel);border:1px solid var(--lab-line);border-radius:16px;overflow:hidden;box-shadow:0 30px 60px -30px rgba(0,0,0,.35)}
+.dv-desktop{width:100%;max-width:1360px;height:800px}
+.dv-tablet{width:834px;height:800px;border-radius:26px;border:10px solid #1C2220}
+.dv-phone{width:392px;height:800px;border-radius:44px;border:11px solid #1C2220}
+.dv-phone::before{content:"";position:absolute;top:8px;left:50%;transform:translateX(-50%);width:92px;height:24px;border-radius:20px;background:#1C2220;z-index:50}
+.toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(20px);background:#16201D;color:#fff;padding:10px 16px;border-radius:12px;font-size:13.5px;opacity:0;pointer-events:none;transition:.25s;z-index:99;max-width:min(560px,90vw);box-shadow:0 12px 30px rgba(0,0,0,.3)}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.toast b{color:#D5EC7D}
+
+/* Critique + compare pages */
+.doc{max-width:1240px;margin:0 auto;padding:0 22px 60px}
+.doc h2{font-size:22px;letter-spacing:-.02em;margin:6px 0 4px}
+.doc > p.lede{color:var(--lab-ink2);margin:0 0 18px;max-width:760px}
+.crit-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:14px}
+.crit{background:var(--lab-panel);border:1px solid var(--lab-line);border-radius:14px;padding:16px 18px}
+.crit h3{margin:0 0 2px;font-size:15.5px}
+.crit .sub{color:var(--lab-ink3);font-size:12.5px;margin-bottom:10px}
+.crit dl{margin:0;display:grid;gap:8px}
+.crit dt{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--lab-ink3);font-weight:700}
+.crit dd{margin:0;font-size:13.3px;color:var(--lab-ink)}
+.crit .keep{margin-top:10px;padding-top:10px;border-top:1px dashed var(--lab-line);font-size:13px;color:var(--lab-ink2)}
+.crit .keep b{color:var(--lab-ink)}
+.xtable{width:100%;border-collapse:separate;border-spacing:0;background:var(--lab-panel);border:1px solid var(--lab-line);border-radius:14px;overflow:hidden;font-size:13.3px}
+.xtable th,.xtable td{padding:12px 14px;text-align:left;vertical-align:top;border-bottom:1px solid var(--lab-line)}
+.xtable thead th{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--lab-ink3);background:var(--lab-chip)}
+.xtable tr:last-child td{border-bottom:0}
+.xtable td:first-child{font-weight:650;white-space:nowrap}
+.dots{display:inline-flex;gap:3px;margin-bottom:4px}
+.dots i{width:8px;height:8px;border-radius:50%;background:var(--lab-line);display:block}
+.dots i.f{background:var(--lab-ink)}
+.rec{margin-top:18px;background:var(--lab-panel);border:1px solid var(--lab-line);border-radius:14px;padding:16px 18px}
+.rec h3{margin:0 0 6px}
+.rec p,.rec li{color:var(--lab-ink2);font-size:13.5px}
+.rec b{color:var(--lab-ink)}
+.chipset{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chipset span{font-size:12px;padding:4px 9px;border-radius:999px;background:var(--lab-chip);border:1px solid var(--lab-line);font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+
+@media (max-width:1100px){.thesis{grid-template-columns:1fr}.thesis .rolefit,.thesis .tries{border-left:0;padding-left:0;border-top:1px solid var(--lab-line);padding-top:12px}}
+@media (max-width:720px){.lab-controls{gap:12px}.dv-phone{border-width:0;border-radius:0;width:100%;height:760px}.dv-phone::before{display:none}.stage{padding:0 0 30px}}
+
+/* =========================================================
+   PRODUCT TOKENS · semantic, tenant-overridable, dark-ready
+   Only --brand*, --accent*, --rail* change per tenant.
+   --ok / --warn / --bad never change per tenant.
+   ========================================================= */
+.app{
+  --bg:#FAF6EB; --surface:#FFFFFF; --surface-2:#F4EFE1; --sunken:#EDE7D6; --line:#E6DEC9; --line-2:#D5CBB0;
+  --text:#173731; --text-2:#4B5F59; --text-3:#7F8C86;
+  --brand:#146D59; --brand-strong:#173731; --brand-ink:#FFFFFF; --brand-soft:#E2EEE8;
+  --accent:#D5EC7D; --accent-ink:#173731;
+  --rail:#173731; --rail-2:#1F453D; --rail-text:#EAE5D4; --rail-text-2:#9DB2AA; --rail-on:#D5EC7D; --rail-on-ink:#173731;
+  --ok:#1D7A49; --ok-soft:#DFF0E5; --warn:#A5650C; --warn-soft:#F8EBD2; --bad:#BA3A24; --bad-soft:#F7E0DA;
+  --scrim:rgba(18,32,28,.32);
+  --shadow:0 1px 2px rgba(23,55,49,.05),0 10px 28px -12px rgba(23,55,49,.18);
+  --radius:14px;
+}
+.app[data-theme="dark"]{
+  --bg:#0D1916; --surface:#13231F; --surface-2:#192D28; --sunken:#0A1411; --line:#22392F; --line-2:#2E4A42;
+  --text:#ECE8DA; --text-2:#B4C0B9; --text-3:#7D8F88;
+  --brand:#56BC9C; --brand-strong:#D5EC7D; --brand-ink:#0D1916; --brand-soft:#173A31;
+  --accent:#D5EC7D; --accent-ink:#173731;
+  --rail:#09120F; --rail-2:#13231F; --rail-text:#E3E8DF; --rail-text-2:#7F948C; --rail-on:#D5EC7D; --rail-on-ink:#173731;
+  --ok:#4CC584; --ok-soft:#163626; --warn:#E6A84B; --warn-soft:#3A2B12; --bad:#F27A63; --bad-soft:#3D1D17;
+  --scrim:rgba(0,0,0,.5);
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 12px 30px -12px rgba(0,0,0,.6);
+}
+.app[data-tenant="bridget"]{
+  --bg:#F5F6F9; --surface:#FFFFFF; --surface-2:#EDF0F5; --sunken:#E5E9F0; --line:#DDE2EB; --line-2:#C9D0DD;
+  --text:#121A2E; --text-2:#465069; --text-3:#7C859B;
+  --brand:#1F4E9A; --brand-strong:#14366E; --brand-ink:#FFFFFF; --brand-soft:#E4EBF8;
+  --accent:#8C1D40; --accent-ink:#FFFFFF;
+  --rail:#14366E; --rail-2:#1C4486; --rail-text:#E8EEF8; --rail-text-2:#9FB2D3; --rail-on:#FFFFFF; --rail-on-ink:#14366E;
+}
+.app[data-tenant="bridget"][data-theme="dark"]{
+  --bg:#0C111D; --surface:#131A2A; --surface-2:#1A2236; --sunken:#090D17; --line:#243049; --line-2:#30405E;
+  --text:#E8ECF5; --text-2:#AEB7CB; --text-3:#7983A0;
+  --brand:#86AAEE; --brand-strong:#C9D8F6; --brand-ink:#0C111D; --brand-soft:#1A2A4A;
+  --accent:#E58BA7; --accent-ink:#2A0A15;
+  --rail:#080C16; --rail-2:#131A2A; --rail-text:#E3E8F3; --rail-text-2:#7D88A6; --rail-on:#86AAEE; --rail-on-ink:#0C111D;
+}
+
+/* =========================================================
+   PRODUCT COMPONENTS (packages/ui)
+   ========================================================= */
+.app{font-family:var(--ui);background:var(--bg);color:var(--text);height:100%;width:100%;position:relative;overflow:hidden;font-size:14px;line-height:1.45;display:flex}
+.app *{box-sizing:border-box}
+.app .ic{flex:none;display:block}
+.num{font-variant-numeric:tabular-nums}
+.muted{color:var(--text-2)}
+.faint{color:var(--text-3)}
+.eyebrow{font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--text-3);font-weight:650}
+.content{flex:1;overflow:auto;min-width:0;scroll-behavior:smooth}
+.page{padding:22px 26px 40px;max-width:1120px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+.is-phone .page{padding:14px 14px 96px;gap:12px}
+.is-tablet .page{padding:18px 18px 40px}
+
+/* PageHeader */
+.ph{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.ph h1{margin:0;font-size:23px;letter-spacing:-.02em;font-weight:680;line-height:1.2}
+.is-phone .ph h1{font-size:20px}
+.ph .sub{color:var(--text-2);font-size:13.5px;margin-top:2px}
+.ph .acts{display:flex;gap:8px;flex-wrap:wrap}
+.crumb{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--text-3);margin-bottom:6px}
+.crumb button{color:var(--brand);font-weight:600}
+.subtabs{display:flex;gap:2px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none;margin-top:-4px}
+.subtabs button{padding:9px 12px;font-size:13.3px;font-weight:560;color:var(--text-2);border-bottom:2px solid transparent;white-space:nowrap;margin-bottom:-1px}
+.subtabs button.on{color:var(--text);border-bottom-color:var(--accent)}
+.app[data-tenant="melo"] .subtabs button.on{border-bottom-color:var(--brand)}
+
+/* Buttons */
+.btn{display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 14px;border-radius:10px;font-weight:600;font-size:13.5px;border:1px solid var(--line-2);background:var(--surface);color:var(--text);white-space:nowrap}
+.btn:hover{border-color:var(--text-3)}
+.btn.pri{background:var(--brand);border-color:var(--brand);color:var(--brand-ink)}
+.btn.pri:hover{filter:brightness(1.07)}
+.btn.sm{height:30px;padding:0 11px;font-size:12.8px;border-radius:8px}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+.link{color:var(--brand);font-weight:600;font-size:13px}
+
+/* Card + StatTile */
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px 18px;min-width:0}
+.card-h{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+.card-h h3{margin:0;font-size:14.5px;font-weight:650;letter-spacing:-.005em}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.tiles.t4{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;text-align:left;display:flex;flex-direction:column;gap:6px;min-width:0}
+button.tile:hover{border-color:var(--line-2);box-shadow:var(--shadow)}
+.tile .v{font-size:26px;font-weight:680;letter-spacing:-.025em;line-height:1.1}
+.tile .s{font-size:12.5px;color:var(--text-2)}
+.tile .top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.tile .dicon{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;background:var(--brand-soft);color:var(--brand)}
+.big{font-size:38px;font-weight:700;letter-spacing:-.03em;line-height:1.05}
+.is-phone .big{font-size:30px}
+
+/* StatusPill + glyph */
+.pill{display:inline-flex;align-items:center;gap:5px;padding:2px 9px 2px 7px;border-radius:999px;font-size:12px;font-weight:650;white-space:nowrap;line-height:1.6}
+.pill .g{font-size:10.5px}
+.p-ok{background:var(--ok-soft);color:var(--ok)}
+.p-warn{background:var(--warn-soft);color:var(--warn)}
+.p-bad{background:var(--bad-soft);color:var(--bad)}
+.p-na{background:var(--surface-2);color:var(--text-3)}
+.p-brand{background:var(--brand-soft);color:var(--brand)}
+.dot{width:20px;height:20px;border-radius:6px;display:inline-grid;place-items:center;font-size:11px;font-weight:800}
+.d-ok{background:var(--ok-soft);color:var(--ok)}
+.d-warn{background:var(--warn-soft);color:var(--warn)}
+.d-bad{background:var(--bad-soft);color:var(--bad)}
+.d-na{background:transparent;color:var(--text-3);border:1px dashed var(--line-2)}
+.masked{color:var(--text-3);letter-spacing:.06em;font-weight:600}
+
+/* StackedBar */
+.stack{display:flex;height:8px;border-radius:99px;overflow:hidden;background:var(--sunken);gap:2px}
+.stack i{display:block;height:100%}
+.stack .ok{background:var(--ok)} .stack .warn{background:var(--warn)} .stack .bad{background:var(--bad)} .stack .brand{background:var(--brand)}
+.stack.thick{height:12px}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12.5px;color:var(--text-2)}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.legend i{width:9px;height:9px;border-radius:3px;display:block}
+
+/* StatusRing (signature): conic arc = share of fee paid; glyph = status; dashed = nothing paid */
+.ring{--s:56px;width:var(--s);height:var(--s);border-radius:50%;position:relative;display:inline-block;flex:none;
+  background:conic-gradient(var(--c) calc(var(--p) * 1%), var(--sunken) 0);padding:3px}
+.ring.r-ok{--c:var(--ok)} .ring.r-warn{--c:var(--warn)}
+.ring.r-bad{background:none;border:2px dashed var(--bad);padding:2px}
+.ring .av{width:100%;height:100%;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:calc(var(--s) * .3);
+  background:hsl(var(--h) 22% 88%);color:hsl(var(--h) 30% 26%);border:2px solid var(--surface)}
+.app[data-theme="dark"] .ring .av{background:hsl(var(--h) 14% 26%);color:hsl(var(--h) 25% 86%)}
+.ring .rg{position:absolute;right:-2px;bottom:-2px;width:calc(var(--s) * .34);height:calc(var(--s) * .34);min-width:15px;min-height:15px;border-radius:50%;
+  display:grid;place-items:center;font-size:calc(var(--s) * .18);font-style:normal;font-weight:800;border:2px solid var(--surface)}
+.ring.r-ok .rg{background:var(--ok);color:#fff} .ring.r-warn .rg{background:var(--warn);color:#fff} .ring.r-bad .rg{background:var(--bad);color:#fff}
+.ring.r-na{background:var(--sunken)} .ring.r-na .rg{display:none}
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:14px 8px}
+.pg{display:flex;flex-direction:column;align-items:center;gap:5px;padding:8px 4px;border-radius:12px;text-align:center}
+.pg:hover{background:var(--surface-2)}
+.pg .n{font-size:12.5px;font-weight:600;line-height:1.2}
+.pg .m{font-size:11.5px;color:var(--text-3)}
+.is-phone .pgrid{grid-template-columns:repeat(4,1fr);gap:10px 2px}
+.is-phone .pg .ring{--s:48px}
+
+/* ClassRow */
+.rows{display:flex;flex-direction:column}
+.crow{display:grid;grid-template-columns:minmax(120px,1.1fr) minmax(120px,2fr) auto auto;gap:14px;align-items:center;padding:11px 6px;border-top:1px solid var(--line);text-align:left;border-radius:8px}
+.crow:first-child{border-top:0}
+.crow:hover{background:var(--surface-2)}
+.crow .nm{font-weight:620}
+.crow .tc{font-size:12px;color:var(--text-3)}
+.crow .cnt{font-size:12.5px;color:var(--text-2);display:flex;gap:9px;white-space:nowrap}
+.crow .cnt .ok{color:var(--ok)} .crow .cnt .warn{color:var(--warn)} .crow .cnt .bad{color:var(--bad)}
+.crow .amt{text-align:right;font-size:13px;white-space:nowrap}
+.crow .amt b{display:block;font-size:14px}
+.is-phone .crow{grid-template-columns:1fr auto;gap:6px 10px}
+.is-phone .crow .barcell{grid-column:1 / -1;order:3}
+.is-phone .crow .cnt{display:none}
+
+/* SubmissionMatrix */
+.mx{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
+.mx th{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--text-3);font-weight:650;text-align:center;padding:6px 4px}
+.mx th:first-child,.mx td:first-child{text-align:left}
+.mx td{padding:7px 4px;border-top:1px solid var(--line);text-align:center}
+.mx tr.clk{cursor:pointer}
+.mx tr.clk:hover td{background:var(--surface-2)}
+.mx .hl{background:color-mix(in srgb,var(--brand) 9%,transparent)}
+.mx th.hl{color:var(--brand)}
+.mx td .nm{font-weight:620}
+
+/* DecisionItem */
+.qi{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;padding:12px 2px;border-top:1px solid var(--line)}
+.qi:first-child{border-top:0;padding-top:2px}
+.qi .t{font-weight:620;font-size:13.8px}
+.qi .m{font-size:12.5px;color:var(--text-2)}
+.qi .who{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--text-3);margin-top:3px}
+.is-phone .qi{grid-template-columns:auto 1fr}
+.is-phone .qi .btn{grid-column:2;justify-self:start}
+
+/* LogEntry */
+.lg{display:grid;grid-template-columns:52px 30px 1fr auto;gap:10px;align-items:start;padding:11px 4px;border-top:1px solid var(--line);text-align:left;width:100%;border-radius:8px}
+.lg:hover{background:var(--surface-2)}
+.lg .tm{font-size:12px;color:var(--text-3);padding-top:5px}
+.lg .who{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:700;background:hsl(var(--h) 22% 88%);color:hsl(var(--h) 30% 26%)}
+.app[data-theme="dark"] .lg .who{background:hsl(var(--h) 14% 26%);color:hsl(var(--h) 25% 86%)}
+.lg .tx{font-size:13.6px}
+.lg .tx b{font-weight:650}
+.lg .cx{font-size:12.3px;color:var(--text-3);margin-top:2px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.lg .needs{font-size:11px;font-weight:700;color:var(--warn);background:var(--warn-soft);padding:1px 7px;border-radius:99px}
+.lg .yours{font-size:11px;font-weight:650;color:var(--brand);background:var(--brand-soft);padding:1px 7px;border-radius:99px}
+.dtag{font-size:11px;font-weight:650;color:var(--text-2);display:inline-flex;align-items:center;gap:4px}
+.day{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--text-3);font-weight:700;padding:12px 4px 4px}
+.is-phone .lg{grid-template-columns:30px 1fr;}
+.is-phone .lg .tm{display:none}
+.is-phone .lg .st{display:none}
+
+/* Handover strip (signature #2: the product promise) */
+.handover{display:flex;align-items:center;gap:14px;justify-content:space-between;padding:12px 16px;border-radius:var(--radius);background:var(--brand-strong);color:var(--bg);flex-wrap:wrap}
+.app[data-theme="dark"] .handover{background:var(--surface-2);color:var(--text);border:1px solid var(--line-2)}
+.handover .eyebrow{color:inherit;opacity:.7}
+.handover .hl{font-size:14px;font-weight:550;margin-top:2px}
+.handover .hl b{font-weight:750}
+.handover .btn{background:var(--accent);color:var(--accent-ink);border-color:transparent}
+.app[data-theme="dark"] .handover .btn{background:var(--brand);color:var(--brand-ink)}
+.holist{margin-top:-6px}
+
+/* Seat bar */
+.seat{display:grid;grid-template-columns:minmax(100px,1fr) minmax(120px,2fr) auto;gap:12px;align-items:center;padding:10px 4px;border-top:1px solid var(--line);text-align:left;width:100%}
+.seat:first-child{border-top:0}
+.seat:hover{background:var(--surface-2)}
+.seatbar{display:flex;gap:2px;height:10px}
+.seatbar i{flex:1;border-radius:2px;background:var(--sunken)}
+.seatbar i.f{background:var(--brand)}
+.seatbar i.w{background:repeating-linear-gradient(45deg,var(--warn) 0 3px,transparent 3px 6px);flex:1;border:1px solid var(--warn)}
+.is-phone .seat{grid-template-columns:1fr auto}
+.is-phone .seat .seatbar{grid-column:1/-1;order:3}
+
+/* Funnel */
+.fun{display:flex;flex-direction:column;gap:7px}
+.fun div{display:grid;grid-template-columns:110px 1fr 40px;gap:10px;align-items:center;font-size:13px}
+.fun i{display:block;height:20px;border-radius:5px;background:var(--brand);opacity:var(--o)}
+
+/* Entity header + status tabs */
+.ehead{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.ebadge{width:52px;height:52px;border-radius:14px;background:var(--brand);color:var(--brand-ink);display:grid;place-items:center;font-weight:750;font-size:16px;letter-spacing:-.02em;flex:none}
+.ehead h1{margin:0;font-size:23px;letter-spacing:-.02em}
+.is-phone .ehead h1{font-size:20px}
+.stabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.stab{border:1px solid var(--line);background:var(--surface);border-radius:12px;padding:10px 12px;text-align:left;display:flex;flex-direction:column;gap:4px;min-width:0}
+.stab .l{font-size:12px;font-weight:650;color:var(--text-2);display:flex;justify-content:space-between;align-items:center;gap:6px}
+.stab .v{font-size:17px;font-weight:700;letter-spacing:-.01em}
+.stab.on{border-color:var(--brand);box-shadow:inset 0 0 0 1px var(--brand);background:color-mix(in srgb,var(--brand) 5%,var(--surface))}
+.stab[disabled]{opacity:.55;cursor:not-allowed}
+.is-phone .stabs{grid-template-columns:repeat(4,minmax(74px,1fr));overflow-x:auto}
+.is-phone .stab{padding:8px}
+.is-phone .stab .v{font-size:14px}
+
+/* Attendance strip */
+.att{display:grid;grid-template-columns:minmax(120px,1fr) auto 50px;gap:12px;align-items:center;padding:7px 4px;border-top:1px solid var(--line);font-size:13px}
+.att .days{display:flex;gap:3px}
+.att .days i{width:14px;height:14px;border-radius:4px;display:block}
+.att .days .P{background:var(--ok)} .att .days .L{background:var(--warn)} .att .days .A{background:var(--bad)}
+.is-phone .att .days i{width:10px;height:10px}
+
+/* Sheet (side on desktop, bottom on phone) */
+.sheet{width:380px;flex:none;border-left:1px solid var(--line);background:var(--surface);overflow:auto;display:flex;flex-direction:column}
+.sheet.float{position:absolute;right:0;top:0;bottom:0;z-index:30;box-shadow:-20px 0 40px -20px rgba(0,0,0,.35)}
+.sheet-h{display:flex;justify-content:space-between;align-items:center;padding:12px 14px 0}
+.sheet-b{padding:6px 20px 24px;display:flex;flex-direction:column;gap:16px}
+.sheet .sec{border-top:1px solid var(--line);padding-top:14px;display:flex;flex-direction:column;gap:8px}
+.sheet .sec h4{margin:0;font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--text-3)}
+.kv{display:flex;justify-content:space-between;gap:10px;font-size:13.3px}
+.kv span:first-child{color:var(--text-2)}
+.iconbtn{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;color:var(--text-2)}
+.iconbtn:hover{background:var(--surface-2);color:var(--text)}
+.scrim{position:absolute;inset:0;background:var(--scrim);z-index:40}
+.bsheet{position:absolute;left:0;right:0;bottom:0;max-height:82%;background:var(--surface);border-radius:22px 22px 0 0;z-index:41;overflow:auto;box-shadow:0 -10px 40px rgba(0,0,0,.25);animation:up .22s ease-out}
+.bsheet .grab{width:40px;height:5px;border-radius:9px;background:var(--line-2);margin:8px auto 0}
+@keyframes up{from{transform:translateY(30px);opacity:.6}to{transform:none;opacity:1}}
+.noaccess{display:flex;gap:12px;align-items:flex-start;padding:16px;border:1px dashed var(--line-2);border-radius:var(--radius);color:var(--text-2);font-size:13.5px;background:var(--surface)}
+.noaccess .ic{color:var(--text-3);margin-top:2px}
+.banner{display:flex;gap:10px;align-items:center;padding:9px 12px;border-radius:10px;background:var(--surface-2);color:var(--text-2);font-size:12.8px}
+
+/* Crest */
+.crest{display:flex;align-items:center;gap:10px;min-width:0}
+.crest .cm{width:34px;height:34px;border-radius:10px;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font-weight:800;font-size:13px;flex:none;letter-spacing:-.02em}
+.crest .cn{font-weight:680;font-size:14px;line-height:1.15;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.crest .cs{font-size:11.5px;opacity:.65;white-space:nowrap}
+
+/* Find (shared) */
+.find{display:flex;align-items:center;gap:8px;height:38px;border-radius:11px;padding:0 12px;background:var(--surface);border:1px solid var(--line-2);color:var(--text-3);font-size:13.5px;min-width:0;flex:1;max-width:520px;text-align:left}
+.find:hover{border-color:var(--text-3)}
+.find kbd{margin-left:auto;font-family:inherit;font-size:11px;border:1px solid var(--line-2);border-radius:5px;padding:1px 5px;color:var(--text-3)}
+.fo{position:absolute;inset:0;z-index:60;background:var(--scrim);display:flex;justify-content:center;align-items:flex-start;padding-top:70px}
+.fo-box{width:min(640px,92%);background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:0 30px 60px -20px rgba(0,0,0,.45);overflow:hidden}
+.fo-in{display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--line);height:54px;color:var(--text-3)}
+.fo-in input{flex:1;border:0;outline:0;background:none;font-size:16px;color:var(--text)}
+.fo-res{max-height:420px;overflow:auto;padding:6px}
+.fo-g{font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--text-3);font-weight:700;padding:10px 10px 4px}
+.fo-r{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:10px;width:100%;text-align:left}
+.fo-r:hover,.fo-r.sel{background:var(--surface-2)}
+.fo-r .t{font-weight:600;font-size:13.8px}
+.fo-r .s{font-size:12.3px;color:var(--text-3)}
+.fo-r .r{margin-left:auto}
+.fo-ic{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;background:var(--surface-2);color:var(--text-2);flex:none}
+.is-phone .fo{padding-top:0;background:var(--surface)}
+.is-phone .fo-box{width:100%;height:100%;border-radius:0;border:0;box-shadow:none;padding-top:34px}
+.is-phone .fo-res{max-height:none}
+
+/* Phone chrome */
+.ptop{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:40px 14px 10px;background:var(--surface);border-bottom:1px solid var(--line);flex:none}
+.tabbar{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:space-around;background:var(--surface);border-top:1px solid var(--line);padding:6px 4px 20px;z-index:20}
+.tabbar button{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;font-weight:600;color:var(--text-3);padding:4px 10px;border-radius:10px;min-width:62px}
+.tabbar button.on{color:var(--brand)}
+.tabbar button.on .ic{stroke-width:2.2}
+.pmenu{position:absolute;inset:0;background:var(--bg);z-index:35;overflow:auto;padding:44px 14px 100px}
+.pmenu .mi{display:flex;align-items:center;gap:12px;width:100%;padding:13px 12px;background:var(--surface);border:1px solid var(--line);border-radius:12px;margin-bottom:8px;text-align:left}
+.pmenu .mi .t{font-weight:650}
+.pmenu .mi .s{font-size:12.3px;color:var(--text-3)}
+.pmenu .mi .ic.chev{margin-left:auto;color:var(--text-3)}
+
+/* ===== Shell A · Spine & Sheet ===== */
+.shA{display:flex;width:100%;height:100%}
+.shA.phone,.shB.phone,.shC.phone,.shD.phone{flex-direction:column;position:relative}
+.rail{width:236px;flex:none;background:var(--rail);color:var(--rail-text);display:flex;flex-direction:column;padding:16px 12px;gap:14px}
+.rail .crest .cs{color:var(--rail-text-2);opacity:1}
+.branch{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border-radius:10px;background:var(--rail-2);font-size:12.8px;color:var(--rail-text)}
+.branch span{color:var(--rail-text-2);font-size:11px;display:block}
+.rail nav{display:flex;flex-direction:column;gap:2px}
+.rail .navh{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--rail-text-2);padding:12px 10px 4px;font-weight:700}
+.ni{display:flex;align-items:center;gap:11px;padding:8px 10px;border-radius:9px;font-size:13.8px;font-weight:560;color:var(--rail-text);text-align:left;width:100%;position:relative}
+.ni:hover{background:var(--rail-2)}
+.ni.on{background:var(--rail-on);color:var(--rail-on-ink);font-weight:680}
+.ni .cnt{margin-left:auto;font-size:11px;font-weight:700;background:var(--rail-2);color:var(--rail-text);padding:0 7px;border-radius:99px;line-height:18px}
+.ni.on .cnt{background:rgba(0,0,0,.12);color:inherit}
+.ni .cnt.w{background:var(--warn);color:#fff}
+.rail-foot{margin-top:auto;display:flex;flex-direction:column;gap:2px;border-top:1px solid var(--rail-2);padding-top:10px}
+.me{display:flex;align-items:center;gap:10px;padding:8px 10px}
+.me .av{width:30px;height:30px;border-radius:50%;background:var(--rail-2);display:grid;place-items:center;font-size:11px;font-weight:700}
+.me .n{font-size:13px;font-weight:600;line-height:1.2}
+.me .r{font-size:11.5px;color:var(--rail-text-2)}
+.melo-by{font-size:10.5px;color:var(--rail-text-2);padding:2px 10px;display:flex;align-items:center;gap:6px}
+.melo-by i{width:7px;height:7px;border-radius:50%;background:#D5EC7D;display:block}
+.shA.compact .rail{width:84px;padding:14px 8px;align-items:stretch}
+.shA.compact .crest .cn,.shA.compact .crest .cs,.shA.compact .branch,.shA.compact .navh,.shA.compact .me div,.shA.compact .melo-by{display:none}
+.shA.compact .crest{justify-content:center}
+.shA.compact .ni{flex-direction:column;gap:3px;font-size:10.8px;padding:8px 2px;text-align:center}
+.shA.compact .ni .cnt{position:absolute;top:2px;right:8px;margin:0;font-size:9.5px;padding:0 5px;line-height:15px}
+.main{flex:1;display:flex;flex-direction:column;min-width:0}
+.topbar{display:flex;align-items:center;gap:12px;padding:12px 22px;border-bottom:1px solid var(--line);background:var(--surface);flex:none}
+.term{font-size:12.8px;color:var(--text-2);white-space:nowrap;display:flex;align-items:center;gap:6px}
+.term b{color:var(--text)}
+
+/* ===== Shell B · Class Matrix ===== */
+.shB{display:flex;flex-direction:column;width:100%;height:100%}
+.hbar{display:flex;align-items:center;gap:18px;padding:0 20px;height:60px;background:var(--rail);color:var(--rail-text);flex:none}
+.hbar .crest .cs{color:var(--rail-text-2);opacity:1}
+.hnav{display:flex;gap:2px;height:100%;align-items:stretch;overflow-x:auto;scrollbar-width:none}
+.hnav button{padding:0 12px;font-size:13.5px;font-weight:580;color:var(--rail-text-2);border-bottom:3px solid transparent;white-space:nowrap;display:flex;align-items:center;gap:7px}
+.hnav button:hover{color:var(--rail-text)}
+.hnav button.on{color:var(--rail-text);border-bottom-color:var(--rail-on)}
+.hbar .find{background:var(--rail-2);border-color:transparent;color:var(--rail-text-2);max-width:300px}
+.hbar .find kbd{border-color:var(--rail-text-2);color:var(--rail-text-2)}
+.bodyB{flex:1;display:flex;min-height:0}
+.mseg{display:inline-flex;background:var(--surface-2);border:1px solid var(--line);border-radius:11px;padding:3px;gap:2px}
+.mseg button{padding:7px 14px;border-radius:8px;font-size:13.3px;font-weight:600;color:var(--text-2);display:flex;align-items:center;gap:6px;white-space:nowrap}
+.mseg button.on{background:var(--surface);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.is-phone .mseg{display:flex;width:100%}
+.is-phone .mseg button{flex:1;padding:7px 4px;justify-content:center;font-size:12.5px}
+.cm-table{width:100%;border-collapse:separate;border-spacing:0}
+.cm-table th{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--text-3);text-align:left;padding:8px 10px;font-weight:700;position:sticky;top:0;background:var(--surface);z-index:1}
+.cm-table th.em{color:var(--brand)}
+.cm-table td{border-top:1px solid var(--line);padding:0}
+.cm-table td.cls{padding:10px 10px}
+.cm-table tr.total td{background:var(--surface-2)}
+.cell{display:flex;flex-direction:column;gap:5px;padding:10px;width:100%;height:100%;text-align:left;border-radius:8px;min-width:120px}
+.cell:hover{background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--line-2)}
+.cell .cv{font-size:14px;font-weight:680;display:flex;align-items:center;gap:6px}
+.cell .cs{font-size:11.5px;color:var(--text-3)}
+td.em{background:color-mix(in srgb,var(--brand) 6%,transparent)}
+td.em .cell .cv{font-size:15.5px}
+.sdots{display:flex;gap:3px}
+.sdots i{width:12px;height:12px;border-radius:3px;display:block}
+.sdots .ok{background:var(--ok)} .sdots .warn{background:var(--warn)} .sdots .bad{background:var(--bad)} .sdots .na{border:1px dashed var(--line-2)}
+.ccard{display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--surface);text-align:left;width:100%}
+.ccard .chips{display:flex;gap:6px;flex-wrap:wrap}
+
+/* ===== Shell C · Logbook ===== */
+.shC{display:flex;width:100%;height:100%}
+.lnav{width:212px;flex:none;border-right:1px solid var(--line);background:var(--surface);display:flex;flex-direction:column;padding:16px 10px;gap:16px}
+.lnav .ni{color:var(--text-2)}
+.lnav .ni:hover{background:var(--surface-2)}
+.lnav .ni.on{background:var(--brand-soft);color:var(--brand)}
+.lnav .ni .cnt{background:var(--surface-2);color:var(--text-2)}
+.lnav .me .av{background:var(--surface-2)}
+.lnav .me .r{color:var(--text-3)}
+.nextcol{width:330px;flex:none;border-left:1px solid var(--line);background:var(--surface);overflow:auto;padding:18px 16px}
+.nextcol h3{margin:0 0 2px;font-size:15px}
+.nu{border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:6px;margin-top:10px;background:var(--bg)}
+.nu .t{font-weight:640;font-size:13.5px;display:flex;gap:8px;align-items:flex-start}
+.nu .m{font-size:12.3px;color:var(--text-2)}
+.nu .f{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:2px}
+.nu .as{font-size:11.5px;color:var(--text-3);display:flex;align-items:center;gap:6px}
+.nu .as i{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:9px;font-weight:700;background:hsl(var(--h) 22% 86%);color:hsl(var(--h) 30% 26%)}
+.lanes{display:flex;gap:6px;flex-wrap:wrap}
+.lane{padding:6px 12px;border-radius:99px;border:1px solid var(--line-2);font-size:12.8px;font-weight:600;color:var(--text-2);background:var(--surface)}
+.lane.on{background:var(--text);color:var(--bg);border-color:var(--text)}
+.pulse-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.ps{padding:10px 12px;border-radius:12px;background:var(--surface);border:1px solid var(--line);text-align:left}
+.ps .l{font-size:11.5px;color:var(--text-3);font-weight:600}
+.ps .v{font-size:17px;font-weight:700;letter-spacing:-.01em;display:flex;align-items:center;gap:6px}
+.lib{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.lib .col h4{margin:0 0 6px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--text-3);display:flex;align-items:center;gap:6px}
+.lr{display:flex;justify-content:space-between;align-items:center;width:100%;padding:7px 9px;border-radius:8px;font-size:13.3px;text-align:left}
+.lr:hover{background:var(--surface-2)}
+.lr em{font-style:normal;font-size:10.5px;font-weight:700;letter-spacing:.04em;padding:1px 6px;border-radius:5px}
+.lr em.run{color:var(--brand);background:var(--brand-soft)}
+.lr em.setup{color:var(--text-3);background:var(--surface-2)}
+.lr em.profile{color:var(--text-2);border:1px solid var(--line-2)}
+.libin{display:flex;align-items:center;gap:8px;height:42px;border-radius:12px;padding:0 14px;background:var(--surface);border:1px solid var(--line-2);color:var(--text-3)}
+.libin input{border:0;outline:0;background:none;flex:1;font-size:14.5px;color:var(--text)}
+.psegtop{display:flex;gap:4px;padding:40px 12px 10px;background:var(--surface);border-bottom:1px solid var(--line)}
+.psegtop button{flex:1;padding:8px;border-radius:9px;font-size:13px;font-weight:650;color:var(--text-2)}
+.psegtop button.on{background:var(--brand-soft);color:var(--brand)}
+.fab{position:absolute;right:16px;bottom:24px;width:54px;height:54px;border-radius:18px;background:var(--brand);color:var(--brand-ink);display:grid;place-items:center;box-shadow:0 10px 24px -6px rgba(0,0,0,.35);z-index:20}
+
+/* ===== Shell D · Threads ===== */
+.shD{display:flex;width:100%;height:100%}
+.tlist{width:340px;flex:none;border-right:1px solid var(--line);background:var(--surface);display:flex;flex-direction:column;min-height:0}
+.tl-h{padding:14px 14px 10px;display:flex;flex-direction:column;gap:10px;border-bottom:1px solid var(--line)}
+.tl-search{display:flex;align-items:center;gap:8px;height:38px;border-radius:11px;padding:0 12px;background:var(--surface-2);color:var(--text-3)}
+.tl-search input{border:0;outline:0;background:none;flex:1;font-size:14px;color:var(--text);min-width:0}
+.tl-chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
+.tl-chips button{padding:4px 11px;border-radius:99px;background:var(--surface-2);font-size:12.5px;font-weight:600;color:var(--text-2);white-space:nowrap}
+.tl-chips button.on{background:var(--brand-soft);color:var(--brand)}
+.tl-body{overflow:auto;flex:1}
+.tl-sec{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--text-3);font-weight:700;padding:12px 16px 4px}
+.th{display:grid;grid-template-columns:44px 1fr auto;gap:11px;align-items:center;padding:10px 14px;width:100%;text-align:left;border-left:3px solid transparent}
+.th:hover{background:var(--surface-2)}
+.th.on{background:var(--brand-soft);border-left-color:var(--brand)}
+.th .ta{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font-weight:750;font-size:14px;background:var(--surface-2);color:var(--text-2);position:relative}
+.th .ta.desk{border-radius:13px;background:var(--brand);color:var(--brand-ink)}
+.th .ta.cls{border-radius:13px;background:var(--brand-soft);color:var(--brand)}
+.th .tt{font-weight:650;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.th .tsub{font-size:12.5px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.th .tr{display:flex;flex-direction:column;align-items:flex-end;gap:4px;font-size:11px;color:var(--text-3)}
+.th .ub{min-width:19px;height:19px;border-radius:99px;background:var(--brand);color:var(--brand-ink);display:grid;place-items:center;font-size:10.5px;font-weight:750;padding:0 5px}
+.th .ub.w{background:var(--warn);color:#fff}
+.th .ub.b{background:var(--bad);color:#fff}
+.tmain{flex:1;display:flex;flex-direction:column;min-width:0}
+.tmain-h{display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--surface)}
+.shD.compact .tlist{width:280px}
+
+@media (prefers-reduced-motion:reduce){*{animation:none !important;transition:none !important;scroll-behavior:auto !important}}
+.coach{outline:3px solid #2E7DF6 !important;outline-offset:2px;box-shadow:0 0 0 8px rgba(46,125,246,.25) !important;border-radius:10px;transition:.15s}
+</style>
+</head>
+<body>
+<header class="lab-top">
+  <div class="lab-title"><span class="lab-mark"><i></i></span>Melo Schools V2 <small>Admin shell lab · 4 concepts, one component library</small></div>
+  <div class="lab-spacer"></div>
+  <div class="seg" id="viewSeg"></div>
+</header>
+<div class="lab-controls" id="controls"></div>
+<section class="thesis" id="thesis"></section>
+<main id="stageWrap"></main>
+<div class="toast" id="toast"></div>
+<script>
+/* =========================================================
+   STATE
+   ========================================================= */
+const S = {
+  view:'proto', concept:'A', role:'proprietor', theme:'light', tenant:'melo', device:'desktop',
+  screen:'home', from:'home', cls:'jss2b', tab:'fees', stu:null, sheet:null,
+  measure:null, lane:'all', hoOpen:false, menu:false, findOpen:false, query:'', tq:'', tchip:'all',
+  phoneDetail:false, hl:null, libq:''
+};
+if (window.innerWidth < 720) S.device = 'phone';
+
+/* =========================================================
+   DATA (fictional)
+   ========================================================= */
+const ROLES = {
+  proprietor:{label:'Proprietor', person:'Mrs. Folake Adebayo', short:'Mrs. Adebayo', init:'FA',
+    access:{finance:'full',academics:'full',people:'full',admissions:'full',ops:'full'}, money:true},
+  bursar:{label:'Bursar', person:'Mr. Kunle Ade', short:'Mr. Ade', init:'KA',
+    access:{finance:'full',academics:'none',people:'view',admissions:'none',ops:'view'}, money:true},
+  principal:{label:'Principal', person:'Dr. Ibukun Martins', short:'Dr. Martins', init:'IM',
+    access:{finance:'status',academics:'full',people:'full',admissions:'view',ops:'full'}, money:false},
+  admissions:{label:'Admissions', person:'Ms. Rita Eze', short:'Ms. Eze', init:'RE',
+    access:{finance:'none',academics:'view',people:'view',admissions:'full',ops:'none'}, money:false},
+};
+const DOMAINS = [
+  {id:'finance', label:'Fees', long:'Fees & collections', icon:'naira', tabs:['Overview','By class','Bills','Payments','Approvals','Reports']},
+  {id:'academics', label:'Academics', long:'Academics & results', icon:'book', tabs:['Overview','Score sheets','Report cards','Attendance','Classes','Curriculum']},
+  {id:'people', label:'People', long:'Students, families & staff', icon:'people', tabs:['Students','Families','Staff']},
+  {id:'admissions', label:'Admissions', long:'Admissions & website', icon:'door', tabs:['Overview','Applicants','Seats','Onboarding','Website']},
+  {id:'ops', label:'Operations', long:'Operations & control', icon:'ops', tabs:['Overview','Spending','Cover','Requests','Safeguarding','Audit log']},
+];
+const DOM = Object.fromEntries(DOMAINS.map(d=>[d.id,d]));
+const TENANTS = {
+  melo:{name:'Greenwood Academy', short:'Greenwood', mark:'GA', site:'greenwood.melo.school'},
+  bridget:{name:"St. Bridget's College", short:"St. Bridget's", mark:'SB', site:'stbridgets.melo.school'},
+};
+const SUBJ = ['Maths','English','Sci','Social','Lang','ICT'];
+const SUBJ_TEACH = ['Mr. Femi Ojo','Mr. Tayo Bello','Mrs. Uche Nwafor','Mr. Daniel Etuk','Mrs. Bisi Lawal','Mr. Ahmed Sule'];
+
+const CLASSES = [
+  {id:'n2', name:'Nursery 2', teacher:'Mrs. Adaeze Okoro', size:18, cap:20, wait:0, fee:165000, paid:13, part:3, unpaid:2, att:95, subj:['in','in','in','in','-','-'], res:'ready'},
+  {id:'p3a', name:'Primary 3A', teacher:'Mrs. Kemi Lawal', size:24, cap:25, wait:1, fee:180000, paid:15, part:6, unpaid:3, att:92, subj:['in','in','part','in','in','in'], res:'pending'},
+  {id:'p5b', name:'Primary 5B', teacher:'Mr. Samuel Udo', size:22, cap:25, wait:0, fee:180000, paid:18, part:3, unpaid:1, att:96, subj:['in','in','in','in','in','in'], res:'ready'},
+  {id:'jss1a', name:'JSS 1A', teacher:'Mrs. Grace Ibe', size:25, cap:25, wait:2, fee:210000, paid:11, part:8, unpaid:6, att:89, subj:['out','in','in','part','in','in'], res:'pending'},
+  {id:'jss2b', name:'JSS 2B', teacher:'Mr. Tayo Bello', size:20, cap:20, wait:3, fee:210000, att:91, subj:['in','in','part','in','in','out'], res:'pending'},
+  {id:'jss3a', name:'JSS 3A', teacher:'Mrs. Joy Akpan', size:23, cap:25, wait:0, fee:225000, paid:19, part:3, unpaid:1, att:94, subj:['in','in','in','in','in','in'], res:'published'},
+  {id:'ss1s', name:'SS 1 Science', teacher:'Mr. Chinedu Obi', size:21, cap:25, wait:0, fee:245000, paid:9, part:7, unpaid:5, att:87, subj:['out','part','in','-','in','part'], res:'pending'},
+  {id:'ss2a', name:'SS 2 Arts', teacher:'Ms. Hauwa Garba', size:19, cap:25, wait:0, fee:245000, paid:14, part:3, unpaid:2, att:93, subj:['in','in','-','in','in','in'], res:'ready'},
+];
+const CL = Object.fromEntries(CLASSES.map(c=>[c.id,c]));
+
+const JSS2B = [
+  ['Amaka Obi','part',.57,'Family'],['Tunde Bakare','paid',1,'Family'],['Chidera Eze','paid',1,'Sponsor'],['Ifeoma Nwosu','unpaid',0,'Family'],
+  ['Musa Abdullahi','paid',1,'Grant'],['Zainab Bello','part',.30,'Family'],['Emeka Okafor','paid',1,'Family'],['Funke Adeyemi','paid',1,'Family'],
+  ['Bolaji Ogunleye','unpaid',0,'Family'],['Kelechi Umeh','part',.80,'Family'],['Halima Sani','paid',1,'Waiver'],['Segun Afolabi','paid',1,'Family'],
+  ['Ngozi Chukwu','part',.45,'Family'],['Ibrahim Yusuf','paid',1,'Sponsor'],['Temi Oladipo','paid',1,'Family'],['Uche Nnamdi','unpaid',0,'Family'],
+  ['Aisha Lawal','paid',1,'Family'],['Femi Ajayi','part',.65,'Family'],['Blessing Etim','paid',1,'Family'],['David Okon','paid',1,'Family'],
+];
+const POOL = ['Chinonso Ade','Tobi Akande','Fatima Musa','Ebuka Nwankwo','Yetunde Coker','Sani Danjuma','Oluchi Agu','Damilola Ojo','Nkem Ibe','Rukayat Salami','Ikenna Okafor','Precious Udoh','Kayode Fashola','Amina Kabir','Somto Okeke','Bisi Alade','Jide Martins','Hadiza Umar','Obinna Eze','Toyin Bankole','Mercy Essien','Gbenga Oni','Chioma Nnaji','Yusuf Garba','Lola Adewale','Ada Obi','Chuka Obi'];
+function rng(seed){ let x=seed; return ()=> (x=(x*9301+49297)%233280)/233280; }
+const STU = {};
+CLASSES.forEach((c,ci)=>{
+  let list;
+  if (c.id==='jss2b'){
+    list = JSS2B.map(([name,status,pct,src])=>({name,status,pct,src}));
+  } else {
+    const r = rng(ci*17+5); list=[];
+    for (let i=0;i<c.size;i++){
+      const status = i<c.paid?'paid': i<c.paid+c.part?'part':'unpaid';
+      const pct = status==='paid'?1: status==='part'? Math.round((.3+r()*.5)*100)/100 : 0;
+      const rr=r(); const src = rr<.78?'Family': rr<.88?'Sponsor': rr<.95?'Grant':'Waiver';
+      list.push({name:POOL[(i*7+ci*3)%POOL.length], status, pct, src});
+    }
+    // deterministic shuffle
+    for (let i=list.length-1;i>0;i--){ const j=Math.floor(r()*(i+1)); [list[i],list[j]]=[list[j],list[i]]; }
+    // special siblings
+    if (c.id==='p5b') list[2]={name:'Chuka Obi',status:'paid',pct:1,src:'Family'};
+    if (c.id==='n2') list[4]={name:'Ada Obi',status:'part',pct:.5,src:'Family'};
+  }
+  list.forEach((s,i)=>{
+    s.id = c.id+'-'+i; s.cls=c.id; s.att = 84+Math.round(rng(i+ci*31)()*15);
+    s.avg = 55+Math.round(rng(i*3+ci)()*35);
+    const sur = s.name.split(' ')[1];
+    s.guardian = (i%3===0?'Mr. ':'Mrs. ')+ ['Chinedu','Ngozi','Bayo','Halima','Grace','Sola','Ifeanyi','Aisha'][i%8]+' '+sur;
+    s.phone = '080'+(3+i%6)+' '+(400+i*13)+' '+(1000+i*271).toString().slice(0,4);
+    STU[s.id]=s;
+  });
+  c.students = list;
+  c.paid = list.filter(s=>s.status==='paid').length;
+  c.part = list.filter(s=>s.status==='part').length;
+  c.unpaid = list.filter(s=>s.status==='unpaid').length;
+  c.expected = c.size*c.fee;
+  c.collected = list.reduce((a,s)=>a+c.fee*s.pct,0);
+  c.pct = c.collected/c.expected;
+  c.short = ({n2:'N2',p3a:'P3A',p5b:'P5B',jss1a:'J1A',jss2b:'J2B',jss3a:'J3A',ss1s:'S1S',ss2a:'S2A'})[c.id];
+  c.subIn = c.subj.filter(x=>x==='in').length;
+  c.subTotal = c.subj.filter(x=>x!=='-').length;
+});
+// Amaka hero record
+const AMAKA = CL.jss2b.students[0]; AMAKA.id='amaka'; STU.amaka=AMAKA; delete STU['jss2b-0'];
+Object.assign(AMAKA,{pct:120000/210000, guardian:'Mrs. Ngozi Obi (mother)', phone:'0803 412 7781', att:94, avg:71,
+  last:'₦120,000 · Mon 24 Nov · bank transfer · recorded by Kunle Ade', siblings:['Chuka Obi · Primary 5B','Ada Obi · Nursery 2']});
+
+{ const c=CL.jss2b; c.collected=c.students.reduce((a,s)=>a+c.fee*s.pct,0); c.pct=c.collected/c.expected; }
+const TOT = CLASSES.reduce((a,c)=>({expected:a.expected+c.expected, collected:a.collected+c.collected, paid:a.paid+c.paid, part:a.part+c.part, unpaid:a.unpaid+c.unpaid, size:a.size+c.size, cap:a.cap+c.cap, wait:a.wait+c.wait, subIn:a.subIn+c.subIn, subTotal:a.subTotal+c.subTotal}),
+  {expected:0,collected:0,paid:0,part:0,unpaid:0,size:0,cap:0,wait:0,subIn:0,subTotal:0});
+TOT.pct = TOT.collected/TOT.expected;
+TOT.ready = CLASSES.filter(c=>c.res==='ready').length;
+TOT.published = CLASSES.filter(c=>c.res==='published').length;
+TOT.att = Math.round(CLASSES.reduce((a,c)=>a+c.att*c.size,0)/TOT.size);
+const FUNDING = [['Family',.71,'brand'],['Sponsor',.14,'brand'],['Grant / loan',.09,'brand'],['Fee waiver',.06,'brand']];
+
+const QUEUE = [
+  {id:'q1', dom:'finance', roles:['bursar','proprietor'], st:'warn', title:'Approve sibling discount for the Obi family', meta:'3 children · 10% off · ₦63,000 · asked by Kunle Ade', cta:'Review', act:'student:amaka', who:'Kunle Ade'},
+  {id:'q2', dom:'finance', roles:['bursar'], st:'bad', title:'3 students in JSS 2B have paid nothing', meta:'Ifeoma Nwosu, Bolaji Ogunleye, Uche Nnamdi · due 15 Nov', cta:'Send reminders', act:'class:jss2b:fees', who:'Kunle Ade'},
+  {id:'q3', dom:'academics', roles:['principal','proprietor'], st:'bad', title:'Maths scores missing in 2 classes', meta:'JSS 1A (Mr. Ojo) · SS 1 Science (Mr. Ojo) · due Friday', cta:'See score sheets', act:'hl:maths', who:'Dr. Martins'},
+  {id:'q4', dom:'academics', roles:['principal'], st:'ok', title:'Report cards ready to certify in 3 classes', meta:'Nursery 2, Primary 5B and SS 2 Arts are complete', cta:'Certify 3', act:'toast:Certified 3 classes. Parents get report cards at 6pm.', who:'Dr. Martins'},
+  {id:'q5', dom:'admissions', roles:['admissions','proprietor'], st:'warn', title:'JSS 2B is full with 3 on the waitlist', meta:'Open a new arm, or offer seats in JSS 2A', cta:'See seats', act:'go:admissions', who:'Rita Eze'},
+  {id:'q6', dom:'admissions', roles:['admissions'], st:'ok', title:'12 accepted applicants are ready to onboard', meta:'Creates the student, the fee bill and the parent login in one step', cta:'Onboard 12', act:'toast:12 students onboarded. Parents will get a WhatsApp login link.', who:'Rita Eze'},
+  {id:'q7', dom:'ops', roles:['principal'], st:'warn', title:'Cover needed: Mrs. Lawal is out on Monday', meta:'Primary 3A · 4 periods · 2 teachers are free', cta:'Assign cover', act:'go:ops', who:'Dr. Martins'},
+  {id:'q8', dom:'ops', roles:['proprietor'], st:'warn', title:'Diesel spend is up 22% on October', meta:'₦1.18m this month · Lekki campus generator', cta:'Open spending', act:'go:ops', who:'Mrs. Adebayo'},
+];
+const LOG = [
+  {t:'09:12', day:'Today', dom:'finance', who:'Kunle Ade', what:'recorded <b>₦120,000</b> from Mrs. Ngozi Obi for <b>Amaka Obi</b>', whatS:'recorded a payment from Mrs. Ngozi Obi for <b>Amaka Obi</b>', ctx:'JSS 2B · now part-paid', act:'student:amaka', st:'warn'},
+  {t:'08:47', day:'Today', dom:'academics', who:'Tayo Bello', what:'submitted <b>English</b> scores for JSS 2B', ctx:'20 of 20 students', act:'class:jss2b:results', st:'ok'},
+  {t:'08:31', day:'Today', dom:'ops', who:'Musa Garba (gate)', what:'logged <b>412 arrivals</b>, 9 late', ctx:'Lekki campus', act:'go:ops', st:'ok'},
+  {t:'08:05', day:'Today', dom:'admissions', who:'School website', what:'received <b>4 new applications</b> for JSS 1', ctx:'2027/28 entrance', act:'go:admissions', st:'ok'},
+  {t:'16:40', day:'Friday', dom:'finance', who:'Kunle Ade', what:'asked for a <b>sibling discount</b> for the Obi family', whatS:'asked for a <b>sibling discount</b> for the Obi family', ctx:'Waiting on the proprietor', act:'student:amaka', st:'warn', needs:['proprietor','bursar']},
+  {t:'15:22', day:'Friday', dom:'academics', who:'Ibukun Martins', what:'certified report cards for <b>JSS 3A</b>', ctx:'Sent to 23 parents', act:'class:jss3a:results', st:'ok'},
+  {t:'14:10', day:'Friday', dom:'ops', who:'Kemi Lawal', what:'marked herself <b>absent on Monday</b>', ctx:'No cover assigned yet', act:'go:ops', st:'bad', needs:['principal']},
+  {t:'11:03', day:'Friday', dom:'admissions', who:'Rita Eze', what:'moved 3 applicants to the <b>JSS 2B waitlist</b>', ctx:'Class is 20/20', act:'go:admissions', st:'warn'},
+  {t:'10:15', day:'Friday', dom:'finance', who:'Kunle Ade', what:'created an itemised bill: <b>Excursion · ₦8,500</b>', whatS:'created an itemised bill for the <b>JSS 3 excursion</b>', ctx:'JSS 3A · 23 students', act:'go:finance', st:'ok'},
+];
+const STAFF = [['Tayo Bello','Form teacher · JSS 2B · English'],['Femi Ojo','Maths · JSS & SS'],['Grace Ibe','Form teacher · JSS 1A'],['Kunle Ade','Bursar'],['Rita Eze','Admissions officer'],['Kemi Lawal','Form teacher · Primary 3A']];
+const FAMILIES = [['Obi family','3 children · Amaka, Chuka, Ada','amaka'],['Bakare family','1 child · Tunde','jss2b-1'],['Nwosu family','2 children · Ifeoma, Chidi','jss2b-3']];
+
+/* The 52 routes, classified. Run = daily work, Setup = configure once, Profile = shared 360° entity page */
+const ROUTES = {
+  finance:[['Fees overview','run','go:finance'],['Collections by class','run','go:finance'],['Student bills','run'],['Itemised bills','run'],['Payments & receipts','run'],['Funding sources','run'],['Discounts & waivers','run'],['Reminders','run'],['Finance reports','run'],['Fee structures','setup'],['Sponsors & grants','setup']],
+  academics:[['Academics overview','run','go:academics'],['Score sheets','run','hl:maths'],['Gradebook','run'],['Report cards','run'],['Certify & publish','run'],['Narrative reports','run'],['Attendance','run'],['Curriculum hub','run'],['Classes & arms','setup'],['Subjects','setup'],['Timetable','setup'],['Academic calendar','setup']],
+  people:[['Directory','run','go:people'],['Promotions','run'],['ID cards','run'],['Student profile','profile','student:amaka'],['Family profile','profile'],['Staff profile','profile'],['Class profile','profile','class:jss2b:fees'],['Applicant profile','profile']],
+  admissions:[['Admissions overview','run','go:admissions'],['Applications','run'],['Screening & exams','run'],['Offers','run'],['Seats & waitlists','run','go:admissions'],['Onboarding','run'],['Enquiries','run'],['Campaigns','setup'],['Website pages','setup']],
+  ops:[['Operations overview','run','go:ops'],['Spending (OpEx)','run','go:ops'],['Procurement','run'],['Inventory','run'],['Teacher cover','run','go:ops'],['Maintenance log','run'],['Safeguarding','run'],['Audit log','run'],['Roles & permissions','setup'],['Users','setup'],['Branches','setup'],['School settings','setup']],
+};
+
+/* =========================================================
+   HELPERS
+   ========================================================= */
+const R = () => ROLES[S.role];
+const acc = d => R().access[d];
+const can = d => acc(d) && acc(d)!=='none';
+const canMoney = () => R().money;
+const hue = s => { let h=0; for (const c of s) h=(h*31+c.charCodeAt(0))%360; return h; };
+const ini = n => n.replace(/^(Mr\.|Mrs\.|Ms\.|Dr\.)\s/,'').replace(/[^A-Za-z ]/g,'').split(' ').filter(Boolean).map(w=>w[0]).slice(0,2).join('').toUpperCase();
+const noMoney = t => t.replace(/₦[\d.,]+[mk]?/g,'').replace(/(\s*·\s*){2,}/g,' · ').replace(/^\s*·\s*|\s*·\s*$/g,'').replace(/\s{2,}/g,' ');
+const fmt = n => n>=1e6? '₦'+(n/1e6).toFixed(n>=1e8?0:n>=1e7?1:2)+'m' : n>=1e3? '₦'+Math.round(n/1e3)+'k' : '₦'+Math.round(n);
+const fmtFull = n => '₦'+Math.round(n).toLocaleString('en-NG');
+const M = (n, full) => canMoney() ? `<span class="num">${full?fmtFull(n):fmt(n)}</span>` : `<span class="masked" title="Amounts are hidden for your role">₦ ••••</span>`;
+const pc = x => Math.round(x*100)+'%';
+const ST = {paid:{k:'ok',label:'Paid',g:'✓'}, part:{k:'warn',label:'Part-paid',g:'◐'}, unpaid:{k:'bad',label:'Unpaid',g:'✕'}};
+const SUB = {in:{k:'ok',label:'Submitted',g:'✓'}, part:{k:'warn',label:'In progress',g:'◐'}, out:{k:'bad',label:'Not started',g:'✕'}, '-':{k:'na',label:'Not taught',g:'–'}};
+const RES = {ready:{k:'ok',label:'Ready to certify',g:'✓'}, pending:{k:'warn',label:'Waiting on scores',g:'◐'}, published:{k:'ok',label:'Published',g:'✓'}};
+const G = {ok:'✓', warn:'◐', bad:'✕', na:'–'};
+const pctStatus = p => p>=.85?'ok':p>=.6?'warn':'bad';
+const isPhone = () => S.device==='phone';
+const isTablet = () => S.device==='tablet';
+const sch = () => TENANTS[S.tenant];
+
+const I = {
+  home:'<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  naira:'<path d="M7 20V4l10 16V4M4 10h16M4 14h16"/>',
+  book:'<path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5zM5 19.5A1.5 1.5 0 0 0 6.5 21H19"/>',
+  people:'<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 4.6a3 3 0 0 1 0 6M21 20c0-2.6-1.6-4.8-4-5.6"/>',
+  door:'<path d="M6 21V4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21M3 21h18M14.5 12.5h.01"/>',
+  ops:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  search:'<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  inbox:'<path d="M3 13h5l1.5 3h5L16 13h5M5.5 5h13L21 13v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-6z"/>',
+  menu:'<path d="M4 6h16M4 12h16M4 18h16"/>',
+  grid:'<rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/>',
+  back:'<path d="M15 5l-7 7 7 7"/>',
+  chev:'<path d="M9 5l7 7-7 7"/>',
+  down:'<path d="M6 9l6 6 6-6"/>',
+  x:'<path d="M6 6l12 12M18 6 6 18"/>',
+  lock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  log:'<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>',
+  lib:'<path d="M4 4h4v16H4zM10 4h4v16h-4zM16.2 5.2l3.4-.9 3 15.4-3.4.9z"/>',
+  setup:'<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+  next:'<path d="M5 12h14M13 6l6 6-6 6"/>',
+  chat:'<path d="M4 5h16v11H9l-5 4z"/>',
+  bell:'<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0"/>',
+  pin:'<path d="M9 3h6l-1 6 4 4H6l4-4zM12 13v8"/>',
+  wa:'<path d="M4 20l1.3-4A8 8 0 1 1 8 18.7z"/><path d="M9 9.5c.3 2 2.2 4 4.5 4.6l1.2-1.2 1.8.8"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+};
+const ico = (n,s=18) => `<svg class="ic ${n}" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]||''}</svg>`;
+
+/* =========================================================
+   COMPONENTS (one small library, used by every shell)
+   ========================================================= */
+const pill = (k,label,g) => `<span class="pill p-${k}"><span class="g">${g??G[k]??''}</span>${label}</span>`;
+const sdot = k => `<span class="dot d-${k}" title="${k}">${G[k]}</span>`;
+function ring(s, size=56){
+  const k = ST[s.status].k, p = Math.round(s.pct*100);
+  return `<span class="ring r-${k}" style="--p:${p};--s:${size}px"><span class="av" style="--h:${hue(s.name)}">${ini(s.name)}</span><i class="rg">${ST[s.status].g}</i></span>`;
+}
+function ringNeutral(s, size=40){
+  return `<span class="ring r-na" style="--p:0;--s:${size}px"><span class="av" style="--h:${hue(s.name)}">${ini(s.name)}</span></span>`;
+}
+function stack(a,b,c,thick){ const t=a+b+c||1; return `<div class="stack ${thick?'thick':''}"><i class="ok" style="width:${a/t*100}%"></i><i class="warn" style="width:${b/t*100}%"></i><i class="bad" style="width:${c/t*100}%"></i></div>`; }
+function bar(p,k='brand'){ return `<div class="stack"><i class="${k}" style="width:${p*100}%"></i></div>`; }
+const legend = () => `<div class="legend"><span><i style="background:var(--ok)"></i>Paid</span><span><i style="background:var(--warn)"></i>Part-paid</span><span><i style="background:var(--bad)"></i>Unpaid</span></div>`;
+function pageHead(title, sub, opts={}){
+  const tabs = opts.tabs ? `<div class="subtabs">${opts.tabs.map((t,i)=>`<button class="${i===0?'on':''}" data-act="${i===0?'noop':'toast:“'+t+'” reuses the same List page template.'}">${t}</button>`).join('')}</div>` : '';
+  return `<div>${opts.crumb||''}<div class="ph"><div><h1>${title}</h1>${sub?`<div class="sub">${sub}</div>`:''}</div>${opts.acts?`<div class="acts">${opts.acts}</div>`:''}</div></div>${tabs}`;
+}
+function tile({label, icon, v, s, act, extra=''}){
+  const tag = act?'button':'div';
+  return `<${tag} class="tile" ${act?`data-act="${act}"`:''}><div class="top"><span class="eyebrow">${label}</span>${icon?`<span class="dicon">${ico(icon,15)}</span>`:''}</div><div class="v num">${v}</div>${s?`<div class="s">${s}</div>`:''}${extra}</${tag}>`;
+}
+function card(title, body, right=''){ return `<section class="card"><div class="card-h"><h3>${title}</h3>${right}</div>${body}</section>`; }
+function noAccess(what){ return `<div class="noaccess">${ico('lock',18)}<div><b>${what} isn’t part of the ${R().label} role.</b><br>The proprietor can grant access in Setup → Roles. Nothing is buried: it’s hidden on purpose.</div></div>`; }
+function decision(q){
+  return `<div class="qi">${sdot(q.st)}<div><div class="t">${q.title}</div><div class="m">${canMoney()?q.meta:noMoney(q.meta)}</div></div><button class="btn sm ${q.st==='bad'?'pri':''}" data-act="${q.act}">${q.cta}</button></div>`;
+}
+const myQueue = () => QUEUE.filter(q=>q.roles.includes(S.role) && can(q.dom));
+function logEntry(e){
+  const mine = e.dom===roleLane();
+  const needs = e.needs && e.needs.includes(S.role);
+  const text = (!canMoney() && e.whatS) ? e.whatS : e.what;
+  return `<button class="lg" data-act="${e.act||'noop'}"><span class="tm num">${e.t}</span><span class="who" style="--h:${hue(e.who)}">${ini(e.who)}</span><span><div class="tx"><b>${e.who}</b> ${text}</div><div class="cx"><span class="dtag">${ico(DOM[e.dom].icon,12)}${DOM[e.dom].label}</span>· ${e.ctx}${needs?'<span class="needs">Needs you</span>':''}${mine&&!needs&&S.role!=='proprietor'?'<span class="yours">Your lane</span>':''}</div></span><span class="st">${sdot(e.st)}</span></button>`;
+}
+const visibleLog = () => LOG.filter(e=>can(e.dom));
+function logList(entries){
+  let out='', day='';
+  entries.forEach(e=>{ if(e.day!==day){ day=e.day; out+=`<div class="day">${day}</div>`; } out+=logEntry(e); });
+  return out || `<div class="faint" style="padding:16px 4px">Nothing in this lane since Friday.</div>`;
+}
+const roleLane = () => ({proprietor:null, bursar:'finance', principal:'academics', admissions:'admissions'})[S.role];
+function handover(){
+  const parts=[];
+  if (can('finance')) parts.push('<b>14</b> payments');
+  if (can('academics')) parts.push('<b>6</b> score sheets');
+  if (can('admissions')) parts.push('<b>4</b> applications');
+  if (can('ops')) parts.push('<b>1</b> absence');
+  const needs = LOG.filter(e=>e.needs && e.needs.includes(S.role)).length;
+  return `<div class="handover"><div><div class="eyebrow">Since you left · Friday 4:10pm</div><div class="hl">${parts.join(' · ')}${needs?` · <b>${needs} waiting on you</b>`:''}</div></div><button class="btn sm" data-act="ho">${S.hoOpen?'Hide what happened':'See what happened'}</button></div>
+  ${S.hoOpen?`<section class="card holist">${logList(visibleLog().slice(0,6))}</section>`:''}`;
+}
+function classRow(c){
+  return `<button class="crow" data-act="class:${c.id}:fees"><span><div class="nm">${c.name}</div><div class="tc">${c.teacher}</div></span><span class="barcell">${stack(c.paid,c.part,c.unpaid)}</span><span class="cnt num"><span class="ok">✓${c.paid}</span><span class="warn">◐${c.part}</span><span class="bad">✕${c.unpaid}</span></span><span class="amt num"><b>${pc(c.pct)}</b>${canMoney()?`<span class="faint">${fmt(c.collected)} of ${fmt(c.expected)}</span>`:`<span class="faint">${c.paid}/${c.size} paid</span>`}</span></button>`;
+}
+function submissionMatrix(compact){
+  const hl = S.hl==='maths' ? 0 : -1;
+  return `<div style="overflow-x:auto"><table class="mx"><thead><tr><th>Class</th>${SUBJ.map((s,i)=>`<th class="${i===hl?'hl':''}">${s}</th>`).join('')}<th>In</th></tr></thead><tbody>
+  ${CLASSES.map(c=>`<tr class="clk" data-act="class:${c.id}:results"><td><span class="nm">${c.name}</span></td>${c.subj.map((x,i)=>`<td class="${i===hl?'hl':''}">${sdot(SUB[x].k)}</td>`).join('')}<td class="num faint">${c.subIn}/${c.subTotal}</td></tr>`).join('')}
+  </tbody></table></div>${compact?'':`<div class="legend" style="margin-top:10px"><span>${sdot('ok')} Submitted</span><span>${sdot('warn')} In progress</span><span>${sdot('bad')} Not started</span><span>${sdot('na')} Not taught</span></div>`}`;
+}
+function seatRow(c){
+  const cells = Array.from({length:c.cap},(_,i)=>`<i class="${i<c.size?'f':''}"></i>`).join('') + Array.from({length:c.wait},()=>`<i class="w"></i>`).join('');
+  const k = c.size>=c.cap ? (c.wait?'warn':'ok') : 'ok';
+  return `<button class="seat" data-act="class:${c.id}:roster"><span><b>${c.name}</b></span><span class="seatbar">${cells}</span><span class="num" style="font-size:12.8px;white-space:nowrap"><b>${c.size}/${c.cap}</b> filled${c.wait?` · <span style="color:var(--warn);font-weight:650">${c.wait} waitlisted</span>`:''}</span></button>`;
+}
+function funnel(){
+  const F=[['Applications',146],['Screened',98],['Offered',61],['Accepted',40],['Onboarded',28]];
+  return `<div class="fun">${F.map(([l,n])=>`<div><span class="muted">${l}</span><i style="width:${n/146*100}%;--o:${.35+n/146*.65}"></i><b class="num">${n}</b></div>`).join('')}</div>`;
+}
+function fundingBar(){
+  const cols=['var(--brand)','color-mix(in srgb,var(--brand) 65%,var(--surface))','color-mix(in srgb,var(--brand) 40%,var(--surface))','color-mix(in srgb,var(--brand) 20%,var(--surface))'];
+  return `<div class="stack thick">${FUNDING.map((f,i)=>`<i style="width:${f[1]*100}%;background:${cols[i]}"></i>`).join('')}</div>
+  <div class="legend" style="margin-top:8px">${FUNDING.map((f,i)=>`<span><i style="background:${cols[i]}"></i>${f[0]} <b class="num">${pc(f[1])}</b></span>`).join('')}</div>`;
+}
+function photoGrid(list){
+  return `<div class="pgrid">${list.map(s=>`<button class="pg" data-act="student:${s.id}">${ring(s)}<span class="n">${s.name.split(' ')[0]}</span><span class="m num">${s.status==='paid'?'Paid':s.status==='unpaid'?'Nothing paid':pc(s.pct)+' paid'}</span></button>`).join('')}</div>`;
+}
+
+/* =========================================================
+   SCREENS (shared by every shell)
+   ========================================================= */
+function greet(){ return `Good morning, ${R().short}`; }
+const termLine = () => `1st term 2026/27 · Week 11 of 13 · Lekki campus`;
+
+function heroFor(){
+  if (S.role==='proprietor'){
+    return `<div class="tiles t4">
+      ${tile({label:'Fees', icon:'naira', act:'go:finance', v:pc(TOT.pct), s:`collected · ${M(TOT.collected)} of ${M(TOT.expected)}`, extra:stack(TOT.paid,TOT.part,TOT.unpaid)})}
+      ${tile({label:'Results', icon:'book', act:'go:academics', v:`${TOT.ready}/8`, s:`classes ready · ${TOT.subTotal-TOT.subIn} score sheets out`, extra:`<div class="sdots">${CLASSES.map(c=>`<i class="${c.res==='pending'?'warn':'ok'}"></i>`).join('')}</div>`})}
+      ${tile({label:'Admissions', icon:'door', act:'go:admissions', v:`${TOT.size}/${TOT.cap}`, s:`seats filled · ${TOT.wait} waitlisted`, extra:bar(TOT.size/TOT.cap)})}
+      ${tile({label:'Operations', icon:'ops', act:'go:ops', v:`₦6.4m`, s:`spent in November · 2 alerts`, extra:`<div style="display:flex;gap:6px;flex-wrap:wrap">${pill('warn','Diesel +22%')}${pill('warn','1 cover')}</div>`})}
+    </div>`;
+  }
+  if (S.role==='bursar'){
+    const owing = [...CLASSES].sort((a,b)=>(b.expected-b.collected)-(a.expected-a.collected)).slice(0,4);
+    return `<section class="card"><div class="card-h"><h3>Collections · 1st term</h3><button class="link" data-act="go:finance">Open fees →</button></div>
+      <div style="display:flex;gap:28px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px">
+        <div><div class="eyebrow">Collected</div><div class="big num">${fmtFull(TOT.collected)}</div><div class="muted">of ${fmtFull(TOT.expected)} expected · <b>${pc(TOT.pct)}</b></div></div>
+        <div><div class="eyebrow">Still owed</div><div class="num" style="font-size:22px;font-weight:700;color:var(--bad)">${fmt(TOT.expected-TOT.collected)}</div><div class="muted num">${TOT.unpaid} unpaid · ${TOT.part} part-paid</div></div>
+      </div>${stack(TOT.paid,TOT.part,TOT.unpaid,true)}<div style="margin-top:8px">${legend()}</div>
+      <div class="eyebrow" style="margin:18px 0 4px">Most owed</div><div class="rows">${owing.map(classRow).join('')}</div></section>`;
+  }
+  if (S.role==='principal'){
+    return `<section class="card"><div class="card-h"><h3>Results readiness · 1st term</h3><button class="link" data-act="go:academics">Open academics →</button></div>
+      <div style="display:flex;gap:28px;flex-wrap:wrap;align-items:flex-end;margin-bottom:14px">
+        <div><div class="eyebrow">Ready to certify</div><div class="big num">${TOT.ready} <span style="font-size:18px" class="faint">of 8 classes</span></div></div>
+        <div><div class="eyebrow">Score sheets in</div><div class="num" style="font-size:22px;font-weight:700">${TOT.subIn}/${TOT.subTotal}</div></div>
+        <div><div class="eyebrow">Attendance today</div><div class="num" style="font-size:22px;font-weight:700">${TOT.att}%</div></div>
+      </div>${submissionMatrix(true)}</section>`;
+  }
+  return `<section class="card"><div class="card-h"><h3>2027/28 entrance</h3><button class="link" data-act="go:admissions">Open admissions →</button></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:22px">
+      <div>${funnel()}</div>
+      <div><div class="eyebrow" style="margin-bottom:4px">Seat pressure</div><div class="rows">${CLASSES.filter(c=>c.size/c.cap>=.95).map(seatRow).join('')}</div></div>
+    </div></section>`;
+}
+function restOfSchool(){
+  const items=[];
+  if (S.role!=='bursar' && can('finance')) items.push(['finance', canMoney()?`${pc(TOT.pct)} collected · ${fmt(TOT.expected-TOT.collected)} owed`:`${pc(TOT.paid/TOT.size)} of students fully paid`, 'warn']);
+  if (S.role!=='principal' && can('academics')) items.push(['academics', `${TOT.ready}/8 classes ready · ${TOT.subTotal-TOT.subIn} sheets out`, 'warn']);
+  if (S.role!=='admissions' && can('admissions')) items.push(['admissions', `${TOT.size}/${TOT.cap} seats · ${TOT.wait} waitlisted`, 'ok']);
+  if (can('ops')) items.push(['ops', `${canMoney()?'₦6.4m spent · ':''}1 cover needed`, 'warn']);
+  if (!items.length) return '';
+  return card('Rest of the school', `<div class="rows">${items.map(([d,t,k])=>`<button class="crow" style="grid-template-columns:auto 1fr auto" data-act="go:${d}"><span class="dicon" style="width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:var(--brand-soft);color:var(--brand)">${ico(DOM[d].icon,15)}</span><span><div class="nm">${DOM[d].label}</div><div class="tc">${t}</div></span>${ico('chev',16)}</button>`).join('')}</div>`);
+}
+function screenHome(){
+  const q = myQueue();
+  const side = S.role==='proprietor' ? card('What happened', logList(visibleLog().slice(0,5)), `<span class="faint" style="font-size:12px">Since Friday</span>`) : restOfSchool();
+  const wide = !isPhone() && !isTablet() && !(S.sheet && S.concept!=='D');
+  return `<div class="page">${pageHead(greet(), termLine())}${handover()}
+    <div style="display:grid;grid-template-columns:${wide?'minmax(0,1.65fr) minmax(260px,1fr)':'1fr'};gap:16px;align-items:start">
+      <div style="display:flex;flex-direction:column;gap:16px">${heroFor()}${q.length?card('Needs a decision', q.map(decision).join(''), `<span class="pill p-brand">${q.length}</span>`):''}</div>
+      <div style="display:flex;flex-direction:column;gap:16px">${side}</div>
+    </div></div>`;
+}
+function screenFinance(){
+  const d=DOM.finance;
+  if (!can('finance')) return `<div class="page">${pageHead(d.long,'')}${noAccess('Fees')}</div>`;
+  const status = acc('finance')==='status';
+  return `<div class="page">${pageHead(d.long, termLine(), {crumb:crumb(), tabs:d.tabs, acts: status?'':`<button class="btn" data-act="toast:New itemised bill opens as a Sheet.">${ico('plus',15)}New bill</button><button class="btn pri" data-act="toast:Record payment opens as a Sheet, prefilled from the last student you viewed.">Record payment</button>`})}
+    ${status?`<div class="banner">${ico('lock',15)} You see who has paid, not how much. Amounts are for the Bursar and Proprietor.</div>`:''}
+    <div class="tiles">
+      ${tile({label:'Expected', v:status?TOT.size+' students':fmt(TOT.expected), s:'1st term, all classes'})}
+      ${tile({label:'Collected', v:pc(TOT.pct), s:status?`${TOT.paid} fully paid`:fmtFull(TOT.collected), extra:bar(TOT.pct,'ok')})}
+      ${tile({label:'Unpaid', v:status?`${TOT.unpaid} students`:fmt(TOT.expected-TOT.collected), s:`${TOT.unpaid} unpaid · ${TOT.part} part-paid`})}
+      ${status?'':tile({label:'Approvals', v:'3', s:'2 waivers, 1 sibling discount', act:'student:amaka'})}
+    </div>
+    ${status?'':card('Who pays the fees', fundingBar())}
+    ${card('Collections by class', `<div style="margin-bottom:10px">${legend()}</div><div class="rows">${CLASSES.map(classRow).join('')}</div>`, `<span class="faint" style="font-size:12px">Tap a class to see every student</span>`)}
+  </div>`;
+}
+function screenAcademics(){
+  const d=DOM.academics;
+  if (!can('academics')) return `<div class="page">${pageHead(d.long,'')}${noAccess('Academics')}</div>`;
+  const full = acc('academics')==='full';
+  return `<div class="page">${pageHead(d.long, 'Score sheets are due Friday 5 Dec', {crumb:crumb(), tabs:d.tabs, acts: full?`<button class="btn" data-act="toast:Reminder sent to 4 teachers on WhatsApp and email.">Nudge teachers</button><button class="btn pri" data-act="toast:Certified Nursery 2, Primary 5B and SS 2 Arts. Parents get report cards at 6pm.">Certify 3 ready classes</button>`:''})}
+    ${S.hl==='maths'?`<div class="banner" style="background:var(--bad-soft);color:var(--bad)">${sdot('bad')} <b>Maths is missing in JSS 1A and SS 1 Science.</b> Both are Mr. Femi Ojo’s classes.</div>`:''}
+    <div class="tiles">
+      ${tile({label:'Score sheets in', v:`${TOT.subIn}/${TOT.subTotal}`, s:`${TOT.subTotal-TOT.subIn} still out`, extra:bar(TOT.subIn/TOT.subTotal,'ok')})}
+      ${tile({label:'Ready to certify', v:`${TOT.ready} classes`, s:'All sheets in, not yet certified'})}
+      ${tile({label:'Published', v:`${TOT.published} class`, s:'JSS 3A · 23 parents notified'})}
+      ${tile({label:'Attendance today', v:`${TOT.att}%`, s:'9 late at the gate'})}
+    </div>
+    ${card('Score sheets by class', submissionMatrix(), `<span class="faint" style="font-size:12px">Tap a class to open its results</span>`)}
+    ${card('Report cards', `<div class="rows">${CLASSES.map(c=>`<button class="crow" style="grid-template-columns:1fr auto auto" data-act="class:${c.id}:results"><span><div class="nm">${c.name}</div><div class="tc">${c.teacher}</div></span>${pill(RES[c.res].k,RES[c.res].label,RES[c.res].g)}${ico('chev',16)}</button>`).join('')}</div>`)}
+  </div>`;
+}
+function screenAdmissions(){
+  const d=DOM.admissions;
+  if (!can('admissions')) return `<div class="page">${pageHead(d.long,'')}${noAccess('Admissions')}</div>`;
+  const full = acc('admissions')==='full';
+  return `<div class="page">${pageHead(d.long, '2027/28 entrance · closes 31 Jan', {crumb:crumb(), tabs:d.tabs, acts: full?`<button class="btn pri" data-act="toast:12 students onboarded. Parents will get a WhatsApp login link.">Onboard 12 accepted</button>`:''})}
+    <div class="tiles">
+      ${tile({label:'Applications', v:'146', s:'+4 since Friday'})}
+      ${tile({label:'Offers sent', v:'61', s:'21 waiting on parents'})}
+      ${tile({label:'Accepted', v:'40', s:'12 ready to onboard'})}
+      ${tile({label:'Seats filled', v:`${TOT.size}/${TOT.cap}`, s:`${TOT.wait} on waitlists`})}
+    </div>
+    <div style="display:grid;grid-template-columns:${isPhone()?'1fr':'repeat(auto-fit,minmax(300px,1fr))'};gap:16px">
+      ${card('Applicant pipeline', funnel())}
+      ${card('Website', `<div class="kv"><span>Address</span><b>${sch().site}</b></div><div class="kv" style="margin-top:6px"><span>Admissions page</span>${pill('ok','Live')}</div><div class="kv" style="margin-top:6px"><span>Enquiries this week</span><b>9</b></div>`)}
+    </div>
+    ${card('Seats & waitlists', `<div class="rows">${CLASSES.map(seatRow).join('')}</div>`)}
+  </div>`;
+}
+function screenPeople(){
+  const d=DOM.people;
+  const list = CLASSES.flatMap(c=>c.students).slice(0,14);
+  const showFee = can('finance');
+  return `<div class="page">${pageHead(d.long, `${TOT.size} students · 214 families · 38 staff`, {crumb:crumb(), tabs:d.tabs})}
+    <button class="find" data-act="find" style="max-width:none">${ico('search',16)} Find a student, parent or staff member</button>
+    <section class="card" style="padding:6px 12px">${list.map(s=>`<button class="crow" style="grid-template-columns:auto 1fr auto" data-act="student:${s.id}">${showFee?ring(s,38):ringNeutral(s,38)}<span><div class="nm">${s.name}</div><div class="tc">${CL[s.cls].name} · ${s.guardian}</div></span>${showFee?pill(ST[s.status].k,ST[s.status].label,ST[s.status].g):`<span class="faint num" style="font-size:12.5px">${s.att}% attendance</span>`}</button>`).join('')}</section>
+  </div>`;
+}
+function screenOps(){
+  const d=DOM.ops;
+  if (!can('ops')) return `<div class="page">${pageHead(d.long,'')}${noAccess('Operations')}</div>`;
+  const cats=[['Salaries',.62],['Diesel & power',.18],['Maintenance',.08],['Supplies',.07],['Other',.05]];
+  const sensitive = ['principal','proprietor'].includes(S.role);
+  return `<div class="page">${pageHead(d.long, 'November 2026 · Lekki campus', {crumb:crumb(), tabs:d.tabs})}
+    <div class="tiles">
+      ${tile({label:'Spent this month', v:canMoney()?'₦6.4m':'—', s:canMoney()?'₦37.2k per student':'Amounts hidden for your role'})}
+      ${tile({label:'Teacher cover', v:'1 needed', s:'Primary 3A · Monday', act:'toast:Cover picker opens as a Sheet with the 2 free teachers.'})}
+      ${tile({label:'Open requests', v:'5', s:'3 maintenance · 2 purchases'})}
+      ${tile({label:'Safeguarding', v:sensitive?'1 open':'—', s:sensitive?'Restricted to Principal & Proprietor':'Not visible to your role'})}
+    </div>
+    ${canMoney()?card('Where the money went', cats.map(([l,p])=>`<div style="display:grid;grid-template-columns:130px 1fr 44px;gap:10px;align-items:center;margin:7px 0;font-size:13px"><span class="muted">${l}</span>${bar(p)}<b class="num">${pc(p)}</b></div>`).join('')):''}
+    ${card('Audit log', `<div class="rows">${[['Kunle Ade','changed the JSS 2B fee structure','Fri 16:02'],['Ibukun Martins','certified JSS 3A report cards','Fri 15:22'],['Rita Eze','gave Gate · Musa the Security role','Thu 09:40'],['Folake Adebayo','switched branch to Ajah campus','Wed 12:11']].map(([w,t,tm])=>`<div class="crow" style="grid-template-columns:auto 1fr auto"><span class="who" style="width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:10.5px;font-weight:700;background:hsl(${hue(w)} 22% 86%);color:hsl(${hue(w)} 30% 26%)">${ini(w)}</span><span><b>${w}</b> <span class="muted">${t}</span></span><span class="faint num" style="font-size:12px">${tm}</span></div>`).join('')}</div>`)}
+  </div>`;
+}
+function crumb(){
+  if (S.concept==='C') return `<div class="crumb"><button data-act="go:home">Log</button>/ <span>${S.screen==='class'?CL[S.cls].name:(DOM[S.screen]||{}).label||''}</span></div>`;
+  return '';
+}
+
+/* Class 360°: four status tabs that show their answer before you tap */
+function screenClass(){
+  const c = CL[S.cls];
+  const fin = can('finance'), aca = can('academics');
+  if (!fin && S.tab==='fees') S.tab = aca?'results':'roster';
+  if (!aca && S.tab==='results') S.tab = fin?'fees':'roster';
+  const T = [
+    ['fees','Fees', fin? `${pc(c.pct)}`:'—', fin? pctStatus(c.pct):'na', fin],
+    ['results','Results', aca? `${c.subIn}/${c.subTotal} in`:'—', aca? (c.subIn===c.subTotal?'ok':c.subj.includes('out')?'bad':'warn'):'na', aca],
+    ['attendance','Attendance', `${c.att}%`, c.att>=92?'ok':c.att>=88?'warn':'bad', true],
+    ['roster','Roster', `${c.size}/${c.cap}`, c.wait?'warn':'ok', true],
+  ];
+  const back = S.concept==='D' ? '' : `<div class="crumb"><button data-act="go:${S.from}">${S.concept==='C'&&S.from==='home'?'Log':S.from==='home'?(S.concept==='B'?'Classes':'Home'):DOM[S.from]?.label||'Back'}</button>/ <span>${c.name}</span></div>`;
+  let body='';
+  if (S.tab==='fees'){
+    body = card(`Who has paid · ${c.name}`, `<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px">${legend()}<span class="muted num" style="font-size:12.8px">${canMoney()?`${fmtFull(c.collected)} of ${fmtFull(c.expected)}`:`${c.paid} of ${c.size} fully paid`}</span></div>${photoGrid(c.students)}`,
+      acc('finance')==='full'&&c.unpaid?`<button class="btn sm pri" data-act="toast:WhatsApp reminders queued for ${c.unpaid} families. They send when the network is back if you are offline.">${ico('wa',14)} Remind ${c.unpaid} unpaid</button>`:'');
+  } else if (S.tab==='results'){
+    const out = c.subj.filter(x=>x==='out'||x==='part').length;
+    body = card(`Score sheets · ${c.name}`, `<div class="rows">${c.subj.map((x,i)=>`<div class="crow" style="grid-template-columns:minmax(90px,1fr) minmax(110px,1.4fr) auto auto"><span class="nm">${SUBJ[i]}</span><span class="tc" style="font-size:12.8px">${x==='-'?'—':SUBJ_TEACH[i]}</span>${pill(SUB[x].k,SUB[x].label,SUB[x].g)}<span class="num faint" style="font-size:12.5px;min-width:56px;text-align:right">${x==='in'?(58+i*4)+'% avg':''}</span></div>`).join('')}</div>`,
+      `<div style="display:flex;gap:8px;align-items:center">${out?`<span class="faint" style="font-size:12px">${out} sheet${out>1?'s':''} outstanding</span>`:''}<button class="btn sm pri" ${out||acc('academics')!=='full'?'disabled':''} title="${out?'Certify unlocks when every sheet is in':''}">Certify ${c.name}</button></div>`);
+  } else if (S.tab==='attendance'){
+    body = card(`Last 10 school days · ${c.name}`, `<div class="legend" style="margin-bottom:8px"><span><i style="background:var(--ok)"></i>Present</span><span><i style="background:var(--warn)"></i>Late</span><span><i style="background:var(--bad)"></i>Absent</span></div>${c.students.map((s,i)=>{const r=rng(i*11+c.size); const days=Array.from({length:10},()=>{const x=r(); return x<.86?'P':x<.94?'L':'A';}); return `<div class="att"><span>${s.name}</span><span class="days">${days.map(d=>`<i class="${d}"></i>`).join('')}</span><span class="num faint" style="text-align:right">${Math.round(days.filter(d=>d!=='A').length*10)}%</span></div>`;}).join('')}`);
+  } else {
+    body = card(`Roster · ${c.size} students`, `<div class="rows">${c.students.map(s=>`<button class="crow" style="grid-template-columns:auto 1fr auto" data-act="student:${s.id}">${fin?ring(s,34):ringNeutral(s,34)}<span><div class="nm">${s.name}</div><div class="tc">${s.guardian} · ${s.phone}</div></span>${ico('chev',16)}</button>`).join('')}</div>`, `<span class="pill p-${c.wait?'warn':'ok'}">${c.size}/${c.cap} filled${c.wait?` · ${c.wait} waitlisted`:''}</span>`);
+  }
+  return `<div class="page">${back}
+    <div class="ehead"><div class="ebadge">${c.short}</div><div><h1>${c.name}</h1><div class="muted" style="font-size:13.3px">Form teacher ${c.teacher} · ${c.size} students · ${c.size}/${c.cap} seats${c.wait?` · ${c.wait} waitlisted`:''}</div></div></div>
+    <div class="stabs" role="tablist">${T.map(([id,l,v,k,ok])=>`<button class="stab ${S.tab===id?'on':''}" role="tab" aria-selected="${S.tab===id}" ${ok?`data-act="tab:${id}"`:'disabled title="Not part of your role"'}><span class="l">${l}${ok?sdot(k):ico('lock',13)}</span><span class="v num">${v}</span></button>`).join('')}</div>
+    ${body}</div>`;
+}
+
+/* Student quick view: same content renders as side sheet, bottom sheet, or a full thread */
+function studentBody(s){
+  const c = CL[s.cls], fin = acc('finance'), owed = c.fee*(1-s.pct);
+  const fees = fin==='none' ? '' : `<div class="sec"><h4>Fees · 1st term</h4>
+    <div style="display:flex;justify-content:space-between;align-items:center">${pill(ST[s.status].k,ST[s.status].label,ST[s.status].g)}<span class="muted num" style="font-size:13px">${fin==='full'?`${fmtFull(c.fee*s.pct)} of ${fmtFull(c.fee)}`:`${pc(s.pct)} paid`}</span></div>
+    ${bar(s.pct, ST[s.status].k)}
+    ${fin==='full'?`<div class="kv"><span>Balance</span><b class="num" style="color:${owed?'var(--bad)':'var(--ok)'}">${fmtFull(owed)}</b></div>
+    <div class="kv"><span>Paid by</span><b>${s.src}</b></div>
+    <div class="kv"><span>Last payment</span><span style="text-align:right">${s.last|| (s.pct?fmtFull(c.fee*s.pct)+' · 2 Oct · cash':'None yet')}</span></div>
+    <div style="display:flex;gap:8px;margin-top:4px;flex-wrap:wrap"><button class="btn sm pri" data-act="toast:Record payment: amount, method and receipt. It saves offline and syncs later.">Record payment</button>${owed?`<button class="btn sm" data-act="toast:WhatsApp reminder sent to ${s.guardian.split(' (')[0]}.">${ico('wa',14)} Remind</button>`:''}</div>
+    ${s.id==='amaka'?`<div class="banner" style="margin-top:4px">${sdot('warn')}<span>Sibling discount for the Obi family is waiting on approval. <button class="link" data-act="toast:Approved. 10% applied to Amaka, Chuka and Ada's next bills.">Approve</button></span></div>`:''}`
+    :`<div class="faint" style="font-size:12.5px">Balance and payments are hidden for your role.</div>`}
+  </div>`;
+  const res = can('academics') ? `<div class="sec"><h4>Results so far</h4><div class="kv"><span>Average</span><b class="num">${s.avg}%</b></div><div class="kv"><span>Subjects scored</span><b class="num">${c.subIn} of ${c.subTotal}</b></div></div>` : '';
+  return `<div style="display:flex;gap:14px;align-items:center">${fin==='none'?ringNeutral(s,64):ring(s,64)}<div><div style="font-size:19px;font-weight:700;letter-spacing:-.015em">${s.name}</div><div class="muted" style="font-size:13px">${c.name} · <button class="link" data-act="class:${c.id}:fees">open class</button></div></div></div>
+    ${fees}${res}
+    <div class="sec"><h4>Attendance</h4><div class="kv"><span>This term</span><b class="num">${s.att}%</b></div></div>
+    <div class="sec"><h4>Family</h4><div class="kv"><span>Guardian</span><b>${s.guardian}</b></div><div class="kv"><span>Phone</span><span class="num">${s.phone}</span></div>
+    ${s.siblings?`<div class="kv"><span>Siblings</span><span style="text-align:right">${s.siblings.join('<br>')}</span></div>`:''}</div>
+    <button class="btn" style="justify-content:center" data-act="toast:The full profile is the same Profile template: header, status tabs, history.">Open full profile</button>`;
+}
+function screenStudent(){ const s=STU[S.stu]; return `<div class="page" style="max-width:640px">${S.concept==='D'?'':''}<section class="card" style="display:flex;flex-direction:column;gap:16px">${studentBody(s)}</section></div>`; }
+function sideSheet(float){
+  const s=STU[S.sheet];
+  return `<aside class="sheet ${float?'float':''}" aria-label="Student quick view"><div class="sheet-h"><span class="eyebrow">Quick view</span><button class="iconbtn" data-act="closesheet" aria-label="Close">${ico('x',18)}</button></div><div class="sheet-b">${studentBody(s)}</div></aside>`;
+}
+function bottomSheet(){
+  const s=STU[S.sheet];
+  return `<div class="scrim" data-act="closesheet"></div><div class="bsheet" role="dialog" aria-label="Student quick view"><div class="grab"></div><div class="sheet-h"><span class="eyebrow">Quick view</span><button class="iconbtn" data-act="closesheet" aria-label="Close">${ico('x',18)}</button></div><div class="sheet-b sheet" style="width:auto;border:0;overflow:visible">${studentBody(s)}</div></div>`;
+}
+function screenTasks(){
+  const q=myQueue();
+  return `<div class="page">${pageHead('To-do','Decisions waiting on you, then what changed')}${q.length?card('Needs a decision', q.map(decision).join('')):''}${card('What happened', logList(visibleLog()))}</div>`;
+}
+
+/* Logbook concept screens */
+function pulseStrip(){
+  const p=[];
+  if (can('finance')) p.push(['Fees', pc(TOT.pct)+' collected', pctStatus(TOT.pct), 'go:finance']);
+  if (can('academics')) p.push(['Results', `${TOT.ready}/8 ready`, 'warn', 'go:academics']);
+  if (can('admissions')) p.push(['Seats', `${TOT.size}/${TOT.cap}`, 'ok', 'go:admissions']);
+  if (can('ops')) p.push(['Operations', '1 cover', 'warn', 'go:ops']);
+  return `<div class="pulse-strip">${p.map(([l,v,k,a])=>`<button class="ps" data-act="${a}"><div class="l">${l}</div><div class="v num">${sdot(k)}${v}</div></button>`).join('')}</div>`;
+}
+function screenLog(){
+  const lanes = [['all','All'], ...DOMAINS.filter(d=>d.id!=='people' && can(d.id)).map(d=>[d.id,d.label])];
+  const entries = visibleLog().filter(e=>S.lane==='all'||e.dom===S.lane);
+  const nuInline = (isTablet()||isPhone()) ? '' : '';
+  return `<div class="page" style="max-width:820px">${pageHead(greet(), 'Here is what happened while you were away.')}
+    ${pulseStrip()}
+    ${isTablet()?`<section class="card">${nextUpBody(true)}</section>`:''}
+    <div class="lanes">${lanes.map(([id,l])=>`<button class="lane ${S.lane===id?'on':''}" data-act="lane:${id}">${l}</button>`).join('')}</div>
+    <section class="card" style="padding:4px 14px 10px">${logList(entries)}</section></div>`;
+}
+function nextUpBody(compact){
+  const mine = myQueue();
+  const team = QUEUE.filter(q=>!q.roles.includes(S.role) && can(q.dom)).slice(0, compact?2:4);
+  const item = (q,assignee) => `<div class="nu"><div class="t">${sdot(q.st)}<span>${q.title}</span></div><div class="m">${canMoney()?q.meta:noMoney(q.meta)}</div><div class="f"><span class="as"><i style="--h:${hue(assignee)}">${ini(assignee)}</i>${assignee===R().person?'You':assignee}</span><button class="btn sm" data-act="${q.act}">${q.cta}</button></div></div>`;
+  return `<h3>Next up</h3><div class="faint" style="font-size:12.5px">Handoffs, with a name on each one</div>
+    <div class="eyebrow" style="margin-top:14px">For you · ${mine.length}</div>${mine.map(q=>item(q,R().person)).join('')||'<div class="faint" style="font-size:13px;margin-top:6px">You’re clear.</div>'}
+    ${team.length?`<div class="eyebrow" style="margin-top:16px">For your team</div>${team.map(q=>item(q,q.who)).join('')}`:''}`;
+}
+function screenLibrary(){
+  const q=S.libq.toLowerCase();
+  let shown=0, total=0;
+  const cols = DOMAINS.map(d=>{
+    const rs = ROUTES[d.id]; total+=rs.length;
+    if (!can(d.id) && d.id!=='people') return '';
+    const f = rs.filter(r=>!q||r[0].toLowerCase().includes(q));
+    shown += f.length;
+    if (!f.length) return '';
+    return `<div class="col card"><h4>${ico(d.icon,14)}${d.label}</h4>${f.map(r=>`<button class="lr" data-act="${r[2]||`toast:“${r[0]}” is a ${r[1]==='setup'?'Setup':r[1]==='profile'?'Profile':'List'} template page.`}"><span>${r[0]}</span><em class="${r[1]}">${r[1]==='run'?'Daily':r[1]==='setup'?'Setup':'Profile'}</em></button>`).join('')}</div>`;
+  }).join('');
+  return `<div class="page">${pageHead('Library', `Every page in one place. ${shown} of ${total} shown${total-shown&&!q?` · ${total-shown} hidden by your role`:''}.`)}
+    <label class="libin">${ico('search',17)}<input id="libq" placeholder="Type a page name, like “waivers” or “timetable”" value="${S.libq}"></label>
+    <div class="lib" id="libcols">${cols}</div></div>`;
+}
+
+/* Class Matrix concept home */
+const roleMeasure = () => S.measure || ({proprietor:'all', bursar:'fees', principal:'results', admissions:'seats'})[S.role];
+function mVal(c, m){
+  if (m==='fees') return [pctStatus(c.pct), pc(c.pct)];
+  if (m==='results') return [c.subIn===c.subTotal?'ok':c.subj.includes('out')?'bad':'warn', `${c.subIn}/${c.subTotal}`];
+  if (m==='att') return [c.att>=92?'ok':c.att>=88?'warn':'bad', c.att+'%'];
+  return [c.wait?'warn':'ok', `${c.size}/${c.cap}`];
+}
+function mCell(c, m, em){
+  const T = {fees:'fees', results:'results', att:'attendance', seats:'roster'};
+  let v='', s='';
+  if (m==='fees'){ v=`${sdot(pctStatus(c.pct))}${pc(c.pct)}`; s=stack(c.paid,c.part,c.unpaid); }
+  if (m==='results'){ const k=c.subIn===c.subTotal?'ok':c.subj.includes('out')?'bad':'warn'; v=`${sdot(k)}${c.subIn}/${c.subTotal}`; s=`<div class="sdots">${c.subj.map(x=>`<i class="${SUB[x].k}"></i>`).join('')}</div>`; }
+  if (m==='att'){ const k=c.att>=92?'ok':c.att>=88?'warn':'bad'; v=`${sdot(k)}${c.att}%`; s=`<span class="cs">today</span>`; }
+  if (m==='seats'){ const k=c.wait?'warn':'ok'; v=`${sdot(k)}${c.size}/${c.cap}`; s=`<span class="cs">${c.wait?c.wait+' waitlisted':(c.cap-c.size)+' free'}</span>`; }
+  return `<td class="${em?'em':''}"><button class="cell" data-act="class:${c.id}:${T[m]}"><span class="cv num">${v}</span>${s}</button></td>`;
+}
+function screenMatrix(){
+  const ms = [['all','All'],['fees','Fees'],['results','Results'],['att','Attendance'],['seats','Seats']].filter(([m])=> !(m==='fees'&&!can('finance')) && !(m==='results'&&!can('academics')));
+  let m = roleMeasure(); if (!ms.find(x=>x[0]===m)) m='all';
+  const cols = ms.slice(1).map(x=>x[0]);
+  const score = c => m==='fees'?c.pct : m==='results'?c.subIn/c.subTotal : m==='att'?c.att : m==='seats'?-(c.size/c.cap+c.wait) : 0;
+  const rows = m==='all' ? CLASSES : [...CLASSES].sort((a,b)=>score(a)-score(b));
+  const label = {fees:'Fees',results:'Results',att:'Attendance',seats:'Seats'};
+  const seg = `<div class="mseg" role="tablist">${ms.map(([id,l])=>`<button class="${m===id?'on':''}" data-act="measure:${id}">${l}</button>`).join('')}</div>`;
+  if (isPhone()){
+    const one = m==='all' ? cols[0] : m;
+    return `<div class="page">${pageHead('Classes', termLine())}${seg}
+      ${rows.map(c=>`<button class="ccard" data-act="class:${c.id}:${({fees:'fees',results:'results',att:'attendance',seats:'roster'})[one]}"><div style="display:flex;justify-content:space-between;align-items:center;width:100%"><span><b>${c.name}</b><div class="faint" style="font-size:12px">${c.teacher}</div></span>${ico('chev',16)}</div>
+        <div class="chips">${cols.map(x=>{const [k,v]=mVal(c,x); return `<span class="pill p-${k}" style="${x===one?'outline:1.5px solid currentColor':''}"><span class="g">${G[k]}</span>${label[x]} ${v}</span>`;}).join('')}</div></button>`).join('')}</div>`;
+  }
+  return `<div class="page" style="max-width:1200px">${pageHead('Classes', 'Every class against every measure. Tap any cell to open that class on that tab.', {acts:seg})}
+    <section class="card" style="padding:4px 8px 8px;overflow-x:auto"><table class="cm-table"><thead><tr><th>Class</th>${cols.map(x=>`<th class="${x===m?'em':''}">${label[x]}${x===m?' ↑ worst first':''}</th>`).join('')}</tr></thead><tbody>
+      <tr class="total"><td class="cls"><b>Whole school</b><div class="faint" style="font-size:12px">${TOT.size} students</div></td>${cols.map(x=>{
+        const v = x==='fees'?`${pc(TOT.pct)} collected`: x==='results'?`${TOT.subIn}/${TOT.subTotal} sheets`: x==='att'?`${TOT.att}% today`:`${TOT.size}/${TOT.cap} · ${TOT.wait} wait`;
+        const a = x==='fees'?'go:finance':x==='results'?'go:academics':x==='att'?'go:academics':'go:admissions';
+        return `<td class="${x===m?'em':''}"><button class="cell" data-act="${a}"><span class="cv num">${v}</span><span class="cs">Open ${label[x].toLowerCase()} →</span></button></td>`;}).join('')}</tr>
+      ${rows.map(c=>`<tr><td class="cls"><b>${c.name}</b><div class="faint" style="font-size:12px">${c.teacher}</div></td>${cols.map(x=>mCell(c,x,x===m)).join('')}</tr>`).join('')}
+    </tbody></table></section>
+    ${myQueue().length?card('Needs a decision', myQueue().map(decision).join('')):''}</div>`;
+}
+
+function screen(){
+  switch(S.screen){
+    case 'home': return S.concept==='B'?screenMatrix(): S.concept==='C'?screenLog(): screenHome();
+    case 'finance': return screenFinance();
+    case 'academics': return screenAcademics();
+    case 'admissions': return screenAdmissions();
+    case 'people': return screenPeople();
+    case 'ops': return screenOps();
+    case 'class': return screenClass();
+    case 'student': return screenStudent();
+    case 'tasks': return screenTasks();
+    case 'library': return screenLibrary();
+    case 'nextup': return `<div class="page">${nextUpBody()}</div>`;
+  }
+  return '';
+}
+
+/* =========================================================
+   SHELLS: four ways to arrange the same components
+   ========================================================= */
+const crestHTML = (sub='Lekki campus') => `<div class="crest"><span class="cm">${sch().mark}</span><span style="min-width:0"><div class="cn">${sch().name}</div><div class="cs">${sub}</div></span></div>`;
+const meHTML = () => `<div class="me"><span class="av">${R().init}</span><div><div class="n">${R().person}</div><div class="r">${R().label}</div></div></div>`;
+const domCount = d => QUEUE.filter(q=>q.dom===d && q.roles.includes(S.role)).length;
+const activeNav = () => (S.screen==='class'||S.screen==='student') ? S.from : S.screen;
+function phoneTop(){ return `<div class="ptop">${crestHTML()}<button class="iconbtn" data-act="find" aria-label="Find">${ico('search',20)}</button></div>`; }
+function tabbar(items){ const a=activeNav(); return `<nav class="tabbar">${items.map(([id,l,ic,act])=>`<button class="${(a===id&&!S.menu)||(id==='menu'&&S.menu)?'on':''}" data-act="${act||'go:'+id}">${ico(ic,22)}${l}</button>`).join('')}</nav>`; }
+function phoneMenu(){
+  return `<div class="pmenu">${pageHead('Menu', `${sch().name} · ${R().label}`)}<div style="height:12px"></div>
+    ${DOMAINS.filter(d=>can(d.id)).map(d=>`<button class="mi" data-act="go:${d.id}"><span class="dicon" style="width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:var(--brand-soft);color:var(--brand)">${ico(d.icon,18)}</span><span><div class="t">${d.label}</div><div class="s">${d.tabs.slice(0,4).join(' · ')}</div></span>${ico('chev',16)}</button>`).join('')}
+    <button class="mi" data-act="toast:Setup holds the configure-once pages: fee structures, subjects, roles, branches and website pages."><span class="dicon" style="width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:var(--surface-2);color:var(--text-2)">${ico('setup',18)}</span><span><div class="t">Setup</div><div class="s">Configure once, rarely visited</div></span>${ico('chev',16)}</button></div>`;
+}
+
+/* A · Spine & Sheet */
+function shellA(){
+  const items = [['home','Home','home'], ...DOMAINS.filter(d=>can(d.id)).map(d=>[d.id,d.label,d.icon])];
+  if (isPhone()) return `<div class="shA phone">${phoneTop()}<div class="content" id="scroll">${screen()}</div>${S.menu?phoneMenu():''}
+    ${tabbar([['home','Home','home'],['find','Find','search','find'],['tasks','To-do','inbox'],['menu','Menu','menu','menu']])}${S.sheet?bottomSheet():''}</div>`;
+  const a = activeNav();
+  return `<div class="shA ${isTablet()?'compact':''}">
+    <aside class="rail">${crestHTML()}<div class="branch"><div>Lekki campus<span>Switch branch</span></div>${ico('down',15)}</div>
+      <nav>${items.map(([id,l,ic],i)=>`${i===1?'<div class="navh">School</div>':''}<button class="ni ${a===id?'on':''}" data-act="go:${id}">${ico(ic,18)}<span>${l}</span>${id==='home'&&myQueue().length?`<span class="cnt w">${myQueue().length}</span>`:(id!=='home'&&domCount(id)?`<span class="cnt">${domCount(id)}</span>`:'')}</button>`).join('')}</nav>
+      <div class="rail-foot"><button class="ni" data-act="toast:Setup holds the configure-once pages: fee structures, subjects, roles, branches and website pages.">${ico('setup',18)}<span>Setup</span></button>${meHTML()}<div class="melo-by"><i></i>Runs on Melo</div></div></aside>
+    <div class="main"><header class="topbar"><button class="find" data-act="find">${ico('search',16)}<span>Find a student, parent, class or page</span><kbd>Ctrl K</kbd></button><span class="term">${ico('book',14)}<b>1st term</b> · Week 11</span><button class="iconbtn" data-act="ho" aria-label="What happened">${ico('bell',19)}</button></header>
+      <div class="content" id="scroll">${screen()}</div></div>
+    ${S.sheet?sideSheet(isTablet()):''}</div>`;
+}
+
+/* B · Class Matrix */
+function shellB(){
+  const items = [['home','Classes','grid'], ...DOMAINS.filter(d=>can(d.id)).map(d=>[d.id,d.label,d.icon])];
+  if (isPhone()) return `<div class="shB phone">${phoneTop()}<div class="content" id="scroll">${screen()}</div>${S.menu?phoneMenu():''}
+    ${tabbar([['home','Classes','grid'],['find','Find','search','find'],['tasks','To-do','inbox'],['menu','Menu','menu','menu']])}${S.sheet?bottomSheet():''}</div>`;
+  const a = activeNav();
+  return `<div class="shB"><header class="hbar">${isTablet()?`<span class="crest"><span class="cm">${sch().mark}</span></span>`:crestHTML()}<nav class="hnav">${items.map(([id,l,ic])=>`<button class="${a===id?'on':''}" data-act="go:${id}">${ico(ic,16)}${l}</button>`).join('')}</nav><div style="flex:1"></div><button class="find" data-act="find">${ico('search',16)}<span>Find</span><kbd>Ctrl K</kbd></button></header>
+    <div class="bodyB"><div class="content" id="scroll">${screen()}</div>${S.sheet?sideSheet(true):''}</div></div>`;
+}
+
+/* C · Logbook */
+function shellC(){
+  if (isPhone()){
+    const a = S.screen;
+    return `<div class="shC phone"><div class="psegtop">${[['home','Log'],['nextup','Next up'],['library','Library']].map(([id,l])=>`<button class="${a===id?'on':''}" data-act="go:${id}">${l}${id==='nextup'&&myQueue().length?` · ${myQueue().length}`:''}</button>`).join('')}</div>
+      <div class="content" id="scroll">${screen()}</div><button class="fab" data-act="find" aria-label="Find">${ico('search',22)}</button>${S.sheet?bottomSheet():''}</div>`;
+  }
+  const a = activeNav();
+  const nav = [['home','Log','log'], ...(isTablet()?[['nextup','Next up','next']]:[]), ['library','Library','lib']];
+  return `<div class="shC"><aside class="lnav">${crestHTML()}<nav style="display:flex;flex-direction:column;gap:2px">${nav.map(([id,l,ic])=>`<button class="ni ${a===id||(id==='home'&&!['library','nextup'].includes(a))?'on':''}" data-act="go:${id}">${ico(ic,18)}<span>${l}</span>${id==='home'?`<span class="cnt">${visibleLog().length}</span>`:''}</button>`).join('')}
+      <button class="ni" data-act="find">${ico('search',18)}<span>Find</span></button></nav>
+      <div class="rail-foot" style="border-color:var(--line)"><div class="faint" style="font-size:11.5px;padding:0 10px 6px">Setup pages live in the Library</div>${meHTML()}</div></aside>
+    <div class="main"><div class="content" id="scroll">${screen()}</div></div>
+    ${isTablet()?'':`<aside class="nextcol">${nextUpBody()}</aside>`}
+    ${S.sheet?sideSheet(true):''}</div>`;
+}
+
+/* D · Threads */
+const DESK = {
+  finance:()=>({title:'Term 1 collections', sub: canMoney()?'Kunle: ₦120,000 from Mrs. Obi':'Payment recorded for Amaka Obi', time:'09:12', ub:domCount('finance'), k:'w'}),
+  academics:()=>({title:'Results · 1st term', sub:'Tayo Bello submitted English', time:'08:47', ub:domCount('academics'), k:'b'}),
+  admissions:()=>({title:'2027/28 entrance', sub:'4 new applications for JSS 1', time:'08:05', ub:domCount('admissions'), k:'w'}),
+  ops:()=>({title:'Operations', sub:'Mrs. Lawal is out on Monday', time:'Fri', ub:domCount('ops'), k:'w'}),
+  people:()=>({title:'Directory', sub:`${TOT.size} students · 214 families · 38 staff`, time:'', ub:0}),
+};
+const CLASS_SUB = {jss2b:'Tayo Bello submitted English', jss1a:'Maths sheet not started', ss1s:'Maths sheet not started', p3a:'Mrs. Lawal is out on Monday', jss3a:'Report cards published', n2:'Ready to certify', p5b:'Ready to certify', ss2a:'Ready to certify'};
+function threadList(){
+  const pinsBy = {proprietor:['finance','academics','admissions','ops'], bursar:['finance'], principal:['academics','ops'], admissions:['admissions']}[S.role].filter(can);
+  const deskT = d => ({key:'go:'+d, act:'go:'+d, kind:'desks', av:`<span class="ta desk">${ico(DOM[d].icon,19)}</span>`, ...DESK[d]()});
+  const clsT = id => { const c=CL[id]; const m = can('finance')?'fees': S.role==='admissions'?'seats':'results'; const [k]=mVal(c, m); return {key:'class:'+id, act:`class:${id}:${m==='seats'?'roster':m}`, kind:'classes', av:`<span class="ta cls">${c.short}</span>`, title:c.name, sub: m==='seats'?`${c.size}/${c.cap} seats${c.wait?` · ${c.wait} waitlisted`:''}`:CLASS_SUB[id], time:id==='jss2b'?'08:47':'Fri', ub:k==='bad'?1:(m==='seats'&&c.wait?c.wait:0), k:m==='seats'?'w':'b'}; };
+  const stuT = id => { const s=STU[id]; return {key:'student:'+id, act:'student:'+id, kind:'students', av:can('finance')?ring(s,44):ringNeutral(s,44), title:s.name, sub: can('finance')?`${ST[s.status].label} · ${CL[s.cls].name}`:`${CL[s.cls].name} · ${s.att}% attendance`, time:'09:12', ub:0}; };
+  const pinned = [{key:'go:home', act:'go:home', kind:'desks', av:`<span class="ta desk">${ico('home',19)}</span>`, title:'School pulse', sub:'Since Friday: what happened, what’s next', time:'now', ub:myQueue().length, k:'w'}, ...pinsBy.map(deskT)];
+  const recent = [clsT('jss2b'), stuT('amaka'), ...(can('academics')?[clsT('jss1a'),clsT('ss1s')]:[]), clsT('p3a'), ...DOMAINS.map(d=>d.id).filter(d=>can(d)&&!pinsBy.includes(d)).map(deskT), clsT('jss3a'), clsT('n2')];
+  const q = S.tq.toLowerCase();
+  const pass = t => (S.tchip==='all'||t.kind===S.tchip) && (!q || (t.title+' '+t.sub).toLowerCase().includes(q));
+  const cur = S.screen==='class'?'class:'+S.cls : S.screen==='student'?'student:'+S.stu : 'go:'+S.screen;
+  const row = t => `<button class="th ${!isPhone()&&cur===t.key?'on':''}" data-act="${t.act}">${t.av}<span style="min-width:0"><div class="tt">${t.title}</div><div class="tsub">${t.sub}</div></span><span class="tr"><span>${t.time}</span>${t.ub?`<span class="ub ${t.k||''}">${t.ub}</span>`:'<span style="height:19px"></span>'}</span></button>`;
+  const P = pinned.filter(pass), Rc = recent.filter(pass);
+  let extra='';
+  if (q){
+    const keys = new Set([...pinned,...recent].map(t=>t.key));
+    const more = findIndex().filter(r=>(r.g==='Students'||r.g==='Classes'||r.g==='Families') && (r.t+' '+r.s).toLowerCase().includes(q) && !keys.has(r.act.split(':').slice(0,2).join(':'))).slice(0,6);
+    if (more.length) extra = `<div class="tl-sec">Start a new thread</div>${more.map(r=>row({key:r.act, act:r.act, av:r.ring?(can('finance')?ring(r.ring,44):ringNeutral(r.ring,44)):`<span class="ta cls">${ico(r.icon,18)}</span>`, title:r.t, sub:r.s, time:'', ub:0})).join('')}`;
+  }
+  return `${P.length?`<div class="tl-sec">Pinned</div>${P.map(row).join('')}`:''}${Rc.length?`<div class="tl-sec">Recent</div>${Rc.map(row).join('')}`:''}${extra}${!P.length&&!Rc.length&&!extra?'<div class="faint" style="padding:20px 16px">No threads match. Try a surname or a class.</div>':''}`;
+}
+function threadPane(){
+  const chips=[['all','All'],['desks','Desks'],['classes','Classes'],['students','Students']];
+  return `<aside class="tlist"><div class="tl-h"><div style="display:flex;justify-content:space-between;align-items:center">${crestHTML()}<button class="iconbtn" data-act="toast:Setup holds the configure-once pages: fee structures, subjects, roles, branches and website pages." aria-label="Setup">${ico('setup',18)}</button></div>
+    <label class="tl-search">${ico('search',16)}<input id="tq" placeholder="Search classes, students, parents" value="${S.tq}"></label>
+    <div class="tl-chips">${chips.map(([id,l])=>`<button class="${S.tchip===id?'on':''}" data-act="tchip:${id}">${l}</button>`).join('')}</div></div>
+    <div class="tl-body" id="tlbody">${threadList()}</div></aside>`;
+}
+function shellD(){
+  if (isPhone()){
+    if (!S.phoneDetail) return `<div class="shD phone" style="padding-top:28px;background:var(--surface)">${threadPane().replace('class="tlist"','class="tlist" style="width:100%;border:0;flex:1"')}</div>`;
+    const title = S.screen==='class'?CL[S.cls].name: S.screen==='student'?STU[S.stu].name: S.screen==='home'?'School pulse': DESK[S.screen]?DESK[S.screen]().title: 'Thread';
+    return `<div class="shD phone"><div class="ptop" style="justify-content:flex-start"><button class="iconbtn" data-act="back" aria-label="Back">${ico('back',20)}</button><b style="font-size:16px">${title}</b></div><div class="content" id="scroll">${screen()}</div></div>`;
+  }
+  return `<div class="shD ${isTablet()?'compact':''}">${threadPane()}<div class="tmain"><div class="content" id="scroll">${screen()}</div></div></div>`;
+}
+const shell = () => ({A:shellA,B:shellB,C:shellC,D:shellD})[S.concept]();
+
+/* =========================================================
+   FIND (shared overlay)
+   ========================================================= */
+function findIndex(){
+  const out=[];
+  Object.values(STU).forEach(s=>out.push({g:'Students', t:s.name, s:`${CL[s.cls].name} · ${s.guardian}`, act:'student:'+s.id, ring:s}));
+  FAMILIES.forEach(f=>out.push({g:'Families', t:f[0], s:f[1], act:'student:'+f[2], icon:'people'}));
+  CLASSES.forEach(c=>out.push({g:'Classes', t:c.name, s:`${c.teacher} · ${c.size} students`, act:`class:${c.id}:${can('finance')?'fees':'results'}`, icon:'grid'}));
+  STAFF.forEach(s=>out.push({g:'Staff', t:s[0], s:s[1], act:`toast:${s[0]}’s staff profile uses the same Profile template.`, icon:'people'}));
+  DOMAINS.forEach(d=>{ if(can(d.id)||d.id==='people') ROUTES[d.id].forEach(r=>out.push({g:'Pages', t:r[0], s:d.label, act:r[2]||`toast:“${r[0]}” is a template page.`, icon:d.icon})); });
+  return out;
+}
+function findResults(){
+  const q=S.query.trim().toLowerCase();
+  let list;
+  if (!q) list = [findIndex().find(r=>r.act==='student:amaka'), findIndex().find(r=>r.t==='JSS 2B'), FAMILIES[0]&&findIndex().find(r=>r.t==='Obi family'), findIndex().find(r=>r.g==='Pages')].filter(Boolean).map(r=>({...r,g:'Recent'}));
+  else list = findIndex().filter(r=>(r.t+' '+r.s).toLowerCase().includes(q));
+  const groups = ['Recent','Students','Families','Classes','Staff','Pages'];
+  let html='';
+  groups.forEach(g=>{
+    const rs = list.filter(r=>r.g===g).slice(0,4);
+    if (!rs.length) return;
+    html += `<div class="fo-g">${g}</div>` + rs.map(r=>`<button class="fo-r" data-act="${r.act}">${r.ring?(can('finance')?ring(r.ring,32):ringNeutral(r.ring,32)):`<span class="fo-ic">${ico(r.icon,16)}</span>`}<span><div class="t">${r.t}</div><div class="s">${r.s}</div></span>${r.ring&&can('finance')?`<span class="r">${pill(ST[r.ring.status].k,ST[r.ring.status].label,ST[r.ring.status].g)}</span>`:''}</button>`).join('');
+  });
+  return html || `<div class="faint" style="padding:22px 14px">Nothing called “${S.query}”. Try a surname, a class like “JSS 2”, or a page like “waivers”.</div>`;
+}
+function findOverlay(){
+  return `<div class="fo" data-act="closefind"><div class="fo-box" data-stop="1"><div class="fo-in">${isPhone()?`<button class="iconbtn" data-act="closefind">${ico('back',20)}</button>`:ico('search',18)}<input id="fq" placeholder="Student, parent, class, staff or page" value="${S.query}" autocomplete="off"><span class="faint" style="font-size:12px">Esc</span></div><div class="fo-res" id="fres">${findResults()}</div></div></div>`;
+}
+
+/* =========================================================
+   LAB: concepts, critique, comparison
+   ========================================================= */
+const CONCEPTS = {
+  A:{name:'Spine & Sheet', tag:'Evolved hybrid · recommended base',
+    thesis:'Five equal domains in a fixed, labelled spine. Your role changes what Home shows, never the order of the spine. Any student opens in one Sheet that keeps the page behind it; any class opens a 360° page with status tabs.',
+    roles:{proprietor:'Home is four equal tiles (fees, results, seats, spending) plus the log of what happened. No domain is the “main” one.', bursar:'Home leads with collections, most-owed classes and the waivers waiting on you. Academics and Admissions are hidden by RBAC, not buried.', principal:'Home leads with the score-sheet matrix and certification. Fees show who has paid, never how much.', admissions:'Home leads with the applicant funnel and seat pressure. Onboarding is one button.'},
+    steals:'Keeps Hybrid’s role-aware Home and Fintech Calm’s drawer. Drops ⌘K as the main door and the 4-pillar squeeze.'},
+  B:{name:'Class Matrix', tag:'New paradigm · class is the unit',
+    thesis:'Home is a grid: classes down the side, Fees · Results · Attendance · Seats across the top. Every cell is a status and a door to that class on that tab. Roles change which column is highlighted and sorted worst-first, not which columns exist.',
+    roles:{proprietor:'Sees all four columns unsorted: the whole school on one screen, one row per class.', bursar:'Fees column is highlighted and sorted worst-first. Results is hidden by RBAC.', principal:'Results column leads, sorted by missing sheets. Fees shows percentages only.', admissions:'Seats column leads: full classes and waitlists first. Fees is hidden.'},
+    steals:'Evolves Entity-Centric 360° by putting all classes on one screen first, so school-wide questions still work.'},
+  C:{name:'Logbook', tag:'New paradigm · built on the product promise',
+    thesis:'Home is a running log of what happened and who did it, next to a Next-up list where every task has a name on it. The 52 pages live in one searchable Library instead of a deep sidebar.',
+    roles:{proprietor:'Reads the whole school’s day in one feed, with a live pulse strip on top. The log doubles as an audit trail.', bursar:'Payments and requests in the feed are tagged “Your lane”; Next up shows the reminders and approvals they own.', principal:'Score submissions and absences arrive as entries; “Needs you” marks the ones waiting on them.', admissions:'New applications and waitlist moves appear as they happen; fees never show up in their feed.'},
+    steals:'Turns Monday Morning’s queue into handoffs with owners, and adds the “what happened” half nobody sketched.'},
+  D:{name:'Threads', tag:'New paradigm · familiar from WhatsApp',
+    thesis:'Every class, student and desk is a thread in one list, like WhatsApp chats. Search sits on top of the list and filters as you type. Open a thread to see fees, results and attendance in tabs. On phones this becomes list → detail without extra design.',
+    roles:{proprietor:'All four desks are pinned. Unread badges show where the school moved since Friday.', bursar:'“Term 1 collections” is pinned; student threads show paid/part-paid rings in the list.', principal:'“Results · 1st term” and “Operations” are pinned; classes missing Maths show a red badge.', admissions:'“2027/28 entrance” is pinned; class threads show seats, not fees.'},
+    steals:'Takes Fintech Calm’s visible search and makes it the list itself. No hidden shortcut needed.'},
+};
+const TRIES = {
+  amaka:{q:'Did Amaka’s mum pay?', paths:{
+    A:{steps:['find','type:Amaka','student:amaka'], how:'Find → type “Amaka” → tap. 2 taps. The page behind stays put.'},
+    B:{steps:['class:jss2b:fees','student:amaka'], how:'JSS 2B fees cell → Amaka. 2 taps if you know her class; Find otherwise.'},
+    C:{steps:['student:amaka'], how:'The payment is already in the log. 1 tap.'},
+    D:{steps:['type:Amaka','student:amaka'], how:'Type in the list → tap the thread. 1 tap.'}}},
+  maths:{q:'Which classes haven’t sent Maths scores?', paths:{
+    A:{steps:['go:academics|hl:maths'], how:'Academics → score-sheet matrix. 1 tap (0 for the Principal: it’s on Home).'},
+    B:{steps:['measure:results'], how:'Results column, sorted worst first. 1 tap.'},
+    C:{steps:['go:library','hl:maths'], how:'Library → Score sheets. 2 taps (the Principal gets it from Next up in 1).'},
+    D:{steps:['go:academics|hl:maths'], how:'“Results · 1st term” thread. 1 tap.'}}},
+  jss:{q:'JSS 2B: fees → results → attendance', paths:{
+    A:{steps:['find','type:JSS 2B','class:jss2b:fees','tab:results','tab:attendance'], how:'Find the class, then one tap per status tab. Each tab shows its answer before you tap.'},
+    B:{steps:['class:jss2b:fees','tab:results','tab:attendance'], how:'Any JSS 2B cell opens the class on that tab. One tap per switch.'},
+    C:{steps:['find','type:JSS 2B','class:jss2b:fees','tab:results','tab:attendance'], how:'Find the class, then one tap per status tab.'},
+    D:{steps:['class:jss2b:fees','tab:results','tab:attendance'], how:'JSS 2B is a recent thread. One tap per tab.'}}},
+};
+
+function renderControls(){
+  $('#viewSeg').innerHTML = [['proto','Prototype'],['critique','Critique of the 5'],['compare','Compare & recommend']].map(([id,l])=>`<button class="${S.view===id?'on':''}" data-lab="view:${id}">${l}</button>`).join('');
+  const show = S.view==='proto';
+  $('#controls').style.display = show?'':'none';
+  $('#thesis').style.display = show?'':'none';
+  if (!show) return;
+  const seg = (key, opts) => `<div class="seg">${opts.map(([id,l])=>`<button class="${S[key]===id?'on':''}" data-lab="${key}:${id}">${l}</button>`).join('')}</div>`;
+  $('#controls').innerHTML = `
+    <div class="ctl"><label>Concept</label>${seg('concept', Object.entries(CONCEPTS).map(([k,c])=>[k,`<b>${k}</b>${c.name}`]))}</div>
+    <div class="ctl"><label>Signed in as</label>${seg('role', Object.entries(ROLES).map(([k,r])=>[k,r.label]))}</div>
+    <div class="ctl"><label>Appearance</label>${seg('theme', [['light','Light'],['dark','Dark'],['system','System']])}</div>
+    <div class="ctl"><label>Tenant brand</label>${seg('tenant', [['melo','<span class="swatch"><i style="background:#173731"></i><i style="background:#146D59"></i><i style="background:#D5EC7D"></i><i style="background:#FAF6EB;border:1px solid #ccc"></i></span>Melo default'],['bridget','<span class="swatch"><i style="background:#1F4E9A"></i><i style="background:#8C1D40"></i></span>St. Bridget’s']])}</div>
+    <div class="ctl"><label>Device</label>${seg('device', [['desktop','Laptop'],['tablet','Tablet'],['phone','Phone']])}</div>
+    <div class="lock-note"><span><i style="background:#1D7A49"></i><i style="background:#A5650C"></i><i style="background:#BA3A24"></i></span>Status colours are locked: tenants can’t change them</div>`;
+}
+function renderThesis(){
+  if (S.view!=='proto') return;
+  const c = CONCEPTS[S.concept];
+  $('#thesis').innerHTML = `<div><div class="tag">${S.concept} · ${c.tag}</div><h2>${c.name}</h2><p>${c.thesis}</p><p class="steals">${c.steals}</p></div>
+    <div class="rolefit"><h4>How it serves each role</h4>${Object.entries(c.roles).map(([r,t])=>`<p style="margin-bottom:5px;${r===S.role?'':'opacity:.55'}"><b>${ROLES[r].label}:</b> ${t}</p>`).join('')}</div>
+    <div class="tries"><h4>Play a real question</h4>${Object.entries(TRIES).map(([id,t])=>`<button class="try" data-lab="try:${id}"><span>${t.q}</span><em>${t.paths[S.concept].steps.filter(s=>!s.startsWith('type:')).length} tap${t.paths[S.concept].steps.filter(s=>!s.startsWith('type:')).length>1?'s':''} ▸</em></button>`).join('')}</div>`;
+}
+
+const DOTS = n => `<span class="dots">${[1,2,3,4].map(i=>`<i class="${i<=n?'f':''}"></i>`).join('')}</span>`;
+function critiqueHTML(){
+  const P = [
+    ['Focus Lenses','Top mode switcher + scoped left rail',
+      'Lenses re-sort the problem rather than shrink it: 4 lenses × a scoped rail is 4 hidden sidebars of 10–14 items. Five domains in four lenses means one (usually Admissions or People) lives as a guest in someone else’s lens.',
+      'The current lens is invisible state. “Where did Waivers go?” Because you’re in Academics. Office staff remember places, not modes. A cross-domain question like Amaka’s fees plus her results means switching lens and losing your spot.',
+      'Two layers of navigation (lens switcher + rail) on a 390px screen turns into a hamburger inside a tab bar.',
+      'Role picks the <b>starting</b> view. Keep that; drop the modes.'],
+    ['Fintech Calm','4-pillar rail + ⌘K + Quick Inspector drawer',
+      'Four pillars for five domains: someone gets demoted, and in a Mercury-shaped frame that is academics or admissions folded under money-shaped pillars. Each pillar still hides about 13 routes.',
+      '⌘K is a power-user door. Android tablets have no ⌘ key, and many staff won’t search if they can’t see a box. The calm also hides urgency: nothing says “3 unpaid in JSS 2B”.',
+      'The right-hand drawer becomes a full-screen modal; drawers open from drawers; the Android back button has two meanings.',
+      'The <b>Inspector</b> (peek without leaving the page) and calm, banking-grade type. Make search a visible field.'],
+    ['Monday Morning Action Hub','Decision-queue home + slim icon rail',
+      'A queue isn’t navigation. Fee structures, timetables, website pages and audit logs are never “actions”, so they have no home, and the icon rail ends up carrying all 52 routes.',
+      'Unlabelled icons fail (is the building Admissions or Operations?). Queues rot: if every module posts to it, people learn to ignore it. On quiet days the home is empty just when the proprietor wants numbers.',
+      'The queue suits a phone. The icon rail doesn’t: a bottom bar holds 5 icons, not 52 routes.',
+      '<b>Decisions with an owner and a button.</b> “Needs you” as a first-class idea.'],
+    ['Entity-Centric Class 360°','Pick a class → Fees / Results / Attendance / Roster',
+      'Operations, governance, campaigns, OpEx and audit have no class. Term-wide totals live above class. Tertiary breaks “class” as the root (departments, courses, cohorts).',
+      'Real questions start from a person (“Amaka’s mum”) or a deadline (“who hasn’t sent Maths”), not from a class. Class-first adds a step to most of them.',
+      'The tab strip is excellent on phones. The problem is only the front door.',
+      '<b>Class 360° as a destination</b>, with tabs that show their status before you tap.'],
+    ['Hybrid Blend','4-pillar RBAC rail + role home + ⌘K + 360° + drawer',
+      'Still 4 pillars. Five mechanisms (rail, home, palette, 360° pages, drawer) give five overlapping answers to “where is X?”. When does a student open in a drawer and when on a page? If both, every entity is built twice.',
+      'A home whose layout changes per role breaks training, help docs and WhatsApp screenshot support: “tap the second card” means different things to different staff.',
+      'None of the five mechanisms has its own phone answer, so it becomes the desktop with a hamburger.',
+      'Nearly all of it, with <b>one rule per mechanism</b>. Concept A is that discipline.'],
+  ];
+  return `<div class="doc"><h2>Where the five sketches break</h2><p class="lede">Each one is checked at 52 routes, with non-technical office staff, and on phones and tablets over a weak connection. The last line says what’s worth keeping.</p>
+    <div class="crit-grid">${P.map(p=>`<article class="crit"><h3>${p[0]}</h3><div class="sub">${p[1]}</div><dl><dt>At 52 routes</dt><dd>${p[2]}</dd><dt>For office staff</dt><dd>${p[3]}</dd><dt>Phone & tablet</dt><dd>${p[4]}</dd></dl><div class="keep">Keep: ${p[5]}</div></article>`).join('')}
+    <article class="crit" style="border-style:dashed"><h3>What all five miss</h3><div class="sub">These rules apply whichever shell you choose</div><dl>
+      <dt>Daily work vs setup</dt><dd>About 15 of the 52 routes are configure-once (fee structures, subjects, timetable, roles, branches, website pages). They belong in Setup, not daily nav. That alone takes the spine from 52 to about 30.</dd>
+      <dt>One profile per thing</dt><dd>Student, family, staff, class and applicant are 5 Profile templates, not a copy inside every domain.</dd>
+      <dt>Handover as structure</dt><dd>None of them uses the promise itself: what happened while I was away, and what’s next, with a name on each item.</dd>
+      <dt>RBAC hides, never reorders</dt><dd>Domain order is fixed for everyone, so training material and screenshots work across roles.</dd>
+      <dt>Slow networks</dt><dd>Show last-known numbers with “as of 08:47”, skeletons instead of spinners, and an offline queue for payments and reminders.</dd></dl></article>
+    </div></div>`;
+}
+function compareHTML(){
+  const rows = [
+    ['A · Spine & Sheet', [4,'5 domains × ≤6 tabs, plus Setup and 5 Profile templates. Nothing deeper than 2 levels.'], [3,'Status tabs on Class 360°: 1 tap each, page stays. Reaching the class takes Find or a class row.'], [3,'Home · Find · To-do · Menu bar; Sheet becomes a bottom sheet. Changing domain needs Menu (2 taps).'], [4,'1 shell, 1 Sheet, ~20 components. The easiest of the four to document and test.'], 'Default shell for every role'],
+    ['B · Class Matrix', [2,'Great for class-shaped routes (most daily questions). Everything else falls back to an ordinary 5-domain top bar.'], [4,'Any cell opens that class on that tab. The only concept that also compares classes on one measure.'], [2,'The grid collapses to cards and loses the at-a-glance comparison.'], [3,'The matrix is one dense component; it needs grouping and virtualising for 40+ arms and tertiary.'], 'Proprietor home; Classes page'],
+    ['C · Logbook', [3,'The Library flattens 52 routes into one grouped, searchable index. No hierarchy to learn, but browsing means opening a page.'], [2,'Only via the log or Find; no class-first path. Class 360° is identical once you’re there.'], [4,'Feed and Next up are native phone patterns, text-first and light on slow networks.'], [4,'Two new components (Log entry, Next-up item). The same event stream also gives you the audit log.'], 'Home handover; History tab'],
+    ['D · Threads', [2,'Entities map to threads; the 52 routes don’t. Desks turn into catch-alls and the list grows unless people pin and archive.'], [4,'A class thread with status tabs; recent threads keep context like chats.'], [4,'List → detail is the phone pattern Nigerian staff already use daily (WhatsApp).'], [3,'Simple list, but unread badges need a per-entity event model (the same stream as C).'], 'Phone Find & Recent'],
+  ];
+  return `<div class="doc"><h2>Comparison</h2><p class="lede">Dots score 1–4. Every concept renders the same screens from the same components; only the shell changes.</p>
+    <table class="xtable"><thead><tr><th>Concept</th><th>(a) Collapsing 52 routes</th><th>(b) Class: fees ↔ results ↔ attendance</th><th>(c) Phone & tablet</th><th>(d) Shared-library buildability</th><th>Best used as</th></tr></thead>
+    <tbody>${rows.map(r=>`<tr><td>${r[0]}</td>${r.slice(1,5).map(([n,t])=>`<td>${DOTS(n)}<div>${t}</div></td>`).join('')}<td>${r[5]}</td></tr>`).join('')}</tbody></table>
+    <div class="rec"><h3>Recommendation: build A, borrow from B, C and D</h3>
+      <ol>
+        <li><b>Shell = A (Spine & Sheet).</b> Fixed order: Home · Fees · Academics · People · Admissions · Operations, with Setup at the bottom. RBAC removes items and never reorders them.</li>
+        <li><b>B’s matrix becomes a component</b>: Academics → Classes, and an optional “Whole school” view on the Proprietor’s Home.</li>
+        <li><b>C’s log becomes the Home handover strip</b> and a History tab on every Profile. C’s Library becomes the phone Menu and an “All pages” link in Setup.</li>
+        <li><b>D’s list → detail becomes the phone pattern</b> for Find results and Recent.</li>
+        <li><b>Backend dependency to plan now:</b> one event stream (who did what to which entity). It feeds the log, Next up, unread badges and the audit log.</li>
+      </ol>
+      <div class="eyebrow" style="color:var(--lab-ink3);margin-top:10px">packages/ui inventory used by all four prototypes</div>
+      <div class="chipset">${['AppShell(nav, top, content, sheet)','NavItem','FindField','FindOverlay','PageHeader','SubTabs','Card','StatTile','StatusPill','StatusDot','StatusRing','StackedBar','ClassRow','SubmissionMatrix','ClassMatrix','SeatBar','Funnel','DecisionItem','LogEntry','NextUpItem','EntityHeader','StatusTabs','Sheet(side | bottom | page)','NoAccess','Banner'].map(x=>`<span>${x}</span>`).join('')}</div>
+    </div></div>`;
+}
+
+/* =========================================================
+   CONTROLLER
+   ========================================================= */
+const $ = s => document.querySelector(s);
+const wait = ms => new Promise(r=>setTimeout(r,ms));
+let toastT;
+function toast(m){ const t=$('#toast'); t.innerHTML=m; t.classList.add('show'); clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove('show'),3400); }
+const effTheme = () => S.theme==='system' ? (matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light') : S.theme;
+function resetNav(){ Object.assign(S,{screen:'home', from:'home', sheet:null, stu:null, menu:false, findOpen:false, query:'', tq:'', hl:null, phoneDetail:false, hoOpen:false, libq:''}); }
+const navKey = () => [S.view,S.concept,S.screen,S.cls,S.tab,S.stu,S.device].join('|');
+let lastKey='';
+
+function handle(act){
+  if (!act) return;
+  const i = act.indexOf(':'); const k = i<0?act:act.slice(0,i); const rest = i<0?'':act.slice(i+1);
+  const [a,b] = rest.split(':');
+  const fromScreen = () => (['home','finance','academics','people','admissions','ops','library','nextup','tasks'].includes(S.screen) ? S.screen : S.from);
+  switch(k){
+    case 'noop': return;
+    case 'toast': toast(rest); return;
+    case 'go': S.screen=a; S.sheet=null; S.menu=false; S.findOpen=false; S.hl=null; S.from=a; S.phoneDetail=true; break;
+    case 'hl': S.hl=a; S.screen='academics'; S.from='academics'; S.sheet=null; S.findOpen=false; S.menu=false; S.phoneDetail=true; break;
+    case 'class': S.from=fromScreen(); S.screen='class'; S.cls=a; S.tab=b||'fees'; S.sheet=null; S.findOpen=false; S.menu=false; S.phoneDetail=true; break;
+    case 'tab': S.tab=a; break;
+    case 'student':
+      S.findOpen=false; S.menu=false;
+      if (S.concept==='D'){ S.from=fromScreen(); S.screen='student'; S.stu=a; S.phoneDetail=true; } else S.sheet=a;
+      break;
+    case 'closesheet': S.sheet=null; break;
+    case 'find':
+      if (S.concept==='D'){ if (isPhone()) S.phoneDetail=false; render(); const el=$('#tq'); el&&el.focus(); return; }
+      S.findOpen=true; S.query=''; S.menu=false; break;
+    case 'closefind': S.findOpen=false; break;
+    case 'menu': S.menu=!S.menu; break;
+    case 'measure': S.measure=a; S.hl = a==='results'?'maths':null; break;
+    case 'lane': S.lane=a; break;
+    case 'ho': if (S.concept==='C'){ S.screen='home'; break; } if (S.screen!=='home'){ S.screen='home'; S.hoOpen=true; } else S.hoOpen=!S.hoOpen; break;
+    case 'back': S.phoneDetail=false; break;
+    case 'tchip': S.tchip=a; break;
+  }
+  render();
+}
+function handleLab(act){
+  const [k,a] = act.split(':');
+  if (k==='view') S.view=a;
+  if (k==='concept'){ S.concept=a; resetNav(); }
+  if (k==='role'){ S.role=a; S.measure=null; S.lane='all'; S.sheet=null; S.hoOpen=false; if (S.screen==='class'||S.screen==='student'){ S.screen='home'; } }
+  if (k==='theme') S.theme=a;
+  if (k==='tenant') S.tenant=a;
+  if (k==='device'){ S.device=a; S.menu=false; }
+  if (k==='try'){ runTry(a); return; }
+  render();
+}
+function visibleEl(sel){
+  const app = $('#app'); if (!app) return null;
+  const scope = S.findOpen ? (app.querySelector('.fo')||app) : app;
+  return [...scope.querySelectorAll(sel)].find(e=>e.offsetParent!==null) || [...app.querySelectorAll(sel)].find(e=>e.offsetParent!==null);
+}
+let running=false;
+async function runTry(id){
+  if (running) return; running=true;
+  const p = TRIES[id].paths[S.concept];
+  resetNav(); S.measure=null; S.view='proto'; render();
+  document.querySelector('.device')?.scrollIntoView({behavior:'smooth', block:'nearest'});
+  await wait(450);
+  for (const step of p.steps){
+    if (step.startsWith('type:')){
+      const txt = step.slice(5), field = S.concept==='D' ? 'tq' : 'query', inp = $(S.concept==='D'?'#tq':'#fq');
+      if (S.concept==='D' && isPhone()){ S.phoneDetail=false; render(); }
+      for (let n=1;n<=txt.length;n++){ S[field]=txt.slice(0,n); const el=$(S.concept==='D'?'#tq':'#fq'); if(el) el.value=S[field]; refreshLive(); await wait(70); }
+      await wait(300); continue;
+    }
+    const [elAct, doAct] = step.includes('|') ? step.split('|') : [step, step];
+    const el = visibleEl(`[data-act="${elAct}"]`);
+    if (el){ el.scrollIntoView({block:'nearest'}); el.classList.add('coach'); await wait(800); }
+    handle(doAct); await wait(500);
+  }
+  toast(`<b>${TRIES[id].q}</b><br>${p.how}`);
+  running=false;
+}
+function refreshLive(){
+  const fr=$('#fres'); if (fr) fr.innerHTML=findResults();
+  const tl=$('#tlbody'); if (tl) tl.innerHTML=threadList();
+  const lc=$('#libcols'); if (lc && S.screen==='library'){ const tmp=document.createElement('div'); tmp.innerHTML=screenLibrary(); lc.innerHTML=tmp.querySelector('#libcols').innerHTML; }
+}
+function render(){
+  const theme = effTheme();
+  document.body.classList.toggle('dark', theme==='dark');
+  renderControls(); renderThesis();
+  const w = $('#stageWrap');
+  const prev = $('#scroll'), prevTop = prev?prev.scrollTop:0, prevTl = $('#tlbody')?.scrollTop||0;
+  if (S.view==='critique'){ w.innerHTML = critiqueHTML(); lastKey=''; return; }
+  if (S.view==='compare'){ w.innerHTML = compareHTML(); lastKey=''; return; }
+  w.innerHTML = `<div class="stage"><div class="device dv-${S.device}"><div class="app is-${S.device}" id="app" data-theme="${theme}" data-tenant="${S.tenant}">${shell()}${S.findOpen?findOverlay():''}</div></div></div>`;
+  const key = navKey();
+  if (key===lastKey){ const sc=$('#scroll'); if (sc) sc.scrollTop=prevTop; }
+  const tl=$('#tlbody'); if (tl) tl.scrollTop=prevTl;
+  lastKey=key;
+  const fq=$('#fq'); if (fq){ fq.focus(); fq.setSelectionRange(fq.value.length,fq.value.length); }
+}
+document.addEventListener('click', e=>{
+  const lab = e.target.closest('[data-lab]');
+  if (lab){ handleLab(lab.dataset.lab); return; }
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  if (el.dataset.act==='closefind' && e.target.closest('[data-stop]') && !e.target.closest('.fo-in .iconbtn')) return;
+  if (el.disabled) return;
+  handle(el.dataset.act);
+});
+document.addEventListener('input', e=>{
+  if (e.target.id==='fq'){ S.query=e.target.value; refreshLive(); }
+  if (e.target.id==='tq'){ S.tq=e.target.value; refreshLive(); }
+  if (e.target.id==='libq'){ S.libq=e.target.value; refreshLive(); }
+});
+document.addEventListener('keydown', e=>{
+  if ((e.metaKey||e.ctrlKey) && e.key.toLowerCase()==='k' && S.view==='proto'){ e.preventDefault(); handle('find'); }
+  if (e.key==='Escape'){ if (S.findOpen) handle('closefind'); else if (S.sheet) handle('closesheet'); else if (S.menu) handle('menu'); }
+  if (e.key==='Enter' && e.target.id==='fq'){ const first=$('#fres [data-act]'); if (first) handle(first.dataset.act); }
+});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', ()=>{ if (S.theme==='system') render(); });
+render();
+
+</script>
+</body>
+</html>

@@ -10,6 +10,11 @@ export function feePlanValidation(draft: FeePlanDraft): string | null {
   if (!draft.lineItems.length || draft.lineItems.some(item => !item.label.trim() || !item.amount.trim() || !Number.isFinite(Number(item.amount)) || Number(item.amount) <= 0)) {
     return "Every fee item needs a name and a finite amount greater than zero";
   }
+  const minimum = draft.firstPaymentMinimum.trim();
+  if (draft.allowPartialPayments && minimum && (!/^\d+(?:\.\d{1,2})?$/.test(minimum) ||
+      !Number.isSafeInteger(Math.round(Number(minimum) * 100)) || Number(minimum) <= 0)) {
+    return "Enter a valid first part-payment minimum with up to two decimal places.";
+  }
   if (draft.installmentEnabled && (!Number.isInteger(Number(draft.installmentCount)) || Number(draft.installmentCount) < 2 || !Number.isInteger(Number(draft.intervalDays)) || Number(draft.intervalDays) < 1)) {
     return "Installments need at least two payments and a positive whole-day interval";
   }

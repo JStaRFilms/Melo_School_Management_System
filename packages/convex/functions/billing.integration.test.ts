@@ -85,12 +85,8 @@ describe("billing registered functions", () => {
     expect(await actor.query(api.functions.academic.drafts.getFormDraft, scope)).toMatchObject({ draftId: stale.draftId, revision: 1 });
   });
 
-  it("shows issued invoice snapshots to parents and skips snapshots for fully waived invoices", async () => {
+  it("snapshots overdue fee-plan issuance and rejects inline waivers", async () => {
     const t = convexTest(schema, modules);
-    const parentIdentity = {
-      subject: "snapshot-parent",
-      tokenIdentifier: "https://auth.school.test|snapshot-parent",
-    };
     const ids = await t.run(async (ctx) => {
       const now = Date.now();
       const schoolId = await ctx.db.insert("schools", {
@@ -166,24 +162,6 @@ describe("billing registered functions", () => {
           })
         );
       }
-      const parentUserId = await ctx.db.insert("users", {
-        schoolId,
-        authId: parentIdentity.subject,
-        authTokenIdentifier: parentIdentity.tokenIdentifier,
-        name: "Billing Parent",
-        email: "parent@snapshot-billing.test",
-        role: "parent",
-        createdAt: now,
-        updatedAt: now,
-      });
-      const familyId = await ctx.db.insert("families", {
-        schoolId, name: "Billing Family", createdAt: now, updatedAt: now, createdBy: adminId, updatedBy: adminId,
-      });
-      await ctx.db.insert("familyMembers", {
-        schoolId, familyId, parentUserId, isPrimaryContact: true, createdAt: now, updatedAt: now, createdBy: adminId, updatedBy: adminId,
-      });
-      await ctx.db.patch("students", studentIds[0], { familyId });
-
       const directFeePlanId = await ctx.db.insert("feePlans", {
         schoolId,
         name: "Direct Tuition",
@@ -201,6 +179,8 @@ describe("billing registered functions", () => {
       const bulkFeePlanId = await ctx.db.insert("feePlans", {
         schoolId,
         name: "Bulk Activity Fee",
+        allowPartialPayments: true,
+        firstPaymentMinMinor: 180_000,
         currency: "NGN",
         billingMode: "class_default",
         targetClassIds: [],
@@ -287,19 +267,6 @@ describe("billing registered functions", () => {
       accountNumber: "0123456789",
     });
 
-    const parentBilling = await t.withIdentity(parentIdentity).query(
-      api.functions.portal.getBillingData,
-      { studentId: ids.studentIds[0] },
-    );
-    expect(parentBilling.invoices).toHaveLength(1);
-    expect(parentBilling.invoices[0]).toMatchObject({
-      invoiceId: directInvoice._id,
-      paymentInstructions: { bankAccountId: ids.firstBankId },
-    });
-    expect(parentBilling.invoices[0]?.lineItems).toEqual([
-      { id: "tuition", label: "Tuition", amount: 5000, category: "tuition", order: 0 },
-    ]);
-
     const draftInvoiceId = await t.run((ctx) =>
       ctx.db.insert("studentInvoices", {
         schoolId: ids.schoolId,
@@ -339,26 +306,14 @@ describe("billing registered functions", () => {
       await ctx.db.patch(ids.secondBankId, { isDefault: true, updatedAt: now });
     });
 
-    const waivedInvoice = await t.withIdentity(adminIdentity).mutation(
-      api.functions.billing.createInvoiceFromFeePlan,
-      {
-        feePlanId: ids.waivedFeePlanId,
-        studentId: ids.studentIds[1],
-        classId: ids.classId,
-        sessionId: ids.sessionId,
-        termId: ids.termId,
-        waiverAmount: 5000,
-      }
-    );
-    expect(waivedInvoice).toMatchObject({
-      status: "waived",
-      totalAmount: 0,
-      balanceDue: 0,
-    });
-    const storedWaivedInvoice = await t.run((ctx) =>
-      ctx.db.get("studentInvoices", waivedInvoice._id)
-    );
-    expect(storedWaivedInvoice?.paymentInstructionsSnapshot).toBeUndefined();
+    await expect(t.withIdentity(adminIdentity).mutation(api.functions.billing.createInvoiceFromFeePlan, {
+      feePlanId: ids.waivedFeePlanId,
+      studentId: ids.studentIds[1],
+      classId: ids.classId,
+      sessionId: ids.sessionId,
+      termId: ids.termId,
+      waiverAmount: 5000,
+    })).rejects.toThrow(/requesting a waiver or discount approval/);
 
     const bulkResult = await t.withIdentity(adminIdentity).mutation(
       api.functions.billing.applyFeePlanToClassStudents,
@@ -398,10 +353,10 @@ describe("billing registered functions", () => {
     await t.run(ctx => ctx.db.patch(alternateInvoice._id, { status: "paid", balanceDue: 0, amountPaid: 5000 }));
     expect((await t.withIdentity(adminIdentity).query(api.functions.academic.bankAccounts.getInvoicePaymentView, { invoiceId: alternateInvoice._id })).paymentInstructions).toBeNull();
     expect((await t.withIdentity(adminIdentity).query(api.functions.academic.bankAccounts.getInvoiceReceipt, { invoiceId: directInvoice._id })).paymentInstructions).toBeNull();
-    expect((await t.withIdentity(adminIdentity).query(api.functions.academic.bankAccounts.getInvoicePaymentView, { invoiceId: waivedInvoice._id })).paymentInstructions).toBeNull();
     await expect(t.withIdentity({ subject: "snapshot-student-1", tokenIdentifier: "https://auth.school.test|snapshot-student-1" }).query(api.functions.portal.resolvePortalInvoicePaymentContext, { invoiceId: directInvoice._id })).rejects.toThrow();
     expect(bulkInvoices).toHaveLength(2);
     for (const invoice of bulkInvoices) {
+      expect(invoice).toMatchObject({ allowPartialPayments: true, firstPaymentMinMinor: 180_000 });
       expect(invoice.paymentInstructionsSnapshot).toMatchObject({
         bankAccountId: ids.secondBankId,
         bankName: "GTBank",

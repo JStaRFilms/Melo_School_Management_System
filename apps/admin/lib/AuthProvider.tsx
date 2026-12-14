@@ -14,7 +14,9 @@ import { flushSync } from "react-dom";
 import { useConvexAuth, useQuery } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import type { WorkspaceAccessSummary } from "@school/shared/workspace-access";
-import type { BranchSummary } from "@school/shared";
+import { persistFaviconBranch } from "@school/shared/tenant-favicon";
+import { getWorkspaceCapabilityDenial, type BranchSummary } from "@school/shared";
+import { purgeGateStorage } from "@/gate-store";
 import type { Id } from "@school/convex/_generated/dataModel";
 
 import type { AuthSession } from "@school/auth";
@@ -30,10 +32,9 @@ const viewerAccessQuery = makeFunctionReference<"query", { schoolId?: Id<"school
 const userBranchesQuery = makeFunctionReference<"query", Record<string, never>, BranchSummary[]>("functions/academic/groups:listUserBranches");
 const selectedSchoolKey = (accountId: string) => `melo:selected-school:${accountId}`;
 
-export interface SignInResult {
-  success: boolean;
-  error: string | null;
-}
+type SignInResult =
+  | { success: true; sessionId: string }
+  | { success: false; error: string };
 
 type RawSession = {
   user?: {
@@ -84,6 +85,7 @@ function mapSession(
 
 interface AuthContextValue {
   session: AuthSession | null;
+  authSessionId: string | undefined;
   workspaceAccess: WorkspaceAccessSummary | undefined;
   availableBranches: BranchSummary[] | undefined;
   selectedSchoolId: string | null;
@@ -193,6 +195,7 @@ function AuthProviderInternal({
   const [selectionAccountId, setSelectionAccountId] = useState<string | null>(null);
   const { data: session, isPending, error: sessionError, refetch } = authClient.useSession();
   const accountId = session?.user?.id ?? null;
+  const authSessionId = session?.session?.id;
 
   useEffect(() => {
     if (!accountId) {
@@ -214,7 +217,10 @@ function AuthProviderInternal({
     };
     load();
     const sync = (event: StorageEvent) => {
-      if (event.key === key) setSelectedSchoolId(event.newValue);
+      if (event.key === key && event.oldValue !== event.newValue) {
+        void purgeGateStorage().catch(() => undefined);
+        setSelectedSchoolId(event.newValue);
+      }
     };
     window.addEventListener("storage", sync);
     return () => window.removeEventListener("storage", sync);
@@ -244,7 +250,8 @@ function AuthProviderInternal({
         : {}
       : "skip",
   );
-  const shouldQueryBranches = canQueryConvex && resolvedWorkspaceAccess?.state === "ready";
+  const accessMatchesSession = !resolvedWorkspaceAccess?.authSessionId || resolvedWorkspaceAccess.authSessionId === authSessionId;
+  const shouldQueryBranches = canQueryConvex && accessMatchesSession && resolvedWorkspaceAccess?.state === "ready";
   const branchQueryKey = `${accountId ?? ""}:${selectedSchoolId ?? ""}:${shouldQueryBranches ? "1" : "0"}`;
   const activeBranchDirectory =
     shouldQueryBranches && branchDirectory.key === branchQueryKey ? branchDirectory : null;
@@ -282,16 +289,26 @@ function AuthProviderInternal({
     resolvedWorkspaceAccess?.state !== "ready" ||
     resolvedWorkspaceAccess.branch.schoolId === selectedSchoolId;
   const workspaceAccess = useMemo<WorkspaceAccessSummary | undefined>(() => {
-    if (!canQueryConvex) return undefined;
+    if (!canQueryConvex || !resolvedWorkspaceAccess || !accessMatchesSession) return undefined;
+    if (resolvedWorkspaceAccess.state !== "ready") return resolvedWorkspaceAccess;
+    if (selectedSchoolId && branchesUnavailable) {
+      return {
+        state: "reconciliation_required",
+        message: "We couldn’t verify your branch access. Try signing in again or ask your school administrator to review your account.",
+        authSessionId: resolvedWorkspaceAccess.authSessionId,
+      };
+    }
+    if (selectedSchoolId && availableBranches === undefined) return undefined;
     if (!selectedIsValidated) {
       return {
         state: "reconciliation_required",
         message:
           "The saved branch is no longer an active membership. No branch data was opened. Return to your default branch or ask an administrator to review access.",
+        authSessionId: resolvedWorkspaceAccess.authSessionId,
       };
     }
     return resolvedMatchesSelection ? resolvedWorkspaceAccess : undefined;
-  }, [canQueryConvex, resolvedMatchesSelection, resolvedWorkspaceAccess, selectedIsValidated]);
+  }, [accessMatchesSession, availableBranches, branchesUnavailable, canQueryConvex, resolvedMatchesSelection, resolvedWorkspaceAccess, selectedIsValidated, selectedSchoolId]);
 
   useEffect(() => {
     if (!accountId || !selectedSchoolId || (availableBranches === undefined && !branchesUnavailable) || selectedIsValidated) return;
@@ -312,6 +329,17 @@ function AuthProviderInternal({
     setSelectedSchoolId(null);
   }, [accountId, isSelectedDefaultSchool, selectedSchoolId]);
 
+  const faviconSessionId = session?.session?.id;
+  const faviconSessionExpiresAt = session?.session?.expiresAt;
+  useEffect(() => {
+    if (!workspaceAccess) return;
+    persistFaviconBranch(
+      faviconSessionId,
+      workspaceAccess.state === "ready" ? effectiveSelectedSchoolId : null,
+      faviconSessionExpiresAt,
+    );
+  }, [effectiveSelectedSchoolId, faviconSessionExpiresAt, faviconSessionId, workspaceAccess]);
+
   const viewerName = workspaceAccess?.state === "ready" ? workspaceAccess.viewerName : undefined;
 
   const selectSchool = useCallback(
@@ -324,6 +352,9 @@ function AuthProviderInternal({
           ? resolvedWorkspaceAccess.compatibility.legacyDefaultSchoolId
           : null;
       const persisted = schoolId === defaultSchoolId ? null : schoolId;
+      if (resolvedWorkspaceAccess?.state !== "ready" || schoolId !== resolvedWorkspaceAccess.branch.schoolId) {
+        void purgeGateStorage().catch(() => undefined);
+      }
       if (persisted) window.localStorage.setItem(selectedSchoolKey(accountId), persisted);
       else window.localStorage.removeItem(selectedSchoolKey(accountId));
       setSelectedSchoolId(persisted);
@@ -332,6 +363,7 @@ function AuthProviderInternal({
   );
 
   const clearSelectedSchool = useCallback(() => {
+    if (effectiveSelectedSchoolId) void purgeGateStorage().catch(() => undefined);
     if (accountId) {
       try {
         window.localStorage.removeItem(selectedSchoolKey(accountId));
@@ -340,7 +372,7 @@ function AuthProviderInternal({
       }
     }
     setSelectedSchoolId(null);
-  }, [accountId]);
+  }, [accountId, effectiveSelectedSchoolId]);
 
   const isConvexAuthPending =
     isConfigured && Boolean(session?.user) && convexAuth.isLoading;
@@ -400,7 +432,14 @@ function AuthProviderInternal({
         }
 
         if (result?.data) {
-          return { success: true, error: null };
+          // The sign-in response contains a token, not the new session ID.
+          const current = await authClient.getSession({ query: { disableCookieCache: true } });
+          const newSession = current.data?.session;
+          if (newSession && newSession.token === result.data.token) {
+            return { success: true, sessionId: newSession.id };
+          }
+          setAuthError(AUTH_ERROR_MESSAGES.retry);
+          return { success: false, error: AUTH_ERROR_MESSAGES.retry };
         }
 
         const message = AUTH_ERROR_MESSAGES.invalidCredentials;
@@ -419,6 +458,7 @@ function AuthProviderInternal({
     setAuthError(null);
     // Drop the subscriptions before the sign-out request can invalidate the session.
     flushSync(() => setIsSigningOut(true));
+    await purgeGateStorage().catch(() => undefined);
     try {
       const result = await authClient.signOut();
       if (result && typeof result === "object" && "error" in result && result.error) {
@@ -454,8 +494,23 @@ function AuthProviderInternal({
   const isLoading =
     isSigningOut || isPending || isConvexAuthLoading || isWaitingForConvexData;
 
+  const gateSchoolId = workspaceAccess?.state === "ready" &&
+    workspaceAccess.authSessionId === authSessionId &&
+    !getWorkspaceCapabilityDenial("gate", "/gate", workspaceAccess)
+    ? workspaceAccess.branch.schoolId : undefined;
+  useEffect(() => {
+    if (!isLoading && isConfigured) {
+      // A settled session or branch change invalidates every other local Gate scope,
+      // even if the user moved to a different route before signing out or switching.
+      void purgeGateStorage(gateSchoolId && authSessionId ? {
+        schoolId: gateSchoolId, branchId: gateSchoolId, sessionId: authSessionId,
+      } : undefined).catch(() => undefined);
+    }
+  }, [authSessionId, gateSchoolId, isConfigured, isLoading]);
+
   const value: AuthContextValue = {
     session: mappedSession,
+    authSessionId,
     workspaceAccess,
     availableBranches,
     selectedSchoolId: effectiveSelectedSchoolId,

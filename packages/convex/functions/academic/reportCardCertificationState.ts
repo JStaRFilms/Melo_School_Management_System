@@ -1,4 +1,5 @@
 import { ConvexError, v, type Infer } from "convex/values";
+import type { ReportReleaseKind } from "@school/shared/exam-recording";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { QueryCtx } from "../../_generated/server";
 import { reportCardResultValidator } from "../foundation/reportCardContract";
@@ -9,7 +10,7 @@ import { frozenManualExclusionFor, publicationFor, publicationInclusionFor, rele
 import { isSessionScoringLocked } from "./sessionScoring";
 import { getReadableUserName } from "./studentNameCompat";
 import { isReportCardCorrectionWindow, loadNarrativeReportGuards, loadReportCardClassPeriod, type ReportCardPeriod } from "./reportCardLiveContext";
-import { calculateLiveReportCard, hydrateReportCard } from "./reportCardLive";
+import { calculateLiveReportCard, hydrateReportCard, usesGradingBands } from "./reportCardLive";
 import { changedAreaValidator, compareReportCardDrift } from "./reportCardDrift";
 
 const blockerValidator = v.union(
@@ -45,9 +46,10 @@ export type ReportCardCertificationState = Infer<typeof reportCardCertificationS
 export async function buildReportCardCertificationState(
   ctx: QueryCtx, period: ReportCardPeriod, classDoc: Doc<"classes">, studentId: Id<"students">,
   isSchoolAdmin: boolean,
+  releaseKind?: ReportReleaseKind,
 ): Promise<ReportCardCertificationState> {
   const { school, session, term } = period;
-  const tuple = { schoolId: school._id, sessionId: session._id, termId: term._id, classId: classDoc._id };
+  const tuple = { schoolId: school._id, sessionId: session._id, termId: term._id, classId: classDoc._id, releaseKind };
   const student = await ctx.db.get(studentId);
   if (!student || student.schoolId !== school._id) throw new ConvexError("Student not found");
   const [reports, locked, [narrativeMode, narrativeIssue], viewer] = await Promise.all([
@@ -129,8 +131,8 @@ export async function buildReportCardCertificationState(
   if (!active || unavailable) return state;
 
   try {
-    const context = await loadReportCardClassPeriod(ctx, period, classDoc._id, { forceActiveGradingPolicy: true });
-    const { report, extraSystemKeys } = await calculateLiveReportCard(ctx, context, student);
+    const context = await loadReportCardClassPeriod(ctx, period, classDoc._id, { forceActiveGradingPolicy: true, releaseKind });
+    const { report, extraSystemKeys } = await calculateLiveReportCard(ctx, context, student, undefined, releaseKind);
     const liveAssets = {
       schoolLogoStorageId: school.logoStorageId,
       headTeacherSignatureStorageId: school.headTeacherSignatureStorageId,
@@ -142,7 +144,7 @@ export async function buildReportCardCertificationState(
     if (report.summary.pendingSubjects > 0) liveReadinessBlockers.push("pending_scores");
     if (report.results.some(row => row.calculationMode === "cumulative_annual" && !row.isCumulativeComplete))
       liveReadinessBlockers.push("cumulative_incomplete");
-    if (report.gradingPolicy?.source !== "current" || report.gradingPolicy.version < 1 || !report.gradingPolicy.bands.length)
+    if (usesGradingBands(report) && (report.gradingPolicy?.source !== "current" || report.gradingPolicy.version < 1 || !report.gradingPolicy.bands.length))
       liveReadinessBlockers.push("grading_policy_unversioned");
     if (drift.drift === "current") liveReadinessBlockers.push("already_current");
     return {

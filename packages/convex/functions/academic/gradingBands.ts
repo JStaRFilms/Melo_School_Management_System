@@ -1,4 +1,4 @@
-import { ACADEMIC_CONTEXT_CAPABILITIES } from "../../../shared/src/workspace-capability-matrix";
+import { ACADEMIC_CONTEXT_CAPABILITIES } from "../../../shared/src/capability-contract";
 import {
   query,
   mutation,

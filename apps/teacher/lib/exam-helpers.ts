@@ -150,7 +150,9 @@ export function getEffectiveValue(
 
   const student = roster.find((s) => s.studentId === studentId);
   if (student?.assessmentRecord) {
-    return student.assessmentRecord[field];
+    return field === "examRawScore" && student.assessmentRecord.examScoreEntered === false
+      ? null
+      : student.assessmentRecord[field];
   }
 
   return null;

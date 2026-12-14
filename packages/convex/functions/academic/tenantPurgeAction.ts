@@ -15,6 +15,8 @@ const MAX_PURGE_BATCHES = 10_000;
 export const TENANT_STORAGE_TABLES = [
   "admissionsDocuments",
   "admissionsDocumentUploadIntents",
+  "operatingExpenseEntries",
+  "opsProcurementLogs",
   "schoolSiteAssets",
   "students",
   "issuedReportCards",

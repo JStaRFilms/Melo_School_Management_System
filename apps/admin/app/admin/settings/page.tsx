@@ -1,10 +1,12 @@
 "use client";
 
+import { PageHeader, WorkspacePanel, workspaceContentClass, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { isConvexConfigured } from "@/convex-runtime";
 import { appToast, getErrorMessage } from "@school/shared/toast";
+import { DEFAULT_REPORT_AUTHORITY_TITLE, REPORT_AUTHORITY_TITLE_MAX_LENGTH, REPORT_AUTHORITY_TITLE_MIN_LENGTH } from "@school/shared/report-authority";
 import { deriveSchoolTheme, normalizeThemeColor } from "@school/shared/theme";
 import { ConfirmationModal } from "@/components/ui/ConfirmationModal";
 import { api } from "@school/convex/_generated/api";
@@ -17,7 +19,6 @@ import { SchoolReportTemplatePicker } from "./components/SchoolReportTemplatePic
 import { useAuth } from "@/AuthProvider";
 import { hasEffectiveCapability, type ReportCardTemplateId } from "@school/shared";
 import {
-  Building2,
   Upload,
   Trash2,
   Save,
@@ -30,13 +31,11 @@ import {
   Copy,
   Check,
   Loader2,
-  LayoutGrid,
-  FolderTree,
-  Columns3,
-  Compass,
 } from "lucide-react";
 
 const schoolBranding = api.functions.academic.schoolBranding;
+
+const AUTHORITY_TITLE_SUGGESTIONS = [DEFAULT_REPORT_AUTHORITY_TITLE, "Principal", "Head of School", "Proprietress", "Director"];
 
 const PRESET_PALETTES = [
   { name: "Slate Navy & Amber Gold", primary: "#0f172a", accent: "#d97706" },
@@ -50,7 +49,7 @@ const PRESET_PALETTES = [
 export default function SchoolSettingsPage() {
   const { workspaceAccess } = useAuth();
   const schoolId = workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId as Id<"schools"> : null;
-  if (!schoolId) return <p role="status" className="p-6 text-sm text-slate-600">Loading school settings...</p>;
+  if (!schoolId) return <p role="status" className="p-6 text-sm text-ui-fg-muted">Loading school settings...</p>;
   const canViewCommsSettings =
     hasEffectiveCapability(workspaceAccess, "settings.general.view") ||
     hasEffectiveCapability(workspaceAccess, "settings.general.edit") ||
@@ -79,6 +78,14 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
   const [name, setName] = useState("");
   const [motto, setMotto] = useState("");
   const [headTeacherName, setHeadTeacherName] = useState<string>();
+  const [reportAuthorityTitle, setReportAuthorityTitle] = useState<string>();
+  const [authorityTitleError, setAuthorityTitleError] = useState(false);
+  const savedAuthorityTitle = branding?.reportAuthorityTitle ?? DEFAULT_REPORT_AUTHORITY_TITLE;
+  const authorityTitle = reportAuthorityTitle ?? savedAuthorityTitle;
+  const updateAuthorityTitle = (title: string) => {
+    setReportAuthorityTitle(title);
+    setAuthorityTitleError(false);
+  };
   const [reportCardTemplateId, setReportCardTemplateId] = useState<ReportCardTemplateId>();
   const [primaryColor, setPrimaryColor] = useState("#0f172a");
   const [accentColor, setAccentColor] = useState("#d97706");
@@ -92,31 +99,6 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
   const [isLogoRemovalOpen, setIsLogoRemovalOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [copiedSlug, setCopiedSlug] = useState(false);
-
-  // Navigation layout preference state (default: 'grouped')
-  const [navLayout, setNavLayout] = useState<"grouped" | "accordion" | "domain_tabs">("grouped");
-
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      const saved = localStorage.getItem("melo_nav_layout");
-      if (saved === "grouped" || saved === "accordion" || saved === "domain_tabs") {
-        setNavLayout(saved);
-      }
-    }
-  }, []);
-
-  const handleNavLayoutChange = (layout: "grouped" | "accordion" | "domain_tabs") => {
-    setNavLayout(layout);
-    if (typeof window !== "undefined") {
-      localStorage.setItem("melo_nav_layout", layout);
-      window.dispatchEvent(new Event("melo-nav-layout-changed"));
-      appToast.success("Navigation style updated", {
-        description: `Workspace layout switched to ${
-          layout === "grouped" ? "Straight Grouped List" : layout === "accordion" ? "Collapsible Accordions" : "Top Domain Switcher"
-        }.`,
-      });
-    }
-  };
 
   const brandingInitialized = useRef(false);
 
@@ -172,7 +154,12 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!branding || !canEditHeadTeacherName) return;
+    if (!branding || !canEditHeadTeacherName || isSaving) return;
+    const title = canManageBranding ? reportAuthorityTitle?.trim() : undefined;
+    if (title && (title.length < REPORT_AUTHORITY_TITLE_MIN_LENGTH || title.length > REPORT_AUTHORITY_TITLE_MAX_LENGTH || /[\r\n]/.test(title))) {
+      setAuthorityTitleError(true);
+      return;
+    }
     if (canEditProfile && !name.trim()) {
       appToast.warning("School name required", {
         description: "Please enter your official school name.",
@@ -212,6 +199,7 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
         name: canEditProfile ? name.trim() : branding.name,
         motto: canEditProfile ? motto.trim() || undefined : branding.motto,
         headTeacherName,
+        ...(title === undefined ? {} : { reportAuthorityTitle: title }),
         reportCardTemplateId: canManageBranding ? reportCardTemplateId : undefined,
         theme: canManageBranding
           ? {
@@ -226,12 +214,11 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
         address: canEditProfile ? address.trim() || undefined : branding.address,
       });
       setHeadTeacherName(undefined);
+      setReportAuthorityTitle(undefined);
       setReportCardTemplateId(undefined);
       setContactEmailDirty(false);
 
-      appToast.success("Settings saved", {
-        description: "School profile, branding, and contact info updated.",
-      });
+      appToast.success("Settings saved");
     } catch (err) {
       appToast.error("Failed to save settings", {
         description: getErrorMessage(err, "Could not update school profile."),
@@ -259,25 +246,19 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
   if (!branding) {
     return (
       <div className="max-w-5xl mx-auto p-6">
-        <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center shadow-xs">
-          <p className="text-sm text-slate-500 font-medium">Loading school settings...</p>
+        <div className="rounded-2xl border border-ui-border bg-ui-surface p-12 text-center shadow-xs">
+          <p className="text-sm text-ui-fg-muted font-medium">Loading school settings...</p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="max-w-5xl mx-auto p-4 sm:p-6 pb-20 space-y-6">
+    <div className={workspaceContentClass}>
       {/* Header */}
-      <div className="space-y-5 border-b border-slate-200/80 pb-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-950">School Profile & Branding</h1>
-            <p className="text-xs text-slate-500 mt-1">
-              Manage your official institution identity, crest logo, custom palette, and letterhead contact details.
-            </p>
-          </div>
-
+      <PageHeader tone="first-bell" eyebrow="Operations / School settings" title="School profile and branding"
+        description="Manage school details, colours and the assets used on reports."
+        actions={
           <button
             type="button"
             onClick={handleSaveProfile}
@@ -286,35 +267,32 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
               (!canEditProfile && !canManageBranding) ||
               (canManageBranding && !themeCanSave)
             }
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-5 py-2.5 text-xs font-bold text-white shadow-md hover:bg-slate-800 disabled:opacity-50 transition-all cursor-pointer"
+            className={workspacePrimaryClass}
           >
             {isSaving ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                Saving Profile...
+                Saving…
               </>
             ) : (
               <>
                 <Save className="h-4 w-4" />
-                Save All Changes
+                Save settings
               </>
             )}
           </button>
-        </div>
-        <SettingsNavigationTabs />
-      </div>
+        } />
+      <SettingsNavigationTabs />
 
-      <form onSubmit={handleSaveProfile} className="space-y-6">
+      <form onSubmit={handleSaveProfile} className="grid items-start gap-3.5 xl:grid-cols-[minmax(0,4fr)_minmax(0,6fr)]">
+        <div className="min-w-0 space-y-3.5">
         {/* Section 1: Official Identity */}
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-2xs space-y-5">
-          <div className="flex items-center gap-2.5 text-slate-900 font-bold text-sm">
-            <Building2 className="h-4 w-4 text-slate-500" />
-            <span>Institution Identity</span>
-          </div>
+        <div className="rounded-2xl border border-ui-border bg-ui-surface p-6 shadow-2xs space-y-5">
+          <h2 className="text-[17px] font-extrabold tracking-tight">School details</h2>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5 sm:col-span-2">
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600">
+              <label className="block text-xs font-bold uppercase tracking-wider text-ui-fg-muted">
                 Official School Name *
               </label>
               <input
@@ -323,15 +301,15 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
                 onChange={(e) => setName(e.target.value)}
                 disabled={!canEditProfile}
                 placeholder="e.g. Meridian Crest Academy"
-                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+                className="w-full rounded-xl border border-ui-border bg-ui-surface px-3.5 py-2.5 text-sm font-semibold text-ui-fg placeholder:text-ui-fg-muted focus:border-ui-accent-fg focus:outline-none"
               />
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11px] text-ui-fg-muted">
                 Displayed on official transcripts, student portal navigation, and invoice letterheads.
               </p>
             </div>
 
             <div className="space-y-1.5 sm:col-span-2">
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600">
+              <label className="block text-xs font-bold uppercase tracking-wider text-ui-fg-muted">
                 School Motto / Tagline
               </label>
               <input
@@ -340,16 +318,16 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
                 onChange={(e) => setMotto(e.target.value)}
                 disabled={!canEditProfile}
                 placeholder="e.g. Nurturing Intellectual Depth, Character, and Global Leadership."
-                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+                className="w-full rounded-xl border border-ui-border bg-ui-surface px-3.5 py-2.5 text-sm text-ui-fg placeholder:text-ui-fg-muted focus:border-ui-accent-fg focus:outline-none"
               />
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11px] text-ui-fg-muted">
                 Printed beneath the school crest on official report cards, fee receipts, and portal headers.
               </p>
             </div>
 
             <div className="space-y-1.5 sm:col-span-2">
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600">
-                Tenant Slug Identifier (Immutable)
+              <label className="block text-xs font-bold uppercase tracking-wider text-ui-fg-muted">
+                School URL identifier
               </label>
               <div className="flex items-center gap-2">
                 <div className="relative flex-1">
@@ -357,45 +335,104 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
                     type="text"
                     value={branding.slug}
                     readOnly
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-mono text-slate-500 cursor-not-allowed pr-8"
+                    className="w-full rounded-xl border border-ui-border bg-ui-surface-subtle px-3.5 py-2 text-xs font-mono text-ui-fg-muted cursor-not-allowed pr-8"
                   />
-                  <Lock className="absolute right-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                  <Lock className="absolute right-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-ui-fg-muted" />
                 </div>
                 <button
                   type="button"
                   onClick={handleCopySlug}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-ui-border bg-ui-surface text-xs font-bold text-ui-fg hover:bg-ui-surface-subtle transition-colors"
                 >
                   {copiedSlug ? (
                     <>
-                      <Check className="h-3.5 w-3.5 text-emerald-600" />
+                      <Check className="h-3.5 w-3.5 text-status-success-fg" />
                       Copied
                     </>
                   ) : (
                     <>
-                      <Copy className="h-3.5 w-3.5 text-slate-400" />
+                      <Copy className="h-3.5 w-3.5 text-ui-fg-muted" />
                       Copy Slug
                     </>
                   )}
                 </button>
               </div>
-              <p className="text-[11px] text-slate-400">
-                Protected system identifier used for tenant isolation and subdomains. Managed by Super Admin.
+              <p className="text-[11px] text-ui-fg-muted">
+                This identifier is part of your school’s URL. Contact Melo support to change it.
               </p>
             </div>
           </div>
         </div>
 
+        {/* Section 4: Contact & Letterhead Details */}
+        <div className="rounded-2xl border border-ui-border bg-ui-surface p-6 shadow-2xs space-y-5">
+          <h2 className="text-[17px] font-extrabold tracking-tight">Contact details</h2>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <label className="block text-xs font-bold uppercase tracking-wider text-ui-fg-muted flex items-center gap-1.5">
+                <Mail className="h-3.5 w-3.5 text-ui-fg-muted" />
+                Official School Email
+              </label>
+              <input
+                type="email"
+                value={contactEmail}
+                onChange={(e) => {
+                  setContactEmail(e.target.value);
+                  setContactEmailDirty(true);
+                }}
+                disabled={!canEditProfile}
+                placeholder="e.g. info@meridiancrest.org"
+                className="w-full rounded-xl border border-ui-border bg-ui-surface px-3.5 py-2.5 text-xs text-ui-fg placeholder:text-ui-fg-muted focus:border-ui-accent-fg focus:outline-none"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-xs font-bold uppercase tracking-wider text-ui-fg-muted flex items-center gap-1.5">
+                <Phone className="h-3.5 w-3.5 text-ui-fg-muted" />
+                Official Contact Phone
+              </label>
+              <input
+                type="text"
+                value={contactPhone}
+                onChange={(e) => setContactPhone(e.target.value)}
+                disabled={!canEditProfile}
+                placeholder="e.g. +234 803 123 4567"
+                className="w-full rounded-xl border border-ui-border bg-ui-surface px-3.5 py-2.5 text-xs text-ui-fg placeholder:text-ui-fg-muted focus:border-ui-accent-fg focus:outline-none"
+              />
+            </div>
+
+            <div className="space-y-1.5 sm:col-span-2">
+              <label className="block text-xs font-bold uppercase tracking-wider text-ui-fg-muted flex items-center gap-1.5">
+                <MapPin className="h-3.5 w-3.5 text-ui-fg-muted" />
+                Physical Campus Address
+              </label>
+              <input
+                type="text"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                disabled={!canEditProfile}
+                placeholder="e.g. Plot 12, Heritage Way, Victoria Island, Lagos"
+                className="w-full rounded-xl border border-ui-border bg-ui-surface px-3.5 py-2.5 text-xs text-ui-fg placeholder:text-ui-fg-muted focus:border-ui-accent-fg focus:outline-none"
+              />
+              <p className="text-[11px] text-ui-fg-muted">
+                Printed in the header of invoice fee statements and the footer of term report cards.
+              </p>
+            </div>
+          </div>
+        </div>
+        </div>
+        <div className="min-w-0 space-y-3.5">
         {/* Section 2: Crest & Logo */}
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-2xs space-y-5">
-          <div className="flex items-center gap-2.5 text-slate-900 font-bold text-sm">
-            <Sparkles className="h-4 w-4 text-amber-500" />
+        <div className="rounded-2xl border border-ui-border bg-ui-surface p-6 shadow-2xs space-y-5">
+          <div className="flex items-center gap-2.5 text-[17px] font-extrabold tracking-tight text-ui-fg">
+            <Sparkles className="h-4 w-4 text-status-warning-fg" />
             <span>School Crest & Logo</span>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-center">
             {/* Preview Box */}
-            <div className="relative aspect-[4/3] rounded-2xl bg-slate-50 border border-slate-200 overflow-hidden flex items-center justify-center p-4">
+            <div className="relative aspect-[4/3] rounded-2xl bg-ui-surface-subtle border border-ui-border overflow-hidden flex items-center justify-center p-4">
               {logoPreviewUrl ? (
                 <Image
                   src={logoPreviewUrl}
@@ -407,8 +444,8 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
               ) : (
                 <div className="text-center p-4">
                   <div
-                    className="w-16 h-16 mx-auto rounded-2xl flex items-center justify-center text-white font-bold text-lg shadow-sm mb-2"
-                    style={{ backgroundColor: primaryColor }}
+                    className="w-16 h-16 mx-auto rounded-2xl flex items-center justify-center font-bold text-lg shadow-sm mb-2"
+                    style={{ backgroundColor: previewTokens["--school-primary"], color: previewTokens["--school-primary-contrast"] }}
                   >
                     {name
                       .split(" ")
@@ -417,7 +454,7 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
                       .join("")
                       .toUpperCase() || "SCH"}
                   </div>
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted">
                     No Crest Uploaded
                   </p>
                 </div>
@@ -427,8 +464,8 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
             {/* Controls */}
             <div className="md:col-span-2 space-y-3">
               <div>
-                <h4 className="text-xs font-bold text-slate-900">Upload Institution Crest</h4>
-                <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                <h4 className="text-xs font-bold text-ui-fg">Upload Institution Crest</h4>
+                <p className="text-xs text-ui-fg-muted mt-0.5 leading-relaxed">
                   Supported formats: PNG, JPEG, or WebP up to 768 KB. High-resolution square or crest dimensions recommended.
                 </p>
               </div>
@@ -437,8 +474,8 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
                 <label
                   className={`inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold shadow-xs sm:w-auto transition-colors ${
                     canManageBranding && !isSaving
-                      ? "cursor-pointer bg-slate-900 text-white hover:bg-slate-800"
-                      : "cursor-not-allowed bg-slate-900 text-white opacity-50"
+                      ? "cursor-pointer bg-ui-accent text-ui-accent-contrast hover:brightness-95"
+                      : "cursor-not-allowed bg-ui-accent text-ui-accent-contrast opacity-50"
                   }`}
                 >
                   <Upload className="h-3.5 w-3.5" />
@@ -477,7 +514,7 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
                     type="button"
                     onClick={() => setLogoFile(null)}
                     disabled={isSaving}
-                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto cursor-pointer"
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-ui-border bg-ui-surface px-3 py-2.5 text-xs font-bold text-ui-fg transition-colors hover:bg-ui-surface-subtle disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto cursor-pointer"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                     Discard selected image
@@ -489,7 +526,7 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
                     type="button"
                     onClick={() => setIsLogoRemovalOpen(true)}
                     disabled={isSaving || !canManageBranding}
-                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs font-bold text-rose-600 transition-colors hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto cursor-pointer"
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-status-error-border bg-status-error-bg px-3 py-2.5 text-xs font-bold text-status-error-fg transition-colors hover:bg-status-error-bg disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto cursor-pointer"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                     Remove current logo
@@ -498,30 +535,43 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
               </div>
 
               {logoFile && (
-                <p className="text-xs text-emerald-600 font-semibold flex items-center gap-1.5">
+                <p className="text-xs text-status-success-fg font-semibold flex items-center gap-1.5">
                   <Check className="h-3.5 w-3.5" />
-                  Ready to upload: {logoFile.name} (Click &quot;Save All Changes&quot; to confirm)
+                  Ready to upload: {logoFile.name} (Click &quot;Save settings&quot; to confirm)
                 </p>
               )}
             </div>
           </div>
         </div>
 
-        <section aria-labelledby="report-card-sign-off" className="space-y-4 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-2xs">
-          <div>
-            <h2 id="report-card-sign-off" className="text-sm font-bold text-slate-900">Report card sign-off &amp; stamp</h2>
-            <p className="mt-1 text-sm text-slate-600">Used on graded report cards. Changes do not affect already certified reports.</p>
+        <WorkspacePanel compact title="Report card sign-off & stamp">
+          <div className="space-y-4 border-t border-ui-border p-3.5 min-[721px]:p-5">
+          <p className="text-sm text-ui-fg-muted">Changes do not affect already certified reports.</p>
+          <div className="grid gap-2">
+            <label htmlFor="report-authority-title" className="text-sm font-bold">School head title on reports</label>
+            <input id="report-authority-title" type="text" value={authorityTitle}
+              placeholder={DEFAULT_REPORT_AUTHORITY_TITLE} maxLength={REPORT_AUTHORITY_TITLE_MAX_LENGTH}
+              aria-invalid={authorityTitleError} aria-describedby={authorityTitleError ? "authority-title-help authority-title-error" : "authority-title-help"}
+              disabled={!canManageBranding || isSaving} onChange={(event) => updateAuthorityTitle(event.target.value)}
+              className={`${workspaceInputClass} max-w-md`} />
+            <p id="authority-title-help" className="text-xs text-ui-fg-muted">Use the title your school prints on reports. Clear the field to use {DEFAULT_REPORT_AUTHORITY_TITLE}.</p>
+            {authorityTitleError && <p id="authority-title-error" role="alert" className="text-sm text-status-error-fg">Use {REPORT_AUTHORITY_TITLE_MIN_LENGTH} to {REPORT_AUTHORITY_TITLE_MAX_LENGTH} characters on one line.</p>}
+            {canManageBranding && <div className="flex flex-wrap gap-2">
+              {AUTHORITY_TITLE_SUGGESTIONS.map(title => <button key={title} type="button" className={workspaceControlClass}
+                aria-pressed={(authorityTitle.trim() || DEFAULT_REPORT_AUTHORITY_TITLE) === title}
+                disabled={isSaving} onClick={() => updateAuthorityTitle(title === DEFAULT_REPORT_AUTHORITY_TITLE ? "" : title)}>{title}</button>)}
+            </div>}
           </div>
-          <label className="block max-w-md space-y-1 text-sm font-medium text-slate-900">
-            Head teacher name
+          <label className="block max-w-md space-y-1 text-sm font-medium text-ui-fg">
+            {savedAuthorityTitle} name
             <input type="text" value={headTeacherName ?? branding.headTeacherName ?? ""}
               onChange={(event) => setHeadTeacherName(event.target.value)}
               disabled={!canEditHeadTeacherName || isSaving}
-              className="block w-full rounded-lg border border-slate-300 px-3 py-2 disabled:bg-slate-50" />
+              className="block w-full rounded-lg border border-ui-border px-3 py-2 disabled:bg-ui-surface-subtle" />
           </label>
-          <p className="text-xs text-slate-500">Use Save All Changes for the name and template. Image uploads save immediately.</p>
+          <p className="text-xs text-ui-fg-muted">Use Save settings for the title, name and template. Image uploads save immediately.</p>
           <SchoolReportAssets schoolId={schoolId} images={branding} canManageBranding={canManageBranding} />
-          <div className="border-t border-slate-200/80 pt-4">
+          <div className="border-t border-ui-border pt-4">
             <SchoolReportTemplatePicker
               value={reportCardTemplateId ?? branding.reportCardTemplateId ?? "classic"}
               onChange={setReportCardTemplateId}
@@ -532,32 +582,33 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
               disabled={!canManageBranding || isSaving}
             />
           </div>
-        </section>
+          </div>
+        </WorkspacePanel>
 
         {/* Section 3: Brand Colors */}
         {branding.groupId ? (
-          <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-2xs">
-            <div className="flex items-center gap-2.5 text-slate-900 font-bold text-sm">
-              <Palette className="h-4 w-4 text-indigo-600" />
+          <div className="rounded-2xl border border-ui-border bg-ui-surface p-6 shadow-2xs">
+            <div className="flex items-center gap-2.5 text-[17px] font-extrabold tracking-tight text-ui-fg">
+              <Palette className="h-4 w-4 text-ui-accent-fg" />
               <span>Brand Color Palette</span>
             </div>
-            <p className="mt-3 text-sm text-slate-600">
+            <p className="mt-3 text-sm text-ui-fg-muted">
               This branch is linked to an active school group. Save profile and
               contact changes here, then use the branch branding controls below
               for color inheritance or overrides.
             </p>
           </div>
         ) : (
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-2xs space-y-5">
-          <div className="flex items-center gap-2.5 text-slate-900 font-bold text-sm">
-            <Palette className="h-4 w-4 text-indigo-600" />
+        <div className="rounded-2xl border border-ui-border bg-ui-surface p-6 shadow-2xs space-y-5">
+          <div className="flex items-center gap-2.5 text-[17px] font-extrabold tracking-tight text-ui-fg">
+            <Palette className="h-4 w-4 text-ui-accent-fg" />
             <span>Brand Color Palette</span>
           </div>
 
           <div className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600">
+                <label className="block text-xs font-bold uppercase tracking-wider text-ui-fg-muted">
                   Primary Brand Color
                 </label>
                 <div className="flex items-center gap-2">
@@ -566,21 +617,21 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
                     value={normalizedPrimary ?? "#0f172a"}
                     disabled={!canManageBranding}
                     onChange={(e) => setPrimaryColor(e.target.value)}
-                    className="h-10 w-12 rounded-lg border border-slate-200 cursor-pointer p-1 bg-white"
+                    className="h-10 w-12 rounded-lg border border-ui-border cursor-pointer p-1 bg-ui-surface"
                   />
                   <input
                     type="text"
                     value={primaryColor}
                     disabled={!canManageBranding}
                     onChange={(e) => setPrimaryColor(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-mono text-slate-900 uppercase"
+                    className="w-full rounded-xl border border-ui-border bg-ui-surface px-3.5 py-2 text-xs font-mono text-ui-fg uppercase"
                   />
                 </div>
-                <p className="text-[11px] text-slate-400">Used on report card header banners and navbar branding.</p>
+                <p className="text-[11px] text-ui-fg-muted">Used on report card header banners and navbar branding.</p>
               </div>
 
               <div className="space-y-1.5">
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600">
+                <label className="block text-xs font-bold uppercase tracking-wider text-ui-fg-muted">
                   Accent Brand Color
                 </label>
                 <div className="flex items-center gap-2">
@@ -589,22 +640,22 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
                     value={normalizedAccent ?? "#2563eb"}
                     disabled={!canManageBranding}
                     onChange={(e) => setAccentColor(e.target.value)}
-                    className="h-10 w-12 rounded-lg border border-slate-200 cursor-pointer p-1 bg-white"
+                    className="h-10 w-12 rounded-lg border border-ui-border cursor-pointer p-1 bg-ui-surface"
                   />
                   <input
                     type="text"
                     value={accentColor}
                     disabled={!canManageBranding}
                     onChange={(e) => setAccentColor(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-mono text-slate-900 uppercase"
+                    className="w-full rounded-xl border border-ui-border bg-ui-surface px-3.5 py-2 text-xs font-mono text-ui-fg uppercase"
                   />
                 </div>
-                <p className="text-[11px] text-slate-400">Used for badges, highlights, and report card distinctions.</p>
+                <p className="text-[11px] text-ui-fg-muted">Used for badges, highlights, and report card distinctions.</p>
               </div>
             </div>
 
             <div
-              className="rounded-xl border p-4"
+              className="rounded-xl border border-ui-border p-4"
               style={{
                 backgroundColor: previewTokens["--school-primary-surface"],
                 borderColor: previewTokens["--school-primary-border"],
@@ -612,13 +663,13 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
             >
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <p className="text-xs font-bold text-slate-900">Live school-facing preview</p>
-                  <p className="mt-1 text-[11px] text-slate-600">
-                    Primary and Accent derive interaction, focus, selection, and progress tokens. Status alerts and grade-band colours are not changed.
+                  <p className="text-xs font-bold text-ui-fg">Colour preview</p>
+                  <p className="mt-1 text-[11px] text-ui-fg-muted">
+                    Preview how these colours look before saving. Status and grade colours stay the same.
                   </p>
                 </div>
-                <span className={`text-[11px] font-semibold ${themeCanSave ? "text-emerald-700" : "text-rose-700"}`} role="status">
-                  {themeCanSave ? "Contrast-safe tokens ready" : "Enter valid hex colours to save"}
+                <span className={`text-[11px] font-semibold ${themeCanSave ? "text-status-success-fg" : "text-status-error-fg"}`} role="status">
+                  {themeCanSave ? "Colours ready to save" : "Enter valid hex colours to save"}
                 </span>
               </div>
               <div className="mt-4 grid gap-3 sm:grid-cols-3">
@@ -656,7 +707,7 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
 
             {/* Presets */}
             <div>
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block mb-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted block mb-2">
                 Curated Preset Palettes
               </span>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -672,21 +723,21 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
                     className={`flex items-center gap-2.5 p-2 rounded-xl border text-left transition-all ${
                       primaryColor.toLowerCase() === preset.primary.toLowerCase() &&
                       accentColor.toLowerCase() === preset.accent.toLowerCase()
-                        ? "border-slate-900 bg-slate-50 ring-1 ring-slate-900"
-                        : "border-slate-200 hover:bg-slate-50"
+                        ? "border-ui-accent-fg bg-ui-surface-subtle ring-1 ring-ui-accent-fg"
+                        : "border-ui-border hover:bg-ui-surface-subtle"
                     }`}
                   >
                     <div className="flex items-center -space-x-1">
                       <span
-                        className="h-5 w-5 rounded-full border border-white shadow-xs"
+                        className="h-5 w-5 rounded-full border border-ui-border shadow-xs"
                         style={{ backgroundColor: preset.primary }}
                       />
                       <span
-                        className="h-5 w-5 rounded-full border border-white shadow-xs"
+                        className="h-5 w-5 rounded-full border border-ui-border shadow-xs"
                         style={{ backgroundColor: preset.accent }}
                       />
                     </div>
-                    <span className="text-xs font-semibold text-slate-700 truncate">{preset.name}</span>
+                    <span className="text-xs font-semibold text-ui-fg truncate">{preset.name}</span>
                   </button>
                 ))}
               </div>
@@ -695,166 +746,8 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
         </div>
         )}
 
-        {/* Section 4: Contact & Letterhead Details */}
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-2xs space-y-5">
-          <div className="flex items-center gap-2.5 text-slate-900 font-bold text-sm">
-            <Mail className="h-4 w-4 text-emerald-600" />
-            <span>Official Contact & Letterhead Details</span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
-                <Mail className="h-3.5 w-3.5 text-slate-400" />
-                Official School Email
-              </label>
-              <input
-                type="email"
-                value={contactEmail}
-                onChange={(e) => {
-                  setContactEmail(e.target.value);
-                  setContactEmailDirty(true);
-                }}
-                disabled={!canEditProfile}
-                placeholder="e.g. info@meridiancrest.org"
-                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
-                <Phone className="h-3.5 w-3.5 text-slate-400" />
-                Official Contact Phone
-              </label>
-              <input
-                type="text"
-                value={contactPhone}
-                onChange={(e) => setContactPhone(e.target.value)}
-                disabled={!canEditProfile}
-                placeholder="e.g. +234 803 123 4567"
-                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
-              />
-            </div>
-
-            <div className="space-y-1.5 sm:col-span-2">
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
-                <MapPin className="h-3.5 w-3.5 text-slate-400" />
-                Physical Campus Address
-              </label>
-              <input
-                type="text"
-                value={address}
-                onChange={(e) => setAddress(e.target.value)}
-                disabled={!canEditProfile}
-                placeholder="e.g. Plot 12, Heritage Way, Victoria Island, Lagos"
-                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
-              />
-              <p className="text-[11px] text-slate-400">
-                Printed in the header of invoice fee statements and the footer of term report cards.
-              </p>
-            </div>
-          </div>
         </div>
 
-        {/* Section 5: Navigation & Workspace Interface */}
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-2xs space-y-5">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5 text-slate-900 font-bold text-sm">
-              <Compass className="h-4 w-4 text-indigo-600" />
-              <span>Workspace Navigation Style</span>
-            </div>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 bg-slate-100 px-2 py-0.5 rounded-md">
-              Live Preference
-            </span>
-          </div>
-
-          <p className="text-xs text-slate-500">
-            Choose how your main navigation organizes modules and sub-pages. Changes apply immediately across your workspace.
-          </p>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-            {/* Option 1: Straight Grouped List */}
-            <button
-              type="button"
-              onClick={() => handleNavLayoutChange("grouped")}
-              className={`flex flex-col text-left p-4 rounded-xl border transition-all duration-150 relative cursor-pointer ${
-                navLayout === "grouped"
-                  ? "border-slate-950 bg-slate-50/80 ring-1 ring-slate-950 shadow-xs"
-                  : "border-slate-200 hover:border-slate-300 hover:bg-slate-50/50"
-              }`}
-            >
-              <div className="flex items-center justify-between mb-2.5">
-                <div className={`p-2 rounded-lg ${navLayout === "grouped" ? "bg-slate-950 text-white" : "bg-slate-100 text-slate-600"}`}>
-                  <LayoutGrid className="h-4 w-4" />
-                </div>
-                {navLayout === "grouped" ? (
-                  <span className="flex items-center gap-1 text-[10px] font-bold text-slate-950 bg-white border border-slate-200 px-2 py-0.5 rounded-full shadow-2xs">
-                    <Check className="h-3 w-3 text-indigo-600" />
-                    Default
-                  </span>
-                ) : null}
-              </div>
-              <h4 className="text-xs font-bold text-slate-950">Straight Grouped List</h4>
-              <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
-                All 5 domains visible with 1-click speed across the entire workspace.
-              </p>
-            </button>
-
-            {/* Option 2: Collapsible Accordions */}
-            <button
-              type="button"
-              onClick={() => handleNavLayoutChange("accordion")}
-              className={`flex flex-col text-left p-4 rounded-xl border transition-all duration-150 relative cursor-pointer ${
-                navLayout === "accordion"
-                  ? "border-slate-950 bg-slate-50/80 ring-1 ring-slate-950 shadow-xs"
-                  : "border-slate-200 hover:border-slate-300 hover:bg-slate-50/50"
-              }`}
-            >
-              <div className="flex items-center justify-between mb-2.5">
-                <div className={`p-2 rounded-lg ${navLayout === "accordion" ? "bg-slate-950 text-white" : "bg-slate-100 text-slate-600"}`}>
-                  <FolderTree className="h-4 w-4" />
-                </div>
-                {navLayout === "accordion" ? (
-                  <span className="flex items-center gap-1 text-[10px] font-bold text-slate-950 bg-white border border-slate-200 px-2 py-0.5 rounded-full shadow-2xs">
-                    <Check className="h-3 w-3 text-indigo-600" />
-                    Active
-                  </span>
-                ) : null}
-              </div>
-              <h4 className="text-xs font-bold text-slate-950">Collapsible Accordions</h4>
-              <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
-                2-tier expandable groups with item counts and focus guide lines.
-              </p>
-            </button>
-
-            {/* Option 3: Top Domain Switcher */}
-            <button
-              type="button"
-              onClick={() => handleNavLayoutChange("domain_tabs")}
-              className={`flex flex-col text-left p-4 rounded-xl border transition-all duration-150 relative cursor-pointer ${
-                navLayout === "domain_tabs"
-                  ? "border-slate-950 bg-slate-50/80 ring-1 ring-slate-950 shadow-xs"
-                  : "border-slate-200 hover:border-slate-300 hover:bg-slate-50/50"
-              }`}
-            >
-              <div className="flex items-center justify-between mb-2.5">
-                <div className={`p-2 rounded-lg ${navLayout === "domain_tabs" ? "bg-slate-950 text-white" : "bg-slate-100 text-slate-600"}`}>
-                  <Columns3 className="h-4 w-4" />
-                </div>
-                {navLayout === "domain_tabs" ? (
-                  <span className="flex items-center gap-1 text-[10px] font-bold text-slate-950 bg-white border border-slate-200 px-2 py-0.5 rounded-full shadow-2xs">
-                    <Check className="h-3 w-3 text-indigo-600" />
-                    Active
-                  </span>
-                ) : null}
-              </div>
-              <h4 className="text-xs font-bold text-slate-950">Top Domain Switcher</h4>
-              <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
-                Horizontal domain tabs in the header paired with a focused sidebar.
-              </p>
-            </button>
-          </div>
-        </div>
       </form>
 
       {canViewCommsSettings && (

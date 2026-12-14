@@ -2,11 +2,10 @@
 
 import { useMemo, useState, useEffect } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
-import { GraduationCap, Sparkles, X } from "lucide-react";
+import { X } from "lucide-react";
 import { getUserFacingErrorMessage, hasEffectiveCapability } from "@school/shared";
 import { appToast } from "@school/shared/toast";
-import { AdminHeader } from "@/components/ui/AdminHeader";
-import { StatGroup } from "@/components/ui/StatGroup";
+import { MetricCard, PageHeader, WorkspacePanel, workspaceContentClass } from "@school/ui";
 import { AdminSheet } from "@/components/ui/AdminSheet";
 import { ConfirmationModal } from "@/components/ui/ConfirmationModal";
 import { lifecycleButton } from "@/components/lifecycle/LifecycleContextFields";
@@ -320,21 +319,21 @@ export default function TeachersPage() {
 
   if (teachers === undefined) {
     return (
-      <div className="relative min-h-full lg:h-full w-full flex flex-col lg:overflow-hidden bg-surface-200/50">
+      <div className="relative min-h-full lg:h-full w-full flex flex-col lg:overflow-hidden bg-ui-bg">
         <div className="relative flex-1 flex flex-col lg:flex-row-reverse min-h-0 lg:h-full lg:overflow-hidden">
-          <aside className="w-full lg:w-[400px] xl:w-[420px] lg:h-full lg:overflow-hidden flex flex-col justify-between border-t lg:border-t-0 lg:border-l border-slate-200/60 bg-white/40 backdrop-blur-xl p-4 md:p-5 shrink-0">
+          <aside className="w-full lg:w-[400px] xl:w-[420px] lg:h-full lg:overflow-hidden flex flex-col justify-between border-t lg:border-t-0 lg:border-l border-ui-border bg-ui-surface backdrop-blur-xl p-4 md:p-5 shrink-0">
             <div className="animate-pulse space-y-6">
-              <div className="h-64 rounded-xl bg-slate-100/50" />
-              <div className="h-20 rounded-xl bg-slate-100/50" />
+              <div className="h-64 rounded-xl bg-ui-surface-subtle" />
+              <div className="h-20 rounded-xl bg-ui-surface-subtle" />
             </div>
           </aside>
           <main className="flex-1 min-w-0 lg:h-full lg:overflow-y-auto px-4 py-6 md:px-10 md:py-12 custom-scrollbar">
             <div className="max-w-[1200px] mx-auto animate-pulse space-y-10">
-              <div className="h-10 w-48 rounded-lg bg-slate-100/50" />
-              <div className="h-32 rounded-xl bg-slate-100/50" />
+              <div className="h-10 w-48 rounded-lg bg-ui-surface-subtle" />
+              <div className="h-32 rounded-xl bg-ui-surface-subtle" />
               <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
                 {[1, 2, 3, 4, 5, 6].map((i) => (
-                  <div key={i} className="h-40 rounded-xl bg-slate-100/50" />
+                  <div key={i} className="h-40 rounded-xl bg-ui-surface-subtle" />
                 ))}
               </div>
             </div>
@@ -345,8 +344,8 @@ export default function TeachersPage() {
   }
 
   return (
-    <div className="relative min-h-full lg:h-full w-full flex flex-col lg:overflow-hidden bg-surface-200/50">
-      <div className="absolute inset-0 bg-surface-200 pointer-events-none" />
+    <div className="relative min-h-full lg:h-full w-full flex flex-col lg:overflow-hidden bg-ui-bg">
+      <div className="absolute inset-0 bg-ui-bg pointer-events-none" />
 
       {/* Confirmation Modal for Archiving */}
       <ConfirmationModal
@@ -398,7 +397,7 @@ export default function TeachersPage() {
 
       <div className="relative flex-1 flex flex-col lg:flex-row-reverse min-h-0 lg:h-full lg:overflow-hidden">
         {/* Sidebar Bucket - Locked & Pinned */}
-        <aside className="w-full lg:w-[400px] xl:w-[420px] lg:h-full lg:overflow-hidden flex flex-col justify-between border-t lg:border-t-0 lg:border-l border-slate-200/60 bg-white/40 backdrop-blur-xl p-4 md:p-5 z-10 shrink-0">
+        <aside className="w-full lg:w-[400px] xl:w-[420px] lg:h-full lg:overflow-hidden flex flex-col justify-between border-t lg:border-t-0 lg:border-l border-ui-border bg-ui-bg p-3.5 min-[721px]:p-5 z-10 shrink-0">
           <div id="teacher-builder-section" className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-0.5 space-y-4">
             {selectedTeacherId && schoolId ? (
               <div className="hidden lg:block space-y-4">
@@ -445,37 +444,24 @@ export default function TeachersPage() {
                 draftContext={draftContext}
               />
             ) : (
-              <p className="text-sm text-slate-500">Select a teacher to view controls.</p>
+              <p className="text-sm text-ui-fg-muted">Select a teacher to view controls.</p>
             )}
           </div>
         </aside>
 
         {/* Main Bucket */}
-        <main className="flex-1 min-w-0 lg:h-full lg:overflow-y-auto px-4 py-6 md:px-10 md:py-12 custom-scrollbar">
-          <div className="max-w-[1200px] mx-auto space-y-6 md:space-y-8">
-            <AdminHeader
-              title="Teaching Staff"
+        <main className="flex-1 min-w-0 lg:h-full lg:overflow-y-auto custom-scrollbar">
+          <div className={workspaceContentClass}>
+            <PageHeader className="[&_h1]:font-[family-name:var(--melo-font-ui)]"
+              tone="first-bell" eyebrow="People / Teachers" title="Teacher directory" description="Browse teachers and open a record to review or update it."
               actions={
-                <StatGroup
-                  stats={[
-                    {
-                      label: "Registered",
-                      value: teachers.length,
-                      icon: <GraduationCap className="h-4 w-4" />,
-                    },
-                    {
-                      label: "Active Access",
-                      value: teachers.length,
-                      icon: <Sparkles className="h-4 w-4" />,
-                    },
-                  ]}
-                />
+                <MetricCard compact label="Teachers" value={String(teachers.length)} />
               }
             />
 
             {pendingTransfers && (pendingTransfers.incoming.length > 0 || pendingTransfers.outgoing.length > 0) && (
-              <section className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 space-y-3">
-                <p className="text-xs font-bold uppercase tracking-[0.14em] text-amber-900">
+              <section className="rounded-xl border border-status-warning-border bg-status-warning-bg p-4 space-y-3">
+                <p className="text-xs font-bold uppercase tracking-[0.14em] text-status-warning-fg">
                   Pending Branch Transfers
                 </p>
                 <div className="space-y-2">
@@ -483,17 +469,17 @@ export default function TeachersPage() {
                     const titleValue =
                       transferTitles[item.transferId] ?? item.targetDisplayTitle ?? "Teacher";
                     return (
-                      <div key={item.transferId} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-white px-3 py-2.5">
+                      <div key={item.transferId} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-status-warning-border bg-ui-surface px-3 py-2.5">
                         <div className="text-xs space-y-1">
-                          <p className="font-bold text-slate-950">
-                            {item.personName} <span className="font-normal text-slate-500">({item.personEmail})</span>
+                          <p className="font-bold text-ui-fg">
+                            {item.personName} <span className="font-normal text-ui-fg-muted">({item.personEmail})</span>
                           </p>
-                          <p className="text-slate-600">
-                            Incoming {item.mode === "permanent_move" ? "permanent move" : "shared assignment"} from {item.sourceSchoolName} · Role: <span className="font-semibold text-slate-900">Teacher</span>
+                          <p className="text-ui-fg-muted">
+                            Incoming {item.mode === "permanent_move" ? "permanent move" : "shared assignment"} from {item.sourceSchoolName} · Role: <span className="font-semibold text-ui-fg">Teacher</span>
                             {item.reason ? ` · Reason: ${item.reason}` : ""}
                           </p>
                           {canOnboard && (
-                            <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600">
+                            <label className="inline-flex items-center gap-1.5 text-[11px] text-ui-fg-muted">
                               <span>Branch title:</span>
                               <input
                                 type="text"
@@ -505,7 +491,7 @@ export default function TeachersPage() {
                                   }))
                                 }
                                 placeholder="Teacher"
-                                className="h-7 w-44 rounded-md border border-slate-200 bg-slate-50 px-2 text-xs font-medium text-slate-900 outline-none focus:border-slate-950 focus:bg-white"
+                                className="h-7 w-44 rounded-md border border-ui-border bg-ui-surface-subtle px-2 text-xs font-medium text-ui-fg outline-none focus:border-ui-accent-fg focus:bg-ui-surface"
                               />
                             </label>
                           )}
@@ -524,7 +510,7 @@ export default function TeachersPage() {
                                   .then(() => showNotice({ tone: "success", title: "Transfer Accepted", message: `${item.personName} now has access to this branch.` }))
                                   .catch((err) => showNotice({ tone: "error", title: "Accept Failed", message: getUserFacingErrorMessage(err, "Could not accept transfer.") }));
                               }}
-                              className="h-8 rounded-lg bg-slate-950 px-3 text-[11px] font-bold text-white hover:bg-slate-800"
+                              className="h-8 rounded-lg bg-ui-accent px-3 text-[11px] font-bold text-ui-accent-contrast hover:brightness-95"
                             >
                               Accept
                             </button>
@@ -537,7 +523,7 @@ export default function TeachersPage() {
                                   .then(() => showNotice({ tone: "success", title: "Transfer Rejected", message: "Transfer request rejected." }))
                                   .catch((err) => showNotice({ tone: "error", title: "Action Failed", message: getUserFacingErrorMessage(err, "Could not reject transfer.") }));
                               }}
-                              className="h-8 rounded-lg border border-slate-200 bg-white px-3 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                              className="h-8 rounded-lg border border-ui-border bg-ui-surface px-3 text-[11px] font-bold text-ui-fg hover:bg-ui-surface-subtle"
                             >
                               Reject
                             </button>
@@ -547,10 +533,10 @@ export default function TeachersPage() {
                     );
                   })}
                   {pendingTransfers.outgoing.map((item) => (
-                    <div key={item.transferId} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2.5">
+                    <div key={item.transferId} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-ui-border bg-ui-surface px-3 py-2.5">
                       <div className="text-xs">
-                        <p className="font-bold text-slate-950">{item.personName}</p>
-                        <p className="text-slate-600">
+                        <p className="font-bold text-ui-fg">{item.personName}</p>
+                        <p className="text-ui-fg-muted">
                           Waiting for {item.destinationSchoolName} to accept {item.mode === "permanent_move" ? "permanent move" : "shared assignment"}
                         </p>
                       </div>
@@ -562,7 +548,7 @@ export default function TeachersPage() {
                               .then(() => showNotice({ tone: "success", title: "Transfer Cancelled", message: "Pending branch transfer cancelled." }))
                               .catch((err) => showNotice({ tone: "error", title: "Cancel Failed", message: getUserFacingErrorMessage(err, "Could not cancel transfer.") }));
                           }}
-                          className="h-8 rounded-lg border border-slate-200 bg-white px-3 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                          className="h-8 rounded-lg border border-ui-border bg-ui-surface px-3 text-[11px] font-bold text-ui-fg hover:bg-ui-surface-subtle"
                         >
                           Cancel
                         </button>
@@ -574,12 +560,16 @@ export default function TeachersPage() {
             )}
 
             {schoolId && (
-              <StaffServiceDirectory
-                schoolId={schoolId}
-                role="teacher"
-                selectedUserId={selectedTeacherId}
-                onSelect={setSelectedTeacherId}
-              />
+              <WorkspacePanel compact title="Teaching staff">
+                <div className="border-t border-ui-border p-3 sm:p-4">
+                  <StaffServiceDirectory
+                    schoolId={schoolId}
+                    role="teacher"
+                    selectedUserId={selectedTeacherId}
+                    onSelect={setSelectedTeacherId}
+                  />
+                </div>
+              </WorkspacePanel>
             )}
           </div>
         </main>

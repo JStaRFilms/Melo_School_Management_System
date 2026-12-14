@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { appToast } from "@school/shared/toast";
 import { useMutation } from "convex/react";
 import { PauseCircle, PlayCircle, ShieldCheck, ShieldAlert } from "lucide-react";
 import { api } from "../../../../../../packages/convex/_generated/api";
@@ -37,7 +38,6 @@ export function ReleasePauseControl({
   const [confirmed, setConfirmed] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const next = !paused;
   const trimmedLength = explanation.trim().length;
 
@@ -99,9 +99,9 @@ export function ReleasePauseControl({
                 {new Date(updatedAt).toLocaleString()}.
               </p>
             )}
-            {(transition || notice) && (
+            {transition && (
               <p role="status" aria-live="polite" className="text-xs font-semibold text-slate-700">
-                {transition ? "Updating school release status..." : notice}
+                Updating school release status...
               </p>
             )}
           </div>
@@ -221,7 +221,7 @@ export function ReleasePauseControl({
                     releasesPaused: next,
                     reason: explanation.trim(),
                   });
-                  setNotice(
+                  appToast.success(
                     next
                       ? "New releases paused. Published reports remain visible."
                       : "New releases resumed.",

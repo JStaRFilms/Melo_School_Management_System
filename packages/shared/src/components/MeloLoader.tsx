@@ -1,98 +1,83 @@
 import React from "react";
 
-/**
- * Premium branded animated loader used application-wide.
- * Self-contained — ships its own CSS via an inline <style> block so it works
- * in every app (admin, teacher, portal, platform) without relying on a
- * host-app stylesheet or CSS custom properties.
- */
-export function MeloLoader({ message = "Loading..." }: { message?: string }) {
+export function MeloLoader({ message = "Loading…", fullScreen = false }: { message?: string; fullScreen?: boolean }) {
   return (
-    <div className="melo-loader-container">
-      <style dangerouslySetInnerHTML={{ __html: meloLoaderCSS }} />
-      <div className="melo-loader-spinner">
-        <div className="melo-loader-ring"></div>
-        <div className="melo-loader-ring"></div>
-        <div className="melo-loader-ring"></div>
-        <div className="melo-loader-inner">M</div>
-      </div>
+    <div
+      className={fullScreen ? "melo-loader melo-loader-fullscreen" : "melo-loader"}
+      role="status"
+      aria-live="polite"
+      data-melo-loader="true"
+    >
+      <style>{meloLoaderCSS}</style>
+      <span className="melo-loader-mark" aria-hidden="true">
+        <span className="melo-loader-ring" />
+        <span className="melo-loader-emblem">M</span>
+      </span>
       <p className="melo-loader-text">{message}</p>
     </div>
   );
 }
 
 const meloLoaderCSS = `
-.melo-loader-container {
+.melo-loader {
+  --loader-brand: var(--school-primary, var(--melo-brand, var(--melo-brand-primary, #146d59)));
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 1rem;
   min-height: 350px;
   width: 100%;
   padding: 2rem;
+  background: var(--melo-canvas, transparent);
+  color: var(--melo-text-muted, var(--melo-fg-muted, light-dark(#52605b, #9eb2aa)));
+  font-family: var(--melo-font-ui, Manrope, system-ui, sans-serif);
   text-align: center;
-  animation: meloFadeIn 0.3s ease-in-out;
 }
-.melo-loader-spinner {
+:where(.dark, [data-theme="dark"]) .melo-loader {
+  color-scheme: dark;
+}
+.melo-loader-fullscreen {
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--melo-canvas, var(--melo-bg, light-dark(#faf6eb, #0f1a17)));
+}
+.melo-loader-mark {
   position: relative;
-  width: 64px;
-  height: 64px;
-  margin-bottom: 1.5rem;
+  display: grid;
+  width: 3.5rem;
+  aspect-ratio: 1;
+  place-items: center;
 }
 .melo-loader-ring {
+  position: absolute;
+  inset: 0;
   box-sizing: border-box;
-  display: block;
-  position: absolute;
-  width: 64px;
-  height: 64px;
-  border: 4px solid hsl(227, 100%, 92%);
+  border: 2px solid var(--school-primary-soft, var(--school-primary-surface, var(--melo-surface-subtle, rgba(20, 109, 89, 0.12))));
+  border-top-color: var(--loader-brand);
   border-radius: 50%;
-  animation: meloLoaderPulse 1.2s cubic-bezier(0.5, 0, 0.5, 1) infinite;
-  border-color: hsl(227, 58%, 35%) transparent transparent transparent;
+  animation: melo-loader-spin 1.3s linear infinite;
 }
-.melo-loader-ring:nth-child(1) {
-  animation-delay: -0.45s;
-}
-.melo-loader-ring:nth-child(2) {
-  animation-delay: -0.3s;
-}
-.melo-loader-ring:nth-child(3) {
-  animation-delay: -0.15s;
-}
-.melo-loader-inner {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: hsl(227, 100%, 92%);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 900;
-  font-size: 14px;
-  color: hsl(227, 58%, 35%);
-  box-shadow: 0 0 12px hsl(227, 100%, 92%);
-  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+.melo-loader-emblem {
+  display: grid;
+  width: 2.5rem;
+  aspect-ratio: 1;
+  place-items: center;
+  border-radius: 0.75rem;
+  background: var(--loader-brand);
+  color: var(--school-primary-contrast, var(--melo-brand-contrast, #faf6eb));
+  font-size: 1.125rem;
+  font-weight: 800;
+  line-height: 1;
 }
 .melo-loader-text {
-  font-size: 0.95rem;
-  font-weight: 600;
-  color: #64748b;
-  letter-spacing: -0.01em;
   margin: 0;
-  max-width: 320px;
-  line-height: 1.5;
-  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 0.875rem;
+  font-weight: 600;
 }
-@keyframes meloLoaderPulse {
-  0% { transform: rotate(0deg); }
-  100% { transform: rotate(360deg); }
-}
-@keyframes meloFadeIn {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
+@keyframes melo-loader-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .melo-loader-ring { animation: none; }
 }
 `;

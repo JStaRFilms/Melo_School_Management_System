@@ -8,14 +8,16 @@ export const CLASS_RESULT_READ_LIMITS = {
   bytesRead: 8 * 1024 * 1024,
 };
 
+export class ClassResultReadBudgetExceeded extends ConvexError<string> {}
+
 // Keep one counter for the mandatory roster evidence and optional live calculation.
 // Stop scans at the first over-budget document, rather than metering an array after it is loaded.
-export function withClassResultReadBudget(ctx: QueryCtx): QueryCtx {
+export function withClassResultReadBudget(ctx: QueryCtx, message = "Class results exceed the atomic read budget; reconcile before release"): QueryCtx {
   let documentsRead = 0;
   let databaseQueries = 0;
   let bytesRead = 0;
   let tail = Promise.resolve();
-  const exceeded = () => new ConvexError("Class results exceed the atomic read budget; reconcile before release");
+  const exceeded = () => new ClassResultReadBudgetExceeded(message);
   function check() {
     if (documentsRead >= CLASS_RESULT_READ_LIMITS.documentsRead ||
         bytesRead >= CLASS_RESULT_READ_LIMITS.bytesRead) throw exceeded();

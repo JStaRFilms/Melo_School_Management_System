@@ -8,13 +8,15 @@ Upgrade school billing from a single deployment-level Paystack secret to a true 
 
 ## Scope Boundary
 
-This feature covers **school billing only**:
+This document covers **Mode A (School-Owned Direct Paystack Merchant)** routing. Schools assigned to **Mode B (Melo Split Subaccounts, default for new schools)** route through Melo's master Paystack account instead — see [MeloSplitBillingAndReceivables.md](./MeloSplitBillingAndReceivables.md).
 
-- school-owned Paystack credential storage
+Mode A covers:
+
+- school-owned Paystack credential storage (when Platform assigns `mode_a_direct`)
 - school-admin merchant setup in the billing workspace
 - active merchant mode selection (`test` vs `live`)
 - school-aware payment initialization for admin and portal payment flows
-- school-aware webhook verification and reconciliation
+- school-aware webhook verification and reconciliation (coexisting cleanly with Mode B master-key webhooks via attempt-level `routingMode` snapshots)
 - masked merchant health visibility in the billing dashboard
 
 It does **not** include:

@@ -163,6 +163,14 @@ Browser acceptance must use `verify-melo`, its feature map and the archive/exclu
 
 The Windows startup/pnpm blockers tracked in [issue #148](https://github.com/JStaRFilms/Melo_School_Management_System/issues/148) remain blockers, not permission for runner fixes. Before any later browser work, attest the exact isolated backend and worktree through QA doctor; follow exact-target maintenance if a reviewed backend update is needed. No profile copying, cloud access, server startup, maintenance or deployment occurred in G1. Record blocked criteria honestly until the owner environment supports these real paths. Retain reviewed screenshots/report scope and private failure evidence, then stop only owned QA processes through the runner.
 
+## Family Portal report opens and reminders
+
+Opening a released graded or narrative report in `/report-cards` records a view after more than five uninterrupted seconds in a visible tab. Leaving the report or hiding the tab cancels the timer; printing or downloading an issued copy records an export when it starts, not when a print job finishes. Opening a print preview or cancelling a confirmation does not count as an export. Receipt failures do not block access or printing.
+
+Portal uses the existing `portalResultViews.recordResultView` mutation, which checks the selected student, school, period and released report on the server. It writes `resultViewReceipts` and clears any pending `resultReminderNotices` when a parent opens or exports the report. The dashboard badge and `/notifications` use the live notice from `portal.getWorkspaceData`. A reminder can link to an earlier released term even when the current term is withheld. No schema, release or email behavior changes.
+
+For browser QA, use an isolated parent fixture with a released report and a pending portal-only reminder. Follow the notice to the exact report, leave it visible for five seconds, and check that the notice disappears when returning to updates. Run the print and download checks on the synthetic copy only. Do not send reminder emails as part of Portal QA.
+
 ## Release to one student after class publication
 
 In **Class result release**, pick the live class release and choose **Release to this student** on a manually excluded row. An admin with final publish permission checks the certified report, confirms the student is cleared, and records why. If a fee held the report, staff confirm payment before proceeding. Payment does not trigger a release, and this action does not check or change billing records. Active and inactive released periods are supported as long as the class, session and term are not archived. The school's release pause also applies.

@@ -29,7 +29,7 @@ const workspaceResultValidator = v.object({
   schoolId: v.id("schools"),
   entitlements: v.array(v.object({ entitlementId: v.id("admissionsEntitlements"), state: v.string(), applicationId: v.union(v.id("admissionsApplications"), v.null()), createdAt: v.number() })),
   applications: v.array(v.object({ applicationId: v.id("admissionsApplications"), publicId: v.string(), state: v.string(), draftVersion: v.number(), currentRevision: v.number(), updatedAt: v.number() })),
-  attempts: v.array(v.object({ reference: v.string(), state: v.string(), amountMinor: v.number(), currency: v.string(), terms: v.object({ amountMinor: v.number(), currency: v.string(), feeDisclosure: v.string(), refundPolicyKey: v.string(), termsDigest: v.string() }), entitlementId: v.union(v.id("admissionsEntitlements"), v.null()), createdAt: v.number() })),
+  attempts: v.array(v.object({ reference: v.string(), state: v.string(), amountMinor: v.number(), currency: v.string(), routingMode: v.optional(v.union(v.literal("mode_a_direct"), v.literal("mode_b_split"))), portalServiceFeeMinor: v.optional(v.number()), grossAmountMinor: v.optional(v.number()), terms: v.object({ amountMinor: v.number(), currency: v.string(), feeDisclosure: v.string(), refundPolicyKey: v.string(), termsDigest: v.string() }), entitlementId: v.union(v.id("admissionsEntitlements"), v.null()), createdAt: v.number() })),
 });
 
 /** Guardian workspace resolved from the public route slug; ownership remains server-derived. */
@@ -54,7 +54,15 @@ export const listWorkspaceBySlug = query({
       .filter((row): row is Doc<"admissionsPurchaseAttempts"> => Boolean(row && row.schoolId === school._id && row.guardianId === guardian._id))
       .sort((left, right) => right.createdAt - left.createdAt)
       .slice(0, limit);
-    const attempts = await Promise.all(attemptRows.map(async (row) => ({ reference: row.reference, state: row.state, amountMinor: row.amountMinor, currency: row.currency, terms: await immutablePurchaseTerms(ctx, row), entitlementId: row.entitlementId ?? null, createdAt: row.createdAt })));
+    const attempts = await Promise.all(attemptRows.map(async (row) => ({
+      reference: row.reference, state: row.state, amountMinor: row.amountMinor, currency: row.currency,
+      ...(row.routingMode === "mode_b_split" ? {
+        routingMode: "mode_b_split" as const,
+        portalServiceFeeMinor: (row.meloConvenienceFeeKobo ?? 0) + (row.estimatedPaystackFeeKobo ?? 0),
+        ...(row.grossAmountKobo !== undefined ? { grossAmountMinor: row.grossAmountKobo } : {}),
+      } : {}),
+      terms: await immutablePurchaseTerms(ctx, row), entitlementId: row.entitlementId ?? null, createdAt: row.createdAt,
+    })));
     return { schoolId: school._id, entitlements: entitlementRows.map((row) => ({ entitlementId: row._id, state: row.state, applicationId: row.applicationId ?? null, createdAt: row.createdAt })), applications: applicationRows.map((row) => ({ applicationId: row._id, publicId: row.publicId, state: row.state, draftVersion: row.draftVersion, currentRevision: row.currentRevision, updatedAt: row.updatedAt })), attempts };
   },
 });

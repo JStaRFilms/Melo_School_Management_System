@@ -2,9 +2,10 @@
 
 import { useQuery } from "convex/react";
 import { useEffect, useRef, type CSSProperties } from "react";
+import { DEFAULT_REPORT_AUTHORITY_TITLE } from "@school/shared/report-authority";
 import { deriveSchoolTheme } from "@school/shared/theme";
 
-type Issued = { issuedAt: number; snapshot: { schoolName: string; primaryColor?: string; accentColor?: string; studentName: string; admissionNumber: string; className: string; sessionName: string; termName: string; subjects: { subjectId: string; name: string; order: number; comment: string }[] } };
+type Issued = { issuedAt: number; snapshot: { schoolName: string; reportAuthorityTitle?: string; primaryColor?: string; accentColor?: string; studentName: string; admissionNumber: string; className: string; sessionName: string; termName: string; subjects: { subjectId: string; name: string; order: number; comment: string }[] } };
 
 export function NarrativeClassPrint({ classId, sessionId, termId, onExit }: { classId: string; sessionId: string; termId: string; onExit: () => void }) {
   const batch = useQuery("functions/academic/narrativeReports:getIssuedClassBatch" as never,
@@ -61,6 +62,7 @@ export function NarrativeClassPrint({ classId, sessionId, termId, onExit }: { cl
         <h2 className="border-l-4 pl-3 font-semibold" style={{ borderColor: "var(--school-accent)" }}>{subject.name}</h2>
         <p className="whitespace-pre-wrap break-words leading-relaxed">{subject.comment}</p>
       </section>)}
+      <footer className="mt-4 break-words text-sm">School head title: {report.snapshot.reportAuthorityTitle ?? DEFAULT_REPORT_AUTHORITY_TITLE}</footer>
     </article>)}
   </main>;
 }

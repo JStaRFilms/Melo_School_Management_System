@@ -1,5 +1,7 @@
 "use client";
 
+import { StatusBadge } from "@school/ui";
+
 import Link from "next/link";
 import { ArrowRight, CalendarRange, Clock, FileText, ShieldCheck } from "lucide-react";
 import type { Doc } from "@school/convex/_generated/dataModel";
@@ -49,32 +51,14 @@ export function formatLifecycleEventType(type: string): string {
   return EVENT_TYPE_LABELS[type] ?? type.replaceAll("_", " ");
 }
 
-export function lifecycleStatusBadgeClasses(status: string): string {
-  switch (status) {
-    case "active":
-      return "bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-600/20";
-    case "suspended":
-      return "bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-600/20";
-    case "withdrawn":
-    case "departed":
-      return "bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-600/20";
-    case "graduated":
-      return "bg-indigo-50 text-indigo-700 ring-1 ring-inset ring-indigo-600/20";
-    case "transferred_out":
-      return "bg-slate-100 text-slate-700 ring-1 ring-inset ring-slate-500/20";
-    default:
-      return "bg-slate-100 text-slate-700 ring-1 ring-inset ring-slate-500/20";
-  }
-}
-
 export function LifecycleStatusBadge({ status }: { status: string }) {
-  return (
-    <span
-      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${lifecycleStatusBadgeClasses(status)}`}
-    >
-      {formatLifecycleStatus(status)}
-    </span>
-  );
+  const tone = status === "active" ? "success"
+    : status === "suspended" ? "warning"
+    : status === "withdrawn" || status === "departed" ? "error"
+    : status === "graduated" ? "info"
+    : "neutral";
+  return <StatusBadge label={formatLifecycleStatus(status)} tone={tone}
+    borderStyle={tone === "warning" ? "dashed" : tone === "error" ? "dotted" : "solid"} />;
 }
 
 export function LifecycleLoadMore({
@@ -115,14 +99,14 @@ export function LifecyclePeriods({
   return (
     <section className="space-y-3 text-sm" aria-label="Participation periods">
       <div className="flex items-center gap-2">
-        <CalendarRange className="h-4 w-4 text-slate-400" aria-hidden="true" />
-        <h3 className="text-xs font-bold uppercase tracking-[0.14em] text-slate-700">
+        <CalendarRange className="h-4 w-4 text-ui-fg-muted" aria-hidden="true" />
+        <h3 className="text-xs font-bold uppercase tracking-[0.14em] text-ui-fg">
           Periods and gaps
         </h3>
       </div>
 
       {ordered.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-slate-200 bg-slate-50/70 px-3 py-2.5 text-xs text-slate-500">
+        <p className="rounded-lg border border-dashed border-ui-border bg-ui-surface-subtle px-3 py-2.5 text-xs text-ui-fg-muted">
           No recorded periods yet. Legacy start dates are not inferred.
         </p>
       ) : (
@@ -137,34 +121,34 @@ export function LifecyclePeriods({
             return (
               <li
                 key={period._id}
-                className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-3 space-y-1.5"
+                className="rounded-xl border border-ui-border bg-ui-surface-subtle p-3 space-y-1.5"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs font-semibold text-slate-900">
+                  <p className="text-xs font-semibold text-ui-fg">
                     {period.startDay ?? "Start date unknown"}
-                    <ArrowRight className="mx-1.5 inline h-3 w-3 text-slate-400" aria-hidden="true" />
+                    <ArrowRight className="mx-1.5 inline h-3 w-3 text-ui-fg-muted" aria-hidden="true" />
                     {period.endDay ?? "Present"}
                   </p>
                   {"roleAtStart" in period && period.roleAtStart && (
-                    <span className="rounded-md bg-white px-2 py-0.5 text-[10px] font-semibold capitalize text-slate-600 ring-1 ring-slate-200">
+                    <span className="rounded-md bg-ui-surface px-2 py-0.5 text-[10px] font-semibold capitalize text-ui-fg-muted ring-1 ring-ui-border">
                       {period.roleAtStart}
                     </span>
                   )}
                 </div>
 
-                <p className="text-[11px] text-slate-500">
+                <p className="text-[11px] text-ui-fg-muted">
                   {period.sessionName ?? "Session not recorded"} · {period.termName ?? "Term not recorded"}
                 </p>
 
                 {closing && (
-                  <p className="text-xs text-slate-700">
+                  <p className="text-xs text-ui-fg">
                     <span className="font-semibold">{formatLifecycleEventType(closing.type)}:</span>{" "}
                     {closing.reason}
                   </p>
                 )}
 
                 {hasGap && (
-                  <p className="inline-flex items-center rounded-md bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800 ring-1 ring-inset ring-amber-600/20">
+                  <p className="inline-flex items-center rounded-md bg-status-warning-bg px-2 py-1 text-[11px] font-medium text-status-warning-fg ring-1 ring-inset ring-status-warning-border">
                     Gap: {period.endDay} to {next?.startDay ?? "present (ongoing)"}
                     {period.endDay === next?.startDay ? " · same-day return" : ""}
                   </p>
@@ -182,14 +166,14 @@ export function LifecycleEvents({ events }: { events: Event[] }) {
   return (
     <section className="space-y-3 text-sm" aria-label="Lifecycle history">
       <div className="flex items-center gap-2">
-        <Clock className="h-4 w-4 text-slate-400" aria-hidden="true" />
-        <h3 className="text-xs font-bold uppercase tracking-[0.14em] text-slate-700">
+        <Clock className="h-4 w-4 text-ui-fg-muted" aria-hidden="true" />
+        <h3 className="text-xs font-bold uppercase tracking-[0.14em] text-ui-fg">
           Recorded history
         </h3>
       </div>
 
       {events.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-slate-200 bg-slate-50/70 px-3 py-2.5 text-xs text-slate-500">
+        <p className="rounded-lg border border-dashed border-ui-border bg-ui-surface-subtle px-3 py-2.5 text-xs text-ui-fg-muted">
           No recorded events yet.
         </p>
       ) : (
@@ -197,18 +181,18 @@ export function LifecycleEvents({ events }: { events: Event[] }) {
           {events.map((event) => (
             <li
               key={event._id}
-              className="rounded-xl border border-slate-200/80 bg-white p-3 space-y-1.5"
+              className="rounded-xl border border-ui-border bg-ui-surface p-3 space-y-1.5"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-slate-900">
+                <span className="text-xs font-semibold text-ui-fg">
                   {formatLifecycleEventType(event.type)}
                 </span>
                 <LifecycleStatusBadge status={event.afterStatus} />
               </div>
 
-              <p className="text-xs leading-relaxed text-slate-700">{event.reason}</p>
+              <p className="text-xs leading-relaxed text-ui-fg">{event.reason}</p>
 
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ui-fg-muted">
                 <span>Effective: {event.effectiveDay ?? "Not recorded"}</span>
                 <span>Recorded: {new Date(event.recordedAt).toLocaleString()}</span>
                 {event.sessionName && <span>{event.sessionName}</span>}
@@ -233,18 +217,18 @@ export function LifecycleEvents({ events }: { events: Event[] }) {
               )}
 
               {"previousPermissions" in event && event.previousPermissions && (
-                <details className="rounded-lg border border-slate-200/80 bg-slate-50/70 px-3 py-2 text-xs">
-                  <summary className="flex cursor-pointer items-center gap-1.5 font-semibold text-slate-700">
-                    <ShieldCheck className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                <details className="rounded-lg border border-ui-border bg-ui-surface-subtle px-3 py-2 text-xs">
+                  <summary className="flex cursor-pointer items-center gap-1.5 font-semibold text-ui-fg">
+                    <ShieldCheck className="h-3.5 w-3.5 text-ui-fg-muted" aria-hidden="true" />
                     Recorded access review
                   </summary>
-                  <div className="mt-2 space-y-1.5 text-[11px] text-slate-600">
+                  <div className="mt-2 space-y-1.5 text-[11px] text-ui-fg-muted">
                     <p>
-                      <span className="font-semibold text-slate-800">Previous access:</span>{" "}
+                      <span className="font-semibold text-ui-fg">Previous access:</span>{" "}
                       {event.previousPermissions.effective.join(", ") || "None"}
                     </p>
                     <p>
-                      <span className="font-semibold text-slate-800">Approved access:</span>{" "}
+                      <span className="font-semibold text-ui-fg">Approved access:</span>{" "}
                       {event.proposedPermissions?.effective.join(", ") || "None"}
                     </p>
                   </div>

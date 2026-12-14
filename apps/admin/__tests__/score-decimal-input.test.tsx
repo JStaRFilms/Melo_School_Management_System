@@ -3,15 +3,14 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { ScoreNumberInput } from "@school/shared/drafts";
 import { AdminRosterGrid } from "../app/assessments/results/entry/components/AdminRosterGrid";
 
-it("selects and scrolls a deep-linked roster row only once", () => {
-  const scroll = vi.fn();
+it("scrolls to the deep-linked roster row only once", () => {
+  const scroll = vi.fn(function (this: Element) { expect(this.id).toBe("student-student2"); });
   const originalScroll = Element.prototype.scrollIntoView;
   Element.prototype.scrollIntoView = scroll;
   const roster = ["student1", "student2"].map(id => ({ studentId: id, studentName: id, assessmentRecord: null })) as never;
   try {
     const props = { roster, examInputMode: "raw40" as const, gradingBands: [], draftScores: new Map(), validationErrors: new Map(), sheetLabel: "Scores", sessionId: "s", termId: "t", classId: "c", onScoreChange: vi.fn(), highlightedStudentId: "student2" };
     const view = render(<AdminRosterGrid {...props} />);
-    expect((screen.getByRole("combobox") as HTMLSelectElement).value).toBe("student2");
     expect(scroll).toHaveBeenCalledTimes(1);
     view.rerender(<AdminRosterGrid {...props} draftScores={new Map()} />);
     expect(scroll).toHaveBeenCalledTimes(1);

@@ -5,7 +5,8 @@ import {
   stack, textRow, wholeRow, type Block, type FlowGroup, type TemplateContext,
 } from "./layout";
 import type { ReportCardPdfTemplateDefinition } from "./registry";
-import { fitPdfText, pdfTextWidth } from "./text";
+import { DEFAULT_REPORT_AUTHORITY_TITLE } from "../report-authority";
+import { fitPdfText, pdfTextWidth, wrapPdfText } from "./text";
 
 function classicMetrics({ density }: TemplateContext) {
   return density === "compact"
@@ -88,8 +89,10 @@ function signatures(ctx: TemplateContext): FlowGroup {
   const third = MARGIN + WIDTH * 0.71;
   const date = card.certifiedAt == null ? null : "Issued: " + printDate(card.certifiedAt);
   const name = card.headTeacherName?.trim();
+  const authorityLines = wrapPdfText(`${card.reportAuthorityTitle ?? DEFAULT_REPORT_AUTHORITY_TITLE} Signature`, bold, 8.5, 152);
+  const extraHeight = (authorityLines.length - 1) * 11;
   return { rows: [atomicRow({
-    height: name || date ? 77 : 61,
+    height: (name || date ? 77 : 61) + extraHeight,
     draw(page, top) {
       rule(page, MARGIN, top, WIDTH, ctx.accent, 1.2);
       if (images.signature) drawImageInBox(page, images.signature, second, top + 4, 152, 29);
@@ -98,10 +101,10 @@ function signatures(ctx: TemplateContext): FlowGroup {
       rule(page, second, top + 37, 152);
       rule(page, third, top + 37, 126);
       drawLineText(page, "Class Teacher Signature / Date", first, top + 41, bold, 8.5);
-      drawLineText(page, "Head Teacher Signature", second, top + 41, bold, 8.5);
+      authorityLines.forEach((line, index) => drawLineText(page, line, second, top + 41 + index * 11, bold, 8.5));
       drawLineText(page, "School Stamp", third, top + 41, bold, 8.5);
       if (date) drawLineText(page, date, first, top + 56, regular, 8.5, SLATE);
-      if (name) drawLineText(page, fitPdfText(name, regular, 8.5, 152), second, top + 56, regular, 8.5, SLATE);
+      if (name) drawLineText(page, fitPdfText(name, regular, 8.5, 152), second, top + 56 + extraHeight, regular, 8.5, SLATE);
     },
   })] };
 }

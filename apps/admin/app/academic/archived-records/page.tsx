@@ -4,26 +4,12 @@ import Link from "next/link";
 import { getUserFacingErrorMessage } from "@school/shared";
 import { appToast } from "@school/shared/toast";
 import { useMutation,useQuery } from "convex/react";
-import {
-Archive,
-BookMarked,
-BookOpenText,
-CalendarDays,
-CalendarRange,
-Filter,
-FolderArchive,
-GraduationCap,
-Search,
-ShieldCheck,
-Users
-} from "lucide-react";
+import { Filter, Search } from "lucide-react";
 import { useDeferredValue,useEffect,useMemo,useState } from "react";
 
-import { AdminHeader } from "@/components/ui/AdminHeader";
+import { MetricCard, PageHeader, WorkspacePanel, workspaceContentClass } from "@school/ui";
 import { AdminSheet } from "@/components/ui/AdminSheet";
-import { AdminSurface } from "@/components/ui/AdminSurface";
 import { ConfirmationModal } from "@/components/ui/ConfirmationModal";
-import { StatGroup } from "@/components/ui/StatGroup";
 import { ArchivedRecordDetail } from "./components/ArchivedRecordDetail";
 import { ArchivedRecordsFilters } from "./components/ArchivedRecordsFilters";
 import { ArchivedRecordsList } from "./components/ArchivedRecordsList";
@@ -40,8 +26,8 @@ interface ArchivedRecordsQueryResult {
 function LoadingShell() {
   return (
     <div className="space-y-4 p-4 md:p-8">
-      <div className="h-24 rounded-2xl bg-slate-100/50 animate-pulse" />
-      <div className="h-64 rounded-2xl bg-slate-100/50 animate-pulse" />
+      <div className="h-24 rounded-2xl bg-ui-surface-subtle animate-pulse" />
+      <div className="h-64 rounded-2xl bg-ui-surface-subtle animate-pulse" />
     </div>
   );
 }
@@ -171,7 +157,7 @@ export default function ArchivedRecordsPage() {
   if (archiveData === undefined) return <LoadingShell />;
 
   return (
-    <div className="lg:h-full lg:min-h-0 lg:overflow-hidden flex flex-col bg-slate-50/50">
+    <div className="lg:h-full lg:min-h-0 lg:overflow-hidden flex flex-col bg-ui-surface-subtle">
       <style jsx>{`
         :global(.custom-scrollbar::-webkit-scrollbar) {
           width: 4px;
@@ -198,7 +184,7 @@ export default function ArchivedRecordsPage() {
         {restoreError && (
           <p
             role="alert"
-            className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700"
+            className="rounded-lg border border-status-error-border bg-status-error-bg px-3 py-2 text-xs font-medium text-status-error-fg"
           >
             {restoreError}
           </p>
@@ -209,7 +195,7 @@ export default function ArchivedRecordsPage() {
       <AdminSheet
         isOpen={Boolean(selectedRecord) && isMobile}
         onClose={() => setSelectedRecord(null)}
-        title="Audit Inspector"
+        title="Archived record"
         description="Review archived record details."
       >
         {activeRecord && (
@@ -225,25 +211,22 @@ export default function ArchivedRecordsPage() {
 
       <div className="relative flex-1 flex flex-col lg:flex-row-reverse min-h-0 overflow-hidden">
         {/* Mobile Stats: Fixed at top of scroll on mobile only */}
-        <div className="lg:hidden bg-white/60 backdrop-blur-xl border-b border-slate-100 p-4 shrink-0 shadow-sm">
-          <StatGroup
-            variant="double-row"
-            stats={[
-              { label: "Total", value: archiveData.summary.totalArchived, icon: <Archive /> },
-              { label: "Admins", value: archiveData.summary.archivedAdmins, icon: <ShieldCheck /> },
-              { label: "Teachers", value: archiveData.summary.archivedTeachers, icon: <Users /> },
-              { label: "Students", value: archiveData.summary.archivedStudents, icon: <GraduationCap /> },
-              { label: "Classes", value: archiveData.summary.archivedClasses, icon: <FolderArchive /> },
-              { label: "Subjects", value: archiveData.summary.archivedSubjects, icon: <BookMarked /> },
-              { label: "Sessions", value: archiveData.summary.archivedSessions, icon: <CalendarDays /> },
-              { label: "Events", value: archiveData.summary.archivedEvents, icon: <CalendarRange /> },
-              { label: "Knowledge", value: archiveData.summary.archivedKnowledgeMaterials, icon: <BookOpenText /> },
-            ]}
-          />
+        <div className="lg:hidden bg-ui-surface backdrop-blur-xl border-b border-ui-border p-4 shrink-0 shadow-sm">
+          <div className="grid grid-cols-3 gap-2 min-[540px]:grid-cols-4 xl:grid-cols-5">
+            <MetricCard compact label="Total" value={String(archiveData.summary.totalArchived)} />
+            <MetricCard compact label="Admins" value={String(archiveData.summary.archivedAdmins)} />
+            <MetricCard compact label="Teachers" value={String(archiveData.summary.archivedTeachers)} />
+            <MetricCard compact label="Students" value={String(archiveData.summary.archivedStudents)} />
+            <MetricCard compact label="Classes" value={String(archiveData.summary.archivedClasses)} />
+            <MetricCard compact label="Subjects" value={String(archiveData.summary.archivedSubjects)} />
+            <MetricCard compact label="Sessions" value={String(archiveData.summary.archivedSessions)} />
+            <MetricCard compact label="Events" value={String(archiveData.summary.archivedEvents)} />
+            <MetricCard compact label="Knowledge" value={String(archiveData.summary.archivedKnowledgeMaterials)} />
+          </div>
         </div>
 
         {/* Sidebar Bucket: Desktop Detail View & Global Filters */}
-        <aside className="w-full lg:w-[380px] lg:h-full lg:overflow-y-auto border-l bg-white/40 backdrop-blur-xl custom-scrollbar shrink-0">
+        <aside className="w-full lg:w-[380px] lg:h-full lg:overflow-y-auto border-t lg:border-t-0 lg:border-l border-ui-border bg-ui-bg custom-scrollbar shrink-0">
           <div className="p-4 md:p-8 space-y-8">
             <div className="hidden lg:block">
               {selectedRecord ? (
@@ -256,11 +239,11 @@ export default function ArchivedRecordsPage() {
               ) : (
                 <div className="space-y-8 animate-in fade-in duration-500">
                   <div className="space-y-1 px-1">
-                    <div className="flex items-center gap-2 text-[10px] font-bold text-blue-600 uppercase tracking-[0.2em]">
+                    <div className="flex items-center gap-2 text-[10px] font-bold text-status-info-fg uppercase tracking-[0.2em]">
                       <Search size={10} />
                       Directory Lookup
                     </div>
-                    <h3 className="text-xs lg:text-sm font-bold text-slate-900 tracking-tight">Search Archive</h3>
+                    <h3 className="text-xs lg:text-sm font-bold text-ui-fg tracking-tight">Search Archive</h3>
                   </div>
 
                   <ArchivedRecordsFilters
@@ -274,12 +257,12 @@ export default function ArchivedRecordsPage() {
                     onDateToChange={setDateTo}
                   />
 
-                  <div className="pt-6 border-t border-slate-200/60 px-1">
-                    <div className="flex items-center gap-2 text-[10px] font-bold text-slate-400 uppercase tracking-[0.2em]">
+                  <div className="pt-6 border-t border-ui-border px-1">
+                    <div className="flex items-center gap-2 text-[10px] font-bold text-ui-fg-muted uppercase tracking-[0.2em]">
                       <Filter size={10} />
                       Audit Context
                     </div>
-                    <p className="mt-2 text-[10px] leading-relaxed font-medium text-slate-400">
+                    <p className="mt-2 text-[10px] leading-relaxed font-medium text-ui-fg-muted">
                       Filter by date or record type to isolate historical academic snapshots for compliance and reporting.
                     </p>
                   </div>
@@ -308,29 +291,26 @@ export default function ArchivedRecordsPage() {
         </aside>
 
         {/* Main Workspace */}
-        <main className="flex-1 lg:h-full lg:overflow-y-auto custom-scrollbar">
-          <div className="max-w-[1200px] mx-auto px-4 py-6 md:px-8 md:py-10 space-y-8">
+        <main className="min-w-0 flex-1 lg:h-full lg:overflow-y-auto custom-scrollbar">
+          <div className={workspaceContentClass}>
             <div className="space-y-6 md:space-y-8">
               {/* Desktop-only Stats */}
               <div className="hidden lg:block">
-                <StatGroup
-                  variant="wrap"
-                  stats={[
-                    { label: "Total", value: archiveData.summary.totalArchived, icon: <Archive /> },
-                    { label: "Admins", value: archiveData.summary.archivedAdmins, icon: <ShieldCheck /> },
-                    { label: "Teachers", value: archiveData.summary.archivedTeachers, icon: <Users /> },
-                    { label: "Students", value: archiveData.summary.archivedStudents, icon: <GraduationCap /> },
-                    { label: "Classes", value: archiveData.summary.archivedClasses, icon: <FolderArchive /> },
-                    { label: "Subjects", value: archiveData.summary.archivedSubjects, icon: <BookMarked /> },
-                    { label: "Sessions", value: archiveData.summary.archivedSessions, icon: <CalendarDays /> },
-                    { label: "Events", value: archiveData.summary.archivedEvents, icon: <CalendarRange /> },
-                    { label: "Knowledge", value: archiveData.summary.archivedKnowledgeMaterials, icon: <BookOpenText /> },
-                  ]}
-                />
+                <div className="grid grid-cols-3 gap-2 min-[540px]:grid-cols-4 xl:grid-cols-5">
+                  <MetricCard compact label="Total" value={String(archiveData.summary.totalArchived)} />
+                  <MetricCard compact label="Admins" value={String(archiveData.summary.archivedAdmins)} />
+                  <MetricCard compact label="Teachers" value={String(archiveData.summary.archivedTeachers)} />
+                  <MetricCard compact label="Students" value={String(archiveData.summary.archivedStudents)} />
+                  <MetricCard compact label="Classes" value={String(archiveData.summary.archivedClasses)} />
+                  <MetricCard compact label="Subjects" value={String(archiveData.summary.archivedSubjects)} />
+                  <MetricCard compact label="Sessions" value={String(archiveData.summary.archivedSessions)} />
+                  <MetricCard compact label="Events" value={String(archiveData.summary.archivedEvents)} />
+                  <MetricCard compact label="Knowledge" value={String(archiveData.summary.archivedKnowledgeMaterials)} />
+                </div>
               </div>
-              <AdminHeader title="Archive Audit" />
+              <PageHeader tone="first-bell" className="[&_h1]:font-[family-name:var(--melo-font-ui)]" eyebrow="People / Archived records" title="Archived records" description="Find archived records and review their history." />
               {canManageAssetArchive === undefined ? (
-                <span className="text-slate-500">Loading asset access…</span>
+                <span className="text-ui-fg-muted">Loading asset access…</span>
               ) : (
                 <Link href={canManageAssetArchive ? "/admin/assets/archive" : "/admin/assets"}>
                   {canManageAssetArchive
@@ -342,18 +322,18 @@ export default function ArchivedRecordsPage() {
 
 
             {hasInvalidDateRange && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-4 text-xs font-medium text-amber-800 flex items-center gap-3">
-                <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse" />
-                The archive date range is logically inconsistent. Please re-check from/to values.
+              <div className="rounded-xl border border-status-warning-border bg-status-warning-bg p-4 text-xs font-medium text-status-warning-fg flex items-center gap-3">
+                <span className="h-2 w-2 rounded-full bg-status-warning-bg animate-pulse" />
+                The end date must be on or after the start date.
               </div>
             )}
 
-            <AdminSurface intensity="low" className="overflow-hidden border-slate-950/5">
+            <WorkspacePanel compact title="Archive directory">
                <ArchivedRecordsList
                 records={filteredRecords}
                 onSelectRecord={setSelectedRecord}
               />
-            </AdminSurface>
+            </WorkspacePanel>
           </div>
         </main>
       </div>

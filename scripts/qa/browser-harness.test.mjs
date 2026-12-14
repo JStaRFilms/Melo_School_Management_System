@@ -3,40 +3,43 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { BrowserHarness, parseRoles, validateExploration, allowedBrowserUrl, validateWorkflow, registerOriginGuards } from './browser-harness.mjs';
-import { workflowRequirements, explorationScript, readDeclaredEffects, validateDeclaredModulePermission } from './exploration.mjs';
+import { BrowserHarness, parseRoles, validateExploration, allowedBrowserUrl, validateWorkflow, registerOriginGuards, recordServerResponse } from './browser-harness.mjs';
+import { workflowRequirements, explorationScript, validateModuleEffects, parseCheckPath } from './exploration.mjs';
 import { TARGET, evidenceStatus, workspaceRevision } from './core.mjs';
 import { validateOptions } from './cli.mjs';
 import { reportHtml } from './report.mjs';
-import { roleJourneys } from './role-journeys.mjs';
+import { quickCheckSteps, roleJourneys, templateJourney } from './role-journeys.mjs';
+import { execFileSync } from 'node:child_process';
+import { convertWebmToGif, hasFfmpeg, installRecordingOverlay } from './media.mjs';
 
 function temporary(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'melo-qa-browser-test-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   return directory;
 }
-test('roles map to owned apps and teacher denial also requires Admin', () => {
+test('roles and targeted check map to minimal required apps', () => {
   assert.deepEqual(parseRoles('teacher,parent'), ['teacher', 'parent']);
   for (const value of ['', 'admin,admin', 'platform', '__proto__']) assert.throws(() => parseRoles(value));
   assert.deepEqual(workflowRequirements('roles', { '--roles': 'teacher' }).apps, ['teacher', 'admin']);
+  assert.deepEqual(workflowRequirements('roles', { '--roles': 'parent' }).apps, ['portal']);
+  assert.deepEqual(workflowRequirements('check', { '--role': 'parent', '--path': '/learning/topics', mobile: true }), {
+    role: 'parent', apps: ['portal'], checkPath: '/learning/topics', mobile: true,
+  });
   assert.throws(() => validateOptions('roles', { '--script': 'script.mjs' }));
-  assert.doesNotThrow(() => validateOptions('explore', { '--role': 'parent', '--script': 'script.mjs' }));
+  assert.doesNotThrow(() => validateOptions('explore', { '--role': 'parent', '--script': 'script.mjs', '--env-file': '.env.qa.local' }));
+  assert.doesNotThrow(() => validateOptions('check', { '--role': 'admin', '--path': '/admin/dashboard', mobile: true, '--expect-text': 'Demo Academy' }));
 });
-test('module effect and trust permissions are checked from source before dynamic import', t => {
-  const directory = temporary(t);
-  const reads = path.join(directory, 'read-only.mjs');
-  const writes = path.join(directory, 'write.mjs');
-  fs.writeFileSync(reads, `globalThis.qaImportRan=true; export const effects='read-only';`);
-  fs.writeFileSync(writes, `globalThis.qaWriteImportRan=true; export const effects='synthetic-writes';`);
-  assert.equal(readDeclaredEffects(reads), 'read-only');
-  assert.equal(readDeclaredEffects(writes), 'synthetic-writes');
-  assert.throws(() => validateDeclaredModulePermission(reads, {}), /Inspect the module/);
-  assert.throws(() => validateDeclaredModulePermission('synthetic-writes', { allowTrustedModule: true }), /refused before import/);
-  assert.equal(validateDeclaredModulePermission('read-only', { allowTrustedModule: true }), true);
-  assert.equal(validateDeclaredModulePermission('synthetic-writes', { allowTrustedModule: true, allowSyntheticWrites: true }), true);
-  assert.throws(() => validateDeclaredModulePermission(readDeclaredEffects(writes), { allowTrustedModule: true }), /refused before import/);
-  assert.equal(globalThis.qaImportRan, undefined);
-  assert.equal(globalThis.qaWriteImportRan, undefined);
+test('parseCheckPath accepts root-relative paths and rejects protocol or whitespace escapes', () => {
+  assert.equal(parseCheckPath('/admin/dashboard?tab=overview'), '/admin/dashboard?tab=overview');
+  for (const bad of ['', 'admin/dashboard', '//evil.example/x', 'https://evil.example', '/a b']) {
+    assert.throws(() => parseCheckPath(bad), /requires --path/);
+  }
+});
+test('module effect guard permits read-only and requires explicit flag for synthetic writes', () => {
+  assert.equal(validateModuleEffects('read-only', {}), true);
+  assert.throws(() => validateModuleEffects('synthetic-writes', {}), /--allow-synthetic-writes/);
+  assert.equal(validateModuleEffects('synthetic-writes', { allowSyntheticWrites: true }), true);
+  assert.throws(() => validateModuleEffects('external-provider', { allowSyntheticWrites: true }), /read-only/);
 });
 test('exploratory module has a concrete scope and nonempty, unique acceptance steps', () => {
   const module = { scope: 'Test an observed user workflow', effects: 'read-only', steps: [{ name: 'Persist after reload', run: async () => {} }] };
@@ -51,7 +54,7 @@ test('exploration paths cannot escape through a sibling or symlink', t => {
   fs.writeFileSync(path.join(parent, 'outside.mjs'), 'export const scope="outside";');
   fs.symlinkSync(path.join(parent, 'outside.mjs'), path.join(root, 'link.mjs'));
   const script = explorationScript('check.mjs', root);
-  assert.equal(script.sha256.length, 64);
+  assert.equal(script.filename, fs.realpathSync(path.join(root, 'check.mjs')));
   assert.throws(() => explorationScript('../outside.mjs', root), /inside this worktree/);
   assert.throws(() => explorationScript('link.mjs', root), /inside this worktree/);
 });
@@ -59,10 +62,14 @@ test('browser requests are confined to owned app origins and the isolated Convex
   for (const url of [TARGET.cloudUrl, TARGET.siteUrl, 'http://localhost:3102/sign-in', 'ws://localhost:3102/_next/webpack-hmr', TARGET.cloudUrl.replace('https:', 'wss:') + '/api/sync', 'about:blank']) assert.equal(allowedBrowserUrl(url, ['admin']), true);
   for (const url of ['https://scrupulous-chinchilla-25.eu-west-1.convex.cloud', 'http://localhost:3101', 'http://localhost:3002', 'https://third-party.example.test', 'http://secret@localhost:3102']) assert.equal(allowedBrowserUrl(url, ['admin']), false);
 });
-test('request guards allow owned app/backend origins and block unknown HTTP/WebSocket hosts', async () => {
+test('request guards allow owned app/backend origins, block unknown HTTP/WebSocket hosts, and catch context-level 5xx responses', async () => {
   const handlers = {};
-  const context = { route: (pattern, fn) => { handlers.http = fn; }, routeWebSocket: (pattern, fn) => { handlers.ws = fn; } };
-  const diagnostics = { blockedRequests: 0, blockedOrigins: [] };
+  const context = {
+    route: (pattern, fn) => { handlers.http = fn; },
+    routeWebSocket: (pattern, fn) => { handlers.ws = fn; },
+    on: (event, fn) => { handlers[event] = fn; },
+  };
+  const diagnostics = { blockedRequests: 0, blockedOrigins: [], serverErrors: [] };
   registerOriginGuards(context, ['admin'], diagnostics);
   let continued = 0, aborted = 0, connected = 0, closed = 0;
   const route = url => ({ request: () => ({ url: () => url, method: () => 'GET', resourceType: () => 'document' }), continue: () => { continued++; }, abort: () => { aborted++; } });
@@ -71,9 +78,48 @@ test('request guards allow owned app/backend origins and block unknown HTTP/WebS
   await handlers.http(route('https://unapproved.example.test/'));
   handlers.ws({ url: () => 'ws://localhost:3102/_next/webpack-hmr', connectToServer: () => { connected++; }, close: () => { closed++; } });
   handlers.ws({ url: () => 'wss://unapproved.example.test/socket', connectToServer: () => { connected++; }, close: () => { closed++; } });
+  handlers.response({ status: () => 500, url: () => 'http://localhost:3102/popup-api' });
   assert.equal(continued, 2); assert.equal(aborted, 1); assert.equal(connected, 1); assert.equal(closed, 1);
   assert.equal(diagnostics.blockedRequests, 2);
   assert.deepEqual(diagnostics.blockedOrigins, ['https://unapproved.example.test', 'wss://unapproved.example.test']);
+  assert.deepEqual(diagnostics.serverErrors, ['500 http://localhost:3102/popup-api']);
+});
+test('5xx responses on owned origins are recorded and fail the run', async t => {
+  const diagnostics = { serverErrors: [] };
+  recordServerResponse({ status: () => 500, url: () => 'http://localhost:3102/api/auth/get-session' }, ['admin'], diagnostics);
+  recordServerResponse({ status: () => 502, url: () => `${TARGET.cloudUrl}/api/query` }, ['admin'], diagnostics);
+  recordServerResponse({ status: () => 404, url: () => 'http://localhost:3102/missing' }, ['admin'], diagnostics);
+  recordServerResponse({ status: () => 500, url: () => 'https://unapproved.example.test/err' }, ['admin'], diagnostics);
+  assert.deepEqual(diagnostics.serverErrors, [
+    '500 http://localhost:3102/api/auth/get-session',
+    `502 ${TARGET.cloudUrl}/api/query`,
+  ]);
+
+  const harness = new BrowserHarness(temporary(t), { id: 'qa-5xx', mode: 'check', deployment: TARGET.deployment }, {}, '5xx check');
+  const runDiagnostics = { role: 'admin', errors: [], consoleErrors: [], serverErrors: ['500 http://localhost:3102/api/fail'], blockedRequests: 0 };
+  harness.diagnostics.push(runDiagnostics);
+  harness.actor = async () => ({ diagnostics: runDiagnostics, capture: async () => {}, context: { tracing: { stop: async () => {} }, close: async () => {} } });
+  const passed = await harness.runSteps('admin', [{ name: 'open page', run: async () => {} }]);
+  assert.equal(passed, false);
+  assert.equal(evidenceStatus(harness.result.checks), 'failed');
+  assert.equal(harness.result.checks.at(-1).status, 'failed');
+
+  // Owned-origin 5xx emitted during trace shutdown / context close must also fail diagnostics.
+  const teardownHarness = new BrowserHarness(temporary(t), { id: 'qa-5xx-teardown', mode: 'check', deployment: TARGET.deployment }, {}, 'teardown 5xx check');
+  const teardownDiagnostics = { role: 'admin', errors: [], consoleErrors: [], serverErrors: [], blockedRequests: 0 };
+  teardownHarness.diagnostics.push(teardownDiagnostics);
+  teardownHarness.actor = async () => ({
+    diagnostics: teardownDiagnostics,
+    capture: async () => {},
+    context: {
+      tracing: { stop: async () => { teardownDiagnostics.serverErrors.push('502 http://localhost:3102/api/late'); } },
+      close: async () => {},
+    },
+  });
+  const teardownPassed = await teardownHarness.runSteps('admin', [{ name: 'open page', run: async () => {} }]);
+  assert.equal(teardownPassed, false);
+  assert.equal(evidenceStatus(teardownHarness.result.checks), 'failed');
+  assert.equal(teardownHarness.result.checks.at(-1).status, 'failed');
 });
 test('public font allowance cannot be used for scripts, XHR, or provider writes', () => {
   assert.equal(allowedBrowserUrl('https://fonts.googleapis.com/css2?family=Inter', ['admin'], { resourceType: 'stylesheet' }), true);
@@ -87,7 +133,7 @@ test('public font allowance cannot be used for scripts, XHR, or provider writes'
 test('failed exploratory criteria block following checks rather than silently passing', async t => {
   const directory = temporary(t);
   const harness = new BrowserHarness(directory, { id: 'qa-test', mode: 'explore', deployment: TARGET.deployment }, {}, 'Test scope');
-  const diagnostics = { role: 'parent', errors: [], consoleErrors: [], blockedRequests: 0 };
+  const diagnostics = { role: 'parent', errors: [], consoleErrors: [], serverErrors: [], blockedRequests: 0 };
   harness.diagnostics.push(diagnostics);
   harness.actor = async () => ({ diagnostics, capture: async () => {}, context: { tracing: { stop: async () => {} }, close: async () => {} } });
   let laterRan = false;
@@ -111,10 +157,76 @@ test('interruption records every pending criterion including roles not yet start
   harness.blockPending();
   assert.equal(harness.result.checks.length, 6);
 });
+test('template journeys and quick check declare criteria and reject silent route redirects', async () => {
+  const smoke = templateJourney('smoke', 'qa-1');
+  const layout = templateJourney('layout', 'qa-1');
+  const feature = templateJourney('feature', 'qa-1');
+  assert.equal(smoke.beforeAuth.length, 1);
+  assert.equal(smoke.steps.length, 1);
+  assert.equal(layout.steps.length, 5);
+  assert.equal(feature.steps.length, 9);
+  assert.equal(quickCheckSteps({ checkPath: '/admin/dashboard', mobile: false }).length, 1);
+  assert.equal(quickCheckSteps({ checkPath: '/admin/dashboard', mobile: true }).length, 2);
+
+  const checkStep = quickCheckSteps({ checkPath: '/requested?tab=1' })[0];
+  const makeExpect = value => ({
+    not: { toBeNull: () => assert.notEqual(value, null) },
+    toBeLessThan: max => assert.ok(value < max, `${value} >= ${max}`),
+    toBeGreaterThan: min => assert.ok(value > min, `${value} <= ${min}`),
+    toBe: expected => assert.equal(value, expected),
+  });
+  const redirectedPage = {
+    goto: async () => ({ status: () => 200 }),
+    url: () => 'http://localhost:3102/admin/dashboard',
+    evaluate: async () => 10,
+  };
+  await assert.rejects(
+    checkStep.run({ page: redirectedPage, origin: 'http://localhost:3102', expect: makeExpect, capture: async () => {} }),
+    /\/admin\/dashboard/,
+  );
+  const errorPage = {
+    goto: async () => ({ status: () => 404 }),
+    url: () => 'http://localhost:3102/requested?tab=1',
+    evaluate: async () => 10,
+  };
+  await assert.rejects(
+    checkStep.run({ page: errorPage, origin: 'http://localhost:3102', expect: makeExpect, capture: async () => {} }),
+    /404/,
+  );
+  let captured = false;
+  const matchingPage = {
+    goto: async () => ({ status: () => 200 }),
+    url: () => 'http://localhost:3102/requested/?tab=1',
+    evaluate: async fn => (fn.toString().includes('scrollWidth') ? false : 42),
+  };
+  await checkStep.run({ page: matchingPage, origin: 'http://localhost:3102', expect: makeExpect, capture: async () => { captured = true; } });
+  assert.equal(captured, true);
+});
+test('media helpers install click-ripple overlay, support cancellation, and convert real WebM to GIF when ffmpeg is installed', async t => {
+  let installed = false;
+  await installRecordingOverlay({ addInitScript: fn => { installed = typeof fn === 'function'; } });
+  assert.equal(installed, true);
+  await assert.rejects(() => convertWebmToGif('/nonexistent/video.webm', '/tmp/out.gif'), /Recorded video not found/);
+  if (hasFfmpeg()) {
+    const dir = temporary(t);
+    const webm = path.join(dir, 'sample.webm');
+    const gif = path.join(dir, 'sample.gif');
+    execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=64x64:d=0.3:r=10', '-c:v', 'libvpx', webm]);
+    const aborted = new AbortController();
+    aborted.abort();
+    await assert.rejects(() => convertWebmToGif(webm, gif, { signal: aborted.signal }), /cancelled/);
+    const encoded = await convertWebmToGif(webm, gif, { fps: 5, width: 64 });
+    assert.equal(encoded.gifPath, gif);
+    assert.ok(encoded.bytes > 0);
+    assert.equal(fs.readFileSync(gif).subarray(0, 6).toString('ascii'), 'GIF89a');
+  }
+});
 test('exploratory reports disclose declared effects without guaranteeing code side effects', () => {
-  const html = reportHtml({ id: 'qa-effect', mode: 'explore', effects: 'read-only', deployment: TARGET.deployment, status: 'passed', scope: 'Observed criteria only', checks: [{ name: 'One criterion', status: 'passed' }], screenshots: [] });
+  const html = reportHtml({ id: 'qa-effect', mode: 'explore', effects: 'read-only', deployment: TARGET.deployment, status: 'passed', scope: 'Observed criteria only', checks: [{ name: 'One criterion', status: 'passed' }], screenshots: [], gifs: ['admin.gif'] });
   assert.ok(html.includes('Exploratory declared effects'));
   assert.ok(html.includes('not a security sandbox'));
+  assert.ok(html.includes('Flow recordings (GIFs)'));
+  assert.ok(html.includes('admin.gif'));
   assert.ok(!html.includes('No seed, reset, purge, or production operation was invoked by this runner'));
 });
 test('topic detail proof waits for navigation and requires a detail H1 before capture', async () => {
@@ -142,7 +254,7 @@ test('workflow phases have ordered dependencies and unique role-phase criteria',
   assert.doesNotThrow(() => validateWorkflow(module));
   assert.throws(() => validateWorkflow({ ...module, phases: [{ ...module.phases[0], dependsOn: ['future'] }] }));
   const harness = new BrowserHarness(temporary(t), { id: 'qa-phases', mode: 'workflow' }, {}, 'Scope');
-  harness.actor = async (role, phase) => ({ diagnostics: { role, phase, errors: [], consoleErrors: [], blockedRequests: 0 }, capture: async () => {}, context: { storageState: async () => ({}), tracing: { stop: async () => {} }, close: async () => {} } });
+  harness.actor = async (role, phase) => ({ diagnostics: { role, phase, errors: [], consoleErrors: [], serverErrors: [], blockedRequests: 0 }, capture: async () => {}, context: { storageState: async () => ({}), tracing: { stop: async () => {} }, close: async () => {} } });
   assert.equal(await harness.runSteps('admin', [step], { phase: 'setup' }), true);
   assert.equal(await harness.runSteps('admin', [{ name: 'observed state', run: async () => { throw new Error('Deliberate later phase failure'); } }], { phase: 'publish' }), false);
   assert.equal(harness.result.checks.find(check => check.name === 'admin/setup: observed state').status, 'passed');

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { WorkspaceAccessSummary } from "../workspace-access";
 import { getWorkspaceCapabilityDenial } from "../workspace-route-access";
-import { WORKSPACE_CAPABILITY_MATRIX } from "../workspace-capability-matrix";
+import { WORKSPACE_ROUTE_REGISTRY } from "../workspace-route-registry";
 
 type Workspace = "admin" | "teacher";
 
@@ -20,9 +20,13 @@ type ContractEntry = {
  * never be generated from the matrix at test time.
  */
 const EXPECTED_CONTRACT: readonly ContractEntry[] = [
-  { workspace: "admin", path: "/admin/dashboard", required: [], requiredAny: [] },
+  { workspace: "admin", path: "/admin/dashboard", exact: true, required: [], requiredAny: ["settings.general.view", "finance.reports.view"] },
   { workspace: "admin", path: "/admin", exact: true, required: ["staff.list.view"], requiredAny: [] },
   { workspace: "admin", path: "/academic/students", required: ["enrollment.intakes.manage"], requiredAny: [] },
+  { workspace: "admin", path: "/admin/records/student", exact: true, required: [], requiredAny: ["enrollment.intakes.manage", "academic.report_cards.preview"] },
+  { workspace: "admin", path: "/admin/records/staff", exact: true, required: ["staff.list.view"], requiredAny: [] },
+  { workspace: "admin", path: "/admin/records/class", exact: true, required: ["academic.classes.manage"], requiredAny: [] },
+  { workspace: "admin", path: "/admin/admissions/capacity", exact: true, required: [], requiredAny: ["enrollment.applications.list", "enrollment.intakes.manage"] },
   { workspace: "admin", path: "/admin/admissions/retention", required: ["enrollment.intakes.manage", "enrollment.decisions.record"], requiredAny: [] },
   { workspace: "admin", path: "/admin/admissions", exact: true, required: [], requiredAny: ["enrollment.intakes.manage", "enrollment.applications.list"] },
   { workspace: "admin", path: "/admin/admissions", required: ["enrollment.applications.view_basic"], requiredAny: [] },
@@ -33,6 +37,8 @@ const EXPECTED_CONTRACT: readonly ContractEntry[] = [
   { workspace: "admin", path: "/academic/classes", required: ["academic.classes.manage"], requiredAny: [] },
   { workspace: "admin", path: "/academic/subjects", required: ["academic.subjects.manage"], requiredAny: [] },
   { workspace: "admin", path: "/academic/events", required: ["academic.classes.manage"], requiredAny: [] },
+  { workspace: "admin", path: "/academic/timetable", required: ["academic.timetables.manage"], requiredAny: [] },
+  { workspace: "admin", path: "/academic/agent-cover", exact: true, required: ["academic.timetables.manage"], requiredAny: [] },
   { workspace: "admin", path: "/assessments/results/entry", required: ["academic.assessments.enter"], requiredAny: [] },
   { workspace: "admin", path: "/assessments/report-cards", required: ["academic.report_cards.preview"], requiredAny: [] },
   { workspace: "admin", path: "/assessments/report-cards/manual-adjustments", required: ["academic.assessments.adjust"], requiredAny: [] },
@@ -43,6 +49,10 @@ const EXPECTED_CONTRACT: readonly ContractEntry[] = [
   { workspace: "admin", path: "/admin/assets/archive", required: ["assets.library.view", "assets.archive.manage"], requiredAny: [] },
   { workspace: "admin", path: "/admin/assets/trash", required: ["assets.library.view"], requiredAny: ["assets.trash.manage", "assets.restore", "assets.holds.apply", "assets.holds.remove", "assets.permanent_delete"] },
   { workspace: "admin", path: "/admin/permissions", required: ["staff.permissions.manage"], requiredAny: [] },
+  { workspace: "admin", path: "/admin/operations/monthly-costs", exact: true, required: ["finance.reports.view"], requiredAny: [] },
+  { workspace: "admin", path: "/admin/operations/procurement-review", exact: true, required: ["finance.procurement.review"], requiredAny: [] },
+  { workspace: "admin", path: "/admin/operations/maintenance", exact: true, required: ["ops.maintenance.manage"], requiredAny: [] },
+  { workspace: "admin", path: "/admin/operations/payroll", exact: true, required: [], requiredAny: ["finance.payroll.manage", "finance.payroll.approve"] },
   { workspace: "admin", path: "/admin/audit", required: ["audit.branch.view"], requiredAny: [] },
   { workspace: "admin", path: "/admin/communications", required: ["comms.outbox.view"], requiredAny: [] },
   { workspace: "admin", path: "/admin/group", required: ["audit.group.view"], requiredAny: [] },
@@ -50,6 +60,8 @@ const EXPECTED_CONTRACT: readonly ContractEntry[] = [
   { workspace: "admin", path: "/admin/settings/admission-numbering", required: ["enrollment.intakes.manage"], requiredAny: [] },
   { workspace: "admin", path: "/admin/settings/email-domains", required: [], requiredAny: ["settings.domains.manage", "staff.onboard", "staff.account.suspend", "enrollment.intakes.manage"] },
   { workspace: "admin", path: "/billing", required: ["finance.reports.view"], requiredAny: [] },
+  { workspace: "admin", path: "/billing/clearance", required: ["finance.reports.view"], requiredAny: [] },
+  { workspace: "admin", path: "/billing/collections", required: ["finance.reports.view"], requiredAny: [] },
   { workspace: "admin", path: "/billing/bank-accounts", required: ["finance.bank_details.manage"], requiredAny: [] },
   { workspace: "admin", path: "/billing/settlements", required: ["finance.settlements.view"], requiredAny: [] },
   { workspace: "admin", path: "/academic/knowledge", required: ["academic.curriculum.manage"], requiredAny: [] },
@@ -150,14 +162,22 @@ describe("client-vs-server route verdicts (consolidation P11, test only)", () =>
     // Copy runtime contents directly: if a referenced constant such as
     // TEACHER_PLANNING_CAPABILITIES gains a capability, this mismatches the
     // hardcoded contract below and fails loudly for human review.
-    const actual = WORKSPACE_CAPABILITY_MATRIX.map((row) => ({
-      workspace: row.workspace,
-      path: row.path,
-      ...(row.exact ? { exact: true as const } : {}),
-      required: [...row.required],
-      requiredAny: [...(row.requiredAny ?? [])],
-    }));
-    expect(actual).toEqual(EXPECTED_CONTRACT);
+    const actual = WORKSPACE_ROUTE_REGISTRY.flatMap((row): ContractEntry[] => {
+      const rule = row.access;
+      if ((row.workspace !== "admin" && row.workspace !== "teacher") || typeof rule !== "object") return [];
+      const base = {
+        workspace: row.workspace,
+        path: row.path,
+        required: rule.requiredCapabilities ?? [],
+        requiredAny: rule.requiredAny ?? [],
+      };
+      return rule.subpathCapabilities
+        ? [{ ...base, exact: true }, { ...base, required: rule.subpathCapabilities, requiredAny: [] }]
+        : [rule.exact ? { ...base, exact: true } : base];
+    });
+    const key = (entry: ContractEntry) => `${entry.workspace}:${entry.path}:${Boolean(entry.exact)}`;
+    const byKey = (a: ContractEntry, b: ContractEntry) => key(a).localeCompare(key(b));
+    expect(actual.sort(byKey)).toEqual([...EXPECTED_CONTRACT].sort(byKey));
   });
 
   it("agrees with the server on pure single-or-open rules", () => {

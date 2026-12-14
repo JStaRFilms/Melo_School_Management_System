@@ -1,6 +1,8 @@
 "use client";
 
+import styles from "../operations-legacy-colors.module.css";
 import Link from "next/link";
+import { PageHeader, StatusBadge, WorkspacePanel, workspaceContentClass, workspaceControlClass, workspaceInputClass } from "@school/ui";
 import GroupBranding from "./GroupBranding";
 import GroupDomainDefaults from "./GroupDomainDefaults";
 import OperationalOverview from "./OperationalOverview";
@@ -33,40 +35,31 @@ export default function GroupPage() {
     groupId ? { groupId } : "skip",
   );
   return (
-    <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
-      <nav className="flex flex-wrap gap-4 text-sm">
+    <main className={workspaceContentClass}>
+      <PageHeader tone="first-bell" eyebrow="Operations / School group" title="School group" description="Review linked branches and what they share. A group link does not give staff access to another branch." />
+      <nav aria-label="Related pages" className="flex flex-wrap gap-2">
         {hasEffectiveCapability(workspaceAccess, "staff.list.view") && (
-          <Link href="/admin" className="underline">
+          <Link href="/admin" className={workspaceControlClass}>
             Administration
           </Link>
         )}
         {hasEffectiveCapability(workspaceAccess, "staff.permissions.manage") && (
-          <Link href="/admin/permissions" className="underline">
+          <Link href="/admin/permissions" className={workspaceControlClass}>
             Permissions
           </Link>
         )}
         {hasEffectiveCapability(workspaceAccess, "audit.branch.view") && (
-          <Link href="/admin/audit" className="underline">
+          <Link href="/admin/audit" className={workspaceControlClass}>
             Audit
           </Link>
         )}
       </nav>
-      <header>
-        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-          Group governance workspace
-        </p>
-        <h1 className="mt-1 text-2xl font-semibold">School group</h1>
-        <p className="mt-2 text-sm text-slate-600">
-          Authorized ownership and branch directory. Group links do not grant
-          operational access to another school.
-        </p>
-      </header>
       {groups.status === "LoadingFirstPage" ? (
         <p role="status">Loading accessible groups…</p>
       ) : groups.results.length === 0 ? (
-        <section className="rounded-xl border bg-white p-6">
+        <section className="rounded-xl border border-ui-border bg-ui-surface p-6">
           <h2 className="font-semibold">No accessible groups</h2>
-          <p className="mt-2 text-sm text-slate-600">
+          <p className="mt-2 text-sm text-ui-fg-muted">
             A canonical proprietor link or delegated group-audit capability is
             required. Ask Platform support to review access; job titles do not
             establish authority.
@@ -76,7 +69,7 @@ export default function GroupPage() {
         <label className="block max-w-xl text-sm font-medium">
           Accessible group
           <select
-            className="mt-2 w-full rounded-lg border bg-white p-3"
+            className={`${workspaceInputClass} mt-2`}
             value={groupId ?? ""}
             onChange={(e) =>
               setGroupId(
@@ -104,51 +97,50 @@ export default function GroupPage() {
       )}
       {groupId && !overview && <p role="status">Loading branch metadata…</p>}
       {overview && (
-        <section className="rounded-xl border border-slate-200 bg-white p-5">
-          <h2 className="text-lg font-semibold">{overview.group.name}</h2>
+        <WorkspacePanel compact title={overview.group.name} description="Linked branches">
+          <div className="border-t border-ui-border px-3.5 pb-2 sm:px-5">
           <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
             <div>
-              <dt className="text-slate-500">Group identifier</dt>
+              <dt className="text-ui-fg-muted">Group identifier</dt>
               <dd className="break-all">{overview.group._id}</dd>
             </div>
             <div>
-              <dt className="text-slate-500">Canonical proprietor</dt>
+              <dt className="text-ui-fg-muted">Canonical proprietor</dt>
               <dd className="break-all">{overview.group.proprietorPersonId}</dd>
             </div>
           </dl>
-          <ul className="mt-5 divide-y border-t">
+          <ul className="mt-5 divide-y divide-ui-border border-t">
             {overview.branches.map((b) => (
               <li key={b.schoolId} className="py-4">
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 className="font-semibold">{b.name}</h3>
-                  {b.isHeadquarters && (
-                    <span className="rounded bg-slate-100 px-2 py-1 text-xs">
-                      Headquarters
-                    </span>
-                  )}
-                  <span className="text-xs text-slate-500">{b.status}</span>
+                  {b.isHeadquarters && <StatusBadge label="Headquarters" tone="info" />}
+                  <StatusBadge label={b.status} tone={b.status === "active" ? "success" : "neutral"} />
                 </div>
-                <p className="mt-1 break-all text-xs text-slate-500">
+                <p className="mt-1 break-all text-xs text-ui-fg-muted">
                   {b.schoolId} · Linked{" "}
                   {new Date(b.linkedAt).toLocaleDateString()}
                 </p>
-                <p className="mt-2 text-sm text-slate-600">
+                <p className="mt-2 text-sm text-ui-fg-muted">
                   Branch switching is available on approved scoped routes; other
                   routes remain locked to the current workspace.
                 </p>
               </li>
             ))}
           </ul>
-        </section>
+          </div>
+        </WorkspacePanel>
       )}
       {overview && groupId && isProprietor && (
         <>
+          <div className={styles.view}>
           <GroupBranchAccess
             key={`access:${groupId}`}
             groupId={groupId}
             groupSlug={overview.group.slug}
             branches={overview.branches}
           />
+          </div>
           <GroupBranding
             key={`branding:${groupId}`}
             groupId={groupId}

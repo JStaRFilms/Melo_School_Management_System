@@ -80,25 +80,25 @@ export function ChangeSchoolAdminEmailModal({ isOpen, onClose, school }: ChangeS
       dismissDisabled={isSubmitting}
       onClose={onClose}
       icon={
-        <div className="rounded-xl border border-indigo-100 bg-indigo-50 p-2.5 text-indigo-600"><Mail className="h-5 w-5" /></div>
+        <div className="rounded-xl border border-ui-border bg-ui-surface-subtle p-2.5 text-ui-accent-fg"><Mail className="h-5 w-5" /></div>
       }
       footer={
         <SheetFooterButtons>
           <button type="button" onClick={onClose} disabled={isSubmitting} className={sheetSecondaryButton}>Cancel</button>
-          <button type="submit" form="change-admin-email-form" disabled={isSubmitting} className={`${sheetPrimaryButton} bg-indigo-600 hover:bg-indigo-700`}>{isSubmitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{isSubmitting ? "Updating…" : "Change email"}</button>
+          <button type="submit" form="change-admin-email-form" disabled={isSubmitting} className={`${sheetPrimaryButton} bg-ui-accent text-ui-accent-contrast hover:brightness-95`}>{isSubmitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{isSubmitting ? "Updating…" : "Change email"}</button>
         </SheetFooterButtons>
       }
     >
       <form id="change-admin-email-form" onSubmit={handleSubmit}>
         <div className="space-y-4">
-          <div className="rounded-xl border border-slate-100 bg-slate-50 p-3.5">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Target administrator</div>
-            <div className="text-sm font-bold text-slate-900">{school.adminName || "Assigned Administrator"}</div>
-            <div className="font-mono text-xs text-slate-500">{school.adminEmail || "No email on file"}</div>
+          <div className="rounded-xl border border-ui-border bg-ui-surface-subtle p-3.5">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-ui-fg-muted">Target administrator</div>
+            <div className="text-sm font-bold text-ui-fg">{school.adminName || "Assigned Administrator"}</div>
+            <div className="font-mono text-xs text-ui-fg-muted">{school.adminEmail || "No email on file"}</div>
           </div>
-          <p className="text-xs leading-relaxed text-slate-600">The administrator will be signed out of all devices and must use the new email to sign in. A verification message will be sent to the new address.</p>
-          <label className="block text-xs font-bold uppercase tracking-wider text-slate-700">New email<input required type="email" value={newEmail} onChange={(event) => setNewEmail(event.target.value)} disabled={isSubmitting} autoComplete="off" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-3 text-base text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 sm:py-2.5 sm:text-sm" /></label>
-          <label className="block text-xs font-bold uppercase tracking-wider text-slate-700">Confirm new email<input required type="email" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} disabled={isSubmitting} autoComplete="off" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-3 text-base text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 sm:py-2.5 sm:text-sm" /></label>
+          <p className="text-xs leading-relaxed text-ui-fg-muted">The administrator will be signed out of all devices and must use the new email to sign in. A verification message will be sent to the new address.</p>
+          <label className="block text-xs font-bold uppercase tracking-wider text-ui-fg">New email<input required type="email" value={newEmail} onChange={(event) => setNewEmail(event.target.value)} disabled={isSubmitting} autoComplete="off" className="mt-1.5 w-full rounded-xl border border-ui-border px-3.5 py-3 text-base text-ui-fg focus:border-ui-accent-fg focus:outline-none focus:ring-2 focus:ring-ui-accent-fg sm:py-2.5 sm:text-sm" /></label>
+          <label className="block text-xs font-bold uppercase tracking-wider text-ui-fg">Confirm new email<input required type="email" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} disabled={isSubmitting} autoComplete="off" className="mt-1.5 w-full rounded-xl border border-ui-border px-3.5 py-3 text-base text-ui-fg focus:border-ui-accent-fg focus:outline-none focus:ring-2 focus:ring-ui-accent-fg sm:py-2.5 sm:text-sm" /></label>
         </div>
       </form>
     </PlatformSheet>

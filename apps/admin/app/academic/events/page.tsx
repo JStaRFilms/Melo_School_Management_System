@@ -2,19 +2,17 @@
 
 import { useDeferredValue, useMemo, useRef, useState, useEffect } from "react";
 import { useMutation, useQuery } from "convex/react";
-import { CalendarRange, Sparkles, Search, PlusCircle, X } from "lucide-react";
+import { Search } from "lucide-react";
 import { getUserFacingErrorMessage, hasEffectiveCapability } from "@school/shared";
 import { appToast } from "@school/shared/toast";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { useAuth } from "@/AuthProvider";
-import { AdminHeader } from "@/components/ui/AdminHeader";
-import { StatGroup } from "@/components/ui/StatGroup";
-import { AdminSheet } from "@/components/ui/AdminSheet";
-import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { MetricCard, PageHeader, WorkspaceDialog, WorkspacePanel, workspaceContentClass, workspaceControlClass, workspaceInputClass } from "@school/ui";
 import { EventCard } from "./components/EventCard";
 import { EventCreationForm } from "./components/EventCreationForm";
 import { EventEditForm } from "./components/EventEditForm";
+import { EventContributionReview } from "./components/EventContributionReview";
 import { useIsMobile } from "@/hooks/useIsMobile";
 
 type EventRecord = {
@@ -62,9 +60,7 @@ export default function EventsPage() {
     api.functions.academic.schoolBranding.getSchoolCommsSettings,
     schoolId && canSendParentEmails ? { schoolId } : "skip",
   );
-  const events = useQuery(
-    "functions/academic/events:listEvents" as never
-  ) as EventRecord[] | undefined;
+  const events = useQuery(api.functions.academic.events.listEvents, {});
   
   const createEvent = useMutation("functions/academic/events:createEvent" as never);
   const updateEvent = useMutation("functions/academic/events:updateEvent" as never);
@@ -77,6 +73,8 @@ export default function EventsPage() {
 
   const archiveResolverRef = useRef<((confirmed: boolean) => void) | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<EventRecord | null>(null);
+  const [contributionTarget, setContributionTarget] = useState<{ schoolId: Id<"schools">; event: { _id: Id<"schoolEvents">; title: string } }>();
+  const canReviewContributions = canSendParentEmails && hasEffectiveCapability(workspaceAccess, "finance.reports.view");
 
   const showNotice = (notice: { tone: "success" | "error"; title?: string; message: string }) => {
     const title = notice.title ?? (notice.tone === "success" ? "Success" : "Something went wrong");
@@ -238,10 +236,10 @@ export default function EventsPage() {
     return (
       <div className="mx-auto max-w-[1600px] px-3 py-10 md:px-8">
         <div className="animate-pulse space-y-10">
-          <div className="h-10 w-48 rounded-lg bg-slate-100" />
+          <div className="h-10 w-48 rounded-lg bg-ui-surface-subtle" />
           <div className="grid gap-10 lg:grid-cols-3">
-            <div className="lg:col-span-2 space-y-10 h-96 rounded-xl bg-slate-50" />
-            <div className="h-96 rounded-xl bg-slate-50" />
+            <div className="lg:col-span-2 space-y-10 h-96 rounded-xl bg-ui-surface-subtle" />
+            <div className="h-96 rounded-xl bg-ui-surface-subtle" />
           </div>
         </div>
       </div>
@@ -249,27 +247,15 @@ export default function EventsPage() {
   }
 
   return (
-    <div className="relative min-h-screen overflow-x-hidden">
-      <div className="absolute inset-0 bg-surface-200 pointer-events-none" />
+    <div className="min-h-full bg-ui-bg">
 
-      <ConfirmDialog
-        open={Boolean(archiveTarget)}
-        title={archiveTarget ? `Archive ${archiveTarget.title}?` : "Archive event?"}
-        description="It will be removed from the live calendar and kept in the archive audit."
-        confirmLabel="Archive"
-        cancelLabel="Keep"
-        onConfirm={() => archiveResolverRef.current?.(true)}
-        onCancel={() => archiveResolverRef.current?.(false)}
-      />
+      {canReviewContributions && contributionTarget && contributionTarget.schoolId === schoolId &&
+        <EventContributionReview key={`${schoolId}:${contributionTarget.event._id}`} schoolId={contributionTarget.schoolId}
+          event={contributionTarget.event} timezone={commsSettings?.timezone ?? "Africa/Lagos"} onClose={() => setContributionTarget(undefined)} />}
 
-      {/* Mobile Editor Sheet */}
-      <AdminSheet
-        isOpen={Boolean(selectedEventId) && isMobile}
-        onClose={() => setSelectedEventId(null)}
-        title="Edit Event"
-        description="Update schedule record."
-      >
-        {selectedEvent && (
+      {selectedEvent && isMobile && (
+        <WorkspaceDialog title="Edit event" description={selectedEvent.title}
+          onClose={() => setSelectedEventId(null)} placement="right">
           <EventEditForm
             event={selectedEvent}
             schoolId={schoolId}
@@ -284,12 +270,65 @@ export default function EventsPage() {
             isArchiving={busyState === "archive"}
             variant="sheet"
           />
-        )}
-      </AdminSheet>
+        </WorkspaceDialog>
+      )}
 
-      <div className="relative mx-auto max-w-[1600px] space-y-4 px-3 py-4 md:space-y-6 md:px-8 md:py-10">
-        <div className="flex flex-col gap-6 lg:flex-row-reverse lg:items-start lg:justify-between">
-          <aside className="w-full lg:w-[320px] lg:shrink-0 space-y-6 lg:sticky lg:top-8 h-fit pb-12">
+      {archiveTarget && (
+        <WorkspaceDialog title={`Archive ${archiveTarget.title}?`}
+          description="The event will be removed from the calendar and kept in the audit history."
+          onClose={() => archiveResolverRef.current?.(false)}>
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" className={workspaceControlClass} onClick={() => archiveResolverRef.current?.(false)}>Keep event</button>
+            <button type="button" className="min-h-11 rounded-lg border border-status-error-border bg-status-error-bg px-3 text-xs font-extrabold text-status-error-fg hover:brightness-95"
+              onClick={() => archiveResolverRef.current?.(true)}>Archive event</button>
+          </div>
+        </WorkspaceDialog>
+      )}
+
+      <main className={workspaceContentClass}>
+        <PageHeader tone="first-bell" eyebrow="Academics / Calendar" title="Events and calendar"
+          description="Review the school calendar, add an event or select one to edit." />
+        <div className="grid max-w-md grid-cols-2 gap-2.5">
+          <MetricCard compact label="Total events" value={String(stats.total)} />
+          <MetricCard compact label="Upcoming" value={String(stats.upcoming)} />
+        </div>
+        <div className="grid min-w-0 items-start gap-3.5 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)]">
+          <WorkspacePanel compact title="School calendar">
+            <div className="space-y-2.5 border-t border-ui-border p-3.5">
+            <div className="max-w-sm">
+              <div className="relative w-full sm:max-w-xs">
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-ui-fg-muted" />
+                <input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  aria-label="Search events"
+                  placeholder="Search events"
+                  className={`${workspaceInputClass} pl-9`}
+                />
+              </div>
+            </div>
+
+            <div className="grid gap-2">
+              {filteredEvents.map((event) => (
+                <EventCard
+                  key={event._id}
+                  event={event}
+                  isSelected={selectedEventId === event._id}
+                  onSelect={() => setSelectedEventId(event._id)}
+                  onArchive={() => handleArchive(event._id)}
+                  onReviewContribution={schoolId && canReviewContributions ? () => setContributionTarget({ schoolId, event }) : undefined}
+                />
+              ))}
+
+              {filteredEvents.length === 0 && (
+                <p className="rounded-lg border border-dashed border-ui-border p-6 text-sm text-ui-fg-muted">
+                  {search ? "No events match your search." : "No events on the calendar yet."}
+                </p>
+              )}
+            </div>
+            </div>
+          </WorkspacePanel>
+          <aside className="min-w-0 lg:sticky lg:top-4">
             <div className="hidden lg:block">
               {selectedEvent ? (
                 <EventEditForm
@@ -332,64 +371,8 @@ export default function EventsPage() {
               )}
             </div>
           </aside>
-
-          <div className="flex-1 min-w-0 space-y-4 md:space-y-6">
-            <AdminHeader
-              title="Events"
-              actions={
-                <StatGroup
-                  stats={[
-                    {
-                      label: "Total Events",
-                      value: stats.total,
-                      icon: <CalendarRange className="h-4 w-4" />,
-                    },
-                    {
-                      label: "Upcoming",
-                      value: stats.upcoming,
-                      icon: <Sparkles className="h-4 w-4" />,
-                    },
-                  ]}
-                />
-              }
-            />
-
-
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-slate-950/5 pb-4">
-              <div className="relative w-full sm:max-w-xs">
-                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-300" />
-                <input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Filter schedule..."
-                  className="h-9 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-4 text-[11px] font-bold text-slate-950 outline-none transition-all focus:border-slate-950 focus:ring-4 focus:ring-slate-950/5 placeholder:text-slate-300 uppercase tracking-widest"
-                />
-              </div>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {filteredEvents.map((event) => (
-                <EventCard
-                  key={event._id}
-                  event={event}
-                  isSelected={selectedEventId === event._id}
-                  onSelect={() => setSelectedEventId(event._id)}
-                  onArchive={() => handleArchive(event._id)}
-                />
-              ))}
-
-              {filteredEvents.length === 0 && (
-                <div className="sm:col-span-2 xl:col-span-3 py-20 flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-100 bg-slate-50/30 p-12 text-center">
-                  <div className="rounded-full bg-white p-4 text-slate-200 shadow-sm ring-1 ring-slate-950/5">
-                    <PlusCircle className="h-5 w-5" />
-                  </div>
-                  <p className="mt-4 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">No Matches</p>
-                </div>
-              )}
-            </div>
-          </div>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

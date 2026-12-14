@@ -20,10 +20,13 @@ export function ReportCardPdfCanvasPreview({ bytes, pageCount, zoom }: {
     async function load() {
       try {
         if (typeof CanvasRenderingContext2D === "undefined") throw new Error("Canvas is unavailable");
-        const { getDocument, GlobalWorkerOptions } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+        // PDF.js is already bundled. Load the emitted module without bundling it again in Next.
+        const moduleUrl = new URL("pdfjs-dist/build/pdf.mjs", import.meta.url);
+        const { getDocument, GlobalWorkerOptions }: typeof import("pdfjs-dist") =
+          await import(/* webpackIgnore: true */ moduleUrl.href);
         if (!active) return;
         if (!GlobalWorkerOptions.workerSrc) {
-          GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/legacy/build/pdf.worker.min.mjs", import.meta.url).toString();
+          GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
         }
         // PDF.js can transfer the input buffer to its worker. Keep export bytes intact.
         task = getDocument({ data: bytes.slice(), useSystemFonts: true, isEvalSupported: false });

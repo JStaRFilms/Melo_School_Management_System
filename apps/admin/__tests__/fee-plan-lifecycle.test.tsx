@@ -1,9 +1,14 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FeePlanList } from "../app/billing/components/FeePlanList";
 import { BillingTabs } from "../app/billing/components/BillingTabs";
 import { PaymentTable } from "../app/billing/components/PaymentTable";
 import type { BillingDashboardData } from "../app/billing/types";
+
+beforeEach(() => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
+});
 
 type FeePlan = BillingDashboardData["feePlans"][number];
 
@@ -48,16 +53,19 @@ describe("delegated billing navigation", () => {
         activeTab="plans"
         onTabChange={vi.fn()}
         showSettings={false}
+        showApprovals={false}
+        showOwnRequests={false}
+        showSponsors={false}
       />,
     );
 
-    expect(screen.getByRole("button", { name: "Plans" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Config" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Fee plans" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Settings" })).not.toBeInTheDocument();
   });
 });
 
 describe("payment reconciliation status", () => {
-  it("marks unapplied gateway funds for review instead of confirming them", () => {
+  it("shows confirmation and unapplied gateway funds as separate facts", () => {
     const payments: BillingDashboardData["payments"] = [{
       payment: {
         _id: "payment-1",
@@ -88,13 +96,18 @@ describe("payment reconciliation status", () => {
     render(
       <PaymentTable
         payments={payments}
+        invoices={new Map()}
         sortKey="date"
         sortDirection="desc"
+        onSortChange={vi.fn()}
+        onSelect={vi.fn()}
+        searching={false}
       />,
     );
 
-    expect(screen.getByText("Unapplied — review")).toBeInTheDocument();
-    expect(screen.queryByText("Confirmed")).not.toBeInTheDocument();
+    const record = within(screen.getByRole("button", { name: /late-payment/ }));
+    expect(record.getByText("Unapplied · review")).toBeVisible();
+    expect(record.getByText("Confirmed")).toBeVisible();
   });
 });
 
@@ -130,34 +143,31 @@ describe("FeePlanList lifecycle controls", () => {
     expect(screen.queryByRole("button", { name: /Bulk Invoice/ })).not.toBeInTheDocument();
   });
 
-  it("requires a reason and reports payment-protected invoices before revocation", async () => {
-    const onRevokePlan = vi.fn(async () => true);
-    const used = plan({
-      usage: {
-        applicationCount: 1,
-        invoiceCount: 3,
-        revocableInvoiceCount: 2,
-        blockedPaidInvoiceCount: 1,
-        cancelledInvoiceCount: 0,
-        canDelete: false,
-      },
-    });
-    render(<FeePlanList {...listProps} plans={[used]} onRevokePlan={onRevokePlan} />);
+  it("reviews the selected issuance batch separately from stopping future billing", async () => {
+    const onReviewBatch = vi.fn();
+    const onArchivePlan = vi.fn(async () => true);
+    const used = plan({ usage: {
+      applicationCount: 2, invoiceCount: 6, revocableInvoiceCount: 4, blockedPaidInvoiceCount: 2, cancelledInvoiceCount: 0, canDelete: false,
+    } });
+    const applications = [1, 2].map(number => ({ feePlanName: used.name, className: `Primary ${number}`,
+      sessionName: "2026/27", termName: "First Term", application: { _id: `batch-${number}`, feePlanId: used._id,
+        classId: `class-${number}`, sessionId: "session", termId: "term", studentCount: 3, createdInvoiceCount: 3,
+        skippedInvoiceCount: 0, notes: null, createdAt: 1, updatedAt: 1, createdBy: "user-1" } }));
+    render(<FeePlanList {...listProps} plans={[used]} applications={applications} onReviewBatch={onReviewBatch} onArchivePlan={onArchivePlan} />);
+
+    const batches = within(screen.getByRole("region", { name: "Recent issuance batches" }));
+    fireEvent.click(batches.getAllByRole("button", { name: "Review batch cancellation" })[1]);
+    expect(onReviewBatch).toHaveBeenCalledWith("batch-2");
+    expect(onArchivePlan).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "Details" }));
     expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Revoke invoices" }));
-    expect(screen.getByText(/2 unpaid invoices will be cancelled/i)).toBeInTheDocument();
-    expect(screen.getByText(/1 paid or partly paid invoice will remain unchanged/i)).toBeInTheDocument();
-
-    const confirm = within(screen.getByRole("dialog")).getByRole("button", { name: "Revoke invoices" });
-    expect(confirm).toBeDisabled();
-    fireEvent.change(screen.getByRole("textbox", { name: /Reason for revocation/ }), {
-      target: { value: "Incorrect approved amount" },
-    });
-    expect(confirm).toBeEnabled();
-    fireEvent.click(confirm);
-
-    await waitFor(() => expect(onRevokePlan).toHaveBeenCalledWith("plan-1", "Incorrect approved amount"));
+    expect(screen.queryByRole("button", { name: "Revoke invoices" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Stop future billing" }));
+    const confirmation = within(screen.getByRole("dialog", { name: "Stop future billing from this plan?" }));
+    expect(confirmation.getByText(/existing invoices and payments stay unchanged/i)).toBeVisible();
+    fireEvent.click(confirmation.getByRole("button", { name: "Stop future billing" }));
+    await waitFor(() => expect(onArchivePlan).toHaveBeenCalledWith("plan-1"));
+    expect(onReviewBatch).toHaveBeenCalledTimes(1);
   });
 });

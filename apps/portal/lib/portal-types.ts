@@ -99,6 +99,7 @@ export interface PortalWorkspaceData {
     issuedAt: number;
     snapshot: {
       schoolName: string;
+      reportAuthorityTitle?: string;
       primaryColor?: string;
       accentColor?: string;
       studentName: string;
@@ -147,6 +148,12 @@ export interface PortalBillingPayment {
   paymentMethod: string;
   amountApplied: number;
   amountReceived: number;
+  grossAmountKobo?: number | null;
+  portalServiceFeeKobo?: number | null;
+  meloSaasFeeKobo?: number | null;
+  meloConvenienceFeeKobo?: number | null;
+  routingMode?: "mode_a_direct" | "mode_b_split" | null;
+  allocationSplit?: { invoiceId: string; invoiceNumber: string; amountMinor: number; balanceAfterMinor?: number }[];
   status: string;
   reconciliationStatus: string;
   receivedAt: number;
@@ -163,6 +170,10 @@ export interface PortalBillingData {
     allowOnlinePayments: boolean;
     preferredProvider: string | null;
     defaultCurrency: string;
+    allowPartialPayments?: boolean;
+    routingMode?: "mode_a_direct" | "mode_b_split";
+    oldestFirstReviewAvailable?: boolean;
+    oldestFirstRequired?: boolean;
   };
   householdSummary: {
     studentCount: number;

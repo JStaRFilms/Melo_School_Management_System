@@ -1,5 +1,7 @@
 "use client";
 
+import { PageHeader } from "@school/ui";
+
 import type { Id } from "../../../../../../packages/convex/_generated/dataModel";
 import { api } from "../../../../../../packages/convex/_generated/api";
 import { useAuth } from "@/AuthProvider";
@@ -310,38 +312,36 @@ function GradingBandsContent({
   };
 
   return (
-    <fieldset disabled={disabled} className="flex flex-col h-full min-h-0 min-w-0 w-full bg-slate-50/30">
+    <fieldset disabled={disabled} className="flex flex-col h-full min-h-0 min-w-0 w-full bg-ui-surface-subtle">
       {/* 1. Guaranteed Pinned Top Bar on Mobile & Desktop */}
-      <div className="shrink-0 z-20 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-xs">
+      <div className="shrink-0 z-20 bg-ui-surface backdrop-blur-md border-b border-ui-border shadow-xs">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3.5 space-y-3">
           {/* Top Line: Breadcrumb + Title + Badges */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <div>
-              <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold uppercase tracking-[0.15em] text-slate-400">
-                <a href="/admin" className="hover:text-slate-900 transition-colors">
+              <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold uppercase tracking-[0.15em] text-ui-fg-muted">
+                <a href="/admin" className="hover:text-ui-fg transition-colors">
                   Admin
                 </a>
                 <ChevronRight size={10} className="opacity-50" />
                 <span>Assessment Policy</span>
                 <ChevronRight size={10} className="opacity-50" />
-                <span className="text-slate-900">Grading Bands</span>
+                <span className="text-ui-fg">Grading Bands</span>
               </div>
               <div className="flex items-center gap-2.5 mt-0.5">
-                <h1 className="text-lg sm:text-2xl font-black tracking-tight text-slate-950">
-                  Grading Bands
-                </h1>
+                <PageHeader tone="first-bell" className="[&_h1]:font-[family-name:var(--melo-font-ui)]" title="Grade thresholds" />
                 {hasUnsavedChanges ? (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-black uppercase tracking-wider">
-                    <Clock size={10} className="text-amber-600" />
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-status-warning-bg text-status-warning-fg border border-status-warning-border text-[10px] font-black uppercase tracking-wider">
+                    <Clock size={10} className="text-status-warning-fg" />
                     <span>Unsaved</span>
                   </span>
                 ) : hasActivePolicy ? (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-black uppercase tracking-wider">
-                    <CheckCircle2 size={10} className="text-emerald-600" />
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-status-success-bg text-status-success-fg border border-status-success-border text-[10px] font-black uppercase tracking-wider">
+                    <CheckCircle2 size={10} className="text-status-success-fg" />
                     <span>Active</span>
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200 text-[10px] font-black uppercase tracking-wider">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-ui-surface-subtle text-ui-fg-muted border border-ui-border text-[10px] font-black uppercase tracking-wider">
                     <span>No Policy</span>
                   </span>
                 )}
@@ -349,20 +349,20 @@ function GradingBandsContent({
             </div>
 
             <div className="flex items-center gap-1.5 sm:gap-2 text-[10px] font-bold uppercase tracking-wider shrink-0">
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg bg-slate-100 text-slate-700">
-                <Trophy size={11} className="text-slate-500" />
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg bg-ui-surface-subtle text-ui-fg">
+                <Trophy size={11} className="text-ui-fg-muted" />
                 <span>{bands.length} {bands.length === 1 ? "Tier" : "Tiers"}</span>
               </span>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg bg-slate-100 text-slate-700">
-                <ShieldCheck size={11} className="text-slate-500" />
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg bg-ui-surface-subtle text-ui-fg">
+                <ShieldCheck size={11} className="text-ui-fg-muted" />
                 <span>0 – 100% Coverage</span>
               </span>
             </div>
           </div>
 
           {/* Bottom Line: Action Buttons */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2.5 border-t border-slate-100">
-            <p className="hidden md:block text-xs font-medium text-slate-500 truncate">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2.5 border-t border-ui-border">
+            <p className="hidden md:block text-xs font-medium text-ui-fg-muted truncate">
               Changes apply to new and uncertified reports only. Already-issued report cards do not change.
             </p>
 
@@ -371,19 +371,19 @@ function GradingBandsContent({
                 type="button"
                 onClick={handleSortBands}
                 disabled={bands.length <= 1}
-                className="h-10 sm:h-11 px-4 sm:px-5 bg-white border border-slate-200/90 text-slate-700 hover:bg-slate-50 hover:text-slate-900 rounded-xl text-xs sm:text-sm font-bold transition-all shadow-2xs hover:shadow-xs flex items-center justify-center gap-2 active:scale-95 disabled:opacity-40"
+                className="h-10 sm:h-11 px-4 sm:px-5 bg-ui-surface border border-ui-border text-ui-fg hover:bg-ui-surface-subtle hover:text-ui-fg rounded-xl text-xs sm:text-sm font-bold transition-all shadow-2xs hover:shadow-xs flex items-center justify-center gap-2 active:scale-95 disabled:opacity-40"
                 title="Sort tiers numerically by minimum score (0 to 100)"
               >
-                <ArrowUpDown size={15} className="text-slate-500 shrink-0" />
+                <ArrowUpDown size={15} className="text-ui-fg-muted shrink-0" />
                 <span>Arrange</span>
               </button>
               <button
                 type="button"
                 onClick={handleLoadDefaults}
-                className="h-10 sm:h-11 px-4 sm:px-5 bg-white border border-slate-200/90 text-slate-700 hover:bg-slate-50 hover:text-slate-900 rounded-xl text-xs sm:text-sm font-bold transition-all shadow-2xs hover:shadow-xs flex items-center justify-center gap-2 active:scale-95"
+                className="h-10 sm:h-11 px-4 sm:px-5 bg-ui-surface border border-ui-border text-ui-fg hover:bg-ui-surface-subtle hover:text-ui-fg rounded-xl text-xs sm:text-sm font-bold transition-all shadow-2xs hover:shadow-xs flex items-center justify-center gap-2 active:scale-95"
                 title="Reset to standard A (75-100) through F (0-39) grading bands"
               >
-                <Sparkles size={15} className="text-amber-500 shrink-0" />
+                <Sparkles size={15} className="text-status-warning-fg shrink-0" />
                 <span>Standard</span>
               </button>
               <button
@@ -394,7 +394,7 @@ function GradingBandsContent({
                     { minScore: null, maxScore: null, gradeLetter: "", remark: "" },
                   ])
                 }
-                className="h-10 sm:h-11 px-5 sm:px-6 bg-slate-950 text-white hover:bg-slate-800 rounded-xl text-xs sm:text-sm font-bold transition-all shadow-md shadow-slate-950/10 flex items-center justify-center gap-2 active:scale-95"
+                className="h-10 sm:h-11 px-5 sm:px-6 bg-ui-accent text-ui-accent-contrast hover:bg-ui-accent rounded-xl text-xs sm:text-sm font-bold transition-all shadow-md shadow-black/10 flex items-center justify-center gap-2 active:scale-95"
               >
                 <Plus size={16} className="opacity-90 shrink-0" />
                 <span>Add Tier</span>
@@ -416,7 +416,7 @@ function GradingBandsContent({
 
           <AdminSurface
             intensity="low"
-            className="p-0 bg-white overflow-hidden border border-slate-200/80 shadow-sm rounded-2xl"
+            className="p-0 bg-ui-surface overflow-hidden border border-ui-border shadow-sm rounded-2xl"
           >
             <BandTable
               bands={bands}
@@ -440,10 +440,10 @@ function GradingBandsContent({
 
 function PageLoadingState() {
   return (
-    <div className="min-h-screen bg-slate-50/50 flex flex-col p-12">
+    <div className="min-h-screen bg-ui-surface-subtle flex flex-col p-12">
       <div className="max-w-5xl mx-auto w-full space-y-12 animate-pulse">
-        <div className="h-20 w-64 bg-slate-200/50 rounded-2xl" />
-        <div className="h-[500px] w-full bg-slate-100/50 rounded-[2rem]" />
+        <div className="h-20 w-64 bg-ui-surface-subtle rounded-2xl" />
+        <div className="h-[500px] w-full bg-ui-surface-subtle rounded-[2rem]" />
       </div>
     </div>
   );

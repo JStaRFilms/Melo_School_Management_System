@@ -78,10 +78,10 @@ export function RosterGrid({
       {/* Header row - exact match from desktop mockup */}
       <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
         <div className="space-y-1">
-          <h2 className="text-2xl font-black text-obsidian-950">
+          <h2 className="text-2xl font-black text-ui-fg">
             Score Entry
           </h2>
-          <p className="text-obsidian-500 font-medium font-body italic text-sm">
+          <p className="text-ui-fg-muted font-medium font-body italic text-sm">
             {mixedLegacy ? "Legacy rows have different maxima. Check the limit shown on each row." : policy ? `Exam raw /${policy.examRawMax} contributes /${policy.examContributionMax} to the total.` : examInputMode === "raw40"
               ? "Direct entry into final exam contribution. No scaling column."
               : "Input out of 60; system displays read-only /40 contribution for total calculation."}
@@ -144,17 +144,17 @@ export function RosterGrid({
               {/* Student header - exact match from mobile mockup */}
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-lg bg-obsidian-50 flex items-center justify-center font-black text-[10px] text-obsidian-500">
+                  <div className="w-8 h-8 rounded-lg bg-ui-surface-subtle flex items-center justify-center font-black text-[10px] text-ui-fg-muted">
                     {getInitials(student.studentName)}
                   </div>
                   <div>
-                    <h3 className="font-bold text-sm text-obsidian-900 leading-none">
+                    <h3 className="font-bold text-sm text-ui-fg leading-none">
                       {student.studentName}
                     </h3>
                     {reportCardHref ? (
                       <Link
                         href={reportCardHref}
-                        className="mt-1 inline-flex text-[10px] font-bold uppercase tracking-[0.12em] text-indigo-600"
+                        className="mt-1 inline-flex text-[10px] font-bold uppercase tracking-[0.12em] text-ui-accent-fg"
                       >
                         View Report Card
                       </Link>
@@ -162,7 +162,7 @@ export function RosterGrid({
                     {reportCardExtrasHref ? (
                       <Link
                         href={reportCardExtrasHref}
-                        className="ml-3 mt-1 inline-flex text-[10px] font-bold uppercase tracking-[0.12em] text-emerald-700"
+                        className="ml-3 mt-1 inline-flex text-[10px] font-bold uppercase tracking-[0.12em] text-status-success-fg"
                       >
                         Edit Report Card
                       </Link>
@@ -174,7 +174,7 @@ export function RosterGrid({
               {/* Score inputs - exact 4-column grid from mobile mockup */}
               <div className="grid grid-cols-4 gap-2">
                 <div className="space-y-1">
-                  <label htmlFor={`mobile-${student.studentId}-ca1`} className="text-[8px] font-black editorial-spacing text-center block text-obsidian-400">
+                  <label htmlFor={`mobile-${student.studentId}-ca1`} className="text-[8px] font-black editorial-spacing text-center block text-ui-fg-muted">
                     CA1 /{rowPolicy.ca1Max}
                   </label>
                   <ScoreNumberInput
@@ -190,7 +190,7 @@ export function RosterGrid({
                   />
                 </div>
                 <div className="space-y-1">
-                  <label htmlFor={`mobile-${student.studentId}-ca2`} className="text-[8px] font-black editorial-spacing text-center block text-obsidian-400">
+                  <label htmlFor={`mobile-${student.studentId}-ca2`} className="text-[8px] font-black editorial-spacing text-center block text-ui-fg-muted">
                     CA2 /{rowPolicy.ca2Max}
                   </label>
                   <ScoreNumberInput
@@ -206,7 +206,7 @@ export function RosterGrid({
                   />
                 </div>
                 <div className="space-y-1">
-                  <label htmlFor={`mobile-${student.studentId}-ca3`} className="text-[8px] font-black editorial-spacing text-center block text-obsidian-400">
+                  <label htmlFor={`mobile-${student.studentId}-ca3`} className="text-[8px] font-black editorial-spacing text-center block text-ui-fg-muted">
                     CA3 /{rowPolicy.ca3Max}
                   </label>
                   <ScoreNumberInput
@@ -222,7 +222,7 @@ export function RosterGrid({
                   />
                 </div>
                 <div className="space-y-1">
-                  <label htmlFor={`mobile-${student.studentId}-exam`} className="text-[8px] font-black editorial-spacing text-center block text-amber-700">
+                  <label htmlFor={`mobile-${student.studentId}-exam`} className="text-[8px] font-black editorial-spacing text-center block text-status-warning-fg">
                     {mixedLegacy ? `Exam /${rowExamMax}` : examLabel}
                   </label>
                   <ScoreNumberInput
@@ -234,22 +234,22 @@ export function RosterGrid({
                     disabled={!isEditable}
                     onScoreChange={(next) => onScoreChange(student.studentId, "examRawScore", next)}
                     placeholder="--"
-                    className={`score-input-mobile bg-amber-50/20 border-amber-200 ${studentErrors.examRawScore ? "error" : ""}`}
+                    className={`score-input-mobile bg-status-warning-bg border-status-warning-border ${studentErrors.examRawScore ? "error" : ""}`}
                   />
                 </div>
               </div>
 
               {/* Read-only calculation bar - exact match from mobile mockup */}
-              <div className="bg-obsidian-50 rounded-lg py-2 px-3 space-y-1.5">
+              <div className="bg-ui-surface-subtle rounded-lg py-2 px-3 space-y-1.5">
                 {rowPolicy.examRawMax !== rowPolicy.examContributionMax && (
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <Calculator className="w-3 h-3 text-obsidian-400" />
-                      <span className="text-xs font-bold text-obsidian-500 uppercase tracking-tighter">
+                      <Calculator className="w-3 h-3 text-ui-fg-muted" />
+                      <span className="text-xs font-bold text-ui-fg-muted uppercase tracking-tighter">
                         Scaled Score (/{rowPolicy.examContributionMax})
                       </span>
                     </div>
-                    <span className="text-sm font-black text-indigo-600">
+                    <span className="text-sm font-black text-ui-accent-fg">
                       {derived.examScaledScore !== null
                         ? derived.examScaledScore.toFixed(2)
                         : "--"}
@@ -257,15 +257,15 @@ export function RosterGrid({
                   </div>
                 )}
                 <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-bold text-obsidian-400 editorial-spacing">
+                  <span className="text-[10px] font-bold text-ui-fg-muted editorial-spacing">
                     Total /100
                   </span>
-                  <span className="text-sm font-black text-obsidian-950">
+                  <span className="text-sm font-black text-ui-fg">
                     {derived.total !== null ? derived.total.toFixed(2) : "--"}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-bold text-obsidian-400 editorial-spacing">
+                  <span className="text-[10px] font-bold text-ui-fg-muted editorial-spacing">
                     Grade
                   </span>
                   <span
@@ -275,10 +275,10 @@ export function RosterGrid({
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-bold text-obsidian-400 editorial-spacing">
+                  <span className="text-[10px] font-bold text-ui-fg-muted editorial-spacing">
                     Remark
                   </span>
-                  <span className="text-[9px] font-bold text-obsidian-400 editorial-spacing">
+                  <span className="text-[9px] font-bold text-ui-fg-muted editorial-spacing">
                     {derived.remark ?? "--"}
                   </span>
                 </div>
@@ -295,33 +295,33 @@ export function RosterGrid({
             <tr>
               <th className="sticky-column">Student Profile</th>
               <th>
-                CA1 <span className="text-obsidian-300 font-normal">{mixedLegacy ? "/row limit" : `/${policy?.ca1Max ?? 20}`}</span>
+                CA1 <span className="text-ui-fg-muted font-normal">{mixedLegacy ? "/row limit" : `/${policy?.ca1Max ?? 20}`}</span>
               </th>
               <th>
-                CA2 <span className="text-obsidian-300 font-normal">{mixedLegacy ? "/row limit" : `/${policy?.ca2Max ?? 20}`}</span>
+                CA2 <span className="text-ui-fg-muted font-normal">{mixedLegacy ? "/row limit" : `/${policy?.ca2Max ?? 20}`}</span>
               </th>
               <th>
-                CA3 <span className="text-obsidian-300 font-normal">{mixedLegacy ? "/row limit" : `/${policy?.ca3Max ?? 20}`}</span>
+                CA3 <span className="text-ui-fg-muted font-normal">{mixedLegacy ? "/row limit" : `/${policy?.ca3Max ?? 20}`}</span>
               </th>
               <th
-                className="bg-amber-50/50 text-amber-900"
+                className="bg-status-warning-bg text-status-warning-fg"
               >Exam <span className="font-normal">{mixedLegacy ? "/row limit" : `/${policy?.examRawMax ?? (examInputMode === "raw40" ? 40 : 60)}`}</span>
               </th>
               {showScaledColumn && (
-                <th className="bg-indigo-50/50 text-indigo-700">
+                <th className="bg-ui-surface-subtle text-ui-accent-fg">
                   Scaled{" "}
-                  <span className="text-indigo-400 font-normal">{mixedLegacy ? "/row limit" : `/${policy?.examContributionMax ?? 40}`}</span>
+                  <span className="text-ui-accent-fg font-normal">{mixedLegacy ? "/row limit" : `/${policy?.examContributionMax ?? 40}`}</span>
                 </th>
               )}
               <th>
                 Total{" "}
-                <span className="text-indigo-600 font-normal">/100</span>
+                <span className="text-ui-accent-fg font-normal">/100</span>
               </th>
               <th>Grade</th>
               <th>Remark</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-obsidian-100">
+          <tbody className="divide-y divide-ui-border">
             {roster.map((student) => (
               <RosterGridRow
                 key={student.studentId}

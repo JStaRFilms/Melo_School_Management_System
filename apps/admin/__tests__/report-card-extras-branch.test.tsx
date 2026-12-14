@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { getFunctionName } from "convex/server";
 import ExtrasPage from "../app/assessments/report-card-extras/page";
 
 const mocks = vi.hoisted(() => ({
@@ -25,7 +26,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.branch = "branch-b";
   mocks.params = new URLSearchParams("schoolId=branch-b&sessionId=session-b&termId=term-b&classId=class-b&studentId=student-b");
-  mocks.query.mockImplementation((ref: string, args: { schoolId?: string } | "skip") => {
+  mocks.query.mockImplementation((reference: Parameters<typeof getFunctionName>[0], args: { schoolId?: string } | "skip") => {
+    const ref = getFunctionName(reference);
     if (args === "skip") return undefined;
     if (ref.endsWith("getAdminSessions")) return [{ id: "session-b", name: "Session B" }];
     if (ref.endsWith("getTermsBySession")) return [{ id: "term-b", name: "Term B" }];
@@ -39,7 +41,7 @@ describe("Admin report extras branch routing", () => {
   it("uses the workspace branch for all reads and keeps it in selector and report-card links", () => {
     render(<ExtrasPage />);
     for (const name of ["getAdminSessions", "getTermsBySession", "getAllClasses", "getStudentsForReportCardBatch", "getStudentReportCardExtrasEntry"]) {
-      expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining(name), expect.objectContaining({ schoolId: "branch-b" }));
+      expect(mocks.query.mock.calls.map(([ref, args]) => [getFunctionName(ref), args])).toContainEqual([expect.stringContaining(name), expect.objectContaining({ schoolId: "branch-b" })]);
     }
     const report = new URL(screen.getByRole("link", { name: "Report card" }).getAttribute("href")!, "http://localhost");
     expect(report.searchParams.get("schoolId")).toBe("branch-b");

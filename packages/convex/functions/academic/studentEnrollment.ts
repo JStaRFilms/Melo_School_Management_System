@@ -35,6 +35,7 @@ import {
 } from "./auth";
 import { revokePendingInvitationsForTargetUser } from "./invitations";
 import { recordAuditEventHelper } from "./audit";
+import { checkEnrollmentCapacity } from "../admissions/capacityPolicy";
 import {
   insertManualResultExclusion,
   resolvePromotedClassForSession,
@@ -561,6 +562,7 @@ async function findFamiliesForParentUser(
   ctx: QueryCtx | MutationCtx,
   schoolId: Id<"schools">,
   parentUserId: Id<"users">,
+  requireExactSchool = false,
 ) {
   const familyLinks = await ctx.db
     .query("familyMembers")
@@ -572,6 +574,7 @@ async function findFamiliesForParentUser(
     familyLinks.map(async (familyLink) => {
       const family = await ctx.db.get(familyLink.familyId);
       if (!family || family.schoolId !== schoolId || familyLink.schoolId !== schoolId) {
+        if (requireExactSchool) throw new ConvexError("This contact has conflicting household links. No household was changed.");
         return null;
       }
 
@@ -686,6 +689,7 @@ export async function createCanonicalStudentEnrollmentHelper(
       sourceDocumentId?: Id<"admissionsDocuments">;
     };
     sourceApplicationId?: Id<"admissionsApplications">;
+    waitlistEntryId?: Id<"admissionsWaitlist">;
     overrideReason?: string;
     overrideConfirmed?: boolean;
     overrideCounterDecision?: "keep" | "advance";
@@ -710,6 +714,7 @@ export async function createCanonicalStudentEnrollmentHelper(
       .take(2);
     if (existingOrigin.length) throw new ConvexError("Application is already linked to a student");
   }
+  const offer = await checkEnrollmentCapacity(ctx, args);
   let admissionNumber = args.admissionNumber.trim();
   if (admissionNumber) {
     const numberingPolicy = await ctx.db.query("admissionNumberPolicies")
@@ -775,6 +780,7 @@ export async function createCanonicalStudentEnrollmentHelper(
     classId: args.classId,
     userId: studentUserId,
     admissionNumber,
+    enrollmentStatus: "active",
     ...(args.gender ? { gender: args.gender } : {}),
     ...(args.dateOfBirth ? { dateOfBirth: args.dateOfBirth } : {}),
     ...(args.guardianName ? { guardianName: args.guardianName } : {}),
@@ -800,6 +806,14 @@ export async function createCanonicalStudentEnrollmentHelper(
   // conversion) counts the new student here. adjust is a no-op until the
   // platform backfill initializes the school's counter row.
   await adjustSchoolEnrollmentCount(ctx, args.schoolId, 1);
+  if (offer) {
+    await ctx.db.patch(offer._id, { status: "enrolled", studentId });
+    await recordAuditEventHelper(ctx, {
+      schoolId: args.schoolId, actorKind: "system", actorEmailSnapshot: "",
+      module: "enrollment", action: "waitlist.enroll", targetType: "admissionsWaitlist", targetId: offer._id,
+      outcome: "success", safeSummary: "The reserved seat was used for enrollment.",
+    });
+  }
   const student = await ctx.db.get(studentId);
   if (!student) throw new ConvexError("Student creation failed");
   await recordStudentEnrollmentEvent(ctx, student, {
@@ -998,6 +1012,7 @@ export const createStudent = mutation({
       }),
     ),
     confirmDuplicateLink: v.optional(v.boolean()),
+    waitlistEntryId: v.optional(v.id("admissionsWaitlist")),
   },
   returns: v.id("students"),
   handler: async (ctx, args) => {
@@ -1086,6 +1101,7 @@ export const createStudent = mutation({
       numberingResetPeriod: args.numberingResetPeriod,
       requestedByUserId: userId,
       admissionDay: args.admissionDay,
+      waitlistEntryId: args.waitlistEntryId,
     });
     const studentId = enrollment.studentId;
     if (args.requestKey)
@@ -1524,7 +1540,7 @@ const emergencyContactValidator = v.object({
   name: v.union(v.string(), v.null()), phone: v.union(v.string(), v.null()), email: v.union(v.string(), v.null()),
 });
 
-async function studentContactDetails(ctx: QueryCtx | MutationCtx, student: Doc<"students">) {
+export async function studentContactDetails(ctx: QueryCtx | MutationCtx, student: Doc<"students">) {
   const family = student.familyId ? await ctx.db.get(student.familyId) : null;
   const authorizedFamily = family?.schoolId === student.schoolId ? family : null;
   const address = student.addressMode === "residential" ? authorizedFamily?.residentialAddress ?? null : student.address ?? null;
@@ -3820,6 +3836,11 @@ export const upsertStudentFamilyLink = mutation({
     let familyId = student.familyId;
     let createdHousehold = false;
     let familyDoc: Doc<"families"> | null = null;
+    const parentFamilies = await findFamiliesForParentUser(ctx, schoolId, parentUser._id, true);
+    const matchedHouseholds = new Set(parentFamilies.map(family => family._id));
+    if (matchedHouseholds.size > 1 || (familyId && matchedHouseholds.size === 1 && !matchedHouseholds.has(familyId))) {
+      throw new ConvexError("This contact has conflicting household links. Review the existing households before linking. No household was changed.");
+    }
 
     if (familyId) {
       familyDoc = await ctx.db.get(familyId);
@@ -3832,11 +3853,6 @@ export const upsertStudentFamilyLink = mutation({
         parentName: getReadableUserName(parentUser).displayName,
         familyName: args.familyName,
       });
-      const parentFamilies = await findFamiliesForParentUser(
-        ctx,
-        schoolId,
-        parentUser._id,
-      );
       if (parentFamilies.length > 0) {
         familyDoc = parentFamilies[0];
         familyId = familyDoc._id;

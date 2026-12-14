@@ -15,16 +15,16 @@ export function StudentPhotoCropControls({
   onReset,
 }: StudentPhotoCropControlsProps) {
   return (
-    <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3 animate-in fade-in slide-in-from-top-1">
+    <div className="space-y-2.5 rounded-xl border border-ui-border bg-ui-surface-subtle p-3 animate-in fade-in slide-in-from-top-1">
       <div className="flex items-center justify-between">
-        <span className="text-[9px] font-bold uppercase tracking-[0.15em] text-slate-400 font-display">
+        <span className="text-[9px] font-bold uppercase tracking-[0.15em] text-ui-fg-muted font-display">
           Crop & Framing
         </span>
         {onReset && (
           <button
             type="button"
             onClick={onReset}
-            className="inline-flex items-center gap-1 text-[9px] font-bold text-slate-500 hover:text-slate-900 transition-colors"
+            className="inline-flex items-center gap-1 text-[9px] font-bold text-ui-fg-muted hover:text-ui-fg transition-colors"
           >
             <RotateCcw className="h-2.5 w-2.5" />
             <span>Reset</span>
@@ -84,9 +84,9 @@ function RangeControl({
 }) {
   return (
     <div className="space-y-1">
-      <div className="flex items-center justify-between text-[9px] font-bold text-slate-500">
+      <div className="flex items-center justify-between text-[9px] font-bold text-ui-fg-muted">
         <span className="uppercase tracking-wider">{label}</span>
-        <span className="font-mono text-slate-700">{displayValue}</span>
+        <span className="font-mono text-ui-fg">{displayValue}</span>
       </div>
       <input
         type="range"
@@ -95,7 +95,7 @@ function RangeControl({
         step={step}
         value={value}
         onChange={(event) => onChange(Number(event.target.value))}
-        className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-slate-200 accent-slate-900 focus:outline-none"
+        className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-ui-surface-subtle accent-slate-900 focus:outline-none"
       />
     </div>
   );

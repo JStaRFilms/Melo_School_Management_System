@@ -11,7 +11,8 @@ import {
   parseTeacherLessonPlanSourceIds,
 } from "@school/shared";
 import { appToast, getErrorMessage } from "@school/shared/toast";
-import { X } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
+import { PageHeader, workspaceControlClass } from "@school/ui";
 import { api } from "@school/convex/_generated/api";
 import { useAuth } from "@/lib/AuthProvider";
 
@@ -46,11 +47,11 @@ function getPlanningSourceSyncKey(planningContext: ReturnType<typeof parsePlanni
 function LoadingShell() {
   return (
     <div className="space-y-4">
-      <div className="h-24 rounded-[2rem] border border-slate-200 bg-white shadow-sm animate-pulse" />
+      <div className="h-24 rounded-[2rem] border border-ui-border bg-ui-surface shadow-sm animate-pulse" />
       <div className="grid gap-4 xl:grid-cols-[320px_minmax(0,1fr)_320px]">
-        <div className="h-[640px] rounded-[2rem] border border-slate-200 bg-white shadow-sm animate-pulse" />
-        <div className="h-[840px] rounded-[2rem] border border-slate-200 bg-white shadow-sm animate-pulse" />
-        <div className="h-[640px] rounded-[2rem] border border-slate-200 bg-white shadow-sm animate-pulse" />
+        <div className="h-[640px] rounded-[2rem] border border-ui-border bg-ui-surface shadow-sm animate-pulse" />
+        <div className="h-[840px] rounded-[2rem] border border-ui-border bg-ui-surface shadow-sm animate-pulse" />
+        <div className="h-[640px] rounded-[2rem] border border-ui-border bg-ui-surface shadow-sm animate-pulse" />
       </div>
     </div>
   );
@@ -261,35 +262,19 @@ export default function LessonPlansPage() {
   }
 
   return (
-    <div className="h-full flex flex-col min-h-0 bg-slate-50/50 overflow-hidden">
-      {/* Top Fixed Header Bar */}
-      <div className="shrink-0 border-b border-slate-200/80 bg-white px-4 py-3 md:px-8 flex items-center justify-between z-10">
-        <div className="flex items-center gap-3">
-          <Link
-            href="/planning/library"
-            className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition-all hover:bg-slate-50 shadow-2xs cursor-pointer"
-          >
-            <X className="h-4 w-4" />
-          </Link>
-          <h1 className="text-lg font-black tracking-tight text-slate-950 uppercase">
-            Planning Workspace
-          </h1>
-        </div>
-        
-        <div className="hidden items-center gap-4 xl:flex">
-          <div className="h-1 w-1 rounded-full bg-slate-300" />
-          <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Planning Hub</p>
-        </div>
-      </div>
+    <div className="h-full flex flex-col min-h-0 bg-ui-surface-subtle overflow-hidden">
+      <PageHeader tone="first-bell" eyebrow="Planning" title={workspace.planningContext?.topicTitle || workspace.sourceContext.topicLabel || "Lesson plans"}
+        className="shrink-0 border-b border-ui-border bg-ui-surface px-4 py-3 md:px-8"
+        actions={<Link href="/planning/library" className={workspaceControlClass}><ArrowLeft aria-hidden="true" className="size-4" /> Library</Link>} />
 
       {workspace.planningContext?.topicTitle || workspace.sourceContext.topicLabel ? null : (
-        <div className="shrink-0 mx-4 md:mx-8 my-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 shadow-2xs">
-          <label className="block text-[10px] font-black uppercase tracking-[0.15em] text-amber-700">Target Topic for Generation</label>
+        <div className="shrink-0 mx-4 md:mx-8 my-3 rounded-xl border border-status-warning-border bg-status-warning-bg p-3.5 shadow-2xs">
+          <label className="block text-[10px] font-black uppercase tracking-[0.15em] text-status-warning-fg">Target Topic for Generation</label>
           <input
             value={targetTopicLabel}
             onChange={(event) => setTargetTopicLabel(event.target.value)}
             placeholder="e.g. Fractions: adding unlike denominators"
-            className="mt-1.5 w-full rounded-lg border border-amber-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-950 outline-none focus:ring-2 focus:ring-amber-500/20 transition-all"
+            className="mt-1.5 w-full rounded-lg border border-status-warning-border bg-ui-surface px-3.5 py-2 text-xs font-semibold text-ui-fg outline-none focus:ring-2 focus:ring-status-warning-border transition-all"
           />
         </div>
       )}

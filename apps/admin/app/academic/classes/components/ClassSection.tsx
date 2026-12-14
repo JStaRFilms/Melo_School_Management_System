@@ -41,19 +41,19 @@ export function ClassSection({
 }: ClassSectionProps) {
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+      <div className="flex items-center justify-between border-b border-ui-border pb-2">
         <div className="flex items-center gap-2">
           <div className={`flex h-6 w-6 items-center justify-center rounded text-[10px] font-bold ${accentClass}`}>
             {accent}
           </div>
-          <h3 className="font-display text-[11px] font-black uppercase tracking-[0.2em] text-slate-500">
+          <h3 className="text-base font-extrabold tracking-tight text-ui-fg">
             {title}
           </h3>
         </div>
         <button
           type="button"
           onClick={() => onRequestCreate(level)}
-          className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-[10px] font-bold tracking-wider text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors cursor-pointer"
+          className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-ui-surface-subtle border border-ui-border text-[10px] font-bold tracking-wider text-ui-fg-muted hover:bg-ui-surface-subtle hover:text-ui-fg transition-colors cursor-pointer"
         >
           <Plus className="h-3 w-3" />
           Quick Add
@@ -75,12 +75,12 @@ export function ClassSection({
         {classes.length === 0 && (
           <div 
             onClick={() => onRequestCreate(level)}
-            className="sm:col-span-2 group min-h-[90px] flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center cursor-pointer hover:border-brand-primary/50 hover:bg-slate-50 transition-colors"
+            className="sm:col-span-2 group min-h-[90px] flex flex-col items-center justify-center rounded-xl border border-dashed border-ui-border bg-ui-surface-subtle p-6 text-center cursor-pointer hover:border-brand-primary/50 hover:bg-ui-surface-subtle transition-colors"
           >
-             <div className="rounded-xl bg-white p-2.5 text-slate-300 shadow-2xs ring-1 ring-slate-950/5 group-hover:text-brand-primary group-hover:scale-105 transition-all">
+             <div className="rounded-xl bg-ui-surface p-2.5 text-ui-fg-muted shadow-2xs ring-1 ring-ui-accent-fg group-hover:text-brand-primary group-hover:scale-105 transition-all">
                 <LayoutGrid className="h-5 w-5" />
             </div>
-            <p className="mt-2.5 text-[10px] font-bold text-slate-400 uppercase tracking-[0.15em] group-hover:text-slate-600">
+            <p className="mt-2.5 text-[10px] font-bold text-ui-fg-muted uppercase tracking-[0.15em] group-hover:text-ui-fg-muted">
                No {title} records &bull; Click to create
             </p>
           </div>
