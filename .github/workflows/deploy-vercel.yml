@@ -1,0 +1,74 @@
+name: Deploy to Vercel (On-Demand)
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Deployment environment (preview -> preview branch, pilot -> pilot branch / melo-admin only, production -> master branch)"
+        type: choice
+        required: true
+        default: preview
+        options:
+          - preview
+          - pilot
+          - production
+      app:
+        description: "Single app to deploy, or 'all' (pilot always deploys melo-admin only)"
+        type: choice
+        required: true
+        default: melo-portal
+        options:
+          - all
+          - melo-portal
+          - melo-admin
+          - melo-teacher
+          - melo-platform
+          - melo-apply
+          - melo-sites
+          - melo-www
+      ref:
+        description: "Optional Git branch or commit SHA override (leave blank for target default: preview / pilot / master)"
+        type: string
+        required: false
+        default: ""
+      dry_run:
+        description: "Validate project links and print payload without creating Vercel deployments"
+        type: boolean
+        required: false
+        default: false
+
+concurrency:
+  group: vercel-on-demand-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy ${{ inputs.app }} (${{ inputs.target }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run on-demand Vercel deploy
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
+          INPUT_TARGET: ${{ inputs.target }}
+          INPUT_APP: ${{ inputs.app }}
+          INPUT_REF: ${{ inputs.ref }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          ARGS=(--target "$INPUT_TARGET" --app "$INPUT_APP")
+          if [ -n "$INPUT_REF" ]; then
+            ARGS+=(--ref "$INPUT_REF")
+          fi
+          if [ "$INPUT_DRY_RUN" = "true" ]; then
+            ARGS+=(--dry-run)
+          fi
+          node scripts/deploy-vercel.mjs "${ARGS[@]}"
