@@ -1481,6 +1481,23 @@ export const getBillingGuideContext = query({
   },
 });
 
+export const getBillingClassContext = query({
+  args: { schoolId: v.id("schools"), classId: v.string(), sessionId: v.string(), termId: v.string() },
+  returns: v.union(v.null(), v.object({ className: v.string(), sessionName: v.string(), termName: v.string() })),
+  handler: async (ctx, args) => {
+    const viewer = await getAuthorizedBillingViewer(ctx, "finance.reports.view");
+    if (viewer.schoolId !== args.schoolId) return null;
+    const classId = ctx.db.normalizeId("classes", args.classId);
+    const sessionId = ctx.db.normalizeId("academicSessions", args.sessionId);
+    const termId = ctx.db.normalizeId("academicTerms", args.termId);
+    if (!classId || !sessionId || !termId) return null;
+    const [klass, session, term] = await Promise.all([ctx.db.get(classId), ctx.db.get(sessionId), ctx.db.get(termId)]);
+    if (!klass || klass.schoolId !== viewer.schoolId || klass.isArchived || !session || session.schoolId !== viewer.schoolId || session.isArchived ||
+      !term || term.schoolId !== viewer.schoolId || term.sessionId !== sessionId || term.isArchived) return null;
+    return { className: formatClassDisplayName(klass), sessionName: session.name, termName: term.name };
+  },
+});
+
 export const getBillingDashboard = query({
   args: {
     classId: v.optional(v.union(v.id("classes"), v.null())),

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { WorkspaceAccessSummary } from "../workspace-access";
 import {
   getAdminWorkspaceAccess,
+  hasAdminRouteCapability,
   getBranchScopedWorkspaceAccess,
   getDefaultSchoolWorkspaceAccess,
   getLegacyWorkspaceAccess,
@@ -31,9 +32,6 @@ describe("Admin task directory", () => {
     const directory = ADMIN_DOMAINS.flatMap(domain => groupAdminDirectorySections(sections.filter(item => item.domain === domain)));
     expect(directory.flatMap(group => group.links.map(item => item.href)).sort()).toEqual(sections.map(item => item.href).sort());
     expect(directory.every(group => group.description.length > 0)).toBe(true);
-    expect(sections.filter(item => item.classContext).map(item => item.href).sort()).toEqual([
-      "/academic/students", "/assessments/report-cards", "/billing/collections",
-    ]);
     expect(sections.some(item => item.href === "/gate" || item.href === "/ops")).toBe(false);
   });
 
@@ -57,6 +55,35 @@ describe("Admin task directory", () => {
     expect(groupAdminDirectorySections(sections.filter(page => page.domain === domain)).find(group => group.title === task)?.links.map(page => page.href)).toContain(href);
     expect(getAccessibleWorkspaceSections("admin", { access: { ...access, effectiveCapabilities: [] }, features }).map(page => page.href)).not.toContain(href);
     expect(WORKSPACE_ROUTE_REGISTRY.find(page => page.path === href)?.group).toBe(task);
+  });
+});
+
+describe("class workspace routes", () => {
+  const paths = ["/academic/students", "/assessments/results/entry", "/assessments/report-cards",
+    "/billing/collections", "/billing", "/academic/timetable", "/academic/classes", "/admin/admissions/capacity"];
+  const allCapabilities = ["academic.assessments.enter", "academic.report_cards.preview", "academic.timetables.manage",
+    "academic.classes.manage", "enrollment.intakes.manage", "finance.reports.view"] as const;
+
+  it("orders class views from the Admin registry without adding them to Teacher", () => {
+    expect(getWorkspaceSections("admin").filter(item => item.classContext)
+      .sort((a, b) => (a.classContext ?? 0) - (b.classContext ?? 0)).map(item => item.href)).toEqual(paths);
+    expect(getWorkspaceSections("teacher").some(item => item.classContext)).toBe(false);
+  });
+
+  it.each([
+    ["Bursar", ["finance.reports.view"], paths.slice(3, 5)],
+    ["Exam officer", ["academic.assessments.enter", "academic.report_cards.preview"], paths.slice(1, 3)],
+    ["Proprietor", allCapabilities, paths],
+  ] as const)("shows only the %s's authorized class views", (displayTitle, effectiveCapabilities, expected) => {
+    const access: typeof ready = { ...ready, displayTitle, effectiveCapabilities: [...effectiveCapabilities],
+      membership: { personId: "person", membershipId: "member", displayTitle, isProprietor: displayTitle === "Proprietor" },
+      compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true },
+    };
+    const sections = getAccessibleWorkspaceSections("admin", { access, features: {
+      billing: true, collectionsV2: true, admissions: true, admissionsCapacity: true, mondayOps: true,
+    } });
+    expect(sections.filter(item => item.classContext && hasAdminRouteCapability(item.href, access))
+      .sort((a, b) => (a.classContext ?? 0) - (b.classContext ?? 0)).map(item => item.href)).toEqual(expected);
   });
 });
 
@@ -192,7 +219,9 @@ describe("managed capability navigation and deep links", () => {
 
   it("allows class capacity without granting application review", () => {
     const path = "/admin/admissions/capacity";
-    const access = { ...ready, compatibility: { ...ready.compatibility, permissionManaged: true },
+    const access: typeof ready = { ...ready,
+      membership: { personId: "person", membershipId: "member", displayTitle: null, isProprietor: false },
+      compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true },
       effectiveCapabilities: ["enrollment.applications.list"] };
     expect(getWorkspaceCapabilityDenial("admin", path, ready)?.state).toBe("forbidden");
     expect(getWorkspaceCapabilityDenial("admin", path, access)).toBeNull();

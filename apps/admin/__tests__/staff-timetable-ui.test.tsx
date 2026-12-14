@@ -108,7 +108,7 @@ it("reviews a template save separately from adding selected, conflict-free dated
       { ...allocation, key: "clash", day, startMinute: 540, endMinute: 600, conflicts: [{ slotId: "other" }] },
     ] });
   mock.commit.mockResolvedValueOnce({ patternId: "pattern" }).mockResolvedValueOnce({ slotIds: ["dated"] });
-  render(<WeeklyTimetable scope={scope} options={options} day={day} />);
+  render(<WeeklyTimetable scope={scope} options={options} selected={options.classes[0]?.id} day={day} onSelect={vi.fn()} />);
   expect(mock.query).toHaveBeenCalledWith("getClassSetup", { ...scope, classId });
   click("Edit template");
   click("Preview template");

@@ -16,7 +16,11 @@ vi.mock("@/AuthProvider", () => ({ useAuth: () => ({
 vi.mock("@/useDraftConnection", () => ({ useDraftConnection: () => "online" }));
 vi.mock("@/usePersistentFormDraft", () => ({ usePersistentFormDraft: () => ({}) }));
 vi.mock("@school/shared/drafts", async importOriginal => ({ ...await importOriginal<typeof import("@school/shared/drafts")>(), useDirtyForm: () => vi.fn(async () => true) }));
-vi.mock("@/AdminWorkspaceFrame", () => ({ useAdminFeatures: () => ({ collectionsV2: true }) }));
+vi.mock("@/AdminWorkspaceFrame", () => ({ useAdminFeatures: () => ({ collectionsV2: true }), useAdminNavigation: () => ({
+  pathname: "/billing", access: { state: "ready", branch: { schoolId: "school", name: "School" },
+    compatibility: { permissionManaged: true }, effectiveCapabilities: mocks.capabilities },
+  sections: [{ href: "/billing", label: "Billing & Invoices", classContext: 5 }],
+}) }));
 vi.mock("@school/shared/toast", () => ({ appToast: { success: mocks.successToast } }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(mocks.params) }));
 vi.mock("convex/react", () => ({
@@ -78,6 +82,7 @@ beforeEach(() => {
   mocks.pages.mockReturnValue({ results: [], status: "Exhausted" });
   mocks.record.mockReset();
   mocks.link.mockReset();
+  mocks.billingData.mockClear();
   mocks.billingData.mockReturnValue({ data: {
     school: { id: "school", name: "School", slug: "school" },
     settings: { invoicePrefix: "INV", defaultCurrency: "NGN", defaultDueDays: 14, paymentProviderMode: "test", allowManualPayments: true, allowOnlinePayments: true },
@@ -89,6 +94,27 @@ beforeEach(() => {
       invoiceNumber: "INV-1", studentName: "Ada Cole", className: "Primary 4", termName: "First Term", sessionName: "2026/27",
     }],
   }, classNameById: new Map() });
+});
+
+it("opens filtered invoices when staff follow a class-context link", () => {
+  mocks.managed = true;
+  mocks.params = "schoolId=school&classId=class&sessionId=session&termId=term";
+  mocks.query.mockImplementation((name: string, args: unknown) =>
+    args !== "skip" && name.endsWith(":getBillingClassContext") ? { className: "Primary 4", termName: "First Term", sessionName: "2026/27" } : undefined);
+  render(<BillingPage />);
+  expect(screen.getByRole("searchbox", { name: "Search invoices" })).toBeVisible();
+  expect(screen.getByRole("navigation", { name: "Class context views" })).toHaveTextContent("Billing & Invoices");
+  expect(mocks.billingData).toHaveBeenLastCalledWith({ classId: "class", sessionId: "session", termId: "term", status: "", search: "" }, expect.anything(), false, false);
+});
+
+it.each(["schoolId", "classId", "sessionId", "termId"])("does not load billing for an invalid %s", key => {
+  const params = new URLSearchParams("schoolId=school&classId=class&sessionId=session&termId=term");
+  params.set(key, "other");
+  mocks.params = params.toString();
+  mocks.query.mockImplementation((_name: string, args: unknown) => args === "skip" ? undefined : null);
+  render(<BillingPage />);
+  expect(screen.getByRole("status")).toHaveTextContent("isn’t available in your branch");
+  expect(mocks.billingData).not.toHaveBeenCalled();
 });
 
 function openInvoice() {

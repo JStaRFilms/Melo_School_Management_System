@@ -1,6 +1,10 @@
 "use client";
 
-import { PageHeader } from "@school/ui";
+import { PageHeader, workspaceControlClass, workspaceInputClass } from "@school/ui";
+import { useAuth } from "@/AuthProvider";
+import { ClassWorkspaceContext, isDifferentClassBranch, UnavailableClassSelection } from "@/ClassWorkspaceContext";
+import { api } from "@school/convex/_generated/api";
+import type { Id } from "@school/convex/_generated/dataModel";
 import { AdminSheet } from "@/components/ui/AdminSheet";
 import { ConfirmationModal } from "@/components/ui/ConfirmationModal";
 import { StatGroup } from "@/components/ui/StatGroup";
@@ -13,10 +17,9 @@ import {
   Search,
   Sparkles,
   ChevronDown,
-  Calendar,
 } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { ClassCreationForm } from "./components/ClassCreationForm";
 import { ClassEditForm } from "./components/ClassEditForm";
 import { ClassSection } from "./components/ClassSection";
@@ -65,24 +68,45 @@ type ClassOffering = {
 };
 
 export default function ClassesPage() {
+  return <Suspense fallback={<p role="status">Loading classes…</p>}><ClassesSelection /></Suspense>;
+}
+
+function ClassTermPicker({ terms, value, onChange }: { terms: { id: string; name: string }[]; value: string; onChange: (id: string) => void }) {
+  return <label className="text-sm font-bold text-ui-fg">Term
+    <select className={`${workspaceInputClass} ml-2 w-auto max-w-full`} value={value} onChange={event => onChange(event.target.value)}>
+      <option value="" disabled>Choose a term</option>
+      {terms.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+    </select>
+  </label>;
+}
+
+function ClassesSelection() {
+  const params = useSearchParams();
+  const { workspaceAccess } = useAuth();
+  const schoolId = workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId as Id<"schools"> : undefined;
+  if (!schoolId) return null;
+  if (isDifferentClassBranch(params, schoolId)) return <UnavailableClassSelection href="/academic/classes" />;
+  const classId = params.get("classId"), sessionId = params.get("sessionId"), termId = params.get("termId");
+  return <ClassesWorkspace key={JSON.stringify([schoolId, classId, sessionId, termId])} schoolId={schoolId} initialClass={classId} initialSession={sessionId} initialTerm={termId} />;
+}
+
+function ClassesWorkspace({ schoolId, initialClass, initialSession, initialTerm }: {
+  schoolId: Id<"schools">; initialClass: string | null; initialSession: string | null; initialTerm: string | null;
+}) {
   const router = useRouter();
   const sessions = useQuery("functions/academic/academicSetup:listSessions" as never) as AcademicSession[] | undefined;
-  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (sessions && !selectedSessionId) {
-      const active = sessions.find((s) => s.isActive);
-      if (active) {
-        setSelectedSessionId(active._id);
-      } else if (sessions.length > 0) {
-        setSelectedSessionId(sessions[0]._id);
-      }
-    }
-  }, [sessions, selectedSessionId]);
+  const [sessionChoice, setSessionChoice] = useState(initialSession);
+  const [termChoice, setTermChoice] = useState(initialTerm);
+  const currentSession = sessionChoice !== null ? sessions?.find(row => row._id === sessionChoice)
+    : sessions?.find(row => row.isActive) ?? sessions?.[0];
+  const selectedSessionId = currentSession?._id;
+  const terms = useQuery(api.functions.academic.adminSelectors.getTermsBySession, selectedSessionId
+    ? { schoolId, sessionId: selectedSessionId as Id<"academicSessions">, excludeArchived: true } : "skip");
+  const term = terms?.find(row => row.id === termChoice) ?? (terms?.length === 1 && termChoice === null ? terms[0] : undefined);
 
   const classes = useQuery(
     "functions/academic/academicSetup:listClasses" as never,
-    selectedSessionId ? ({ sessionId: selectedSessionId } as never) : {}
+    !sessions || (sessionChoice !== null && !currentSession) ? "skip" : selectedSessionId ? ({ sessionId: selectedSessionId } as never) : {}
   ) as ClassSummary[] | undefined;
   const subjects = useQuery("functions/academic/academicSetup:listSubjects" as never) as Subject[] | undefined;
   const teachers = useQuery("functions/academic/academicSetup:listTeachers" as never) as Teacher[] | undefined;
@@ -95,7 +119,8 @@ export default function ClassesPage() {
   const assignTeacherToClassSubject = useMutation("functions/academic/academicSetup:assignTeacherToClassSubject" as never);
 
   const [search, setSearch] = useState("");
-  const [selectedClassId, setSelectedClassId] = useState<string | null>(null);
+  const [classChoice, setSelectedClassId] = useState(initialClass);
+  const selectedClassId = classes?.find(row => row._id === classChoice)?._id ?? null;
   const [builderLevel, setBuilderLevel] = useState<string>("Nursery");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -103,6 +128,7 @@ export default function ClassesPage() {
   const [classToArchive, setClassToArchive] = useState<ClassSummary | null>(null);
   const [hasRequestedBackfill, setHasRequestedBackfill] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
+  const [mobileEditorOpen, setMobileEditorOpen] = useState(false);
 
   useEffect(() => {
     const checkMobile = () => setIsMobile(window.innerWidth < 1024);
@@ -112,7 +138,8 @@ export default function ClassesPage() {
   }, []);
 
   useEffect(() => {
-    if (!classes || classes.length === 0 || hasRequestedBackfill) return;
+    if (!classes || classes.length === 0 || hasRequestedBackfill ||
+      (classChoice !== null && !selectedClassId) || (termChoice !== null && !term)) return;
     let cancelled = false;
 
     const runBackfill = async () => {
@@ -131,7 +158,7 @@ export default function ClassesPage() {
     return () => {
       cancelled = true;
     };
-  }, [backfillClassNaming, classes, hasRequestedBackfill]);
+  }, [backfillClassNaming, classes, hasRequestedBackfill, classChoice, selectedClassId, termChoice, term]);
 
   const showNotice = (notice: { tone: "success" | "error"; title?: string; message: string }) => {
     const title = notice.title ?? (notice.tone === "success" ? "Success" : "Something went wrong");
@@ -168,7 +195,7 @@ export default function ClassesPage() {
 
   const currentOfferings = useQuery(
     "functions/academic/academicSetup:getClassSubjects" as never,
-    selectedClassId ? ({ classId: selectedClassId } as never) : ("skip" as never)
+    selectedClassId && (termChoice === null || term) ? ({ classId: selectedClassId } as never) : "skip"
   ) as ClassOffering[] | undefined;
 
   const [activeClass, setActiveClass] = useState<ClassSummary | null>(null);
@@ -203,8 +230,14 @@ export default function ClassesPage() {
     }
   };
 
+  const openClass = (id: string) => guardUnsavedAction(() => {
+    setSelectedClassId(id);
+    setMobileEditorOpen(true);
+  });
+  const closeMobileEditor = () => guardUnsavedAction(() => setMobileEditorOpen(false));
+
   useEffect(() => {
-    if (selectedClassId && typeof window !== "undefined" && window.innerWidth < 1024) {
+    if (selectedClassId && mobileEditorOpen && window.innerWidth < 1024) {
       const scrollTimer = setTimeout(() => {
         const element = document.getElementById(`class-${selectedClassId}`);
         if (element) {
@@ -215,10 +248,11 @@ export default function ClassesPage() {
       }, 100);
       return () => clearTimeout(scrollTimer);
     }
-  }, [selectedClassId]);
+  }, [selectedClassId, mobileEditorOpen]);
 
   const handleRequestCreate = (level: string = "Nursery") => {
     setSelectedClassId(null);
+    setMobileEditorOpen(false);
     setBuilderLevel(level);
     setIsEditorDirty(false);
     if (typeof window !== "undefined" && window.innerWidth < 1024) {
@@ -358,7 +392,11 @@ export default function ClassesPage() {
   const primaryClasses = useMemo(() => filteredClasses.filter(c => c.level === "Primary"), [filteredClasses]);
   const secondaryClasses = useMemo(() => filteredClasses.filter(c => c.level === "Secondary"), [filteredClasses]);
 
-  if (classes === undefined || subjects === undefined || teachers === undefined) {
+  if ((sessionChoice !== null && sessions && !currentSession) ||
+    (termChoice !== null && terms && !term) || (classChoice !== null && classes && !currentClass)) {
+    return <UnavailableClassSelection href="/academic/classes" />;
+  }
+  if (classes === undefined || subjects === undefined || teachers === undefined || (termChoice !== null && !term)) {
     return (
       <div className="mx-auto max-w-[1600px] px-3 py-10 md:px-8">
         <div className="animate-pulse space-y-10">
@@ -371,6 +409,19 @@ export default function ClassesPage() {
       </div>
     );
   }
+
+  const canChangeTerm = terms && terms.length > 1;
+  const classContext = currentClass && currentSession && (term ? <ClassWorkspaceContext
+    selection={{ schoolId, classId: currentClass._id, sessionId: currentSession._id, termId: term.id }}
+    className={currentClass.name} sessionName={currentSession.name} termName={term.name}
+    actions={(canChangeTerm || isMobile) && <>
+      {canChangeTerm && <ClassTermPicker terms={terms} value={term.id} onChange={setTermChoice} />}
+      {isMobile && <button className={workspaceControlClass} type="button" onClick={() => openClass(currentClass._id)}>Edit class</button>}
+    </>}
+    dirtyForm={{ name: "Class record", isDirty: isEditorDirty && !(isMobile && mobileEditorOpen), discard: () => {
+      setSelectedClassId(null);
+      setIsEditorDirty(false);
+    } }} /> : terms && terms.length > 0 ? <ClassTermPicker terms={terms} value="" onChange={setTermChoice} /> : null);
 
   return (
     <div className="relative min-h-full lg:h-full w-full flex flex-col lg:overflow-hidden bg-ui-bg/50">
@@ -411,8 +462,8 @@ export default function ClassesPage() {
 
       {/* Mobile Editor Sheet */}
       <AdminSheet
-        isOpen={Boolean(selectedClassId) && isMobile}
-        onClose={() => guardUnsavedAction(() => setSelectedClassId(null))}
+        isOpen={Boolean(selectedClassId) && isMobile && mobileEditorOpen}
+        onClose={closeMobileEditor}
         title="Edit Class Record"
         description="Modify blueprints and subject mappings."
       >
@@ -425,9 +476,9 @@ export default function ClassesPage() {
              currentOfferings={currentOfferings}
              onUpdate={handleUpdate}
              onArchive={() => handleArchivePrompt(activeClass._id)}
-             onClose={() => guardUnsavedAction(() => setSelectedClassId(null))}
+             onClose={closeMobileEditor}
              onAssignTeacher={(subId, teachId) => handleAssignTeacher(activeClass._id, subId, teachId)}
-             onDirtyChange={selectedClassId ? setIsEditorDirty : undefined}
+             onDirtyChange={mobileEditorOpen ? setIsEditorDirty : undefined}
              isSaving={isSaving}
              variant="sheet"
              sessionName={selectedSessionName}
@@ -527,6 +578,7 @@ export default function ClassesPage() {
               }
             />
 
+            {classContext}
             <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-ui-accent-fg pb-4">
               <div className="space-y-1">
                 <h3 className="font-[family-name:var(--melo-font-ui)] text-xl font-bold tracking-tight text-ui-fg uppercase">
@@ -541,7 +593,15 @@ export default function ClassesPage() {
                   <div className="relative min-w-[180px]">
                     <select
                       value={selectedSessionId ?? ""}
-                      onChange={(e) => setSelectedSessionId(e.target.value)}
+                      onChange={(e) => {
+                        const sessionId = e.target.value;
+                        guardUnsavedAction(() => {
+                          setSessionChoice(sessionId);
+                          setMobileEditorOpen(false);
+                          setTermChoice(null);
+                          setSelectedClassId(null);
+                        });
+                      }}
                       className="h-10 w-full appearance-none rounded-xl border border-ui-border bg-ui-surface pl-3.5 pr-8 text-xs font-bold text-ui-fg outline-none transition-all focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/10 cursor-pointer"
                     >
                       {sessions.map((s) => (
@@ -574,7 +634,7 @@ export default function ClassesPage() {
                 accentClass="bg-status-warning-bg text-status-warning-fg border border-status-warning-border"
                 classes={nurseryClasses}
                 selectedClassId={selectedClassId}
-                onSelect={(id) => guardUnsavedAction(() => setSelectedClassId(id))}
+                onSelect={openClass}
                 onArchive={handleArchivePrompt}
                 onRequestCreate={(lvl) => guardUnsavedAction(() => handleRequestCreate(lvl))}
               />
@@ -586,7 +646,7 @@ export default function ClassesPage() {
                 accentClass="bg-status-success-bg text-status-success-fg border border-status-success-border"
                 classes={primaryClasses}
                 selectedClassId={selectedClassId}
-                onSelect={(id) => guardUnsavedAction(() => setSelectedClassId(id))}
+                onSelect={openClass}
                 onArchive={handleArchivePrompt}
                 onRequestCreate={(lvl) => guardUnsavedAction(() => handleRequestCreate(lvl))}
               />
@@ -598,7 +658,7 @@ export default function ClassesPage() {
                 accentClass="bg-status-info-bg text-status-info-fg border border-status-info-border"
                 classes={secondaryClasses}
                 selectedClassId={selectedClassId}
-                onSelect={(id) => guardUnsavedAction(() => setSelectedClassId(id))}
+                onSelect={openClass}
                 onArchive={handleArchivePrompt}
                 onRequestCreate={(lvl) => guardUnsavedAction(() => handleRequestCreate(lvl))}
               />

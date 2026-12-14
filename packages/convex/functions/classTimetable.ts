@@ -9,6 +9,7 @@ import { checkedInteger, checkSchoolDay, finishOperation, requireAdmissionsOpsMo
 import type { PermissionCapability } from "./academic/rbac";
 import { getReadableUserName } from "./academic/studentNameCompat";
 import { DEFAULT_SCHOOL_TIMEZONE } from "./academic/emailSender";
+import { getActiveSession } from "./academic/sessionScope";
 import { activeStaffMembership, isActiveStaff, overlaps } from "./staffAttendanceSupport";
 
 const requireTimetableAccess = (ctx: ReadCtx, scope: BranchScope, ...capabilities: PermissionCapability[]) =>
@@ -268,6 +269,28 @@ export const getTimetableOptions = query({
     try { new Intl.DateTimeFormat("en", { timeZone: timezone }); } catch { timezone = DEFAULT_SCHOOL_TIMEZONE; }
     return { timezone, classes: classes.slice(0, optionLimit).map(row => ({ id: row._id, label: formatClassDisplayName(row) })).sort(byLabel),
       limits: { classes: classes.length > optionLimit } };
+  },
+});
+
+export const getTimetableClassPeriod = query({
+  args: { ...scope, selection: v.optional(v.object({ sessionId: v.string(), termId: v.string() })) },
+  returns: v.union(v.null(), v.object({
+    sessionId: v.id("academicSessions"), sessionName: v.string(), termId: v.id("academicTerms"),
+    termName: v.string(), startDate: v.number(), endDate: v.number(),
+  })),
+  handler: async (ctx, args) => {
+    await requireTimetableAccess(ctx, args, capability);
+    const requested = args.selection;
+    const sessionId = requested ? ctx.db.normalizeId("academicSessions", requested.sessionId) : null;
+    const session = requested ? (sessionId ? await ctx.db.get(sessionId) : null) : await getActiveSession(ctx, args.schoolId);
+    if (!session || session.schoolId !== args.schoolId || session.isArchived) return null;
+    const termId = requested ? ctx.db.normalizeId("academicTerms", requested.termId) : null;
+    const terms = requested ? [] : await ctx.db.query("academicTerms").withIndex("by_school_active", q =>
+      q.eq("schoolId", args.schoolId).eq("isActive", true)).take(2);
+    const term = termId ? await ctx.db.get(termId) : terms.length === 1 ? terms[0] : null;
+    if (!term || term.schoolId !== args.schoolId || term.sessionId !== session._id || term.isArchived) return null;
+    return { sessionId: session._id, sessionName: session.name, termId: term._id, termName: term.name,
+      startDate: term.startDate, endDate: term.endDate };
   },
 });
 

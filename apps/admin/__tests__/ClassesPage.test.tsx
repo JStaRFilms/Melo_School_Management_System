@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { getFunctionName } from "convex/server";
 import ClassesPage from "../app/academic/classes/page";
 
 const mutations = vi.hoisted(() => ({
@@ -17,9 +18,9 @@ let classes = [
 const empty: never[] = [];
 
 vi.mock("convex/react", () => ({
-  useQuery: (query: string, args: unknown) => {
+  useQuery: (query: Parameters<typeof getFunctionName>[0], args: unknown) => {
     if (args === "skip") return undefined;
-    switch (query) {
+    switch (getFunctionName(query)) {
       case "functions/academic/academicSetup:listClasses": return classes;
       case "functions/academic/academicSetup:listSubjects": return subjects;
       case "functions/academic/academicSetup:getClassSubjects": return offerings;
@@ -34,7 +35,8 @@ vi.mock("convex/react", () => ({
     }
   },
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ workspaceAccess: { state: "ready", branch: { schoolId: "school" } } }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }), useSearchParams: () => new URLSearchParams() }));
 vi.mock("@school/shared/toast", () => ({ appToast: { success: vi.fn(), error: vi.fn() } }));
 
 afterEach(() => {

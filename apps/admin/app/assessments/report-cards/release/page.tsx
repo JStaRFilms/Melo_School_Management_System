@@ -19,6 +19,7 @@ import {
 import { api } from "../../../../../../packages/convex/_generated/api";
 import type { Id } from "../../../../../../packages/convex/_generated/dataModel";
 import { useAuth } from "@/AuthProvider";
+import { ClassWorkspaceContext, isDifferentClassBranch, UnavailableClassSelection } from "@/ClassWorkspaceContext";
 import { AdminSurface } from "@/components/ui/AdminSurface";
 import { ReportTypeSelect, useReportType } from "../components/ReportTypeSelect";
 import { ClassReleasePanel } from "./ClassReleasePanel";
@@ -41,11 +42,10 @@ function ReleasePageContent({
   const params = useSearchParams();
   const { releaseKind, setReleaseKind } = useReportType();
   const router = useRouter();
-  const context = useQuery(api.functions.academic.resultPublication.getReleaseContext, {
-    schoolId,
-  });
-  const authorized = !!context && context.schoolId === schoolId;
   const [resetRequired, setResetRequired] = useState(!useDeepLink);
+  const wrongBranch = !resetRequired && isDifferentClassBranch(params, schoolId);
+  const context = useQuery(api.functions.academic.resultPublication.getReleaseContext, wrongBranch ? "skip" : { schoolId });
+  const authorized = !wrongBranch && !!context && context.schoolId === schoolId;
   const [pendingNavigation, setPendingNavigation] = useState<{
     from: string;
     to: string;
@@ -55,6 +55,7 @@ function ReleasePageContent({
   useEffect(() => {
     if (!resetRequired) return;
     const clean = new URLSearchParams(url);
+    clean.delete("schoolId");
     clean.delete("sessionId");
     clean.delete("termId");
     clean.delete("classId");
@@ -92,13 +93,6 @@ function ReleasePageContent({
     authorized ? { schoolId } : "skip",
     { initialNumItems: pageSize },
   );
-  const terms = usePaginatedQuery(
-    api.functions.academic.resultPublication.listReleaseTerms,
-    authorized && selection.sessionId
-      ? { schoolId, sessionId: selection.sessionId as Id<"academicSessions"> }
-      : "skip",
-    { initialNumItems: pageSize },
-  );
   const classes = usePaginatedQuery(
     api.functions.academic.resultPublication.listReleaseClasses,
     authorized ? { schoolId } : "skip",
@@ -123,11 +117,19 @@ function ReleasePageContent({
       : "skip",
   );
 
+  const verifiedSession = selected?.session.id ?? sessions.results.find(row => row.id === selection.sessionId)?.id;
+  const terms = usePaginatedQuery(
+    api.functions.academic.resultPublication.listReleaseTerms,
+    authorized && verifiedSession ? { schoolId, sessionId: verifiedSession } : "skip",
+    { initialNumItems: pageSize },
+  );
+
   useEffect(() => {
     if (pauseTransition !== null && context?.releasesPaused === pauseTransition)
       setPauseTransition(null);
   }, [pauseTransition, context?.releasesPaused]);
 
+  if (wrongBranch || selected === null) return <UnavailableClassSelection href="/assessments/report-cards/release" />;
   if (!authorized || !context) {
     return (
       <main className="mx-auto max-w-6xl p-6 text-sm font-medium text-slate-500" role="status">
@@ -209,14 +211,16 @@ function ReleasePageContent({
             </p>
           </div>
 
-          <Link
+          {!unarchivedTuple && <Link
             href={`/assessments/report-cards?${backToReportsParams}`}
             className="inline-flex min-h-11 items-center justify-center gap-2 self-start rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-xs transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-950 sm:self-auto"
           >
             <ArrowLeft className="h-4 w-4 text-slate-400" />
             <span>Report cards</span>
-          </Link>
+          </Link>}
         </header>
+        {unarchivedTuple && <ClassWorkspaceContext selection={{ schoolId, ...selection }}
+          className={currentClass.name} termName={currentTerm.name} sessionName={currentSession.name} releaseKind={releaseKind} />}
 
         {/* School release status control (compact bar when active, prominent alert when paused) */}
         <ReleasePauseControl
@@ -365,11 +369,9 @@ function ReleasePageContent({
               <p role="status" className="pt-1.5 text-sm font-medium text-slate-700">
                 {navigating || (hasTuple && selected === undefined)
                   ? "Loading release options..."
-                  : hasTuple && selected === null
-                    ? "This class, session or term is unavailable for this school."
-                    : hasTuple && !eligiblePeriod
-                      ? "New releases require an active session and term and a class that has not been archived. You can still review past releases."
-                      : "Select a session, term and class to review the roster."}
+                  : hasTuple && !eligiblePeriod
+                    ? "New releases require an active session and term and a class that has not been archived. You can still review past releases."
+                    : "Select a session, term and class to review the roster."}
               </p>
             </div>
           </AdminSurface>

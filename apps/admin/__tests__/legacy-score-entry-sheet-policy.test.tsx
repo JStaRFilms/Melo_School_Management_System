@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { getFunctionName } from "convex/server";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import AdminScoreEntryPage from "../app/assessments/results/entry/page";
 import { DepartureGuardProvider } from "@school/shared/drafts";
@@ -8,7 +9,8 @@ vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ session: { user: { id: "own
 vi.mock("@/convex-runtime", () => ({ isConvexConfigured: () => true }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams("sessionId=session1&termId=term1&classId=class1&subjectId=subject1") }));
 vi.mock("convex/react", () => ({
-  useQuery: (name: string) => {
+  useQuery: (reference: Parameters<typeof getFunctionName>[0]) => {
+    const name = getFunctionName(reference);
     if (name.endsWith(":getAdminSessions")) return [{ id: "session1", name: "Session" }];
     if (name.endsWith(":getTermsBySession")) return [{ id: "term1", name: "Term" }];
     if (name.endsWith(":getAllClasses")) return [{ id: "class1", name: "Class" }];
