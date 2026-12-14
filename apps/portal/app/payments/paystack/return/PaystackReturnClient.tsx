@@ -5,29 +5,46 @@ import Link from "next/link";
 import { useAction, useConvexAuth, useConvexConnectionState, useQuery } from "convex/react";
 import { api } from "@school/convex/_generated/api";
 import { formatMoneyMajor } from "@school/shared/format";
-import { PageHeader, WorkspaceDialog, WorkspacePanel } from "@school/ui";
+import { PageHeader, useThemePreference, WorkspaceDialog, WorkspacePanel, workspaceControlClass } from "@school/ui";
+import type { ReactNode } from "react";
 import { useAuth } from "@/AuthProvider";
+import { PortalWorkspaceShell } from "../../../components/PortalWorkspaceShell";
 import { PaidInFullConfetti } from "./PaidInFullConfetti";
 
-const secondary = "inline-flex min-h-11 items-center justify-center rounded-lg border border-ui-border px-4 text-sm font-semibold text-ui-accent-fg hover:bg-ui-surface-subtle aria-disabled:opacity-50";
+const secondary = `${workspaceControlClass} aria-disabled:opacity-50`;
 
-export function PaystackReturnClient({ reference }: { reference: string }) {
-  const { session, isLoading } = useAuth();
+export function PaystackReturnClient({ reference, studentId }: { reference: string; studentId?: string }) {
+  const { session, isLoading, signOut } = useAuth();
   const convexAuth = useConvexAuth();
   const { isWebSocketConnected: connected, connectionCount } = useConvexConnectionState();
   const [initialConnection] = useState(connected ? connectionCount : null);
+  const theme = useThemePreference();
   const authPending = isLoading || convexAuth.isLoading;
-  return <main className="min-h-screen bg-ui-surface-subtle px-4 py-8 text-ui-fg sm:px-6 sm:py-12">
-    <div className="relative mx-auto max-w-xl space-y-5">
-      {!reference || reference.length > 200 ? <Unavailable text="This return link doesn’t have a valid payment reference." /> :
-        !authPending && session && convexAuth.isAuthenticated ? <PaymentReturn key={`${session.user.id}:${session.session.id}:${reference}`}
-          reference={reference} accountId={session.user.id} connected={connected} connectionCount={connectionCount} initialConnection={initialConnection} /> :
-        !connected ? <PaymentConnectionNotice /> : authPending ? <p role="status">Loading your payment…</p> : <>
-          <PageHeader eyebrow="Family Portal / Payment return" title="Sign in to check your payment" />
-          <Link className={secondary} href={`/sign-in?callbackUrl=${encodeURIComponent(`/payments/paystack/return?reference=${encodeURIComponent(reference)}`)}`}>Sign in</Link>
-        </>}
-    </div>
-  </main>;
+  if (!authPending && session && convexAuth.isAuthenticated && reference && reference.length <= 200) {
+    return <PaymentReturn key={`${session.user.id}:${session.session.id}:${reference}`}
+      reference={reference} accountId={session.user.id} connected={connected} connectionCount={connectionCount}
+      initialConnection={initialConnection} theme={theme} onSignOut={async () => {
+        await signOut();
+        window.location.href = "/sign-in";
+      }} />;
+  }
+
+  const callback = new URLSearchParams({ reference });
+  if (studentId) callback.set("studentId", studentId);
+  return <ReturnSurface standalone>
+    {!reference || reference.length > 200 ? <Unavailable text="This return link doesn’t have a valid payment reference." /> :
+      !connected ? <PaymentConnectionNotice /> : authPending ? <p role="status">Loading your payment…</p> : <>
+        <PageHeader eyebrow="Family Portal / Payment return" title="Sign in to check your payment" />
+        <Link className={secondary} href={`/sign-in?callbackUrl=${encodeURIComponent(`/payments/paystack/return?${callback}`)}`}>Sign in</Link>
+      </>}
+  </ReturnSurface>;
+}
+
+function ReturnSurface({ children, standalone = false }: { children: ReactNode; standalone?: boolean }) {
+  const Container = standalone ? "main" : "div";
+  return <Container className={`px-4 py-8 sm:px-6 sm:py-12 ${standalone ? "min-h-screen bg-ui-surface-subtle text-ui-fg" : ""}`}>
+    <div className="relative mx-auto max-w-xl space-y-5">{children}</div>
+  </Container>;
 }
 
 function Unavailable({ text }: { text: string }) {
@@ -43,12 +60,18 @@ function PaymentConnectionNotice({ refreshing = false }: { refreshing?: boolean 
     description={refreshing ? "Waiting for the latest payment status from Melo." : "Reconnect to check the latest payment status and view your receipt."} /></div>;
 }
 
-function PaymentReturn({ reference, accountId, connected, connectionCount, initialConnection }: {
+function PaymentReturn({ reference, accountId, connected, connectionCount, initialConnection, theme, onSignOut }: {
   reference: string; accountId: string; connected: boolean; connectionCount: number; initialConnection: number | null;
+  theme: ReturnType<typeof useThemePreference>; onSignOut: () => Promise<void>;
 }) {
   const visit = useId();
   const payment = useQuery(api.functions.portal.getOwnPaymentReturn, connected
     ? { reference, accountId, readKey: `${visit}:${connectionCount}` } : "skip");
+  // Use the authorized bill, not the URL's student hint, to choose the school.
+  const shellContext = useQuery(api.functions.portal.getPortalShellContext,
+    connected && payment ? { studentId: payment.bill.studentId } : "skip");
+  const schoolBranding = useQuery(api.functions.academic.schoolBranding.getCurrentSchoolBranding,
+    connected && shellContext ? { schoolId: shellContext.schoolId } : "skip");
   const verify = useAction(api.functions.billing.verifyPortalOnlinePaymentByReference);
   const [checking, setChecking] = useState(false);
   const [receiptConnection, setReceiptConnection] = useState<number | null>(null);
@@ -83,23 +106,32 @@ function PaymentReturn({ reference, accountId, connected, connectionCount, initi
     }
   }, [payment]);
 
-  if (!connected) return <PaymentConnectionNotice />;
-  if (payment === undefined) return <PaymentConnectionNotice refreshing />;
-  if (!payment) return <Unavailable text="We couldn’t confirm this reference for your account. Check Billing for your payment history." />;
+  if (!connected) return <ReturnSurface standalone><PaymentConnectionNotice /></ReturnSurface>;
+  if (payment === undefined || (payment && (!shellContext || schoolBranding === undefined))) {
+    return <ReturnSurface standalone><PaymentConnectionNotice refreshing /></ReturnSurface>;
+  }
+  if (!payment) return <ReturnSurface standalone><Unavailable text="We couldn’t confirm this reference for your account. Check Billing for your payment history." /></ReturnSurface>;
+
+  const inWorkspace = (content: ReactNode) => (
+    <PortalWorkspaceShell pathname="/billing" locationKey={reference} shellContext={shellContext}
+      schoolBranding={schoolBranding ?? null} theme={theme} onSignOut={onSignOut}>
+      <ReturnSurface>{content}</ReturnSurface>
+    </PortalWorkspaceShell>
+  );
   const { bill, state, receipt, balanceMinor } = payment;
   const billingHref = `/billing?studentId=${encodeURIComponent(bill.studentId)}`;
   const resumeCheckout = "resumeCheckout" in payment ? payment.resumeCheckout : null;
-  if (state === "pending" || state === "not_confirmed") return <PaymentCheck reference={reference} billingHref={billingHref}
+  if (state === "pending" || state === "not_confirmed") return inWorkspace(<PaymentCheck reference={reference} billingHref={billingHref}
     checking={checking} billName={bill.billName} invoiceNumber={bill.invoiceNumber} onCheck={() => void check()}
     resume={resumeCheckout ? { url: resumeCheckout.authorizationUrl, total: formatMoneyMajor(resumeCheckout.grossMinor / 100, bill.currency) } : undefined}
-    onRetryFocus={focused => { retryFocused.current = focused; }} />;
-  if (state === "verified_unapplied") return <>
+    onRetryFocus={focused => { retryFocused.current = focused; }} />);
+  if (state === "verified_unapplied") return inWorkspace(<>
     <PageHeader eyebrow="Family Portal / Payment return" title="Payment received, not yet applied"
       description="Don’t pay again. Give your school the original payment reference so they can review it." />
     <WorkspacePanel title="Original payment reference"><p className="break-all px-4 py-3 font-semibold">{reference}</p></WorkspacePanel>
     <Link className={secondary} href={billingHref}>Back to Billing</Link>
-  </>;
-  if (balanceMinor === null && !receipt?.allocations) return <Unavailable text="We couldn’t confirm the balance for this bill." />;
+  </>);
+  if (balanceMinor === null && !receipt?.allocations) return inWorkspace(<Unavailable text="We couldn’t confirm the balance for this bill." />);
 
   const title = state === "paid_in_full" ? "Paid in full" : state === "reversed" ? "Payment reversed" :
     state === "refunded" ? "Payment partially refunded" : state === "unapplied" ? "Payment received" : "Payment applied";
@@ -108,7 +140,7 @@ function PaymentReturn({ reference, accountId, connected, connectionCount, initi
     state === "unapplied" ? "This payment hasn’t been applied. Don’t pay again. Contact the school if you need help." :
     balanceMinor !== null && balanceMinor > 0 ? "This bill has a balance left." : "This payment is recorded in Billing.";
   const tone = state === "paid_in_full" ? "border-status-success-fg bg-status-success-bg text-status-success-fg" : "border-ui-border bg-ui-surface text-ui-fg";
-  return <>
+  return inWorkspace(<>
     <div aria-live="polite" className={`relative rounded-xl border p-4 sm:p-5 ${tone}`}>
       <p className="text-xs font-medium text-ui-fg-muted">{bill.test ? "Family Portal / Test payment" : "Family Portal / Payment return"}</p>
       <h1 ref={resultHeading} tabIndex={-1} className="mt-1 font-sans text-2xl font-semibold tracking-tight text-ui-fg sm:text-3xl">{title}</h1>
@@ -147,7 +179,7 @@ function PaymentReturn({ reference, accountId, connected, connectionCount, initi
       </ul>}
       <p className="mt-4 text-sm text-ui-fg-muted">This receipt records one payment. It is not a statement that all school fees are paid.</p>
     </WorkspaceDialog>}
-  </>;
+  </>);
 }
 
 function PaymentCheck({ reference, billingHref, checking, billName, invoiceNumber, onCheck, onRetryFocus, resume }: {

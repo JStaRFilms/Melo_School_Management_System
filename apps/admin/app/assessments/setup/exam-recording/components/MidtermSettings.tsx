@@ -1,5 +1,7 @@
 "use client";
 
+import { appToast } from "@school/shared/toast";
+
 import { useState } from "react";
 import { useConvex, useMutation, useQuery } from "convex/react";
 import { api } from "@school/convex/_generated/api";
@@ -20,20 +22,17 @@ export function MidtermSettings({ schoolId, termId }: { schoolId: Id<"schools">;
   const [preview, setPreview] = useState<{ input: MidtermReportSettings | null; after: MidtermReportSettings }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const value = draft ?? current?.settings;
 
   function edit(next: MidtermReportSettings) {
     setDraft(next);
     setPreview(undefined);
     setError("");
-    setNotice("");
   }
 
   async function review(input: MidtermReportSettings | null) {
     setBusy(true);
     setError("");
-    setNotice("");
     setPreview(undefined);
     try {
       const { after } = await convex.query(settingsApi.previewMidtermReportSettings, { ...scope, settings: input });
@@ -51,7 +50,7 @@ export function MidtermSettings({ schoolId, termId }: { schoolId: Id<"schools">;
       await save({ ...scope, settings: preview.input, idempotencyKey: crypto.randomUUID() });
       setDraft(undefined);
       setPreview(undefined);
-      setNotice("Midterm report settings saved.");
+      appToast.success("Midterm report settings saved.");
     } catch (error) {
       setError(error instanceof Error ? error.message : "Could not save report settings.");
     } finally { setBusy(false); }
@@ -89,7 +88,6 @@ export function MidtermSettings({ schoolId, termId }: { schoolId: Id<"schools">;
         </section>}
       </>}
       {error && <p role="alert" className="text-sm text-status-error-fg">{error}</p>}
-      {notice && <p role="status" className="text-sm text-ui-fg">{notice}</p>}
     </div>
   </WorkspacePanel>;
 }

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import type { ReportReleaseKind } from "@school/shared/exam-recording";
+import { appToast } from "@school/shared/toast";
 import type { ReportCardBatchStudent } from "@school/shared";
 import { StatusBadge, WorkspacePanel, WorkspacePriority, workspaceControlClass, workspacePrimaryClass } from "@school/ui";
 import {
@@ -246,7 +247,6 @@ export function ClassReleaseReview({
   const [showMissingParents, setShowMissingParents] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const [staleKey, setStaleKey] = useState<string | null>(null);
   const [savedRelease, setSavedRelease] = useState<Release | null>(null);
   const [openedKey, setOpenedKey] = useState<string | null>(null);
@@ -446,23 +446,22 @@ export function ClassReleaseReview({
           {context.releasesPaused && !released && <p role="status" className="text-xs">New class releases are paused for this school.</p>}
         </div></WorkspacePanel>
       </aside>}
-      <p role="status" aria-live="polite">{notice}</p>
       {dialog === "exclude" && selected && <ReviewDialog title="Exclude student?" onClose={close}><p>{selected.name} ({selected.admissionNumber}) from {contextLabel}</p><p>This student will not receive this class release, even if a report is certified. You can undo this exclusion before the class is released. The decision is recorded for review.</p>
         <label className="block font-semibold">Reason<textarea className="mt-2 block min-h-11 w-full rounded border border-ui-border bg-ui-surface p-2 text-ui-fg" value={reason} onChange={e => setReason(e.target.value)} aria-invalid={!!error} aria-describedby={error ? "exclusion-error" : undefined} rows={4} /></label>
         {error && <p id="exclusion-error" role="alert" className="text-status-error-fg">{error}</p>}
-        <div className="flex flex-wrap gap-3"><button type="button" className={button} onClick={close} disabled={pending}>Cancel</button><button type="button" className={button} disabled={pending || reason.trim().length < 10 || reason.trim().length > 500} onClick={async () => { setPending(true); setError(""); try { await exclude({ ...args, studentId: selected.studentId as Id<"students">, reason: reason.trim() }); setDialog(null); setReason(""); setNotice("Exclusion recorded. Review the updated roster."); } catch (e) { setError(e instanceof Error ? e.message : "Exclusion failed."); } finally { setPending(false); } }}>Confirm exclusion</button></div></ReviewDialog>}
+        <div className="flex flex-wrap gap-3"><button type="button" className={button} onClick={close} disabled={pending}>Cancel</button><button type="button" className={button} disabled={pending || reason.trim().length < 10 || reason.trim().length > 500} onClick={async () => { setPending(true); setError(""); try { await exclude({ ...args, studentId: selected.studentId as Id<"students">, reason: reason.trim() }); setDialog(null); setReason(""); appToast.success("Exclusion recorded. Review the updated roster."); } catch (e) { setError(e instanceof Error ? e.message : "Exclusion failed."); } finally { setPending(false); } }}>Confirm exclusion</button></div></ReviewDialog>}
       {dialog === "restore" && selected && openedExclusionId && <ReviewDialog title="Undo student exclusion?" onClose={close}><p>{selected.name} ({selected.admissionNumber}) in {contextLabel}</p><p>Restoring this student returns them to the class release roster. They must still meet all certification and enrollment checks before this class can be released. Both the original exclusion and this reversal remain in the audit history.</p>
         {selected.status === "excluded" && selected.reason && <p className="rounded-lg bg-ui-surface-subtle p-3 text-sm"><span className="font-semibold">Original exclusion reason: </span>{selected.reason}</p>}
         {selected.activeExclusionId !== openedExclusionId && <p role="alert" className="text-status-error-fg">This exclusion changed. Close this window and review the updated roster before restoring.</p>}
         <label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="accent-ui-accent" checked={checked} onChange={e => setChecked(e.target.checked)} />{restoreConfirmation}</label>
         <label className="block font-semibold">Reason<textarea className="mt-2 block min-h-11 w-full rounded border border-ui-border bg-ui-surface p-2 text-ui-fg" value={reason} onChange={e => setReason(e.target.value)} aria-invalid={!!error} aria-describedby={error ? "restore-error" : undefined} rows={4} /></label>
         {error && <p id="restore-error" role="alert" className="text-status-error-fg">{error}</p>}
-        <div className="flex flex-wrap gap-3"><button type="button" className={button} onClick={close} disabled={pending}>Cancel</button><button type="button" className={button} disabled={pending || !checked || selected.activeExclusionId !== openedExclusionId || reason.trim().length < 10 || reason.trim().length > 500} onClick={async () => { setPending(true); setError(""); try { await restore({ ...args, studentId: selected.studentId as Id<"students">, exclusionId: openedExclusionId, reason: reason.trim(), confirmation: restoreConfirmation }); setDialog(null); setOpenedExclusionId(null); setChecked(false); setReason(""); setNotice("Exclusion undone. Review the updated roster."); } catch (e) { setError(e instanceof Error ? e.message : "Restoration failed."); } finally { setPending(false); } }}>{pending ? "Restoring student..." : "Confirm restoration"}</button></div></ReviewDialog>}
+        <div className="flex flex-wrap gap-3"><button type="button" className={button} onClick={close} disabled={pending}>Cancel</button><button type="button" className={button} disabled={pending || !checked || selected.activeExclusionId !== openedExclusionId || reason.trim().length < 10 || reason.trim().length > 500} onClick={async () => { setPending(true); setError(""); try { await restore({ ...args, studentId: selected.studentId as Id<"students">, exclusionId: openedExclusionId, reason: reason.trim(), confirmation: restoreConfirmation }); setDialog(null); setOpenedExclusionId(null); setChecked(false); setReason(""); appToast.success("Exclusion undone. Review the updated roster."); } catch (e) { setError(e instanceof Error ? e.message : "Restoration failed."); } finally { setPending(false); } }}>{pending ? "Restoring student..." : "Confirm restoration"}</button></div></ReviewDialog>}
       {dialog === "release" && readiness && <ReviewDialog title="Release class results?" onClose={close}><p>{contextLabel}</p><p>{readiness.eligibleCount} eligible, {readiness.certifiedCount} certified, {readiness.excludedCount} excluded.</p><p>Families of the eligible students will be able to see their certified reports. Excluded students will not receive this release. The released roster is frozen. Later admissions or corrections need a separate reviewed process.</p>
         <label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="accent-ui-accent" checked={checked} onChange={e => setChecked(e.target.checked)} />{acknowledgement}</label>
         {staleReview && <p role="alert" className="text-status-error-fg">{staleReviewMessage}</p>}
         {error && <p role="alert" className="text-status-error-fg">{error}</p>}
-        <div className="flex flex-wrap gap-3"><button type="button" className={button} disabled={pending} onClick={close}>Cancel</button><button type="button" className={workspacePrimaryClass} disabled={!!context.releasesPaused || !context.canRelease || !checked || !current || !readiness.ready || !readiness.reviewKey || pending} onClick={async () => { if (!readiness.reviewKey) return; setPending(true); setError(""); try { const result = await release({ ...args, reviewedKey: readiness.reviewKey, confirmation, ...(incompleteExams ? { acknowledgeIncompleteExams: true } : {}) }); setSavedRelease(result); setDialog(null); setNotice("Released to families. The original release details are shown above."); window.setTimeout(() => releasedHeading.current?.focus(), 0); } catch (e) { const message = e instanceof Error ? e.message : "Release failed."; if (/roster changed|not ready|different review/i.test(message)) { setStaleKey(readiness.reviewKey); setChecked(false); setNotice("Review the updated roster before releasing."); } else setError(message); } finally { setPending(false); } }}>{pending ? "Releasing results..." : "Release class results"}</button></div></ReviewDialog>}
+        <div className="flex flex-wrap gap-3"><button type="button" className={button} disabled={pending} onClick={close}>Cancel</button><button type="button" className={workspacePrimaryClass} disabled={!!context.releasesPaused || !context.canRelease || !checked || !current || !readiness.ready || !readiness.reviewKey || pending} onClick={async () => { if (!readiness.reviewKey) return; setPending(true); setError(""); try { const result = await release({ ...args, reviewedKey: readiness.reviewKey, confirmation, ...(incompleteExams ? { acknowledgeIncompleteExams: true } : {}) }); setSavedRelease(result); setDialog(null); appToast.success("Released to families."); window.setTimeout(() => releasedHeading.current?.focus(), 0); } catch (e) { const message = e instanceof Error ? e.message : "Release failed."; if (/roster changed|not ready|different review/i.test(message)) { setStaleKey(readiness.reviewKey); setChecked(false); } else setError(message); } finally { setPending(false); } }}>{pending ? "Releasing results..." : "Release class results"}</button></div></ReviewDialog>}
     </section>;
   }
 
@@ -631,7 +630,7 @@ export function ClassReleaseReview({
                     setError("");
                     try {
                       await cancelScheduled(args);
-                      setNotice("Scheduled release cancelled. Families were not notified.");
+                      appToast.success("Scheduled release cancelled. Families were not notified.");
                     } catch (e) {
                       setError(
                         e instanceof Error ? e.message : "Could not cancel scheduled release.",
@@ -836,16 +835,6 @@ export function ClassReleaseReview({
                     : "Score, comment, or policy changes do not update a certified copy automatically. Open each flagged student below to review and re-certify before releasing."}
                 </p>
               </div>
-            </div>
-          )}
-
-          {notice && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm font-medium text-emerald-900"
-            >
-              {notice}
             </div>
           )}
         </div>
@@ -1289,7 +1278,7 @@ export function ClassReleaseReview({
                   await releaseStudent({ ...args, exclusionId: openedExclusionId, reviewedKey: clearedKey,
                     reason: reason.trim(), notifyFamily: releaseKind === "full_term" && notifyFamily, confirmation: true });
                   setDialog(null);
-                  setNotice(`Report released to ${selected.name}'s family.`);
+                  appToast.success("Report released to the student's family.");
                   window.setTimeout(() => releasedHeading.current?.focus(), 0);
                 } catch (error) {
                   setError(error instanceof Error ? error.message : "Could not release the report.");
@@ -1371,7 +1360,7 @@ export function ClassReleaseReview({
                   });
                   setDialog(null);
                   setReason("");
-                  setNotice("Exclusion recorded. Review the updated roster.");
+                  appToast.success("Exclusion recorded. Review the updated roster.");
                 } catch (e) {
                   setError(e instanceof Error ? e.message : "Exclusion failed.");
                 } finally {
@@ -1489,7 +1478,7 @@ export function ClassReleaseReview({
                   setOpenedExclusionId(null);
                   setChecked(false);
                   setReason("");
-                  setNotice("Exclusion undone. Review the updated roster.");
+                  appToast.success("Exclusion undone. Review the updated roster.");
                 } catch (e) {
                   setError(e instanceof Error ? e.message : "Restoration failed.");
                 } finally {
@@ -1788,12 +1777,10 @@ export function ClassReleaseReview({
                   });
                   if (releaseMode === "immediate") {
                     setSavedRelease(result);
-                    setNotice(
-                      "Released to families. The original release details are shown above.",
-                    );
+                    appToast.success("Released to families.");
                     window.setTimeout(() => releasedHeading.current?.focus(), 0);
                   } else {
-                    setNotice(
+                    appToast.success(
                       releaseMode === "cooldown"
                         ? "Release scheduled with a 10-minute cancelable cooldown."
                         : `Release scheduled for ${formatDateTimeInTimezone(
@@ -1808,7 +1795,6 @@ export function ClassReleaseReview({
                   if (/roster changed|not ready|different review/i.test(message)) {
                     setStaleKey(readiness.reviewKey);
                     setChecked(false);
-                    setNotice("Review the updated roster before releasing.");
                   } else {
                     setError(message);
                   }
@@ -1914,7 +1900,7 @@ export function ClassReleaseReview({
                   setDialog(null);
                   setReason("");
                   setChecked(false);
-                  setNotice(
+                  appToast.success(
                     "Class release recalled. Reports are now hidden from families and unsent emails were cancelled.",
                   );
                 } catch (e) {

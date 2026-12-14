@@ -102,6 +102,7 @@ async function seedSplitFixture() {
       "finance.waivers.approve",
       "finance.settlements.view",
       "finance.bank_details.manage",
+      "enrollment.intakes.manage",
     ]) {
       await ctx.db.insert("membershipDirectGrants", {
         membershipId: adminMembershipId,
@@ -340,6 +341,90 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     delete process.env.MELO_PAYSTACK_TEST_SECRET_KEY;
     delete process.env.MELO_PAYSTACK_LIVE_SECRET_KEY;
     delete process.env.BILLING_PROVIDER_SECRET_ENCRYPTION_KEY;
+  });
+
+  it.each([50, 100])("repairs an old active snapshot with %i legacy records without publishing a partial balance", async (legacyCount) => {
+    const { t, ids, platform, admin } = await seedSplitFixture();
+    const { schoolId, classId, termId, studentA, studentB } = ids;
+    const now = Date.now();
+    const aggregateId = await t.run(async (ctx) => {
+      await ctx.db.patch(studentA, { enrollmentStatus: undefined });
+      await ctx.db.patch(studentB, { enrollmentStatus: "withdrawn" });
+      for (let index = 0; index < legacyCount; index += 1) {
+        const userId = await ctx.db.insert("users", {
+          schoolId, authId: `legacy-${index}`, name: `Legacy student ${index}`,
+          email: `legacy-${index}@example.test`, role: "student", createdAt: now, updatedAt: now,
+        });
+        await ctx.db.insert("students", {
+          schoolId, classId, userId, admissionNumber: `LEGACY-${index}`,
+          isArchived: index === 0, createdAt: now, updatedAt: now,
+        });
+      }
+      return await ctx.db.insert("schoolReceivablesPeriodAggregates", {
+        schoolId, billingPeriodKey: `term:${termId}`, providerMode: "test", cadence: "termly",
+        saasFeePerStudentKobo: 100_000, billableStudentCount: 0, excludedStudentCount: legacyCount + 2,
+        autoCollectedSplitsKobo: 0, overcollectedCreditKobo: 0, settledStudentCount: 0,
+        partiallySettledStudentCount: 0, convenienceMarginKobo: 0, paystackFeeVarianceKobo: 0,
+        directPaymentsPaidKobo: 0, updatedAt: now,
+      });
+    });
+    const manuallyEnrolledId = await admin.mutation(api.functions.academic.studentEnrollment.createStudent, {
+      classId, admissionNumber: "NEW-001", firstName: "New", lastName: "Student", gender: "Female",
+    });
+    expect(await t.run((ctx) => ctx.db.get(manuallyEnrolledId))).toMatchObject({ enrollmentStatus: "active" });
+
+    const activeBillableStudents = legacyCount + 1;
+    const expectedSaasKobo = activeBillableStudents * 100_000;
+    const balance = { activeBillableStudents, expectedSaasKobo, netBalanceOwedKobo: expectedSaasKobo };
+    expect(await admin.query(splitApi.getSchoolReceivablesStatement, { schoolId })).toMatchObject({
+      ...balance, excludedStudents: 2, balanceComplete: true,
+    });
+    expect((await platform.query(splitApi.getPlatformReceivablesSummary, {})).rows).toMatchObject([
+      legacyCount === 50
+        ? { schoolId, ...balance, rosterCountComplete: true }
+        : { schoolId, activeBillableStudents: null, netBalanceOwedKobo: null, rosterCountComplete: false },
+    ]);
+    expect(await t.run((ctx) => ctx.db.get(aggregateId))).toMatchObject({ billableStudentCount: 0 });
+
+    await platform.mutation(splitApi.recordManualSchoolSaasPayment, {
+      schoolId, amountKobo: 100_000, reference: "LEGACY-SNAPSHOT-PAYMENT", providerMode: "test", confirmation: "CONFIRM",
+    });
+    expect(await t.run((ctx) => ctx.db.get(aggregateId))).toMatchObject({
+      billableStudentCount: activeBillableStudents, excludedStudentCount: 2, directPaymentsPaidKobo: 100_000,
+    });
+    expect((await platform.query(splitApi.getPlatformReceivablesSummary, {})).rows).toMatchObject([
+      { schoolId, ...balance, netBalanceOwedKobo: expectedSaasKobo - 100_000, rosterCountComplete: true },
+    ]);
+  });
+
+  it("counts active students created by a demo seed batch on both balance surfaces", async () => {
+    const { t, platform } = await seedSplitFixture();
+    const { runId, schoolId } = await t.run(async (ctx) => {
+      const now = Date.now();
+      const schoolId = await ctx.db.insert("schools", {
+        name: "Seeded School", slug: "seeded-school", status: "active", createdAt: now, updatedAt: now,
+      });
+      const logoStorageId = await ctx.storage.store(new Blob(["demo logo"]));
+      const runId = await ctx.db.insert("demoSeedRuns", {
+        schoolId, seedProfile: "demo", status: "running", phase: "foundation", studentCursor: 0,
+        assessmentCursor: 0, billingCursor: 0, authIssuer: "https://demo.example.test",
+        adminAuthId: "seed-admin", teacherAuthId: "seed-teacher", portalAuthId: "seed-parent",
+        logoStorageId, portraitStorageIds: [], createdAt: now, updatedAt: now,
+      });
+      return { runId, schoolId };
+    });
+    const seed = internal.functions.academic.seed;
+    await t.mutation(seed.populateDemoFoundationInternal, { runId });
+    await t.mutation(seed.populateDemoStudentsBatchInternal, { runId });
+    const students = await t.run((ctx) => ctx.db.query("students").withIndex("by_school", (q) => q.eq("schoolId", schoolId)).take(13));
+    expect(students.map((student) => student.enrollmentStatus)).toEqual(Array(12).fill("active"));
+    expect(await platform.query(splitApi.getSchoolReceivablesStatement, { schoolId })).toMatchObject({
+      activeBillableStudents: 12, excludedStudents: 0, balanceComplete: true,
+    });
+    const summary = await platform.query(splitApi.getPlatformReceivablesSummary, {});
+    expect(summary.rows.find((row) => row.schoolId === schoolId)).toMatchObject({
+      activeBillableStudents: 12, rosterCountComplete: true,
+    });
   });
 
   it("requires a fresh quote when a partial payment credits less at the same gross", async () => {
@@ -1782,8 +1867,8 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     expect(histPreviewNoSnapshot.afterOwedKobo).toBeNull();
 
     // S16: Historical term WITH a saved roster snapshot (5 students @ ₦1,000, distinct from today's 2 students) uses that snapshot!
-    await t.run(async (ctx) => {
-      await ctx.db.insert("schoolReceivablesPeriodAggregates", {
+    const historicalAggregateId = await t.run(async (ctx) => {
+      return await ctx.db.insert("schoolReceivablesPeriodAggregates", {
         schoolId: ids.schoolId,
         billingPeriodKey: `term:${historicalTermId}`,
         providerMode: "live",
@@ -1811,6 +1896,13 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     expect(histPreviewWithSnapshot.balanceUnavailable).toBe(false);
     expect(histPreviewWithSnapshot.currentOwedKobo).toBe(500_000);
     expect(histPreviewWithSnapshot.afterOwedKobo).toBe(400_000);
+    await platform.mutation(splitApi.recordManualSchoolSaasPayment, {
+      schoolId: ids.schoolId, amountKobo: 100_000, reference: "HIST-TERM-REF", providerMode: "live",
+      billingPeriodKey: `term:${historicalTermId}`, confirmation: "CONFIRM",
+    });
+    expect(await t.run((ctx) => ctx.db.get(historicalAggregateId))).toMatchObject({
+      billableStudentCount: 5, excludedStudentCount: 0, directPaymentsPaidKobo: 100_000,
+    });
 
     // S20: Legacy admissions settlement without billingPeriodKey MUST NOT bleed into another period's baseline
     await t.run(async (ctx) => {

@@ -96,10 +96,10 @@ export function isBillableStudent(
   student: { isArchived?: boolean; enrollmentStatus?: string },
   user: { isArchived?: boolean; role: string } | null,
 ) {
-  // Unclassified legacy students are excluded pending explicit enrollment review.
+  // Enrollment treated a missing status as active before the field was written on creation.
   return (
     !student.isArchived &&
-    student.enrollmentStatus === "active" &&
+    (student.enrollmentStatus === undefined || student.enrollmentStatus === "active") &&
     !!user &&
     !user.isArchived &&
     user.role === "student"

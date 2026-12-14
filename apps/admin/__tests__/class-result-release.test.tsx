@@ -1,8 +1,11 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { appToast } from "@school/shared/toast";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { ClassReleasePanel } from "../app/assessments/report-cards/release/ClassReleasePanel";
 import type { Id } from "../../../packages/convex/_generated/dataModel";
+
+vi.mock("@school/shared/toast", () => ({ appToast: { success: vi.fn() } }));
 
 const mocks = vi.hoisted(() => ({ query: vi.fn(), individualReview: vi.fn(), release: vi.fn(), releaseStudent: vi.fn(), exclude: vi.fn(), restore: vi.fn(), pause: vi.fn() }));
 vi.mock("convex/react", () => ({
@@ -68,7 +71,7 @@ describe("release to one excluded student", () => {
     await waitFor(() => expect(mocks.releaseStudent).toHaveBeenCalledWith({ schoolId, ...selection, releaseKind: "full_term", exclusionId: "exclusion-2",
       reviewedKey: "individual-2", reason: "Payment confirmed by the bursar", confirmation: true, notifyFamily: true }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(screen.getByText(/Report released to Bola/)).toBeInTheDocument();
+    expect(appToast.success).toHaveBeenCalledWith("Report released to the student's family.");
     expect(mocks.release).not.toHaveBeenCalled();
     expect(mocks.restore).not.toHaveBeenCalled();
   });
@@ -150,6 +153,7 @@ describe("class result release", () => {
     fireEvent.click(screen.getByRole("button", { name: "Release class results" }));
     await waitFor(() => expect(mocks.release).toHaveBeenCalledWith(expect.objectContaining({ schoolId, reviewedKey: "review-1", confirmation: "I reviewed this roster and understand that releasing it makes these reports visible to families." })));
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(appToast.success).toHaveBeenCalledWith("Released to families.");
     await waitFor(() => expect(screen.getByRole("heading", { name: "Released to families" })).toHaveFocus());
     expect(screen.getByText(/Original release:/)).toHaveTextContent("Staff member");
     expect(screen.getByText(/Original release:/)).not.toHaveTextContent("officer");
@@ -219,7 +223,7 @@ describe("class result release", () => {
     await waitFor(() => expect(mocks.exclude).toHaveBeenCalledWith({ schoolId, ...selection, releaseKind: "full_term",
       studentId: "b", reason: "Archived pupil has no marks for this term" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(screen.getByText("Exclusion recorded. Review the updated roster.")).toBeInTheDocument();
+    expect(appToast.success).toHaveBeenCalledWith("Exclusion recorded. Review the updated roster.");
     mocks.query.mockReturnValue({ ...roster, ready: true, eligibleCount: 1, excludedCount: 1,
       rows: [roster.rows[0], { ...roster.rows[1], status: "excluded", reason: "Archived pupil has no marks for this term",
         reasonCode: "excluded", canExclude: false, approvedByName: "Admin" }] });
@@ -316,7 +320,7 @@ describe("class result release", () => {
       }),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(screen.getByText("Exclusion undone. Review the updated roster.")).toBeInTheDocument();
+    expect(appToast.success).toHaveBeenCalledWith("Exclusion undone. Review the updated roster.");
 
     // Released rosters never expose Undo exclusion even for school admins.
     mocks.query.mockReturnValue({

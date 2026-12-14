@@ -30,7 +30,7 @@ export function EventContributionReview({ schoolId, event, timezone, onClose }: 
   const [closes, setCloses] = useState("");
   const [review, setReview] = useState<{ data: Review; key: string; timezone: string }>();
   const [saved, setSaved] = useState(false);
-  const [notice, setNotice] = useState<FunctionReturnType<typeof api.functions.billingNotices.previewBillingNotice>>();
+  const [emailPreview, setEmailPreview] = useState<FunctionReturnType<typeof api.functions.billingNotices.previewBillingNotice>>();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const scope = { schoolId, eventId: event._id };
@@ -63,7 +63,7 @@ export function EventContributionReview({ schoolId, event, timezone, onClose }: 
         setSaved(true);
         const asOf = Date.now();
         try {
-          setNotice(await convex.query(api.functions.billingNotices.previewBillingNotice, { schoolId, kind: review.data.selection.kind,
+          setEmailPreview(await convex.query(api.functions.billingNotices.previewBillingNotice, { schoolId, kind: review.data.selection.kind,
             scope: { kind: "contribution", contributionId: id }, asOf, utcDate: new Date(asOf).toISOString().slice(0, 10) }));
         } catch { setMessage("The email review is unavailable. No email was sent."); }
       }
@@ -79,10 +79,10 @@ export function EventContributionReview({ schoolId, event, timezone, onClose }: 
     <div className="space-y-4">
       {saved ? <>
         <p role="status" className="text-sm font-semibold">Contribution saved. No email was sent.</p>
-        {notice ? <div className="space-y-2 border-t border-ui-border pt-3 text-sm">
-          <p>{notice.eligibleCount} {notice.eligibleCount === 1 ? "student" : "students"} in this review. {notice.recipientCount} eligible email addresses.</p>
-          <p>{notice.skippedStudentCount} without an eligible guardian email. {notice.remainingDailyQuota} emails left today (UTC).</p>
-          <p className="font-semibold">{notice.subject}</p><p>{notice.body}</p>
+        {emailPreview ? <div className="space-y-2 border-t border-ui-border pt-3 text-sm">
+          <p>{emailPreview.eligibleCount} {emailPreview.eligibleCount === 1 ? "student" : "students"} in this review. {emailPreview.recipientCount} eligible email addresses.</p>
+          <p>{emailPreview.skippedStudentCount} without an eligible guardian email. {emailPreview.remainingDailyQuota} emails left today (UTC).</p>
+          <p className="font-semibold">{emailPreview.subject}</p><p>{emailPreview.body}</p>
           <p className="text-ui-fg-muted">The link opens Billing after sign-in. Billing emails are not available to send yet.</p>
         </div> : busy ? <p role="status" className="text-sm text-ui-fg-muted">Loading the email review…</p> : null}
       </> : review ? <>

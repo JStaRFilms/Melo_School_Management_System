@@ -4,19 +4,36 @@ import { PaystackReturnClient } from "../../portal/app/payments/paystack/return/
 import PaystackReturnPage from "../../portal/app/payments/paystack/return/page";
 import { OldestFirstCheckoutReview } from "../../portal/app/(portal)/components/portal-workspace/OldestFirstCheckoutReview";
 import type { Id } from "@school/convex/_generated/dataModel";
+import { getFunctionName } from "convex/server";
+import { deriveSchoolTheme } from "@school/shared/theme";
 
-const mocks = vi.hoisted(() => ({ query: vi.fn(), read: vi.fn(), verify: vi.fn(), reduced: false, connected: true, connectionCount: 1 }));
-vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ isLoading: false, session: { user: { id: "guardian" }, session: { id: "session" } } }) }));
+const mocks = vi.hoisted(() => ({
+  query: vi.fn(), read: vi.fn(), verify: vi.fn(), shell: vi.fn(), branding: vi.fn(),
+  reduced: false, connected: true, connectionCount: 1, authenticated: true,
+}));
+vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ isLoading: false, session: mocks.authenticated ? { user: { id: "guardian" }, session: { id: "session" } } : null }) }));
+vi.mock("@/auth-client", () => ({ authClient: {} }));
+vi.mock("@/convex-runtime", () => ({ isConvexConfigured: () => true }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("@school/shared/drafts", () => ({ WorkspaceConnectionStatus: () => null }));
 vi.mock("convex/react", () => ({
   useConvex: () => ({ query: mocks.query }),
-  useConvexAuth: () => ({ isLoading: false, isAuthenticated: true }),
+  useConvexAuth: () => ({ isLoading: false, isAuthenticated: mocks.authenticated }),
   useConvexConnectionState: () => ({ isWebSocketConnected: mocks.connected, connectionCount: mocks.connectionCount }),
-  useQuery: (_: unknown, args: "skip" | { reference: string; readKey: string }) => args === "skip" ? undefined : mocks.read(args.reference, args.readKey),
+  useQuery: (query: Parameters<typeof getFunctionName>[0], args: "skip" | { reference?: string; readKey?: string }) => {
+    if (args === "skip") return undefined;
+    switch (getFunctionName(query)) {
+      case "functions/portal:getOwnPaymentReturn": return mocks.read(args.reference, args.readKey);
+      case "functions/portal:getPortalShellContext": return mocks.shell(args);
+      case "functions/academic/schoolBranding:getCurrentSchoolBranding": return mocks.branding(args);
+    }
+  },
   useAction: () => mocks.verify,
 }));
 const bill = { studentId: "student", studentName: "Naya", billName: "School fees", schoolName: "Juniper Steps", invoiceNumber: "INV-1", currency: "NGN", test: false };
 const receipt = { paymentId: "exact-payment", reference: "exact-ref", appliedMinor: 5_500_000, postedAt: Date.UTC(2027, 1, 12) };
 const full = { bill, state: "paid_in_full", balanceMinor: 0, receipt };
+const brand = { primaryColor: "#173731", accentColor: "#1d4ed8" };
 const initialLocks = Object.getOwnPropertyDescriptor(navigator, "locks");
 
 beforeEach(() => {
@@ -25,6 +42,9 @@ beforeEach(() => {
   mocks.reduced = false;
   mocks.connected = true;
   mocks.connectionCount = 1;
+  mocks.authenticated = true;
+  mocks.shell.mockReturnValue({ schoolId: "school", selectedStudentId: bill.studentId, viewerRole: "parent", viewerName: "Example Guardian" });
+  mocks.branding.mockReturnValue({ schoolId: "school", status: "active", name: bill.schoolName, theme: brand });
   vi.stubGlobal("matchMedia", vi.fn().mockImplementation(() => ({ matches: mocks.reduced })));
   let pending = Promise.resolve();
   Object.defineProperty(navigator, "locks", { configurable: true, value: {
@@ -41,6 +61,45 @@ afterEach(() => {
   if (initialLocks) Object.defineProperty(navigator, "locks", initialLocks);
   else Reflect.deleteProperty(navigator, "locks");
   vi.unstubAllGlobals();
+});
+
+it.each(["light", "dark"] as const)("keeps the portal shell and receipt in the tenant’s %s theme", async (mode) => {
+  localStorage.setItem("melo:admin-theme", mode);
+  mocks.read.mockReturnValue({ ...full, state: "applied" });
+  render(await PaystackReturnPage({ searchParams: Promise.resolve({ reference: "exact-ref", studentId: "otherstudent" }) }));
+
+  const shell = screen.getByRole("main").closest<HTMLElement>(".melo-first-bell");
+  expect(shell?.classList.contains("dark")).toBe(mode === "dark");
+  expect(document.documentElement.classList.contains("dark")).toBe(mode === "dark");
+  expect(screen.getByRole("combobox", { name: "Color theme" })).toHaveValue(mode);
+  expect(mocks.shell).toHaveBeenCalledWith({ studentId: bill.studentId });
+  expect(mocks.branding).toHaveBeenCalledWith({ schoolId: "school" });
+  expect(shell?.style.getPropertyValue("--school-primary-surface")).toBe(deriveSchoolTheme(brand.primaryColor, brand.accentColor, mode)["--school-primary-surface"]);
+  const billing = within(screen.getByRole("navigation", { name: "Mobile workspace navigation" })).getByRole("link", { name: "Billing" });
+  expect(billing).toHaveAttribute("href", "/billing?studentId=student");
+  expect(billing).toHaveAttribute("aria-current", "page");
+
+  fireEvent.click(screen.getByRole("button", { name: "View receipt" }));
+  const dialog = screen.getByRole("dialog", { name: "Payment receipt" });
+  expect(dialog.closest(".melo-first-bell")).toBe(shell);
+  expect(within(dialog).getByText("exact-ref")).toBeVisible();
+});
+
+it("uses the saved theme without looking up payment or school data while signed out", async () => {
+  localStorage.setItem("melo:admin-theme", "dark");
+  mocks.authenticated = false;
+  render(await PaystackReturnPage({ searchParams: Promise.resolve({ trxref: "exact-ref", studentId: "student" }) }));
+
+  expect(document.documentElement).toHaveClass("dark");
+  expect(screen.getByRole("heading", { name: "Sign in to check your payment" })).toBeVisible();
+  const link = screen.getByRole("link", { name: "Sign in" });
+  expect(new URL(link.getAttribute("href") ?? "", "https://portal.example").searchParams.get("callbackUrl"))
+    .toBe("/payments/paystack/return?reference=exact-ref&studentId=student");
+  expect(screen.queryByText(bill.schoolName)).not.toBeInTheDocument();
+  expect(mocks.shell).not.toHaveBeenCalled();
+  expect(mocks.branding).not.toHaveBeenCalled();
+  expect(mocks.read).not.toHaveBeenCalled();
+  expect(mocks.verify).not.toHaveBeenCalled();
 });
 
 it("waits for the exact authorized posting even after verification reports success, and opens that receipt", async () => {
@@ -109,24 +168,45 @@ it("keeps the original unapplied reference and shows one itemized receipt only a
   expect(screen.queryByTestId("paid-in-full-confetti")).not.toBeInTheDocument();
 });
 
-it("shows the fee and remaining backlog separately and only starts checkout after confirmation", async () => {
+it("auto-loads the full balance review, supports custom amount updates, and only starts checkout after confirmation", async () => {
   const invoiceId = "invoice" as Id<"studentInvoices">;
   const onPay = vi.fn(async () => undefined);
-  mocks.query.mockResolvedValue({ canStart: true, confirmation: "reviewed", periodLabel: "First Term", amountMinor: 800_000,
+  const fullReview = {
+    canStart: true, confirmation: "full-reviewed", periodLabel: "First Term · 2026/27, Second Term · 2026/27",
+    coveredPeriods: ["First Term · 2026/27", "Second Term · 2026/27"],
+    amountMinor: 2_800_000, requestedMinor: 2_800_000, totalPayableMinor: 2_800_000, totalBeforeMinor: 2_800_000,
+    allowPartialPayments: true, minimumPartialMinor: 100_000, isPartialPayment: false,
+    feeMinor: 255_838, grossMinor: 3_055_838, totalAfterMinor: 0, rows: [
+      { invoiceId: "early", invoiceNumber: "OLDER", termName: "First Term", sessionName: "2026/27", beforeMinor: 800_000, appliedMinor: 800_000, afterMinor: 0 },
+      { invoiceId, invoiceNumber: "NEWER", termName: "Second Term", sessionName: "2026/27", beforeMinor: 2_000_000, appliedMinor: 2_000_000, afterMinor: 0 },
+    ],
+  };
+  const customReview = {
+    canStart: true, confirmation: "partial-reviewed", periodLabel: "First Term · 2026/27",
+    coveredPeriods: ["First Term · 2026/27"],
+    amountMinor: 800_000, requestedMinor: 800_000, totalPayableMinor: 2_800_000, totalBeforeMinor: 2_800_000,
+    allowPartialPayments: true, minimumPartialMinor: 100_000, isPartialPayment: false,
     feeMinor: 123_858, grossMinor: 923_858, totalAfterMinor: 2_000_000, rows: [
       { invoiceId: "early", invoiceNumber: "OLDER", termName: "First Term", sessionName: "2026/27", beforeMinor: 800_000, appliedMinor: 800_000, afterMinor: 0 },
       { invoiceId, invoiceNumber: "NEWER", termName: "Second Term", sessionName: "2026/27", beforeMinor: 2_000_000, appliedMinor: 0, afterMinor: 2_000_000 },
-    ] });
+    ],
+  };
+  mocks.query.mockImplementation(async (_ref: unknown, args: { amountMinor?: number }) => (
+    args.amountMinor === undefined ? fullReview : customReview
+  ));
   render(<OldestFirstCheckoutReview invoiceId={invoiceId} currency="NGN" busy={false} onClose={() => undefined} onPay={onPay} />);
-  fireEvent.change(screen.getByLabelText("Amount to review (NGN)"), { target: { value: "28000" } });
-  fireEvent.click(screen.getByRole("button", { name: "Review fee allocation" }));
-  const confirm = await screen.findByRole("button", { name: "Confirm and continue to Paystack" });
-  expect(screen.getByText("₦1,238.58")).toBeVisible();
+  await screen.findByRole("button", { name: "Confirm and continue to Paystack" });
+  expect(screen.getByText("₦30,558.38")).toBeVisible();
+  expect(screen.getAllByRole("listitem")[1]).toHaveTextContent("To this bill: ₦20,000.00");
+  expect(onPay).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole("button", { name: "Pay custom amount" }));
+  fireEvent.change(screen.getByLabelText("Amount to pay now (NGN)"), { target: { value: "8000" } });
+  expect(await screen.findByText("₦1,238.58")).toBeVisible();
   expect(screen.getByText("₦20,000.00")).toBeVisible();
   expect(screen.getAllByRole("listitem")[1]).toHaveTextContent("To this bill: ₦0.00");
-  expect(onPay).not.toHaveBeenCalled();
-  fireEvent.click(confirm);
-  expect(onPay).toHaveBeenCalledWith({ oldestFirst: { amountMinor: 2_800_000, confirmation: "reviewed" } });
+  fireEvent.click(screen.getByRole("button", { name: "Confirm and continue to Paystack" }));
+  expect(onPay).toHaveBeenCalledWith({ oldestFirst: { amountMinor: 800_000, confirmation: "partial-reviewed" } });
   expect(onPay).toHaveBeenCalledTimes(1);
 });
 

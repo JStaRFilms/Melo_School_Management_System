@@ -780,6 +780,7 @@ export async function createCanonicalStudentEnrollmentHelper(
     classId: args.classId,
     userId: studentUserId,
     admissionNumber,
+    enrollmentStatus: "active",
     ...(args.gender ? { gender: args.gender } : {}),
     ...(args.dateOfBirth ? { dateOfBirth: args.dateOfBirth } : {}),
     ...(args.guardianName ? { guardianName: args.guardianName } : {}),
