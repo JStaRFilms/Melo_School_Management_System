@@ -10,7 +10,6 @@ import {
   ShieldAlert,
   Info,
   Loader2,
-  FileText,
   Users
 } from "lucide-react";
 import type { ExtrasBundleValueInput, ExtrasEntry, ExtrasField } from "./types";
@@ -29,6 +28,7 @@ export function ExtrasWorkspace({
   hasStudents,
   onSave,
   reportCardHref,
+  onDirtyChange,
 }: {
   entry?: ExtrasEntry;
   isLoading: boolean;
@@ -36,6 +36,7 @@ export function ExtrasWorkspace({
   hasStudents: boolean;
   onSave: (bundleValues: ExtrasBundleValueInput[]) => Promise<void>;
   reportCardHref?: string;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [draft, setDraft] = useState<Record<string, Record<string, DraftValue>>>({});
   const [error, setError] = useState<string | null>(null);
@@ -44,9 +45,10 @@ export function ExtrasWorkspace({
 
   useEffect(() => {
     setDraft(buildDraft(entry));
+    onDirtyChange?.(false);
     setError(null);
     setSuccess(null);
-  }, [entry]);
+  }, [entry, onDirtyChange]);
 
   const bundles = useMemo(() => entry?.bundles ?? [], [entry]);
   const hasEditableFields = useMemo(
@@ -91,6 +93,7 @@ export function ExtrasWorkspace({
     setSuccess(null);
     try {
       await onSave(savePayload);
+      onDirtyChange?.(false);
       setSuccess("Report extras saved.");
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "Unable to save report extras.");
@@ -197,6 +200,7 @@ export function ExtrasWorkspace({
                           draft={draft[bundle._id]?.[field.id]}
                           disabled={!field.canEdit || isSaving}
                           onChange={(value) => {
+                            onDirtyChange?.(true);
                             setDraft((current) => ({ ...current, [bundle._id]: { ...current[bundle._id], [field.id]: { ...current[bundle._id]?.[field.id], ...value } } }));
                             setError(null);
                             setSuccess(null);
@@ -228,7 +232,11 @@ export function ExtrasWorkspace({
           <div className="flex items-center gap-2 md:gap-3 shrink-0">
             <button
               type="button"
-              onClick={() => { if(window.confirm("Discard draft changes?")) setDraft(buildDraft(entry)); }}
+              onClick={() => {
+                if (!window.confirm("Discard draft changes?")) return;
+                setDraft(buildDraft(entry));
+                onDirtyChange?.(false);
+              }}
               disabled={isSaving}
               className="flex h-9 md:h-10 flex-1 md:flex-none items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 md:px-4 text-[10px] font-black uppercase tracking-widest text-slate-500 hover:bg-slate-50 transition-colors disabled:opacity-50"
             >

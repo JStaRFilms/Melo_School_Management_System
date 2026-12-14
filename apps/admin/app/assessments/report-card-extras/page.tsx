@@ -5,11 +5,8 @@ export const dynamic = "force-dynamic";
 import { AdminHeader } from "@/components/ui/AdminHeader";
 import { buildReportCardHref } from "@school/shared";
 import { useMutation,useQuery } from "convex/react";
-import {
-AppWindow,
-BookOpen,
-CalendarDays,
-} from "lucide-react";
+import { ClassWorkspaceContext, UnavailableClassSelection } from "@/ClassWorkspaceContext";
+import { useClassPeriod } from "@/useClassPeriod";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/AuthProvider";
 import { useEffect, useMemo, useState } from "react";
@@ -52,11 +49,9 @@ function AdminReportCardExtrasContent({ schoolId, resetTuple, canEdit }: {
   }, [clearingTuple, router, searchParamsString]);
   const selection = useMemo<ExtrasSelection>(() => ({ sessionId: searchParams.get("sessionId"), termId: searchParams.get("termId"), classId: searchParams.get("classId"), studentId: searchParams.get("studentId") }), [searchParams]);
 
-  const rawSessions = useQuery(
-    "functions/academic/adminSelectors:getAdminSessions" as never,
-    canQuery ? ({ schoolId } as never) : ("skip" as never)
-  ) as SelectorOption[] | undefined;
-  const rawTerms = useQuery("functions/academic/adminSelectors:getTermsBySession" as never, canQuery && selection.sessionId ? ({ schoolId, sessionId: selection.sessionId } as never) : ("skip" as never)) as SelectorOption[] | undefined;
+  const { sessions: rawSessions, terms: rawTerms, session, term, invalid } = useClassPeriod(canQuery ? schoolId : undefined, selection.sessionId, selection.termId);
+  const [dirty, setDirty] = useState(false);
+  const [editorVersion, setEditorVersion] = useState(0);
   const rawClasses = useQuery("functions/academic/adminSelectors:getAllClasses" as never, canQuery ? ({ schoolId } as never) : ("skip" as never)) as SelectorOption[] | undefined;
   const sessions = rawSessions ?? [];
   const terms = rawTerms ?? [];
@@ -65,14 +60,14 @@ function AdminReportCardExtrasContent({ schoolId, resetTuple, canEdit }: {
   const classIsValid = !selection.classId || classes.some((option) => option.id === selection.classId);
   const rawStudents = useQuery(
     "functions/academic/reportCards:getStudentsForReportCardBatch" as never,
-    canQuery && selection.sessionId && selection.termId && selection.classId && classIsValid
+    canQuery && session && term && selection.classId && classIsValid
       ? ({ schoolId, sessionId: selection.sessionId, termId: selection.termId, classId: selection.classId } as never)
       : ("skip" as never)
   ) as Array<{ studentId: string; studentName: string; admissionNumber: string; passportUrl?: string | null }> | undefined;
   const students = rawStudents?.map((student) => ({ id: student.studentId, name: `${student.studentName} (${student.admissionNumber})` })) ?? [];
   const studentIsValid = !selection.studentId || students.some((option) => option.id === selection.studentId);
 
-  const entry = useQuery("functions/academic/reportCardExtras:getStudentReportCardExtrasEntry" as never, canQuery && selection.sessionId && selection.termId && selection.classId && selection.studentId && classIsValid && studentIsValid ? ({ schoolId, sessionId: selection.sessionId, termId: selection.termId, classId: selection.classId, studentId: selection.studentId } as never) : ("skip" as never)) as ExtrasEntry | undefined;
+  const entry = useQuery("functions/academic/reportCardExtras:getStudentReportCardExtrasEntry" as never, canQuery && session && term && selection.classId && selection.studentId && classIsValid && studentIsValid ? ({ schoolId, sessionId: selection.sessionId, termId: selection.termId, classId: selection.classId, studentId: selection.studentId } as never) : ("skip" as never)) as ExtrasEntry | undefined;
   const visibleEntry = useMemo<ExtrasEntry | undefined>(
     () =>
       entry && !canEdit
@@ -104,12 +99,11 @@ function AdminReportCardExtrasContent({ schoolId, resetTuple, canEdit }: {
     : undefined;
   const hasSelection = Boolean(selection.sessionId && selection.termId && selection.classId && selection.studentId);
 
-  const selectedSessionName = sessions.find(s => s.id === selection.sessionId)?.name;
-  const selectedTermName = terms.find(t => t.id === selection.termId)?.name;
-  const selectedClassName = classes.find(c => c.id === selection.classId)?.name;
+  const klass = classes.find(c => c.id === selection.classId);
 
   if (clearingTuple) return <div role="status" className="p-6 text-slate-700">Loading report extras workspace...</div>;
   if (wrongBranch) return <div role="status" className="p-6 text-slate-700">These report extras belong to a different branch. Select that branch before opening them.</div>;
+  if (invalid || (rawClasses && !classIsValid)) return <UnavailableClassSelection href="/assessments/report-card-extras" />;
 
   return (
     <div className="min-h-full lg:h-full lg:min-h-0 flex flex-col bg-slate-50/50">
@@ -150,31 +144,19 @@ function AdminReportCardExtrasContent({ schoolId, resetTuple, canEdit }: {
               description="Edit conduct, skills, remarks, and other report card fields."
             />
 
-            {/* High-Density Context Ribbon */}
-            <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl border border-slate-200/60 bg-white/50 px-4 py-2.5 backdrop-blur-sm">
-              <div className="flex items-center gap-2">
-                <CalendarDays size={14} className="text-slate-400" />
-                <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Session:</span>
-                <span className="text-[11px] font-extrabold text-slate-900">{selectedSessionName ?? "---"}</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <BookOpen size={14} className="text-slate-400" />
-                <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Class:</span>
-                <span className="text-[11px] font-extrabold text-slate-900">{selectedClassName ?? "---"}</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <AppWindow size={14} className="text-slate-400" />
-                <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Term:</span>
-                <span className="text-[11px] font-extrabold text-slate-900">{selectedTermName ?? "---"}</span>
-              </div>
-            </div>
+            {klass && session && term && <ClassWorkspaceContext selection={{ schoolId, classId: klass.id, sessionId: session.id, termId: term.id }}
+              className={klass.name} sessionName={session.name} termName={term.name} dirtyForm={{
+                name: "Report fields", isDirty: dirty, discard: () => { setDirty(false); setEditorVersion(version => version + 1); },
+              }} />}
 
             <ExtrasWorkspace
+              key={editorVersion}
               entry={visibleEntry}
               isLoading={hasSelection && entry === undefined && students.length > 0}
               hasSelection={hasSelection}
               hasStudents={students.length > 0}
               reportCardHref={reportCardHref}
+              onDirtyChange={setDirty}
               onSave={(bundleValues) =>
                 saveEntry({ ...(selection as Required<ExtrasSelection>), schoolId, bundleValues } as never)
               }

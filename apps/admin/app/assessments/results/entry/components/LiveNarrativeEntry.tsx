@@ -1,12 +1,15 @@
 "use client";
 import { useMutation, useQuery } from "convex/react";
 import { useRouter } from "next/navigation";
+import type { ReactNode } from "react";
 import { NarrativeSubjectEntry, type CommentRow } from "@school/shared";
 import type { Id, SelectionState } from "@/types";
 import { PageHeader, workspaceContentClass } from "@school/ui";
 import styles from "./narrative.module.css";
 
-export function LiveNarrativeEntry({ selection, schoolId }: { selection: SelectionState; schoolId: Id<"schools"> }) {
+export function LiveNarrativeEntry({ selection, schoolId, renderContext }: {
+  selection: SelectionState; schoolId: Id<"schools">; renderContext?: (dirty: boolean) => ReactNode;
+}) {
   const router = useRouter();
   const sessions = useQuery("functions/academic/adminSelectors:getAdminSessions" as never, { schoolId } as never) as { id: string; name: string }[] | undefined;
   const terms = useQuery("functions/academic/adminSelectors:getTermsBySession" as never, selection.sessionId ? { schoolId, sessionId: selection.sessionId } as never : "skip") as { id: string; name: string }[] | undefined;
@@ -19,7 +22,7 @@ export function LiveNarrativeEntry({ selection, schoolId }: { selection: Selecti
   const className = classes?.find((item) => item.id === selection.classId)?.name;
   return <div className={workspaceContentClass}>
     <PageHeader tone="first-bell" className="[&_h1]:font-[family-name:var(--melo-font-ui)]" eyebrow="Academics / Score entry" title={className ?? "Subject comments"} description="Narrative reporting" />
-    <div className={styles.narrative}><NarrativeSubjectEntry selection={selection} sessions={sessions ?? []} terms={terms ?? []} classes={classes ?? []} subjects={subjects ?? []} rows={ready ? rows : undefined} subjectUnavailable={Boolean(selection.subjectId && subjects && !validSubject)} onSelect={(field, value) => {
+    <div className={styles.narrative}><NarrativeSubjectEntry renderContext={renderContext} selection={selection} sessions={sessions ?? []} terms={terms ?? []} classes={classes ?? []} subjects={subjects ?? []} rows={ready ? rows : undefined} subjectUnavailable={Boolean(selection.subjectId && subjects && !validSubject)} onSelect={(field, value) => {
     const params = new URLSearchParams(window.location.search);
     if (value) params.set(field, value); else params.delete(field);
     if (field === "sessionId") { params.delete("termId"); params.delete("classId"); params.delete("subjectId"); }

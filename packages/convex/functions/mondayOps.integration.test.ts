@@ -79,6 +79,30 @@ test("vendor history survives archive, work-order changes are versioned, and rev
   await expect(session.mutation(maintenance.openWorkOrder, request)).rejects.toThrow("active membership");
 });
 
+test("timetable period lookup checks permission, branch and term ownership", async () => {
+  const { t, schoolId, otherSchoolId, actor } = await fixture();
+  const scheduler = await actor("scheduler", ["academic.timetables.manage"]);
+  const teacher = await actor("teacher", [], { role: "teacher" });
+  const { sessionId, termId, otherSession, otherTerm } = await t.run(async ctx => {
+    const period = { startDate: 100, endDate: 200, isActive: true, ...dates };
+    const sessionId = await ctx.db.insert("academicSessions", { ...period, schoolId, name: "School year" });
+    const otherSession = await ctx.db.insert("academicSessions", { ...period, schoolId: otherSchoolId, name: "Other year" });
+    const termId = await ctx.db.insert("academicTerms", { ...period, schoolId, sessionId, name: "First term" });
+    const otherTerm = await ctx.db.insert("academicTerms", { ...period, schoolId: otherSchoolId, sessionId: otherSession, name: "Other term" });
+    return { sessionId, termId, otherSession, otherTerm };
+  });
+  const query = timetable.getTimetableClassPeriod;
+  const valid = { schoolId, selection: { sessionId, termId } };
+  await expect(scheduler.session.query(query, valid)).resolves.toEqual({
+    sessionId, termId, sessionName: "School year", termName: "First term", startDate: 100, endDate: 200,
+  });
+  await expect(scheduler.session.query(query, { schoolId })).resolves.toMatchObject({ sessionId, termId });
+  for (const selection of [{ sessionId, termId: otherTerm }, { sessionId: otherSession, termId: otherTerm }, { sessionId: "invalid", termId }]) {
+    await expect(scheduler.session.query(query, { schoolId, selection })).resolves.toBeNull();
+  }
+  await expect(teacher.session.query(query, valid)).rejects.toThrow("permission");
+});
+
 test("a timetable-only scheduler gets scoped display labels without staff directory access", async () => {
   const f = await fixture();
   const { session } = await f.actor("scheduler", ["academic.timetables.manage"]);

@@ -13,6 +13,9 @@ vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ workspaceAccess: {
   state: "ready", branch: { schoolId: "school", name: "Demo Academy" }, compatibility: { permissionManaged: true },
   effectiveCapabilities: ["enrollment.applications.list", "enrollment.applications.view_sensitive", "enrollment.decisions.record"],
 } }) }));
+vi.mock("@/AdminWorkspaceFrame", () => ({ useAdminNavigation: () => ({
+  pathname: "/admin/admissions/capacity", sections: [], access: { state: "ready", branch: { schoolId: "school", name: "Demo Academy" } },
+}) }));
 vi.mock("@school/shared/toast", () => ({ appToast: { success: mocks.success } }));
 const entry = { id: "linked", applicantName: "Synthetic applicant", addedAt: 1, status: "waiting", linkedApplication: {
   publicId: "AP-demo", state: "submitted", hasSubmission: true,
@@ -72,6 +75,23 @@ describe("capacity and waitlists", () => {
     expect(mocks.promote).toHaveBeenCalledWith({ schoolId: "school", waitlistEntryId: "linked", idempotencyKey: expect.any(String), overrideReason: "Approved class size exception" });
     confirm();
     await waitFor(() => expect(mocks.success).toHaveBeenCalledWith("Seat reserved"));
+  });
+
+  it("opens the exact class for a matching class-context link", () => {
+    mocks.search = "schoolId=school&classId=class&sessionId=session&termId=term";
+    render(<AdmissionsCapacityPage />);
+    expect(screen.getByLabelText("Class")).toHaveValue("class");
+    expect(screen.getByRole("heading", { name: "Primary 4 seat capacity" })).toBeVisible();
+  });
+
+  it.each(["schoolId=other", "classId=other", "sessionId=other", "termId=other"])("does not fall back to another class for %s", change => {
+    const params = new URLSearchParams("schoolId=school&classId=class&sessionId=session&termId=term");
+    const [key, value] = change.split("=");
+    params.set(key, value);
+    mocks.search = params.toString();
+    render(<AdmissionsCapacityPage />);
+    expect(screen.getByRole("status")).toHaveTextContent("isn’t available in your branch");
+    expect(screen.queryByRole("heading", { name: "Primary 4 seat capacity" })).not.toBeInTheDocument();
   });
 
   it("rejects external destinations and extra or repeated return parameters", () => {

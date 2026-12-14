@@ -25,7 +25,7 @@ export function ContextBar({
   return (
     <div
       className={[
-        "rounded-xl border border-ui-border bg-ui-surface",
+        "min-w-0 max-w-full rounded-xl border border-ui-border bg-ui-surface",
         className,
       ]
         .filter(Boolean)
@@ -38,17 +38,17 @@ export function ContextBar({
           </span>
           {selector}
         </div>
-        {actions ? <div className="flex items-center gap-2">{actions}</div> : null}
+        {actions ? <div className="flex min-w-0 flex-wrap items-center gap-2">{actions}</div> : null}
       </div>
 
       {tabs.length > 0 ? (
         <nav
           aria-label={`${scopeLabel} views`}
-          className="flex gap-1 overflow-x-auto border-t border-ui-border px-3"
+          className="flex min-w-0 gap-1 overflow-x-auto border-t border-ui-border px-3"
         >
           {tabs.map((tab) => {
             const tabClass = [
-              "inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-bold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ui-accent-fg",
+              "inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-bold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ui-accent-fg",
               tab.active
                 ? "border-ui-accent text-ui-fg"
                 : "border-transparent text-ui-fg-muted hover:text-ui-fg",

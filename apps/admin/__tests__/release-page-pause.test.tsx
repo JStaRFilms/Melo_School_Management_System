@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import ClassReleasePage from "../app/assessments/report-cards/release/page";
@@ -9,6 +9,10 @@ const router = { push: mocks.push, replace: mocks.replace };
 vi.mock("next/navigation", () => ({ usePathname: () => "/assessments/report-cards/release", useSearchParams: () => new URLSearchParams(mocks.url), useRouter: () => router }));
 vi.mock("../lib/AuthProvider", () => ({ useAuth: () => ({ workspaceAccess: mocks.schoolId
   ? { state: "ready", branch: { schoolId: mocks.schoolId } } : { state: "loading" } }) }));
+vi.mock("@/AdminWorkspaceFrame", () => ({ useAdminNavigation: () => ({
+  pathname: "/assessments/report-cards/release", sections: [{ href: "/assessments/report-cards", label: "Report Cards", classContext: 3 }],
+  access: { state: "ready", branch: { schoolId: mocks.schoolId, name: "School" }, effectiveCapabilities: ["academic.report_cards.preview"] },
+}) }));
 vi.mock("convex/react", () => ({
   useQuery: (ref: FunctionReference<"query">, args: unknown) => {
     const name = getFunctionName(ref);
@@ -81,10 +85,19 @@ describe("release page selectors", () => {
     expect(screen.getByText(/Original release:/)).toHaveTextContent("Staff member");
     expect(screen.queryByRole("button", { name: "Review release" })).not.toBeInTheDocument();
   });
+  it("returns from release to the same class and report type", () => {
+    mocks.url += "&schoolId=school&releaseKind=midterm_ca";
+    render(<ClassReleasePage />);
+    const context = within(screen.getByRole("navigation", { name: "Class context views" }));
+    const report = context.getByRole("link", { name: "Report Cards" });
+    const url = new URL(report.getAttribute("href") ?? "", window.location.href);
+    expect(url.pathname).toBe("/assessments/report-cards");
+    expect(Object.fromEntries(url.searchParams)).toEqual({ schoolId: "school", classId: "class", sessionId: "session", termId: "term", releaseKind: "midterm_ca" });
+  });
   it("rejects a wrong-school deep link instead of showing a roster", async () => {
     mocks.selected.mockReturnValue(null);
     render(<ClassReleasePage />);
-    expect(await screen.findByText("This class, session or term is unavailable for this school.")).toBeInTheDocument();
+    expect(await screen.findByText("This class or term isn’t available in your branch.")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Reviewed roster" })).not.toBeInTheDocument();
   });
   it("labels unpublished inactive periods as historical rather than offering release", async () => {

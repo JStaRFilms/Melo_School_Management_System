@@ -76,6 +76,22 @@ async function enableTestCheckout(f: Awaited<ReturnType<typeof fixture>>) {
     paymentProviderMode: "test", updatedBy: f.adminId, createdAt: 1, updatedAt: 1 }));
 }
 
+test("billing class links use reporting authority and the exact invoice scope", async () => {
+  const f = await fixture();
+  const { schoolId, classId, sessionId, termId } = f;
+  const query = finance.billing.getBillingClassContext;
+  const tuple = { schoolId, classId, sessionId, termId };
+  await expect(f.maker.query(query, tuple)).resolves.toEqual({ className: "Primary 1", sessionName: "2026/2027", termName: "First Term" });
+  await expect(f.parent.query(query, tuple)).rejects.toThrow();
+  await expect(f.maker.query(query, { ...tuple, schoolId: await f.otherSchool() })).resolves.toBeNull();
+  const anotherSession = await f.t.run(ctx => ctx.db.insert("academicSessions", {
+    schoolId, name: "Another year", isActive: false, startDate: 1, endDate: 2, createdAt: 1, updatedAt: 1,
+  }));
+  await expect(f.maker.query(query, { ...tuple, sessionId: anotherSession })).resolves.toBeNull();
+  const dashboard = await f.maker.query(finance.billing.getBillingDashboard, { classId, sessionId, termId });
+  expect(dashboard.invoices.map(row => row.invoice._id).sort()).toEqual([...f.invoiceIds].sort());
+});
+
 test("billing guide reads the selected routing and environment without exposing payout details", async () => {
   const direct = await fixture("mode_a_direct");
   expect(await direct.maker.query(finance.billing.getBillingGuideContext)).toEqual({ routingMode: "mode_a_direct", mode: "test",

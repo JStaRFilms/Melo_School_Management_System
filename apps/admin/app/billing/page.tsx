@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { ClassWorkspaceContext, isDifferentClassBranch, UnavailableClassSelection, type ClassContextDetails } from "@/ClassWorkspaceContext";
 import { AdminSheet } from "@/components/ui/AdminSheet";
 import { ArrowRight, Banknote, ChevronRight, Link2, Search } from "lucide-react";
 import { PageHeader, WorkspaceDialog, WorkspacePriority, workspaceContentClass, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
@@ -94,12 +95,30 @@ type PaymentLinkActionResult = {
 };
 
 export default function BillingPage() {
-  return <Suspense fallback={<p role="status">Loading billing records…</p>}><BillingWorkspace /></Suspense>;
+  return <Suspense fallback={<p role="status">Loading billing records…</p>}><BillingSelection /></Suspense>;
 }
 
-function BillingWorkspace() {
+function BillingSelection() {
+  const params = useSearchParams();
+  const { workspaceAccess } = useAuth();
+  const schoolId = workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId as Id<"schools"> : undefined;
+  const classId = params.get("classId");
+  const sessionId = params.get("sessionId");
+  const termId = params.get("termId");
+  const scoped = classId !== null || sessionId !== null || termId !== null || params.has("schoolId");
+  const wrongBranch = Boolean(schoolId && isDifferentClassBranch(params, schoolId));
+  const canCheck = scoped && !wrongBranch && workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities.includes("finance.reports.view");
+  const selection = canCheck && schoolId && classId && sessionId && termId ? { schoolId, classId, sessionId, termId } : null;
+  const context = useQuery(api.functions.billing.getBillingClassContext, selection ?? "skip");
+  if (!scoped) return <BillingWorkspace key={schoolId} />;
+  if (schoolId && (!selection || context === null)) return <UnavailableClassSelection href="/billing" />;
+  if (!selection || !context) return <p role="status">Checking class selection…</p>;
+  return <BillingWorkspace key={`${schoolId}:${classId}:${sessionId}:${termId}`} context={{ selection, ...context }} />;
+}
+
+function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
   const approvalRequestId = useSearchParams().get("approvalRequestId");
-  const [activeTab, setActiveTab] = useState<BillingTab>("payments");
+  const [activeTab, setActiveTab] = useState<BillingTab>(context ? "invoices" : "payments");
   const [directSetup, setDirectSetup] = useState(false);
   const [search, setSearch] = useState("");
   const [inspector, setInspector] = useState<BillingInspector | null>(null);
@@ -232,7 +251,10 @@ function BillingWorkspace() {
   const [isGeneratingFinancePackPaymentLink, setIsGeneratingFinancePackPaymentLink] = useState(false);
 
   const { data, classes, sessions, classNameById, applicationTerms } = useBillingData(
-    unfiltered, feePlanApplicationDraft, canUseLegacyBillingOperations, canManageFeePlans,
+    context && activeTab === "invoices" ? {
+      ...unfiltered, classId: context.selection.classId, sessionId: context.selection.sessionId, termId: context.selection.termId,
+    } : unfiltered,
+    feePlanApplicationDraft, canUseLegacyBillingOperations, canManageFeePlans,
   );
   const allowRecord = canUseLegacyBillingOperations && data?.settings?.allowManualPayments !== false;
   const allowLink = canUseLegacyBillingOperations && data?.settings?.allowOnlinePayments === true && data.paymentGateway?.readyForPayments !== false;
@@ -242,6 +264,7 @@ function BillingWorkspace() {
     (activeTab === "my-requests" && !canRequestWaiver) || (activeTab === "sponsors" && !canViewCollections) ? "payments" : activeTab;
   function changeTab(next: BillingTab) {
     setActiveTab(next);
+    if (context) setInspector(null);
     setSearch("");
   }
   const invoicesById = useMemo(() => new Map(data?.invoices.map(row => [row.invoice._id, row])), [data?.invoices]);
@@ -567,6 +590,9 @@ function BillingWorkspace() {
     <div id="settings" className={workspaceContentClass}>
       <PageHeader tone="first-bell" eyebrow={<>Finance <ChevronRight className="size-3" aria-hidden="true" /> Billing &amp; Invoices</>}
         title="Billing & Invoices" description={billingDescription[tab]} />
+      {context && tab === "invoices" && <ClassWorkspaceContext {...context} actions={
+        <Link href="/billing" className={workspaceControlClass}>Clear class filter</Link>
+      } />}
       {canManageFeePlans && (
         <PersistentFormDraftControls
           draft={persistentFeePlanDraft}
@@ -602,13 +628,13 @@ function BillingWorkspace() {
         {tab === "payments" && <PaymentTable payments={sortedPayments} invoices={invoicesById} sortKey={sortPreferences.payments.key}
           sortDirection={sortPreferences.payments.direction} onSortChange={handlePaymentSortChange}
           onSelect={id => setInspector({ kind: "payment", id })} searching={Boolean(search.trim())} />}
-        {tab === "invoices" && schoolId && canReviewNotices && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-ui-border bg-ui-surface px-3 py-2">
+        {tab === "invoices" && !context && schoolId && canReviewNotices && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-ui-border bg-ui-surface px-3 py-2">
           <div><p className="text-sm font-extrabold">Outstanding school fees</p><p className="text-xs text-ui-fg-muted">Review invoices and linked guardians before sending.</p></div>
           <button type="button" className={workspaceControlClass} onClick={() => setInspector({ kind: "notice", schoolId })}>Preview reminder</button>
         </div>}
-        {tab === "invoices" && schoolId && canIssueInvoices && features?.collectionsV2 && <button type="button" className={workspaceControlClass}
+        {tab === "invoices" && !context && schoolId && canIssueInvoices && features?.collectionsV2 && <button type="button" className={workspaceControlClass}
           onClick={() => setInspector({ kind: "select-arrears", schoolId })}>Review documented arrears</button>}
-        {tab === "invoices" && schoolId && canReviewTransferInstructions && <button type="button" className={workspaceControlClass}
+        {tab === "invoices" && !context && schoolId && canReviewTransferInstructions && <button type="button" className={workspaceControlClass}
           onClick={() => setInspector({ kind: "transfer-instructions", schoolId })}>Issued invoice transfer details</button>}
         {tab === "invoices" && <InvoiceTable invoices={sortedInvoices} sortKey={sortPreferences.invoices.key}
           sortDirection={sortPreferences.invoices.direction} onSortChange={handleInvoiceSortChange}

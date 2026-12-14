@@ -18,6 +18,7 @@ export type ScheduleLocation = {
   view: "week" | "day" | "teacher";
   classId?: Id<"classes">;
   teacherId?: Id<"users">;
+  period?: { schoolId: Id<"schools">; sessionId: Id<"academicSessions">; termId: Id<"academicTerms"> };
 };
 
 const dateOptions = { timeZone: "UTC" } as const;
@@ -55,7 +56,7 @@ export function minuteFromInput(value: string) {
 export function scheduleLocation(params: Pick<URLSearchParams, "get">, options: TimetableOptions): ScheduleLocation {
   const day = params.get("day");
   const view = params.get("view");
-  const classParam = params.get("class");
+  const classParam = params.get("classId") ?? params.get("class");
   const classId = classParam === "all" ? undefined : options.classes.find(row => row.id === classParam)?.id ?? options.classes[0]?.id;
   const teacherId = options.teachers.find(row => row.id === params.get("teacher"))?.id;
   return { day: isScheduleDay(day) ? day : todayInSchool(options.timezone), view: view === "day" || view === "teacher" ? view : "week", classId, teacherId };
@@ -64,6 +65,11 @@ export function scheduleLocation(params: Pick<URLSearchParams, "get">, options: 
 export function timetableHref(location: ScheduleLocation, cover?: { day: string; slotId?: string }) {
   const path = cover ? ADMIN_COVER_DESK_PATH : ADMIN_TIMETABLE_PATH;
   const params = new URLSearchParams({ day: location.day, view: location.view, class: location.classId ?? "all" });
+  if (location.period && location.classId) {
+    params.delete("class");
+    params.set("classId", location.classId);
+    for (const [key, value] of Object.entries(location.period)) params.set(key, value);
+  }
   if (location.teacherId) params.set("teacher", location.teacherId);
   if (cover) {
     params.set("coverDay", cover.day);

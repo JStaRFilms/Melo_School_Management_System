@@ -3,18 +3,25 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { hasAdminRouteCapability } from "@school/shared";
+import type { ReportReleaseKind } from "@school/shared/exam-recording";
+import { useDirtyForm, type DirtyFormRegistration } from "@school/shared/drafts";
 import { ContextBar, workspaceControlClass } from "@school/ui";
 import { useAdminNavigation } from "./AdminWorkspaceFrame";
 
 export type ClassSelection = { schoolId: string; classId: string; sessionId: string; termId: string };
 
-export function ClassWorkspaceContext({ selection, className, termName, sessionName, roster = false, actions }: {
+export type ClassContextDetails = {
   selection: ClassSelection;
   className: string;
   termName: string;
   sessionName: string;
+};
+
+export function ClassWorkspaceContext({ selection, className, termName, sessionName, roster = false, actions, dirtyForm, releaseKind }: ClassContextDetails & {
   roster?: boolean;
   actions?: ReactNode;
+  dirtyForm?: DirtyFormRegistration;
+  releaseKind?: ReportReleaseKind;
 }) {
   const { pathname: path, sections, access: workspaceAccess } = useAdminNavigation();
   if (workspaceAccess?.state !== "ready" || workspaceAccess.branch.schoolId !== selection.schoolId) return null;
@@ -22,14 +29,22 @@ export function ClassWorkspaceContext({ selection, className, termName, sessionN
   const query = new URLSearchParams(selection).toString();
   const tabs = sections.filter(section => section.classContext && hasAdminRouteCapability(section.href, workspaceAccess))
     .sort((a, b) => (a.classContext ?? 0) - (b.classContext ?? 0))
-    .map(section => ({ id: section.href, label: section.label, active: section.href === path, href: `${section.href}?${query}` }));
-  return <ContextBar className="rc-no-print" scopeLabel="Class context" actions={actions} selector={<div className="min-w-0">
+    .map(section => ({ id: section.href, label: section.label, active: section.href === path,
+      href: `${section.href}?${query}${section.href === "/assessments/report-cards" && releaseKind ? `&releaseKind=${releaseKind}` : ""}`,
+    }));
+  return <>{dirtyForm && <ClassDepartureGuard form={dirtyForm} />}<ContextBar className="rc-no-print" scopeLabel="Class context" actions={actions} selector={<div className="min-w-0">
     <strong className="block break-words text-base font-extrabold text-ui-fg">{className}</strong>
     <p className="break-words text-xs font-semibold text-ui-fg-muted">{workspaceAccess.branch.name} · {termName} · {sessionName}</p>
     {roster && <p className="text-xs text-ui-fg-muted">The student roster covers the full session.</p>}
-  </div>} tabs={tabs} renderLink={(tab, className) => tab.active
-    ? <span className={className} aria-current="page">{tab.label}</span>
-    : tab.href ? <Link className={className} href={tab.href}>{tab.label}</Link> : null} />;
+  </div>} tabs={tabs} renderLink={({ active, href, label }, className) => active
+    ? <span className={className} aria-current="page">{label}</span>
+    : href ? <Link className={className} href={href}>{label}</Link> : null} /></>;
+}
+
+function ClassDepartureGuard({ form }: { form: DirtyFormRegistration }) {
+  // The workspace intercepts links before Next Link's navigation handler runs.
+  useDirtyForm(form);
+  return null;
 }
 
 export function UnavailableClassSelection(props: { href: string } | { onChoose: () => void }) {

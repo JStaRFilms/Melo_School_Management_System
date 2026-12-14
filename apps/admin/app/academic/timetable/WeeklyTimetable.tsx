@@ -18,8 +18,10 @@ type PatternInput = FunctionArgs<typeof weekly.previewSavePattern>;
 type Allocation = PatternInput["allocations"][number];
 type DraftAllocation = Omit<Allocation, "slots"> & { slots: (Allocation["slots"][number] & { fieldId: string })[] };
 
-export function WeeklyTimetable({ scope, options, initialClass, day }: { scope: ScheduleScope; options: TimetableOptions; initialClass?: PatternInput["classId"]; day: string }) {
-  const [selected, setSelected] = useState<PatternInput["classId"] | undefined>(initialClass ?? options.classes[0]?.id);
+export function WeeklyTimetable({ scope, options, selected, day, onSelect }: {
+  scope: ScheduleScope; options: TimetableOptions; selected?: PatternInput["classId"]; day: string;
+  onSelect: (id: PatternInput["classId"]) => void;
+}) {
   const [dialog, setDialog] = useState<"edit" | "generate">();
   const classScope = selected ? { ...scope, classId: selected } : null;
   const setup = useQuery(weekly.getClassSetup, classScope ?? "skip");
@@ -33,7 +35,10 @@ export function WeeklyTimetable({ scope, options, initialClass, day }: { scope: 
   slots.sort((a, b) => a.weekday - b.weekday || a.startMinute - b.startMinute);
   return <>
     <label className="grid max-w-sm gap-1 text-sm font-semibold">Class<select className={workspaceInputClass} value={selected ?? ""}
-      onChange={event => setSelected(options.classes.find(row => row.id === event.target.value)?.id)}>
+      onChange={event => {
+        const klass = options.classes.find(row => row.id === event.target.value);
+        if (klass) onSelect(klass.id);
+      }}>
       {!options.classes.length && <option value="">No classes available</option>}
       {options.classes.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}
     </select></label>

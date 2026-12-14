@@ -6,6 +6,9 @@ import { PageHeader, WorkspaceDialog, workspaceControlClass, workspaceInputClass
 import { humanNameFinalStrict } from "@/human-name";
 import { isConvexConfigured } from "@/convex-runtime";
 import { useAuth } from "@/AuthProvider";
+import { ClassWorkspaceContext, isDifferentClassBranch, UnavailableClassSelection, type ClassContextDetails } from "@/ClassWorkspaceContext";
+import { useClassPeriod } from "@/useClassPeriod";
+import type { Id as ConvexId } from "@school/convex/_generated/dataModel";
 import {
 countErrors,
 hasAnyErrors,
@@ -78,7 +81,7 @@ function getClearedScoreMessage(field: ScoreField): string {
 export default function AdminScoreEntryPage() {
   const searchParams = useSearchParams();
   const { session, workspaceAccess } = useAuth();
-  const schoolId = workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId as Id<"schools"> : null;
+  const schoolId = workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId as ConvexId<"schools"> : null;
   const draftScope = `${schoolId ?? "preview"}:${session?.user.id ?? "anonymous"}`;
   const studentId = searchParams.get("studentId");
   const selection = useMemo(
@@ -97,49 +100,40 @@ export default function AdminScoreEntryPage() {
   }
 
   if (!schoolId) return null;
+  if (isDifferentClassBranch(searchParams, schoolId)) return <UnavailableClassSelection href="/assessments/results/entry" />;
   return <LiveAdminScoreEntryPage key={schoolId} schoolId={schoolId} selection={selection} studentId={studentId} draftScope={draftScope} />;
 }
 
 function LiveAdminScoreEntryPage({
   schoolId, selection, studentId, draftScope,
 }: {
-  schoolId: Id<"schools">;
+  schoolId: ConvexId<"schools">;
   selection: SelectionState;
   studentId: string | null;
   draftScope: string;
 }) {
-  const sessions = useQuery(
-    "functions/academic/adminSelectors:getAdminSessions" as never,
-    { schoolId } as never
-  ) as SelectorOption[] | undefined;
-  const terms = useQuery(
-    "functions/academic/adminSelectors:getTermsBySession" as never,
-    selection.sessionId
-      ? ({ schoolId, sessionId: selection.sessionId } as never)
-      : ("skip" as never)
-  ) as SelectorOption[] | undefined;
+  const { sessions, session, terms, term, invalid } = useClassPeriod(schoolId, selection.sessionId, selection.termId);
   const classes = useQuery(
     "functions/academic/adminSelectors:getAllClasses" as never,
     { schoolId } as never
   ) as SelectorOption[] | undefined;
+  const klass = classes?.find(row => row.id === selection.classId);
+  const context = klass && session && term ? {
+    selection: { schoolId, classId: klass.id, sessionId: session.id, termId: term.id },
+    className: klass.name, sessionName: session.name, termName: term.name,
+  } : undefined;
   const subjects = useQuery(
     "functions/academic/adminSelectors:getSubjectsByClass" as never,
-    selection.classId
-      ? ({ schoolId, classId: selection.classId } as never)
-      : ("skip" as never)
+    klass && selection.classId ? ({ schoolId, classId: selection.classId } as never) : "skip"
   ) as SelectorOption[] | undefined;
   const entryMode = useQuery("functions/academic/narrativeReports:getEntryClassMode" as never,
-    selection.classId && selection.sessionId ? { schoolId, classId: selection.classId, sessionId: selection.sessionId } as never : "skip") as { mode: "graded" | "narrative"; canEnterNarrative: boolean } | undefined;
+    klass && session && selection.classId && selection.sessionId ? { schoolId, classId: selection.classId, sessionId: selection.sessionId } as never : "skip") as { mode: "graded" | "narrative"; canEnterNarrative: boolean } | undefined;
   const isSelectedSubjectAvailable = Boolean(
     selection.subjectId && subjects?.some((subject) => subject.id === selection.subjectId)
   );
   const subjectUnavailable = Boolean(selection.subjectId && subjects && !isSelectedSubjectAvailable);
   const isSheetReady = Boolean(
-    selection.sessionId &&
-      selection.termId &&
-      selection.classId &&
-      selection.subjectId &&
-      isSelectedSubjectAvailable && entryMode?.mode === "graded"
+    context && selection.subjectId && isSelectedSubjectAvailable && entryMode?.mode === "graded"
   );
   const [refreshKey, setRefreshKey] = useState(() => Math.floor(Date.now() / 60_000));
   useEffect(() => {
@@ -183,15 +177,18 @@ function LiveAdminScoreEntryPage({
     [upsertAssessmentRecordsBulk, schoolId]
   );
 
-  if (selection.classId && selection.sessionId && entryMode === undefined) return <p role="status">Checking reporting mode...</p>;
+  if (invalid || (selection.classId && classes && !klass)) return <UnavailableClassSelection href="/assessments/results/entry" />;
+  if ((selection.classId && selection.sessionId && entryMode === undefined) || (selection.termId && terms === undefined)) return <p role="status">Checking class selection…</p>;
   if (entryMode?.mode === "narrative") return entryMode.canEnterNarrative
-    ? <LiveNarrativeEntry selection={selection} schoolId={schoolId} />
-    : <p role="alert" className="p-6">Subject comments are unavailable for your account or this class. Ask a school admin to check your report preview permission and class assignment.</p>;
+    ? <LiveNarrativeEntry selection={selection} schoolId={schoolId} renderContext={dirty => context && <ClassWorkspaceContext {...context}
+      dirtyForm={{ name: "Subject comments", isDirty: dirty, discard: () => {} }} />} />
+    : <>{context && <ClassWorkspaceContext {...context} />}<p role="alert" className="p-6">Subject comments are unavailable for your account or this class. Ask a school admin to check your report preview permission and class assignment.</p></>;
   return (
     <AdminScoreEntryContent
       selection={selection}
       draftScope={draftScope}
       highlightedStudentId={studentId}
+      context={context}
       sessions={sessions ?? []}
       terms={terms ?? []}
       classes={classes ?? []}
@@ -284,6 +281,7 @@ interface AdminScoreEntryContentProps {
   selection: SelectionState;
   draftScope: string;
   highlightedStudentId?: string | null;
+  context?: ClassContextDetails;
   sessions: SelectorOption[];
   terms: SelectorOption[];
   classes: SelectorOption[];
@@ -303,6 +301,7 @@ function AdminScoreEntryContent({
   selection,
   draftScope,
   highlightedStudentId,
+  context,
   sessions,
   terms,
   classes,
@@ -725,8 +724,17 @@ function AdminScoreEntryContent({
         className="[&_h1]:font-[family-name:var(--melo-font-ui)]"
         eyebrow="Academics / Score entry"
         title={selectedSubjectName}
-        description={isSheetReady ? `${selectedClassName} · ${selectedTermName} · ${selectedSessionName}` : undefined}
+        description={isSheetReady && !context ? `${selectedClassName} · ${selectedTermName} · ${selectedSessionName}` : undefined}
       />
+      {context && <ClassWorkspaceContext {...context} dirtyForm={{
+        name: "Score sheet", isDirty: hasUnsavedChanges, discard: handleCancel,
+        save: async () => {
+          // Edits are written synchronously by useScoreSheetDraft, but storage is not always available.
+          if (!draftKey || window.sessionStorage.getItem(draftKey) !== JSON.stringify({ scores: [...draftScores], baselines: [...draftBaselines] })) {
+            throw new Error("This browser couldn’t save your draft. Stay on the score sheet to keep editing.");
+          }
+        },
+      }} />}
       <div className="grid min-h-0 gap-3 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(13rem,16rem)] lg:grid-rows-[minmax(0,1fr)] lg:gap-4">
         <aside className="min-w-0 self-start rounded-xl border border-ui-border bg-ui-surface lg:col-start-2 lg:row-start-1 lg:max-h-full lg:overflow-y-auto">
           <button type="button" aria-expanded={showSelector || !isSheetReady} aria-controls="score-sheet-selector"
