@@ -458,6 +458,25 @@ describe("R1 reviewed import remediation", () => {
     expect(profiles.find(profile => profile.name === "Mary Anne Helen Van Dyke")).toMatchObject({ firstName: "Mary Anne", middleName: "Helen", lastName: "Van Dyke", gender: "Female", dateOfBirth: Date.UTC(2018, 1, 1), address: "Imported home", addressSource: "legacy", emergencyContact: { source: "legacy", name: "Legacy carer" } });
     expect(profiles.find(profile => profile.name === "Jo Anne Van Dyke")).toMatchObject({ firstName: "Jo", middleName: "Anne", lastName: "Van Dyke" });
     expect(students.every(student => student.familyId === f.familyId)).toBe(true);
+    expect(students.map(student => student.enrollmentStatus)).toEqual(["active", "active", "active"]);
+
+    const platformIdentity = { subject: "import-platform", tokenIdentifier: "test|import-platform", issuer: "test" };
+    await f.t.run(async ctx => {
+      await ctx.db.patch(f.schoolId, { status: "active" });
+      await ctx.db.insert("platformAdmins", {
+        authId: platformIdentity.subject, authTokenIdentifier: platformIdentity.tokenIdentifier,
+        email: "platform@example.test", name: "Platform operator", isActive: true, createdAt: 1, updatedAt: 1,
+      });
+    });
+    const platform = f.t.withIdentity(platformIdentity);
+    const split = api.functions.academic.splitBilling;
+    expect(await platform.query(split.getSchoolReceivablesStatement, { schoolId: f.schoolId })).toMatchObject({
+      activeBillableStudents: 3, excludedStudents: 0, balanceComplete: true,
+    });
+    const summary = await platform.query(split.getPlatformReceivablesSummary, {});
+    expect(summary.rows.find(row => row.schoolId === f.schoolId)).toMatchObject({
+      activeBillableStudents: 3, rosterCountComplete: true,
+    });
   });
 
   it("hard-fails legacy public commit and import-local numbering until a plan is approved", async () => {

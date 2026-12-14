@@ -49,18 +49,18 @@ interface SchoolItem {
 }
 
 const MODULE_BADGE_STYLES: Record<ProductModuleKey, string> = {
-  familyPortal: "border-violet-200 bg-violet-50 text-violet-700",
-  billing: "border-emerald-200 bg-emerald-50 text-emerald-700",
-  curriculum: "border-indigo-200 bg-indigo-50 text-indigo-700",
-  knowledgeLibrary: "border-amber-200 bg-amber-50 text-amber-700",
-  admissions: "border-blue-200 bg-blue-50 text-blue-700",
-  collectionsV2: "border-emerald-200 bg-emerald-50 text-emerald-700",
-  bulkCertification: "border-teal-200 bg-teal-50 text-teal-700",
-  admissionsCapacity: "border-blue-200 bg-blue-50 text-blue-700",
-  gateAttendance: "border-slate-300 bg-slate-100 text-slate-700",
-  opsFinance: "border-amber-200 bg-amber-50 text-amber-700",
-  mondayOps: "border-sky-200 bg-sky-50 text-sky-700",
-  payroll: "border-emerald-200 bg-emerald-50 text-emerald-700",
+  familyPortal: "border-status-info-border bg-status-info-bg text-status-info-fg",
+  billing: "border-status-success-border bg-status-success-bg text-status-success-fg",
+  curriculum: "border-ui-border bg-ui-surface-subtle text-ui-accent-fg",
+  knowledgeLibrary: "border-status-warning-border bg-status-warning-bg text-status-warning-fg",
+  admissions: "border-status-info-border bg-status-info-bg text-status-info-fg",
+  collectionsV2: "border-status-success-border bg-status-success-bg text-status-success-fg",
+  bulkCertification: "border-status-info-border bg-status-info-bg text-status-info-fg",
+  admissionsCapacity: "border-status-info-border bg-status-info-bg text-status-info-fg",
+  gateAttendance: "border-ui-border bg-ui-surface-subtle text-ui-fg",
+  opsFinance: "border-status-warning-border bg-status-warning-bg text-status-warning-fg",
+  mondayOps: "border-status-info-border bg-status-info-bg text-status-info-fg",
+  payroll: "border-status-success-border bg-status-success-bg text-status-success-fg",
 };
 
 function EnabledModuleBadges({ features, align = "start" }: { features: SchoolFeatureSet; align?: "start" | "end" }) {
@@ -108,49 +108,49 @@ function SchoolsTable({
   });
 
   return (
-    <div className="w-full overflow-x-auto rounded-2xl border border-slate-200/90 bg-white shadow-xs hidden md:block">
+    <div className="w-full overflow-x-auto rounded-2xl border border-ui-border bg-ui-surface shadow-xs hidden md:block">
       <table className="w-full text-left border-collapse min-w-[1160px]">
         <thead>
-          <tr className="border-b border-slate-100 bg-slate-50/80">
-            <th className="min-w-[240px] px-5 py-3.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">School</th>
-            <th className="min-w-[130px] px-4 py-3.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">Slug</th>
-            <th className="min-w-[100px] px-4 py-3.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">Status</th>
-            <th className="min-w-[100px] px-4 py-3.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">Students</th>
-            <th className="min-w-[200px] px-4 py-3.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">Admin Account</th>
-            <th className="min-w-[170px] px-4 py-3.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">Modules</th>
-            <th className="min-w-[100px] px-4 py-3.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">Created</th>
-            <th className="min-w-[240px] px-5 py-3.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 text-right">Actions</th>
+          <tr className="border-b border-ui-border bg-ui-surface-subtle">
+            <th className="min-w-[240px] px-5 py-3.5 text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted">School</th>
+            <th className="min-w-[130px] px-4 py-3.5 text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted">Slug</th>
+            <th className="min-w-[100px] px-4 py-3.5 text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted">Status</th>
+            <th className="min-w-[100px] px-4 py-3.5 text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted">Students</th>
+            <th className="min-w-[200px] px-4 py-3.5 text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted">Admin Account</th>
+            <th className="min-w-[170px] px-4 py-3.5 text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted">Modules</th>
+            <th className="min-w-[100px] px-4 py-3.5 text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted">Created</th>
+            <th className="min-w-[240px] px-5 py-3.5 text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted text-right">Actions</th>
           </tr>
         </thead>
-        <tbody ref={tableBodyRef} className="divide-y divide-slate-100/90">
+        <tbody ref={tableBodyRef} className="divide-y divide-ui-border">
           {schools.map((school) => {
             const isPending = school.status === "pending";
             const isSuspended = school.status === "suspended";
 
             return (
-              <tr key={school._id} className="hover:bg-slate-50/70 transition-colors">
+              <tr key={school._id} className="hover:bg-ui-surface-subtle transition-colors">
                 <td className="px-5 py-4">
-                  <div className="font-bold text-sm text-slate-900 leading-snug">{school.name}</div>
+                  <div className="font-bold text-sm text-ui-fg leading-snug">{school.name}</div>
                 </td>
                 <td className="px-4 py-4 whitespace-nowrap">
-                  <span className="inline-block rounded-md bg-slate-100 px-2 py-0.5 text-xs font-mono font-medium text-slate-600 border border-slate-200/70">
+                  <span className="inline-block rounded-md bg-ui-surface-subtle px-2 py-0.5 text-xs font-mono font-medium text-ui-fg-muted border border-ui-border">
                     {school.slug}
                   </span>
                 </td>
                 <td className="px-4 py-4 whitespace-nowrap">
                   {isPending ? (
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-700 border border-amber-200/80">
-                      <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-status-warning-bg px-2.5 py-0.5 text-[11px] font-bold text-status-warning-fg border border-status-warning-border">
+                      <span className="h-1.5 w-1.5 rounded-full bg-status-warning-border" />
                       Pending
                     </span>
                   ) : isSuspended ? (
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-50 px-2.5 py-0.5 text-[11px] font-bold text-rose-700 border border-rose-200/80">
-                      <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-status-error-bg px-2.5 py-0.5 text-[11px] font-bold text-status-error-fg border border-status-error-border">
+                      <span className="h-1.5 w-1.5 rounded-full bg-status-error-border" />
                       Suspended
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 border border-emerald-200/80">
-                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-status-success-bg px-2.5 py-0.5 text-[11px] font-bold text-status-success-fg border border-status-success-border">
+                      <span className="h-1.5 w-1.5 rounded-full bg-status-success-border animate-pulse" />
                       Active
                     </span>
                   )}
@@ -161,17 +161,17 @@ function SchoolsTable({
                 <td className="px-4 py-4">
                   {school.adminEmail ? (
                     <div className="text-xs space-y-0.5">
-                      <div className="font-bold text-slate-800 leading-tight">{school.adminName || "Admin User"}</div>
-                      <div className="text-slate-400 font-mono text-[11px]">{school.adminEmail}</div>
+                      <div className="font-bold text-ui-fg leading-tight">{school.adminName || "Admin User"}</div>
+                      <div className="text-ui-fg-muted font-mono text-[11px]">{school.adminEmail}</div>
                     </div>
                   ) : (
-                    <span className="text-xs italic text-slate-400">Unassigned</span>
+                    <span className="text-xs italic text-ui-fg-muted">Unassigned</span>
                   )}
                 </td>
                 <td className="px-4 py-4">
                   <EnabledModuleBadges features={school.features} />
                 </td>
-                <td className="px-4 py-4 text-xs text-slate-500 font-medium whitespace-nowrap">
+                <td className="px-4 py-4 text-xs text-ui-fg-muted font-medium whitespace-nowrap">
                   {formatDate(school.createdAt)}
                 </td>
                 <td className="px-5 py-4 text-right whitespace-nowrap">
@@ -179,17 +179,17 @@ function SchoolsTable({
                     <button
                       type="button"
                       onClick={() => onManageFeatures(school)}
-                      className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors"
+                      className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-ui-fg-muted hover:bg-ui-surface-subtle hover:text-ui-fg transition-colors"
                       title="Manage Features"
                     >
                       <SlidersHorizontal className="h-3.5 w-3.5" />
                       Features
                     </button>
-                    <Link href={`/schools/${school._id}/site`} className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100" aria-label={`Site operations for ${school.name}`}>Site & domains</Link>
+                    <Link href={`/schools/${school._id}/site`} className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-ui-fg-muted hover:bg-ui-surface-subtle" aria-label={`Site operations for ${school.name}`}>Site & domains</Link>
                     {isPending ? (
                       <Link
                         href={`/schools/${school._id}/assign-admin`}
-                        className="inline-flex items-center gap-1.5 px-3 py-1 bg-indigo-600 text-white rounded-lg text-xs font-bold hover:bg-indigo-700 transition-all shadow-xs"
+                        className="inline-flex items-center gap-1.5 px-3 py-1 bg-ui-accent text-ui-accent-contrast rounded-lg text-xs font-bold hover:brightness-95 transition-all shadow-xs"
                       >
                         <UserCheck className="h-3.5 w-3.5" />
                         Assign Admin
@@ -199,7 +199,7 @@ function SchoolsTable({
                         <button
                           type="button"
                           onClick={() => onChangeEmail(school)}
-                          className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors"
+                          className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-ui-fg-muted hover:bg-ui-surface-subtle hover:text-ui-fg transition-colors"
                           title="Change Admin Email"
                         >
                           <Mail className="h-3.5 w-3.5" />
@@ -208,7 +208,7 @@ function SchoolsTable({
                         <button
                           type="button"
                           onClick={() => onResetPassword(school)}
-                          className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors"
+                          className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-ui-fg-muted hover:bg-ui-surface-subtle hover:text-ui-fg transition-colors"
                           title="Reset Admin Password"
                         >
                           <KeyRound className="h-3.5 w-3.5" />
@@ -218,7 +218,7 @@ function SchoolsTable({
                           <button
                             type="button"
                             onClick={() => onManageStorage(school)}
-                            className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors"
+                            className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-ui-fg-muted hover:bg-ui-surface-subtle hover:text-ui-fg transition-colors"
                             title="Manage free-trial storage"
                           >
                             <HardDrive className="h-3.5 w-3.5" />
@@ -230,19 +230,19 @@ function SchoolsTable({
                           onClick={() => onToggleStatus(school)}
                           className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
                             isSuspended
-                              ? "text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800"
-                              : "text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                              ? "text-status-success-fg hover:bg-status-success-bg hover:text-status-success-fg"
+                              : "text-status-error-fg hover:bg-status-error-bg hover:text-status-error-fg"
                           }`}
                           title={isSuspended ? "Reactivate School" : "Suspend School"}
                         >
                           {isSuspended ? (
                             <>
-                              <Play className="h-3.5 w-3.5 text-emerald-600" />
+                              <Play className="h-3.5 w-3.5 text-status-success-fg" />
                               Reactivate
                             </>
                           ) : (
                             <>
-                              <Ban className="h-3.5 w-3.5 text-rose-500" />
+                              <Ban className="h-3.5 w-3.5 text-status-error-fg" />
                               Suspend
                             </>
                           )}
@@ -289,7 +289,7 @@ function SchoolsCards({
         return (
           <div
             key={school._id}
-            className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs space-y-4"
+            className="bg-ui-surface rounded-2xl border border-ui-border p-5 shadow-xs space-y-4"
           >
             {/* Header: Avatar, Name & Status */}
             <div className="flex items-start justify-between gap-3">
@@ -298,15 +298,15 @@ function SchoolsCards({
                   name={school.name}
                   density="md"
                   fallback="SC"
-                  className="shrink-0 bg-slate-100 text-slate-700 font-bold border border-slate-200/70 shadow-2xs"
+                  className="shrink-0 bg-ui-surface-subtle text-ui-fg font-bold border border-ui-border shadow-2xs"
                 />
                 <div className="min-w-0 flex-1">
-                  <h3 className="font-bold text-slate-900 text-sm leading-snug">{school.name}</h3>
+                  <h3 className="font-bold text-ui-fg text-sm leading-snug">{school.name}</h3>
                   <div className="flex items-center gap-2 mt-1 flex-wrap">
-                    <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-mono text-slate-600 border border-slate-200/60 truncate max-w-[160px]">
+                    <span className="rounded bg-ui-surface-subtle px-1.5 py-0.5 text-[10px] font-mono text-ui-fg-muted border border-ui-border truncate max-w-[160px]">
                       {school.slug}
                     </span>
-                    <span className="text-[11px] text-slate-400 font-medium">
+                    <span className="text-[11px] text-ui-fg-muted font-medium">
                       {formatDate(school.createdAt)}
                     </span>
                   </div>
@@ -315,18 +315,18 @@ function SchoolsCards({
 
               <div className="shrink-0">
                 {isPending ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold text-amber-700 border border-amber-200 whitespace-nowrap">
-                    <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                  <span className="inline-flex items-center gap-1 rounded-full bg-status-warning-bg px-2.5 py-0.5 text-[10px] font-bold text-status-warning-fg border border-status-warning-border whitespace-nowrap">
+                    <span className="h-1.5 w-1.5 rounded-full bg-status-warning-border" />
                     Pending
                   </span>
                 ) : isSuspended ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2.5 py-0.5 text-[10px] font-bold text-rose-700 border border-rose-200 whitespace-nowrap">
-                    <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+                  <span className="inline-flex items-center gap-1 rounded-full bg-status-error-bg px-2.5 py-0.5 text-[10px] font-bold text-status-error-fg border border-status-error-border whitespace-nowrap">
+                    <span className="h-1.5 w-1.5 rounded-full bg-status-error-border" />
                     Suspended
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700 border border-emerald-200 whitespace-nowrap">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  <span className="inline-flex items-center gap-1 rounded-full bg-status-success-bg px-2.5 py-0.5 text-[10px] font-bold text-status-success-fg border border-status-success-border whitespace-nowrap">
+                    <span className="h-1.5 w-1.5 rounded-full bg-status-success-border animate-pulse" />
                     Active
                   </span>
                 )}
@@ -334,37 +334,37 @@ function SchoolsCards({
             </div>
 
             {/* Admin Info & Modules Strip */}
-            <div className="rounded-xl bg-slate-50/75 p-3.5 border border-slate-100 space-y-2.5 text-xs">
+            <div className="rounded-xl bg-ui-surface-subtle p-3.5 border border-ui-border space-y-2.5 text-xs">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider shrink-0">Current students</span>
+                <span className="text-[10px] font-bold text-ui-fg-muted uppercase tracking-wider shrink-0">Current students</span>
                 <StudentCountValue school={school} />
               </div>
 
-              <div className="flex items-center justify-between gap-2 border-t border-slate-200/50 pt-2">
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider shrink-0">Admin</span>
+              <div className="flex items-center justify-between gap-2 border-t border-ui-border pt-2">
+                <span className="text-[10px] font-bold text-ui-fg-muted uppercase tracking-wider shrink-0">Admin</span>
                 {school.adminEmail ? (
                   <div className="text-right truncate">
-                    <span className="font-bold text-slate-800 block truncate">{school.adminName || "Admin User"}</span>
-                    <span className="text-[10px] text-slate-400 font-mono block truncate">{school.adminEmail}</span>
+                    <span className="font-bold text-ui-fg block truncate">{school.adminName || "Admin User"}</span>
+                    <span className="text-[10px] text-ui-fg-muted font-mono block truncate">{school.adminEmail}</span>
                   </div>
                 ) : (
-                  <span className="text-slate-400 italic">Unassigned</span>
+                  <span className="text-ui-fg-muted italic">Unassigned</span>
                 )}
               </div>
 
-              <div className="flex items-center justify-between pt-2 border-t border-slate-200/50 gap-2">
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider shrink-0">Modules</span>
+              <div className="flex items-center justify-between pt-2 border-t border-ui-border gap-2">
+                <span className="text-[10px] font-bold text-ui-fg-muted uppercase tracking-wider shrink-0">Modules</span>
                 <EnabledModuleBadges features={school.features} align="end" />
               </div>
             </div>
 
-            <Link href={`/schools/${school._id}/site`} className="block py-2 text-sm font-semibold text-slate-700">Site & domains</Link>
+            <Link href={`/schools/${school._id}/site`} className="block py-2 text-sm font-semibold text-ui-fg">Site & domains</Link>
             {/* Action Buttons Grid with Proper Spacing */}
-            <div className="pt-2 border-t border-slate-100/90">
+            <div className="pt-2 border-t border-ui-border">
               {isPending ? (
                 <Link
                   href={`/schools/${school._id}/assign-admin`}
-                  className="block w-full text-center py-2.5 px-3 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-700 transition-colors shadow-xs"
+                  className="block w-full text-center py-2.5 px-3 bg-ui-accent text-ui-accent-contrast rounded-xl text-xs font-bold hover:brightness-95 transition-colors shadow-xs"
                 >
                   Assign Admin
                 </Link>
@@ -374,34 +374,34 @@ function SchoolsCards({
                     <button
                       type="button"
                       onClick={() => onManageFeatures(school)}
-                      className="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 transition-colors shadow-2xs"
+                      className="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl border border-ui-border bg-ui-surface text-xs font-bold text-ui-fg hover:bg-ui-surface-subtle transition-colors shadow-2xs"
                     >
-                      <SlidersHorizontal className="h-3.5 w-3.5 text-slate-400" />
+                      <SlidersHorizontal className="h-3.5 w-3.5 text-ui-fg-muted" />
                       Features
                     </button>
                     <button
                       type="button"
                       onClick={() => onChangeEmail(school)}
-                      className="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 transition-colors shadow-2xs"
+                      className="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl border border-ui-border bg-ui-surface text-xs font-bold text-ui-fg hover:bg-ui-surface-subtle transition-colors shadow-2xs"
                     >
-                      <Mail className="h-3.5 w-3.5 text-indigo-500" />
+                      <Mail className="h-3.5 w-3.5 text-ui-accent-fg" />
                       Email
                     </button>
                     <button
                       type="button"
                       onClick={() => onResetPassword(school)}
-                      className="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 transition-colors shadow-2xs"
+                      className="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl border border-ui-border bg-ui-surface text-xs font-bold text-ui-fg hover:bg-ui-surface-subtle transition-colors shadow-2xs"
                     >
-                      <KeyRound className="h-3.5 w-3.5 text-amber-500" />
+                      <KeyRound className="h-3.5 w-3.5 text-status-warning-fg" />
                       Password
                     </button>
                     {school.status === "active" ? (
                       <button
                         type="button"
                         onClick={() => onManageStorage(school)}
-                        className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs font-bold text-slate-700 shadow-2xs transition-colors hover:bg-slate-50"
+                        className="inline-flex items-center justify-center gap-1 rounded-xl border border-ui-border bg-ui-surface px-2 py-2 text-xs font-bold text-ui-fg shadow-2xs transition-colors hover:bg-ui-surface-subtle"
                       >
-                        <HardDrive className="h-3.5 w-3.5 text-indigo-500" />
+                        <HardDrive className="h-3.5 w-3.5 text-ui-accent-fg" />
                         Storage
                       </button>
                     ) : null}
@@ -410,18 +410,18 @@ function SchoolsCards({
                       onClick={() => onToggleStatus(school)}
                       className={`inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl border text-xs font-bold transition-colors shadow-2xs ${
                         isSuspended
-                          ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
-                          : "border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100"
+                          ? "border-status-success-border bg-status-success-bg text-status-success-fg hover:bg-status-success-bg"
+                          : "border-status-error-border bg-status-error-bg text-status-error-fg hover:bg-status-error-bg"
                       }`}
                     >
                     {isSuspended ? (
                       <>
-                        <Play className="h-3.5 w-3.5 text-emerald-600" />
+                        <Play className="h-3.5 w-3.5 text-status-success-fg" />
                         Reactivate
                       </>
                     ) : (
                       <>
-                        <Ban className="h-3.5 w-3.5 text-rose-500" />
+                        <Ban className="h-3.5 w-3.5 text-status-error-fg" />
                         Suspend
                       </>
                     )}
@@ -445,49 +445,49 @@ function MetricStrip({ schools }: { schools: SchoolItem[] }) {
 
   return (
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
-      <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs">
+      <div className="rounded-xl border border-ui-border bg-ui-surface p-4 shadow-2xs">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Total Schools</span>
-          <Building2 className="h-4 w-4 text-slate-400" />
+          <span className="text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted">Total Schools</span>
+          <Building2 className="h-4 w-4 text-ui-fg-muted" />
         </div>
         <div className="mt-2 flex items-baseline gap-2">
-          <span className="text-2xl font-bold text-slate-950 tracking-tight">{total}</span>
-          <span className="text-[11px] font-medium text-slate-400">Registered</span>
+          <span className="text-2xl font-bold text-ui-fg tracking-tight">{total}</span>
+          <span className="text-[11px] font-medium text-ui-fg-muted">Registered</span>
         </div>
       </div>
 
-      <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs">
+      <div className="rounded-xl border border-ui-border bg-ui-surface p-4 shadow-2xs">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Live Tenants</span>
-          <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+          <span className="text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted">Live Tenants</span>
+          <CheckCircle2 className="h-4 w-4 text-status-success-fg" />
         </div>
         <div className="mt-2 flex items-baseline gap-2">
-          <span className="text-2xl font-bold text-slate-950 tracking-tight">{active}</span>
-          <span className="text-[11px] font-medium text-emerald-600">Active</span>
+          <span className="text-2xl font-bold text-ui-fg tracking-tight">{active}</span>
+          <span className="text-[11px] font-medium text-status-success-fg">Active</span>
         </div>
       </div>
 
-      <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs">
+      <div className="rounded-xl border border-ui-border bg-ui-surface p-4 shadow-2xs">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Pending Setup</span>
-          <Clock className="h-4 w-4 text-amber-500" />
+          <span className="text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted">Pending Setup</span>
+          <Clock className="h-4 w-4 text-status-warning-fg" />
         </div>
         <div className="mt-2 flex items-baseline gap-2">
-          <span className="text-2xl font-bold text-slate-950 tracking-tight">{pending}</span>
-          <span className="text-[11px] font-medium text-amber-600">Awaiting Admin</span>
+          <span className="text-2xl font-bold text-ui-fg tracking-tight">{pending}</span>
+          <span className="text-[11px] font-medium text-status-warning-fg">Awaiting Admin</span>
         </div>
       </div>
 
-      <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs">
+      <div className="rounded-xl border border-ui-border bg-ui-surface p-4 shadow-2xs">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Suspended Schools</span>
-          <Ban className={`h-4 w-4 shrink-0 ${suspended > 0 ? "text-rose-500" : "text-slate-400"}`} />
+          <span className="text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted">Suspended Schools</span>
+          <Ban className={`h-4 w-4 shrink-0 ${suspended > 0 ? "text-status-error-fg" : "text-ui-fg-muted"}`} />
         </div>
         <div className="mt-2 flex items-baseline gap-2">
-          <span className={`text-2xl font-bold tracking-tight ${suspended > 0 ? "text-rose-600" : "text-slate-950"}`}>
+          <span className={`text-2xl font-bold tracking-tight ${suspended > 0 ? "text-status-error-fg" : "text-ui-fg"}`}>
             {suspended}
           </span>
-          <span className={`text-[11px] font-medium ${suspended > 0 ? "text-rose-500" : "text-slate-400"}`}>
+          <span className={`text-[11px] font-medium ${suspended > 0 ? "text-status-error-fg" : "text-ui-fg-muted"}`}>
             {suspended === 1 ? "School suspended" : "Schools suspended"}
           </span>
         </div>
@@ -524,7 +524,7 @@ function StatusConfirmModal({
       icon={
         <div
           className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
-            isSuspending ? "bg-rose-50 text-rose-600" : "bg-emerald-50 text-emerald-600"
+            isSuspending ? "bg-status-error-bg text-status-error-fg" : "bg-status-success-bg text-status-success-fg"
           }`}
         >
           {isSuspending ? <AlertTriangle className="h-5 w-5" /> : <CheckCircle2 className="h-5 w-5" />}
@@ -546,8 +546,8 @@ function StatusConfirmModal({
             disabled={isProcessing}
             className={`${sheetPrimaryButton} ${
               isSuspending
-                ? "bg-rose-600 hover:bg-rose-700"
-                : "bg-emerald-600 hover:bg-emerald-700"
+                ? "border border-status-error-border bg-status-error-bg text-status-error-fg hover:brightness-95"
+                : "border border-status-success-border bg-status-success-bg text-status-success-fg hover:brightness-95"
             }`}
           >
             {isProcessing ? (
@@ -564,7 +564,7 @@ function StatusConfirmModal({
         </SheetFooterButtons>
       }
     >
-      <p className="text-sm leading-relaxed text-slate-600">
+      <p className="text-sm leading-relaxed text-ui-fg-muted">
         {isSuspending
           ? "Suspending this school will immediately block all administrators, teachers, parents, and students from accessing their dashboards and data."
           : "Reactivating this school will immediately restore full workspace access for all associated staff, students, and parents."}
@@ -635,8 +635,8 @@ function SchoolsListPageWithConvex() {
 
   if (schools === undefined) {
     return (
-      <div className="rounded-xl border border-slate-200 bg-white p-12 text-center shadow-xs">
-        <p className="text-sm text-slate-500 font-medium">Loading platform schools...</p>
+      <div className="rounded-xl border border-ui-border bg-ui-surface p-12 text-center shadow-xs">
+        <p className="text-sm text-ui-fg-muted font-medium">Loading platform schools...</p>
       </div>
     );
   }
@@ -649,24 +649,24 @@ function SchoolsListPageWithConvex() {
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 mb-4">
         <div className="flex items-center gap-2 flex-1 max-w-md">
           <div className="relative w-full">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-ui-fg-muted" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search by school, slug, or admin email..."
-              className="w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3.5 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none shadow-2xs"
+              className="w-full rounded-xl border border-ui-border bg-ui-surface pl-9 pr-3.5 py-2 text-xs text-ui-fg placeholder:text-ui-fg-muted focus:border-ui-border focus:outline-none shadow-2xs"
             />
           </div>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-          <div className="inline-flex rounded-lg bg-slate-100 p-0.5 border border-slate-200/60">
+          <div className="inline-flex rounded-lg bg-ui-surface-subtle p-0.5 border border-ui-border">
             <button
               type="button"
               onClick={() => setStatusFilter("all")}
               className={`px-3 py-1.5 rounded-md text-xs font-bold transition-colors ${
-                statusFilter === "all" ? "bg-white text-slate-900 shadow-2xs" : "text-slate-600 hover:text-slate-900"
+                statusFilter === "all" ? "bg-ui-surface text-ui-fg shadow-2xs" : "text-ui-fg-muted hover:text-ui-fg"
               }`}
             >
               All ({schools.length})
@@ -675,7 +675,7 @@ function SchoolsListPageWithConvex() {
               type="button"
               onClick={() => setStatusFilter("active")}
               className={`px-3 py-1.5 rounded-md text-xs font-bold transition-colors ${
-                statusFilter === "active" ? "bg-white text-emerald-700 shadow-2xs" : "text-slate-600 hover:text-slate-900"
+                statusFilter === "active" ? "bg-ui-surface text-status-success-fg shadow-2xs" : "text-ui-fg-muted hover:text-ui-fg"
               }`}
             >
               Active ({schools.filter((s) => s.status === "active").length})
@@ -684,7 +684,7 @@ function SchoolsListPageWithConvex() {
               type="button"
               onClick={() => setStatusFilter("pending")}
               className={`px-3 py-1.5 rounded-md text-xs font-bold transition-colors ${
-                statusFilter === "pending" ? "bg-white text-amber-700 shadow-2xs" : "text-slate-600 hover:text-slate-900"
+                statusFilter === "pending" ? "bg-ui-surface text-status-warning-fg shadow-2xs" : "text-ui-fg-muted hover:text-ui-fg"
               }`}
             >
               Pending ({schools.filter((s) => s.status === "pending").length})
@@ -694,7 +694,7 @@ function SchoolsListPageWithConvex() {
                 type="button"
                 onClick={() => setStatusFilter("suspended")}
                 className={`px-3 py-1.5 rounded-md text-xs font-bold transition-colors ${
-                  statusFilter === "suspended" ? "bg-white text-rose-700 shadow-2xs" : "text-slate-600 hover:text-slate-900"
+                  statusFilter === "suspended" ? "bg-ui-surface text-status-error-fg shadow-2xs" : "text-ui-fg-muted hover:text-ui-fg"
                 }`}
               >
                 Suspended ({schools.filter((s) => s.status === "suspended").length})
@@ -704,7 +704,7 @@ function SchoolsListPageWithConvex() {
 
           <Link
             href="/schools/create"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-slate-800 transition-all"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-ui-accent px-3.5 py-2 text-xs font-bold text-ui-accent-contrast shadow-xs hover:brightness-95 transition-all"
           >
             <Plus className="h-3.5 w-3.5" />
             Create School
@@ -714,10 +714,10 @@ function SchoolsListPageWithConvex() {
 
       {/* Empty States */}
       {filteredSchools.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-12 text-center shadow-xs">
-          <Building2 className="mx-auto h-8 w-8 text-slate-300 mb-2" />
-          <h3 className="text-sm font-bold text-slate-900">No schools matching filter</h3>
-          <p className="text-xs text-slate-500 mt-1">Try refining your search query or clear the filter.</p>
+        <div className="rounded-xl border border-ui-border bg-ui-surface p-12 text-center shadow-xs">
+          <Building2 className="mx-auto h-8 w-8 text-ui-fg-muted mb-2" />
+          <h3 className="text-sm font-bold text-ui-fg">No schools matching filter</h3>
+          <p className="text-xs text-ui-fg-muted mt-1">Try refining your search query or clear the filter.</p>
         </div>
       ) : (
         <>
@@ -779,9 +779,9 @@ function SchoolsListPageWithConvex() {
 
 function ConvexNotConfiguredNotice() {
   return (
-    <div className="bg-white rounded-xl border border-amber-200 p-8 text-center shadow-xs">
-      <h2 className="text-base font-bold text-slate-900 mb-1">Convex Not Configured</h2>
-      <p className="text-xs text-slate-600">
+    <div className="bg-ui-surface rounded-xl border border-status-warning-border p-8 text-center shadow-xs">
+      <h2 className="text-base font-bold text-ui-fg mb-1">Convex Not Configured</h2>
+      <p className="text-xs text-ui-fg-muted">
         Set <code>NEXT_PUBLIC_CONVEX_URL</code> in <code>.env.local</code> to connect.
       </p>
     </div>
@@ -792,8 +792,8 @@ export default function SchoolsListPage() {
   return (
     <div className="max-w-7xl mx-auto">
       <div className="mb-6">
-        <h1 className="text-2xl font-bold tracking-tight text-slate-950">School Tenants</h1>
-        <p className="text-xs font-medium text-slate-500 mt-0.5">
+        <h1 className="text-2xl font-bold tracking-tight text-ui-fg">School Tenants</h1>
+        <p className="text-xs font-medium text-ui-fg-muted mt-0.5">
           Manage tenant provisioning, administrator credentials, and modular workspace features.
         </p>
       </div>

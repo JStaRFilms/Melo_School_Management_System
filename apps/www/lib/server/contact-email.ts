@@ -151,10 +151,7 @@ export async function deliverContactLead(lead: ContactLead) {
     });
 
     if (notification.error || !notification.data?.id) {
-      console.error("[Contact email] Resend rejected the internal notification", {
-        code: notification.error?.name,
-        statusCode: notification.error?.statusCode,
-      });
+      console.error("[Contact email] Resend did not confirm the internal notification");
       return { delivered: false as const, reason: "provider_error" as const };
     }
 
@@ -171,13 +168,10 @@ export async function deliverContactLead(lead: ContactLead) {
 
       confirmationSent = Boolean(confirmation.data?.id && !confirmation.error);
       if (!confirmationSent) {
-        console.error("[Contact email] Internal notification delivered, but confirmation was rejected", {
-          code: confirmation.error?.name,
-          statusCode: confirmation.error?.statusCode,
-        });
+        console.error("[Contact email] Resend did not confirm the sender’s receipt");
       }
-    } catch (error) {
-      console.error("[Contact email] Internal notification delivered, but confirmation failed", error);
+    } catch {
+      console.error("[Contact email] The sender’s receipt could not be sent");
     }
 
     return {
@@ -185,8 +179,8 @@ export async function deliverContactLead(lead: ContactLead) {
       notificationId: notification.data.id,
       confirmationSent,
     };
-  } catch (error) {
-    console.error("[Contact email] Resend request failed", error);
+  } catch {
+    console.error("[Contact email] Resend request failed");
     return { delivered: false as const, reason: "provider_error" as const };
   }
 }

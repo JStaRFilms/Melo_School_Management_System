@@ -1,5 +1,5 @@
 import { ConvexError, v, type Infer } from "convex/values";
-import type { Doc } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import { internalQuery, query, type QueryCtx } from "../_generated/server";
 import { financeActor, financeBatchSize, financeInvoice } from "./billingFinanceAccess";
 import { invoiceVersion, matchesPortalCheckoutPeriod, requirePositiveMinor, unmatchedBySettlement } from "./billingLedger";
@@ -7,18 +7,39 @@ import { activeBillingProviderMode, nairaToMinor, oldestFirstAttemptScope } from
 import { resolvePortalStudentContext } from "./academic/portalIdentity";
 import { requireSchoolModule } from "./foundation/moduleAccess";
 import { oldestFirstPaymentsEnabled } from "./foundation/billingGate";
-import { computeInvoiceSplitPricingContext, resolveEffectiveSchoolRouting } from "./academic/splitBilling";
-import { buildBillingPeriodKey, classifyInvoiceTransactionKind, type BillingCadence } from "./foundation/splitPricing";
+import {
+  getSubaccountForMode,
+  loadStudentPeriodSaasState,
+  resolveEffectiveSchoolRouting,
+  type computeInvoiceSplitPricingContext,
+  type SplitPeriodAllocationInput,
+} from "./academic/splitBilling";
+import {
+  buildBillingPeriodKey,
+  calculateConvenienceFeeKobo,
+  calculateSplitPricing,
+  classifyInvoiceTransactionKind,
+  computeMinimumPartialPaymentKobo,
+  grossUpPaystackLocalNgnKobo,
+  MIN_PARTIAL_PAYMENT_KOBO,
+  type BillingCadence,
+} from "./foundation/splitPricing";
 
 const reviewArgs = v.object({
   schoolId: v.id("schools"),
   invoiceId: v.id("studentInvoices"),
   amountMinor: v.number(),
 });
+const quoteArgs = v.object({
+  schoolId: v.id("schools"),
+  invoiceId: v.id("studentInvoices"),
+  amountMinor: v.optional(v.number()),
+});
 const allocationArgs = reviewArgs.extend({ billingPeriodKey: v.optional(v.string()),
   transactionKind: v.optional(v.union(v.literal("tuition_invoice"), v.literal("non_tuition"))),
   verifiedRecovery: v.optional(v.literal(true)) });
 type ReviewArgs = Infer<typeof allocationArgs>;
+type QuoteArgs = Infer<typeof quoteArgs>;
 
 async function readUnpaidFees(ctx: QueryCtx, args: Pick<ReviewArgs, "schoolId" | "invoiceId" | "verifiedRecovery">) {
   const anchor = await financeInvoice(ctx, args.schoolId, args.invoiceId);
@@ -90,6 +111,89 @@ function firstPricedBills(fees: Awaited<ReturnType<typeof readUnpaidFees>>, bill
   return stop < 0 ? fees.eligible : fees.eligible.slice(0, stop);
 }
 
+type EligibleBill = Awaited<ReturnType<typeof readUnpaidFees>>["eligible"][number];
+type PricedBucket = {
+  billingPeriodKey: string;
+  transactionKind: "tuition_invoice" | "non_tuition";
+  sessionId: Id<"academicSessions">;
+  termId: Id<"academicTerms">;
+  sessionName: string;
+  termName: string;
+  bills: EligibleBill[];
+  balanceMinor: number;
+};
+
+function groupPricingBuckets(eligible: EligibleBill[], cadence: BillingCadence): PricedBucket[] {
+  const buckets: PricedBucket[] = [];
+  for (const row of eligible) {
+    const billingPeriodKey = periodFor(row.invoice, cadence);
+    const transactionKind = classifyInvoiceTransactionKind(row.invoice.lineItems);
+    const previous = buckets[buckets.length - 1];
+    if (previous && previous.billingPeriodKey === billingPeriodKey && previous.transactionKind === transactionKind) {
+      previous.bills.push(row);
+      previous.balanceMinor += row.balanceMinor;
+    } else {
+      buckets.push({
+        billingPeriodKey,
+        transactionKind,
+        sessionId: row.invoice.sessionId,
+        termId: row.invoice.termId,
+        sessionName: row.sessionName,
+        termName: row.period.name,
+        bills: [row],
+        balanceMinor: row.balanceMinor,
+      });
+    }
+  }
+  return buckets;
+}
+
+function computeOldestFirstPartialPolicy(args: {
+  buckets: PricedBucket[];
+  totalPayableMinor: number;
+  routingAllowPartial: boolean;
+  initialSaasRemainingByPeriod: Map<string, number>;
+}): { allowPartialPayments: boolean; minimumPartialMinor: number | null } {
+  if (!args.routingAllowPartial || !args.buckets.length) {
+    return { allowPartialPayments: false, minimumPartialMinor: null };
+  }
+  const first = args.buckets[0];
+  const firstInvoice = first.bills[0].invoice;
+  const firstSaasRemaining = args.initialSaasRemainingByPeriod.get(first.billingPeriodKey) ?? 0;
+  let firstBucketMin: number | null =
+    first.transactionKind === "tuition_invoice"
+      ? computeMinimumPartialPaymentKobo({
+          balanceDueKobo: first.balanceMinor,
+          meloSaasRemainingKobo: firstSaasRemaining,
+          routingMode: "mode_b_split",
+        })
+      : first.balanceMinor > MIN_PARTIAL_PAYMENT_KOBO
+        ? MIN_PARTIAL_PAYMENT_KOBO
+        : null;
+
+  if (firstInvoice.allowPartialPayments === false) {
+    firstBucketMin = null;
+  } else if (firstBucketMin !== null) {
+    const minApplied = nairaToMinor(firstInvoice.amountPaid) === 0 ? (firstInvoice.firstPaymentMinMinor ?? 0) : 0;
+    if (minApplied > 0) {
+      const adjustedMin =
+        first.bills.length > 1 && first.transactionKind === "tuition_invoice" && firstSaasRemaining > 0 && firstSaasRemaining < first.balanceMinor
+          ? Math.ceil((minApplied * first.balanceMinor) / (first.balanceMinor - firstSaasRemaining))
+          : minApplied;
+      const effective = Math.max(firstBucketMin, adjustedMin);
+      firstBucketMin = effective < first.balanceMinor ? effective : null;
+    }
+  }
+
+  if (firstBucketMin !== null && firstBucketMin < args.totalPayableMinor) {
+    return { allowPartialPayments: true, minimumPartialMinor: firstBucketMin };
+  }
+  if (args.buckets.length > 1 && first.balanceMinor < args.totalPayableMinor) {
+    return { allowPartialPayments: true, minimumPartialMinor: first.balanceMinor };
+  }
+  return { allowPartialPayments: false, minimumPartialMinor: null };
+}
+
 async function allocateFees(fees: Awaited<ReturnType<typeof readUnpaidFees>>, amountMinor: number,
   billingPeriodKey?: string, transactionKind?: ReviewArgs["transactionKind"]) {
   requirePositiveMinor(amountMinor);
@@ -128,36 +232,247 @@ export async function reviewOldestFirstPayment(ctx: QueryCtx, args: ReviewArgs) 
 
 export const readOldestFirstReview = internalQuery({ args: allocationArgs, handler: reviewOldestFirstPayment });
 
-export async function quoteOldestFirstCheckout(ctx: QueryCtx, args: Infer<typeof reviewArgs>) {
-  requirePositiveMinor(args.amountMinor);
+export async function quoteOldestFirstCheckout(ctx: QueryCtx, args: QuoteArgs) {
+  if (args.amountMinor !== undefined) requirePositiveMinor(args.amountMinor);
   const fees = await readUnpaidFees(ctx, args);
+  const totalPayableMinor = fees.eligible.reduce((sum, row) => sum + row.balanceMinor, 0);
+  if (!Number.isSafeInteger(totalPayableMinor)) {
+    throw new ConvexError("The total unpaid fees are outside the supported range");
+  }
+  const requestedAmountKobo = args.amountMinor ?? totalPayableMinor;
+  if (requestedAmountKobo > totalPayableMinor) {
+    throw new ConvexError("Payment amount cannot exceed the total unpaid balance");
+  }
+
   const routing = await resolveEffectiveSchoolRouting(ctx, args.schoolId);
-  if (routing.routingMode !== "mode_b_split") return { review: await allocateFees(fees, args.amountMinor), checkout: null, history: fees.history };
+  if (routing.routingMode !== "mode_b_split") {
+    return { review: await allocateFees(fees, requestedAmountKobo), checkout: null, history: fees.history };
+  }
 
   const oldest = fees.eligible[0].invoice;
-  const billingPeriodKey = periodFor(oldest, routing.billingCadence);
-  const transactionKind = classifyInvoiceTransactionKind(oldest.lineItems);
-  // Tuition and other fees use different existing pricing rules. Stop at the first change in kind, without skipping any bill.
-  const pricedBills = firstPricedBills(fees, billingPeriodKey, transactionKind);
-  const balanceDueKobo = pricedBills.reduce((sum, row) => sum + row.balanceMinor, 0);
-  const requestedAmountKobo = Math.min(args.amountMinor, balanceDueKobo);
   const mode = await activeBillingProviderMode(ctx, args.schoolId);
-  let pricing: Awaited<ReturnType<typeof computeInvoiceSplitPricingContext>>;
-  try {
-    pricing = await computeInvoiceSplitPricingContext(ctx, { schoolId: args.schoolId, studentId: oldest.studentId,
-      sessionId: oldest.sessionId, termId: oldest.termId, currency: oldest.currency, balanceDueKobo, requestedAmountKobo, mode, transactionKind });
-  } catch (error) {
-    if (!(error instanceof Error) || error instanceof ConvexError) throw error;
-    throw new ConvexError(error.message);
+  const buckets = groupPricingBuckets(fees.eligible, routing.billingCadence);
+  const uniquePeriodKeys = [...new Set(buckets.map(bucket => bucket.billingPeriodKey))];
+  const periodStates = await Promise.all(
+    uniquePeriodKeys.map(async billingPeriodKey => [
+      billingPeriodKey,
+      await loadStudentPeriodSaasState(ctx, {
+        schoolId: args.schoolId,
+        studentId: oldest.studentId,
+        billingPeriodKey,
+        providerMode: mode,
+        routing,
+      }),
+    ] as const),
+  );
+  const saasTargetByPeriod = new Map<string, number>();
+  const initialSaasRemainingByPeriod = new Map<string, number>();
+  const remainingSaasByPeriod = new Map<string, number>();
+  for (const [key, state] of periodStates) {
+    saasTargetByPeriod.set(key, state.meloSaasTargetKobo);
+    initialSaasRemainingByPeriod.set(key, state.meloSaasRemainingKobo);
+    remainingSaasByPeriod.set(key, state.meloSaasRemainingKobo);
   }
-  if (pricing.breakdown.isPartialPayment && !pricing.allowPartialPayments) throw new ConvexError("Partial online payments are not enabled for this school");
-  const review = await allocateFees(fees, pricing.breakdown.schoolAmountKobo, billingPeriodKey, transactionKind);
-  return { review, checkout: { invoiceId: oldest._id, bookingSessionId: oldest.sessionId, bookingTermId: oldest.termId,
-    termName: fees.eligible[0].period.name, sessionName: fees.eligible[0].sessionName, mode, billingPeriodKey, transactionKind,
-    pricing, requestedAmountKobo }, history: fees.history };
+  const partialPolicy = computeOldestFirstPartialPolicy({
+    buckets,
+    totalPayableMinor,
+    routingAllowPartial: routing.allowPartialPayments,
+    initialSaasRemainingByPeriod,
+  });
+
+  let remainingBudgetKobo = requestedAmountKobo;
+  let totalSchoolAmountKobo = 0;
+  let totalMeloSaasFeeKobo = 0;
+  let convenienceBaseKobo = 0;
+  let anyBucketPartial = false;
+  const saasChargedInPeriod = new Set<string>();
+  const touchedBuckets: PricedBucket[] = [];
+  const periodMap = new Map<string, SplitPeriodAllocationInput>();
+
+  for (const bucket of buckets) {
+    if (remainingBudgetKobo <= 0) break;
+    const bucketRequestedKobo = Math.min(remainingBudgetKobo, bucket.balanceMinor);
+    remainingBudgetKobo -= bucketRequestedKobo;
+    const isBucketPartial = bucketRequestedKobo < bucket.balanceMinor;
+    if (isBucketPartial && !routing.allowPartialPayments) {
+      throw new ConvexError("Partial online payments are not enabled for this school");
+    }
+    const meloSaasRemainingKobo = remainingSaasByPeriod.get(bucket.billingPeriodKey) ?? 0;
+    const alreadyChargedSaasInPeriod = saasChargedInPeriod.has(bucket.billingPeriodKey);
+    const singleBill = bucket.bills.length === 1 ? bucket.bills[0].invoice : undefined;
+    const invoicePolicy = singleBill
+      ? {
+          allowPartialPayments: routing.allowPartialPayments && singleBill.allowPartialPayments !== false,
+          firstPaymentMinMinor: nairaToMinor(singleBill.amountPaid) === 0 ? singleBill.firstPaymentMinMinor : undefined,
+        }
+      : undefined;
+
+    let bucketBreakdown: ReturnType<typeof calculateSplitPricing>;
+    try {
+      bucketBreakdown = calculateSplitPricing({
+        routingMode: "mode_b_split",
+        transactionKind: bucket.transactionKind,
+        balanceDueKobo: bucket.balanceMinor,
+        requestedAmountKobo: bucketRequestedKobo,
+        meloSaasRemainingKobo,
+        convenienceFeeBps: 0,
+        convenienceFeeCapKobo: 0,
+        currency: oldest.currency,
+        invoicePolicy,
+      });
+    } catch (error) {
+      if (!(error instanceof Error) || error instanceof ConvexError) throw error;
+      throw new ConvexError(singleBill && buckets.length > 1 ? `${singleBill.invoiceNumber}: ${error.message}` : error.message);
+    }
+
+    const bucketSchoolAmountKobo = bucketBreakdown.schoolAmountKobo;
+    const bucketMeloSaasFeeKobo = bucketBreakdown.meloSaasFeeKobo;
+    remainingSaasByPeriod.set(bucket.billingPeriodKey, Math.max(0, meloSaasRemainingKobo - bucketMeloSaasFeeKobo));
+    if (bucketMeloSaasFeeKobo > 0) {
+      saasChargedInPeriod.add(bucket.billingPeriodKey);
+    }
+    if (
+      bucket.transactionKind === "non_tuition" ||
+      (bucket.transactionKind === "tuition_invoice" && meloSaasRemainingKobo === 0 && !alreadyChargedSaasInPeriod)
+    ) {
+      convenienceBaseKobo += bucketSchoolAmountKobo;
+    }
+
+    totalSchoolAmountKobo += bucketSchoolAmountKobo;
+    totalMeloSaasFeeKobo += bucketMeloSaasFeeKobo;
+    if (isBucketPartial) anyBucketPartial = true;
+    touchedBuckets.push(bucket);
+
+    const existingPeriod = periodMap.get(bucket.billingPeriodKey);
+    if (existingPeriod) {
+      existingPeriod.schoolAmountKobo += bucketSchoolAmountKobo;
+      existingPeriod.meloSaasFeeKobo += bucketMeloSaasFeeKobo;
+    } else {
+      periodMap.set(bucket.billingPeriodKey, {
+        billingPeriodKey: bucket.billingPeriodKey,
+        sessionId: bucket.sessionId,
+        ...(routing.billingCadence === "termly" ? { termId: bucket.termId } : {}),
+        cadence: routing.billingCadence,
+        targetKobo: saasTargetByPeriod.get(bucket.billingPeriodKey) ?? routing.saasFeePerStudentKobo,
+        schoolAmountKobo: bucketSchoolAmountKobo,
+        meloSaasFeeKobo: bucketMeloSaasFeeKobo,
+      });
+    }
+  }
+
+  const totalMeloConvenienceFeeKobo = calculateConvenienceFeeKobo(
+    convenienceBaseKobo,
+    routing.convenienceFeeBps,
+    routing.convenienceFeeCapKobo,
+  );
+  const targetNetKobo = totalSchoolAmountKobo + totalMeloSaasFeeKobo + totalMeloConvenienceFeeKobo;
+  const grossAmountKobo =
+    oldest.currency.toUpperCase() === "NGN" ? grossUpPaystackLocalNgnKobo(targetNetKobo) : targetNetKobo;
+  const estimatedPaystackFeeKobo = grossAmountKobo - targetNetKobo;
+  const transactionChargeKobo = totalMeloSaasFeeKobo + totalMeloConvenienceFeeKobo + estimatedPaystackFeeKobo;
+  const portalServiceFeeKobo = transactionChargeKobo;
+  if (totalSchoolAmountKobo <= 0 || transactionChargeKobo >= grossAmountKobo) {
+    throw new ConvexError("School payout must remain positive after portal service fees");
+  }
+
+  const review = await allocateFees(fees, totalSchoolAmountKobo);
+  const rowByInvoiceId = new Map(review.rows.map(row => [row.invoiceId, row]));
+  for (const bucket of touchedBuckets) {
+    if (bucket.bills.length <= 1) continue;
+    for (const { invoice } of bucket.bills) {
+      const row = rowByInvoiceId.get(invoice._id);
+      if (!row?.appliedMinor || row.afterMinor === 0) continue;
+      if (invoice.allowPartialPayments === undefined && invoice.firstPaymentMinMinor === undefined) continue;
+      try {
+        // Aggregate checkout fees do not count toward the amount applied to an individual bill.
+        calculateSplitPricing({
+          routingMode: "mode_a_direct",
+          transactionKind: bucket.transactionKind,
+          balanceDueKobo: row.beforeMinor,
+          requestedAmountKobo: row.appliedMinor,
+          currency: invoice.currency,
+          meloSaasRemainingKobo: 0,
+          invoicePolicy: {
+            allowPartialPayments: routing.allowPartialPayments && invoice.allowPartialPayments !== false,
+            firstPaymentMinMinor: nairaToMinor(invoice.amountPaid) === 0 ? invoice.firstPaymentMinMinor : undefined,
+          },
+        });
+      } catch (error) {
+        if (!(error instanceof Error)) throw error;
+        throw new ConvexError(`${invoice.invoiceNumber}: ${error.message}`);
+      }
+    }
+  }
+
+  const oldestBucket = touchedBuckets[0];
+  const coveredPeriodLabels: string[] = [];
+  const seenPeriodKeys = new Set<string>();
+  for (const bucket of touchedBuckets) {
+    if (seenPeriodKeys.has(bucket.billingPeriodKey)) continue;
+    seenPeriodKeys.add(bucket.billingPeriodKey);
+    coveredPeriodLabels.push(
+      routing.billingCadence === "annually" ? bucket.sessionName : `${bucket.termName} · ${bucket.sessionName}`,
+    );
+  }
+  const periodLabel = coveredPeriodLabels.join(", ");
+  const periodAllocations = [...periodMap.values()];
+  const oldestPeriodTarget = saasTargetByPeriod.get(oldestBucket.billingPeriodKey) ?? routing.saasFeePerStudentKobo;
+  const oldestPeriodRemainingBefore = initialSaasRemainingByPeriod.get(oldestBucket.billingPeriodKey) ?? 0;
+  const oldestPeriodSaasCharged = periodMap.get(oldestBucket.billingPeriodKey)?.meloSaasFeeKobo ?? 0;
+
+  const pricing: Awaited<ReturnType<typeof computeInvoiceSplitPricingContext>> = {
+    routingMode: "mode_b_split",
+    billingCadence: routing.billingCadence,
+    billingPeriodKey: oldestBucket.billingPeriodKey,
+    subaccountCode: getSubaccountForMode(routing, mode),
+    allowPartialPayments: partialPolicy.allowPartialPayments,
+    convenienceFeeBps: routing.convenienceFeeBps,
+    convenienceFeeCapKobo: routing.convenienceFeeCapKobo,
+    meloSaasTargetKobo: oldestPeriodTarget,
+    meloSaasRemainingKobo: oldestPeriodRemainingBefore,
+    requestedAmountKobo,
+    transactionKind: oldestBucket.transactionKind,
+    breakdown: {
+      routingMode: "mode_b_split",
+      isPartialPayment: anyBucketPartial,
+      schoolAmountKobo: totalSchoolAmountKobo,
+      meloSaasFeeKobo: totalMeloSaasFeeKobo,
+      meloConvenienceFeeKobo: totalMeloConvenienceFeeKobo,
+      estimatedPaystackFeeKobo,
+      portalServiceFeeKobo,
+      transactionChargeKobo,
+      grossAmountKobo,
+      meloSaasRemainingAfterKobo: Math.max(0, oldestPeriodRemainingBefore - oldestPeriodSaasCharged),
+      invoiceBalanceAfterKobo: review.totalAfterMinor,
+      minimumPartialPaymentKobo: partialPolicy.minimumPartialMinor,
+    },
+  };
+
+  return {
+    review,
+    checkout: {
+      invoiceId: oldest._id,
+      bookingSessionId: oldest.sessionId,
+      bookingTermId: oldest.termId,
+      termName: fees.eligible[0].period.name,
+      sessionName: fees.eligible[0].sessionName,
+      mode,
+      billingPeriodKey: oldestBucket.billingPeriodKey,
+      transactionKind: oldestBucket.transactionKind,
+      pricing,
+      requestedAmountKobo,
+      totalPayableMinor,
+      allowPartialPayments: partialPolicy.allowPartialPayments,
+      minimumPartialMinor: partialPolicy.minimumPartialMinor,
+      periodLabel,
+      coveredPeriodLabels,
+      periodAllocations,
+    },
+    history: fees.history,
+  };
 }
 
-export async function familyOldestFirstQuote(ctx: QueryCtx, args: Pick<ReviewArgs, "invoiceId" | "amountMinor">) {
+export async function familyOldestFirstQuote(ctx: QueryCtx, args: Pick<QuoteArgs, "invoiceId" | "amountMinor">) {
   const invoice = await ctx.db.get("studentInvoices", args.invoiceId);
   if (!invoice) throw new ConvexError("Bill not found");
   const access = await resolvePortalStudentContext(ctx, { studentId: invoice.studentId });
@@ -168,8 +483,8 @@ export async function familyOldestFirstQuote(ctx: QueryCtx, args: Pick<ReviewArg
   const { review, checkout, history } = await quoteOldestFirstCheckout(ctx, { ...args, schoolId: access.schoolId });
   if (!checkout) throw new ConvexError("This payment review is not available for this school");
   const settings = await ctx.db.query("schoolBillingSettings").withIndex("by_school", q => q.eq("schoolId", access.schoolId)).unique();
-  const token = new TextEncoder().encode(JSON.stringify([review.reviewedVersion, args.amountMinor, checkout.invoiceId, checkout.billingPeriodKey,
-    checkout.mode, checkout.transactionKind, checkout.pricing.subaccountCode, checkout.pricing.meloSaasTargetKobo, checkout.pricing.breakdown]));
+  const token = new TextEncoder().encode(JSON.stringify([review.reviewedVersion, checkout.requestedAmountKobo, checkout.invoiceId, checkout.billingPeriodKey,
+    checkout.mode, checkout.transactionKind, checkout.pricing.subaccountCode, checkout.pricing.meloSaasTargetKobo, checkout.pricing.breakdown, checkout.periodAllocations]));
   const confirmation = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", token)), byte => byte.toString(16).padStart(2, "0")).join("");
   return { review, checkout, history, confirmation, school, guardianId: access.userId, canStart: Boolean(oldestFirstPaymentsEnabled() &&
     settings?.allowOnlinePayments && settings.preferredProvider === "paystack" && checkout.pricing.subaccountCode) };
@@ -211,25 +526,50 @@ export async function resumableOldestFirstCheckout(ctx: QueryCtx, attempt: Doc<"
 }
 
 export const previewOwnOldestFirstCheckout = query({
-  args: reviewArgs.pick("invoiceId", "amountMinor"),
+  args: quoteArgs.pick("invoiceId", "amountMinor"),
   handler: async (ctx, args) => {
     const { review, checkout, confirmation, canStart } = await familyOldestFirstQuote(ctx, args);
     const { breakdown } = checkout.pricing;
-    return { ...review, confirmation, canStart, feeMinor: breakdown.portalServiceFeeKobo, grossMinor: breakdown.grossAmountKobo,
-      periodLabel: checkout.billingPeriodKey.startsWith("session:") ? checkout.sessionName : `${checkout.termName} · ${checkout.sessionName}` };
+    return {
+      ...review,
+      confirmation,
+      canStart,
+      requestedMinor: checkout.requestedAmountKobo,
+      totalPayableMinor: checkout.totalPayableMinor,
+      allowPartialPayments: checkout.allowPartialPayments,
+      minimumPartialMinor: checkout.minimumPartialMinor,
+      isPartialPayment: breakdown.isPartialPayment,
+      feeMinor: breakdown.portalServiceFeeKobo,
+      grossMinor: breakdown.grossAmountKobo,
+      periodLabel: checkout.periodLabel,
+      coveredPeriods: checkout.coveredPeriodLabels,
+    };
   },
 });
 
 export const previewOldestFirstCheckout = query({
-  args: reviewArgs,
+  args: quoteArgs,
   handler: async (ctx, args) => {
     await financeActor(ctx, args.schoolId, "finance.payments.record_manual");
     const { review, checkout } = await quoteOldestFirstCheckout(ctx, args);
     if (!checkout) return { ...review, checkout: null };
     const { breakdown } = checkout.pricing;
-    return { ...review, checkout: { sessionName: checkout.sessionName, termName: checkout.termName,
-      annually: checkout.billingPeriodKey.startsWith("session:"), requestedMinor: checkout.requestedAmountKobo,
-      feeMinor: breakdown.portalServiceFeeKobo, grossMinor: breakdown.grossAmountKobo } };
+    return {
+      ...review,
+      checkout: {
+        sessionName: checkout.sessionName,
+        termName: checkout.termName,
+        periodLabel: checkout.periodLabel,
+        coveredPeriods: checkout.coveredPeriodLabels,
+        annually: checkout.billingPeriodKey.startsWith("session:"),
+        requestedMinor: checkout.requestedAmountKobo,
+        totalPayableMinor: checkout.totalPayableMinor,
+        allowPartialPayments: checkout.allowPartialPayments,
+        minimumPartialMinor: checkout.minimumPartialMinor,
+        feeMinor: breakdown.portalServiceFeeKobo,
+        grossMinor: breakdown.grossAmountKobo,
+      },
+    };
   },
 });
 

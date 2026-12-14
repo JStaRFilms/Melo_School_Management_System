@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
+import type { ReportReleaseKind } from "@school/shared/exam-recording";
+import { appToast } from "@school/shared/toast";
 import type { ReportCardBatchStudent } from "@school/shared";
 import { StatusBadge, WorkspacePanel, WorkspacePriority, workspaceControlClass, workspacePrimaryClass } from "@school/ui";
 import {
@@ -68,19 +70,20 @@ type Release = {
 };
 const button = workspaceControlClass;
 type Readiness = FunctionReturnType<typeof api.functions.academic.resultPublication.getClassReadiness>;
-type ReviewProps = { schoolId: Id<"schools">; selection: Selection; context: Context };
+type ReviewProps = { schoolId: Id<"schools">; selection: Selection; context: Context; releaseKind?: ReportReleaseKind; onSwitchToMidterm?: () => void };
 type WorkspaceRoster = {
   students: ReportCardBatchStudent[];
   matches: (name: string, number: string) => boolean;
   studentHref: (studentId: string) => string;
 };
 
-function releaseArgs(schoolId: Id<"schools">, selection: Selection) {
+function releaseArgs(schoolId: Id<"schools">, selection: Selection, releaseKind: ReportReleaseKind = "full_term") {
   return {
     schoolId,
     sessionId: selection.sessionId as Id<"academicSessions">,
     termId: selection.termId as Id<"academicTerms">,
     classId: selection.classId as Id<"classes">,
+    releaseKind,
   };
 }
 
@@ -196,7 +199,7 @@ export function ReviewDialog({
 }
 
 export function ClassReleasePanel(props: ReviewProps) {
-  const readiness = useQuery(api.functions.academic.resultPublication.getClassReadiness, releaseArgs(props.schoolId, props.selection));
+  const readiness = useQuery(api.functions.academic.resultPublication.getClassReadiness, releaseArgs(props.schoolId, props.selection, props.releaseKind));
   return <ClassReleaseReview {...props} readiness={readiness} />;
 }
 
@@ -206,8 +209,14 @@ export function ClassReleaseReview({
   context,
   readiness,
   workspace,
+  releaseKind = "full_term",
+  onSwitchToMidterm,
 }: ReviewProps & { readiness: Readiness | undefined; workspace?: WorkspaceRoster }) {
-  const args = releaseArgs(schoolId, selection);
+  const args = releaseArgs(schoolId, selection, releaseKind);
+  const coverage = releaseKind === "full_term" ? readiness?.examCoverageSummary : null;
+  const incompleteExams = coverage?.status === "partial" || coverage?.status === "none_entered";
+  const reportType = releaseKind === "midterm_ca" ? "Midterm / CA Progress Report (Excludes Final Exam)" : "Full-Term Report Card";
+  const acknowledgement = incompleteExams ? "I reviewed the roster and understand that this Full-Term release includes blank exam scores and will be visible to families." : confirmation;
   const release = useMutation(api.functions.academic.resultPublication.releaseClassResults);
   const cancelScheduled = useMutation(
     api.functions.academic.resultPublication.cancelScheduledClassRelease,
@@ -221,7 +230,7 @@ export function ClassReleaseReview({
 
   const schoolTimezone = context.schoolTimezone || "Africa/Lagos";
   const defaultReleaseTime = context.defaultReleaseTime || "08:00";
-  const canSendParentEmails = context.canSendParentEmails ?? true;
+  const canSendParentEmails = releaseKind === "full_term" && (context.canSendParentEmails ?? true);
   const canRevoke = Boolean(context.canRevokeRelease || readiness?.canRevokeRelease);
 
   const [dialog, setDialog] = useState<"release" | "exclude" | "restore" | "revoke" | "individual" | null>(null);
@@ -238,7 +247,6 @@ export function ClassReleaseReview({
   const [showMissingParents, setShowMissingParents] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const [staleKey, setStaleKey] = useState<string | null>(null);
   const [savedRelease, setSavedRelease] = useState<Release | null>(null);
   const [openedKey, setOpenedKey] = useState<string | null>(null);
@@ -285,16 +293,20 @@ export function ClassReleaseReview({
     }
   };
 
-  const rosterChanged = dialog === "release" && !!readiness && openedKey !== readiness.reviewKey;
+  const reviewIdentity = readiness ? JSON.stringify([
+    readiness.reviewKey,
+    coverage?.status,
+    coverage?.subjects.map(subject => [subject.subjectId, subject.examsEnteredCount, subject.examsBlankCount]),
+  ]) : null;
+  const reviewChanged = dialog === "release" && !!readiness && openedKey !== reviewIdentity;
+  const staleReviewMessage = coverage ? "The release details changed. Close this window and review them before releasing." : "The roster changed. Close this window and review the updated list before releasing.";
   const staleReview =
-    rosterChanged || (!!readiness && !!staleKey && readiness.reviewKey === staleKey);
+    reviewChanged || (!!readiness && !!staleKey && readiness.reviewKey === staleKey);
   const current = readiness && !staleReview;
 
   useEffect(() => {
-    if (dialog === "release" && readiness && openedKey !== readiness.reviewKey) {
-      setChecked(false);
-    }
-  }, [dialog, openedKey, readiness]);
+    if (reviewChanged) setChecked(false);
+  }, [reviewChanged]);
 
   const [hadLoadedRelease, setHadLoadedRelease] = useState(false);
   useEffect(() => {
@@ -345,9 +357,17 @@ export function ClassReleaseReview({
     eligibleCount > 0 ? Math.min(100, Math.round((certifiedCount / eligibleCount) * 100)) : 0;
 
   const selected = rows.find((r) => r.studentId === studentId);
-  const contextLabel = `${context.school} / ${context.klass} / ${context.session} / ${context.term}`;
+  const contextLabel = `${context.school} / ${context.klass} / ${context.session} / ${context.term} · ${reportType}`;
+  const examCoverage = coverage && <div role="status" className={`space-y-2 rounded-xl border p-3 text-sm ${incompleteExams ? "border-dashed border-status-warning-border bg-status-warning-bg text-status-warning-fg" : "border-ui-border bg-ui-surface text-ui-fg"}`}>
+    <p className="font-bold">{context.klass}: {coverage.status === "none_entered" ? "Exams haven’t been entered yet" : coverage.status === "partial" ? "Some exams are blank" : "All exams entered"} ({coverage.examsEnteredCount} of {coverage.totalExams})</p>
+    <ul className="list-disc pl-5">{coverage.subjects.map(subject => <li key={subject.subjectId}>{subject.subjectName}: {subject.examsEnteredCount} of {subject.totalStudents} entered, {subject.examsBlankCount} blank</li>)}</ul>
+    {incompleteExams && !released && <div className="flex flex-wrap gap-2">
+      {onSwitchToMidterm && <button type="button" className={workspaceControlClass} onClick={onSwitchToMidterm}>Switch to Midterm / CA Report</button>}
+      <Link href={`/assessments/results/entry?${new URLSearchParams(selection)}`} className={workspaceControlClass}>Open Score Entry</Link>
+    </div>}
+  </div>;
   const reviewHref = (id: string, previewLive = false) => {
-    const query = new URLSearchParams({ ...selection, studentId: id, schoolId });
+    const query = new URLSearchParams({ ...selection, studentId: id, schoolId, releaseKind });
     if (previewLive) query.set("preview", "live");
     return `/assessments/report-cards?${query}`;
   };
@@ -386,11 +406,12 @@ export function ClassReleaseReview({
     const workspaceRows = readiness ? [...readiness.rows].sort((a, b) =>
       (order.get(a.studentId) ?? order.size) - (order.get(b.studentId) ?? order.size) || a.name.localeCompare(b.name) || a.admissionNumber.localeCompare(b.admissionNumber)
     ).filter(row => workspace.matches(row.name, row.admissionNumber)) : undefined;
-    const releaseButton = context.canRelease && !released && <button type="button" className={workspacePrimaryClass} disabled={!!context.releasesPaused || !context.canRelease || !readiness?.ready || !readiness.reviewKey || !current || pending} onClick={() => { setOpenedKey(readiness?.reviewKey ?? null); setChecked(false); setError(""); setDialog("release"); }}>Review release</button>;
+    const releaseButton = context.canRelease && !released && <button type="button" className={workspacePrimaryClass} disabled={!!context.releasesPaused || !context.canRelease || !readiness?.ready || !readiness.reviewKey || !current || pending} onClick={() => { setOpenedKey(reviewIdentity); setChecked(false); setError(""); setDialog("release"); }}>Review release</button>;
     const statusContent = <div role="status" className="space-y-1"><h2 ref={releasedHeading} tabIndex={released ? -1 : undefined} className="font-extrabold">{released ? "Released to families" : readiness?.ready && current && !context.releasesPaused ? "Ready to release" : "Not released"}</h2>
       <p className="text-xs text-ui-fg-muted">{released ? `Original release: ${new Date(released.releasedAt).toLocaleString()} by ${released.releasedByName || "Staff member"}. The released roster is frozen.` : "Families cannot see these results until this class is released."}</p></div>;
     return <section className="grid items-start gap-3 min-[1080px]:grid-cols-[minmax(0,1fr)_250px] min-[1250px]:grid-cols-[minmax(0,1fr)_285px]" aria-label="Class release readiness">
-      {readiness && <WorkspacePanel compact title={`${context.klass} roster`} description={`Graded report cards · ${readiness.rows.length} students`}>
+      {examCoverage && <div className="min-[1080px]:col-span-2">{examCoverage}</div>}
+      {readiness && <WorkspacePanel compact title={`${context.klass} roster`} description={`${reportType} · ${readiness.rows.length} students`}>
         {!workspaceRows?.length ? <p className="border-t border-ui-border p-3.5 text-sm text-ui-fg-muted">{readiness.rows.length ? "No students match your search." : "Roster needs review. No eligible students found."}</p> : <>
           <div aria-hidden="true" className="hidden grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1.7fr)_112px] gap-2 border-t border-ui-border bg-ui-surface-subtle px-3.5 py-2 text-xs font-extrabold text-ui-fg-muted min-[860px]:grid"><span>Student</span><span>Report status</span><span>Reason</span><span>Action</span></div>
           <ul className="divide-y divide-ui-border border-t border-ui-border">{workspaceRows.map(row => {
@@ -415,7 +436,7 @@ export function ClassReleaseReview({
         {readiness.excludedCount > 0 && <p className="border-t border-ui-border p-3.5 text-xs text-ui-fg-muted">Excluded students are not counted as eligible.</p>}
         {released && <p className="border-t border-ui-border p-3.5 text-xs text-ui-fg-muted">This release keeps the original roster and reports. Later additions or corrections require a reviewed amendment.</p>}
       </WorkspacePanel>}
-      {readiness && <aside className="space-y-3 min-[1080px]:row-start-1 min-[1080px]:col-start-2">
+      {readiness && <aside className={`space-y-3 min-[1080px]:col-start-2 ${examCoverage ? "min-[1080px]:row-start-2" : "min-[1080px]:row-start-1"}`}>
         {!released && <WorkspacePriority compact label="Next step"
           title={!current ? "Review the updated roster" : blocked ? "Review reports that need attention" : readiness.ready ? "All eligible reports are certified" : "Review enrollment"}
           description={blocked ? `${blocked} of ${readiness.eligibleCount} eligible ${readiness.eligibleCount === 1 ? "student needs" : "students need"} attention before release.` : `${readiness.certifiedCount} of ${readiness.eligibleCount} eligible reports certified.`}
@@ -425,23 +446,22 @@ export function ClassReleaseReview({
           {context.releasesPaused && !released && <p role="status" className="text-xs">New class releases are paused for this school.</p>}
         </div></WorkspacePanel>
       </aside>}
-      <p role="status" aria-live="polite">{notice}</p>
       {dialog === "exclude" && selected && <ReviewDialog title="Exclude student?" onClose={close}><p>{selected.name} ({selected.admissionNumber}) from {contextLabel}</p><p>This student will not receive this class release, even if a report is certified. You can undo this exclusion before the class is released. The decision is recorded for review.</p>
         <label className="block font-semibold">Reason<textarea className="mt-2 block min-h-11 w-full rounded border border-ui-border bg-ui-surface p-2 text-ui-fg" value={reason} onChange={e => setReason(e.target.value)} aria-invalid={!!error} aria-describedby={error ? "exclusion-error" : undefined} rows={4} /></label>
         {error && <p id="exclusion-error" role="alert" className="text-status-error-fg">{error}</p>}
-        <div className="flex flex-wrap gap-3"><button type="button" className={button} onClick={close} disabled={pending}>Cancel</button><button type="button" className={button} disabled={pending || reason.trim().length < 10 || reason.trim().length > 500} onClick={async () => { setPending(true); setError(""); try { await exclude({ ...args, studentId: selected.studentId as Id<"students">, reason: reason.trim() }); setDialog(null); setReason(""); setNotice("Exclusion recorded. Review the updated roster."); } catch (e) { setError(e instanceof Error ? e.message : "Exclusion failed."); } finally { setPending(false); } }}>Confirm exclusion</button></div></ReviewDialog>}
+        <div className="flex flex-wrap gap-3"><button type="button" className={button} onClick={close} disabled={pending}>Cancel</button><button type="button" className={button} disabled={pending || reason.trim().length < 10 || reason.trim().length > 500} onClick={async () => { setPending(true); setError(""); try { await exclude({ ...args, studentId: selected.studentId as Id<"students">, reason: reason.trim() }); setDialog(null); setReason(""); appToast.success("Exclusion recorded. Review the updated roster."); } catch (e) { setError(e instanceof Error ? e.message : "Exclusion failed."); } finally { setPending(false); } }}>Confirm exclusion</button></div></ReviewDialog>}
       {dialog === "restore" && selected && openedExclusionId && <ReviewDialog title="Undo student exclusion?" onClose={close}><p>{selected.name} ({selected.admissionNumber}) in {contextLabel}</p><p>Restoring this student returns them to the class release roster. They must still meet all certification and enrollment checks before this class can be released. Both the original exclusion and this reversal remain in the audit history.</p>
         {selected.status === "excluded" && selected.reason && <p className="rounded-lg bg-ui-surface-subtle p-3 text-sm"><span className="font-semibold">Original exclusion reason: </span>{selected.reason}</p>}
         {selected.activeExclusionId !== openedExclusionId && <p role="alert" className="text-status-error-fg">This exclusion changed. Close this window and review the updated roster before restoring.</p>}
         <label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="accent-ui-accent" checked={checked} onChange={e => setChecked(e.target.checked)} />{restoreConfirmation}</label>
         <label className="block font-semibold">Reason<textarea className="mt-2 block min-h-11 w-full rounded border border-ui-border bg-ui-surface p-2 text-ui-fg" value={reason} onChange={e => setReason(e.target.value)} aria-invalid={!!error} aria-describedby={error ? "restore-error" : undefined} rows={4} /></label>
         {error && <p id="restore-error" role="alert" className="text-status-error-fg">{error}</p>}
-        <div className="flex flex-wrap gap-3"><button type="button" className={button} onClick={close} disabled={pending}>Cancel</button><button type="button" className={button} disabled={pending || !checked || selected.activeExclusionId !== openedExclusionId || reason.trim().length < 10 || reason.trim().length > 500} onClick={async () => { setPending(true); setError(""); try { await restore({ ...args, studentId: selected.studentId as Id<"students">, exclusionId: openedExclusionId, reason: reason.trim(), confirmation: restoreConfirmation }); setDialog(null); setOpenedExclusionId(null); setChecked(false); setReason(""); setNotice("Exclusion undone. Review the updated roster."); } catch (e) { setError(e instanceof Error ? e.message : "Restoration failed."); } finally { setPending(false); } }}>{pending ? "Restoring student..." : "Confirm restoration"}</button></div></ReviewDialog>}
+        <div className="flex flex-wrap gap-3"><button type="button" className={button} onClick={close} disabled={pending}>Cancel</button><button type="button" className={button} disabled={pending || !checked || selected.activeExclusionId !== openedExclusionId || reason.trim().length < 10 || reason.trim().length > 500} onClick={async () => { setPending(true); setError(""); try { await restore({ ...args, studentId: selected.studentId as Id<"students">, exclusionId: openedExclusionId, reason: reason.trim(), confirmation: restoreConfirmation }); setDialog(null); setOpenedExclusionId(null); setChecked(false); setReason(""); appToast.success("Exclusion undone. Review the updated roster."); } catch (e) { setError(e instanceof Error ? e.message : "Restoration failed."); } finally { setPending(false); } }}>{pending ? "Restoring student..." : "Confirm restoration"}</button></div></ReviewDialog>}
       {dialog === "release" && readiness && <ReviewDialog title="Release class results?" onClose={close}><p>{contextLabel}</p><p>{readiness.eligibleCount} eligible, {readiness.certifiedCount} certified, {readiness.excludedCount} excluded.</p><p>Families of the eligible students will be able to see their certified reports. Excluded students will not receive this release. The released roster is frozen. Later admissions or corrections need a separate reviewed process.</p>
-        <label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="accent-ui-accent" checked={checked} onChange={e => setChecked(e.target.checked)} />{confirmation}</label>
-        {staleReview && <p role="alert" className="text-status-error-fg">The roster changed. Close this window and review the updated list before releasing.</p>}
+        <label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="accent-ui-accent" checked={checked} onChange={e => setChecked(e.target.checked)} />{acknowledgement}</label>
+        {staleReview && <p role="alert" className="text-status-error-fg">{staleReviewMessage}</p>}
         {error && <p role="alert" className="text-status-error-fg">{error}</p>}
-        <div className="flex flex-wrap gap-3"><button type="button" className={button} disabled={pending} onClick={close}>Cancel</button><button type="button" className={workspacePrimaryClass} disabled={!!context.releasesPaused || !context.canRelease || !checked || !current || !readiness.ready || !readiness.reviewKey || pending} onClick={async () => { if (!readiness.reviewKey) return; setPending(true); setError(""); try { const result = await release({ ...args, reviewedKey: readiness.reviewKey, confirmation }); setSavedRelease(result); setDialog(null); setNotice("Released to families. The original release details are shown above."); window.setTimeout(() => releasedHeading.current?.focus(), 0); } catch (e) { const message = e instanceof Error ? e.message : "Release failed."; if (/roster changed|not ready|different review/i.test(message)) { setStaleKey(readiness.reviewKey); setChecked(false); setNotice("Review the updated roster before releasing."); } else setError(message); } finally { setPending(false); } }}>{pending ? "Releasing results..." : "Release class results"}</button></div></ReviewDialog>}
+        <div className="flex flex-wrap gap-3"><button type="button" className={button} disabled={pending} onClick={close}>Cancel</button><button type="button" className={workspacePrimaryClass} disabled={!!context.releasesPaused || !context.canRelease || !checked || !current || !readiness.ready || !readiness.reviewKey || pending} onClick={async () => { if (!readiness.reviewKey) return; setPending(true); setError(""); try { const result = await release({ ...args, reviewedKey: readiness.reviewKey, confirmation, ...(incompleteExams ? { acknowledgeIncompleteExams: true } : {}) }); setSavedRelease(result); setDialog(null); appToast.success("Released to families."); window.setTimeout(() => releasedHeading.current?.focus(), 0); } catch (e) { const message = e instanceof Error ? e.message : "Release failed."; if (/roster changed|not ready|different review/i.test(message)) { setStaleKey(readiness.reviewKey); setChecked(false); } else setError(message); } finally { setPending(false); } }}>{pending ? "Releasing results..." : "Release class results"}</button></div></ReviewDialog>}
     </section>;
   }
 
@@ -477,6 +497,7 @@ export function ClassReleaseReview({
 
   return (
     <section className="space-y-5" aria-label="Class release readiness">
+      {examCoverage}
       {/* Selected context strip */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
         <p className="text-sm font-semibold text-slate-600">{contextLabel}</p>
@@ -609,7 +630,7 @@ export function ClassReleaseReview({
                     setError("");
                     try {
                       await cancelScheduled(args);
-                      setNotice("Scheduled release cancelled. Families were not notified.");
+                      appToast.success("Scheduled release cancelled. Families were not notified.");
                     } catch (e) {
                       setError(
                         e instanceof Error ? e.message : "Could not cancel scheduled release.",
@@ -639,7 +660,7 @@ export function ClassReleaseReview({
                     pending
                   }
                   onClick={() => {
-                    setOpenedKey(readiness?.reviewKey ?? null);
+                    setOpenedKey(reviewIdentity);
                     setReleaseMode("immediate");
                     setScheduledDateTime(
                       suggestNextReleaseInput(schoolTimezone, defaultReleaseTime),
@@ -814,16 +835,6 @@ export function ClassReleaseReview({
                     : "Score, comment, or policy changes do not update a certified copy automatically. Open each flagged student below to review and re-certify before releasing."}
                 </p>
               </div>
-            </div>
-          )}
-
-          {notice && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm font-medium text-emerald-900"
-            >
-              {notice}
             </div>
           )}
         </div>
@@ -1246,10 +1257,10 @@ export function ClassReleaseReview({
                   aria-describedby="individual-release-reason-help" maxLength={500} rows={3} />
               </label>
               <p id="individual-release-reason-help" className="text-sm">Use 10 to 500 characters. This reason stays private to staff.</p>
-              <label className="flex gap-3">
+              {releaseKind === "full_term" && <label className="flex gap-3">
                 <input type="checkbox" checked={notifyFamily} disabled={pending} onChange={event => setNotifyFamily(event.target.checked)} />
                 Show a report update in the family portal
-              </label>
+              </label>}
             </>
           )}
           {error && <p role="alert" className="text-rose-700">{error}</p>}
@@ -1265,9 +1276,9 @@ export function ClassReleaseReview({
                 setError("");
                 try {
                   await releaseStudent({ ...args, exclusionId: openedExclusionId, reviewedKey: clearedKey,
-                    reason: reason.trim(), notifyFamily, confirmation: true });
+                    reason: reason.trim(), notifyFamily: releaseKind === "full_term" && notifyFamily, confirmation: true });
                   setDialog(null);
-                  setNotice(`Report released to ${selected.name}'s family.`);
+                  appToast.success("Report released to the student's family.");
                   window.setTimeout(() => releasedHeading.current?.focus(), 0);
                 } catch (error) {
                   setError(error instanceof Error ? error.message : "Could not release the report.");
@@ -1349,7 +1360,7 @@ export function ClassReleaseReview({
                   });
                   setDialog(null);
                   setReason("");
-                  setNotice("Exclusion recorded. Review the updated roster.");
+                  appToast.success("Exclusion recorded. Review the updated roster.");
                 } catch (e) {
                   setError(e instanceof Error ? e.message : "Exclusion failed.");
                 } finally {
@@ -1467,7 +1478,7 @@ export function ClassReleaseReview({
                   setOpenedExclusionId(null);
                   setChecked(false);
                   setReason("");
-                  setNotice("Exclusion undone. Review the updated roster.");
+                  appToast.success("Exclusion undone. Review the updated roster.");
                 } catch (e) {
                   setError(e instanceof Error ? e.message : "Restoration failed.");
                 } finally {
@@ -1701,14 +1712,14 @@ export function ClassReleaseReview({
               checked={checked}
               onChange={(e) => setChecked(e.target.checked)}
             />
-            <span>{confirmation}</span>
+            <span>{acknowledgement}</span>
           </label>
           {staleReview && (
             <p
               role="alert"
               className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-medium text-rose-800"
             >
-              The roster changed. Close this window and review the updated list before releasing.
+              {staleReviewMessage}
             </p>
           )}
           {error && (
@@ -1759,18 +1770,17 @@ export function ClassReleaseReview({
                     ...args,
                     reviewedKey: readiness.reviewKey,
                     confirmation,
+                    ...(incompleteExams ? { acknowledgeIncompleteExams: true } : {}),
                     mode: releaseMode,
                     ...(scheduledFor !== undefined ? { scheduledFor } : {}),
                     notifyParents: canSendParentEmails && notifyParents,
                   });
                   if (releaseMode === "immediate") {
                     setSavedRelease(result);
-                    setNotice(
-                      "Released to families. The original release details are shown above.",
-                    );
+                    appToast.success("Released to families.");
                     window.setTimeout(() => releasedHeading.current?.focus(), 0);
                   } else {
-                    setNotice(
+                    appToast.success(
                       releaseMode === "cooldown"
                         ? "Release scheduled with a 10-minute cancelable cooldown."
                         : `Release scheduled for ${formatDateTimeInTimezone(
@@ -1785,7 +1795,6 @@ export function ClassReleaseReview({
                   if (/roster changed|not ready|different review/i.test(message)) {
                     setStaleKey(readiness.reviewKey);
                     setChecked(false);
-                    setNotice("Review the updated roster before releasing.");
                   } else {
                     setError(message);
                   }
@@ -1891,7 +1900,7 @@ export function ClassReleaseReview({
                   setDialog(null);
                   setReason("");
                   setChecked(false);
-                  setNotice(
+                  appToast.success(
                     "Class release recalled. Reports are now hidden from families and unsent emails were cancelled.",
                   );
                 } catch (e) {

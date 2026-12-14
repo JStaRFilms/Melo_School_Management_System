@@ -8,9 +8,19 @@ import { nairaToMinor } from "./billingShared";
 export const activityLimit = 20;
 export const approvalCountLimit = 100;
 
-export function pendingApprovals(ctx: QueryCtx, schoolId: Id<"schools">, limit: number) {
-  return ctx.db.query("approvalRequests").withIndex("by_school_and_decision", q =>
-    q.eq("schoolId", schoolId).eq("decision", undefined)).order("desc").take(limit);
+export async function pendingApprovals(ctx: QueryCtx, schoolId: Id<"schools">, limit: number, canViewSiblings: boolean) {
+  const pending = ctx.db.query("approvalRequests").withIndex("by_school_and_decision", q =>
+    q.eq("schoolId", schoolId).eq("decision", undefined)).order("desc");
+  if (canViewSiblings) {
+    const rows = await pending.take(limit);
+    return { rows, scanIncomplete: false };
+  }
+  // Legacy discounts with no calculation were sibling requests. Filter before taking the page,
+  // but bound the scan in case most of this school's pending requests are hidden.
+  const page = await pending.filter(q => q.or(q.eq(q.field("kind"), "waiver"),
+    q.eq(q.field("reduction.input.calculation.mode"), "fixed"), q.eq(q.field("reduction.input.calculation.mode"), "percentage")))
+    .paginate({ cursor: null, numItems: limit, maximumRowsRead: approvalCountLimit * 5 });
+  return { rows: page.page, scanIncomplete: !page.isDone };
 }
 
 export function approvalTitle(approval: Doc<"approvalRequests">) {
@@ -57,7 +67,7 @@ export async function timelineChanges(ctx: QueryCtx, schoolId: Id<"schools">, si
 export async function resultReleases(ctx: QueryCtx, schoolId: Id<"schools">) {
   const rows = await Promise.all((["released", undefined] as const).map(status =>
     ctx.db.query("classResultPublications").withIndex("by_school_and_status", q =>
-      q.eq("schoolId", schoolId).eq("status", status)).order("desc").take(activityLimit)));
+      q.eq("schoolId", schoolId).eq("status", status)).filter(q => q.neq(q.field("releaseKind"), "midterm_ca")).order("desc").take(activityLimit)));
   const recent = rows.flat().sort((a, b) => b.releasedAt - a.releasedAt).slice(0, activityLimit);
   const releases = await Promise.all(recent.map(async release => {
     const [klass, session, term] = await Promise.all([

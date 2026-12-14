@@ -3,8 +3,9 @@ import { MetricCard, WorkspacePanel, workspaceControlClass } from "@school/ui";
 import type { InvoiceRow } from "./BillingRecordDetails";
 import { formatMoney } from "../utils";
 
-export function BillingOverview({ invoices, defaultCurrency, onViewPayments, onViewInvoices, canViewCollections }: {
+export function BillingOverview({ invoices, defaultCurrency, onViewPayments, onViewInvoices, canViewCollections, canViewMeloBalance }: {
   invoices: InvoiceRow[]; defaultCurrency: string; onViewPayments: () => void; onViewInvoices: () => void; canViewCollections: boolean;
+  canViewMeloBalance: boolean;
 }) {
   const totals = new Map<string, { billed: number; applied: number; due: number }>();
   for (const { invoice } of invoices) {
@@ -17,6 +18,12 @@ export function BillingOverview({ invoices, defaultCurrency, onViewPayments, onV
   }
   if (!totals.size) totals.set(defaultCurrency, { billed: 0, applied: 0, due: 0 });
   return <>
+    {canViewMeloBalance && <WorkspacePanel compact title="Melo subscription">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-ui-border px-3.5 py-2">
+        <p className="text-xs text-ui-fg-muted">View what your school owes Melo. This is separate from school fees.</p>
+        <Link href="/billing/subscription" className={workspaceControlClass}>View Melo balance</Link>
+      </div>
+    </WorkspacePanel>}
     {[...totals].map(([currency, group]) => <section key={currency} aria-label={`${currency} invoice totals`} className="grid grid-cols-2 gap-px overflow-hidden rounded-[14px] border border-ui-border bg-ui-border min-[721px]:grid-cols-3">
       <MetricCard compact grouped label="Net billed" value={formatMoney(group.billed / 100, currency)} hint="After discounts and waivers" />
       <MetricCard compact grouped label="Applied to invoices" value={formatMoney(group.applied / 100, currency)} hint="Not bank settlements" />

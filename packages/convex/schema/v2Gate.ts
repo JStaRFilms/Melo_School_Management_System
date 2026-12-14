@@ -5,7 +5,27 @@ export const gateDirection = v.union(v.literal("in"), v.literal("out"));
 export const gateCaptureMethod = v.union(v.literal("search"), v.literal("qr"));
 export const gateEntryStatus = v.union(v.literal("cleared"), v.literal("hold"));
 
+export const feeClearanceMilestone = v.object({
+  effectiveOn: v.string(),
+  minimumPercent: v.number(),
+});
+
 export const v2Gate = {
+  // Revisions keep the exact saved schedule available for audit and retries.
+  feeClearancePolicies: defineTable({
+    schoolId: v.id("schools"),
+    termId: v.id("academicTerms"),
+    enabled: v.boolean(),
+    milestones: v.array(feeClearanceMilestone),
+    version: v.number(),
+    idempotencyKey: v.string(),
+    updatedBy: v.id("users"),
+    updatedAt: v.number(),
+  })
+    .index("by_school", ["schoolId"])
+    .index("by_school_term_version", ["schoolId", "termId", "version"])
+    .index("by_school_and_idempotency_key", ["schoolId", "idempotencyKey"]),
+
   gateEvents: defineTable({
     schoolId: v.id("schools"),
     branchId: v.optional(v.id("schools")),
@@ -43,6 +63,8 @@ export const v2Gate = {
     sessionId: v.string(),
     deviceId: v.string(),
     issuedAt: v.number(),
+    expiresAt: v.optional(v.number()),
+    clearancePolicyId: v.optional(v.id("feeClearancePolicies")),
   })
     .index("by_school", ["schoolId"])
     .index("by_membership_and_session_and_device", ["membershipId", "sessionId", "deviceId"]),

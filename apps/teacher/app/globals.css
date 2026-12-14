@@ -27,6 +27,37 @@ h6 {
   letter-spacing: -0.015em;
 }
 
+.melo-first-bell :is(h1, h2, h3, h4, h5, h6, .font-heading, .font-display, .font-body) {
+  font-family: var(--melo-font-ui);
+}
+
+/* The shared narrative editor still serves legacy Admin pages. Theme it only in Teacher. */
+.teacher-narrative-entry :is(.bg-white, textarea) {
+  background: var(--melo-surface);
+}
+
+.teacher-narrative-entry :is(.border-slate-200, .border-slate-300) {
+  border-color: var(--melo-border);
+}
+
+.teacher-narrative-entry :is(.text-slate-600, .text-slate-700) {
+  color: var(--melo-fg-muted);
+}
+
+.teacher-narrative-entry textarea:disabled {
+  background: var(--melo-surface-subtle);
+}
+
+.teacher-narrative-entry .bg-slate-900 {
+  background: var(--school-primary);
+  color: var(--school-primary-contrast);
+}
+
+.teacher-narrative-entry :is(select, textarea):focus-visible {
+  outline: 2px solid var(--school-primary-foreground);
+  outline-offset: 2px;
+}
+
 .editorial-spacing {
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -34,8 +65,8 @@ h6 {
 
 /* Compact Nav (from mockup) */
 .compact-nav {
-  background: white;
-  border-bottom: 1px solid #e2e8f0;
+  background: var(--melo-surface);
+  border-bottom: 1px solid var(--melo-border);
   padding: 0.75rem 1rem;
 }
 
@@ -43,76 +74,76 @@ h6 {
 .roster-grid-wrapper {
   position: relative;
   overflow-x: auto;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--melo-border);
   border-radius: var(--radius-lg);
-  background: white;
+  background: var(--melo-surface);
 }
 
 .sticky-column {
   position: sticky;
   left: 0;
-  background: white;
+  background: var(--melo-surface);
   z-index: 10;
-  border-right: 1px solid #f1f5f9;
+  border-right: 1px solid var(--melo-border);
 }
 
 .roster-row:hover .sticky-column {
-  background: #f8fafc;
+  background: var(--melo-surface-subtle);
 }
 
 /* Score Input (from mockup - exact match) */
 .score-input {
   width: 48px;
   height: 36px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--melo-border);
   border-radius: var(--radius-sm);
   text-align: center;
   font-weight: 700;
-  font-family: "Outfit", sans-serif;
+  font-family: var(--melo-font-ui);
   font-size: 0.875rem;
   transition: all 0.1s;
   outline: none;
 }
 
 .score-input:focus {
-  border-color: #4f46e5;
-  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.1);
+  border-color: var(--school-primary-foreground, var(--melo-brand-primary));
+  box-shadow: 0 0 0 2px var(--school-focus-ring, var(--melo-brand-primary));
 }
 
 .score-input.error {
-  border-color: #ef4444;
-  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.14);
-  background-color: #fef2f2;
-  color: #991b1b;
+  border-color: var(--melo-status-error-border);
+  box-shadow: 0 0 0 2px var(--melo-status-error-border);
+  background-color: var(--melo-status-error-bg);
+  color: var(--melo-status-error-fg);
 }
 
 .score-row-error,
 .score-row-error td {
-  background-color: #fff1f2;
+  background-color: var(--melo-status-error-bg);
 }
 
 .score-row-error .sticky-column {
-  background-color: #fff1f2;
-  box-shadow: inset 4px 0 0 #e11d48;
+  background-color: var(--melo-status-error-bg);
+  box-shadow: inset 4px 0 0 var(--melo-status-error-border);
 }
 
 /* Table headers (from mockup) */
 .roster-table th {
-  background-color: #f8fafc;
+  background-color: var(--melo-surface-subtle);
   padding: 0.75rem 1rem;
   text-align: left;
   font-size: 0.65rem;
   font-weight: 700;
-  color: #64748b;
+  color: var(--melo-fg-muted);
   white-space: nowrap;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid var(--melo-border);
 }
 
 .roster-table td {
   padding: 0.75rem 1rem;
-  border-bottom: 1px solid #f1f5f9;
+  border-bottom: 1px solid var(--melo-border);
   vertical-align: middle;
 }
 
@@ -122,7 +153,7 @@ h6 {
   height: 3px;
 }
 .custom-scrollbar::-webkit-scrollbar-thumb {
-  background: #e2e8f0;
+  background: var(--melo-surface-subtle);
   border-radius: 99px;
 }
 
@@ -147,13 +178,13 @@ h6 {
 }
 
 .skeleton {
-  background: #f1f5f9;
+  background: var(--melo-surface-subtle);
   background-image: linear-gradient(
     to right,
-    #f1f5f9 0%,
-    #e2e8f0 20%,
-    #f1f5f9 40%,
-    #f1f5f9 100%
+    var(--melo-surface-subtle) 0%,
+    var(--melo-surface-subtle) 20%,
+    var(--melo-surface-subtle) 40%,
+    var(--melo-surface-subtle) 100%
   );
   background-repeat: no-repeat;
   background-size: 800px 104px;
@@ -164,14 +195,14 @@ h6 {
 
 /* Student Card (from mobile mockup) */
 .student-card {
-  border: 1px solid #e2e8f0;
-  background: white;
+  border: 1px solid var(--melo-border);
+  background: var(--melo-surface);
   border-radius: var(--radius-lg);
   transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .student-card.active {
-  border-color: #4f46e5;
+  border-color: var(--school-primary-foreground, var(--melo-brand-primary));
   box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1),
     0 2px 4px -1px rgba(0, 0, 0, 0.06);
   transform: translateY(-2px);
@@ -181,38 +212,38 @@ h6 {
 .score-input-mobile {
   width: 100%;
   height: 44px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--melo-surface-subtle);
+  border: 1px solid var(--melo-border);
   border-radius: var(--radius-md);
   text-align: center;
   font-size: 1rem;
   font-weight: 700;
-  font-family: "Outfit", sans-serif;
+  font-family: var(--melo-font-ui);
   outline: none;
   transition: all 0.15s;
 }
 
 .score-input-mobile:focus {
-  background: white;
-  border-color: #4f46e5;
-  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.1);
+  background: var(--melo-surface);
+  border-color: var(--school-primary-foreground, var(--melo-brand-primary));
+  box-shadow: 0 0 0 2px var(--school-focus-ring, var(--melo-brand-primary));
 }
 
 .score-input-mobile.error {
-  border-color: #ef4444;
-  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.1);
-  background-color: #fef2f2;
+  border-color: var(--melo-status-error-border);
+  box-shadow: 0 0 0 2px var(--melo-status-error-border);
+  background-color: var(--melo-status-error-bg);
 }
 
 /* Progress Pill (from mobile mockup) */
 .progress-pill {
   padding: 0.5rem 1rem;
-  background-color: #0f172a;
+  background-color: var(--school-primary, var(--melo-brand-primary));
   border-radius: 9999px;
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  color: white;
+  color: var(--school-primary-contrast, var(--melo-brand-contrast));
 }
 
 /* Base Animations (Tailwind Animate polyfill) */

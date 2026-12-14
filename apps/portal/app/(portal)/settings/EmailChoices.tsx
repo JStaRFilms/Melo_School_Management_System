@@ -11,7 +11,7 @@ import { WorkspaceDialog, WorkspacePanel } from "@school/ui";
 const preferences = api.functions.guardianBillingEmail;
 type SaveChoice = FunctionArgs<typeof preferences.setOwnBillingEmailChoice>;
 const categories = {
-  new_bill: { label: "New bills", detail: "An email when the school issues a new bill.", consequence: "when the school issues a new bill" },
+  new_bill: { label: "Bill updates", detail: "An email when the school issues or cancels a bill.", consequence: "when the school issues or cancels a bill" },
   fee_reminder: { label: "Outstanding-fee reminders", detail: "An email if the school reminds you about unpaid fees.", consequence: "reminding you about unpaid school fees" },
   school_contributions: { label: "School contributions", detail: "An email about a school contribution.", consequence: "about school contributions" },
 } as const;

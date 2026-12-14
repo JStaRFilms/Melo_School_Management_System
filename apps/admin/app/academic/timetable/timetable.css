@@ -1,0 +1,10 @@
+/* Expand only the dated desktop calendar; preserve the workspace header and phone navigation. */
+@media (min-width: 1024px) {
+  .melo-first-bell:has([data-timetable-expanded]) > aside {
+    display: none;
+  }
+
+  .melo-first-bell:has([data-timetable-expanded]) > .workspace-print-pane {
+    margin-inline-start: 0.625rem;
+  }
+}

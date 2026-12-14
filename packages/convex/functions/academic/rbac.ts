@@ -205,6 +205,16 @@ function canonicalCapabilities(values: string[]) {
   return [...new Set(values.map(normalizeCapability))].sort();
 }
 
+function effectiveTemplateCapabilities(template: Doc<"roleTemplates">) {
+  const capabilities = canonicalCapabilities(template.capabilities);
+  // Existing system templates may predate the communications permissions.
+  if (template.scope === "global" && template.isSystem &&
+      ["principal", "academic_director", "exam_officer"].includes(template.code)) {
+    return [...new Set([...capabilities, "comms.parents.send", "comms.outbox.view"])];
+  }
+  return capabilities;
+}
+
 async function templateForSchool(
   ctx: Context,
   id: Id<"roleTemplates">,
@@ -372,14 +382,8 @@ export async function evaluateEffectiveCapabilities(
     const template = await ctx.db.get(id);
     if (template) {
       await templateForSchool(ctx, id, membership.schoolId);
-      for (const cap of canonicalCapabilities(template.capabilities))
+      for (const cap of effectiveTemplateCapabilities(template))
         effective.add(cap);
-      // Existing system templates may predate the communications permissions.
-      if (template.scope === "global" && template.isSystem &&
-          ["principal", "academic_director", "exam_officer"].includes(template.code)) {
-        effective.add("comms.parents.send");
-        effective.add("comms.outbox.view");
-      }
     } else if (candidate.candidateRoleTemplateIds !== undefined)
       throw new ConvexError("Role template not found");
     else {
@@ -1038,7 +1042,7 @@ export const assignRoleToMembership = mutation({
       throw new ConvexError(
         "Ownership assignment requires separate reviewed recovery",
       );
-    assertDelegable(auth, template.capabilities);
+    assertDelegable(auth, effectiveTemplateCapabilities(template));
     const existing = await ctx.db
       .query("membershipRoleAssignments")
       .withIndex("by_membership_and_role", (q) =>

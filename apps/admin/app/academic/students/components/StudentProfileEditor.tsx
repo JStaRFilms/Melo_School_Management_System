@@ -221,11 +221,11 @@ export function StudentProfileEditor({
 
   if (!studentId) {
     return (
-      <div className="flex flex-col items-center justify-center h-40 rounded-2xl border-2 border-dashed border-slate-100 bg-slate-50/50 text-center">
-        <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+      <div className="flex flex-col items-center justify-center h-40 rounded-2xl border-2 border-dashed border-ui-border bg-ui-surface-subtle text-center">
+        <p className="text-[10px] font-bold text-ui-fg-muted uppercase tracking-widest">
           Select Record
         </p>
-        <p className="mt-1 text-xs text-slate-400 max-w-[140px]">
+        <p className="mt-1 text-xs text-ui-fg-muted max-w-[140px]">
           Select a student to edit their full profile details.
         </p>
       </div>
@@ -234,7 +234,7 @@ export function StudentProfileEditor({
 
   if (studentProfile === undefined) {
     return (
-      <div className="p-8 text-center text-xs font-bold text-slate-400 uppercase tracking-widest animate-pulse">
+      <div className="p-8 text-center text-xs font-bold text-ui-fg-muted uppercase tracking-widest animate-pulse">
         Syncing Record...
       </div>
     );
@@ -244,8 +244,8 @@ export function StudentProfileEditor({
     return (
       <div className="space-y-5">
         <StudentLifecyclePanel key={studentProfile._id} profile={studentProfile} />
-        <section className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs space-y-3">
-          <h3 className="text-xs font-bold uppercase tracking-[0.14em] text-slate-500">
+        <section className="rounded-xl border border-ui-border bg-ui-surface p-4 shadow-2xs space-y-3">
+          <h3 className="text-xs font-bold uppercase tracking-[0.14em] text-ui-fg-muted">
             Source-school profile
           </h3>
           <dl
@@ -271,12 +271,12 @@ export function StudentProfileEditor({
             ].map(([label, value]) => (
               <div
                 key={label}
-                className="rounded-lg border border-slate-100 bg-slate-50/70 px-3 py-2"
+                className="rounded-lg border border-ui-border bg-ui-surface-subtle px-3 py-2"
               >
-                <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                <dt className="text-[10px] font-bold uppercase tracking-wider text-ui-fg-muted">
                   {label}
                 </dt>
-                <dd className="mt-0.5 text-xs font-medium text-slate-900 break-words">
+                <dd className="mt-0.5 text-xs font-medium text-ui-fg break-words">
                   {value || "Not recorded"}
                 </dd>
               </div>
@@ -436,17 +436,17 @@ export function StudentProfileEditor({
   return (
     <div className="space-y-6">
       {variant !== "sheet" && (
-        <div className="flex items-center justify-between pb-4 border-b border-slate-200/60">
+        <div className="flex items-center justify-between pb-4 border-b border-ui-border">
           <div className="flex items-center gap-2">
-            <div className="rounded-lg bg-indigo-50 p-2 text-indigo-600">
+            <div className="rounded-lg bg-[color:var(--melo-nav-selected)] p-2 text-ui-accent-fg">
               <UserCog className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-sm font-bold uppercase tracking-[0.1em] text-slate-900">
+              <h2 className="text-sm font-bold uppercase tracking-[0.1em] text-ui-fg">
                 Student Profile
               </h2>
-              <p className="text-xs font-medium text-slate-500">
-                Editing <span className="font-bold text-slate-900">{displayName}</span> ({studentProfile.className})
+              <p className="text-xs font-medium text-ui-fg-muted">
+                Editing <span className="font-bold text-ui-fg">{displayName}</span> ({studentProfile.className})
               </p>
             </div>
           </div>
@@ -456,14 +456,14 @@ export function StudentProfileEditor({
       <StudentLifecyclePanel key={studentProfile._id} profile={studentProfile} />
 
       {/* Profile / Family Tabs */}
-      <div className="flex rounded-xl bg-slate-100 p-1">
+      <div className="flex rounded-xl bg-ui-surface-subtle p-1">
         <button
           type="button"
           onClick={() => onTabChange?.("profile")}
           className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all ${
             activeTab === "profile"
-              ? "bg-white text-slate-900 shadow-xs"
-              : "text-slate-600 hover:text-slate-900"
+              ? "bg-ui-surface text-ui-fg shadow-xs"
+              : "text-ui-fg-muted hover:text-ui-fg"
           }`}
         >
           Profile Details
@@ -473,8 +473,8 @@ export function StudentProfileEditor({
           onClick={() => onTabChange?.("family")}
           className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all ${
             activeTab === "family"
-              ? "bg-white text-slate-900 shadow-xs"
-              : "text-slate-600 hover:text-slate-900"
+              ? "bg-ui-surface text-ui-fg shadow-xs"
+              : "text-ui-fg-muted hover:text-ui-fg"
           }`}
         >
           Family & Contacts
@@ -484,13 +484,13 @@ export function StudentProfileEditor({
       {activeTab === "profile" ? (
         <div className="space-y-6">
           {studentProfile.enrollmentStatus === "graduated" && (
-            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 space-y-3">
+            <div className="rounded-2xl border border-status-success-border bg-status-success-bg p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <span className="inline-flex items-center rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800 uppercase tracking-wider">
+                  <span className="inline-flex items-center rounded-full bg-status-success-bg px-2.5 py-0.5 text-xs font-bold text-status-success-fg uppercase tracking-wider">
                     Graduated Alumnus
                   </span>
-                  <p className="mt-1 text-xs text-slate-600">
+                  <p className="mt-1 text-xs text-ui-fg-muted">
                     Graduated
                     {studentProfile.graduatingSessionName ? ` in ${studentProfile.graduatingSessionName}` : ""}
                     {studentProfile.graduatingClassName ? ` from ${studentProfile.graduatingClassName}` : ""}.
@@ -500,7 +500,7 @@ export function StudentProfileEditor({
                   <button
                     type="button"
                     onClick={() => onViewAttestation(studentProfile._id)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white px-3 py-1.5 text-[11px] font-bold transition shadow-xs cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-status-success-bg hover:bg-status-success-bg text-status-success-fg px-3 py-1.5 text-[11px] font-bold transition shadow-xs cursor-pointer"
                   >
                     <span>Official Letter of Attestation</span>
                   </button>
@@ -554,7 +554,7 @@ export function StudentProfileEditor({
               onAddressChange={setAddress}
             />
 
-            <p className="text-xs text-slate-500">Effective address: {studentProfile.address || "Not recorded"} · {studentProfile.addressSource ?? "legacy"}. Emergency source: {studentProfile.emergencyContact?.source ?? "legacy"}{studentProfile.emergencyContact?.name ? ` · ${studentProfile.emergencyContact.name}` : ""}.</p>
+            <p className="text-xs text-ui-fg-muted">Effective address: {studentProfile.address || "Not recorded"} · {studentProfile.addressSource ?? "legacy"}. Emergency source: {studentProfile.emergencyContact?.source ?? "legacy"}{studentProfile.emergencyContact?.name ? ` · ${studentProfile.emergencyContact.name}` : ""}.</p>
 
             {admissionNumberChanged && (
               <AdmissionNumberGovernanceFields
@@ -573,23 +573,22 @@ export function StudentProfileEditor({
 
             <PortalCredentialPanel
               title="Student Portal Access"
-              description="Provision or refresh the portal login used by this student for the parent/student portal test flow."
+              description="Set or reset the student’s portal password. Use a different password for each account."
               userId={studentProfile.userId}
               userName={studentProfile.displayName}
               email={studentProfile.email}
-              defaultPassword="Student123!Pass"
               onNotice={onNotice}
             />
           </div>
 
-          <div className="flex flex-col gap-3 pt-4 border-t border-slate-200/60">
+          <div className="flex flex-col gap-3 pt-4 border-t border-ui-border">
             <button
               type="button"
               onClick={() => void handleSave()}
               disabled={isSaving || isArchiving || isPhotoProcessing || (structuredName ? !firstName.trim() || !lastName.trim() : !fullName.trim()) || !admissionNumber.trim() || !classId || !admissionNumberOverrideReady}
-              className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-6 text-sm font-bold text-white transition-all hover:bg-slate-800 disabled:opacity-50"
+              className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-ui-accent px-6 text-sm font-bold text-ui-accent-contrast transition-all hover:brightness-95 disabled:opacity-50"
             >
-              <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+              <CheckCircle2 className="h-4 w-4 text-status-success-fg" />
               <span>
                 {isSaving
                   ? "Saving Changes..."
@@ -602,7 +601,7 @@ export function StudentProfileEditor({
               type="button"
               onClick={() => void handleArchive()}
               disabled={isSaving || isArchiving}
-              className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-6 text-sm font-bold text-rose-700 transition-all hover:bg-rose-100 disabled:opacity-50"
+              className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-status-error-border bg-status-error-bg px-6 text-sm font-bold text-status-error-fg transition-all hover:bg-status-error-bg disabled:opacity-50"
             >
               <Trash2 className="h-4 w-4" />
               <span>{isArchiving ? "Archiving..." : "Archive Record"}</span>
@@ -613,16 +612,16 @@ export function StudentProfileEditor({
         <div className="space-y-6">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
-              <div className="rounded-lg bg-emerald-50 p-2 text-emerald-600">
+              <div className="rounded-lg bg-status-success-bg p-2 text-status-success-fg">
                 <Users className="h-4 w-4" />
               </div>
-              <h2 className="text-sm font-bold uppercase tracking-[0.1em] text-slate-900">
+              <h2 className="text-sm font-bold uppercase tracking-[0.1em] text-ui-fg">
                 Household record
               </h2>
             </div>
-            <p className="text-xs font-medium text-slate-500 line-clamp-2">
+            <p className="text-xs font-medium text-ui-fg-muted line-clamp-2">
               Manage parents and household links for{" "}
-              <span className="font-bold text-slate-900">{displayName}</span>.
+              <span className="font-bold text-ui-fg">{displayName}</span>.
             </p>
           </div>
 

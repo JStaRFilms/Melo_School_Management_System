@@ -22,7 +22,7 @@ import type { Id } from "@school/convex/_generated/dataModel";
 import { hasEffectiveCapability } from "@school/shared";
 import { appToast, getErrorMessage } from "@school/shared/toast";
 import { useAuth } from "@/AuthProvider";
-import { AdminSurface } from "@/components/ui/AdminSurface";
+import { MetricCard, PageHeader, StatusBadge, WorkspaceDialog, WorkspacePanel, workspaceContentClass, workspaceControlClass, workspaceInputClass, workspacePrimaryClass, type UiStatusTone } from "@school/ui";
 import { isConvexConfigured } from "@/convex-runtime";
 import { formatDateTimeInTimezone } from "@/commsSchedule";
 
@@ -33,6 +33,7 @@ const TRIGGER_LABELS: Record<string, string> = {
   result_amendment: "Report amendment",
   calendar_event: "Calendar event",
   new_bill: "New school bill",
+  bill_cancelled: "Bill cancellation",
   fee_reminder: "Outstanding-fee reminder",
   required_contribution: "Required contribution",
   optional_contribution: "Optional contribution",
@@ -46,41 +47,41 @@ const STATUS_BADGES: Record<
 > = {
   scheduled: {
     label: "Scheduled",
-    className: "bg-indigo-50 text-indigo-800 border-indigo-200",
+    className: "bg-ui-surface-subtle text-ui-accent-fg border-ui-border",
   },
   queued: {
     label: "Queued",
-    className: "bg-slate-100 text-slate-700 border-slate-200",
+    className: "bg-ui-surface-subtle text-ui-fg border-ui-border",
   },
   sending: {
     label: "Sending",
-    className: "bg-sky-50 text-sky-800 border-sky-200",
+    className: "bg-status-info-bg text-status-info-fg border-status-info-border",
   },
   paused_quota: {
     label: "Paused (quota)",
-    className: "bg-amber-50 text-amber-900 border-amber-200",
+    className: "bg-status-warning-bg text-status-warning-fg border-status-warning-border",
   },
   completed: {
     label: "Completed",
-    className: "bg-emerald-50 text-emerald-800 border-emerald-200",
+    className: "bg-status-success-bg text-status-success-fg border-status-success-border",
   },
   completed_with_errors: {
     label: "Completed with errors",
-    className: "bg-rose-50 text-rose-800 border-rose-200",
+    className: "bg-status-error-bg text-status-error-fg border-status-error-border",
   },
   cancelled: {
     label: "Cancelled",
-    className: "bg-slate-100 text-slate-500 border-slate-200",
+    className: "bg-ui-surface-subtle text-ui-fg-muted border-ui-border",
   },
 };
 
-const DELIVERY_STATE_BADGES: Record<string, string> = {
-  pending: "bg-slate-100 text-slate-700",
-  sending: "bg-sky-100 text-sky-800",
-  sent: "bg-emerald-100 text-emerald-800",
-  paused_quota: "bg-amber-100 text-amber-900",
-  failed: "bg-rose-100 text-rose-800",
-  cancelled: "bg-slate-100 text-slate-500",
+const DELIVERY_STATE_TONES: Record<string, UiStatusTone> = {
+  pending: "neutral",
+  sending: "info",
+  sent: "success",
+  paused_quota: "warning",
+  failed: "error",
+  cancelled: "neutral",
 };
 
 function CampaignRecipientsModal({
@@ -109,77 +110,42 @@ function CampaignRecipientsModal({
   );
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
-      role="presentation"
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="campaign-recipients-title"
-        className="max-h-[85vh] w-full max-w-2xl overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl flex flex-col sm:rounded-2xl"
-      >
-        <div className="flex items-start justify-between gap-3 border-b border-slate-100 p-5">
-          <div className="min-w-0">
-            <h2
-              id="campaign-recipients-title"
-              className="text-base font-extrabold tracking-tight text-slate-950"
-            >
-              Campaign recipients
-            </h2>
-            <p className="mt-0.5 truncate text-xs text-slate-500">{subject}</p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close recipients modal"
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <div className="overflow-y-auto p-5">
+    <WorkspaceDialog title="Campaign recipients" description={subject} onClose={onClose} placement="right" wide>
           {deliveriesStatus === "LoadingFirstPage" ? (
-            <p role="status" className="py-8 text-center text-sm text-slate-500">
+            <p role="status" className="py-8 text-center text-sm text-ui-fg-muted">
               Loading recipient deliveries...
             </p>
           ) : deliveries.length === 0 ? (
-            <p className="py-8 text-center text-sm text-slate-500">
+            <p className="py-8 text-center text-sm text-ui-fg-muted">
               No deliverable parent email addresses were queued for this campaign.
             </p>
           ) : (
             <>
-              <ul className="divide-y divide-slate-100">
+              <ul className="divide-y divide-ui-border">
                 {deliveries.map((row) => (
                   <li
                     key={row._id}
                     className="flex flex-col gap-1.5 py-3 sm:flex-row sm:items-center sm:justify-between"
                   >
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-slate-900">
+                      <p className="truncate text-sm font-semibold text-ui-fg">
                         {row.recipientName}
                       </p>
-                      <p className="truncate font-mono text-xs text-slate-500">
+                      <p className="truncate font-mono text-xs text-ui-fg-muted">
                         {row.recipientEmail}
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                          DELIVERY_STATE_BADGES[row.state] ?? "bg-slate-100 text-slate-700"
-                        }`}
-                      >
-                        {billingNotice && row.lastErrorCode === "provider_unconfirmed" ? "Acceptance unconfirmed"
-                          : billingNotice && row.state === "sent" ? "Accepted by provider" : row.state.replaceAll("_", " ")}
-                      </span>
+                      <StatusBadge tone={DELIVERY_STATE_TONES[row.state] ?? "neutral"}
+                        label={billingNotice && row.lastErrorCode === "provider_unconfirmed" ? "Acceptance unconfirmed"
+                          : billingNotice && row.state === "sent" ? "Accepted by provider" : row.state.replaceAll("_", " ")} />
                       {row.sentAt && (
-                        <span className="text-[11px] text-slate-500">
+                        <span className="text-[11px] text-ui-fg-muted">
                           {formatDateTimeInTimezone(row.sentAt, timezone)}
                         </span>
                       )}
                       {row.lastErrorCode && !billingNotice && (
-                        <span className="rounded-md bg-rose-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-rose-700">
+                        <span className="rounded-md bg-status-error-bg px-2 py-0.5 font-mono text-[10px] font-semibold text-status-error-fg">
                           {row.lastErrorCode}
                         </span>
                       )}
@@ -192,22 +158,20 @@ function CampaignRecipientsModal({
                   <button
                     type="button"
                     onClick={() => loadMore(50)}
-                    className="inline-flex min-h-9 items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    className="inline-flex min-h-9 items-center justify-center rounded-xl border border-ui-border bg-ui-surface px-4 py-1.5 text-xs font-semibold text-ui-fg hover:bg-ui-surface-subtle"
                   >
                     Load more recipients
                   </button>
                 </div>
               )}
               {deliveriesStatus === "LoadingMore" && (
-                <p role="status" className="pt-3 text-center text-xs text-slate-500">
+                <p role="status" className="pt-3 text-center text-xs text-ui-fg-muted">
                   Loading more recipients...
                 </p>
               )}
             </>
           )}
-        </div>
-      </div>
-    </div>
+    </WorkspaceDialog>
   );
 }
 
@@ -323,149 +287,47 @@ function CommunicationsOutbox({
   };
 
   return (
-    <div className="min-h-full w-full bg-slate-50/40">
-      <main className="mx-auto max-w-6xl space-y-6 px-4 py-6 pb-20 text-slate-900 sm:p-8">
-        <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-          <div className="space-y-1.5">
-            <h1 className="text-2xl font-extrabold tracking-tight text-slate-950 sm:text-3xl">
-              Communications Outbox
-            </h1>
-            <p className="max-w-2xl text-sm leading-relaxed text-slate-600">
-              Track parent email notifications for result releases, report card amendments, and
-              calendar events. Times are displayed in{" "}
-              <span className="font-semibold text-slate-800">{timezone}</span>.
-            </p>
-          </div>
+    <div className="min-h-full bg-ui-bg">
+      <main className={workspaceContentClass}>
+        <PageHeader tone="first-bell" eyebrow="Operations / Communications" title="Communications Outbox"
+          description={`Track parent email for results, report changes and school events. Times are shown in ${timezone}.`}
+          actions={<Link href="/admin/settings#communications" className={workspaceControlClass}>
+            <Settings className="h-4 w-4" aria-hidden="true" />
+            Configure email &amp; timezone settings
+          </Link>} />
 
-          <Link
-            href="/admin/settings#communications"
-            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 self-start rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-xs transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-950 sm:self-auto"
-          >
-            <Settings className="h-4 w-4 text-slate-400" aria-hidden="true" />
-            <span>Configure email &amp; timezone settings</span>
-          </Link>
-        </header>
-
-        {/* Summary KPI Strip */}
-        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
-            <dt className="text-xs font-semibold text-slate-500">Recent campaigns</dt>
-            <dd className="mt-1 text-2xl font-extrabold tracking-tight text-slate-950">
-              {totals.campaigns}
-            </dd>
+        {campaigns !== undefined && (
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4" aria-label="Recent campaign totals">
+            <MetricCard compact label="Recent campaigns" value={String(totals.campaigns)} />
+            <MetricCard compact label="Accepted by provider" value={String(totals.sent)} className="border-status-success-border" />
+            <MetricCard compact label="Paused (quota)" value={String(totals.paused)} className="border-dashed border-status-warning-border" />
+            <MetricCard compact label="Failed deliveries" value={String(totals.failed)} className="border-dotted border-status-error-border" />
           </div>
-          <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-4 shadow-xs">
-            <dt className="text-xs font-semibold text-emerald-800">Accepted by provider</dt>
-            <dd className="mt-1 text-2xl font-extrabold tracking-tight text-emerald-950">
-              {totals.sent}
-            </dd>
-          </div>
-          <div className="rounded-2xl border border-amber-200/80 bg-amber-50/40 p-4 shadow-xs">
-            <dt className="text-xs font-semibold text-amber-800">Paused (quota)</dt>
-            <dd className="mt-1 text-2xl font-extrabold tracking-tight text-amber-950">
-              {totals.paused}
-            </dd>
-          </div>
-          <div className="rounded-2xl border border-rose-200/80 bg-rose-50/40 p-4 shadow-xs">
-            <dt className="text-xs font-semibold text-rose-800">Failed deliveries</dt>
-            <dd className="mt-1 text-2xl font-extrabold tracking-tight text-rose-950">
-              {totals.failed}
-            </dd>
-          </div>
-        </dl>
-
-        {/* Send Test Email Card */}
-        {canSendParents && (
-          <AdminSurface
-            intensity="medium"
-            rounded="2xl"
-            className="border-slate-200/80 bg-white p-5"
-          >
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-              <div className="space-y-1">
-                <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-950">
-                  <Mail className="h-4 w-4 text-slate-500" aria-hidden="true" />
-                  <span>Send test email to me</span>
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Sends a <span className="font-mono font-semibold">[TEST]</span> preview strictly
-                  to your own signed-in account email using your school&apos;s current sender and
-                  reply-to settings.
-                </p>
-              </div>
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                <label className="sr-only" htmlFor="test-email-template">
-                  Test email template
-                </label>
-                <select
-                  id="test-email-template"
-                  value={testTemplate}
-                  onChange={(e) => setTestTemplate(e.target.value as TemplateKey)}
-                  disabled={sendingTest}
-                  className="min-h-10 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 outline-none focus:border-slate-400"
-                >
-                  <option value="test">General portal preview</option>
-                  <option value="result_release">Result release notice</option>
-                  <option value="result_amendment">Report amendment notice</option>
-                  <option value="calendar_event">Calendar event teaser</option>
-                </select>
-                <button
-                  type="button"
-                  onClick={handleSendTest}
-                  disabled={sendingTest}
-                  className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-slate-950 px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-slate-800 disabled:opacity-50"
-                >
-                  {sendingTest ? (
-                    <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                      <span>Sending...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Send test email to me</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-          </AdminSurface>
         )}
 
+        <div className="grid items-start gap-3.5 xl:grid-cols-[minmax(0,1fr)_minmax(16rem,20rem)]">
         {/* Campaigns Table */}
-        <AdminSurface
-          intensity="medium"
-          rounded="2xl"
-          className="overflow-hidden border-slate-200/80 bg-white"
-        >
-          <div className="border-b border-slate-100 px-5 py-4 flex items-center justify-between gap-3">
-            <h2 className="text-base font-extrabold tracking-tight text-slate-950">
-              Delivery history
-            </h2>
-            <span className="text-xs font-semibold text-slate-500">
-              Latest 50 campaigns
-            </span>
-          </div>
-
+        <WorkspacePanel compact title="Delivery history" description="Latest 50 campaigns">
+          <div className="min-w-0 border-t border-ui-border">
           {campaigns === undefined ? (
-            <p role="status" className="p-8 text-center text-sm text-slate-500">
+            <p role="status" className="p-8 text-center text-sm text-ui-fg-muted">
               Loading campaigns...
             </p>
           ) : campaigns.length === 0 ? (
             <div className="p-10 text-center space-y-2">
-              <Mail className="mx-auto h-7 w-7 text-slate-300" aria-hidden="true" />
-              <p className="text-sm font-semibold text-slate-700">
+              <Mail className="mx-auto h-7 w-7 text-ui-fg-muted" aria-hidden="true" />
+              <p className="text-sm font-semibold text-ui-fg">
                 No email campaigns yet
               </p>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-ui-fg-muted">
                 Parent notifications from result releases, report amendments, and calendar events
                 will appear here.
               </p>
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-slate-100 text-left text-sm">
-                <thead className="bg-slate-50/70 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              <table className="min-w-full divide-y divide-ui-border text-left text-sm">
+                <thead className="bg-ui-surface-subtle text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted">
                   <tr>
                     <th className="px-5 py-3">Campaign</th>
                     <th className="px-4 py-3">Status</th>
@@ -474,17 +336,17 @@ function CommunicationsOutbox({
                     <th className="px-5 py-3 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-ui-border">
                   {campaigns.map((campaign) => {
                     const badge = STATUS_BADGES[campaign.status] ?? {
                       label: campaign.status,
-                      className: "bg-slate-100 text-slate-700 border-slate-200",
+                      className: "bg-ui-surface-subtle text-ui-fg border-ui-border",
                     };
                     const canCancel =
                       canSendParents &&
                       campaign.audienceKind === "parents" &&
                       ["scheduled", "queued", "paused_quota"].includes(campaign.status);
-                    const billingNotice = campaign.triggerKind === "new_bill" || campaign.triggerKind === "fee_reminder" ||
+                    const billingNotice = campaign.triggerKind === "new_bill" || campaign.triggerKind === "fee_reminder" || campaign.triggerKind === "bill_cancelled" ||
                       campaign.triggerKind === "required_contribution" || campaign.triggerKind === "optional_contribution";
                     const canRetry =
                       canSendParents &&
@@ -493,16 +355,16 @@ function CommunicationsOutbox({
                     const isBusy = busyId === campaign._id;
 
                     return (
-                      <tr key={campaign._id} className="hover:bg-slate-50/50">
+                      <tr key={campaign._id} className="hover:bg-ui-surface-subtle">
                         <td className="px-5 py-3.5 align-top">
-                          <p className="font-semibold text-slate-900">
+                          <p className="font-semibold text-ui-fg">
                             {TRIGGER_LABELS[campaign.triggerKind] ?? campaign.triggerKind}
                           </p>
-                          <p className="mt-0.5 text-xs text-slate-500 line-clamp-1">
+                          <p className="mt-0.5 text-xs text-ui-fg-muted line-clamp-1">
                             {campaign.subject}
                           </p>
                           {campaign.lastErrorCode && (
-                            <p className="mt-1 inline-flex items-center gap-1 rounded-md bg-rose-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-rose-700">
+                            <p className="mt-1 inline-flex items-center gap-1 rounded-md bg-status-error-bg px-2 py-0.5 font-mono text-[10px] font-semibold text-status-error-fg">
                               <AlertTriangle className="h-3 w-3" aria-hidden="true" />
                               {campaign.lastErrorCode}
                             </p>
@@ -527,26 +389,26 @@ function CommunicationsOutbox({
                             <span>{badge.label}</span>
                           </span>
                           {campaign.status === "paused_quota" && campaign.pauseResumeAt && (
-                            <p className="mt-1 text-[11px] text-amber-800">
+                            <p className="mt-1 text-[11px] text-status-warning-fg">
                               Auto-resumes {formatDateTimeInTimezone(campaign.pauseResumeAt, timezone)}
                             </p>
                           )}
                         </td>
-                        <td className="px-4 py-3.5 align-top text-xs text-slate-600 whitespace-nowrap">
+                        <td className="px-4 py-3.5 align-top text-xs text-ui-fg-muted whitespace-nowrap">
                           {formatDateTimeInTimezone(campaign.scheduledFor, timezone)}
                         </td>
-                        <td className="px-4 py-3.5 align-top text-xs text-slate-700">
+                        <td className="px-4 py-3.5 align-top text-xs text-ui-fg">
                           <div className="flex flex-wrap gap-x-3 gap-y-1">
-                            <span className="font-semibold text-emerald-800">
+                            <span className="font-semibold text-status-success-fg">
                               {campaign.sentCount}/{campaign.totalRecipients} {billingNotice ? "accepted by provider" : "sent"}
                             </span>
                             {campaign.pausedCount > 0 && (
-                              <span className="font-semibold text-amber-800">
+                              <span className="font-semibold text-status-warning-fg">
                                 {campaign.pausedCount} paused
                               </span>
                             )}
                             {campaign.failedCount > 0 && (
-                              <span className="font-semibold text-rose-700">
+                              <span className="font-semibold text-status-error-fg">
                                 {campaign.failedCount} failed
                               </span>
                             )}
@@ -554,7 +416,7 @@ function CommunicationsOutbox({
                               <span className="text-ui-fg-muted">{campaign.billingSkippedCount} skipped</span>
                             )}
                             {campaign.skippedNoEmailCount > 0 && (
-                              <span className="text-slate-500">
+                              <span className="text-ui-fg-muted">
                                 {campaign.skippedNoEmailCount} skipped (no email)
                               </span>
                             )}
@@ -571,7 +433,7 @@ function CommunicationsOutbox({
                                   billingNotice,
                                 })
                               }
-                              className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                              className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-ui-border bg-ui-surface px-2.5 py-1 text-xs font-semibold text-ui-fg hover:bg-ui-surface-subtle"
                             >
                               <Eye className="h-3.5 w-3.5" aria-hidden="true" />
                               <span>View recipients</span>
@@ -581,7 +443,7 @@ function CommunicationsOutbox({
                                 type="button"
                                 disabled={isBusy}
                                 onClick={() => handleRetry(campaign._id)}
-                                className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-950 hover:bg-amber-100 disabled:opacity-50"
+                                className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-status-warning-border bg-status-warning-bg px-2.5 py-1 text-xs font-semibold text-status-warning-fg hover:bg-status-warning-bg disabled:opacity-50"
                               >
                                 <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                                 <span>Retry failed</span>
@@ -592,7 +454,7 @@ function CommunicationsOutbox({
                                 type="button"
                                 disabled={isBusy}
                                 onClick={() => handleCancel(campaign._id)}
-                                className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-800 hover:bg-rose-100 disabled:opacity-50"
+                                className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-status-error-border bg-status-error-bg px-2.5 py-1 text-xs font-semibold text-status-error-fg hover:bg-status-error-bg disabled:opacity-50"
                               >
                                 <X className="h-3.5 w-3.5" aria-hidden="true" />
                                 <span>Cancel</span>
@@ -607,7 +469,55 @@ function CommunicationsOutbox({
               </table>
             </div>
           )}
-        </AdminSurface>
+          </div>
+        </WorkspacePanel>
+        {/* Send Test Email Card */}
+        {canSendParents && (
+          <WorkspacePanel compact title="Test email">
+            <div className="space-y-3 border-t border-ui-border p-3.5">
+              <div>
+                <p className="text-sm text-ui-fg-muted">Send a test to your signed-in email address. No parent will receive it.</p>
+              </div>
+              <div className="space-y-2">
+                <label className="sr-only" htmlFor="test-email-template">
+                  Test email template
+                </label>
+                <select
+                  id="test-email-template"
+                  value={testTemplate}
+                  onChange={(e) => setTestTemplate(e.target.value as TemplateKey)}
+                  disabled={sendingTest}
+                  className={workspaceInputClass}
+                >
+                  <option value="test">General portal preview</option>
+                  <option value="result_release">Result release notice</option>
+                  <option value="result_amendment">Report amendment notice</option>
+                  <option value="calendar_event">Calendar event teaser</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={handleSendTest}
+                  disabled={sendingTest}
+                  className={workspacePrimaryClass}
+                >
+                  {sendingTest ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      <span>Sending...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Send test email to me</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </WorkspacePanel>
+        )}
+
+        </div>
       </main>
 
       {selectedCampaign && (
@@ -633,7 +543,7 @@ export default function CommunicationsPage() {
 
   if (!schoolId) {
     return (
-      <p role="status" className="p-6 text-sm text-slate-600">
+      <p role="status" className="p-6 text-sm text-ui-fg-muted">
         Loading communications outbox...
       </p>
     );

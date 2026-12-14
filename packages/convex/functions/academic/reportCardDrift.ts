@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { DEFAULT_REPORT_AUTHORITY_TITLE } from "@school/shared/report-authority";
 import { inferLegacySystemKey } from "./reportCardExtrasModel";
 import type { ReportCardContent, ReportExtraSystemKeys } from "./reportCardLive";
 
@@ -51,13 +52,16 @@ function projectReport(
         [band.gradeLetter, band.minScore, band.maxScore, band.remark, band.colorHex || null])] : null,
     scoring_policy: [assessmentConfig.ca1Max, assessmentConfig.ca2Max, assessmentConfig.ca3Max,
       assessmentConfig.examMax, assessmentConfig.examRawMax ?? assessmentConfig.examMax],
-    term_settings: [report.sessionName, report.termName, report.resultCalculationMode, student.nextTermBegins, termExtraValues],
+    term_settings: [report.sessionName, report.termName, report.resultCalculationMode, student.nextTermBegins, termExtraValues,
+      ...(report.releaseKind === "midterm_ca" ? [report.releaseKind, report.includedCaSlots, report.midtermGradingMode,
+        report.reportTitle, report.reportSubtitle ?? null] : [])],
     student_details: [student._id, student.name, student.displayName, student.firstName, student.lastName,
       student.admissionNumber, student.gender, student.dateOfBirth, student.guardianName, student.guardianPhone,
       student.address, student.houseName, report.classId, report.className],
     presentation: [report.templateId ?? "classic", report.schoolName, report.schoolAddress ?? null,
       report.schoolContact ?? null, report.schoolMotto ?? null, report.headTeacherName ?? null, report.classTeacherName,
-      report.theme?.primaryColor || "#0f172a", report.theme?.accentColor || "#d97706"],
+      report.theme?.primaryColor || "#0f172a", report.theme?.accentColor || "#d97706",
+      ...(report.reportAuthorityTitle && report.reportAuthorityTitle !== DEFAULT_REPORT_AUTHORITY_TITLE ? [report.reportAuthorityTitle] : [])],
   };
 }
 

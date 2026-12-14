@@ -19,7 +19,7 @@ type DisplayMetric = {
 function MetricView({ metric }: { metric: DisplayMetric }) {
   const percentage = metric.key === "attendance" || metric.key === "academics";
   return (
-    <div className="min-w-0 rounded border border-slate-200 bg-white p-3">
+    <div className="min-w-0 rounded border border-ui-border bg-ui-surface p-3">
       <dt className="font-medium">
         {metric.label}: {metric.state.replaceAll("_", " ")}
       </dt>
@@ -34,9 +34,9 @@ function MetricView({ metric }: { metric: DisplayMetric }) {
           </strong>
         )}
         <p>{metric.reason}</p>
-        <p className="text-xs text-slate-600">Basis: {metric.basis}</p>
+        <p className="text-xs text-ui-fg-muted">Basis: {metric.basis}</p>
         {metric.details.length > 0 && (
-          <ul className="text-xs text-slate-700">
+          <ul className="text-xs text-ui-fg">
             {metric.details.map((detail) => (
               <li key={`${detail.label}:${detail.unit}`}>
                 {detail.label}: {detail.value.toLocaleString()} {detail.unit}
@@ -76,7 +76,7 @@ export default function OperationalOverview({
     { groupId, ...period },
   );
   return (
-    <section className="space-y-4 rounded-xl border bg-white p-5">
+    <section className="space-y-4 rounded-xl border border-ui-border bg-ui-surface p-5">
       <h2 className="text-lg font-semibold">Operations overview</h2>
       <form
         className="flex flex-wrap items-end gap-3 text-sm"
@@ -102,7 +102,7 @@ export default function OperationalOverview({
           <input
             required
             type="date"
-            className="mt-1 block max-w-full rounded border p-2"
+            className="mt-1 block max-w-full rounded border border-ui-border p-2"
             value={start}
             onChange={(e) => setStart(e.target.value)}
           />
@@ -112,7 +112,7 @@ export default function OperationalOverview({
           <input
             required
             type="date"
-            className="mt-1 block max-w-full rounded border p-2"
+            className="mt-1 block max-w-full rounded border border-ui-border p-2"
             value={end}
             onChange={(e) => setEnd(e.target.value)}
           />
@@ -120,7 +120,7 @@ export default function OperationalOverview({
         <label className="min-w-0">
           Branch
           <select
-            className="mt-1 block max-w-full rounded border p-2"
+            className="mt-1 block max-w-full rounded border border-ui-border p-2"
             value={branchId ?? ""}
             onChange={(e) =>
               setBranchId(
@@ -137,7 +137,7 @@ export default function OperationalOverview({
             ))}
           </select>
         </label>
-        <button className="rounded border px-3 py-2">Apply period</button>
+        <button className="rounded border border-ui-border px-3 py-2">Apply period</button>
       </form>
       {error && <p role="alert">{error}</p>}
       {drilldownError && <p role="alert">{drilldownError}</p>}
@@ -146,7 +146,7 @@ export default function OperationalOverview({
       ) : (
         <>
           <p className="text-sm">{overview.note}</p>
-          <p className="text-xs text-slate-600">
+          <p className="text-xs text-ui-fg-muted">
             Per request: at most {overview.limits.branchesPerAggregate}{" "}
             branches, {overview.limits.sourceRowsPerTable.toLocaleString()} rows
             per source table and {overview.limits.termsPerBranch} terms per
@@ -154,7 +154,7 @@ export default function OperationalOverview({
           </p>
           <section
             aria-labelledby="group-totals"
-            className="rounded-lg bg-slate-50 p-3"
+            className="rounded-lg bg-ui-surface-subtle p-3"
           >
             <h3 id="group-totals" className="font-semibold">
               Complete selected-group totals
@@ -177,7 +177,7 @@ export default function OperationalOverview({
               operational total.
             </p>
           )}
-          <ul className="divide-y">
+          <ul className="divide-y divide-ui-border">
             {overview.branches.map((branch) => (
               <li key={branch.schoolId} className="space-y-2 py-3">
                 <h3 className="font-semibold">
@@ -199,7 +199,7 @@ export default function OperationalOverview({
                 {branch.drilldown && onOpenBranchAudit ? (
                   <button
                     type="button"
-                    className="rounded border px-3 py-2 text-sm disabled:opacity-50"
+                    className="rounded border border-ui-border px-3 py-2 text-sm disabled:opacity-50"
                     disabled={Boolean(drilldownPending)}
                     onClick={() => {
                       setDrilldownPending(branch.schoolId);
@@ -218,7 +218,7 @@ export default function OperationalOverview({
                       : "Open this branch’s scoped audit"}
                   </button>
                 ) : (
-                  <p className="text-sm text-slate-600">
+                  <p className="text-sm text-ui-fg-muted">
                     No authorized selected-branch drilldown is available for
                     this row.
                   </p>

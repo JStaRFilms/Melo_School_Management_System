@@ -199,7 +199,7 @@ export const createTeacherRecordInternal = internalMutation({
     draftId: v.optional(v.id("formDrafts")),
     expectedDraftRevision: v.optional(v.number()),
   },
-  returns: v.id("users"),
+  returns: v.object({ teacherId: v.id("users"), membershipId: v.id("branchMemberships") }),
   handler: async (ctx, args) => {
     if ((args.draftId === undefined) !== (args.expectedDraftRevision === undefined)) {
       throw new ConvexError("Draft closure requires both an ID and revision");
@@ -270,7 +270,7 @@ export const createTeacherRecordInternal = internalMutation({
       createdAt: now,
       updatedAt: now,
     });
-    await ctx.db.insert("branchMemberships", {
+    const membershipId = await ctx.db.insert("branchMemberships", {
       personId,
       schoolId: args.schoolId,
       status: "active",
@@ -294,7 +294,7 @@ export const createTeacherRecordInternal = internalMutation({
     const joinedUser = await ctx.db.get(teacherId);
     if (!joinedUser) throw new ConvexError("Staff record not found after joining");
     await recordStaffServiceEvent(ctx, joinedUser, { type: "joined", reason: "New staff joining", effectiveDay: args.joiningDay, actorUserId: args.createdBy });
-    return teacherId;
+    return { teacherId, membershipId };
   },
 });
 
@@ -375,7 +375,7 @@ const staffProvisioningArgs = v.object({
 });
 async function provisionStaffAccount(
   ctx: ActionCtx, args: Infer<typeof staffProvisioningArgs>, staffRole: "teacher" | "staff",
-): Promise<{ teacherId: Id<"users">; email: string; temporaryPassword: string }> {
+): Promise<{ teacherId: Id<"users">; membershipId: Id<"branchMemberships">; email: string; temporaryPassword: string }> {
     if (args.draftId === undefined || args.expectedDraftRevision === undefined) {
       throw new ConvexError("Staff provisioning requires an active staff-onboarding draft");
     }
@@ -438,7 +438,7 @@ async function provisionStaffAccount(
       else
         await authContext.internalAdapter.linkAccount({ userId: authId, providerId: "credential", accountId: authId, password });
 
-      const teacherId: Id<"users"> = await ctx.runMutation(
+      const { teacherId, membershipId } = await ctx.runMutation(
         internal.functions.academic.academicSetup.createTeacherRecordInternal,
         {
           schoolId,
@@ -453,7 +453,7 @@ async function provisionStaffAccount(
         },
       );
       await ctx.runMutation(internal.functions.academic.accountNotices.enqueueAccountNoticeInternal, { userId: teacherId, operationId: `teacher-ready:${args.draftId}` }).catch(() => null);
-      return { teacherId, email: normalizedEmail, temporaryPassword: args.temporaryPassword };
+      return { teacherId, membershipId, email: normalizedEmail, temporaryPassword: args.temporaryPassword };
     } catch (error) {
       let cleanupVerified = !createdThisRun;
       if (createdThisRun && authId) {
@@ -479,14 +479,17 @@ async function provisionStaffAccount(
 export const createTeacher = action({
   args: staffProvisioningArgs.fields,
   returns: v.object({ teacherId: v.id("users"), email: v.string(), temporaryPassword: v.string() }),
-  handler: (ctx, args) => provisionStaffAccount(ctx, args, "teacher"),
+  handler: async (ctx, args) => {
+    const { teacherId, email, temporaryPassword } = await provisionStaffAccount(ctx, args, "teacher");
+    return { teacherId, email, temporaryPassword };
+  },
 });
 export const createStaff = action({
   args: staffProvisioningArgs.fields,
-  returns: v.object({ userId: v.id("users"), email: v.string(), temporaryPassword: v.string() }),
+  returns: v.object({ userId: v.id("users"), membershipId: v.id("branchMemberships"), email: v.string(), temporaryPassword: v.string() }),
   handler: async (ctx, args) => {
-    const result = await provisionStaffAccount(ctx, args, "staff");
-    return { userId: result.teacherId, email: result.email, temporaryPassword: result.temporaryPassword };
+    const { teacherId, membershipId, email, temporaryPassword } = await provisionStaffAccount(ctx, args, "staff");
+    return { userId: teacherId, membershipId, email, temporaryPassword };
   },
 });
 

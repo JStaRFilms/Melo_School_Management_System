@@ -133,6 +133,7 @@ function LiveExamEntryPage({ schoolId, actorId, selection }: { schoolId: Id<"sch
         ca2: number;
         ca3: number;
         examRawScore: number;
+        examScoreEntered: boolean;
       }>;
     }) => (await upsertAssessmentRecordsBulk({ schoolId, ...args } as never)) as UpsertResponse,
     [schoolId, upsertAssessmentRecordsBulk]
@@ -204,6 +205,7 @@ function MockExamEntryPage({ selection }: { selection: SelectionState }) {
         ca2: number;
         ca3: number;
         examRawScore: number;
+        examScoreEntered: boolean;
       }>;
     }) => {
       await new Promise((resolve) => setTimeout(resolve, 150));

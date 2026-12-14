@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHeader, WorkspacePanel, StatusBadge, workspaceContentClass, workspaceControlClass, workspaceInputClass } from "@school/ui";
 import { StudentLoginPolicy } from "./StudentLoginPolicy";
 
 import { useEffect, useMemo, useState } from "react";
@@ -22,8 +23,8 @@ const mailboxLabels = {
   external_verified: "External mailbox evidence recorded",
   provider_provisioned: "Provider-provisioned mailbox evidence recorded",
 };
-const field = "block w-full rounded border border-slate-300 bg-white p-2 text-slate-950";
-const button = "rounded border border-slate-300 px-3 py-2 disabled:opacity-50";
+const field = workspaceInputClass;
+const button = workspaceControlClass;
 
 export default function EmailDomainsPage() {
   const { workspaceAccess, session } = useAuth();
@@ -156,24 +157,21 @@ function EmailWorkbench({ schoolId, accountId }: { schoolId: Id<"schools">; acco
     studentTemplate: data.policy?.studentTemplate ?? "firstname.lastname", expectedVersion: data.policy?.version ?? 0 } : null);
   const selected = people.find(p => p.personId === personId);
   const duplicateDomain = domains.some(d => d.schoolId === schoolId && d.domain === domain.trim().toLowerCase());
-  return <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6 pb-20 text-slate-900">
-    <div className="space-y-5 border-b border-slate-200/80 pb-5">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-950">Institutional email policy and review</h1>
-        <p className="mt-1 text-xs text-slate-500">Configure institutional domains, mailbox policies, and email prefix review.</p>
-      </div>
-      <SettingsNavigationTabs />
-    </div>
-    <header className="space-y-2">
+  return <main className={workspaceContentClass}>
+    <PageHeader tone="first-bell" eyebrow="School settings / Email domains" title="School email"
+      description="Manage domains and review staff and student addresses. These settings do not activate mailboxes." />
+    <SettingsNavigationTabs />
+    <div className="space-y-2 text-sm text-ui-fg-muted">
       <p>{data.groupName ? `Group: ${data.groupName}. ` : "Independent branch. "}Addresses share one permanent namespace wherever the same domain is used. Inheriting a domain does not move its ownership to this branch.</p>
-      <p className="rounded border border-amber-300 bg-amber-50 p-3">Provider activation unavailable. Domain control, licensing, delegated authorization, provider-specific syntax, DPA/security and jurisdiction/minor-notice decisions remain gated. Melo operates no mail server. Registration, approval and lifecycle controls below update Melo metadata only.</p>
+      <p className="rounded-lg border border-dashed border-status-warning-border bg-status-warning-bg p-3 text-status-warning-fg">Provider activation is unavailable. Melo records domain and address decisions but does not verify domains, contact providers or create mailboxes.</p>
       <p>Login-only is not an inbox and approval does not change the canonical login, person, or membership. Do not send mail to login-only identifiers.</p>
-      <p className="text-sm">Address-review fields use a private 30-day server draft. Policy/domain confirmations remain guard-only. DNS challenges, provider credentials/IDs, approval confirmations and provider operations are never drafted. Never enter provider credentials here.</p>
-    </header>
-    {message && <p role="status" className="rounded border p-3">{message}</p>}
-    <section className="space-y-3" aria-labelledby="domains-title"><h2 id="domains-title" className="font-semibold">Domains and shared-group inheritance</h2>
+      <p className="text-sm">Address review drafts are kept privately for 30 days. Confirmations and DNS challenges are not saved to the draft. Never enter provider credentials here.</p>
+    </div>
+    {message && <p role="status" className="rounded border border-ui-border p-3">{message}</p>}
+    <WorkspacePanel compact title="Domains and sharing">
+      <div className="space-y-3 border-t border-ui-border p-3.5 text-sm">
       {!domains.length && ownedDomains.status === "Exhausted" && sharedDomainsBefore.status === "Exhausted" && sharedDomainsAfter.status === "Exhausted" && <p>No domains registered. A domain policy administrator must register one before address review.</p>}
-      <ul className="space-y-2">{domains.map(d => <li key={d._id} className="rounded border p-3 break-words"><strong>{d.domain}</strong> · {d.schoolId === schoolId ? "Branch-owned" : "Shared group branch domain"} · {d.status.replaceAll("_", " ")}<br />
+      <ul className="space-y-2">{domains.map(d => <li key={d._id} className="rounded border border-ui-border p-3 break-words"><strong>{d.domain}</strong> · {d.schoolId === schoolId ? "Branch-owned" : "Shared group branch domain"} <StatusBadge label={d.status.replaceAll("_", " ")} /><br />
         {providerNames[d.provider]} {d.provider !== "none" && "(declared intent, not a connected provider)"}. DNS status is not mailbox evidence.
         {d.schoolId === schoolId && data.permissions.policy && data.groupName && <div className="mt-2"><button className={button} disabled={pending} onClick={() => setSharingIntent({ domainId: d._id, sharedWithGroup: !d.sharedWithGroup })}>{d.sharedWithGroup ? "Review stopping group sharing" : "Review sharing with this group"}</button></div>}
         {sharing?.domainId === d._id && <div className="space-y-2"><p>{sharing.sharedWithGroup ? "Allow administrators in this active group to inherit this domain for login-only address policy? Provider delegation remains unavailable." : "Stop shared-domain inheritance for new approvals? Existing allocations remain reserved and unchanged; inheriting branches must review policy."}</p><button className={button} disabled={pending} onClick={() => void run(() => setSharing({ ...sharing, confirmed: true }), "Group domain sharing policy recorded. No provider authorization changed.")}>Confirm sharing policy</button> <button className={button} disabled={pending} onClick={() => setSharingIntent(null)}>Cancel</button></div>}
@@ -192,10 +190,12 @@ function EmailWorkbench({ schoolId, accountId }: { schoolId: Id<"schools">; acco
           <button className={button} disabled={duplicateDomain}>Review registration</button>
         </fieldset>
       </form> : <p>Read-only domain context. Only delegated domain policy authority can register or change policy.</p>}
-      {confirmation === "domain" && <div className="space-y-2 rounded border p-3"><p>Register {domain} as an unverified intent? No provider will be contacted.</p><button className={button} disabled={pending || duplicateDomain} onClick={() => void run(async () => { await register({ schoolId, domain, provider }); setDomain(""); }, "Domain intent registered. Verification remains unavailable.")}>Confirm registration</button> <button className={button} disabled={pending} onClick={() => setConfirmation(null)}>Cancel</button></div>}
-    </section>
+      {confirmation === "domain" && <div className="space-y-2 rounded border border-ui-border p-3"><p>Register {domain} as an unverified intent? No provider will be contacted.</p><button className={button} disabled={pending || duplicateDomain} onClick={() => void run(async () => { await register({ schoolId, domain, provider }); setDomain(""); }, "Domain intent registered. Verification remains unavailable.")}>Confirm registration</button> <button className={button} disabled={pending} onClick={() => setConfirmation(null)}>Cancel</button></div>}
+        </div>
+    </WorkspacePanel>
     {(data.permissions.policy || data.permissions.student) && <StudentLoginPolicy schoolId={schoolId} domains={domains} />}
-    <section className="space-y-3" aria-labelledby="policy-title"><h2 id="policy-title" className="font-semibold">Staff and student address templates</h2>
+    <WorkspacePanel compact title="Staff and student address templates">
+      <div className="space-y-3 border-t border-ui-border p-3.5 text-sm">
       <p>Version {data.policy?.version ?? 0} · default firstname.lastname. New proposals only; existing addresses and historical attribution are never rewritten. Initials reduce exposure but do not establish legal compliance or anonymity.</p>
       {data.policyDomainUnavailable && <p role="alert">Inherited domain is no longer available. Its owner must restore sharing or this branch must save a reviewed replacement policy before new approvals.</p>}
       {value && <fieldset disabled={pending || !data.permissions.policy} className="space-y-3">
@@ -205,9 +205,11 @@ function EmailWorkbench({ schoolId, accountId }: { schoolId: Id<"schools">; acco
         {(["staffTemplate", "studentTemplate"] as const).map(key => <label className="block" key={key}>{key === "staffTemplate" ? "Staff template" : "Student template"}<select className={field} value={value[key]} onChange={e => { const template = e.target.value; if (template === "firstname.lastname" || template === "f.lastname") setPolicyDraft({ ...value, [key]: template }); setConfirmation(null); }}><option>firstname.lastname</option><option>f.lastname</option></select></label>)}
         <button className={button} type="button" onClick={() => { setPolicyDraft({ ...value }); setConfirmation("policy"); }}>Review policy</button>
       </fieldset>}
-      {confirmation === "policy" && value && <div className="space-y-2 rounded border p-3"><p>Confirm authority and review of student/minor naming and jurisdiction-specific notice requirements. Apply this policy to future proposals only?</p><button className={button} disabled={pending} onClick={() => void run(async () => { await savePolicy({ schoolId, ...value, confirmed: true }); setPolicyDraft(null); setRequest(null); }, "Address policy saved. Repeat dry run before approval; external activation remains gated.")}>Confirm policy</button> <button className={button} disabled={pending} onClick={() => setConfirmation(null)}>Cancel</button></div>}
-    </section>
-    <section className="space-y-3" aria-labelledby="review-title"><h2 id="review-title" className="font-semibold">Address proposal · dry run and human approval</h2>
+      {confirmation === "policy" && value && <div className="space-y-2 rounded border border-ui-border p-3"><p>Confirm authority and review of student/minor naming and jurisdiction-specific notice requirements. Apply this policy to future proposals only?</p><button className={button} disabled={pending} onClick={() => void run(async () => { await savePolicy({ schoolId, ...value, confirmed: true }); setPolicyDraft(null); setRequest(null); }, "Address policy saved. Repeat dry run before approval; external activation remains gated.")}>Confirm policy</button> <button className={button} disabled={pending} onClick={() => setConfirmation(null)}>Cancel</button></div>}
+        </div>
+    </WorkspacePanel>
+    <WorkspacePanel compact title="Preview and approve an address">
+      <div className="space-y-3 border-t border-ui-border p-3.5 text-sm">
       <p>Canonical branch members are loaded in authorized cursor pages of 25. AI/import proposals never provision a mailbox. Deterministic results have no AI confidence score.</p>
       <PersistentFormDraftControls
         draft={persistentDraft}
@@ -231,7 +233,7 @@ function EmailWorkbench({ schoolId, accountId }: { schoolId: Id<"schools">; acco
         </fieldset>
       </form>
       {request && !proposals && <p role="status">Computing deterministic proposals…</p>}
-      {request && proposal && <div className="space-y-3 rounded border p-3">
+      {request && proposal && <div className="space-y-3 rounded border border-ui-border p-3">
         <p><strong>{proposal.proposedEmail}</strong> · {proposal.retainedExistingAddress ? "Existing reservation — consult its source mailbox evidence and lifecycle" : mailboxLabels.login_only}</p><p>{proposal.reason} · stage {proposal.stage}. Policy version {proposal.policyVersion}.</p>
         <p>Candidate sequence (not reservations): {proposal.alternatives.join(", ")}</p>
         <label className="block">Review / manually edit local part<input className={field} disabled={pending} maxLength={64} value={localPart} onChange={e => { setManual(e.target.value); setConfirmation(null); }} /></label>
@@ -241,11 +243,13 @@ function EmailWorkbench({ schoolId, accountId }: { schoolId: Id<"schools">; acco
         <button className={button} disabled={pending || !review?.valid} onClick={() => { setApprovalEmail(review?.email ?? ""); setConfirmation("approval"); }}>Review approval</button>
         {confirmation === "approval" && <div className="space-y-2">{review?.email !== approvalEmail && <p role="alert">Candidate changed after review. Review the current address again before confirming.</p>}<p>Approve {approvalEmail} as login-only metadata? I have reviewed the recipient, collision alternative and student/minor privacy. This creates no inbox or external alias.</p><button className={button} disabled={pending || !review?.valid || review.email !== approvalEmail} onClick={() => void run(async () => { if (!review?.valid || review.email !== approvalEmail) return; const closure = await persistentDraft.prepareSubmission(); try { await approve({ schoolId, personId: request.personId, email: approvalEmail, expectedPolicyVersion: reviewedVersion, aliasOfMailboxId, isMinor: request.isMinor, minorPrivacyRequested: request.minorPrivacyRequested, ...(closure ? { draftId: closure.draftId, expectedDraftRevision: closure.expectedRevision } : {}) }); persistentDraft.submissionSucceeded(); resetReview(); setDraftInstanceKey(key => key + 1); } catch (error) { persistentDraft.submissionFailed(); throw error; } }, "Address approved as login-only metadata. No inbox created; canonical identity unchanged.")}>Confirm login-only approval</button> <button className={button} disabled={pending} onClick={() => setConfirmation(null)}>Cancel</button></div>}
       </div>}
-    </section>
-    <section className="space-y-3" aria-labelledby="lifecycle-title"><h2 id="lifecycle-title" className="font-semibold">Allocations, lifecycle and reconciliation</h2>
+        </div>
+    </WorkspacePanel>
+    <WorkspacePanel compact title="Recorded addresses">
+      <div className="space-y-3 border-t border-ui-border p-3.5 text-sm">
       <p>Allocations are loaded in authorized cursor pages of 25. Suspended/archived addresses are never reused. Evidence badges describe the last recorded state, not current delivery or access verification.</p>
       {!mailboxes.length && staffMailboxes.status === "Exhausted" && studentMailboxes.status === "Exhausted" && legacyMailboxes.status === "Exhausted" && <p>No approved address allocations.</p>}
-      <ul className="space-y-3">{mailboxes.map(mailbox => <li key={mailbox._id} className="space-y-2 rounded border p-3 break-words"><strong>{mailbox.email}</strong><p>{mailboxLabels[mailbox.state]} · {mailbox.status} · {providerNames[mailbox.providerType]}</p>
+      <ul className="space-y-3">{mailboxes.map(mailbox => <li key={mailbox._id} className="space-y-2 rounded border border-ui-border p-3 break-words"><strong>{mailbox.email}</strong><p>{mailboxLabels[mailbox.state]} · {mailbox.status} · {providerNames[mailbox.providerType]}</p>
         {mailbox.aliasOfMailboxId && <p>Approved additional-address relation; external alias activation unavailable. Original address remains reserved.</p>}
         {mailbox.reconciliationRequired && <p role="alert">Provider failure / unknown outcome: reconciliation required. {mailbox.failureClass === "transient" ? "Transient failure recorded; controlled backoff/retry is unavailable until provider authorization." : mailbox.failureClass === "permanent" ? "Permanent failure recorded; operator review is required, not automatic retry." : "Outcome unknown; reconcile by provider identifier/address before retrying create."} Do not retry create blindly. Identity and membership preserved; authorized operator must reconcile provider evidence before any external retry.</p>}
         <p>External retry, alias activation and provider suspension/archive unavailable. These controls record local lifecycle intent only; provider access may remain unchanged.</p>
@@ -253,6 +257,7 @@ function EmailWorkbench({ schoolId, accountId }: { schoolId: Id<"schools">; acco
         {departure?.mailboxId === mailbox._id && <div><p>Confirm local {departure.action} for {mailbox.email}? Address attribution remains frozen. This does not revoke provider or Melo login access.</p><button className={button} disabled={pending} onClick={() => void run(() => lifecycle(departure), "Local lifecycle recorded. External reconciliation remains gated; no account access was changed.")}>Confirm lifecycle</button> <button className={button} disabled={pending} onClick={() => setDeparture(null)}>Cancel</button></div>}
       </li>)}</ul>
       {(staffMailboxes.status === "CanLoadMore" || studentMailboxes.status === "CanLoadMore" || legacyMailboxes.status === "CanLoadMore") && <button className={button} onClick={() => { if (staffMailboxes.status === "CanLoadMore") staffMailboxes.loadMore(25); if (studentMailboxes.status === "CanLoadMore") studentMailboxes.loadMore(25); if (legacyMailboxes.status === "CanLoadMore") legacyMailboxes.loadMore(25); }}>Load more allocations</button>}
-    </section>
+        </div>
+    </WorkspacePanel>
   </main>;
 }

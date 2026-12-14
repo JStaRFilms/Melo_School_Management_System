@@ -114,3 +114,20 @@ describe("PortalInvoiceCheckoutCard", () => {
     expect(onPayNow).toHaveBeenCalledWith(sampleInvoice, { quote: "current-quote" });
   });
 });
+
+it("uses only the server minimum and keeps full payment available during a custom quote", () => {
+  const onPayNow = vi.fn().mockResolvedValue(undefined);
+  mockState.preview = { routingMode: "mode_a_direct", allowPartialPayments: true, payoutReady: true,
+    requestedAmountKobo: 2_000_000, quote: "full", error: null,
+    breakdown: { grossAmountKobo: 2_000_000, minimumPartialPaymentKobo: 328_500 } };
+  render(<PortalInvoiceCheckoutCard invoice={sampleInvoice} allowPartialPayments isPaying={false} disabled={false} onPayNow={onPayNow} />);
+  fireEvent.click(screen.getByRole("button", { name: /pay custom amount/i }));
+  const amount = screen.getByRole("spinbutton") as HTMLInputElement;
+  expect(amount.value).toBe("3285");
+  expect(amount.min).toBe("3285");
+  expect(screen.getByText(/minimum part payment:.*3,285/i)).toBeTruthy();
+  expect(screen.getByRole("button", { name: /calculating total/i }).hasAttribute("disabled")).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: /pay full balance/i }));
+  fireEvent.click(screen.getByRole("button", { name: /pay .*20,000.* now/i }));
+  expect(onPayNow).toHaveBeenCalledWith(sampleInvoice, { quote: "full" });
+});

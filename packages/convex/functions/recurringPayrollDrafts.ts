@@ -144,7 +144,12 @@ export const getDraft = query({
   args: draftScope,
   handler: async (ctx, args) => {
     await requirePayrollDraftAccess(ctx, args);
-    return getDraftById(ctx, args);
+    const draft = await getDraftById(ctx, args);
+    const lines = await Promise.all(draft.lines.map(async (line) => {
+      const staff = await ctx.db.get(line.payeeUserId);
+      return { ...line, name: staff?.schoolId === args.schoolId ? staff.name : null };
+    }));
+    return { ...draft, lines };
   },
 });
 

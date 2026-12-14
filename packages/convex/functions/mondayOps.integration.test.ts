@@ -1,4 +1,5 @@
 import { convexTest } from "convex-test";
+import type { FunctionReturnType } from "convex/server";
 import { expect, test, vi } from "vitest";
 import { ALL_SCHOOL_MODULE_FEATURES } from "@school/shared/product-modules";
 import { api } from "../_generated/api";
@@ -78,6 +79,153 @@ test("vendor history survives archive, work-order changes are versioned, and rev
   await expect(session.mutation(maintenance.openWorkOrder, request)).rejects.toThrow("active membership");
 });
 
+test("timetable period lookup checks permission, branch and term ownership", async () => {
+  const { t, schoolId, otherSchoolId, actor } = await fixture();
+  const scheduler = await actor("scheduler", ["academic.timetables.manage"]);
+  const teacher = await actor("teacher", [], { role: "teacher" });
+  const { sessionId, termId, otherSession, otherTerm } = await t.run(async ctx => {
+    const period = { startDate: 100, endDate: 200, isActive: true, ...dates };
+    const sessionId = await ctx.db.insert("academicSessions", { ...period, schoolId, name: "School year" });
+    const otherSession = await ctx.db.insert("academicSessions", { ...period, schoolId: otherSchoolId, name: "Other year" });
+    const termId = await ctx.db.insert("academicTerms", { ...period, schoolId, sessionId, name: "First term" });
+    const otherTerm = await ctx.db.insert("academicTerms", { ...period, schoolId: otherSchoolId, sessionId: otherSession, name: "Other term" });
+    return { sessionId, termId, otherSession, otherTerm };
+  });
+  const query = timetable.getTimetableClassPeriod;
+  const valid = { schoolId, selection: { sessionId, termId } };
+  await expect(scheduler.session.query(query, valid)).resolves.toEqual({
+    sessionId, termId, sessionName: "School year", termName: "First term", startDate: 100, endDate: 200,
+  });
+  await expect(scheduler.session.query(query, { schoolId })).resolves.toMatchObject({ sessionId, termId });
+  for (const selection of [{ sessionId, termId: otherTerm }, { sessionId: otherSession, termId: otherTerm }, { sessionId: "invalid", termId }]) {
+    await expect(scheduler.session.query(query, { schoolId, selection })).resolves.toBeNull();
+  }
+  await expect(teacher.session.query(query, valid)).rejects.toThrow("permission");
+});
+
+test("a timetable-only scheduler gets scoped display labels without staff directory access", async () => {
+  const f = await fixture();
+  const { session } = await f.actor("scheduler", ["academic.timetables.manage"]);
+  const teacher = await f.actor("teacher", [], { role: "teacher" });
+  await f.actor("foreign-teacher", [], { schoolId: f.otherSchoolId, role: "teacher" });
+  const { schoolId, classId, subjectId } = await f.classSubject("Primary 1");
+  await f.t.run(ctx => ctx.db.patch(schoolId, { timezone: "Africa/Accra" }));
+  expect(await session.query(timetable.getTimetableOptions, { schoolId })).toEqual({
+    timezone: "Africa/Accra", classes: [{ id: classId, label: "Primary 1" }],
+    limits: { classes: false },
+  });
+  expect((await session.query(timetable.listTimetableTeachers, { schoolId, ...page })).page).toEqual([
+    { id: teacher.userId, label: "Reviewed Operator" },
+  ]);
+  expect(await session.query(timetable.getTimetableTeacher, { schoolId, teacherId: teacher.userId })).toEqual({ id: teacher.userId, label: "Reviewed Operator" });
+  expect(await session.query(timetable.listTimetableSubjects, { schoolId, classId })).toEqual({
+    options: [{ id: subjectId, label: "Mathematics" }], limitReached: false,
+  });
+  await expect(session.query(api.functions.academic.academicSetup.listTeachers, { schoolId })).rejects.toThrow();
+  await expect(teacher.session.query(timetable.getTimetableOptions, { schoolId })).rejects.toThrow("permission");
+  await expect(teacher.session.query(timetable.listTimetableTeachers, { schoolId, ...page })).rejects.toThrow("permission");
+  await expect(teacher.session.query(timetable.getTimetableTeacher, { schoolId, teacherId: teacher.userId })).rejects.toThrow("permission");
+  await expect(teacher.session.query(timetable.listTimetableSubjects, { schoolId, classId })).rejects.toThrow("permission");
+  const slot = { schoolId, day, classId, subjectId, teacherId: teacher.userId, expectedVersion: 0, startMinute: 540, endMinute: 600, cancelled: false };
+  const { slotId } = await session.mutation(timetable.saveSlot, { ...slot, idempotencyKey: "scoped-label-slot" });
+  const absenceArgs = { schoolId, day, teacherId: teacher.userId };
+  const absenceId = await f.t.run(ctx => ctx.db.insert("teacherAbsenceDays", {
+    ...absenceArgs, absent: true, version: 1, startMinute: 540, endMinute: 600, reasonCategory: "sick", reasonNote: "Private note",
+  }));
+  expect((await session.query(timetable.listDaySlots, { schoolId, day, ...page })).page).toMatchObject([{
+    _id: slotId, classLabel: "Primary 1", subjectLabel: "Mathematics", teacherLabel: "Reviewed Operator", coverTeacherLabel: null, needsCover: true,
+  }]);
+  const publicAbsence = { ...absenceArgs, _id: absenceId, _creationTime: expect.any(Number), absent: true, version: 1, teacherLabel: "Reviewed Operator" };
+  expect((await session.query(timetable.listDayAbsences, { schoolId, day, ...page })).page).toEqual([publicAbsence]);
+  expect(await session.query(timetable.getTeacherDayAbsence, absenceArgs)).toEqual(publicAbsence);
+});
+
+test("teacher pages skip unrelated members and exclude teachers without active canonical school access", async () => {
+  const f = await fixture();
+  const { session } = await f.actor("scheduler", ["academic.timetables.manage"]);
+  const { schoolId } = f;
+  await f.t.run(async ctx => {
+    for (let i = 0; i < 625; i++) {
+      const email = `student-${i}@example.invalid`;
+      const personId = await ctx.db.insert("persons", { ...dates, email, name: "Student", status: "active" });
+      const legacyUserId = await ctx.db.insert("users", { ...dates, personId, email, name: "Student", schoolId, role: "student", authId: email });
+      await ctx.db.insert("branchMemberships", { schoolId, personId, legacyUserId, status: "active", isDefaultBranch: true, joinedAt: 1, updatedAt: 1 });
+    }
+  });
+  const suspended = await f.actor("suspended", [], { role: "teacher" });
+  const archived = await f.actor("archived", [], { role: "teacher" });
+  const departed = await f.actor("departed", [], { role: "teacher" });
+  const foreign = await f.actor("foreign", [], { schoolId: f.otherSchoolId, role: "teacher" });
+  const eligible = await f.actor("eligible", [], { role: "teacher" });
+  await f.t.run(async ctx => {
+    await ctx.db.patch(suspended.membershipId, { status: "suspended" });
+    await ctx.db.patch(archived.userId, { isArchived: true });
+    await ctx.db.patch(departed.userId, { employmentStatus: "departed" });
+  });
+  const teachers = [];
+  let cursor: string | null = null;
+  let done = false;
+  for (let i = 0; i < 5 && !done; i++) {
+    const result: FunctionReturnType<typeof timetable.listTimetableTeachers> = await session.query(timetable.listTimetableTeachers, {
+      schoolId, paginationOpts: { cursor, numItems: 1 },
+    });
+    teachers.push(...result.page);
+    cursor = result.continueCursor;
+    done = result.isDone;
+  }
+  expect(done).toBe(true);
+  expect(teachers).toEqual([{ id: eligible.userId, label: "Reviewed Operator" }]);
+  for (const actor of [suspended, archived, departed, foreign]) {
+    await expect(session.query(timetable.getTimetableTeacher, { schoolId, teacherId: actor.userId })).resolves.toBeNull();
+  }
+});
+
+test("manual cover respects partial absence edges, rechecks substitutes and can remove invalid cover", async () => {
+  const f = await fixture();
+  const { session } = await f.actor("scheduler", ["academic.timetables.manage"]);
+  const primary = await f.actor("primary", [], { role: "teacher" });
+  const substitute = await f.actor("substitute", [], { role: "teacher" });
+  const scope = await f.classSubject("Primary 1");
+  const { schoolId } = scope;
+  const lesson = { ...scope, teacherId: primary.userId, expectedVersion: 0, cancelled: false };
+  const { slotId: first } = await session.mutation(timetable.saveSlot, { ...lesson, startMinute: 540, endMinute: 600, idempotencyKey: "first" });
+  const { slotId: second } = await session.mutation(timetable.saveSlot, { ...lesson, startMinute: 600, endMinute: 660, idempotencyKey: "second" });
+  const [primaryAbsence, substituteAbsence] = await f.t.run(async ctx => {
+    const marked = { schoolId, day, absent: true, version: 1, reasonCategory: "sick", reasonNote: "Confidential" } as const;
+    return [await ctx.db.insert("teacherAbsenceDays", { ...marked, teacherId: primary.userId, startMinute: 550, endMinute: 600 }),
+      await ctx.db.insert("teacherAbsenceDays", { ...marked, teacherId: substitute.userId, startMinute: 600, endMinute: 650 })];
+  });
+  const needsCover = async () => (await session.query(timetable.listDaySlots, { schoolId, day, ...page })).page.map(slot => [slot._id, slot.needsCover]);
+  expect(await needsCover()).toEqual([[first, true], [second, false]]);
+  const assign = { schoolId, slotId: first, expectedVersion: 1, coverTeacherId: substitute.userId };
+  const unaffected = { ...assign, slotId: second };
+  await expect(session.query(timetable.previewAssignCover, unaffected)).rejects.toThrow("lesson affected by an absence");
+  await expect(session.mutation(timetable.assignCover, { ...unaffected, idempotencyKey: "unaffected" })).rejects.toThrow("lesson affected by an absence");
+  await expect(session.query(timetable.previewAssignCover, assign)).resolves.toMatchObject({ conflicts: [] });
+  await f.t.run(ctx => ctx.db.patch(substituteAbsence, { startMinute: 599, version: 2 }));
+  await expect(session.query(timetable.previewAssignCover, assign)).rejects.toThrow("unavailable during the lesson");
+  const assigned = { ...assign, idempotencyKey: "assign" };
+  await expect(session.mutation(timetable.assignCover, assigned)).rejects.toThrow("unavailable during the lesson");
+  await f.t.run(ctx => ctx.db.patch(substituteAbsence, { startMinute: 600, version: 3 }));
+  await expect(session.mutation(timetable.assignCover, assigned)).resolves.toEqual({ slotId: first, replayed: false });
+  expect(await needsCover()).toEqual([[first, false], [second, false]]);
+  await f.t.run(ctx => ctx.db.patch(substituteAbsence, { startMinute: 599, version: 4 }));
+  expect(await needsCover()).toEqual([[first, true], [second, false]]);
+  await f.t.run(ctx => ctx.db.patch(substituteAbsence, { startMinute: undefined, endMinute: undefined, version: 5 }));
+  expect(await needsCover()).toEqual([[first, true], [second, false]]);
+  await f.t.run(ctx => ctx.db.patch(primaryAbsence, { startMinute: 600, endMinute: 650, version: 2 }));
+  expect(await needsCover()).toEqual([[first, false], [second, true]]);
+  const remove = { ...assign, expectedVersion: 2, coverTeacherId: null };
+  await expect(session.query(timetable.previewAssignCover, remove)).resolves.toMatchObject({ conflicts: [] });
+  await expect(session.mutation(timetable.assignCover, { ...remove, idempotencyKey: "remove" })).resolves.toEqual({ slotId: first, replayed: false });
+  const redacted = { _id: primaryAbsence, _creationTime: expect.any(Number), schoolId, day, teacherId: primary.userId,
+    absent: true, version: 2, teacherLabel: "Reviewed Operator" };
+  expect(await session.query(timetable.getTeacherDayAbsence, { schoolId, day, teacherId: primary.userId })).toEqual(redacted);
+  expect((await session.query(timetable.listDayAbsences, { schoolId, day, ...page })).page).toContainEqual(redacted);
+  await expect(session.query(timetable.previewSetTeacherAbsence, { schoolId, day, teacherId: primary.userId, expectedVersion: 2, absent: false }))
+    .resolves.toMatchObject({ affectedSlotIds: [second], conflicts: [] });
+});
+
 test("absence and cover previews find exact conflicts and stale slot commands cannot overwrite newer decisions", async () => {
   const f = await fixture();
   const { session } = await f.actor("scheduler", ["academic.timetables.manage"]);
@@ -120,6 +268,24 @@ test("absence and cover previews find exact conflicts and stale slot commands ca
     page: [{ _id: slotId, needsCover: false }, { _id: otherSlotId, cancelled: true }],
   });
   await expect(teacher.session.query(timetable.listDayAbsences, { schoolId: f.schoolId, day, ...page })).rejects.toThrow("permission");
+});
+
+test("payroll staff search returns only active school payee labels to managers", async () => {
+  const f = await fixture();
+  const manager = await f.actor("preparer", ["finance.payroll.manage"]);
+  const reviewer = await f.actor("reviewer", ["finance.payroll.approve"]);
+  const scope = { schoolId: f.schoolId, name: "Adanna" };
+  const driver = await f.t.run(async (ctx) => {
+    const staff = { schoolId: f.schoolId, role: "staff" as const, ...dates };
+    await ctx.db.insert("users", { ...staff, role: "teacher", name: "Adanna Teacher", email: "teacher@school.test", authId: "teacher" });
+    await ctx.db.insert("users", { ...staff, isArchived: true, name: "Adanna Archived", email: "archived@school.test", authId: "archived" });
+    await ctx.db.insert("users", { ...staff, schoolId: f.otherSchoolId, name: "Adanna Other", email: "other@school.test", authId: "other" });
+    return ctx.db.insert("users", { ...staff, name: "Adanna Driver", email: "driver@school.test", authId: "driver" });
+  });
+  await expect(manager.session.query(payroll.searchPayees, { ...scope, payeeKind: "bus_driver" })).resolves.toEqual([
+    { userId: driver, name: "Adanna Driver", role: "staff" },
+  ]);
+  await expect(reviewer.session.query(payroll.searchPayees, { ...scope, payeeKind: "staff" })).rejects.toThrow("permission");
 });
 
 test("payroll posts to OpEx once after separate review, and reverses without exposing individual pay to expense readers", async () => {
@@ -179,9 +345,12 @@ test("the external Class Cover pilot is off by default and approved proposals us
   const endpoint = "/api/v2/agent/class-cover";
   vi.stubEnv("MELO_AGENT_COVER_ENABLED", "");
   try {
+    await expect(reviewer.session.query(agent.getPilotStatus, scope)).resolves.toEqual({ enabled: false });
+    await expect(teacher.session.query(agent.getPilotStatus, scope)).rejects.toThrow("permission");
     await expect(scheduler.session.action(credentials.issueCredential, issue)).rejects.toThrow("not enabled");
     expect((await f.t.fetch(endpoint, { method: "POST" })).status).toBe(404);
     vi.stubEnv("MELO_AGENT_COVER_ENABLED", "true");
+    await expect(reviewer.session.query(agent.getPilotStatus, scope)).resolves.toEqual({ enabled: true });
     const { token, credentialId } = await scheduler.session.action(credentials.issueCredential, issue);
     if (!token) throw new Error("Credential not issued");
     expect(token).toMatch(/^melo_cover_[0-9a-f]{64}$/);
@@ -207,6 +376,10 @@ test("the external Class Cover pilot is off by default and approved proposals us
     const result = await call(proposal);
     expect(result.status).toBe(201);
     const { proposalId } = await result.json();
+    const details = await reviewer.session.query(agent.getProposalDetails, { ...scope, proposalId });
+    expect(details).toMatchObject({ lesson: { className: "Primary 1", day, startMinute: 540, endMinute: 600, changed: false } });
+    expect(JSON.stringify(details)).not.toContain(token);
+    await expect(tenantNeighbor.session.query(agent.getProposalDetails, { schoolId: f.otherSchoolId, proposalId })).rejects.toThrow("not found");
     expect((await call(proposal)).status).toBe(200);
     expect((await call({ ...proposal, expectedSlotVersion: 2 })).status).toBe(409);
     expect((await call({ ...preview, kind: "approve" })).status).toBe(400);
@@ -229,6 +402,7 @@ test("the external Class Cover pilot is off by default and approved proposals us
     await expect(reviewer.session.mutation(agent.reviewProposal, { ...review, idempotencyKey: "decision" })).resolves.toMatchObject({ replayed: true });
     await expect(reviewer.session.mutation(agent.reviewProposal, { ...review, proposalId: staleId, idempotencyKey: "decision" })).rejects.toThrow("different request");
     await expect(reviewer.session.mutation(agent.reviewProposal, { ...review, proposalId: staleId, idempotencyKey: "outdated" })).rejects.toThrow("changed");
+    await expect(reviewer.session.query(agent.getProposalDetails, { ...scope, proposalId: staleId })).resolves.toMatchObject({ lesson: { changed: true } });
     await expect(f.t.run((ctx) => ctx.db.get(slotId))).resolves.toMatchObject({ version: 2, coverTeacherId: substitute.userId });
     const stored = await f.t.run((ctx) => ctx.db.get(credentialId));
     expect(stored?.secretDigest).toMatch(/^[a-f0-9]{64}$/);

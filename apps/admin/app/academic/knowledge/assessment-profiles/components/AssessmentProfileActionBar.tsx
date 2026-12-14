@@ -67,7 +67,7 @@ export function AssessmentProfileActionBar({
         >
           <div className={cn(
             "flex items-center gap-3 rounded-2xl px-6 py-4 shadow-2xl backdrop-blur-xl border",
-            result.success ? "bg-emerald-500/90 border-emerald-400 text-white" : "bg-rose-500/90 border-rose-400 text-white"
+            result.success ? "bg-status-success-bg border-status-success-border text-status-success-fg" : "bg-status-error-bg border-status-error-border text-status-error-fg"
           )}>
             {result.success ? <CheckCircle2 className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}
             <span className="text-sm font-bold">{result.message}</span>
@@ -80,12 +80,12 @@ export function AssessmentProfileActionBar({
 
       <div
         ref={actionBarRef}
-        className="fixed bottom-0 left-0 right-0 z-50 p-6 bg-gradient-to-t from-slate-50 via-slate-50/80 to-transparent pointer-events-none"
+        className="fixed bottom-0 left-0 right-0 z-50 p-6 bg-gradient-to-t from-ui-surface-subtle via-ui-surface-subtle to-transparent pointer-events-none"
       >
         <div className="mx-auto max-w-[1500px] flex items-center justify-end gap-4 pointer-events-auto">
           {dirty && (
-            <div className="hidden lg:flex items-center gap-2 px-4 py-2 bg-amber-500/10 border border-amber-500/20 text-amber-600 rounded-xl animate-in fade-in slide-in-from-bottom-2">
-              <div className="w-1 h-1 rounded-full bg-amber-500 animate-pulse" />
+            <div className="hidden lg:flex items-center gap-2 px-4 py-2 bg-status-warning-border border border-status-warning-border text-status-warning-fg rounded-xl animate-in fade-in slide-in-from-bottom-2">
+              <div className="w-1 h-1 rounded-full bg-status-warning-border animate-pulse" />
               <span className="text-[10px] font-black uppercase tracking-widest">Unsaved Draft</span>
             </div>
           )}
@@ -94,7 +94,7 @@ export function AssessmentProfileActionBar({
             <button
               disabled={isSaving || !dirty}
               onClick={onDiscard}
-              className="h-11 px-6 text-[10px] font-black uppercase tracking-[0.2em] text-slate-400 hover:text-slate-900 transition-colors disabled:opacity-0"
+              className="h-11 px-6 text-[10px] font-black uppercase tracking-[0.2em] text-ui-fg-muted hover:text-ui-fg transition-colors disabled:opacity-0"
             >
               Discard Changes
             </button>
@@ -104,8 +104,8 @@ export function AssessmentProfileActionBar({
               className={cn(
                 "flex h-11 min-w-[180px] items-center justify-center gap-3 rounded-xl px-8 text-[10px] font-black uppercase tracking-[0.2em] transition-all shadow-xl active:scale-95",
                 !dirty || isSaving
-                  ? "bg-slate-200 text-slate-400 cursor-not-allowed shadow-none"
-                  : "bg-slate-950 text-white shadow-slate-950/20 hover:bg-slate-800"
+                  ? "bg-ui-surface-subtle text-ui-fg-muted cursor-not-allowed shadow-none"
+                  : "bg-ui-accent text-ui-accent-contrast shadow-black/20 hover:bg-ui-accent"
               )}
             >
               {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="h-4 w-4" />}

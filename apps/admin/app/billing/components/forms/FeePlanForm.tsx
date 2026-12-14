@@ -234,6 +234,25 @@ export function FeePlanForm({ draft, onChange, onSubmit, classes, draftStatus, d
           )}
         </div>
 
+        <fieldset className="space-y-2 rounded-xl border border-ui-border bg-ui-surface p-3">
+          <legend className="px-1 text-xs font-bold">Online payment choice</legend>
+          <label className="grid gap-1 text-xs font-semibold">How families can pay
+            <select className="min-h-10 rounded-lg border border-ui-border bg-ui-surface px-2.5 text-ui-fg"
+              value={draft.allowPartialPayments ? "partial" : "full"} onChange={event => onChange({ ...draft,
+                allowPartialPayments: event.target.value === "partial" })}>
+              <option value="partial">Allow part payments</option><option value="full">Full payment only</option>
+            </select>
+          </label>
+          {draft.allowPartialPayments && <>
+            <label className="grid gap-1 text-xs font-semibold">First part-payment minimum (optional, {draft.currency})
+              <input className="min-h-10 rounded-lg border border-ui-border bg-ui-surface px-2.5 text-ui-fg" type="number"
+                inputMode="decimal" min="0.01" step="0.01" value={draft.firstPaymentMinimum}
+                onChange={event => onChange({ ...draft, firstPaymentMinimum: event.target.value })} />
+            </label>
+            <p className="text-xs text-ui-fg-muted">Checkout shows the higher of this amount and its own minimum. Families can still pay the full remaining balance.</p>
+          </>}
+        </fieldset>
+
         {/* Split Payments (Installments) */}
         <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-3 shadow-2xs">
           <label className="flex items-center justify-between cursor-pointer select-none">
@@ -253,7 +272,7 @@ export function FeePlanForm({ draft, onChange, onSubmit, classes, draftStatus, d
                 className="h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900 cursor-pointer"
               />
               <span className="text-xs font-bold text-slate-800">
-                Allow Split Payments (Installments)
+                Show a suggested instalment schedule
               </span>
             </div>
           </label>
@@ -281,7 +300,7 @@ export function FeePlanForm({ draft, onChange, onSubmit, classes, draftStatus, d
                 </select>
               </div>
               <p className="text-[10px] text-slate-500 leading-relaxed">
-                Parents can pay in {draft.installmentCount || 2} suggested milestone installments or settle any custom amount / full balance at any time.
+                The schedule suggests due dates. The online payment choice above controls what families can pay at checkout.
               </p>
             </div>
           )}

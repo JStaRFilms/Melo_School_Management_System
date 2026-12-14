@@ -41,7 +41,7 @@ export function SettingsNavigationTabs() {
   return (
     <nav
       aria-label="Settings sub-navigation"
-      className="flex items-center gap-1.5 overflow-x-auto border-b border-slate-200 pb-2 custom-scrollbar"
+      className="flex items-center gap-1.5 overflow-x-auto border-b border-ui-border pb-2 custom-scrollbar"
     >
       {SETTINGS_TABS.map((tab) => {
         const isActive =
@@ -54,13 +54,13 @@ export function SettingsNavigationTabs() {
           <Link
             key={tab.href}
             href={tab.href}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer ${
+            className={`inline-flex min-h-11 items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-extrabold transition-colors shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg ${
               isActive
-                ? "bg-slate-900 text-white shadow-xs"
-                : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/80"
+                ? "bg-ui-accent text-ui-accent-contrast shadow-xs"
+                : "text-ui-fg-muted hover:text-ui-fg hover:bg-ui-surface-subtle"
             }`}
           >
-            <Icon className={`h-3.5 w-3.5 ${isActive ? "text-white" : "text-slate-400"}`} />
+            <Icon className={`h-3.5 w-3.5 ${isActive ? "text-ui-accent-contrast" : "text-ui-fg-muted"}`} />
             <span>{tab.label}</span>
           </Link>
         );

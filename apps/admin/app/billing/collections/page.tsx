@@ -1,15 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ArrowLeft, ArrowRight, CalendarDays, ChevronDown, ChevronRight, CircleAlert, FileText, LoaderCircle, TrendingUp } from "lucide-react";
-import { useQueries, type RequestForQueries } from "convex/react";
+import { useQueries, useQuery, type RequestForQueries } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { formatBillingMinor } from "../utils";
 import { MetricCard, PageHeader, PAYMENT_STATUS_META, StudentStatusGrid, WorkspaceDialog, WorkspacePanel, workspaceContentClass, workspaceControlClass } from "@school/ui";
 import { useAuth } from "@/AuthProvider";
+import { ClassWorkspaceContext, isDifferentClassBranch, UnavailableClassSelection } from "@/ClassWorkspaceContext";
 import { StudentBalance, zeroBalanceLabel } from "./StudentBalance";
 import { CollectionsReadBoundary, useCollectionsSummary, type CollectionsScope, type CollectionsSummary, type CollectionStudent } from "./collections-data";
 
@@ -26,6 +28,12 @@ function percentCollected({ expectedMinor, collectedMinor }: { expectedMinor: nu
 }
 
 export default function CollectionsPage() {
+  return <Suspense fallback={<div className={workspaceContentClass}><CollectionsHeading /><CollectionsState kind="loading" title="Loading terms" /></div>}>
+    <CollectionsPageContent />
+  </Suspense>;
+}
+
+function CollectionsPageContent() {
   const { workspaceAccess } = useAuth();
   const schoolId = workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId as Id<"schools"> : undefined;
   // Convex's useQueries uses the request object identity to track the subscription.
@@ -36,7 +44,7 @@ export default function CollectionsPage() {
   const { periods }: { periods?: Periods | Error } = useQueries(periodQueries);
   return (
     <div className={workspaceContentClass}>
-      {schoolId && periods && !(periods instanceof Error) && periods.terms.length ? <CollectionsWorkspace key={schoolId} schoolId={schoolId} periods={periods} /> : <>
+      {schoolId && periods && !(periods instanceof Error) ? <CollectionsWorkspace key={schoolId} schoolId={schoolId} periods={periods} /> : <>
         <CollectionsHeading />
         {!schoolId ? <CollectionsState kind="error" title="No school available" />
           : periods instanceof Error ? <CollectionsState kind="error" title="Terms unavailable">Open Billing &amp; Invoices to check individual invoices.</CollectionsState>
@@ -51,9 +59,35 @@ export default function CollectionsPage() {
 }
 
 function CollectionsWorkspace({ schoolId, periods }: { schoolId: Id<"schools">; periods: Periods }) {
-  const [pickedTermId, setPickedTermId] = useState("");
-  const term = periods.terms.find(item => item.termId === pickedTermId) ?? periods.terms.find(item => item.active) ?? periods.terms[0];
-  return <TermCollections schoolId={schoolId} term={term} periods={periods} onTermChange={setPickedTermId} />;
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const requestedTerm = params.get("termId");
+  const requestedSession = params.get("sessionId");
+  const requestedClass = params.get("classId");
+  const wrongBranch = isDifferentClassBranch(params, schoolId);
+  const [previousClass, setPreviousClass] = useState<Id<"classes">>();
+  const term = requestedTerm !== null || requestedSession !== null
+    ? periods.terms.find(item => (requestedTerm === null || item.termId === requestedTerm) && (requestedSession === null || item.sessionId === requestedSession))
+    : periods.terms.find(item => item.active) ?? periods.terms[0];
+  const klass = useQuery(reports.getCollectionClass, !wrongBranch && term && requestedClass
+    ? { schoolId, classId: requestedClass } : "skip");
+  const setSelection = (nextTerm: Term, classId?: Id<"classes">) => {
+    const next = new URLSearchParams({ schoolId, sessionId: nextTerm.sessionId, termId: nextTerm.termId });
+    if (classId) next.set("classId", classId);
+    window.history.replaceState(null, "", `${pathname}?${next}`);
+  };
+  if (wrongBranch || (!term && (requestedTerm !== null || requestedSession !== null || requestedClass !== null)) ||
+    requestedClass === "" || klass === null) return <><CollectionsHeading /><UnavailableClassSelection href={pathname} /></>;
+  if (!term) return <><CollectionsHeading /><CollectionsState kind="empty" title="No academic terms are available" /></>;
+  if (requestedClass && !klass) return <><CollectionsHeading /><CollectionsState kind="loading" title="Checking class selection" /></>;
+  return <TermCollections schoolId={schoolId} term={term} periods={periods} klass={klass ?? undefined} previousClass={previousClass}
+    onTermChange={id => {
+      const next = periods.terms.find(item => item.termId === id);
+      if (next) { setPreviousClass(undefined); setSelection(next); }
+    }} onOpenClass={id => { setPreviousClass(id); setSelection(term, id); }} onCloseClass={() => {
+      setPreviousClass(klass?.id);
+      setSelection(term);
+    }} />;
 }
 
 function CollectionsHeading({ className }: { className?: string }) {
@@ -61,55 +95,48 @@ function CollectionsHeading({ className }: { className?: string }) {
     title={className ?? "Collections"} description={className ? "Collections for students with issued invoices." : "See what was billed, paid and still due."} />;
 }
 
-function TermCollections({ schoolId, term, periods, onTermChange }: { schoolId: Id<"schools">; term: Term; periods: Periods; onTermChange: (id: string) => void }) {
-  const [classSelection, setClassSelection] = useState<{ scopeKey: string; classId: Id<"classes">; className: string | null; open: boolean }>();
+function TermCollections({ schoolId, term, periods, klass, previousClass, onTermChange, onOpenClass, onCloseClass }: {
+  schoolId: Id<"schools">; term: Term; periods: Periods; klass?: { id: Id<"classes">; name: string };
+  previousClass?: Id<"classes">; onTermChange: (id: string) => void; onOpenClass: (id: Id<"classes">) => void; onCloseClass: () => void;
+}) {
   const backButton = useRef<HTMLButtonElement>(null);
   const termPicker = useRef<HTMLSelectElement>(null);
   const lastClassButton = useRef<HTMLButtonElement>(null);
   const { currency } = periods;
   const scope = { schoolId, sessionId: term.sessionId, termId: term.termId, currency };
   const scopeKey = `${term.sessionId}:${term.termId}:${currency}`;
-  const selection = classSelection?.scopeKey === scopeKey ? classSelection : undefined;
-  const selectedClass = selection?.open ? selection : undefined;
-  const previousClass = selection?.classId;
   const money = (minor: number) => formatBillingMinor(minor, currency);
-  const openClassId = selectedClass?.classId;
+  const openClassId = klass?.id;
   useEffect(() => {
     if (openClassId) backButton.current?.focus();
     else if (previousClass) (lastClassButton.current ?? termPicker.current)?.focus();
   }, [openClassId, previousClass]);
-  const updateClassName = useCallback((className: string | null) => {
-    setClassSelection(current => current?.scopeKey === scopeKey && current.classId === openClassId && current.className !== className
-      ? { ...current, className }
-      : current);
-  }, [scopeKey, openClassId]);
-  const className = selectedClass ? selectedClass.className ?? "Unnamed class" : undefined;
+  const className = klass?.name;
 
   return <>
     <CollectionsHeading className={className} />
+    {klass && <ClassWorkspaceContext selection={{ schoolId, sessionId: term.sessionId, termId: term.termId, classId: klass.id }}
+      className={klass.name} sessionName={term.sessionName} termName={term.termName} />}
     <div className={`flex items-center gap-1.5 min-[721px]:gap-2 ${className ? "" : "flex-wrap"}`}>
-      {className ? <>
-        <button ref={backButton} type="button" className={`${workspaceControlClass} w-11 shrink-0 min-[420px]:w-auto`} onClick={() => setClassSelection(current => current && { ...current, open: false })}>
+      {className ? <button ref={backButton} type="button" className={`${workspaceControlClass} w-11 shrink-0 min-[420px]:w-auto`} onClick={onCloseClass}>
           <ArrowLeft aria-hidden="true" className="size-4 shrink-0" />
           <span className="sr-only min-[420px]:not-sr-only">All classes</span>
-        </button>
-        <span className={`${chip} min-w-0`}><CalendarDays aria-hidden="true" className="size-3.5 shrink-0" /><span className="min-w-0 [overflow-wrap:anywhere]">{termText(term)}</span></span>
-      </> : <label className="relative inline-flex min-w-0 max-w-full items-center">
+        </button> : <label className="relative inline-flex min-w-0 max-w-full items-center">
         <CalendarDays aria-hidden="true" className="pointer-events-none absolute left-2.5 size-3.5 text-ui-accent-fg" />
-        <select ref={termPicker} aria-label="Term" value={term.termId} onChange={event => { setClassSelection(undefined); onTermChange(event.target.value); }} className={`${workspaceControlClass} min-w-0 max-w-full appearance-none pl-8 pr-8 text-ui-fg`}>
+        <select ref={termPicker} aria-label="Term" value={term.termId} onChange={event => onTermChange(event.target.value)} className={`${workspaceControlClass} min-w-0 max-w-full appearance-none pl-8 pr-8 text-ui-fg`}>
           {periods.terms.map(item => <option key={item.termId} value={item.termId}>{termText(item)}</option>)}
         </select>
         <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-2.5 size-3.5 text-ui-accent-fg" />
       </label>}
       <span className={`${chip} shrink-0`}>{currency}</span>
     </div>
-    <CollectionsReadBoundary key={scopeKey} fallback={retry => selectedClass ? null : <CollectionsState kind="error" title="Totals unavailable for this term" onRetry={retry}>You can also check individual invoices in Billing &amp; Invoices.</CollectionsState>}>
-      <TermResults scope={scope} hidden={!!selectedClass} money={money} previousClass={previousClass} lastClassButton={lastClassButton}
-        onSelect={({ classId, className }) => setClassSelection({ scopeKey, classId, className, open: true })} />
+    <CollectionsReadBoundary key={scopeKey} fallback={retry => klass ? null : <CollectionsState kind="error" title="Totals unavailable for this term" onRetry={retry}>You can also check individual invoices in Billing &amp; Invoices.</CollectionsState>}>
+      <TermResults scope={scope} hidden={!!klass} money={money} previousClass={previousClass} lastClassButton={lastClassButton}
+        onSelect={({ classId }) => onOpenClass(classId)} />
     </CollectionsReadBoundary>
-    {selectedClass && <CollectionsReadBoundary key={`${scopeKey}:${selectedClass.classId}`}
+    {klass && <CollectionsReadBoundary key={`${scopeKey}:${klass.id}`}
       fallback={retry => <CollectionsState kind="error" title="Student balances unavailable" onRetry={retry} />}>
-      <ClassResults scope={scope} classId={selectedClass.classId} fallbackClassName={selectedClass.className} onClassNameChange={updateClassName} term={term} money={money} />
+      <ClassResults scope={scope} classId={klass.id} className={klass.name} term={term} money={money} />
     </CollectionsReadBoundary>}
   </>;
 }
@@ -131,18 +158,13 @@ function TermResults({ scope, hidden, money, previousClass, lastClassButton, onS
   </>;
 }
 
-function ClassResults({ scope, classId, fallbackClassName, onClassNameChange, term, money }: {
-  scope: CollectionsScope; classId: Id<"classes">; fallbackClassName: string | null;
-  onClassNameChange: (name: string | null) => void; term: Term; money: (minor: number) => string;
+function ClassResults({ scope, classId, className, term, money }: {
+  scope: CollectionsScope; classId: Id<"classes">; className: string;
+  term: Term; money: (minor: number) => string;
 }) {
   const [studentId, setStudentId] = useState<string>();
   const roster = useCollectionsSummary(scope, classId);
-  const liveClassName = roster?.classes[0]?.className;
-  useEffect(() => {
-    if (liveClassName !== undefined && liveClassName !== fallbackClassName) onClassNameChange(liveClassName);
-  }, [liveClassName, fallbackClassName, onClassNameChange]);
   if (!roster) return <CollectionsState kind="loading" title="Loading student balances" />;
-  const className = (liveClassName === undefined ? fallbackClassName : liveClassName) ?? "Unnamed class";
   const student = roster.students.find(item => item.studentId === studentId);
   return <>
     <CollectionTotals totals={roster.totals} className={className} owing={roster.students.filter(item => item.unpaidMinor > 0).length} money={money} />

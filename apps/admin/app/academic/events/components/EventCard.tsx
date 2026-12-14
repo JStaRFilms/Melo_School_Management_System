@@ -1,7 +1,7 @@
 "use client";
 
 import { Calendar, MapPin, Archive, Clock } from "lucide-react";
-import { AdminSurface } from "@/components/ui/AdminSurface";
+import { StatusBadge, workspaceControlClass } from "@school/ui";
 
 type EventRecord = {
   _id: string;
@@ -49,34 +49,29 @@ export function EventCard({
   };
 
   return (
-    <AdminSurface
-      id={`event-${event._id}`}
-      as="article"
-      intensity={isSelected ? "high" : "medium"}
-      rounded="lg"
-      className={`relative p-3 transition-all duration-300 cursor-pointer group ${
-        isSelected ? "ring-2 ring-slate-950 shadow-md" : "hover:border-slate-300 hover:shadow-md"
-      }`}
-      onClick={onSelect}
-    >
+    <article id={`event-${event._id}`}
+      className={`min-w-0 rounded-lg border p-3 ${isSelected ? "border-ui-accent-fg bg-[color:var(--melo-nav-selected)]" : "border-ui-border bg-ui-surface"}`}>
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <div className={`w-9 h-9 rounded-lg flex items-center justify-center text-xs font-bold transition-colors ${
-            isSelected ? "bg-slate-950 text-white shadow-sm" : "bg-slate-100 text-slate-500 group-hover:bg-slate-200"
+            isSelected ? "bg-ui-accent text-ui-accent-contrast shadow-sm" : "bg-ui-surface-subtle text-ui-fg-muted "
           }`}>
             <Calendar className="h-4 w-4" />
           </div>
           <div className="min-w-0 space-y-0.5">
-            <h4 className="font-display text-sm font-bold tracking-tight text-slate-950 truncate leading-none">
-              {event.title}
-            </h4>
+            <h3 className="text-sm font-extrabold tracking-tight">
+              <button type="button" aria-pressed={isSelected} onClick={onSelect}
+                className="text-left text-ui-accent-fg hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg">
+                {event.title}
+              </button>
+            </h3>
             <div className="flex flex-col">
-              <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 truncate flex items-center gap-1">
+              <p className="text-[10px] font-black uppercase tracking-widest text-ui-fg-muted truncate flex items-center gap-1">
                 <Clock className="h-3 w-3 opacity-60" />
                 {event.isAllDay ? "All Day" : `${formatTime(startDate)} - ${formatTime(endDate)}`}
               </p>
               {event.location && (
-                <p className="text-[10px] font-bold text-slate-300 truncate flex items-center gap-1 mt-0.5">
+                <p className="text-[10px] font-bold text-ui-fg-muted truncate flex items-center gap-1 mt-0.5">
                   <MapPin className="h-3 w-3" />
                   {event.location}
                 </p>
@@ -85,45 +80,37 @@ export function EventCard({
           </div>
         </div>
         
-        <div className="hidden shrink-0 text-right sm:block">
-          <p className="font-display text-[11px] font-black tracking-tight text-slate-500 bg-slate-50 px-2 py-1 rounded-md border border-slate-100">
+        <div className="shrink-0 text-right">
+          <p className="font-display text-[11px] font-black tracking-tight text-ui-fg-muted bg-ui-surface-subtle px-2 py-1 rounded-md border border-ui-border">
             {formatDate(startDate)}
           </p>
         </div>
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-slate-50 pt-2.5">
+      <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-ui-border pt-2.5">
         <div className="flex-1 min-w-0">
           <div className="mt-0.5 flex flex-wrap gap-1">
-            <span className={`inline-flex h-4 items-center px-1.5 rounded text-[8px] font-black uppercase tracking-widest ${
-              event.endDate >= Date.now() 
-                ? "bg-emerald-50 text-emerald-600" 
-                : "bg-slate-50 text-slate-400"
-            }`}>
-              {event.endDate >= Date.now() ? "Upcoming" : "Past"}
-            </span>
+            <StatusBadge tone={event.endDate >= Date.now() ? "success" : "neutral"}
+              label={event.endDate >= Date.now() ? "Upcoming" : "Past"} />
             {event.isAllDay && (
-              <span className="inline-flex h-4 items-center px-1.5 rounded bg-blue-50 text-[8px] font-black uppercase tracking-widest text-blue-600">
+              <span className="inline-flex h-4 items-center px-1.5 rounded bg-ui-surface-subtle text-[8px] font-black uppercase tracking-widest text-ui-accent-fg">
                 All Day
               </span>
             )}
           </div>
         </div>
         {onReviewContribution && <button type="button"
-          className="min-h-11 rounded-lg border border-ui-border px-3 text-xs font-semibold text-ui-accent-fg hover:bg-ui-surface-subtle"
-          onClick={event => { event.stopPropagation(); onReviewContribution(); }}>School contribution</button>}
+          className={workspaceControlClass}
+          onClick={onReviewContribution}>School contribution</button>}
         <button
           type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onArchive();
-          }}
-          className="inline-flex h-6 items-center gap-1 rounded bg-rose-50 px-2 text-[8px] font-black uppercase tracking-widest text-rose-500 transition-all hover:bg-rose-100"
+          onClick={onArchive}
+          className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-status-error-border bg-status-error-bg px-2.5 text-xs font-bold text-status-error-fg hover:brightness-95"
         >
           <Archive className="h-2.5 w-2.5 opacity-60" />
           Archive
         </button>
       </div>
-    </AdminSurface>
+    </article>
   );
 }

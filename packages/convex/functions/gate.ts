@@ -1,12 +1,14 @@
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { ConvexError, v } from "convex/values";
+import type { Id } from "../_generated/dataModel";
 import { mutation, query, type QueryCtx } from "../_generated/server";
 import { gateEntryStatus } from "../schema/v2Gate";
 import { formatClassDisplayName } from "@school/shared/name-format";
 import { getSafeReportImageUrl } from "./academic/assetStorageBoundary";
 import { studentContactDetails } from "./academic/studentEnrollment";
 import { getReadableUserName } from "./academic/studentNameCompat";
-import { gateEntryStatusForStudent, getGateStudent, requireGateAccess, syncLeaseHours, leaseDurationMs } from "./gateAccess";
+import { activeGateClearancePolicy, gateEntryStatusForStudent } from "./feeClearanceEvaluation";
+import { gateLeaseExpiry, getGateStudent, requireGateAccess, syncLeaseHours } from "./gateAccess";
 
 
 const scope = { schoolId: v.id("schools"), deviceId: v.string() };
@@ -30,19 +32,40 @@ async function rosterSession(ctx: QueryCtx, deviceId: string) {
   return identity.sessionId;
 }
 
+function findRosterLease(ctx: QueryCtx, membershipId: Id<"branchMemberships">, sessionId: string, deviceId: string) {
+  return ctx.db.query("gateRosterLeases").withIndex("by_membership_and_session_and_device", q =>
+    q.eq("membershipId", membershipId).eq("sessionId", sessionId).eq("deviceId", deviceId)).unique();
+}
+
 export const startGateRosterLease = mutation({
   args: scope,
   returns: v.object({ syncLeaseHours: v.literal(24), leaseExpiresAt: v.number() }),
   handler: async (ctx, { schoolId, deviceId }) => {
     const { membershipId } = await requireGateAccess(ctx, schoolId);
     const sessionId = await rosterSession(ctx, deviceId);
-    const lease = await ctx.db.query("gateRosterLeases")
-      .withIndex("by_membership_and_session_and_device", q =>
-        q.eq("membershipId", membershipId).eq("sessionId", sessionId).eq("deviceId", deviceId)).unique();
+    const lease = await findRosterLease(ctx, membershipId, sessionId, deviceId);
     const issuedAt = Date.now();
-    if (lease) await ctx.db.patch(lease._id, { issuedAt });
-    else await ctx.db.insert("gateRosterLeases", { schoolId, membershipId, sessionId, deviceId, issuedAt });
-    return { syncLeaseHours, leaseExpiresAt: issuedAt + leaseDurationMs };
+    const policy = await activeGateClearancePolicy(ctx, schoolId);
+    const clearancePolicyId = policy?._id;
+    const expiresAt = gateLeaseExpiry({ issuedAt, clearancePolicyId }, policy);
+    const leaseData = { issuedAt, expiresAt, clearancePolicyId };
+    if (lease) await ctx.db.patch(lease._id, leaseData);
+    else await ctx.db.insert("gateRosterLeases", { schoolId, membershipId, sessionId, deviceId, ...leaseData });
+    return { syncLeaseHours, leaseExpiresAt: expiresAt };
+  },
+});
+
+// The connected Gate watches only lease metadata, never the policy or its thresholds.
+export const getGateRosterLeaseExpiry = query({
+  args: scope,
+  returns: v.number(),
+  handler: async (ctx, { schoolId, deviceId }) => {
+    const { membershipId } = await requireGateAccess(ctx, schoolId);
+    const sessionId = await rosterSession(ctx, deviceId);
+    const lease = await findRosterLease(ctx, membershipId, sessionId, deviceId);
+    if (!lease) return 0;
+    const policy = await activeGateClearancePolicy(ctx, schoolId);
+    return gateLeaseExpiry(lease, policy);
   },
 });
 
@@ -52,13 +75,13 @@ export const getGateRoster = query({
   handler: async (ctx, { schoolId, deviceId, paginationOpts }) => {
     const { membershipId } = await requireGateAccess(ctx, schoolId);
     const sessionId = await rosterSession(ctx, deviceId);
-    const lease = await ctx.db.query("gateRosterLeases")
-      .withIndex("by_membership_and_session_and_device", q =>
-        q.eq("membershipId", membershipId).eq("sessionId", sessionId).eq("deviceId", deviceId)).unique();
+    const lease = await findRosterLease(ctx, membershipId, sessionId, deviceId);
     if (!lease) throw new ConvexError("Refresh the Gate roster before use.");
     if (!Number.isInteger(paginationOpts.numItems) || paginationOpts.numItems < 1 || paginationOpts.numItems > 40) {
       throw new ConvexError("Use 1 to 40 students per roster page.");
     }
+    const policy = await activeGateClearancePolicy(ctx, schoolId);
+    const leaseExpiresAt = gateLeaseExpiry(lease, policy);
     const result = await ctx.db.query("students")
       .withIndex("by_school", q => q.eq("schoolId", schoolId))
       .paginate({ ...paginationOpts, maximumRowsRead: 40 });
@@ -68,7 +91,7 @@ export const getGateRoster = query({
       const name = getReadableUserName(row.user);
       const [photoUrl, entryStatus, { emergencyContact }] = await Promise.all([
         getSafeReportImageUrl(ctx, student.photoStorageId),
-        gateEntryStatusForStudent(ctx, student, lease.issuedAt),
+        leaseExpiresAt === 0 ? "hold" as const : gateEntryStatusForStudent(ctx, student, policy, lease.issuedAt),
         studentContactDetails(ctx, student),
       ]);
       return {
@@ -79,7 +102,7 @@ export const getGateRoster = query({
         entryStatus,
         lastNameRedacted: true as const,
         hasEmergencyContact: Boolean(emergencyContact.phone || emergencyContact.email),
-        leaseExpiresAt: lease.issuedAt + leaseDurationMs,
+        leaseExpiresAt,
       };
     }));
     return { ...result, page: page.filter(row => row !== null) };

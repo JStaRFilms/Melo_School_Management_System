@@ -7,7 +7,7 @@ import net from 'node:net';
 import { EventEmitter } from 'node:events';
 import { execFileSync } from 'node:child_process';
 import {
-  TARGET, ROOT, parseEnv, assertTarget, parseApps, assertAppTargets, portAvailable, isEntryModule, resolvePnpmCommand, supervisorStopFile, requestSupervisorStop,
+  TARGET, ROOT, parseEnv, assertTarget, parseApps, assertAppTargets, resolveQaProfilePath, portAvailable, isEntryModule, resolvePnpmCommand, supervisorStopFile, requestSupervisorStop,
   acquireLease, releaseLease, withLease, ownsSupervisor, appEnvironment, escapeHtml, evidenceStatus, isBackendContractBlocker, preservationExpectation, validateQaInspection, validateRecoveryState, isCleanStoppedState, backendRecoveryFile,
 } from './core.mjs';
 import { options, validateOptions, waitForChild, resolveServerReuse, waitForSupervisorReady, hasWorktreeBackendLease, finalizePendingGifs, browserRun } from './cli.mjs';
@@ -33,6 +33,50 @@ test('profile parsing preserves quoted hashes and strips CLI target comments', (
   });
   assert.throws(() => parseEnv('TOKEN="unterminated'), /Invalid quoted/);
   assert.throws(() => parseEnv('TOKEN="value" garbage'), /Invalid quoted/);
+});
+test('profile discovery respects all six priorities and refuses missing explicit selectors', t => {
+  const base = temporary(t);
+  const root = path.join(base, 'worktree');
+  const homedir = path.join(base, 'home');
+  const main = path.join(base, 'main');
+  const gitCommonDir = path.relative(root, path.join(main, '.git'));
+  const paths = [path.join(root, 'flag.env'), path.join(root, 'shell.env'), path.join(root, 'remembered.env'),
+    path.join(root, '.env.qa.local'), path.join(main, '.env.qa.local'), path.join(homedir, '.config/melo/qa.env.local')];
+  for (const filename of paths) {
+    fs.mkdirSync(path.dirname(filename), { recursive: true });
+    fs.writeFileSync(filename, '');
+  }
+  const opts = { explicitPath: 'flag.env', env: { QA_ENV_FILE: 'shell.env' }, previousProfile: 'remembered.env', root, homedir, gitCommonDir };
+  for (const [index, filename] of paths.entries()) {
+    assert.equal(resolveQaProfilePath(opts), fs.realpathSync(filename));
+    fs.unlinkSync(filename);
+    if (index === 0) {
+      assert.throws(() => resolveQaProfilePath(opts), /--env-file does not name an existing QA profile/);
+      delete opts.explicitPath;
+    } else if (index === 1) {
+      assert.throws(() => resolveQaProfilePath(opts), /QA_ENV_FILE does not name an existing QA profile/);
+      delete opts.env.QA_ENV_FILE;
+    }
+  }
+  assert.throws(() => resolveQaProfilePath(opts), /pnpm setup:qa.*~\/\.config\/melo\/qa\.env\.local.*--env-file/);
+  const xdg = path.join(base, 'xdg');
+  const machine = path.join(xdg, 'melo/qa.env.local');
+  fs.mkdirSync(path.dirname(machine), { recursive: true });
+  fs.writeFileSync(machine, '');
+  assert.equal(resolveQaProfilePath({ ...opts, env: { XDG_CONFIG_HOME: xdg } }), fs.realpathSync(machine));
+  assert.throws(() => resolveQaProfilePath({ ...opts, env: { XDG_CONFIG_HOME: xdg, QA_ENV_FILE: '' } }), /QA_ENV_FILE/);
+});
+test('profile discovery reads Git common directory from a linked worktree', t => {
+  const base = temporary(t);
+  const main = path.join(base, 'main');
+  const root = path.join(base, 'linked');
+  const git = (...args) => execFileSync('git', args, { cwd: base, stdio: 'pipe' });
+  git('init', main);
+  git('-C', main, '-c', 'user.name=QA Test', '-c', 'user.email=qa@example.test', '-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-m', 'fixture');
+  git('-C', main, 'worktree', 'add', '--detach', root);
+  const filename = path.join(main, '.env.qa.local');
+  fs.writeFileSync(filename, '');
+  assert.equal(resolveQaProfilePath({ root, env: {}, homedir: base }), fs.realpathSync(filename));
 });
 test('only the approved development target is accepted, never production or normal dev', () => {
   assert.doesNotThrow(() => assertTarget(profile(), 'profile', true));
@@ -99,7 +143,7 @@ test('interrupting browserRun during preflight stops before acquiring the backen
         assert.equal(startOpts.ephemeral, true);
         return { id: 'qa-auto-1', root: ROOT, profile: '.env.qa.local', apps: ['admin'], status: 'ready', ephemeral: true };
       },
-      readProfile: () => ({ filename: '/tmp/.env.qa.local', values: profile() }),
+      readConfig: () => ({ profile: { filename: '/tmp/.env.qa.local', values: profile() } }),
       runDoctor: async () => {
         signals.emit('SIGINT');
         return { backend: { activePeriod: { session: 'S', term: 'T' }, baseline: { digest: 'a'.repeat(64) } } };
@@ -142,13 +186,17 @@ test('backend lease check only blocks the owning worktree, and pending GIFs fina
   assert.equal(hasWorktreeBackendLease('/worktree-b', lockDir), true);
 
   const runDir = temporary(t);
+  assert.deepEqual(await finalizePendingGifs(runDir, {
+    probeFfmpeg: () => assert.fail('No recording should skip the ffmpeg probe'),
+    convert: () => assert.fail('No recording should skip GIF conversion'),
+  }), []);
   const webm = path.join(runDir, 'video.webm');
   fs.writeFileSync(webm, 'fake-webm');
   fs.writeFileSync(path.join(runDir, 'result.json'), JSON.stringify({ id: 'qa-gif', gifs: [] }));
   fs.writeFileSync(path.join(runDir, 'private-pending-gifs.json'), JSON.stringify([{ gifName: 'admin.gif', webmPath: webm }]));
   const converted = [];
   const generated = await finalizePendingGifs(runDir, {
-    ffmpegAvailable: true,
+    probeFfmpeg: () => true,
     convert: async (src, dst) => { converted.push([src, dst]); fs.writeFileSync(dst, 'GIF89a'); return { gifPath: dst, bytes: 6 }; },
   });
   assert.deepEqual(generated, ['admin.gif']);
@@ -229,6 +277,7 @@ test('operator profile secrets are not inherited by frontend apps', () => {
   assert.equal(env.DEMO_SEED_DEPLOYMENT_IDENTITY, undefined);
   assert.equal(env.CONVEX_DEPLOY_KEY, undefined);
   assert.equal(env.CONVEX_SELF_HOSTED_ADMIN_KEY, undefined);
+  assert.match(env.NODE_OPTIONS, /--max-old-space-size=1536/);
 });
 test('preservation target comes only from fresh inspection or a matching recovery record', () => {
   const inspection = { baseline: { digest: 'a'.repeat(64) }, activePeriod: { session: 'Original session', term: 'Original term' } };
@@ -572,6 +621,6 @@ test('invoking cli.mjs directly runs doctor and surfaces startup errors instead 
       encoding: 'utf8',
       stdio: 'pipe',
     }),
-    error => error.status === 1 && /ENOENT|no such file/i.test(String(error.stderr)),
+    error => error.status === 1 && /--env-file does not name an existing QA profile/.test(String(error.stderr)),
   );
 });

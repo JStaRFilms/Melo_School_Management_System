@@ -1,6 +1,6 @@
 # V2 timetable, maintenance and payroll backend
 
-These APIs cover dated class schedules, teacher absence and cover, maintenance history, and payroll obligations. They do not add Admin pages, send messages, grant teaching permissions, or send money.
+These APIs cover dated class schedules, teacher absence and cover, maintenance history, and payroll obligations. The Admin timetable uses the scheduling APIs below. None of these workflows sends messages, grants teaching permissions, or moves money.
 
 ## Frontend handoff
 
@@ -14,6 +14,14 @@ These APIs cover dated class schedules, teacher absence and cover, maintenance h
 Every write takes an `idempotencyKey`. Keep the same key when retrying the same request after a connection loss. If a reviewed record changed, refresh the preview and ask for confirmation again. Do not retry a different request with the old key. No preview writes data.
 
 Payroll records whole kobo for a period within one month. A submitter selects a staff record and enters the amount; Melo does not calculate salary or deductions. For teachers, the preview and submitted record include the days marked absent at submission. An empty list means no recorded absence, not verified attendance. The existing model has no bus-driver attendance feed. A driver must have a school staff record.
+
+## Admin timetable and manual cover
+
+The approved [Timetable & Cover design](https://doop.design/c/yDCUiwC-AF?page=e658_5Gbq-) lives under Academics at `/academic/timetable`. Week, Day and By teacher show dated lessons in the school’s timezone. On phones the week becomes a day picker and agenda. The calendar links to `/academic/timetable/cover` for a selected school date and can open directly to one lesson’s cover review. Back to timetable restores the date, view, class and teacher filters.
+
+Both routes and all timetable reads and writes require an active, permission-managed school membership with `academic.timetables.manage` and the school’s Timetable, Cover and Maintenance module enabled. Option queries return the school timezone and display IDs and labels. Subjects come from the class’s existing offerings. Teacher options load in bounded school pages through `listTimetableTeachers`, and `getTimetableTeacher` restores a selected teacher from a link. Both use the writer’s active-teacher eligibility check. The picker offers more pages when a list is incomplete. Lesson rows include reference labels. Both absence reads return availability and a teacher label, never reasons, notes, or partial-day times. Existing absences are shown without a duration. Week makes up to seven bounded day reads and refers the scheduler to Day view for more lessons rather than showing partial counts as complete.
+
+Schedulers can add, edit and cancel one dated lesson, record or withdraw one full-day teacher absence, and assign or remove cover for one lesson. The client previews each change, rechecks before confirming, and reuses the request key if the same save needs a retry. The server still checks authorization, current versions and conflicts in the write transaction. Cover is needed only for a lesson that overlaps the scheduled teacher’s absence and does not have an available substitute. An absence that ends when a lesson begins, or begins when it ends, does not overlap. Changing a covered lesson or withdrawing an absence that affects a covered lesson requires removing cover first. This UI does not change `classTimetableSlots`, `teacherAbsenceDays`, or the existing mutation contracts. It does not generate recurring schedules, assign cover automatically, record staff arrivals, or change results permissions.
 
 ## Weekly timetable handoff
 
@@ -29,6 +37,13 @@ Payroll records whole kobo for a period within one month. A submitter selects a 
 - In `recurringPayrollDrafts.previewCreateDraft`, pass the group version, period start and 1 to 100 selected group payee IDs. Staff with no active rate in the selected period appear in `excludedPayeeIds`. For a rate starting, changing or ending during the period, a known partial service period, or a staff record that needs review, show the returned reason and leave the amount blank. Rates effective on the first day apply at the start. Melo does not prorate. Treat missing service history as unknown, not as evidence of attendance or a known start date.
 - Send the same selection and `reviewToken` to `createDraft` with `confirmed: true`. The draft freezes period dates, rate inputs, known service windows, amounts and review reasons. Use `listDrafts` / `getDraft` to reopen it. A group can have only one undiscarded draft for a period. `previewDiscardDraft` / `discardDraft` retains the old snapshot and lets staff start a new review. Pausing, discarding and rate changes never rewrite that snapshot.
 - If `crossMonth` is true, the full period stays in draft and needs review. Do not silently split it or send it to the month-bound obligation API. There is no draft-to-obligation write, exception amount override, booking, approval, payout or statutory calculation in these APIs. Existing obligations keep their separate submission, review and reversal flow.
+
+## Admin Operations: maintenance and payroll
+
+- **Maintenance & vendors** (`/admin/operations/maintenance`, `mondayOps`) lists active or archived vendors. Select a vendor to see its work orders. The editor previews vendor changes, and the work-order history shows each recorded status and reason. Closing and reopening require a reason. Archived vendors keep their history but cannot take new or reopened orders. Work orders do not log costs or send anything to Finance.
+- **Payroll obligations** (`/admin/operations/payroll`, `payroll`) is a private monthly register for payroll managers and approvers. Managers can search active staff by name without general staff-directory access. Only the submitter can withdraw a pending obligation; someone else with approval access must review it. Approval books a staff expense but does not disburse money. Reviewers can reverse a booked obligation without removing the original record.
+- **Schedules & drafts** is a separate view on the payroll page. Managers set up pay groups, record dated rate changes and select payees for a draft. The review shows excluded staff and leaves amounts blank when the server flags a line. Periods spanning two months stay in draft. A saved draft can be reopened or discarded but cannot be submitted, booked or paid from this view.
+- Both routes use the managed school membership and module rules in the canonical route registry and the existing server checks. The review dialog holds the exact arguments and request key for retry. Draft creation also sends the review token so intervening rate or roster changes invalidate the preview. The UI adds a bounded payroll staff search and school-local names to existing read results; it changes no write contracts or database schema.
 
 ## Data flow and schema
 

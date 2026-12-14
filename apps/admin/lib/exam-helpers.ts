@@ -33,7 +33,7 @@ export function getEffectiveValue(
   }
 
   const entry = roster.find((s) => s.studentId === studentId);
-  if (!entry?.assessmentRecord) return null;
+  if (!entry?.assessmentRecord || (field === "examRawScore" && entry.assessmentRecord.examScoreEntered === false)) return null;
 
   return entry.assessmentRecord[field] ?? null;
 }

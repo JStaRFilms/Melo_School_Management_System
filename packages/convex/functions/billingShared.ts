@@ -3,6 +3,7 @@ import { fundingSource, receiptAllocationSplit } from "../schema/v2Finance";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { paymentInstructionsValidator } from "./foundation/bankInstructions";
+import { buildBillingPeriodKey } from "./foundation/splitPricing";
 
 export const billingLineItemCategoryValidator = v.union(
   v.literal("tuition"),
@@ -44,6 +45,8 @@ export const billingFeePlanBillingModeValidator = v.union(
 );
 
 export const billingFeePlanValidator = v.object({
+  allowPartialPayments: v.optional(v.boolean()),
+  firstPaymentMinMinor: v.optional(v.number()),
   bankAccountId: v.optional(v.id("schoolBankAccounts")),
   _id: v.id("feePlans"),
   schoolId: v.id("schools"),
@@ -96,6 +99,8 @@ export const billingInvoiceStatusValidator = v.union(
 );
 
 export const billingInvoiceValidator = v.object({
+  allowPartialPayments: v.optional(v.boolean()),
+  firstPaymentMinMinor: v.optional(v.number()),
   paymentInstructions: v.union(paymentInstructionsValidator, v.null()),
   _id: v.id("studentInvoices"),
   schoolId: v.id("schools"),
@@ -503,14 +508,77 @@ export function generateBillingInvoiceNumber(args: {
   return `${args.prefix}-${timestamp}-${invoiceSuffix}`;
 }
 
+export function periodAllocationsEqual(
+  a?: ReadonlyArray<{
+    billingPeriodKey: string;
+    sessionId: string;
+    termId?: string;
+    cadence: string;
+    targetKobo: number;
+    schoolAmountKobo: number;
+    meloSaasFeeKobo: number;
+  }> | null,
+  b?: ReadonlyArray<{
+    billingPeriodKey: string;
+    sessionId: string;
+    termId?: string;
+    cadence: string;
+    targetKobo: number;
+    schoolAmountKobo: number;
+    meloSaasFeeKobo: number;
+  }> | null,
+) {
+  if (!a?.length && !b?.length) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  return a.every((row, index) => {
+    const other = b[index];
+    return (
+      row.billingPeriodKey === other.billingPeriodKey &&
+      row.sessionId === other.sessionId &&
+      row.termId === other.termId &&
+      row.cadence === other.cadence &&
+      row.targetKobo === other.targetKobo &&
+      row.schoolAmountKobo === other.schoolAmountKobo &&
+      row.meloSaasFeeKobo === other.meloSaasFeeKobo
+    );
+  });
+}
+
+export function matchesReviewedPeriodAllocations(
+  rows: ReadonlyArray<{ sessionId: Id<"academicSessions">; termId: Id<"academicTerms">; appliedMinor: number }>,
+  periodAllocations?: ReadonlyArray<{ billingPeriodKey: string; cadence: "termly" | "annually"; schoolAmountKobo: number }>,
+) {
+  if (!periodAllocations?.length) return true;
+  const cadence = periodAllocations[0].cadence;
+  const actualByPeriod = new Map<string, number>();
+  for (const row of rows) {
+    if (row.appliedMinor <= 0) continue;
+    const key = buildBillingPeriodKey({ cadence, sessionId: row.sessionId, termId: row.termId });
+    actualByPeriod.set(key, (actualByPeriod.get(key) ?? 0) + row.appliedMinor);
+  }
+  const expectedByPeriod = new Map<string, number>();
+  for (const entry of periodAllocations) {
+    expectedByPeriod.set(entry.billingPeriodKey, (expectedByPeriod.get(entry.billingPeriodKey) ?? 0) + entry.schoolAmountKobo);
+  }
+  if (actualByPeriod.size !== expectedByPeriod.size) return false;
+  for (const [key, amount] of expectedByPeriod.entries()) {
+    if (actualByPeriod.get(key) !== amount) return false;
+  }
+  return true;
+}
+
 export function oldestFirstAttemptScope(attempt: Doc<"billingPaymentAttempts">) {
   const review = attempt.oldestFirstReview;
   if (!review) throw new ConvexError("This payment has no reviewed allocation");
   if (attempt.routingMode !== "mode_b_split") return { schoolId: attempt.schoolId, invoiceId: attempt.invoiceId, amountMinor: review.amountMinor };
-  if (!review.scopeInvoiceId || !review.transactionKind || !attempt.billingPeriodKey ||
+  if (!review.scopeInvoiceId || !attempt.billingPeriodKey ||
       (attempt.billingPeriodKey !== `term:${review.termId}` && attempt.billingPeriodKey !== `session:${review.sessionId}`)) {
     throw new ConvexError("This payment has no reviewed billing period");
   }
+  if (review.multiBucket) {
+    return { schoolId: attempt.schoolId, invoiceId: review.scopeInvoiceId, amountMinor: review.amountMinor };
+  }
+  if (!review.transactionKind) throw new ConvexError("This payment has no reviewed billing period");
   return { schoolId: attempt.schoolId, invoiceId: review.scopeInvoiceId, amountMinor: review.amountMinor,
     billingPeriodKey: attempt.billingPeriodKey, transactionKind: review.transactionKind };
 }

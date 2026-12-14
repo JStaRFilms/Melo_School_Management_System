@@ -108,7 +108,7 @@ export function ArchiveStudentConfirmation({ studentId, schoolId, studentName, a
     isLoading={pending}
     confirmDisabled={combined && (!canCombine || !reasonValid)}
   >
-    <div className="space-y-3 text-sm text-slate-700">
+    <div className="space-y-3 text-sm text-ui-fg">
       {context && <p>{context.schoolName} / {offer?.className ?? context.className}{offer ? ` / ${offer.sessionName} / ${offer.termName}` : ""}</p>}
       <fieldset disabled={pending} className="space-y-2">
         <legend className="sr-only">Archive options</legend>
@@ -119,13 +119,13 @@ export function ArchiveStudentConfirmation({ studentId, schoolId, studentName, a
       {(stale || contextError) && <button type="button" disabled={pending} onClick={refreshReview} className="min-h-11 underline">Check current term again</button>}
       {combined && <div>
         <label className="block font-semibold">Reason for exclusion
-          <textarea value={reason} onChange={event => setReason(event.target.value)} disabled={pending} rows={3} aria-describedby="archive-reason-help" className="mt-2 block w-full rounded border border-slate-300 p-2" />
+          <textarea value={reason} onChange={event => setReason(event.target.value)} disabled={pending} rows={3} aria-describedby="archive-reason-help" className="mt-2 block w-full rounded border border-ui-border p-2" />
         </label>
         <p id="archive-reason-help" className="text-xs">Enter 10 to 500 characters.</p>
       </div>}
       <p>{combined ? "The student will not receive this class release, even if a report is certified." : "This does not exclude the student from this term's results."}</p>
       <p>While archived, the student is automatically left out of terms that begin after the archive date unless their records need review.</p>
-      {error && <p role="alert" className="text-rose-700">{error}</p>}
+      {error && <p role="alert" className="text-status-error-fg">{error}</p>}
     </div>
   </ConfirmationModal>;
 }
