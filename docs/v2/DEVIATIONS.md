@@ -43,6 +43,12 @@ This file is the auditable record of **deliberate human overrides** that depart 
 - **Follow-up:** Verify phone and desktop guard flows, Finance policy updates, and offline expiry at a milestone on isolated QA before pilot rollout.
 - **Audit status:** Pending review.
 
+#### First Bell toast styling (#299)
+
+- **Branch:** `fix/v2-299-first-bell-toast-system`.
+- **Decision:** Use focused automated checks and defer browser QA. No dev server or deployment is part of this PR.
+- **Follow-up:** In isolated QA, verify toast appearance, keyboard dismissal, and action buttons at phone and desktop widths in light and dark mode. Check a theme switch while a toast is visible.
+
 #### Portal payment return theme (#292)
 
 - **Branch:** `fix/v2-292-portal-paystack-return-theme`.

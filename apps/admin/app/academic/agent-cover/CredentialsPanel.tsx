@@ -20,7 +20,7 @@ export function CredentialsPanel({ scope, enabled, onClose }: { scope: ScheduleS
   const revoke = useMutation(credentials.revokeCredential);
   const list = usePaginatedQuery(credentials.listCredentials, scope, { initialNumItems: pageSize });
   const [label, setLabel] = useState("");
-  const [notice, setNotice] = useState("");
+  const [credentialOutcome, setCredentialOutcome] = useState("");
   const [secret, setSecret] = useState<{ token: string; expiresAt: number }>();
   const [copyStatus, setCopyStatus] = useState("");
   const [now, setNow] = useState(Date.now);
@@ -46,11 +46,11 @@ export function CredentialsPanel({ scope, enabled, onClose }: { scope: ScheduleS
       if (result?.token) {
         setCopyStatus("");
         setSecret({ token: result.token, expiresAt: result.expiresAt });
-      } else setNotice(result ? "Credential issued, but the secret can’t be shown again. Revoke it before issuing a replacement." : "Credential revoked.");
+      } else setCredentialOutcome(result ? "Credential issued, but the secret can’t be shown again. Revoke it before issuing a replacement." : "Credential revoked.");
     },
     confirmationError: "Credential change not confirmed. Try confirming again or return to the list to check its status.",
   });
-  function prepare(intent: Intent) { setNotice(""); void flow.prepare(intent); }
+  function prepare(intent: Intent) { setCredentialOutcome(""); void flow.prepare(intent); }
   async function copySecret(token: string) {
     try { await navigator.clipboard.writeText(token); setCopyStatus("Secret copied."); }
     catch { setCopyStatus("Couldn’t copy automatically. Select and copy the secret instead."); }
@@ -64,7 +64,7 @@ export function CredentialsPanel({ scope, enabled, onClose }: { scope: ScheduleS
         <label className="grid gap-1 text-sm font-semibold">Credential secret<input className={workspaceInputClass} type="text" readOnly value={secret.token} autoComplete="off" spellCheck={false} /></label>
         <div className="flex flex-wrap gap-2">
           <button type="button" className={workspacePrimaryClass} onClick={() => void copySecret(secret.token)}>Copy secret</button>
-          <button type="button" className={workspaceControlClass} onClick={() => { setSecret(undefined); setNotice("Credential issued. The secret is no longer visible."); }}>Dismiss secret</button>
+          <button type="button" className={workspaceControlClass} onClick={() => { setSecret(undefined); setCredentialOutcome("Credential issued. The secret is no longer visible."); }}>Dismiss secret</button>
         </div>
         {copyStatus && <p role="status" className="text-sm">{copyStatus}</p>}
       </> : flow.review ? <>
@@ -96,7 +96,7 @@ export function CredentialsPanel({ scope, enabled, onClose }: { scope: ScheduleS
           disabled={list.status === "LoadingMore"} onClick={() => list.loadMore(pageSize)}>Load more credentials</button>}
       </>}
       {flow.busy && <p role="status" className="text-sm">{flow.review ? "Confirming credential change…" : "Checking credential…"}</p>}
-      {notice && <p role="status" className="text-sm">{notice}</p>}
+      {credentialOutcome && <p role="status" className="text-sm">{credentialOutcome}</p>}
       {flow.issue && <p role="alert" className="text-sm">{flow.issue}</p>}
     </div>
   </WorkspaceDialog>;

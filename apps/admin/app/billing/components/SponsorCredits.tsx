@@ -61,13 +61,13 @@ export function SponsorCreditDetail({ schoolId, creditId, invoices, initialInvoi
   const storageKey = allocationOperatorId ? sponsorAllocationStorageKey(allocationOperatorId, schoolId, creditId) : undefined;
   const [allocating, setAllocating] = useState(() => Boolean(storageKey && readSponsorAllocationAttempt(storageKey)));
   const [reversing, setReversing] = useState<{ id: Id<"ledgerEntries">; deposit: boolean }>();
-  const [notice, setNotice] = useState("");
+  const [creditOutcome, setCreditOutcome] = useState("");
   const [busy, setBusy] = useState(false);
   const invoiceNumbers = new Map(invoices.map(row => [row.invoice._id, row.invoice.invoiceNumber]));
   return <WorkspaceDialog title="Sponsor deposit" description={credit?.receipt.externalReference} placement="right" wide onClose={onClose} closeDisabled={busy}>
     <div className="grid gap-3">
       {credit === undefined ? <p role="status">Loading deposit…</p> : !credit ? <p role="status">This deposit is unavailable.</p> : <>
-        {(notice || justRecorded) && <p role="status" className="text-sm text-ui-fg-muted">{notice || "Deposit on file. Allocate the available credit to apply it to an invoice."}</p>}
+        {(creditOutcome || justRecorded) && <p role="status" className="text-sm text-ui-fg-muted">{creditOutcome || "Deposit on file. Allocate the available credit to apply it to an invoice."}</p>}
         <WorkspaceDetail title="Deposit details" rows={[
           ["Recorded", billingDate(credit.receipt.recordedAt, true)], ["Deposit amount", money(credit.receipt.amountMinor)],
           ["Available credit", money(credit.remainingMinor)], ["Sponsor and what the payment covers", credit.receipt.reason],
@@ -76,11 +76,11 @@ export function SponsorCreditDetail({ schoolId, creditId, invoices, initialInvoi
         ]}>{credit.reversed && <StatusBadge label="Reversed" />}</WorkspaceDetail>
         {reversing ? <SponsorReversal key={reversing.id} schoolId={schoolId} entryId={reversing.id} deposit={reversing.deposit}
           onBusy={setBusy} onCancel={() => setReversing(undefined)} onReversed={() => {
-            setNotice(reversing.deposit ? "Deposit reversed. The original deposit record was kept." : "Allocation reversed. Credit was returned to the deposit and the original receipt was kept.");
+            setCreditOutcome(reversing.deposit ? "Deposit reversed. The original deposit record was kept." : "Allocation reversed. Credit was returned to the deposit and the original receipt was kept.");
             setReversing(undefined);
           }} /> : allocating && storageKey ? <SponsorAllocation schoolId={schoolId} creditId={creditId} storageKey={storageKey} invoices={invoices} initialInvoiceId={initialInvoiceId}
           remainingMinor={credit.remainingMinor} onBusy={setBusy} onCancel={() => setAllocating(false)} onPosted={() => {
-            setNotice("Allocation posted. The original deposit remains on file."); setAllocating(false);
+            setCreditOutcome("Allocation posted. The original deposit remains on file."); setAllocating(false);
           }} /> : <>
           <div className="flex flex-wrap gap-2">
             {storageKey && credit.remainingMinor > 0 && !credit.reversed && <button type="button" className={workspacePrimaryClass} onClick={() => setAllocating(true)}>Allocate credit</button>}

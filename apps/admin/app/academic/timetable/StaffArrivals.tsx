@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { appToast } from "@school/shared/toast";
 import { useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
@@ -40,19 +41,17 @@ function useAttendanceChange(onSaved: (text: string) => void) {
 export function StaffArrivals({ scope, day, onDay, canEdit }: { scope: ScheduleScope; day: string; onDay: (day: string) => void; canEdit: boolean }) {
   const [cursor, setCursor] = useState<string | null>(null);
   const [editor, setEditor] = useState<Arrival | "rules">();
-  const [notice, setNotice] = useState("");
   const daily = useQuery(staff.listStaffDailyArrivals, { ...scope, day, paginationOpts: { cursor, numItems: pageSize } });
   const rules = useQuery(staff.getStaffArrivalRules, scope);
   const clockIn = useMutation(staff.recordStaffClockIn);
   const clockOut = useMutation(staff.recordStaffClockOut);
-  const clock = useAttendanceChange(setNotice);
+  const clock = useAttendanceChange(appToast.success);
   const today = rules ? todayInSchool(rules.timezone) : null;
   const formatClock = (at?: number) => at === undefined ? "Not recorded" : new Intl.DateTimeFormat("en-GB", {
     timeZone: rules?.timezone, hour: "2-digit", minute: "2-digit",
   }).format(at);
   function record(direction: "in" | "out") {
     if (!rules || day !== todayInSchool(rules.timezone)) return;
-    setNotice("");
     void clock.save({ day, direction }, idempotencyKey => (direction === "in" ? clockIn : clockOut)({ ...scope, idempotencyKey }),
       direction === "in" ? "Your clock-in was recorded." : "Your clock-out was recorded.");
   }
@@ -68,7 +67,6 @@ export function StaffArrivals({ scope, day, onDay, canEdit }: { scope: ScheduleS
     </div>
     {clock.busy && <p role="status">Recording your attendance…</p>}
     {clock.error && <p role="alert">{clock.error}</p>}
-    {notice && <p role="status">{notice}</p>}
     <WorkspacePanel title="Daily arrivals" compact>
       {daily === undefined || rules === undefined ? <p className="p-3" role="status">Loading staff arrivals…</p> : <>
         <div className="flex flex-wrap gap-2 p-3">
@@ -90,7 +88,7 @@ export function StaffArrivals({ scope, day, onDay, canEdit }: { scope: ScheduleS
       </>}
     </WorkspacePanel>
     {editor && rules && <ArrivalEditor scope={scope} day={day} canEdit={canEdit} rules={rules} editor={editor}
-      onClose={() => setEditor(undefined)} onSaved={message => { setNotice(message); setEditor(undefined); }} />}
+      onClose={() => setEditor(undefined)} onSaved={message => { appToast.success(message); setEditor(undefined); }} />}
   </>;
 }
 
