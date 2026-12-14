@@ -41,6 +41,8 @@ describe("WorkbenchHeader", () => {
       />
     );
 
+    expect(screen.getByRole("heading", { level: 1, name: "JSS 1" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Choose a learner" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Session" })).toHaveValue(
       "session-1"
     );

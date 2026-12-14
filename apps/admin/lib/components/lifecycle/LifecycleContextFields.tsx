@@ -1,25 +1,23 @@
 "use client";
 
 import { useId } from "react";
+import { workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { CalendarDays } from "lucide-react";
 
-export const lifecycleInput =
-  "mt-1 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-900 outline-none transition focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/15 disabled:bg-slate-50 disabled:text-slate-400";
+export const lifecycleInput = `${workspaceInputClass} mt-1`;
 
 export const lifecycleTextarea =
-  "mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/15 disabled:bg-slate-50 disabled:text-slate-400";
+  "mt-1 w-full rounded-lg border border-ui-border bg-ui-surface px-3 py-2 text-sm text-ui-fg outline-none transition focus:border-ui-accent-fg focus:ring-2 focus:ring-ui-accent-fg disabled:bg-ui-surface-subtle disabled:text-ui-fg-muted";
 
-export const lifecycleButton =
-  "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-950 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer";
+export const lifecycleButton = workspaceControlClass;
 
-export const lifecyclePrimaryButton =
-  "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-brand-primary px-3.5 py-2 text-xs font-semibold text-[var(--school-primary-contrast)] shadow-2xs transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer";
+export const lifecyclePrimaryButton = workspacePrimaryClass;
 
 export const lifecycleDangerButton =
-  "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer";
+  "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-status-error-border bg-status-error-bg px-3.5 py-2 text-xs font-semibold text-status-error-fg transition hover:bg-status-error-bg disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer";
 
 export const lifecycleWarningButton =
-  "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-800 transition hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer";
+  "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-status-warning-border bg-status-warning-bg px-3.5 py-2 text-xs font-semibold text-status-warning-fg transition hover:bg-status-warning-bg disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer";
 
 export function LifecycleContextFields({
   sessionName,
@@ -53,45 +51,45 @@ export function LifecycleContextFields({
 
   return (
     <fieldset disabled={disabled} className="space-y-3.5 text-sm">
-      <legend className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">
+      <legend className="text-[11px] font-bold uppercase tracking-[0.14em] text-ui-fg-muted">
         Action context
       </legend>
 
-      <dl className="grid grid-cols-1 gap-2 rounded-xl border border-slate-200/80 bg-slate-50/80 p-3 sm:grid-cols-3">
+      <dl className="grid grid-cols-1 gap-2 rounded-xl border border-ui-border bg-ui-surface-subtle p-3 sm:grid-cols-3">
         <div>
-          <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+          <dt className="text-[10px] font-bold uppercase tracking-wider text-ui-fg-muted">
             Effective day
           </dt>
-          <dd className="mt-0.5 text-xs font-semibold text-slate-900">
+          <dd className="mt-0.5 text-xs font-semibold text-ui-fg">
             {correction ? effectiveDay || "Choose a day" : `${today} (today)`}
           </dd>
         </div>
         <div>
-          <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+          <dt className="text-[10px] font-bold uppercase tracking-wider text-ui-fg-muted">
             Current session
           </dt>
-          <dd className="mt-0.5 text-xs font-semibold text-slate-900">
+          <dd className="mt-0.5 text-xs font-semibold text-ui-fg">
             {sessionName ?? "Not configured"}
           </dd>
         </div>
         <div>
-          <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+          <dt className="text-[10px] font-bold uppercase tracking-wider text-ui-fg-muted">
             Current term
           </dt>
-          <dd className="mt-0.5 text-xs font-semibold text-slate-900">
+          <dd className="mt-0.5 text-xs font-semibold text-ui-fg">
             {termName ?? "Not configured"}
           </dd>
         </div>
       </dl>
 
-      <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-slate-200/80 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50">
+      <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-ui-border bg-ui-surface px-3 py-2 text-xs font-medium text-ui-fg transition hover:bg-ui-surface-subtle">
         <input
           type="checkbox"
-          className="h-4 w-4 rounded border-slate-300 text-brand-primary focus:ring-brand-primary"
+          className="h-4 w-4 rounded border-ui-border text-ui-accent-fg focus:ring-ui-accent-fg"
           checked={correction}
           onChange={(e) => onCorrectionChange(e.target.checked)}
         />
-        <CalendarDays className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+        <CalendarDays className="h-3.5 w-3.5 text-ui-fg-muted" aria-hidden="true" />
         <span>Record an earlier effective day</span>
       </label>
 
@@ -99,7 +97,7 @@ export function LifecycleContextFields({
         <div className="space-y-1">
           <label
             htmlFor={effectiveDayId}
-            className="block text-xs font-semibold text-slate-700"
+            className="block text-xs font-semibold text-ui-fg"
           >
             Effective day
           </label>
@@ -111,7 +109,7 @@ export function LifecycleContextFields({
             value={effectiveDay}
             onChange={(e) => onDayChange(e.target.value)}
           />
-          <p className="text-[11px] text-slate-500">
+          <p className="text-[11px] text-ui-fg-muted">
             Must be today or an earlier date. Recorded timestamp is always captured automatically.
           </p>
         </div>
@@ -119,10 +117,10 @@ export function LifecycleContextFields({
 
       <div className="space-y-1">
         <div className="flex items-center justify-between text-xs">
-          <label htmlFor={reasonId} className="font-semibold text-slate-700">
+          <label htmlFor={reasonId} className="font-semibold text-ui-fg">
             Reason
           </label>
-          <span className="text-[11px] text-slate-400">
+          <span className="text-[11px] text-ui-fg-muted">
             {trimmedLength}/{reasonMaxLength}
             {reasonMinLength > 1 && trimmedLength < reasonMinLength
               ? ` (min ${reasonMinLength})`

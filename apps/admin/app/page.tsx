@@ -4,17 +4,13 @@ import { redirect } from "next/navigation";
 import { useAdminLandingRoute } from "@/useAdminLandingRoute";
 import { isConvexConfigured } from "@/convex-runtime";
 import { AuthoritativeForbiddenView, MeloLoader } from "@school/shared";
+import { useThemePreference } from "@school/ui";
 
 export default function HomePage() {
   const { isAuthenticated, isLoading, destination, selectedSchoolId, clearSelectedSchool } = useAdminLandingRoute();
 
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center min-h-screen w-full">
-        <MeloLoader message="Preparing your admin workspace..." />
-      </div>
-    );
-  }
+  useThemePreference(isLoading);
+  if (isLoading) return <MeloLoader fullScreen message="Preparing your admin workspace…" />;
 
   if (!isConvexConfigured()) {
     redirect("/admin/dashboard");

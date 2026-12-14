@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import type { WorkspaceAccessSummary } from "@school/shared";
+import { reportClientError } from "@school/observability/client";
 import AdminDashboardPage from "../app/admin/dashboard/page";
 import HomeError from "../app/admin/dashboard/error";
 
@@ -17,6 +18,7 @@ const ready: Extract<WorkspaceAccessSummary, { state: "ready" }> = {
 };
 let access = ready;
 vi.mock("convex/react", () => ({ useQuery: mocks.query }));
+vi.mock("@school/observability/client", () => ({ reportClientError: vi.fn() }));
 vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ workspaceAccess: access, session: { user: { id: "account", name: "Test Admin" } } }) }));
 vi.mock("@/AdminWorkspaceFrame", async importOriginal => ({
   ...await importOriginal<typeof import("@/AdminWorkspaceFrame")>(),
@@ -119,9 +121,12 @@ it("uses the submitted admissions queue without claiming a count for a partial p
   expect(subscribed).toEqual(new Set(["functions/admissions/staff:listQueuePage"]));
 });
 
-it("offers a retry instead of displaying totals after a query error", () => {
+it("reports a query error and offers a retry instead of displaying totals", () => {
+  const error = new Error("Dashboard query failed");
   const reset = vi.fn();
-  render(<HomeError reset={reset} />);
+  vi.mocked(reportClientError).mockResolvedValue(undefined);
+  render(<HomeError error={error} reset={reset} />);
+  expect(reportClientError).toHaveBeenCalledWith(error, { app: "admin", boundary: "admin/dashboard", handled: true });
   expect(screen.getByRole("alert")).toHaveTextContent("Try again");
   screen.getByRole("button", { name: "Try again" }).click();
   expect(reset).toHaveBeenCalledOnce();

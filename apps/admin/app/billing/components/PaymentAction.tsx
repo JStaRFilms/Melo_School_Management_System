@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type FormEvent } from "react";
-import { useAction, useMutation } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { getUserFacingErrorMessage } from "@school/shared";
@@ -33,6 +33,11 @@ export function PaymentAction({ kind, schoolId, invoices, invoiceId, onClose }: 
   const [copyState, setCopyState] = useState<"copied" | "failed">();
   const recordPayment = useMutation(api.functions.billing.recordManualPayment);
   const createLink = useAction(api.functions.billing.initializeOnlinePayment);
+  const checkout = useQuery(api.functions.academic.splitBilling.getInvoiceSplitPreview,
+    recording || !invoice || !supportsSingleInvoicePayment(invoice) ? "skip" : { invoiceId: invoice.invoice._id as Id<"studentInvoices"> });
+  const partialMinimum = checkout?.breakdown.minimumPartialPaymentKobo;
+  const linkMinimum = partialMinimum != null ? partialMinimum / 100 : invoice?.invoice.balanceDue;
+
   const currency = invoice?.invoice.currency;
   const money = (value: number) => currency ? formatMoney(value, currency) : value.toLocaleString("en-NG");
   const title = outcome?.kind === "recorded" ? "Payment recorded" : outcome?.kind === "unconfirmed" ? "Payment recording not confirmed"
@@ -53,7 +58,7 @@ export function PaymentAction({ kind, schoolId, invoices, invoiceId, onClose }: 
     event.preventDefault();
     if (!invoice || !supportsSingleInvoicePayment(invoice) || submitting.current || outcome) return;
     const value = Number(amount);
-    if (!Number.isFinite(value) || value <= 0) return;
+    if (!Number.isFinite(value) || value <= 0 || (!recording && (!checkout?.quote || (linkMinimum !== undefined && value < linkMinimum)))) return;
     const invoiceId = invoice.invoice._id as Id<"studentInvoices">;
     const enteredReference = reference.value.trim();
     if (recording && !enteredReference) { setError("Enter the receipt or transfer reference."); return; }
@@ -119,8 +124,12 @@ export function PaymentAction({ kind, schoolId, invoices, invoiceId, onClose }: 
         {invoice && <p className="text-xs text-ui-fg-muted">{invoice.className} · {invoice.termName} · {invoice.sessionName} · {money(invoice.invoice.balanceDue)} due</p>}
         <div className={`grid gap-2 ${recording ? "grid-cols-2" : ""}`}>
           {recording && <label className={label}>Payment method<select className={workspaceInputClass} value={method} onChange={event => setMethod(event.target.value === "bank_transfer" ? "bank_transfer" : "cash")}><option value="cash">Cash</option><option value="bank_transfer">Bank transfer</option></select></label>}
-          <label className={label}>{recording ? "Amount received" : "Amount to request"}{currency && ` (${currency})`}<input className={workspaceInputClass} type="number" inputMode="decimal" min="0.01" max={recording ? undefined : invoice?.invoice.balanceDue} step="0.01" required value={amount} onChange={event => setAmount(event.target.value)} /></label>
+          <label className={label}>{recording ? "Amount received" : "Amount to request"}{currency && ` (${currency})`}<input className={workspaceInputClass} type="number" inputMode="decimal" min={recording ? 0.01 : linkMinimum} max={recording ? undefined : invoice?.invoice.balanceDue} step="0.01" required value={amount} onChange={event => setAmount(event.target.value)} /></label>
         </div>
+        {!recording && invoice && <p className="text-xs text-ui-fg-muted">
+          {checkout?.quote ? partialMinimum != null ? `Minimum part payment: ${money(partialMinimum / 100)}.` : "This invoice can only be paid in full."
+            : checkout === undefined ? "Checking the payment options…" : checkout?.error ?? "Payment options are unavailable."}
+        </p>}
         {recording ? <>
           <div className="grid min-w-0 gap-1">
             <div className="flex items-end gap-2">
@@ -146,7 +155,7 @@ export function PaymentAction({ kind, schoolId, invoices, invoiceId, onClose }: 
         </> : <label className={label}>Payer email<input className={workspaceInputClass} type="email" required value={email} onChange={event => setEmail(event.target.value)} /></label>}
       </fieldset>
       {outcome?.kind === "unconfirmed" ? <button type="button" className={workspaceControlClass} onClick={onClose}>Back to Payments</button> : <div className="flex flex-wrap gap-2">
-        <button type="submit" disabled={pending || !invoice || !supportsSingleInvoicePayment(invoice)} className={`${workspacePrimaryClass} flex-1`}>{pending ? (recording ? "Recording…" : "Creating link…") : recording ? "Record payment" : "Create payment link"}</button>
+        <button type="submit" disabled={pending || !invoice || !supportsSingleInvoicePayment(invoice) || (!recording && !checkout?.quote)} className={`${workspacePrimaryClass} flex-1`}>{pending ? (recording ? "Recording…" : "Creating link…") : recording ? "Record payment" : "Create payment link"}</button>
         <button type="button" disabled={pending} className={`${workspaceControlClass} flex-1`} onClick={onClose}>Cancel</button>
       </div>}
     </form>}

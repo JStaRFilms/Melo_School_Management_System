@@ -25,7 +25,7 @@ describe("admin session scoring", () => {
       { studentId: "c", studentName: "Cal Doe", assessmentRecord: { examRawMaxSnapshot: 50, assessmentPolicySnapshot: { ca3Max: 10, examContributionMax: 50 }, ca1: 20, ca2: 20, ca3: 10, examRawScore: 50 } },
     ] as never;
     const { container } = render(<AdminRosterGrid roster={roster} examInputMode="raw40" policy={{ ca1Max: 20, ca2Max: 20, ca3Max: 20, examRawMax: 40, examContributionMax: 40 }} gradingBands={[]} draftScores={new Map()} validationErrors={new Map()} sheetLabel="Scores" sessionId="s" termId="t" classId="c" onScoreChange={() => {}} />);
-    expect(screen.getByText("RECORDED row limit")).toBeTruthy();
+    expect(screen.getByRole("columnheader", { name: /^exam row limit$/i })).toBeTruthy();
     const headers = container.querySelectorAll("thead th").length;
     expect(headers).toBe(8);
     for (const row of container.querySelectorAll("tbody tr")) expect(row.querySelectorAll("td")).toHaveLength(headers);
@@ -43,13 +43,13 @@ describe("admin session scoring", () => {
     const roster = [{ studentId: "student1", studentName: "Ada Doe", assessmentRecord: record }] as never;
     const { container } = render(<AdminRosterGrid roster={roster} examInputMode="raw40" policy={policy} gradingBands={[]} draftScores={new Map()} validationErrors={new Map()} sheetLabel="Scores" sessionId="s" termId="t" classId="c" onScoreChange={() => {}} />);
     expect(container.querySelector('tbody input[aria-label="Ada Doe exam score out of 80"]')).toHaveProperty("max", "80");
-    expect(screen.getByText("RECORDED /80")).toBeTruthy();
+    expect(screen.getByRole("columnheader", { name: /exam \/80/i })).toBeTruthy();
     expect(validateField("examRawScore", 80, "raw40", scoreRowPolicy("raw40", policy, record))).toBeNull();
   });
   it("labels the desktop entry grid with session maxima", () => {
     render(<AdminRosterGrid roster={[]} examInputMode="raw40" policy={policy} gradingBands={[]} draftScores={new Map()} validationErrors={new Map()} sheetLabel="Scores" sessionId="s" termId="t" classId="c" onScoreChange={() => {}} />);
-    expect(screen.getByText("CONTRIB /10")).toBeTruthy();
-    expect(screen.getByText("RECORDED /80")).toBeTruthy();
-    expect(screen.getByText("SYSTEM /50")).toBeTruthy();
+    expect(screen.getByRole("columnheader", { name: /CA 3 \/10/i })).toBeTruthy();
+    expect(screen.getByRole("columnheader", { name: /exam \/80/i })).toBeTruthy();
+    expect(screen.getByRole("columnheader", { name: /scaled exam \/50/i })).toBeTruthy();
   });
 });

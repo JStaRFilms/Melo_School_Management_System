@@ -20,10 +20,10 @@ export default function AssessmentGenerationProfilesPage() {
 
   if (!profiles) {
     return (
-      <div className="flex h-screen items-center justify-center bg-slate-50/50">
+      <div className="flex h-screen items-center justify-center bg-ui-surface-subtle">
         <div className="animate-pulse space-y-4 text-center">
-          <div className="mx-auto h-12 w-12 rounded-2xl bg-slate-200" />
-          <div className="h-4 w-32 rounded-lg bg-slate-200" />
+          <div className="mx-auto h-12 w-12 rounded-2xl bg-ui-surface-subtle" />
+          <div className="h-4 w-32 rounded-lg bg-ui-surface-subtle" />
         </div>
       </div>
     );

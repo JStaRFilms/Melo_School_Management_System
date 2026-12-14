@@ -3,7 +3,8 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { gateCaptureMethod, gateDirection, gateEntryStatus } from "../schema/v2Gate";
 import { DEFAULT_SCHOOL_TIMEZONE } from "./academic/emailSender";
-import { auditGateOperation, gateEntryStatusForStudent, getGateStudent, requireGateAccess, leaseDurationMs } from "./gateAccess";
+import { activeGateClearancePolicy, gateEntryStatusForStudent } from "./feeClearanceEvaluation";
+import { auditGateOperation, gateLeaseExpiry, getGateStudent, requireGateAccess } from "./gateAccess";
 
 const eventInput = v.object({
   studentId: v.id("students"),
@@ -100,17 +101,18 @@ async function postEvent(
   event: GateEventInput,
   recordedAt: number,
   dateFormatter: Intl.DateTimeFormat,
+  policy: Doc<"feeClearancePolicies"> | null,
   offlineLease: Doc<"gateRosterLeases"> | null | undefined,
 ): Promise<Infer<typeof eventResult>> {
   const plan = await planEvent(ctx, scope, event, recordedAt);
   if (plan.status !== "ready") return plan;
   const { studentId, clientEventId, direction, capturedAt, captureMethod, note } = event;
   const hasLeasedClearance = offlineLease && event.observedEntryStatus === "cleared" &&
-    capturedAt >= offlineLease.issuedAt && capturedAt < offlineLease.issuedAt + leaseDurationMs;
+    capturedAt >= offlineLease.issuedAt && capturedAt < gateLeaseExpiry(offlineLease, policy);
   // A queued observation can only carry clearance if it had a valid lease and
   // the current ledger still agrees. Attendance remains recordable after expiry.
   const entryStatusAtCapture = offlineLease === undefined || hasLeasedClearance
-    ? await gateEntryStatusForStudent(ctx, plan.student, recordedAt)
+    ? await gateEntryStatusForStudent(ctx, plan.student, policy, recordedAt)
     : "hold";
 
   const eventId = await ctx.db.insert("gateEvents", {
@@ -156,7 +158,8 @@ export const recordGateEvent = mutation({
     const access = await requireGateAccess(ctx, schoolId);
     if (deviceId !== undefined) validateDeviceId(deviceId);
     const dateFormatter = await schoolDateFormatter(ctx, schoolId);
-    return postEvent(ctx, { ...access, deviceId }, event, Date.now(), dateFormatter, undefined);
+    const policy = await activeGateClearancePolicy(ctx, schoolId);
+    return postEvent(ctx, { ...access, deviceId }, event, Date.now(), dateFormatter, policy, undefined);
   },
 });
 
@@ -173,8 +176,9 @@ export const syncOfflineGateEvents = mutation({
         q.eq("membershipId", access.membershipId).eq("sessionId", String(identity.sessionId)).eq("deviceId", deviceId)).unique()
       : null;
     const recordedAt = Date.now();
+    const policy = await activeGateClearancePolicy(ctx, schoolId);
     const results: Infer<typeof eventResult>[] = [];
-    for (const event of events) results.push(await postEvent(ctx, { ...access, deviceId }, event, recordedAt, dateFormatter, lease));
+    for (const event of events) results.push(await postEvent(ctx, { ...access, deviceId }, event, recordedAt, dateFormatter, policy, lease));
     return results;
   },
 });

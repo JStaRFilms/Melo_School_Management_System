@@ -40,7 +40,7 @@ const profileKey = (value?: SchoolSeedProfileKey): SchoolSeedProfileKey => value
 // `by_school` schema index (including rateLimitCounters); auth component and
 // platform tables are never part of a tenant reset.
 export const DEMO_SCHOOL_TABLES = [
-  "profileCorrectionRequests", "accountNoticeOutbox", "demoSeedRuns", "contentAuditEvents", "aiRunLogs", "rateLimitCounters",
+  "profileCorrectionRequests", "accountNoticeOutbox", "demoSeedRuns", "contentAuditEvents", "aiRunLogs", "rateLimitCounters", "auditMaintenanceBatches",
   "assessmentBankItems", "assessmentBanks", "assessmentGenerationProfiles",
   "instructionArtifactSources", "instructionArtifactRevisions", "instructionArtifactDocuments", "instructionArtifacts", "instructionTemplates",
   "curriculumUnits", "curriculumImports",
@@ -54,9 +54,9 @@ export const DEMO_SCHOOL_TABLES = [
   "staffAttendanceDaily", "staffArrivalRules",
   "maintenanceWorkOrderEvents", "maintenanceWorkOrders", "maintenanceVendors",
   "admissionsWaitlist", "classSeatCapacities", "opsProcurementLogs", "operatingExpenseEntries",
-  "approvalRequests", "financeOperations", "unmatchedBillingTransfers", "sponsorCredits", "ledgerEntries",
+  "transferInstructionProposals", "approvalRequests", "invoiceReductionPolicies", "financeOperations", "unmatchedBillingTransfers", "sponsorProfileLedgerEntries", "sponsorProfileOperations", "sponsorCredits", "ledgerEntries", "sponsorProfiles",
   "paymentAllocations", "billingPaymentAttempts", "paymentGatewayEvents", "billingPayments", "studentInvoices", "feePlanLifecycleRuns", "feePlanApplications", "feePlans", "schoolPaymentProviderSecrets", "schoolPaymentProviders", "schoolBillingSettings",
-  "resultReminderBatches", "resultReminderNotices", "resultViewReceipts", "classResultPublicationStudents", "classResultExclusions", "classResultPublications", "commsDeliveries", "commsCampaigns", "resultReleaseControls", "issuedNarrativeReports", "narrativeReportDrafts", "classSessionReportModes", "reportCardCertificationBatches", "issuedReportCards", "reportCardManualAdjustmentEvents", "reportCardManualAdjustments", "reportCardExtraStudentValues", "reportCardExtraClassAssignments", "reportCardExtraBundles", "reportCardExtraScaleTemplates", "reportCardComments", "reportCardAttendanceStudentValues", "reportCardAttendanceClassValues", "reportCardTermSettingGroups",
+  "resultReminderBatches", "resultReminderNotices", "resultViewReceipts", "classResultPublicationStudents", "classResultExclusions", "classResultPublications", "commsDeliveries", "commsCampaigns", "resultReleaseControls", "issuedNarrativeReports", "narrativeReportDrafts", "classSessionReportModes", "midtermReportSettingRequests", "reportCardCertificationBatches", "issuedReportCards", "reportCardManualAdjustmentEvents", "reportCardManualAdjustments", "reportCardExtraStudentValues", "reportCardExtraClassAssignments", "reportCardExtraBundles", "reportCardExtraScaleTemplates", "reportCardComments", "reportCardAttendanceStudentValues", "reportCardAttendanceClassValues", "reportCardTermSettingGroups",
   "assessmentRecords", "historicalTermTotals", "assessmentEditingPolicies", "sessionScoringRegradeJobs", "sessionScoringPolicyEvents", "sessionScoringPolicies", "schoolAssessmentSettings", "gradingBands",
   "staffServiceEvents", "staffServicePeriods", "studentEnrollmentEvents", "studentEnrollmentPeriods", "studentSubjectAggregationOptOuts", "studentSubjectSelections", "studentPromotions", "classSubjectAggregationComponents", "classSubjectAggregations", "teacherAssignments", "classSubjects",
   "academicTimelineAuditEvents", "academicTerms", "academicSessions", "schoolEvents",

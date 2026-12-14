@@ -7,6 +7,7 @@ import { buildReportCardHref } from "@school/shared";
 import type { ReportCardSheetData } from "@school/shared";
 import { useAuth } from "@/lib/AuthProvider";
 import Link from "next/link";
+import { workspaceInputClass } from "@school/ui";
 
 import { CommentSection } from "./components/CommentSection";
 import { ExtrasSection } from "./components/ExtrasSection";
@@ -46,6 +47,7 @@ export default function TeacherReportCardWorkbenchPage() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { session } = useAuth();
+  const releaseKind = searchParams.get("releaseKind") === "midterm_ca" ? "midterm_ca" : "full_term";
 
   const selection = useMemo<WorkbenchSelection>(
     () => ({
@@ -198,18 +200,20 @@ export default function TeacherReportCardWorkbenchPage() {
           studentId: selection.studentId,
           sessionId: selection.sessionId,
           termId: selection.termId,
+          releaseKind,
           ...(selection.classId ? { classId: selection.classId } : {}),
         } as never)
       : ("skip" as never)
   ) as ReportCardSheetData | undefined;
 
   const resolvedClassId = selection.classId ?? reportCard?.classId ?? null;
-  const printHref = buildReportCardHref({
+  const reportHref = buildReportCardHref({
     studentId: selection.studentId,
     sessionId: selection.sessionId,
     termId: selection.termId,
     classId: resolvedClassId,
   });
+  const printHref = reportHref && releaseKind === "midterm_ca" ? `${reportHref}&releaseKind=midterm_ca` : reportHref;
 
   // â”€â”€ Subject matrix â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
@@ -424,7 +428,7 @@ export default function TeacherReportCardWorkbenchPage() {
   );
 
   return (
-    <main className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6 sm:px-0 sm:py-8 pb-24">
+    <div className="mx-auto w-full max-w-5xl space-y-5">
       <WorkbenchHeader
         sessionName={
           normalizedSessions.find((o) => o.id === selection.sessionId)?.name ??
@@ -453,14 +457,24 @@ export default function TeacherReportCardWorkbenchPage() {
         printHref={printHref}
       />
 
+      {mode === "graded" && <label className="block max-w-xs space-y-1 text-xs font-bold text-ui-fg-muted">Report type
+        <select className={workspaceInputClass} value={releaseKind} onChange={event => {
+          const params = new URLSearchParams(searchParams.toString());
+          params.set("releaseKind", event.target.value);
+          router.replace(`${pathname}?${params}`, { scroll: false });
+        }}>
+          <option value="full_term">Full-Term Report Card</option>
+          <option value="midterm_ca">Midterm / CA Report</option>
+        </select>
+      </label>}
       {!isSelectionReady ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-5 py-10 text-center text-sm font-semibold text-slate-500">
+        <div className="rounded-2xl border border-dashed border-ui-border bg-ui-surface-subtle px-5 py-10 text-center text-sm font-semibold text-ui-fg-muted">
           Pick a class and student above to get started.
         </div>
       ) : mode === "narrative" ? (
-        <div className="rounded-2xl border bg-white p-6 space-y-3"><h2 className="font-bold">Subject comments</h2><p>Save one draft per student and subject in the normal subject entry area. Drafts are not visible to families until an admin publishes the report.</p><Link className="underline" href={`/assessments/exams/entry?sessionId=${selection.sessionId}&termId=${selection.termId}&classId=${selection.classId}`}>Open subject comments entry</Link></div>
+        <div className="rounded-2xl border bg-ui-surface p-6 space-y-3"><h2 className="font-bold">Subject comments</h2><p>Save one draft per student and subject in the normal subject entry area. Drafts are not visible to families until an admin publishes the report.</p><Link className="underline" href={`/assessments/exams/entry?sessionId=${selection.sessionId}&termId=${selection.termId}&classId=${selection.classId}`}>Open subject comments entry</Link></div>
       ) : reportCard === undefined ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-5 py-10 text-center text-sm font-semibold text-slate-500">
+        <div className="rounded-2xl border border-dashed border-ui-border bg-ui-surface-subtle px-5 py-10 text-center text-sm font-semibold text-ui-fg-muted">
           Loading report card...
         </div>
       ) : (
@@ -499,6 +513,6 @@ export default function TeacherReportCardWorkbenchPage() {
           </div>
         </>
       )}
-    </main>
+    </div>
   );
 }

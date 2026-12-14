@@ -42,6 +42,8 @@ export type FeePlanDraft = {
   currency: string;
   billingMode: "class_default" | "manual_extra";
   targetClassIds: string[];
+  allowPartialPayments: boolean;
+  firstPaymentMinimum: string;
   installmentEnabled: boolean;
   installmentCount: string;
   intervalDays: string;
@@ -276,6 +278,7 @@ export type BillingDashboardData = {
       provider: string | null;
       paymentMethod: string;
       allocationSplit?: { invoiceId: string; invoiceNumber: string; amountMinor: number; balanceAfterMinor?: number }[];
+      fundingSource?: "family" | "sponsor" | "grant" | "loan" | "waiver";
       amountReceived: number;
       amountApplied: number;
       unappliedAmount: number;

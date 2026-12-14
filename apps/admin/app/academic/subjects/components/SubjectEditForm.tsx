@@ -42,14 +42,14 @@ export function SubjectEditForm({
       {variant === "default" && (
         <div className="flex items-start justify-between gap-4">
           <div className="space-y-0.5">
-            <h4 className="text-[10px] font-bold text-slate-950 uppercase tracking-[0.2em] font-display">Edit Subject</h4>
-            <p className="text-[11px] font-medium text-slate-400">Modify subject details or archive the record.</p>
+            <h4 className="text-[10px] font-bold text-ui-fg uppercase tracking-[0.2em] font-[family-name:var(--melo-font-ui)]">Edit Subject</h4>
+            <p className="text-[11px] font-medium text-ui-fg-muted">Modify subject details or archive the record.</p>
           </div>
           <button 
             onClick={onClose}
-            className="rounded-full p-1.5 hover:bg-slate-100 transition-colors"
+            className="rounded-full p-1.5 hover:bg-ui-surface-subtle transition-colors"
           >
-            <X className="h-3.5 w-3.5 text-slate-400" />
+            <X className="h-3.5 w-3.5 text-ui-fg-muted" />
           </button>
         </div>
       )}
@@ -64,7 +64,7 @@ export function SubjectEditForm({
             onChange={(e) => setEditName(e.target.value)}
             onBlur={(e) => setEditName(humanNameFinal(e.target.value))}
             placeholder="Mathematics"
-            className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 text-sm font-bold text-slate-950 outline-none transition-all focus:bg-white focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/10"
+            className="h-11 w-full rounded-xl border border-ui-border bg-ui-surface-subtle px-3.5 text-sm font-bold text-ui-fg outline-none transition-all focus:bg-ui-surface focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/10"
           />
         </FormField>
 
@@ -75,14 +75,14 @@ export function SubjectEditForm({
             value={editCode}
             onChange={(e) => setEditCode(e.target.value.toUpperCase())}
             placeholder="MAT"
-            className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 text-sm font-bold uppercase text-slate-950 outline-none transition-all focus:bg-white focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/10"
+            className="h-11 w-full rounded-xl border border-ui-border bg-ui-surface-subtle px-3.5 text-sm font-bold uppercase text-ui-fg outline-none transition-all focus:bg-ui-surface focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/10"
           />
         </FormField>
 
         <button
           type="submit"
           disabled={isSaving || !editName.trim() || !editCode.trim()}
-          className="mt-2 w-full flex h-11 items-center justify-center gap-2 rounded-lg bg-slate-950 text-[11px] font-bold uppercase tracking-widest text-white transition-all hover:bg-slate-800 disabled:opacity-50 active:scale-[0.98]"
+          className="mt-2 w-full flex h-11 items-center justify-center gap-2 rounded-lg bg-ui-accent text-[11px] font-bold uppercase tracking-widest text-ui-accent-contrast transition-all hover:bg-ui-accent disabled:opacity-50 active:scale-[0.98]"
         >
           <Save className="h-3.5 w-3.5" />
           {isSaving ? "Saving..." : "Save Changes"}
@@ -94,15 +94,15 @@ export function SubjectEditForm({
           type="button"
           onClick={() => onArchive(subject._id)}
           disabled={isSaving}
-          className="flex h-11 items-center justify-center gap-2 rounded-lg border border-rose-100 bg-white text-[11px] font-bold uppercase tracking-widest text-rose-500 transition-all hover:bg-rose-50 disabled:opacity-50"
+          className="flex h-11 items-center justify-center gap-2 rounded-lg border border-status-error-border bg-ui-surface text-[11px] font-bold uppercase tracking-widest text-status-error-fg transition-all hover:bg-status-error-bg disabled:opacity-50"
         >
           <Archive className="h-3.5 w-3.5" />
           Archive Subject
         </button>
         
-        <div className="flex items-start gap-2 p-2.5 rounded-md bg-slate-50 border border-slate-100">
-           <Info className="h-3 w-3 text-slate-400 shrink-0 mt-0.5" />
-           <p className="text-[10px] font-medium text-slate-400 leading-relaxed">
+        <div className="flex items-start gap-2 p-2.5 rounded-md bg-ui-surface-subtle border border-ui-border">
+           <Info className="h-3 w-3 text-ui-fg-muted shrink-0 mt-0.5" />
+           <p className="text-[10px] font-medium text-ui-fg-muted leading-relaxed">
              Archived subjects are hidden from active enrollment.
            </p>
         </div>
@@ -115,7 +115,7 @@ export function SubjectEditForm({
   }
 
   return (
-    <AdminSurface intensity="high" rounded="lg" className="p-4 shadow-xl border-slate-950/10">
+    <AdminSurface intensity="high" rounded="lg" className="p-4 shadow-xl border-ui-accent-fg">
       {formContent}
     </AdminSurface>
   );
@@ -132,7 +132,7 @@ function FormField({
 }) {
   return (
     <div className="space-y-1.5">
-      <label htmlFor={id} className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">
+      <label htmlFor={id} className="text-[10px] font-bold uppercase tracking-[0.2em] text-ui-fg-muted">
         {label}
       </label>
       {children}

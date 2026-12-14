@@ -106,17 +106,17 @@ export function AdminDirectorySection({
     <section className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="font-display text-lg font-bold tracking-tight text-slate-950">
+          <h2 className="font-display text-lg font-bold tracking-tight text-ui-fg">
             Directory
           </h2>
-          <p className="mt-0.5 text-xs font-medium text-slate-400">
+          <p className="mt-0.5 text-xs font-medium text-ui-fg-muted">
             {admins.length} registered administrative accounts.
           </p>
         </div>
 
         <div className="grid w-full gap-2.5 sm:w-auto sm:grid-cols-2">
           <label className="block space-y-1">
-            <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">
+            <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-ui-fg-muted">
               Admin service filter
             </span>
             <select
@@ -139,11 +139,11 @@ export function AdminDirectorySection({
           </label>
 
           <label className="block space-y-1">
-            <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">
+            <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-ui-fg-muted">
               Search admins
             </span>
             <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 mt-0.5 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+              <Search className="pointer-events-none absolute left-3 top-1/2 mt-0.5 -translate-y-1/2 h-3.5 w-3.5 text-ui-fg-muted" />
               <input
                 aria-label="Search admins"
                 type="search"
@@ -221,7 +221,7 @@ export function AdminDirectorySection({
                 aria-pressed={selectedUserId === admin._id}
                 onClick={() => setSelectedUserId(admin._id)}
               >
-                <History className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                <History className="h-3.5 w-3.5 text-ui-fg-muted" aria-hidden="true" />
                 Service history and actions for {admin.name}
               </button>
             )}
@@ -231,13 +231,13 @@ export function AdminDirectorySection({
         {filteredAdmins.length === 0 && (
           <div className="sm:col-span-2 xl:col-span-3 py-16">
             <AdminSurface intensity="low" rounded="lg" className="flex flex-col items-center justify-center p-12 text-center border-dashed border-2">
-              <div className="rounded-2xl bg-white p-4 text-slate-200 shadow-sm ring-1 ring-slate-950/5">
+              <div className="rounded-2xl bg-ui-surface p-4 text-ui-fg-muted shadow-sm ring-1 ring-ui-border">
                 <Search className="h-6 w-6" />
               </div>
-              <p className="mt-6 text-[10px] font-bold text-slate-400 uppercase tracking-[0.2em]">
+              <p className="mt-6 text-[10px] font-bold text-ui-fg-muted uppercase tracking-[0.2em]">
                 No Identities Found
               </p>
-              <p className="mt-2 text-xs font-medium text-slate-400 max-w-[200px]">
+              <p className="mt-2 text-xs font-medium text-ui-fg-muted max-w-[200px]">
                 Try adjusting your search terms or identity filters.
               </p>
             </AdminSurface>

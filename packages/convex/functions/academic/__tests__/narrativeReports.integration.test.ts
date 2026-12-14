@@ -58,9 +58,17 @@ describe("issued class narrative batch", () => {
     await as("admin").mutation(fn.saveDraft, { ...selection, subjectId: ids.subjectId, comment: "Private draft" });
     await as("admin").mutation(fn.saveDraft, { ...selection, subjectId: ids.secondSubjectId, comment: "Music" });
     expect(JSON.stringify(await as("admin").query(fn.getIssuedClassBatch, batch))).not.toContain("Private draft");
+    const setTitle = (reportAuthorityTitle: string) => as("admin").mutation(api.functions.academic.schoolBranding.updateSchoolProfile, {
+      schoolId: ids.schoolId, name: "School A", reportAuthorityTitle,
+    });
+    await setTitle("Head of School");
     const preview = await as("admin").query(fn.getStaffPreview, selection);
+    expect(preview.snapshot.reportAuthorityTitle).toBe("Head of School");
     await as("admin").mutation(fn.publish, { ...selection, reviewedKey: preview.reviewedKey! });
-    expect(await as("admin").query(fn.getIssuedClassBatch, batch)).toMatchObject({ skipped: 1, reports: [{ snapshot: { studentName: "Nar-Student" } }] });
+    await setTitle("Director");
+    expect(await as("admin").query(fn.getIssuedClassBatch, batch)).toMatchObject({ skipped: 1, reports: [{ snapshot: {
+      studentName: "Nar-Student", reportAuthorityTitle: "Head of School",
+    } }] });
     await expect(as("teacher").query(fn.getIssuedClassBatch, batch)).rejects.toThrow();
     await expect(as("parent").query(fn.getIssuedClassBatch, batch)).rejects.toThrow();
     await expect(as("admin").query(fn.getIssuedClassBatch, { ...batch, classId: ids.foreignClassId })).rejects.toThrow();

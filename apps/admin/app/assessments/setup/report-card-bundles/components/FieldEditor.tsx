@@ -46,21 +46,21 @@ export const FieldEditor = memo(function FieldEditor({
   return (
     <div
       key={field.key}
-      className="group/field relative rounded-xl border border-slate-100 bg-slate-50/30 p-3 sm:p-4 transition-all hover:border-slate-200 hover:bg-white hover:shadow-sm"
+      className="group/field relative rounded-xl border border-ui-border bg-ui-surface-subtle p-3 sm:p-4 transition-all hover:border-ui-border hover:bg-ui-surface hover:shadow-sm"
     >
       <div className="space-y-4">
-        <div className="flex items-center justify-between border-b border-slate-100/50 pb-3">
+        <div className="flex items-center justify-between border-b border-ui-border pb-3">
           <div className="flex items-center gap-2">
-            <div className="w-1.5 h-1.5 rounded-full bg-slate-300 group-hover/field:bg-slate-900 transition-colors" />
-            <span className="text-xs font-black uppercase tracking-widest text-slate-400">Field {fieldIndex + 1}</span>
-            <span className="text-xs font-bold text-slate-200">•</span>
-            <span className={`text-[11px] font-black uppercase tracking-widest ${field.printable ? "text-emerald-600" : "text-amber-600"}`}>
+            <div className="w-1.5 h-1.5 rounded-full bg-ui-surface-subtle group-hover/field:bg-ui-accent transition-colors" />
+            <span className="text-xs font-black uppercase tracking-widest text-ui-fg-muted">Field {fieldIndex + 1}</span>
+            <span className="text-xs font-bold text-ui-fg-muted">•</span>
+            <span className={`text-[11px] font-black uppercase tracking-widest ${field.printable ? "text-status-success-fg" : "text-status-warning-fg"}`}>
               {field.printable ? "Printed on Report Card" : "Internal Only"}
             </span>
           </div>
           <div className="flex items-center gap-1 opacity-0 group-hover/field:opacity-100 transition-opacity">
             <button
-              className="p-1 text-slate-300 hover:text-slate-900 disabled:opacity-20"
+              className="p-1 text-ui-fg-muted hover:text-ui-fg disabled:opacity-20"
               disabled={isFirst}
               onClick={() => onMoveField(sectionIndex, fieldIndex, -1)}
               type="button"
@@ -68,7 +68,7 @@ export const FieldEditor = memo(function FieldEditor({
               <ChevronUp className="h-3.5 w-3.5" />
             </button>
             <button
-              className="p-1 text-slate-300 hover:text-slate-900 disabled:opacity-20"
+              className="p-1 text-ui-fg-muted hover:text-ui-fg disabled:opacity-20"
               disabled={isLast}
               onClick={() => onMoveField(sectionIndex, fieldIndex, 1)}
               type="button"
@@ -76,7 +76,7 @@ export const FieldEditor = memo(function FieldEditor({
               <ChevronDown className="h-3.5 w-3.5" />
             </button>
             <button
-              className="p-1 text-slate-200 hover:text-rose-600 disabled:opacity-20"
+              className="p-1 text-ui-fg-muted hover:text-status-error-fg disabled:opacity-20"
               disabled={!canDelete}
               onClick={() => onDeleteField(sectionIndex, fieldIndex)}
               type="button"
@@ -88,9 +88,9 @@ export const FieldEditor = memo(function FieldEditor({
 
         <div className="grid gap-x-4 gap-y-3 sm:grid-cols-4 lg:grid-cols-6">
           <label className="sm:col-span-2 lg:col-span-3 space-y-1.5">
-            <span className="text-[11px] font-black uppercase tracking-widest text-slate-400">Display Label</span>
+            <span className="text-[11px] font-black uppercase tracking-widest text-ui-fg-muted">Display Label</span>
             <input
-              className="w-full h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold outline-none focus:border-slate-400 disabled:opacity-50"
+              className="w-full h-9 rounded-lg border border-ui-border bg-ui-surface px-3 text-xs font-semibold outline-none focus:border-ui-accent-fg disabled:opacity-50"
               onChange={(event) => {
                 onUpdateField(sectionIndex, fieldIndex, { ...field, label: event.target.value });
               }}
@@ -101,9 +101,9 @@ export const FieldEditor = memo(function FieldEditor({
           </label>
 
           <label className="space-y-1.5">
-            <span className="text-[11px] font-black uppercase tracking-widest text-slate-400">Source</span>
+            <span className="text-[11px] font-black uppercase tracking-widest text-ui-fg-muted">Source</span>
             <select
-              className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2 text-xs font-bold outline-none focus:border-slate-400"
+              className="w-full h-9 rounded-lg border border-ui-border bg-ui-surface px-2 text-xs font-bold outline-none focus:border-ui-accent-fg"
               onChange={(event) => {
                 const nextSource = event.target.value as BundleFieldDraft["source"];
                 const nextField = { ...field, source: nextSource };
@@ -148,9 +148,9 @@ export const FieldEditor = memo(function FieldEditor({
           </label>
 
           <label className="space-y-1.5">
-            <span className="text-[11px] font-black uppercase tracking-widest text-slate-400">Data Type</span>
+            <span className="text-[11px] font-black uppercase tracking-widest text-ui-fg-muted">Data Type</span>
             <select
-              className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2 text-xs font-bold outline-none focus:border-slate-400 disabled:opacity-50"
+              className="w-full h-9 rounded-lg border border-ui-border bg-ui-surface px-2 text-xs font-bold outline-none focus:border-ui-accent-fg disabled:opacity-50"
               onChange={(event) => {
                 const nextType = event.target.value as BundleFieldDraft["type"];
                 onUpdateField(sectionIndex, fieldIndex, {
@@ -171,9 +171,9 @@ export const FieldEditor = memo(function FieldEditor({
           </label>
 
           <label className="space-y-1.5">
-            <span className="text-[11px] font-black uppercase tracking-widest text-slate-400">Visibility</span>
+            <span className="text-[11px] font-black uppercase tracking-widest text-ui-fg-muted">Visibility</span>
             <select
-              className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2 text-xs font-bold outline-none focus:border-slate-400"
+              className="w-full h-9 rounded-lg border border-ui-border bg-ui-surface px-2 text-xs font-bold outline-none focus:border-ui-accent-fg"
               onChange={(event) => {
                 onUpdateField(sectionIndex, fieldIndex, {
                   ...field,
@@ -190,9 +190,9 @@ export const FieldEditor = memo(function FieldEditor({
 
         {(field.source === "system_term" || field.source === "system_attendance") && (
           <label className="block space-y-1.5 animate-in fade-in zoom-in-95 duration-200">
-            <span className="text-[11px] font-black uppercase tracking-widest text-slate-400">System Field</span>
+            <span className="text-[11px] font-black uppercase tracking-widest text-ui-fg-muted">System Field</span>
             <select
-              className="w-full h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold outline-none focus:border-slate-400"
+              className="w-full h-9 rounded-lg border border-ui-border bg-ui-surface px-3 text-xs font-bold outline-none focus:border-ui-accent-fg"
               onChange={(event) => {
                 const nextSystemKey = event.target.value as NonNullable<typeof field.systemKey>;
                 const canonical = getCanonicalFieldConfig(nextSystemKey);
@@ -218,9 +218,9 @@ export const FieldEditor = memo(function FieldEditor({
 
         {field.type === "scale" && (
           <label className="block space-y-1.5 animate-in fade-in zoom-in-95 duration-200">
-            <span className="text-[11px] font-black uppercase tracking-widest text-slate-400">Rating Scale Template</span>
+            <span className="text-[11px] font-black uppercase tracking-widest text-ui-fg-muted">Rating Scale Template</span>
             <select
-              className="w-full h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold outline-none focus:border-slate-400"
+              className="w-full h-9 rounded-lg border border-ui-border bg-ui-surface px-3 text-xs font-bold outline-none focus:border-ui-accent-fg"
               onChange={(event) => {
                 onUpdateField(sectionIndex, fieldIndex, {
                   ...field,

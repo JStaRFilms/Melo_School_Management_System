@@ -67,8 +67,8 @@ describe("teacher home", () => {
 
     render(<HomePage />);
 
-    expect(screen.getByRole("heading", { name: "Welcome, Joan Teacher" })).toBeInTheDocument();
-    expect(screen.getByText(/logged in to Villanova School/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Joan Teacher" })).toBeInTheDocument();
+    expect(screen.getByText("Villanova School")).toBeInTheDocument();
     expect(mocks.redirect).not.toHaveBeenCalled();
   });
 
@@ -77,7 +77,7 @@ describe("teacher home", () => {
 
     render(<HomePage />);
 
-    expect(screen.getByRole("heading", { name: "Welcome, Joan Teacher" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Joan Teacher" })).toBeInTheDocument();
     expect(mocks.redirect).not.toHaveBeenCalled();
   });
 });

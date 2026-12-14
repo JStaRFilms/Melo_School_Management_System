@@ -52,7 +52,8 @@ function workspace(overrides: Partial<PortalWorkspaceData> = {}): PortalWorkspac
 }
 function show(mode: PortalWorkspaceMode, data: PortalWorkspaceData | undefined = workspace()) {
   mocks.data = data;
-  mocks.query.mockReturnValue(data);
+  mocks.query.mockImplementation(reference => getFunctionName(reference).endsWith(":getReleasedTermReportCards")
+    ? { midtermCa: null, fullTerm: data?.selectedResultState === "released" ? data.selectedReportCard : null } : data);
   return render(<PortalWorkspaceContent mode={mode} />);
 }
 function released(data = workspace()): PortalWorkspaceData {
@@ -162,13 +163,15 @@ describe("family graded publication states", () => {
     mocks.params = new URLSearchParams("studentId=child&sessionId=older&termId=older-term");
     view.rerender(<PortalWorkspaceContent mode="report-cards" />);
     expect(screen.getByRole("status")).toHaveTextContent("Loading results...");
-    mocks.query.mockReturnValue(workspace({
+    const olderWorkspace = workspace({
       ...released(workspace({
         selectedSessionId: "older", selectedTermId: "older-term",
         activeSession: { id: "older", name: "2025" }, activeTerm: { id: "older-term", name: "First term" },
       })),
       activeSession: { id: "current", name: "2026" }, activeTerm: { id: "current-term", name: "Second term" },
-    }));
+    });
+    mocks.query.mockImplementation(reference => getFunctionName(reference).endsWith(":getReleasedTermReportCards")
+      ? { midtermCa: null, fullTerm: olderWorkspace.selectedReportCard } : olderWorkspace);
     view.rerender(<PortalWorkspaceContent mode="report-cards" />);
     expect(screen.getByTestId("issued-results")).toBeInTheDocument();
   });

@@ -40,8 +40,8 @@ export function getEditingWindowStatus(
     return {
       state: "always_open",
       label: "Always open",
-      badgeClass: "bg-slate-100 text-slate-700 border-slate-200",
-      barClass: "bg-slate-300",
+      badgeClass: "bg-ui-surface-subtle text-ui-fg border-ui-border",
+      barClass: "bg-ui-surface-subtle",
       icon: "unlock",
     };
   }
@@ -55,8 +55,8 @@ export function getEditingWindowStatus(
     return {
       state: "missing_dates",
       label: "Dates required",
-      badgeClass: "bg-amber-50 text-amber-800 border-amber-200",
-      barClass: "bg-amber-400",
+      badgeClass: "bg-status-warning-bg text-status-warning-fg border-status-warning-border",
+      barClass: "bg-status-warning-bg",
       icon: "timer",
     };
   }
@@ -65,7 +65,7 @@ export function getEditingWindowStatus(
     return {
       state: "upcoming",
       label: "Opening soon",
-      badgeClass: "bg-blue-50 text-blue-800 border-blue-200",
+      badgeClass: "bg-status-info-bg text-status-info-fg border-status-info-border",
       barClass: "bg-brand-progress",
       icon: "timer",
     };
@@ -75,8 +75,8 @@ export function getEditingWindowStatus(
     return {
       state: "active",
       label: "Window active",
-      badgeClass: "bg-emerald-50 text-emerald-800 border-emerald-200",
-      barClass: "bg-emerald-500",
+      badgeClass: "bg-status-success-bg text-status-success-fg border-status-success-border",
+      barClass: "bg-status-success-border",
       icon: "clock",
     };
   }
@@ -84,8 +84,8 @@ export function getEditingWindowStatus(
   return {
     state: "closed",
     label: "Window closed",
-    badgeClass: "bg-rose-50 text-rose-800 border-rose-200",
-    barClass: "bg-rose-400",
+    badgeClass: "bg-status-error-bg text-status-error-fg border-status-error-border",
+    barClass: "bg-status-error-bg",
     icon: "lock",
   };
 }
@@ -148,13 +148,13 @@ export function ProtocolTimeline({
     Boolean(startsAt) && !Number.isNaN(new Date(startsAt as string).getTime());
 
   return (
-    <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 space-y-2.5">
-      <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
+    <div className="rounded-xl border border-ui-border bg-ui-surface-subtle p-3.5 space-y-2.5">
+      <div className="flex items-center justify-between text-[11px] font-semibold text-ui-fg-muted">
         <span>{hasValidStart ? `Opens ${formatDate(startsAt)}` : "Open immediately"}</span>
         <span>Closes {formatDate(endsAt)}</span>
       </div>
       {hasValidStart && (
-        <div className="relative h-2 w-full rounded-full bg-slate-200/80 overflow-hidden">
+        <div className="relative h-2 w-full rounded-full bg-ui-surface-subtle overflow-hidden">
           <div
             className={`absolute inset-y-0 left-0 rounded-full transition-all duration-700 ${status.barClass}`}
             style={{ width: `${progressPercent}%` }}

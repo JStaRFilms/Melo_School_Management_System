@@ -130,8 +130,8 @@ it("offers a retry if Convex cannot verify the new session before the deadline",
   expect(mocks.replace).not.toHaveBeenCalled();
 });
 
-it("does not redirect standalone gate accounts to unshipped pages even when gateAttendance is enabled", async () => {
-  callbackUrl = "/gate";
+it.each(["/admin/dashboard", "/billing/invoices", "/gate"])("routes a gate-only account to Gate even with callback %s", async callback => {
+  callbackUrl = callback;
   const gateAccess: WorkspaceAccessSummary = {
     ...admin,
     membership: { membershipId: "m-gate", personId: "p-gate", displayTitle: "Security", isProprietor: false },
@@ -145,10 +145,10 @@ it("does not redirect standalone gate accounts to unshipped pages even when gate
   access = gateAccess;
   render(<SignInPage />);
   await submitSignIn();
-  expect(mocks.replace).not.toHaveBeenCalled();
+  await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/gate"));
 });
 
-it("falls back to an admin page when a dual admin+gate user signs in with an unshipped /gate callback", async () => {
+it.each([[true, "/gate"], [false, "/admin/dashboard"]])("honors a dual user's Gate callback only when the module is enabled (%s)", async (gateAttendance, expected) => {
   callbackUrl = "/gate";
   const dualAccess: WorkspaceAccessSummary = {
     ...admin,
@@ -156,12 +156,12 @@ it("falls back to an admin page when a dual admin+gate user signs in with an uns
     effectiveCapabilities: [...admin.effectiveCapabilities, "gate.scan"],
     compatibility: { ...admin.compatibility, mode: "canonical", permissionManaged: true },
   };
-  mocks.query.mockImplementation((_query: unknown, args: unknown) => args === "skip" ? undefined : {
-    schoolId: "school", status: "active", features: { gateAttendance: true },
-  });
   authSessionId = admin.authSessionId;
   access = dualAccess;
+  mocks.query.mockImplementation((_query: unknown, args: unknown) => args === "skip" ? undefined : {
+    schoolId: "school", status: "active", features: { gateAttendance },
+  });
   render(<SignInPage />);
   await submitSignIn();
-  await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/admin/dashboard"));
+  await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith(expected));
 });

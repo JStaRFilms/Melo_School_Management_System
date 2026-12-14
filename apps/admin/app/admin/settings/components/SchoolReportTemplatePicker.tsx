@@ -25,8 +25,8 @@ export function SchoolReportTemplatePicker({
 
   return (
     <fieldset disabled={disabled} className="space-y-3">
-      <legend className="text-sm font-semibold text-slate-900">Report card PDF template</legend>
-      <p className="text-sm text-slate-600">
+      <legend className="text-sm font-semibold text-ui-fg">Report card PDF template</legend>
+      <p className="text-sm text-ui-fg-muted">
         Choose the default A4 print layout for graded report cards. Your school colors apply to every template.
       </p>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -35,10 +35,10 @@ export function SchoolReportTemplatePicker({
           return (
             <label
               key={template.id}
-              className={`block cursor-pointer rounded-xl border p-4 transition-all focus-within:ring-2 focus-within:ring-slate-500 ${
+              className={`block cursor-pointer rounded-xl border p-4 transition-all focus-within:ring-2 focus-within:ring-ui-accent-fg ${
                 selected
-                  ? "border-slate-900 bg-slate-50/70 shadow-xs"
-                  : "border-slate-200 bg-white hover:border-slate-300"
+                  ? "border-ui-accent-fg bg-ui-surface-subtle shadow-xs"
+                  : "border-ui-border bg-ui-surface hover:border-ui-border"
               } ${disabled ? "cursor-not-allowed opacity-60" : ""}`}
             >
               <input
@@ -58,14 +58,14 @@ export function SchoolReportTemplatePicker({
                 accentContrast={accentContrast}
               />
               <div className="mt-3 flex items-center justify-between gap-2">
-                <span className="text-sm font-bold text-slate-900">{template.name}</span>
+                <span className="text-sm font-bold text-ui-fg">{template.name}</span>
                 {selected && (
-                  <span className="rounded-full bg-slate-900 px-2 py-0.5 text-[11px] font-semibold text-white">
+                  <span className="rounded-full bg-ui-accent px-2 py-0.5 text-[11px] font-semibold text-ui-accent-contrast">
                     Selected
                   </span>
                 )}
               </div>
-              <p className="mt-1 text-xs leading-relaxed text-slate-600">{template.description}</p>
+              <p className="mt-1 text-xs leading-relaxed text-ui-fg-muted">{template.description}</p>
             </label>
           );
         })}
@@ -89,14 +89,14 @@ function TemplateThumbnail({
 }) {
   if (templateId === "modern") {
     return (
-      <div aria-hidden="true" className="overflow-hidden rounded-lg border border-slate-200 bg-white p-3">
+      <div aria-hidden="true" className="overflow-hidden rounded-lg border border-ui-border bg-ui-surface p-3">
         <div className="flex h-1 w-full overflow-hidden rounded-full">
           <div className="w-4/5" style={{ backgroundColor: primaryColor }} />
           <div className="w-1/5" style={{ backgroundColor: accentColor }} />
         </div>
-        <div className="mt-2.5 flex items-start justify-between gap-2 border-b border-slate-200 pb-2">
+        <div className="mt-2.5 flex items-start justify-between gap-2 border-b border-ui-border pb-2">
           <div className="flex items-start gap-2">
-            <div className="h-6 w-6 rounded border border-slate-200 bg-slate-50" />
+            <div className="h-6 w-6 rounded border border-ui-border bg-ui-surface-subtle" />
             <div className="space-y-1">
               <div className="h-2 w-20 rounded" style={{ backgroundColor: primaryColor }} />
               <div
@@ -107,32 +107,32 @@ function TemplateThumbnail({
               </div>
             </div>
           </div>
-          <div className="h-7 w-7 rounded border border-slate-200 bg-slate-50" />
+          <div className="h-7 w-7 rounded border border-ui-border bg-ui-surface-subtle" />
         </div>
-        <div className="mt-2 grid grid-cols-3 gap-1 rounded bg-slate-50 p-1.5">
-          <div className="h-2 rounded bg-slate-200" />
-          <div className="h-2 rounded bg-slate-200" />
-          <div className="h-2 rounded bg-slate-200" />
+        <div className="mt-2 grid grid-cols-3 gap-1 rounded bg-ui-surface-subtle p-1.5">
+          <div className="h-2 rounded bg-ui-surface-subtle" />
+          <div className="h-2 rounded bg-ui-surface-subtle" />
+          <div className="h-2 rounded bg-ui-surface-subtle" />
         </div>
         <div className="mt-2 space-y-1.5">
           <div className="h-0.5 w-14 rounded" style={{ backgroundColor: accentColor }} />
-          <div className="h-1.5 w-full rounded bg-slate-100" />
-          <div className="h-1.5 w-full rounded bg-slate-100" />
-          <div className="h-1.5 w-4/5 rounded bg-slate-100" />
+          <div className="h-1.5 w-full rounded bg-ui-surface-subtle" />
+          <div className="h-1.5 w-full rounded bg-ui-surface-subtle" />
+          <div className="h-1.5 w-4/5 rounded bg-ui-surface-subtle" />
         </div>
         <div className="mt-2.5 border-l-2 pl-2" style={{ borderColor: accentColor }}>
-          <div className="h-1.5 w-16 rounded bg-slate-200" />
+          <div className="h-1.5 w-16 rounded bg-ui-surface-subtle" />
         </div>
       </div>
     );
   }
 
   return (
-    <div aria-hidden="true" className="overflow-hidden rounded-lg border border-slate-200 bg-white p-3">
-      <div className="flex items-center justify-between gap-2 border-b pb-2" style={{ borderColor: accentColor }}>
-        <div className="h-6 w-6 border bg-slate-50" style={{ borderColor: primaryColor }} />
+    <div aria-hidden="true" className="overflow-hidden rounded-lg border border-ui-border bg-ui-surface p-3">
+      <div className="flex items-center justify-between gap-2 border-b border-ui-border pb-2" style={{ borderColor: accentColor }}>
+        <div className="h-6 w-6 border border-ui-border bg-ui-surface-subtle" style={{ borderColor: primaryColor }} />
         <div className="flex flex-col items-center gap-1">
-          <div className="h-2 w-20 rounded bg-slate-800" />
+          <div className="h-2 w-20 rounded bg-ui-surface-subtle" />
           <div
             className="rounded px-2 py-0.5 text-[6px] font-bold uppercase tracking-wider"
             style={{ backgroundColor: primaryColor, color: primaryContrast }}
@@ -140,24 +140,24 @@ function TemplateThumbnail({
             Student Report Card
           </div>
         </div>
-        <div className="h-6 w-6 border bg-slate-50" style={{ borderColor: primaryColor }} />
+        <div className="h-6 w-6 border border-ui-border bg-ui-surface-subtle" style={{ borderColor: primaryColor }} />
       </div>
-      <div className="mt-2 grid grid-cols-2 border border-slate-200">
-        <div className="h-2.5 border-b border-r border-slate-200 bg-slate-50" />
-        <div className="h-2.5 border-b border-slate-200" />
-        <div className="h-2.5 border-r border-slate-200 bg-slate-50" />
+      <div className="mt-2 grid grid-cols-2 border border-ui-border">
+        <div className="h-2.5 border-b border-r border-ui-border bg-ui-surface-subtle" />
+        <div className="h-2.5 border-b border-ui-border" />
+        <div className="h-2.5 border-r border-ui-border bg-ui-surface-subtle" />
         <div className="h-2.5" />
       </div>
       <div className="mt-2 h-2.5 w-full" style={{ backgroundColor: primaryColor }} />
-      <div className="border-x border-b border-slate-200">
-        <div className="h-2 border-b border-slate-200 bg-slate-100" />
-        <div className="h-2 border-b border-slate-200" />
+      <div className="border-x border-b border-ui-border">
+        <div className="h-2 border-b border-ui-border bg-ui-surface-subtle" />
+        <div className="h-2 border-b border-ui-border" />
         <div className="h-2" />
       </div>
       <div className="mt-2.5 grid grid-cols-3 gap-2 pt-1">
-        <div className="border-t border-slate-400" />
-        <div className="border-t border-slate-400" />
-        <div className="border-t border-slate-400" />
+        <div className="border-t border-ui-accent-fg" />
+        <div className="border-t border-ui-accent-fg" />
+        <div className="border-t border-ui-accent-fg" />
       </div>
     </div>
   );

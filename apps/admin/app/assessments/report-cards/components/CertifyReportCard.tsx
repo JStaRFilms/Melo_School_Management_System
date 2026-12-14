@@ -120,10 +120,13 @@ export function CertifyReportCard({
   const [recertSuccess, setRecertSuccess] = useState<string | null>(null);
   const recertInputRef = useRef<HTMLInputElement>(null);
 
+  const releaseKind = reportCard.releaseKind ?? "full_term";
   const releaseHref = `/assessments/report-cards/release?${new URLSearchParams({
     sessionId,
     termId,
     classId: reportCard.classId,
+    schoolId,
+    releaseKind,
   })}`;
   const scoreEntryHref = (subjectId?: string) => {
     const params = new URLSearchParams({
@@ -490,12 +493,12 @@ export function CertifyReportCard({
                             what families see in the portal.
                           </span>
                         </label>
-                        <div className="flex items-start justify-between gap-3 rounded-xl border border-slate-200 bg-white p-2.5 text-xs text-slate-800">
+                        {releaseKind === "full_term" && <div className="flex items-start justify-between gap-3 rounded-xl border border-ui-border bg-ui-surface p-2.5 text-xs text-ui-fg">
                           <div className="space-y-0.5">
-                            <p className="font-semibold text-slate-900">
+                            <p className="font-semibold">
                               Notify this student&apos;s parents of the updated report
                             </p>
-                            <p className="text-[11px] text-slate-500">
+                            <p className="text-[11px] text-ui-fg-muted">
                               Sends a portal link email only to this student&apos;s active linked
                               guardians (no scores or grades in the email).
                             </p>
@@ -516,7 +519,7 @@ export function CertifyReportCard({
                               }`}
                             />
                           </button>
-                        </div>
+                        </div>}
                       </>
                     )}
 
@@ -556,6 +559,7 @@ export function CertifyReportCard({
                           try {
                             const result = await recertify({
                               schoolId,
+                              releaseKind,
                               studentId: reportCard.student._id as Id<"students">,
                               classId: reportCard.classId as Id<"classes">,
                               sessionId: sessionId as Id<"academicSessions">,
@@ -568,7 +572,7 @@ export function CertifyReportCard({
                               ...(requiresFamilyAck
                                 ? {
                                     acknowledgeFamilyVisibility: true,
-                                    ...(notifyParents ? { notifyParents: true } : {}),
+                                    ...(releaseKind === "full_term" && notifyParents ? { notifyParents: true } : {}),
                                   }
                                 : {}),
                             });
@@ -626,7 +630,8 @@ export function CertifyReportCard({
 
   if (!allowed) return null;
 
-  const isCurrentPolicy = reportCard.gradingPolicy?.source === "current";
+  const needsGradingPolicy = releaseKind !== "midterm_ca" || reportCard.midtermGradingMode !== "raw_ca_only";
+  const canUseGradingPolicy = !needsGradingPolicy || reportCard.gradingPolicy?.source === "current";
   const {
     isCumulativeBlocked: hasCumulativeBlocker,
     hasPendingScores,
@@ -671,7 +676,7 @@ export function CertifyReportCard({
       <summary className={`${workspacePrimaryClass} w-fit cursor-pointer`}>
         Certify this report card
       </summary>
-      {!isCurrentPolicy ? (
+      {!canUseGradingPolicy ? (
         <div role="status" className="space-y-1 rounded border border-status-warning-border bg-status-warning-bg p-3 text-status-warning-fg">
           <p className="font-semibold">
             Certification blocked: historical grading policy unavailable
@@ -714,6 +719,7 @@ export function CertifyReportCard({
               try {
                 const issuedAt = await certify({
                   schoolId,
+                  releaseKind,
                   studentId: reportCard.student._id as Id<"students">,
                   classId: reportCard.classId as Id<"classes">,
                   sessionId: sessionId as Id<"academicSessions">,

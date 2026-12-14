@@ -201,6 +201,46 @@ test("branch switching uses only the requested active school membership", async 
   expect(await f.viewer("owner").query(listAdminNotifications, { schoolId: f.south })).toEqual([]);
 });
 
+test("home approval counts, queue and notifications hide sibling requests without same-school finance reports access", async () => {
+  const f = await fixture();
+  const { schoolId, invoiceId } = f;
+  const { sibling, discount, legacy } = await f.t.run(async ctx => {
+    const token = identity("approver").tokenIdentifier;
+    await seedReviewedTenantOperatorWithCapabilities(ctx, [schoolId], token, ["finance.waivers.approve"]);
+    await seedReviewedTenantOperatorWithCapabilities(ctx, [f.south], token, ["finance.reports.view"]);
+    const waiver = await ctx.db.get("approvalRequests", f.approvalId);
+    if (!waiver) throw new Error("Missing fixture approval");
+    const { _id, _creationTime, ...fields } = waiver;
+    const discount = await ctx.db.insert("approvalRequests", {
+      ...fields, kind: "discount", idempotencyKey: "individual-discount", requestedAt: 200,
+      reduction: { reviewedVersion: "review", input: { invoiceId, kind: "discount", calculation: { mode: "fixed", amountMinor: 100 } } },
+    });
+    const sibling = await ctx.db.insert("approvalRequests", {
+      ...fields, kind: "discount", idempotencyKey: "sibling-rule", requestedAt: 201,
+      reduction: { reviewedVersion: "review", input: { invoiceId, kind: "discount", calculation: { mode: "sibling" } } },
+    });
+    const legacy = await ctx.db.insert("approvalRequests", {
+      ...fields, kind: "discount", idempotencyKey: "legacy-sibling", requestedAt: 202,
+    });
+    return { sibling, discount, legacy };
+  });
+  const scope = { schoolId, branchId: schoolId };
+  const approver = f.viewer("approver");
+  const home = await approver.query(getAdminHomeSummary, scope);
+  expect(home.finance?.pendingApprovalCount).toBe(2);
+  expect(home.queueCounts?.financeApprovals).toBe(2);
+  expect(home.decisionQueue.map(row => row.id)).toEqual([discount, f.approvalId]);
+  expect((await approver.query(listAdminNotifications, scope)).map(row => row.id)).toEqual([discount, f.approvalId]);
+
+  const owner = f.viewer("owner");
+  const authorized = await owner.query(getAdminHomeSummary, scope);
+  expect(authorized.finance?.pendingApprovalCount).toBe(5);
+  expect(authorized.queueCounts?.financeApprovals).toBe(4);
+  expect(authorized.decisionQueue.filter(row => row.kind === "finance_approval").map(row => row.id)).toEqual([legacy, sibling, discount, f.approvalId]);
+  expect((await owner.query(listAdminNotifications, scope)).filter(row => row.kind === "finance_approval").map(row => row.id))
+    .toEqual(expect.arrayContaining([legacy, sibling, discount, f.approvalId]));
+});
+
 test("home and notifications show only authorized live decisions and confirmed activity", async () => {
   const f = await fixture();
   const { payment } = await f.viewer("finance").mutation(api.functions.billing.recordManualPayment, {

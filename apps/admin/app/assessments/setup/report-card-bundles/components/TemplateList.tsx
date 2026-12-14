@@ -12,20 +12,20 @@ interface TemplateListProps {
 
 export const TemplateList = memo(function TemplateList({ templates, selectedId, onSelect }: TemplateListProps) {
   return (
-    <div className="flex flex-col h-full bg-slate-50/20">
-      <div className="flex items-center justify-between gap-3 p-4 border-b border-slate-200/80 bg-white sticky top-0 z-10">
+    <div className="flex flex-col h-full bg-ui-surface-subtle">
+      <div className="flex items-center justify-between gap-3 p-4 border-b border-ui-border bg-ui-surface sticky top-0 z-10">
         <div>
-          <h2 className="text-xs font-black uppercase tracking-wider text-slate-900 flex items-center gap-2">
-            <Layers className="w-3.5 h-3.5 text-indigo-600" />
+          <h2 className="text-xs font-black uppercase tracking-wider text-ui-fg flex items-center gap-2">
+            <Layers className="w-3.5 h-3.5 text-status-info-fg" />
             Rating Scales
           </h2>
-          <p className="text-[11px] font-medium text-slate-500">
+          <p className="text-[11px] font-medium text-ui-fg-muted">
             {templates.length} {templates.length === 1 ? "Scale" : "Scales"} configured
           </p>
         </div>
         <button
           onClick={() => onSelect("new")}
-          className="h-8 px-2.5 bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-all active:scale-95 flex items-center gap-1 text-xs font-bold shadow-xs"
+          className="h-8 px-2.5 bg-ui-accent text-ui-accent-contrast rounded-lg hover:bg-ui-accent transition-all active:scale-95 flex items-center gap-1 text-xs font-bold shadow-xs"
           title="Create new rating scale"
         >
           <Plus className="w-3.5 h-3.5" />
@@ -42,31 +42,31 @@ export const TemplateList = memo(function TemplateList({ templates, selectedId, 
               onClick={() => onSelect(template._id)}
               className={`w-full text-left p-3.5 rounded-xl border transition-all flex items-center justify-between gap-3 ${
                 isSelected
-                  ? "bg-white border-indigo-600 shadow-sm ring-2 ring-indigo-500/10"
-                  : "bg-white/70 border-slate-200 hover:border-slate-300 hover:bg-white text-slate-700 shadow-2xs"
+                  ? "bg-ui-surface border-status-info-border shadow-sm ring-2 ring-status-info-border"
+                  : "bg-ui-surface border-ui-border hover:border-ui-border hover:bg-ui-surface text-ui-fg shadow-2xs"
               }`}
             >
               <div className="min-w-0 space-y-1">
                 <div className="flex items-center gap-2">
                   <span
                     className={`text-xs font-bold truncate ${
-                      isSelected ? "text-indigo-950" : "text-slate-900"
+                      isSelected ? "text-status-info-fg" : "text-ui-fg"
                     }`}
                   >
                     {template.name || "Untitled Scale"}
                   </span>
                   {isSelected && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-indigo-600 shrink-0" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-status-info-border shrink-0" />
                   )}
                 </div>
-                <div className="text-[11px] font-medium text-slate-500">
+                <div className="text-[11px] font-medium text-ui-fg-muted">
                   {template.options.length} rating {template.options.length === 1 ? "level" : "levels"}
                 </div>
               </div>
 
               <ChevronRight
                 className={`w-4 h-4 shrink-0 transition-transform ${
-                  isSelected ? "text-indigo-600 translate-x-0.5" : "text-slate-300"
+                  isSelected ? "text-status-info-fg translate-x-0.5" : "text-ui-fg-muted"
                 }`}
               />
             </button>
@@ -75,11 +75,11 @@ export const TemplateList = memo(function TemplateList({ templates, selectedId, 
 
         {templates.length === 0 && (
           <div className="py-20 flex flex-col items-center justify-center text-center px-6">
-            <div className="rounded-2xl bg-white p-4 text-slate-200 shadow-xl ring-1 ring-slate-900/5">
+            <div className="rounded-2xl bg-ui-surface p-4 text-ui-fg-muted shadow-xl ring-1 ring-ui-accent-fg">
               <Search className="h-8 w-8" />
             </div>
-            <p className="mt-8 text-xs font-bold text-slate-400 uppercase tracking-[0.2em]">No Rating Scales</p>
-            <p className="mt-2 text-xs font-medium text-slate-400 max-w-[220px]">
+            <p className="mt-8 text-xs font-bold text-ui-fg-muted uppercase tracking-[0.2em]">No Rating Scales</p>
+            <p className="mt-2 text-xs font-medium text-ui-fg-muted max-w-[220px]">
               Create reusable rating scales like 1–5 ratings or A–E grades to use across bundles.
             </p>
           </div>

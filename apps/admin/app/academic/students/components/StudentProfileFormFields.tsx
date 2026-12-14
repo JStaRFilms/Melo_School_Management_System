@@ -68,7 +68,7 @@ export function StudentProfileFormFields({
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       {!structuredName ? <Field label="Full name"><input value={fullName} onChange={event => onFullNameChange(event.target.value)} className={fieldInputClassName} /><button type="button" onClick={() => onStructuredNameChange(true)}>Enter name parts</button></Field> : <>
-      <p className="text-xs text-slate-500 sm:col-span-2">Recorded name: {fullName}<button type="button" className="ml-2 underline" onClick={() => onStructuredNameChange(false)}>Use full name</button></p>
+      <p className="text-xs text-ui-fg-muted sm:col-span-2">Recorded name: {fullName}<button type="button" className="ml-2 underline" onClick={() => onStructuredNameChange(false)}>Use full name</button></p>
       <Field label="First Name">
         <input
           onBlur={onNameBlur}
@@ -139,7 +139,7 @@ export function StudentProfileFormFields({
         />
       </Field>
       <Field label="Emergency contact source"><select value={emergencyContactMode} onChange={event => onEmergencyContactModeChange(event.target.value === "primary" ? "primary" : event.target.value === "override" ? "override" : "legacy")} className={fieldInputClassName}><option value="primary">Household primary contact</option><option value="override">Different emergency contact</option><option value="legacy">Previously recorded guardian details</option></select></Field>
-      {emergencyContactMode === "legacy" && <p className="text-xs text-slate-500">Previously recorded guardian details are separate from the linked contact. Unrelated edits retain them.</p>}
+      {emergencyContactMode === "legacy" && <p className="text-xs text-ui-fg-muted">Previously recorded guardian details are separate from the linked contact. Unrelated edits retain them.</p>}
       {emergencyContactMode !== "primary" && <><Field label="Guardian Name">
         <input
           value={guardianName}
@@ -181,7 +181,7 @@ function Field({
 }) {
   return (
     <label className="space-y-1.5">
-      <span className="block text-[10px] font-bold uppercase tracking-[0.1em] text-slate-400">
+      <span className="block text-[10px] font-bold uppercase tracking-[0.1em] text-ui-fg-muted">
         {label}
       </span>
       {children}
@@ -190,4 +190,4 @@ function Field({
 }
 
 const fieldInputClassName =
-  "h-10 w-full rounded-lg border border-slate-200 bg-white/60 px-3 text-sm font-bold text-slate-900 outline-none transition-all focus:border-slate-950 focus:ring-4 focus:ring-slate-950/5 placeholder:text-slate-200";
+  "h-10 w-full rounded-lg border border-ui-border bg-ui-surface px-3 text-sm font-bold text-ui-fg outline-none transition-all focus:border-ui-accent-fg focus:ring-4 focus:ring-ui-border placeholder:text-ui-fg-muted";

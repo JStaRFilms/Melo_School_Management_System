@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { WorkspaceAccessSummary } from "../workspace-access";
 import {
   getAdminWorkspaceAccess,
+  hasAdminRouteCapability,
   getBranchScopedWorkspaceAccess,
   getDefaultSchoolWorkspaceAccess,
   getLegacyWorkspaceAccess,
@@ -11,8 +12,8 @@ import {
   isWorkspaceBranchScopedRoute,
   resolvePostSignInRoute,
 } from "../workspace-route-access";
-import { findAdminWorkspacePage } from "../workspace-route-registry";
-import { getAccessibleWorkspaceSections, isWorkspaceSectionActive } from "../workspace-navigation";
+import { ADMIN_DOMAINS, findAdminWorkspacePage, WORKSPACE_ROUTE_REGISTRY } from "../workspace-route-registry";
+import { getAccessibleWorkspaceSections, getWorkspaceSections, groupAdminDirectorySections, isWorkspaceSectionActive } from "../workspace-navigation";
 import {
   NEW_SCHOOL_MODULE_DEFAULTS,
   resolveSchoolModuleFeatures,
@@ -25,6 +26,67 @@ const ready: Extract<WorkspaceAccessSummary, { state: "ready" }> = {
   teacherAssignments: { source: "domain_checks_required", legacyTeacherId: null },
 };
 
+describe("Admin task directory", () => {
+  it("assigns every registered Admin navigation page to a described task in its canonical domain", () => {
+    const sections = getWorkspaceSections("admin");
+    const directory = ADMIN_DOMAINS.flatMap(domain => groupAdminDirectorySections(sections.filter(item => item.domain === domain)));
+    expect(directory.flatMap(group => group.links.map(item => item.href)).sort()).toEqual(sections.map(item => item.href).sort());
+    expect(directory.every(group => group.description.length > 0)).toBe(true);
+    expect(sections.some(item => item.href === "/gate" || item.href === "/ops")).toBe(false);
+  });
+
+  it.each([
+    ["finance", "finance.reports.view", "/billing/clearance", "Billing"],
+    ["academics", "academic.timetables.manage", "/academic/agent-cover", "Timetable"],
+    ["people", "enrollment.intakes.manage", "/academic/students", "Students"],
+    ["admissions", "enrollment.applications.list", "/admin/admissions/capacity", "Capacity & waitlists"],
+    ["operations", "finance.reports.view", "/admin/operations/monthly-costs", "Costs & purchases"],
+    ["operations", "finance.procurement.review", "/admin/operations/procurement-review", "Costs & purchases"],
+    ["operations", "ops.maintenance.manage", "/admin/operations/maintenance", "Maintenance"],
+    ["operations", "finance.payroll.approve", "/admin/operations/payroll", "Payroll"],
+  ] as const)("shows %s tasks only with access to %s", (domain, capability, href, task) => {
+    const access: typeof ready = { ...ready,
+      membership: { personId: "person", membershipId: "membership", displayTitle: null, isProprietor: false },
+      compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true },
+      effectiveCapabilities: [capability],
+    };
+    const features = { billing: true, collectionsV2: true, admissions: true, admissionsCapacity: true, opsFinance: true, mondayOps: true, payroll: true };
+    const sections = getAccessibleWorkspaceSections("admin", { access, features });
+    expect(groupAdminDirectorySections(sections.filter(page => page.domain === domain)).find(group => group.title === task)?.links.map(page => page.href)).toContain(href);
+    expect(getAccessibleWorkspaceSections("admin", { access: { ...access, effectiveCapabilities: [] }, features }).map(page => page.href)).not.toContain(href);
+    expect(WORKSPACE_ROUTE_REGISTRY.find(page => page.path === href)?.group).toBe(task);
+  });
+});
+
+describe("class workspace routes", () => {
+  const paths = ["/academic/students", "/assessments/results/entry", "/assessments/report-cards",
+    "/billing/collections", "/billing", "/academic/timetable", "/academic/classes", "/admin/admissions/capacity"];
+  const allCapabilities = ["academic.assessments.enter", "academic.report_cards.preview", "academic.timetables.manage",
+    "academic.classes.manage", "enrollment.intakes.manage", "finance.reports.view"] as const;
+
+  it("orders class views from the Admin registry without adding them to Teacher", () => {
+    expect(getWorkspaceSections("admin").filter(item => item.classContext)
+      .sort((a, b) => (a.classContext ?? 0) - (b.classContext ?? 0)).map(item => item.href)).toEqual(paths);
+    expect(getWorkspaceSections("teacher").some(item => item.classContext)).toBe(false);
+  });
+
+  it.each([
+    ["Bursar", ["finance.reports.view"], paths.slice(3, 5)],
+    ["Exam officer", ["academic.assessments.enter", "academic.report_cards.preview"], paths.slice(1, 3)],
+    ["Proprietor", allCapabilities, paths],
+  ] as const)("shows only the %s's authorized class views", (displayTitle, effectiveCapabilities, expected) => {
+    const access: typeof ready = { ...ready, displayTitle, effectiveCapabilities: [...effectiveCapabilities],
+      membership: { personId: "person", membershipId: "member", displayTitle, isProprietor: displayTitle === "Proprietor" },
+      compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true },
+    };
+    const sections = getAccessibleWorkspaceSections("admin", { access, features: {
+      billing: true, collectionsV2: true, admissions: true, admissionsCapacity: true, mondayOps: true,
+    } });
+    expect(sections.filter(item => item.classContext && hasAdminRouteCapability(item.href, access))
+      .sort((a, b) => (a.classContext ?? 0) - (b.classContext ?? 0)).map(item => item.href)).toEqual(expected);
+  });
+});
+
 describe("record profile routes", () => {
   it.each([
     ["student", "academic.report_cards.preview"],
@@ -35,6 +97,56 @@ describe("record profile routes", () => {
     expect(findAdminWorkspacePage(path)?.id).toBe(`${kind}-profile`);
     expect(getAdminWorkspaceAccess(path, ready).state).toBe("forbidden");
     expect(getAdminWorkspaceAccess(path, { ...ready, effectiveCapabilities: [capability] }).state).toBe("allowed");
+  });
+});
+
+describe("timetable, cover desk and Cover Assistant access", () => {
+  it("uses managed branch authority even for a scheduler without a legacy admin row", () => {
+    const scheduler: typeof ready = { ...ready,
+      membership: { personId: "scheduler", membershipId: "schedule-membership", displayTitle: null, isProprietor: false },
+      compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true, legacyUserId: null, legacyRole: null },
+      effectiveCapabilities: ["academic.timetables.manage"],
+    };
+    for (const path of ["/academic/timetable", "/academic/timetable/cover", "/academic/agent-cover"]) {
+      expect(findAdminWorkspacePage(path)?.domain).toBe("academics");
+      expect(getAdminWorkspaceAccess(path, scheduler).state).toBe("allowed");
+      expect(getAdminWorkspaceAccess(path, scheduler, true).state).toBe("allowed");
+      expect(getAdminWorkspaceAccess(path, { ...ready, effectiveCapabilities: scheduler.effectiveCapabilities }).state).toBe("forbidden");
+      expect(getAdminWorkspaceAccess(path, { ...scheduler, effectiveCapabilities: ["staff.list.view", "academic.classes.manage"] }).state).toBe("forbidden");
+      expect(getWorkspaceModuleDenial("admin", path, { mondayOps: false })?.state).toBe("module_disabled");
+      expect(getWorkspaceModuleDenial("admin", path, { mondayOps: true })).toBeNull();
+    }
+  });
+});
+
+it("registers fee clearance under Finance and requires reporting access", () => {
+  const path = "/billing/clearance";
+  expect(findAdminWorkspacePage(path)).toMatchObject({ id: "billing-clearance", domain: "finance" });
+  expect(getAdminWorkspaceAccess(path, { ...ready, effectiveCapabilities: ["gate.scan"] }).state).toBe("forbidden");
+  expect(getAdminWorkspaceAccess(path, { ...ready, effectiveCapabilities: ["finance.reports.view"] }).state).toBe("allowed");
+  expect(getWorkspaceModuleDenial("admin", path, { billing: true })?.state).toBe("module_disabled");
+  expect(getWorkspaceModuleDenial("admin", path, { billing: true, collectionsV2: true })).toBeNull();
+});
+
+describe("maintenance and payroll routes", () => {
+  it.each([
+    ["maintenance", "mondayOps", "ops.maintenance.manage"],
+    ["payroll", "payroll", "finance.payroll.manage"],
+    ["payroll", "payroll", "finance.payroll.approve"],
+  ] as const)("gates %s by its module and %s access", (route, feature, capability) => {
+    const path = `/admin/operations/${route}`;
+    const access: typeof ready = { ...ready,
+      membership: { personId: "staff", membershipId: "branch-member", displayTitle: null, isProprietor: false },
+      compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true, legacyUserId: null, legacyRole: null },
+      effectiveCapabilities: [capability],
+    };
+    expect(findAdminWorkspacePage(path)?.domain).toBe("operations");
+    expect(isWorkspaceBranchScopedRoute("admin", path)).toBe(true);
+    expect(getAdminWorkspaceAccess(path, access).state).toBe("allowed");
+    expect(getAdminWorkspaceAccess(path, { ...ready, effectiveCapabilities: [capability] }).state).toBe("forbidden");
+    expect(getAdminWorkspaceAccess(path, { ...access, effectiveCapabilities: ["ops.inventory.manage", "finance.reports.view"] }).state).toBe("forbidden");
+    expect(getWorkspaceModuleDenial("admin", path, { [feature]: false })?.state).toBe("module_disabled");
+    expect(getWorkspaceModuleDenial("admin", path, { [feature]: true })).toBeNull();
   });
 });
 
@@ -107,7 +219,9 @@ describe("managed capability navigation and deep links", () => {
 
   it("allows class capacity without granting application review", () => {
     const path = "/admin/admissions/capacity";
-    const access = { ...ready, compatibility: { ...ready.compatibility, permissionManaged: true },
+    const access: typeof ready = { ...ready,
+      membership: { personId: "person", membershipId: "member", displayTitle: null, isProprietor: false },
+      compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true },
       effectiveCapabilities: ["enrollment.applications.list"] };
     expect(getWorkspaceCapabilityDenial("admin", path, ready)?.state).toBe("forbidden");
     expect(getWorkspaceCapabilityDenial("admin", path, access)).toBeNull();
@@ -374,6 +488,10 @@ describe("V2 module route gating", () => {
     expect(getWorkspaceModuleDenial("gate", "/gate", { gateAttendance: true })).toBeNull();
     expect(getWorkspaceModuleDenial("ops", "/ops", undefined)?.state).toBe("module_disabled");
     expect(getWorkspaceModuleDenial("ops", "/ops", { opsFinance: true })).toBeNull();
+    for (const path of ["/admin/operations/monthly-costs", "/admin/operations/procurement-review"]) {
+      expect(getWorkspaceModuleDenial("admin", path, undefined)?.state).toBe("module_disabled");
+      expect(getWorkspaceModuleDenial("admin", path, { opsFinance: true })).toBeNull();
+    }
 
     expect(getWorkspaceModuleDenial("admin", "/assessments/report-cards", { bulkCertification: false })).toBeNull();
 

@@ -13,7 +13,7 @@ import type {
   Id,
   GradingBandResponse,
 } from "@/types";
-import { getEffectiveValue, computeDerivedValues } from "@/exam-helpers";
+import { getEffectiveValue, computeDerivedValues, getInitials } from "@/exam-helpers";
 import { humanNameFinalStrict } from "@/human-name";
 
 interface AdminRosterGridRowProps {
@@ -115,7 +115,7 @@ export function AdminRosterGridRow({
             !isEditable ? "cursor-not-allowed opacity-60" : ""
           }`}
         />
-        {showRowLimits && <span className="text-[10px] text-slate-500">/{max}</span>}
+        {showRowLimits && <span className="text-[10px] text-ui-fg-muted">/{max}</span>}
       </div>
     );
   };
@@ -124,25 +124,25 @@ export function AdminRosterGridRow({
     <tr
       id={`student-${student.studentId}`}
       data-row-error={hasRowError ? "true" : undefined}
-      className={`group transition-all cursor-pointer ${
-        hasRowError ? "score-row-error bg-rose-50/80 hover:bg-rose-50" : "hover:bg-slate-50/50"
-      }`}
+      className={hasRowError ? "score-row-error" : "hover:bg-ui-surface-subtle focus-within:bg-ui-surface-subtle"}
     >
-      <td className="sticky-column pl-6">
-        <div className="flex flex-col">
-          <span className="font-bold text-slate-950 text-sm tracking-tight">
+      <td className="sticky-column min-w-32 px-2.5">
+        <div className="flex items-start gap-2">
+          <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-lg border border-ui-border bg-ui-surface-subtle text-[10px] font-bold">{getInitials(displayStudentName)}</span>
+          <div className="min-w-0">
+          <span className="font-bold text-ui-fg text-sm tracking-tight">
             {displayStudentName}
           </span>
           {hasRowError && (
-            <p role="alert" className="mt-0.5 text-[11px] font-semibold text-rose-700">
+            <p role="alert" className="mt-0.5 text-[11px] font-semibold text-status-error-fg">
               {rowErrors[0]}
             </p>
           )}
-          <div className="flex gap-2.5 mt-1 opacity-0 group-hover:opacity-100 transition-opacity">
+          <div className="mt-0.5 flex flex-wrap gap-x-2.5">
             {reportCardHref && (
               <Link
                 href={reportCardHref}
-                className="text-[9px] font-black uppercase tracking-widest text-indigo-600 hover:text-indigo-900"
+                className="text-[9px] font-black uppercase tracking-widest text-status-info-fg hover:text-status-info-fg"
               >
                 Report
               </Link>
@@ -150,18 +150,19 @@ export function AdminRosterGridRow({
             {reportCardExtrasHref && (
               <Link
                 href={reportCardExtrasHref}
-                className="text-[9px] font-black uppercase tracking-widest text-emerald-700 hover:text-emerald-900"
+                className="text-[9px] font-black uppercase tracking-widest text-status-success-fg hover:text-status-success-fg"
               >
                 Extras
               </Link>
             )}
           </div>
         </div>
+        </div>
       </td>
       <td className="text-center">{renderScoreInput("ca1", ca1, rowPolicy.ca1Max)}</td>
       <td className="text-center">{renderScoreInput("ca2", ca2, rowPolicy.ca2Max)}</td>
       <td className="text-center">{renderScoreInput("ca3", ca3, rowPolicy.ca3Max)}</td>
-      <td className="text-center">
+      <td className="score-exam-cell text-center">
         {renderScoreInput(
           "examRawScore",
           examRaw,
@@ -170,20 +171,19 @@ export function AdminRosterGridRow({
         )}
       </td>
       {showScaledColumn && (
-        <td className="text-center font-bold text-indigo-600">
+        <td className="text-center font-bold text-status-info-fg">
           {derived.examScaledScore !== null
             ? derived.examScaledScore.toFixed(2)
             : "--"}
           {showRowLimits && <span className="block text-[10px]">/{rowPolicy.examContributionMax}</span>}
         </td>
       )}
-      <td className="score-total-cell text-center font-black text-white bg-slate-950 border-r border-white/10 tabular-nums">
+      <td className="score-total-cell text-center font-extrabold tabular-nums">
         {derived.total !== null ? derived.total.toFixed(2) : "--"}
       </td>
       <td className="text-center">
-        <span
-          className="font-black text-sm" style={{color: derived.gradeColor}}
-        >
+        <span className="inline-flex items-center gap-1 font-extrabold">
+          {derived.gradeLetter && <span aria-hidden="true" className="size-2 rounded-full" style={{ backgroundColor: derived.gradeColor }} />}
           {derived.gradeLetter ?? "--"}
         </span>
       </td>

@@ -1,5 +1,6 @@
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { QueryCtx } from "../../_generated/server";
+import type { ReportReleaseKind } from "@school/shared/exam-recording";
 
 export const MAX_REVISIONS_PER_PERIOD = 25;
 
@@ -23,14 +24,16 @@ export async function resolveStudentTermIssuedReports(ctx: QueryCtx, args: {
   termId: Id<"academicTerms">;
   expectedSchoolId?: Id<"schools">;
   expectedClassId?: Id<"classes">;
+  releaseKind?: ReportReleaseKind;
 }): Promise<StudentTermIssuedReports> {
-  const all = await ctx.db.query("issuedReportCards")
+  const periodRows = await ctx.db.query("issuedReportCards")
     .withIndex("by_student_session_term", q => q.eq("studentId", args.studentId)
       .eq("sessionId", args.sessionId).eq("termId", args.termId))
-    .take(MAX_REVISIONS_PER_PERIOD + 1);
-  if (!all.length) return { status: "none" };
-  if (all.length > MAX_REVISIONS_PER_PERIOD)
+    .take(2 * MAX_REVISIONS_PER_PERIOD + 1);
+  const all = periodRows.filter(row => (row.releaseKind ?? "full_term") === (args.releaseKind ?? "full_term"));
+  if (periodRows.length > 2 * MAX_REVISIONS_PER_PERIOD || all.length > MAX_REVISIONS_PER_PERIOD)
     return { status: "conflict", reason: "revision_limit_exceeded" };
+  if (!all.length) return { status: "none" };
   const schoolId = args.expectedSchoolId ?? all[0].schoolId;
   const classId = args.expectedClassId ?? all[0].classId;
   if (all.some(row => row.schoolId !== schoolId))

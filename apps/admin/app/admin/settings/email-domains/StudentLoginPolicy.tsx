@@ -30,13 +30,13 @@ export function StudentLoginPolicy({ schoolId, domains }: { schoolId: Id<"school
     } catch (error) { setMessage(getUserFacingErrorMessage(error, "Policy could not be saved. Reload and review the current version.")); }
     finally { setBusy(false); }
   };
-  return <section className="space-y-3 border-t border-slate-200 pt-4" aria-labelledby="student-login-policy-title">
+  return <section className="space-y-3 border-t border-ui-border pt-4" aria-labelledby="student-login-policy-title">
     <h2 id="student-login-policy-title" className="font-semibold">Student login suffix</h2>
     <p>Current suffix: {policy.suffix ?? "Unavailable, needs review"} · version {policy.version}</p>
     <p className="text-sm">This applies only to newly admitted student identities. Existing login IDs stay unchanged across name edits, policy changes and password resets. Login IDs are not inboxes. This does not create mailboxes or change notification sender settings.</p>
     {policy.unavailableReason && <p role="alert">{policy.unavailableReason}</p>}
     <label className="block">Suffix for new student logins
-      <select className="mt-1 w-full rounded border border-slate-300 p-2" disabled={!policy.canEdit || busy} value={selectedId ?? ""} onChange={event => {
+      <select className="mt-1 w-full rounded border border-ui-border p-2" disabled={!policy.canEdit || busy} value={selectedId ?? ""} onChange={event => {
         const domain = eligible.find(item => item._id === event.target.value);
         if (event.target.value === "" || domain) { setDraft({ domainId: domain?._id ?? null, expectedVersion: policy.version }); setReviewing(false); setMessage(""); }
       }}>

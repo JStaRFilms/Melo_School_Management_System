@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { getFunctionName } from "convex/server";
 import AdminScoreEntryPage from "../app/assessments/results/entry/page";
 
 const state = vi.hoisted(() => ({
@@ -14,7 +15,8 @@ vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ session: { user: { id: "own
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }),
   useSearchParams: () => new URLSearchParams("sessionId=session&termId=term&classId=class&subjectId=art") }));
 vi.mock("convex/react", () => ({
-  useQuery: (name: string, args: unknown) => {
+  useQuery: (reference: Parameters<typeof getFunctionName>[0], args: unknown) => {
+    const name = getFunctionName(reference);
     state.calls.push({ name, args });
     if (args === "skip") return undefined;
     if (name.endsWith("getEntryClassMode")) return state.entry;

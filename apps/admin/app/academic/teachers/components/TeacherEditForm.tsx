@@ -166,10 +166,10 @@ export function TeacherEditForm({
       {!isSheet && (
         <div className="flex items-center justify-between gap-4">
           <div className="space-y-0.5">
-            <h4 className="text-[9px] font-bold text-slate-950 uppercase tracking-[0.2em] font-display">
+            <h4 className="text-[9px] font-bold text-ui-fg uppercase tracking-[0.2em] font-display">
               Manage Teacher
             </h4>
-            <p className="text-[10px] font-medium text-slate-400">
+            <p className="text-[10px] font-medium text-ui-fg-muted">
               Update profile, access, or branch assignment.
             </p>
           </div>
@@ -177,7 +177,7 @@ export function TeacherEditForm({
             type="button"
             onClick={onClose}
             aria-label="Close panel"
-            className="rounded-full p-1.5 hover:bg-slate-100 transition-colors"
+            className="rounded-full p-1.5 hover:bg-ui-surface-subtle transition-colors"
           >
             <X className="h-3 w-3 opacity-30" />
           </button>
@@ -185,24 +185,24 @@ export function TeacherEditForm({
       )}
 
       {isAlsoParent && (
-        <div className="rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-[11px] font-medium text-sky-900">
+        <div className="rounded-xl border border-status-info-border bg-status-info-bg px-3 py-2 text-[11px] font-medium text-status-info-fg">
           Also linked as a parent in this school. Removing teacher access keeps their Family Portal access active.
         </div>
       )}
 
       {(isPendingInvite || isUnboundLogin) && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-2">
-          <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-amber-900">
+        <div className="rounded-xl border border-status-warning-border bg-status-warning-bg p-3 space-y-2">
+          <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-status-warning-fg">
             {isPendingInvite ? "Invitation pending acceptance" : "Invitation needed"}
           </p>
-          <p className="text-[11px] text-amber-900">
+          <p className="text-[11px] text-status-warning-fg">
             {isPendingInvite
               ? "This teacher has not accepted their invite link yet."
               : "No active invite link exists for this email. Issue a new link so the teacher can claim their login."}
           </p>
           {freshInviteUrl && (
             <div className="space-y-1.5">
-              <p className="text-[11px] font-mono break-all rounded-md bg-white p-2 border border-amber-200 text-slate-800">
+              <p className="text-[11px] font-mono break-all rounded-md bg-ui-surface p-2 border border-status-warning-border text-ui-fg">
                 {freshInviteUrl}
               </p>
               <button
@@ -213,7 +213,7 @@ export function TeacherEditForm({
                     setTimeout(() => setCopiedLink(false), 2000);
                   });
                 }}
-                className="inline-flex h-7 items-center gap-1 rounded-md bg-amber-700 px-2.5 text-[10px] font-bold uppercase tracking-wider text-white hover:bg-amber-800"
+                className="inline-flex h-7 items-center gap-1 rounded-md bg-status-warning-bg px-2.5 text-[10px] font-bold uppercase tracking-wider text-status-warning-fg hover:bg-status-warning-bg"
               >
                 {copiedLink ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
                 {copiedLink ? "Copied" : "Copy link"}
@@ -225,7 +225,7 @@ export function TeacherEditForm({
               type="button"
               disabled={inviteBusy}
               onClick={() => void handleResendInvite()}
-              className="inline-flex h-7 items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 text-[10px] font-bold uppercase tracking-wider text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+              className="inline-flex h-7 items-center gap-1 rounded-lg border border-status-warning-border bg-ui-surface px-2.5 text-[10px] font-bold uppercase tracking-wider text-status-warning-fg hover:bg-status-warning-bg disabled:opacity-50"
             >
               <RefreshCw className="h-3 w-3" />
               {isPendingInvite ? "New invite link" : "Send new invite link"}
@@ -235,7 +235,7 @@ export function TeacherEditForm({
                 type="button"
                 disabled={inviteBusy}
                 onClick={() => void handleRevokeInvite()}
-                className="inline-flex h-7 items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 text-[10px] font-bold uppercase tracking-wider text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                className="inline-flex h-7 items-center gap-1 rounded-lg border border-status-error-border bg-ui-surface px-2.5 text-[10px] font-bold uppercase tracking-wider text-status-error-fg hover:bg-status-error-bg disabled:opacity-50"
               >
                 <Ban className="h-3 w-3" />
                 Revoke
@@ -260,14 +260,14 @@ export function TeacherEditForm({
               disabled={isSharedIdentity}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-slate-950 outline-none transition-all focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/10 disabled:bg-slate-50 disabled:text-slate-500"
+              className="h-9 w-full rounded-lg border border-ui-border bg-ui-surface px-3 text-xs font-bold text-ui-fg outline-none transition-all focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/10 disabled:bg-ui-surface-subtle disabled:text-ui-fg-muted"
             />
           </FormField>
 
           <button
             type="submit"
             disabled={isSaving || !name || !email}
-            className="mt-2 w-full flex h-10 items-center justify-center gap-2 rounded-lg bg-slate-950 text-[11px] font-bold uppercase tracking-widest text-white transition-all hover:bg-slate-800 disabled:opacity-50 active:scale-[0.98]"
+            className="mt-2 w-full flex h-10 items-center justify-center gap-2 rounded-lg bg-ui-accent text-[11px] font-bold uppercase tracking-widest text-ui-accent-contrast transition-all hover:brightness-95 disabled:opacity-50 active:scale-[0.98]"
           >
             <Send className="h-3 w-3" />
             {isSaving ? "Saving..." : "Update Teacher"}
@@ -284,10 +284,10 @@ export function TeacherEditForm({
       )}
 
       {(canResetPassword || canArchive) && (
-        <div className="pt-4 border-t border-slate-100 space-y-3">
+        <div className="pt-4 border-t border-ui-border space-y-3">
           {canResetPassword && !isPendingInvite && !isUnboundLogin && (
             isSharedIdentity ? (
-              <p className="text-[11px] leading-relaxed text-slate-500">
+              <p className="text-[11px] leading-relaxed text-ui-fg-muted">
                 This login is self-managed or shared across schools. The teacher can reset their password anytime via &ldquo;Forgot password?&rdquo; on the sign-in page.
               </p>
             ) : (
@@ -304,13 +304,13 @@ export function TeacherEditForm({
                       }
                     }}
                     placeholder="Enter new temporary password"
-                    className="h-9 flex-1 rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-slate-950 outline-none transition-all focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/10 placeholder:text-slate-400"
+                    className="h-9 flex-1 rounded-lg border border-ui-border bg-ui-surface px-3 text-xs font-bold text-ui-fg outline-none transition-all focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/10 placeholder:text-ui-fg-muted"
                   />
                   <button
                     type="button"
                     onClick={() => setShowResetPass((current) => !current)}
                     aria-label={showResetPass ? "Hide reset password" : "Show reset password"}
-                    className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition-all hover:bg-slate-50"
+                    className="flex h-9 w-9 items-center justify-center rounded-lg border border-ui-border bg-ui-surface text-ui-fg-muted transition-all hover:bg-ui-surface-subtle"
                   >
                     {showResetPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
@@ -320,7 +320,7 @@ export function TeacherEditForm({
                     disabled={isResetting || !resetPass.trim()}
                     title="Update temporary password"
                     aria-label="Update temporary password"
-                    className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-500 text-white transition-all hover:bg-amber-600 disabled:opacity-50 active:scale-90"
+                    className="flex h-9 w-9 items-center justify-center rounded-lg bg-status-warning-bg text-status-warning-fg transition-all hover:bg-status-warning-bg disabled:opacity-50 active:scale-90"
                   >
                     <KeyRound className="h-4 w-4" />
                   </button>
@@ -334,7 +334,7 @@ export function TeacherEditForm({
           )}
 
           {canArchive && hasArchiveBlockers && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-900">
+            <div className="rounded-xl border border-status-warning-border bg-status-warning-bg p-3 text-status-warning-fg">
               <p className="text-[10px] font-bold uppercase tracking-[0.16em]">Reassignment required</p>
               <p className="mt-1 text-[11px] font-medium leading-relaxed">
                 This teacher still has active links. Reassign these first:
@@ -345,7 +345,7 @@ export function TeacherEditForm({
                 ))}
               </ul>
               {archiveBlockers.length > 3 && (
-                <p className="mt-1 text-[10px] font-medium text-amber-800">
+                <p className="mt-1 text-[10px] font-medium text-status-warning-fg">
                   +{archiveBlockers.length - 3} more link{archiveBlockers.length - 3 === 1 ? "" : "s"}
                 </p>
               )}
@@ -355,10 +355,10 @@ export function TeacherEditForm({
           {canArchive && (
             <div className="flex justify-between items-center pt-2">
               <div className="space-y-0.5">
-                <span className="text-[10px] font-bold text-rose-500 uppercase tracking-[0.1em]">
+                <span className="text-[10px] font-bold text-status-error-fg uppercase tracking-[0.1em]">
                   {isAlsoParent ? "Remove Teacher Role" : "Danger Zone"}
                 </span>
-                <p className="text-[11px] text-slate-400 font-medium">
+                <p className="text-[11px] text-ui-fg-muted font-medium">
                   {isAlsoParent
                     ? "Revokes staff access; keeps Family Portal."
                     : "Deactivates access; keeps past records."}
@@ -376,7 +376,7 @@ export function TeacherEditForm({
                       ? "Reassign active class or subject links first."
                       : undefined
                 }
-                className="inline-flex h-8 items-center gap-1 rounded-lg border border-rose-100 bg-rose-50 px-3 text-[10px] font-bold uppercase tracking-widest text-rose-600 transition-colors hover:bg-rose-100 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400"
+                className="inline-flex h-8 items-center gap-1 rounded-lg border border-status-error-border bg-status-error-bg px-3 text-[10px] font-bold uppercase tracking-widest text-status-error-fg transition-colors hover:bg-status-error-bg disabled:cursor-not-allowed disabled:border-ui-border disabled:bg-ui-surface-subtle disabled:text-ui-fg-muted"
               >
                 <Archive className="h-3 w-3" />
                 {isArchiveStatusLoading
@@ -398,7 +398,7 @@ export function TeacherEditForm({
 
   return (
     <div className="space-y-4">
-      <AdminSurface intensity="medium" rounded="lg" className="p-4 space-y-4 border-slate-950/10 ring-1 ring-slate-950/5 shadow-2xl">
+      <AdminSurface intensity="medium" rounded="lg" className="p-4 space-y-4 border-ui-border ring-1 ring-ui-border shadow-2xl">
         {FormContent}
       </AdminSurface>
     </div>
@@ -408,7 +408,7 @@ export function TeacherEditForm({
 function FormField({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="space-y-1.5">
-      <label className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">
+      <label className="text-[10px] font-bold uppercase tracking-[0.2em] text-ui-fg-muted">
         {label}
       </label>
       {children}

@@ -3,12 +3,11 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs, parseEnv } from 'node:util';
-import { InfisicalSDK } from '@infisical/sdk';
+import { connectQaInfisical, qaInfisicalScope, readQaBootstrap } from './infisical.mjs';
 import { isEntryModule, ROOT, TARGET } from './core.mjs';
 
 const bucket = 'https://3f05e415bd0b60e86ac3602d82e8fff3.r2.cloudflarestorage.com/melo-pr-evidence';
 const publicHost = 'https://files.jstarstudios.com';
-const infisicalPath = '/qa';
 const maxMediaBytes = 10 * 1024 * 1024;
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const gif87aSignature = Buffer.from('GIF87a', 'ascii');
@@ -105,22 +104,17 @@ export function prepareEvidence({ run, pr, head, names = [], gifs = [] }, root =
 
 export async function loadEvidenceCredentials({ root = ROOT, env = process.env, client } = {}) {
   const bootstrapPath = path.join(root, '.env.qa.local');
-  const bootstrap = { ...(fs.existsSync(bootstrapPath) ? parseEnv(fs.readFileSync(bootstrapPath, 'utf8')) : {}), ...env };
-  const { QA_INFISICAL_CLIENT_ID: clientId, QA_INFISICAL_CLIENT_SECRET: clientSecret,
-    QA_INFISICAL_PROJECT_ID: projectId } = bootstrap;
-  if (!clientId || !clientSecret || !projectId) {
-    throw new Error('Set the QA Infisical identity in .env.qa.local or the shell. See docs/testing/AgentQa.md.');
-  }
+  const local = fs.existsSync(bootstrapPath) ? parseEnv(fs.readFileSync(bootstrapPath, 'utf8')) : {};
+  const bootstrap = readQaBootstrap({ env, local });
+  if (!bootstrap) throw new Error('Set the QA Infisical identity. See docs/testing/AgentQa.md#setup.');
   let accessKey, secretKey;
   try {
-    const sdk = client ?? new InfisicalSDK({ siteUrl: 'https://app.infisical.com' });
-    await sdk.auth().universalAuth.login({ clientId, clientSecret });
-    const secrets = sdk.secrets();
-    const opts = { projectId, environment: 'dev', secretPath: infisicalPath, includeImports: false, expandSecretReferences: false };
+    const secrets = await connectQaInfisical(bootstrap.credentials, client);
+    const opts = { ...qaInfisicalScope, projectId: bootstrap.credentials.QA_INFISICAL_PROJECT_ID };
     const [access, secret] = await Promise.all(['R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'].map(secretName => secrets.getSecret({ ...opts, secretName })));
     accessKey = access.secretValue?.trim();
     secretKey = secret.secretValue?.trim();
-  } catch { throw new Error(`Could not read the two Infisical secrets in dev ${infisicalPath}. Check the identity and folder permissions.`); }
+  } catch { throw new Error('Could not read the two Infisical secrets in dev /qa. Check the identity and folder permissions.'); }
   if (!/^[a-f0-9]{32}$/i.test(accessKey ?? '') || !/^[a-f0-9]{64}$/i.test(secretKey ?? '')) {
     throw new Error('Infisical must contain the R2 S3 access key pair, not a Cloudflare API token.');
   }

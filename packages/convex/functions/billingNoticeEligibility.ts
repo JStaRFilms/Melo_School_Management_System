@@ -38,7 +38,8 @@ async function guardianConsent(ctx: QueryCtx, kind: BillingNoticeKind, schoolId:
     ctx.db.get("users", id),
     ctx.db.query("guardianBillingEmailChoices").withIndex("by_school_and_guardian", q => q.eq("schoolId", schoolId).eq("guardianId", id)).take(2),
   ]);
-  const category = kind === "new_bill" || kind === "fee_reminder" ? kind : "school_contributions";
+  const category = kind === "bill_cancelled" ? "new_bill"
+    : kind === "new_bill" || kind === "fee_reminder" ? kind : "school_contributions";
   const choice = preferences.length === 1 ? preferences[0].choices[category] : undefined;
   if (!user || user.schoolId !== schoolId || user.isArchived || user.role === "student" || !user.personId || !user.authTokenIdentifier ||
     normalizeDeliverableEmail(user.email) !== email || !choice?.enabled || choice.address !== email) return null;
@@ -117,7 +118,8 @@ export async function eligibleBillingDeliveries(ctx: QueryCtx,
     targets = records.flatMap((invoice, i) => {
       if (!invoice || invoice.schoolId !== school._id || invoice.termId !== term._id ||
         invoice.sessionId !== snapshot.sessionId || invoice.classId !== klass._id) return [];
-      if (noticeInvoiceState(invoice) === "eligible" && noticeInvoiceVersion(invoice) === snapshot.invoices[i].version) unchanged.add(invoice._id);
+      if (noticeInvoiceState(invoice) === (kind === "bill_cancelled" ? "cancelled" : "eligible") &&
+          noticeInvoiceVersion(invoice) === snapshot.invoices[i].version) unchanged.add(invoice._id);
       // Include all still-linked guardians in the reviewed scope when looking for mailbox conflicts.
       return [{ studentId: invoice.studentId, invoiceId: invoice._id }];
     });

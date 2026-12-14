@@ -10,7 +10,7 @@ import { RelationshipField } from "@school/shared";
 import { QueryErrorBoundary } from "./QueryErrorBoundary";
 import { PortalStateLabel } from "./PortalStateLabel";
 
-const inputClass = "mt-1 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900";
+const inputClass = "mt-1 h-10 w-full rounded-lg border border-ui-border bg-ui-surface px-3 text-sm text-ui-fg";
 
 type ContactFieldsProps = { value: AdmissionContact; onChange: (value: AdmissionContact) => void };
 
@@ -31,9 +31,9 @@ function AdmissionContactFieldsContent({ value, onChange }: ContactFieldsProps) 
   const state = useQuery(api.functions.academic.studentEnrollment.getPortalAccountState, selected ? { userId: selected.userId } : "skip");
   const patch = (changes: Partial<AdmissionContact>) => onChange({ ...value, ...changes });
   const choose = (userId: string, email: string) => patch({ contactChoice: "existing", selectedContactId: userId, parentEmail: email, isParentPrimaryContact: false, confirmPrimaryChange: false });
-  return <section className="space-y-4 border-t border-slate-200 pt-4">
-    <h3 className="text-sm font-bold text-slate-900">Parents and guardians</h3>
-    <label className="block text-xs font-semibold text-slate-600">Contact choice
+  return <section className="space-y-4 border-t border-ui-border pt-4">
+    <h3 className="text-sm font-bold text-ui-fg">Parents and guardians</h3>
+    <label className="block text-xs font-semibold text-ui-fg-muted">Contact choice
       <select className={inputClass} value={value.contactChoice} onChange={event => {
         const contactChoice = event.target.value;
         if (contactChoice === "none" || contactChoice === "existing" || contactChoice === "new") patch({ contactChoice, selectedContactId: "", confirmPrimaryChange: false });
@@ -42,25 +42,25 @@ function AdmissionContactFieldsContent({ value, onChange }: ContactFieldsProps) 
       </select>
     </label>
     {value.contactChoice === "existing" && !value.selectedContactId && <div className="space-y-2">
-      <label className="block text-xs font-semibold text-slate-600">Search field
+      <label className="block text-xs font-semibold text-ui-fg-muted">Search field
         <select className={inputClass} value={searchField} onChange={event => { setSearchField(event.target.value === "email" ? "email" : "name"); setCursor(null); }}>
           <option value="name">Name</option><option value="email">Email</option>
         </select>
       </label>
-      <label className="block text-xs font-semibold text-slate-600">Search contacts by {searchField}
+      <label className="block text-xs font-semibold text-ui-fg-muted">Search contacts by {searchField}
         <input className={inputClass} maxLength={100} value={search} onChange={event => { setSearch(event.target.value); setCursor(null); }} />
       </label>
-      <p className="text-xs text-slate-600">Matches word prefixes, not text inside a word.</p>
+      <p className="text-xs text-ui-fg-muted">Matches word prefixes, not text inside a word.</p>
       {contacts === undefined ? <p role="status">Loading contacts...</p> : <>
         {!contacts.page.length && <p>{contacts.isDone ? "No matching contacts." : "No matching contacts on this page."}</p>}
-        {contacts.page.map(contact => <button type="button" key={contact.userId} onClick={() => choose(contact.userId, contact.email)} className="block w-full break-words rounded-lg border border-slate-200 p-3 text-left text-xs">
+        {contacts.page.map(contact => <button type="button" key={contact.userId} onClick={() => choose(contact.userId, contact.email)} className="block w-full break-words rounded-lg border border-ui-border p-3 text-left text-xs">
           <span className="block font-semibold">{contact.displayName}</span><span className="block">{contact.email}{contact.phone ? ` · ${contact.phone}` : ""}</span>
           <span className="block">{contact.households.map(family => family.name).join(", ") || "No household"}</span><PortalStateLabel state={contact.portalState} />
         </button>)}
         {!contacts.isDone && <button type="button" onClick={() => setCursor(contacts.continueCursor)}>Next contact page</button>}
       </>}
     </div>}
-    {value.contactChoice === "existing" && value.selectedContactId && <div className="space-y-2 rounded-lg border border-slate-200 p-3 text-xs">
+    {value.contactChoice === "existing" && value.selectedContactId && <div className="space-y-2 rounded-lg border border-ui-border p-3 text-xs">
       {review === undefined ? <p role="status">Checking selected contact...</p> : !selected ? <p role="alert">This contact is no longer available. Change contact before submitting.</p> : <>
         <p className="font-bold">{selected.name}</p><p className="break-words">{selected.email}{selected.phone ? ` · ${selected.phone}` : ""}</p><PortalStateLabel state={state?.state} />
         <p>Linking this contact will not change their details or reset their credentials.</p>
@@ -71,23 +71,23 @@ function AdmissionContactFieldsContent({ value, onChange }: ContactFieldsProps) 
     </div>}
     {value.contactChoice === "new" && <>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        {([['parentFirstName', 'Contact first name'], ['parentMiddleName', 'Contact middle name (optional)'], ['parentLastName', 'Contact last name']] as const).map(([key, label]) => <label key={key} className="text-xs font-semibold text-slate-600">{label}
+        {([['parentFirstName', 'Contact first name'], ['parentMiddleName', 'Contact middle name (optional)'], ['parentLastName', 'Contact last name']] as const).map(([key, label]) => <label key={key} className="text-xs font-semibold text-ui-fg-muted">{label}
           <input className={inputClass} value={value[key]} required={key !== "parentMiddleName"} onChange={event => patch({ [key]: event.target.value })} onBlur={() => {
             const name = normalizeStructuredPersonName({ firstName: value.parentFirstName, middleName: value.parentMiddleName, lastName: value.parentLastName });
             patch({ parentFirstName: name.firstName ?? "", parentMiddleName: name.middleName ?? "", parentLastName: name.lastName ?? "" });
           }} />
         </label>)}
       </div>
-      <label className="block text-xs font-semibold text-slate-600">Contact email<input className={inputClass} type="email" required value={value.parentEmail} onChange={event => patch({ parentEmail: cleanEmailInput(event.target.value) })} /></label>
-      <label className="block text-xs font-semibold text-slate-600">Contact phone (optional)<input className={inputClass} type="tel" value={value.parentPhone} onChange={event => patch({ parentPhone: cleanPhoneInput(event.target.value) })} /></label>
+      <label className="block text-xs font-semibold text-ui-fg-muted">Contact email<input className={inputClass} type="email" required value={value.parentEmail} onChange={event => patch({ parentEmail: cleanEmailInput(event.target.value) })} /></label>
+      <label className="block text-xs font-semibold text-ui-fg-muted">Contact phone (optional)<input className={inputClass} type="tel" value={value.parentPhone} onChange={event => patch({ parentPhone: cleanPhoneInput(event.target.value) })} /></label>
       {review?.matches.map(match => <div key={match.userId} className="space-y-1 text-xs">
         <p>{match.name} · {match.email} · {match.families.map(family => family.name).join(", ")}</p>
         {match.isArchived || match.role === "student" ? <p role="alert">This account cannot be linked as a contact.</p> : <button type="button" onClick={() => choose(match.userId, match.email)}>Use stored contact, keep their details</button>}
       </div>)}
-      <label className="block text-xs font-semibold text-slate-600">Contact address
+      <label className="block text-xs font-semibold text-ui-fg-muted">Contact address
         <select className={inputClass} value={value.parentAddressMode} onChange={event => patch({ parentAddressMode: event.target.value === "different" ? "different" : "residential" })}><option value="residential">Same residential address</option><option value="different">Different address</option></select>
       </label>
-      {value.parentAddressMode === "different" && <label className="block text-xs font-semibold text-slate-600">Different contact address<input required className={inputClass} value={value.parentAddressOverride} onChange={event => patch({ parentAddressOverride: event.target.value })} /></label>}
+      {value.parentAddressMode === "different" && <label className="block text-xs font-semibold text-ui-fg-muted">Different contact address<input required className={inputClass} value={value.parentAddressOverride} onChange={event => patch({ parentAddressOverride: event.target.value })} /></label>}
     </>}
     {value.contactChoice !== "none" && <>
       <RelationshipField value={value.parentRelationship} onChange={parentRelationship => patch({ parentRelationship })} />

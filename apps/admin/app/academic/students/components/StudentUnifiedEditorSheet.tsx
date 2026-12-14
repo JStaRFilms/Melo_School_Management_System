@@ -57,7 +57,7 @@ export function StudentUnifiedEditorSheet({
       {activeStudent && (
         <div className="space-y-4">
           <div
-            className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1"
+            className="grid grid-cols-3 gap-1 rounded-xl bg-ui-surface-subtle p-1"
             aria-label="Student editor sections"
           >
             {(
@@ -73,8 +73,8 @@ export function StudentUnifiedEditorSheet({
                 aria-pressed={tab === value}
                 className={`flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold capitalize transition cursor-pointer ${
                   tab === value
-                    ? "bg-white text-slate-950 shadow-2xs"
-                    : "text-slate-600 hover:text-slate-900"
+                    ? "bg-ui-surface text-ui-fg shadow-2xs"
+                    : "text-ui-fg-muted hover:text-ui-fg"
                 }`}
                 onClick={() => setTab(value)}
               >
@@ -86,8 +86,8 @@ export function StudentUnifiedEditorSheet({
 
           {tab === "subjects" && canEditSubjects ? (
             <div className="space-y-3.5">
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-slate-50 p-3">
-                <p className="text-xs text-slate-600">
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-ui-border bg-ui-surface-subtle p-3">
+                <p className="text-xs text-ui-fg-muted">
                   Active roster subjects ({activeStudent.selectedSubjectIds.length} of{" "}
                   {totalSubjects}). Changes save immediately.
                 </p>
@@ -126,17 +126,17 @@ export function StudentUnifiedEditorSheet({
                       className={`flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-sm transition ${
                         isSelected
                           ? "border-brand-primary/40 bg-brand-primary/5"
-                          : "border-slate-200 bg-white hover:border-slate-300"
+                          : "border-ui-border bg-ui-surface hover:border-ui-border"
                       }`}
                     >
                       <span className="flex items-center gap-2.5">
                         <input
                           type="checkbox"
-                          className="h-4 w-4 rounded border-slate-300 text-brand-primary focus:ring-brand-primary"
+                          className="h-4 w-4 rounded border-ui-border text-brand-primary focus:ring-brand-primary"
                           checked={isSelected}
                           onChange={() => onToggle(activeStudent._id, subject._id)}
                         />
-                        <span className="font-medium text-slate-900">
+                        <span className="font-medium text-ui-fg">
                           {subject.name}
                         </span>
                       </span>
@@ -154,9 +154,9 @@ export function StudentUnifiedEditorSheet({
           ) : (
             <div className="space-y-4">
               {tab === "subjects" && (
-                <div className="flex items-start gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50 p-3 text-xs text-slate-600">
+                <div className="flex items-start gap-2.5 rounded-xl border border-ui-border bg-ui-surface-subtle p-3 text-xs text-ui-fg-muted">
                   <Info
-                    className="mt-0.5 h-4 w-4 shrink-0 text-slate-400"
+                    className="mt-0.5 h-4 w-4 shrink-0 text-ui-fg-muted"
                     aria-hidden="true"
                   />
                   <p className="leading-relaxed">

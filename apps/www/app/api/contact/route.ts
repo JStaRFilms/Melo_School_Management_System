@@ -58,7 +58,7 @@ export async function POST(request: Request) {
     const delivery = await deliverContactLead(leadData);
 
     if (!delivery.delivered) {
-      logLeadSummary(leadData);
+      console.error("[Contact form] Lead delivery failed", delivery.reason);
       const isNotConfigured = delivery.reason === "email_not_configured";
       return NextResponse.json(
         {
@@ -75,35 +75,11 @@ export async function POST(request: Request) {
       success: true,
       confirmationSent: delivery.confirmationSent,
     });
-  } catch (error) {
-    console.error("Error in contact route:", error);
+  } catch {
+    console.error("[Contact form] Could not process request");
     return NextResponse.json(
       { success: false, error: "We couldn’t confirm your request was sent. Please contact Melo using one of the options below." },
       { status: 500 }
     );
   }
-}
-
-function logLeadSummary(lead: {
-  name: string;
-  school: string;
-  email: string;
-  phone: string;
-  students: string;
-  message: string;
-  campaign: string;
-  timestamp: string;
-}) {
-  console.log("=========================================");
-  console.log("             NEW LEAD CAPTURED           ");
-  console.log("=========================================");
-  console.log(`Timestamp: ${lead.timestamp}`);
-  console.log(`Campaign : ${lead.campaign}`);
-  console.log(`Name     : ${lead.name}`);
-  console.log(`School   : ${lead.school}`);
-  console.log(`Email    : ${lead.email}`);
-  console.log(`Phone    : ${lead.phone}`);
-  console.log(`Students : ${lead.students}`);
-  console.log(`Message  : ${lead.message}`);
-  console.log("=========================================");
 }

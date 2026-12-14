@@ -122,7 +122,7 @@ test("keeps absence reasons out of timetable reads and clears a partial window o
   const { page: [listed] } = await scheduler.query(timetable.listDayAbsences, { ...scope, day, paginationOpts: firstPage });
   const { days: [preview] } = await scheduler.query(absences.previewTeacherAbsenceRange, range);
   expect(current).toMatchObject({ absent: true, version: 1 });
-  expect(listed).toEqual(current);
+  expect(listed).toEqual({ ...current, teacherLabel: "Teacher" });
   expect(preview.existing).toMatchObject({ absent: true, startMinute: 540, endMinute: 600 });
   for (const result of [current, listed, preview.existing]) {
     expect(result).not.toHaveProperty("reasonCategory");

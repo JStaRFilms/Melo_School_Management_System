@@ -15,7 +15,9 @@ import { v2Payroll } from "./schema/v2Payroll";
 import { v2RecurringPayroll } from "./schema/v2RecurringPayroll";
 import { v2AgentCover } from "./schema/v2AgentCover";
 import { v2BulkCertification } from "./schema/v2BulkCertification";
+import { examCoverageSummaryValidator, midtermSettingsValidator, releaseKindValidator, v2MidtermReports } from "./schema/v2MidtermReports";
 import { portalCheckoutPeriod, v2SplitBilling } from "./schema/v2SplitBilling";
+import { v2AuditMaintenance } from "./schema/v2AuditMaintenance";
 import { v2Observability } from "./schema/v2Observability";
 import { v } from "convex/values";
 import { v2Gate } from "./schema/v2Gate";
@@ -39,6 +41,7 @@ import {
 import { studentEnrollmentStatus, studentEnrollmentEventType, studentLifecycleContext } from "./functions/academic/studentLifecycleContract";
 import { staffEmploymentStatus, staffRole, staffPermissionDecision, staffPermissionConfiguration, staffServiceContext } from "./functions/academic/staffServiceContract";
 const classResultExclusionFields = v.object({
+  releaseKind: v.optional(releaseKindValidator),
   schoolId: v.id("schools"),
   sessionId: v.id("academicSessions"),
   termId: v.id("academicTerms"),
@@ -276,9 +279,11 @@ export default defineSchema({
   ...v2RecurringPayroll,
   ...v2AgentCover,
   ...v2BulkCertification,
+  ...v2MidtermReports,
   ...v2Observability,
   ...v2Gate,
   ...v2SplitBilling,
+  ...v2AuditMaintenance,
   // Platform super admin accounts (not school-scoped)
   platformAdmins: defineTable({
     authId: v.string(),
@@ -308,6 +313,7 @@ export default defineSchema({
     logoContentType: v.optional(v.string()),
     logoUpdatedAt: v.optional(v.number()),
     headTeacherName: v.optional(v.string()),
+    reportAuthorityTitle: v.optional(v.string()),
     headTeacherSignatureStorageId: v.optional(v.id("_storage")),
     headTeacherSignatureFileName: v.optional(v.string()),
     headTeacherSignatureContentType: v.optional(v.string()),
@@ -1594,6 +1600,7 @@ export default defineSchema({
     firstName: v.optional(v.string()),
     middleName: v.optional(v.string()),
     lastName: v.optional(v.string()),
+    portalSessionsRevokedAt: v.optional(v.number()),
     lastCredentialOperation: v.optional(v.object({
       operationId: v.string(),
       kind: v.union(v.literal("ready"), v.literal("reset")),
@@ -2191,6 +2198,7 @@ export default defineSchema({
     .index("by_schoolId_and_startDate", ["schoolId", "startDate"]),
 
   academicTerms: defineTable({
+    midtermReportSettings: v.optional(midtermSettingsValidator),
     schoolId: v.id("schools"),
     sessionId: v.id("academicSessions"),
     name: v.string(),
@@ -2326,6 +2334,9 @@ export default defineSchema({
   }).index("by_school", ["schoolId"]),
 
   classResultPublications: defineTable({
+    releaseKind: v.optional(releaseKindValidator),
+    examCoverageSummary: v.optional(examCoverageSummaryValidator),
+    acknowledgeIncompleteExams: v.optional(v.boolean()),
     schoolId: v.id("schools"),
     sessionId: v.id("academicSessions"),
     termId: v.id("academicTerms"),
@@ -2537,6 +2548,7 @@ export default defineSchema({
     issuedBy: v.id("users"),
     snapshot: v.object({
       schoolName: v.string(),
+      reportAuthorityTitle: v.optional(v.string()),
       primaryColor: v.optional(v.string()),
       accentColor: v.optional(v.string()),
       studentName: v.string(),
@@ -2553,6 +2565,7 @@ export default defineSchema({
     .index("by_school", ["schoolId"]),
 
   issuedReportCards: defineTable({
+    releaseKind: v.optional(releaseKindValidator),
     schoolId: v.id("schools"),
     studentId: v.id("students"),
     sessionId: v.id("academicSessions"),
@@ -2661,6 +2674,7 @@ export default defineSchema({
   }).index("by_school", ["schoolId"]),
 
   assessmentRecords: defineTable({
+    examScoreEntered: v.optional(v.boolean()),
     schoolId: v.id("schools"),
     sessionId: v.id("academicSessions"),
     termId: v.id("academicTerms"),
@@ -2987,6 +3001,8 @@ export default defineSchema({
     updatedBy: v.union(v.id("users"), v.null()),
   }).index("by_school", ["schoolId"]),
   feePlans: defineTable({
+    allowPartialPayments: v.optional(v.boolean()),
+    firstPaymentMinMinor: v.optional(v.number()),
     schoolId: v.id("schools"),
     bankAccountId: v.optional(v.id("schoolBankAccounts")),
     name: v.string(),
@@ -3064,6 +3080,8 @@ export default defineSchema({
   }).index("by_school", ["schoolId"]),
 
   studentInvoices: defineTable({
+    allowPartialPayments: v.optional(v.boolean()),
+    firstPaymentMinMinor: v.optional(v.number()),
     schoolId: v.id("schools"),
     manualOutstandingFee: v.optional(manualOutstandingFee),
     feePlanId: v.optional(v.id("feePlans")),
@@ -4665,6 +4683,7 @@ export default defineSchema({
     amountMinor: v.number(), evidenceReference: v.string(), createdAt: v.number(),
   })
     .index("by_settlementId", ["settlementId"])
+    .index("by_settlement_and_evidence", { fields: ["settlementId", "evidenceReference"], staged: true })
     .index("by_school", ["schoolId"]),
   settlementLedgers: defineTable({
     schoolId: v.id("schools"),

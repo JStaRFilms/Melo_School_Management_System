@@ -13,6 +13,7 @@ describe("issued progress report paper", () => {
         { subjectId: "art", name: "Art", order: 0, comment: "Uses colour with care.\nWorks together." },
       ],
     } }} />);
+    expect(screen.getByText("School head title: Head Teacher")).toBeTruthy();
     expect(screen.getByText("Former class")).toBeTruthy();
     expect(screen.getByText("2024/25 | Term 2")).toBeTruthy();
     expect(container.querySelector("section p")?.textContent).toBe("Uses colour with care.\nWorks together.");
@@ -28,10 +29,11 @@ describe("issued progress report paper", () => {
   });
   it("lets a long comment flow across pages despite the tenant heading's inline colour", () => {
     const { container } = render(<NarrativeReport report={{ issuedAt: 1, snapshot: {
-      schoolName: "School", primaryColor: "#fafafa", accentColor: "#ffffff", studentName: "Ada",
+      schoolName: "School", reportAuthorityTitle: "Head of School", primaryColor: "#fafafa", accentColor: "#ffffff", studentName: "Ada",
       admissionNumber: "A-1", className: "Class", sessionName: "2025", termName: "First",
       subjects: [{ subjectId: "art", name: "Art", order: 0, comment: "Long note.\n".repeat(150) }],
     } }} />);
+    expect(screen.getByText("School head title: Head of School")).toBeTruthy();
     expect(container.querySelector("header p")?.getAttribute("style")).toContain("var(--school-primary)");
     expect(container.querySelector("section p")?.textContent).toContain("Long note.\nLong note.");
     expect(container.querySelector("style")?.textContent).toContain(".narrative-paper * { color: #111827 !important");

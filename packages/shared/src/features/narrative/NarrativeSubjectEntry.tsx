@@ -1,18 +1,19 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 export type EntrySelection = { sessionId: string | null; termId: string | null; classId: string | null; subjectId: string | null };
 export type EntryOption = { id: string; name: string };
 export type CommentRow = { studentId: string; studentName: string; comment: string; issued: boolean };
 
-export function NarrativeSubjectEntry({ selection, sessions, terms, classes, subjects, rows, subjectUnavailable = false, onSelect, onSave }: {
+export function NarrativeSubjectEntry({ selection, sessions, terms, classes, subjects, rows, subjectUnavailable = false, onSelect, onSave, renderContext }: {
   selection: EntrySelection;
   sessions: EntryOption[]; terms: EntryOption[]; classes: EntryOption[]; subjects: EntryOption[];
   rows?: CommentRow[];
   subjectUnavailable?: boolean;
   onSelect: (field: keyof EntrySelection, value: string) => void;
   onSave: (studentId: string, comment: string) => Promise<void>;
+  renderContext?: (dirty: boolean) => ReactNode;
 }) {
   const [dirtyIds, setDirtyIds] = useState<string[]>([]);
   const fields = [
@@ -22,6 +23,7 @@ export function NarrativeSubjectEntry({ selection, sessions, terms, classes, sub
     { key: "subjectId", label: "Subject", options: subjects },
   ] as const;
   return <main className="mx-auto max-w-4xl space-y-6 p-4 pb-24 sm:p-8">
+    {renderContext?.(dirtyIds.length > 0)}
     <h1 className="text-2xl font-bold">Subject comments</h1>
     <p className="text-sm text-slate-600">Save one comment for each student in this subject. Drafts are not visible to families until an admin publishes the report.</p>
     <p className="text-sm text-slate-600">If a selected subject is missing, ask a school admin to restore its class offering and teacher assignment, or update the pupil's subject selections in Academic / Students.</p>

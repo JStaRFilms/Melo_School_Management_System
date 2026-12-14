@@ -65,7 +65,7 @@ describe("release to one excluded student", () => {
     expect(submit).toBeDisabled();
     fireEvent.click(confirm);
     fireEvent.click(submit);
-    await waitFor(() => expect(mocks.releaseStudent).toHaveBeenCalledWith({ schoolId, ...selection, exclusionId: "exclusion-2",
+    await waitFor(() => expect(mocks.releaseStudent).toHaveBeenCalledWith({ schoolId, ...selection, releaseKind: "full_term", exclusionId: "exclusion-2",
       reviewedKey: "individual-2", reason: "Payment confirmed by the bursar", confirmation: true, notifyFamily: true }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.getByText(/Report released to Bola/)).toBeInTheDocument();
@@ -99,7 +99,7 @@ describe("class result release", () => {
     expect(screen.getByText("Not published")).toBeInTheDocument();
     expect(screen.getByText("Missing certification").nextElementSibling).toHaveTextContent("1");
     expect(screen.getByRole("button", { name: "Review release" })).toBeDisabled();
-    expect(screen.getByRole("link", { name: "Review report card" })).toHaveAttribute("href", "/assessments/report-cards?sessionId=session&termId=term&classId=class&studentId=b&schoolId=school");
+    expect(screen.getByRole("link", { name: "Review report card" })).toHaveAttribute("href", "/assessments/report-cards?sessionId=session&termId=term&classId=class&studentId=b&schoolId=school&releaseKind=full_term");
   });
   it("respects server-derived role flags and names exclusions", () => {
     view({ excludedCount: 1, rows: [{ ...roster.rows[1], status: "excluded", reason: "Withdrawn after term close", reasonCode: "excluded", exclusionSource: "manual", archivedAt: null, termStartDate: null, canExclude: false, approvedByName: "Ms Cole" }] });
@@ -216,7 +216,7 @@ describe("class result release", () => {
     fireEvent.click(screen.getByRole("button", { name: "Exclude student" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Reason" }), { target: { value: "Archived pupil has no marks for this term" } });
     fireEvent.click(screen.getByRole("button", { name: "Confirm exclusion" }));
-    await waitFor(() => expect(mocks.exclude).toHaveBeenCalledWith({ schoolId, ...selection,
+    await waitFor(() => expect(mocks.exclude).toHaveBeenCalledWith({ schoolId, ...selection, releaseKind: "full_term",
       studentId: "b", reason: "Archived pupil has no marks for this term" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.getByText("Exclusion recorded. Review the updated roster.")).toBeInTheDocument();
@@ -308,6 +308,7 @@ describe("class result release", () => {
       expect(mocks.restore).toHaveBeenCalledWith({
         schoolId,
         ...selection,
+        releaseKind: "full_term",
         studentId: "b",
         exclusionId: "excl-1",
         reason: "Student should remain included in this release",
@@ -351,7 +352,7 @@ describe("class result release", () => {
     expect(screen.getByText("Comments")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Review & re-certify/i })).toHaveAttribute(
       "href",
-      "/assessments/report-cards?sessionId=session&termId=term&classId=class&studentId=b&schoolId=school&preview=live",
+      "/assessments/report-cards?sessionId=session&termId=term&classId=class&studentId=b&schoolId=school&releaseKind=full_term&preview=live",
     );
     expect(screen.getByRole("button", { name: "Review release" })).toBeDisabled();
   });
@@ -396,7 +397,7 @@ describe("class result release", () => {
     expect(screen.getByText("Attendance")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Review & amend/i })).toHaveAttribute(
       "href",
-      "/assessments/report-cards?sessionId=session&termId=term&classId=class&studentId=b&schoolId=school&preview=live",
+      "/assessments/report-cards?sessionId=session&termId=term&classId=class&studentId=b&schoolId=school&releaseKind=full_term&preview=live",
     );
 
     fireEvent.change(screen.getByRole("searchbox", { name: "Filter roster" }), {

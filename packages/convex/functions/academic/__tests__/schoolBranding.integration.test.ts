@@ -30,7 +30,7 @@ async function fixture() {
     await ctx.db.insert("membershipDirectGrants", { membershipId, capability: "comms.outbox.view", grantedAt: 1 });
     return schoolId;
   });
-  return { schoolId, admin: t.withIdentity(identity("settings-admin")),
+  return { t, schoolId, admin: t.withIdentity(identity("settings-admin")),
     staff: t.withIdentity(identity("settings-reader")), parent: t.withIdentity(identity("settings-parent")) };
 }
 
@@ -63,6 +63,27 @@ it("exposes comms defaults only to authorized staff and previews the configured 
   expect(await get()).toMatchObject({ ...defaults, effectiveFromPreview: "Example School <notices@melo.example>", effectiveReplyTo: null });
   vi.stubEnv("MELO_EMAIL_FROM", "invalid sender");
   expect(await get()).toMatchObject({ configuredFromEmail: null, configuredFromDomain: null, emailConfigured: false, effectiveFromPreview: null });
+});
+
+it("validates, saves, audits and clears the report authority title", async () => {
+  const { t, admin, staff, schoolId } = await fixture();
+  const args = { schoolId, name: "Example School" };
+  const get = () => admin.query(branding.getCurrentSchoolBranding, { schoolId });
+  const save = (reportAuthorityTitle: string) => admin.mutation(branding.updateSchoolProfile, { ...args, reportAuthorityTitle });
+  expect(await get()).toMatchObject({ reportAuthorityTitle: "Head Teacher" });
+  await expect(staff.mutation(branding.updateSchoolProfile, { ...args, reportAuthorityTitle: "Principal" })).rejects.toThrow("Forbidden");
+  for (const invalid of [" X ", "x".repeat(61), "Two\nLines"]) {
+    await expect(save(invalid)).rejects.toThrow("2 to 60");
+  }
+  await save("VP");
+  await save("x".repeat(60));
+  await save("  Head of School  ");
+  await admin.mutation(branding.updateSchoolProfile, args);
+  expect(await get()).toMatchObject({ reportAuthorityTitle: "Head of School" });
+  await save("  ");
+  expect(await get()).toMatchObject({ reportAuthorityTitle: "Head Teacher" });
+  const events = await t.run(ctx => ctx.db.query("auditEvents").take(10));
+  expect(events.map(event => event.action)).toEqual(Array(4).fill("report_authority_title.update"));
 });
 
 it("does not persist invalid timezone, time, or contact email updates", async () => {

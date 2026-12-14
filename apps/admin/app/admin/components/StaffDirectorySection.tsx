@@ -1,17 +1,18 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
-import { useAction, useMutation } from "convex/react";
-import { Archive, Users, X } from "lucide-react";
+import { useAction, useMutation, useQuery } from "convex/react";
+import { Archive, X } from "lucide-react";
+import { WorkspacePanel } from "@school/ui";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
-import { getUserFacingErrorMessage, hasEffectiveCapability } from "@school/shared";
+import { ADMIN_PERMISSIONS_PATH, getUserFacingErrorMessage, hasEffectiveCapability } from "@school/shared";
 import { appToast } from "@school/shared/toast";
 import { useAuth } from "@/AuthProvider";
 import { useDraftConnection } from "@/useDraftConnection";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { AdminSheet } from "@/components/ui/AdminSheet";
-import { AdminSurface } from "@/components/ui/AdminSurface";
 import { ConfirmationModal } from "@/components/ui/ConfirmationModal";
 import {
   lifecycleButton,
@@ -35,6 +36,12 @@ export function StaffDirectorySection({ schoolId }: { schoolId: Id<"schools"> })
     api.functions.academic.academicSetup.setStaffAccountArchive,
   );
   const canOnboard = hasEffectiveCapability(workspaceAccess, "staff.onboard");
+  const canReviewPermissions = useQuery(
+    api.functions.academic.rbac.hasViewerCapability,
+    canOnboard && session?.user.id && workspaceAccess?.state === "ready" && workspaceAccess.branch.schoolId === schoolId
+      ? { schoolId, capability: "staff.permissions.manage" }
+      : "skip",
+  );
   const canArchive = hasEffectiveCapability(
     workspaceAccess,
     "staff.account.suspend",
@@ -74,32 +81,17 @@ export function StaffDirectorySection({ schoolId }: { schoolId: Id<"schools"> })
   );
 
   return (
-    <AdminSurface
-      intensity="medium"
-      rounded="xl"
-      className="p-4 md:p-6 space-y-5"
-      aria-label="Other staff"
-    >
-      <div className="flex items-start gap-3 border-b border-slate-200/60 pb-4">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
-          <Users className="h-4 w-4" aria-hidden="true" />
-        </div>
-        <div>
-          <h2 className="text-base font-bold text-slate-950">Other staff</h2>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Non-teaching school staff accounts. Joining, departure, and reviewed rehire preserve the same identity.
-          </p>
-        </div>
+    <WorkspacePanel compact title="Other staff" description="Browse non-teaching staff and review their access.">
+      <div className="space-y-4 border-t border-ui-border p-3 sm:p-4">
+      <div className={`grid items-start gap-3 ${detail && !isMobile ? "2xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]" : ""}`}>
+        <StaffServiceDirectory
+          schoolId={schoolId}
+          role="staff"
+          selectedUserId={userId ?? null}
+          onSelect={setUserId}
+        />
+        {!isMobile && detail}
       </div>
-
-      <StaffServiceDirectory
-        schoolId={schoolId}
-        role="staff"
-        selectedUserId={userId ?? null}
-        onSelect={setUserId}
-      />
-
-      {!isMobile && detail}
 
       <AdminSheet
         isOpen={isMobile && Boolean(userId)}
@@ -110,9 +102,15 @@ export function StaffDirectorySection({ schoolId }: { schoolId: Id<"schools"> })
       </AdminSheet>
 
       {canOnboard && session?.user.id && (
-        <div className="border-t border-slate-200/60 pt-5">
+        <div className="border-t border-ui-border pt-5">
           <TeacherCreationForm
+            key={schoolId}
             accountKind="staff"
+            renderProvisionAction={result => canReviewPermissions && "membershipId" in result && result.membershipId && (
+              <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-ui-accent-fg underline" href={`${ADMIN_PERMISSIONS_PATH}?${new URLSearchParams({ membershipId: result.membershipId })}`}>
+                Review permissions for this staff member
+              </Link>
+            )}
             isSubmitting={busy}
             draftContext={{ schoolId, accountId: session.user.id, connection }}
             onProvision={async (
@@ -186,12 +184,13 @@ export function StaffDirectorySection({ schoolId }: { schoolId: Id<"schools"> })
         {archiveError && (
           <p
             role="alert"
-            className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700"
+            className="rounded-lg border border-status-error-border bg-status-error-bg px-3 py-2 text-xs font-medium text-status-error-fg"
           >
             {archiveError}
           </p>
         )}
       </ConfirmationModal>
-    </AdminSurface>
+      </div>
+    </WorkspacePanel>
   );
 }

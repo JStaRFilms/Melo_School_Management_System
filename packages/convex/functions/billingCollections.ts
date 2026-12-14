@@ -83,6 +83,18 @@ export const listCollectionTerms = query({
   },
 });
 
+export const getCollectionClass = query({
+  args: { schoolId: v.id("schools"), classId: v.string() },
+  returns: v.union(v.null(), v.object({ id: v.id("classes"), name: v.string() })),
+  handler: async (ctx, { schoolId, classId }) => {
+    await financeActor(ctx, schoolId, "finance.reports.view");
+    const id = ctx.db.normalizeId("classes", classId);
+    const row = id ? await ctx.db.get(id) : null;
+    return row?.schoolId === schoolId && !row.isArchived
+      ? { id: row._id, name: formatClassDisplayName(row) } : null;
+  },
+});
+
 /** An exact summary for the requested slice. Page larger terms with getCollectionsPage. */
 export const getCollectionsOverview = query({
   args: { ...scope, classId: v.optional(v.id("classes")) },

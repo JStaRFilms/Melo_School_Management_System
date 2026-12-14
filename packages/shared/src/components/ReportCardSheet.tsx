@@ -1,12 +1,16 @@
 "use client";
+import { DEFAULT_REPORT_AUTHORITY_TITLE } from "../report-authority";
 import { resolveGradeColor } from "../exam-recording/grade-policy";
 import { deriveSchoolTheme } from "../theme/themeDerivation";
 
-export type ReportCardSheetData = {
+import type { MidtermScoreBreakdown, ReportReleaseMetadata } from "../exam-recording/report-release";
+
+export type ReportCardSheetData = ReportReleaseMetadata & {
   certifiedAt?: number;
   revision?: number;
   templateId?: "classic" | "modern";
   headTeacherName?: string | null;
+  reportAuthorityTitle?: string;
   headTeacherSignatureUrl?: string | null;
   schoolStampUrl?: string | null;
   /** Screen-only notice for an issued report predating a completed session regrade. */
@@ -85,7 +89,7 @@ export type ReportCardSheetData = {
       computedAverage: number | null;
       finalTotalOverride: number | null;
     } | null;
-  }>;
+  } & Partial<MidtermScoreBreakdown>>;
   extras?: Array<{
     bundleId: string;
     bundleName: string;
@@ -806,7 +810,7 @@ export function ReportCardSheet({
             value={reportCard.classTeacherComment ?? "-"}
           />
           <CommentRow
-            label="Head Teacher's Comment"
+            label={`${reportCard.reportAuthorityTitle ?? DEFAULT_REPORT_AUTHORITY_TITLE}'s Comment`}
             value={reportCard.headTeacherComment ?? "-"}
             last
           />
@@ -860,7 +864,7 @@ export function ReportCardSheet({
                 value={reportCard.classTeacherComment ?? "-"}
               />
               <CommentRow
-                label="Head Teacher's Comment"
+                label={`${reportCard.reportAuthorityTitle ?? DEFAULT_REPORT_AUTHORITY_TITLE}'s Comment`}
                 value={reportCard.headTeacherComment ?? "-"}
                 last
               />
