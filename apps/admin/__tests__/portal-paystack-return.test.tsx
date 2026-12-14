@@ -168,24 +168,45 @@ it("keeps the original unapplied reference and shows one itemized receipt only a
   expect(screen.queryByTestId("paid-in-full-confetti")).not.toBeInTheDocument();
 });
 
-it("shows the fee and remaining backlog separately and only starts checkout after confirmation", async () => {
+it("auto-loads the full balance review, supports custom amount updates, and only starts checkout after confirmation", async () => {
   const invoiceId = "invoice" as Id<"studentInvoices">;
   const onPay = vi.fn(async () => undefined);
-  mocks.query.mockResolvedValue({ canStart: true, confirmation: "reviewed", periodLabel: "First Term", amountMinor: 800_000,
+  const fullReview = {
+    canStart: true, confirmation: "full-reviewed", periodLabel: "First Term · 2026/27, Second Term · 2026/27",
+    coveredPeriods: ["First Term · 2026/27", "Second Term · 2026/27"],
+    amountMinor: 2_800_000, requestedMinor: 2_800_000, totalPayableMinor: 2_800_000, totalBeforeMinor: 2_800_000,
+    allowPartialPayments: true, minimumPartialMinor: 100_000, isPartialPayment: false,
+    feeMinor: 255_838, grossMinor: 3_055_838, totalAfterMinor: 0, rows: [
+      { invoiceId: "early", invoiceNumber: "OLDER", termName: "First Term", sessionName: "2026/27", beforeMinor: 800_000, appliedMinor: 800_000, afterMinor: 0 },
+      { invoiceId, invoiceNumber: "NEWER", termName: "Second Term", sessionName: "2026/27", beforeMinor: 2_000_000, appliedMinor: 2_000_000, afterMinor: 0 },
+    ],
+  };
+  const customReview = {
+    canStart: true, confirmation: "partial-reviewed", periodLabel: "First Term · 2026/27",
+    coveredPeriods: ["First Term · 2026/27"],
+    amountMinor: 800_000, requestedMinor: 800_000, totalPayableMinor: 2_800_000, totalBeforeMinor: 2_800_000,
+    allowPartialPayments: true, minimumPartialMinor: 100_000, isPartialPayment: false,
     feeMinor: 123_858, grossMinor: 923_858, totalAfterMinor: 2_000_000, rows: [
       { invoiceId: "early", invoiceNumber: "OLDER", termName: "First Term", sessionName: "2026/27", beforeMinor: 800_000, appliedMinor: 800_000, afterMinor: 0 },
       { invoiceId, invoiceNumber: "NEWER", termName: "Second Term", sessionName: "2026/27", beforeMinor: 2_000_000, appliedMinor: 0, afterMinor: 2_000_000 },
-    ] });
+    ],
+  };
+  mocks.query.mockImplementation(async (_ref: unknown, args: { amountMinor?: number }) => (
+    args.amountMinor === undefined ? fullReview : customReview
+  ));
   render(<OldestFirstCheckoutReview invoiceId={invoiceId} currency="NGN" busy={false} onClose={() => undefined} onPay={onPay} />);
-  fireEvent.change(screen.getByLabelText("Amount to review (NGN)"), { target: { value: "28000" } });
-  fireEvent.click(screen.getByRole("button", { name: "Review fee allocation" }));
-  const confirm = await screen.findByRole("button", { name: "Confirm and continue to Paystack" });
-  expect(screen.getByText("₦1,238.58")).toBeVisible();
+  await screen.findByRole("button", { name: "Confirm and continue to Paystack" });
+  expect(screen.getByText("₦30,558.38")).toBeVisible();
+  expect(screen.getAllByRole("listitem")[1]).toHaveTextContent("To this bill: ₦20,000.00");
+  expect(onPay).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole("button", { name: "Pay custom amount" }));
+  fireEvent.change(screen.getByLabelText("Amount to pay now (NGN)"), { target: { value: "8000" } });
+  expect(await screen.findByText("₦1,238.58")).toBeVisible();
   expect(screen.getByText("₦20,000.00")).toBeVisible();
   expect(screen.getAllByRole("listitem")[1]).toHaveTextContent("To this bill: ₦0.00");
-  expect(onPay).not.toHaveBeenCalled();
-  fireEvent.click(confirm);
-  expect(onPay).toHaveBeenCalledWith({ oldestFirst: { amountMinor: 2_800_000, confirmation: "reviewed" } });
+  fireEvent.click(screen.getByRole("button", { name: "Confirm and continue to Paystack" }));
+  expect(onPay).toHaveBeenCalledWith({ oldestFirst: { amountMinor: 800_000, confirmation: "partial-reviewed" } });
   expect(onPay).toHaveBeenCalledTimes(1);
 });
 

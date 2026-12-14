@@ -131,3 +131,10 @@ This file is the auditable record of **deliberate human overrides** that depart 
 - **Branch:** `feat/v2-first-bell-navigation-bc`.
 - **Decision:** John approved the B and C designs with bold task headings and deferred browser verification. Run automated checks without a dev server or deployment.
 - **Follow-up:** Verify phone layout, native dialog focus, and the cross-domain class journey with Back and a restricted staff account in isolated QA before pilot rollout.
+
+#### Multi-bill oldest-first checkout & review modal (#289, #291)
+
+- **Branch:** `feat/v2-289-291-oldest-first-multi-bill`.
+- **Rule overridden:** Browser verification for `OldestFirstCheckoutReview` and end-to-end multi-bill / multi-term oldest-first Paystack checkout.
+- **Risk:** Automated tests do not verify phone layout, native modal keyboard focus, or live Paystack redirect behavior in a real browser.
+- **Decision and follow-up:** Verify with focused Convex integration tests, schema coverage checks, React Testing Library UI tests, TypeScript, ESLint, and theme token audits for the `v2` PR. Defer browser QA to isolated QA before rollout. No dev server, deployment, or live payment changes are part of this work.

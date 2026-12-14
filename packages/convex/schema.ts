@@ -5,7 +5,7 @@ import { heavyUsageTask, usageEntitlement, usageMeterType } from "./functions/fo
 import { bankMetadata, paymentInstructionsValidator } from "./functions/foundation/bankInstructions";
 import { reportCardResultValidator } from "./functions/foundation/reportCardContract";
 import { defineSchema, defineTable } from "convex/server";
-import { collectionFunding, fundingSource, manualOutstandingFee, oldestFirstReview, receiptAllocationSplit, v2Finance } from "./schema/v2Finance";
+import { collectionFunding, fundingSource, manualOutstandingFee, oldestFirstReview, receiptAllocationSplit, splitPeriodAllocation, v2Finance } from "./schema/v2Finance";
 import { billingEmailBinding, billingNoticeKind, billingNoticeSnapshot, v2BillingEmail } from "./schema/v2BillingEmail";
 import { v2AdmissionsOps } from "./schema/v2AdmissionsOps";
 import { v2MondayOps } from "./schema/v2MondayOps";
@@ -4713,6 +4713,7 @@ export default defineSchema({
       )
     ),
     duplicateSaasCreditKobo: v.optional(v.number()),
+    periodAllocations: v.optional(v.array(splitPeriodAllocation)),
     refundedGrossKobo: v.optional(v.number()),
     saasReopenedAt: v.optional(v.number()),
     currency: v.string(),
