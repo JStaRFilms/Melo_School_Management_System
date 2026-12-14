@@ -43,6 +43,12 @@ This file is the auditable record of **deliberate human overrides** that depart 
 - **Follow-up:** Verify phone and desktop guard flows, Finance policy updates, and offline expiry at a milestone on isolated QA before pilot rollout.
 - **Audit status:** Pending review.
 
+#### Portal payment return theme (#292)
+
+- **Branch:** `fix/v2-292-portal-paystack-return-theme`.
+- **Decision:** Verify with focused automated checks and defer browser QA. No dev server or deployment is part of this PR.
+- **Follow-up:** In isolated QA, verify the Paystack return and Billing receipt link on desktop and phone, in light and dark mode. Include the signed-out callback and a family with children at different schools.
+
 #### Wave 4B-1: Billing follow-ups
 
 - **Branch:** `feat/v2-billing-followups-243-235-240`.

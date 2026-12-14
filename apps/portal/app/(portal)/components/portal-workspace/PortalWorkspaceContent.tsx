@@ -798,7 +798,7 @@ function BillingView({
       {billingNotice?.studentId === billing.selectedStudentId && billingNotice && (
         <div role="status" className="rounded-xl border border-[var(--melo-status-error-border)] bg-[var(--melo-status-error-bg)] px-4 py-3 text-sm font-medium text-[var(--melo-status-error-fg)]">
           <p>{billingNotice.message}</p>
-          {billingNotice.reference && <Link className="inline-flex min-h-11 items-center underline" href={`/payments/paystack/return?reference=${encodeURIComponent(billingNotice.reference)}`}>Check original payment</Link>}
+          {billingNotice.reference && <Link className="inline-flex min-h-11 items-center underline" href={buildPortalHref("/payments/paystack/return", { reference: billingNotice.reference, studentId: billingNotice.studentId })}>Check original payment</Link>}
         </div>
       )}
 
@@ -912,7 +912,7 @@ function BillingView({
                       {payment.allocationSplit?.length && payment.routingMode === "mode_b_split" ? <div>
                         <p>{payment.allocationSplit.length} {payment.allocationSplit.length === 1 ? "bill" : "bills"}</p>
                         <Link className="inline-flex min-h-11 items-center text-xs text-ui-accent-fg underline"
-                          href={`/payments/paystack/return?reference=${encodeURIComponent(payment.reference)}`}>View itemized receipt</Link>
+                          href={buildPortalHref("/payments/paystack/return", { reference: payment.reference, studentId: billing.selectedStudentId })}>View itemized receipt</Link>
                       </div> : <div>{payment.invoiceNumber}</div>}
                       {payment.routingMode === "mode_b_split" &&
                         payment.portalServiceFeeKobo !== undefined &&
