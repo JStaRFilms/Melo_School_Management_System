@@ -71,6 +71,7 @@ import {
   isGraduatedInClassForSession,
   isStudentEnrolledInClassForSession,
   listActiveStudentsInClassForSession,
+  loadUsersById,
 } from "./studentClassMembership";
 import { assertBranchDoc } from "../foundation/tenantScope";
 import { isEmailAddress } from "../foundation/normalize";
@@ -3081,17 +3082,11 @@ export const getClassStudentSubjectMatrix = query({
       .withIndex("by_class", (q) => q.eq("classId", args.classId))
       .collect();
 
-    const subjects = [];
-    for (const offering of offerings) {
-      const subject = await ctx.db.get(offering.subjectId);
-      if (subject && !subject.isArchived) {
-        subjects.push({
-          _id: subject._id,
-          name: normalizeHumanName(subject.name),
-          code: subject.code,
-        });
-      }
-    }
+    const subjects = (await Promise.all(
+      [...new Set(offerings.map(offering => offering.subjectId))].map(id => ctx.db.get(id)),
+    )).flatMap(subject => subject && !subject.isArchived ? [{
+      _id: subject._id, name: normalizeHumanName(subject.name), code: subject.code,
+    }] : []);
     const visibleSubjectIds = new Set(
       subjects.map((subject) => String(subject._id)),
     );
@@ -3101,33 +3096,10 @@ export const getClassStudentSubjectMatrix = query({
     const sessionPhase = classifySessionPhase(sessionDoc, activeSession);
     const isUpcomingSession = sessionPhase === "upcoming";
     const isHistoricalSession = sessionPhase === "historical";
-    const studentIdSet = new Set<string>();
-
-    if (sessionDoc.isActive) {
-      const baselineStudents = await ctx.db
-        .query("students")
-        .withIndex("by_school_and_class", (q) =>
-          q.eq("schoolId", schoolId).eq("classId", args.classId),
-        )
-        .collect();
-      for (const student of baselineStudents) {
-        if (
-          !(await isStudentEnrolledInClassForSession(ctx, {
-            student,
-            schoolId,
-            classId: args.classId,
-            sessionId: args.sessionId,
-            allowGraduatedInSession: true,
-          }))
-        ) {
-          continue;
-        }
-
-        studentIdSet.add(String(student._id));
-      }
-    }
-
-    const [promotedIntoClass, graduationsInClassSession] = await Promise.all([
+    const [baselineStudents, promotedIntoClass, graduationsInClassSession] = await Promise.all([
+      sessionDoc.isActive ? ctx.db.query("students")
+        .withIndex("by_school_and_class", q => q.eq("schoolId", schoolId).eq("classId", args.classId))
+        .collect() : [],
       ctx.db
         .query("studentPromotions")
         .withIndex("by_to_class_and_to_session", (q) =>
@@ -3142,31 +3114,9 @@ export const getClassStudentSubjectMatrix = query({
         .collect(),
     ]);
 
-    for (const promo of promotedIntoClass) {
-      const student = await ctx.db.get(promo.studentId);
-      if (
-        student &&
-        (await isStudentEnrolledInClassForSession(ctx, {
-          student,
-          schoolId,
-          classId: args.classId,
-          sessionId: args.sessionId,
-          allowGraduatedInSession: true,
-          allowHistoricalNonActive: isHistoricalSession,
-        }))
-      ) {
-        studentIdSet.add(String(promo.studentId));
-      }
-    }
-
-    const graduationMap = new Map<
-      string,
-      (typeof graduationsInClassSession)[0]
-    >();
-    for (const grad of graduationsInClassSession) {
-      graduationMap.set(String(grad.studentId), grad);
-      studentIdSet.add(String(grad.studentId));
-    }
+    const baselineById = new Map(baselineStudents.map(student => [student._id, student]));
+    const graduationMap = new Map(graduationsInClassSession.map(grad => [grad.studentId, grad]));
+    const studentIds = new Set([...baselineById.keys(), ...promotedIntoClass.map(promo => promo.studentId), ...graduationMap.keys()]);
 
     const [allSelections, aggregations, optOuts, outgoingPromotions] =
       await Promise.all([
@@ -3194,11 +3144,8 @@ export const getClassStudentSubjectMatrix = query({
           .collect(),
       ]);
 
-    for (const selection of allSelections) {
-      if (isHistoricalSession || studentIdSet.has(String(selection.studentId))) {
-        studentIdSet.add(String(selection.studentId));
-      }
-    }
+    const historicalSelectionIds = new Set(isHistoricalSession ? allSelections.map(selection => selection.studentId) : []);
+    for (const id of historicalSelectionIds) studentIds.add(id);
 
     // Build outgoing promotion lookup maps
     const outgoingPromoMap = new Map<string, (typeof outgoingPromotions)[0]>();
@@ -3211,20 +3158,17 @@ export const getClassStudentSubjectMatrix = query({
       targetSessionIds.add(String(promo.toSessionId));
     }
 
-    const targetClassDocs = await Promise.all(
-      Array.from(targetClassIds).map((id) => ctx.db.get(id as Id<"classes">)),
-    );
+    const [targetClassDocs, targetSessionDocs, candidateStudents] = await Promise.all([
+      Promise.all([...targetClassIds].map(id => id === classDoc._id ? classDoc : ctx.db.get(id as Id<"classes">))),
+      Promise.all([...targetSessionIds].map(id => id === sessionDoc._id ? sessionDoc : id === activeSession?._id ? activeSession : ctx.db.get(id as Id<"academicSessions">))),
+      Promise.all([...studentIds].map(id => baselineById.get(id) ?? ctx.db.get(id))),
+    ]);
     const targetClassMap = new Map<string, string>();
     for (const doc of targetClassDocs) {
       if (doc)
         targetClassMap.set(String(doc._id), normalizeHumanName(doc.name));
     }
 
-    const targetSessionDocs = await Promise.all(
-      Array.from(targetSessionIds).map((id) =>
-        ctx.db.get(id as Id<"academicSessions">),
-      ),
-    );
     const targetSessionMap = new Map<string, string>();
     for (const doc of targetSessionDocs) {
       if (doc)
@@ -3232,11 +3176,7 @@ export const getClassStudentSubjectMatrix = query({
     }
 
     // Fetch student documents
-    const studentDocs = (
-      await Promise.all(
-        Array.from(studentIdSet).map((id) => ctx.db.get(id as Id<"students">)),
-      )
-    ).filter((student): student is NonNullable<typeof student> => {
+    const studentDocs = candidateStudents.filter((student): student is NonNullable<typeof student> => {
       if (!student || student.schoolId !== schoolId || student.isArchived) {
         return false;
       }
@@ -3246,7 +3186,7 @@ export const getClassStudentSubjectMatrix = query({
       if (sessionDoc.isActive) {
         return (
           isCurrentEnrollment(student) ||
-          graduationMap.has(String(student._id)) ||
+          graduationMap.has(student._id) ||
           isGraduatedInClassForSession(student, args.classId, args.sessionId)
         );
       }
@@ -3276,18 +3216,19 @@ export const getClassStudentSubjectMatrix = query({
       optOutMap.get(studentKey)!.add(String(optOut.aggregationId));
     }
 
+    const usersById = await loadUsersById(ctx, studentDocs.map(student => student.userId));
     const studentResults = studentDocs
       .sort((a, b) => a.admissionNumber.localeCompare(b.admissionNumber))
       .map(async (student) => {
-        const [studentUser, photoUrl] = await Promise.all([
-          ctx.db.get(student.userId),
-          student.photoStorageId
-            ? getUnboundStorageUrl(ctx, student.photoStorageId)
-            : null,
-        ]);
-        if (!studentUser || studentUser.isArchived) {
-          return null;
-        }
+        const studentUser = usersById.get(String(student.userId)) ?? null;
+        if (!studentUser || studentUser.isArchived) return null;
+        if (!graduationMap.has(student._id) && !historicalSelectionIds.has(student._id) &&
+          !await isStudentEnrolledInClassForSession(ctx, {
+            student, schoolId, classId: args.classId, sessionId: args.sessionId,
+            session: sessionDoc, activeSession, studentUser,
+            allowGraduatedInSession: true, allowHistoricalNonActive: isHistoricalSession,
+          })) return null;
+        const photoUrl = student.photoStorageId ? await getUnboundStorageUrl(ctx, student.photoStorageId) : null;
         const studentName = getReadableUserName(studentUser);
         const effectiveSubjectIds = deriveEffectiveSubjectSelectionIds({
           explicitSubjectIds: selectionMap.get(String(student._id)) ?? [],
@@ -3312,7 +3253,7 @@ export const getClassStudentSubjectMatrix = query({
               isPromoted: false,
             };
 
-        const grad = graduationMap.get(String(student._id));
+        const grad = graduationMap.get(student._id);
         const graduationStatus = grad
           ? {
               isGraduated: true,

@@ -6,6 +6,7 @@ import { ChevronLeft, School, Search } from "lucide-react";
 import { api } from "@school/convex/_generated/api";
 import { PageHeader, StatusBadge, WorkspaceDialog, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { useAuth } from "@/AuthProvider";
+import { formatBranchName } from "@school/shared";
 import { isConvexConfigured } from "@/convex-runtime";
 import { RecentSchoolBalances, SplitRoutingAndReceivables, type CommercialSchool } from "./SplitRoutingAndReceivables";
 import { CommercialRecords } from "./CommercialRecords";
@@ -39,7 +40,8 @@ function Workbench() {
   }, [school]);
   const schools = usePaginatedQuery(api.functions.academic.groups.listLinkableSchools, {}, { initialNumItems: 25 });
   const context = useQuery(api.functions.academic.splitBilling.getSchoolReceivablesStatement, school && section !== "balances" ? { schoolId: school.schoolId } : "skip");
-  const currentSchool = school ? schools.results.find(row => row.schoolId === school.schoolId) ?? school : undefined;
+  const directorySchool = school && schools.results.find(row => row.schoolId === school.schoolId);
+  const currentSchool = directorySchool ?? school;
 
   function selectSchool(row: CommercialSchool) {
     setSchool({ ...row });
@@ -52,7 +54,7 @@ function Workbench() {
     {currentSchool && <section aria-label="Selected school" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-ui-border bg-ui-surface px-3 py-2.5">
       <div className="min-w-0 [overflow-wrap:anywhere]">
         <p className="text-xs font-bold text-ui-fg-muted">Selected school</p>
-        <h2 ref={selectedSchoolHeading} tabIndex={-1} className="scroll-mt-20 font-extrabold">{currentSchool.name}</h2>
+        <h2 ref={selectedSchoolHeading} tabIndex={-1} className="scroll-mt-20 font-extrabold">{directorySchool ? formatBranchName(directorySchool, schools.results) : currentSchool.name}</h2>
         {section !== "balances" && (context ? <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ui-fg-muted">
           <span>{context.period.periodLabel} · NGN</span>
           <StatusBadge label={context.activeMode === "live" ? "Live" : "Test"} tone={context.activeMode === "live" ? "info" : "neutral"} borderStyle={context.activeMode === "test" ? "dashed" : "solid"} />
@@ -82,13 +84,13 @@ function SchoolChooser({ schools, onSelect, onClose }: {
 }) {
   const [search, setSearch] = useState("");
   const term = search.trim().toLowerCase();
-  const matches = schools.results.filter(row => row.name.toLowerCase().includes(term) || row.slug.toLowerCase().includes(term));
+  const matches = schools.results.filter(row => row.name.toLowerCase().includes(term) || row.slug.toLowerCase().includes(term) || row.branchLabel?.toLowerCase().includes(term));
   return <WorkspaceDialog title="Choose a school" onClose={onClose} placement="right">
     <label className="grid gap-1 text-sm font-bold">Search schools<input type="search" className={workspaceInputClass} value={search} onChange={event => setSearch(event.target.value)} /></label>
-    <p className="my-2 text-sm text-ui-fg-muted">{schools.status === "Exhausted" ? "Search by school name or slug." : "Search the schools loaded so far. Load more to check the rest."}</p>
+    <p className="my-2 text-sm text-ui-fg-muted">{schools.status === "Exhausted" ? "Search by school name, branch label or slug." : "Search the schools loaded so far. Load more to check the rest."}</p>
     {schools.status === "LoadingFirstPage" ? <p role="status">Loading schools…</p> : matches.length === 0 ? <p role="status">No matching schools in the loaded list.</p> : <ul className="divide-y divide-ui-border border-y border-ui-border">
       {matches.map(row => <li key={row.schoolId}><button type="button" onClick={() => onSelect(row)} className="flex min-h-11 w-full items-center gap-2 px-2 py-2 text-left hover:bg-ui-surface-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg">
-        <School className="size-4 shrink-0 text-ui-accent-fg" aria-hidden="true" /><span className="min-w-0 flex-1 text-sm [overflow-wrap:anywhere]"><strong className="block">{row.name}</strong><span className="text-xs text-ui-fg-muted">{row.slug}</span></span>
+        <School className="size-4 shrink-0 text-ui-accent-fg" aria-hidden="true" /><span className="min-w-0 flex-1 text-sm [overflow-wrap:anywhere]"><strong className="block">{formatBranchName(row)}</strong><span className="text-xs text-ui-fg-muted">{row.slug}</span></span>
         {row.status !== "active" && <StatusBadge label={row.status === "suspended" ? "Suspended" : row.status === "pending" ? "Pending" : "Status unavailable"} />}
       </button></li>)}
     </ul>}

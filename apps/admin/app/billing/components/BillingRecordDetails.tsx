@@ -132,8 +132,8 @@ function SettlementDetail({ canViewSettlements }: { canViewSettlements: boolean 
   </WorkspaceDetail>;
 }
 
-export function InvoiceDetails({ row, onRecord, onCreateLink, onPreviewAllocation, onReviewArrears, onPrint, onStatement, onNotifyGuardians, onWaiver, onSponsorPayment }: {
-  row: InvoiceRow; onRecord?: () => void; onCreateLink?: () => void; onPreviewAllocation?: () => void; onReviewArrears?: () => void; onPrint?: () => void; onStatement?: () => void; onNotifyGuardians?: () => void; onWaiver?: () => void; onSponsorPayment?: () => void;
+export function InvoiceDetails({ row, onRecord, onCreateLink, onPreviewAllocation, onReviewArrears, onPrint, onStatement, onNotifyGuardians, onWaiver, onSponsorPayment, onCancelBill }: {
+  row: InvoiceRow; onRecord?: () => void; onCreateLink?: () => void; onPreviewAllocation?: () => void; onReviewArrears?: () => void; onPrint?: () => void; onStatement?: () => void; onNotifyGuardians?: () => void; onWaiver?: () => void; onSponsorPayment?: () => void; onCancelBill?: () => void;
 }) {
   const { invoice } = row;
   const money = (value: number) => formatMoney(value, invoice.currency);
@@ -144,7 +144,7 @@ export function InvoiceDetails({ row, onRecord, onCreateLink, onPreviewAllocatio
       ...invoice.lineItems.filter(item => !item.isOptional || item.isSelected).map<[string, string]>(item => [item.label, money(item.amount)]),
       ["Discounts", money(invoice.discountAmount ? -invoice.discountAmount : 0)], ["Waivers", money(invoice.waiverAmount ? -invoice.waiverAmount : 0)], ["Net billed", money(invoice.totalAmount)], ["Payments applied", money(invoice.amountPaid)],
     ]} />
-    {(onCreateLink || onPreviewAllocation || onReviewArrears || onPrint || onStatement || onNotifyGuardians || onWaiver || onSponsorPayment) && <WorkspaceDetail title="Invoice actions">
+    {(onCreateLink || onPreviewAllocation || onReviewArrears || onPrint || onStatement || onNotifyGuardians || onWaiver || onSponsorPayment || onCancelBill) && <WorkspaceDetail title="Invoice actions">
       <div className="divide-y divide-ui-border">
         {(onCreateLink || onPreviewAllocation || onSponsorPayment) && <div role="group" aria-label="Payments" className="py-2">
           <h4 className="px-2.5 text-xs font-bold text-ui-fg-muted">Payments</h4>
@@ -152,10 +152,11 @@ export function InvoiceDetails({ row, onRecord, onCreateLink, onPreviewAllocatio
           {onPreviewAllocation && <WorkspaceActionRow title="See where a payment would go" description="Preview which charges a payment would cover. No payment is recorded." onSelect={onPreviewAllocation} />}
           {onSponsorPayment && <WorkspaceActionRow title="Record sponsor payment" description="Record money received from a sponsor, then choose which charges it covers." onSelect={onSponsorPayment} />}
         </div>}
-        {(onReviewArrears || onWaiver) && <div role="group" aria-label="Balance" className="py-2">
+        {(onReviewArrears || onWaiver || onCancelBill) && <div role="group" aria-label="Balance" className="py-2">
           <h4 className="px-2.5 text-xs font-bold text-ui-fg-muted">Balance</h4>
           {onReviewArrears && <WorkspaceActionRow title="Add past-due fees" description="Record older unpaid fees from the school’s records that haven’t already been billed." onSelect={onReviewArrears} />}
           {onWaiver && <WorkspaceActionRow title="Reduce this invoice" description="Review a discount or waiver before it’s applied." onSelect={onWaiver} />}
+          {onCancelBill && <WorkspaceActionRow title="Cancel bill" description="Review cancellation for a bill entered by mistake." onSelect={onCancelBill} />}
         </div>}
         {onNotifyGuardians && <div role="group" aria-label="Family" className="py-2">
           <h4 className="px-2.5 text-xs font-bold text-ui-fg-muted">Family</h4>

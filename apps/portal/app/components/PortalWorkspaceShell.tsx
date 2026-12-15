@@ -68,6 +68,7 @@ export function PortalWorkspaceShell({
         return <AppShell
           dark={mode === "dark"}
           fullBleed={pathname === "/report-cards"}
+          scrollResetKey={pathname}
           contentClassName="w-full"
           style={style}
           brandSlot={brandMark}

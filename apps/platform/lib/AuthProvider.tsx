@@ -4,6 +4,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   type ReactNode,
@@ -16,6 +17,7 @@ import {
   AUTH_ERROR_MESSAGES,
   getSignInErrorMessage,
   isValidEmailAddress,
+  useWarmQueryCache,
 } from "@school/auth";
 
 export interface SignInResult {
@@ -91,7 +93,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 function useAuthClientActions() {
   const [authError, setAuthError] = useState<string | null>(null);
+  const warmQueryCache = useWarmQueryCache();
   const { data: session, isPending, error: sessionError } = authClient.useSession();
+
+  const cacheScopeKey =
+    session?.user && session?.session
+      ? `${session.user.id}:${session.session.id}`
+      : null;
+  useEffect(() => {
+    if (!warmQueryCache) return;
+    warmQueryCache.setEnabled(Boolean(cacheScopeKey));
+    warmQueryCache.setScope(cacheScopeKey);
+  }, [warmQueryCache, cacheScopeKey]);
 
   const signIn = useCallback(
     async (email: string, password: string): Promise<SignInResult> => {
@@ -143,9 +156,12 @@ function useAuthClientActions() {
   const signOut = useCallback(async () => {
     try {
       setAuthError(null);
+      warmQueryCache?.setEnabled(false);
       await authClient.signOut();
-    } catch {}
-  }, []);
+    } catch {
+      warmQueryCache?.setEnabled(Boolean(cacheScopeKey));
+    }
+  }, [cacheScopeKey, warmQueryCache]);
 
   return { signIn, signOut, authError, sessionError, isPending, session };
 }

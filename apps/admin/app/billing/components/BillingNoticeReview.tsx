@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useConvex, useMutation, useQuery } from "convex/react";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { api } from "@school/convex/_generated/api";
@@ -32,29 +32,47 @@ export function BillingNoticeReview({ schoolId, branchName, source, onClose }: {
   const selectedClass = classes?.find(row => row.id === classId);
   const selectedTerm = terms?.terms.find(row => row.termId === termId);
   const scope = source ?? (selectedClass && selectedTerm ? { kind: "class" as const, classId: selectedClass.id, termId: selectedTerm.termId } : null);
-  const title = source ? "Review new-bill email" : "Review outstanding-fee reminder";
+  const title = source?.kind === "batch" ? "Review new-bill email"
+    : source?.kind === "invoice" ? "Review payment reminder" : "Review outstanding-fee reminder";
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!scope || running.current) return;
-    if (review && (!review.quote.deliveryEnabled || !review.quote.emailConfigured || !review.quote.recipientCount)) return;
+  const preview = useCallback(async (scope: PreviewArgs["scope"]) => {
+    if (running.current) return;
     running.current = true;
     setBusy(true);
     setError("");
     try {
-      if (review) {
-        const result = await queue({ ...review.args, reviewedVersion: review.quote.reviewedVersion, idempotencyKey: review.key });
-        setQueued(result.recipientCount);
-        appToast.success("Guardian emails queued");
-      } else {
-        const args: Omit<PreviewArgs, "utcDate"> = { schoolId, kind: source ? "new_bill" : "fee_reminder", scope };
-        const quote = await client.query(notices.previewBillingNotice, { ...args, utcDate: new Date().toISOString().slice(0, 10) });
-        const key = reviewKeys.current.get(quote.reviewedVersion) ?? crypto.randomUUID();
-        reviewKeys.current.set(quote.reviewedVersion, key);
-        setReview({ args, quote, key });
-      }
+      const args: Omit<PreviewArgs, "utcDate"> = { schoolId, kind: scope.kind === "batch" ? "new_bill" : "fee_reminder", scope };
+      const quote = await client.query(notices.previewBillingNotice, { ...args, utcDate: new Date().toISOString().slice(0, 10) });
+      const key = reviewKeys.current.get(quote.reviewedVersion) ?? crypto.randomUUID();
+      reviewKeys.current.set(quote.reviewedVersion, key);
+      setReview({ args, quote, key });
     } catch (cause) {
-      setError(getUserFacingErrorMessage(cause, review ? "Queueing wasn’t confirmed. Check the outbox or retry this review." : "The invoices and recipients couldn’t be reviewed."));
+      setReview(undefined);
+      setError(getUserFacingErrorMessage(cause, "The invoices and recipients couldn’t be reviewed."));
+    } finally { running.current = false; setBusy(false); }
+  }, [client, schoolId]);
+
+  useEffect(() => {
+    if (source) void preview(source);
+  }, [preview, source]);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!scope || running.current) return;
+    if (!review) {
+      if (!source) await preview(scope);
+      return;
+    }
+    if (!review.quote.deliveryEnabled || !review.quote.emailConfigured || !review.quote.recipientCount) return;
+    running.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await queue({ ...review.args, reviewedVersion: review.quote.reviewedVersion, idempotencyKey: review.key });
+      setQueued(result.recipientCount);
+      appToast.success("Guardian emails queued");
+    } catch (cause) {
+      setError(getUserFacingErrorMessage(cause, "Queueing wasn’t confirmed. Check the outbox or retry this review."));
     } finally { running.current = false; setBusy(false); }
   }
 
@@ -97,9 +115,13 @@ export function BillingNoticeReview({ schoolId, branchName, source, onClose }: {
       </>}
       {error && <p role="alert" className="text-sm text-status-error-fg">{error}</p>}
       <div className="flex flex-wrap gap-2">
-        <button type="submit" className={workspacePrimaryClass} disabled={busy || !scope || Boolean(review && (!review.quote.deliveryEnabled || !review.quote.emailConfigured || !review.quote.recipientCount))}>
-          {busy ? "Please wait…" : review ? `Queue ${review.quote.recipientCount} ${review.quote.recipientCount === 1 ? "email" : "emails"}` : "Preview invoices and recipients"}</button>
-        {review && <button type="button" className={workspaceControlClass} disabled={busy} onClick={() => { setReview(undefined); setError(""); }}>Review again</button>}
+        {source && !review && !error && <p role="status" className="text-sm text-ui-fg-muted">Reviewing invoices and recipients…</p>}
+        {(!source || review) && <button type="submit" className={workspacePrimaryClass} disabled={busy || !scope || Boolean(review && (!review.quote.deliveryEnabled || !review.quote.emailConfigured || !review.quote.recipientCount))}>
+          {busy ? "Please wait…" : review ? `Queue ${review.quote.recipientCount} ${review.quote.recipientCount === 1 ? "email" : "emails"}` : "Preview invoices and recipients"}</button>}
+        {(review || (source && error)) && <button type="button" className={workspaceControlClass} disabled={busy} onClick={() => {
+          if (source) void preview(source);
+          else { setReview(undefined); setError(""); }
+        }}>Review again</button>}
       </div>
     </form>}
   </WorkspaceDialog>;

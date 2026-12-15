@@ -3,7 +3,6 @@
 import { redirect } from "next/navigation";
 import { useAuth } from "@/lib/AuthProvider";
 import { isConvexConfigured } from "@/lib/convex-runtime";
-import { StaffWorkspace } from "@/lib/StaffWorkspace";
 import { MeloLoader } from "@school/shared";
 import { PageHeader, useThemePreference } from "@school/ui";
 
@@ -27,8 +26,6 @@ export default function HomePage() {
     : "your school";
 
   return (
-    <StaffWorkspace>
-      <PageHeader tone="first-bell" eyebrow="Teacher home" title={userName} description={schoolName} className="mx-auto max-w-4xl" />
-    </StaffWorkspace>
+    <PageHeader tone="first-bell" eyebrow="Teacher home" title={userName} description={schoolName} className="mx-auto max-w-4xl" />
   );
 }

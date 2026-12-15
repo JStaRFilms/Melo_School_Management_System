@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { formatBranchName } from "@school/shared";
 import { useQuery } from "convex/react";
 import { api } from "../../../../../packages/convex/_generated/api";
 import type { Id } from "../../../../../packages/convex/_generated/dataModel";
@@ -55,7 +56,7 @@ export default function OperationalOverview({
   onOpenBranchAudit,
 }: {
   groupId: Id<"schoolGroups">;
-  branches: { schoolId: Id<"schools">; name: string }[];
+  branches: { schoolId: Id<"schools">; name: string; slug: string; branchLabel?: string }[];
   onOpenBranchAudit?: (schoolId: Id<"schools">) => Promise<void>;
 }) {
   const [start, setStart] = useState(() =>
@@ -132,7 +133,7 @@ export default function OperationalOverview({
             <option value="">All linked branches</option>
             {branches.map((branch) => (
               <option key={branch.schoolId} value={branch.schoolId}>
-                {branch.name}
+                {formatBranchName(branch, branches)}
               </option>
             ))}
           </select>
@@ -181,7 +182,7 @@ export default function OperationalOverview({
             {overview.branches.map((branch) => (
               <li key={branch.schoolId} className="space-y-2 py-3">
                 <h3 className="font-semibold">
-                  {branch.name} · {branch.status}
+                  {formatBranchName(branches.find(item => item.schoolId === branch.schoolId) ?? { name: branch.name, slug: "" }, branches)} · {branch.status}
                 </h3>
                 {branch.access !== "scoped" ? (
                   <p className="text-sm">

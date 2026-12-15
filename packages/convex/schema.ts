@@ -306,6 +306,7 @@ export default defineSchema({
     studentLoginDomainId: v.optional(v.id("schoolEmailDomains")),
     studentLoginPolicyVersion: v.optional(v.number()),
     name: v.string(),
+    branchLabel: v.optional(v.string()),
     slug: v.string(),
     status: v.optional(v.union(v.literal("pending"), v.literal("active"), v.literal("suspended"))),
     logoStorageId: v.optional(v.id("_storage")),
