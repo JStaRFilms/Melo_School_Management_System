@@ -321,33 +321,39 @@ export const getIssuedReportScoringWarning = query({
   },
 });
 
+const studentReportScope = v.object({
+  studentId: v.id("students"), sessionId: v.id("academicSessions"), termId: v.id("academicTerms"),
+  classId: v.optional(v.id("classes")), releaseKind: v.optional(releaseKindValidator),
+});
+
+async function readStudentReportCard(ctx: QueryCtx, args: Infer<typeof studentReportScope> & { schoolId?: Id<"schools"> }) {
+  const { userId, schoolId, role, isSchoolAdmin } =
+    await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.report_cards.preview" });
+  const scopedStaff = Boolean(args.schoolId && role !== "teacher");
+  if (scopedStaff) await requireCapability(ctx, schoolId, "academic.report_cards.preview");
+  return buildStudentReportCard(ctx, {
+    userId, schoolId, role, isSchoolAdmin, scopedStaff, studentId: args.studentId, sessionId: args.sessionId,
+    termId: args.termId, preferredClassId: args.classId, releaseKind: args.releaseKind,
+  });
+}
+
 export const getStudentReportCard = query({
-  args: {
-    studentId: v.id("students"),
-    sessionId: v.id("academicSessions"),
-    termId: v.id("academicTerms"),
-    classId: v.optional(v.id("classes")),
-    schoolId: v.optional(v.id("schools")),
-    releaseKind: v.optional(releaseKindValidator),
-  },
+  args: { ...studentReportScope.fields, schoolId: v.optional(v.id("schools")) },
   returns: reportCardResultValidator,
+  handler: readStudentReportCard,
+});
+
+/** Profile scores reuse report calculations, but do not return the printable student/contact block. */
+export const getStudentRecordResults = query({
+  args: studentReportScope.extend({ schoolId: v.id("schools") }).fields,
+  returns: reportCardResultValidator.pick("classId", "className", "termName", "certifiedAt", "summary", "results", "assessmentConfig",
+    "resultCalculationMode", "excludesFinalExam", "midtermGradingMode", "includedCaSlots"),
   handler: async (ctx, args) => {
-    const { userId, schoolId, role, isSchoolAdmin } =
-      await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.report_cards.preview" });
-    const scopedStaff = Boolean(args.schoolId && role !== "teacher");
-    if (scopedStaff) await requireCapability(ctx, schoolId, "academic.report_cards.preview");
-    return await buildStudentReportCard(ctx, {
-      userId,
-      schoolId,
-      role,
-      isSchoolAdmin,
-      scopedStaff,
-      studentId: args.studentId,
-      sessionId: args.sessionId,
-      termId: args.termId,
-      preferredClassId: args.classId,
-      releaseKind: args.releaseKind,
-    });
+    await requireCapability(ctx, args.schoolId, "academic.report_cards.preview");
+    const { classId, className, termName, certifiedAt, summary, results, assessmentConfig,
+      resultCalculationMode, excludesFinalExam, midtermGradingMode, includedCaSlots } = await readStudentReportCard(ctx, args);
+    return { classId, className, termName, certifiedAt, summary, results, assessmentConfig,
+      resultCalculationMode, excludesFinalExam, midtermGradingMode, includedCaSlots };
   },
 });
 

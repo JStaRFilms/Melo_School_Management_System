@@ -24,7 +24,6 @@ import { formatChangedArea } from "./components/certificationLabels";
 import { useAuth } from "@/AuthProvider";
 import { useActiveBranch } from "@/useActiveBranch";
 import { useAdminFeatures } from "@/AdminWorkspaceFrame";
-import { recordProfileHref } from "@/admin-record-links";
 import type { Id } from "../../../../../packages/convex/_generated/dataModel";
 import type { ReportCardCertificationState } from "../../../../../packages/convex/functions/academic/reportCardCertificationState";
 import { NarrativeReview } from "./components/NarrativeReview";
@@ -260,6 +259,9 @@ function AdminReportCardPageContent({ schoolId, resetTuple, branchName, canEnter
 
   const extrasHref = buildReportCardExtrasHref({ studentId, sessionId, termId, classId: resolvedClassId });
   const branchExtrasHref = extrasHref ? `${extrasHref}&schoolId=${encodeURIComponent(schoolId)}` : undefined;
+  const reviewParams = new URLSearchParams(searchParamsString);
+  for (const [key, value] of Object.entries({ schoolId, studentId, classId: resolvedClassId ?? selectedClassId, sessionId, termId, releaseKind })) reviewParams.set(key, value);
+  reviewParams.delete("view");
   const baseReturnTo = searchParams.get("returnTo");
   const fallbackBackHref = `/assessments/report-cards?${new URLSearchParams({ schoolId, sessionId, termId, classId: selectedClassId, releaseKind })}`;
   const backHref =
@@ -357,7 +359,7 @@ function AdminReportCardPageContent({ schoolId, resetTuple, branchName, canEnter
         )}
         <div hidden={isPrintable} className="rc-no-print min-w-0">
           <LearnerReportReview key={batchContext} reportCard={displayedReportCard ?? reportCard} issuedReport={reportCard} schoolId={schoolId} branchName={branchName}
-            profileHref={resolvedClassId ? recordProfileHref("student", { schoolId, studentId, classId: resolvedClassId, sessionId, termId, tab: "results", returnTo: `/assessments/report-cards?${searchParams}` }) : undefined}
+            reportHref={`${pathname}?${reviewParams}`}
             sessionId={sessionId} termId={termId} extrasHref={branchExtrasHref} canEnterScores={canEnterScores} canManageGrading={canManageGrading} canAdjustScores={canAdjustScores}
             certificationState={certificationState} previewMode={activePreviewMode} onPreviewModeChange={handlePreviewModeChange}
             showCaBreakdown={showCaBreakdown} onToggleCaBreakdown={() => setShowCaBreakdown(value => !value)}

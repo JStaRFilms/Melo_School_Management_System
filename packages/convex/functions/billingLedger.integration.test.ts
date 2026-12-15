@@ -98,10 +98,12 @@ test("class payments project only in-scope allocations even when the receipt anc
   await f.t.run(async ctx => {
     const otherClass = await ctx.db.insert("classes", { schoolId, name: "Primary 2", gradeName: "Primary 2", level: "Primary", createdAt: 1, updatedAt: 1 });
     await ctx.db.patch("studentInvoices", f.invoiceIds[0], { classId: otherClass });
-    await ctx.db.insert("billingPayments", { schoolId, invoiceId: f.invoiceIds[0], reference: "SPLIT-1", gatewayReference: "GATEWAY-1", paymentMethod: "online",
+    const paymentId = await ctx.db.insert("billingPayments", { schoolId, invoiceId: f.invoiceIds[0], reference: "SPLIT-1", gatewayReference: "GATEWAY-1", paymentMethod: "online",
       amountReceived: 100, amountApplied: 80, unappliedAmount: 20, status: "successful", applicationStatus: "partial",
       allocationSplit: [{ invoiceId: f.invoiceIds[0], invoiceNumber: "V1-0", amountMinor: 5500 }, { invoiceId: f.invoiceIds[1], invoiceNumber: "V1-1", amountMinor: 2500 }],
       receivedAt: 1, recordedBy: f.adminId, reconciliationStatus: "unreconciled", reconciledBy: null, createdAt: 1, updatedAt: 1 });
+    await ctx.db.insert("paymentAllocations", { schoolId, invoiceId: f.invoiceIds[1], paymentId, amountApplied: 25, createdAt: 1, createdBy: f.adminId });
+    await ctx.db.patch("studentInvoices", f.invoiceIds[1], { amountPaid: 25, balanceDue: 75, status: "partially_paid" });
   });
   const query = finance.billing.listClassBillingPayments;
   const args = { schoolId, classId, sessionId, termId, paginationOpts };
@@ -114,6 +116,19 @@ test("class payments project only in-scope allocations even when the receipt anc
   expect((await f.maker.query(query, { ...args, search: "gateway-1" })).page).toHaveLength(1);
   await expect(f.maker.query(query, { ...args, schoolId: await f.otherSchool() })).rejects.toThrow();
   await expect(f.parent.query(query, args)).rejects.toThrow();
+  const studentFees = finance.billingCollections.getStudentTermFees;
+  const feeScope = { schoolId, sessionId, termId, studentId: f.studentIds[1], currency: "NGN" };
+  const fees = await f.maker.query(studentFees, feeScope);
+  expect(fees.invoices.map(row => row.number)).toEqual(["V1-1"]);
+  expect(fees.payments).toEqual([{ id: expect.any(String), reference: "SPLIT-1", receivedAt: 1, amountMinor: 2500 }]);
+  expect(fees.totals).toMatchObject({ collectedMinor: 2500, unpaidMinor: 7500 });
+  const otherTerm = await f.t.run(ctx => ctx.db.insert("academicTerms", { schoolId, sessionId, name: "Second Term",
+    startDate: f.dueDate + 1, endDate: f.dueDate + 2, isActive: false, createdAt: 1, updatedAt: 1 }));
+  expect(await f.maker.query(studentFees, { ...feeScope, termId: otherTerm })).toMatchObject({ invoices: [], payments: [] });
+  await expect(f.parent.query(studentFees, feeScope)).rejects.toThrow();
+  await expect(f.maker.query(studentFees, { ...feeScope, schoolId: await f.otherSchool() })).rejects.toThrow();
+  await f.t.run(ctx => ctx.db.patch("schools", schoolId, { features: { ...ALL_SCHOOL_MODULE_FEATURES, collectionsV2: false } }));
+  await expect(f.maker.query(studentFees, feeScope)).rejects.toThrow();
 });
 
 test("billing guide reads the selected routing and environment without exposing payout details", async () => {

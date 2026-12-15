@@ -8,10 +8,11 @@ import type { Id } from "@school/convex/_generated/dataModel";
 import Link from "next/link";
 import { Printer } from "lucide-react";
 import type { ReportCardBatchStudent } from "@school/shared";
-import { PageHeader, WorkspacePanel, WorkspaceQueueRow, workspaceContentClass, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
+import { PageHeader, WorkspacePanel, WorkspaceQueueRow, workspaceContentClass, workspaceControlClass, workspaceIdentityLinkClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { ClassWorkspaceContext } from "@/ClassWorkspaceContext";
 import { ReportTypeSelect, useReportType } from "./ReportTypeSelect";
 import { GradedClassRoster } from "./GradedClassRoster";
+import { StudentQuickDrawer } from "../../../admin/records/StudentQuickDrawer";
 
 type Option = { id: string; name: string };
 type PeriodDraft = { sessionId: string; termId: string; classId: string };
@@ -51,6 +52,11 @@ export function ReportCardLauncher({ schoolId, branchName = "Default branch", ca
   } : null;
   const [search, setSearch] = useState("");
   const [draft, setDraft] = useState<PeriodDraft | null>(null);
+  const [drawer, setDrawer] = useState<{ studentId: Id<"students">; href: string; key: string }>();
+  const scopeKey = selection && `${schoolId}:${selection.sessionId}:${selection.termId}:${selection.classId}:${releaseKind}`;
+  const openStudent = (studentId: string, href: string) => {
+    if (scopeKey) setDrawer({ studentId: studentId as Id<"students">, href, key: scopeKey });
+  };
   const chooser = draft !== null || !selection;
   const editing = draft ?? { sessionId: session?.id ?? "", termId: term?.id ?? "", classId: klass?.id ?? "" };
   const editingSession = sessions?.find(option => option.id === editing.sessionId);
@@ -128,21 +134,24 @@ export function ReportCardLauncher({ schoolId, branchName = "Default branch", ca
     {selection && klass && <>
       {mode === undefined ? <p role="status" className="px-2 py-4 text-sm text-ui-fg-muted">Checking report type…</p>
         : mode === "graded" ? <GradedClassRoster key={`${selection.sessionId}:${selection.termId}:${selection.classId}:${releaseKind}`} schoolId={schoolId} selection={selection} releaseKind={releaseKind}
-          className={klass.name} students={students} matches={matches} studentHref={studentHref} canCertify={canCertify} toolbar={tools}>
-          <ReportStudentList students={students} matches={matches} studentHref={studentHref} toolbar={tools} />
-        </GradedClassRoster> : <ReportStudentList students={students} matches={matches} studentHref={studentHref} toolbar={tools} narrative />}
+          className={klass.name} students={students} matches={matches} studentHref={studentHref} onOpenStudent={openStudent} canCertify={canCertify} toolbar={tools}>
+          <ReportStudentList students={students} matches={matches} studentHref={studentHref} onOpenStudent={openStudent} toolbar={tools} />
+        </GradedClassRoster> : <ReportStudentList students={students} matches={matches} studentHref={studentHref} onOpenStudent={openStudent} toolbar={tools} narrative />}
+      {drawer && drawer.key === scopeKey && <StudentQuickDrawer context="reports" contextClassName={klass.name} schoolId={schoolId} studentId={drawer.studentId}
+        initialPeriod={selection} report={{ href: drawer.href, releaseKind }} onClose={() => setDrawer(undefined)} />}
     </>}
   </div>;
 }
 
-function ReportStudentList({ students, matches, studentHref, toolbar, narrative }: {
+function ReportStudentList({ students, matches, studentHref, onOpenStudent, toolbar, narrative }: {
   toolbar: ReactNode; students: ReportCardBatchStudent[] | undefined; matches: (name: string, number: string) => boolean;
-  studentHref: (studentId: string) => string; narrative?: boolean;
+  studentHref: (studentId: string) => string; onOpenStudent: (id: string, href: string) => void; narrative?: boolean;
 }) {
   const filtered = students?.filter(student => matches(student.studentName, student.admissionNumber));
   return <WorkspacePanel compact headingTone="hero" eyebrow="Class roster" title="Student reports" action={students && <span className="text-xs font-bold">{students.length} {students.length === 1 ? "student" : "students"}</span>}>
     {toolbar}
-    {filtered?.length ? <ul>{filtered.map(student => <WorkspaceQueueRow key={student.studentId} title={student.studentName} detail={student.admissionNumber} status={null}
+    {filtered?.length ? <ul>{filtered.map(student => <WorkspaceQueueRow key={student.studentId} title={<button type="button" aria-haspopup="dialog" className={`${workspaceIdentityLinkClass} min-h-11 text-left`}
+      onClick={event => { event.currentTarget.focus(); onOpenStudent(student.studentId, studentHref(student.studentId)); }}>{student.studentName}</button>} detail={student.admissionNumber} status={null}
       action={<Link href={studentHref(student.studentId)} className={workspaceControlClass} aria-label={`Open report for ${student.studentName}`}>Open report</Link>} />)}</ul> : <div role="status" className="border-t border-ui-border p-3.5 text-sm text-ui-fg-muted">
       {!filtered ? "Loading students…" : students?.length ? "No students match your search." : <><p className="font-bold text-ui-fg">No students found</p>{narrative && <p>Use Print issued reports to check published reports for this class.</p>}</>}
     </div>}

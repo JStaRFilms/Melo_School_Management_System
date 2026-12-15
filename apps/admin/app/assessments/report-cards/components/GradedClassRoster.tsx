@@ -16,10 +16,11 @@ const publication = api.functions.academic.resultPublication;
 
 type Selection = { sessionId: Id<"academicSessions">; termId: Id<"academicTerms">; classId: Id<"classes"> };
 
-export function GradedClassRoster({ schoolId, selection, className, students, matches, studentHref, canCertify, children, toolbar, releaseKind }: {
+export function GradedClassRoster({ schoolId, selection, className, students, matches, studentHref, onOpenStudent, canCertify, children, toolbar, releaseKind }: {
   releaseKind: ReportReleaseKind;
   schoolId: Id<"schools">; selection: Selection; className: string; students: ReportCardBatchStudent[] | undefined;
   matches: (name: string, number: string) => boolean; studentHref: (studentId: string) => string;
+  onOpenStudent: (id: string, href: string) => void;
   canCertify?: boolean; children: ReactNode; toolbar: ReactNode;
 }) {
   const { sessionId, termId, classId } = selection;
@@ -60,5 +61,5 @@ export function GradedClassRoster({ schoolId, selection, className, students, ma
   return <ClassReleaseReview releaseKind={releaseKind} onSwitchToMidterm={() => setReleaseKind("midterm_ca")} schoolId={schoolId} selection={selection} readiness={readiness}
       context={{ school: verifiedContext.schoolName, session: verifiedPeriod.session.name, term: verifiedPeriod.term.name, klass: className,
         canRelease: verifiedContext.canRelease && isActive, canExclude: verifiedContext.canExclude && isActive, releasesPaused: verifiedContext.releasesPaused }}
-      workspace={{ students, matches, studentHref, toolbar, bulkCertification }} />;
+      workspace={{ students, matches, studentHref, onOpenStudent, toolbar, bulkCertification }} />;
 }

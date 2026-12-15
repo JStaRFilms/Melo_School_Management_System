@@ -13,6 +13,7 @@ export * from "./components/ThemeToggle";
 export * from "./components/StudentStatusGrid";
 export * from "./components/WorkspaceDialog";
 export * from "./components/WorkspaceRecords";
+export * from "./components/WorkspaceProfile";
 export * from "./components/WorkspacePanel";
 export * from "./components/WorkspacePriority";
 export * from "./components/InvoiceAddOns";

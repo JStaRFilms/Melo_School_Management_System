@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import BillingPage from "../app/billing/page";
+import { InvoiceDetails } from "../app/billing/components/BillingRecordDetails";
 import type { BillingDashboardData, PaystackProviderModeState } from "../app/billing/types";
 
 const mocks = vi.hoisted(() => ({ schoolId: "school", managed: false, schoolAdmin: false, record: vi.fn(), link: vi.fn(), billingData: vi.fn(),
@@ -11,7 +12,7 @@ const mocks = vi.hoisted(() => ({ schoolId: "school", managed: false, schoolAdmi
 }));
 vi.mock("@/AuthProvider", () => ({ useAuth: () => ({
   session: { user: { id: "staff", role: "admin" } },
-  workspaceAccess: { state: "ready", branch: { schoolId: mocks.schoolId }, compatibility: { permissionManaged: mocks.managed, legacyIsSchoolAdmin: mocks.schoolAdmin, legacyDefaultSchoolId: "school" }, effectiveCapabilities: mocks.capabilities },
+  workspaceAccess: { state: "ready", branch: { schoolId: mocks.schoolId, status: "active" }, compatibility: { permissionManaged: mocks.managed, legacyIsSchoolAdmin: mocks.schoolAdmin, legacyDefaultSchoolId: "school", legacyUserId: "staff", legacyRole: "admin" }, effectiveCapabilities: mocks.capabilities },
 }) }));
 vi.mock("@/useDraftConnection", () => ({ useDraftConnection: () => "online" }));
 vi.mock("@/usePersistentFormDraft", () => ({ usePersistentFormDraft: () => ({}) }));
@@ -97,6 +98,22 @@ beforeEach(() => {
       invoiceNumber: "INV-1", studentName: "Ada Cole", className: "Primary 4", termName: "First Term", sessionName: "2026/27",
     }],
   }, classNameById: new Map() });
+});
+
+it("links only the invoice’s student name without replacing its action rows", () => {
+  const onCreateLink = vi.fn();
+  const { rerender } = render(<InvoiceDetails row={invoice} onCreateLink={onCreateLink} onPrint={vi.fn()} onCancelBill={vi.fn()} />);
+  expect(screen.queryByRole("link", { name: "Ada Cole" })).not.toBeInTheDocument();
+  mocks.capabilities.push("academic.report_cards.preview");
+  rerender(<InvoiceDetails row={invoice} onCreateLink={onCreateLink} onPrint={vi.fn()} onCancelBill={vi.fn()} />);
+  expect(screen.getByRole("link", { name: "Ada Cole" })).toHaveAttribute("href", "/admin/records/student?schoolId=school&studentId=student&classId=class&sessionId=session&termId=term");
+  const actions = within(screen.getByRole("region", { name: "Invoice actions" }));
+  const payment = actions.getByRole("button", { name: "Create payment link" });
+  expect(payment).toHaveAccessibleDescription("Make a link someone can use to pay this invoice online.");
+  expect(actions.getByRole("button", { name: "Cancel bill" })).toBeVisible();
+  expect(actions.getByRole("button", { name: "Print / Save PDF" })).toBeVisible();
+  fireEvent.click(payment);
+  expect(onCreateLink).toHaveBeenCalledOnce();
 });
 
 it("opens filtered invoices when staff follow a class-context link", () => {

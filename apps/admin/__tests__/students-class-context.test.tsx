@@ -6,7 +6,7 @@ import StudentEditorPage from "../app/academic/students/edit/page";
 
 const mocks = vi.hoisted(() => ({ params: new URLSearchParams(), query: vi.fn(), mutate: vi.fn(), schoolId: "school", selectedSchoolId: undefined as string | undefined }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/academic/students", useSearchParams: () => mocks.params }));
-vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ selectedSchoolId: mocks.selectedSchoolId, workspaceAccess: { state: "ready", branch: { schoolId: mocks.schoolId }, effectiveCapabilities: [] } }) }));
+vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ selectedSchoolId: mocks.selectedSchoolId, workspaceAccess: { state: "ready", branch: { schoolId: mocks.schoolId }, effectiveCapabilities: ["enrollment.intakes.manage"] } }) }));
 vi.mock("@/useDraftConnection", () => ({ useDraftConnection: () => "connected" }));
 vi.mock("@/usePersistentFormDraft", () => ({ usePersistentFormDraft: () => ({ state: "idle" }) }));
 vi.mock("@school/shared/drafts", async importOriginal => ({ ...await importOriginal<typeof import("@school/shared/drafts")>(), useDirtyForm: () => () => true }));
@@ -39,6 +39,7 @@ beforeEach(() => {
       case "getTermsBySession": return terms;
       case "listTermsBySession": return sessionTerms;
       case "getClassStudentSubjectMatrix": return matrix;
+      case "getStudentRecordSummary": return { name: "Naya Kuro", admissionNumber: "123", classId: "p4", className: "Primary 4 A", photoUrl: null, status: "active" };
       case "getStudentProfile": return { _id: "learner", displayName: "Naya Kuro", admissionNumber: "123", className: "Primary 4 A", enrollmentStatus: "active" };
       default: return undefined;
     }
@@ -124,7 +125,7 @@ it("keeps the roster usable and lets Clear selection recover from a stale studen
     const baseQuery = mocks.query.getMockImplementation();
     mocks.query.mockImplementation((ref, args) => {
       const name = typeof ref === "string" ? ref : getFunctionName(ref);
-      if (args !== "skip" && name.endsWith(":getStudentProfile")) {
+      if (args !== "skip" && name.endsWith(":getStudentRecordSummary")) {
         throw new Error("Student not found");
       }
       return baseQuery?.(ref, args);

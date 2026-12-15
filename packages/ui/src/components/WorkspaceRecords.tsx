@@ -51,9 +51,9 @@ export function WorkspaceActionRow({ title, description, onSelect }: { title: st
   </button>;
 }
 
-export function WorkspaceDetail({ title, description, rows, children }: { title: string; description?: string; rows?: [string, ReactNode][]; children?: ReactNode }) {
+export function WorkspaceDetail({ title, titleContent, description, rows, children }: { title: string; titleContent?: ReactNode; description?: string; rows?: [string, ReactNode][]; children?: ReactNode }) {
   return <section aria-label={title} className="rounded-[14px] border border-ui-border bg-ui-surface px-3 py-2.5">
-    <h3 className="mb-1.5 text-[17px] font-extrabold leading-tight tracking-tight">{title}</h3>
+    <h3 className="mb-1.5 text-[17px] font-extrabold leading-tight tracking-tight">{titleContent ?? title}</h3>
     {description && <p className="mb-1.5 text-xs text-ui-fg-muted">{description}</p>}
     {rows && <dl className="divide-y divide-ui-border text-xs">
       {rows.map(([label, value], i) => <div key={i} className="flex justify-between gap-2 py-1.5">
