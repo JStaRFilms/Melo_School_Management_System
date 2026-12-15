@@ -205,8 +205,19 @@ export async function getStudentClassForSession(
     student: Doc<"students">;
     schoolId: Id<"schools">;
     sessionId: Id<"academicSessions">;
+    preferHistoricalSource?: boolean;
   },
 ): Promise<Id<"classes">> {
+  if (args.preferHistoricalSource) {
+    // The outgoing promotion records the class at the end of that session, even
+    // if the student has since moved. Enrollment periods can overlap multiple classes.
+    const outgoing = await ctx.db.query("studentPromotions")
+      .withIndex("by_student_and_from_session", q => q.eq("studentId", args.student._id).eq("fromSessionId", args.sessionId))
+      .take(101);
+    if (outgoing.length > 100) throw new ConvexError("Enrollment history requires review");
+    const promotion = pickLatestPromotion(outgoing, args.schoolId);
+    if (promotion) return promotion.fromClassId;
+  }
   return (await studentPromotionContext(ctx, args))?.toClassId ?? args.student.classId;
 }
 

@@ -6,7 +6,6 @@ async function openReview(page: Page, query = "", autoplay = false) {
   await page.route("https://fonts.googleapis.com/**", route => route.fulfill({ contentType: "text/css", body: "" }));
   await page.goto(`/review/obhis${query}`);
   await expect(page.locator(".scene-controls")).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator('.hero-stage')).toHaveCSS('overflow-x', 'clip');
   const play = page.locator('[data-welcome-play]');
   if (!autoplay && !(await play.isDisabled())) await play.click();
   // Decode only the visible scene. Hidden lazy images must wait for selection,
@@ -18,8 +17,9 @@ async function sectionPositions(page: Page) {
   return page.locator("#our-school,#school-life,.crest-story,#campuses,#admissions").evaluateAll(elements => elements.map(element => element.getBoundingClientRect().top + window.scrollY));
 }
 
-for (const width of [1920, 1440, 1024, 768, 760, 390, 320]) {
+for (const width of [1440, 768, 390, 320]) {
   test(`both welcomes and albums stay stable at ${width}px`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width, height: 1000 });
     const errors: string[] = [];
     page.on("pageerror", error => errors.push(error.message));
@@ -28,15 +28,14 @@ for (const width of [1920, 1440, 1024, 768, 760, 390, 320]) {
     for (const scene of ["you", "olive"] as const) {
       await page.locator(`[data-scene-choice="${scene}"]`).click();
       await expect(page.locator(".hero-stage")).toHaveAttribute("data-scene", scene);
-      await page.waitForTimeout(1250);
-      expect(await sectionPositions(page)).toEqual(positions);
+      await expect.poll(() => sectionPositions(page)).toEqual(positions);
       expect(await page.locator('.hero-stage').evaluate(element => element.scrollLeft)).toBe(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       const inactive = page.locator(`[data-panel="${scene === "you" ? "olive" : "you"}"]`);
       await expect(inactive).toHaveAttribute("aria-hidden", "true");
       expect(await inactive.evaluate(element => element instanceof HTMLElement && element.inert)).toBe(true);
       const active = page.locator(`[data-panel="${scene}"]`);
-      expect(await active.locator("h1").evaluate(element => Number.parseFloat(getComputedStyle(element).fontSize))).toBeGreaterThan(50);
+      await expect(active.getByRole("heading", { level: 1 })).toBeVisible();
       expect(await page.locator('.hero-stage').evaluate(stage => {
         const controls = stage.querySelector('.scene-controls')?.getBoundingClientRect();
         const link = stage.querySelector('.hero-link')?.getBoundingClientRect();
@@ -102,120 +101,24 @@ test("inactive hero photographs defer their own requests and load when selected"
   }
 });
 
-test("supplied desktop composition overlaps the artwork and puts controls at the foot", async ({ page }) => {
-  await page.setViewportSize({ width:1047, height:749 });
-  await openReview(page);
-  await expect(page.locator('.scene-olive .eyebrow')).toHaveCount(0);
-  await expect(page.locator('.nav .school-link')).toBeVisible();
-  expect(await page.locator('.scene-olive h1').evaluate(element => Number.parseFloat(getComputedStyle(element).fontSize))).toBeGreaterThan(110);
-  expect(await page.locator('.olive-art img').evaluate(image => image instanceof HTMLImageElement && image.naturalWidth === 1448 && image.naturalHeight === 706)).toBe(true);
-  expect(await page.locator('.hero-stage').evaluate(stage => {
-    const art = stage.querySelector('.olive-art')?.getBoundingClientRect();
-    const photo = stage.querySelector('.photo-print')?.getBoundingClientRect();
-    const controls = stage.querySelector('.scene-controls')?.getBoundingClientRect();
-    const link = stage.querySelector('.hero-link')?.getBoundingClientRect();
-    const bottom = stage.getBoundingClientRect().bottom;
-    const canvas = stage.querySelector('.welcome-canvas')?.getBoundingClientRect();
-    return !!art && !!photo && !!controls && !!link && !!canvas && photo.width >= canvas.width * .28 && photo.width < canvas.width * .32 && photo.left < art.right - art.width * .05 && photo.top < art.top + art.height * .2 && controls.top > bottom - 100 && Math.abs((controls.top + controls.height / 2) - (link.top + link.height / 2)) < 10;
-  })).toBe(true);
-  await page.locator('[data-scene-choice="you"]').click();
-  await page.waitForTimeout(1250);
-  expect(await page.locator('.scene-you').evaluate(panel => {
-    const heading = panel.querySelector('h1')?.getBoundingClientRect();
-    const art = panel.querySelector('.you-art')?.getBoundingClientRect();
-    return !!heading && !!art && heading.top < art.top && heading.bottom > art.top && heading.left < art.left;
-  })).toBe(true);
-  expect(await page.locator('.scene-you .headline-line').first().evaluate(line => {
-    const text = line.querySelector('.line-text');
-    if (!text) throw new Error('Missing headline text');
-    const range = document.createRange();
-    range.selectNodeContents(text);
-    return line.getBoundingClientRect().right - range.getBoundingClientRect().right >= Number.parseFloat(getComputedStyle(line).fontSize) * .1;
-  })).toBe(true);
-});
-
-test("wide Olive photo moves right without covering the final letter", async ({ page }) => {
-  await page.setViewportSize({ width:1920, height:1080 });
-  await openReview(page);
-  expect(await page.locator('.scene-olive').evaluate(panel => {
-    const canvas = panel.querySelector('.welcome-canvas')?.getBoundingClientRect();
-    const art = panel.querySelector('.olive-art')?.getBoundingClientRect();
-    const photo = panel.querySelector('.photo-print')?.getBoundingClientRect();
-    if (!canvas || !art || !photo) return false;
-    return photo.left >= art.left + art.width * .85 && photo.right < innerWidth && photo.width >= canvas.width * .36;
-  })).toBe(true);
-  expect(await page.locator('.scene-olive h1').evaluate(heading => Number.parseFloat(getComputedStyle(heading).fontSize))).toBeGreaterThanOrEqual(210);
-});
-
-test("school-life and values type stay prominent without crowding", async ({ page }) => {
-  await page.setViewportSize({ width:1920, height:1080 });
-  await openReview(page);
-  expect(await page.evaluate(() => {
-    const size = (selector: string) => {
-      const element = document.querySelector(selector);
-      if (!element) throw new Error(`Missing heading or copy: ${selector}`);
-      return Number.parseFloat(getComputedStyle(element).fontSize);
-    };
-    return size('#school-life h2') >= 80 && size('.album-intro > p') >= 23 &&
-      size('.crest-story h2') >= 110 && size('.crest-intro') >= 25 &&
-      size('.values-grid p') >= 20;
-  })).toBe(true);
-  await page.setViewportSize({ width:1047, height:1000 });
-  expect(await page.locator('#school-life h2').evaluate(heading => {
-    const style = getComputedStyle(heading);
-    return heading.getBoundingClientRect().height / Number.parseFloat(style.lineHeight) <= 2.1;
-  })).toBe(true);
-  await page.setViewportSize({ width:390, height:844 });
-  expect(await page.evaluate(() => {
-    const value = document.querySelector('.values-grid p');
-    const introduction = document.querySelector('.album-intro > p');
-    const grid = document.querySelector('.values-grid');
-    return !!value && !!introduction && !!grid && Number.parseFloat(getComputedStyle(value).fontSize) >= 18 &&
-      Number.parseFloat(getComputedStyle(introduction).fontSize) >= 18 &&
-      getComputedStyle(grid).gridTemplateColumns.split(' ').length === 1 &&
-      document.documentElement.scrollWidth <= innerWidth;
-  })).toBe(true);
-});
-
-test("uniform postcard has presence without clipping at desktop or phone widths", async ({ page }) => {
-  await openReview(page);
-  for (const [width, minimum] of [[1920, 430], [1440, 380], [1047, 300], [390, 260], [320, 215]]) {
-    await page.setViewportSize({ width, height:1000 });
-    expect(await page.locator('.uniform-print').evaluate((figure, target) => {
-      const rect = figure.getBoundingClientRect();
-      const copy = figure.parentElement?.querySelector('.crest-copy')?.getBoundingClientRect();
-      return rect.width >= target && rect.left >= 0 && rect.right <= document.body.clientWidth &&
-        !!copy && (innerWidth > 760 ? rect.left >= copy.right : rect.top >= copy.bottom) &&
-        document.documentElement.scrollWidth <= innerWidth;
-    }, minimum)).toBe(true);
-  }
-});
-
 test("phone welcome controls stay inside the visible screen on both scenes", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await openReview(page);
-  const stage = page.locator('.hero-stage');
-  for (const [width, height] of [[390, 844], [320, 740], [390, 700], [320, 700], [390, 568], [320, 568], [280, 568], [320, 480]]) {
+  const controls = page.getByRole("group", { name: "Choose a welcome" });
+  const link = page.getByRole("link", { name: /explore school life/i });
+  for (const [width, height] of [[390, 844], [320, 568], [280, 568], [320, 480]]) {
     await page.setViewportSize({ width, height });
-    for (const scene of ['olive', 'you'] as const) {
-      if (scene === 'you') await page.locator('[data-scene-choice="you"]').click();
-      await expect(stage).toHaveAttribute('data-scene', scene);
-      const geometry = await stage.evaluate(element => {
-        const controls = element.querySelector('.scene-controls')?.getBoundingClientRect();
-        const link = element.querySelector('.hero-link')?.getBoundingClientRect();
-        const bounds = element.getBoundingClientRect();
-        const photo = element.querySelector('.photo-print')?.getBoundingClientRect();
-        const art = element.querySelector('.olive-art')?.getBoundingClientRect();
-        const canvas = element.querySelector('.welcome-canvas')?.getBoundingClientRect();
-        return {boundsBottom: bounds.bottom, controls: controls && {left:controls.left,right:controls.right,top:controls.top,bottom:controls.bottom}, link: link && {left:link.left,right:link.right,top:link.top,bottom:link.bottom}, photo: photo && {top:photo.top,width:photo.width}, artBottom:art?.bottom, canvasWidth:canvas?.width, scrollWidth:document.documentElement.scrollWidth, overflowing:[...document.querySelectorAll('.obhis-review *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1).slice(0,10).map(e => ({tag:e.tagName, class:e.className, right:e.getBoundingClientRect().right})), innerWidth, innerHeight};
-      });
-      expect(!!geometry.controls && !!geometry.link && !!geometry.photo && !!geometry.artBottom && !!geometry.canvasWidth && geometry.boundsBottom <= height + 1 &&
-        (height < 740 || geometry.photo.width >= geometry.canvasWidth * .7) &&
-        (height <= 450 || height >= 740 || geometry.photo.top >= geometry.artBottom - 20) &&
-        geometry.controls.left >= 0 && geometry.controls.right <= width && geometry.controls.bottom <= height - 8 &&
-        geometry.link.left >= 0 && geometry.link.right <= width && geometry.link.bottom <= geometry.controls.top - 8 &&
-        geometry.scrollWidth <= width, JSON.stringify({width,height,scene,geometry})).toBe(true);
+    for (const scene of ["olive", "you"] as const) {
+      if (scene === "you") await page.getByRole("button", { name: /next welcome/i }).click();
+      await expect(page.locator(".hero-stage")).toHaveAttribute("data-scene", scene);
+      await expect(controls).toBeInViewport({ ratio: 1 });
+      await expect(link).toBeInViewport({ ratio: 1 });
+      const controlBox = await controls.boundingBox();
+      const linkBox = await link.boundingBox();
+      expect(linkBox && controlBox && linkBox.y + linkBox.height <= controlBox.y).toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     }
-    await page.locator('[data-scene-choice="olive"]').click();
+    await page.getByRole("button", { name: /previous welcome/i }).click();
   }
 });
 

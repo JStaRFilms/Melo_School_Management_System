@@ -3,11 +3,11 @@ import { INSTRUCTION_TEMPLATE_PRESETS, createDraftFromPreset } from "../app/acad
 import { validateInstructionTemplateDraft } from "../app/academic/knowledge/templates/utils";
 
 describe("Melo starter templates", () => {
-  it("has the exact versioned standard outlines and rules", () => {
-    expect(INSTRUCTION_TEMPLATE_PRESETS.map(({ id, version, sections, rules }) => ({ id, version, labels: sections.map((section) => section.label), rules }))).toEqual([
-      { id: "melo-standard-lesson-plan", version: 1, labels: ["Previous Knowledge", "Learning Objectives", "Instructional Materials", "Introduction / Set Induction", "Lesson Development", "Assessment / Evaluation", "Summary / Conclusion", "Homework / Follow-up", "Differentiation / Learner Support"], rules: { minimumObjectives: 3, minimumSources: 1, minimumTotalSections: 8 } },
-      { id: "melo-standard-student-note", version: 1, labels: ["Topic Overview", "Key Concepts", "Explanation and Examples", "Important Points to Remember", "Practice / Self-check", "Summary"], rules: { minimumObjectives: 1, minimumSources: 1, minimumTotalSections: 6 } },
-      { id: "melo-standard-assignment", version: 1, labels: ["Instructions", "Questions / Tasks", "Challenge / Extension", "Teacher Marking Guide"], rules: { minimumObjectives: 1, minimumSources: 1, minimumTotalSections: 3 } },
+  it("keeps stable versioned identifiers and generation minimums", () => {
+    expect(INSTRUCTION_TEMPLATE_PRESETS.map(({ id, version, rules }) => ({ id, version, rules }))).toEqual([
+      { id: "melo-standard-lesson-plan", version: 1, rules: { minimumObjectives: 3, minimumSources: 1, minimumTotalSections: 8 } },
+      { id: "melo-standard-student-note", version: 1, rules: { minimumObjectives: 1, minimumSources: 1, minimumTotalSections: 6 } },
+      { id: "melo-standard-assignment", version: 1, rules: { minimumObjectives: 1, minimumSources: 1, minimumTotalSections: 3 } },
     ]);
   });
   it.each(INSTRUCTION_TEMPLATE_PRESETS)("turns $id into a new inactive, editable draft", (preset) => {

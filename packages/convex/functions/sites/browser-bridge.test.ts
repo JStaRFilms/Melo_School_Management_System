@@ -104,11 +104,17 @@ test("fresh Chromium drives actual Admin and Platform pages through authenticate
     await page.getByLabel("intro (required)").fill("Welcome to Fictional Academy");
     await page.getByRole("button",{name:"Save draft"}).click();
     await browserExpect(page.getByText(/Draft version: 1/)).toBeVisible();
+    const previewResponse = page.waitForResponse(response =>
+      new URL(response.url()).pathname === "/rpc" &&
+      response.request().postDataJSON().name === "functions/sites/content:previewDraft",
+    );
     await page.getByRole("button",{name:"Preview authorized draft"}).click();
-    const privatePreview = page.getByRole("region",{name:"Private draft preview"});
+    const privatePreview = page.getByRole("region",{name:"Private preview"});
     await browserExpect(privatePreview).toContainText("Welcome to Fictional Academy");
-    await browserExpect(privatePreview).toContainText("noindex,nofollow. No canonical or public asset URL.");
-    expect(await privatePreview.locator("a, img").count()).toBe(0);
+    expect(await (await previewResponse).json()).toMatchObject({
+      value: { status: "preview", robots: "noindex,nofollow", canonical: null, sitemap: null },
+    });
+    await browserExpect(privatePreview.locator("a, img")).toHaveCount(0);
     await page.getByRole("button",{name:"Publish saved draft"}).click();
     await browserExpect(page.getByRole("alert")).toBeVisible();
     await page.goto(`${base}/public`);
