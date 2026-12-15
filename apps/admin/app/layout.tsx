@@ -7,6 +7,7 @@ import "@school/ui/tokens.css";
 import "./globals.css";
 import { AuthProvider } from "@/AuthProvider";
 import { ConvexClientProvider } from "@/ConvexClientProvider";
+import { PersistentAdminShell } from "@/PersistentAdminShell";
 import { hasConvexAuthEnv } from "@school/auth";
 import { DepartureGuardProvider } from "@school/shared/drafts";
 import { AppToaster } from "@school/shared/toast";
@@ -45,7 +46,7 @@ export default async function RootLayout({
           <AuthProvider>
             <DepartureGuardProvider>
               <AppToaster />
-              {children}
+              <PersistentAdminShell>{children}</PersistentAdminShell>
             </DepartureGuardProvider>
           </AuthProvider>
         </ConvexClientProvider>

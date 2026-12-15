@@ -72,7 +72,11 @@ export default function StudentsPage() {
 }
 
 function StudentsPageFallback() {
-  return <MeloLoader fullScreen message="Loading student records…" />;
+  return (
+    <div className="flex min-h-48 items-center justify-center p-6">
+      <MeloLoader message="Loading student records…" />
+    </div>
+  );
 }
 
 function StudentsPageContent() {

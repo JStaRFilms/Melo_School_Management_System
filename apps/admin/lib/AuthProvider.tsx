@@ -26,6 +26,7 @@ import {
   AUTH_ERROR_MESSAGES,
   getSignInErrorMessage,
   isValidEmailAddress,
+  useWarmQueryCache,
 } from "@school/auth";
 
 const viewerAccessQuery = makeFunctionReference<"query", { schoolId?: Id<"schools"> }, WorkspaceAccessSummary>("functions/auth:getViewerAccess");
@@ -193,6 +194,7 @@ function AuthProviderInternal({
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [selectedSchoolId, setSelectedSchoolId] = useState<string | null>(null);
   const [selectionAccountId, setSelectionAccountId] = useState<string | null>(null);
+  const warmQueryCache = useWarmQueryCache();
   const { data: session, isPending, error: sessionError, refetch } = authClient.useSession();
   const accountId = session?.user?.id ?? null;
   const authSessionId = session?.session?.id;
@@ -218,13 +220,14 @@ function AuthProviderInternal({
     load();
     const sync = (event: StorageEvent) => {
       if (event.key === key && event.oldValue !== event.newValue) {
+        warmQueryCache?.clear();
         void purgeGateStorage().catch(() => undefined);
         setSelectedSchoolId(event.newValue);
       }
     };
     window.addEventListener("storage", sync);
     return () => window.removeEventListener("storage", sync);
-  }, [accountId]);
+  }, [accountId, warmQueryCache]);
 
   const selectionReady = Boolean(accountId && selectionAccountId === accountId);
 
@@ -353,17 +356,21 @@ function AuthProviderInternal({
           : null;
       const persisted = schoolId === defaultSchoolId ? null : schoolId;
       if (resolvedWorkspaceAccess?.state !== "ready" || schoolId !== resolvedWorkspaceAccess.branch.schoolId) {
+        warmQueryCache?.clear();
         void purgeGateStorage().catch(() => undefined);
       }
       if (persisted) window.localStorage.setItem(selectedSchoolKey(accountId), persisted);
       else window.localStorage.removeItem(selectedSchoolKey(accountId));
       setSelectedSchoolId(persisted);
     },
-    [accountId, availableBranches, resolvedWorkspaceAccess]
+    [accountId, availableBranches, resolvedWorkspaceAccess, warmQueryCache]
   );
 
   const clearSelectedSchool = useCallback(() => {
-    if (effectiveSelectedSchoolId) void purgeGateStorage().catch(() => undefined);
+    if (effectiveSelectedSchoolId) {
+      warmQueryCache?.clear();
+      void purgeGateStorage().catch(() => undefined);
+    }
     if (accountId) {
       try {
         window.localStorage.removeItem(selectedSchoolKey(accountId));
@@ -372,7 +379,7 @@ function AuthProviderInternal({
       }
     }
     setSelectedSchoolId(null);
-  }, [accountId, effectiveSelectedSchoolId]);
+  }, [accountId, effectiveSelectedSchoolId, warmQueryCache]);
 
   const isConvexAuthPending =
     isConfigured && Boolean(session?.user) && convexAuth.isLoading;
@@ -456,12 +463,14 @@ function AuthProviderInternal({
 
   const signOut = useCallback(async () => {
     setAuthError(null);
-    // Drop the subscriptions before the sign-out request can invalidate the session.
+    // Drop the warm cache and active subscriptions before the sign-out request can invalidate the session.
+    warmQueryCache?.setEnabled(false);
     flushSync(() => setIsSigningOut(true));
     await purgeGateStorage().catch(() => undefined);
     try {
       const result = await authClient.signOut();
       if (result && typeof result === "object" && "error" in result && result.error) {
+        warmQueryCache?.setEnabled(true);
         setIsSigningOut(false);
         return;
       }
@@ -469,9 +478,10 @@ function AuthProviderInternal({
       if (result?.data) await refetch?.();
     } catch {
       // The session may still be active. Let the workspace recover and allow a retry.
+      warmQueryCache?.setEnabled(true);
       setIsSigningOut(false);
     }
-  }, [refetch]);
+  }, [refetch, warmQueryCache]);
 
   // Requirement 3: While Convex authentication is loading, expose isLoading: true.
   // Requirement 4: If Better Auth has a session but Convex finishes unauthenticated:
@@ -493,6 +503,18 @@ function AuthProviderInternal({
 
   const isLoading =
     isSigningOut || isPending || isConvexAuthLoading || isWaitingForConvexData;
+
+  const activeBranchSchoolId =
+    workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId : null;
+  const cacheScopeKey =
+    canQueryConvex && activeBranchSchoolId
+      ? `${accountId ?? ""}:${authSessionId ?? ""}:${activeBranchSchoolId}`
+      : null;
+  useEffect(() => {
+    if (!warmQueryCache) return;
+    warmQueryCache.setEnabled(Boolean(canQueryConvex));
+    warmQueryCache.setScope(cacheScopeKey);
+  }, [warmQueryCache, canQueryConvex, cacheScopeKey]);
 
   const gateSchoolId = workspaceAccess?.state === "ready" &&
     workspaceAccess.authSessionId === authSessionId &&

@@ -192,6 +192,7 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
           dark={mode === "dark"}
           style={style}
           fullBleed={fullBleed}
+          scrollResetKey={pathname}
           contentClassName="mx-auto w-full max-w-[1360px] px-4 py-5 sm:px-6 sm:py-7"
           onClickCapture={onClickCapture}
           brandSlot={brandMark}
