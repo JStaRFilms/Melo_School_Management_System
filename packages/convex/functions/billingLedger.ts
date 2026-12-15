@@ -555,6 +555,13 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
           lastPaymentId: paymentId, lastPaymentAt: command.kind === "payment" ? command.receipt.receivedAt : now,
         } : {}),
       });
+      if (cancel && invoice.manualOutstandingFee) {
+        const claim = await ctx.db.query("documentedArrearsReferences").withIndex("by_invoice", q =>
+          q.eq("invoiceId", invoice._id)).unique();
+        if (claim?.status === "active") {
+          await ctx.db.patch("documentedArrearsReferences", claim._id, { status: "released", updatedAt: now });
+        }
+      }
     }
   }
   if (credit) {

@@ -1,15 +1,17 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { getFunctionName, type FunctionReference } from "convex/server";
-import { expect, it, vi } from "vitest";
+import { beforeAll, expect, it, vi } from "vitest";
 import type { Id } from "@school/convex/_generated/dataModel";
-import { SelectDocumentedArrears } from "../app/billing/components/DocumentedArrearsReview";
+import { DocumentedArrearsReview, SelectDocumentedArrears } from "../app/billing/components/DocumentedArrearsReview";
+import { SingleInvoiceCancellation } from "../app/billing/components/SingleInvoiceCancellation";
 
-const mocks = vi.hoisted(() => ({ preview: vi.fn(), confirm: vi.fn() }));
+const mocks = vi.hoisted(() => ({ preview: vi.fn(), confirm: vi.fn(), cancelPreview: vi.fn(), cancel: vi.fn() }));
 vi.mock("convex/react", () => ({
-  useConvex: () => ({ query: mocks.preview }),
-  useMutation: () => mocks.confirm,
+  useConvex: () => convexClient,
+  useMutation: (ref: FunctionReference<"mutation">) => getFunctionName(ref) === "functions/billing:cancelSingleInvoice" ? mocks.cancel : mocks.confirm,
   useQuery: (ref: FunctionReference<"query">, args: "skip" | { search?: string }) => {
     if (args === "skip") return undefined;
+    if (getFunctionName(ref) === "functions/billing:previewCancelSingleInvoice") return mocks.cancelPreview(args);
     if (getFunctionName(ref) === "functions/academic/bankAccounts:listBankAccounts") return [
       { _id: "default", bankName: "Main Bank", accountNumber: "***-****-1234", currency: "NGN", status: "active" },
       { _id: "explicit", bankName: "Second Bank", accountNumber: "***-****-5678", currency: "NGN", status: "active" },
@@ -24,6 +26,15 @@ vi.mock("convex/react", () => ({
     };
   },
 }));
+
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
+});
+
+const convexClient = { query: mocks.preview };
+const scope = { schoolId: "school" as Id<"schools">, studentId: "student" as Id<"students">,
+  sessionId: "session" as Id<"academicSessions">, termId: "term" as Id<"academicTerms"> };
 
 it.each(["default", "explicit"] as const)("picks a student and records outstanding fees using the %s bank account", async choice => {
   vi.clearAllMocks();
@@ -78,4 +89,56 @@ it.each(["default", "explicit"] as const)("picks a student and records outstandi
   expect(await screen.findByText("Outstanding fees recorded as OF-1. No payment was recorded.")).toBeVisible();
   expect(mocks.confirm).toHaveBeenCalledWith({ ...mocks.preview.mock.calls[0][1], reviewedVersion: "review-1",
     confirmedNotAlreadyBilled: true, idempotencyKey: expect.any(String) });
+});
+
+it("generates a reference only after checking for collisions, and leaves it editable with an inline duplicate warning", async () => {
+  mocks.preview.mockReset().mockResolvedValueOnce({ available: false }).mockImplementation(async (_ref, args) =>
+    ({ available: args.sourceReference !== "already-used" }));
+  render(<DocumentedArrearsReview scope={scope} student="Naya" period="First Term" />);
+  const reference = screen.getByRole("textbox", { name: "School record reference" });
+  fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+  await waitFor(() => expect(reference.getAttribute("value")).toMatch(/^ARR-\d{8}-[A-F0-9]{6}$/));
+  const [first, second] = mocks.preview.mock.calls;
+  expect(getFunctionName(second[0])).toBe("functions/billingClassBills:checkDocumentedArrearsReference");
+  expect(first[1]).toMatchObject({ schoolId: scope.schoolId, studentId: scope.studentId });
+  expect(reference).toHaveValue(second[1].sourceReference);
+  expect(reference).not.toHaveValue(first[1].sourceReference);
+  fireEvent.change(reference, { target: { value: "already-used" } });
+  expect(await screen.findByText(/already appears on a bill/)).toBeVisible();
+  expect(reference).toHaveAttribute("aria-invalid", "true");
+  expect(screen.getByRole("button", { name: "Review before recording" })).toBeDisabled();
+  fireEvent.change(reference, { target: { value: "new-register-ref" } });
+  expect(screen.queryByText(/already appears on a bill/)).not.toBeInTheDocument();
+  expect(reference).toHaveValue("new-register-ref");
+});
+
+it("shows the reviewed bill and requires a reason before submitting cancellation", async () => {
+  const invoiceId = "arrears" as Id<"studentInvoices">;
+  const onClose = vi.fn();
+  mocks.cancelPreview.mockReturnValue({ billName: "Past term fees", invoiceNumber: "OF-1", sourceReference: "REG-1",
+    balanceDue: 12, currency: "NGN", reviewedVersion: "review-1", blockedReason: null });
+  mocks.cancel.mockResolvedValue({ cancelled: true });
+  render(<SingleInvoiceCancellation schoolId={scope.schoolId} invoiceId={invoiceId} student="Naya" onClose={onClose} />);
+  expect(mocks.cancelPreview).toHaveBeenCalledWith({ schoolId: scope.schoolId, invoiceId });
+  expect(screen.getByText("OF-1")).toBeVisible();
+  expect(screen.getByText(/can reuse the school record reference/)).toBeVisible();
+  const confirm = screen.getByRole("button", { name: "Confirm cancellation" });
+  expect(confirm).toBeDisabled();
+  fireEvent.change(screen.getByRole("textbox", { name: "Reason for cancelling" }), { target: { value: "Entered by mistake" } });
+  fireEvent.click(confirm);
+  expect(mocks.cancel).toHaveBeenCalledWith({ schoolId: scope.schoolId, invoiceId, reason: "Entered by mistake",
+    reviewedVersion: "review-1", idempotencyKey: expect.any(String) });
+  expect(await screen.findByRole("heading", { name: "Bill cancelled" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  expect(onClose).toHaveBeenCalledOnce();
+});
+
+it("explains why a bill with a payment in progress cannot be cancelled", () => {
+  mocks.cancel.mockClear();
+  mocks.cancelPreview.mockReturnValue({ billName: "Past term fees", invoiceNumber: "OF-2", balanceDue: 12, currency: "NGN",
+    reviewedVersion: "blocked", blockedReason: "A payment may still be in progress. Check its status before cancelling." });
+  render(<SingleInvoiceCancellation schoolId={scope.schoolId} invoiceId={"pending" as Id<"studentInvoices">} student="Naya" onClose={vi.fn()} />);
+  expect(screen.getByText(/a payment may still be in progress/i)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Confirm cancellation" })).not.toBeInTheDocument();
+  expect(mocks.cancel).not.toHaveBeenCalled();
 });
