@@ -42,6 +42,7 @@ afterEach(cleanup);
 it("selects a linked guardian and keeps Finance data out of an enrollment-only view", () => {
   render(<FamilyPage />);
   expect(screen.getByText("mina@example.test")).toBeInTheDocument();
+  expect(mocks.query).toHaveBeenCalledWith("getStudentFamilyProfile", { schoolId: "school", studentId: "student" });
   fireEvent.click(screen.getByRole("button", { name: /Tunde Kuro/ }));
   expect(screen.getByText("tunde@example.test")).toBeInTheDocument();
   expect(screen.queryByText("mina@example.test")).not.toBeInTheDocument();
@@ -56,7 +57,7 @@ it("shows amounts applied to issued fees only in the selected term and currency"
   const fees = within(screen.getByRole("region", { name: "Collected by student" }));
   expect(fees.getByText(/12,500/)).toBeInTheDocument();
   expect(fees.getByText("₦0")).toBeInTheDocument();
-  expect(mocks.query).toHaveBeenCalledWith("listStudentInvoicesAndPayments", { studentId: "sibling" });
+  expect(mocks.query).toHaveBeenCalledWith("listStudentInvoicesAndPayments", { schoolId: "school", studentId: "sibling" });
 });
 
 it.each(["wrong branch", "no enrollment access"])("does not request family records with %s", condition => {

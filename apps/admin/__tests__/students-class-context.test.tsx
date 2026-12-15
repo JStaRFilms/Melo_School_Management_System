@@ -1,16 +1,21 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import StudentsPage from "../app/academic/students/page";
+import StudentEditorPage from "../app/academic/students/edit/page";
 
-const mocks = vi.hoisted(() => ({ params: new URLSearchParams(), query: vi.fn() }));
+const mocks = vi.hoisted(() => ({ params: new URLSearchParams(), query: vi.fn(), mutate: vi.fn(), schoolId: "school", selectedSchoolId: undefined as string | undefined }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/academic/students", useSearchParams: () => mocks.params }));
-vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ workspaceAccess: { state: "ready", branch: { schoolId: "school" }, effectiveCapabilities: [] } }) }));
+vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ selectedSchoolId: mocks.selectedSchoolId, workspaceAccess: { state: "ready", branch: { schoolId: mocks.schoolId }, effectiveCapabilities: [] } }) }));
 vi.mock("@/useDraftConnection", () => ({ useDraftConnection: () => "connected" }));
 vi.mock("@/usePersistentFormDraft", () => ({ usePersistentFormDraft: () => ({ state: "idle" }) }));
 vi.mock("@school/shared/drafts", async importOriginal => ({ ...await importOriginal<typeof import("@school/shared/drafts")>(), useDirtyForm: () => () => true }));
-vi.mock("convex/react", () => ({ useQuery: mocks.query, useMutation: () => vi.fn(), useAction: () => vi.fn() }));
-vi.mock("../app/academic/students/components/StudentEnrollmentDirectory", () => ({ StudentEnrollmentDirectory: () => null }));
+vi.mock("convex/react", () => ({
+  useQuery: mocks.query,
+  useMutation: (ref: string | FunctionReference<"mutation">) => (args: unknown) => mocks.mutate(typeof ref === "string" ? ref : getFunctionName(ref), args),
+  useAction: () => vi.fn(),
+}));
+vi.mock("../app/academic/students/components/StudentEnrollmentDirectory", () => ({ StudentEnrollmentDirectory: ({ schoolId }: { schoolId: string }) => <p>Directory for {schoolId}</p> }));
 
 const scope = "schoolId=school&sessionId=old&termId=first&classId=p4";
 const classes = [{ _id: "p1", name: "Primary 1" }, { _id: "p4", name: "Primary 4 A" }];
@@ -19,10 +24,13 @@ const terms = [{ id: "first", name: "First Term" }];
 const matrix = { students: [{ _id: "learner", studentName: "Naya Kuro", admissionNumber: "123", selectedSubjectIds: [] }], subjects: [] };
 const sessionTerms: [] = [];
 beforeEach(() => {
+  mocks.schoolId = "school";
+  mocks.selectedSchoolId = undefined;
   mocks.params = new URLSearchParams(scope);
   window.history.replaceState(null, "", `/academic/students?${scope}`);
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
+  mocks.mutate.mockReset().mockResolvedValue({ cancelled: true });
   mocks.query.mockReset().mockImplementation((ref: string | FunctionReference<"query">, args: unknown) => {
     if (args === "skip") return undefined;
     switch ((typeof ref === "string" ? ref : getFunctionName(ref)).split(":").at(-1)) {
@@ -41,6 +49,40 @@ it("uses the linked class and session instead of today's default roster", () => 
   render(<StudentsPage />);
   expect(mocks.query).toHaveBeenCalledWith(expect.stringMatching(/:getClassStudentSubjectMatrix$/), { schoolId: "school", classId: "p4", sessionId: "old" });
   expect(mocks.query).not.toHaveBeenCalledWith(expect.stringMatching(/:getClassStudentSubjectMatrix$/), expect.objectContaining({ sessionId: "current" }));
+});
+
+it("loads the selected branch directory and only requests admission numbering when the form opens", () => {
+  mocks.schoolId = "branch-two";
+  mocks.selectedSchoolId = "branch-two";
+  mocks.params.set("schoolId", "branch-two");
+  const view = render(<StudentsPage />);
+  expect(mocks.query).not.toHaveBeenCalledWith(expect.stringMatching(/:getAdmissionNumberPolicy$/), expect.any(Object));
+  view.rerender(<StudentEditorPage />);
+  expect(screen.getByText("Directory for branch-two")).toBeInTheDocument();
+  expect(mocks.query).toHaveBeenCalledWith(expect.stringMatching(/:listClasses$/), { schoolId: "branch-two" });
+  expect(mocks.query).toHaveBeenCalledWith(expect.stringMatching(/:listSessions$/), { schoolId: "branch-two" });
+  expect(mocks.query).not.toHaveBeenCalledWith(expect.stringMatching(/:getAdmissionNumberPolicy$/), expect.any(Object));
+  expect(screen.queryByRole("link", { name: "Student onboarding" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "New admission" }));
+  expect(mocks.query).toHaveBeenCalledWith(expect.stringMatching(/:getAdmissionNumberPolicy$/), { schoolId: "branch-two" });
+});
+
+it.each([
+  { status: { graduationStatus: { isGraduated: true } }, action: "Cancel graduation", confirm: "Restore Active Status", mutation: "cancelStudentGraduation", sessionKey: "sessionId" },
+  { status: { promotionStatus: { isPromoted: true } }, action: "Cancel staged promotion", confirm: "Cancel Promotion", mutation: "cancelStudentPromotion", sessionKey: "fromSessionId" },
+])("sends the selected branch and session when staff choose $action", async ({ status, action, confirm, mutation, sessionKey }) => {
+  mocks.schoolId = "branch-two";
+  mocks.selectedSchoolId = "branch-two";
+  mocks.params.set("schoolId", "branch-two");
+  const query = mocks.query.getMockImplementation();
+  const roster = { ...matrix, students: matrix.students.map(student => ({ ...student, ...status })) };
+  mocks.query.mockImplementation((ref, args) => typeof ref === "string" && ref.endsWith(":getClassStudentSubjectMatrix") && args !== "skip"
+    ? roster : query?.(ref, args));
+  render(<StudentsPage />);
+  fireEvent.click(within(screen.getByRole("table")).getByRole("button", { name: action }));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: confirm }));
+  expect(mocks.mutate).toHaveBeenCalledWith(`functions/academic/studentEnrollment:${mutation}`, { schoolId: "branch-two", studentId: "learner", [sessionKey]: "old" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 });
 
 it.each(["mobile", "desktop"])("opens the same read-only profile drawer from the %s roster without replacing the grid", layout => {

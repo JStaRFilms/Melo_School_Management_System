@@ -92,6 +92,7 @@ for (const [entry, Page] of [["standalone student-first", StudentOnboardingPage]
     fireEvent.click(screen.getByRole("button", { name: "Admit student" }));
     await waitFor(() => expect(mocks.create).toHaveBeenCalledOnce());
     expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({
+      ...(Page === StudentEditorPage && { schoolId: "school-one" }),
       firstName: "Mary", middleName: "Jane", lastName: "De La Cruz", admissionNumber: "TEST-1", classId: "class-one",
       gender: "Female", houseName: "Blue", dateOfBirth: Date.UTC(2014, 4, 15), address: "Captured student address", addressMode: "residential",
       emergencyContactMode: "override", guardianName: "Separate Contact", guardianPhone: "+2348098765432",

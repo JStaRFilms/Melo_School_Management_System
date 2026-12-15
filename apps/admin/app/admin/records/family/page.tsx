@@ -11,6 +11,7 @@ import { getAdminWorkspaceAccess } from "@school/shared";
 import { PageHeader, WorkspacePanel, workspaceContentClass, workspaceControlClass, workspaceInputClass } from "@school/ui";
 import { useAuth } from "@/AuthProvider";
 import { isDifferentClassBranch } from "@/ClassWorkspaceContext";
+import { QueryErrorBoundary } from "../../../academic/students/components/QueryErrorBoundary";
 import { studentWorkspaceHref } from "../../../academic/students/student-workspace-links";
 import { CollectionsReadBoundary } from "../../../billing/collections/collections-data";
 import { formatBillingMinor } from "../../../billing/utils";
@@ -41,8 +42,10 @@ function FamilyRoute() {
   const editorHref = studentWorkspaceHref("editor", {
     schoolId, studentId, termId, classId: params.get("classId") ?? undefined, sessionId: params.get("sessionId") ?? undefined,
   }, "family");
-  return <FamilyRecord key={`${schoolId}:${studentId}`} {...{ schoolId, studentId, termId, editorHref }}
-    canViewFees={workspaceAccess.effectiveCapabilities.includes("finance.reports.view")} />;
+  return <QueryErrorBoundary key={`${schoolId}:${studentId}`} message="Couldn’t load this family record.">
+    <FamilyRecord schoolId={schoolId} studentId={studentId} termId={termId} editorHref={editorHref}
+      canViewFees={workspaceAccess.effectiveCapabilities.includes("finance.reports.view")} />
+  </QueryErrorBoundary>;
 }
 
 function FamilyRecord({ schoolId, studentId, termId, editorHref, canViewFees }: {
@@ -50,7 +53,7 @@ function FamilyRecord({ schoolId, studentId, termId, editorHref, canViewFees }: 
 }) {
   // The explicit school read confirms the anchor before any same-school household data is requested.
   const student = useQuery(enrollment.getStudentProfile, { schoolId, studentId });
-  const record = useQuery(enrollment.getStudentFamilyProfile, student ? { studentId } : "skip");
+  const record = useQuery(enrollment.getStudentFamilyProfile, student ? { schoolId, studentId } : "skip");
   const [picked, setPicked] = useState<Family["parents"][number]["_id"]>();
   const guardian = record?.parents.find(parent => parent._id === picked) ?? record?.parents.find(parent => parent.isPrimaryContact) ?? record?.parents[0];
   if (!record) return <p role="status">Loading family…</p>;
@@ -130,7 +133,7 @@ function FamilyFees({ schoolId, initialTermId, students }: {
 function AppliedFees({ schoolId, studentId, term, currency }: {
   schoolId: Id<"schools">; studentId: Id<"students">; term: BillingTerms["terms"][number]; currency: string;
 }) {
-  const fees = useQuery(api.functions.billing.listStudentInvoicesAndPayments, { studentId });
+  const fees = useQuery(api.functions.billing.listStudentInvoicesAndPayments, { schoolId, studentId });
   if (!fees) return <span role="status">Loading amount…</span>;
   const invoices = fees.invoices.map(row => row.invoice).filter(invoice => invoice.schoolId === schoolId && invoice.studentId === studentId &&
     invoice.sessionId === term.sessionId && invoice.termId === term.termId && invoice.currency === currency &&

@@ -32,6 +32,9 @@ it("shows counts to Finance viewers but does not offer policy editing or load da
   mocks.capabilities = ["finance.reports.view"];
   const view = render(<FeeClearancePage />);
   expect(screen.getByText("7")).toBeInTheDocument();
+  expect(mocks.read).toHaveBeenCalledWith("listCollectionTerms", { schoolId: "school" });
+  expect(mocks.read).toHaveBeenCalledWith("getFeeClearancePolicy", { schoolId: "school", termId: "term" });
+  expect(mocks.read).toHaveBeenCalledWith("getTermClearanceOverview", { schoolId: "school", termId: "term", asOf: expect.any(Number) });
   expect(screen.getByText("No net fees")).toBeInTheDocument();
   expect(screen.getByText(/does not stop entry, attendance recording or exams/i)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Edit schedule" })).not.toBeInTheDocument();

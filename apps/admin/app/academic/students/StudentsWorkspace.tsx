@@ -61,25 +61,29 @@ function newEnrollmentRequestKey() {
 }
 
 export function StudentsWorkspace({ directory = false }: { directory?: boolean }) {
+  const { workspaceAccess } = useAuth();
+  const schoolId = workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId as Id<"schools"> : undefined;
+  if (!schoolId) return <StudentsPageFallback />;
   return (
     <Suspense fallback={<StudentsPageFallback />}>
-      <StudentsPageContent directory={directory} />
+      <StudentsPageContent key={schoolId} directory={directory} schoolId={schoolId} />
     </Suspense>
   );
 }
 
 function StudentsPageFallback() {
-  return <MeloLoader fullScreen message="Loading student records…" />;
+  return (
+    <div className="flex min-h-48 items-center justify-center p-6">
+      <MeloLoader message="Loading student records…" />
+    </div>
+  );
 }
 
-function StudentsPageContent({ directory }: { directory: boolean }) {
-  const { workspaceAccess, session } = useAuth();
+function StudentsPageContent({ directory, schoolId }: { directory: boolean; schoolId: Id<"schools"> }) {
+  const { workspaceAccess, selectedSchoolId, session } = useAuth();
   const draftConnection = useDraftConnection();
   const departureGuard = useOptionalDepartureGuard();
   const editorRef = useRef<HTMLDivElement>(null);
-  const schoolId = workspaceAccess?.state === "ready"
-    ? (workspaceAccess.branch.schoolId as Id<"schools">)
-    : undefined;
   const canOverrideAdmissionNumber = Boolean(
     workspaceAccess?.state === "ready" &&
       workspaceAccess.effectiveCapabilities.includes(
@@ -87,14 +91,16 @@ function StudentsPageContent({ directory }: { directory: boolean }) {
       ),
   );
   const classes = useQuery(
-    "functions/academic/academicSetup:listClasses" as never
+    "functions/academic/academicSetup:listClasses" as never,
+    { schoolId } as never,
   ) as ClassSummary[] | undefined;
   const sessions = useQuery(
-    "functions/academic/academicSetup:listSessions" as never
+    "functions/academic/academicSetup:listSessions" as never,
+    { schoolId } as never,
   ) as SessionSummary[] | undefined;
   const transferWorkspace = useQuery(
     "functions/academic/transfers:getTransferPilotAccess" as never,
-    schoolId ? ({ schoolId } as never) : ("skip" as never),
+    directory && !selectedSchoolId ? ({ schoolId } as never) : ("skip" as never),
   ) as { allowed: boolean } | undefined;
 
   const createStudent = useMutation(
@@ -112,9 +118,7 @@ function StudentsPageContent({ directory }: { directory: boolean }) {
   const graduateStudents = useMutation(
     "functions/academic/studentEnrollment:graduateStudents" as never
   );
-  const cancelStudentGraduation = useMutation(
-    "functions/academic/studentEnrollment:cancelStudentGraduation" as never
-  );
+  const cancelStudentGraduation = useMutation(api.functions.academic.studentEnrollment.cancelStudentGraduation);
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
@@ -133,7 +137,7 @@ function StudentsPageContent({ directory }: { directory: boolean }) {
   const selectedClassId = invalidClassOrSession ? null : selectedClass?._id ?? null;
   const selectedSessionId = invalidClassOrSession ? null : selectedSession?._id ?? null;
   const classTerms = useQuery(api.functions.academic.adminSelectors.getTermsBySession,
-    schoolId && selectedSessionId ? { schoolId, sessionId: selectedSessionId as Id<"academicSessions">, excludeArchived: true } : "skip");
+    selectedSessionId ? { schoolId, sessionId: selectedSessionId as Id<"academicSessions">, excludeArchived: true } : "skip");
   const linkedTerm = classTerms?.find(term => term.id === urlTermId);
   const pendingTerm = urlTermId !== null && (sessions === undefined || (Boolean(selectedSessionId) && classTerms === undefined));
   const invalidTerm = urlTermId !== null && !pendingTerm && !linkedTerm;
@@ -171,7 +175,7 @@ function StudentsPageContent({ directory }: { directory: boolean }) {
     selectedStudentId && !invalidContext && !pendingTerm
       ? {
           studentId: selectedStudentId as Id<"students">,
-          ...(schoolId ? { schoolId } : {}),
+          schoolId,
         }
       : "skip",
   );
@@ -215,7 +219,7 @@ function StudentsPageContent({ directory }: { directory: boolean }) {
   )?.level;
   const admissionNumbering = useQuery(
     "functions/academic/admissionNumbers:getAdmissionNumberPolicy" as never,
-    schoolId
+    directory && isCreationSheetOpen && !invalidContext && !pendingTerm
       ? ({
           schoolId,
           ...(selectedClassLevel ? { level: selectedClassLevel } : {}),
@@ -280,19 +284,19 @@ function StudentsPageContent({ directory }: { directory: boolean }) {
   const matrix = useQuery(
     "functions/academic/studentEnrollment:getClassStudentSubjectMatrix" as never,
     !directory && !invalidContext && !pendingTerm && selectedClassId && selectedSessionId
-      ? ({ classId: selectedClassId, sessionId: selectedSessionId } as never)
+      ? ({ schoolId, classId: selectedClassId, sessionId: selectedSessionId } as never)
       : ("skip" as never)
   ) as EnrollmentMatrix | undefined;
   const selectedSessionTerms = useQuery(
     "functions/academic/academicSetup:listTermsBySession" as never,
     selectedSessionId
-      ? ({ sessionId: selectedSessionId } as never)
+      ? ({ schoolId, sessionId: selectedSessionId } as never)
       : ("skip" as never)
   ) as TermSummary[] | undefined;
   const attestationData = useQuery(
     "functions/academic/studentEnrollment:getStudentAttestationData" as never,
     attestationStudentId
-      ? ({ studentId: attestationStudentId } as never)
+      ? ({ schoolId, studentId: attestationStudentId } as never)
       : ("skip" as never)
   ) as AttestationData | undefined;
 
@@ -321,9 +325,7 @@ function StudentsPageContent({ directory }: { directory: boolean }) {
     );
   }, [matrix]);
 
-  const cancelStudentPromotion = useMutation(
-    "functions/academic/studentEnrollment:cancelStudentPromotion" as never
-  );
+  const cancelStudentPromotion = useMutation(api.functions.academic.studentEnrollment.cancelStudentPromotion);
 
   const promotedStudentsCount = useMemo(() => {
     if (!matrix?.students) return 0;
@@ -374,6 +376,7 @@ function StudentsPageContent({ directory }: { directory: boolean }) {
     setIsGraduating(true);
     try {
       await graduateStudents({
+        schoolId,
         studentIds: promotionStudentIds,
         classId: selectedClassId,
         sessionId: selectedSessionId,
@@ -395,7 +398,7 @@ function StudentsPageContent({ directory }: { directory: boolean }) {
     } finally {
       setIsGraduating(false);
     }
-  }, [graduateStudents, graduationDraft, promotionStudentIds, selectedClassId, selectedSessionId, showNotice]);
+  }, [graduateStudents, graduationDraft, promotionStudentIds, schoolId, selectedClassId, selectedSessionId, showNotice]);
 
   const handleCancelGraduation = useCallback(
     (studentId: string) => {
@@ -413,8 +416,9 @@ function StudentsPageContent({ directory }: { directory: boolean }) {
     setIsCancellingGraduation(true);
     try {
       await cancelStudentGraduation({
-        studentId: studentId as never,
-        sessionId: selectedSessionId as never,
+        schoolId,
+        studentId: studentId as Id<"students">,
+        sessionId: selectedSessionId as Id<"academicSessions">,
       });
       showNotice({
         tone: "success",
@@ -458,8 +462,9 @@ function StudentsPageContent({ directory }: { directory: boolean }) {
     setIsCancellingPromotion(true);
     try {
       await cancelStudentPromotion({
-        studentId: studentId as never,
-        fromSessionId: selectedSessionId as never,
+        schoolId,
+        studentId: studentId as Id<"students">,
+        fromSessionId: selectedSessionId as Id<"academicSessions">,
       });
       showNotice({
         tone: "success",
@@ -722,6 +727,7 @@ function StudentsPageContent({ directory }: { directory: boolean }) {
 
     try {
       submittedAdmission.current ??= {
+        schoolId,
         requestKey: enrollmentRequestKey,
         admissionDay: admissionDay || undefined,
         firstName: normalizedName.firstName,
@@ -792,6 +798,7 @@ function StudentsPageContent({ directory }: { directory: boolean }) {
             studentPhotoFile,
             createdStudentId,
             saveStudentPhoto,
+            schoolId,
           );
         } catch (photoErr) {
           photoUploadError = getUserFacingErrorMessage(photoErr, "Photo upload failed.");
@@ -862,6 +869,7 @@ function StudentsPageContent({ directory }: { directory: boolean }) {
 
       try {
         await setStudentSubjectSelections({
+          schoolId,
           studentId,
           classId: selectedClassId,
           sessionId: selectedSessionId,
@@ -881,7 +889,7 @@ function StudentsPageContent({ directory }: { directory: boolean }) {
         });
       }
     },
-    [matrix, selectedClassId, selectedSessionId, setStudentSubjectSelections, showNotice]
+    [matrix, schoolId, selectedClassId, selectedSessionId, setStudentSubjectSelections, showNotice]
   );
 
   const handleSetStudentSubjects = useCallback(
@@ -897,6 +905,7 @@ function StudentsPageContent({ directory }: { directory: boolean }) {
 
       try {
         await setStudentSubjectSelections({
+          schoolId,
           studentId,
           classId: selectedClassId,
           sessionId: selectedSessionId,
@@ -916,7 +925,7 @@ function StudentsPageContent({ directory }: { directory: boolean }) {
         });
       }
     },
-    [matrix, selectedClassId, selectedSessionId, setStudentSubjectSelections, showNotice]
+    [matrix, schoolId, selectedClassId, selectedSessionId, setStudentSubjectSelections, showNotice]
   );
 
   const handleTogglePromotionStudent = useCallback((studentId: string) => {
@@ -991,6 +1000,7 @@ function StudentsPageContent({ directory }: { directory: boolean }) {
     setIsPromoting(true);
     try {
       await promoteStudents({
+        schoolId,
         studentIds: promotionStudentIds,
         fromClassId: selectedClassId,
         fromSessionId: selectedSessionId,
@@ -1019,6 +1029,7 @@ function StudentsPageContent({ directory }: { directory: boolean }) {
     promotionSubjectMode,
     promotionTargetClassId,
     promotionTargetSessionId,
+    schoolId,
     selectedClassId,
     selectedSessionId,
     showNotice,
@@ -1131,7 +1142,7 @@ function StudentsPageContent({ directory }: { directory: boolean }) {
       <p className="text-sm">{activeStudentForSheet?.selectedSubjectIds.length ?? 0} of {matrixSummary.totalSubjects} subjects selected</p>}
     <div className="flex flex-wrap gap-2">
       <Link href={editorHref} className={workspacePrimaryClass}>Edit student profile</Link>
-      <Link href={recordProfileHref("student", { studentId: selectedProfile._id,
+      <Link href={recordProfileHref("student", { schoolId, studentId: selectedProfile._id,
         ...(context.classId && { classId: context.classId }), ...(context.sessionId && { sessionId: context.sessionId }),
         ...(context.termId && { termId: context.termId }),
       })} className={workspaceControlClass}>Open Student 360</Link>
@@ -1182,14 +1193,16 @@ function StudentsPageContent({ directory }: { directory: boolean }) {
       {directory ? (!isCreationSheetOpen && <>
         <div className="flex flex-wrap gap-2">
           <button type="button" className={workspacePrimaryClass} onClick={handleNewAdmission}>New admission</button>
-          <Link href="/academic/students/onboarding" className={workspaceControlClass}>Student onboarding</Link>
-          <Link href="/academic/students/profile-corrections" className={workspaceControlClass}>Profile corrections</Link>
-          {transferWorkspace?.allowed && <Link href="/academic/students/transfers" className={workspaceControlClass}>Student transfers</Link>}
-          <Link href="/students/import" className={workspaceControlClass}>Import students</Link>
+          {!selectedSchoolId && <>
+            <Link href="/academic/students/onboarding" className={workspaceControlClass}>Student onboarding</Link>
+            <Link href="/academic/students/profile-corrections" className={workspaceControlClass}>Profile corrections</Link>
+            {transferWorkspace?.allowed && <Link href="/academic/students/transfers" className={workspaceControlClass}>Student transfers</Link>}
+            <Link href="/students/import" className={workspaceControlClass}>Import students</Link>
+          </>}
         </div>
         <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(240px,1fr)_minmax(0,2fr)]">
           <div className="space-y-4">
-            <StudentEnrollmentDirectory status={directoryStatus} onStatusChange={setDirectoryStatus}
+            <StudentEnrollmentDirectory schoolId={schoolId} status={directoryStatus} onStatusChange={setDirectoryStatus}
               selectedStudentId={selectedStudentId} onSelect={async studentId => {
                 if (studentId !== selectedStudentId) {
                   if (departureGuard && !await departureGuard.requestDeparture({ kind: "close" })) return;
@@ -1215,7 +1228,7 @@ function StudentsPageContent({ directory }: { directory: boolean }) {
                 <div className="p-4">
                   <StudentProfileEditor key={selectedStudentId} studentId={selectedStudentId} classes={classes} onNotice={showNotice}
                     onStudentArchived={() => handleSelectStudent(null)} onViewAttestation={handleOpenAttestation}
-                    section={activeTab} familyHref={studentWorkspaceHref("family", context)} />
+                    section={activeTab} familyHref={selectedSchoolId ? undefined : studentWorkspaceHref("family", context)} />
                 </div>
               </WorkspacePanel>
             </> : <p className="text-sm text-ui-fg-muted">Select a student to edit their profile.</p>}
@@ -1283,6 +1296,7 @@ function StudentsPageContent({ directory }: { directory: boolean }) {
         action={<button type="button" className={workspaceControlClass} onClick={() => void closeCreationSheet()}>Back to directory</button>}>
         <div className="p-4">
           <StudentCreationForm
+                  schoolId={schoolId}
                   selectedClassName={selectedClassName}
                   admissionDay={admissionDay}
                   onAdmissionDayChange={setAdmissionDay}

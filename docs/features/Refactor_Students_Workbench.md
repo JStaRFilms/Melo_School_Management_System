@@ -6,7 +6,7 @@
 - **Student directory and editor** (`/academic/students/edit`): search the enrollment directory by name or admission number and filter by enrollment status. Open Identity & photo, Placement, Parents & contacts, or Enrollment history. Start an admission explicitly from the directory. Student onboarding and the existing transfer, corrections, and import workflows remain separate.
 - **Family** (`/admin/records/family?studentId=…`): open the household linked to an authorized student, select a guardian, and see linked students. Finance viewers can see how much was applied to each student’s issued fees for a specified term and currency. This does not identify a payer.
 
-The route links preserve the branch, class, session, related term, and selected student. A term never scopes subject assignments. The [approved Doop study](https://doop.design/c/yDCUiwC-AF?page=melo-students-flow-study) describes the layout; the live views use actual records.
+The route links preserve the branch, class, session, related term, and selected student. Subject assignments and the editor support the selected branch. The separate Family record and legacy student routes still require the account’s default school; the editor’s Parents & contacts section remains available on the selected branch. A term never scopes subject assignments. The [approved Doop study](https://doop.design/c/yDCUiwC-AF?page=melo-students-flow-study) describes the layout; the live views use actual records.
 
 ## Data flow and permissions
 
