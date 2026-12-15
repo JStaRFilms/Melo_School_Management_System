@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
+import { useActiveBranch } from "@/useActiveBranch";
 import { getUserFacingErrorMessage } from "@school/shared";
 import { appToast } from "@school/shared/toast";
 import { AdminSurface } from "@/components/ui/AdminSurface";
@@ -41,9 +42,10 @@ export function ClassAggregationManager({
   classId: string;
   offerings: ClassOffering[] | undefined;
 }) {
+  const { activeBranchId: schoolId } = useActiveBranch();
   const aggregations = useQuery(
     "functions/academic/subjectAggregations:getClassSubjectAggregations" as never,
-    classId ? ({ classId } as never) : ("skip" as never)
+    schoolId && classId ? ({ schoolId, classId } as never) : ("skip" as never)
   ) as AggregationRecord[] | undefined;
   const saveAggregation = useMutation(
     "functions/academic/subjectAggregations:saveClassSubjectAggregation" as never
@@ -135,7 +137,9 @@ export function ClassAggregationManager({
     setError(null);
 
     try {
+      if (!schoolId) return;
       await saveAggregation({
+        schoolId,
         ...(editingAggregationId ? { aggregationId: editingAggregationId } : {}),
         classId,
         umbrellaSubjectId,
@@ -177,7 +181,8 @@ export function ClassAggregationManager({
     setError(null);
 
     try {
-      await removeAggregation({ aggregationId: removingAggregationId } as never);
+      if (!schoolId) return;
+      await removeAggregation({ schoolId, aggregationId: removingAggregationId } as never);
       if (editingAggregationId === removingAggregationId) {
         resetForm();
       }

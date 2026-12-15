@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useActiveBranch } from "@/useActiveBranch";
 import { useDirtyForm, type DraftPayload } from "@school/shared/drafts";
-import type { Id } from "@school/convex/_generated/dataModel";
 import { useAuth } from "@/AuthProvider";
 import { PersistentFormDraftControls } from "@/components/drafts/PersistentFormDraftControls";
 import { useDraftConnection } from "@/useDraftConnection";
@@ -60,8 +60,8 @@ export function SessionCreationModal({
     isActive: initial.activateSession,
     autoGenerateTerms: initial.autoGenerateTerms,
   });
-  const { session, workspaceAccess } = useAuth();
-  const schoolId = workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId as Id<"schools"> : undefined;
+  const { session } = useAuth();
+  const { activeBranchId: schoolId } = useActiveBranch();
   const draftConnection = useDraftConnection();
   const persistentDraft = usePersistentFormDraft({
     formKey: "academic_setup",
@@ -186,7 +186,9 @@ export function SessionCreationModal({
 
     setIsSaving(true);
     try {
+      if (!schoolId) return;
       const sessionId = await createSession({
+        schoolId,
         draftId: closure?.draftId,
         expectedDraftRevision: closure?.expectedRevision,
         name: normalizedName,

@@ -7,11 +7,11 @@ import { deriveSchoolTheme } from "@school/shared/theme";
 import { ClassWorkspaceContext } from "@/ClassWorkspaceContext";
 
 type Preview = { status: "draft" | "issued"; issuedAt: number | null; reviewedKey: string | null; snapshot: { schoolName: string; reportAuthorityTitle?: string; primaryColor?: string; accentColor?: string; studentName: string; admissionNumber: string; className: string; sessionName: string; termName: string; subjects: { subjectId: string; name: string; comment: string }[] } };
-export function NarrativeReview({ schoolId, studentId, classId, sessionId, termId }: { schoolId?: string; studentId: string; classId: string; sessionId: string; termId: string }) {
+export function NarrativeReview({ schoolId, studentId, classId, sessionId, termId }: { schoolId: string; studentId: string; classId: string; sessionId: string; termId: string }) {
   const [message, setMessage] = useState("");
   const [publishing, setPublishing] = useState(false);
   const [reviewKey, setReviewKey] = useState<string | null>(null);
-  const args = { studentId, classId, sessionId, termId };
+  const args = { schoolId, studentId, classId, sessionId, termId };
   const preview = useQuery("functions/academic/narrativeReports:getStaffPreview" as never, args as never) as Preview | undefined;
   const publish = useMutation("functions/academic/narrativeReports:publish" as never);
   const missing = preview?.snapshot.subjects.filter(s => !s.comment.trim()) ?? [];
@@ -28,7 +28,7 @@ export function NarrativeReview({ schoolId, studentId, classId, sessionId, termI
       </div>
       {preview.status === "draft" ? <div className="space-y-3 print:hidden">
         {!preview.snapshot.subjects.length ? <p role="alert">Assign subjects to this class before publishing.</p> : missing.length ? <p role="alert">Missing comments: {missing.map(s => s.name).join(", ")}. Enter each subject comment before publishing.</p> : <p>All subject comments are ready for review.</p>}
-        <Link className="block underline" href={`/assessments/results/entry?sessionId=${sessionId}&termId=${termId}&classId=${classId}`}>Open subject comments entry</Link>
+        <Link className="block underline" href={`/assessments/results/entry?${new URLSearchParams({ schoolId, sessionId, termId, classId })}`}>Open subject comments entry</Link>
         <button type="button" className="min-h-11 rounded border px-4" onClick={() => { setReviewKey(preview.reviewedKey); setMessage("Preview reviewed. You may publish this student now."); }}>Review current preview</button>{" "}
         <button type="button" disabled={publishing || !reviewKey || reviewKey !== preview.reviewedKey || Boolean(missing.length) || !preview.snapshot.subjects.length} className="min-h-11 rounded bg-slate-900 px-4 text-white disabled:opacity-50" onClick={async () => {
           if (!window.confirm(`Publish ${preview.snapshot.studentName}'s report for ${preview.snapshot.termName}? Families can then view the fixed copy.`)) return;

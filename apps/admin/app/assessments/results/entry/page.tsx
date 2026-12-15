@@ -6,6 +6,7 @@ import { PageHeader, WorkspaceDialog, workspaceContentClass, workspaceControlCla
 import { humanNameFinalStrict } from "@/human-name";
 import { isConvexConfigured } from "@/convex-runtime";
 import { useAuth } from "@/AuthProvider";
+import { useActiveBranch } from "@/useActiveBranch";
 import { ClassWorkspaceContext, isDifferentClassBranch, UnavailableClassSelection, type ClassContextDetails } from "@/ClassWorkspaceContext";
 import { useClassPeriod } from "@/useClassPeriod";
 import type { Id as ConvexId } from "@school/convex/_generated/dataModel";
@@ -80,8 +81,8 @@ function getClearedScoreMessage(field: ScoreField): string {
 
 export default function AdminScoreEntryPage() {
   const searchParams = useSearchParams();
-  const { session, workspaceAccess } = useAuth();
-  const schoolId = workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId as ConvexId<"schools"> : null;
+  const { session } = useAuth();
+  const { activeBranchId: schoolId } = useActiveBranch();
   const draftScope = `${schoolId ?? "preview"}:${session?.user.id ?? "anonymous"}`;
   const studentId = searchParams.get("studentId");
   const selection = useMemo(

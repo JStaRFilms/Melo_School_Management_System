@@ -99,6 +99,12 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
     className="admin-branch-switcher"
     onSelectBranch={branchScopedRoute ? async target => {
       if (!await requestDeparture({ kind: "branch", schoolId: target.schoolId })) return false;
+      // URL record IDs belong to the branch that opened them, not the next branch.
+      const current = new URL(window.location.href);
+      for (const key of ["schoolId", "classId", "sessionId", "termId", "subjectId", "studentId", "userId", "membershipId", "reportCardId", "groupId", "returnTo", "printClass", "view", "preview"]) {
+        current.searchParams.delete(key);
+      }
+      if (current.href !== window.location.href) window.history.replaceState(null, "", current);
       selectSchool(target.schoolId);
       return true;
     } : undefined}

@@ -14,6 +14,7 @@ import {
 } from "./auth";
 import {
   assertPermissionManagementTargetForLegacyUser,
+  isMembershipPermissionManaged,
   isMembershipProprietor,
   isPermissionManaged,
   requireCapability,
@@ -48,7 +49,7 @@ async function assertTargetIsNotProprietor(
 }
 
 export const listSchoolAdmins = query({
-  args: {},
+  args: { schoolId: v.optional(v.id("schools")) },
   returns: v.object({
     viewerUserId: v.id("users"),
     leadAdmin: v.union(
@@ -74,11 +75,13 @@ export const listSchoolAdmins = query({
       })
     ),
   }),
-  handler: async (ctx) => {
+  handler: async (ctx, args) => {
     const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, {
+      schoolId: args.schoolId,
       capability: "staff.list.view",
     });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "staff.list.view");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const resolvedLeadAdminUserId = await getResolvedSchoolLeadAdminUserId(
       ctx,
@@ -144,16 +147,18 @@ export const listSchoolAdmins = query({
 });
 
 export const getCreateSchoolAdminAuthority = query({
-  args: {},
+  args: { schoolId: v.optional(v.id("schools")) },
   returns: v.object({
     appUserId: v.id("users"),
     schoolId: v.id("schools"),
   }),
-  handler: async (ctx) => {
+  handler: async (ctx, args) => {
     const viewer = await getAuthenticatedSchoolMembership(ctx, {
+      schoolId: args.schoolId,
       capability: "staff.onboard",
     });
-    await assertAdminForSchool(ctx, viewer.userId, viewer.schoolId, viewer.role);
+    if (args.schoolId) await requireCapability(ctx, viewer.schoolId, "staff.onboard");
+    else await assertAdminForSchool(ctx, viewer.userId, viewer.schoolId, viewer.role);
     const context = await resolveActiveMembership(ctx, viewer.schoolId);
     if (await isPermissionManaged(ctx, context)) {
       await requireCapability(ctx, viewer.schoolId, "staff.permissions.manage");
@@ -172,6 +177,7 @@ export const getCreateSchoolAdminAuthority = query({
 
 export const createSchoolAdmin = action({
   args: {
+    schoolId: v.optional(v.id("schools")),
     name: v.string(),
     firstName: v.optional(v.string()),
     middleName: v.optional(v.string()),
@@ -196,7 +202,7 @@ export const createSchoolAdmin = action({
   }> => {
     const viewer = await ctx.runQuery(
       api.functions.academic.adminLeadership.getCreateSchoolAdminAuthority,
-      {},
+      { schoolId: args.schoolId },
     );
 
     effectiveStaffDay(args.joiningDay);
@@ -232,6 +238,11 @@ export const createSchoolAdmin = action({
           schoolId: viewer.schoolId,
         }
       );
+      if (teacher.sharedIdentity) {
+        throw new ConvexError(
+          "This teacher uses a shared or self-managed login across branches. Use the credential-preserving promotion flow instead.",
+        );
+      }
       const auth = createAuth(ctx);
       const authContext = await auth.$context;
       const passwordHash = await authContext.password.hash(args.temporaryPassword);
@@ -249,6 +260,11 @@ export const createSchoolAdmin = action({
       try {
         if (Date.now() >= lock.lockExpiresAt) {
           throw new ConvexError("Credential lock expired before promotion write. Please retry.");
+        }
+        if (lock.sharedIdentity) {
+          throw new ConvexError(
+            "This teacher uses a shared or self-managed login across branches. Use the credential-preserving promotion flow instead.",
+          );
         }
         await authContext.internalAdapter.updatePassword(lock.authId, passwordHash);
         await authContext.internalAdapter.deleteSessions(lock.authId);
@@ -330,14 +346,17 @@ export const createSchoolAdmin = action({
 
 export const promoteTeacherToAdmin = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     teacherId: v.id("users"),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
     const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, {
+      schoolId: args.schoolId,
       capability: "staff.permissions.manage",
     });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "staff.permissions.manage");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     await ensureResolvedSchoolLeadAdminRecord(ctx, {
       schoolId,
@@ -358,6 +377,32 @@ export const promoteTeacherToAdmin = mutation({
       schoolId,
       target._id,
     );
+    const actorContext = await resolveActiveMembership(ctx, schoolId);
+    if (await isPermissionManaged(ctx, actorContext)) {
+      const targetMemberships = await ctx.db
+        .query("branchMemberships")
+        .withIndex("by_legacy_user", (q) => q.eq("legacyUserId", target._id))
+        .take(2);
+      const targetMembership = targetMemberships.length === 1 ? targetMemberships[0] : null;
+      const targetManaged = Boolean(
+        targetMembership &&
+        targetMembership.schoolId === schoolId &&
+        (await isMembershipPermissionManaged(ctx, targetMembership._id)),
+      );
+      if (!targetManaged) {
+        const actorMembership = actorContext.membershipId
+          ? await ctx.db.get(actorContext.membershipId)
+          : null;
+        if (
+          !actorContext.isPlatformAdmin &&
+          (!actorMembership || !(await isMembershipProprietor(ctx, actorMembership)))
+        ) {
+          throw new ConvexError(
+            "Forbidden: Promoting an unmanaged teacher to full branch administrator requires proprietor authority",
+          );
+        }
+      }
+    }
 
     await ctx.runMutation(
       internal.functions.academic.adminLeadershipHelpers.promoteTeacherToAdminInternal,
@@ -374,14 +419,17 @@ export const promoteTeacherToAdmin = mutation({
 
 export const promoteSchoolAdmin = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     adminId: v.id("users"),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
     const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, {
+      schoolId: args.schoolId,
       capability: "staff.permissions.manage",
     });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "staff.permissions.manage");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     await ensureResolvedSchoolLeadAdminRecord(ctx, {
       schoolId,
@@ -426,14 +474,17 @@ export const promoteSchoolAdmin = mutation({
 
 export const demoteAdminToTeacher = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     adminId: v.id("users"),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
     const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, {
+      schoolId: args.schoolId,
       capability: "staff.permissions.manage",
     });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "staff.permissions.manage");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     await ensureResolvedSchoolLeadAdminRecord(ctx, {
       schoolId,
@@ -523,14 +574,17 @@ export const demoteAdminToTeacher = mutation({
 
 export const archiveSchoolAdmin = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     adminId: v.id("users"),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
     const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, {
+      schoolId: args.schoolId,
       capability: "staff.account.suspend",
     });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "staff.account.suspend");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     await ensureResolvedSchoolLeadAdminRecord(ctx, {
       schoolId,
@@ -574,14 +628,17 @@ export const archiveSchoolAdmin = mutation({
 
 export const transferSchoolAdminLeadership = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     adminId: v.id("users"),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
     const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, {
+      schoolId: args.schoolId,
       capability: "staff.permissions.manage",
     });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "staff.permissions.manage");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const resolvedLeadAdminUserId = await getResolvedSchoolLeadAdminUserId(
       ctx,
@@ -642,14 +699,17 @@ export const transferSchoolAdminLeadership = mutation({
 
 export const restoreSchoolAdmin = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     adminId: v.id("users"),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
     const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, {
+      schoolId: args.schoolId,
       capability: "staff.account.suspend",
     });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "staff.account.suspend");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const target = await ctx.db.get(args.adminId);
     if (

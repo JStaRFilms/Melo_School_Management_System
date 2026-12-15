@@ -506,7 +506,7 @@ describe("default-school shell", () => {
   });
 
   it("blocks a persisted selected branch on an unscoped route and offers an explicit reset", () => {
-    path = "/admin/group";
+    path = "/admin/settings/group-defaults";
     selectedSchoolId = "branch-two";
     access = {
       ...ready,
@@ -518,6 +518,67 @@ describe("default-school shell", () => {
     expect(screen.queryByText("Default dashboard records")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Return to default branch" }));
     expect(clearSelectedSchool).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears the old report tuple before selecting another branch", async () => {
+    path = "/assessments/report-cards";
+    const original = window.location.href;
+    window.history.replaceState(null, "", `${path}?schoolId=default&classId=old-class&sessionId=old-session&termId=old-term&studentId=old-student&view=print&releaseKind=final`);
+    access = { ...ready, effectiveCapabilities: ["academic.report_cards.preview"] };
+    availableBranches = [
+      { ...ready.branch, isHeadquarters: true },
+      { ...ready.branch, schoolId: "branch-two", name: "Annex", slug: "annex", isHeadquarters: false },
+    ];
+    try {
+      selectSchool.mockImplementation(() => expect(window.location.search).toBe("?releaseKind=final"));
+      render(<StaffWorkspace><p>Report cards</p></StaffWorkspace>);
+      fireEvent.change(screen.getByRole("combobox", { name: "Active branch" }), { target: { value: "branch-two" } });
+      await waitFor(() => expect(selectSchool).toHaveBeenCalledWith("branch-two"));
+      expect(window.location.search).toBe("?releaseKind=final");
+    } finally {
+      window.history.replaceState(null, "", original);
+    }
+  });
+
+  it.each([
+    ["/academic/sessions", "academic.classes.manage"], ["/academic/classes", "academic.classes.manage"],
+    ["/academic/subjects", "academic.subjects.manage"], ["/academic/events", "academic.classes.manage"],
+    ["/assessments/results/entry", "academic.assessments.enter"], ["/assessments/report-cards", "academic.report_cards.preview"],
+    ["/admin", "staff.list.view"], ["/admin/group", "audit.group.view"],
+    ["/admin/records/student", "enrollment.intakes.manage"], ["/admin/records/class", "academic.classes.manage"],
+  ])("mounts the exact route %s with selected-branch authority", (route, capability) => {
+    path = route;
+    selectedSchoolId = "branch-two";
+    access = {
+      ...ready,
+      branch: { ...ready.branch, schoolId: "branch-two" },
+      membership: { membershipId: "member", personId: "person", displayTitle: null, isProprietor: false },
+      effectiveCapabilities: [capability],
+      compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true },
+    };
+    mocks.query.mockImplementation((_query, args) => args === "skip" ? undefined : {
+      schoolId: "branch-two", name: "Annex", status: "active", features: {},
+    });
+    render(<StaffWorkspace><p>Selected branch record</p></StaffWorkspace>);
+    expect(screen.getByText("Selected branch record")).toBeVisible();
+    expect(mocks.query).toHaveBeenCalledWith(expect.anything(), { schoolId: "branch-two" });
+  });
+
+  it.each([
+    "/assessments/report-cards/manual-adjustments", "/assessments/report-cards/backfill",
+    "/assessments/report-cards/release", "/assessments/report-card-extras", "/admin/unreviewed",
+  ])("does not mount an unaudited page after a branch switch: %s", route => {
+    path = route;
+    selectedSchoolId = "branch-two";
+    access = {
+      ...ready,
+      branch: { ...ready.branch, schoolId: "branch-two" },
+      membership: { membershipId: "member", personId: "person", displayTitle: null, isProprietor: true },
+      effectiveCapabilities: ["academic.report_cards.preview", "academic.assessments.adjust", "academic.report_cards.publish_final", "staff.list.view"],
+    };
+    render(<StaffWorkspace><p>Private records</p></StaffWorkspace>);
+    expect(screen.queryByText("Private records")).not.toBeInTheDocument();
+    expect(mocks.query.mock.calls.at(-1)?.[1]).toBe("skip");
   });
 
   it("unmounts records after revocation and never renders a target header over default data", () => {

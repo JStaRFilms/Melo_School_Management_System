@@ -57,7 +57,7 @@ export function ProfileRoster({ schoolId, classId, sessionId, termId }: Omit<Cla
   return <>
     {!roster ? <p role="status">Loading roster…</p> : roster.students.length === 0 ? <p>No students in this class for the selected session.</p> : <ul className="divide-y divide-ui-border">
       {roster.students.map(student => <li key={student._id}>
-        <Link className="flex min-h-11 flex-wrap items-center justify-between gap-2 py-2 font-semibold text-ui-accent-fg hover:underline" href={recordProfileHref("student", { studentId: student._id, classId, sessionId, ...(termId ? { termId } : {}) })}>
+        <Link className="flex min-h-11 flex-wrap items-center justify-between gap-2 py-2 font-semibold text-ui-accent-fg hover:underline" href={recordProfileHref("student", { schoolId, studentId: student._id, classId, sessionId, ...(termId ? { termId } : {}) })}>
           {student.studentName}<span className="text-xs text-ui-fg-muted">{student.admissionNumber}</span>
         </Link>
       </li>)}

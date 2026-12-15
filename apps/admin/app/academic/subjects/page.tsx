@@ -1,5 +1,8 @@
 "use client";
 
+import type { Id } from "@school/convex/_generated/dataModel";
+import { useActiveBranch } from "@/useActiveBranch";
+
 import { PageHeader } from "@school/ui";
 import { AdminSheet } from "@/components/ui/AdminSheet";
 import { ConfirmationModal } from "@/components/ui/ConfirmationModal";
@@ -15,8 +18,14 @@ import { SubjectCreationForm } from "./components/SubjectCreationForm";
 import { SubjectEditForm } from "./components/SubjectEditForm";
 
 export default function SubjectsPage() {
+  const { activeBranchId: schoolId } = useActiveBranch();
+  return schoolId ? <SubjectsPageContent key={schoolId} schoolId={schoolId} /> : null;
+}
+
+function SubjectsPageContent({ schoolId }: { schoolId: Id<"schools"> }) {
   const subjects = useQuery(
-    "functions/academic/academicSetup:listSubjects" as never
+    "functions/academic/academicSetup:listSubjects" as never,
+    { schoolId } as never
   ) as SubjectRecord[] | undefined;
 
   const createSubject = useMutation("functions/academic/academicSetup:createSubject" as never);
@@ -99,7 +108,7 @@ export default function SubjectsPage() {
   const handleCreate = async (name: string, code: string) => {
     setIsSubmitting(true);
     try {
-      await createSubject({ name, code } as never);
+      await createSubject({ schoolId, name, code } as never);
       showNotice({ tone: "success", title: "Catalog Updated", message: `${name} has been added.` });
     } catch (err) {
       showNotice({
@@ -116,7 +125,7 @@ export default function SubjectsPage() {
   const handleUpdate = async (id: string, name: string, code: string) => {
     setIsSaving(true);
     try {
-      await updateSubject({ subjectId: id, name, code } as never);
+      await updateSubject({ schoolId, subjectId: id, name, code } as never);
       showNotice({ tone: "success", title: "Record Updated", message: "Subject details saved." });
     } catch (err) {
       showNotice({
@@ -137,7 +146,7 @@ export default function SubjectsPage() {
     if (!subjectToArchive) return;
     setIsArchiving(true);
     try {
-      await archiveSubject({ subjectId: subjectToArchive._id } as never);
+      await archiveSubject({ schoolId, subjectId: subjectToArchive._id } as never);
       if (selectedSubjectId === subjectToArchive._id) {
         setSelectedSubjectId(null);
       }

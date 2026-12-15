@@ -60,7 +60,7 @@ export function ReportCardLauncher({ schoolId, branchName = "Default branch", ca
   const choices = editingSession?.id === session?.id ? terms : editingTerms;
   const validDraft = editingSession && choices?.some(option => option.id === editing.termId) && classes?.some(option => option.id === editing.classId);
   const activeSelection = chooser ? null : selection;
-  const mode = useQuery(api.functions.academic.narrativeReports.getClassMode, activeSelection ? { classId: activeSelection.classId, sessionId: activeSelection.sessionId } : "skip");
+  const mode = useQuery(api.functions.academic.narrativeReports.getClassMode, activeSelection ? { schoolId, classId: activeSelection.classId, sessionId: activeSelection.sessionId } : "skip");
   const students = useQuery(api.functions.academic.reportCards.getStudentsForReportCardBatch, activeSelection ? { schoolId, ...activeSelection } : "skip");
   const matches = (name: string, number: string) => [name, number].some(value => value.toLowerCase().includes(search.trim().toLowerCase()));
   const studentHref = (studentId: string) => `${reportPath}?${new URLSearchParams({ schoolId, ...selection, studentId, releaseKind })}`;

@@ -16,7 +16,8 @@ export const getAdminSessions = query({
   returns: v.array(v.object({ id: v.string(), name: v.string() })),
   handler: async (ctx, args) => {
     const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: ACADEMIC_CONTEXT_CAPABILITIES });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId && role !== "teacher") await requireCapability(ctx, schoolId, ACADEMIC_CONTEXT_CAPABILITIES);
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const sessions = await ctx.db
       .query("academicSessions")
@@ -64,7 +65,8 @@ export const getAllClasses = query({
   returns: v.array(v.object({ id: v.string(), name: v.string() })),
   handler: async (ctx, args) => {
     const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: ACADEMIC_CONTEXT_CAPABILITIES });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId && role !== "teacher") await requireCapability(ctx, schoolId, ACADEMIC_CONTEXT_CAPABILITIES);
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const classes = await ctx.db
       .query("classes")
@@ -92,7 +94,8 @@ export const getSubjectsByClass = query({
   returns: v.array(v.object({ id: v.string(), name: v.string() })),
   handler: async (ctx, args) => {
     const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: ACADEMIC_CONTEXT_CAPABILITIES });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId && role !== "teacher") await requireCapability(ctx, schoolId, ACADEMIC_CONTEXT_CAPABILITIES);
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const classDoc = await ctx.db.get(args.classId);
     assertBranchDoc(classDoc, schoolId, { excludeArchived: true });
