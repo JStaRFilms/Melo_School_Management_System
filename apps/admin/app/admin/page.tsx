@@ -92,7 +92,7 @@ function AdminManagementContent({ schoolId }: { schoolId: Id<"schools"> }) {
 
   if (data === undefined) {
     return (
-      <div className="mx-auto max-w-7xl px-4 py-12 md:px-8">
+      <div className={workspaceContentClass}>
         <div className="animate-pulse space-y-12">
           <div className="space-y-4">
             <div className="h-10 w-48 rounded-lg bg-ui-surface-subtle" />
@@ -114,7 +114,7 @@ function AdminManagementContent({ schoolId }: { schoolId: Id<"schools"> }) {
 
   return (
     <div className="lg:h-full lg:min-h-0 lg:overflow-hidden flex flex-col bg-ui-bg">
-      <nav aria-label="Governance" className="flex flex-wrap gap-4 border-b bg-ui-surface px-4 py-3 text-sm">
+      <nav aria-label="Governance" className="flex flex-wrap gap-4 border-b bg-ui-surface py-3 text-sm">
         {hasEffectiveCapability(workspaceAccess, "audit.group.view") && <Link className="underline" href="/admin/group">School group</Link>}
         {(hasEffectiveCapability(workspaceAccess, "staff.permissions.manage") || hasEffectiveCapability(workspaceAccess, "permissions.manage")) && <Link className="underline" href="/admin/permissions">Staff permissions</Link>}
         {(hasEffectiveCapability(workspaceAccess, "audit.branch.view") || hasEffectiveCapability(workspaceAccess, "audit.view")) && <Link className="underline" href="/admin/audit">Audit explorer</Link>}
@@ -178,7 +178,7 @@ function AdminManagementContent({ schoolId }: { schoolId: Id<"schools"> }) {
         </aside>
 
         {/* Main Bucket */}
-        <main className="min-w-0 flex-1 lg:h-full lg:overflow-y-auto custom-scrollbar">
+        <main className="min-w-0 flex-1 lg:h-full lg:overflow-y-auto custom-scrollbar lg:[scrollbar-gutter:stable]">
           <div className={workspaceContentClass}>
             <PageHeader className="[&_h1]:font-[family-name:var(--melo-font-ui)]"
               tone="first-bell" eyebrow="People / Staff" title="School staff" description="Manage staff and admin access."

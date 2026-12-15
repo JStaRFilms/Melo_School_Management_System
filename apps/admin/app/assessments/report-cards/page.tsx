@@ -229,9 +229,9 @@ function AdminReportCardPageContent({ schoolId, resetTuple, branchName, canEnter
   if (isPrintClassMode) {
     if (classReportCards === undefined) return <ReportCardPageFallback message="Preparing full class batch print..." />;
     if (!classReportCards.length) return (
-      <div className="mx-auto max-w-3xl space-y-3 p-6 text-ui-fg-muted">
+      <div className={`${workspaceContentClass} text-ui-fg-muted`}>
         <p>No students available to print for this class and term.</p>
-        <button type="button" onClick={exitFullClassPrint} className={workspaceControlClass}>Back</button>
+        <button type="button" onClick={exitFullClassPrint} className={`${workspaceControlClass} justify-self-start`}>Back</button>
       </div>
     );
     return (

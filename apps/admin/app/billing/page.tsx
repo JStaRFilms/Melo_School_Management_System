@@ -100,7 +100,7 @@ type PaymentLinkActionResult = {
 };
 
 export default function BillingPage() {
-  return <Suspense fallback={<p role="status">Loading billing records…</p>}><BillingSelection /></Suspense>;
+  return <Suspense fallback={<p role="status" className={workspaceContentClass}>Loading billing records…</p>}><BillingSelection /></Suspense>;
 }
 
 function BillingSelection() {
@@ -117,7 +117,7 @@ function BillingSelection() {
   const context = useQuery(api.functions.billing.getBillingClassContext, selection ?? "skip");
   if (!scoped) return <BillingWorkspace key={schoolId} />;
   if (schoolId && (!selection || context === null)) return <UnavailableClassSelection href="/billing" />;
-  if (!selection || !context) return <p role="status">Checking class selection…</p>;
+  if (!selection || !context) return <p role="status" className={workspaceContentClass}>Checking class selection…</p>;
   return <CollectionsReadBoundary key={`${schoolId}:${classId}:${sessionId}:${termId}`} fallback={retry => <div className={workspaceContentClass}>
     <ClassWorkspaceContext selection={selection} {...context} eyebrow="Finance / Billing & Invoices" actions={<Link href="/billing" className={workspaceControlClass}>All-school Billing</Link>} />
     <p role="status">Billing records are unavailable for this class and term.</p>
