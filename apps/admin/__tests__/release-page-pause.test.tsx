@@ -89,10 +89,11 @@ describe("release page selectors", () => {
     mocks.url += "&schoolId=school&releaseKind=midterm_ca";
     render(<ClassReleasePage />);
     const context = within(screen.getByRole("navigation", { name: "Class context views" }));
-    const report = context.getByRole("link", { name: "Report Cards" });
-    const url = new URL(report.getAttribute("href") ?? "", window.location.href);
-    expect(url.pathname).toBe("/assessments/report-cards");
-    expect(Object.fromEntries(url.searchParams)).toEqual({ schoolId: "school", classId: "class", sessionId: "session", termId: "term", releaseKind: "midterm_ca" });
+    for (const report of context.getAllByRole("link", { name: "Report Cards" })) {
+      const url = new URL(report.getAttribute("href") ?? "", window.location.href);
+      expect(url.pathname).toBe("/assessments/report-cards");
+      expect(Object.fromEntries(url.searchParams)).toEqual({ schoolId: "school", classId: "class", sessionId: "session", termId: "term", releaseKind: "midterm_ca" });
+    }
   });
   it("rejects a wrong-school deep link instead of showing a roster", async () => {
     mocks.selected.mockReturnValue(null);

@@ -1,0 +1,136 @@
+// @vitest-environment jsdom
+import "@testing-library/jest-dom/vitest";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { getFunctionName } from "convex/server";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { PortalBillingData, PortalBillingInvoice, PortalWorkspaceData } from "../lib/portal-types";
+import { PortalWorkspaceContent } from "../app/(portal)/components/portal-workspace/PortalWorkspaceContent";
+
+const mocks = vi.hoisted(() => ({
+  action: vi.fn(),
+  useQuery: vi.fn(),
+  preview: vi.fn(),
+  params: new URLSearchParams("studentId=student"),
+}));
+vi.mock("convex/react", () => ({
+  useAction: () => mocks.action,
+  useQuery: mocks.useQuery,
+  useConvex: () => ({ query: mocks.preview }),
+  useConvexConnectionState: () => ({ isWebSocketConnected: true, connectionCount: 1 }),
+}));
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/billing",
+  useRouter: () => ({ replace: vi.fn() }),
+  useSearchParams: () => mocks.params,
+}));
+vi.mock("../app/(portal)/components/portal-workspace/OptionalContributions", () => ({
+  OptionalContributions: () => null,
+}));
+
+const workspace: PortalWorkspaceData = {
+  school: { id: "school", name: "Test School", logoUrl: null, theme: { primaryColor: "#173731", accentColor: "#D5EC7D" } },
+  viewer: { userId: "parent", name: "Test Parent", role: "parent", schoolId: "school" },
+  students: [], selectedStudentId: "student", selectedStudent: null,
+  selectedSessionId: null, selectedTermId: null, activeSession: null, activeTerm: null,
+  selectedResultState: "withheld", selectedReportMode: "graded", selectedReportNeedsReview: false,
+  selectedNarrativeReport: null, selectedReportCard: null, history: [], notifications: [],
+};
+const invoice: PortalBillingInvoice = {
+  invoiceId: "invoice", studentId: "student", invoiceNumber: "TEST-001", feePlanName: "First term fees",
+  currency: "NGN", totalAmount: 20_000, amountPaid: 0, balanceDue: 20_000, lineItems: [],
+  status: "issued", dueDate: 1_760_000_000_000, issuedAt: 1_759_000_000_000, notes: null, canPayOnline: true,
+  paymentInstructions: { bankName: "Test Bank", accountName: "Test School", accountNumber: "0001234567", currency: "NGN" },
+};
+
+function show(settings: Partial<PortalBillingData["settings"]> = {}, bill: Partial<PortalBillingInvoice> = {}) {
+  const studentSummary = { outstandingBalance: 20_000, totalPaid: 0, totalInvoiced: 20_000, invoiceCount: 1 };
+  const billing: PortalBillingData = {
+    school: workspace.school, selectedStudentId: "student", studentSummary,
+    householdSummary: { ...studentSummary, studentCount: 1 },
+    settings: { allowOnlinePayments: true, preferredProvider: "paystack", defaultCurrency: "NGN",
+      oldestFirstRequired: true, oldestFirstReviewAvailable: true, ...settings },
+    invoices: [{ ...invoice, ...bill }], payments: [],
+  };
+  mocks.useQuery.mockImplementation((ref, args) => {
+    if (args === "skip") return undefined;
+    const name = getFunctionName(ref);
+    if (name.endsWith(":getWorkspaceData")) return workspace;
+    if (name.endsWith(":getBillingData")) return billing;
+    if (name.endsWith(":getInvoiceSplitPreview")) return {
+      routingMode: "mode_a_direct", requestedAmountKobo: 2_000_000, quote: "direct", payoutReady: true,
+      breakdown: { grossAmountKobo: 2_000_000 },
+    };
+  });
+  return render(<PortalWorkspaceContent mode="billing" />);
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
+  mocks.preview.mockResolvedValue({
+    canStart: true, amountMinor: 2_000_000, grossMinor: 2_030_000, feeMinor: 30_000, totalAfterMinor: 0,
+    periodLabel: "First term", rows: [], confirmation: "reviewed",
+  });
+});
+afterEach(cleanup);
+
+it("shows Pay now before collapsed transfer details and reviews the total without starting checkout", async () => {
+  show();
+  const pay = screen.getByRole("button", { name: "Pay now" });
+  const transfer = screen.getByText("Bank transfer details");
+  const disclosure = transfer.closest("details")!;
+  expect(pay.compareDocumentPosition(transfer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(disclosure).not.toHaveAttribute("open");
+  fireEvent.click(transfer);
+  expect(disclosure).toHaveAttribute("open");
+  expect(within(disclosure).getByText("0001234567")).toBeVisible();
+  expect(within(disclosure).getByText("TEST-001")).toBeVisible();
+
+  fireEvent.click(pay);
+  const review = screen.getByRole("dialog", { name: "Review how your payment will be applied" });
+  expect(await within(review).findByText("Estimated checkout total")).toBeVisible();
+  expect(within(review).getByRole("button", { name: "Confirm and continue to Paystack" })).toBeEnabled();
+  expect(mocks.preview).toHaveBeenCalledWith(expect.anything(), { invoiceId: "invoice" });
+  expect(mocks.action).not.toHaveBeenCalled();
+  fireEvent.click(within(review).getByRole("button", { name: "Close" }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(mocks.action).not.toHaveBeenCalled();
+});
+
+it("keeps transfer details visible and doesn't label a review-only action Pay now", async () => {
+  mocks.preview.mockImplementation(async () => ({
+    canStart: false, amountMinor: 2_000_000, grossMinor: 2_000_000, feeMinor: 0, totalAfterMinor: 0,
+    periodLabel: "First term", rows: [],
+  }));
+  show({ oldestFirstRequired: false, allowOnlinePayments: false }, { canPayOnline: false });
+  expect(screen.queryByRole("button", { name: "Pay now" })).not.toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Bank transfer" })).toBeVisible();
+  expect(screen.getByText("0001234567")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "View unpaid fees" }));
+  expect(await screen.findByText("Online payment is unavailable for these fees.")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Confirm and continue to Paystack" })).not.toBeInTheDocument();
+  expect(mocks.action).not.toHaveBeenCalled();
+});
+
+it("keeps the quoted direct checkout ahead of transfer details when oldest-first checkout is off", () => {
+  show({ oldestFirstRequired: false });
+  const pay = screen.getByRole("button", { name: /pay .*20,000.* now/i });
+  const transfer = screen.getByText("Bank transfer details");
+  expect(pay).toBeEnabled();
+  expect(pay.compareDocumentPosition(transfer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(transfer.closest("details")).not.toHaveAttribute("open");
+  expect(screen.getByRole("button", { name: "View unpaid fees" })).toBeVisible();
+});
+
+it("keeps the school contact fallback for transfer-only bills without account details", () => {
+  show({ oldestFirstRequired: false, oldestFirstReviewAvailable: false }, { canPayOnline: false, paymentInstructions: null });
+  expect(screen.getByText(/contact the school for payment instructions/i)).toBeVisible();
+  expect(screen.queryByRole("button", { name: /pay now|view unpaid fees/i })).not.toBeInTheDocument();
+});
+
+it("shows no payment action or transfer details on a settled bill", () => {
+  show({}, { status: "paid", amountPaid: 20_000, balanceDue: 0 });
+  expect(screen.queryByRole("button", { name: /pay now|view unpaid fees/i })).not.toBeInTheDocument();
+  expect(screen.queryByText(/bank transfer|0001234567/i)).not.toBeInTheDocument();
+});

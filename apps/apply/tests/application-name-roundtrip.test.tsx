@@ -5,7 +5,7 @@ import type { Id } from "@school/convex/_generated/dataModel";
 import { ApplicationForm } from "../components/AdmissionsApply";
 
 const mocks = vi.hoisted(() => ({ save: vi.fn() }));
-vi.mock("convex/react", () => ({ useQuery: () => ({ available: false }), useMutation: () => mocks.save, useAction: () => vi.fn(), useConvexAuth: () => ({ isAuthenticated: true }) }));
+vi.mock("convex/react", () => ({ useQuery: () => ({ available: false }), useMutation: () => mocks.save, useAction: () => vi.fn(), useConvexAuth: () => ({ isAuthenticated: true }), useConvexConnectionState: () => ({ isWebSocketConnected: true }) }));
 vi.mock("../lib/auth-client", () => ({ authClient: { useSession: () => ({ data: { user: { email: "guardian@example.test" } } }) } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 afterEach(() => { cleanup(); vi.clearAllMocks(); });

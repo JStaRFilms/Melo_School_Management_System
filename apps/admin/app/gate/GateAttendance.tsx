@@ -50,7 +50,6 @@ export function GateAttendance({ scope, online, canReveal }: {
         <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Gate attendance</h1>
         <p className="text-sm text-ui-fg-muted">Arrival and departure</p>
       </div>
-      <StatusBadge label={online ? "Connected" : "Offline"} tone={online ? "success" : "neutral"} />
     </div>
 
     {gate.roster && gate.lease !== "current" && <p role="status" className="rounded-lg border border-dashed border-status-warning-border bg-status-warning-bg p-3 text-sm text-status-warning-fg">

@@ -92,6 +92,30 @@ test("billing class links use reporting authority and the exact invoice scope", 
   expect(dashboard.invoices.map(row => row.invoice._id).sort()).toEqual([...f.invoiceIds].sort());
 });
 
+test("class payments project only in-scope allocations even when the receipt anchor is in another class", async () => {
+  const f = await fixture();
+  const { schoolId, classId, sessionId, termId } = f;
+  await f.t.run(async ctx => {
+    const otherClass = await ctx.db.insert("classes", { schoolId, name: "Primary 2", gradeName: "Primary 2", level: "Primary", createdAt: 1, updatedAt: 1 });
+    await ctx.db.patch("studentInvoices", f.invoiceIds[0], { classId: otherClass });
+    await ctx.db.insert("billingPayments", { schoolId, invoiceId: f.invoiceIds[0], reference: "SPLIT-1", gatewayReference: "GATEWAY-1", paymentMethod: "online",
+      amountReceived: 100, amountApplied: 80, unappliedAmount: 20, status: "successful", applicationStatus: "partial",
+      allocationSplit: [{ invoiceId: f.invoiceIds[0], invoiceNumber: "V1-0", amountMinor: 5500 }, { invoiceId: f.invoiceIds[1], invoiceNumber: "V1-1", amountMinor: 2500 }],
+      receivedAt: 1, recordedBy: f.adminId, reconciliationStatus: "unreconciled", reconciledBy: null, createdAt: 1, updatedAt: 1 });
+  });
+  const query = finance.billing.listClassBillingPayments;
+  const args = { schoolId, classId, sessionId, termId, paginationOpts };
+  const result = await f.maker.query(query, args);
+  expect(result.page).toHaveLength(1);
+  expect(result.page[0]).toMatchObject({ reference: "SPLIT-1", reversed: false,
+    allocations: [{ invoiceNumber: "V1-1", currency: "NGN", amountMinor: 2500 }] });
+  expect(result.page[0]).not.toHaveProperty("amountReceived");
+  expect((await f.maker.query(query, { ...args, search: "V1-0" })).page).toEqual([]);
+  expect((await f.maker.query(query, { ...args, search: "gateway-1" })).page).toHaveLength(1);
+  await expect(f.maker.query(query, { ...args, schoolId: await f.otherSchool() })).rejects.toThrow();
+  await expect(f.parent.query(query, args)).rejects.toThrow();
+});
+
 test("billing guide reads the selected routing and environment without exposing payout details", async () => {
   const direct = await fixture("mode_a_direct");
   expect(await direct.maker.query(finance.billing.getBillingGuideContext)).toEqual({ routingMode: "mode_a_direct", mode: "test",

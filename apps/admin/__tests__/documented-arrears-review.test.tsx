@@ -39,7 +39,7 @@ it("reviews and records outstanding fees for a selected student and term without
     ["Due date", "2026-07-31"], ["Amount (NGN)", "1250.25"], ["Reason for recording", "Verified school record"]]) {
     fireEvent.change(screen.getByLabelText(label), { target: { value } });
   }
-  fireEvent.click(screen.getByRole("button", { name: "Review outstanding fees" }));
+  fireEvent.click(screen.getByRole("button", { name: "Review before recording" }));
   expect(await screen.findByText("No existing bills to compare.")).toBeVisible();
   const record = screen.getByRole("button", { name: "Record outstanding fees" });
   expect(record).toBeDisabled();

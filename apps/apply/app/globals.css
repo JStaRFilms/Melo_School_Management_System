@@ -10,6 +10,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .apply-header { position: sticky; top: 0; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 0.75rem; padding: 0.75rem 0; border-bottom: 1px solid #e2e8f0; background: rgba(248, 250, 252, 0.92); backdrop-filter: blur(10px); }
 .eyebrow-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: 0 0 0.75rem; }
 .fee-amount { font-size: 1.35rem; font-weight: 800; letter-spacing: -0.01em; margin-bottom: 0.25rem; }
+.apply-header-actions { display: flex; align-items: center; gap: 0.5rem; }
 .apply-header a { display: inline-flex; align-items: center; color: var(--school-primary, #0f172a); font-weight: 700; text-decoration: none; }
 .apply-header a:hover { text-decoration: underline; }
 .apply-card { margin-top: 1.25rem; padding: 1.25rem 1.5rem; background: #fff; border: 1px solid #e2e8f0; border-radius: 0.75rem; box-shadow: 0 1px 3px 0 rgb(15 23 42 / 0.04); overflow-wrap: anywhere; }

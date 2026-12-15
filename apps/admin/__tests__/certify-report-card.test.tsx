@@ -96,7 +96,13 @@ function buildReportCard(
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.query.mockReturnValue(true);
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
 });
+
+function openCertification() {
+  fireEvent.click(screen.getByRole("button", { name: "Certify this report card" }));
+}
 
 describe("CertifyReportCard", () => {
   it("certifies a raw CA report without grading bands or an exam score", async () => {
@@ -106,6 +112,7 @@ describe("CertifyReportCard", () => {
       midtermGradingMode: "raw_ca_only", gradingPolicy: undefined,
       results: draft.results.map(row => ({ ...row, examScore: null, gradeLetter: "", total: 18, caEarned: 18, caMax: 20 })) });
     render(<CertifyReportCard reportCard={reportCard} schoolId={schoolId} sessionId="session-1" termId="term-1" />);
+    openCertification();
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "ADM/001" } });
     fireEvent.click(screen.getByRole("button", { name: "Confirm certification" }));
     await waitFor(() => expect(mocks.certify).toHaveBeenCalledWith(expect.objectContaining({ releaseKind: "midterm_ca", reviewedKey: "review-key-1" })));
@@ -156,6 +163,7 @@ describe("CertifyReportCard", () => {
       />,
     );
 
+    openCertification();
     fireEvent.change(screen.getByRole("textbox"), {
       target: { value: "ADM/001" },
     });
@@ -221,6 +229,7 @@ describe("CertifyReportCard", () => {
       />,
     );
 
+    openCertification();
     fireEvent.change(screen.getByRole("textbox"), {
       target: { value: "ADM/001" },
     });
@@ -281,6 +290,7 @@ describe("CertifyReportCard", () => {
       />,
     );
 
+    openCertification();
     fireEvent.change(screen.getByRole("textbox"), {
       target: { value: "ADM/001" },
     });
@@ -322,7 +332,8 @@ describe("CertifyReportCard", () => {
       />,
     );
 
-    const input = screen.getByRole("textbox");
+    openCertification();
+    const input = screen.getByRole("textbox", { name: "Admission number" });
     fireEvent.change(input, { target: { value: "ADM/999" } });
 
     expect(
@@ -350,10 +361,6 @@ describe("CertifyReportCard", () => {
       screen.getByText(/Admission number does not match ADM\/001 exactly/),
     ).toBeInTheDocument();
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Focus admission number" }),
-    );
-    expect(input).toHaveFocus();
   });
 
   it("explains unavailable historical grading evidence outside report output and hides certification submission", () => {
@@ -370,6 +377,7 @@ describe("CertifyReportCard", () => {
       />,
     );
 
+    openCertification();
     expect(
       screen.getByText(
         "Certification blocked: historical grading policy unavailable",
@@ -383,7 +391,8 @@ describe("CertifyReportCard", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("shows saving progress during certification and links to Class result release after success", async () => {
+  it("offers the next student only after certification succeeds", async () => {
+    const onNextStudent = vi.fn();
     let resolveCertify!: (value: number) => void;
     mocks.certify.mockImplementation(
       () =>
@@ -398,9 +407,11 @@ describe("CertifyReportCard", () => {
         reportCard={buildReportCard()}
         sessionId="session-1"
         termId="term-1"
+        onNextStudent={onNextStudent}
       />,
     );
 
+    openCertification();
     fireEvent.change(screen.getByRole("textbox"), {
       target: { value: "ADM/001" },
     });
@@ -415,17 +426,16 @@ describe("CertifyReportCard", () => {
     fireEvent.click(button);
 
     expect(
-      screen.getByText("Saving certified report card..."),
+      screen.getByText("Saving certified report card…"),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Certifying…" })).toBeDisabled();
 
+    expect(screen.queryByRole("button", { name: "Review next student" })).not.toBeInTheDocument();
     resolveCertify(1700000000000);
 
-    await waitFor(() =>
-      expect(
-        screen.getByText(/Certified copy saved\. Certification locks this student's report/i),
-      ).toBeInTheDocument(),
-    );
+    fireEvent.click(await screen.findByRole("button", { name: "Review next student" }));
+    expect(onNextStudent).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: "Open Class result release" }),
     ).toHaveAttribute(
@@ -473,24 +483,27 @@ describe("CertifyReportCard", () => {
       releasesPaused: false,
     };
 
-    render(
-      <CertifyReportCard
-        schoolId={schoolId}
-        reportCard={buildReportCard({ certifiedAt: 1700000000000, revision: 1 })}
-        sessionId="session-1"
-        termId="term-1"
-        certificationState={certState}
-        previewMode="issued"
-        onPreviewModeChange={onPreviewModeChange}
-      />,
-    );
+    const card = (previewMode: "issued" | "live") => <CertifyReportCard
+      schoolId={schoolId}
+      reportCard={buildReportCard({ certifiedAt: 1700000000000, revision: 1 })}
+      sessionId="session-1"
+      termId="term-1"
+      certificationState={certState}
+      previewMode={previewMode}
+      onPreviewModeChange={onPreviewModeChange}
+    />;
+    const { rerender } = render(card("issued"));
 
     expect(screen.getByText("Certified copy outdated")).toBeInTheDocument();
     expect(screen.getByText("Scores")).toBeInTheDocument();
     expect(screen.getByText("Comments")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Re-certify as Rev. 2" }));
+    expect(screen.queryByRole("button", { name: "Re-certify as Rev. 2" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Preview updated live report" }));
     expect(onPreviewModeChange).toHaveBeenCalledWith("live");
+    rerender(card("live"));
+    fireEvent.click(screen.getByRole("button", { name: "Re-certify as Rev. 2" }));
+    expect(screen.getByRole("dialog", { name: "Re-certify report card" })).toBeInTheDocument();
 
     const confirmButton = screen.getByRole("button", { name: "Confirm Rev. 2" });
     expect(confirmButton).toBeDisabled();
@@ -677,9 +690,11 @@ describe("CertifyReportCard", () => {
     );
     expect(screen.getByRole("button", { name: "Confirm Rev. 2" })).toBeDisabled();
 
-    // Explicit refresh clears admission confirmation and captures the new key.
-    fireEvent.click(screen.getByRole("button", { name: /Load latest preview/i }));
+    // The old review is invalid. Reopening after review captures the new key without carrying confirmation over.
+    fireEvent.click(screen.getByRole("button", { name: "Back to updated report" }));
+    fireEvent.click(screen.getByRole("button", { name: "Re-certify as Rev. 2" }));
     expect(screen.getByLabelText(/Confirm admission number/i)).toHaveValue("");
+    fireEvent.change(screen.getByRole("textbox", { name: "Reason for re-certification" }), { target: { value: "Checked the newest saved scores" } });
     fireEvent.change(screen.getByLabelText(/Confirm admission number/i), {
       target: { value: "ADM/NEW-001" },
     });

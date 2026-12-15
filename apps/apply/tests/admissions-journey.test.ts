@@ -6,7 +6,7 @@ import { answerPayload, applicationStateMessage, availabilityMessage, conditionM
 
 const authMocks = vi.hoisted(() => ({ signUp: vi.fn(), signIn: vi.fn(), resend: vi.fn(), signOut: vi.fn() }));
 const convexMocks = vi.hoisted(() => ({ mutate: vi.fn() }));
-vi.mock("convex/react", () => ({ useMutation: () => convexMocks.mutate, useQuery: () => undefined, useAction: () => vi.fn(), useConvexAuth: () => ({ isAuthenticated: false, isLoading: false }) }));
+vi.mock("convex/react", () => ({ useMutation: () => convexMocks.mutate, useQuery: () => undefined, useAction: () => vi.fn(), useConvexAuth: () => ({ isAuthenticated: false, isLoading: false }), useConvexConnectionState: () => ({ isWebSocketConnected: true }) }));
 vi.mock("@/lib/auth-client", () => ({ authClient: { useSession: () => ({ data: null, isPending: false }), signUp: { email: authMocks.signUp }, signIn: { email: authMocks.signIn }, sendVerificationEmail: authMocks.resend, signOut: authMocks.signOut } }));
 vi.mock("@/lib/auth-server", () => ({ getToken: vi.fn(async () => "guardian-token") }));
 

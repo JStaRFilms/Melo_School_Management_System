@@ -173,9 +173,10 @@ export function OldestFirstCheckoutReview({ invoiceId, currency, busy, onClose, 
   const reviewing = busy || checking;
   const validationMessage = clientValidationError || serverError;
   const periodRowLabel = (activeReview?.coveredPeriods?.length ?? 0) > 1 ? "Periods" : "Period";
+  const amountOptionClass = (selected: boolean) => `min-h-11 min-w-0 rounded-md px-2 py-1.5 text-center leading-tight transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-fg disabled:opacity-50 ${selected ? "bg-ui-surface text-ui-fg shadow-2xs" : "text-ui-fg-muted hover:text-ui-fg"}`;
 
   return (
-    <WorkspaceDialog title="Review how your payment will be applied" onClose={onClose} closeDisabled={busy} wide>
+    <WorkspaceDialog title="Review how your payment will be applied" onClose={onClose} closeDisabled={busy} scrollBody>
       <div className="space-y-4">
         {!isWebSocketConnected && (
           <p role="status" className="text-sm text-ui-fg-muted">
@@ -194,7 +195,7 @@ export function OldestFirstCheckoutReview({ invoiceId, currency, busy, onClose, 
             <div
               role="group"
               aria-label="Payment amount option"
-              className="inline-flex flex-wrap rounded-lg border border-ui-border bg-ui-surface-subtle p-0.5 text-xs font-semibold"
+              className="grid grid-cols-2 gap-1 rounded-lg border border-ui-border bg-ui-surface-subtle p-1 text-xs font-semibold sm:w-fit sm:grid-cols-[auto_auto]"
             >
               <button
                 type="button"
@@ -204,13 +205,9 @@ export function OldestFirstCheckoutReview({ invoiceId, currency, busy, onClose, 
                   setPaymentMode("full");
                   setServerError("");
                 }}
-                className={`min-h-9 rounded-md px-3 py-1.5 transition-colors cursor-pointer disabled:opacity-50 ${
-                  paymentMode === "full"
-                    ? "bg-ui-surface text-ui-fg shadow-2xs"
-                    : "text-ui-fg-muted hover:text-ui-fg"
-                }`}
+                className={amountOptionClass(paymentMode === "full")}
               >
-                Pay full balance ({money(totalPayableMinor)})
+                Pay full balance <span className="inline-block max-w-full [overflow-wrap:anywhere]">({money(totalPayableMinor)})</span>
               </button>
               <button
                 type="button"
@@ -225,11 +222,7 @@ export function OldestFirstCheckoutReview({ invoiceId, currency, busy, onClose, 
                   setCustomAmount(nextInput);
                   void fetchCustomPreview(minimumPartialMinor);
                 }}
-                className={`min-h-9 rounded-md px-3 py-1.5 transition-colors cursor-pointer disabled:opacity-50 ${
-                  paymentMode === "custom"
-                    ? "bg-ui-surface text-ui-fg shadow-2xs"
-                    : "text-ui-fg-muted hover:text-ui-fg"
-                }`}
+                className={amountOptionClass(paymentMode === "custom")}
               >
                 Pay custom amount
               </button>
@@ -333,7 +326,7 @@ export function OldestFirstCheckoutReview({ invoiceId, currency, busy, onClose, 
                 {busy ? "Opening checkout…" : "Confirm and continue to Paystack"}
               </button>
             ) : (
-              <p className="text-sm text-ui-fg-muted">Checkout from this review is not available yet.</p>
+              <p className="text-sm text-ui-fg-muted">Online payment is unavailable for these fees.</p>
             )}
           </>
         )}

@@ -37,6 +37,10 @@ describe("Admin task directory", () => {
 
   it.each([
     ["finance", "finance.reports.view", "/billing/clearance", "Billing"],
+    ["finance", "finance.bank_details.manage", "/billing/bank-accounts", "Banking & settlements"],
+    ["finance", "finance.settlements.view", "/billing/settlements", "Banking & settlements"],
+    ["finance", "finance.reports.view", "/billing/subscription", "Subscription & usage"],
+    ["finance", "finance.reports.view", "/billing/usage", "Subscription & usage"],
     ["academics", "academic.timetables.manage", "/academic/agent-cover", "Timetable"],
     ["people", "enrollment.intakes.manage", "/academic/students", "Students"],
     ["admissions", "enrollment.applications.list", "/admin/admissions/capacity", "Capacity & waitlists"],

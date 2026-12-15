@@ -74,7 +74,7 @@ export function Calendar({ scope, options, location, onLocation, heading }: { sc
       <button type="button" className={workspaceControlClass} onClick={() => onLocation({ ...location, day: todayInSchool(options.timezone) })}>Today</button>
       {view === "teacher" ? <label className="min-w-36 grow sm:grow-0">Teacher
         <select className={`${workspaceInputClass} mt-1`} value={location.teacherId ?? ""} onChange={event => onLocation({ ...location, teacherId: options.teachers.find(row => row.id === event.target.value)?.id })}>
-          <option value="">All teachers</option>{options.teachers.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}
+          <option value="">{location.period ? "All teachers for this class" : "All teachers"}</option>{options.teachers.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}
         </select>
       </label> : <label className="min-w-36 grow sm:grow-0">Class
         <select className={`${workspaceInputClass} mt-1`} value={location.classId ?? ""} onChange={event => onLocation({ ...location, classId: options.classes.find(row => row.id === event.target.value)?.id })}>
