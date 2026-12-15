@@ -22,6 +22,7 @@ import { StudentCreationForm } from "../components/StudentCreationForm";
 import { PortalCredentialPanel } from "../components/PortalCredentialPanel";
 import { uploadStudentPhoto } from "../components/studentPhotoUpload";
 import type { ClassSummary, EnrollmentNotice } from "../components/types";
+import { studentWorkspaceHref } from "../student-workspace-links";
 
 export default function StudentOnboardingPage() {
   const { workspaceAccess, session } = useAuth();
@@ -192,7 +193,7 @@ export default function StudentOnboardingPage() {
         <p className="text-sm text-ui-fg-muted">{classes.find(item => item._id === selectedClassId)?.name ?? "Choose a class to enroll this student."}</p>
     {completedStudentId && profile && <section className="space-y-3 border-t border-ui-border pt-4">
       <h2 className="font-bold">Completed admission: {profile.displayName}</h2>
-      <Link href={`/academic/students?studentId=${completedStudentId}&classId=${profile.classId}&tab=profile`}>Open student profile</Link>
+      <Link href={studentWorkspaceHref("editor", { schoolId, studentId: completedStudentId, classId: profile.classId })}>Open student profile</Link>
       <PortalCredentialPanel key={profile.userId} title="Student portal access" userId={profile.userId} userName={profile.displayName} email={profile.email} onNotice={showNotice} />
       {family?.parents.map(parent => <PortalCredentialPanel key={parent.parentUserId} title={`Portal access for ${parent.name}`} userId={parent.parentUserId} userName={parent.name} email={parent.email} onNotice={showNotice} />)}
     </section>}

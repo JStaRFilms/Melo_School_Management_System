@@ -50,9 +50,9 @@ export function StudentEnrollmentDirectory({
   );
 
   return (
-    <WorkspacePanel compact title="Enrollment records">
+    <WorkspacePanel compact title="Students">
       <div className="space-y-3 border-t border-ui-border p-3 sm:p-4">
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
         <label className="block space-y-1">
           <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-ui-fg-muted">
             Enrollment filter

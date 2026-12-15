@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { getFunctionName, type FunctionReference } from "convex/server";
-import StudentsPage from "../app/academic/students/page";
+import StudentEditorPage from "../app/academic/students/edit/page";
 import { StaffDirectorySection } from "../app/admin/components/StaffDirectorySection";
 import type { Id } from "@school/convex/_generated/dataModel";
 
@@ -38,28 +38,29 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); mocks.mobile = false; mocks.canManagePermissions = false; window.history.replaceState(null, "", "/"); });
 
 it("opens an inactive student profile with no setup context and retains it after filter change", async () => {
-  render(<StudentsPage />);
+  render(<StudentEditorPage />);
   fireEvent.change(await screen.findByLabelText("Enrollment filter"), { target: { value: "withdrawn" } });
   fireEvent.click(screen.getByRole("button", { name: /Ada Student.*001/i }));
+  fireEvent.click(await screen.findByRole("button", { name: "Enrollment history" }));
   await screen.findByRole("heading", { name: "Enrollment: Withdrawn" });
   expect(screen.getByRole("button", { name: "Re-enroll" })).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Enrollment filter"), { target: { value: "suspended" } });
   expect(screen.getByRole("heading", { name: "Enrollment: Withdrawn" })).toBeInTheDocument();
   expect(mocks.query.mock.calls.filter(([name]) => name.endsWith(":getClassStudentSubjectMatrix")).every(([, args]) => args === "skip")).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Placement" }));
   expect(screen.getByLabelText("Active Class")).toBeDisabled();
 });
 
-it("opens inactive mobile profile through AdminSheet and offers lifecycle rather than immediate subject writes", async () => {
+it("keeps the dedicated editor available on phones without offering subject writes for inactive students", async () => {
   Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
-  render(<StudentsPage />);
+  render(<StudentEditorPage />);
   fireEvent.change(await screen.findByLabelText("Enrollment filter"), { target: { value: "withdrawn" } });
   fireEvent.click(screen.getByRole("button", { name: /Ada Student.*001/i }));
-  const sheet = await screen.findByRole("dialog", { name: "Ada Student" });
-  expect(within(sheet).getByRole("button", { name: "Re-enroll" })).toBeInTheDocument();
-  fireEvent.click(within(sheet).getByRole("button", { name: "subjects" }));
-  expect(within(sheet).getByText(/Inactive students review placement/)).toBeInTheDocument();
-  expect(within(sheet).queryByRole("button", { name: "Select all" })).not.toBeInTheDocument();
-  fireEvent.keyDown(document, { key: "Escape" });
+  expect(await screen.findByRole("heading", { name: "Ada Student" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Enrollment history" }));
+  expect(screen.getByRole("button", { name: "Re-enroll" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Back to subject assignments" })).toHaveAttribute("href", expect.stringContaining("studentId=student"));
+  expect(screen.queryByRole("button", { name: "Select all" })).not.toBeInTheDocument();
   expect(mocks.mutation).not.toHaveBeenCalled();
 });
 
