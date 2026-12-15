@@ -34,6 +34,8 @@ Read this index before driving the app. These recipes cover the current syntheti
 Each recipe separates the built-in verified path from other entry points needing feature-specific checks. A command passing for one path does not verify the others. For a changed feature outside this map, author its acceptance steps using [exploration](../references/exploration.md), then extend the map.
 
 - [Identity and admission](identity-admission.md): unified admission, captured-field reopening, contacts, effective class/subjects, names, persisted credential states and new-student suffix policy. Component evidence exists; all browser acceptance remains blocked by the missing private profile.
+- [Admin subject assignments, student editor and family](../../../../docs/features/Refactor_Students_Workbench.md#browser-acceptance): context round trip, subject selection, enrollment history, Guardian selection, and Finance-only amounts.
+- [Fee clearance](../../../../docs/features/GateAttendanceV2.md#fee-clearance-admin-browser-acceptance): term schedule, current counts, focused edit and review, and view/edit access.
 - [Parent profile corrections](parent-profile-corrections.md): initial admin permission, parent server drafts/review, one-shot immediate apply, acknowledgement reset, restricted history and student/staff denial. Local test evidence exists; browser acceptance is blocked by the missing isolated profile.
 
 - [Managed Sites upkeep](managed-sites-upkeep.md): separate editor/reviewer/publisher controls, truthful approval duration, persistent TXT adoption, published tenant icons and explicit private Admin-logo copy. Local component/backend evidence exists; the Windows browser bridge remains blocked before provisioning. No live or Preview acceptance is claimed.

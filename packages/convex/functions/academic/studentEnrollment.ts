@@ -3328,6 +3328,7 @@ async function loadStudentFamilyProfile(
   ctx: QueryCtx | MutationCtx,
   schoolId: Id<"schools">,
   studentId: Id<"students">,
+  options?: { includeInactiveStudents?: boolean },
 ) {
   const student = await ctx.db.get(studentId);
   if (!student || student.schoolId !== schoolId || student.isArchived) {
@@ -3396,13 +3397,16 @@ async function loadStudentFamilyProfile(
     .withIndex("by_family", (q: any) => q.eq("familyId", family._id))
     .collect();
 
-  const activeStudents = familyStudents.filter(
+  const linkedStudents = familyStudents.filter(
     (familyStudent) =>
-      familyStudent.schoolId === schoolId && isCurrentEnrollment(familyStudent),
+      familyStudent.schoolId === schoolId &&
+      (options?.includeInactiveStudents
+        ? !familyStudent.isArchived
+        : isCurrentEnrollment(familyStudent)),
   );
   const classIds = [
     ...new Set(
-      activeStudents.map((familyStudent: any) => String(familyStudent.classId)),
+      linkedStudents.map((familyStudent: any) => String(familyStudent.classId)),
     ),
   ];
   const classDocs = await Promise.all(
@@ -3419,7 +3423,7 @@ async function loadStudentFamilyProfile(
 
   const students = (
     await Promise.all(
-      activeStudents
+      linkedStudents
         .sort((a: any, b: any) =>
           a.admissionNumber.localeCompare(b.admissionNumber),
         )
@@ -3504,7 +3508,7 @@ export const getStudentFamilyProfile = query({
     ),
   }),
   handler: async (ctx, args) => {
-    const { userId, schoolId, role, isSchoolAdmin } =
+    const { userId, schoolId, role } =
       await getAuthenticatedSchoolMembership(ctx, {
         schoolId: args.schoolId, capability: "enrollment.intakes.manage",
       });
@@ -3512,6 +3516,67 @@ export const getStudentFamilyProfile = query({
     else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     return await loadStudentFamilyProfile(ctx, schoolId, args.studentId);
+  },
+});
+
+export const getFamilyRecordProfile = query({
+  args: { schoolId: v.id("schools"), studentId: v.id("students") },
+  returns: v.object({
+    family: v.union(
+      v.null(),
+      v.object({
+        _id: v.id("families"),
+        name: v.string(),
+        residentialAddress: v.union(v.string(), v.null()),
+        studentCount: v.number(),
+        parentCount: v.number(),
+      }),
+    ),
+    parents: v.array(
+      v.object({
+        _id: v.id("familyMembers"),
+        parentUserId: v.id("users"),
+        name: v.string(),
+        firstName: v.union(v.string(), v.null()),
+        middleName: v.union(v.string(), v.null()),
+        lastName: v.union(v.string(), v.null()),
+        addressMode: v.union(v.literal("residential"), v.literal("different"), v.null()),
+        addressOverride: v.union(v.string(), v.null()),
+        effectiveAddress: v.union(v.string(), v.null()),
+        addressSource: addressSourceValidator,
+        portalState: portalAccountStateValidator,
+        email: v.string(),
+        phone: v.union(v.string(), v.null()),
+        role: v.union(
+          v.literal("parent"),
+          v.literal("teacher"),
+          v.literal("staff"),
+          v.literal("admin"),
+        ),
+        relationship: v.union(v.string(), v.null()),
+        isPrimaryContact: v.boolean(),
+      }),
+    ),
+    students: v.array(
+      v.object({
+        _id: v.id("students"),
+        studentName: v.string(),
+        admissionNumber: v.string(),
+        classId: v.id("classes"),
+        className: v.string(),
+      }),
+    ),
+  }),
+  handler: async (ctx, args) => {
+    const { schoolId } = await getAuthenticatedSchoolMembership(ctx, {
+      schoolId: args.schoolId,
+      capability: "enrollment.intakes.manage",
+    });
+    await requireCapability(ctx, schoolId, "enrollment.intakes.manage");
+
+    return await loadStudentFamilyProfile(ctx, schoolId, args.studentId, {
+      includeInactiveStudents: true,
+    });
   },
 });
 

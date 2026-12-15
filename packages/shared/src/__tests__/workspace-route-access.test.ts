@@ -409,6 +409,16 @@ describe("selected branch route adapters", () => {
     }, true).state).toBe("reconciliation_required");
   });
 
+  it("allows the scoped student editor without opening legacy or family routes on a selected branch", () => {
+    const editor = "/academic/students/edit";
+    const enrollmentAccess = { ...selected, effectiveCapabilities: ["enrollment.intakes.manage"] };
+    expect(getBranchScopedWorkspaceAccess("admin", editor, enrollmentAccess).state).toBe("allowed");
+    expect(getBranchScopedWorkspaceAccess("admin", editor, selected).state).toBe("forbidden");
+    for (const unaudited of [`${editor}/extra`, "/academic/students/onboarding", "/admin/records/family"]) {
+      expect(getBranchScopedWorkspaceAccess("admin", unaudited, enrollmentAccess).state).toBe("reconciliation_required");
+    }
+  });
+
   it("projects only selected-school-safe navigation and enforces each route capability", () => {
     const sections = getAccessibleWorkspaceSections("admin", { access: selected, branchScopedOnly: true });
     expect(sections.map(section => section.href)).toEqual(expect.arrayContaining(["/admin/permissions", "/admin/audit"]));

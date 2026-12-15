@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { workspaceControlClass } from "@school/ui";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@school/convex/_generated/api";
@@ -23,7 +25,9 @@ type ContactEdit = {
 };
 const inputClass = "mt-1 h-10 w-full rounded-lg border border-ui-border px-3 text-sm text-ui-fg";
 
-export function StudentFamilyPanel({ schoolId, studentId, studentName, onNotice }: { schoolId?: Id<"schools">; studentId: string; studentName: string; onNotice: (notice: EnrollmentNotice) => void }) {
+export function StudentFamilyPanel({ schoolId, studentId, studentName, onNotice, familyHref }: {
+  schoolId?: Id<"schools">; studentId: string; studentName: string; onNotice: (notice: EnrollmentNotice) => void; familyHref?: string;
+}) {
   const profile = useQuery(api.functions.academic.studentEnrollment.getStudentFamilyProfile, { schoolId, studentId: studentId as Id<"students"> });
   const link = useMutation(api.functions.academic.studentEnrollment.upsertStudentFamilyLink);
   const editContact = useMutation(api.functions.academic.studentEnrollment.updateStudentFamilyParentContact);
@@ -116,6 +120,7 @@ export function StudentFamilyPanel({ schoolId, studentId, studentName, onNotice 
       <p>Household label: <strong>{profile.family.name}</strong></p>
       <p>Residential address: {profile.family.residentialAddress || "Not recorded"}</p>
       <p>{profile.family.studentCount} linked students · {profile.family.parentCount} contacts</p>
+      {familyHref && <Link href={familyHref} className={workspaceControlClass}>Open family</Link>}
       {profile.students.length > 0 && <ul aria-label="Students in this household" className="list-inside list-disc">
         {profile.students.map(student => <li key={student._id}>{student.studentName} · {student.className}</li>)}
       </ul>}
