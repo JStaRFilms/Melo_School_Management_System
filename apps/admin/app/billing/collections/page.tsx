@@ -8,9 +8,11 @@ import { useQueries, useQuery, type RequestForQueries } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
+import { getAdminWorkspaceAccess } from "@school/shared";
 import { formatBillingMinor } from "../utils";
 import { MetricCard, PageHeader, PAYMENT_STATUS_META, StudentStatusGrid, WorkspaceDialog, WorkspacePanel, workspaceContentClass, workspaceControlClass } from "@school/ui";
 import { useAuth } from "@/AuthProvider";
+import { recordProfileHref } from "@/admin-record-links";
 import { ClassWorkspaceContext, isDifferentClassBranch, UnavailableClassSelection } from "@/ClassWorkspaceContext";
 import { StudentBalance, zeroBalanceLabel } from "./StudentBalance";
 import { CollectionsReadBoundary, useCollectionsSummary, type CollectionsScope, type CollectionsSummary, type CollectionStudent } from "./collections-data";
@@ -34,6 +36,7 @@ export default function CollectionsPage() {
 }
 
 function CollectionsPageContent() {
+  const hasClassSelection = useSearchParams().has("classId");
   const { workspaceAccess } = useAuth();
   const schoolId = workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId as Id<"schools"> : undefined;
   // Convex's useQueries uses the request object identity to track the subscription.
@@ -51,9 +54,9 @@ function CollectionsPageContent() {
           : !periods ? <CollectionsState kind="loading" title="Loading terms" />
           : <CollectionsState kind="empty" title="No academic terms are available" />}
       </>}
-      <footer className="flex justify-end">
+      {!hasClassSelection && <footer className="flex justify-end">
         <Link href="/billing" className="inline-flex min-h-11 items-center gap-1 text-[11px] font-extrabold text-ui-accent-fg hover:underline">Billing &amp; Invoices <ArrowRight aria-hidden="true" className="size-3.5" /></Link>
-      </footer>
+      </footer>}
     </div>
   );
 }
@@ -90,9 +93,9 @@ function CollectionsWorkspace({ schoolId, periods }: { schoolId: Id<"schools">; 
     }} />;
 }
 
-function CollectionsHeading({ className }: { className?: string }) {
-  return <PageHeader tone="first-bell" eyebrow={<>Finance <ChevronRight aria-hidden="true" className="size-3" /> Collections{className && <> <ChevronRight aria-hidden="true" className="size-3" /> {className}</>}</>}
-    title={className ?? "Collections"} description={className ? "Collections for students with issued invoices." : "See what was billed, paid and still due."} />;
+function CollectionsHeading() {
+  return <PageHeader tone="first-bell" eyebrow={<>Finance <ChevronRight aria-hidden="true" className="size-3" /> Collections</>}
+    title="Collections" description="See what was billed, paid and still due." />;
 }
 
 function TermCollections({ schoolId, term, periods, klass, previousClass, onTermChange, onOpenClass, onCloseClass }: {
@@ -111,17 +114,14 @@ function TermCollections({ schoolId, term, periods, klass, previousClass, onTerm
     if (openClassId) backButton.current?.focus();
     else if (previousClass) (lastClassButton.current ?? termPicker.current)?.focus();
   }, [openClassId, previousClass]);
-  const className = klass?.name;
-
   return <>
-    <CollectionsHeading className={className} />
-    {klass && <ClassWorkspaceContext selection={{ schoolId, sessionId: term.sessionId, termId: term.termId, classId: klass.id }}
-      className={klass.name} sessionName={term.sessionName} termName={term.termName} />}
-    <div className={`flex items-center gap-1.5 min-[721px]:gap-2 ${className ? "" : "flex-wrap"}`}>
-      {className ? <button ref={backButton} type="button" className={`${workspaceControlClass} w-11 shrink-0 min-[420px]:w-auto`} onClick={onCloseClass}>
-          <ArrowLeft aria-hidden="true" className="size-4 shrink-0" />
-          <span className="sr-only min-[420px]:not-sr-only">All classes</span>
-        </button> : <label className="relative inline-flex min-w-0 max-w-full items-center">
+    {klass ? <ClassWorkspaceContext selection={{ schoolId, sessionId: term.sessionId, termId: term.termId, classId: klass.id }}
+      className={klass.name} sessionName={term.sessionName} termName={term.termName} eyebrow="Finance / Collections"
+      actions={<button ref={backButton} type="button" className={workspaceControlClass} onClick={onCloseClass}>
+        <ArrowLeft aria-hidden="true" className="size-4 shrink-0" />All classes
+      </button>} /> : <CollectionsHeading />}
+    <div className="flex flex-wrap items-center gap-1.5 min-[721px]:gap-2">
+      {!klass && <label className="relative inline-flex min-w-0 max-w-full items-center">
         <CalendarDays aria-hidden="true" className="pointer-events-none absolute left-2.5 size-3.5 text-ui-accent-fg" />
         <select ref={termPicker} aria-label="Term" value={term.termId} onChange={event => onTermChange(event.target.value)} className={`${workspaceControlClass} min-w-0 max-w-full appearance-none pl-8 pr-8 text-ui-fg`}>
           {periods.terms.map(item => <option key={item.termId} value={item.termId}>{termText(item)}</option>)}
@@ -163,14 +163,19 @@ function ClassResults({ scope, classId, className, term, money }: {
   term: Term; money: (minor: number) => string;
 }) {
   const [studentId, setStudentId] = useState<string>();
+  const { workspaceAccess, selectedSchoolId } = useAuth();
   const roster = useCollectionsSummary(scope, classId);
   if (!roster) return <CollectionsState kind="loading" title="Loading student balances" />;
   const student = roster.students.find(item => item.studentId === studentId);
+  const profileHref = student?.displayName ? recordProfileHref("student", {
+    studentId: student.studentId, classId, sessionId: scope.sessionId, termId: scope.termId,
+  }) : undefined;
+  const canOpenProfile = profileHref && getAdminWorkspaceAccess(profileHref.split("?")[0], workspaceAccess, Boolean(selectedSchoolId)).state === "allowed";
   return <>
     <CollectionTotals totals={roster.totals} className={className} owing={roster.students.filter(item => item.unpaidMinor > 0).length} money={money} />
     <ClassStudents students={roster.students} studentId={studentId} onSelect={setStudentId} money={money} />
     {student && <WorkspaceDialog title="Student balance" description={`${className} · ${termText(term)} · ${scope.currency}`} placement="right" onClose={() => setStudentId(undefined)}>
-      <StudentBalance student={student} className={className} money={money} />
+      <StudentBalance student={student} className={className} money={money} profileHref={canOpenProfile ? profileHref : undefined} />
     </WorkspaceDialog>}
   </>;
 }

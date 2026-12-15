@@ -145,6 +145,9 @@ function AdminReportCardPageContent({ schoolId, resetTuple, branchName, canEnter
       : ("skip" as never)
   ) as ReportCardBatchStudent[] | undefined;
 
+  const activeBatchIndex = batchStudents?.findIndex(student => student.studentId === studentId) ?? -1;
+  const nextBatchStudent = activeBatchIndex >= 0 ? batchStudents?.[activeBatchIndex + 1] : undefined;
+
   const classReportCards = useQuery(
     "functions/academic/reportCards:getClassReportCards" as never,
     !clearingTuple && !wrongBranch && isPrintClassMode && mode === "graded" && sessionId && termId && resolvedClassId
@@ -176,6 +179,7 @@ function AdminReportCardPageContent({ schoolId, resetTuple, branchName, canEnter
     // Explicitly retain the resolved class for links that originally omitted classId.
     if (resolvedClassId) params.set("classId", resolvedClassId);
     params.delete("printClass");
+    params.delete("preview");
     router.replace(`${pathname}?${params}`, { scroll: false });
     if (typeof document !== "undefined") document.querySelector(".workspace-print-scroll")?.scrollTo?.(0, 0);
   };
@@ -200,6 +204,7 @@ function AdminReportCardPageContent({ schoolId, resetTuple, branchName, canEnter
       router.replace(`${pathname}?${params}`, { scroll: false });
     }
     setPreviewOverride({ context: batchContext, mode: nextMode });
+    if (nextMode === "live") document.querySelector(".workspace-print-scroll")?.scrollTo?.(0, 0);
   };
 
   if (wrongBranch) return <div className={workspaceContentClass}><UnavailableClassSelection href={pathname} /></div>;
@@ -351,17 +356,18 @@ function AdminReportCardPageContent({ schoolId, resetTuple, branchName, canEnter
           </div>
         )}
         <div hidden={isPrintable} className="rc-no-print min-w-0">
-          <LearnerReportReview key={batchContext} reportCard={displayedReportCard ?? reportCard} schoolId={schoolId} branchName={branchName}
+          <LearnerReportReview key={batchContext} reportCard={displayedReportCard ?? reportCard} issuedReport={reportCard} schoolId={schoolId} branchName={branchName}
             profileHref={resolvedClassId ? recordProfileHref("student", { studentId, classId: resolvedClassId, sessionId, termId, tab: "results", returnTo: `/assessments/report-cards?${searchParams}` }) : undefined}
             sessionId={sessionId} termId={termId} extrasHref={branchExtrasHref} canEnterScores={canEnterScores} canManageGrading={canManageGrading} canAdjustScores={canAdjustScores}
             certificationState={certificationState} previewMode={activePreviewMode} onPreviewModeChange={handlePreviewModeChange}
             showCaBreakdown={showCaBreakdown} onToggleCaBreakdown={() => setShowCaBreakdown(value => !value)}
             previewAction={<button ref={!isPrintable ? previewFocus : undefined} type="button" className={workspaceControlClass} onClick={togglePreview}>Printable preview</button>}
-            onPrintClass={batchStudents?.length ? handlePrintFullClass : undefined} />
+            onPrintClass={batchStudents?.length ? handlePrintFullClass : undefined}
+            onNextStudent={nextBatchStudent ? () => handleSelectStudent(nextBatchStudent.studentId) : undefined} />
         </div>
         {isPrintable && <div className="min-w-0 space-y-3">
           {reportCard.scoringPolicyWarning && activePreviewMode === "issued" && <p className="rounded-lg border border-status-warning-border bg-status-warning-bg p-3 text-sm text-status-warning-fg">{reportCard.scoringPolicyWarning}</p>}
-          {blocked ? <p role="status" className="rounded-lg border border-status-warning-border bg-status-warning-bg p-3 text-sm text-status-warning-fg">Printing is blocked until missing prior-term scores are entered and annual averages are complete.</p>
+          {blocked ? <p role="status" className="rounded-lg border border-status-warning-border bg-status-warning-bg p-3 text-sm text-status-warning-fg">{activePreviewMode === "live" ? "Switch to the certified copy to print. The updated draft hasn’t been certified." : "Printing is blocked until missing prior-term scores are entered and annual averages are complete."}</p>
             : releaseKind === "midterm_ca" ? <MidtermPrint reports={singleReport} />
             : <ReportCardPdfPrintView key={batchContext} reportCards={singleReport} mode="single" allowLayoutControls />}
         </div>}

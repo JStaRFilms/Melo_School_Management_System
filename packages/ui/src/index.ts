@@ -8,6 +8,7 @@ export * from "./components/PageHeader";
 export * from "./components/PageDirectory";
 export * from "./components/StatusBadge";
 export * from "./components/StandaloneRoleWorkspace";
+export * from "./components/ConnectionIndicator";
 export * from "./components/ThemeToggle";
 export * from "./components/StudentStatusGrid";
 export * from "./components/WorkspaceDialog";

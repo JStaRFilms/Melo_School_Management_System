@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -10,6 +10,7 @@ import type { ReportCardBatchStudent } from "@school/shared";
 import { StatusBadge, WorkspacePanel, WorkspacePriority, workspaceControlClass, workspacePrimaryClass } from "@school/ui";
 import {
   AlertTriangle,
+  ArrowRight,
   Archive,
   CalendarClock,
   CheckCircle2,
@@ -75,6 +76,8 @@ type WorkspaceRoster = {
   students: ReportCardBatchStudent[];
   matches: (name: string, number: string) => boolean;
   studentHref: (studentId: string) => string;
+  toolbar: ReactNode;
+  bulkCertification: ReactNode;
 };
 
 function releaseArgs(schoolId: Id<"schools">, selection: Selection, releaseKind: ReportReleaseKind = "full_term") {
@@ -379,6 +382,8 @@ export function ClassReleaseReview({
     code !== "certification_outdated" &&
     code !== "freshness_unverified";
 
+  const [showClassStatus, setShowClassStatus] = useState(false);
+  const classStatusId = useId();
   const filteredRows = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     return rows.filter((row) => {
@@ -403,48 +408,72 @@ export function ClassReleaseReview({
 
   if (workspace) {
     const order = new Map(workspace.students.map((student, index) => [student.studentId, index]));
-    const workspaceRows = readiness ? [...readiness.rows].sort((a, b) =>
-      (order.get(a.studentId) ?? order.size) - (order.get(b.studentId) ?? order.size) || a.name.localeCompare(b.name) || a.admissionNumber.localeCompare(b.admissionNumber)
-    ).filter(row => workspace.matches(row.name, row.admissionNumber)) : undefined;
-    const releaseButton = context.canRelease && !released && <button type="button" className={workspacePrimaryClass} disabled={!!context.releasesPaused || !context.canRelease || !readiness?.ready || !readiness.reviewKey || !current || pending} onClick={() => { setOpenedKey(reviewIdentity); setChecked(false); setError(""); setDialog("release"); }}>Review release</button>;
-    const statusContent = <div role="status" className="space-y-1"><h2 ref={releasedHeading} tabIndex={released ? -1 : undefined} className="font-extrabold">{released ? "Released to families" : readiness?.ready && current && !context.releasesPaused ? "Ready to release" : "Not released"}</h2>
-      <p className="text-xs text-ui-fg-muted">{released ? `Original release: ${new Date(released.releasedAt).toLocaleString()} by ${released.releasedByName || "Staff member"}. The released roster is frozen.` : "Families cannot see these results until this class is released."}</p></div>;
-    return <section className="grid items-start gap-3 min-[1080px]:grid-cols-[minmax(0,1fr)_250px] min-[1250px]:grid-cols-[minmax(0,1fr)_285px]" aria-label="Class release readiness">
-      {examCoverage && <div className="min-[1080px]:col-span-2">{examCoverage}</div>}
-      {readiness && <WorkspacePanel compact title={`${context.klass} roster`} description={`${reportType} · ${readiness.rows.length} students`}>
-        {!workspaceRows?.length ? <p className="border-t border-ui-border p-3.5 text-sm text-ui-fg-muted">{readiness.rows.length ? "No students match your search." : "Roster needs review. No eligible students found."}</p> : <>
-          <div aria-hidden="true" className="hidden grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1.7fr)_112px] gap-2 border-t border-ui-border bg-ui-surface-subtle px-3.5 py-2 text-xs font-extrabold text-ui-fg-muted min-[860px]:grid"><span>Student</span><span>Report status</span><span>Reason</span><span>Action</span></div>
+    const roster = [...rows].sort((a, b) =>
+      (order.get(a.studentId) ?? order.size) - (order.get(b.studentId) ?? order.size) || a.name.localeCompare(b.name) || a.admissionNumber.localeCompare(b.admissionNumber));
+    const workspaceRows = roster.filter(row => workspace.matches(row.name, row.admissionNumber));
+    const firstReview = roster.find(row => (released ? row.liveDrift === "outdated" : row.status === "blocked") &&
+      (order.has(row.studentId) || row.status === "certified"));
+    const canReleaseNow = Boolean(readiness?.ready && current && !context.releasesPaused);
+    const visibilityLabel = released ? "Released to families" : scheduledPublication ? "Release scheduled" : canReleaseNow ? "Ready to release" : "Not released";
+    const releaseButton = context.canRelease && !released && !scheduledPublication && <button type="button" className={workspacePrimaryClass} disabled={!!context.releasesPaused || !context.canRelease || !readiness?.ready || !readiness.reviewKey || !current || pending} onClick={() => { setOpenedKey(reviewIdentity); setChecked(false); setError(""); setDialog("release"); }}>Review release</button>;
+    const statusContent = <div role="status" className="space-y-1"><h3 ref={releasedHeading} tabIndex={released ? -1 : undefined} className="font-extrabold">{visibilityLabel}</h3>
+      <p className="text-xs text-ui-fg-muted">{released ? "The released roster is frozen. Later changes require a reviewed amendment." : "This class release is not visible to families yet."}</p></div>;
+    return <section className="grid items-start gap-3 min-[1080px]:grid-cols-[minmax(0,1fr)_270px]" aria-label="Class release readiness">
+      <div className="flex items-center justify-between gap-2 min-[1080px]:hidden">
+        <div className="text-xs"><p className="font-extrabold">{visibilityLabel}</p>
+          {readiness && <p className="text-ui-fg-muted">{certifiedCount} of {eligibleCount} certified{(released ? outdatedCount : blocked) > 0 ? ` · ${released ? outdatedCount : blocked} need review` : ""}</p>}
+        </div>
+        <button type="button" className={workspaceControlClass} aria-expanded={showClassStatus} aria-controls={classStatusId} onClick={() => setShowClassStatus(value => !value)}>Class status</button>
+      </div>
+      {readiness && <div className="order-2 min-[1080px]:order-none"><WorkspacePanel compact headingTone="hero" eyebrow="Class roster" title="Student reports"
+        action={<span className="shrink-0 text-xs font-bold">{roster.length} {roster.length === 1 ? "student" : "students"}</span>}>
+        {workspace.toolbar}
+        {!workspaceRows.length ? <p role="status" className="p-3.5 text-sm text-ui-fg-muted">{roster.length ? "No students match your search." : "No students found for this class and term."}</p> : <>
+          <div aria-hidden="true" className="grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(80px,.9fr)] gap-2 bg-ui-surface-subtle px-2.5 py-2 text-xs font-extrabold min-[860px]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(102px,.9fr)] min-[860px]:px-3.5"><span>Student</span><span>Report status</span><span className="hidden min-[860px]:inline">Reason</span><span>Report</span></div>
           <ul className="divide-y divide-ui-border border-t border-ui-border">{workspaceRows.map(row => {
             const archived = row.exclusionSource === "archived_before_term";
             const excluded = row.status === "excluded";
             const certified = row.status === "certified";
             const canReview = order.has(row.studentId) || certified;
-            return <li key={row.studentId} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 p-3.5 text-xs min-[860px]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1.7fr)_112px]">
-              <div className="min-w-0 break-words"><strong className="text-sm font-extrabold">{row.name}</strong><span className="block text-ui-fg-muted">{row.admissionNumber}</span></div>
-              <div><StatusBadge label={certified ? "Certified" : archived ? "Archived before term" : excluded ? "Excluded" : "Needs attention"} tone={certified ? "success" : excluded ? "neutral" : "warning"} borderStyle={certified ? "solid" : excluded ? "dotted" : "dashed"} className="max-w-[140px] !whitespace-normal min-[860px]:max-w-full" /></div>
-              <div className="col-span-2 break-words text-ui-fg-muted min-[860px]:col-span-1">{row.reason ?? <span className="hidden min-[860px]:inline">—</span>}{archived ? <span className="block">{row.archivedAt === null ? "Archive date unavailable." : `Archived ${new Date(row.archivedAt).toLocaleString()}.`} {row.termStartDate === null ? "Term start date unavailable." : `This term began ${new Date(row.termStartDate).toLocaleString()}.`}</span> : excluded && <span className="block">Approved by {row.approvedByName || "Staff member"}</span>}
+            const outdated = row.liveDrift === "outdated" || row.reasonCode === "certification_outdated";
+            return <li key={row.studentId} className="grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(80px,.9fr)] items-center gap-x-2 gap-y-1 px-2.5 py-2 text-xs min-[860px]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(102px,.9fr)] min-[860px]:px-3.5">
+              <div className="flex min-w-0 items-center gap-2"><span aria-hidden="true" className="hidden size-8 shrink-0 place-items-center rounded-lg bg-ui-surface-subtle text-[10px] font-extrabold min-[860px]:grid">{getInitials(row.name)}</span><div className="min-w-0 break-words"><strong className="font-extrabold">{row.name}</strong><span className="block text-[11px] text-ui-fg-muted">{row.admissionNumber}</span>{row.reason && <span className="block text-[11px] text-ui-fg-muted min-[860px]:hidden">{row.reason}</span>}</div></div>
+              <div className="min-w-0"><StatusBadge label={outdated ? "Needs re-certification" : certified ? "Certified" : archived ? "Archived before term" : excluded ? "Excluded" : row.reasonCode === "not_certified" ? "Needs certification" : "Needs attention"} tone={certified && !outdated ? "success" : excluded ? "neutral" : "warning"} borderStyle={certified && !outdated ? "solid" : excluded ? "dotted" : "dashed"} className="max-w-full !whitespace-normal !px-1.5 !text-[10px] [overflow-wrap:anywhere]" /></div>
+              <div className={`col-span-3 row-start-2 break-words text-ui-fg-muted min-[860px]:col-span-1 min-[860px]:row-auto ${excluded || (row.status === "blocked" && needsAdmin(row.reasonCode)) ? "" : "hidden min-[860px]:block"}`}><span className="hidden min-[860px]:inline">{row.reason ?? "—"}</span>{archived ? <span className="block">{row.archivedAt === null ? "Archive date unavailable." : `Archived ${new Date(row.archivedAt).toLocaleString()}.`} {row.termStartDate === null ? "Term start date unavailable." : `This term began ${new Date(row.termStartDate).toLocaleString()}.`}</span> : excluded && <span className="block">Approved by {row.approvedByName || "Staff member"}</span>}
                 {row.status === "blocked" && needsAdmin(row.reasonCode) && <span className="block">{context.canExclude && row.canExclude ? "Review this student before excluding them from this release." : "Contact your school administrator for review"}</span>}
               </div>
-              <div className="col-span-2 flex flex-wrap gap-1.5 empty:hidden min-[860px]:col-span-1 min-[860px]:flex-col min-[860px]:items-start">
-                {canReview && <Link className={`${button} whitespace-nowrap`} href={workspace.studentHref(row.studentId)} aria-label={`Open report for ${row.name}`}>Open report</Link>}
+              <div className="col-start-3 row-start-1 flex min-w-0 flex-wrap gap-1.5 empty:hidden min-[860px]:col-start-4 min-[860px]:flex-col min-[860px]:items-start">
+                {canReview && <Link className={`${button} !px-1.5 text-center min-[860px]:!px-3`} href={row.liveDrift === "outdated" ? reviewHref(row.studentId, true) : workspace.studentHref(row.studentId)} aria-label={`Open report for ${row.name}`}>Open report</Link>}
                 {context.canExclude && !released && row.canExclude && <button type="button" className={button} onClick={() => { setStudentId(row.studentId); setReason(""); setChecked(false); setError(""); setDialog("exclude"); }}>Exclude student</button>}
                 {context.canExclude && !released && row.canRestore && row.activeExclusionId && <button type="button" className={button} onClick={() => { setStudentId(row.studentId); setOpenedExclusionId(row.activeExclusionId); setReason(""); setChecked(false); setError(""); setDialog("restore"); }}>Undo exclusion</button>}
               </div>
             </li>;
           })}</ul>
         </>}
-        {readiness.excludedCount > 0 && <p className="border-t border-ui-border p-3.5 text-xs text-ui-fg-muted">Excluded students are not counted as eligible.</p>}
-        {released && <p className="border-t border-ui-border p-3.5 text-xs text-ui-fg-muted">This release keeps the original roster and reports. Later additions or corrections require a reviewed amendment.</p>}
-      </WorkspacePanel>}
-      {readiness && <aside className={`space-y-3 min-[1080px]:col-start-2 ${examCoverage ? "min-[1080px]:row-start-2" : "min-[1080px]:row-start-1"}`}>
-        {!released && <WorkspacePriority compact label="Next step"
-          title={!current ? "Review the updated roster" : blocked ? "Review reports that need attention" : readiness.ready ? "All eligible reports are certified" : "Review enrollment"}
-          description={blocked ? `${blocked} of ${readiness.eligibleCount} eligible ${readiness.eligibleCount === 1 ? "student needs" : "students need"} attention before release.` : `${readiness.certifiedCount} of ${readiness.eligibleCount} eligible reports certified.`}
+        {readiness.excludedCount > 0 && <p className="border-t border-ui-border px-3.5 py-2.5 text-[11px] text-ui-fg-muted">Excluded and archived students aren’t counted as eligible.</p>}
+      </WorkspacePanel></div>}
+      {readiness && <aside id={classStatusId} aria-label="Class status" className={`${showClassStatus ? "block" : "hidden"} space-y-3 min-[1080px]:block`}>
+        {(!released || outdatedCount > 0) && <WorkspacePriority compact label="Next step"
+          title={released ? "Review updated reports" : !current ? "Review the updated roster" : blocked === 1 && firstReview?.reasonCode === "not_certified" ? "Certify the remaining report" : blocked ? "Review reports that need attention" : scheduledPublication ? "Release scheduled" : readiness.ready ? "All eligible reports are certified" : "Review enrollment"}
+          description={released ? `${outdatedCount} ${outdatedCount === 1 ? "report has" : "reports have"} changed since certification.` : blocked ? `${blocked} ${blocked === 1 ? "report needs" : "reports need"} attention before ${context.klass} can be released.` : `${certifiedCount} of ${eligibleCount} eligible reports certified.`}
+          action={firstReview ? <Link href={reviewHref(firstReview.studentId, firstReview.liveDrift === "outdated" || firstReview.reasonCode === "certification_outdated")} className={`${workspacePrimaryClass} !bg-[color:var(--melo-lime)] !text-[color:var(--melo-hero)]`}><ArrowRight aria-hidden="true" size={14} />Review {firstReview.name}’s report</Link> : undefined}
         />}
-        <WorkspacePanel compact title="Class release"><div className="space-y-2 border-t border-ui-border p-3.5 text-sm">
+        <WorkspacePanel compact title="Class release"><div className="space-y-2 px-3.5 pb-3.5 text-sm">
           {statusContent}{releaseButton}
-          {context.releasesPaused && !released && <p role="status" className="text-xs">New class releases are paused for this school.</p>}
+          {context.releasesPaused && !released && <p role="status" className="text-xs text-status-warning-fg">New class releases are paused for this school.</p>}
         </div></WorkspacePanel>
+        <WorkspacePanel compact title="Certification" description={`${certifiedCount} of ${eligibleCount} certified`}>
+          <dl className="grid grid-cols-2 border-t border-ui-border text-xs">
+            {[["Eligible", eligibleCount], ["Certified", certifiedCount], ["Missing certification", missingCount], ["Excluded", excludedCount]].map(([label, count], index) => <div key={label} className={`px-3.5 py-2.5 ${index % 2 ? "border-l border-ui-border" : ""} ${index > 1 ? "border-t border-ui-border" : ""}`}>
+              <dt className="font-semibold text-ui-fg-muted">{label}</dt><dd className="text-2xl font-extrabold tabular-nums">{count}</dd>
+            </div>)}
+          </dl>
+          {workspace.bulkCertification && <div className="space-y-2 border-t border-ui-border p-3.5 text-xs text-ui-fg-muted"><p>Certifying reports does not release them to families.</p>{workspace.bulkCertification}</div>}
+        </WorkspacePanel>
+        {examCoverage && <details className="rounded-[14px] border border-ui-border bg-ui-surface px-3.5" open={incompleteExams || undefined}>
+          <summary className="min-h-11 cursor-pointer py-3 text-xs font-extrabold">{incompleteExams ? "Exam scores need attention" : "Exam score coverage"}</summary>
+          <div className="pb-3">{examCoverage}</div>
+        </details>}
       </aside>}
       {dialog === "exclude" && selected && <ReviewDialog title="Exclude student?" onClose={close}><p>{selected.name} ({selected.admissionNumber}) from {contextLabel}</p><p>This student will not receive this class release, even if a report is certified. You can undo this exclusion before the class is released. The decision is recorded for review.</p>
         <label className="block font-semibold">Reason<textarea className="mt-2 block min-h-11 w-full rounded border border-ui-border bg-ui-surface p-2 text-ui-fg" value={reason} onChange={e => setReason(e.target.value)} aria-invalid={!!error} aria-describedby={error ? "exclusion-error" : undefined} rows={4} /></label>

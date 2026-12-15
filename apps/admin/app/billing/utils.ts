@@ -148,10 +148,12 @@ export function sortInvoiceRows(
   });
 }
 
-export function sortPaymentRows(
-  payments: BillingDashboardData["payments"],
+export function sortPaymentRows<Row extends import("./components/BillingRecordDetails").DisplayPaymentRow>(
+  payments: Row[],
   sort: BillingSortPreferences["payments"]
 ) {
+  const amount = (row: Row) => "scopedAllocations" in row
+    ? row.scopedAllocations.reduce((sum, item) => sum + item.amountMinor, 0) / 100 : row.payment.amountReceived;
   return [...payments].sort((left, right) => {
     switch (sort.key) {
       case "reference":
@@ -161,7 +163,7 @@ export function sortPaymentRows(
       case "recipient":
         return applyDirection(compareText(left.studentName, right.studentName), sort.direction);
       case "settlement":
-        return applyDirection(compareNumber(left.payment.amountReceived, right.payment.amountReceived), sort.direction);
+        return applyDirection(compareNumber(amount(left), amount(right)), sort.direction);
       case "date":
       default:
         return applyDirection(compareNumber(left.payment.receivedAt, right.payment.receivedAt), sort.direction);

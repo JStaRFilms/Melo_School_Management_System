@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { resolveThemeMode, type ThemePreference } from "../tokens";
+import { workspaceControlClass } from "./WorkspaceRecords";
 
 // Keep the existing First Bell preference when adding System and standalone workspaces.
 const storageKey = "melo:admin-theme";
@@ -51,21 +52,66 @@ export function useThemePreference(enabled = true) {
   };
 }
 
-export function ThemeToggle({ preference, onChange }: {
+const themeOptions = [
+  { value: "light", label: "Light", icon: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4m0-14.2-1.4 1.4M6.3 17.7l-1.4 1.4" /></> },
+  { value: "dark", label: "Dark", icon: <path d="M20.9 13.35A9 9 0 0 1 10.65 3.1 9 9 0 1 0 20.9 13.35Z" /> },
+  { value: "system", label: "System", icon: <><rect x="2" y="3" width="20" height="14" rx="2" /><path d="M12 17v4m-4 0h8" /></> },
+] as const;
+
+function ThemeIcon({ icon }: { icon: (typeof themeOptions)[number]["icon"] }) {
+  return <svg aria-hidden="true" className="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{icon}</svg>;
+}
+
+export function ThemeToggle({ preference, onChange, placement = "below-end" }: {
   preference: ThemePreference;
   onChange: (preference: ThemePreference) => void;
+  placement?: "below-end" | "above-start";
 }) {
-  return <select
-    aria-label="Color theme"
-    className="min-h-11 rounded-lg border border-ui-border bg-ui-surface px-2 text-xs font-semibold text-ui-fg hover:bg-ui-surface-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ui-accent-fg print:hidden"
-    value={preference}
-    onChange={event => {
-      const value = event.currentTarget.value;
-      if (isThemePreference(value)) onChange(value);
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const optionsId = useId();
+  const current = themeOptions.find(option => option.value === preference) ?? themeOptions[0];
+
+  useEffect(() => {
+    if (!open) return;
+    const dismissOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !root.current?.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", dismissOutside);
+    return () => document.removeEventListener("pointerdown", dismissOutside);
+  }, [open]);
+
+  function closeAndFocus() {
+    setOpen(false);
+    trigger.current?.focus();
+  }
+
+  return <div ref={root} className="relative shrink-0 print:hidden"
+    onBlur={event => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
     }}
-  >
-    <option value="light">Light</option>
-    <option value="dark">Dark</option>
-    <option value="system">System</option>
-  </select>;
+    onKeyDown={event => {
+      if (!open || event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeAndFocus();
+    }}>
+    <button ref={trigger} type="button" className={`${workspaceControlClass} min-w-11`}
+      aria-label="Color theme" aria-describedby={`${optionsId}-current`} aria-expanded={open} aria-controls={optionsId}
+      title={`Color theme: ${current.label}`} onClick={() => setOpen(wasOpen => !wasOpen)}>
+      <ThemeIcon icon={current.icon} />
+      <svg aria-hidden="true" className="size-3" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="m4 6 4 4 4-4" /></svg>
+    </button>
+    <span id={`${optionsId}-current`} className="sr-only">{current.label}</span>
+    <div id={optionsId} role="group" aria-label="Color theme options" hidden={!open}
+      className={`absolute z-50 w-36 rounded-xl border border-ui-border bg-ui-surface p-1 shadow-lg ${placement === "above-start" ? "bottom-full left-0 mb-2" : "right-0 top-full mt-2"}`}>
+      {themeOptions.map(({ value, label, icon }) => <button key={value} type="button" aria-pressed={value === preference}
+        className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2 text-left text-sm font-semibold text-ui-fg hover:bg-ui-surface-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-fg aria-pressed:bg-ui-surface-subtle"
+        onClick={() => { onChange(value); closeAndFocus(); }}>
+        <ThemeIcon icon={icon} />{label}
+        {value === preference && <svg aria-hidden="true" className="ml-auto size-4 text-ui-fg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 4 4 10-10" /></svg>}
+      </button>)}
+    </div>
+  </div>;
 }

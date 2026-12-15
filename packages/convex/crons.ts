@@ -26,4 +26,7 @@ crons.interval("recover the email queue", { minutes: 15 }, internal.functions.ac
 crons.interval("recover scheduled class releases", { minutes: 15 },
   internal.functions.academic.resultPublication.recoverScheduledClassReleases, {});
 
+crons.daily("sync live Paystack settlements", { hourUTC: 7, minuteUTC: 15 },
+  internal.functions.academic.paystackSettlementSync.enqueueScheduledSync, {});
+
 export default crons;
