@@ -794,7 +794,7 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
             classes={classes ?? []} sessions={sessions ?? []} terms={applicationTerms ?? []} feePlans={data.feePlans} busy={issuing} onCancel={() => setInspector(null)}
             canReviewNotice={canReviewNotices} />
         </WorkspaceDialog>}
-        {inspector?.kind === "notice" && schoolId === inspector.schoolId && canReviewNotices && <BillingNoticeReview key={schoolId}
+        {inspector?.kind === "notice" && schoolId === inspector.schoolId && canReviewNotices && <BillingNoticeReview key={`${schoolId}:${inspector.source?.kind === "invoice" ? inspector.source.invoiceId : inspector.source?.applicationId ?? "class"}`}
           schoolId={inspector.schoolId} branchName={data.school.name} source={inspector.source} onClose={() => setInspector(null)} />}
         {canManageFeePlans && <AdminSheet isOpen={inspector?.kind === "plan"} onClose={() => void closeInspector()} title="New fee plan">
           <FeePlanForm draft={feePlanDraft} onChange={setFeePlanDraft} onSubmit={handleCreateFeePlan} classes={classes ?? []}

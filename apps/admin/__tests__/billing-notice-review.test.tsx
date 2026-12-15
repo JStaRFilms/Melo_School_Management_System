@@ -1,16 +1,20 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { BillingNoticeReview } from "../app/billing/components/BillingNoticeReview";
 
 const mocks = vi.hoisted(() => ({ preview: vi.fn(), queue: vi.fn() }));
-vi.mock("convex/react", () => ({
-  useConvex: () => ({ query: mocks.preview }), useMutation: () => mocks.queue,
-  useQuery: (ref: FunctionReference<"query">, args: unknown) => args === "skip" ? undefined :
-    getFunctionName(ref).endsWith(":listBillingNoticeClasses") ? [{ id: "class", name: "Primary 4" }]
-      : { terms: [{ termId: "term", termName: "Second Term", sessionName: "2026/27" }] },
-}));
+vi.mock("convex/react", () => {
+  const client = { query: mocks.preview };
+  return {
+    useConvex: () => client,
+    useMutation: () => mocks.queue,
+    useQuery: (ref: FunctionReference<"query">, args: unknown) => args === "skip" ? undefined :
+      getFunctionName(ref).endsWith(":listBillingNoticeClasses") ? [{ id: "class", name: "Primary 4" }]
+        : { terms: [{ termId: "term", termName: "Second Term", sessionName: "2026/27" }] },
+  };
+});
 const schoolId = "school" as Id<"schools">;
 const quote = {
   schoolName: "Maple Campus", termName: "Second Term", skippedAtIssue: null,
@@ -44,8 +48,27 @@ it("reviews exactly the completed issue batch without queueing or changing the b
   const source = { kind: "batch" as const, applicationId: "batch" as Id<"feePlanApplications"> };
   mocks.preview.mockResolvedValue({ ...quote, skippedAtIssue: 3 });
   render(<BillingNoticeReview schoolId={schoolId} branchName="Maple Campus" source={source} onClose={() => undefined} />);
-  fireEvent.click(screen.getByRole("button", { name: "Preview invoices and recipients" }));
+  expect(screen.getByRole("status")).toHaveTextContent("Reviewing invoices and recipients");
   expect(await screen.findByText("Invoices that already existed")).toBeInTheDocument();
   expect(mocks.preview.mock.calls[0][1]).toEqual({ schoolId, kind: "new_bill", scope: source, utcDate: expect.any(String) });
   expect(mocks.queue).not.toHaveBeenCalled();
+});
+
+it("opens an invoice reminder with a preview and queues only the refreshed review", async () => {
+  const source = { kind: "invoice" as const, invoiceId: "invoice" as Id<"studentInvoices"> };
+  mocks.preview.mockResolvedValueOnce({ ...quote, deliveryEnabled: true });
+  mocks.preview.mockResolvedValueOnce({ ...quote, deliveryEnabled: true, recipientCount: 2, reviewedVersion: "refreshed" });
+  mocks.queue.mockResolvedValue({ recipientCount: 2 });
+  render(<BillingNoticeReview schoolId={schoolId} branchName="Maple Campus" source={source} onClose={() => undefined} />);
+  expect(screen.getByRole("dialog", { name: "Review payment reminder" })).toBeVisible();
+  expect(await screen.findByText(quote.subject)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Review again" }));
+  expect(screen.getByText(quote.subject)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Preview invoices and recipients" })).not.toBeInTheDocument();
+  fireEvent.click(await screen.findByRole("button", { name: "Queue 2 emails" }));
+  expect(await screen.findByRole("heading", { name: "2 emails queued" })).toBeVisible();
+  const args = { schoolId, scope: source, kind: "fee_reminder" };
+  expect(mocks.preview).toHaveBeenCalledTimes(2);
+  expect(mocks.preview).toHaveBeenLastCalledWith(expect.anything(), { ...args, utcDate: expect.any(String) });
+  await waitFor(() => expect(mocks.queue).toHaveBeenCalledWith({ ...args, reviewedVersion: "refreshed", idempotencyKey: expect.any(String) }));
 });

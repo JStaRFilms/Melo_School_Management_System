@@ -17,6 +17,7 @@ import {
   AuditExplorerView,
   EMPTY_AUDIT_FILTERS,
   exportAudit,
+  formatBranchName,
   hasEffectiveCapability,
   type AuditFilters,
 } from "@school/shared";
@@ -149,7 +150,7 @@ function AuditWorkspace({
               <option value="">All group branches</option>
               {overview?.branches.map((b) => (
                 <option key={b.schoolId} value={b.schoolId}>
-                  {b.name}
+                  {formatBranchName(b, overview.branches)}
                 </option>
               ))}
             </select>
