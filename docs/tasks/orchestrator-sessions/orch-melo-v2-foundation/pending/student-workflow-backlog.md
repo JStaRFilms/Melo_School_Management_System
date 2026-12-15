@@ -2,7 +2,7 @@
 
 **Tracking:** [GitHub #287](https://github.com/JStaRFilms/Melo_School_Management_System/issues/287)
 
-**Status:** Design-only, no cutover or approval implied. [Doop study](https://doop.design/c/yDCUiwC-AF?page=melo-students-flow-study) and [interactive local sample](../../../v2/design-explorations/student-workflow.html). In the sample the Family view is `#family/0/0`; no live Admin route or navigation has changed. Existing screens and approved designs remain in place.
+**Status:** Design-only, no cutover or approval implied. [Doop study](https://doop.design/c/yDCUiwC-AF?page=melo-students-flow-study) and [interactive local sample](../../../../v2/design-explorations/student-workflow.html). In the sample the Family view is `#family/0/0`; no live Admin route or navigation has changed. Existing screens and approved designs remain in place.
 
 | Surface | Reuse | Work still needed after design approval |
 | --- | --- | --- |

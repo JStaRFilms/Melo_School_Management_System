@@ -1523,7 +1523,8 @@ export const listClassBillingPayments = query({
   handler: async (ctx, args) => {
     const scope = await resolveBillingClassScope(ctx, args);
     if (!scope) throw new ConvexError("This class or term isn’t available in your branch.");
-    const receipts = await ctx.db.query("billingPayments").withIndex("by_school", q => q.eq("schoolId", args.schoolId))
+    const receipts = await ctx.db.query("billingPayments")
+      .withIndex("by_school_and_received_at", q => q.eq("schoolId", args.schoolId))
       .order("desc").paginate(args.paginationOpts);
     const search = args.search?.trim().toLowerCase();
     const page = await Promise.all(receipts.page.map(async payment => {

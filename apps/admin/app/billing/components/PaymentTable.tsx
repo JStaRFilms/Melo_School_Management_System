@@ -6,14 +6,14 @@ import { BillingSort } from "./BillingRecordList";
 
 const options = [["date", "Received"], ["reference", "Reference"], ["recipient", "Learner"], ["identifier", "Invoice"], ["settlement", "Amount"]] as const;
 
-export function PaymentTable({ payments, invoices, sortKey, sortDirection, onSortChange, onSelect, searching, scoped = false, loading = false }: {
+export function PaymentTable({ payments, invoices, sortKey, sortDirection, onSortChange, onSelect, searching, scoped = false, loading = false, hasOlderPayments = false }: {
   payments: DisplayPaymentRow[]; invoices: Map<string, InvoiceRow>; sortKey: PaymentSortKey; sortDirection: SortDirection;
-  onSortChange: (key: PaymentSortKey) => void; onSelect: (id: string) => void; searching: boolean; scoped?: boolean; loading?: boolean;
+  onSortChange: (key: PaymentSortKey) => void; onSelect: (id: string) => void; searching: boolean; scoped?: boolean; loading?: boolean; hasOlderPayments?: boolean;
 }) {
   return <WorkspaceRecordList title="Recent payments" description={scoped ? "Manual and online payments applied to this class and term" : "Manual and online payment records"}
     action={<BillingSort options={options} sortKey={sortKey} direction={sortDirection} onChange={onSortChange} />}
     columns={["Reference", "Learner / invoice", scoped ? "Applied here" : "Amount", "Payment status", "Invoice application", "Received (WAT)", ""]}
-    empty={loading ? "Checking payments…" : searching ? "No payments match your search." : "No payment records yet."}
+    empty={loading ? "Checking payments…" : hasOlderPayments ? "No matching payments in the records checked so far." : searching ? "No payments match your search." : "No payment records yet."}
     note="Applied means money went toward an invoice. It does not confirm that funds reached the bank."
     rows={payments.map(row => {
       const { payment, invoiceNumber, studentName } = row;

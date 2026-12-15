@@ -641,7 +641,8 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
         {tab === "payments" && <PaymentTable payments={context ? sortPaymentRows(classPayments.rows, sortPreferences.payments) : sortedPayments}
           invoices={invoicesById} sortKey={sortPreferences.payments.key} sortDirection={sortPreferences.payments.direction}
           onSortChange={handlePaymentSortChange} onSelect={id => setInspector({ kind: "payment", id })} searching={Boolean(search.trim())}
-          scoped={Boolean(context)} loading={Boolean(context && (classPayments.status === "LoadingFirstPage" || classPayments.status === "LoadingMore"))} />}
+          scoped={Boolean(context)} loading={Boolean(context && (classPayments.status === "LoadingFirstPage" || classPayments.status === "LoadingMore"))}
+          hasOlderPayments={Boolean(context && classPayments.status === "CanLoadMore")} />}
         {context && tab === "payments" && classPayments.status === "CanLoadMore" && <button type="button" className={`${workspaceControlClass} justify-self-start`}
           onClick={() => classPayments.loadMore(30)}>Check older payments</button>}
         {context && tab === "payments" && classPayments.status === "LoadingMore" && <p role="status" className="text-sm text-ui-fg-muted">Checking older payments…</p>}

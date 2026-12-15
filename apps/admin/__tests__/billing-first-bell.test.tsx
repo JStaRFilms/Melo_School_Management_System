@@ -108,9 +108,15 @@ it("opens filtered invoices when staff follow a class-context link", () => {
   expect(screen.getByRole("heading", { name: "Primary 4", level: 1 })).toBeVisible();
   const tabs = within(screen.getByRole("navigation", { name: "Billing views" }));
   expect(tabs.getAllByRole("button").map(button => button.textContent)).toEqual(["Invoices", "Payments"]);
+  const loadMore = vi.fn();
+  mocks.pages.mockReturnValue({ status: "CanLoadMore", results: [], loadMore });
+  fireEvent.click(tabs.getByRole("button", { name: "Payments" }));
+  expect(screen.getByText("No matching payments in the records checked so far.")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Check older payments" }));
+  expect(loadMore).toHaveBeenCalledWith(30);
   mocks.pages.mockReturnValue({ status: "Exhausted", results: [{ id: "receipt", reference: "SPLIT-1", receivedAt: 1764831600000,
     reversed: false, status: "successful", provider: "paystack", paymentMethod: "online", allocations: [{ invoiceId: "invoice", invoiceNumber: "INV-1", studentName: "Ada Cole", currency: "NGN", amountMinor: 2500000 }] }] });
-  fireEvent.click(tabs.getByRole("button", { name: "Payments" }));
+  fireEvent.change(screen.getByRole("searchbox", { name: "Search payments" }), { target: { value: "SPLIT-1" } });
   expect(mocks.pages).toHaveBeenCalledWith("functions/billing:listClassBillingPayments",
     expect.objectContaining({ schoolId: "school", classId: "class", sessionId: "session", termId: "term" }), expect.anything());
   expect(screen.queryByText("PAY-1")).not.toBeInTheDocument();
