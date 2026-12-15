@@ -5,6 +5,8 @@ export * from "./errors";
 export * from "./workspace-navigation";
 export * from "./product-modules";
 export * from "./workspace-access";
+export * from "./capability-labels";
+export { normalizeCapability } from "./capability-contract";
 export * from "./workspace-route-access";
 export * from "./workspace-route-registry";
 export * from "./audit-export";

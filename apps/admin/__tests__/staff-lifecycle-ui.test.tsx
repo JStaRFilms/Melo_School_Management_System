@@ -66,8 +66,10 @@ it("supports a replacement decision for the departed target without an active-on
   open();
   await screen.findByLabelText("Permission decision");
   fireEvent.change(screen.getByLabelText("Permission decision"), { target: { value: "replace" } });
-  const grants = await screen.findByRole("group", { name: /Direct grants/ });
-  fireEvent.click(within(grants).getByLabelText("staff.onboard"));
+  const grants = await screen.findByRole("group", { name: "Extra permissions" });
+  fireEvent.click(within(grants).getByLabelText("Onboard staff"));
+  expect(screen.queryByText("staff.list.view")).not.toBeInTheDocument();
+  expect(screen.getByText("View website settings")).toBeInTheDocument();
   await readyReview();
   expect(screen.getByRole("button", { name: "Confirm review and rehire" })).toBeEnabled();
   fireEvent.change(screen.getByLabelText("Display title"), { target: { value: "Office staff" } });

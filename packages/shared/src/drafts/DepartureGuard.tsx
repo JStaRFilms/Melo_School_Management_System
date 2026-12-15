@@ -1,5 +1,6 @@
 "use client";
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type { WorkspaceDeparture } from "../workspace-route-access";
 import { DraftMemoryProvider } from "./DraftMemory";
 import { UnsavedBranchSwitchModal } from "../components/UnsavedBranchSwitchModal";
@@ -43,7 +44,7 @@ export function DepartureGuardProvider({ children }: { children: ReactNode }) {
   });
   const refresh = useCallback(() => armHistory.current(), []);
   const pending = useRef<((approved: boolean) => void) | null>(null);
-  const [prompt, setPrompt] = useState<{ departure: FormDeparture; forms: DirtyFormRegistration[] } | null>(null);
+  const [prompt, setPrompt] = useState<{ departure: FormDeparture; forms: DirtyFormRegistration[]; host: Element | null } | null>(null);
   const activePrompt = useRef<typeof prompt>(null);
   const dirty = useCallback(() => [...forms.current.values()].map(get => get()).filter(form => form.isDirty), []);
   const register = useCallback<Guard["register"]>((id, get) => { forms.current.set(id, get); return () => { forms.current.delete(id); }; }, []);
@@ -53,7 +54,10 @@ export function DepartureGuardProvider({ children }: { children: ReactNode }) {
     if (!active.length) return true;
     return new Promise<boolean>(resolve => {
       pending.current = resolve;
-      const next = { departure, forms: active };
+      // A prompt outside an open native dialog is inert, even if it has a higher z-index.
+      const trigger = document.activeElement;
+      const host = trigger?.closest("dialog[open]") ?? trigger?.closest(".melo-first-bell") ?? null;
+      const next = { departure, forms: active, host };
       activePrompt.current = next;
       setPrompt(next);
     });
@@ -155,11 +159,15 @@ export function DepartureGuardProvider({ children }: { children: ReactNode }) {
     };
   }, [dirty, requestDeparture]);
 
-  return <Context.Provider value={guard}><DraftMemoryProvider>{children}</DraftMemoryProvider>{prompt && <UnsavedBranchSwitchModal
-    isOpen formName={prompt.forms.map(f => f.name).join(", ")} targetBranchName={prompt.departure.kind === "branch" ? "another branch" : prompt.departure.kind === "sign_out" || prompt.departure.kind === "account" ? "another account" : "another page or closing this form"}
+  const confirmation = prompt && <UnsavedBranchSwitchModal
+    isOpen formName={prompt.forms.map(f => f.name).join(", ")} targetBranchName={prompt.departure.kind === "branch" ? "another branch" : prompt.departure.kind === "account" ? "another account" : ""}
     supportsDraftSave={prompt.forms.every(form => !!form.save)}
     onStay={() => finish(false)}
     onSaveDraftAndSwitch={async () => { for (const form of prompt.forms) await form.save?.(); finish(true); }}
     onDiscardAndSwitch={async () => { for (const form of prompt.forms) await form.discard(); finish(true); }}
-  />}</Context.Provider>;
+  />;
+  return <Context.Provider value={guard}>
+    <DraftMemoryProvider>{children}</DraftMemoryProvider>
+    {prompt?.host?.isConnected ? createPortal(confirmation, prompt.host) : confirmation}
+  </Context.Provider>;
 }

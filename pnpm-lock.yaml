@@ -767,6 +767,9 @@ importers:
       '@formkit/auto-animate':
         specifier: ^0.10.0
         version: 0.10.0
+      '@school/ui':
+        specifier: workspace:*
+        version: link:../ui
       lucide-react:
         specifier: ^0.378.0
         version: 0.378.0(react@18.3.1)
