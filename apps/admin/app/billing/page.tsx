@@ -263,7 +263,7 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
     context ? {
       ...unfiltered, classId: context.selection.classId, sessionId: context.selection.sessionId, termId: context.selection.termId,
     } : unfiltered,
-    feePlanApplicationDraft, !context && canUseLegacyBillingOperations, !context && canManageFeePlans, Boolean(context),
+    feePlanApplicationDraft, !context && canUseLegacyBillingOperations, !context && canManageFeePlans, Boolean(context), inspector?.kind === "application",
   );
   const allowRecord = canUseLegacyBillingOperations && data?.settings?.allowManualPayments !== false;
   const allowLink = canUseLegacyBillingOperations && data?.settings?.allowOnlinePayments === true && data.paymentGateway?.readyForPayments !== false;
@@ -314,7 +314,7 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
   );
   const selectedStudentBilling = useQuery(
     api.functions.billing.listStudentInvoicesAndPayments,
-    selectedFinanceInvoice
+    financePack?.mode === "statement" && selectedFinanceInvoice
       ? { studentId: selectedFinanceInvoice.invoice.studentId as Id<"students"> }
       : "skip"
   ) as { invoices: NonNullable<typeof data>["invoices"]; payments: NonNullable<typeof data>["payments"] } | undefined;

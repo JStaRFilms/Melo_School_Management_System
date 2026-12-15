@@ -130,10 +130,10 @@ function TermCollections({ schoolId, term, periods, klass, previousClass, onTerm
       </label>}
       <span className={`${chip} shrink-0`}>{currency}</span>
     </div>
-    <CollectionsReadBoundary key={scopeKey} fallback={retry => klass ? null : <CollectionsState kind="error" title="Totals unavailable for this term" onRetry={retry}>You can also check individual invoices in Billing &amp; Invoices.</CollectionsState>}>
-      <TermResults scope={scope} hidden={!!klass} money={money} previousClass={previousClass} lastClassButton={lastClassButton}
+    {!klass && <CollectionsReadBoundary key={scopeKey} fallback={retry => <CollectionsState kind="error" title="Totals unavailable for this term" onRetry={retry}>You can also check individual invoices in Billing &amp; Invoices.</CollectionsState>}>
+      <TermResults scope={scope} money={money} previousClass={previousClass} lastClassButton={lastClassButton}
         onSelect={({ classId }) => onOpenClass(classId)} />
-    </CollectionsReadBoundary>
+    </CollectionsReadBoundary>}
     {klass && <CollectionsReadBoundary key={`${scopeKey}:${klass.id}`}
       fallback={retry => <CollectionsState kind="error" title="Student balances unavailable" onRetry={retry} />}>
       <ClassResults scope={scope} classId={klass.id} className={klass.name} term={term} money={money} />
@@ -141,12 +141,11 @@ function TermCollections({ schoolId, term, periods, klass, previousClass, onTerm
   </>;
 }
 
-function TermResults({ scope, hidden, money, previousClass, lastClassButton, onSelect }: {
-  scope: CollectionsScope; hidden: boolean; money: (minor: number) => string; previousClass?: Id<"classes">;
+function TermResults({ scope, money, previousClass, lastClassButton, onSelect }: {
+  scope: CollectionsScope; money: (minor: number) => string; previousClass?: Id<"classes">;
   lastClassButton: RefObject<HTMLButtonElement>; onSelect: (item: CollectionsSummary["classes"][number]) => void;
 }) {
   const overview = useCollectionsSummary(scope);
-  if (hidden) return null;
   if (!overview) return <CollectionsState kind="loading" title="Loading collections">Getting the issued invoices for this term.</CollectionsState>;
   if (!overview.classes.length) return <CollectionsState kind="empty" title="No invoices issued for this term">Choose another term. Draft and cancelled invoices don’t appear here.</CollectionsState>;
   return <>

@@ -14,7 +14,7 @@ import { teacherHasClassAccess } from "./teacherAccess";
 import { getReadableUserName } from "./studentNameCompat";
 import { assertNextTermBeginsFitsAdjacentTerm, resolveAdjacentNextTermInSession } from "./reportCardTermSettings";
 import { getActiveSession } from "./sessionScope";
-import { classifySessionPhase, isStudentEnrolledInClassForSession } from "./studentClassMembership";
+import { classifySessionPhase, isStudentEnrolledInClassForSession, loadUsersById } from "./studentClassMembership";
 import { isCurrentEnrollment } from "./studentEnrollmentCounts";
 import { assertStudentParticipating } from "./studentLifecycle";
 import { pickMostRecentDoc } from "./docSelection";
@@ -101,7 +101,7 @@ async function assertStaffReportClassAccess(ctx: QueryCtx, args: {
 }
 
 async function getStudentsForClassReportCardBatch(
-  ctx: any,
+  ctx: QueryCtx,
   args: {
     schoolId: Id<"schools">;
     classId: Id<"classes">;
@@ -110,99 +110,51 @@ async function getStudentsForClassReportCardBatch(
   }
 ) {
   await assertSessionScoringAvailable(ctx, args.schoolId, args.sessionId);
-  const [sessionDoc, currentStudents, promotedIntoClass, selectionDocs, sessionRecords] =
+  const [sessionDoc, activeSession, currentStudents, promotedIntoClass] =
     await Promise.all([
       ctx.db.get(args.sessionId),
+      getActiveSession(ctx, args.schoolId),
       ctx.db
         .query("students")
-        .withIndex("by_school_and_class", (q: any) =>
+        .withIndex("by_school_and_class", q =>
           q.eq("schoolId", args.schoolId).eq("classId", args.classId)
         )
         .collect(),
       ctx.db
         .query("studentPromotions")
-        .withIndex("by_to_class_and_to_session", (q: any) =>
+        .withIndex("by_to_class_and_to_session", q =>
           q.eq("toClassId", args.classId).eq("toSessionId", args.sessionId)
         )
         .collect(),
+    ]);
+
+  const isHistoricalSession = classifySessionPhase(sessionDoc, activeSession) === "historical";
+  const currentById = new Map(currentStudents.map(student => [student._id, student]));
+  const studentIds = new Set<Id<"students">>(sessionDoc?.isActive ? currentById.keys() : []);
+  for (const promotion of promotedIntoClass) studentIds.add(promotion.studentId);
+  if (isHistoricalSession) {
+    const [selectionDocs, sessionRecords] = await Promise.all([
       ctx.db
         .query("studentSubjectSelections")
-        .withIndex("by_class_and_session", (q: any) =>
+        .withIndex("by_class_and_session", q =>
           q.eq("classId", args.classId).eq("sessionId", args.sessionId)
         )
         .collect(),
       ctx.db
         .query("assessmentRecords")
-        .withIndex("by_sheet", (q: any) =>
+        .withIndex("by_sheet", q =>
           q.eq("schoolId", args.schoolId).eq("sessionId", args.sessionId).eq("termId", args.termId).eq("classId", args.classId)
         )
         .collect(),
     ]);
-
-  const activeSession = await getActiveSession(ctx, args.schoolId);
-  const isHistoricalSession =
-    classifySessionPhase(sessionDoc, activeSession) === "historical";
-  const studentIds = new Set<string>();
-  if (sessionDoc?.isActive) {
-    for (const student of currentStudents) {
-      if (
-        await isStudentEnrolledInClassForSession(ctx, {
-          student,
-          schoolId: args.schoolId,
-          classId: args.classId,
-          sessionId: args.sessionId,
-          session: sessionDoc,
-          activeSession,
-          allowGraduatedInSession: true,
-        })
-      ) {
-        studentIds.add(String(student._id));
-      }
-    }
-  }
-  for (const promotion of promotedIntoClass) {
-    const student = await ctx.db.get(promotion.studentId);
-    if (
-      student &&
-      (await isStudentEnrolledInClassForSession(ctx, {
-        student,
-        schoolId: args.schoolId,
-        classId: args.classId,
-        sessionId: args.sessionId,
-        session: sessionDoc,
-        activeSession,
-        allowGraduatedInSession: true,
-        allowHistoricalNonActive: isHistoricalSession,
-      }))
-    ) {
-      studentIds.add(String(promotion.studentId));
-    }
-  }
-  for (const selection of selectionDocs) {
-    if (isHistoricalSession || studentIds.has(String(selection.studentId))) {
-      studentIds.add(String(selection.studentId));
-    }
-  }
-  for (const record of sessionRecords) {
-    if (isHistoricalSession || studentIds.has(String(record.studentId))) {
-      studentIds.add(String(record.studentId));
-    }
+    for (const selection of selectionDocs) studentIds.add(selection.studentId);
+    for (const record of sessionRecords) studentIds.add(record.studentId);
   }
 
-  const candidateStudents = (
-    await Promise.all(
-      Array.from(studentIds).map(async (studentId) =>
-        ctx.db.get(studentId as Id<"students">)
-      )
-    )
-  ).filter(
-    (
-      student
-    ): student is Exclude<typeof student, null> =>
-      student !== null &&
-      student.schoolId === args.schoolId &&
-      !student.isArchived
-  );
+  const candidateStudents = (await Promise.all(
+    [...studentIds].map(id => currentById.get(id) ?? ctx.db.get(id)),
+  )).filter((student): student is Doc<"students"> => student !== null && student.schoolId === args.schoolId && !student.isArchived);
+  const usersById = await loadUsersById(ctx, candidateStudents.map(student => student.userId));
 
   // Enforce the same canonical session membership rule used by buildStudentReportCard
   // so stale historical subject selections never admit a student the builder will reject.
@@ -218,6 +170,7 @@ async function getStudentsForClassReportCardBatch(
           activeSession,
           allowGraduatedInSession: true,
           allowHistoricalNonActive: isHistoricalSession,
+          studentUser: usersById.get(String(student.userId)) ?? null,
         });
         return enrolled ? student : null;
       })
@@ -229,7 +182,7 @@ async function getStudentsForClassReportCardBatch(
   const roster = (
     await Promise.all(
       students.map(async (student) => {
-        const studentUser = await ctx.db.get(student.userId);
+        const studentUser = usersById.get(String(student.userId));
         if (
           !studentUser ||
           studentUser.schoolId !== args.schoolId ||

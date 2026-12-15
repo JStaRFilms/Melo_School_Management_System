@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import StudentsPage from "../app/academic/students/page";
@@ -37,6 +37,18 @@ it("uses the linked class and session instead of today's default roster", () => 
   render(<StudentsPage />);
   expect(mocks.query).toHaveBeenCalledWith(expect.stringMatching(/:getClassStudentSubjectMatrix$/), { classId: "p4", sessionId: "old" });
   expect(mocks.query).not.toHaveBeenCalledWith(expect.stringMatching(/:getClassStudentSubjectMatrix$/), expect.objectContaining({ sessionId: "current" }));
+});
+
+it("does not load admission numbering on the mobile roster until the form opens", () => {
+  const width = vi.spyOn(window, "innerWidth", "get").mockReturnValue(390);
+  try {
+    render(<StudentsPage />);
+    expect(mocks.query).not.toHaveBeenCalledWith(expect.stringMatching(/:getAdmissionNumberPolicy$/), expect.any(Object));
+    fireEvent.click(screen.getByRole("button", { name: "New Admission" }));
+    expect(mocks.query).toHaveBeenCalledWith(expect.stringMatching(/:getAdmissionNumberPolicy$/), { schoolId: "school" });
+  } finally {
+    width.mockRestore();
+  }
 });
 
 it.each([["schoolId", "other"], ["sessionId", "removed"], ["termId", "removed"], ["classId", "removed"]])("rejects an unavailable %s without opening a different roster", (key, value) => {

@@ -77,6 +77,8 @@ afterEach(cleanup);
 
 it("shows Pay now before collapsed transfer details and reviews the total without starting checkout", async () => {
   show();
+  expect(mocks.useQuery.mock.calls.some(([ref, args]) => getFunctionName(ref).endsWith(":getWorkspaceData") &&
+    args.omitAcademicContent === true && args.studentId === "student")).toBe(true);
   const pay = screen.getByRole("button", { name: "Pay now" });
   const transfer = screen.getByText("Bank transfer details");
   const disclosure = transfer.closest("details")!;
