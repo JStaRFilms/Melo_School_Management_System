@@ -10,11 +10,13 @@ import { isConvexConfigured } from "@/convex-runtime";
 import { RecentSchoolBalances, SplitRoutingAndReceivables, type CommercialSchool } from "./SplitRoutingAndReceivables";
 import { CommercialRecords } from "./CommercialRecords";
 import { UsageWorkspace } from "./UsageWorkspace";
+import { SettlementSync } from "./SettlementSync";
 
 const sections = {
   balances: { title: "School balances", description: "See what a school owes Melo and what has been credited." },
   records: { title: "Prices, contracts & invoices", description: "Review published prices and the agreements and invoices on record for a school." },
   usage: { title: "Usage & limits", description: "See Melo's recorded provider costs and the school's usage allowances." },
+  settlements: { title: "Settlements", description: "Review and update a school's clearing records from Paystack." },
 } as const;
 type Section = keyof typeof sections;
 
@@ -67,6 +69,7 @@ function Workbench() {
     {section === "balances" && (currentSchool ? <SplitRoutingAndReceivables key={currentSchool.schoolId} school={currentSchool} /> : <RecentSchoolBalances onSelectSchool={selectSchool} />)}
     {section === "records" && <CommercialRecords key={currentSchool?.schoolId ?? "catalog"} school={currentSchool} />}
     {section === "usage" && (currentSchool ? <UsageWorkspace key={currentSchool.schoolId} schoolId={currentSchool.schoolId} /> : <p className="text-sm text-ui-fg-muted">Choose a school to see its cost records and allowances.</p>)}
+    {section === "settlements" && (currentSchool ? <SettlementSync key={currentSchool.schoolId} schoolId={currentSchool.schoolId} /> : <p className="text-sm text-ui-fg-muted">Choose a school to check its settlements.</p>)}
     {chooser && <SchoolChooser schools={schools} onSelect={selectSchool} onClose={() => setChooser(false)} />}
   </div>;
 }
