@@ -1102,7 +1102,7 @@ function StudentsPageContent({ directory, schoolId }: { directory: boolean; scho
   const editorHref = studentWorkspaceHref("editor", context);
   const assignmentHref = studentWorkspaceHref("assignments", context);
   const termPicker = rosterTerm && <label className="grid gap-1 text-sm font-semibold">Term for related pages
-    <select className={workspaceInputClass} value={rosterTerm.id} onChange={event => updateUrlParams({ schoolId, classId: selectedClassId, sessionId: selectedSessionId, termId: event.target.value })}>
+    <select className={workspaceInputClass} value={rosterTerm.id} onChange={event => updateUrlParams({ schoolId, classId: context.classId, sessionId: context.sessionId, termId: event.target.value })}>
       {classTerms?.map(term => <option key={term.id} value={term.id}>{term.name}</option>)}
     </select>
   </label>;
