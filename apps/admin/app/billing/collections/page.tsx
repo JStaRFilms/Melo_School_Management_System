@@ -112,8 +112,7 @@ function TermCollections({ schoolId, term, periods, klass, previousClass, onTerm
   const openClassId = klass?.id;
   useEffect(() => {
     if (openClassId) backButton.current?.focus();
-    else if (previousClass) (lastClassButton.current ?? termPicker.current)?.focus();
-  }, [openClassId, previousClass]);
+  }, [openClassId]);
   return <>
     {klass ? <ClassWorkspaceContext selection={{ schoolId, sessionId: term.sessionId, termId: term.termId, classId: klass.id }}
       className={klass.name} sessionName={term.sessionName} termName={term.termName} eyebrow="Finance / Collections"
@@ -131,7 +130,7 @@ function TermCollections({ schoolId, term, periods, klass, previousClass, onTerm
       <span className={`${chip} shrink-0`}>{currency}</span>
     </div>
     {!klass && <CollectionsReadBoundary key={scopeKey} fallback={retry => <CollectionsState kind="error" title="Totals unavailable for this term" onRetry={retry}>You can also check individual invoices in Billing &amp; Invoices.</CollectionsState>}>
-      <TermResults scope={scope} money={money} previousClass={previousClass} lastClassButton={lastClassButton}
+      <TermResults scope={scope} money={money} previousClass={previousClass} lastClassButton={lastClassButton} termPicker={termPicker}
         onSelect={({ classId }) => onOpenClass(classId)} />
     </CollectionsReadBoundary>}
     {klass && <CollectionsReadBoundary key={`${scopeKey}:${klass.id}`}
@@ -141,11 +140,17 @@ function TermCollections({ schoolId, term, periods, klass, previousClass, onTerm
   </>;
 }
 
-function TermResults({ scope, money, previousClass, lastClassButton, onSelect }: {
+function TermResults({ scope, money, previousClass, lastClassButton, termPicker, onSelect }: {
   scope: CollectionsScope; money: (minor: number) => string; previousClass?: Id<"classes">;
-  lastClassButton: RefObject<HTMLButtonElement>; onSelect: (item: CollectionsSummary["classes"][number]) => void;
+  lastClassButton: RefObject<HTMLButtonElement>; termPicker: RefObject<HTMLSelectElement>; onSelect: (item: CollectionsSummary["classes"][number]) => void;
 }) {
   const overview = useCollectionsSummary(scope);
+  const restoredFocus = useRef(false);
+  useEffect(() => {
+    if (!previousClass || !overview || restoredFocus.current) return;
+    restoredFocus.current = true;
+    (lastClassButton.current ?? termPicker.current)?.focus();
+  }, [overview, previousClass, lastClassButton, termPicker]);
   if (!overview) return <CollectionsState kind="loading" title="Loading collections">Getting the issued invoices for this term.</CollectionsState>;
   if (!overview.classes.length) return <CollectionsState kind="empty" title="No invoices issued for this term">Choose another term. Draft and cancelled invoices don’t appear here.</CollectionsState>;
   return <>
