@@ -12,7 +12,8 @@ import {
 const convexRoot = new URL("../", import.meta.url).pathname;
 const modules = Object.fromEntries(Object.entries(import.meta.glob("../**/*.ts")).map(([path, load]) =>
   [`./${new URL(path, import.meta.url).pathname.slice(convexRoot.length)}`, load]));
-const { getAdminStaffRecord, searchAdminRecords } = api.functions.adminSearch;
+const { getAdminStaffRecord, searchAdminRecords, quickStudentSearch } = api.functions.adminSearch;
+const { getStudentsOverview, getClassRoster } = api.functions.academic.studentWorkspace;
 const { getAdminHomeSummary, listAdminNotifications } = api.functions.adminHome;
 const emptySearch = { students: [], staff: [], classes: [] };
 const identity = (subject: string) => ({ subject, tokenIdentifier: `test|${subject}` });
@@ -161,6 +162,105 @@ test("search matches partial names, authorized email, classes and canonical bran
   expect((await search("Ada")).students.map(row => row.id)).toEqual([f.studentId]);
   expect(await search("Archive")).toEqual(emptySearch);
   expect(await search("Suspended")).toEqual(emptySearch);
+});
+
+test("Students overview and roster count verified setup and keep inactive and other branches out", async () => {
+  const f = await fixture();
+  const { schoolId, sessionId, classId } = f;
+  const scope = { schoolId, sessionId };
+  const { readyStudent, emptyClass, teacher } = await f.t.run(async ctx => {
+    const actor = await ctx.db.query("users").withIndex("by_school", q => q.eq("schoolId", schoolId)).first();
+    if (!actor?.personId) throw new Error("Missing fixture actor");
+    const teacher = await ctx.db.insert("users", { ...stamp, schoolId, role: "teacher", name: "Sam Udo", authId: "teacher-fixture", email: "teacher-fixture@example.test" });
+    await ctx.db.insert("classSessionFormTeachers", { ...stamp, schoolId, classId, sessionId, formTeacherId: teacher, updatedBy: actor._id });
+    const subjectId = await ctx.db.insert("subjects", { ...stamp, schoolId, name: "English", code: "ENG" });
+    await ctx.db.insert("classSubjects", { ...stamp, schoolId, classId, subjectId });
+    await ctx.db.insert("classSeatCapacities", { updatedAt: stamp.updatedAt, schoolId, branchId: schoolId, classId, academicSessionId: sessionId, seatLimit: 12, updatedByUserId: actor._id, updatedByPersonId: actor.personId });
+    // Free-text emergency contacts do not establish a guardian link.
+    await ctx.db.patch(f.studentId, { guardianName: "Emergency Contact", guardianPhone: "0000" });
+    const familyId = await ctx.db.insert("families", { ...stamp, schoolId, name: "Stone household", createdBy: actor._id, updatedBy: actor._id });
+    await ctx.db.insert("familyMembers", { ...stamp, familyId, schoolId, parentUserId: teacher, isPrimaryContact: true, createdBy: actor._id, updatedBy: actor._id });
+    const readyUser = await ctx.db.insert("users", { ...stamp, schoolId, role: "student", name: "Zara Stone", authId: "zara", email: "zara@example.test" });
+    const readyStudent = await ctx.db.insert("students", { ...stamp, schoolId, classId, userId: readyUser, familyId, admissionNumber: "NO-42" });
+    await ctx.db.insert("studentSubjectSelections", { ...stamp, schoolId, classId, sessionId, studentId: readyStudent, subjectId });
+    await ctx.db.insert("studentEnrollmentEvents", { schoolId, classId, sessionId, studentId: readyStudent, type: "admitted", beforeStatus: "active", afterStatus: "active", revision: 1, recordedAt: 100, reason: "Fixture", operationKey: "admit" });
+    const emptyClass = await ctx.db.insert("classes", { ...stamp, schoolId, name: "Primary 5", level: "Primary" });
+    return { readyStudent, emptyClass, teacher };
+  });
+  const owner = f.viewer("owner");
+  expect(await owner.query(getStudentsOverview, scope)).toMatchObject({
+    activeStudents: 2, activeClasses: 2, needsSetup: 1, inactive: 1,
+    classes: [
+      { classId, enrolledCount: 2, formTeacherName: "Sam Udo", seatCapacity: 12, missingSubjectsCount: 1, missingGuardianCount: 1, readiness: "needsSetup" },
+      { classId: emptyClass, enrolledCount: 0, seatCapacity: null, readiness: "empty" },
+    ],
+    sessionSnapshot: { guardianLinked: 1, portalCovered: 0, portalPercent: 0, newIntakes: 1, promoted: 0 },
+  });
+  expect(await owner.query(getClassRoster, { ...scope, classId })).toMatchObject({
+    classSubjectCount: 1, activeStudents: 2, needsSetup: 1, guardianLinked: 1,
+    students: [
+      { studentId: f.studentId, name: "Ada Okafor", photoUrl: null, hasGuardianLink: false, subjectCount: 0, status: "missingSubjects" },
+      { studentId: readyStudent, hasGuardianLink: true, subjectCount: 1, status: "ready" },
+    ],
+  });
+  await f.t.run(async ctx => {
+    const authTokenIdentifier = "fixture|teacher-guardian";
+    const personId = await ctx.db.insert("persons", { ...stamp, name: "Sam Udo", email: "teacher-fixture@example.test",
+      authTokenIdentifier, status: "active", identityReconciliationState: "resolved" });
+    await ctx.db.patch(teacher, { personId, authTokenIdentifier });
+    await ctx.db.insert("branchMemberships", { schoolId, personId, legacyUserId: teacher, status: "active",
+      isDefaultBranch: true, joinedAt: 100, updatedAt: 100 });
+  });
+  expect(await owner.query(getStudentsOverview, scope)).toMatchObject({ sessionSnapshot: { portalCovered: 1, portalPercent: 50 } });
+  await f.t.run(async ctx => {
+    const school = await ctx.db.get(schoolId);
+    if (!school?.features) throw new Error("Missing fixture school features");
+    await ctx.db.patch(schoolId, { features: { ...school.features, familyPortal: false } });
+  });
+  expect(await owner.query(getStudentsOverview, scope)).toMatchObject({ sessionSnapshot: { portalEnabled: false, portalPercent: null } });
+  await expect(owner.query(getClassRoster, { ...scope, classId: f.southClass })).rejects.toThrow(/not available/i);
+  await expect(f.viewer("finance").query(getStudentsOverview, scope)).rejects.toThrow();
+  await expect(f.viewer("restricted").query(getClassRoster, { ...scope, classId })).rejects.toThrow();
+});
+
+test("quick student search and roster use target session placement instead of the current class", async () => {
+  const f = await fixture();
+  const { schoolId, studentId, classId } = f;
+  const { nextSessionId, nextClassId } = await f.t.run(async ctx => {
+    const student = await ctx.db.get(studentId);
+    if (!student) throw new Error("Missing fixture student");
+    await ctx.db.patch(studentId, { admissionNumber: "NO-0412" });
+    const nextSessionId = await ctx.db.insert("academicSessions", { ...stamp, schoolId, name: "2027", startDate: 1001, endDate: 2000, isActive: false });
+    const nextClassId = await ctx.db.insert("classes", { ...stamp, schoolId, name: "Primary 5 Orchid", level: "Primary" });
+    await ctx.db.insert("studentPromotions", { schoolId, studentId, fromClassId: classId, fromSessionId: f.sessionId,
+      toClassId: nextClassId, toSessionId: nextSessionId, subjectEnrollmentMode: "none", subjectEnrollmentCount: 0,
+      batchKey: "fixture", createdAt: 110, createdBy: student.userId });
+    return { nextSessionId, nextClassId };
+  });
+  const owner = f.viewer("owner");
+  const scope = { schoolId, sessionId: nextSessionId };
+  for (const search of ["Okaf", "no-0412"]) {
+    expect(await owner.query(quickStudentSearch, { ...scope, search })).toEqual([
+      { studentId, name: "Ada Okafor", admissionNumber: "NO-0412", classId: nextClassId, className: "Primary 5 Orchid" },
+    ]);
+  }
+  expect(await owner.query(quickStudentSearch, { schoolId, search: "NO-0412" })).toMatchObject([{ studentId, classId }]);
+  expect(await owner.query(quickStudentSearch, { schoolId: f.south, search: "NO-0412" })).toEqual([]);
+  await expect(owner.query(quickStudentSearch, { ...scope, branchId: f.south, search: "NO-0412" })).rejects.toThrow();
+  await expect(f.viewer("finance").query(quickStudentSearch, { ...scope, search: "NO-0412" })).rejects.toThrow();
+  expect(await owner.query(getClassRoster, { ...scope, classId: nextClassId })).toMatchObject({ students: [{ studentId }] });
+  expect(await owner.query(getClassRoster, { ...scope, classId })).toMatchObject({ students: [] });
+  expect(await owner.query(getStudentsOverview, scope)).toMatchObject({ activeStudents: 1, sessionSnapshot: { promoted: 1 } });
+
+  await f.t.run(async ctx => {
+    await ctx.db.patch(f.sessionId, { isActive: false });
+    await ctx.db.patch(nextSessionId, { isActive: true });
+    await ctx.db.patch(studentId, { classId: nextClassId });
+  });
+  const historical = { schoolId, sessionId: f.sessionId };
+  expect(await owner.query(quickStudentSearch, { ...historical, search: "NO-0412" })).toMatchObject([{ studentId, classId }]);
+  expect(await owner.query(getClassRoster, { ...historical, classId })).toMatchObject({ classSubjectCount: null, students: [{ studentId }] });
+  expect(await owner.query(getClassRoster, { ...historical, classId: nextClassId })).toMatchObject({ students: [] });
 });
 
 test("search never matches records or email outside the viewer's record permissions", async () => {

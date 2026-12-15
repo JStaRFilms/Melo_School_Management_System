@@ -210,14 +210,15 @@ describe("default-school shell", () => {
   });
 
   it("opens the permitted Finance dialog from the compact rail and retains the current destination", async () => {
+    path = "/billing/collections";
     access = { ...ready, effectiveCapabilities: ["finance.reports.view", "finance.settlements.view"], compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true } };
     mocks.query.mockReturnValue({ schoolId: "default", name: "Default School", status: "active", features: { billing: true, collectionsV2: true } });
     const wide = vi.fn(() => ({ matches: false }));
     vi.stubGlobal("matchMedia", wide);
-    const view = render(<StaffWorkspace><p>Home content</p></StaffWorkspace>);
+    const view = render(<StaffWorkspace><p>Collections content</p></StaffWorkspace>);
     fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
     const primary = within(screen.getByRole("navigation", { name: "Primary workspace navigation" }));
-    expect(primary.getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
+    expect(primary.getByRole("link", { name: "Home" })).not.toHaveAttribute("aria-current");
     expect(primary.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/admin/dashboard");
     expect(primary.queryByRole("button", { name: "Academics" })).not.toBeInTheDocument();
     expect(primary.queryByRole("link", { name: "Academics" })).not.toBeInTheDocument();
@@ -299,10 +300,11 @@ describe("default-school shell", () => {
     render(<StaffWorkspace><p>Home content</p></StaffWorkspace>);
 
     const mobile = within(screen.getByRole("navigation", { name: "Mobile workspace navigation" }));
-    expect(mobile.getAllByRole("link").map(link => link.textContent)).toEqual(["Home"]);
-    fireEvent.click(mobile.getByRole("button", { name: "Finance" }));
-    expect(within(screen.getByRole("dialog", { name: "Finance" })).getByRole("link", { name: "Collections" })).toHaveAttribute("href", "/billing/collections");
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(mobile.getAllByRole("link").map(link => link.textContent)).toEqual(["Home", "Finance"]);
+    const finance = mobile.getByRole("link", { name: "Finance" });
+    expect(finance).toHaveAttribute("href", "/billing/collections");
+    fireEvent.click(finance);
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith("/billing/collections"));
     fireEvent.click(mobile.getByRole("button", { name: "More" }));
     const more = within(screen.getByRole("dialog", { name: "More" }));
     const findPage = more.getByRole("searchbox", { name: "Find a page" });
@@ -328,19 +330,21 @@ describe("default-school shell", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("hides Collections when billing is enabled but collectionsV2 is disabled", () => {
-    access = { ...ready, effectiveCapabilities: ["finance.reports.view"], compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true } };
-    mocks.query.mockReturnValue({ schoolId: "default", name: "Default School", status: "active", features: { billing: true, collectionsV2: false } });
-    render(<StaffWorkspace><p>Home content</p></StaffWorkspace>);
-
-    const mobile = within(screen.getByRole("navigation", { name: "Mobile workspace navigation" }));
-    fireEvent.click(mobile.getByRole("button", { name: "Finance" }));
+  it.each(["feature", "explicit access"])("opens Billing when Collections is unavailable by %s", (reason) => {
+    if (reason === "feature") access = { ...ready, effectiveCapabilities: ["finance.reports.view"], compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true } };
+    mocks.query.mockReturnValue({ schoolId: "default", name: "Default School", status: "active", features: { billing: true, collectionsV2: reason !== "feature" } });
+    const view = render(<StaffWorkspace><p>Home content</p></StaffWorkspace>);
+    const mobile = () => within(screen.getByRole("navigation", { name: "Mobile workspace navigation" }));
+    expect(mobile().getByRole("link", { name: "Finance" })).toHaveAttribute("href", "/billing");
+    path = "/billing";
+    view.rerender(<StaffWorkspace><p>Billing content</p></StaffWorkspace>);
+    fireEvent.click(mobile().getByRole("button", { name: "Finance" }));
     const directory = within(screen.getByRole("dialog", { name: "Finance" }));
-    expect(directory.getByRole("link", { name: "Billing & Invoices" })).toHaveAttribute("href", "/billing");
+    expect(directory.getByRole("link", { name: "Billing & Invoices" })).toHaveAttribute("aria-current", "page");
     expect(directory.queryByRole("link", { name: "Collections" })).not.toBeInTheDocument();
   });
   it("carries the class between authorized domains and restores the previous URL on Back", async () => {
-    access = { ...ready, effectiveCapabilities: ["academic.report_cards.preview", "enrollment.intakes.manage", "finance.reports.view"], compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true } };
+    access = { ...ready, effectiveCapabilities: ["academic.classes.manage", "academic.report_cards.preview", "enrollment.intakes.manage", "finance.reports.view"], compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true } };
     mocks.query.mockReturnValue({ schoolId: "default", name: "Default School", status: "active", features: { billing: true, collectionsV2: true } });
     const selection = { schoolId: "default", classId: "p4a", sessionId: "2026", termId: "first" };
     const query = new URLSearchParams(selection).toString();
@@ -351,6 +355,7 @@ describe("default-school shell", () => {
     const view = render(renderFrame());
     const context = () => within(screen.getByRole("navigation", { name: "Class context views" }));
     expect(context().getByText("Report Cards")).toHaveAttribute("aria-current", "page");
+    expect(context().queryByRole("link", { name: "Classes" })).not.toBeInTheDocument();
     const collections = context().getAllByRole("link", { name: "Collections" });
     const collectionUrl = `/billing/collections?${query}`;
     for (const link of collections) expect(link).toHaveAttribute("href", collectionUrl);
@@ -514,8 +519,11 @@ describe("default-school shell", () => {
 
     const nav = within(screen.getByRole("navigation", { name: "Primary workspace navigation" }));
     expect(nav.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/admin/dashboard");
+    expect(nav.getByRole("link", { name: "Finance" })).toHaveAttribute("href", "/billing/collections");
+    path = "/billing/collections";
+    view.rerender(<StaffWorkspace><p>Collections content</p></StaffWorkspace>);
     for (const [area, destinations] of [
-      ["Finance", ["Billing & Invoices", "Collections", "Fee clearance policy", "Bank accounts", "Settlements"]],
+      ["Finance", ["Collections", "Billing & Invoices", "Fee clearance policy", "Bank accounts", "Settlements"]],
       ["People", ["Students", "Teachers"]],
       ["Operations", ["School Settings"]],
     ] as const) {
@@ -525,7 +533,7 @@ describe("default-school shell", () => {
       fireEvent(dialog, new Event("cancel", { cancelable: true }));
     }
     expect(mocks.query).toHaveBeenCalledWith(expect.anything(), { schoolId: "branch-two" });
-    expect(screen.getByText("Home content")).toBeVisible();
+    expect(screen.getByText("Collections content")).toBeVisible();
   });
 
   it("blocks a persisted selected branch on an unscoped route and offers an explicit reset", () => {

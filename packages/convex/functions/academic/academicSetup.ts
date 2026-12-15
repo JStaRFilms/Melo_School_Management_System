@@ -2741,20 +2741,22 @@ export const createClass = mutation({
 
 // Option-only views must not subscribe to pupil counts or staff/subject details.
 export const listClassOptions = query({
-  args: {},
+  args: { schoolId: v.optional(v.id("schools")) },
   returns: v.array(v.object({
     _id: v.id("classes"),
     name: v.string(),
     level: v.string(),
     gradeName: v.string(),
   })),
-  handler: async (ctx) => {
+  handler: async (ctx, args) => {
     const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, {
-      capability: ACADEMIC_CONTEXT_CAPABILITIES,
+      schoolId: args.schoolId, capability: ACADEMIC_CONTEXT_CAPABILITIES,
     });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
-    const classes = await ctx.db.query("classes")
-      .withIndex("by_school", (q) => q.eq("schoolId", schoolId)).collect();
+    if (args.schoolId) await requireCapability(ctx, schoolId, ACADEMIC_CONTEXT_CAPABILITIES);
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
+    const index = ctx.db.query("classes").withIndex("by_school", q => q.eq("schoolId", schoolId));
+    const classes = args.schoolId ? await index.take(151) : await index.collect();
+    if (args.schoolId && classes.length > 150) throw new ConvexError("There are too many classes to display.");
     return classes.filter((row) => !row.isArchived).map((row) => ({
       _id: row._id,
       name: buildClassName({ gradeName: row.gradeName ?? row.name, classLabel: row.classLabel, legacyName: row.name }),
