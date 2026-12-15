@@ -27,7 +27,7 @@ const mockPolicyState = {
   sequences: [],
 };
 
-const mocks = vi.hoisted(() => ({ allowed: true, save: vi.fn(), banks: vi.fn(async () => []) }));
+const mocks = vi.hoisted(() => ({ allowed: true, save: vi.fn(), bankAction: vi.fn(async () => []) }));
 const toastErrorSpy = vi.spyOn(appToast, "error");
 const toastSuccessSpy = vi.spyOn(appToast, "success");
 
@@ -38,7 +38,7 @@ vi.mock("@/AuthProvider", () => ({
 }));
 vi.mock("convex/react", () => ({
   useMutation: () => mocks.save,
-  useAction: () => mocks.banks,
+  useAction: () => mocks.bankAction,
   useQuery: (
     reference: Parameters<typeof getFunctionName>[0],
     args: unknown,
@@ -57,6 +57,7 @@ afterEach(() => {
   cleanup();
   mocks.allowed = true;
   mocks.save.mockReset();
+  mocks.bankAction.mockClear();
   toastErrorSpy.mockReset();
   toastSuccessSpy.mockReset();
   mockPolicyState.branchCounter = null;
@@ -68,7 +69,9 @@ it("shows explicit denied settings without mounting sensitive inputs", () => {
   cleanup();
   render(<BankAccountsPanel />);
   expect(screen.getByText("Bank management access denied.")).toBeTruthy();
-  expect(screen.queryByLabelText("accountNumber")).toBeNull();
+  expect(screen.queryByRole("button", { name: /add bank account/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole("textbox", { name: /account number/i })).not.toBeInTheDocument();
+  expect(mocks.bankAction).not.toHaveBeenCalled();
 });
 it("submits the reviewed numbering version and exact next sequence and preserves failed edits", async () => {
   mocks.save.mockRejectedValue(new Error("Policy changed"));

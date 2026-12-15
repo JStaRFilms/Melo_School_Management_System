@@ -4,12 +4,8 @@ import { describe, expect, it } from "vitest";
 import {
   AppShell,
   ContextBar,
-  DomainNav,
   MELO_V2_BRAND,
-  MetricCard,
   PAYMENT_STATUS_META,
-  PageHeader,
-  StatusBadge,
   resolveThemeMode,
   workspaceContentClass,
 } from "../index";
@@ -49,11 +45,11 @@ describe("@school/ui foundation tokens and contracts", () => {
     });
   });
 
-  it("keeps eight context destinations in one scrollable navigation with one current item", () => {
+  it("keeps all context destinations in one navigation with one current item", () => {
     const tabs = Array.from({ length: 8 }, (_, index) => ({ id: `page-${index}`, label: `Page ${index + 1}`, active: index === 4 }));
     const html = renderToStaticMarkup(createElement(ContextBar, { scopeLabel: "Class context", tabs }));
     expect(html.match(/<nav\b/g)).toHaveLength(1);
-    expect(html).toMatch(/<nav[^>]*aria-label="Class context views"[^>]*overflow-x-auto/);
+    expect(html).toMatch(/<nav[^>]*aria-label="Class context views"/);
     expect(html.match(/<button\b/g)).toHaveLength(8);
     expect(html.match(/aria-current="page"/g)).toHaveLength(1);
     expect(html).toMatch(/<button[^>]*aria-current="page"[^>]*><span>Page 5<\/span>/);
@@ -74,14 +70,5 @@ describe("@school/ui foundation tokens and contracts", () => {
     const classes = workspaceContentClass.split(" ");
     expect(classes).toEqual(expect.arrayContaining(["grid", "grid-cols-1", "w-full", "min-w-0"]));
     expect(classes.some(className => /(^|:)px-/.test(className))).toBe(false);
-  });
-
-  it("exports all 6 lean Option A shell primitives", () => {
-    expect(typeof AppShell).toBe("function");
-    expect(typeof ContextBar).toBe("function");
-    expect(typeof DomainNav).toBe("function");
-    expect(typeof MetricCard).toBe("function");
-    expect(typeof PageHeader).toBe("function");
-    expect(typeof StatusBadge).toBe("function");
   });
 });

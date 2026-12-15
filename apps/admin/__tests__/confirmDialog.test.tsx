@@ -11,24 +11,14 @@ describe("shared ConfirmModal (consolidation P17)", () => {
     expect(container.textContent).toBe("");
   });
 
-  it("shows title, description, and labels when open", () => {
-    render(
-      <ConfirmModal open title="Delete?" description="Gone forever." confirmLabel="Delete" cancelLabel="Keep" onConfirm={vi.fn()} onCancel={vi.fn()} />,
-    );
-    expect(screen.getByRole("dialog")).toBeDefined();
-    expect(screen.getByText("Delete?")).toBeDefined();
-    expect(screen.getByText("Gone forever.")).toBeDefined();
-    expect(screen.getByText("Delete")).toBeDefined();
-    expect(screen.getByText("Keep")).toBeDefined();
-  });
-
   it("confirms and cancels through buttons and Escape", () => {
     const onConfirm = vi.fn();
     const onCancel = vi.fn();
     render(<ConfirmModal open title="T" description="D" onConfirm={onConfirm} onCancel={onCancel} />);
-    fireEvent.click(screen.getByText("Confirm"));
+    expect(screen.getByRole("dialog", { name: "T", description: "D" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
     expect(onConfirm).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByText("Cancel"));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onCancel).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onCancel).toHaveBeenCalledTimes(2);

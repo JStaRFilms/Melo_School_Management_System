@@ -48,6 +48,7 @@ function site(host) {
 // actual route/gateway and their local dependencies without changing source files.
 const originalLoad = Module._load;
 const extensions = { ...Module._extensions };
+const clientManifest = Object.create(null);
 Module._load = function (id, parent, isMain) {
   if (id === "react" || id === "next/dist/compiled/react") return fromSites("next/dist/compiled/react/react.react-server");
   if (id === "react/jsx-runtime") return fromSites("next/dist/compiled/react/jsx-runtime.react-server");
@@ -74,6 +75,8 @@ for (const ext of [".ts", ".tsx"]) Module._extensions[ext] = (module, filename) 
   });
   if (/^[\s]*["']use client["']/.test(readFileSync(filename, "utf8"))) {
     const { registerClientReference } = fromSites("next/dist/compiled/react-server-dom-webpack/server.node");
+    // The test serializes Flight but does not load client bundles.
+    clientManifest[filename] = { id: filename, chunks: [] };
     for (const [, name] of output.outputText.matchAll(/exports\.(\w+)\s*=/g)) {
       module.exports[name] = registerClientReference(() => { throw new Error("Client-only component"); }, filename, name);
     }
@@ -107,7 +110,7 @@ async function render(host, pathnames = ["/"], extra = []) {
     const chunks = [];
     output.on("data", chunk => chunks.push(chunk));
     const done = new Promise((resolve, reject) => { output.on("end", resolve); output.on("error", reject); });
-    const stream = renderToPipeableStream(React.createElement(React.Fragment, null, ...children, ...extra), {}, {
+    const stream = renderToPipeableStream(React.createElement(React.Fragment, null, ...children, ...extra), clientManifest, {
       onError(error) { errors.push(error); return error.digest; },
     });
     stream.pipe(output);

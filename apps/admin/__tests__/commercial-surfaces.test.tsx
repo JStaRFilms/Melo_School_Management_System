@@ -13,7 +13,8 @@ vi.mock("@/AuthProvider", () => ({
   useAuth: () => ({
     workspaceAccess: {
       state: "ready",
-      branch: { schoolId: "school" },
+      branch: { schoolId: "school", name: "Example School" },
+      compatibility: { legacyDefaultSchoolId: "school" },
       effectiveCapabilities: mocks.capabilities,
     },
   }),
@@ -86,7 +87,8 @@ afterEach(() => {
 it("shows loading/denied/empty legacy subscription and fail-closed purchase states", () => {
   mocks.allowed = undefined;
   render(<Subscription />);
-  expect(screen.getByRole("status").textContent).toContain("Loading");
+  expect(screen.getByRole("status")).toBeVisible();
+  expect(screen.queryByRole("button", { name: /purchase/i })).not.toBeInTheDocument();
   cleanup();
   mocks.allowed = false;
   render(<Subscription />);
