@@ -2,7 +2,7 @@ import { query, mutation, internalMutation, internalQuery, action, type ActionCt
 import type { Doc, Id } from "../_generated/dataModel";
 import { invoicePaymentInstructions } from "./foundation/bankInstructions";
 import { api, internal } from "../_generated/api";
-import { ConvexError, v } from "convex/values";
+import { ConvexError, v, type Infer } from "convex/values";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { fundingSource } from "../schema/v2Finance";
 import { formatClassDisplayName } from "@school/shared/name-format";
@@ -1111,7 +1111,7 @@ export const resolveBillingInvoiceForPaymentLinkInternal = internalQuery({
   handler: resolveInvoicePaymentLink,
 });
 
-async function loadBillingLookups(ctx: any, schoolId: Id<"schools">) {
+async function loadBillingLookups(ctx: QueryCtx, schoolId: Id<"schools">) {
   const [students, users, classes, sessions, terms, feePlans] = await Promise.all([
     ctx.db.query("students").withIndex("by_school", (q: any) => q.eq("schoolId", schoolId)).collect(),
     ctx.db.query("users").withIndex("by_school", (q: any) => q.eq("schoolId", schoolId)).collect(),
@@ -1121,9 +1121,10 @@ async function loadBillingLookups(ctx: any, schoolId: Id<"schools">) {
     ctx.db.query("feePlans").withIndex("by_school", (q: any) => q.eq("schoolId", schoolId)).collect(),
   ]);
 
+  const usersById = new Map(users.map(user => [user._id, user]));
   const studentUserByStudentId = new Map<string, string>();
   for (const student of students) {
-    const studentUser = users.find((user: any) => String(user._id) === String(student.userId));
+    const studentUser = usersById.get(student.userId);
     if (studentUser) {
       studentUserByStudentId.set(String(student._id), buildSchoolDisplayName(studentUser));
     }
@@ -1561,9 +1562,11 @@ export const getBillingDashboard = query({
     status: v.optional(v.union(billingInvoiceStatusValidator, v.null())),
     search: v.optional(v.string()),
     classPaymentsSeparate: v.optional(v.literal(true)),
+    // The workspace reads attempts per invoice on demand and never renders gateway events.
+    omitDiagnosticRows: v.optional(v.literal(true)),
   },
   returns: billingDashboardValidator,
-  handler: async (ctx, args) => {
+  handler: async (ctx, args): Promise<Infer<typeof billingDashboardValidator>> => {
     const viewer = await getAuthorizedBillingViewer(ctx, "finance.reports.view");
 
     const school = await ctx.db.get(viewer.schoolId);
@@ -1571,41 +1574,21 @@ export const getBillingDashboard = query({
       throw new ConvexError("School not found");
     }
 
-    const settingsRecord = await ctx.db
-      .query("schoolBillingSettings")
-      .withIndex("by_school", (q: any) => q.eq("schoolId", viewer.schoolId))
-      .unique();
-    const canManageBankDetails = viewer.effectiveCapabilities.includes(
-      "finance.bank_details.manage",
-    );
-    const paymentGateway: any = canManageBankDetails
-      ? await ctx.runQuery(
+    const canManageBankDetails = viewer.effectiveCapabilities.includes("finance.bank_details.manage");
+    const [settingsRecord, paymentGateway, lookups, allInvoices, allPayments, allAttempts, allEvents, allApplications] =
+      await Promise.all([
+        ctx.db.query("schoolBillingSettings").withIndex("by_school", q => q.eq("schoolId", viewer.schoolId)).unique(),
+        canManageBankDetails ? ctx.runQuery(
           (internal as any).functions.billingProviders.getSchoolPaystackGatewayOverviewInternal,
           { schoolId: viewer.schoolId },
-        )
-      : null;
-
-    const lookups = await loadBillingLookups(ctx, viewer.schoolId);
-    const allInvoices = await ctx.db
-      .query("studentInvoices")
-      .withIndex("by_school", (q: any) => q.eq("schoolId", viewer.schoolId))
-      .collect();
-    const allPayments = args.classPaymentsSeparate ? [] : await ctx.db
-      .query("billingPayments")
-      .withIndex("by_school", (q: any) => q.eq("schoolId", viewer.schoolId))
-      .collect();
-    const allAttempts = await ctx.db
-      .query("billingPaymentAttempts")
-      .withIndex("by_school", (q: any) => q.eq("schoolId", viewer.schoolId))
-      .collect();
-    const allEvents = await ctx.db
-      .query("paymentGatewayEvents")
-      .withIndex("by_school", (q: any) => q.eq("schoolId", viewer.schoolId))
-      .collect();
-    const allApplications = await ctx.db
-      .query("feePlanApplications")
-      .withIndex("by_school", (q: any) => q.eq("schoolId", viewer.schoolId))
-      .collect();
+        ) : null,
+        loadBillingLookups(ctx, viewer.schoolId),
+        ctx.db.query("studentInvoices").withIndex("by_school", q => q.eq("schoolId", viewer.schoolId)).collect(),
+        args.classPaymentsSeparate ? [] : ctx.db.query("billingPayments").withIndex("by_school", q => q.eq("schoolId", viewer.schoolId)).collect(),
+        ctx.db.query("billingPaymentAttempts").withIndex("by_school", q => q.eq("schoolId", viewer.schoolId)).collect(),
+        ctx.db.query("paymentGatewayEvents").withIndex("by_school", q => q.eq("schoolId", viewer.schoolId)).collect(),
+        ctx.db.query("feePlanApplications").withIndex("by_school", q => q.eq("schoolId", viewer.schoolId)).collect(),
+      ]);
 
     const filteredInvoices = allInvoices.filter((invoice: any) => {
       if (args.classId && String(invoice.classId) !== String(args.classId)) {
@@ -1650,15 +1633,15 @@ export const getBillingDashboard = query({
         : !hasEffectiveInvoiceFilter
     );
 
-    const invoiceById = new Map(filteredInvoices.map((invoice: any) => [String(invoice._id), invoice]));
+    const invoiceById = new Map(filteredInvoices.map(invoice => [invoice._id, invoice]));
     const visibleAttempts = allAttempts.filter((attempt: any) =>
       visibleInvoiceIds.has(String(attempt.invoiceId))
     );
-    const paymentAttemptRows = visibleAttempts
-      .sort((left: any, right: any) => right.createdAt - left.createdAt)
+    const paymentAttemptRows = args.omitDiagnosticRows ? [] : visibleAttempts
+      .sort((left, right) => right.createdAt - left.createdAt)
       .slice(0, 12)
-      .map((attempt: any) => {
-        const invoice = invoiceById.get(String(attempt.invoiceId));
+      .map(attempt => {
+        const invoice = invoiceById.get(attempt.invoiceId);
         return {
           attempt: billingPaymentAttemptDocToReturn(attempt),
           invoiceNumber: invoice ? getInvoiceDisplayName(invoice.invoiceNumber) : "Unknown invoice",
@@ -1686,7 +1669,7 @@ export const getBillingDashboard = query({
     }));
 
     const paymentRows = await Promise.all(visiblePayments.map(async payment => {
-      const invoice = filteredInvoices.find((entry: any) => String(entry._id) === String(payment.invoiceId));
+      const invoice = invoiceById.get(payment.invoiceId);
       return {
         payment: paymentDocToReturn(payment, await receiptStatus(ctx, payment)),
         invoiceNumber: invoice ? getInvoiceDisplayName(invoice.invoiceNumber) : "Unknown invoice",
@@ -1764,7 +1747,7 @@ export const getBillingDashboard = query({
       invoices: invoiceRows,
       payments: paymentRows,
       paymentAttempts: paymentAttemptRows,
-      gatewayEvents: visibleEvents.slice(0, 12).map(gatewayEventDocToReturn),
+      gatewayEvents: args.omitDiagnosticRows ? [] : visibleEvents.slice(0, 12).map(gatewayEventDocToReturn),
     };
   },
 });

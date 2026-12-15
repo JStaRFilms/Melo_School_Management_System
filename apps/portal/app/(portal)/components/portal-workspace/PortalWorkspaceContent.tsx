@@ -139,12 +139,15 @@ export function PortalWorkspaceContent({ mode }: { mode: PortalWorkspaceMode }) 
 
   const workspaceData = useQuery(
     api.functions.portal.getWorkspaceData,
-    unsupportedKind ? "skip" : buildQueryArgs(studentId, sessionId, termId, historyLimit)
+    unsupportedKind ? "skip" : {
+      ...buildQueryArgs(studentId, sessionId, termId, historyLimit),
+      ...(mode === "billing" ? { omitAcademicContent: true as const } : {}),
+    }
   );
   const workspace = workspaceData as PortalWorkspaceData | undefined;
   const billing = useQuery(
     api.functions.portal.getBillingData,
-    mode === "billing"
+    mode === "billing" && !unsupportedKind
       ? { studentId: studentId ? (studentId as Id<"students">) : null }
       : "skip"
   ) as PortalBillingData | undefined;

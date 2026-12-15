@@ -92,7 +92,7 @@ export interface PortalWorkspaceData {
   } | null;
   selectedReportCard: ReportCardSheetData | null;
   selectedResultKind?: "end_of_term";
-  selectedResultState: "released" | "withheld" | "no_eligible_record" | "revoked";
+  selectedResultState: "released" | "withheld" | "no_eligible_record" | "revoked" | null;
   selectedReportMode: "graded" | "narrative" | null;
   selectedReportNeedsReview: boolean;
   selectedNarrativeReport: {

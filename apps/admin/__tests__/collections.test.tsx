@@ -97,6 +97,9 @@ it("opens the active term, then drills into a class and separates sponsor paymen
   expect(classes[0]).toHaveAccessibleName(/Primary 4/);
   expect(within(classes[0]).getByText("2 students billed")).toBeVisible();
   fireEvent.click(classes[0]);
+  readPage.mockClear();
+  act(() => listeners.forEach(callback => callback()));
+  expect(readPage).not.toHaveBeenCalledWith(expect.objectContaining({ classId: undefined }));
   expect(screen.getByRole("button", { name: "All classes" })).toHaveFocus();
   expect(screen.getByText("School · First Term · 2026/2027")).toBeVisible();
   expect(screen.queryByRole("combobox", { name: "Term" })).not.toBeInTheDocument();

@@ -639,6 +639,9 @@ describe("family graded release gate", () => {
     expect(issued.selectedReportCard).toBeNull();
     expect(issued.history).toMatchObject([{ mode: "narrative", issued: true, classId: f.ids.classId }]);
     expect(JSON.stringify(issued)).not.toContain("Private numeric");
+    const billingContext = await f.parent.query(api.functions.portal.getWorkspaceData, { ...args, omitAcademicContent: true });
+    expect(billingContext).toEqual({ ...issued, selectedResultState: null, selectedReportMode: null,
+      selectedReportCard: null, selectedReportNeedsReview: false, selectedNarrativeReport: null, history: [], notifications: [] });
   });
   it("shows upcoming school events beyond 256 past events without leaking another school's events", async () => {
     const f = await fixture();
