@@ -330,7 +330,7 @@ export function TeacherEditForm({
           )}
 
           {canResetPassword && !isPendingInvite && !isUnboundLogin && !isSharedIdentity && (
-            <AccountNoticePanel userId={teacher._id as Id<"users">} />
+            <AccountNoticePanel schoolId={schoolId} userId={teacher._id as Id<"users">} />
           )}
 
           {canArchive && hasArchiveBlockers && (

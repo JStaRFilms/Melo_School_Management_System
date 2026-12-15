@@ -13,7 +13,7 @@ import {
   resolveActiveMembership,
   revokeArchivedStaffSessions,
 } from "./auth";
-import { getContextCapabilities } from "./rbac";
+import { getContextCapabilities, requireCapability } from "./rbac";
 import { getActiveSession } from "./sessionScope";
 import { getClassStudentCountsForSession } from "./studentClassMembership";
 import {
@@ -362,6 +362,7 @@ export const releaseTeacherProvisioningInternal = internalMutation({
 });
 
 const staffProvisioningArgs = v.object({
+    schoolId: v.optional(v.id("schools")),
     name: v.string(),
     firstName: v.optional(v.string()),
     middleName: v.optional(v.string()),
@@ -379,11 +380,11 @@ async function provisionStaffAccount(
     if (args.draftId === undefined || args.expectedDraftRevision === undefined) {
       throw new ConvexError("Staff provisioning requires an active staff-onboarding draft");
     }
-    const viewer = await ctx.runQuery(api.functions.auth.getViewerContext, { capability: "staff.onboard" });
+    const viewer = await ctx.runQuery(api.functions.auth.getViewerContext, { schoolId: args.schoolId, capability: "staff.onboard" });
     if (!viewer) {
       throw new ConvexError("Unauthorized");
     }
-    if (viewer.isSchoolAdmin !== true) {
+    if (!args.schoolId && viewer.isSchoolAdmin !== true) {
       throw new ConvexError("Admin access required");
     }
 
@@ -512,7 +513,8 @@ export const listTeachers = query({
         schoolId: args.schoolId,
         capability: "staff.list.view",
       });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "staff.list.view");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const teachers = await ctx.db
       .query("users")
@@ -541,12 +543,13 @@ export const listTeachers = query({
 });
 
 export const getTeacherArchiveBlockers = query({
-  args: { teacherId: v.id("users") },
+  args: { schoolId: v.optional(v.id("schools")), teacherId: v.id("users") },
   returns: v.array(v.string()),
   handler: async (ctx, args) => {
     const { userId, schoolId, role } =
-      await getAuthenticatedSchoolMembership(ctx, { capability: "staff.account.suspend" });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+      await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "staff.account.suspend" });
+    if (args.schoolId) await requireCapability(ctx, schoolId, "staff.account.suspend");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const teacher = await ctx.db.get(args.teacherId);
     if (
@@ -713,7 +716,7 @@ export const updateTeacherRecordInternal = internalMutation({
         schoolId: args.schoolId,
         capability: args.expectedLockOperationId ? "staff.onboard" : "staff.profiles.edit",
       });
-      await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
+      await requireCapability(ctx, actor.schoolId, args.expectedLockOperationId ? "staff.onboard" : "staff.profiles.edit");
     }
     const teacher = await ctx.db.get(args.teacherId);
     if (
@@ -837,6 +840,7 @@ export const updateTeacherRecordInternal = internalMutation({
 
 export const updateTeacherProfile = action({
   args: {
+    schoolId: v.optional(v.id("schools")),
     teacherId: v.id("users"),
     name: v.optional(v.string()),
     firstName: v.optional(v.string()),
@@ -850,11 +854,11 @@ export const updateTeacherProfile = action({
     email: v.string(),
   }),
   handler: async (ctx, args): Promise<{ teacherId: Id<"users">; name: string; email: string }> => {
-    const viewer = await ctx.runQuery(api.functions.auth.getViewerContext, { capability: "staff.profiles.edit" });
+    const viewer = await ctx.runQuery(api.functions.auth.getViewerContext, { schoolId: args.schoolId, capability: "staff.profiles.edit" });
     if (!viewer) {
       throw new ConvexError("Unauthorized");
     }
-    if (viewer.isSchoolAdmin !== true) {
+    if (!args.schoolId && viewer.isSchoolAdmin !== true) {
       throw new ConvexError("Admin access required");
     }
 
@@ -943,10 +947,11 @@ export const acquireTeacherCredentialLockInternal = internalMutation({
 });
 
 export const beginTeacherPasswordResetInternal = internalMutation({
-  args: { teacherId: v.id("users"), operationId: v.string() },
+  args: { schoolId: v.optional(v.id("schools")), teacherId: v.id("users"), operationId: v.string() },
   handler: async (ctx, args) => {
-    const actor = await getAuthenticatedSchoolMembership(ctx, { capability: "staff.password.reset" });
-    await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
+    const actor = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "staff.password.reset" });
+    if (args.schoolId) await requireCapability(ctx, actor.schoolId, "staff.password.reset");
+    else await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
     const teacher = await ctx.db.get(args.teacherId);
     if (!teacher || teacher.schoolId !== actor.schoolId || teacher.role !== "teacher" || teacher.isArchived) {
       throw new ConvexError("Teacher not found");
@@ -1023,10 +1028,11 @@ export const releaseTeacherPasswordResetLockInternal = internalMutation({
 });
 
 export const recordTeacherPasswordResetInternal = internalMutation({
-  args: { teacherId: v.id("users"), operationId: v.string(), expectedAuthId: v.string() },
+  args: { schoolId: v.optional(v.id("schools")), teacherId: v.id("users"), operationId: v.string(), expectedAuthId: v.string() },
   handler: async (ctx, args) => {
-    const actor = await getAuthenticatedSchoolMembership(ctx, { capability: "staff.password.reset" });
-    await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
+    const actor = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "staff.password.reset" });
+    if (args.schoolId) await requireCapability(ctx, actor.schoolId, "staff.password.reset");
+    else await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
     const teacher = await ctx.db.get(args.teacherId);
     if (!teacher || teacher.schoolId !== actor.schoolId || teacher.role !== "teacher" || teacher.isArchived || teacher.authId !== args.expectedAuthId) throw new ConvexError("Teacher changed during reset");
     const now = Date.now();
@@ -1048,6 +1054,7 @@ export const recordTeacherPasswordResetInternal = internalMutation({
 
 export const resetTeacherPassword = action({
   args: {
+    schoolId: v.optional(v.id("schools")),
     teacherId: v.id("users"),
     temporaryPassword: v.string(),
   },
@@ -1056,11 +1063,11 @@ export const resetTeacherPassword = action({
     temporaryPassword: v.string(),
   }),
   handler: async (ctx, args) => {
-    const viewer = await ctx.runQuery(api.functions.auth.getViewerContext, { capability: "staff.password.reset" });
+    const viewer = await ctx.runQuery(api.functions.auth.getViewerContext, { schoolId: args.schoolId, capability: "staff.password.reset" });
     if (!viewer) {
       throw new ConvexError("Unauthorized");
     }
-    if (viewer.isSchoolAdmin !== true) {
+    if (!args.schoolId && viewer.isSchoolAdmin !== true) {
       throw new ConvexError("Admin access required");
     }
 
@@ -1081,7 +1088,7 @@ export const resetTeacherPassword = action({
     const operationId = crypto.randomUUID();
     const lock = await ctx.runMutation(
       internal.functions.academic.academicSetup.beginTeacherPasswordResetInternal,
-      { teacherId: args.teacherId, operationId },
+      { schoolId: args.schoolId, teacherId: args.teacherId, operationId },
     );
 
     try {
@@ -1105,8 +1112,8 @@ export const resetTeacherPassword = action({
     }
 
     // The password has committed; separate notice bookkeeping must not hide the handoff.
-    await ctx.runMutation(internal.functions.academic.academicSetup.recordTeacherPasswordResetInternal, { teacherId: args.teacherId, operationId, expectedAuthId: lock.authId })
-      .then(() => ctx.runMutation(internal.functions.academic.accountNotices.enqueueAccountNoticeInternal, { userId: args.teacherId, operationId }))
+    await ctx.runMutation(internal.functions.academic.academicSetup.recordTeacherPasswordResetInternal, { schoolId: args.schoolId, teacherId: args.teacherId, operationId, expectedAuthId: lock.authId })
+      .then(() => ctx.runMutation(internal.functions.academic.accountNotices.enqueueAccountNoticeInternal, { schoolId: args.schoolId, userId: args.teacherId, operationId }))
       .catch(async () => {
         await ctx
           .runMutation(
@@ -1139,7 +1146,8 @@ export const archiveTeacher = mutation({
         schoolId: args.schoolId,
         capability: "staff.account.suspend",
       });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "staff.account.suspend");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const teacher = await ctx.db.get(args.teacherId);
     if (
@@ -1311,7 +1319,8 @@ export const getTeacherLifecycleDetails = query({
         capability: ["staff.list.view", "staff.profiles.edit", "staff.account.suspend"],
       },
     );
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, ["staff.list.view", "staff.profiles.edit", "staff.account.suspend"]);
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const teacher = await ctx.db.get(args.teacherId);
     if (
@@ -1372,7 +1381,8 @@ export const listPromotableParents = query({
         capability: "staff.onboard",
       },
     );
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "staff.onboard");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const users = await ctx.db
       .query("users")
@@ -1404,7 +1414,8 @@ export const promoteParentToTeacher = mutation({
         capability: "staff.onboard",
       },
     );
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "staff.onboard");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const parent = await ctx.db.get(args.parentUserId);
     if (
@@ -1726,7 +1737,7 @@ export const createSession = mutation({
 });
 
 export const listSessions = query({
-  args: {},
+  args: { schoolId: v.optional(v.id("schools")) },
   returns: v.array(
     v.object({
       _id: v.id("academicSessions"),
@@ -1738,10 +1749,11 @@ export const listSessions = query({
       updatedAt: v.optional(v.number()),
     })
   ),
-  handler: async (ctx) => {
+  handler: async (ctx, args) => {
     const { userId, schoolId, role } =
-      await getAuthenticatedSchoolMembership(ctx, { capability: ACADEMIC_CONTEXT_CAPABILITIES });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+      await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: ACADEMIC_CONTEXT_CAPABILITIES });
+    if (args.schoolId) await requireCapability(ctx, schoolId, ACADEMIC_CONTEXT_CAPABILITIES);
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const sessions = await ctx.db
       .query("academicSessions")
@@ -2334,7 +2346,7 @@ export const activateTerm = mutation({
 });
 
 export const listAcademicTimelineAuditEvents = query({
-  args: {},
+  args: { schoolId: v.optional(v.id("schools")) },
   returns: v.array(
     v.object({
       _id: v.id("academicTimelineAuditEvents"),
@@ -2355,10 +2367,11 @@ export const listAcademicTimelineAuditEvents = query({
       createdAt: v.number(),
     })
   ),
-  handler: async (ctx) => {
+  handler: async (ctx, args) => {
     const { userId, schoolId, role } =
-      await getAuthenticatedSchoolMembership(ctx, { capability: "academic.classes.manage" });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+      await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.classes.manage" });
+    if (args.schoolId) await requireCapability(ctx, schoolId, "academic.classes.manage");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const events = await ctx.db
       .query("academicTimelineAuditEvents")
@@ -2390,7 +2403,7 @@ export const listAcademicTimelineAuditEvents = query({
 });
 
 export const listTermsBySession = query({
-  args: { sessionId: v.id("academicSessions") },
+  args: { schoolId: v.optional(v.id("schools")), sessionId: v.id("academicSessions") },
   returns: v.array(
     v.object({
       _id: v.id("academicTerms"),
@@ -2409,8 +2422,9 @@ export const listTermsBySession = query({
   ),
   handler: async (ctx, args) => {
     const { userId, schoolId, role } =
-      await getAuthenticatedSchoolMembership(ctx, { capability: ACADEMIC_CONTEXT_CAPABILITIES });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+      await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: ACADEMIC_CONTEXT_CAPABILITIES });
+    if (args.schoolId) await requireCapability(ctx, schoolId, ACADEMIC_CONTEXT_CAPABILITIES);
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const session = await ctx.db.get(args.sessionId);
     assertBranchDoc(session, schoolId);
@@ -2421,6 +2435,7 @@ export const listTermsBySession = query({
       .collect();
 
     return terms
+      .filter(term => term.schoolId === schoolId)
       .sort((a, b) => a.startDate - b.startDate)
       .map((t) => ({
         _id: t._id,
@@ -2478,7 +2493,7 @@ export const createSubject = mutation({
 });
 
 export const listSubjects = query({
-  args: {},
+  args: { schoolId: v.optional(v.id("schools")) },
   returns: v.array(
     v.object({
       _id: v.id("subjects"),
@@ -2487,10 +2502,11 @@ export const listSubjects = query({
       createdAt: v.number(),
     })
   ),
-  handler: async (ctx) => {
+  handler: async (ctx, args) => {
     const { userId, schoolId, role } =
-      await getAuthenticatedSchoolMembership(ctx, { capability: ACADEMIC_CONTEXT_CAPABILITIES });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+      await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: ACADEMIC_CONTEXT_CAPABILITIES });
+    if (args.schoolId) await requireCapability(ctx, schoolId, ACADEMIC_CONTEXT_CAPABILITIES);
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const subjects = await ctx.db
       .query("subjects")
@@ -2728,6 +2744,7 @@ export const listClassOptions = query({
 
 export const listClasses = query({
   args: {
+    schoolId: v.optional(v.id("schools")),
     sessionId: v.optional(v.id("academicSessions")),
   },
   returns: v.array(
@@ -2746,8 +2763,9 @@ export const listClasses = query({
   ),
   handler: async (ctx, args) => {
     const { userId, schoolId, role } =
-      await getAuthenticatedSchoolMembership(ctx, { capability: ACADEMIC_CONTEXT_CAPABILITIES });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+      await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: ACADEMIC_CONTEXT_CAPABILITIES });
+    if (args.schoolId) await requireCapability(ctx, schoolId, ACADEMIC_CONTEXT_CAPABILITIES);
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
     const capabilities = await getContextCapabilities(
       ctx,
       await resolveActiveMembership(ctx, schoolId)
@@ -2826,7 +2844,7 @@ export const listClasses = query({
             await Promise.all(
               offerings.map(async (offering) => {
                 const subject = await ctx.db.get(offering.subjectId);
-                return subject?.name && !subject.isArchived
+                return subject?.schoolId === schoolId && subject.name && !subject.isArchived
                   ? normalizeHumanName(subject.name)
                   : null;
               })
@@ -3237,7 +3255,7 @@ export const setClassSubjects = mutation({
 });
 
 export const getClassSubjects = query({
-  args: { classId: v.id("classes") },
+  args: { schoolId: v.optional(v.id("schools")), classId: v.id("classes") },
   returns: v.array(
     v.object({
       _id: v.id("classSubjects"),
@@ -3250,8 +3268,9 @@ export const getClassSubjects = query({
   ),
   handler: async (ctx, args) => {
     const { userId, schoolId, role } =
-      await getAuthenticatedSchoolMembership(ctx, { capability: ACADEMIC_CONTEXT_CAPABILITIES });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+      await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: ACADEMIC_CONTEXT_CAPABILITIES });
+    if (args.schoolId) await requireCapability(ctx, schoolId, ACADEMIC_CONTEXT_CAPABILITIES);
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
     const capabilities = await getContextCapabilities(
       ctx,
       await resolveActiveMembership(ctx, schoolId)
@@ -3273,13 +3292,13 @@ export const getClassSubjects = query({
     const results = [];
     for (const offering of offerings) {
       const subject = await ctx.db.get(offering.subjectId);
-      if (!subject || subject.isArchived) continue;
+      if (!subject || subject.schoolId !== schoolId || subject.isArchived) continue;
 
       let teacherName: string | undefined;
       if (canViewStaffProjection && offering.teacherId) {
         const teacher = await ctx.db.get(offering.teacherId);
         teacherName =
-          teacher?.name && !teacher.isArchived
+          teacher?.schoolId === schoolId && teacher.name && !teacher.isArchived
             ? normalizePersonName(teacher.name)
             : undefined;
       }

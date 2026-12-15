@@ -34,7 +34,7 @@ export function PaymentAction({ kind, schoolId, invoices, invoiceId, onClose }: 
   const recordPayment = useMutation(api.functions.billing.recordManualPayment);
   const createLink = useAction(api.functions.billing.initializeOnlinePayment);
   const checkout = useQuery(api.functions.academic.splitBilling.getInvoiceSplitPreview,
-    recording || !invoice || !supportsSingleInvoicePayment(invoice) ? "skip" : { invoiceId: invoice.invoice._id as Id<"studentInvoices"> });
+    recording || !invoice || !supportsSingleInvoicePayment(invoice) ? "skip" : { schoolId, invoiceId: invoice.invoice._id as Id<"studentInvoices"> });
   const partialMinimum = checkout?.breakdown.minimumPartialPaymentKobo;
   const linkMinimum = partialMinimum != null ? partialMinimum / 100 : invoice?.invoice.balanceDue;
 
@@ -67,7 +67,7 @@ export function PaymentAction({ kind, schoolId, invoices, invoiceId, onClose }: 
     setError("");
     try {
       if (recording) {
-        const result = await recordPayment({ invoiceId, reference: enteredReference, amountReceived: value, paymentMethod: method, notes: notes.trim() || undefined });
+        const result = await recordPayment({ schoolId, invoiceId, reference: enteredReference, amountReceived: value, paymentMethod: method, notes: notes.trim() || undefined });
         if (result.payment.status !== "successful" && result.payment.status !== "reconciled") {
           setOutcome({ kind: "unconfirmed", reference: enteredReference, message: "The payment was not confirmed as recorded." });
         } else {

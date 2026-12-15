@@ -142,9 +142,9 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
   const feePlanDirty = feePlanSignature(feePlanDraft) !== emptyFeePlanSignature;
   const { session, workspaceAccess } = useAuth();
   const features = useAdminFeatures();
-  const canUseLegacyBillingOperations = session?.user.role === "admin" &&
-    workspaceAccess?.state === "ready" &&
-    workspaceAccess.compatibility.permissionManaged === false;
+  const canLoadAcademicOptions = workspaceAccess?.state === "ready" &&
+    (workspaceAccess.effectiveCapabilities.includes("academic.classes.manage") ||
+      workspaceAccess.effectiveCapabilities.includes("finance.invoices.issue"));
   const canManageFeePlans = workspaceAccess?.state === "ready" &&
     workspaceAccess.effectiveCapabilities.includes("finance.fee_plans.manage");
   const canIssueInvoices = workspaceAccess?.state === "ready" &&
@@ -265,12 +265,14 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
     context ? {
       ...unfiltered, classId: context.selection.classId, sessionId: context.selection.sessionId, termId: context.selection.termId,
     } : unfiltered,
-    feePlanApplicationDraft, !context && canUseLegacyBillingOperations, !context && canManageFeePlans, Boolean(context), inspector?.kind === "application",
+    schoolId, feePlanApplicationDraft, !context && canLoadAcademicOptions, !context && canManageFeePlans, Boolean(context), inspector?.kind === "application",
   );
-  const allowRecord = canUseLegacyBillingOperations && data?.settings?.allowManualPayments !== false;
-  const allowLink = canUseLegacyBillingOperations && data?.settings?.allowOnlinePayments === true && data.paymentGateway?.readyForPayments !== false;
-  const showGatewaySettings = canUseLegacyBillingOperations && Boolean(data?.paymentGateway);
-  const canShowSettings = showGatewaySettings || policy?.canConfigure === true;
+  const canRecordManual = workspaceAccess?.state === "ready" && workspaceAccess.effectiveCapabilities.includes("finance.payments.record_manual");
+  const allowRecord = canRecordManual && data?.settings?.allowManualPayments !== false;
+  const canPrintFinanceRecords = canIssueInvoices || canRecordManual;
+  const allowLink = canIssueInvoices && data?.settings?.allowOnlinePayments === true && data.paymentGateway?.readyForPayments !== false;
+  const canShowPaymentSettings = canManageFeePlans || canManageBankAccounts;
+  const canShowSettings = canShowPaymentSettings || policy?.canConfigure === true;
   const tab = context ? (activeTab === "payments" ? "payments" : "invoices") : (activeTab === "guide" && !canViewMeloBalance) || (activeTab === "settings" && !canShowSettings) || (activeTab === "approvals" && !canApproveWaiver) ||
     (activeTab === "my-requests" && !canRequestWaiver) || (activeTab === "sponsors" && !canViewCollections) ? "payments" : activeTab;
   const classPayments = useClassBillingPayments(tab === "payments" ? context : undefined, search);
@@ -283,15 +285,14 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
   }
   const invoicesById = useMemo(() => new Map(data?.invoices.map(row => [row.invoice._id, row])), [data?.invoices]);
   const selectedFinanceInvoice = useMemo(
-    () => canUseLegacyBillingOperations
-      ? data?.invoices.find((row) => row.invoice._id === financePack?.invoiceId) ?? null
-      : null,
-    [canUseLegacyBillingOperations, data?.invoices, financePack?.invoiceId]
+    () => canPrintFinanceRecords ? data?.invoices.find((row) => row.invoice._id === financePack?.invoiceId) ?? null : null,
+    [canPrintFinanceRecords, data?.invoices, financePack?.invoiceId]
   );
   const financePackReusableAttempts = useQuery(
     api.functions.billing.listBillingPaymentAttemptsForInvoice,
     selectedFinanceInvoice
       ? {
+          schoolId,
           invoiceId: selectedFinanceInvoice.invoice._id as Id<"studentInvoices">,
           statuses: ["link_generated", "awaiting_payer_return"],
         }
@@ -317,7 +318,7 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
   const selectedStudentBilling = useQuery(
     api.functions.billing.listStudentInvoicesAndPayments,
     financePack?.mode === "statement" && selectedFinanceInvoice
-      ? { studentId: selectedFinanceInvoice.invoice.studentId as Id<"students"> }
+      ? { schoolId, studentId: selectedFinanceInvoice.invoice.studentId as Id<"students"> }
       : "skip"
   ) as { invoices: NonNullable<typeof data>["invoices"]; payments: NonNullable<typeof data>["payments"] } | undefined;
   const selectedStudentInvoices = selectedStudentBilling?.invoices.filter(({ invoice }) =>
@@ -403,6 +404,7 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
     try {
       const success = await actions.runAction(async () => {
         await actions.createFeePlan({
+          schoolId,
           draftId: closure?.draftId,
           expectedDraftRevision: closure?.expectedRevision,
           bankAccountId: feePlanDraft.bankAccountId || undefined,
@@ -441,14 +443,14 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
 
   const handleArchiveFeePlan = (feePlanId: string) =>
     actions.runAction(
-      () => actions.archiveFeePlan({ feePlanId } as never),
+      () => actions.archiveFeePlan({ schoolId, feePlanId } as never),
       "Fee plan archived",
       "Unable to archive this fee plan.",
     );
 
   const handleRestoreFeePlan = (feePlanId: string) =>
     actions.runAction(
-      () => actions.restoreFeePlan({ feePlanId } as never),
+      () => actions.restoreFeePlan({ schoolId, feePlanId } as never),
       "Fee plan restored",
       "Unable to restore this fee plan.",
     );
@@ -459,6 +461,7 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
       let hasMore = true;
       while (hasMore) {
         const result = await actions.deleteUnusedFeePlan({
+          schoolId,
           feePlanId,
           expectedName,
           runId,
@@ -474,12 +477,13 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
 
   const handleApplyFeePlan = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (issuing || !canUseLegacyBillingOperations || !canIssueInvoices) return;
+    if (issuing || !schoolId || !canIssueInvoices) return;
     const reviewNotice = canReviewNotices && new FormData(e.currentTarget).has("reviewGuardianEmail");
     setIssuing(true);
     try {
       await actions.runAction(async () => {
         const result = await actions.applyFeePlanToClassStudents({
+          schoolId,
           feePlanId: feePlanApplicationDraft.feePlanId as Id<"feePlans">,
           classId: feePlanApplicationDraft.classId as Id<"classes">,
           sessionId: feePlanApplicationDraft.sessionId as Id<"academicSessions">,
@@ -517,7 +521,7 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
     try {
       success = await actions.runAction(async () => {
         const result = await actions.createInvoicePaymentLink({
-        schoolId: data.school.id,
+        schoolId,
         invoiceId: selectedFinanceInvoice.invoice._id,
         amount: selectedFinanceInvoice.invoice.balanceDue,
         email: financePackPaymentEmail,
@@ -553,6 +557,7 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
     event.preventDefault();
     await actions.runAction(async () => {
       await actions.saveBillingSettings({
+        schoolId,
         ...billingSettingsDraft,
         defaultDueDays: Number(billingSettingsDraft.defaultDueDays),
       } as never);
@@ -562,6 +567,7 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
   const handleSaveGatewayConfig = async () => {
     await actions.runAction(async () => {
       await actions.saveSchoolPaystackGatewayConfig({
+        schoolId,
         mode: selectedGatewayMode,
         publicKey: gatewayConfigDraft.publicKey.trim() || null,
         secretKey: gatewayConfigDraft.secretKey.trim() || null,
@@ -572,7 +578,7 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
 
   const handleValidateGatewayConfig = async () => {
     await actions.runAction(async () => {
-      await actions.validateSchoolPaystackGatewayConfig({ mode: selectedGatewayMode } as never);
+      await actions.validateSchoolPaystackGatewayConfig({ schoolId, mode: selectedGatewayMode } as never);
     }, "Credentials Validated", "Verification failed for merchant credentials.");
   };
 
@@ -673,11 +679,11 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
           invoices={data.invoices} canSearchRoster={canSearchSponsorRoster}
           onOpen={creditId => setInspector({ kind: "sponsor-credit", schoolId, creditId })}
           onDeposit={canRecordSponsor ? () => setInspector({ kind: "sponsor-deposit", schoolId }) : undefined} />}
-        {tab === "guide" && <BillingGuide key={schoolId} canViewCollections={canViewCollections} canViewSettlements={canViewSettlements} />}
+        {tab === "guide" && <BillingGuide schoolId={schoolId} canViewCollections={canViewCollections} canViewSettlements={canViewSettlements} />}
         {tab === "plans" && <FeePlanList plans={sortedFeePlans} classNameById={classNameById}
           sortKey={sortPreferences.plans.key} sortDirection={sortPreferences.plans.direction} onSortChange={handleFeePlanSortChange}
           onNewPlan={canManageFeePlans ? () => setInspector({ kind: "plan" }) : undefined}
-          onApplyPlan={canUseLegacyBillingOperations && canIssueInvoices ? planId => {
+          onApplyPlan={canIssueInvoices ? planId => {
             const plan = data.feePlans.find(item => item._id === planId);
             const targetClass = plan?.targetClassIds.length === 1 ? plan.targetClassIds[0] : "";
             setFeePlanApplicationDraft({ ...initialFeePlanApplicationDraft(), feePlanId: planId, classId: targetClass });
@@ -692,7 +698,7 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
           <ReductionPolicySettings key={`direct:${schoolId}:${policy.revision}`} schoolId={schoolId} policy={policy} />
           <SiblingPolicySettings key={`sibling:${schoolId}:${policy.revision}`} schoolId={schoolId} policy={policy} />
         </>}
-        {tab === "settings" && showGatewaySettings && data.paymentGateway && <SettingsPanel settingsDraft={billingSettingsDraft}
+        {tab === "settings" && canShowPaymentSettings && <SettingsPanel canEditInvoiceDefaults={canManageFeePlans} settingsDraft={billingSettingsDraft}
           onSettingsChange={setBillingSettingsDraft} onSaveSettings={handleSaveBillingSettings} gatewayOverview={data.paymentGateway}
           gatewayConfigDraft={gatewayConfigDraft} onGatewayConfigChange={setGatewayConfigDraft} onSaveGatewayConfig={handleSaveGatewayConfig}
           onValidateGatewayConfig={handleValidateGatewayConfig} selectedGatewayMode={selectedGatewayMode} setSelectedGatewayMode={setSelectedGatewayMode}
@@ -725,15 +731,15 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
             onWaiver={canRequestWaiver && isPayable(invoice) ? () => setInspector({ kind: "waiver", id: invoice.invoice._id }) : undefined}
             onSponsorPayment={!context && schoolId && canRecordSponsor && invoice.invoice.currency === "NGN" && supportsSingleInvoicePayment(invoice)
               ? () => setInspector({ kind: "sponsor-deposit", schoolId, invoiceId: invoice.invoice._id }) : undefined}
-            onPrint={canUseLegacyBillingOperations ? () => handleOpenFinancePack("invoice", invoice.invoice._id) : undefined}
-            onStatement={canUseLegacyBillingOperations ? () => handleOpenFinancePack("statement", invoice.invoice._id) : undefined}
+            onPrint={canPrintFinanceRecords ? () => handleOpenFinancePack("invoice", invoice.invoice._id) : undefined}
+            onStatement={canPrintFinanceRecords ? () => handleOpenFinancePack("statement", invoice.invoice._id) : undefined}
             onNotifyGuardians={schoolId && canReviewNotices && isPayable(invoice) ? () => setInspector({ kind: "notice", schoolId,
               source: { kind: "invoice", invoiceId: invoice.invoice._id as Id<"studentInvoices"> } }) : undefined} />}
         </WorkspaceDialog>}
         {canReviewTransferInstructions && schoolId && data.school.id === schoolId && inspector?.kind === "transfer-instructions" &&
           inspector.schoolId === schoolId && <TransferInstructionWorkspace key={schoolId} schoolId={schoolId}
             branchName={data.school.name} onClose={() => setInspector(null)} />}
-        {canCancelBatch && inspector?.kind === "cancel-batch" && <BatchCancellation key={inspector.id}
+        {schoolId && canCancelBatch && inspector?.kind === "cancel-batch" && <BatchCancellation key={inspector.id} schoolId={schoolId}
           applicationId={inspector.id} onClose={() => setInspector(null)} />}
         {schoolId && canIssueInvoices && features?.collectionsV2 && inspector?.kind === "cancel-single" &&
           <CollectionsReadBoundary key={`${schoolId}:${inspector.id}`} fallback={retry => <WorkspaceDialog title="Cancel bill"
@@ -789,7 +795,7 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
         {schoolId && ((inspector?.kind === "record" && allowRecord) || (inspector?.kind === "link" && allowLink)) && <PaymentAction
           key={inspector.kind} kind={inspector.kind} schoolId={schoolId} invoices={data.invoices}
           invoiceId={inspector.invoiceId} onClose={() => { if (inspector.kind === "record") changeTab("payments"); setInspector(null); }} />}
-        {inspector?.kind === "application" && canUseLegacyBillingOperations && canIssueInvoices && <WorkspaceDialog title="Bulk invoice a class" placement="right" wide closeDisabled={issuing} onClose={() => setInspector(null)}>
+        {inspector?.kind === "application" && canIssueInvoices && <WorkspaceDialog title="Bulk invoice a class" placement="right" wide closeDisabled={issuing} onClose={() => setInspector(null)}>
           <BulkApplicationForm draft={feePlanApplicationDraft} onChange={setFeePlanApplicationDraft} onSubmit={handleApplyFeePlan}
             classes={classes ?? []} sessions={sessions ?? []} terms={applicationTerms ?? []} feePlans={data.feePlans} busy={issuing} onCancel={() => setInspector(null)}
             canReviewNotice={canReviewNotices} />

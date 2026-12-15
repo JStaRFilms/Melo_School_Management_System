@@ -27,33 +27,35 @@ export const studentActionLabels = {
 } as const;
 
 export function StudentLifecycleActionModal({
+  schoolId,
   profile,
   action,
   onClose,
   onSaved,
 }: {
+  schoolId: Id<"schools">;
   profile: StudentLifecycleProfile;
   action: Transition["action"];
   onClose: () => void;
   onSaved: () => void;
 }) {
   const returning = action === "reinstate" || action === "re_enrol";
-  const classes = useQuery(api.functions.academic.academicSetup.listClasses, {});
-  const sessions = useQuery(api.functions.academic.academicSetup.listSessions, {});
+  const classes = useQuery(api.functions.academic.academicSetup.listClasses, { schoolId });
+  const sessions = useQuery(api.functions.academic.academicSetup.listSessions, { schoolId });
   const activeSession = sessions?.find((session) => session.isActive);
   const terms = useQuery(
     api.functions.academic.academicSetup.listTermsBySession,
-    activeSession ? { sessionId: activeSession._id } : "skip",
+    activeSession ? { schoolId, sessionId: activeSession._id } : "skip",
   );
   const [chosenClass, setChosenClass] = useState<Id<"classes">>();
   const classId = chosenClass ?? classes?.find((c) => c._id === profile.classId)?._id;
   const context = useQuery(
     enrollment.getStudentEnrollmentReturnContext,
-    classId ? { studentId: profile._id, classId } : "skip",
+    classId ? { schoolId, studentId: profile._id, classId } : "skip",
   );
   const subjects = useQuery(
     api.functions.academic.academicSetup.getClassSubjects,
-    returning && classId ? { classId } : "skip",
+    returning && classId ? { schoolId, classId } : "skip",
   );
   const [subjectIds, setSubjectIds] = useState<Id<"subjects">[]>([]);
   const [confirmedSessionId, setConfirmedSessionId] = useState<Id<"academicSessions"> | null>(null);
@@ -75,6 +77,7 @@ export function StudentLifecycleActionModal({
   const submit = async () => {
     if (busy || stale || !valid) return;
     const draft = {
+      schoolId,
       studentId: profile._id,
       action,
       reason: reason.trim(),

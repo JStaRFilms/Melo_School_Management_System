@@ -17,6 +17,7 @@ import {
   getContextCapabilities,
   isPermissionManaged,
   normalizeCapability,
+  requireCapability,
 } from "./rbac";
 import { getActiveSession } from "./sessionScope";
 import { getReadableUserName, resolveStoredUserNameFields } from "./studentNameCompat";
@@ -688,7 +689,8 @@ export const listEligibleTransferBranches = query({
       schoolId: args.schoolId,
       capability: ["staff.assignments.manage", "staff.onboard"],
     });
-    await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
+    if (args.schoolId) await requireCapability(ctx, actor.schoolId, ["staff.assignments.manage", "staff.onboard"]);
+    else await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
 
     const groupInfo = await resolveSchoolGroup(ctx, actor.schoolId);
     if (!groupInfo) {
@@ -745,7 +747,8 @@ export const getTeacherTransferPreflight = query({
       schoolId: args.schoolId,
       capability: ["staff.assignments.manage", "staff.onboard"],
     });
-    await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
+    if (args.schoolId) await requireCapability(ctx, actor.schoolId, ["staff.assignments.manage", "staff.onboard"]);
+    else await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
 
     const teacher = await ctx.db.get(args.teacherId);
     if (
@@ -858,7 +861,8 @@ export const listTeacherBranchTransfers = query({
       schoolId: args.schoolId,
       capability: ["staff.assignments.manage", "staff.onboard", "staff.list.view"],
     });
-    await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
+    if (args.schoolId) await requireCapability(ctx, actor.schoolId, ["staff.assignments.manage", "staff.onboard", "staff.list.view"]);
+    else await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
 
     const [outgoing, incoming] = await Promise.all([
       ctx.db
@@ -927,7 +931,8 @@ export const initiateTeacherBranchTransfer = mutation({
       schoolId: args.sourceSchoolId,
       capability: ["staff.assignments.manage", "staff.onboard"],
     });
-    await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
+    if (args.sourceSchoolId) await requireCapability(ctx, actor.schoolId, ["staff.assignments.manage", "staff.onboard"]);
+    else await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
 
     const sourceSchoolId = actor.schoolId;
     if (sourceSchoolId === args.destinationSchoolId) {
@@ -1202,7 +1207,8 @@ export const acceptTeacherBranchTransfer = mutation({
       schoolId: args.schoolId ?? transfer.destinationSchoolId,
       capability: "staff.onboard",
     });
-    await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
+    if (args.schoolId) await requireCapability(ctx, actor.schoolId, "staff.onboard");
+    else await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
     if (actor.schoolId !== transfer.destinationSchoolId) {
       throw new ConvexError("Only an authorized administrator of the destination branch can accept this transfer");
     }
@@ -1312,7 +1318,8 @@ export const cancelTeacherBranchTransfer = mutation({
       schoolId: targetSchoolId,
       capability: ["staff.assignments.manage", "staff.onboard"],
     });
-    await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
+    if (args.schoolId) await requireCapability(ctx, actor.schoolId, ["staff.assignments.manage", "staff.onboard"]);
+    else await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
 
     const [actorContext, actorUser] = await Promise.all([
       resolveActiveMembership(ctx, actor.schoolId),

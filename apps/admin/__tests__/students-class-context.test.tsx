@@ -35,7 +35,7 @@ beforeEach(() => {
 
 it("uses the linked class and session instead of today's default roster", () => {
   render(<StudentsPage />);
-  expect(mocks.query).toHaveBeenCalledWith(expect.stringMatching(/:getClassStudentSubjectMatrix$/), { classId: "p4", sessionId: "old" });
+  expect(mocks.query).toHaveBeenCalledWith(expect.stringMatching(/:getClassStudentSubjectMatrix$/), { schoolId: "school", classId: "p4", sessionId: "old" });
   expect(mocks.query).not.toHaveBeenCalledWith(expect.stringMatching(/:getClassStudentSubjectMatrix$/), expect.objectContaining({ sessionId: "current" }));
 });
 

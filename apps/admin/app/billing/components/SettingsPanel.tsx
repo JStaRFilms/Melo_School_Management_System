@@ -9,10 +9,11 @@ import type { BillingSettingsDraft, PaystackProviderOverview, PaystackGatewayCon
 import { paymentGatewayStatusLabel, formatDateTime } from "../utils";
 
 interface SettingsPanelProps {
+  canEditInvoiceDefaults: boolean;
   settingsDraft: BillingSettingsDraft;
   onSettingsChange: (settings: BillingSettingsDraft) => void;
   onSaveSettings: (e: FormEvent<HTMLFormElement>) => void;
-  gatewayOverview: PaystackProviderOverview;
+  gatewayOverview: PaystackProviderOverview | null;
   gatewayConfigDraft: PaystackGatewayConfigDraft;
   onGatewayConfigChange: (config: PaystackGatewayConfigDraft) => void;
   onSaveGatewayConfig: () => void;
@@ -25,7 +26,7 @@ interface SettingsPanelProps {
 }
 const label = "grid gap-1 text-xs font-extrabold";
 
-export function SettingsPanel({ settingsDraft, onSettingsChange, onSaveSettings, gatewayOverview, gatewayConfigDraft,
+export function SettingsPanel({ canEditInvoiceDefaults, settingsDraft, onSettingsChange, onSaveSettings, gatewayOverview, gatewayConfigDraft,
   onGatewayConfigChange, onSaveGatewayConfig, onValidateGatewayConfig, selectedGatewayMode, setSelectedGatewayMode,
   schoolSlug, canManageBankAccounts, canViewSettlements,
 }: SettingsPanelProps) {
@@ -38,7 +39,7 @@ export function SettingsPanel({ settingsDraft, onSettingsChange, onSaveSettings,
     api.functions.academic.splitBilling.getSchoolCommercialRouting,
     schoolId ? { schoolId } : "skip",
   );
-  const modeState = gatewayOverview.modes[selectedGatewayMode];
+  const modeState = gatewayOverview?.modes[selectedGatewayMode];
   const isModeBSplit = commercialRouting?.routingMode === "mode_b_split";
   const activeSubaccount =
     selectedGatewayMode === "live"
@@ -46,7 +47,7 @@ export function SettingsPanel({ settingsDraft, onSettingsChange, onSaveSettings,
       : commercialRouting?.testSubaccountCode;
 
   return <div className="grid items-start gap-3 min-[860px]:grid-cols-[1.5fr_1fr]">
-    <WorkspacePanel compact title="Invoice defaults">
+    {canEditInvoiceDefaults && <WorkspacePanel compact title="Invoice defaults">
       <form className="grid gap-3 border-t border-ui-border p-3.5" onSubmit={onSaveSettings}>
         <div className="grid grid-cols-2 gap-2.5">
           <label className={label}>Invoice prefix<input className={workspaceInputClass} value={settingsDraft.invoicePrefix} placeholder={schoolSlug.toUpperCase()} onChange={event => onSettingsChange({ ...settingsDraft, invoicePrefix: event.target.value })} /></label>
@@ -64,12 +65,12 @@ export function SettingsPanel({ settingsDraft, onSettingsChange, onSaveSettings,
         </div>
         <button type="submit" className={`${workspacePrimaryClass} justify-self-start`}>Save billing settings</button>
       </form>
-    </WorkspacePanel>
+    </WorkspacePanel>}
     <WorkspacePanel compact title="Payment setup">
       <div className="divide-y divide-ui-border border-t border-ui-border px-3.5 text-xs">
         {canManageBankAccounts && <div className="flex items-center justify-between gap-2 py-2"><div><p className="font-extrabold">Bank accounts</p><p className="text-ui-fg-muted">Manage school accounts and Paystack split payouts.</p></div><Link className={`${workspaceControlClass} shrink-0`} href="/billing/bank-accounts">Bank accounts</Link></div>}
         {canViewSettlements && <div className="flex items-center justify-between gap-2 py-2"><div><p className="font-extrabold">Settlement records</p><p className="text-ui-fg-muted">Read recent bank settlement records.</p></div><Link className={`${workspaceControlClass} shrink-0`} href="/billing/settlements">Open settlements</Link></div>}
-        {isModeBSplit ? (
+        {canManageBankAccounts && modeState && (isModeBSplit ? (
           <div className="grid gap-2 py-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="font-extrabold">Melo managed payout routing</p>
@@ -106,7 +107,7 @@ export function SettingsPanel({ settingsDraft, onSettingsChange, onSaveSettings,
               {modeState.lastValidationMessage && <p className="text-ui-fg-muted">{modeState.lastValidationMessage}</p>}
             </div>
           </details>
-        )}
+        ))}
       </div>
     </WorkspacePanel>
   </div>;

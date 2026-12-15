@@ -83,7 +83,7 @@ test("billing class links use reporting authority and the exact invoice scope", 
   const tuple = { schoolId, classId, sessionId, termId };
   await expect(f.maker.query(query, tuple)).resolves.toEqual({ className: "Primary 1", sessionName: "2026/2027", termName: "First Term" });
   await expect(f.parent.query(query, tuple)).rejects.toThrow();
-  await expect(f.maker.query(query, { ...tuple, schoolId: await f.otherSchool() })).resolves.toBeNull();
+  await expect(f.maker.query(query, { ...tuple, schoolId: await f.otherSchool() })).rejects.toThrow();
   const anotherSession = await f.t.run(ctx => ctx.db.insert("academicSessions", {
     schoolId, name: "Another year", isActive: false, startDate: 1, endDate: 2, createdAt: 1, updatedAt: 1,
   }));
@@ -118,16 +118,16 @@ test("class payments project only in-scope allocations even when the receipt anc
 
 test("billing guide reads the selected routing and environment without exposing payout details", async () => {
   const direct = await fixture("mode_a_direct");
-  expect(await direct.maker.query(finance.billing.getBillingGuideContext)).toEqual({ routingMode: "mode_a_direct", mode: "test",
+  expect(await direct.maker.query(finance.billing.getBillingGuideContext, {})).toEqual({ routingMode: "mode_a_direct", mode: "test",
     onlinePaymentsEnabled: false, partialPaymentsAllowed: true, billingEmailEnabled: false, oldestFirstEnabled: false });
   const split = await fixture("mode_b_split");
   const settingsId = await enableTestCheckout(split);
   await split.t.run(ctx => ctx.db.patch("schoolBillingSettings", settingsId, { paymentProviderMode: "live" }));
-  expect(await split.maker.query(finance.billing.getBillingGuideContext)).toMatchObject({ routingMode: "mode_b_split", mode: "live", onlinePaymentsEnabled: true });
-  expect(Object.keys(await split.maker.query(finance.billing.getBillingGuideContext)).sort()).toEqual([
+  expect(await split.maker.query(finance.billing.getBillingGuideContext, {})).toMatchObject({ routingMode: "mode_b_split", mode: "live", onlinePaymentsEnabled: true });
+  expect(Object.keys(await split.maker.query(finance.billing.getBillingGuideContext, {})).sort()).toEqual([
     "billingEmailEnabled", "mode", "oldestFirstEnabled", "onlinePaymentsEnabled", "partialPaymentsAllowed", "routingMode",
   ]);
-  await expect(split.parent.query(finance.billing.getBillingGuideContext)).rejects.toThrow();
+  await expect(split.parent.query(finance.billing.getBillingGuideContext, {})).rejects.toThrow();
 });
 
 test.each(["mode_a_direct", "mode_b_split"] as const)("%s quotes and checkout enforce snapshotted minima, including after reversals", async mode => {
