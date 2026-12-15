@@ -104,7 +104,7 @@ it("opens filtered invoices when staff follow a class-context link", () => {
   render(<BillingPage />);
   expect(screen.getByRole("searchbox", { name: "Search invoices" })).toBeVisible();
   expect(screen.getByRole("navigation", { name: "Class context views" })).toHaveTextContent("Billing & Invoices");
-  expect(mocks.billingData).toHaveBeenLastCalledWith({ classId: "class", sessionId: "session", termId: "term", status: "", search: "" }, expect.anything(), false, false, true);
+  expect(mocks.billingData).toHaveBeenLastCalledWith({ classId: "class", sessionId: "session", termId: "term", status: "", search: "" }, expect.anything(), false, false, true, false);
   expect(screen.getByRole("heading", { name: "Primary 4", level: 1 })).toBeVisible();
   const tabs = within(screen.getByRole("navigation", { name: "Billing views" }));
   expect(tabs.getAllByRole("button").map(button => button.textContent)).toEqual(["Invoices", "Payments"]);

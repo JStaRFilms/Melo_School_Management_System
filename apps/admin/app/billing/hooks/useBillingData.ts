@@ -9,9 +9,11 @@ export function useBillingData(
   canLoadAcademicOptions: boolean,
   canManageFeePlans: boolean,
   classScoped = false,
+  bulkApplicationOpen = false,
 ) {
   const dashboardArgs = {
     ...(classScoped ? { classPaymentsSeparate: true } : {}),
+    omitDiagnosticRows: true,
     classId: filters.classId ? (filters.classId as never) : (null as never),
     sessionId: filters.sessionId ? (filters.sessionId as never) : (null as never),
     termId: filters.termId ? (filters.termId as never) : (null as never),
@@ -35,12 +37,12 @@ export function useBillingData(
 
   const sessions = useQuery(
     "functions/academic/academicSetup:listSessions" as never,
-    canLoadAcademicOptions ? ({} as never) : "skip",
+    canLoadAcademicOptions && bulkApplicationOpen ? ({} as never) : "skip",
   ) as SessionOption[] | undefined;
 
   const applicationTerms = useQuery(
     "functions/academic/academicSetup:listTermsBySession" as never,
-    canLoadAcademicOptions ? toQueryArgs("sessionId", feePlanApplicationDraft.sessionId) : "skip"
+    canLoadAcademicOptions && bulkApplicationOpen ? toQueryArgs("sessionId", feePlanApplicationDraft.sessionId) : "skip"
   ) as TermOption[] | undefined;
 
   const availableClasses = classes ?? feePlanClasses;

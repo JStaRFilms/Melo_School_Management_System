@@ -1,6 +1,8 @@
 "use client";
 
 import { Component, useState, type ReactNode } from "react";
+import { formatBranchName } from "@school/shared";
+import { workspaceInputClass } from "@school/ui";
 import { useConvex, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../../../../packages/convex/_generated/api";
@@ -14,7 +16,7 @@ export default function GroupBranding({
   branches,
 }: {
   groupId: Id<"schoolGroups">;
-  branches: { schoolId: Id<"schools">; name: string }[];
+  branches: { schoolId: Id<"schools">; name: string; slug: string; branchLabel?: string }[];
 }) {
   const data = useQuery(endpoints.getGroupBranding, { groupId });
   const memberships = useQuery(endpoints.listUserBranches, {});
@@ -33,7 +35,7 @@ export default function GroupBranding({
       <label className="block text-sm">
         Branch branding (explicit membership required)
         <select
-          className="mt-2 w-full rounded border border-ui-border p-2"
+          className={`${workspaceInputClass} mt-2`}
           value={schoolId ?? ""}
           onChange={(event) =>
             setSchoolId(
@@ -45,7 +47,7 @@ export default function GroupBranding({
           <option value="">Select an authorized branch</option>
           {permitted.map((branch) => (
             <option key={branch.schoolId} value={branch.schoolId}>
-              {branch.name}
+              {formatBranchName(branch, permitted)}
             </option>
           ))}
         </select>

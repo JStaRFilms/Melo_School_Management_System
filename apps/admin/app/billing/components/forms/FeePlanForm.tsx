@@ -7,6 +7,8 @@ import {
 } from "lucide-react";
 import React, { useState } from "react";
 import { MobileProgressIndicator } from "@school/shared";
+import { workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
+import { createDraftLineItem, feeCategoryOptions } from "../../utils";
 import type { DraftStatus } from "@school/shared/drafts";
 import { feePlanValidation } from "../../fee-plan-validation";
 import { BankAccountSelection } from "../BankAccountSelection";
@@ -22,26 +24,14 @@ interface FeePlanFormProps {
   draftLastSavedAt?: number | null;
 }
 
-const labelCx = "text-[10px] font-bold uppercase tracking-[0.12em] text-slate-500 font-display flex items-center gap-1.5";
-const inputCx = "w-full h-10 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-900 focus:border-slate-900 focus:ring-1 focus:ring-slate-900/10 outline-none transition-all placeholder:text-slate-400";
+const labelCx = "text-[10px] font-bold uppercase tracking-[0.12em] text-ui-fg-muted font-display flex items-center gap-1.5";
+const inputCx = "w-full h-10 rounded-xl border border-ui-border bg-ui-surface px-3 text-xs font-semibold text-ui-fg focus:border-ui-accent-fg focus:ring-1 focus:ring-ui-accent-fg outline-none transition-all placeholder:text-ui-fg-muted";
 
 export function FeePlanForm({ draft, onChange, onSubmit, classes, draftStatus, draftLastSavedAt }: FeePlanFormProps) {
   const [showMultiClass, setShowMultiClass] = useState(() => draft.targetClassIds.length > 1);
 
-  const addLineItem = (defaultLabel = "", isOptional = false) => {
-    onChange({
-      ...draft,
-      lineItems: [
-        ...draft.lineItems,
-        {
-          draftId: crypto.randomUUID(),
-          label: defaultLabel,
-          amount: "",
-          category: "tuition",
-          isOptional,
-        },
-      ],
-    });
+  const addLineItem = (item?: Parameters<typeof createDraftLineItem>[0]) => {
+    onChange({ ...draft, lineItems: [...draft.lineItems, createDraftLineItem(item)] });
   };
 
   const removeLineItem = (index: number) => {
@@ -122,10 +112,10 @@ export function FeePlanForm({ draft, onChange, onSubmit, classes, draftStatus, d
         />
 
         {/* Target Classes Scope */}
-        <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+        <div className="space-y-2 rounded-xl border border-ui-border bg-ui-surface-subtle p-3">
           <div className="flex items-center justify-between">
             <label className={labelCx}>
-              <Layers className="h-3.5 w-3.5 text-slate-600" />
+              <Layers className="h-3.5 w-3.5 text-ui-fg-muted" />
               <span>Target Class</span>
             </label>
             <button
@@ -136,7 +126,7 @@ export function FeePlanForm({ draft, onChange, onSubmit, classes, draftStatus, d
                   onChange({ ...draft, targetClassIds: draft.targetClassIds.slice(0, 1) });
                 }
               }}
-              className="text-[10px] font-bold text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
+              className="text-[10px] font-bold text-ui-fg-muted hover:text-ui-fg transition-colors cursor-pointer"
             >
               {showMultiClass ? "Switch to Single Class" : "Bundle Multiple Classes"}
             </button>
@@ -175,35 +165,35 @@ export function FeePlanForm({ draft, onChange, onSubmit, classes, draftStatus, d
                 <button
                   type="button"
                   onClick={() => selectGroup(/JSS|JS|Junior/i)}
-                  className="rounded-md border border-slate-200 bg-white hover:bg-slate-100 px-2 py-0.5 text-[9px] font-bold text-slate-700 transition cursor-pointer"
+                  className="rounded-md border border-ui-border bg-ui-surface hover:bg-ui-surface-subtle px-2 py-0.5 text-[9px] font-bold text-ui-fg transition cursor-pointer"
                 >
                   + All Junior (JS 1-3)
                 </button>
                 <button
                   type="button"
                   onClick={() => selectGroup(/SSS|SS|Senior/i)}
-                  className="rounded-md border border-slate-200 bg-white hover:bg-slate-100 px-2 py-0.5 text-[9px] font-bold text-slate-700 transition cursor-pointer"
+                  className="rounded-md border border-ui-border bg-ui-surface hover:bg-ui-surface-subtle px-2 py-0.5 text-[9px] font-bold text-ui-fg transition cursor-pointer"
                 >
                   + All Senior (SS 1-3)
                 </button>
                 <button
                   type="button"
                   onClick={() => selectGroup(/Primary|Basic|Pri/i)}
-                  className="rounded-md border border-slate-200 bg-white hover:bg-slate-100 px-2 py-0.5 text-[9px] font-bold text-slate-700 transition cursor-pointer"
+                  className="rounded-md border border-ui-border bg-ui-surface hover:bg-ui-surface-subtle px-2 py-0.5 text-[9px] font-bold text-ui-fg transition cursor-pointer"
                 >
                   + All Primary
                 </button>
                 <button
                   type="button"
                   onClick={() => onChange({ ...draft, targetClassIds: [] })}
-                  className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[9px] font-bold text-slate-400 hover:text-slate-700 transition cursor-pointer ml-auto"
+                  className="rounded-md border border-ui-border bg-ui-surface px-2 py-0.5 text-[9px] font-bold text-ui-fg-muted hover:text-ui-fg transition cursor-pointer ml-auto"
                 >
                   Clear
                 </button>
               </div>
 
               {/* Class Chips */}
-              <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto p-2 rounded-lg border border-slate-200 bg-white custom-scrollbar">
+              <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto p-2 rounded-lg border border-ui-border bg-ui-surface custom-scrollbar">
                 {classes.map((c) => {
                   const isSelected = draft.targetClassIds.includes(c._id);
                   return (
@@ -214,8 +204,8 @@ export function FeePlanForm({ draft, onChange, onSubmit, classes, draftStatus, d
                       className={cn(
                         "inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer",
                         isSelected
-                          ? "bg-slate-900 text-white shadow-2xs"
-                          : "bg-slate-50 border border-slate-200 text-slate-700 hover:bg-slate-100"
+                          ? "bg-ui-accent text-ui-accent-contrast shadow-2xs"
+                          : "bg-ui-surface-subtle border border-ui-border text-ui-fg hover:bg-ui-surface-subtle"
                       )}
                     >
                       {isSelected && <Check className="h-3 w-3" />}
@@ -225,7 +215,7 @@ export function FeePlanForm({ draft, onChange, onSubmit, classes, draftStatus, d
                 })}
               </div>
 
-              <p className="text-[10px] text-slate-500 font-medium">
+              <p className="text-[10px] text-ui-fg-muted font-medium">
                 {draft.targetClassIds.length === 0
                   ? "Applies to all classes as a universal blueprint."
                   : `Bundled for ${draft.targetClassIds.length} specific class(es).`}
@@ -254,7 +244,7 @@ export function FeePlanForm({ draft, onChange, onSubmit, classes, draftStatus, d
         </fieldset>
 
         {/* Split Payments (Installments) */}
-        <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-3 shadow-2xs">
+        <div className="space-y-2 rounded-xl border border-ui-border bg-ui-surface p-3 shadow-2xs">
           <label className="flex items-center justify-between cursor-pointer select-none">
             <div className="flex items-center gap-2">
               <input
@@ -269,18 +259,18 @@ export function FeePlanForm({ draft, onChange, onSubmit, classes, draftStatus, d
                     intervalDays: enabled ? "30" : "0",
                   });
                 }}
-                className="h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900 cursor-pointer"
+                className="h-4 w-4 rounded border-ui-border text-ui-fg focus:ring-ui-accent-fg cursor-pointer"
               />
-              <span className="text-xs font-bold text-slate-800">
+              <span className="text-xs font-bold text-ui-fg">
                 Show a suggested instalment schedule
               </span>
             </div>
           </label>
 
           {draft.installmentEnabled && (
-            <div className="pt-2 border-t border-slate-100 space-y-2 animate-in fade-in duration-200">
+            <div className="pt-2 border-t border-ui-border space-y-2 animate-in fade-in duration-200">
               <div className="flex items-center gap-2">
-                <span className="text-[11px] font-semibold text-slate-600 shrink-0">
+                <span className="text-[11px] font-semibold text-ui-fg-muted shrink-0">
                   Number of payments:
                 </span>
                 <select
@@ -292,14 +282,14 @@ export function FeePlanForm({ draft, onChange, onSubmit, classes, draftStatus, d
                       intervalDays: "30",
                     })
                   }
-                  className="h-9 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-bold text-slate-900 focus:border-slate-900 outline-none"
+                  className="h-9 flex-1 rounded-lg border border-ui-border bg-ui-surface px-2.5 text-xs font-bold text-ui-fg focus:border-ui-accent-fg outline-none"
                 >
                   <option value="2">2 Payments (50% / 50%)</option>
                   <option value="3">3 Payments (33% each)</option>
                   <option value="4">4 Payments (25% each)</option>
                 </select>
               </div>
-              <p className="text-[10px] text-slate-500 leading-relaxed">
+              <p className="text-[10px] text-ui-fg-muted leading-relaxed">
                 The schedule suggests due dates. The online payment choice above controls what families can pay at checkout.
               </p>
             </div>
@@ -310,16 +300,16 @@ export function FeePlanForm({ draft, onChange, onSubmit, classes, draftStatus, d
         <div className="space-y-2.5">
           <div className="flex items-center justify-between">
             <label className={labelCx}>
-              <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-              <span>Fee Items Breakdown</span>
+              <Sparkles className="h-3.5 w-3.5 text-ui-fg-muted" />
+              <span>Fee items</span>
             </label>
             <button
               type="button"
               onClick={() => addLineItem()}
-              className="inline-flex items-center gap-1 rounded-md bg-slate-900 hover:bg-slate-800 text-white px-2.5 py-1 text-[10px] font-bold transition-colors cursor-pointer"
+              className={`${workspacePrimaryClass} gap-1`}
             >
               <Plus className="h-3 w-3" />
-              <span>Add Item</span>
+              <span>Add item</span>
             </button>
           </div>
 
@@ -329,26 +319,34 @@ export function FeePlanForm({ draft, onChange, onSubmit, classes, draftStatus, d
               <div
                 key={item.draftId}
                 className={cn(
-                  "p-3 rounded-xl border bg-white space-y-2 transition-all shadow-2xs",
-                  item.isOptional
-                    ? "border-amber-300/80 bg-amber-50/20"
-                    : "border-slate-200"
+                  "p-3 rounded-xl border bg-ui-surface space-y-2",
+                  item.isOptional ? "border-dashed border-ui-border" : "border-ui-border"
                 )}
               >
                 {/* Row 1: Full-Width Item Label */}
                 <input
                   value={item.label}
                   onChange={(e) => updateLineItem(idx, { label: e.target.value })}
-                  className="w-full h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-slate-900 focus:border-slate-900 outline-none transition-all placeholder:text-slate-400 placeholder:font-normal"
+                  className={workspaceInputClass}
+                  aria-label="Item name"
                   placeholder="Item name (e.g. Tuition, School Uniform, Bus Service)"
                   required
                 />
 
-                {/* Row 2: Amount + Requirement Toggle + Delete */}
+                <label className="grid gap-1 text-xs font-semibold text-ui-fg">Category
+                  <select className={workspaceInputClass} value={item.category} onChange={(event) => {
+                    const category = feeCategoryOptions.find(([value]) => value === event.target.value)?.[0];
+                    if (category) updateLineItem(idx, { category });
+                  }}>
+                    {feeCategoryOptions.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+                  </select>
+                </label>
+
+                {/* Amount, requirement and removal */}
                 <div className="flex items-center gap-2">
                   {/* Amount with ₦ prefix */}
                   <div className="relative flex-1 min-w-0">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 pointer-events-none select-none font-mono">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-ui-fg-muted pointer-events-none select-none font-mono">
                       ₦
                     </span>
                     <input
@@ -357,7 +355,8 @@ export function FeePlanForm({ draft, onChange, onSubmit, classes, draftStatus, d
                       value={item.amount}
                       onChange={(e) => handleAmountChange(idx, e.target.value)}
                       placeholder="0.00"
-                      className="w-full h-9 rounded-lg border border-slate-200 bg-white pl-7 pr-3 text-xs font-mono font-bold text-slate-900 focus:border-slate-900 outline-none transition-all text-right [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                      className={`${workspaceInputClass} pl-7 text-right tabular-nums`}
+                      aria-label="Amount"
                       required
                     />
                   </div>
@@ -366,15 +365,11 @@ export function FeePlanForm({ draft, onChange, onSubmit, classes, draftStatus, d
                   <button
                     type="button"
                     onClick={() => updateLineItem(idx, { isOptional: !item.isOptional })}
-                    className={cn(
-                      "h-9 px-3 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer shrink-0 flex items-center gap-1",
-                      item.isOptional
-                        ? "bg-amber-100 border border-amber-300 text-amber-900 hover:bg-amber-200"
-                        : "bg-slate-100 border border-slate-200 text-slate-700 hover:bg-slate-200"
-                    )}
-                    title={item.isOptional ? "Optional Add-on: Parents can toggle during payment" : "Mandatory: Compulsory baseline fee"}
+                    className={workspaceControlClass}
+                    aria-label="Optional fee"
+                    aria-pressed={item.isOptional}
                   >
-                    <span>{item.isOptional ? "✨ Optional" : "🔒 Mandatory"}</span>
+                    {item.isOptional ? "Optional" : "Required"}
                   </button>
 
                   {/* Delete button */}
@@ -382,8 +377,8 @@ export function FeePlanForm({ draft, onChange, onSubmit, classes, draftStatus, d
                     type="button"
                     onClick={() => removeLineItem(idx)}
                     disabled={draft.lineItems.length <= 1}
-                    className="flex h-9 w-8 items-center justify-center rounded-lg text-slate-300 hover:text-rose-600 hover:bg-rose-50 transition-colors disabled:opacity-30 disabled:cursor-not-allowed shrink-0 cursor-pointer"
-                    title="Remove item"
+                    className={workspaceControlClass}
+                    aria-label="Remove item"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
@@ -394,21 +389,19 @@ export function FeePlanForm({ draft, onChange, onSubmit, classes, draftStatus, d
 
           {/* Quick Preset Pills */}
           <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-            <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">
-              Add Preset:
-            </span>
-            {[
-              { label: "Tuition", optional: false },
-              { label: "Development Levy", optional: false },
-              { label: "Uniform (Opt)", actualLabel: "School Uniform", optional: true },
-              { label: "Bus Service (Opt)", actualLabel: "Bus / Transport", optional: true },
-              { label: "PTA Levy", actualLabel: "PTA Due", optional: false },
-            ].map((preset) => (
+            <span className="text-xs font-semibold text-ui-fg-muted">Add preset:</span>
+            {([
+              { label: "Tuition", category: "tuition" },
+              { label: "Development Levy", category: "other" },
+              { label: "Uniform", category: "other", isOptional: true },
+              { label: "Bus Service", category: "transport", isOptional: true },
+              { label: "PTA Levy", category: "other" },
+            ] as const).map((preset) => (
               <button
                 key={preset.label}
                 type="button"
-                onClick={() => addLineItem(preset.actualLabel || preset.label, preset.optional)}
-                className="rounded-md border border-slate-200 bg-white hover:bg-slate-50 px-2 py-0.5 text-[9px] font-bold text-slate-600 hover:text-slate-900 transition-all cursor-pointer"
+                onClick={() => addLineItem(preset)}
+                className={workspaceControlClass}
               >
                 + {preset.label}
               </button>
@@ -418,28 +411,28 @@ export function FeePlanForm({ draft, onChange, onSubmit, classes, draftStatus, d
       </div>
 
       {/* Solid Pinned Non-Scrolling Bottom Footer (Summary + Action Button) */}
-      <div className="shrink-0 bg-white border-t border-slate-200 p-3.5 sm:p-4 space-y-2.5 shadow-lg z-20">
+      <div className="shrink-0 bg-ui-surface border-t border-ui-border p-3.5 sm:p-4 space-y-2.5 shadow-lg z-20">
         {/* Dynamic Real-Time Breakdown Card */}
-        <div className="rounded-xl bg-slate-950 p-3.5 text-white shadow-xs space-y-1.5">
+        <div className="rounded-xl bg-ui-surface-subtle p-3.5 text-ui-fg shadow-xs space-y-1.5">
           <div className="flex items-center justify-between text-[11px]">
-            <span className="text-slate-400 font-semibold">Mandatory Base:</span>
-            <span className="font-mono font-bold text-slate-200">
+            <span className="text-ui-fg-muted font-semibold">Mandatory Base:</span>
+            <span className="font-mono font-bold text-ui-fg">
               ₦{mandatoryAmount.toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </span>
           </div>
           {optionalAmount > 0 && (
             <div className="flex items-center justify-between text-[11px]">
-              <span className="text-amber-400 font-semibold">+ Optional Add-ons:</span>
-              <span className="font-mono font-bold text-amber-300">
+              <span className="text-ui-fg-muted font-semibold">+ Optional Add-ons:</span>
+              <span className="font-mono font-bold text-ui-fg">
                 ₦{optionalAmount.toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </span>
             </div>
           )}
-          <div className="flex items-center justify-between pt-1.5 border-t border-slate-800">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
+          <div className="flex items-center justify-between pt-1.5 border-t border-ui-border">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted">
               Total (All Included)
             </span>
-            <span className="text-sm font-black font-mono tracking-tight text-emerald-400">
+            <span className="text-sm font-black font-mono tracking-tight text-ui-fg">
               ₦{totalAmount.toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </span>
           </div>
@@ -447,7 +440,7 @@ export function FeePlanForm({ draft, onChange, onSubmit, classes, draftStatus, d
 
         <button
           type="submit"
-          className="w-full h-11 bg-slate-900 text-white rounded-xl font-bold text-xs uppercase tracking-wider hover:bg-slate-800 active:scale-[0.98] transition-all shadow-md cursor-pointer"
+          className="w-full h-11 bg-ui-accent text-ui-accent-contrast rounded-xl font-bold text-xs uppercase tracking-wider hover:brightness-95 active:scale-[0.98] transition-all shadow-md cursor-pointer"
         >
           Create Fee Plan
         </button>

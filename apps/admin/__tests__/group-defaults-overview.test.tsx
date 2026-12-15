@@ -18,7 +18,7 @@ vi.mock("convex/react", () => ({
 }));
 const groupId = "group" as Id<"schoolGroups">;
 const schoolId = "school" as Id<"schools">;
-const branches = [{ schoolId, name: "Headquarters" }];
+const branches = [{ schoolId, name: "Headquarters", slug: "headquarters" }];
 const defaults = { groupId, slug: "group", version: 0, defaults: null };
 
 beforeEach(() => {

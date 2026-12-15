@@ -33,7 +33,7 @@ function addInvoice(totals: ReturnType<typeof emptyTotals>, invoice: Doc<"studen
   totals.fundingMinor.legacyUnattributed += collectedMinor - funding.family - funding.sponsor - funding.grant - funding.loan;
 }
 
-async function studentRow(ctx: QueryCtx, invoice: Doc<"studentInvoices">, totals: ReturnType<typeof emptyTotals>) {
+async function studentLabel(ctx: QueryCtx, invoice: Doc<"studentInvoices">) {
   const student = await ctx.db.get("students", invoice.studentId);
   const user = student?.schoolId === invoice.schoolId ? await ctx.db.get("users", student.userId) : null;
   const displayName = user?.schoolId === invoice.schoolId ? getReadableUserName(user).displayName : null;
@@ -45,7 +45,17 @@ async function studentRow(ctx: QueryCtx, invoice: Doc<"studentInvoices">, totals
       if (!isStorageOwnershipDenied(error)) throw error;
     }
   }
-  return { studentId: invoice.studentId, classId: invoice.classId, displayName, photoUrl,
+  return { displayName, photoUrl };
+}
+
+async function studentRow(ctx: QueryCtx, invoice: Doc<"studentInvoices">, totals: ReturnType<typeof emptyTotals>,
+  labels?: Map<Id<"students">, ReturnType<typeof studentLabel>>) {
+  let label = labels?.get(invoice.studentId);
+  if (!label) {
+    label = studentLabel(ctx, invoice);
+    labels?.set(invoice.studentId, label);
+  }
+  return { studentId: invoice.studentId, classId: invoice.classId, ...await label,
     status: totals.unpaidMinor === 0 ? "paid" as const : totals.collectedMinor > 0 ? "part_paid" as const : "unpaid" as const,
     ...totals };
 }
@@ -119,14 +129,14 @@ export const getCollectionsOverview = query({
       if (!student) students.set(invoice.studentId, student = { invoice, totals: emptyTotals() });
       addInvoice(student.totals, invoice);
     }
-    return {
-      currency: args.currency, totals,
-      classes: await Promise.all([...classes.values()].map(async ({ invoice, totals, studentIds }) => {
+    const [classRows, studentRows] = await Promise.all([
+      Promise.all([...classes.values()].map(async ({ invoice, totals, studentIds }) => {
         const classDoc = await ctx.db.get("classes", invoice.classId);
         return { classId: invoice.classId, className: classDoc?.schoolId === args.schoolId ? formatClassDisplayName(classDoc) : null, studentCount: studentIds.size, ...totals };
       })),
-      students: await Promise.all([...students.values()].map(({ invoice, totals }) => studentRow(ctx, invoice, totals))),
-    };
+      Promise.all([...students.values()].map(({ invoice, totals }) => studentRow(ctx, invoice, totals))),
+    ]);
+    return { currency: args.currency, totals, classes: classRows, students: studentRows };
   },
 });
 
@@ -138,11 +148,12 @@ export const getCollectionsPage = query({
     const page = await ctx.db.query("studentInvoices")
       .withIndex("by_school_and_session_term", q => q.eq("schoolId", args.schoolId).eq("sessionId", args.sessionId).eq("termId", args.termId))
       .paginate({ ...args.paginationOpts, numItems: Math.min(args.paginationOpts.numItems, 100), maximumRowsRead: 100 });
+    const labels = new Map<Id<"students">, ReturnType<typeof studentLabel>>();
     return { ...page, page: await Promise.all(page.page.filter(invoice => invoice.currency === args.currency &&
       invoice.status !== "cancelled" && invoice.status !== "draft").map(invoice => {
       const totals = emptyTotals();
       addInvoice(totals, invoice);
-      return studentRow(ctx, invoice, totals);
+      return studentRow(ctx, invoice, totals, labels);
     })) };
   },
 });
@@ -177,11 +188,11 @@ export const getCollectionsContributionPage = query({
       addInvoice(totals, invoice);
       let student = students.get(invoice.studentId);
       if (classId && !student) {
-        student = studentRow(ctx, invoice, totals).then(({ displayName, photoUrl }) => ({ displayName, photoUrl }));
+        student = studentLabel(ctx, invoice);
         students.set(invoice.studentId, student);
       }
       return { invoiceId: invoice._id, classId: invoice.classId, className: await className, studentId: invoice.studentId,
-        student: student ? await student : null, ...totals, subtotalMinor: nairaToMinor(invoice.subtotal) };
+        student: student ? await student : null, ...totals };
     }));
     return { ...result, page };
   },

@@ -216,6 +216,8 @@ export interface UserBranchSummary {
   schoolId: Id<"schools">;
   name: string;
   slug: string;
+  branchLabel?: string;
+  address?: string;
   isHeadquarters: boolean;
   status: "active" | "suspended";
   membershipRoleTitle: string | null;
@@ -274,6 +276,8 @@ export const listUserBranches = query({
         schoolId: school._id,
         name: school.name,
         slug: school.slug,
+        branchLabel: school.branchLabel,
+        address: school.address,
         status: "active",
         isHeadquarters: link?.isHeadquarters ?? false,
         membershipRoleTitle:
@@ -343,6 +347,8 @@ export async function getGroupOverviewHelper(
         schoolId: link.schoolId,
         name: school?.name ?? "Unavailable branch",
         slug: school?.slug ?? "",
+        branchLabel: school?.branchLabel,
+        address: school?.address,
         status: school?.status ?? "unavailable",
         isHeadquarters: link.isHeadquarters,
         linkedAt: link.linkedAt,
@@ -354,7 +360,11 @@ export async function getGroupOverviewHelper(
 
 export const getGroupOverview = query({
   args: { groupId: v.id("schoolGroups") },
-  handler: (ctx, args) => getGroupOverviewHelper(ctx, args.groupId),
+  handler: async (ctx, { groupId }) => {
+    const overview = await getGroupOverviewHelper(ctx, groupId);
+    const proprietor = await ctx.db.get("persons", overview.group.proprietorPersonId);
+    return { ...overview, proprietor: proprietor ? { name: proprietor.name, email: proprietor.email } : null };
+  },
 });
 export const listGroupBranches = query({
   args: { groupId: v.id("schoolGroups") },
@@ -442,6 +452,7 @@ export const listLinkableSchools = query({
           schoolId: school._id,
           name: school.name,
           slug: school.slug,
+          branchLabel: school.branchLabel,
           status: school.status,
           linked: Boolean(
             await ctx.db
@@ -499,6 +510,43 @@ async function requireGroupManager(
   }
   throw new ConvexError("Forbidden: Proprietor has no active group membership");
 }
+
+export const updateBranchLabel = mutation({
+  args: { schoolId: v.id("schools"), groupId: v.optional(v.id("schoolGroups")), branchLabel: v.optional(v.string()) },
+  returns: v.null(),
+  handler: async (ctx, { schoolId, groupId, branchLabel }) => {
+    let manager: GroupManager;
+    if (groupId) {
+      const group = await ctx.db.get("schoolGroups", groupId);
+      if (group?.status !== "active") throw new ConvexError("This school group is unavailable.");
+      manager = await requireGroupManager(ctx, group);
+    } else {
+      const platformAdmin = await resolveGroupPlatformOperator(ctx);
+      if (!platformAdmin?.isActive) throw new ConvexError("You don’t have permission to edit this branch label.");
+      manager = { kind: "platform_admin", platformAdmin };
+    }
+    const school = groupId ? (await requireActiveGroupBranch(ctx, groupId, schoolId)).school : await ctx.db.get("schools", schoolId);
+    if (!school) throw new ConvexError("School not found.");
+    const label = branchLabel?.trim() || undefined;
+    if (label && label.length > 60) throw new ConvexError("Use 60 characters or fewer for the branch label.");
+    if (school.branchLabel === label) return null;
+
+    await ctx.db.patch("schools", schoolId, { branchLabel: label, updatedAt: Date.now() });
+    await recordAuditEventHelper(ctx, {
+      schoolId, groupId,
+      ...managerAuditFields(manager),
+      module: "groups",
+      action: "group.branch_label_update",
+      targetType: "schools",
+      targetId: schoolId,
+      outcome: "success",
+      safeSummary: label ? "Updated branch label" : "Cleared branch label",
+      beforeSummary: school.branchLabel,
+      afterSummary: label,
+    });
+    return null;
+  },
+});
 
 async function requireActiveGroupBranch(
   ctx: Context,

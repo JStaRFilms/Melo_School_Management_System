@@ -41,7 +41,7 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
   const toggleSidebar = () => {
     const next = !sidebarCollapsed;
     setSidebarCollapsed(next);
-    // Admin route prefixes have separate layouts, so retain the choice across their mounts.
+    // Retain the collapsed sidebar preference across browser reloads.
     try { localStorage.setItem(sidebarPreferenceKey, String(next)); } catch { /* In-memory preference is enough. */ }
   };
   const access = !isLoading && !isAuthenticated ? { state: "unauthenticated" as const } : workspaceAccess;
@@ -126,7 +126,6 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
       onChangePassword={authClient.changePassword}
       renderShell={slots => <AdminWorkspaceFrame
         {...slots}
-        key={pathname}
         pathname={pathname}
         schoolName={schoolBranding?.name ?? "Melo Admin"}
         fullBleed={fullBleed}

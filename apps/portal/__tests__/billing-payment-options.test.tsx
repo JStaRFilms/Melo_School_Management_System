@@ -37,19 +37,19 @@ const workspace: PortalWorkspaceData = {
 };
 const invoice: PortalBillingInvoice = {
   invoiceId: "invoice", studentId: "student", invoiceNumber: "TEST-001", feePlanName: "First term fees",
-  currency: "NGN", totalAmount: 20_000, amountPaid: 0, balanceDue: 20_000, lineItems: [],
+  currency: "NGN", subtotal: 20_000, discountAmount: 0, waiverAmount: 0, totalAmount: 20_000, amountPaid: 0, balanceDue: 20_000, lineItems: [],
   status: "issued", dueDate: 1_760_000_000_000, issuedAt: 1_759_000_000_000, notes: null, canPayOnline: true,
   paymentInstructions: { bankName: "Test Bank", accountName: "Test School", accountNumber: "0001234567", currency: "NGN" },
 };
 
-function show(settings: Partial<PortalBillingData["settings"]> = {}, bill: Partial<PortalBillingInvoice> = {}) {
+function show(settings: Partial<PortalBillingData["settings"]> = {}, bill: Partial<PortalBillingInvoice> = {}, additionalBills: PortalBillingInvoice[] = []) {
   const studentSummary = { outstandingBalance: 20_000, totalPaid: 0, totalInvoiced: 20_000, invoiceCount: 1 };
   const billing: PortalBillingData = {
     school: workspace.school, selectedStudentId: "student", studentSummary,
     householdSummary: { ...studentSummary, studentCount: 1 },
     settings: { allowOnlinePayments: true, preferredProvider: "paystack", defaultCurrency: "NGN",
       oldestFirstRequired: true, oldestFirstReviewAvailable: true, ...settings },
-    invoices: [{ ...invoice, ...bill }], payments: [],
+    invoices: [{ ...invoice, ...bill }, ...additionalBills], payments: [],
   };
   mocks.useQuery.mockImplementation((ref, args) => {
     if (args === "skip") return undefined;
@@ -77,6 +77,8 @@ afterEach(cleanup);
 
 it("shows Pay now before collapsed transfer details and reviews the total without starting checkout", async () => {
   show();
+  expect(mocks.useQuery.mock.calls.some(([ref, args]) => getFunctionName(ref).endsWith(":getWorkspaceData") &&
+    args.omitAcademicContent === true && args.studentId === "student")).toBe(true);
   const pay = screen.getByRole("button", { name: "Pay now" });
   const transfer = screen.getByText("Bank transfer details");
   const disclosure = transfer.closest("details")!;
@@ -127,6 +129,19 @@ it("keeps the school contact fallback for transfer-only bills without account de
   show({ oldestFirstRequired: false, oldestFirstReviewAvailable: false }, { canPayOnline: false, paymentInstructions: null });
   expect(screen.getByText(/contact the school for payment instructions/i)).toBeVisible();
   expect(screen.queryByRole("button", { name: /pay now|view unpaid fees/i })).not.toBeInTheDocument();
+});
+
+it("shows discounts and waivers on the bill and excludes cancelled, draft and other-currency bills from the fee summary", () => {
+  show({ oldestFirstReviewAvailable: false }, { subtotal: 24_000, discountAmount: 2_500, waiverAmount: 1_500 }, [
+    { ...invoice, invoiceId: "cancelled", status: "cancelled", discountAmount: 1_000 },
+    { ...invoice, invoiceId: "draft", status: "draft", discountAmount: 500 },
+    { ...invoice, invoiceId: "foreign", currency: "USD", waiverAmount: 1_000 },
+  ]);
+  expect(screen.getByText(/₦4,000.00 in discounts and waivers applied/)).toBeVisible();
+  expect(screen.getAllByText("Subtotal")[0].parentElement).toHaveTextContent("₦24,000.00");
+  expect(screen.getAllByText("Discount")[0].parentElement).toHaveTextContent("−₦2,500.00");
+  expect(screen.getAllByText("Waiver")[0].parentElement).toHaveTextContent("−₦1,500.00");
+  expect(screen.queryByRole("heading", { name: "Payment history" })).not.toBeInTheDocument();
 });
 
 it("shows no payment action or transfer details on a settled bill", () => {
