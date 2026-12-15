@@ -1592,6 +1592,8 @@ export const getStudentRecordSummary = query({
   })),
   handler: async (ctx, { schoolId, studentId }) => {
     const actor = await requireCapability(ctx, schoolId, [...studentLearningCapabilities, "finance.reports.view"]);
+    // Finance-only staff (without enrollment or report-preview capabilities) may still view
+    // basic roster identity in the Collections student drawer when Billing + Collections are enabled.
     if (!actor.effectiveCapabilities.some(capability => studentLearningCapabilities.some(allowed => allowed === capability))) {
       await requireSchoolModule(ctx, schoolId, "billing", "collectionsV2");
     }
@@ -1668,14 +1670,17 @@ export const getStudentRecordAttendance = query({
     const watOffset = 3_600_000;
     const startOfDay = (timestamp: number) => Math.floor((timestamp + watOffset) / day) * day - watOffset;
     const [attendance, events] = await Promise.all([
-      ctx.db.query("reportCardAttendanceStudentValues").withIndex("by_student_session_term", q =>
-        q.eq("studentId", studentId).eq("sessionId", sessionId).eq("termId", termId)).take(21),
+      ctx.db.query("reportCardAttendanceStudentValues")
+        .withIndex("by_student_session_term", q =>
+          q.eq("studentId", studentId).eq("sessionId", sessionId).eq("termId", termId))
+        .filter(q => q.eq(q.field("schoolId"), schoolId))
+        .take(21),
       gateEnabled ? ctx.db.query("gateEvents").withIndex("by_school_and_student_and_captured_at", q =>
         q.eq("schoolId", schoolId).eq("studentId", studentId).gte("capturedAt", startOfDay(term.startDate))
           .lt("capturedAt", startOfDay(term.endDate) + day)).order("desc").take(8) : [],
     ]);
     if (attendance.length > 20) throw new ConvexError("Attendance records need review.");
-    const recorded = pickMostRecentDoc(attendance.filter(row => row.schoolId === schoolId));
+    const recorded = pickMostRecentDoc(attendance);
     return { daysPresent: recorded?.timesPresent ?? null, note: recorded?.attendanceCode ?? null, gateEnabled,
       recent: events.filter(row => !row.branchId || row.branchId === schoolId)
         .map(row => ({ id: row._id, direction: row.direction, at: row.capturedAt })) };

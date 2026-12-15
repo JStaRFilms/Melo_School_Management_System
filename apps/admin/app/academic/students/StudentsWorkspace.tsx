@@ -1451,16 +1451,13 @@ function SelectedStudentSubjectSheet({
 }: {
   schoolId?: Id<"schools">;
   studentId: Id<"students">;
-  matrix: {
-    students: Array<{ _id: string; selectedSubjectIds: string[] }>;
-    subjects: Array<{ _id: string; name: string; code: string }>;
-  } | undefined;
+  matrix: EnrollmentMatrix | undefined;
   totalSubjects: number;
-  classes: Array<{ _id: string; name: string; level?: string }> | undefined;
+  classes: ClassSummary[] | undefined;
   onClose: () => void;
   onToggle: (studentId: string, subjectId: string) => void;
   onSetStudentSubjects: (studentId: string, subjectIds: string[]) => void;
-  onNotice: (notice: { tone: "success" | "error" | "info"; message: string }) => void;
+  onNotice: (notice: EnrollmentNotice) => void;
 }) {
   const selectedProfile = useQuery(
     api.functions.academic.studentEnrollment.getStudentProfile,
@@ -1486,7 +1483,7 @@ function SelectedStudentSubjectSheet({
       onClose={onClose}
       onToggle={onToggle}
       onSetStudentSubjects={onSetStudentSubjects}
-      classes={classes}
+      classes={classes ?? []}
       onNotice={onNotice}
       initialTab="subjects"
       subjectsOnly

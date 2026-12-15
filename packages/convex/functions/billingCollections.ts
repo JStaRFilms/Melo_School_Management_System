@@ -240,7 +240,7 @@ export const getStudentTermFees = query({
         ctx.db.query("billingPayments").withIndex("by_invoice", q => q.eq("invoiceId", invoice._id)).take(remainingRows + 1),
       ]);
       remainingRows -= applied.length + anchored.length;
-      if (remainingRows < 0) throw new ConvexError("Too many receipts to summarize for this term.");
+      if (remainingRows < 0) throw new ConvexError("Too many payment records to summarize for this term.");
       for (const row of applied) if (row.schoolId === schoolId) {
         allocations.set(row.paymentId, (allocations.get(row.paymentId) ?? 0) + nairaToMinor(row.amountApplied));
       }
