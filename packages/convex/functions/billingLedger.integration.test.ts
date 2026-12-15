@@ -464,8 +464,13 @@ test("documented arrears options search by name, admission number and class with
   await expect(search("  LILL OKAF  ")).resolves.toEqual([studentIds[0]]);
   await expect(search("udent-on")).resolves.toEqual([studentIds[0]]);
   await expect(search("primary 1")).resolves.toEqual([studentIds[1], studentIds[0]]);
+  await expect(search("primary 1 lill")).resolves.toEqual([studentIds[0]]);
   await expect(search("student-one")).resolves.toEqual([studentIds[0]]);
+  await expect(search("STUDENT-ONE")).resolves.toEqual([studentIds[0]]);
   await expect(search("o")).resolves.toEqual([]);
+  await expect(f.maker.query(options, { schoolId, search: "Lillian", includePeriods: false })).resolves.toMatchObject({
+    sessions: [], periodsUnavailable: false, students: [{ id: studentIds[0] }],
+  });
   await expect(f.maker.query(options, { schoolId, admissionNumber: " student-one " })).resolves.toMatchObject({
     student: { id: studentIds[0] }, students: [{ id: studentIds[0] }],
   });

@@ -30,7 +30,7 @@ export function SelectDocumentedArrears({ schoolId }: { schoolId: Request["schoo
     return () => clearTimeout(timer);
   }, [needle, searching]);
   const options = useQuery(arrears.getDocumentedArrearsOptions, target ? "skip" : { schoolId });
-  const results = useQuery(arrears.getDocumentedArrearsOptions, searching && needle === settledSearch ? { schoolId, search: needle } : "skip");
+  const results = useQuery(arrears.getDocumentedArrearsOptions, searching && needle === settledSearch ? { schoolId, search: needle, includePeriods: false } : "skip");
   const session = options?.sessions.find(row => row.id === sessionId);
   const term = session?.terms.find(row => row.id === termId);
 

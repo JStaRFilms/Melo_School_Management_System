@@ -96,26 +96,45 @@ async function previewArrears(ctx: QueryCtx, args: ArrearsArgs) {
 }
 
 async function findArrearsStudents(ctx: QueryCtx, schoolId: ArrearsArgs["schoolId"], number: string, search: string) {
-  const exactAdmission = (value: string) => value && value.length <= 200
-    ? ctx.db.query("students").withIndex("by_school_and_admission_number", q =>
-      q.eq("schoolId", schoolId).eq("admissionNumber", value)).take(2)
-    : [];
+  const exactAdmission = async (value: string) => {
+    if (!value || value.length > 200) return [];
+    const variants = [...new Set([value, value.toUpperCase(), value.toLowerCase()])];
+    const hits = await Promise.all(variants.map(candidate =>
+      ctx.db.query("students").withIndex("by_school_and_admission_number", q =>
+        q.eq("schoolId", schoolId).eq("admissionNumber", candidate)).take(2),
+    ));
+    return hits.flat();
+  };
   const needle = search.toLowerCase();
   const tokens = search.length >= 2 && search.length <= 200 ? needle.match(/[\p{L}\p{N}]+/gu) ?? [] : [];
-  const [legacyExact, searchExact, candidates, nameHits] = await Promise.all([
+  const nameQueries = tokens.length ? [...new Set([search, ...tokens.slice(0, 3)])] : [];
+  const [legacyExact, searchExact, candidates, nameBatches, schoolClasses] = await Promise.all([
     exactAdmission(number),
-    search.length >= 2 && search !== number ? exactAdmission(search) : [],
-    // A bounded directory fallback supports fragments that aren't indexed for full-text search.
-    tokens.length ? ctx.db.query("students").withIndex("by_school", q => q.eq("schoolId", schoolId)).take(400) : [],
-    tokens.length ? ctx.db.query("users").withSearchIndex("search_name_and_school", q =>
-      q.search("name", tokens[0]).eq("schoolId", schoolId)).filter(q => q.eq(q.field("role"), "student")).take(32) : [],
+    search.length >= 2 && search !== number ? exactAdmission(search) : Promise.resolve([]),
+    // A bounded directory fallback supports admission-number substrings that aren't full-text indexed.
+    tokens.length ? ctx.db.query("students").withIndex("by_school", q => q.eq("schoolId", schoolId)).take(400) : Promise.resolve([]),
+    Promise.all(nameQueries.map(term => ctx.db.query("users").withSearchIndex("search_name_and_school", q =>
+      q.search("name", term).eq("schoolId", schoolId)).filter(q => q.eq(q.field("role"), "student")).take(32))),
+    tokens.length ? ctx.db.query("classes").withIndex("by_school", q => q.eq("schoolId", schoolId)).take(200) : Promise.resolve([]),
   ]);
-  const indexedStudents = await Promise.all(nameHits.map(user => ctx.db.query("students")
-    .withIndex("by_school_and_user", q => q.eq("schoolId", schoolId).eq("userId", user._id)).take(2)));
-  const unique = new Map([...legacyExact, ...searchExact, ...indexedStudents.flat(), ...candidates].map(row => [row._id, row]));
+  const classMap = new Map(schoolClasses.map(klass => [klass._id, klass]));
+  const matchingClasses = tokens.length
+    ? schoolClasses.filter(klass => !klass.isArchived && tokens.some(token => klass.name.toLowerCase().includes(token))).slice(0, 6)
+    : [];
+  const uniqueUsers = new Map(nameBatches.flat().map(user => [user._id, user]));
+  const [indexedStudents, classStudents] = await Promise.all([
+    Promise.all([...uniqueUsers.keys()].map(userId => ctx.db.query("students")
+      .withIndex("by_school_and_user", q => q.eq("schoolId", schoolId).eq("userId", userId)).take(2))),
+    Promise.all(matchingClasses.map(klass => ctx.db.query("students")
+      .withIndex("by_school_and_class", q => q.eq("schoolId", schoolId).eq("classId", klass._id)).take(100))),
+  ]);
+  const unique = new Map([...legacyExact, ...searchExact, ...indexedStudents.flat(), ...classStudents.flat(), ...candidates].map(row => [row._id, row]));
   const summaries = await Promise.all([...unique.values()].map(async row => {
     if (row.isArchived) return null;
-    const [user, klass] = await Promise.all([ctx.db.get("users", row.userId), ctx.db.get("classes", row.classId)]);
+    const [user, klass] = await Promise.all([
+      uniqueUsers.get(row.userId) ?? ctx.db.get("users", row.userId),
+      classMap.get(row.classId) ?? ctx.db.get("classes", row.classId),
+    ]);
     if (user?.schoolId !== schoolId || klass?.schoolId !== schoolId) return null;
     const { displayName, firstName, middleName, lastName } = getReadableUserName(user);
     const summary = { id: row._id, name: displayName, className: klass.name, admissionNumber: row.admissionNumber };
@@ -124,8 +143,9 @@ async function findArrearsStudents(ctx: QueryCtx, schoolId: ArrearsArgs["schoolI
     const matches = search.length >= 2 && (exact || (tokens.length > 0 && tokens.every(token => text.includes(token))));
     return { summary, matches, exact };
   }));
+  const legacyUnique = [...new Map(legacyExact.map(row => [row._id, row])).values()];
   return {
-    student: legacyExact.length === 1 ? summaries.find(row => row?.summary.id === legacyExact[0]._id)?.summary ?? null : null,
+    student: legacyUnique.length === 1 ? summaries.find(row => row?.summary.id === legacyUnique[0]._id)?.summary ?? null : null,
     students: summaries.filter(row => row !== null).filter(row => row.matches)
       .sort((a, b) => Number(b.exact) - Number(a.exact) || a.summary.name.localeCompare(b.summary.name))
       .slice(0, 10).map(row => row.summary),
@@ -133,14 +153,15 @@ async function findArrearsStudents(ctx: QueryCtx, schoolId: ArrearsArgs["schoolI
 }
 
 export const getDocumentedArrearsOptions = query({
-  args: { schoolId: v.id("schools"), admissionNumber: v.optional(v.string()), search: v.optional(v.string()) },
-  handler: async (ctx, { schoolId, admissionNumber, search }) => {
+  args: { schoolId: v.id("schools"), admissionNumber: v.optional(v.string()), search: v.optional(v.string()), includePeriods: v.optional(v.boolean()) },
+  handler: async (ctx, { schoolId, admissionNumber, search, includePeriods }) => {
     await financeActor(ctx, schoolId, "finance.invoices.issue");
     const number = admissionNumber?.trim() ?? "";
+    const withPeriods = includePeriods !== false;
     const limit = 500;
     const [sessions, terms, matches] = await Promise.all([
-      ctx.db.query("academicSessions").withIndex("by_school", q => q.eq("schoolId", schoolId)).take(limit + 1),
-      ctx.db.query("academicTerms").withIndex("by_school_and_start_date", q => q.eq("schoolId", schoolId)).order("desc").take(limit + 1),
+      withPeriods ? ctx.db.query("academicSessions").withIndex("by_school", q => q.eq("schoolId", schoolId)).take(limit + 1) : Promise.resolve([]),
+      withPeriods ? ctx.db.query("academicTerms").withIndex("by_school_and_start_date", q => q.eq("schoolId", schoolId)).order("desc").take(limit + 1) : Promise.resolve([]),
       findArrearsStudents(ctx, schoolId, number, search?.trim() || number),
     ]);
     if (sessions.length > limit || terms.length > limit) return { student: null, students: [], sessions: [], periodsUnavailable: true };
