@@ -1,6 +1,6 @@
 "use client";
 
-import { PageHeader, workspaceControlClass, workspaceInputClass } from "@school/ui";
+import { PageHeader, workspaceContentClass, workspaceControlClass, workspaceInputClass } from "@school/ui";
 import { useAuth } from "@/AuthProvider";
 import { ClassWorkspaceContext, isDifferentClassBranch, UnavailableClassSelection } from "@/ClassWorkspaceContext";
 import { api } from "@school/convex/_generated/api";
@@ -411,7 +411,7 @@ function ClassesWorkspace({ schoolId, initialClass, initialSession, initialTerm 
   }
 
   const canChangeTerm = terms && terms.length > 1;
-  const classContext = currentClass && currentSession && (term ? <ClassWorkspaceContext
+  const classContext = currentClass && currentSession && term ? <ClassWorkspaceContext eyebrow="Academics / Classes"
     selection={{ schoolId, classId: currentClass._id, sessionId: currentSession._id, termId: term.id }}
     className={currentClass.name} sessionName={currentSession.name} termName={term.name}
     actions={(canChangeTerm || isMobile) && <>
@@ -421,7 +421,11 @@ function ClassesWorkspace({ schoolId, initialClass, initialSession, initialTerm 
     dirtyForm={{ name: "Class record", isDirty: isEditorDirty && !(isMobile && mobileEditorOpen), discard: () => {
       setSelectedClassId(null);
       setIsEditorDirty(false);
-    } }} /> : terms && terms.length > 0 ? <ClassTermPicker terms={terms} value="" onChange={setTermChoice} /> : null);
+    } }} /> : null;
+  const classStats = <StatGroup stats={[
+    { label: "Active Units", value: classes.length, icon: <LayoutGrid className="h-4 w-4" /> },
+    { label: "Curriculum Map", value: subjects.length, icon: <Sparkles className="h-4 w-4" /> },
+  ]} />;
 
   return (
     <div className="relative min-h-full lg:h-full w-full flex flex-col lg:overflow-hidden bg-ui-bg/50">
@@ -486,7 +490,8 @@ function ClassesWorkspace({ schoolId, initialClass, initialSession, initialTerm 
         )}
       </AdminSheet>
 
-      <div className="relative flex-1 flex flex-col lg:flex-row-reverse min-h-0 lg:h-full lg:overflow-hidden">
+      {classContext && <div className={`${workspaceContentClass} relative shrink-0`}>{classContext}</div>}
+      <div className={`relative flex-1 flex flex-col lg:flex-row-reverse min-h-0 lg:h-full lg:overflow-hidden ${classContext ? `${workspaceContentClass} !flex` : ""}`}>
         {/* Sidebar Bucket - Locked & Pinned */}
         <aside className="w-full lg:w-[400px] xl:w-[420px] lg:h-full lg:overflow-hidden flex flex-col justify-between border-t lg:border-t-0 lg:border-l border-ui-border bg-ui-surface backdrop-blur-xl p-4 md:p-5 z-10 shrink-0 gap-2">
           <div id="class-builder-section" className="flex-1 min-h-0 flex flex-col">
@@ -555,30 +560,11 @@ function ClassesWorkspace({ schoolId, initialClass, initialSession, initialTerm 
         </aside>
 
         {/* Main Content Bucket - Independent Scroll */}
-        <main className="flex-1 min-w-0 lg:h-full lg:overflow-y-auto px-4 py-6 md:px-10 md:py-12 custom-scrollbar">
+        <main className={`flex-1 min-w-0 lg:h-full lg:overflow-y-auto custom-scrollbar ${classContext ? "" : "px-4 py-6 md:px-10 md:py-12"}`}>
           <div className="max-w-[1200px] mx-auto space-y-8">
-            <PageHeader tone="first-bell" className="[&_h1]:font-[family-name:var(--melo-font-ui)]"
-              eyebrow="Academics / Setup"
-              title="Classes"
-              actions={
-                <StatGroup
-                  stats={[
-                    {
-                      label: "Active Units",
-                      value: classes.length,
-                      icon: <LayoutGrid className="h-4 w-4" />,
-                    },
-                    {
-                      label: "Curriculum Map",
-                      value: subjects.length,
-                      icon: <Sparkles className="h-4 w-4" />,
-                    },
-                  ]}
-                />
-              }
-            />
-
-            {classContext}
+            {classContext ? classStats : <PageHeader tone="first-bell" className="[&_h1]:font-[family-name:var(--melo-font-ui)]"
+              eyebrow="Academics / Setup" title="Classes" actions={classStats} />}
+            {!term && currentClass && currentSession && terms && terms.length > 0 && <ClassTermPicker terms={terms} value="" onChange={setTermChoice} />}
             <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-ui-accent-fg pb-4">
               <div className="space-y-1">
                 <h3 className="font-[family-name:var(--melo-font-ui)] text-xl font-bold tracking-tight text-ui-fg uppercase">

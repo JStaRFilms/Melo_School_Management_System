@@ -81,7 +81,8 @@ export function timetableHref(location: ScheduleLocation, cover?: { day: string;
 export function slotTitle(row: Lesson) { return `${row.classLabel ?? "Class unavailable"} · ${row.subjectLabel ?? "Subject unavailable"}`; }
 export function slotTime(row: Lesson) { return `${formatMinute(row.startMinute)}–${formatMinute(row.endMinute)}`; }
 export function matchesSchedule(row: Lesson, location: ScheduleLocation) {
-  return !row.cancelled && (location.view === "teacher"
-    ? !location.teacherId || row.teacherId === location.teacherId || row.coverTeacherId === location.teacherId
-    : !location.classId || row.classId === location.classId);
+  if (row.cancelled) return false;
+  const classScoped = location.view !== "teacher" || Boolean(location.period);
+  if (classScoped && location.classId && row.classId !== location.classId) return false;
+  return location.view !== "teacher" || !location.teacherId || row.teacherId === location.teacherId || row.coverTeacherId === location.teacherId;
 }

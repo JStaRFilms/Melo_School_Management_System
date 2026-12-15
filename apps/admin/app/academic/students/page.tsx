@@ -1132,6 +1132,23 @@ function StudentsPageContent() {
   }
 
   const rosterTerm = linkedTerm ?? classTerms?.find(term => term.id === selectedSessionTerms?.find(option => option.isActive)?._id) ?? classTerms?.[0];
+  const scopedRoster = schoolId && selectedClass && selectedSession && rosterTerm && directoryStatus === "active";
+  const directoryActions = <div className="flex w-full flex-col items-end gap-2 sm:w-auto">
+    <div className="grid max-w-lg grid-cols-2 gap-2">
+      <MetricCard compact label="Students" value={String(matrixSummary.totalStudents)} />
+      <MetricCard compact label="Subjects" value={String(matrixSummary.totalSubjects)} />
+      {!scopedRoster && <MetricCard compact label="Session" value={activeSessionName} className="col-span-2" />}
+    </div>
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      <Link href="/academic/students/profile-corrections" className={workspaceControlClass}>Profile corrections</Link>
+      {transferWorkspace?.allowed && <Link href="/academic/students/transfers" className={workspaceControlClass}>Student transfers</Link>}
+      <Link href="/students/import" className={workspaceControlClass}><FileSpreadsheet className="h-3.5 w-3.5" />Import students</Link>
+      {isMobile && <Link href="/academic/students/onboarding"
+        className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-ui-accent-fg bg-[color:var(--melo-nav-selected)] px-3 py-1.5 rounded-lg border border-ui-border animate-in fade-in slide-in-from-right-4 duration-700">
+        New student <ArrowRight className="h-2.5 w-2.5" />
+      </Link>}
+    </div>
+  </div>;
   return (
     <div className="lg:h-full lg:min-h-0 lg:overflow-hidden flex flex-col bg-ui-bg overflow-x-hidden">
       <style dangerouslySetInnerHTML={{ __html: `
@@ -1184,52 +1201,24 @@ function StudentsPageContent() {
         onStudentArchived={() => handleSelectStudent(null)}
       />
 
-      <div className="flex-1 flex flex-col lg:flex-row lg:overflow-hidden">
+      {scopedRoster && <div className={`${workspaceContentClass} shrink-0`}>
+        <ClassWorkspaceContext eyebrow="People / Students" selection={{ schoolId, classId: selectedClass._id, sessionId: selectedSession._id, termId: rosterTerm.id }}
+          className={selectedClass.name} sessionName={selectedSession.name} termName={rosterTerm.name} actions={<label>
+            <span className="sr-only">Term for related pages</span>
+            <select className={workspaceInputClass} value={rosterTerm.id} onChange={event => updateUrlParams({ schoolId, classId: selectedClass._id, sessionId: selectedSession._id, termId: event.target.value })}>
+              {classTerms?.map(term => <option key={term.id} value={term.id}>{term.name}</option>)}
+            </select>
+          </label>} />
+      </div>}
+      <div className={`flex-1 flex flex-col lg:flex-row lg:overflow-hidden ${scopedRoster ? `${workspaceContentClass} !flex` : ""}`}>
         {/* Main Bucket - Content Primary */}
         <main className="flex-1 lg:h-full lg:overflow-y-auto custom-scrollbar min-w-0 overflow-x-hidden">
-          <div className={workspaceContentClass}>
+          <div className={scopedRoster ? "min-w-0" : workspaceContentClass}>
             <div className="space-y-4">
-              <PageHeader className="[&_h1]:font-[family-name:var(--melo-font-ui)]"
-                tone="first-bell" eyebrow="People / Students" title="Student directory" description="Find student records and manage class enrollment."
-                actions={
-                  <div className="flex w-full flex-col items-end gap-2 sm:w-auto">
-                    <div className="grid max-w-lg grid-cols-2 gap-2">
-                      <MetricCard compact label="Students" value={String(matrixSummary.totalStudents)} />
-                      <MetricCard compact label="Subjects" value={String(matrixSummary.totalSubjects)} />
-                      <MetricCard compact label="Session" value={activeSessionName} className="col-span-2" />
-                    </div>
-                    <div className="flex flex-wrap items-center justify-end gap-2">
-                      <Link href="/academic/students/profile-corrections" className={workspaceControlClass}>Profile corrections</Link>
-                      {transferWorkspace?.allowed && <Link href="/academic/students/transfers" className={workspaceControlClass}>Student transfers</Link>}
-                      <Link 
-                        href="/students/import"
-                        className={workspaceControlClass}
-                      >
-                        <FileSpreadsheet className="h-3.5 w-3.5" />
-                        Import students
-                      </Link>
-                      {isMobile && (
-                        <Link 
-                          href="/academic/students/onboarding"
-                          className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-ui-accent-fg bg-[color:var(--melo-nav-selected)] px-3 py-1.5 rounded-lg border border-ui-border animate-in fade-in slide-in-from-right-4 duration-700"
-                        >
-                          New student <ArrowRight className="h-2.5 w-2.5" />
-                        </Link>
-                      )}
-                    </div>
-                  </div>
-                }
-              />
-
-              {schoolId && selectedClass && selectedSession && rosterTerm && directoryStatus === "active" &&
-                <ClassWorkspaceContext selection={{ schoolId, classId: selectedClass._id, sessionId: selectedSession._id, termId: rosterTerm.id }}
-                  className={selectedClass.name} sessionName={selectedSession.name} termName={rosterTerm.name} roster actions={<label className="space-y-1 text-xs font-bold text-ui-fg">
-                    <span>Term for related pages</span>
-                    <select className={workspaceInputClass} value={rosterTerm.id} onChange={event => updateUrlParams({ schoolId, classId: selectedClass._id, sessionId: selectedSession._id, termId: event.target.value })}>
-                      {classTerms?.map(term => <option key={term.id} value={term.id}>{term.name}</option>)}
-                    </select>
-                  </label>} />}
-
+              {scopedRoster ? <div className="flex flex-wrap items-start justify-between gap-2">
+                <p className="text-xs text-ui-fg-muted">The student roster covers the full session.</p>{directoryActions}
+              </div> : <PageHeader className="[&_h1]:font-[family-name:var(--melo-font-ui)]" tone="first-bell" eyebrow="People / Students"
+                title="Student directory" description="Find student records and manage class enrollment." actions={directoryActions} />}
               <StudentEnrollmentDirectory
                 status={directoryStatus}
                 onStatusChange={setDirectoryStatus}

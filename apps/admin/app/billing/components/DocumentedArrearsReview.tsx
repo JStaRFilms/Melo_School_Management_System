@@ -98,7 +98,7 @@ export function DocumentedArrearsReview({ scope, student, period }: ReviewTarget
               onChange={event => setDraft({ ...draft, [field]: event.target.value })} />
           </label>)}
       </fieldset>
-      <button type="submit" className={workspacePrimaryClass} disabled={busy}>Review outstanding fees</button>
+      <button type="submit" className={workspacePrimaryClass} disabled={busy}>Review before recording</button>
     </form> : <>
       <WorkspaceDetail title="Review the school record" rows={[["School record reference", review.data.sourceReference],
         ["Melo record reference", "Assigned after recording"], ["Balance as of", billingDate(review.request.asOf, true)],

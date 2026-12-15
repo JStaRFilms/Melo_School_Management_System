@@ -1,13 +1,14 @@
 "use client";
 import { reportCardReviewKey } from "@school/shared/exam-recording";
 import Link from "next/link";
-import { workspaceInputClass, workspacePrimaryClass } from "@school/ui";
-import { useRef, useState } from "react";
+import { StatusBadge, WorkspaceDialog, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useMutation } from "convex/react";
 import {
   AlertTriangle,
   CheckCircle2,
   Eye,
+  FileText,
   RefreshCw,
   ShieldCheck,
   ExternalLink,
@@ -74,6 +75,8 @@ export function CertifyReportCard({
   certificationState,
   previewMode = "issued",
   onPreviewModeChange,
+  branchName,
+  onNextStudent,
 }: {
   reportCard: ReportCardSheetData;
   sessionId: string;
@@ -85,6 +88,8 @@ export function CertifyReportCard({
   certificationState?: ReportCardCertificationState | null;
   previewMode?: "issued" | "live";
   onPreviewModeChange?: (mode: "issued" | "live") => void;
+  branchName?: string;
+  onNextStudent?: () => void;
 }) {
   const allowed = useQuery(
     api.functions.academic.rbac.hasViewerCapability,
@@ -101,7 +106,17 @@ export function CertifyReportCard({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [certifiedAtLocal, setCertifiedAtLocal] = useState<number | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const [reviewedKey, setReviewedKey] = useState<string | null>(null);
+  const certifiedHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (certifiedAtLocal !== null) certifiedHeading.current?.focus();
+  }, [certifiedAtLocal]);
+
+  function closeCertification() {
+    setReviewedKey(null);
+    setConfirmation("");
+    setError("");
+  }
 
   // Re-certification form state
   const [recertOpen, setRecertOpen] = useState(false);
@@ -119,6 +134,16 @@ export function CertifyReportCard({
   const [recertError, setRecertError] = useState("");
   const [recertSuccess, setRecertSuccess] = useState<string | null>(null);
   const recertInputRef = useRef<HTMLInputElement>(null);
+
+  function closeRecertification() {
+    setRecertOpen(false);
+    setOpenedRecertSnapshot(null);
+    setRecertReason("");
+    setRecertConfirmation("");
+    setAckFamily(false);
+    setNotifyParents(false);
+    setRecertError("");
+  }
 
   const releaseKind = reportCard.releaseKind ?? "full_term";
   const releaseHref = `/assessments/report-cards/release?${new URLSearchParams({
@@ -149,7 +174,7 @@ export function CertifyReportCard({
     studentId: reportCard.student._id,
   })}`;
 
-  if (reportCard.certifiedAt || certifiedAtLocal) {
+  if (reportCard.certifiedAt || certifiedAtLocal !== null || certificationState?.issued) {
     const issued = certificationState?.issued ?? null;
     const publication = certificationState?.publication ?? null;
     const drift = certificationState?.drift ?? "current";
@@ -174,9 +199,11 @@ export function CertifyReportCard({
         openedRecertSnapshot.publicationId !== currentPublicationId ||
         openedRecertSnapshot.liveReviewedKey !== certificationState?.liveReviewedKey);
     const recertAdmissionMatches = recertConfirmation === expectedAdmissionNumber;
+    const canOpenRecertification = Boolean(certificationState?.canRecertify && certificationState.liveReviewedKey &&
+      (previewMode === "live" || !onPreviewModeChange));
     const canSubmitRecert =
       Boolean(allowed) &&
-      Boolean(certificationState?.canRecertify) &&
+      canOpenRecertification &&
       Boolean(issued) &&
       Boolean(openedRecertSnapshot) &&
       !isRecertSnapshotStale &&
@@ -192,89 +219,81 @@ export function CertifyReportCard({
         <div
           className={`rounded-2xl border p-4 text-sm space-y-3 ${
             drift === "outdated"
-              ? "border-amber-200 bg-amber-50/60"
-              : "border-emerald-200/80 bg-emerald-50/40"
+              ? "border-dashed border-status-warning-border bg-status-warning-bg"
+              : "border-ui-border bg-ui-surface"
           }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               {drift === "outdated" ? (
-                <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+                <AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0 text-status-warning-fg" />
               ) : (
-                <ShieldCheck className="h-4 w-4 text-emerald-700 shrink-0" />
+                <ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0 text-status-success-fg" />
               )}
-              <span className="font-bold text-slate-950">
+              <h2 ref={certifiedHeading} tabIndex={-1} className="font-bold text-ui-fg">
                 {drift === "outdated" ? "Certified copy outdated" : "Certified copy saved"}
-              </span>
+              </h2>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11px] font-bold text-slate-700">
-                Rev. {currentRevision}
-              </span>
-              {publication?.isIncluded && (
-                <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
-                  Released to families
-                </span>
-              )}
+              <StatusBadge label={`Rev. ${currentRevision}`} tone="neutral" />
+              {publication?.isIncluded && <StatusBadge label="Released to families" tone="success" />}
             </div>
           </div>
 
-          <p className="text-xs leading-relaxed text-slate-700">
-            Certified copy saved. Certification locks this student&apos;s report for staff
-            review and printing, but does not publish it to parents. Printing and downloads
-            preserve the issued scores, comments and grading policy.
+          <p className="text-xs leading-relaxed text-ui-fg-muted">
+            The fixed copy is available for staff review and printing. Certification does not release it to families.
           </p>
 
           {issued && (
-            <p className="text-[11px] font-medium text-slate-500">
+            <p className="text-[11px] font-medium text-ui-fg-muted">
               Issued {new Date(issued.issuedAt).toLocaleString()} by {issued.issuedByName}.
             </p>
           )}
 
-          <p className="text-xs text-slate-700">
+          {certifiedAtLocal !== null && onNextStudent && (
+            <button type="button" className={workspacePrimaryClass} onClick={onNextStudent}>Review next student</button>
+          )}
+          {drift !== "outdated" && !publication?.isIncluded && <p className="text-xs text-ui-fg-muted">
             Next step:{" "}
             <Link
               href={releaseHref}
-              className="inline-flex items-center gap-1 font-semibold text-slate-950 underline underline-offset-2 hover:text-slate-700"
+              className="inline-flex items-center gap-1 font-semibold text-ui-fg underline underline-offset-2"
             >
               <span>Open Class result release</span>
               <ExternalLink className="h-3 w-3" />
             </Link>{" "}
-            to publish reviewed reports for this class and term.
-          </p>
+            to review release for this class and term.
+          </p>}
         </div>
 
         {/* Success feedback */}
         {recertSuccess && (
           <div
             role="status"
-            className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-semibold text-emerald-900"
+            className="flex items-start gap-2 rounded-xl border border-status-success-border bg-status-success-bg p-3 text-xs font-semibold text-status-success-fg"
           >
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+            <CheckCircle2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
             <span>{recertSuccess}</span>
           </div>
         )}
 
         {/* Drift / Re-certification panel */}
         {drift === "outdated" && issued && (
-          <div className="rounded-2xl border border-amber-200 bg-white p-4 shadow-xs space-y-3">
+          <section aria-label="Re-certification" className="space-y-3 rounded-[14px] border border-ui-border bg-ui-surface p-3.5">
             <div className="space-y-1.5">
               <div className="flex items-center gap-2">
-                <RefreshCw className="h-4 w-4 text-amber-600 shrink-0" />
-                <h4 className="text-sm font-bold text-slate-950">
-                  Live records changed after Rev. {currentRevision}
-                </h4>
+                <RefreshCw aria-hidden="true" className="h-4 w-4 shrink-0 text-status-warning-fg" />
+                <h2 className="text-sm font-extrabold">Changes since Rev. {currentRevision}</h2>
               </div>
-              <p className="text-xs leading-relaxed text-slate-600">
-                Changes do not update a certified copy automatically. Review the updated preview
-                and re-certify so the latest changes carry down.
+              <p className="text-xs leading-relaxed text-ui-fg-muted">
+                The certified copy hasn’t changed. Review the updated report before saving a new revision.
               </p>
               {changedAreas.length > 0 && (
                 <div className="flex flex-wrap gap-1.5 pt-1">
                   {changedAreas.map((area) => (
                     <span
                       key={area}
-                      className="rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-950"
+                      className="rounded-md border border-status-warning-border bg-status-warning-bg px-2 py-0.5 text-[11px] font-semibold text-status-warning-fg"
                     >
                       {formatChangedArea(area)}
                     </span>
@@ -289,7 +308,7 @@ export function CertifyReportCard({
                 onClick={() =>
                   onPreviewModeChange(previewMode === "live" ? "issued" : "live")
                 }
-                className="flex min-h-10 w-full items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-950 transition hover:bg-amber-100"
+                className={`${workspaceControlClass} w-full`}
               >
                 <Eye className="h-3.5 w-3.5" />
                 <span>
@@ -303,7 +322,7 @@ export function CertifyReportCard({
             {blockers.length > 0 && (
               <div
                 role="status"
-                className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-950 space-y-1.5"
+                className="space-y-1.5 rounded-xl border border-dashed border-status-warning-border bg-status-warning-bg p-3 text-xs text-status-warning-fg"
               >
                 <p className="font-bold">Re-certification currently blocked</p>
                 <ul className="list-disc pl-4 space-y-1">
@@ -349,13 +368,12 @@ export function CertifyReportCard({
               </div>
             )}
 
-            {allowed && certificationState?.canRecertify && (
-              <div className="pt-1 space-y-3">
-                {!recertOpen ? (
-                  <button
+            {(recertOpen || (allowed && canOpenRecertification)) && (
+              <div>
+                  {!recertOpen && <button
                     type="button"
                     onClick={() => {
-                      if (!certificationState.liveReviewedKey) return;
+                      if (!allowed || !canOpenRecertification || !certificationState?.liveReviewedKey) return;
                       setOpenedRecertSnapshot({
                         issuedId: issued.id,
                         publicationId: currentPublicationId,
@@ -368,9 +386,8 @@ export function CertifyReportCard({
                       setNotifyParents(false);
                       setRecertError("");
                       setRecertSuccess(null);
-                      onPreviewModeChange?.("live");
                     }}
-                    className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-slate-950 px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-slate-800"
+                    className={`${workspacePrimaryClass} w-full`}
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
                     <span>
@@ -378,13 +395,24 @@ export function CertifyReportCard({
                         ? `Review & publish Rev. ${nextRevision}`
                         : `Re-certify as Rev. ${nextRevision}`}
                     </span>
-                  </button>
-                ) : (
-                  <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                  </button>}
+                {recertOpen && (
+                  <WorkspaceDialog title={requiresFamilyAck ? "Publish updated report" : "Re-certify report card"}
+                    description={[branchName || reportCard.schoolName, reportCard.className, reportCard.termName, reportCard.sessionName].filter(Boolean).join(" · ")}
+                    placement="right" wide closeDisabled={recertPending} onClose={closeRecertification}>
+                    <fieldset disabled={recertPending} className="min-w-0 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-ui-border bg-ui-surface-subtle p-3">
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-bold uppercase text-ui-fg-muted">Confirm student</p>
+                        <p className="break-words text-xl font-extrabold tracking-tight">{certificationState?.livePreview?.student.displayName || reportCard.student.displayName || reportCard.student.name}</p>
+                        <p className="text-xs text-ui-fg-muted">{expectedAdmissionNumber} · {reportCard.className}</p>
+                      </div>
+                      <StatusBadge label={`Rev. ${currentRevision} → ${nextRevision}`} tone="neutral" />
+                    </div>
                     {isRecertSnapshotStale && (
                       <div
                         role="alert"
-                        className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs leading-relaxed text-rose-950 space-y-2"
+                        className="space-y-2 rounded-xl border border-dotted border-status-error-border bg-status-error-bg p-3 text-xs leading-relaxed text-status-error-fg"
                       >
                         <p className="font-bold">
                           Report or release state changed since you opened this form
@@ -392,31 +420,12 @@ export function CertifyReportCard({
                         <p>
                           Review the latest live preview and re-confirm before re-certifying.
                         </p>
-                        {certificationState.liveReviewedKey && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (!certificationState.liveReviewedKey) return;
-                              setOpenedRecertSnapshot({
-                                issuedId: issued.id,
-                                publicationId: currentPublicationId,
-                                liveReviewedKey: certificationState.liveReviewedKey,
-                                admissionNumber: currentAdmissionNumber,
-                              });
-                              setRecertConfirmation("");
-                              setAckFamily(false);
-                              setRecertError("");
-                              onPreviewModeChange?.("live");
-                            }}
-                            className="inline-flex min-h-9 items-center rounded-lg border border-rose-300 bg-white px-3 py-1 font-bold text-rose-950 hover:bg-rose-100"
-                          >
-                            Load latest preview &amp; re-confirm
-                          </button>
-                        )}
+                        <button type="button" onClick={closeRecertification} className={workspaceControlClass}>Back to updated report</button>
                       </div>
                     )}
+                    {!canOpenRecertification && !isRecertSnapshotStale && <p role="status" className="text-xs text-status-warning-fg">This report can’t be re-certified right now. Go back to the report to check what changed.</p>}
                     {requiresFamilyAck ? (
-                      <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs leading-relaxed text-rose-950">
+                      <div className="rounded-xl border border-dashed border-status-warning-border bg-status-warning-bg p-3 text-xs leading-relaxed text-status-warning-fg">
                         <p className="font-bold">Already released to families</p>
                         <p className="mt-0.5">
                           Re-certifying creates Rev. {nextRevision} and immediately replaces
@@ -425,7 +434,7 @@ export function CertifyReportCard({
                         </p>
                       </div>
                     ) : (
-                      <p className="text-xs leading-relaxed text-slate-600">
+                      <p className="text-xs leading-relaxed text-ui-fg-muted">
                         Creates Rev. {nextRevision} and keeps Rev. {currentRevision} in audit history.{" "}
                         {publication
                           ? "This report stays private until you release it to this student."
@@ -434,14 +443,14 @@ export function CertifyReportCard({
                     )}
 
                     <div className="space-y-1">
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-1">
                         <label
                           htmlFor="recertify-reason-input"
-                          className="text-xs font-semibold text-slate-800"
+                          className="text-xs font-semibold"
                         >
                           Reason for re-certification
                         </label>
-                        <span id="recertify-reason-count" className="text-xs text-slate-500">
+                        <span id="recertify-reason-count" className="text-xs text-ui-fg-muted">
                           {trimmedReason.length}/500 (min 10)
                         </span>
                       </div>
@@ -455,14 +464,14 @@ export function CertifyReportCard({
                           setRecertError("");
                         }}
                         aria-describedby="recertify-reason-count"
-                        placeholder="e.g. Corrected Mathematics exam score after remarking..."
-                        className="block w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-normal text-slate-900 outline-none focus:border-slate-400"
+                        placeholder="Example: Corrected a Mathematics exam score"
+                        className={`${workspaceInputClass} block w-full py-2`}
                       />
                     </div>
 
                     <label
                       htmlFor="recertify-admission-number"
-                      className="block space-y-1 text-xs font-semibold text-slate-800"
+                      className="block space-y-1 text-xs font-semibold"
                     >
                       <span>
                         Confirm admission number: {expectedAdmissionNumber}
@@ -475,18 +484,18 @@ export function CertifyReportCard({
                           setRecertConfirmation(e.target.value);
                           setRecertError("");
                         }}
-                        className="block min-h-10 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-900 outline-none focus:border-slate-400"
+                        autoComplete="off" spellCheck={false} className={`${workspaceInputClass} block w-full`}
                       />
                     </label>
 
                     {requiresFamilyAck && (
                       <>
-                        <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-200 bg-white p-2.5 text-xs text-slate-800">
+                        <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-ui-border bg-ui-surface-subtle p-3 text-sm">
                           <input
                             type="checkbox"
                             checked={ackFamily}
                             onChange={(e) => setAckFamily(e.target.checked)}
-                            className="mt-0.5 h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900"
+                            className="mt-0.5 size-4 shrink-0 accent-ui-accent"
                           />
                           <span>
                             I confirm this updated report (Rev. {nextRevision}) should replace
@@ -510,13 +519,11 @@ export function CertifyReportCard({
                             aria-label="Notify this student's parents of the updated report"
                             onClick={() => setNotifyParents((prev) => !prev)}
                             className={`relative mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-full transition ${
-                              notifyParents ? "bg-slate-900" : "bg-slate-200"
+                              notifyParents ? "bg-ui-accent" : "border border-ui-border bg-ui-surface-subtle"
                             }`}
                           >
                             <span
-                              className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-xs transition ${
-                                notifyParents ? "translate-x-4" : "translate-x-0.5"
-                              }`}
+                              className={`inline-block size-4 rounded-full shadow-xs transition ${notifyParents ? "translate-x-4 bg-ui-accent-contrast" : "translate-x-0.5 bg-ui-fg"}`}
                             />
                           </button>
                         </div>}
@@ -526,26 +533,18 @@ export function CertifyReportCard({
                     {recertError && (
                       <p
                         role="alert"
-                        className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800"
+                        className="rounded-lg border border-status-error-border bg-status-error-bg px-3 py-2 text-xs font-medium text-status-error-fg"
                       >
                         {recertError}
                       </p>
                     )}
 
-                    <div className="flex flex-wrap gap-2 pt-1">
+                    <div className="grid grid-cols-2 gap-2 pt-1">
                       <button
                         type="button"
                         disabled={recertPending}
-                        onClick={() => {
-                          setRecertOpen(false);
-                          setOpenedRecertSnapshot(null);
-                          setRecertReason("");
-                          setRecertConfirmation("");
-                          setAckFamily(false);
-                          setNotifyParents(false);
-                          setRecertError("");
-                        }}
-                        className="flex-1 min-h-10 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-45"
+                        onClick={closeRecertification}
+                        className={workspaceControlClass}
                       >
                         Cancel
                       </button>
@@ -553,7 +552,7 @@ export function CertifyReportCard({
                         type="button"
                         disabled={!canSubmitRecert}
                         onClick={async () => {
-                          if (!openedRecertSnapshot || isRecertSnapshotStale) return;
+                          if (!canSubmitRecert || !openedRecertSnapshot) return;
                           setRecertPending(true);
                           setRecertError("");
                           try {
@@ -576,12 +575,7 @@ export function CertifyReportCard({
                                   }
                                 : {}),
                             });
-                            setRecertOpen(false);
-                            setOpenedRecertSnapshot(null);
-                            setRecertReason("");
-                            setRecertConfirmation("");
-                            setAckFamily(false);
-                            setNotifyParents(false);
+                            closeRecertification();
                             onPreviewModeChange?.("issued");
                             setRecertSuccess(
                               result.updatedPublishedRelease
@@ -598,7 +592,7 @@ export function CertifyReportCard({
                             setRecertPending(false);
                           }
                         }}
-                        className="flex-1 min-h-10 rounded-xl bg-slate-950 px-3 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-slate-800 disabled:opacity-40"
+                        className={workspacePrimaryClass}
                       >
                         {recertPending
                           ? "Updating…"
@@ -607,20 +601,21 @@ export function CertifyReportCard({
                             : `Confirm Rev. ${nextRevision}`}
                       </button>
                     </div>
-                  </div>
+                    </fieldset>
+                  </WorkspaceDialog>
                 )}
               </div>
             )}
-          </div>
+          </section>
         )}
 
         {/* Unavailable drift reason */}
         {drift === "unavailable" && certificationState?.driftUnavailableReason && (
           <div
             role="status"
-            className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600"
+            className="rounded-xl border border-ui-border bg-ui-surface-subtle p-3 text-xs text-ui-fg-muted"
           >
-            <span className="font-semibold text-slate-800">Re-certification unavailable: </span>
+            <span className="font-semibold text-ui-fg">Re-certification unavailable: </span>
             {certificationState.driftUnavailableReason}
           </div>
         )}
@@ -660,22 +655,62 @@ export function CertifyReportCard({
       ),
   );
 
-  const admissionMatches = confirmation === reportCard.student.admissionNumber;
-  const isDisabled =
-    pending ||
-    hasUnversionedPolicy ||
-    hasPendingScores ||
-    hasCumulativeBlocker ||
-    !admissionMatches;
+  const { student } = reportCard;
+  const admissionMatches = confirmation === student.admissionNumber;
+  const hasBlockers = hasUnversionedPolicy || hasPendingScores || hasCumulativeBlocker;
+  const reportChanged = reviewedKey !== null && reviewedKey !== reportCardReviewKey(reportCard);
+  const isDisabled = pending || hasBlockers || !admissionMatches || reportChanged;
+  const context = [branchName || reportCard.schoolName, reportCard.className, reportCard.termName, reportCard.sessionName]
+    .filter(Boolean).join(" · ");
+
+  async function confirmCertification() {
+    if (isDisabled || !canUseGradingPolicy || reviewedKey === null) return;
+    setPending(true);
+    setError("");
+    try {
+      const issuedAt = await certify({
+        schoolId,
+        releaseKind,
+        studentId: student._id as Id<"students">,
+        classId: reportCard.classId as Id<"classes">,
+        sessionId: sessionId as Id<"academicSessions">,
+        termId: termId as Id<"academicTerms">,
+        confirmation,
+        reviewedKey,
+      });
+      closeCertification();
+      setCertifiedAtLocal(issuedAt);
+    } catch {
+      setError("Couldn’t confirm certification. Check the latest report before trying again.");
+    } finally {
+      setPending(false);
+    }
+  }
 
   return (
     <section aria-label="Certification" className="space-y-2 rounded-[14px] border border-ui-border bg-ui-surface p-3.5 text-sm">
       <h2 className="text-base font-extrabold">Certification</h2>
       <p className="text-xs leading-relaxed text-ui-fg-muted">Review the scores, comments and report details before certifying. Certification saves a fixed copy; it does not release the report to families.</p>
-      <details className="space-y-3">
-      <summary className={`${workspacePrimaryClass} w-fit cursor-pointer`}>
+      <button type="button" className={workspacePrimaryClass} onClick={() => setReviewedKey(reportCardReviewKey(reportCard))}>
         Certify this report card
-      </summary>
+      </button>
+      {reviewedKey !== null && <WorkspaceDialog title="Certify report card" description={context} placement="right" wide closeDisabled={pending} onClose={closeCertification}>
+      <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-ui-border bg-ui-surface-subtle p-3">
+        <div className="min-w-0">
+          <p className="text-[11px] font-bold uppercase text-ui-fg-muted">Confirm student</p>
+          <p className="break-words text-xl font-extrabold leading-tight tracking-tight">{student.displayName || student.name}</p>
+          <p className="text-xs text-ui-fg-muted">{student.admissionNumber} · {reportCard.className}</p>
+        </div>
+        <StatusBadge label="Not certified" tone="neutral" />
+      </div>
+      <div className="flex items-start gap-2 rounded-lg border border-ui-border bg-ui-surface-subtle p-3">
+        <FileText aria-hidden="true" size={16} className="mt-0.5 shrink-0 text-ui-accent-fg" />
+        <div>
+          <p className="font-bold">Save a fixed report card</p>
+          <p className="mt-1 text-xs leading-relaxed">Certification saves a fixed copy for staff review and printing. It does not release the report to families.</p>
+        </div>
+      </div>
       {!canUseGradingPolicy ? (
         <div role="status" className="space-y-1 rounded border border-status-warning-border bg-status-warning-bg p-3 text-status-warning-fg">
           <p className="font-semibold">
@@ -689,64 +724,26 @@ export function CertifyReportCard({
           </p>
         </div>
       ) : (
-        <>
-          <label
-            htmlFor="certify-admission-number"
-            className="block text-xs font-semibold text-slate-800"
-          >
-            Confirm admission number: {reportCard.student.admissionNumber}
-            <input
-              id="certify-admission-number"
-              ref={inputRef}
-              value={confirmation}
-              onChange={(e) => setConfirmation(e.target.value)}
-              aria-describedby={
-                isDisabled && !pending ? "certify-blockers" : undefined
-              }
-              className={`${workspaceInputClass} mt-1 block`}
-            />
-          </label>
-          <button
-            type="button"
-            disabled={isDisabled}
-            aria-describedby={
-              isDisabled && !pending ? "certify-blockers" : undefined
-            }
-            className={workspacePrimaryClass}
-            onClick={async () => {
-              setPending(true);
-              setError("");
-              try {
-                const issuedAt = await certify({
-                  schoolId,
-                  releaseKind,
-                  studentId: reportCard.student._id as Id<"students">,
-                  classId: reportCard.classId as Id<"classes">,
-                  sessionId: sessionId as Id<"academicSessions">,
-                  termId: termId as Id<"academicTerms">,
-                  confirmation,
-                  reviewedKey: reportCardReviewKey(reportCard),
-                });
-                setConfirmation("");
-                setCertifiedAtLocal(
-                  typeof issuedAt === "number" ? issuedAt : Date.now(),
-                );
-              } catch (e) {
-                setError(
-                  e instanceof Error ? e.message : "Certification failed",
-                );
-              } finally {
-                setPending(false);
-              }
-            }}
-          >
-            {pending ? "Certifying…" : "Confirm certification"}
-          </button>
-          {pending ? (
-            <p role="status" className="text-ui-fg-muted">
-              Saving certified report card...
+        <form className="space-y-3" onSubmit={event => { event.preventDefault(); void confirmCertification(); }}>
+          <div>
+            <label htmlFor="certify-admission-number" className="block text-sm font-semibold">Admission number</label>
+            <input id="certify-admission-number" value={confirmation} disabled={pending} autoComplete="off" spellCheck={false}
+              placeholder={`Enter ${student.admissionNumber}`} onChange={event => setConfirmation(event.target.value)}
+              aria-describedby="certify-admission-hint" className={`${workspaceInputClass} mt-1 block w-full`} />
+            <p id="certify-admission-hint" className="mt-1 text-xs text-ui-fg-muted">
+              {confirmation && !admissionMatches
+                ? `Admission number does not match ${student.admissionNumber} exactly.`
+                : `Enter ${student.admissionNumber} exactly to confirm this student.`}
             </p>
-          ) : isDisabled ? (
+          </div>
+          {reportChanged && <p role="status" className="text-status-warning-fg">This report changed. Close this panel and review the latest report before certifying.</p>}
+          <div className="grid grid-cols-2 gap-2">
+            <button type="submit" disabled={isDisabled} className={`${workspacePrimaryClass} disabled:border disabled:border-ui-border disabled:bg-ui-surface-subtle disabled:text-ui-fg-muted disabled:opacity-100`}>
+              {pending ? "Certifying…" : "Confirm certification"}
+            </button>
+            <button type="button" disabled={pending} className={workspaceControlClass} onClick={closeCertification}>Cancel</button>
+          </div>
+          {pending ? <p role="status" className="text-ui-fg-muted">Saving certified report card…</p> : hasBlockers ? (
             <div
               id="certify-blockers"
               role="status"
@@ -878,31 +875,14 @@ export function CertifyReportCard({
                     </Link>}
                   </li>
                 )}
-                {!admissionMatches && (
-                  <li>
-                    {confirmation.length === 0
-                      ? `Enter ${reportCard.student.admissionNumber} to confirm this student.`
-                      : `Admission number does not match ${reportCard.student.admissionNumber} exactly.`}{" "}
-                    <button
-                      type="button"
-                      onClick={() => inputRef.current?.focus()}
-                      className="font-semibold underline"
-                    >
-                      Focus admission number
-                    </button>
-                  </li>
-                )}
               </ul>
             </div>
           ) : null}
-        </>
+          {error && <p role="alert" className="text-status-error-fg">{error}</p>}
+        </form>
       )}
-      {error && (
-        <p role="alert" className="text-status-error-fg">
-          {error}
-        </p>
-      )}
-      </details>
+      </div>
+      </WorkspaceDialog>}
     </section>
   );
 }

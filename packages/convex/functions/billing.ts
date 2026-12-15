@@ -3,6 +3,8 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { invoicePaymentInstructions } from "./foundation/bankInstructions";
 import { api, internal } from "../_generated/api";
 import { ConvexError, v } from "convex/values";
+import { paginationOptsValidator, paginationResultValidator } from "convex/server";
+import { fundingSource } from "../schema/v2Finance";
 import { formatClassDisplayName } from "@school/shared/name-format";
 import { getReadableUserName } from "./academic/studentNameCompat";
 import { getAuthenticatedSchoolMembership, type ActiveMembershipContext } from "./academic/auth";
@@ -1486,20 +1488,67 @@ export const getBillingGuideContext = query({
   },
 });
 
+const billingClassScope = { schoolId: v.id("schools"), classId: v.string(), sessionId: v.string(), termId: v.string() };
+
+async function resolveBillingClassScope(ctx: QueryCtx, args: { schoolId: Id<"schools">; classId: string; sessionId: string; termId: string }) {
+  const viewer = await getAuthorizedBillingViewer(ctx, "finance.reports.view");
+  if (viewer.schoolId !== args.schoolId) return null;
+  const classId = ctx.db.normalizeId("classes", args.classId);
+  const sessionId = ctx.db.normalizeId("academicSessions", args.sessionId);
+  const termId = ctx.db.normalizeId("academicTerms", args.termId);
+  if (!classId || !sessionId || !termId) return null;
+  const [klass, session, term] = await Promise.all([ctx.db.get(classId), ctx.db.get(sessionId), ctx.db.get(termId)]);
+  if (!klass || klass.schoolId !== viewer.schoolId || klass.isArchived || !session || session.schoolId !== viewer.schoolId || session.isArchived ||
+    !term || term.schoolId !== viewer.schoolId || term.sessionId !== sessionId || term.isArchived) return null;
+  return { classId, sessionId, termId, className: formatClassDisplayName(klass), sessionName: session.name, termName: term.name };
+}
+
 export const getBillingClassContext = query({
-  args: { schoolId: v.id("schools"), classId: v.string(), sessionId: v.string(), termId: v.string() },
+  args: billingClassScope,
   returns: v.union(v.null(), v.object({ className: v.string(), sessionName: v.string(), termName: v.string() })),
   handler: async (ctx, args) => {
-    const viewer = await getAuthorizedBillingViewer(ctx, "finance.reports.view");
-    if (viewer.schoolId !== args.schoolId) return null;
-    const classId = ctx.db.normalizeId("classes", args.classId);
-    const sessionId = ctx.db.normalizeId("academicSessions", args.sessionId);
-    const termId = ctx.db.normalizeId("academicTerms", args.termId);
-    if (!classId || !sessionId || !termId) return null;
-    const [klass, session, term] = await Promise.all([ctx.db.get(classId), ctx.db.get(sessionId), ctx.db.get(termId)]);
-    if (!klass || klass.schoolId !== viewer.schoolId || klass.isArchived || !session || session.schoolId !== viewer.schoolId || session.isArchived ||
-      !term || term.schoolId !== viewer.schoolId || term.sessionId !== sessionId || term.isArchived) return null;
-    return { className: formatClassDisplayName(klass), sessionName: session.name, termName: term.name };
+    const scope = await resolveBillingClassScope(ctx, args);
+    return scope && { className: scope.className, sessionName: scope.sessionName, termName: scope.termName };
+  },
+});
+
+export const listClassBillingPayments = query({
+  args: { ...billingClassScope, paginationOpts: paginationOptsValidator, search: v.optional(v.string()) },
+  returns: paginationResultValidator(v.object({
+    id: v.id("billingPayments"), reference: v.string(), receivedAt: v.number(), reversed: v.boolean(),
+    status: v.string(), provider: v.union(v.string(), v.null()), paymentMethod: v.string(),
+    fundingSource: v.optional(fundingSource), gatewayReference: v.union(v.string(), v.null()),
+    allocations: v.array(v.object({ invoiceId: v.id("studentInvoices"), invoiceNumber: v.string(), studentName: v.string(), currency: v.string(), amountMinor: v.number(), balanceAfterMinor: v.optional(v.number()) })),
+  })),
+  handler: async (ctx, args) => {
+    const scope = await resolveBillingClassScope(ctx, args);
+    if (!scope) throw new ConvexError("This class or term isn’t available in your branch.");
+    const receipts = await ctx.db.query("billingPayments").withIndex("by_school", q => q.eq("schoolId", args.schoolId))
+      .order("desc").paginate(args.paginationOpts);
+    const search = args.search?.trim().toLowerCase();
+    const page = await Promise.all(receipts.page.map(async payment => {
+      if (payment.status !== "successful" && payment.status !== "reconciled" && payment.status !== "reversed") return null;
+      // Split entries are authoritative even when the receipt anchor is outside this period.
+      const split = payment.allocationSplit ?? [{ invoiceId: payment.invoiceId, amountMinor: nairaToMinor(payment.amountApplied) }];
+      const matches = await Promise.all(split.map(async ({ invoiceId, amountMinor, ...line }) => {
+        if (amountMinor <= 0) return null;
+        const invoice = await ctx.db.get("studentInvoices", invoiceId);
+        if (!invoice || invoice.schoolId !== args.schoolId || invoice.classId !== scope.classId || invoice.sessionId !== scope.sessionId || invoice.termId !== scope.termId) return null;
+        const student = await ctx.db.get("students", invoice.studentId);
+        const user = student?.schoolId === args.schoolId && student.userId ? await ctx.db.get("users", student.userId) : null;
+        return { invoiceId, amountMinor, balanceAfterMinor: "balanceAfterMinor" in line ? line.balanceAfterMinor : undefined,
+          currency: invoice.currency, invoiceNumber: getInvoiceDisplayName(invoice.invoiceNumber), studentName: user ? buildSchoolDisplayName(user) : "Unknown student" };
+      }));
+      const allocations = matches.filter(item => item !== null);
+      const reference = payment.reference;
+      if (!allocations.length || (search && !reference.toLowerCase().includes(search) &&
+        !payment.gatewayReference?.toLowerCase().includes(search) && !allocations.some(item => `${item.studentName} ${item.invoiceNumber}`.toLowerCase().includes(search)))) return null;
+      const status = await receiptStatus(ctx, payment);
+      return { id: payment._id, reference, receivedAt: payment.receivedAt, reversed: status === "reversed", allocations,
+        status, provider: payment.provider ?? null, paymentMethod: payment.paymentMethod, fundingSource: payment.fundingSource,
+        gatewayReference: payment.gatewayReference ?? null };
+    }));
+    return { ...receipts, page: page.filter(item => item !== null) };
   },
 });
 
@@ -1510,6 +1559,7 @@ export const getBillingDashboard = query({
     termId: v.optional(v.union(v.id("academicTerms"), v.null())),
     status: v.optional(v.union(billingInvoiceStatusValidator, v.null())),
     search: v.optional(v.string()),
+    classPaymentsSeparate: v.optional(v.literal(true)),
   },
   returns: billingDashboardValidator,
   handler: async (ctx, args) => {
@@ -1539,7 +1589,7 @@ export const getBillingDashboard = query({
       .query("studentInvoices")
       .withIndex("by_school", (q: any) => q.eq("schoolId", viewer.schoolId))
       .collect();
-    const allPayments = await ctx.db
+    const allPayments = args.classPaymentsSeparate ? [] : await ctx.db
       .query("billingPayments")
       .withIndex("by_school", (q: any) => q.eq("schoolId", viewer.schoolId))
       .collect();

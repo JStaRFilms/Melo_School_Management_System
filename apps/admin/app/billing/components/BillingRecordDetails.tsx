@@ -1,11 +1,24 @@
 import Link from "next/link";
-import { StatusBadge, StudentStatusAvatar, WorkspaceDetail, workspaceControlClass, workspacePrimaryClass, type UiStatusTone } from "@school/ui";
+import { StatusBadge, StudentStatusAvatar, WorkspaceActionRow, WorkspaceDetail, workspaceControlClass, workspacePrimaryClass, type UiStatusTone } from "@school/ui";
+import type { ClassPaymentRow } from "./ClassBillingPayments";
 import type { BillingDashboardData } from "../types";
 import { paymentMethods } from "../constants";
 import { formatBillingMinor, formatMoney } from "../utils";
 
 export type InvoiceRow = BillingDashboardData["invoices"][number];
 export type PaymentRow = BillingDashboardData["payments"][number];
+export type DisplayPaymentRow = PaymentRow | ClassPaymentRow;
+
+export function scopedPaymentAmount(row: ClassPaymentRow) {
+  const totals = new Map<string, number>();
+  for (const { currency, amountMinor } of row.scopedAllocations) totals.set(currency, (totals.get(currency) ?? 0) + amountMinor);
+  return [...totals].map(([currency, minor]) => formatBillingMinor(minor, currency)).join(" · ");
+}
+
+export function scopedApplicationBadge(row: ClassPaymentRow): Badge {
+  return { label: row.payment.status === "reversed" ? "Reversed" : "Applied here" };
+}
+
 type Badge = { label: string; tone?: UiStatusTone; borderStyle?: "solid" | "dashed" | "dotted" };
 const warning = { tone: "warning", borderStyle: "dashed" } as const;
 const error = { tone: "error", borderStyle: "dotted" } as const;
@@ -15,14 +28,14 @@ const time = new Intl.DateTimeFormat("en-NG", { hour: "2-digit", minute: "2-digi
 export const billingDate = (timestamp: number, full = false) => (full ? dateFull : dateShort).format(timestamp);
 export const billingTime = (timestamp: number, full = false) => `${billingDate(timestamp, full)} · ${time.format(timestamp)}${full ? " WAT" : ""}`;
 
-export function paymentChannel(payment: PaymentRow["payment"]) {
+export function paymentChannel(payment: DisplayPaymentRow["payment"]) {
   const method = paymentMethods.find(option => option.value === payment.paymentMethod)?.label ?? "Payment";
   const provider = payment.provider;
   if (payment.fundingSource === "sponsor") return `${method} · sponsor`;
   return !provider || provider === "manual" ? `${method} · manual` : `${provider === "paystack" ? "Paystack" : provider} · ${method.toLowerCase()}`;
 }
 
-export function paymentBadge(payment: PaymentRow["payment"]): Badge {
+export function paymentBadge(payment: DisplayPaymentRow["payment"]): Badge {
   switch (payment.status) {
     case "successful":
     case "reconciled": return { label: !payment.provider || payment.provider === "manual" ? "Recorded" : "Confirmed", tone: "success" };
@@ -63,14 +76,29 @@ export function supportsSingleInvoicePayment(row: InvoiceRow) {
   return !row.invoice.requiresOldestFirstPayment && isPayable(row);
 }
 
-export function PaymentDetails({ row, invoice, canViewSettlements, onViewInvoice }: {
-  row: PaymentRow; invoice?: InvoiceRow; canViewSettlements: boolean; onViewInvoice: () => void;
+export function PaymentDetails({ row, invoice, invoices, canViewSettlements, onViewInvoice }: {
+  row: DisplayPaymentRow; invoice?: InvoiceRow; invoices?: Map<string, InvoiceRow>; canViewSettlements: boolean; onViewInvoice: (id: string) => void;
 }) {
+  if ("scopedAllocations" in row) return <div className="grid gap-3">
+    <BalanceHighlight label={row.payment.status === "reversed" ? "Amount reversed here" : "Amount applied here"}
+      value={scopedPaymentAmount(row)} detail={`${paymentChannel(row.payment)} · ${billingTime(row.payment.receivedAt, true)}`} badge={paymentBadge(row.payment)} />
+    <PaymentReference payment={row.payment} />
+    <WorkspaceDetail title="Itemized receipt" description="Only amounts applied to this class and term are shown.">
+      <ul className="divide-y divide-ui-border text-sm">{row.scopedAllocations.map(line => <li key={line.invoiceId} className="py-2">
+        <p className="break-words font-semibold">{line.invoiceNumber}</p>
+        <p>{row.payment.status === "reversed" ? "Reversed" : "Applied"}: {formatBillingMinor(line.amountMinor, line.currency)}</p>
+        {line.balanceAfterMinor !== undefined && <p>Balance after this payment: {formatBillingMinor(line.balanceAfterMinor, line.currency)}</p>}
+      </li>)}</ul>
+    </WorkspaceDetail>
+    {row.scopedAllocations.map(line => <RelatedPaymentInvoice key={line.invoiceId} row={{ ...row, ...line }} invoice={invoices?.get(line.invoiceId)}
+      onViewInvoice={invoices?.has(line.invoiceId) ? () => onViewInvoice(line.invoiceId) : undefined} />)}
+    <SettlementDetail canViewSettlements={canViewSettlements} />
+  </div>;
   const { payment } = row;
   const money = (value: number) => invoice ? formatMoney(value, invoice.invoice.currency) : `${value.toLocaleString("en-NG")} (currency unavailable)`;
   return <div className="grid gap-3">
     <BalanceHighlight label={payment.status === "successful" || payment.status === "reconciled" ? "Amount received" : "Recorded amount"} value={money(payment.amountReceived)} detail={`${paymentChannel(payment)} · ${billingTime(payment.receivedAt, true)}`} badge={paymentBadge(payment)} />
-    <WorkspaceDetail title="Payment reference" rows={[["Reference", payment.reference], ["Channel", paymentChannel(payment)], ...(payment.gatewayReference && payment.gatewayReference !== payment.reference ? [["Provider reference", payment.gatewayReference] as [string, string]] : []), ...(payment.payerName ? [["Payer", payment.payerName] as [string, string]] : [])]} />
+    <PaymentReference payment={payment} />
     {payment.allocationSplit?.length ? <WorkspaceDetail title="Itemized receipt" description={`${applicationBadge(payment).label}. Amounts shown are from when the payment was applied.`}>
       <ul className="divide-y divide-ui-border text-sm">
         {payment.allocationSplit.map(line => <li className="py-2" key={line.invoiceId}>
@@ -80,14 +108,28 @@ export function PaymentDetails({ row, invoice, canViewSettlements, onViewInvoice
         </li>)}
       </ul>
     </WorkspaceDetail> : <WorkspaceDetail title="Invoice application" description={applicationBadge(payment).label} rows={payment.status === "reversed" ? undefined : [[`Applied to ${row.invoiceNumber}`, money(payment.amountApplied)], ["Unapplied", money(payment.unappliedAmount)]]} />}
-    <WorkspaceDetail title="Related invoice">
-      <div className="mb-2 flex items-center gap-2.5"><StudentStatusAvatar name={row.studentName} photoUrl={null} status="neutral" className="size-9" /><div className="min-w-0 text-xs"><p className="text-[15px] font-extrabold">{row.studentName}</p><p className="text-ui-fg-muted">{row.invoiceNumber} · {row.className} · {row.termName} · {row.sessionName}</p>{invoice && <p className="mt-1 font-bold">{formatMoney(invoice.invoice.balanceDue, invoice.invoice.currency)} currently due</p>}</div></div>
-      {invoice && <button type="button" className={workspaceControlClass} onClick={onViewInvoice}>View invoice</button>}
-    </WorkspaceDetail>
-    <WorkspaceDetail title="Bank settlement" description="This payment record does not confirm that funds reached the bank.">
-      {canViewSettlements && <Link className={workspaceControlClass} href="/billing/settlements">View settlement records</Link>}
-    </WorkspaceDetail>
+    <RelatedPaymentInvoice row={row} invoice={invoice} onViewInvoice={invoice ? () => onViewInvoice(payment.invoiceId) : undefined} />
+    <SettlementDetail canViewSettlements={canViewSettlements} />
   </div>;
+}
+
+function PaymentReference({ payment }: { payment: DisplayPaymentRow["payment"] }) {
+  return <WorkspaceDetail title="Payment reference" rows={[["Reference", payment.reference], ["Channel", paymentChannel(payment)],
+    ...(payment.gatewayReference && payment.gatewayReference !== payment.reference ? [["Provider reference", payment.gatewayReference] as [string, string]] : []),
+    ...("payerName" in payment && payment.payerName ? [["Payer", payment.payerName] as [string, string]] : [])]} />;
+}
+
+function RelatedPaymentInvoice({ row, invoice, onViewInvoice }: { row: Pick<PaymentRow, "studentName" | "invoiceNumber" | "className" | "termName" | "sessionName">; invoice?: InvoiceRow; onViewInvoice?: () => void }) {
+  return <WorkspaceDetail title="Related invoice">
+    <div className="mb-2 flex items-center gap-2.5"><StudentStatusAvatar name={row.studentName} photoUrl={null} status="neutral" className="size-9" /><div className="min-w-0 text-xs"><p className="text-[15px] font-extrabold">{row.studentName}</p><p className="text-ui-fg-muted">{row.invoiceNumber} · {row.className} · {row.termName} · {row.sessionName}</p>{invoice && <p className="mt-1 font-bold">{formatMoney(invoice.invoice.balanceDue, invoice.invoice.currency)} currently due</p>}</div></div>
+    {onViewInvoice && <button type="button" className={workspaceControlClass} onClick={onViewInvoice}>View invoice</button>}
+  </WorkspaceDetail>;
+}
+
+function SettlementDetail({ canViewSettlements }: { canViewSettlements: boolean }) {
+  return <WorkspaceDetail title="Bank settlement" description="This payment record does not confirm that funds reached the bank.">
+    {canViewSettlements && <Link className={workspaceControlClass} href="/billing/settlements">View settlement records</Link>}
+  </WorkspaceDetail>;
 }
 
 export function InvoiceDetails({ row, onRecord, onCreateLink, onPreviewAllocation, onReviewArrears, onPrint, onStatement, onNotifyGuardians, onWaiver, onSponsorPayment }: {
@@ -96,31 +138,44 @@ export function InvoiceDetails({ row, onRecord, onCreateLink, onPreviewAllocatio
   const { invoice } = row;
   const money = (value: number) => formatMoney(value, invoice.currency);
   return <div className="grid gap-3">
-    <BalanceHighlight label="Outstanding balance" value={money(invoice.balanceDue)} detail={`Due ${billingDate(invoice.dueDate, true)} · ${invoice.currency}`} badge={invoiceBadge(invoice)} />
+    <BalanceHighlight label="Outstanding balance" value={money(invoice.balanceDue)} detail={`Due ${billingDate(invoice.dueDate, true)} · ${invoice.currency}`} badge={invoiceBadge(invoice)} onRecord={onRecord} />
     <WorkspaceDetail title={row.studentName} rows={[["Invoice", invoice.invoiceNumber], ["Class", row.className], ["Academic term", `${row.termName} · ${row.sessionName}`], ["Issued", invoice.status === "draft" ? "Not issued" : billingDate(invoice.issuedAt, true)]]} />
     <WorkspaceDetail title="Invoice breakdown" rows={[
       ...invoice.lineItems.filter(item => !item.isOptional || item.isSelected).map<[string, string]>(item => [item.label, money(item.amount)]),
       ["Discounts", money(invoice.discountAmount ? -invoice.discountAmount : 0)], ["Waivers", money(invoice.waiverAmount ? -invoice.waiverAmount : 0)], ["Net billed", money(invoice.totalAmount)], ["Payments applied", money(invoice.amountPaid)],
     ]} />
-    {(onRecord || onCreateLink || onPreviewAllocation || onReviewArrears || onPrint || onStatement || onNotifyGuardians || onWaiver || onSponsorPayment) && <WorkspaceDetail title="Invoice actions">
-      <div className="flex flex-wrap gap-2">
-        {onRecord && <button type="button" className={workspacePrimaryClass} onClick={onRecord}>Record payment</button>}
-        {onCreateLink && <button type="button" className={workspaceControlClass} onClick={onCreateLink}>Create payment link</button>}
-        {onPreviewAllocation && <button type="button" className={workspaceControlClass} onClick={onPreviewAllocation}>Review fee allocation</button>}
-        {onReviewArrears && <button type="button" className={workspaceControlClass} onClick={onReviewArrears}>Review documented arrears</button>}
-        {onWaiver && <button type="button" className={workspaceControlClass} onClick={onWaiver}>Reduce invoice</button>}
-        {onSponsorPayment && <button type="button" className={workspaceControlClass} onClick={onSponsorPayment}>Record sponsor payment</button>}
-        {onPrint && <button type="button" className={workspaceControlClass} onClick={onPrint}>Print / Save PDF</button>}
-        {onStatement && <button type="button" className={workspaceControlClass} onClick={onStatement}>View statement</button>}
-        {onNotifyGuardians && <button type="button" className={workspaceControlClass} onClick={onNotifyGuardians}>Notify guardians</button>}
+    {(onCreateLink || onPreviewAllocation || onReviewArrears || onPrint || onStatement || onNotifyGuardians || onWaiver || onSponsorPayment) && <WorkspaceDetail title="Invoice actions">
+      <div className="divide-y divide-ui-border">
+        {(onCreateLink || onPreviewAllocation || onSponsorPayment) && <div role="group" aria-label="Payments" className="py-2">
+          <h4 className="px-2.5 text-xs font-bold text-ui-fg-muted">Payments</h4>
+          {onCreateLink && <WorkspaceActionRow title="Create payment link" description="Make a link someone can use to pay this invoice online." onSelect={onCreateLink} />}
+          {onPreviewAllocation && <WorkspaceActionRow title="See where a payment would go" description="Preview which charges a payment would cover. No payment is recorded." onSelect={onPreviewAllocation} />}
+          {onSponsorPayment && <WorkspaceActionRow title="Record sponsor payment" description="Record money received from a sponsor, then choose which charges it covers." onSelect={onSponsorPayment} />}
+        </div>}
+        {(onReviewArrears || onWaiver) && <div role="group" aria-label="Balance" className="py-2">
+          <h4 className="px-2.5 text-xs font-bold text-ui-fg-muted">Balance</h4>
+          {onReviewArrears && <WorkspaceActionRow title="Add past-due fees" description="Record older unpaid fees from the school’s records that haven’t already been billed." onSelect={onReviewArrears} />}
+          {onWaiver && <WorkspaceActionRow title="Reduce this invoice" description="Review a discount or waiver before it’s applied." onSelect={onWaiver} />}
+        </div>}
+        {onNotifyGuardians && <div role="group" aria-label="Family" className="py-2">
+          <h4 className="px-2.5 text-xs font-bold text-ui-fg-muted">Family</h4>
+          <WorkspaceActionRow title="Send a payment reminder" description="Review the message and recipients before sending." onSelect={onNotifyGuardians} />
+        </div>}
+        {(onPrint || onStatement) && <div role="group" aria-label="Documents" className="py-2">
+          <h4 className="px-2.5 text-xs font-bold text-ui-fg-muted">Documents</h4>
+          {onPrint && <WorkspaceActionRow title="Print / Save PDF" description="Open a printable copy of this invoice." onSelect={onPrint} />}
+          {onStatement && <WorkspaceActionRow title="View statement" description="See the student’s invoices and payments together." onSelect={onStatement} />}
+        </div>}
       </div>
     </WorkspaceDetail>}
   </div>;
 }
 
-function BalanceHighlight({ label, value, detail, badge }: { label: string; value: string; detail: string; badge: Badge }) {
+function BalanceHighlight({ label, value, detail, badge, onRecord }: { label: string; value: string; detail: string; badge: Badge; onRecord?: () => void }) {
   return <section aria-label={label} className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-ui-border bg-ui-surface-subtle p-3">
     <div className="min-w-0"><p className="text-xs text-ui-fg-muted">{label}</p><p className="my-1 break-words text-[32px] font-extrabold leading-none tracking-[-.05em] tabular-nums">{value}</p><p className="text-xs text-ui-fg-muted">{detail}</p></div>
-    <StatusBadge {...badge} />
+    <div className="flex flex-wrap items-center gap-2"><StatusBadge {...badge} />
+      {onRecord && <button type="button" className={workspacePrimaryClass} onClick={onRecord}>Record payment</button>}
+    </div>
   </section>;
 }

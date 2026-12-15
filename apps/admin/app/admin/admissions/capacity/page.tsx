@@ -24,8 +24,6 @@ const seatNumber = new Intl.NumberFormat("en-NG");
 
 export default function AdmissionsCapacityPage() {
   return <main className={workspaceContentClass}>
-    <PageHeader tone="first-bell" eyebrow={<><Link href={admissionsPath} className="hover:underline">Admissions</Link><span aria-hidden="true">›</span>Capacity &amp; waitlists</>}
-      title="Seat capacity & waitlists" description="Check places before making an offer." />
     <Suspense fallback={<p role="status">Loading seat capacity…</p>}><CapacityWorkspace /></Suspense>
   </main>;
 }
@@ -62,10 +60,9 @@ function CapacityWorkspace() {
   return <>
     {selectedClass && context.term ? <ClassWorkspaceContext
       selection={{ schoolId, sessionId: context.session.id, termId: context.term.id, classId: selectedClass.id }}
-      className={selectedClass.name} sessionName={context.session.name} termName={context.term.name} actions={classPicker} />
-      : <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-ui-border bg-ui-surface px-3 py-2.5">
-        <p className="text-sm font-bold">{period}</p>{classPicker}
-      </div>}
+      className={selectedClass.name} sessionName={context.session.name} termName={context.term.name} eyebrow="Admissions / Seat capacity & waitlists" actions={classPicker} />
+      : <PageHeader tone="first-bell" eyebrow={<Link href={admissionsPath} className="hover:underline">Admissions</Link>}
+        title="Seat capacity & waitlists" description={period} actions={classPicker} />}
     {params.has("entry") && !chosen && <p role="status" className="text-sm text-ui-fg-muted">The original class or academic period is no longer available.</p>}
     {selectedClass ? <ClassCapacity key={`${schoolId}:${context.session.id}:${selectedClass.id}:${status}`} schoolId={schoolId} context={context} selectedClass={selectedClass}
       status={status} entryId={entry} period={period} canSeeWaitlist={hasEffectiveCapability(ready, "enrollment.applications.view_sensitive")}
@@ -103,11 +100,15 @@ function ClassCapacity({ schoolId, context, selectedClass, status, entryId, peri
       <WorkspacePanel title={`${selectedClass.name} seat capacity`} compact>
         {overview ? <SeatGrid overview={overview} /> : <p role="status" className={statusText}>Checking seat capacity…</p>}
       </WorkspacePanel>
-      <WorkspacePanel title={`${selectedClass.name} waitlist`} description="Shown in waitlist order" compact action={canSeeWaitlist && <label className="text-xs font-bold">
-        <span className="sr-only">Waitlist status</span><select ref={statusControl} className={workspaceInputClass} value={status} onChange={event => router.replace(capacityHref({ ...location, status: waitlistStatusFrom(event.target.value) }), { scroll: false })}>
-          {Object.entries(waitlistStatuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select>
-      </label>}>
+      <WorkspacePanel title={`${selectedClass.name} waitlist`} description="Shown in waitlist order" compact>
+        {canSeeWaitlist && <div className="px-4 pb-3 pt-1">
+          <label className="inline-flex max-w-full flex-wrap items-center gap-x-3 gap-y-1 text-xs font-bold text-ui-fg-muted">
+            Waitlist status
+            <select ref={statusControl} className={`${workspaceInputClass} !w-auto min-w-32 max-w-full text-sm text-ui-fg`} value={status} onChange={event => router.replace(capacityHref({ ...location, status: waitlistStatusFrom(event.target.value) }), { scroll: false })}>
+              {Object.entries(waitlistStatuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+        </div>}
         {!canSeeWaitlist ? <p className={statusText}>Your account can see seat counts, but not individual waitlist entries.</p> : !waitlist ? <p role="status" className={statusText}>Loading waitlist…</p> : waitlist.page.length === 0 ? <p role="status" className={statusText}>No entries with this status.</p> : <ul>
           {waitlist.page.map(row => <WorkspaceQueueRow key={row.id} title={row.applicantName} detail={`Added ${formatDateGBDay(row.addedAt)}`}
             status={<StatusBadge label={waitlistStatuses[row.status]} tone={row.status === "offered" ? "info" : "neutral"} />}

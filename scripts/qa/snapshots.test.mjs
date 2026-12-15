@@ -76,7 +76,7 @@ function fakeJourney(t, { failVariant, stuckLoader } = {}) {
   const harness = new BrowserHarness(directory, { ...request, deployment: TARGET.deployment }, { apps: request.apps }, '');
   const origin = 'http://localhost:3103';
   const calls = [];
-  let width, route, dark, redirected;
+  let width, route, dark, redirected, themeOpen;
   const diagnostics = { errors: [], consoleErrors: [], serverErrors: [], blockedRequests: 0 };
   const page = {
     async setViewportSize(size) { width = size.width; },
@@ -89,9 +89,18 @@ function fakeJourney(t, { failVariant, stuckLoader } = {}) {
       return { status: () => 200 };
     },
     url: () => `${origin}${redirected ? '/sign-in' : route}`,
-    getByLabel(label) {
-      assert.equal(label, 'Color theme');
-      return { count: async () => Number(route === '/home'), selectOption: async mode => { dark = mode === 'dark'; } };
+    getByRole(role, { name }) {
+      if (role === 'button' && name === 'Color theme') {
+        return { count: async () => Number(route === '/home'), click: async () => { themeOpen = true; } };
+      }
+      assert.equal(role, 'group');
+      assert.equal(name, 'Color theme options');
+      assert.equal(themeOpen, true);
+      return { getByRole(optionRole, { name: option }) {
+        assert.equal(optionRole, 'button');
+        assert.ok(option === 'Light' || option === 'Dark');
+        return { click: async () => { dark = option === 'Dark'; themeOpen = false; } };
+      } };
     },
     locator(selector) {
       if (selector === 'html.dark') return selector;

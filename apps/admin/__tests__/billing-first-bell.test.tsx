@@ -44,7 +44,7 @@ vi.mock("convex/react", () => ({
   ]).get(getFunctionName(ref)) ?? mocks.record,
   useAction: () => mocks.link,
   useConvex: () => ({ query: (ref: FunctionReference<"query">, args: unknown) => mocks.preview(getFunctionName(ref), args) }),
-  usePaginatedQuery: (ref: FunctionReference<"query">, ...args: unknown[]) => /^functions\/billing(?:Credits|SponsorProfiles):/.test(getFunctionName(ref))
+  usePaginatedQuery: (ref: FunctionReference<"query">, ...args: unknown[]) => /^functions\/billing(?:Credits:|SponsorProfiles:|:listClassBillingPayments$)/.test(getFunctionName(ref))
     ? mocks.pages(getFunctionName(ref), ...args) : mocks.approvals(ref, ...args),
 }));
 vi.mock("../app/billing/hooks/useBillingData", () => ({ useBillingData: mocks.billingData }));
@@ -104,7 +104,28 @@ it("opens filtered invoices when staff follow a class-context link", () => {
   render(<BillingPage />);
   expect(screen.getByRole("searchbox", { name: "Search invoices" })).toBeVisible();
   expect(screen.getByRole("navigation", { name: "Class context views" })).toHaveTextContent("Billing & Invoices");
-  expect(mocks.billingData).toHaveBeenLastCalledWith({ classId: "class", sessionId: "session", termId: "term", status: "", search: "" }, expect.anything(), false, false);
+  expect(mocks.billingData).toHaveBeenLastCalledWith({ classId: "class", sessionId: "session", termId: "term", status: "", search: "" }, expect.anything(), false, false, true);
+  expect(screen.getByRole("heading", { name: "Primary 4", level: 1 })).toBeVisible();
+  const tabs = within(screen.getByRole("navigation", { name: "Billing views" }));
+  expect(tabs.getAllByRole("button").map(button => button.textContent)).toEqual(["Invoices", "Payments"]);
+  mocks.pages.mockReturnValue({ status: "Exhausted", results: [{ id: "receipt", reference: "SPLIT-1", receivedAt: 1764831600000,
+    reversed: false, status: "successful", provider: "paystack", paymentMethod: "online", allocations: [{ invoiceId: "invoice", invoiceNumber: "INV-1", studentName: "Ada Cole", currency: "NGN", amountMinor: 2500000 }] }] });
+  fireEvent.click(tabs.getByRole("button", { name: "Payments" }));
+  expect(mocks.pages).toHaveBeenCalledWith("functions/billing:listClassBillingPayments",
+    expect.objectContaining({ schoolId: "school", classId: "class", sessionId: "session", termId: "term" }), expect.anything());
+  expect(screen.queryByText("PAY-1")).not.toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Recent payments" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: /SPLIT-1/ }));
+  const payment = within(screen.getByRole("dialog", { name: "Payment details" }));
+  expect(payment.getByRole("region", { name: "Amount applied here" })).toHaveTextContent("₦25,000");
+  expect(payment.getByRole("region", { name: "Bank settlement" })).toBeVisible();
+  fireEvent.click(payment.getByRole("button", { name: "View invoice" }));
+  expect(tabs.getByRole("button", { name: "Payments" })).toHaveAttribute("aria-current", "page");
+  const invoice = within(screen.getByRole("dialog", { name: "Invoice details" }));
+  expect(invoice.getByRole("region", { name: "Invoice breakdown" })).toBeVisible();
+  fireEvent.click(invoice.getByRole("button", { name: "Back to payment" }));
+  expect(screen.getByRole("dialog", { name: "Payment details" })).toHaveTextContent("SPLIT-1");
+  expect(screen.getByRole("link", { name: "All-school Billing" })).toHaveAttribute("href", "/billing");
 });
 
 it.each(["schoolId", "classId", "sessionId", "termId"])("does not load billing for an invalid %s", key => {
@@ -279,7 +300,7 @@ it("requests a fixed waiver with the exact reviewed version and no payment", asy
   mocks.request.mockRejectedValueOnce(new Error("Disconnected")).mockResolvedValueOnce("approval");
   render(<BillingPage />);
   expect(screen.queryByRole("button", { name: "Approvals" })).not.toBeInTheDocument();
-  fireEvent.click(openInvoice().getByRole("button", { name: "Reduce invoice" }));
+  fireEvent.click(openInvoice().getByRole("button", { name: "Reduce this invoice" }));
   const dialog = within(screen.getByRole("dialog", { name: "Reduce invoice" }));
   fireEvent.change(dialog.getByLabelText("Waiver amount (NGN)"), { target: { value: "1000.99" } });
   fireEvent.change(dialog.getByLabelText("Reason for reduction"), { target: { value: " Fee assistance " } });
@@ -312,7 +333,7 @@ it("uses the reviewed percentage and policy revision when direct apply is offere
   mocks.preview.mockResolvedValue({ row: waiverRow, snapshot: { input, reviewedVersion: waiverRow.version, baseMinor: 5_500_000, rateBps: 1250 }, directPolicyVersion: 4 });
   mocks.apply.mockResolvedValue("direct-entry");
   render(<BillingPage />);
-  fireEvent.click(openInvoice().getByRole("button", { name: "Reduce invoice" }));
+  fireEvent.click(openInvoice().getByRole("button", { name: "Reduce this invoice" }));
   const dialog = within(screen.getByRole("dialog", { name: "Reduce invoice" }));
   fireEvent.change(dialog.getByLabelText("Reduction type"), { target: { value: "discount" } });
   fireEvent.change(dialog.getByLabelText("How to calculate"), { target: { value: "percentage" } });
@@ -340,7 +361,7 @@ it("reviews all server-selected family invoices without offering subset or direc
     tierMinimum: 3, householdCount: 3, directPolicyVersion: null });
   mocks.request.mockResolvedValue("approval");
   render(<BillingPage />);
-  fireEvent.click(openInvoice().getByRole("button", { name: "Reduce invoice" }));
+  fireEvent.click(openInvoice().getByRole("button", { name: "Reduce this invoice" }));
   const dialog = within(screen.getByRole("dialog", { name: "Reduce invoice" }));
   fireEvent.change(dialog.getByLabelText("Reduction type"), { target: { value: "sibling" } });
   fireEvent.change(dialog.getByLabelText("Reason for reduction"), { target: { value: "Apply the school rule" } });
@@ -360,7 +381,7 @@ it("opens only direct apply from the invoice even with gateway access, and confi
   mocks.preview.mockResolvedValue({});
   mocks.savePolicy.mockResolvedValue(1);
   render(<BillingPage />);
-  fireEvent.click(openInvoice().getByRole("button", { name: "Reduce invoice" }));
+  fireEvent.click(openInvoice().getByRole("button", { name: "Reduce this invoice" }));
   fireEvent.click(screen.getByRole("link", { name: "Set up direct apply" }));
   const settings = within(screen.getByRole("region", { name: "Direct apply for fee reductions" }));
   expect(settings.getByLabelText("Cap per reduction (NGN)")).toHaveValue("");
@@ -394,7 +415,7 @@ it("opens an authorized direct-apply deep link and preserves ordinary Billing se
 it("does not offer or render direct apply settings without configure permission", () => {
   mocks.capabilities.push("finance.waivers.request");
   const { unmount } = render(<BillingPage />);
-  fireEvent.click(openInvoice().getByRole("button", { name: "Reduce invoice" }));
+  fireEvent.click(openInvoice().getByRole("button", { name: "Reduce this invoice" }));
   expect(screen.queryByRole("link", { name: "Set up direct apply" })).not.toBeInTheDocument();
   unmount();
   window.history.replaceState(null, "", "/billing#direct-apply");
@@ -425,6 +446,30 @@ const sponsorCredit = { _id: "credit", entryId: "deposit-entry", remainingMinor:
   externalReference: "SPONSOR-BANK-1", sponsorPaymentMethod: "bank_transfer", reason: "Sponsor for tuition",
   amountMinor: 4_000_000, recordedAt: 1764831600000,
 } };
+
+it("finds a student from a sponsor deposit and shows total and per-charge balances", () => {
+  mocks.managed = true;
+  mocks.capabilities.push("finance.payments.record_manual");
+  const baseline = mocks.billingData();
+  mocks.billingData.mockReturnValue({ ...baseline, data: { ...baseline.data, invoices: [invoice, {
+    ...invoice, invoice: { ...invoice.invoice, _id: "transport", invoiceNumber: "INV-2", feePlanNameSnapshot: "Transport", balanceDue: 12500 },
+  }] } });
+  mocks.pages.mockImplementation((fn: string) => ({ status: "Exhausted", results: fn.endsWith(":listSponsorCredits") ? [sponsorCredit] : [] }));
+  mocks.query.mockImplementation((fn: string) => fn.endsWith(":getSponsorCredit") ? sponsorCredit : undefined);
+  render(<BillingPage />);
+  fireEvent.click(screen.getByRole("button", { name: "Sponsor payments" }));
+  fireEvent.click(screen.getByRole("button", { name: "View deposit" }));
+  const credit = within(screen.getByRole("dialog", { name: "Sponsor deposit" }));
+  fireEvent.click(credit.getByRole("button", { name: "Allocate credit" }));
+  fireEvent.change(credit.getByRole("searchbox", { name: "Student search" }), { target: { value: "Cole" } });
+  fireEvent.click(credit.getByRole("button", { name: /Ada Cole.*67,500.*due/ }));
+  const charges = within(credit.getByRole("list", { name: "Outstanding charges" }));
+  expect(charges.getByText(/Tuition.*55,000.*due/)).toBeVisible();
+  expect(charges.getByText(/Transport.*12,500.*due/)).toBeVisible();
+  fireEvent.click(charges.getAllByRole("button", { name: "Add charge" })[1]);
+  expect(credit.getByLabelText(/Amount for Ada Cole · Transport/)).toBeVisible();
+  expect(mocks.allocate).not.toHaveBeenCalled();
+});
 
 it("recovers the exact sponsor allocation after a committed reply is lost and Billing remounts", async () => {
   mocks.managed = true;
@@ -459,7 +504,7 @@ it("recovers the exact sponsor allocation after a committed reply is lost and Bi
   const credit = within(await screen.findByRole("dialog", { name: "Sponsor deposit" }));
   expect(mocks.allocate).not.toHaveBeenCalled();
   fireEvent.click(credit.getByRole("button", { name: "Allocate credit" }));
-  fireEvent.change(credit.getByLabelText(/Allocation for INV-1/), { target: { value: "25000" } });
+  fireEvent.change(credit.getByLabelText(/Amount for Ada Cole · Tuition/), { target: { value: "25000" } });
   fireEvent.change(credit.getByLabelText("Reason for allocation"), { target: { value: "Tuition" } });
   fireEvent.click(credit.getByRole("button", { name: "Review allocation" }));
   const post = await credit.findByRole("button", { name: "Post allocation" });
