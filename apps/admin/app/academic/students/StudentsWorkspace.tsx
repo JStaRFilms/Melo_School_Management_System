@@ -9,10 +9,9 @@ import {
   isValidPhoneNumber,
   MeloLoader,
 } from "@school/shared";
-import { WorkspacePanel, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
+import { WorkspaceDialog, WorkspacePanel, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { appToast } from "@school/shared/toast";
 import Image from "next/image";
-import { X } from "lucide-react";
 import Link from "next/link";
 
 import {
@@ -176,7 +175,6 @@ function StudentsPageContent({ directory }: { directory: boolean }) {
         }
       : "skip",
   );
-  const [isMobile, setIsMobile] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isPromoting, setIsPromoting] = useState(false);
   const [promotionStudentIds, setPromotionStudentIds] = useState<string[]>([]);
@@ -203,11 +201,7 @@ function StudentsPageContent({ directory }: { directory: boolean }) {
   const [attestationStudentId, setAttestationStudentId] = useState<string | null>(null);
   const [isAttestationModalOpen, setIsAttestationModalOpen] = useState(false);
 
-  // New states for Unified Editor
-  const [isUnifiedSheetOpen, setIsUnifiedSheetOpen] = useState(false);
-  const [unifiedInitialTab, setUnifiedInitialTab] = useState<"subjects" | "profile">(
-    urlTab === "profile" ? "profile" : "subjects"
-  );
+  const [isSubjectEditorOpen, setIsSubjectEditorOpen] = useState(Boolean(urlStudentId && urlTab === "subjects"));
   const [activeTab, setActiveTab] = useState<"profile" | "family" | "placement" | "history">(urlTab === "family" ? "family" : "profile");
   const [isCreationSheetOpen, setIsCreationSheetOpen] = useState(false);
   const [isDuplicateParentLinkConfirmOpen, setIsDuplicateParentLinkConfirmOpen] = useState(false);
@@ -283,13 +277,6 @@ function StudentsPageContent({ directory }: { directory: boolean }) {
     appToast.error(nextNotice.message);
   }, []);
 
-  useEffect(() => {
-    const checkMobile = () => setIsMobile(window.innerWidth < 1024);
-    checkMobile();
-    window.addEventListener("resize", checkMobile);
-    return () => window.removeEventListener("resize", checkMobile);
-  }, []);
-
   const matrix = useQuery(
     "functions/academic/studentEnrollment:getClassStudentSubjectMatrix" as never,
     !directory && !invalidContext && !pendingTerm && selectedClassId && selectedSessionId
@@ -333,13 +320,6 @@ function StudentsPageContent({ directory }: { directory: boolean }) {
       current.filter((studentId) => visibleStudentIds.has(studentId))
     );
   }, [matrix]);
-
-  useEffect(() => {
-    if (urlStudentId && (urlTab === "profile" || urlTab === "subjects")) {
-      setUnifiedInitialTab(urlTab);
-      setIsUnifiedSheetOpen(true);
-    }
-  }, [urlStudentId, urlTab]);
 
   const cancelStudentPromotion = useMutation(
     "functions/academic/studentEnrollment:cancelStudentPromotion" as never
@@ -1061,25 +1041,20 @@ function StudentsPageContent({ directory }: { directory: boolean }) {
   const handleSelectStudent = useCallback(
     (studentId: string | null) => {
       setSelectedStudentId(studentId);
-      updateUrlParams({ studentId: studentId || null, tab: null });
+      setIsSubjectEditorOpen(false);
+      updateUrlParams({ studentId, tab: null });
     },
     [updateUrlParams]
   );
 
-  const openUnifiedEditor = useCallback(
-    (studentId: string, tab: "subjects" | "profile" = "subjects") => {
+  const openSubjectEditor = useCallback(
+    (studentId: string) => {
       setSelectedStudentId(studentId);
-      setUnifiedInitialTab(tab);
-      setIsUnifiedSheetOpen(true);
-      updateUrlParams({ studentId, tab });
+      setIsSubjectEditorOpen(true);
+      updateUrlParams({ studentId, tab: "subjects" });
     },
     [updateUrlParams]
   );
-
-  const handleCloseUnifiedEditor = useCallback(() => {
-    setIsUnifiedSheetOpen(false);
-    updateUrlParams({ tab: null });
-  }, [updateUrlParams]);
 
   const handleNewAdmission = useCallback(async () => {
     if (departureGuard && !await departureGuard.requestDeparture({ kind: "close" })) return;
@@ -1109,7 +1084,7 @@ function StudentsPageContent({ directory }: { directory: boolean }) {
 
   if (invalidContext) return <div className="p-4"><UnavailableClassSelection onChoose={() => {
     setSelectedStudentId(null);
-    setIsUnifiedSheetOpen(false);
+    setIsSubjectEditorOpen(false);
     updateUrlParams({ schoolId: null, classId: "", sessionId: "", termId: null, studentId: null, tab: null });
   }} /></div>;
 
@@ -1144,14 +1119,14 @@ function StudentsPageContent({ directory }: { directory: boolean }) {
   const filters = <EnrollmentFilters classes={classes} sessions={sessions} selectedClassId={selectedClassId}
     selectedSessionId={selectedSessionId} onClassChange={handleClassChange} onSessionChange={handleSessionChange} />;
   const profileDetails = selectedProfile && <div className="space-y-4">
-    <div className="flex items-center gap-3">
-      {selectedProfile.photoUrl && <Image src={selectedProfile.photoUrl} width={48} height={48} unoptimized alt="" className="size-12 rounded-lg object-cover" />}
-      <div>
-        <p className="font-bold">{selectedProfile.displayName}</p>
-        <p className="text-sm text-ui-fg-muted">{selectedProfile.admissionNumber} · {selectedProfile.className}</p>
+    <div className="flex items-center gap-3 rounded-xl border border-ui-border bg-ui-surface-subtle p-3">
+      {selectedProfile.photoUrl && <Image src={selectedProfile.photoUrl} width={56} height={56} unoptimized alt="" className="size-14 shrink-0 rounded-xl border border-ui-border object-cover" />}
+      <div className="min-w-0 space-y-1">
+        <h3 className="break-words text-lg font-extrabold text-ui-fg">{selectedProfile.displayName}</h3>
+        <p className="break-words text-sm text-ui-fg-muted">{selectedProfile.admissionNumber} · {selectedProfile.className}</p>
+        <LifecycleStatusBadge status={selectedProfile.enrollmentStatus} />
       </div>
     </div>
-    <LifecycleStatusBadge status={selectedProfile.enrollmentStatus} />
     {matrix?.students.some(student => student._id === selectedProfile._id) &&
       <p className="text-sm">{activeStudentForSheet?.selectedSubjectIds.length ?? 0} of {matrixSummary.totalSubjects} subjects selected</p>}
     <div className="flex flex-wrap gap-2">
@@ -1163,7 +1138,7 @@ function StudentsPageContent({ directory }: { directory: boolean }) {
     </div>
   </div>;
   return (
-    <div className={`${workspaceContentClass} lg:h-full lg:overflow-y-auto`}>
+    <div className={workspaceContentClass}>
       {directory && (
         <PersistentFormDraftControls
             draft={familyDraft}
@@ -1182,29 +1157,28 @@ function StudentsPageContent({ directory }: { directory: boolean }) {
         activeStudent={activeStudentForSheet}
         subjects={matrix?.subjects ?? []}
         totalSubjects={matrixSummary.totalSubjects}
-        isOpen={isUnifiedSheetOpen && (unifiedInitialTab === "subjects" || isMobile)}
-        onClose={handleCloseUnifiedEditor}
+        isOpen={isSubjectEditorOpen}
+        onClose={() => handleSelectStudent(null)}
         onToggle={handleToggleSubject}
         onSetStudentSubjects={handleSetStudentSubjects}
         classes={classes}
         onNotice={showNotice}
-        initialTab={unifiedInitialTab}
+        initialTab="subjects"
         subjectsOnly
-        profileSummary={profileDetails}
         canEditSubjects={selectedProfile?.enrollmentStatus === "active" &&
           Boolean(matrix?.students.some(student => student._id === selectedStudentId))}
       />}
 
-      <PageHeader tone="first-bell" eyebrow={directory ? "People / Student directory" : "People / Subject assignments"}
-        title={directory ? selectedProfile?.displayName ?? "Student directory" : selectedClass?.name ?? "Subject assignments"}
-        description={directory
-          ? selectedProfile ? `${selectedProfile.admissionNumber} · ${selectedProfile.className}` : "Find a student to open their record."
-          : [workspaceAccess?.state === "ready" && workspaceAccess.branch.name, selectedSession?.name].filter(Boolean).join(" · ") || undefined}
-        actions={directory ? <Link className={workspaceControlClass} href={assignmentHref}>Back to subject assignments</Link>
-          : <Link className={workspaceControlClass} href={editorHref}>Student directory</Link>} />
-      {scopedRoster && <ClassWorkspaceContext
+      {directory ? <PageHeader tone="first-bell" eyebrow="People / Student directory"
+        title={selectedProfile?.displayName ?? "Student directory"}
+        description={selectedProfile ? `${selectedProfile.admissionNumber} · ${selectedProfile.className}` : "Find a student to open their record."}
+        actions={<Link className={workspaceControlClass} href={assignmentHref}>Back to subject assignments</Link>} />
+      : scopedRoster ? <ClassWorkspaceContext
         selection={{ schoolId, classId: selectedClass._id, sessionId: selectedSession._id, termId: rosterTerm.id }}
-        className={selectedClass.name} sessionName={selectedSession.name} termName={rosterTerm.name} actions={termPicker} />}
+        className={selectedClass.name} sessionName={selectedSession.name} termName={rosterTerm.name} eyebrow="People / Subject assignments"
+        actions={<div className="flex flex-wrap items-end gap-2">{termPicker}<Link className={workspaceControlClass} href={editorHref}>Student directory</Link></div>} />
+      : <PageHeader tone="first-bell" eyebrow="People" title="Subject assignments"
+        actions={<Link className={workspaceControlClass} href={editorHref}>Student directory</Link>} />}
       {directory ? (!isCreationSheetOpen && <>
         <div className="flex flex-wrap gap-2">
           <button type="button" className={workspacePrimaryClass} onClick={handleNewAdmission}>New admission</button>
@@ -1248,9 +1222,7 @@ function StudentsPageContent({ directory }: { directory: boolean }) {
           </div>
         </div>
       </>) : <>
-        <div className={selectedStudentId ? "grid min-w-0 items-start gap-4 md:grid-cols-[minmax(0,1fr)_minmax(230px,300px)]" : "min-w-0"}>
-          <WorkspacePanel title="Subject assignments" headingTone="hero"
-            eyebrow={matrix ? `${matrix.students.length} ${matrix.students.length === 1 ? "student" : "students"} · Select a name to open a profile` : undefined}>
+        <WorkspacePanel title={scopedRoster ? "Subject assignments" : "Class roster"}>
             <div className="space-y-4 p-3 sm:p-4">
             {filters}
             {selectedClassId && selectedSessionId ? <>
@@ -1288,24 +1260,23 @@ function StudentsPageContent({ directory }: { directory: boolean }) {
                 selectedStudentId={selectedStudentId}
                 promotionStudentIds={promotionStudentIds}
                 isPromotionMode={shouldShowPromotionPanel}
-                onSelectStudent={studentId => { if (isMobile) openUnifiedEditor(studentId, "profile"); else handleSelectStudent(studentId); }}
+                onSelectStudent={handleSelectStudent}
                 onTogglePromotionStudent={handleTogglePromotionStudent}
                 onCancelPromotion={handleCancelPromotion}
                 onCancelGraduation={handleCancelGraduation}
                 onViewAttestation={handleOpenAttestation}
-                onOpenUnifiedEditor={openUnifiedEditor}
+                onOpenSubjectEditor={openSubjectEditor}
                 onToggle={handleToggleSubject}
                 onSetStudentSubjects={handleSetStudentSubjects}
               />
               <p className="text-sm text-ui-fg-muted">Subject choices apply to this class and session.</p>
             </> : <p className="text-sm text-ui-fg-muted">Choose a class and session to view subject assignments.</p>}
             </div>
-          </WorkspacePanel>
-          {selectedStudentId && !isMobile && <WorkspacePanel title="Student profile" action={<button type="button"
-            onClick={() => handleSelectStudent(null)} className={workspaceControlClass} aria-label="Close student profile"><X size={16} aria-hidden="true" /></button>}>
-            <div className="p-4">{profileDetails ?? <p role="status">Loading student profile…</p>}</div>
-          </WorkspacePanel>}
-        </div>
+        </WorkspacePanel>
+        {selectedStudentId && !isSubjectEditorOpen && <WorkspaceDialog title="Student profile" placement="right"
+          dismissOnBackdrop onClose={() => handleSelectStudent(null)}>
+          {profileDetails ?? <p className="text-sm text-ui-fg-muted" role="status">Loading student profile…</p>}
+        </WorkspaceDialog>}
       </>}
 
       {directory && isCreationSheetOpen && <WorkspacePanel title="New admission" description={selectedClassName}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { BookOpen, Check, Info, UserCog, Users } from "lucide-react";
 import { AdminSheet } from "@/components/ui/AdminSheet";
 import { lifecycleButton } from "@/components/lifecycle/LifecycleContextFields";
@@ -22,7 +22,6 @@ interface StudentUnifiedEditorSheetProps {
   initialTab?: "subjects" | "profile" | "family";
   canEditSubjects?: boolean;
   subjectsOnly?: boolean;
-  profileSummary?: ReactNode;
 }
 
 export function StudentUnifiedEditorSheet({
@@ -40,7 +39,6 @@ export function StudentUnifiedEditorSheet({
   initialTab = "profile",
   canEditSubjects = false,
   subjectsOnly = false,
-  profileSummary,
 }: StudentUnifiedEditorSheetProps) {
   const [tab, setTab] = useState<"subjects" | "profile" | "family">(initialTab);
   useEffect(() => {
@@ -155,7 +153,7 @@ export function StudentUnifiedEditorSheet({
               </div>
             </div>
           ) : subjectsOnly ? (
-            tab === "subjects" ? <p className="text-sm text-ui-fg-muted">This student’s subjects can’t be edited in the selected class and session.</p> : profileSummary
+            <p className="text-sm text-ui-fg-muted">This student’s subjects can’t be edited in the selected class and session.</p>
           ) : (
             <div className="space-y-4">
               {tab === "subjects" && (

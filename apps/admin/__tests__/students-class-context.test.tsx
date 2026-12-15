@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import StudentsPage from "../app/academic/students/page";
@@ -20,6 +20,9 @@ const matrix = { students: [{ _id: "learner", studentName: "Naya Kuro", admissio
 const sessionTerms: [] = [];
 beforeEach(() => {
   mocks.params = new URLSearchParams(scope);
+  window.history.replaceState(null, "", `/academic/students?${scope}`);
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
   mocks.query.mockReset().mockImplementation((ref: string | FunctionReference<"query">, args: unknown) => {
     if (args === "skip") return undefined;
     switch ((typeof ref === "string" ? ref : getFunctionName(ref)).split(":").at(-1)) {
@@ -40,14 +43,57 @@ it("uses the linked class and session instead of today's default roster", () => 
   expect(mocks.query).not.toHaveBeenCalledWith(expect.stringMatching(/:getClassStudentSubjectMatrix$/), expect.objectContaining({ sessionId: "current" }));
 });
 
-it("opens a read-only profile beside the roster and carries the selected learner and period to the editor", () => {
+it.each(["mobile", "desktop"])("opens the same read-only profile drawer from the %s roster without replacing the grid", layout => {
   render(<StudentsPage />);
-  expect(screen.queryByRole("region", { name: "Student profile" })).not.toBeInTheDocument();
-  fireEvent.click(screen.getAllByRole("button", { name: "Naya Kuro" }).at(-1)!);
-  expect(screen.getByRole("region", { name: "Student profile" })).toBeInTheDocument();
-  const link = screen.getByRole("link", { name: "Edit student profile" });
-  expect(link).toHaveAttribute("href", "/academic/students/edit?schoolId=school&classId=p4&sessionId=old&termId=first&studentId=learner");
-  expect(screen.queryByLabelText("First Name")).not.toBeInTheDocument();
+  expect(screen.queryByRole("dialog", { name: "Student profile" })).not.toBeInTheDocument();
+  const table = screen.getByRole("table");
+  const trigger = layout === "desktop" ? within(table).getByRole("button", { name: /Naya Kuro/ })
+    : screen.getByRole("button", { name: "Naya Kuro" });
+  fireEvent.click(trigger);
+  const dialog = screen.getByRole("dialog", { name: "Student profile" });
+  expect(dialog).toHaveAttribute("open");
+  expect(table).toBeInTheDocument();
+  expect(within(dialog).getByRole("link", { name: "Edit student profile" })).toHaveAttribute("href",
+    "/academic/students/edit?schoolId=school&classId=p4&sessionId=old&termId=first&studentId=learner");
+  expect(within(dialog).queryByLabelText("First Name")).not.toBeInTheDocument();
+
+  fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+  expect(dialog).not.toBeInTheDocument();
+  expect(screen.getByRole("table")).toBe(table);
+  expect(window.location.search).toBe(`?${scope}`);
+});
+
+it("opens a directly linked profile and dismisses it on Escape", () => {
+  mocks.params.set("studentId", "learner");
+  window.history.replaceState(null, "", `/academic/students?${mocks.params}`);
+  render(<StudentsPage />);
+  const dialog = screen.getByRole("dialog", { name: "Student profile" });
+  fireEvent(dialog, new Event("cancel", { cancelable: true }));
+  expect(dialog).not.toBeInTheDocument();
+  expect(window.location.search).toBe(`?${scope}`);
+});
+
+it("shows subject navigation only when columns overflow and tracks both ends", () => {
+  render(<StudentsPage />);
+  expect(screen.queryByRole("button", { name: "Next subjects" })).not.toBeInTheDocument();
+  const scroller = screen.getByRole("table").parentElement!;
+  const scrollBy = vi.fn();
+  Object.defineProperties(scroller, {
+    clientWidth: { value: 600 }, scrollWidth: { value: 1200 }, scrollBy: { value: scrollBy },
+  });
+  fireEvent.scroll(scroller);
+  const next = screen.getByRole("button", { name: "Next subjects" });
+  const previous = screen.getByRole("button", { name: "Previous subjects" });
+  expect(previous).toHaveAttribute("aria-disabled", "true");
+  fireEvent.click(next);
+  expect(scrollBy).toHaveBeenCalledWith({ left: expect.any(Number) });
+
+  scroller.scrollLeft = 600;
+  fireEvent.scroll(scroller);
+  expect(next).toHaveAttribute("aria-disabled", "true");
+  expect(previous).toHaveAttribute("aria-disabled", "false");
+  fireEvent.click(previous);
+  expect(scrollBy.mock.lastCall?.[0].left).toBeLessThan(0);
 });
 
 it.each([["schoolId", "other"], ["sessionId", "removed"], ["termId", "removed"], ["classId", "removed"]])("rejects an unavailable %s without opening a different roster", (key, value) => {

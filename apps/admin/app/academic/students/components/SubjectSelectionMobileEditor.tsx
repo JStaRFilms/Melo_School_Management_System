@@ -18,7 +18,7 @@ interface SubjectSelectionMobileEditorProps {
   onCancelPromotion?: (studentId: string) => void;
   onCancelGraduation?: (studentId: string) => void;
   onViewAttestation?: (studentId: string) => void;
-  openUnifiedEditor: (studentId: string, tab: "subjects" | "profile") => void;
+  openSubjectEditor: (studentId: string) => void;
 }
 
 export function SubjectSelectionMobileEditor({
@@ -27,11 +27,12 @@ export function SubjectSelectionMobileEditor({
   selectedStudentId,
   promotionStudentIds = [],
   isPromotionMode = false,
+  onSelectStudent,
   onTogglePromotionStudent,
   onCancelPromotion,
   onCancelGraduation,
   onViewAttestation,
-  openUnifiedEditor,
+  openSubjectEditor,
 }: SubjectSelectionMobileEditorProps) {
   const [editorStudentId, setEditorStudentId] = useState<string | null>(
     selectedStudentId ?? matrix.students[0]?._id ?? null
@@ -90,7 +91,7 @@ export function SubjectSelectionMobileEditor({
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <button type="button" className="min-h-11 text-left text-[15px] font-bold text-ui-accent-fg underline underline-offset-2"
-                      onClick={() => openUnifiedEditor(student._id, "profile")}>{humanNameFinalStrict(student.studentName)}</button>
+                      onClick={() => onSelectStudent?.(student._id)}>{humanNameFinalStrict(student.studentName)}</button>
                     <p className="mt-1 text-[9px] font-bold uppercase tracking-[0.2em] text-ui-fg-muted">
                       ID: {student.admissionNumber}
                     </p>
@@ -189,7 +190,7 @@ export function SubjectSelectionMobileEditor({
                   {totalSubjects > 0 ? (
                     <button
                       type="button"
-                      onClick={() => openUnifiedEditor(student._id, "subjects")}
+                      onClick={() => openSubjectEditor(student._id)}
                       className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-ui-accent px-4 text-xs font-bold text-ui-accent-contrast shadow-lg shadow-[color:var(--melo-border)] transition-all active:scale-[0.98]"
                     >
                       <BookOpen className="h-4 w-4" />
@@ -199,7 +200,7 @@ export function SubjectSelectionMobileEditor({
                   ) : (
                     <button
                       type="button"
-                      onClick={() => openUnifiedEditor(student._id, "profile")}
+                      onClick={() => onSelectStudent?.(student._id)}
                       className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-ui-accent px-4 text-xs font-bold text-ui-accent-contrast shadow-lg shadow-[color:var(--melo-border)] transition-all active:scale-[0.98]"
                     >
                       <UserCog className="h-4 w-4" />

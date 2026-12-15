@@ -1,9 +1,11 @@
 import Image from "next/image";
 import Link from "next/link";
-import { GraduationCap, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, GraduationCap, X } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { humanNameFinalStrict } from "@/human-name";
 import { getInitials } from "@school/shared";
+import { workspaceControlClass } from "@school/ui";
 
 import type { EnrollmentMatrix } from "./types";
 
@@ -36,13 +38,52 @@ export function SubjectSelectionDesktopTable({
 }: SubjectSelectionDesktopTableProps) {
   const allSubjectIds = matrix.subjects.map((subject) => subject._id);
   const promotionStudentIdSet = new Set(promotionStudentIds);
+  const scroller = useRef<HTMLDivElement>(null);
+  const table = useRef<HTMLTableElement>(null);
+  const scrollId = useId();
+  const [edges, setEdges] = useState({ previous: false, next: false });
+
+  function updateEdges() {
+    const element = scroller.current;
+    if (!element) return;
+    const previous = element.scrollLeft > 1;
+    const next = element.scrollWidth - element.clientWidth - element.scrollLeft > 1;
+    setEdges(current => current.previous === previous && current.next === next ? current : { previous, next });
+  }
+
+  useEffect(() => {
+    updateEdges();
+    if (!scroller.current || !table.current || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(updateEdges);
+    observer.observe(scroller.current);
+    observer.observe(table.current);
+    return () => observer.disconnect();
+  }, []);
+
+  function scrollSubjects(direction: -1 | 1) {
+    const element = scroller.current;
+    if (!element) return;
+    const pinnedWidth = table.current?.rows[0]?.cells[0]?.offsetWidth ?? 0;
+    element.scrollBy({ left: direction * Math.max(64, element.clientWidth - pinnedWidth - 64) });
+  }
 
   return (
-    <div className="relative overflow-x-auto" style={{ scrollbarWidth: "thin" }}>
-      <table className="w-full border-separate border-spacing-0">
+    <>
+      {(edges.previous || edges.next) && <div className="flex flex-wrap items-center justify-end gap-1 border-b border-ui-border px-3 py-1.5">
+        <button type="button" aria-controls={scrollId} aria-disabled={!edges.previous}
+          className={`${workspaceControlClass} aria-disabled:opacity-50`} onClick={() => { if (edges.previous) scrollSubjects(-1); }}>
+          <ChevronLeft className="size-4" aria-hidden="true" /> Previous subjects
+        </button>
+        <button type="button" aria-controls={scrollId} aria-disabled={!edges.next}
+          className={`${workspaceControlClass} aria-disabled:opacity-50`} onClick={() => { if (edges.next) scrollSubjects(1); }}>
+          Next subjects <ChevronRight className="size-4" aria-hidden="true" />
+        </button>
+      </div>}
+      <div ref={scroller} id={scrollId} onScroll={updateEdges} className="scrollbar-hide relative overflow-x-auto">
+      <table ref={table} className="w-full border-separate border-spacing-0">
         <thead>
           <tr>
-            <th scope="col" className="sticky left-0 z-30 min-w-[210px] w-[32%] border-b border-r border-ui-border bg-ui-surface-subtle px-4 py-3 text-left text-xs font-bold text-ui-fg">
+            <th scope="col" className="sticky left-0 z-30 min-w-[210px] w-[270px] border-b border-r border-ui-border bg-ui-surface-subtle px-4 py-3 text-left text-xs font-bold text-ui-fg">
               Student
             </th>
             {matrix.subjects.length === 0 ? (
@@ -230,7 +271,7 @@ export function SubjectSelectionDesktopTable({
                   </div>
                 </td>
                 {matrix.subjects.length === 0 ? (
-                  <td className="border-b border-b-slate-100 p-3.5 text-xs text-ui-fg-muted bg-ui-surface">
+                  <td className="border-b border-ui-border p-3.5 text-xs text-ui-fg-muted bg-ui-surface">
                     <div className="flex items-center gap-2">
                       <span>No subjects offered for this class yet.</span>
                       <Link
@@ -248,7 +289,7 @@ export function SubjectSelectionDesktopTable({
                     return (
                       <td
                         key={`${student._id}-${subject._id}`}
-                        className="border-b border-b-slate-100 p-3 text-center"
+                        className="border-b border-ui-border p-3 text-center"
                       >
                         <button
                           type="button"
@@ -262,7 +303,7 @@ export function SubjectSelectionDesktopTable({
                         >
                           {isSelected ? (
                             <svg
-                              className="absolute inset-0 m-auto"
+                              className="absolute inset-0 m-auto text-ui-accent-contrast"
                               width="10"
                               height="5"
                               viewBox="0 0 10 5"
@@ -270,7 +311,7 @@ export function SubjectSelectionDesktopTable({
                             >
                               <path
                                 d="M1 1L4 4L9 1"
-                                stroke="white"
+                                stroke="currentColor"
                                 strokeWidth="2"
                                 strokeLinecap="round"
                                 strokeLinejoin="round"
@@ -287,7 +328,8 @@ export function SubjectSelectionDesktopTable({
           })}
         </tbody>
       </table>
-    </div>
+      </div>
+    </>
   );
 }
 
