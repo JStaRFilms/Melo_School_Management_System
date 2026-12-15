@@ -311,15 +311,26 @@ describe("Warm Convex query cache", () => {
     unsubUnresolved();
     expect(cache.idleSize).toBe(0);
 
-    // Errored query excluded.
+    // Errored query excluded, and imperative client.query() against a live errored query
+    // rejects asynchronously (never throws synchronously).
     const errWatch = client.watchQuery(billingQuery, { schoolId: "forbidden" });
     const unsubErr = errWatch.onUpdate(() => {});
     client.pushError(billingQuery, { schoolId: "forbidden" }, new Error("FORBIDDEN"));
+    let syncThrew = false;
+    let rejectedPromise: Promise<unknown> | null = null;
+    try {
+      rejectedPromise = client.query(billingQuery, { schoolId: "forbidden" });
+    } catch {
+      syncThrew = true;
+    }
+    expect(syncThrew).toBe(false);
+    await expect(rejectedPromise).rejects.toThrow("FORBIDDEN");
     unsubErr();
     expect(cache.idleSize).toBe(0);
 
-    // One-shot imperative client.query() bypasses warm cache.
+    // One-shot imperative client.query() bypasses warm cache and ignores transient undefined updates.
     const queryPromise = client.query(billingQuery, { schoolId: "oneshot" });
+    client.pushValue(billingQuery, { schoolId: "oneshot" }, undefined);
     client.pushValue(billingQuery, { schoolId: "oneshot" }, { balanceMinor: 42 });
     await expect(queryPromise).resolves.toEqual({ balanceMinor: 42 });
     expect(cache.idleSize).toBe(0);

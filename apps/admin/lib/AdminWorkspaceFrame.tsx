@@ -72,6 +72,9 @@ export function AdminWorkspaceFrame({
     },
     [pathname],
   );
+  useEffect(() => {
+    setDialogState((current) => (current && current.pathname !== pathname ? null : current));
+  }, [pathname]);
   const [search, setSearch] = useState("");
   const [shortcut, setShortcut] = useState("Ctrl K");
   useEffect(() => {

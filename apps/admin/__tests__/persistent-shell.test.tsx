@@ -168,6 +168,15 @@ describe("PersistentAdminShell", () => {
       // Full-bleed wrapper class updates smoothly in place.
       expect(isAdminWorkspaceFullBleedRoute(nextPath)).toBe(expectFullBleed);
     }
+
+    // Returning to the original pathname must NOT reopen the dialog that was dismissed on navigation.
+    path = "/admin/dashboard";
+    view.rerender(
+      <PersistentAdminShell>
+        <p>Dashboard page again</p>
+      </PersistentAdminShell>,
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it.each([

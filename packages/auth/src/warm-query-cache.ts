@@ -319,16 +319,23 @@ export function attachWarmQueryCache<T extends WarmableConvexClient>(
       q: Query,
       ...rest: unknown[]
     ) => Watch<FunctionReturnType<Query>>)(query, ...args);
-    const existingResult = watch.localQueryResult();
-    if (existingResult !== undefined) {
-      return Promise.resolve(existingResult);
+    try {
+      const existingResult = watch.localQueryResult();
+      if (existingResult !== undefined) {
+        return Promise.resolve(existingResult);
+      }
+    } catch (error) {
+      return Promise.reject(error);
     }
     return new Promise((resolve, reject) => {
       const unsubscribe = watch.onUpdate(() => {
         try {
-          const result = watch.localQueryResult() as FunctionReturnType<Query>;
+          const result = watch.localQueryResult();
+          if (result === undefined) {
+            return;
+          }
           unsubscribe();
-          resolve(result);
+          resolve(result as FunctionReturnType<Query>);
         } catch (error) {
           unsubscribe();
           reject(error);
