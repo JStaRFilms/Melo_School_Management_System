@@ -10,8 +10,8 @@ import {
   findAdminWorkspacePage, getAdminWorkspaceAccess, getWorkspaceModuleDenial,
   isWorkspaceBranchScopedRoute, LEGACY_BRANCH_SWITCH_REASON,
 } from "@school/shared";
-import { ThemeToggle, useThemePreference } from "@school/ui";
-import { useDepartureGuard, WorkspaceConnectionStatus } from "@school/shared/drafts";
+import { ConnectionIndicator, ThemeToggle, useThemePreference } from "@school/ui";
+import { useDepartureGuard } from "@school/shared/drafts";
 import { useDraftConnection } from "@/useDraftConnection";
 import { useAuth } from "@/AuthProvider";
 import { authClient } from "@/auth-client";
@@ -152,5 +152,5 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
 }
 
 function LiveConnectionStatus() {
-  return <WorkspaceConnectionStatus {...useDraftConnection()} compact />;
+  return <ConnectionIndicator {...useDraftConnection()} />;
 }

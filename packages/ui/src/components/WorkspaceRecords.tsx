@@ -1,8 +1,8 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { WorkspacePanel } from "./WorkspacePanel";
 
 export const workspaceContentClass = "mx-auto grid w-full min-w-0 max-w-[1180px] gap-3 px-3.5 pb-3 pt-3.5 min-[721px]:gap-3.5 min-[721px]:px-[25px] min-[721px]:py-5";
-export const workspaceControlClass = "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-ui-border bg-ui-surface px-2.5 text-xs font-extrabold text-ui-accent-fg hover:bg-ui-surface-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg disabled:opacity-50";
+export const workspaceControlClass = "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-ui-border bg-ui-surface px-2.5 text-xs font-extrabold text-ui-fg hover:bg-ui-surface-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-fg disabled:opacity-50";
 export const workspacePrimaryClass = "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-ui-accent px-3 text-xs font-extrabold text-ui-accent-contrast hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ui-accent-fg disabled:opacity-50";
 export const workspaceInputClass = "min-h-11 w-full min-w-0 rounded-lg border border-ui-border bg-ui-surface px-2.5 text-sm font-semibold text-ui-fg placeholder:text-ui-fg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg disabled:opacity-50";
 
@@ -38,6 +38,16 @@ export function WorkspaceRecordList({ title, description, action, columns, rows,
     </> : <p className="border-t border-ui-border p-3.5 text-sm text-ui-fg-muted">{empty}</p>}
     {note && <p className="border-t border-ui-border px-3.5 py-2.5 text-[11px] text-ui-fg-muted min-[721px]:text-xs">{note}</p>}
   </WorkspacePanel>;
+}
+
+export function WorkspaceActionRow({ title, description, onSelect }: { title: string; description: string; onSelect: () => void }) {
+  const descriptionId = useId();
+  return <button type="button" aria-describedby={descriptionId} onClick={onSelect}
+    className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left text-ui-fg hover:bg-ui-surface-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg">
+    <span className="min-w-0"><span className="block text-sm font-extrabold">{title}</span>
+      <span id={descriptionId} aria-hidden="true" className="mt-0.5 block text-xs text-ui-fg-muted">{description}</span></span>
+    <span aria-hidden="true" className="text-lg text-ui-fg-muted">›</span>
+  </button>;
 }
 
 export function WorkspaceDetail({ title, description, rows, children }: { title: string; description?: string; rows?: [string, ReactNode][]; children?: ReactNode }) {

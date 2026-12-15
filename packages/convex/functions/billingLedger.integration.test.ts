@@ -92,6 +92,30 @@ test("billing class links use reporting authority and the exact invoice scope", 
   expect(dashboard.invoices.map(row => row.invoice._id).sort()).toEqual([...f.invoiceIds].sort());
 });
 
+test("class payments project only in-scope allocations even when the receipt anchor is in another class", async () => {
+  const f = await fixture();
+  const { schoolId, classId, sessionId, termId } = f;
+  await f.t.run(async ctx => {
+    const otherClass = await ctx.db.insert("classes", { schoolId, name: "Primary 2", gradeName: "Primary 2", level: "Primary", createdAt: 1, updatedAt: 1 });
+    await ctx.db.patch("studentInvoices", f.invoiceIds[0], { classId: otherClass });
+    await ctx.db.insert("billingPayments", { schoolId, invoiceId: f.invoiceIds[0], reference: "SPLIT-1", gatewayReference: "GATEWAY-1", paymentMethod: "online",
+      amountReceived: 100, amountApplied: 80, unappliedAmount: 20, status: "successful", applicationStatus: "partial",
+      allocationSplit: [{ invoiceId: f.invoiceIds[0], invoiceNumber: "V1-0", amountMinor: 5500 }, { invoiceId: f.invoiceIds[1], invoiceNumber: "V1-1", amountMinor: 2500 }],
+      receivedAt: 1, recordedBy: f.adminId, reconciliationStatus: "unreconciled", reconciledBy: null, createdAt: 1, updatedAt: 1 });
+  });
+  const query = finance.billing.listClassBillingPayments;
+  const args = { schoolId, classId, sessionId, termId, paginationOpts };
+  const result = await f.maker.query(query, args);
+  expect(result.page).toHaveLength(1);
+  expect(result.page[0]).toMatchObject({ reference: "SPLIT-1", reversed: false,
+    allocations: [{ invoiceNumber: "V1-1", currency: "NGN", amountMinor: 2500 }] });
+  expect(result.page[0]).not.toHaveProperty("amountReceived");
+  expect((await f.maker.query(query, { ...args, search: "V1-0" })).page).toEqual([]);
+  expect((await f.maker.query(query, { ...args, search: "gateway-1" })).page).toHaveLength(1);
+  await expect(f.maker.query(query, { ...args, schoolId: await f.otherSchool() })).rejects.toThrow();
+  await expect(f.parent.query(query, args)).rejects.toThrow();
+});
+
 test("billing guide reads the selected routing and environment without exposing payout details", async () => {
   const direct = await fixture("mode_a_direct");
   expect(await direct.maker.query(finance.billing.getBillingGuideContext)).toEqual({ routingMode: "mode_a_direct", mode: "test",
@@ -327,21 +351,46 @@ test("outstanding fees review rejects foreign scope, ambiguous and duplicate bil
   await expect(preview()).rejects.toThrow(/invoice history is too large/);
 });
 
-test("documented arrears can select and review a student with no invoice", async () => {
-  const f = await fixture();
-  await f.t.run(ctx => ctx.db.delete("studentInvoices", f.invoiceIds[0]));
+test("an offline Mode A school without Family Portal can review and record documented arrears for a student with no invoice", async () => {
+  const f = await fixture("mode_a_direct");
+  const features = { ...ALL_SCHOOL_MODULE_FEATURES, familyPortal: false };
+  await f.t.run(async ctx => {
+    await ctx.db.patch("schools", f.schoolId, { features });
+    await ctx.db.delete("studentInvoices", f.invoiceIds[0]);
+  });
   const options = finance.billingClassBills.getDocumentedArrearsOptions;
   const selection = { schoolId: f.schoolId, admissionNumber: " student-one " };
   await expect(f.parent.query(options, selection)).rejects.toThrow();
   const result = await f.maker.query(options, selection);
   expect(result).toMatchObject({ student: { id: f.studentIds[0], name: "Student-One" },
     sessions: [{ id: f.sessionId, terms: [{ id: f.termId }] }] });
-  const preview = await f.maker.query(finance.billingClassBills.previewDocumentedArrears, {
-    schoolId: f.schoolId, studentId: f.studentIds[0], sessionId: f.sessionId, termId: f.termId,
-    sourceReference: "REGISTER-NO-INVOICE", asOf: Date.now() - 10_000, dueDate: f.dueDate, amountMinor: 1200, reason: "Verified fees register",
-  });
-  expect(preview).toMatchObject({ existingBills: [], canRecord: false });
-  expect(await f.ledger()).toEqual([]);
+  const { previewDocumentedArrears, confirmDocumentedArrears } = finance.billingClassBills;
+  const args = { schoolId: f.schoolId, studentId: f.studentIds[0], sessionId: f.sessionId, termId: f.termId,
+    sourceReference: "REGISTER-NO-INVOICE", asOf: Date.now() - 10_000, dueDate: f.dueDate, amountMinor: 1200, reason: "Verified fees register" };
+  vi.stubEnv("MELO_OLDEST_FIRST_ENABLED", "false");
+  try {
+    const preview = await f.maker.query(previewDocumentedArrears, args);
+    expect(preview).toMatchObject({ existingBills: [], canRecord: true });
+    const confirmed = { ...args, reviewedVersion: preview.reviewedVersion, confirmedNotAlreadyBilled: true as const, idempotencyKey: "offline-arrears" };
+    await expect(f.parent.query(previewDocumentedArrears, args)).rejects.toThrow();
+    await expect(f.parent.mutation(confirmDocumentedArrears, confirmed)).rejects.toThrow();
+    const otherScope = { schoolId: await f.otherSchool() };
+    await expect(f.maker.query(previewDocumentedArrears, { ...args, ...otherScope })).rejects.toThrow();
+    await expect(f.maker.mutation(confirmDocumentedArrears, { ...confirmed, ...otherScope })).rejects.toThrow();
+    for (const module of ["billing", "collectionsV2"] as const) {
+      await f.t.run(ctx => ctx.db.patch("schools", f.schoolId, { features: { ...features, [module]: false } }));
+      await expect(f.maker.query(previewDocumentedArrears, args)).rejects.toThrow(/MODULE_DISABLED/);
+      await expect(f.maker.mutation(confirmDocumentedArrears, confirmed)).rejects.toThrow(/MODULE_DISABLED/);
+    }
+    expect(await f.ledger()).toEqual([]);
+    await f.t.run(ctx => ctx.db.patch("schools", f.schoolId, { features }));
+    await expect(f.maker.mutation(confirmDocumentedArrears, confirmed)).resolves.toMatchObject({ invoiceNumber: expect.stringMatching(/^OF-/) });
+    const [charge] = await f.ledger();
+    expect(charge).toMatchObject({ kind: "charge", amountMinor: 1200, externalReference: args.sourceReference });
+    if (!charge.invoiceId) throw new Error("Missing arrears bill");
+    expect(await f.invoice(charge.invoiceId)).toMatchObject({ status: "issued", balanceDue: 12, amountPaid: 0 });
+    expect(await f.t.run(ctx => ctx.db.query("billingPayments").take(1))).toEqual([]);
+  } finally { vi.unstubAllEnvs(); }
 });
 
 test("documented arrears post one charge, keep both references and reject duplicate or stale records", async () => {
@@ -639,6 +688,21 @@ test("family oldest-first confirmation reserves one mocked checkout and returns 
     await expect(f.parent.action(finance.billing.initializePortalOnlinePayment, args)).rejects.toThrow(/not available/);
     expect(fetchMock).not.toHaveBeenCalled();
     vi.stubEnv("MELO_OLDEST_FIRST_ENABLED", "true");
+    const routing = await f.t.run(ctx => ctx.db.query("schoolCommercialRouting").withIndex("by_school", q => q.eq("schoolId", f.schoolId)).unique());
+    if (!routing?.payoutBankAccountId) throw new Error("Missing checkout routing");
+    const bankId = routing.payoutBankAccountId;
+    await f.t.run(ctx => ctx.db.patch("schoolCommercialRouting", routing._id, { routingMode: "mode_a_direct" }));
+    await expect(f.parent.action(finance.billing.initializePortalOnlinePayment, args)).rejects.toThrow(/payment review is not available/);
+    await f.t.run(async ctx => {
+      await ctx.db.patch("schoolCommercialRouting", routing._id, { routingMode: "mode_b_split" });
+      await ctx.db.patch("schoolBankAccounts", bankId, { status: "suspended" });
+    });
+    const noSubaccount = await f.parent.query(finance.billingOutstandingFees.previewOwnOldestFirstCheckout, { invoiceId, amountMinor });
+    expect(noSubaccount.canStart).toBe(false);
+    await expect(f.parent.action(finance.billing.initializePortalOnlinePayment, { invoiceId, oldestFirst: { amountMinor, confirmation: noSubaccount.confirmation } }))
+      .rejects.toThrow(/checkout is not available for this school/);
+    expect(fetchMock).not.toHaveBeenCalled();
+    await f.t.run(ctx => ctx.db.patch("schoolBankAccounts", bankId, { status: "active" }));
     await expect(f.parent.action(finance.billing.initializePortalOnlinePayment, { invoiceId })).rejects.toThrow(/oldest unpaid bills/);
     await expect(f.parent.action(finance.billing.initializePortalOnlinePayment, { ...args, oldestFirst: { ...args.oldestFirst, confirmation: "changed" } }))
       .rejects.toThrow(/QUOTE_CHANGED/);
@@ -689,9 +753,6 @@ test("family oldest-first confirmation reserves one mocked checkout and returns 
     const charge = await f.maker.query(finance.billingClassBills.previewDocumentedArrears, arrears);
     expect(charge.canRecord).toBe(true);
     const confirm = { ...arrears, reviewedVersion: charge.reviewedVersion, confirmedNotAlreadyBilled: true as const, idempotencyKey: "confirm-236" };
-    vi.stubEnv("MELO_OLDEST_FIRST_ENABLED", "false");
-    await expect(f.maker.mutation(finance.billingClassBills.confirmDocumentedArrears, confirm)).rejects.toThrow(/not available yet/);
-    vi.stubEnv("MELO_OLDEST_FIRST_ENABLED", "true");
     const recorded = await f.maker.mutation(finance.billingClassBills.confirmDocumentedArrears, confirm);
     expect(recorded).toMatchObject({ invoiceNumber: expect.stringMatching(/^OF-/) });
     expect(await f.maker.mutation(finance.billingClassBills.confirmDocumentedArrears, confirm)).toEqual(recorded);

@@ -104,6 +104,15 @@ describe("OldestFirstCheckoutReview", () => {
     );
 
     const confirm = await screen.findByRole("button", { name: "Confirm and continue to Paystack" });
+    const dialog = screen.getByRole("dialog", { name: "Review how your payment will be applied" });
+    const options = screen.getByRole("group", { name: "Payment amount option" });
+    expect([...dialog.classList]).toEqual(expect.arrayContaining(["fixed", "inset-0", "overflow-hidden", "m-0", "min-[721px]:mx-auto", "min-[721px]:bottom-auto"]));
+    expect(dialog.classList.contains("sm:m-auto")).toBe(false);
+    expect(options.classList.contains("grid-cols-2")).toBe(true);
+    const body = options.closest(".overflow-y-auto");
+    expect(body?.classList.contains("[scrollbar-width:thin]")).toBe(true);
+    expect(body?.contains(confirm)).toBe(true);
+    expect(body?.contains(screen.getByRole("button", { name: "Close" }))).toBe(false);
     expect(mocks.query).toHaveBeenCalledTimes(1);
     expect(mocks.query).toHaveBeenCalledWith(expect.anything(), { invoiceId });
     expect(

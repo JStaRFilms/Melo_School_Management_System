@@ -67,7 +67,7 @@ export function SponsorCreditDetail({ schoolId, creditId, invoices, initialInvoi
   return <WorkspaceDialog title="Sponsor deposit" description={credit?.receipt.externalReference} placement="right" wide onClose={onClose} closeDisabled={busy}>
     <div className="grid gap-3">
       {credit === undefined ? <p role="status">Loading deposit…</p> : !credit ? <p role="status">This deposit is unavailable.</p> : <>
-        {(creditOutcome || justRecorded) && <p role="status" className="text-sm text-ui-fg-muted">{creditOutcome || "Deposit on file. Allocate the available credit to apply it to an invoice."}</p>}
+        {(creditOutcome || justRecorded) && <p role="status" className="text-sm text-ui-fg-muted">{creditOutcome || "Deposit on file. Choose a student’s outstanding charges to apply the available credit."}</p>}
         <WorkspaceDetail title="Deposit details" rows={[
           ["Recorded", billingDate(credit.receipt.recordedAt, true)], ["Deposit amount", money(credit.receipt.amountMinor)],
           ["Available credit", money(credit.remainingMinor)], ["Sponsor and what the payment covers", credit.receipt.reason],

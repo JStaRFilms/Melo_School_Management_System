@@ -60,7 +60,10 @@ it("selects and opens the linked class in the requested session", async () => {
   expect(mocks.query).toHaveBeenCalledWith("getClassSubjects", { classId: "selected" });
   const views = within(screen.getByRole("navigation", { name: "Class context views" }));
   expect(views.getByText("Classes")).toHaveAttribute("aria-current", "page");
-  expect(views.getByRole("link", { name: "Timetable & Cover" })).toHaveAttribute("href", `/academic/timetable?${link}`);
+  for (const shortcut of views.getAllByRole("link", { name: "Timetable & Cover" })) {
+    expect(shortcut).toHaveAttribute("href", `/academic/timetable?${link}`);
+  }
+  expect(screen.getByRole("heading", { level: 1, name: "Primary 4" })).toBeVisible();
 });
 
 it("keeps class links reachable on a phone without opening the editor over them", async () => {
@@ -84,9 +87,23 @@ it("opens the linked class and term in the timetable, keeping the period when th
   expect(mocks.query).toHaveBeenCalledWith("getTimetableClassPeriod", { schoolId: "school", selection: { sessionId: "session", termId: "term" } });
   const views = within(screen.getByRole("navigation", { name: "Class context views" }));
   expect(views.getByText("Timetable & Cover")).toHaveAttribute("aria-current", "page");
+  expect(screen.getByRole("heading", { level: 1, name: "Primary 4" })).toBeVisible();
   fireEvent.change(screen.getByLabelText("Class"), { target: { value: "first" } });
   const params = new URL(mocks.replace.mock.calls.at(-1)?.[0], window.location.href).searchParams;
   expect(Object.fromEntries(params)).toMatchObject({ schoolId: "school", classId: "first", sessionId: "session", termId: "term" });
+});
+
+it("keeps the class header and shortcuts when switching to By teacher", () => {
+  mocks.path = "/academic/timetable";
+  const { rerender } = render(<TimetablePage />);
+  fireEvent.click(screen.getByRole("button", { name: "By teacher" }));
+  const params = new URL(mocks.replace.mock.calls.at(-1)?.[0], window.location.href).searchParams;
+  expect(Object.fromEntries(params)).toMatchObject({ view: "teacher", schoolId: "school", classId: "selected", sessionId: "session", termId: "term" });
+  mocks.params = params.toString();
+  rerender(<TimetablePage />);
+  expect(screen.getByRole("heading", { level: 1, name: "Primary 4" })).toBeVisible();
+  expect(screen.getByRole("navigation", { name: "Class context views" })).toBeVisible();
+  expect(screen.getByRole("option", { name: "All teachers for this class" })).toBeVisible();
 });
 
 it.each([

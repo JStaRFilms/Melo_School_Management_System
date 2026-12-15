@@ -181,7 +181,7 @@ export function AdminWorkspaceFrame({
         mobileNavItems={mobileNavItems}
         railFooter={<div className="min-h-[57px] pb-[57px]">{branchSwitcher}</div>}
         renderLink={renderLink}
-        overlay={dialog && <WorkspaceDialog key={dialog} placement={isDirectory ? "directory" : "center"} title={dialog === "search" ? "Search pages and records" : dialog === "notifications" ? "Notifications" : dialog === "more" ? "More" : domainLabels[dialog]} onClose={() => setDialog(null)}>
+        overlay={dialog && <WorkspaceDialog key={dialog} dismissOnBackdrop placement={isDirectory ? "directory" : "center"} title={dialog === "search" ? "Search pages and records" : dialog === "notifications" ? "Notifications" : dialog === "more" ? "More" : domainLabels[dialog]} onClose={() => setDialog(null)}>
           {dialog === "search" ? <>
             <input ref={searchInput} type="search" value={search} onChange={event => setSearch(event.target.value)} maxLength={100} aria-label="Find a page or record" placeholder="Name, class or page" className="mb-3 min-h-11 w-full rounded-lg border border-ui-border bg-ui-surface-subtle px-3 text-sm text-ui-fg" />
             {searchSchoolId ? <AdminRecordSearch search={search} schoolId={searchSchoolId} access={access} branchScopedOnly={branchScopedOnly} hasPages={results.length > 0} /> : null}

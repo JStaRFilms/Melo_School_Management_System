@@ -88,7 +88,7 @@ it("keeps a dirty draft when staff cancel leaving via a class tab", async () => 
   render(<DepartureGuardProvider><AdminScoreEntryPage /></DepartureGuardProvider>);
   fireEvent.click(screen.getByRole("button", { name: "Correct Ada's score" }));
   const key = scoreSheetDraftKey("branch-school:owner", "branch-session", "branch-term", "branch-class", "branch-subject")!;
-  const link = screen.getByRole("link", { name: "Report Cards" });
+  const [link] = screen.getAllByRole("link", { name: "Report Cards" });
   expect(link.getAttribute("href")).toBe("/assessments/report-cards?schoolId=branch-school&classId=branch-class&sessionId=branch-session&termId=branch-term");
   expect(fireEvent.click(link)).toBe(false);
   await screen.findByRole("button", { name: "Save draft and leave" });
