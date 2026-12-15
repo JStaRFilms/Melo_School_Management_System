@@ -18,7 +18,7 @@ export function StaffPicker({ members, selection, onSelect }: {
       <input type="search" value={search} onChange={event => setSearch(event.target.value)} className={workspaceInputClass} placeholder="Search by name or role" />
     </label>
     {!visible.length && <p role="status" className="py-2 text-sm text-ui-fg-muted">{members.length ? "No staff match your search." : "No active staff in this branch."}</p>}
-    <ul className="space-y-1 overflow-y-auto min-[721px]:max-h-[55vh]">
+    <ul className="space-y-1">
       {visible.map(member => <li key={member.membershipId}>
         <button type="button" aria-pressed={selection === member.membershipId} onClick={() => onSelect(member)}
           className={`flex min-h-[54px] w-full items-center gap-2 rounded-lg border p-1.5 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ui-accent-fg ${selection === member.membershipId ? "border-ui-border bg-[color:var(--melo-nav-selected)]" : "border-transparent hover:bg-ui-surface-subtle"}`}>
