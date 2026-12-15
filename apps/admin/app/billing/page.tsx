@@ -603,7 +603,7 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
 
   if (directSetup) return <div className={workspaceContentClass}>
     <PageHeader tone="first-bell" title="Reduction settings" />
-    <button type="button" className={`${workspaceControlClass} self-start`} onClick={() => {
+    <button type="button" className={`${workspaceControlClass} justify-self-start`} onClick={() => {
       window.history.replaceState(null, "", window.location.pathname + window.location.search);
       setDirectSetup(false);
     }}>Back to Billing</button>
@@ -641,14 +641,25 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
             {allowRecord && <button type="button" className={`${workspacePrimaryClass} !bg-[color:var(--melo-lime)] !text-[color:var(--melo-hero)] focus-visible:!outline-[color:var(--melo-lime)]`} onClick={() => setInspector({ kind: "record" })}><Banknote aria-hidden="true" className="size-4" />Record payment</button>}
             {allowLink && <button type="button" className={`${workspaceControlClass} !border-[color:var(--melo-hero-muted)] !bg-transparent !text-[color:var(--melo-hero-fg)] hover:!bg-[color:color-mix(in_srgb,var(--melo-hero-fg)_10%,transparent)] focus-visible:!outline-[color:var(--melo-lime)]`} onClick={() => setInspector({ kind: "link" })}><Link2 aria-hidden="true" className="size-4" />Create payment link</button>}
           </div>} />}
-        {(tab === "invoices" || tab === "payments") && <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        {(tab === "invoices" || tab === "payments") && <div className="flex flex-wrap items-center justify-between gap-2.5">
           <label className="relative block w-full min-[721px]:max-w-xs">
             <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-3.5 size-4 text-ui-fg-muted" />
             <input type="search" aria-label={tab === "payments" ? "Search payments" : "Search invoices"} placeholder={tab === "payments" ? "Search payments" : "Search invoices"}
               value={search} onChange={(event) => setSearch(event.target.value)} className={`${workspaceInputClass} pl-8 text-xs`} />
           </label>
-          {!context && tab === "payments" && canReviewAllocation && <button type="button" className={workspaceControlClass}
-            onClick={() => setInspector({ kind: "recovery" })}>Check payment reference</button>}
+          {!context && <div className="flex flex-wrap items-center gap-2 empty:hidden">
+            {tab === "payments" && canReviewAllocation && <button type="button" className={workspaceControlClass}
+              onClick={() => setInspector({ kind: "recovery" })}>Check payment reference</button>}
+            {tab === "invoices" && schoolId && <>
+              {canIssueInvoices && features?.collectionsV2 && <button type="button" className={workspaceControlClass}
+                onClick={() => setInspector({ kind: "select-arrears", schoolId })}>Add past-due fees</button>}
+              {canReviewNotices && <button type="button" className={workspaceControlClass}
+                title="Review overdue invoices and linked guardians before sending reminders"
+                onClick={() => setInspector({ kind: "notice", schoolId })}>Preview reminder</button>}
+              {canReviewTransferInstructions && <button type="button" className={workspaceControlClass}
+                onClick={() => setInspector({ kind: "transfer-instructions", schoolId })}>Issued invoice transfer details</button>}
+            </>}
+          </div>}
         </div>}
         {tab === "overview" && <BillingOverview invoices={data.invoices} defaultCurrency={data.settings?.defaultCurrency ?? "NGN"}
           onViewPayments={() => changeTab("payments")} onViewInvoices={() => changeTab("invoices")} canViewCollections={canViewCollections}
@@ -661,14 +672,6 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
         {context && tab === "payments" && classPayments.status === "CanLoadMore" && <button type="button" className={`${workspaceControlClass} justify-self-start`}
           onClick={() => classPayments.loadMore(30)}>Check older payments</button>}
         {context && tab === "payments" && classPayments.status === "LoadingMore" && <p role="status" className="text-sm text-ui-fg-muted">Checking older payments…</p>}
-        {tab === "invoices" && !context && schoolId && canReviewNotices && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-ui-border bg-ui-surface px-3 py-2">
-          <div><p className="text-sm font-extrabold">Outstanding school fees</p><p className="text-xs text-ui-fg-muted">Review invoices and linked guardians before sending.</p></div>
-          <button type="button" className={workspaceControlClass} onClick={() => setInspector({ kind: "notice", schoolId })}>Preview reminder</button>
-        </div>}
-        {tab === "invoices" && !context && schoolId && canIssueInvoices && features?.collectionsV2 && <button type="button" className={workspaceControlClass}
-          onClick={() => setInspector({ kind: "select-arrears", schoolId })}>Add past-due fees</button>}
-        {tab === "invoices" && !context && schoolId && canReviewTransferInstructions && <button type="button" className={workspaceControlClass}
-          onClick={() => setInspector({ kind: "transfer-instructions", schoolId })}>Issued invoice transfer details</button>}
         {tab === "invoices" && <InvoiceTable invoices={sortedInvoices} sortKey={sortPreferences.invoices.key}
           sortDirection={sortPreferences.invoices.direction} onSortChange={handleInvoiceSortChange}
           onViewInvoice={id => setInspector({ kind: "invoice", id })} searching={Boolean(search.trim())} />}
