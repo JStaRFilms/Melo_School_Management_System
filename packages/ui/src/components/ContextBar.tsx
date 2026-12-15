@@ -8,11 +8,12 @@ export interface ContextBarProps {
   actions?: ReactNode;
   renderLink?: (tab: UiEntityTab, className: string) => ReactNode;
   className?: string;
+  tabsOnly?: boolean;
 }
 
 /**
  * Persistent entity context bar (e.g., Primary 4A · First Term) paired with
- * horizontally scrollable cross-domain tabs (Fees, Results, Attendance, Roster).
+ * a consistent cross-domain shortcut strip. Hide the context header only when the page already supplies it.
  */
 export function ContextBar({
   scopeLabel,
@@ -21,41 +22,38 @@ export function ContextBar({
   actions,
   renderLink,
   className = "",
+  tabsOnly = false,
 }: ContextBarProps) {
   return (
-    <div
-      className={[
-        "min-w-0 max-w-full rounded-xl border border-ui-border bg-ui-surface",
-        className,
-      ]
-        .filter(Boolean)
-        .join(" ")}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
-        <div className="flex flex-wrap items-center gap-2.5 min-w-0">
-          <span className="text-xs font-semibold uppercase tracking-wide text-ui-fg-muted">
+    <div className={`min-w-0 max-w-full ${className}`}>
+      {!tabsOnly && <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pb-1.5">
+        <div className="min-w-0">
+          <span className="block text-[10px] font-bold uppercase tracking-wide text-ui-fg-muted">
             {scopeLabel}
           </span>
           {selector}
         </div>
         {actions ? <div className="flex min-w-0 flex-wrap items-center gap-2">{actions}</div> : null}
-      </div>
+      </div>}
 
       {tabs.length > 0 ? (
         <nav
           aria-label={`${scopeLabel} views`}
-          className="flex min-w-0 gap-1 overflow-x-auto border-t border-ui-border px-3"
+          className={renderLink
+            ? "flex min-w-0 flex-wrap items-center gap-x-3 border-b border-ui-border"
+            : "flex min-w-0 gap-1 overflow-x-auto border-t border-ui-border px-3"}
         >
           {tabs.map((tab) => {
             const tabClass = [
-              "inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-bold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ui-accent-fg",
+              "inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 py-2.5 font-bold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ui-accent-fg",
+              "px-1.5 text-xs",
               tab.active
                 ? "border-ui-accent text-ui-fg"
                 : "border-transparent text-ui-fg-muted hover:text-ui-fg",
             ].join(" ");
 
             if (renderLink && tab.href) {
-              return <div key={tab.id}>{renderLink(tab, tabClass)}</div>;
+              return <div key={tab.id} className={!tab.active ? "hidden min-[721px]:block" : undefined}>{renderLink(tab, tabClass)}</div>;
             }
 
             return (
@@ -75,6 +73,14 @@ export function ContextBar({
               </button>
             );
           })}
+          {renderLink && tabs.some(tab => !tab.active && tab.href) && (
+            <details className="relative z-10 ml-auto min-[721px]:hidden">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center px-1.5 text-xs font-bold text-ui-fg-muted">Go to <span aria-hidden="true" className="ml-1">⌄</span></summary>
+              <div className="absolute right-0 top-full grid min-w-36 rounded-xl border border-ui-border bg-ui-surface p-1 shadow-lg">
+                {tabs.filter(tab => !tab.active && tab.href).map(tab => <div key={tab.id}>{renderLink(tab, "flex min-h-11 items-center rounded-lg px-3 text-xs font-bold text-ui-fg hover:bg-ui-surface-subtle")}</div>)}
+              </div>
+            </details>
+          )}
         </nav>
       ) : null}
     </div>

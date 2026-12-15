@@ -8,8 +8,10 @@ export function useBillingData(
   feePlanApplicationDraft: Pick<FeePlanApplicationDraft, "sessionId">,
   canLoadAcademicOptions: boolean,
   canManageFeePlans: boolean,
+  classScoped = false,
 ) {
   const dashboardArgs = {
+    ...(classScoped ? { classPaymentsSeparate: true } : {}),
     classId: filters.classId ? (filters.classId as never) : (null as never),
     sessionId: filters.sessionId ? (filters.sessionId as never) : (null as never),
     termId: filters.termId ? (filters.termId as never) : (null as never),

@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { BookOpen, ClipboardList, Ellipsis, FileText, Home, ListChecks, Video } from "lucide-react";
-import { AppShell, NavControl, ThemeToggle, useThemePreference, WorkspaceDialog, WorkspacePanel } from "@school/ui";
+import { AppShell, ConnectionIndicator, NavControl, ThemeToggle, useThemePreference, WorkspaceDialog, WorkspacePanel } from "@school/ui";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useQuery } from "convex/react";
@@ -16,7 +16,7 @@ import {
   type WorkspaceNavbarProps,
 } from "@school/shared";
 import { useAuth } from "@/lib/AuthProvider";
-import { useDepartureGuard, WorkspaceConnectionStatus } from "@school/shared/drafts";
+import { useDepartureGuard } from "@school/shared/drafts";
 import { useDraftConnection } from "@/lib/useDraftConnection";
 import { authClient } from "@/lib/auth-client";
 import { isConvexConfigured } from "@/lib/convex-runtime";
@@ -196,12 +196,12 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
           onClickCapture={onClickCapture}
           brandSlot={brandMark}
           headerTitle="Teacher workspace"
-          headerRight={<><ThemeToggle preference={preference} onChange={onChange} />{accountMenu}</>}
-          status={<>{(branchSwitcher || configured) && <div className="rc-no-print flex flex-wrap items-center justify-between gap-2 border-b border-ui-border px-3.5 py-1 min-[721px]:px-[25px]">{branchSwitcher}{configured && <LiveConnectionStatus />}</div>}{status}</>}
+          headerRight={<>{configured && <LiveConnectionStatus />}<ThemeToggle preference={preference} onChange={onChange} />{accountMenu}</>}
+          status={<>{branchSwitcher && <div className="rc-no-print flex flex-wrap items-center gap-2 border-b border-ui-border px-3.5 py-1 min-[721px]:px-[25px]">{branchSwitcher}</div>}{status}</>}
           navItems={items}
           mobileNavItems={extra.length ? [...dock, { id: "more", label: "More", icon: <Ellipsis className="size-[18px]" />, active: extra.some(item => item.active), onSelect: () => setMoreAt(pathname) }] : dock}
           renderLink={renderLink}
-          overlay={moreAt === pathname && extra.length > 0 && <WorkspaceDialog title="More teacher tools" onClose={() => setMoreAt(undefined)}>
+          overlay={moreAt === pathname && extra.length > 0 && <WorkspaceDialog dismissOnBackdrop title="More teacher tools" onClose={() => setMoreAt(undefined)}>
             <nav aria-label="More teacher tools">{extra.map(item => <NavControl key={item.id} item={item} renderLink={renderLink} />)}</nav>
           </WorkspaceDialog>}
         >{content}{pathname === "/" && dock.some(item => item.href !== "/") && <div className="mx-auto mt-5 max-w-4xl">
@@ -253,5 +253,5 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
 }
 
 function LiveConnectionStatus() {
-  return <WorkspaceConnectionStatus {...useDraftConnection()} />;
+  return <ConnectionIndicator {...useDraftConnection()} />;
 }

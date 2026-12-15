@@ -5381,7 +5381,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "3557:17bdedda:5e208cfa"
+    "shape": "3636:5ae4bb5c:db63c04"
   },
   "settlementLegs": {
     "ownership": "direct-indexed",
@@ -7921,6 +7921,20 @@
     "bySchool": true,
     "storage": {},
     "shape": "1327:5aa85bf4:9fc115c8"
+  },
+  "paystackSettlementSyncRuns": {
+    "ownership": "direct-indexed",
+    "reason": "School-scoped Paystack settlement sync receipts; indexed tenant and demo cleanup",
+    "references": [
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "409:efdb1443:810db077"
   },
   "pendingSettlementReversals": {
     "ownership": "direct-indexed",

@@ -2,11 +2,12 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import Image from "next/image";
+import { useConvexConnectionState } from "convex/react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Activity, CreditCard, KeyRound, Layers, LogOut, Menu, Plus, School, ShieldCheck } from "lucide-react";
 import { ChangePasswordModal, MeloLoader } from "@school/shared";
-import { ThemeToggle, useThemePreference, WorkspaceDialog, workspaceControlClass } from "@school/ui";
+import { ConnectionIndicator, ThemeToggle, useThemePreference, WorkspaceDialog, workspaceControlClass } from "@school/ui";
 import { useAuth } from "@/AuthProvider";
 import { authClient } from "@/auth-client";
 import { isConvexConfigured } from "@/convex-runtime";
@@ -72,16 +73,19 @@ export function PlatformLayoutClient({ children, pageOwnsMain = false }: { child
           <div className="min-w-0"><p className="text-sm font-extrabold">Melo Platform</p><p className="text-xs font-semibold text-ui-fg-muted">Super Admin</p></div>
         </div>
         <nav className="hidden items-center gap-1 xl:flex" aria-label="Platform navigation">{links(false)}</nav>
-        <div className="hidden items-center gap-2 xl:flex"><ThemeToggle preference={preference} onChange={onChange} />{accountActions}</div>
-        <button className={`${workspaceControlClass} shrink-0 xl:hidden`} type="button" aria-haspopup="dialog" aria-expanded={menuOpen} onClick={() => setMenuAt(pathname)}><Menu className="size-4" aria-hidden="true" /> Platform menu</button>
+        <div className="flex shrink-0 items-center gap-2">
+          {configured && <PlatformConnection />}
+          <div className="hidden items-center gap-2 xl:flex"><ThemeToggle preference={preference} onChange={onChange} />{accountActions}</div>
+          <button className={`${workspaceControlClass} shrink-0 xl:hidden`} type="button" aria-haspopup="dialog" aria-expanded={menuOpen} onClick={() => setMenuAt(pathname)}><Menu className="size-4" aria-hidden="true" /> Platform menu</button>
+        </div>
       </div>
     </header>
-    {menuOpen && <div className={shellFont}><WorkspaceDialog title="Platform menu" description="Melo Platform · Super Admin" placement="right" onClose={closeMenu}>
+    {menuOpen && <div className={shellFont}><WorkspaceDialog dismissOnBackdrop title="Platform menu" description="Melo Platform · Super Admin" placement="right" onClose={closeMenu}>
       <nav className="grid gap-1" aria-label="Platform navigation">{links(true)}</nav>
       <Link href="/schools/create" className={`${workspaceControlClass} my-4`} onClick={closeMenu}><Plus className="size-4" aria-hidden="true" /> New school</Link>
       <section className="space-y-2 border-t border-ui-border pt-3" aria-label="Account">
         <p className="font-extrabold">Account</p><p className="text-sm text-ui-fg-muted [overflow-wrap:anywhere]">{userLabel}</p>
-        <div className="flex flex-wrap gap-2"><ThemeToggle preference={preference} onChange={onChange} />{accountActions}</div>
+        <div className="flex flex-wrap gap-2"><ThemeToggle preference={preference} onChange={onChange} placement="above-start" />{accountActions}</div>
       </section>
     </WorkspaceDialog></div>}
     {pageOwnsMain ? children : <main className="mx-auto w-full max-w-7xl px-4 py-6 pb-12 sm:px-8 sm:py-8 lg:px-12">{children}</main>}
@@ -89,4 +93,8 @@ export function PlatformLayoutClient({ children, pageOwnsMain = false }: { child
       <ChangePasswordModal isOpen={passwordOpen} onClose={() => setPasswordOpen(false)} onChangePassword={args => authClient.changePassword(args)} />
     </div>
   </div>;
+}
+
+function PlatformConnection() {
+  return <ConnectionIndicator connected={useConvexConnectionState().isWebSocketConnected} />;
 }

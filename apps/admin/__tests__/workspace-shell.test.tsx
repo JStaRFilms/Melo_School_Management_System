@@ -122,7 +122,8 @@ describe("default-school shell", () => {
     view.rerender(<StaffWorkspace><p>Home content</p></StaffWorkspace>);
     const shell = screen.getByRole("main").closest<HTMLElement>(".melo-first-bell");
     expect(shell?.style.getPropertyValue("--school-primary-surface")).toBe(deriveSchoolTheme(primary, accent, "light")["--school-primary-surface"]);
-    fireEvent.change(screen.getByRole("combobox", { name: "Color theme" }), { target: { value: "dark" } });
+    fireEvent.click(screen.getByRole("button", { name: "Color theme" }));
+    fireEvent.click(screen.getByRole("button", { name: "Dark" }));
     expect(shell).toHaveClass("dark");
     expect(shell?.style.getPropertyValue("--school-primary-surface")).toBe(deriveSchoolTheme(primary, accent, "dark")["--school-primary-surface"]);
     view.unmount();
@@ -131,9 +132,10 @@ describe("default-school shell", () => {
     const header = within(screen.getByRole("banner"));
     expect(header.getByRole("status")).toHaveTextContent("Server reconnecting");
     expect(screen.getByRole("button", { name: "Save draft" }).closest("[data-workspace-status-slot]")).not.toBeNull();
-    const theme = header.getByRole("combobox", { name: "Color theme" });
-    expect(theme).toHaveValue("dark");
-    fireEvent.change(theme, { target: { value: "light" } });
+    const theme = header.getByRole("button", { name: "Color theme" });
+    expect(theme).toHaveAccessibleDescription("Dark");
+    fireEvent.click(theme);
+    fireEvent.click(header.getByRole("button", { name: "Light" }));
     expect(screen.getByRole("main").closest(".melo-first-bell")).not.toHaveClass("dark");
   });
 
@@ -245,7 +247,9 @@ describe("default-school shell", () => {
     view.rerender(<StaffWorkspace><p>Settlements content</p></StaffWorkspace>);
     expect(within(screen.getByRole("banner")).getByText("/ Settlements")).toBeInTheDocument();
     fireEvent.click(within(screen.getByRole("navigation", { name: "Primary workspace navigation" })).getByRole("button", { name: "Finance" }));
-    expect(within(screen.getByRole("dialog", { name: "Finance" })).queryByRole("link", { name: "Settlements" })).not.toBeInTheDocument();
+    const directory = within(screen.getByRole("dialog", { name: "Finance" }));
+    expect(directory.getByRole("link", { name: "Settlements" })).toHaveAttribute("aria-current", "page");
+    expect(directory.queryByRole("link", { name: "Bank accounts" })).not.toBeInTheDocument();
   });
 
   it("opens notifications without requesting alerts for an account that lacks access", () => {
@@ -325,18 +329,22 @@ describe("default-school shell", () => {
     const view = render(renderFrame());
     const context = () => within(screen.getByRole("navigation", { name: "Class context views" }));
     expect(context().getByText("Report Cards")).toHaveAttribute("aria-current", "page");
-    const collections = context().getByRole("link", { name: "Collections" });
+    const collections = context().getAllByRole("link", { name: "Collections" });
     const collectionUrl = `/billing/collections?${query}`;
-    expect(collections).toHaveAttribute("href", collectionUrl);
-    fireEvent.click(collections);
+    for (const link of collections) expect(link).toHaveAttribute("href", collectionUrl);
+    fireEvent.click(collections[0]);
     await waitFor(() => expect(mocks.push).toHaveBeenCalledWith(collectionUrl));
     window.history.pushState(null, "", collectionUrl);
     path = window.location.pathname;
     view.rerender(renderFrame());
     const rail = within(screen.getByRole("navigation", { name: "Primary workspace navigation" }));
     expect(rail.getByRole("button", { name: "Finance" })).toHaveAttribute("aria-current", "true");
-    expect(context().getByRole("link", { name: "Students" })).toHaveAttribute("href", `/academic/students?${query}`);
-    expect(context().getByRole("link", { name: "Report Cards" })).toHaveAttribute("href", reportUrl);
+    for (const link of context().getAllByRole("link", { name: "Students" })) {
+      expect(link).toHaveAttribute("href", `/academic/students?${query}`);
+    }
+    for (const link of context().getAllByRole("link", { name: "Report Cards" })) {
+      expect(link).toHaveAttribute("href", reportUrl);
+    }
 
     act(() => window.history.back());
     await waitFor(() => expect(window.location.pathname + window.location.search).toBe(reportUrl));

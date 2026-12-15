@@ -13,20 +13,22 @@ import { CertifyReportCard } from "./CertifyReportCard";
 const panel = "min-w-0 space-y-2 rounded-[14px] border border-ui-border bg-ui-surface p-3.5";
 const heading = "text-base font-extrabold leading-tight tracking-tight";
 
-export function LearnerReportReview({ reportCard, schoolId, branchName, sessionId, termId, extrasHref, canEnterScores, canManageGrading, canAdjustScores,
+export function LearnerReportReview({ reportCard, issuedReport = reportCard, schoolId, branchName, sessionId, termId, extrasHref, canEnterScores, canManageGrading, canAdjustScores,
   certificationState, previewMode = "issued", onPreviewModeChange,
-  showCaBreakdown, onToggleCaBreakdown, previewAction, onPrintClass, profileHref }: {
-  reportCard: ReportCardSheetData; schoolId: Id<"schools">; branchName: string; sessionId: string; termId: string;
+  showCaBreakdown, onToggleCaBreakdown, previewAction, onPrintClass, onNextStudent, profileHref }: {
+  reportCard: ReportCardSheetData; issuedReport?: ReportCardSheetData; schoolId: Id<"schools">; branchName: string; sessionId: string; termId: string;
   extrasHref?: string; canEnterScores: boolean; canManageGrading: boolean; canAdjustScores: boolean;
   certificationState?: ReportCardCertificationState | null; previewMode?: "issued" | "live"; onPreviewModeChange?: (mode: "issued" | "live") => void;
-  showCaBreakdown: boolean; onToggleCaBreakdown: () => void; previewAction: ReactNode; onPrintClass?: () => void; profileHref?: string;
+  showCaBreakdown: boolean; onToggleCaBreakdown: () => void; previewAction: ReactNode;
+  onPrintClass?: () => void; onNextStudent?: () => void; profileHref?: string;
 }) {
   const { student } = reportCard;
   const midterm = reportCard.excludesFinalExam === true;
+  const isCertified = Boolean(issuedReport.certifiedAt || certificationState?.issued);
   const canEditComments =
     canEnterScores &&
-    (!reportCard.certifiedAt || Boolean(certificationState?.canSaveDraftComments && certificationState.livePreview));
-  const editorProps = { schoolId, studentId: student._id, sessionId, termId, reportCard, certificationState, previewMode, onPreviewModeChange };
+    (!isCertified || Boolean(certificationState?.canSaveDraftComments && certificationState.livePreview));
+  const editorProps = { schoolId, studentId: student._id, sessionId, termId, reportCard: issuedReport, certificationState, previewMode, onPreviewModeChange };
   return <div className="space-y-3 pb-3.5">
     <header className="flex flex-wrap items-end justify-between gap-2 pt-1">
       <div className="min-w-0">
@@ -35,7 +37,7 @@ export function LearnerReportReview({ reportCard, schoolId, branchName, sessionI
         <h1 className="mt-0.5 break-words text-[26px] font-extrabold leading-tight tracking-[-.045em] sm:text-[34px]">{student.displayName || student.name}</h1>
         <div className="mt-1 flex flex-wrap items-center gap-2">
           <span className="font-[family-name:var(--melo-font-mono)] text-xs font-semibold text-ui-fg-muted">{student.admissionNumber}</span>
-          <StatusBadge label={reportCard.certifiedAt ? "Certified" : "Not certified"} tone={reportCard.certifiedAt ? "success" : "neutral"} className="!rounded-md !px-1.5 !py-0 !text-[11px]" />
+          <StatusBadge label={previewMode === "live" ? "Updated draft" : isCertified ? "Certified" : "Not certified"} tone={previewMode === "live" ? "warning" : isCertified ? "success" : "neutral"} borderStyle={previewMode === "live" ? "dashed" : "solid"} className="!rounded-md !px-1.5 !py-0 !text-[11px]" />
         </div>
       </div>
       <div className="flex flex-wrap gap-2">
@@ -66,17 +68,18 @@ export function LearnerReportReview({ reportCard, schoolId, branchName, sessionI
         </section>
         <div className="order-3 min-w-0 space-y-3">
           <ReportDetails reportCard={reportCard} />
-          <CertifyReportCard key={student._id} schoolId={schoolId} sessionId={sessionId} termId={termId} reportCard={reportCard}
+          <CertifyReportCard key={student._id} schoolId={schoolId} sessionId={sessionId} termId={termId} reportCard={issuedReport}
+            branchName={branchName} onNextStudent={onNextStudent}
             canEnterScores={canEnterScores} canManageGrading={canManageGrading} canAdjustScores={canAdjustScores}
             certificationState={certificationState} previewMode={previewMode} onPreviewModeChange={onPreviewModeChange} />
           {canAdjustScores && reportCard.results.some(row => row.calculationMode === "cumulative_annual" && row.isCumulativeComplete === false) && <div className="flex flex-wrap gap-2">
             <Link className={workspaceControlClass} href={`/assessments/report-cards/backfill?${new URLSearchParams({ sessionId, classId: reportCard.classId })}`}>Historical backfill</Link>
             <Link className={workspaceControlClass} href={`/assessments/report-cards/manual-adjustments?${new URLSearchParams({ sessionId, termId, classId: reportCard.classId, studentId: student._id })}`}>Manual adjustments</Link>
           </div>}
-          {((extrasHref && canEnterScores && !reportCard.certifiedAt) || canManageGrading) && <details className="rounded-[14px] border border-ui-border bg-ui-surface px-3.5">
+          {((extrasHref && canEnterScores && !isCertified) || canManageGrading) && <details className="rounded-[14px] border border-ui-border bg-ui-surface px-3.5">
             <summary className="min-h-11 cursor-pointer py-3 text-xs font-extrabold text-ui-accent-fg">Report settings</summary>
             <div className="space-y-3 pb-3.5">
-              {extrasHref && canEnterScores && !reportCard.certifiedAt && <Link href={extrasHref} className={workspaceControlClass}><FileText aria-hidden="true" size={14} />Edit report extras</Link>}
+              {extrasHref && canEnterScores && !isCertified && <Link href={extrasHref} className={workspaceControlClass}><FileText aria-hidden="true" size={14} />Edit report extras</Link>}
               {canManageGrading && <ReportCardAdminPanel {...editorProps} canEditComments={false} canManageGrading />}
             </div>
           </details>}

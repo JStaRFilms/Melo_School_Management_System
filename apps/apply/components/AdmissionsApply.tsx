@@ -5,7 +5,8 @@ import { normalizeStructuredPersonName } from "@school/shared/name-format";
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useAction, useConvexAuth, useMutation, useQuery } from "convex/react";
+import { useAction, useConvexAuth, useConvexConnectionState, useMutation, useQuery } from "convex/react";
+import { ConnectionIndicator } from "@school/ui";
 import { useRouter } from "next/navigation";
 import { SchoolThemeProvider } from "@school/shared/theme";
 import { appToast } from "@school/shared/toast";
@@ -51,7 +52,7 @@ function useOfferingNow() { const [now, setNow] = useState(() => Date.now()); us
 
 function Frame({ schoolSlug, children }: { schoolSlug: string; children: React.ReactNode }) {
   const school = useQuery(getPublicSchoolHeaderRef, { schoolSlug });
-  return <SchoolThemeProvider primaryColor={school?.primaryColor} accentColor={school?.accentColor} className="apply-theme"><div className="apply-shell"><header className="apply-header"><Link href={`/s/${encodeURIComponent(schoolSlug)}`}>{school?.name ?? "School applications"}</Link><Link href={`/s/${encodeURIComponent(schoolSlug)}/account`}>My applications</Link></header>{children}</div></SchoolThemeProvider>;
+  return <SchoolThemeProvider primaryColor={school?.primaryColor} accentColor={school?.accentColor} className="apply-theme"><div className="apply-shell"><header className="apply-header"><Link href={`/s/${encodeURIComponent(schoolSlug)}`}>{school?.name ?? "School applications"}</Link><div className="apply-header-actions"><ApplyConnection /><Link href={`/s/${encodeURIComponent(schoolSlug)}/account`}>My applications</Link></div></header>{children}</div></SchoolThemeProvider>;
 }
 
 export function AuthPanel({ schoolSlug }: { schoolSlug: string }) {
@@ -281,5 +282,9 @@ export function PublishedField({ field, value, disabled, onChange, onClear }: { 
 }
 
 function FinalizeRetry({ uploadIntentId, onStatus }: { uploadIntentId: Id<"admissionsDocumentUploadIntents">; onStatus: (text: string) => void }) { const finalize = useMutation(finalizeUploadRef); return <button className="secondary" onClick={() => void finalize({ uploadIntentId }).then(() => onStatus("Upload finalized on retry.")).catch((error) => onStatus(errorMessage(error)))}>Retry finalize</button>; }
+
+function ApplyConnection() {
+  return <ConnectionIndicator connected={useConvexConnectionState().isWebSocketConnected} />;
+}
 
 function xhrUpload(intent: { uploadIntentId: Id<"admissionsDocumentUploadIntents">; uploadToken: string }, file: File, progress: (value: number) => void) { return new Promise<void>((resolve, reject) => { const request = new XMLHttpRequest(); request.open("POST", "/admissions/document-upload"); request.setRequestHeader("Content-Type", file.type); request.setRequestHeader("X-Admissions-Upload-Intent", intent.uploadIntentId); request.setRequestHeader("X-Admissions-Upload-Token", intent.uploadToken); request.upload.onprogress = (event) => { if (event.lengthComputable) progress(Math.round(event.loaded / event.total * 100)); }; request.onload = () => request.status >= 200 && request.status < 300 ? resolve() : reject(new Error("Secure upload was rejected.")); request.onerror = () => reject(new Error("Secure upload connection failed.")); request.send(file); }); }

@@ -99,7 +99,10 @@ describe("report card branch handoff", () => {
   it("certifies the preview's selected branch, not a new or default branch", async () => {
     mocks.query.mockReturnValue(true);
     mocks.certify.mockResolvedValue(123);
+    HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+    HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
     render(<CertifyReportCard schoolId={selectedSchool} reportCard={sheet} sessionId="session-b" termId="term-b" />);
+    fireEvent.click(screen.getByRole("button", { name: "Certify this report card" }));
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "B-100" } });
     fireEvent.click(screen.getByRole("button", { name: "Confirm certification" }));
     await waitFor(() => expect(mocks.certify).toHaveBeenCalledWith(expect.objectContaining({

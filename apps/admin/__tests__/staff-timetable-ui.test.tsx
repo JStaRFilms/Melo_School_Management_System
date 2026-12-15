@@ -99,6 +99,13 @@ it("confirms only the suggested assignments returned for the requested dated les
   await waitFor(() => expect(mock.commit).toHaveBeenCalledWith("applyAutoCoverSuggestions", { ...scope, day, ...request, approved: true, assignments: [assignment] }));
 });
 
+it("offers template creation before dated lessons are available", () => {
+  mock.query.mockReturnValue({ pattern: null, offerings: [{ classSubjectId: "offering", subjectId: "subject", name: "Maths", teachers: [] }] });
+  render(<WeeklyTimetable scope={scope} options={options} selected={options.classes[0]?.id} day={day} onSelect={vi.fn()} />);
+  expect(screen.getByRole("button", { name: "Create template" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Add dated lessons" })).toBeNull();
+});
+
 it("reviews a template save separately from adding selected, conflict-free dated lessons", async () => {
   const offering = { classSubjectId: "offering", subjectId: "subject", name: "Maths", teachers: [{ teacherId, name: "Ada Example" }] };
   const allocation = { classSubjectId: offering.classSubjectId, teacherId, weeklyMinutes: 60, slots: [{ weekday: 1, startMinute: 480, endMinute: 540 }] };

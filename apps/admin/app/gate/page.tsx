@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { useQuery } from "convex/react";
-import { StandaloneRoleWorkspace } from "@school/ui";
+import { ConnectionIndicator, StandaloneRoleWorkspace } from "@school/ui";
 import { deriveSchoolTheme, getWorkspaceCapabilityDenial, getWorkspaceModuleDenial, MELO_BRAND_PALETTE } from "@school/shared";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
@@ -46,6 +46,7 @@ function AuthorizedGate() {
   [schoolId, authSessionId, deviceId]);
 
   return <StandaloneRoleWorkspace name={access?.branch.name ?? "Gate"} schoolName={active ? branding?.name : undefined}
+    connectionStatus={active && <ConnectionIndicator connected={online} />}
     theme={mode => ({ ...deriveSchoolTheme(
       branding?.theme?.primaryColor ?? MELO_BRAND_PALETTE.pine,
       branding?.theme?.accentColor ?? MELO_BRAND_PALETTE.lime,
