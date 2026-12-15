@@ -95,8 +95,8 @@ export type MembershipRead = <T>(query: TakeRows<T>, limit: number) => Promise<T
 
 // A projection may share one budget across every index scan in its session.
 // Never let a capped scan appear to be a complete roster or total.
-export function studentMembershipReadBudget(): MembershipRead {
-  let remaining = 14_000;
+export function studentMembershipReadBudget(maxRows = 14_000): MembershipRead {
+  let remaining = maxRows;
   let pending = Promise.resolve();
   return (query, limit) => {
     const result = pending.then(async () => {

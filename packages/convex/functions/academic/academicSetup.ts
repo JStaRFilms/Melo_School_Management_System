@@ -2754,10 +2754,13 @@ export const listClassOptions = query({
     });
     if (args.schoolId) await requireCapability(ctx, schoolId, ACADEMIC_CONTEXT_CAPABILITIES);
     else await assertAdminForSchool(ctx, userId, schoolId, role);
-    const index = ctx.db.query("classes").withIndex("by_school", q => q.eq("schoolId", schoolId));
-    const classes = args.schoolId ? await index.take(151) : await index.collect();
-    if (args.schoolId && classes.length > 150) throw new ConvexError("There are too many classes to display.");
-    return classes.filter((row) => !row.isArchived).map((row) => ({
+    const classes = await ctx.db
+      .query("classes")
+      .withIndex("by_school", (q) => q.eq("schoolId", schoolId))
+      .filter((q) => q.neq(q.field("isArchived"), true))
+      .take(151);
+    if (classes.length > 150) throw new ConvexError("There are too many classes to display.");
+    return classes.map((row) => ({
       _id: row._id,
       name: buildClassName({ gradeName: row.gradeName ?? row.name, classLabel: row.classLabel, legacyName: row.name }),
       level: normalizeClassLevel(row.level),

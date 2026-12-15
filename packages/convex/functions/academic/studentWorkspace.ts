@@ -6,7 +6,7 @@ import { query, type QueryCtx } from "../../_generated/server";
 import { activeTermId, effectiveCapacity } from "../admissions/capacityPolicy";
 import { requireCapability } from "./rbac";
 import { getActiveSession } from "./sessionScope";
-import { classifySessionPhase, listActiveStudentsInClassForSession, studentMembershipReadBudget, studentPromotionContext, type MembershipRead } from "./studentClassMembership";
+import { classifySessionPhase, isStudentPromotionSupersededByDeparture, listActiveStudentsInClassForSession, studentMembershipReadBudget, type MembershipRead } from "./studentClassMembership";
 import { portalAccountState } from "./studentEnrollment";
 import { getReadableUserName } from "./studentNameCompat";
 import { getSafeReportImageUrl } from "./assetStorageBoundary";
@@ -91,7 +91,7 @@ export const getStudentsOverview = query({
     if (termId && (term?.schoolId !== schoolId || term.sessionId !== sessionId || term.isArchived))
       throw new ConvexError("This term is not available in your branch.");
     const capacityTermId = termId ?? (session.isActive ? await activeTermId(ctx, schoolId, sessionId) : undefined);
-    const read = studentMembershipReadBudget();
+    const read = studentMembershipReadBudget(28_000);
     const [classes, branchStudents, teachers] = await Promise.all([
       read(ctx.db.query("classes").withIndex("by_school", q => q.eq("schoolId", schoolId)), 150),
       read(ctx.db.query("students").withIndex("by_school", q => q.eq("schoolId", schoolId)), 1_600),
@@ -103,14 +103,17 @@ export const getStudentsOverview = query({
     const needsSetup = new Set<Id<"students">>();
     const guardianLinked = new Set<Id<"students">>();
     const portalCovered = new Set<Id<"students">>();
+    const promotedStudents = new Set<Id<"students">>();
     const breakdown = [];
     for (const klass of classes) {
       if (klass.isArchived) continue;
       const { roster } = await classSetup(ctx, klass, session, activeSession, read, guardian);
       let missingSubjectsCount = 0;
       let missingGuardianCount = 0;
+      const rosterById = new Map<Id<"students">, Doc<"students">>();
       for (const row of roster) {
         const id = row.student._id;
+        rosterById.set(id, row.student);
         active.set(id, row.student);
         if (!row.subjectCount) missingSubjectsCount++;
         if (!row.hasGuardianLink) missingGuardianCount++;
@@ -119,10 +122,19 @@ export const getStudentsOverview = query({
         if (row.hasPortal) portalCovered.add(id);
       }
       const teacherId = teacherIds.get(klass._id) ?? (session.isActive ? klass.formTeacherId : undefined);
-      const [teacher, capacity] = await Promise.all([
+      const [teacher, capacity, arrivals] = await Promise.all([
         teacherId ? ctx.db.get(teacherId) : null,
         effectiveCapacity(ctx, { schoolId, academicSessionId: sessionId, classId: klass._id, termId: capacityTermId }),
+        rosterById.size
+          ? read(ctx.db.query("studentPromotions").withIndex("by_to_class_and_to_session", q => q.eq("toClassId", klass._id).eq("toSessionId", sessionId)), 1_600)
+          : [],
       ]);
+      const matchingArrivals = arrivals.filter(row => row.schoolId === schoolId && rosterById.has(row.studentId));
+      await Promise.all(matchingArrivals.map(async arrival => {
+        if (!await isStudentPromotionSupersededByDeparture(ctx, arrival)) {
+          promotedStudents.add(arrival.studentId);
+        }
+      }));
       breakdown.push({ classId: klass._id, name: formatClassDisplayName(klass),
         formTeacherName: teacher?.schoolId === schoolId && !teacher.isArchived && teacher.employmentStatus !== "departed"
           ? getReadableUserName(teacher).displayName : null,
@@ -130,16 +142,13 @@ export const getStudentsOverview = query({
         readiness: !roster.length ? "empty" as const : missingSubjectsCount || missingGuardianCount ? "needsSetup" as const : "ready" as const,
       });
     }
-    let newIntakes = 0;
-    let promoted = 0;
-    for (const student of active.values()) {
-      const [firstEvent, promotion] = await Promise.all([
-        ctx.db.query("studentEnrollmentEvents").withIndex("by_student_revision", q => q.eq("studentId", student._id).eq("revision", 1)).first(),
-        studentPromotionContext(ctx, { student, schoolId, sessionId, read }),
-      ]);
-      if (firstEvent?.schoolId === schoolId && firstEvent.type === "admitted" && firstEvent.sessionId === sessionId) newIntakes++;
-      if (promotion && breakdown.some(row => row.classId === promotion.toClassId)) promoted++;
-    }
+    const firstEvents = await Promise.all([...active.values()].map(student =>
+      read(ctx.db.query("studentEnrollmentEvents").withIndex("by_student_revision", q => q.eq("studentId", student._id).eq("revision", 1)), 1),
+    ));
+    const newIntakes = firstEvents.filter(([firstEvent]) =>
+      firstEvent?.schoolId === schoolId && firstEvent.type === "admitted" && firstEvent.sessionId === sessionId,
+    ).length;
+    const promoted = promotedStudents.size;
     return {
       activeStudents: active.size, activeClasses: breakdown.length, needsSetup: needsSetup.size,
       inactive: branchStudents.filter(row => row.isArchived || row.enrollmentStatus === "graduated" || row.enrollmentStatus === "withdrawn").length,

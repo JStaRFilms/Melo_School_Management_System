@@ -244,6 +244,19 @@ test("quick student search and roster use target session placement instead of th
       { studentId, name: "Ada Okafor", admissionNumber: "NO-0412", classId: nextClassId, className: "Primary 5 Orchid" },
     ]);
   }
+  await f.t.run(async ctx => {
+    await seedReviewedTenantOperatorWithCapabilities(ctx, [schoolId], identity("reports-only").tokenIdentifier,
+      ["academic.report_cards.preview"]);
+    const unverifiedUser = await ctx.db.insert("users", { ...stamp, schoolId, role: "student", name: "Tobi Unverified", authId: "tobi", email: "tobi@example.test" });
+    await ctx.db.insert("students", { ...stamp, schoolId, classId, userId: unverifiedUser, admissionNumber: "NO-9999" });
+  });
+  expect(await owner.query(quickStudentSearch, { ...scope, search: "private-student@example.test" })).toEqual([]);
+  expect(await f.viewer("reports-only").query(quickStudentSearch, { ...scope, search: "Okaf" })).toEqual([
+    { studentId, name: "Ada Okafor", admissionNumber: "NO-0412", classId: nextClassId, className: "Primary 5 Orchid" },
+  ]);
+  expect(await owner.query(quickStudentSearch, { ...scope, search: "NO-9999" })).toEqual([
+    { studentId: expect.any(String), name: "Tobi Unverified", admissionNumber: "NO-9999", classId: null, className: null },
+  ]);
   expect(await owner.query(quickStudentSearch, { schoolId, search: "NO-0412" })).toMatchObject([{ studentId, classId }]);
   expect(await owner.query(quickStudentSearch, { schoolId: f.south, search: "NO-0412" })).toEqual([]);
   await expect(owner.query(quickStudentSearch, { ...scope, branchId: f.south, search: "NO-0412" })).rejects.toThrow();
@@ -259,6 +272,9 @@ test("quick student search and roster use target session placement instead of th
   });
   const historical = { schoolId, sessionId: f.sessionId };
   expect(await owner.query(quickStudentSearch, { ...historical, search: "NO-0412" })).toMatchObject([{ studentId, classId }]);
+  expect(await owner.query(quickStudentSearch, { ...historical, search: "NO-9999" })).toEqual([
+    { studentId: expect.any(String), name: "Tobi Unverified", admissionNumber: "NO-9999", classId: null, className: null },
+  ]);
   expect(await owner.query(getClassRoster, { ...historical, classId })).toMatchObject({ classSubjectCount: null, students: [{ studentId }] });
   expect(await owner.query(getClassRoster, { ...historical, classId: nextClassId })).toMatchObject({ students: [] });
 });
