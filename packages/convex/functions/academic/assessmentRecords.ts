@@ -4,6 +4,7 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import {
   getAuthenticatedSchoolMembership,
 } from "./auth";
+import { requireCapability } from "./rbac";
 import { assertTeacherAssignment } from "./teacherAccess";
 import {
   deriveForSessionPolicy,
@@ -183,9 +184,10 @@ export const getExamEntrySheet = query({
     if (narrativeMode) throw new ConvexError("This class uses narrative reports for this session");
 
     // Authorization check
+    if (args.schoolId && role !== "teacher") await requireCapability(ctx, schoolId, "academic.assessments.enter");
     if (role === "teacher" && !isSchoolAdmin) {
       await assertTeacherAssignment(ctx, userId, args.classId, args.subjectId);
-    } else if (!isSchoolAdmin && role !== "admin") {
+    } else if (!args.schoolId && !isSchoolAdmin && role !== "admin") {
       throw new ConvexError("Unauthorized");
     }
 
@@ -456,9 +458,10 @@ export const upsertAssessmentRecordsBulk = mutation({
     if (narrativeMode) throw new ConvexError("This class uses narrative reports for this session");
 
     // Authorization check
+    if (args.schoolId && role !== "teacher") await requireCapability(ctx, schoolId, "academic.assessments.enter");
     if (role === "teacher" && !isSchoolAdmin) {
       await assertTeacherAssignment(ctx, userId, args.classId, args.subjectId);
-    } else if (!isSchoolAdmin && role !== "admin") {
+    } else if (!args.schoolId && !isSchoolAdmin && role !== "admin") {
       throw new ConvexError("Unauthorized");
     }
 

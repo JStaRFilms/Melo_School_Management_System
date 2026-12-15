@@ -438,7 +438,7 @@ describe("Parent Comms & Scheduled Release UI", () => {
       expect(confirmation.tagName).toBe("DIALOG");
       expect(mocks.archiveEvent).not.toHaveBeenCalled();
       fireEvent.click(within(confirmation).getByRole("button", { name: "Archive event" }));
-      await waitFor(() => expect(mocks.archiveEvent).toHaveBeenCalledWith({ eventId: "event-1" }));
+      await waitFor(() => expect(mocks.archiveEvent).toHaveBeenCalledWith({ schoolId: "school-1", eventId: "event-1" }));
     } finally {
       vi.unstubAllGlobals();
     }

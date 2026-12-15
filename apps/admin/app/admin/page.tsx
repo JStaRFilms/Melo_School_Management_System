@@ -5,6 +5,7 @@ import Link from "next/link";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { useAuth } from "@/AuthProvider";
+import { useActiveBranch } from "@/useActiveBranch";
 import { getUserFacingErrorMessage, hasEffectiveCapability } from "@school/shared";
 import { appToast } from "@school/shared/toast";
 import { MetricCard, PageHeader, workspaceContentClass } from "@school/ui";
@@ -22,6 +23,11 @@ type TeacherRecord = {
 };
 
 export default function AdminManagementPage() {
+  const { activeBranchId: schoolId } = useActiveBranch();
+  return schoolId ? <AdminManagementContent key={schoolId} schoolId={schoolId} /> : null;
+}
+
+function AdminManagementContent({ schoolId }: { schoolId: Id<"schools"> }) {
   const { workspaceAccess } = useAuth();
   const canManagePermissions =
     hasEffectiveCapability(workspaceAccess, "staff.permissions.manage") ||
@@ -33,9 +39,10 @@ export default function AdminManagementPage() {
       ? canManagePermissions && workspaceAccess.membership?.isProprietor === true
       : true);
   const canSuspendAdmins = hasEffectiveCapability(workspaceAccess, "staff.account.suspend");
-  const data = useQuery(api.functions.academic.adminLeadership.listSchoolAdmins);
+  const data = useQuery(api.functions.academic.adminLeadership.listSchoolAdmins, { schoolId });
   const teachers = useQuery(
-    "functions/academic/academicSetup:listTeachers" as never
+    "functions/academic/academicSetup:listTeachers" as never,
+    canManagePermissions ? { schoolId } as never : "skip",
   ) as TeacherRecord[] | undefined;
 
 
@@ -50,10 +57,6 @@ export default function AdminManagementPage() {
     appToast.error(title, { description: notice.message });
   };
 
-  const schoolId =
-    workspaceAccess?.state === "ready"
-      ? (workspaceAccess.branch.schoolId as Id<"schools">)
-      : undefined;
   const activeAdmins =
     data?.admins.filter(
       (admin) => !admin.isArchived && (admin.employmentStatus ?? "active") === "active",
@@ -138,6 +141,7 @@ export default function AdminManagementPage() {
           <div className="p-3.5 min-[721px]:p-5 space-y-4">
             {canOnboardAdmins && (
               <AdminCreationForm
+                schoolId={schoolId}
                 onSuccess={(msg) =>
                   showNotice({ tone: "success", title: "Success", message: msg })
                 }
@@ -149,6 +153,7 @@ export default function AdminManagementPage() {
 
             {canManagePermissions && (
               <TeacherPromotionSection
+                schoolId={schoolId}
                 teachers={teachers ?? []}
                 onSuccess={(msg) =>
                   showNotice({ tone: "success", title: "Success", message: msg })

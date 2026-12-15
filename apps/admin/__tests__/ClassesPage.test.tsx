@@ -35,7 +35,7 @@ vi.mock("convex/react", () => ({
     }
   },
 }));
-vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ workspaceAccess: { state: "ready", branch: { schoolId: "school" } } }) }));
+vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ workspaceAccess: { state: "ready", branch: { schoolId: "school" }, effectiveCapabilities: ["staff.list.view"] } }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }), useSearchParams: () => new URLSearchParams() }));
 vi.mock("@school/shared/toast", () => ({ appToast: { success: vi.fn(), error: vi.fn() } }));
 
@@ -59,8 +59,8 @@ it("can open another class after editing, saving, and closing the mobile editor"
   await act(async () => {
     fireEvent.click(within(sheet).getByRole("button", { name: "Save Blueprint Changes" }));
   });
-  expect(mutations.updateClass).toHaveBeenCalledWith(expect.objectContaining({ classId: "class-1", gradeName: "Primary 1A" }));
-  expect(mutations.setClassSubjects).toHaveBeenCalledWith({ classId: "class-1", subjectIds: ["math"] });
+  expect(mutations.updateClass).toHaveBeenCalledWith(expect.objectContaining({ schoolId: "school", classId: "class-1", gradeName: "Primary 1A" }));
+  expect(mutations.setClassSubjects).toHaveBeenCalledWith({ schoolId: "school", classId: "class-1", subjectIds: ["math"] });
 
   classes = [
     { ...classes[0], name: "Primary 1A", gradeName: "Primary 1A" },

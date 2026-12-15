@@ -57,7 +57,10 @@ describe("Admin report card selectors", () => {
     await expect(admin.query(selectors.getTermsBySession, { schoolId: ids.foreign, sessionId: ids.rows[2].sessionId })).rejects.toThrow();
     await expect(admin.query(selectors.getAllClasses, { schoolId: ids.foreign })).rejects.toThrow();
     await expect(teacher.query(selectors.getAdminSessions, { schoolId: ids.branch })).rejects.toThrow();
-    await expect(teacher.query(selectors.getTermsBySession, { schoolId: ids.branch, sessionId: ids.rows[1].sessionId })).rejects.toThrow();
+    // The shared period picker allows a scoped term list with report preview authority.
+    await expect(teacher.query(selectors.getTermsBySession, { schoolId: ids.branch, sessionId: ids.rows[1].sessionId }))
+      .resolves.toMatchObject([{ id: ids.rows[1].termId }]);
+    await expect(teacher.query(selectors.getTermsBySession, { schoolId: ids.branch, sessionId: ids.rows[0].sessionId })).rejects.toThrow();
     await expect(teacher.query(selectors.getAllClasses, { schoolId: ids.branch })).rejects.toThrow();
   });
 });

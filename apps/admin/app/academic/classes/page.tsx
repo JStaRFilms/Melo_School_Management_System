@@ -2,13 +2,14 @@
 
 import { PageHeader, workspaceContentClass, workspaceControlClass, workspaceInputClass } from "@school/ui";
 import { useAuth } from "@/AuthProvider";
+import { useActiveBranch } from "@/useActiveBranch";
 import { ClassWorkspaceContext, isDifferentClassBranch, UnavailableClassSelection } from "@/ClassWorkspaceContext";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { AdminSheet } from "@/components/ui/AdminSheet";
 import { ConfirmationModal } from "@/components/ui/ConfirmationModal";
 import { StatGroup } from "@/components/ui/StatGroup";
-import { getUserFacingErrorMessage } from "@school/shared";
+import { getUserFacingErrorMessage, hasEffectiveCapability } from "@school/shared";
 import { appToast } from "@school/shared/toast";
 import { useMutation, useQuery } from "convex/react";
 import {
@@ -52,12 +53,6 @@ type Subject = {
   code: string;
 };
 
-type Teacher = {
-  _id: string;
-  name: string;
-  email: string;
-};
-
 type ClassOffering = {
   _id: string;
   subjectId: string;
@@ -82,8 +77,7 @@ function ClassTermPicker({ terms, value, onChange }: { terms: { id: string; name
 
 function ClassesSelection() {
   const params = useSearchParams();
-  const { workspaceAccess } = useAuth();
-  const schoolId = workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId as Id<"schools"> : undefined;
+  const { activeBranchId: schoolId } = useActiveBranch();
   if (!schoolId) return null;
   if (isDifferentClassBranch(params, schoolId)) return <UnavailableClassSelection href="/academic/classes" />;
   const classId = params.get("classId"), sessionId = params.get("sessionId"), termId = params.get("termId");
@@ -94,7 +88,7 @@ function ClassesWorkspace({ schoolId, initialClass, initialSession, initialTerm 
   schoolId: Id<"schools">; initialClass: string | null; initialSession: string | null; initialTerm: string | null;
 }) {
   const router = useRouter();
-  const sessions = useQuery("functions/academic/academicSetup:listSessions" as never) as AcademicSession[] | undefined;
+  const sessions = useQuery("functions/academic/academicSetup:listSessions" as never, { schoolId } as never) as AcademicSession[] | undefined;
   const [sessionChoice, setSessionChoice] = useState(initialSession);
   const [termChoice, setTermChoice] = useState(initialTerm);
   const currentSession = sessionChoice !== null ? sessions?.find(row => row._id === sessionChoice)
@@ -106,10 +100,14 @@ function ClassesWorkspace({ schoolId, initialClass, initialSession, initialTerm 
 
   const classes = useQuery(
     "functions/academic/academicSetup:listClasses" as never,
-    !sessions || (sessionChoice !== null && !currentSession) ? "skip" : selectedSessionId ? ({ sessionId: selectedSessionId } as never) : {}
+    !sessions || (sessionChoice !== null && !currentSession) ? "skip" : selectedSessionId ? ({ schoolId, sessionId: selectedSessionId } as never) : ({ schoolId } as never)
   ) as ClassSummary[] | undefined;
-  const subjects = useQuery("functions/academic/academicSetup:listSubjects" as never) as Subject[] | undefined;
-  const teachers = useQuery("functions/academic/academicSetup:listTeachers" as never) as Teacher[] | undefined;
+  const subjects = useQuery("functions/academic/academicSetup:listSubjects" as never, { schoolId } as never) as Subject[] | undefined;
+  const { workspaceAccess } = useAuth();
+  const canViewTeachers = hasEffectiveCapability(workspaceAccess, "staff.list.view");
+  const teacherRows = useQuery(api.functions.academic.academicSetup.listTeachers,
+    canViewTeachers ? { schoolId } : "skip");
+  const teachers = teacherRows ?? [];
 
   const createClass = useMutation("functions/academic/academicSetup:createClass" as never);
   const backfillClassNaming = useMutation("functions/academic/academicSetup:backfillClassNaming" as never);
@@ -144,7 +142,7 @@ function ClassesWorkspace({ schoolId, initialClass, initialSession, initialTerm 
 
     const runBackfill = async () => {
       try {
-        await backfillClassNaming({} as never);
+        await backfillClassNaming({ schoolId } as never);
       } catch (error) {
         console.error("backfillClassNaming failed", error);
       } finally {
@@ -158,7 +156,7 @@ function ClassesWorkspace({ schoolId, initialClass, initialSession, initialTerm 
     return () => {
       cancelled = true;
     };
-  }, [backfillClassNaming, classes, hasRequestedBackfill, classChoice, selectedClassId, termChoice, term]);
+  }, [backfillClassNaming, schoolId, classes, hasRequestedBackfill, classChoice, selectedClassId, termChoice, term]);
 
   const showNotice = (notice: { tone: "success" | "error"; title?: string; message: string }) => {
     const title = notice.title ?? (notice.tone === "success" ? "Success" : "Something went wrong");
@@ -195,7 +193,7 @@ function ClassesWorkspace({ schoolId, initialClass, initialSession, initialTerm 
 
   const currentOfferings = useQuery(
     "functions/academic/academicSetup:getClassSubjects" as never,
-    selectedClassId && (termChoice === null || term) ? ({ classId: selectedClassId } as never) : "skip"
+    selectedClassId && (termChoice === null || term) ? ({ schoolId, classId: selectedClassId } as never) : "skip"
   ) as ClassOffering[] | undefined;
 
   const [activeClass, setActiveClass] = useState<ClassSummary | null>(null);
@@ -281,6 +279,7 @@ function ClassesWorkspace({ schoolId, initialClass, initialSession, initialTerm 
     setIsSubmitting(true);
     try {
       const classId = (await createClass({
+        schoolId,
         gradeName: data.gradeName,
         classLabel: data.classLabel || undefined,
         level: data.level,
@@ -290,6 +289,7 @@ function ClassesWorkspace({ schoolId, initialClass, initialSession, initialTerm 
 
       if (data.subjectIds.length > 0) {
         await setClassSubjects({
+          schoolId,
           classId,
           subjectIds: data.subjectIds,
         } as never);
@@ -317,15 +317,17 @@ function ClassesWorkspace({ schoolId, initialClass, initialSession, initialTerm 
     setIsSaving(true);
     try {
       await updateClass({
+        schoolId,
         classId: selectedClassId,
         gradeName: data.gradeName,
         classLabel: data.classLabel || null,
         level: data.level,
-        formTeacherId: data.formTeacherId || null,
+        formTeacherId: canViewTeachers ? data.formTeacherId : undefined,
         sessionId: selectedSessionId ? (selectedSessionId as never) : undefined,
       } as never);
 
       await setClassSubjects({
+        schoolId,
         classId: selectedClassId,
         subjectIds: data.subjectIds,
       } as never);
@@ -353,7 +355,7 @@ function ClassesWorkspace({ schoolId, initialClass, initialSession, initialTerm 
     if (!classToArchive) return;
     setIsArchiving(true);
     try {
-      await archiveClass({ classId: classToArchive._id } as never);
+      await archiveClass({ schoolId, classId: classToArchive._id } as never);
       if (selectedClassId === classToArchive._id) {
         setSelectedClassId(null);
       }
@@ -374,6 +376,7 @@ function ClassesWorkspace({ schoolId, initialClass, initialSession, initialTerm 
     if (!teacherId || !classId) return;
     try {
       await assignTeacherToClassSubject({
+        schoolId,
         classId,
         subjectId,
         teacherId,
@@ -396,7 +399,7 @@ function ClassesWorkspace({ schoolId, initialClass, initialSession, initialTerm 
     (termChoice !== null && terms && !term) || (classChoice !== null && classes && !currentClass)) {
     return <UnavailableClassSelection href="/academic/classes" />;
   }
-  if (classes === undefined || subjects === undefined || teachers === undefined || (termChoice !== null && !term)) {
+  if (classes === undefined || subjects === undefined || (canViewTeachers && teacherRows === undefined) || (termChoice !== null && !term)) {
     return (
       <div className="mx-auto max-w-[1600px] px-3 py-10 md:px-8">
         <div className="animate-pulse space-y-10">

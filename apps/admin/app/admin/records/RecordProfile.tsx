@@ -10,6 +10,8 @@ import type { Id } from "@school/convex/_generated/dataModel";
 import { getAdminWorkspaceAccess, hasEffectiveCapability } from "@school/shared";
 import { PageHeader, WorkspacePanel, workspaceContentClass, workspaceControlClass } from "@school/ui";
 import { useAuth } from "@/AuthProvider";
+import { useActiveBranch } from "@/useActiveBranch";
+import { isDifferentClassBranch } from "@/ClassWorkspaceContext";
 import type { RecordKind } from "@/admin-record-links";
 import { useAdminSections } from "@/AdminWorkspaceFrame";
 import { ClassAttendance, ProfileFees, ProfileResults, ProfileRoster, StudentAttendance, type ClassPeriod } from "./ProfileTabs";
@@ -25,12 +27,13 @@ export function RecordProfile({ kind }: { kind: RecordKind }) {
 
 function RecordProfileContent({ kind }: { kind: RecordKind }) {
   const { workspaceAccess, selectedSchoolId } = useAuth();
+  const { activeBranchId: schoolId } = useActiveBranch();
   const pathname = usePathname();
   const sections = useAdminSections();
   const params = useSearchParams();
-  if (workspaceAccess?.state !== "ready") return message("Checking profile access…");
+  if (!schoolId || workspaceAccess?.state !== "ready") return message("Checking profile access…");
   if (getAdminWorkspaceAccess(pathname, workspaceAccess, Boolean(selectedSchoolId)).state !== "allowed") return message("This profile isn’t available to your account.");
-  const schoolId = workspaceAccess.branch.schoolId as Id<"schools">;
+  if (isDifferentClassBranch(params, schoolId)) return message("This profile belongs to another branch.");
   if (kind === "staff") {
     const recordId = params.get("membershipId") || params.get("userId");
     return recordId ? <StaffRecord key={`${schoolId}:${recordId}`} schoolId={schoolId} recordId={recordId as Id<"users"> | Id<"branchMemberships">} /> : message("Choose a staff member using Search.");

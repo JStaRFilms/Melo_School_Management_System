@@ -22,7 +22,7 @@ type AdminRecord = FunctionReturnType<
 
 interface AdminDirectorySectionProps {
   admins: AdminRecord[];
-  schoolId?: Id<"schools">;
+  schoolId: Id<"schools">;
   viewerUserId: string | null;
   viewerIsLead: boolean;
   leadAdminId: string | null;
@@ -171,7 +171,7 @@ export function AdminDirectorySection({
               onPromote={() =>
                 void handleAction(
                   admin._id,
-                  () => promoteSchoolAdmin({ adminId: admin._id as Id<"users"> }),
+                  () => promoteSchoolAdmin({ schoolId, adminId: admin._id as Id<"users"> }),
                   "Admin re-parented",
                   "Promotion failed",
                   "We could not re-parent this admin right now."
@@ -180,7 +180,7 @@ export function AdminDirectorySection({
               onDemote={() =>
                 void handleAction(
                   admin._id,
-                  () => demoteAdminToTeacher({ adminId: admin._id as Id<"users"> }),
+                  () => demoteAdminToTeacher({ schoolId, adminId: admin._id as Id<"users"> }),
                   "Admin downgraded to Teacher",
                   "Downgrade failed",
                   "We could not downgrade this admin right now."
@@ -189,7 +189,7 @@ export function AdminDirectorySection({
               onArchive={() =>
                 void handleAction(
                   admin._id,
-                  () => archiveSchoolAdmin({ adminId: admin._id as Id<"users"> }),
+                  () => archiveSchoolAdmin({ schoolId, adminId: admin._id as Id<"users"> }),
                   "Admin archived",
                   "Archive failed",
                   "We could not archive this admin right now."
@@ -198,7 +198,7 @@ export function AdminDirectorySection({
               onRestore={() =>
                 void handleAction(
                   admin._id,
-                  () => restoreSchoolAdmin({ adminId: admin._id as Id<"users"> }),
+                  () => restoreSchoolAdmin({ schoolId, adminId: admin._id as Id<"users"> }),
                   "Admin restored",
                   "Restore failed",
                   "We could not restore this admin right now."
@@ -207,7 +207,7 @@ export function AdminDirectorySection({
               onTransferLeadership={() =>
                 void handleAction(
                   admin._id,
-                  () => transferSchoolAdminLeadership({ adminId: admin._id as Id<"users"> }),
+                  () => transferSchoolAdminLeadership({ schoolId, adminId: admin._id as Id<"users"> }),
                   "Leadership transferred",
                   "Transfer failed",
                   "We could not transfer leadership right now."

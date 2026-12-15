@@ -7,13 +7,13 @@ import { deriveSchoolTheme } from "@school/shared/theme";
 
 type Issued = { issuedAt: number; snapshot: { schoolName: string; reportAuthorityTitle?: string; primaryColor?: string; accentColor?: string; studentName: string; admissionNumber: string; className: string; sessionName: string; termName: string; subjects: { subjectId: string; name: string; order: number; comment: string }[] } };
 
-export function NarrativeClassPrint({ classId, sessionId, termId, onExit }: { classId: string; sessionId: string; termId: string; onExit: () => void }) {
+export function NarrativeClassPrint({ schoolId, classId, sessionId, termId, onExit }: { schoolId: string; classId: string; sessionId: string; termId: string; onExit: () => void }) {
   const batch = useQuery("functions/academic/narrativeReports:getIssuedClassBatch" as never,
-    { classId, sessionId, termId } as never) as { reports: Issued[]; skipped: number } | undefined;
+    { schoolId, classId, sessionId, termId } as never) as { reports: Issued[]; skipped: number } | undefined;
   const printed = useRef(false);
   useEffect(() => {
     printed.current = false;
-  }, [classId, sessionId, termId]);
+  }, [schoolId, classId, sessionId, termId]);
   useEffect(() => {
     if (!batch?.reports.length || printed.current) return;
     printed.current = true;

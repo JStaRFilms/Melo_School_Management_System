@@ -56,8 +56,8 @@ beforeEach(() => {
 it("selects and opens the linked class in the requested session", async () => {
   render(<DepartureGuardProvider><ClassesPage /></DepartureGuardProvider>);
   expect(await screen.findByText("Editing Primary 4")).toBeVisible();
-  expect(mocks.query).toHaveBeenCalledWith("listClasses", { sessionId: "session" });
-  expect(mocks.query).toHaveBeenCalledWith("getClassSubjects", { classId: "selected" });
+  expect(mocks.query).toHaveBeenCalledWith("listClasses", { schoolId: "school", sessionId: "session" });
+  expect(mocks.query).toHaveBeenCalledWith("getClassSubjects", { schoolId: "school", classId: "selected" });
   const views = within(screen.getByRole("navigation", { name: "Class context views" }));
   expect(views.getByText("Classes")).toHaveAttribute("aria-current", "page");
   for (const shortcut of views.getAllByRole("link", { name: "Timetable & Cover" })) {

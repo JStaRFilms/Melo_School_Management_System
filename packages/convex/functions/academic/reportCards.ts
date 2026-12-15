@@ -59,6 +59,7 @@ async function assertClassReportCardAccess(
     schoolId: Id<"schools">;
     role: string;
     isSchoolAdmin: boolean;
+    scopedStaff?: boolean;
     classId: Id<"classes">;
     sessionId: Id<"academicSessions">;
     termId: Id<"academicTerms">;
@@ -90,12 +91,12 @@ async function assertClassReportCardAccess(
 
 async function assertStaffReportClassAccess(ctx: QueryCtx, args: {
   userId: Id<"users">; schoolId: Id<"schools">; role: string;
-  isSchoolAdmin?: boolean; classId: Id<"classes">;
+  isSchoolAdmin?: boolean; scopedStaff?: boolean; classId: Id<"classes">;
 }) {
   if (args.role === "teacher" && !args.isSchoolAdmin) {
     if (!await teacherHasClassAccess(ctx, args.userId, args.schoolId, args.classId))
       throw new ConvexError("Not assigned to this class");
-  } else {
+  } else if (!args.scopedStaff) {
     await assertAdminForSchool(ctx, args.userId, args.schoolId, args.role);
   }
 }
@@ -229,6 +230,7 @@ export async function buildStudentReportCard(
     preferredClassId?: Id<"classes">;
     releaseKind?: ReportReleaseKind;
     skipRoleCheck?: boolean;
+    scopedStaff?: boolean;
     imageUrlCache?: ReportImageUrlCache;
     loadClassPeriod?: () => Promise<ReportCardClassPeriod>;
   },
@@ -332,11 +334,14 @@ export const getStudentReportCard = query({
   handler: async (ctx, args) => {
     const { userId, schoolId, role, isSchoolAdmin } =
       await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.report_cards.preview" });
+    const scopedStaff = Boolean(args.schoolId && role !== "teacher");
+    if (scopedStaff) await requireCapability(ctx, schoolId, "academic.report_cards.preview");
     return await buildStudentReportCard(ctx, {
       userId,
       schoolId,
       role,
       isSchoolAdmin,
+      scopedStaff,
       studentId: args.studentId,
       sessionId: args.sessionId,
       termId: args.termId,
@@ -360,8 +365,10 @@ export const getStudentReportCardCertificationState = query({
     const auth = await getAuthenticatedSchoolMembership(ctx, {
       schoolId: args.schoolId, capability: "academic.report_cards.preview",
     });
+    const scopedStaff = Boolean(args.schoolId && auth.role !== "teacher");
+    if (scopedStaff) await requireCapability(ctx, auth.schoolId, "academic.report_cards.preview");
     const [classDoc, period] = await Promise.all([
-      assertClassReportCardAccess(ctx, { ...args, ...auth }),
+      assertClassReportCardAccess(ctx, { ...args, ...auth, scopedStaff }),
       loadReportCardPeriod(ctx, { ...args, schoolId: auth.schoolId }),
     ]);
     return buildReportCardCertificationState(ctx, period, classDoc, args.studentId, auth.isSchoolAdmin, args.releaseKind);
@@ -379,12 +386,15 @@ export const getStudentsForReportCardBatch = query({
   handler: async (ctx, args) => {
     const { userId, schoolId, role, isSchoolAdmin } =
       await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.report_cards.preview" });
+    const scopedStaff = Boolean(args.schoolId && role !== "teacher");
+    if (scopedStaff) await requireCapability(ctx, schoolId, "academic.report_cards.preview");
 
     await assertClassReportCardAccess(ctx, {
       userId,
       schoolId,
       role,
       isSchoolAdmin,
+      scopedStaff,
       classId: args.classId,
       sessionId: args.sessionId,
       termId: args.termId,
@@ -411,12 +421,15 @@ export const getClassReportCards = query({
   handler: async (ctx, args) => {
     const { userId, schoolId, role, isSchoolAdmin } =
       await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.report_cards.preview" });
+    const scopedStaff = Boolean(args.schoolId && role !== "teacher");
+    if (scopedStaff) await requireCapability(ctx, schoolId, "academic.report_cards.preview");
 
     await assertClassReportCardAccess(ctx, {
       userId,
       schoolId,
       role,
       isSchoolAdmin,
+      scopedStaff,
       classId: args.classId,
       sessionId: args.sessionId,
       termId: args.termId,
@@ -474,6 +487,8 @@ export const saveStudentReportCardComments = mutation({
         schoolId: args.schoolId,
         capability: "academic.assessments.enter",
       });
+    const scopedStaff = Boolean(args.schoolId && role !== "teacher");
+    if (scopedStaff) await requireCapability(ctx, schoolId, "academic.assessments.enter");
     await assertSessionScoringAvailable(ctx, schoolId, args.sessionId);
     const [student, session, term, commentDocs, reports] =
       await Promise.all([
@@ -510,15 +525,16 @@ export const saveStudentReportCardComments = mutation({
       .withIndex("by_student_and_term", q => q.eq("schoolId", schoolId).eq("studentId", args.studentId)
         .eq("sessionId", args.sessionId).eq("termId", args.termId)).first();
     const classId = issued?.classId ?? firstRecord?.classId ?? student.classId;
+    const classDoc = await ctx.db.get(classId);
+    if (!classDoc || classDoc.schoolId !== schoolId) throw new ConvexError("Class not found");
     if (issued) {
-      const classDoc = await ctx.db.get(classId);
-      if (!classDoc || classDoc.schoolId !== schoolId || issued.report.classId !== classId ||
+      if (issued.report.classId !== classId ||
           issued.report.student._id !== student._id)
         throw new ConvexError("Conflicting issued report class or student");
       if (!isReportCardCorrectionWindow(session, term, classDoc, student))
         throw new ConvexError("Certified report drafts cannot be edited outside the active correction window");
     }
-    await assertStaffReportClassAccess(ctx, { userId, schoolId, role, isSchoolAdmin, classId });
+    await assertStaffReportClassAccess(ctx, { userId, schoolId, role, isSchoolAdmin, classId, scopedStaff });
     if (role === "teacher" && !isSchoolAdmin && args.headTeacherComment !== undefined)
       throw new ConvexError("Admin access required");
     if (issued) {
@@ -671,6 +687,7 @@ export const certifyStudentReportCard = mutation({
       role,
       isSchoolAdmin,
       preferredClassId: args.classId,
+      scopedStaff: Boolean(args.schoolId),
     });
     if (report.certifiedAt) {
       if (report.scoringPolicyWarning) throw new ConvexError(report.scoringPolicyWarning);
@@ -770,7 +787,7 @@ export const recertifyStudentReportCard = mutation({
     const { classId, sessionId, termId, studentId } = args;
     const tuple = { schoolId, classId, sessionId, termId, releaseKind: args.releaseKind };
     const [classDoc, period, student] = await Promise.all([
-      assertClassReportCardAccess(ctx, { ...tuple, userId, role, isSchoolAdmin }),
+      assertClassReportCardAccess(ctx, { ...tuple, userId, role, isSchoolAdmin, scopedStaff: Boolean(args.schoolId) }),
       loadReportCardPeriod(ctx, tuple),
       ctx.db.get(studentId),
     ]);

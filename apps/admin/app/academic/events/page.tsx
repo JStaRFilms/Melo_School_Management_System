@@ -1,6 +1,7 @@
 "use client";
 
 import { useDeferredValue, useMemo, useRef, useState, useEffect } from "react";
+import { useActiveBranch } from "@/useActiveBranch";
 import { useMutation, useQuery } from "convex/react";
 import { Search } from "lucide-react";
 import { getUserFacingErrorMessage, hasEffectiveCapability } from "@school/shared";
@@ -50,17 +51,18 @@ function toTimestamp(value: string, isEnd = false, isAllDay = false) {
 }
 
 export default function EventsPage() {
+  const { activeBranchId: schoolId } = useActiveBranch();
+  return schoolId ? <EventsPageContent key={schoolId} schoolId={schoolId} /> : null;
+}
+
+function EventsPageContent({ schoolId }: { schoolId: Id<"schools"> }) {
   const { workspaceAccess } = useAuth();
-  const schoolId =
-    workspaceAccess?.state === "ready"
-      ? (workspaceAccess.branch.schoolId as Id<"schools">)
-      : null;
   const canSendParentEmails = hasEffectiveCapability(workspaceAccess, "comms.parents.send");
   const commsSettings = useQuery(
     api.functions.academic.schoolBranding.getSchoolCommsSettings,
     schoolId && canSendParentEmails ? { schoolId } : "skip",
   );
-  const events = useQuery(api.functions.academic.events.listEvents, {});
+  const events = useQuery(api.functions.academic.events.listEvents, { schoolId });
   
   const createEvent = useMutation("functions/academic/events:createEvent" as never);
   const updateEvent = useMutation("functions/academic/events:updateEvent" as never);
@@ -147,6 +149,7 @@ export default function EventsPage() {
     setBusyState("create");
     try {
       await createEvent({
+        schoolId,
         ...data,
         startDate: toTimestamp(data.startDate, false, data.isAllDay),
         endDate: toTimestamp(data.endDate, true, data.isAllDay),
@@ -181,6 +184,7 @@ export default function EventsPage() {
     setBusyState("update");
     try {
       await updateEvent({
+        schoolId,
         eventId: id,
         ...data,
         startDate: toTimestamp(data.startDate, false, data.isAllDay),
@@ -218,7 +222,7 @@ export default function EventsPage() {
 
     setBusyState("archive");
     try {
-      await archiveEvent({ eventId: id } as never);
+      await archiveEvent({ schoolId, eventId: id } as never);
       if (selectedEventId === id) setSelectedEventId(null);
       showNotice({ tone: "success", title: "Event Archived", message: "Removed from live calendar." });
     } catch (err) {
