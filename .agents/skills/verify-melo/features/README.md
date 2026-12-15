@@ -17,6 +17,7 @@ Read this index before driving the app. These recipes cover the current syntheti
 - [Teacher roster](teacher-roster.md): dependent academic selectors, assigned pupils, reload context, and mobile rendering without score writes.
 - [Parent learning](parent-learning.md): linked pupil, topic filtering, empty/clear state, detail navigation, and mobile list.
 - [Workspace access](workspace-access.md): unsigned protected-route redirect and Teacher rejection from Admin editing. UI checks are not full endpoint authorization coverage.
+- [Staff permissions and branch switching](../../../../docs/features/StaffPermissions.md#browser-acceptance): review permissions and role copies, check protected accounts and delegation, and cancel a branch switch with unsaved edits on desktop and phone.
 - [Admin record search, profiles and bulk certification](../../../../docs/features/AdminRecordProfiles.md#browser-acceptance): search shortcuts, permitted records, drawer defaults in Students, Collections and Report Cards, fee-period changes, subject expansion and search, keyboard focus return, report round trip and read-only bulk review.
 - [Admin class context](../../../../docs/features/FirstBellAdminNavigation.md#browser-acceptance): retain the class across permitted pages, reject mismatched branch and period links, and protect a local score draft when leaving.
 - [Admin Home · First Bell](../../../../docs/features/AdminCalmHome.md#browser-acceptance): role-aware Home, search, alerts, theme persistence, phone navigation, and connection/draft states.

@@ -503,6 +503,7 @@ describe("Task B-03 / M2: Capability RBAC and Append-Only Audit Kernel (H2/F1)",
     const owner = t.withIdentity({ tokenIdentifier: "https://auth.melo.test|proprietor-paula" });
     const workspace = await owner.query(api.functions.academic.rbac.getPermissionWorkspace, { schoolId });
     expect(workspace.factoryTemplates).toHaveLength(7);
+    expect(workspace.members).toContainEqual(expect.objectContaining({ membershipId: proprietorMembershipId, isSelf: true, isProprietor: true, legacyBaseline: false }));
     const revokeRelease = "academic.report_cards.revoke_release";
     expect(SENSITIVE_CAPABILITIES.has(revokeRelease)).toBe(true);
     expect(await owner.query(api.functions.academic.rbac.hasViewerCapability, { schoolId, capability: revokeRelease })).toBe(true);
@@ -514,8 +515,13 @@ describe("Task B-03 / M2: Capability RBAC and Append-Only Audit Kernel (H2/F1)",
       expect(FACTORY_ROLE_DEFINITIONS[role].capabilities).toEqual(expect.arrayContaining(["comms.parents.send", "comms.outbox.view"]));
       expect(FACTORY_ROLE_DEFINITIONS[role].capabilities).not.toContain(revokeRelease);
     }
+    const effectiveBeforeCopy = await t.run(ctx => evaluateEffectiveCapabilities(ctx, managerMembershipId));
     const version = await owner.mutation(api.functions.academic.rbac.createRoleTemplateVersion, { schoolId, name: "Academic reviewer", capabilities: ["academic.classes.manage"], reason: "Reviewed branch template configuration" });
+    expect(await t.run(ctx => evaluateEffectiveCapabilities(ctx, managerMembershipId))).toEqual(effectiveBeforeCopy);
     await owner.mutation(api.functions.academic.rbac.assignRoleToMembership, { schoolId, targetMembershipId: managerMembershipId, roleTemplateId: version.templateId });
+    const updatedWorkspace = await owner.query(api.functions.academic.rbac.getPermissionWorkspace, { schoolId });
+    expect(updatedWorkspace.branchVersions).toContainEqual(expect.objectContaining({ _id: version.templateId, schoolId }));
+    expect(updatedWorkspace.members).toContainEqual(expect.objectContaining({ membershipId: managerMembershipId, roleNames: ["Academic reviewer"], isProprietor: false }));
     await owner.mutation(api.functions.academic.rbac.setDelegationCeiling, { schoolId, targetMembershipId: managerMembershipId, allowedCapabilities: ["academic.classes.manage"] });
     await expect(owner.mutation(api.functions.academic.rbac.setDelegationCeiling, { schoolId, targetMembershipId: proprietorMembershipId, allowedCapabilities: [] })).rejects.toThrow("Anti-self-edit");
     const foreignTemplate = await t.run(async ctx => {
