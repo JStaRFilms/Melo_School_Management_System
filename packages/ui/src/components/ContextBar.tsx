@@ -39,7 +39,9 @@ export function ContextBar({
       {tabs.length > 0 ? (
         <nav
           aria-label={`${scopeLabel} views`}
-          className="flex min-w-0 flex-wrap items-center gap-x-3 border-b border-ui-border"
+          className={renderLink
+            ? "flex min-w-0 flex-wrap items-center gap-x-3 border-b border-ui-border"
+            : "flex min-w-0 gap-1 overflow-x-auto border-t border-ui-border px-3"}
         >
           {tabs.map((tab) => {
             const tabClass = [
