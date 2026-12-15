@@ -58,6 +58,8 @@ export default function AdminDashboardPage() {
   const canViewSubjects = academicAdmin && can("academic.subjects.manage");
   const canViewBilling = canOpen("/billing") && can("finance.reports.view");
   const [now] = useState(() => Date.now());
+  // Bucket upcoming-event queries to the minute so returning to Home hits the warm subscription cache.
+  const eventsFromTimestamp = Math.floor(now / 60_000) * 60_000;
   const classes = useQuery(academic.listClasses, canViewClasses ? {} : "skip");
   const teachers = useQuery(academic.listTeachers, canViewTeachers ? {} : "skip");
   const subjects = useQuery(academic.listSubjects, canViewSubjects ? {} : "skip");
@@ -66,7 +68,7 @@ export default function AdminDashboardPage() {
   const terms = useQuery(academic.listTermsBySession, activeSession ? { sessionId: activeSession._id } : "skip");
   const activeTerm = terms?.find(item => item.isActive);
   const updates = useQuery(academic.listAcademicTimelineAuditEvents, canViewClasses ? {} : "skip");
-  const events = useQuery(api.functions.academic.events.listEvents, canViewClasses ? { fromTimestamp: now } : "skip");
+  const events = useQuery(api.functions.academic.events.listEvents, canViewClasses ? { fromTimestamp: eventsFromTimestamp } : "skip");
   const billing = useQuery(api.functions.billing.getBillingDashboard, canViewBilling ? {} : "skip");
   const focus = getAdminHomeFocus(access);
   const admissionsSchoolId = focus === "admissions" && access?.state === "ready" && access.membership && canOpen("/admin/admissions") && can("enrollment.applications.list")

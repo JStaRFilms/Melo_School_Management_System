@@ -4,6 +4,7 @@ import "@school/ui/tokens.css";
 import "./globals.css";
 import { AuthProvider } from "@/AuthProvider";
 import { ConvexClientProvider } from "@/ConvexClientProvider";
+import { PersistentPlatformShell } from "@/PersistentPlatformShell";
 import { hasConvexAuthEnv } from "@school/auth";
 import { AppToaster } from "@school/shared/toast";
 import { getToken } from "@/auth-server";
@@ -35,7 +36,7 @@ export default async function RootLayout({
         <ConvexClientProvider initialToken={initialToken}>
           <AuthProvider>
             <AppToaster />
-            {children}
+            <PersistentPlatformShell>{children}</PersistentPlatformShell>
           </AuthProvider>
         </ConvexClientProvider>
       </body>
