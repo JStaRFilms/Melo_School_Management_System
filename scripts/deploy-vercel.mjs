@@ -5,6 +5,13 @@
  * Replaces automatic Git webhook builds (disabled via `git.deploymentEnabled: false`
  * in vercel.json so PR pushes never burn Vercel Hobby's 100/day deployment creation cap).
  *
+ * Supports:
+ *   --target preview|pilot|production
+ *   --app    changed|all|<single-app>|<comma,separated,apps>
+ *   --ref    optional Git ref/SHA override (defaults to preview / pilot / master)
+ *   --base   optional Git base ref/SHA for `--app changed` (defaults to `<ref>^1`)
+ *   --dry-run
+ *
  * Required env:
  *   VERCEL_TOKEN       Vercel personal access token (never logged)
  * Optional env:
@@ -12,9 +19,13 @@
  *   GITHUB_STEP_SUMMARY  Path to write a Markdown deployment summary table
  */
 
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import path from "node:path";
 import process from "node:process";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 export const ALL_APPS = [
   "melo-admin",
@@ -26,48 +37,209 @@ export const ALL_APPS = [
   "melo-www",
 ];
 
+export const APP_DIR_TO_PROJECT = {
+  admin: "melo-admin",
+  portal: "melo-portal",
+  teacher: "melo-teacher",
+  platform: "melo-platform",
+  apply: "melo-apply",
+  sites: "melo-sites",
+  www: "melo-www",
+};
+
 export const TARGET_DEFAULT_REF = {
   preview: "preview",
   pilot: "pilot",
   production: "master",
 };
 
-export function resolveDeployPlan({ target, app, ref }) {
+const GLOBAL_IMPACT_FILES = new Set([
+  "package.json",
+  "pnpm-lock.yaml",
+  "pnpm-workspace.yaml",
+  "turbo.json",
+  "tsconfig.json",
+  "vercel.json",
+]);
+
+function readJsonIfExists(filePath) {
+  if (!fs.existsSync(filePath)) return null;
+  return JSON.parse(fs.readFileSync(filePath, "utf8"));
+}
+
+function collectWorkspaceDeps(pkgJson) {
+  const deps = new Set();
+  for (const field of ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]) {
+    const map = pkgJson?.[field];
+    if (!map || typeof map !== "object") continue;
+    for (const name of Object.keys(map)) {
+      if (name.startsWith("@school/")) deps.add(name);
+    }
+  }
+  return deps;
+}
+
+/**
+ * Dynamically inspects `apps/* /package.json` and `packages/* /package.json` so
+ * changed-file routing always reflects the live workspace dependency graph.
+ */
+export function buildWorkspaceDependencyGraph(repoRoot = REPO_ROOT) {
+  const pkgDirToName = new Map();
+  const pkgNameToDeps = new Map();
+  const packagesRoot = path.join(repoRoot, "packages");
+  if (fs.existsSync(packagesRoot)) {
+    for (const entry of fs.readdirSync(packagesRoot, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const pkg = readJsonIfExists(path.join(packagesRoot, entry.name, "package.json"));
+      if (!pkg?.name) continue;
+      pkgDirToName.set(entry.name, pkg.name);
+      pkgNameToDeps.set(pkg.name, collectWorkspaceDeps(pkg));
+    }
+  }
+
+  const appProjectToTransitiveDeps = new Map();
+  const appsRoot = path.join(repoRoot, "apps");
+  for (const [appDir, projectName] of Object.entries(APP_DIR_TO_PROJECT)) {
+    const pkg = readJsonIfExists(path.join(appsRoot, appDir, "package.json"));
+    const direct = collectWorkspaceDeps(pkg);
+    const seen = new Set();
+    const queue = [...direct];
+    while (queue.length > 0) {
+      const dep = queue.shift();
+      if (seen.has(dep)) continue;
+      seen.add(dep);
+      for (const next of pkgNameToDeps.get(dep) ?? []) {
+        if (!seen.has(next)) queue.push(next);
+      }
+    }
+    appProjectToTransitiveDeps.set(projectName, seen);
+  }
+
+  return { pkgDirToName, appProjectToTransitiveDeps };
+}
+
+/**
+ * Maps a list of repo-relative changed file paths to the subset of Vercel
+ * projects in `ALL_APPS` that need rebuilding.
+ */
+export function detectAffectedApps(changedFiles, graph = buildWorkspaceDependencyGraph()) {
+  const affected = new Set();
+  for (const rawFile of changedFiles) {
+    const file = rawFile.replace(/\\/g, "/").trim();
+    if (!file) continue;
+
+    if (GLOBAL_IMPACT_FILES.has(file)) {
+      return [...ALL_APPS];
+    }
+
+    const parts = file.split("/");
+    if (parts[0] === "apps" && parts[1]) {
+      const project = APP_DIR_TO_PROJECT[parts[1]];
+      if (project) affected.add(project);
+      continue;
+    }
+
+    if (parts[0] === "packages" && parts[1]) {
+      if (parts[1] === "typescript-config") {
+        return [...ALL_APPS];
+      }
+      const pkgName = graph.pkgDirToName.get(parts[1]);
+      if (!pkgName) {
+        // Unknown package directory: conservatively rebuild all apps.
+        return [...ALL_APPS];
+      }
+      for (const [projectName, deps] of graph.appProjectToTransitiveDeps.entries()) {
+        if (deps.has(pkgName)) affected.add(projectName);
+      }
+    }
+  }
+
+  return ALL_APPS.filter((app) => affected.has(app));
+}
+
+function getChangedFilesFromGit({ ref, base, repoRoot = REPO_ROOT }) {
+  const targetRev = ref || "HEAD";
+  const baseRev = (base ?? "").trim() || `${targetRev}^1`;
+  const stdout = execFileSync("git", ["diff", "--name-only", `${baseRev}..${targetRev}`], {
+    cwd: repoRoot,
+    encoding: "utf8",
+  });
+  return stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+export function resolveDeployPlan({
+  target,
+  app,
+  ref,
+  base = "",
+  changedFiles,
+  graph,
+  getChangedFilesFn,
+}) {
   if (!Object.hasOwn(TARGET_DEFAULT_REF, target)) {
     throw new Error(`Unsupported target "${target}". Expected one of: preview, pilot, production.`);
   }
   const resolvedRef = (ref ?? "").trim() || TARGET_DEFAULT_REF[target];
+  const vercelTarget = target === "production" ? "production" : undefined;
+  const rawApp = (app ?? "").trim();
 
-  if (target === "pilot") {
-    if (app !== "all" && app !== "melo-admin") {
-      throw new Error(`Target "pilot" only allows "melo-admin" (or "all", which resolves to melo-admin). Got "${app}".`);
-    }
-    return {
-      target,
-      vercelTarget: undefined,
-      ref: resolvedRef,
-      projects: ["melo-admin"],
-    };
+  if (!rawApp) {
+    throw new Error(`Missing --app value. Expected "changed", "all", or one/more of: ${ALL_APPS.join(", ")}.`);
   }
 
-  if (app === "all") {
+  if (rawApp === "all") {
     return {
       target,
-      vercelTarget: target === "production" ? "production" : undefined,
+      vercelTarget,
       ref: resolvedRef,
       projects: [...ALL_APPS],
     };
   }
 
-  if (!ALL_APPS.includes(app)) {
-    throw new Error(`Unsupported app "${app}". Expected "all" or one of: ${ALL_APPS.join(", ")}.`);
+  if (rawApp === "changed") {
+    const files =
+      changedFiles ??
+      (getChangedFilesFn ?? getChangedFilesFromGit)({
+        ref: resolvedRef,
+        base,
+      });
+    return {
+      target,
+      vercelTarget,
+      ref: resolvedRef,
+      projects: detectAffectedApps(files, graph ?? buildWorkspaceDependencyGraph()),
+      changedFileCount: files.length,
+    };
+  }
+
+  const requested = rawApp
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+  if (requested.length === 0) {
+    throw new Error(`Unsupported app "${app}". Expected "changed", "all", or one/more of: ${ALL_APPS.join(", ")}.`);
+  }
+
+  const seen = new Set();
+  const projects = [];
+  for (const name of requested) {
+    if (!ALL_APPS.includes(name)) {
+      throw new Error(`Unsupported app "${name}". Expected "changed", "all", or one/more of: ${ALL_APPS.join(", ")}.`);
+    }
+    if (!seen.has(name)) {
+      seen.add(name);
+      projects.push(name);
+    }
   }
 
   return {
     target,
-    vercelTarget: target === "production" ? "production" : undefined,
+    vercelTarget,
     ref: resolvedRef,
-    projects: [app],
+    projects,
   };
 }
 
@@ -172,12 +344,13 @@ export async function deployProject({ projectName, ref, vercelTarget, token, tea
 }
 
 export function parseArgs(argv) {
-  const out = { target: "", app: "all", ref: "", dryRun: false };
+  const out = { target: "", app: "changed", ref: "", base: "", dryRun: false };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--target") out.target = argv[++i] ?? "";
-    else if (arg === "--app") out.app = argv[++i] ?? "all";
+    else if (arg === "--app") out.app = argv[++i] ?? "changed";
     else if (arg === "--ref") out.ref = argv[++i] ?? "";
+    else if (arg === "--base") out.base = argv[++i] ?? "";
     else if (arg === "--dry-run") out.dryRun = true;
     else throw new Error(`Unknown argument: ${arg}`);
   }
@@ -190,11 +363,27 @@ async function main() {
   const token = process.env.VERCEL_TOKEN?.trim();
   const teamId = process.env.VERCEL_TEAM_ID?.trim() || undefined;
 
+  if (plan.projects.length === 0) {
+    console.log(
+      `No workspace apps affected for target=${plan.target}, ref=${plan.ref} (${plan.changedFileCount ?? 0} changed files). Skipping Vercel deployments.`,
+    );
+    const summaryPath = process.env.GITHUB_STEP_SUMMARY;
+    if (summaryPath) {
+      fs.appendFileSync(
+        summaryPath,
+        `### Vercel On-Demand Deploy (${plan.target} · \`${plan.ref}\`)\n\nNo workspace apps were affected by this diff; 0 deployments created.\n`,
+      );
+    }
+    return;
+  }
+
   if (!token) {
     throw new Error("Missing VERCEL_TOKEN environment variable.");
   }
 
-  console.log(`Deploy plan: target=${plan.target}, ref=${plan.ref}, projects=${plan.projects.join(", ")}${args.dryRun ? " (DRY RUN)" : ""}`);
+  console.log(
+    `Deploy plan: target=${plan.target}, ref=${plan.ref}, projects=${plan.projects.join(", ")}${args.dryRun ? " (DRY RUN)" : ""}`,
+  );
 
   const results = [];
   for (const projectName of plan.projects) {
@@ -225,7 +414,7 @@ async function main() {
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch((error) => {
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(1);
