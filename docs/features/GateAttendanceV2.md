@@ -17,6 +17,10 @@ Gate uses only the newest enabled schedule for the active term. Until a mileston
 
 A connected Gate refreshes when a new policy revision invalidates its lease. A disconnected device cannot receive unscheduled changes; it stops showing cached clearance no later than its issued expiry. Neither a policy change nor a retry rewrites prior attendance.
 
+### Fee clearance Admin browser acceptance
+
+On isolated synthetic QA, choose a term at `/billing/clearance`. Confirm the saved schedule marks In effect and Next, and that the minimum and student counts are presented separately. Confirm unavailable counts are not shown as zero. Check that the schedule stacks before the status panel on a phone. With fee-plan management access, open Edit schedule, add or remove a milestone, review, then cancel and confirm the saved policy is unchanged. For an authorized save test, use an isolated term and reopen to confirm persistence. A Finance viewer without fee-plan management must not be offered Edit schedule. Gate behavior and its data projection are unchanged.
+
 ## Storage
 
 `feeClearancePolicies` stores school- and term-scoped revisions, including the schedule, author, version, and idempotency key. `gateRosterLeases` stores the issued expiry and policy revision when present; both fields are optional for older leases. Attendance continues to use `gateEvents`, `attendanceDaily`, `gateParentNotices`, and `auditEvents`. The Gate backend uses each branch’s school record ID for both school and branch.

@@ -5,6 +5,7 @@ import { components, internal } from "../../_generated/api";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { internalAction, internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "../../_generated/server";
 import { getAuthenticatedSchoolMembership, assertAdminForSchool } from "./auth";
+import { requireCapability } from "./rbac";
 import { isEmailAddress, normalizeEmailCase } from "../foundation/normalize";
 
 const FIVE_MINUTES = 5 * 60_000;
@@ -13,11 +14,14 @@ const limiter = new RateLimiter(components.rateLimiter, {
 });
 type ReadCtx = QueryCtx | MutationCtx;
 
-async function authorizedTarget(ctx: ReadCtx, userId: Id<"users">) {
+async function authorizedTarget(ctx: ReadCtx, userId: Id<"users">, schoolId?: Id<"schools">) {
   const user = await ctx.db.get(userId);
   if (!user || user.isArchived) throw new ConvexError("Account not found");
-  const actor = await getAuthenticatedSchoolMembership(ctx, { capability: user.role === "student" || user.role === "parent" ? "enrollment.intakes.manage" : user.lastCredentialOperation?.kind === "ready" ? "staff.onboard" : "staff.password.reset" });
-  await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
+  const capability = user.role === "student" || user.role === "parent" ? "enrollment.intakes.manage"
+    : user.lastCredentialOperation?.kind === "ready" ? "staff.onboard" : "staff.password.reset";
+  const actor = await getAuthenticatedSchoolMembership(ctx, { schoolId, capability });
+  if (schoolId) await requireCapability(ctx, schoolId, capability);
+  else await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
   if (user.schoolId !== actor.schoolId) throw new ConvexError("Account not found");
   return user;
 }
@@ -54,9 +58,9 @@ async function linkedAccount(ctx: ReadCtx, target: Doc<"users">) {
 }
 
 export const getAccountNoticeState = query({
-  args: { userId: v.id("users") },
+  args: { schoolId: v.optional(v.id("schools")), userId: v.id("users") },
   handler: async (ctx, args) => {
-    const target = await authorizedTarget(ctx, args.userId);
+    const target = await authorizedTarget(ctx, args.userId, args.schoolId);
     const operation = target.lastCredentialOperation;
     const notice = operation ? await ctx.db.query("accountNoticeOutbox").withIndex("by_target_user_and_operation", q => q.eq("targetUserId", target._id).eq("operationId", operation.operationId)).unique() : null;
     const guardians: Array<{ userId: Id<"users">; name: string; email: string }> = [];
@@ -104,13 +108,13 @@ async function enqueue(ctx: MutationCtx, target: Doc<"users">, operationId: stri
 }
 
 export const enqueueAccountNotice = mutation({
-  args: { userId: v.id("users"), operationId: v.string(), guardianUserId: v.optional(v.id("users")) },
-  handler: async (ctx, args) => enqueue(ctx, await authorizedTarget(ctx, args.userId), args.operationId, args.guardianUserId),
+  args: { schoolId: v.optional(v.id("schools")), userId: v.id("users"), operationId: v.string(), guardianUserId: v.optional(v.id("users")) },
+  handler: async (ctx, args) => enqueue(ctx, await authorizedTarget(ctx, args.userId, args.schoolId), args.operationId, args.guardianUserId),
 });
 export const enqueueAccountNoticeInternal = internalMutation({
-  args: { userId: v.id("users"), operationId: v.string() },
+  args: { schoolId: v.optional(v.id("schools")), userId: v.id("users"), operationId: v.string() },
   handler: async (ctx, args) => {
-    const target = await authorizedTarget(ctx, args.userId);
+    const target = await authorizedTarget(ctx, args.userId, args.schoolId);
     // Student delivery requires a deliberate guardian selection in the completed record panel.
     if (target.role === "student") return null;
     return enqueue(ctx, target, args.operationId);
@@ -118,11 +122,11 @@ export const enqueueAccountNoticeInternal = internalMutation({
 });
 
 export const retryAccountNotice = mutation({
-  args: { outboxId: v.id("accountNoticeOutbox") },
+  args: { schoolId: v.optional(v.id("schools")), outboxId: v.id("accountNoticeOutbox") },
   handler: async (ctx, args) => {
     const row = await ctx.db.get(args.outboxId);
     if (!row) throw new ConvexError("Notice not found");
-    const target = await authorizedTarget(ctx, row.targetUserId);
+    const target = await authorizedTarget(ctx, row.targetUserId, args.schoolId);
     if (row.schoolId !== target.schoolId || !await linkedAccount(ctx, target)) throw new ConvexError("Notice context changed");
     if (row.state === "accepted" || row.state === "pending" || row.state === "sending") return null;
     const recipient = await linkedRecipient(ctx, target, row.recipientUserId);

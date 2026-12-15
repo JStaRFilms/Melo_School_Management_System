@@ -17,7 +17,10 @@ const readyAccess = () => ({
   teacherAssignments: { source: "domain_checks_required", legacyTeacherId: null },
 } satisfies ReadyAccess);
 vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ workspaceAccess: readyAccess() }) }));
-vi.mock("@/AdminWorkspaceFrame", () => ({ useAdminNavigation: () => ({ pathname: "/billing/collections", access: readyAccess(), sections: [] }) }));
+vi.mock("@/AdminWorkspaceFrame", () => ({
+  useAdminNavigation: () => ({ pathname: "/billing/collections", access: readyAccess(), sections: [] }),
+  useAdminSections: () => [{ href: "/billing/collections" }],
+}));
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/billing/collections",
@@ -38,6 +41,8 @@ const readClass = vi.fn();
 vi.spyOn(client, "watchQuery").mockImplementation((...[query, args]) => ({
   localQueryResult: () => {
     const name = getFunctionName(query);
+    if (name.endsWith(":getStudentRecordSummary")) return { name: "Ada Cole", admissionNumber: "123", className: "Primary 4", photoUrl: null, status: "active" };
+    if (name.endsWith(":getStudentTermFees")) return { totals, invoices: [{ number: "INV-1", issuedAt: 1, billedMinor: 12500, dueMinor: 5500 }], payments: [] };
     return name.endsWith(":listCollectionTerms") ? readTerms() : name.endsWith(":getCollectionClass") ? readClass(args) : readPage(args);
   },
   onUpdate(callback) {
@@ -106,8 +111,9 @@ it("opens the active term, then drills into a class and separates sponsor paymen
   expect(screen.getAllByText("Primary 4")).toHaveLength(1);
   expect(screen.getByRole("button", { name: /Dara Nwosu.*Fully reduced/i })).toBeVisible();
   expect(readPage).toHaveBeenCalledWith(expect.objectContaining({ schoolId: "school", sessionId: "session", termId: "first", currency: "NGN", classId: "p4" }));
-  fireEvent.click(screen.getByRole("button", { name: /Ada Cole.*Part-paid/i }));
-  const inspector = within(screen.getByRole("dialog", { name: "Student balance" }));
+  const trigger = screen.getByRole("button", { name: /Ada Cole.*Part-paid/i });
+  fireEvent.click(trigger);
+  const inspector = within(screen.getByRole("dialog", { name: "Student profile" }));
   expect(inspector.getByText("Ada Cole")).toBeVisible();
   expect(inspector.queryByRole("link", { name: /Ada Cole/ })).not.toBeInTheDocument();
   expect(within(inspector.getByRole("region", { name: "Payments applied" })).getByText(money(2000))).toBeVisible();
@@ -115,6 +121,7 @@ it("opens the active term, then drills into a class and separates sponsor paymen
   expect(reductions.getByText(money(-1000))).toBeVisible();
   expect(reductions.getByText(money(13500))).toBeVisible();
   fireEvent.click(inspector.getByRole("button", { name: "Close" }));
+  expect(trigger).toHaveFocus();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "Primary 4", level: 1 })).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "All classes" }));
@@ -138,9 +145,10 @@ it.each(["enrollment.intakes.manage", "academic.report_cards.preview"] as const)
   renderCollections();
   fireEvent.click(screen.getByRole("button", { name: /Primary 4/ }));
   fireEvent.click(screen.getByRole("button", { name: /Ada Cole.*Part-paid/i }));
-  const inspector = within(screen.getByRole("dialog", { name: "Student balance" }));
+  const inspector = within(screen.getByRole("dialog", { name: "Student profile" }));
+  expect(inspector.getByRole("tab", { name: "Fees", selected: true })).toBeVisible();
   expect(inspector.getByRole("link", { name: "Ada Cole, student profile" })).toHaveAttribute(
-    "href", "/admin/records/student?studentId=student&classId=p4&sessionId=session&termId=first",
+    "href", "/admin/records/student?schoolId=school&studentId=student&classId=p4&sessionId=session&termId=first&tab=fees",
   );
 });
 
@@ -230,8 +238,8 @@ it("updates the open class and inspector after a rename, then focuses the term p
   readClass.mockReturnValue({ id: "p4", name: "Year 4" });
   act(() => { listeners.forEach(callback => callback()); });
   expect(screen.getByRole("heading", { level: 1, name: "Year 4" })).toBeVisible();
-  const dialog = screen.getByRole("dialog", { name: "Student balance" });
-  expect(dialog).toHaveAccessibleDescription(/Year 4/);
+  const dialog = screen.getByRole("dialog", { name: "Student profile" });
+  expect(within(dialog).getByText("123 · Year 4")).toBeVisible();
   fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
 
   readPage.mockReturnValue(page([]));

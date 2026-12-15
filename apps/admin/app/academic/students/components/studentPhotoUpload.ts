@@ -1,8 +1,11 @@
 "use client";
 
+import type { Id } from "@school/convex/_generated/dataModel";
+
 import { getStudentPhotoValidationError } from "./studentPhotoValidation";
 
 export type SaveStudentPhotoArgs = {
+  schoolId?: Id<"schools">;
   studentId: any;
   bytes: ArrayBuffer;
   photoFileName: string;
@@ -17,6 +20,7 @@ export async function uploadStudentPhoto(
   file: File,
   studentId: any,
   saveStudentPhoto: SaveStudentPhotoAction,
+  schoolId?: Id<"schools">,
 ): Promise<void> {
   const validationError = getStudentPhotoValidationError(file);
   if (validationError) {
@@ -25,6 +29,7 @@ export async function uploadStudentPhoto(
 
   const bytes = await file.arrayBuffer();
   await (saveStudentPhoto as (args: unknown) => Promise<unknown>)({
+    ...(schoolId ? { schoolId } : {}),
     studentId,
     bytes,
     photoFileName: file.name,

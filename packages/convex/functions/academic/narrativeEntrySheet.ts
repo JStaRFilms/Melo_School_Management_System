@@ -2,6 +2,7 @@ import { ConvexError, v } from "convex/values";
 import { query } from "../../_generated/server";
 import type { Id } from "../../_generated/dataModel";
 import { getAuthenticatedSchoolMembership } from "./auth";
+import { requireCapability } from "./rbac";
 import { assertTeacherAssignment } from "./teacherAccess";
 import { getReadableUserName } from "./studentNameCompat";
 import { getActiveSession } from "./sessionScope";
@@ -22,11 +23,13 @@ export const getSubjectOptions = query({
   returns: v.array(v.object({ id: v.id("subjects"), name: v.string() })),
   handler: async (ctx, args) => {
     const auth = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.report_cards.preview" });
+    const scopedStaff = args.schoolId && auth.role !== "teacher";
+    if (scopedStaff) await requireCapability(ctx, auth.schoolId, "academic.report_cards.preview");
     const [classDoc, session, term] = await Promise.all([ctx.db.get(args.classId), ctx.db.get(args.sessionId), ctx.db.get(args.termId)]);
     if (!classDoc || classDoc.schoolId !== auth.schoolId || classDoc.isArchived || !session || session.schoolId !== auth.schoolId ||
         !term || term.schoolId !== auth.schoolId || term.sessionId !== args.sessionId)
       throw new ConvexError("Invalid sheet selection");
-    if (!auth.isSchoolAdmin && auth.role !== "teacher") throw new ConvexError("Staff access required");
+    if (!scopedStaff && !auth.isSchoolAdmin && auth.role !== "teacher") throw new ConvexError("Staff access required");
     const mode = await ctx.db.query("classSessionReportModes").withIndex("by_classId_and_sessionId", q =>
       q.eq("classId", args.classId).eq("sessionId", args.sessionId)).unique();
     if (!mode) throw new ConvexError("This class uses graded reports");
@@ -46,7 +49,7 @@ export const getSubjectOptions = query({
     const visible = [];
     for (const subject of subjects) {
       if (!subject || subject.schoolId !== auth.schoolId || subject.isArchived) continue;
-      if (!auth.isSchoolAdmin) {
+      if (!scopedStaff && !auth.isSchoolAdmin) {
         try { await assertTeacherAssignment(ctx, auth.userId, args.classId, subject._id); }
         catch (error) {
           if (error instanceof ConvexError && error.data === "Not assigned to this class-subject") continue;
@@ -66,6 +69,8 @@ export const getSheet = query({
   returns: v.array(v.object({ studentId: v.id("students"), studentName: v.string(), comment: v.string(), issued: v.boolean() })),
   handler: async (ctx, args) => {
     const auth = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.report_cards.preview" });
+    const scopedStaff = args.schoolId && auth.role !== "teacher";
+    if (scopedStaff) await requireCapability(ctx, auth.schoolId, "academic.report_cards.preview");
     const [classDoc, session, term, subject] = await Promise.all([
       ctx.db.get(args.classId), ctx.db.get(args.sessionId), ctx.db.get(args.termId), ctx.db.get(args.subjectId),
     ]);
@@ -74,7 +79,7 @@ export const getSheet = query({
       throw new ConvexError("Invalid sheet selection");
     const mode = await ctx.db.query("classSessionReportModes").withIndex("by_classId_and_sessionId", q => q.eq("classId", args.classId).eq("sessionId", args.sessionId)).unique();
     if (!mode) throw new ConvexError("This class uses graded reports");
-    if (!auth.isSchoolAdmin) {
+    if (!scopedStaff && !auth.isSchoolAdmin) {
       if (auth.role !== "teacher") throw new ConvexError("Staff access required");
       await assertTeacherAssignment(ctx, auth.userId, args.classId, args.subjectId);
     }

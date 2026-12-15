@@ -1,25 +1,36 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import StudentsPage from "../app/academic/students/page";
+import StudentEditorPage from "../app/academic/students/edit/page";
 
-const mocks = vi.hoisted(() => ({ params: new URLSearchParams(), query: vi.fn() }));
+const mocks = vi.hoisted(() => ({ params: new URLSearchParams(), query: vi.fn(), mutate: vi.fn(), schoolId: "school", selectedSchoolId: undefined as string | undefined }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/academic/students", useSearchParams: () => mocks.params }));
-vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ workspaceAccess: { state: "ready", branch: { schoolId: "school" }, effectiveCapabilities: [] } }) }));
+vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ selectedSchoolId: mocks.selectedSchoolId, workspaceAccess: { state: "ready", branch: { schoolId: mocks.schoolId }, effectiveCapabilities: ["enrollment.intakes.manage"] } }) }));
 vi.mock("@/useDraftConnection", () => ({ useDraftConnection: () => "connected" }));
 vi.mock("@/usePersistentFormDraft", () => ({ usePersistentFormDraft: () => ({ state: "idle" }) }));
 vi.mock("@school/shared/drafts", async importOriginal => ({ ...await importOriginal<typeof import("@school/shared/drafts")>(), useDirtyForm: () => () => true }));
-vi.mock("convex/react", () => ({ useQuery: mocks.query, useMutation: () => vi.fn(), useAction: () => vi.fn() }));
-vi.mock("../app/academic/students/components/StudentEnrollmentDirectory", () => ({ StudentEnrollmentDirectory: () => null }));
+vi.mock("convex/react", () => ({
+  useQuery: mocks.query,
+  useMutation: (ref: string | FunctionReference<"mutation">) => (args: unknown) => mocks.mutate(typeof ref === "string" ? ref : getFunctionName(ref), args),
+  useAction: () => vi.fn(),
+}));
+vi.mock("../app/academic/students/components/StudentEnrollmentDirectory", () => ({ StudentEnrollmentDirectory: ({ schoolId }: { schoolId: string }) => <p>Directory for {schoolId}</p> }));
 
 const scope = "schoolId=school&sessionId=old&termId=first&classId=p4";
 const classes = [{ _id: "p1", name: "Primary 1" }, { _id: "p4", name: "Primary 4 A" }];
 const sessions = [{ _id: "current", name: "2027/28", isActive: true }, { _id: "old", name: "2026/27" }];
 const terms = [{ id: "first", name: "First Term" }];
-const matrix = { students: [], subjects: [] };
+const matrix = { students: [{ _id: "learner", studentName: "Naya Kuro", admissionNumber: "123", selectedSubjectIds: [] }], subjects: [] };
 const sessionTerms: [] = [];
 beforeEach(() => {
+  mocks.schoolId = "school";
+  mocks.selectedSchoolId = undefined;
   mocks.params = new URLSearchParams(scope);
+  window.history.replaceState(null, "", `/academic/students?${scope}`);
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
+  mocks.mutate.mockReset().mockResolvedValue({ cancelled: true });
   mocks.query.mockReset().mockImplementation((ref: string | FunctionReference<"query">, args: unknown) => {
     if (args === "skip") return undefined;
     switch ((typeof ref === "string" ? ref : getFunctionName(ref)).split(":").at(-1)) {
@@ -28,6 +39,8 @@ beforeEach(() => {
       case "getTermsBySession": return terms;
       case "listTermsBySession": return sessionTerms;
       case "getClassStudentSubjectMatrix": return matrix;
+      case "getStudentRecordSummary": return { name: "Naya Kuro", admissionNumber: "123", classId: "p4", className: "Primary 4 A", photoUrl: null, status: "active" };
+      case "getStudentProfile": return { _id: "learner", displayName: "Naya Kuro", admissionNumber: "123", className: "Primary 4 A", enrollmentStatus: "active" };
       default: return undefined;
     }
   });
@@ -35,20 +48,121 @@ beforeEach(() => {
 
 it("uses the linked class and session instead of today's default roster", () => {
   render(<StudentsPage />);
-  expect(mocks.query).toHaveBeenCalledWith(expect.stringMatching(/:getClassStudentSubjectMatrix$/), { classId: "p4", sessionId: "old" });
+  expect(mocks.query).toHaveBeenCalledWith(expect.stringMatching(/:getClassStudentSubjectMatrix$/), { schoolId: "school", classId: "p4", sessionId: "old" });
   expect(mocks.query).not.toHaveBeenCalledWith(expect.stringMatching(/:getClassStudentSubjectMatrix$/), expect.objectContaining({ sessionId: "current" }));
 });
 
-it("does not load admission numbering on the mobile roster until the form opens", () => {
-  const width = vi.spyOn(window, "innerWidth", "get").mockReturnValue(390);
+it("loads the selected branch directory and only requests admission numbering when the form opens", () => {
+  mocks.schoolId = "branch-two";
+  mocks.selectedSchoolId = "branch-two";
+  mocks.params.set("schoolId", "branch-two");
+  const view = render(<StudentsPage />);
+  expect(mocks.query).not.toHaveBeenCalledWith(expect.stringMatching(/:getAdmissionNumberPolicy$/), expect.any(Object));
+  view.rerender(<StudentEditorPage />);
+  expect(screen.getByText("Directory for branch-two")).toBeInTheDocument();
+  expect(mocks.query).toHaveBeenCalledWith(expect.stringMatching(/:listClasses$/), { schoolId: "branch-two" });
+  expect(mocks.query).toHaveBeenCalledWith(expect.stringMatching(/:listSessions$/), { schoolId: "branch-two" });
+  expect(mocks.query).not.toHaveBeenCalledWith(expect.stringMatching(/:getAdmissionNumberPolicy$/), expect.any(Object));
+  expect(screen.queryByRole("link", { name: "Student onboarding" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "New admission" }));
+  expect(mocks.query).toHaveBeenCalledWith(expect.stringMatching(/:getAdmissionNumberPolicy$/), { schoolId: "branch-two" });
+});
+
+it.each([
+  { status: { graduationStatus: { isGraduated: true } }, action: "Cancel graduation", confirm: "Restore Active Status", mutation: "cancelStudentGraduation", sessionKey: "sessionId" },
+  { status: { promotionStatus: { isPromoted: true } }, action: "Cancel staged promotion", confirm: "Cancel Promotion", mutation: "cancelStudentPromotion", sessionKey: "fromSessionId" },
+])("sends the selected branch and session when staff choose $action", async ({ status, action, confirm, mutation, sessionKey }) => {
+  mocks.schoolId = "branch-two";
+  mocks.selectedSchoolId = "branch-two";
+  mocks.params.set("schoolId", "branch-two");
+  const query = mocks.query.getMockImplementation();
+  const roster = { ...matrix, students: matrix.students.map(student => ({ ...student, ...status })) };
+  mocks.query.mockImplementation((ref, args) => typeof ref === "string" && ref.endsWith(":getClassStudentSubjectMatrix") && args !== "skip"
+    ? roster : query?.(ref, args));
+  render(<StudentsPage />);
+  fireEvent.click(within(screen.getByRole("table")).getByRole("button", { name: action }));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: confirm }));
+  expect(mocks.mutate).toHaveBeenCalledWith(`functions/academic/studentEnrollment:${mutation}`, { schoolId: "branch-two", studentId: "learner", [sessionKey]: "old" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+});
+
+it.each(["mobile", "desktop"])("opens the same read-only profile drawer from the %s roster without replacing the grid", layout => {
+  render(<StudentsPage />);
+  expect(screen.queryByRole("dialog", { name: "Student profile" })).not.toBeInTheDocument();
+  const table = screen.getByRole("table");
+  const trigger = layout === "desktop" ? within(table).getByRole("button", { name: /Naya Kuro/ })
+    : screen.getByRole("button", { name: "Naya Kuro" });
+  fireEvent.click(trigger);
+  const dialog = screen.getByRole("dialog", { name: "Student profile" });
+  expect(dialog).toHaveAttribute("open");
+  expect(table).toBeInTheDocument();
+  expect(within(dialog).getByRole("link", { name: "Edit student profile" })).toHaveAttribute("href",
+    "/academic/students/edit?schoolId=school&classId=p4&sessionId=old&termId=first&studentId=learner");
+  expect(within(dialog).queryByLabelText("First Name")).not.toBeInTheDocument();
+
+  fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+  expect(dialog).not.toBeInTheDocument();
+  expect(screen.getByRole("table")).toBe(table);
+  expect(window.location.search).toBe(`?${scope}`);
+});
+
+it("opens a directly linked profile and dismisses it on Escape", () => {
+  mocks.params.set("studentId", "learner");
+  window.history.replaceState(null, "", `/academic/students?${mocks.params}`);
+  render(<StudentsPage />);
+  const dialog = screen.getByRole("dialog", { name: "Student profile" });
+  fireEvent(dialog, new Event("cancel", { cancelable: true }));
+  expect(dialog).not.toBeInTheDocument();
+  expect(window.location.search).toBe(`?${scope}`);
+});
+
+it("keeps the roster usable and lets Clear selection recover from a stale studentId link", () => {
+  const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
   try {
+    mocks.params.set("studentId", "archived-student");
+    mocks.params.set("tab", "profile");
+    window.history.replaceState(null, "", `/academic/students?${mocks.params}`);
+    const baseQuery = mocks.query.getMockImplementation();
+    mocks.query.mockImplementation((ref, args) => {
+      const name = typeof ref === "string" ? ref : getFunctionName(ref);
+      if (args !== "skip" && name.endsWith(":getStudentRecordSummary")) {
+        throw new Error("Student not found");
+      }
+      return baseQuery?.(ref, args);
+    });
     render(<StudentsPage />);
-    expect(mocks.query).not.toHaveBeenCalledWith(expect.stringMatching(/:getAdmissionNumberPolicy$/), expect.any(Object));
-    fireEvent.click(screen.getByRole("button", { name: "New Admission" }));
-    expect(mocks.query).toHaveBeenCalledWith(expect.stringMatching(/:getAdmissionNumberPolicy$/), { schoolId: "school" });
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    const dialog = screen.getByRole("dialog", { name: "Student profile" });
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("This student record isn’t available.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Clear selection" }));
+    expect(dialog).not.toBeInTheDocument();
+    expect(window.location.search).toBe(`?${scope}`);
   } finally {
-    width.mockRestore();
+    errSpy.mockRestore();
   }
+});
+
+it("shows subject navigation only when columns overflow and tracks both ends", () => {
+  render(<StudentsPage />);
+  expect(screen.queryByRole("button", { name: "Next subjects" })).not.toBeInTheDocument();
+  const scroller = screen.getByRole("table").parentElement!;
+  const scrollBy = vi.fn();
+  Object.defineProperties(scroller, {
+    clientWidth: { value: 600 }, scrollWidth: { value: 1200 }, scrollBy: { value: scrollBy },
+  });
+  fireEvent.scroll(scroller);
+  const next = screen.getByRole("button", { name: "Next subjects" });
+  const previous = screen.getByRole("button", { name: "Previous subjects" });
+  expect(previous).toHaveAttribute("aria-disabled", "true");
+  fireEvent.click(next);
+  expect(scrollBy).toHaveBeenCalledWith({ left: expect.any(Number) });
+
+  scroller.scrollLeft = 600;
+  fireEvent.scroll(scroller);
+  expect(next).toHaveAttribute("aria-disabled", "true");
+  expect(previous).toHaveAttribute("aria-disabled", "false");
+  fireEvent.click(previous);
+  expect(scrollBy.mock.lastCall?.[0].left).toBeLessThan(0);
 });
 
 it.each([["schoolId", "other"], ["sessionId", "removed"], ["termId", "removed"], ["classId", "removed"]])("rejects an unavailable %s without opening a different roster", (key, value) => {

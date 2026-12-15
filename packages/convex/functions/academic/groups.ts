@@ -41,6 +41,21 @@ import {
 
 type Context = QueryCtx | MutationCtx;
 
+// The selected branch authorizes entry to its group. The existing group and
+// target-branch checks still control which linked branches each operation can touch.
+async function getSelectedGroupId(ctx: Context, schoolId: Id<"schools">) {
+  const membership = await requireCapability(ctx, schoolId, "audit.group.view");
+  if (!membership.membershipId) throw new ConvexError("Forbidden: Active branch membership required");
+  const link = await ctx.db.query("schoolGroupBranches")
+    .withIndex("by_school", q => q.eq("schoolId", schoolId)).unique();
+  return link?.groupId;
+}
+
+async function assertSelectedGroup(ctx: Context, schoolId: Id<"schools"> | undefined, groupId: Id<"schoolGroups"> | undefined) {
+  if (schoolId && (!groupId || await getSelectedGroupId(ctx, schoolId) !== groupId))
+    throw new ConvexError("Forbidden: School group does not match the selected branch");
+}
+
 function groupMetadata(group: Doc<"schoolGroups">) {
   return {
     _id: group._id,
@@ -57,38 +72,56 @@ function groupMetadata(group: Doc<"schoolGroups">) {
 
 export const getOperationalOverview = query({
   args: {
+    schoolId: v.optional(v.id("schools")),
     groupId: v.id("schoolGroups"),
     branchId: v.optional(v.id("schools")),
     startDate: v.number(),
     endDate: v.number(),
   },
-  handler: (ctx, args) => getOperationalOverviewHelper(ctx, args),
+  handler: async (ctx, args) => {
+    await assertSelectedGroup(ctx, args.schoolId, args.groupId);
+    return getOperationalOverviewHelper(ctx, args);
+  },
 });
 
 const groupBrandingArgs = {
+  schoolId: v.optional(v.id("schools")),
   groupId: v.id("schoolGroups"),
   expectedVersion: v.number(),
   theme: schoolThemeValidator,
   allowBranchOverride: v.boolean(),
 };
 export const getGroupBranding = query({
-  args: { groupId: v.id("schoolGroups") },
-  handler: (ctx, args) => getGroupBrandingHelper(ctx, args.groupId),
+  args: { schoolId: v.optional(v.id("schools")), groupId: v.id("schoolGroups") },
+  handler: async (ctx, args) => {
+    await assertSelectedGroup(ctx, args.schoolId, args.groupId);
+    return getGroupBrandingHelper(ctx, args.groupId);
+  },
 });
 export const previewGroupBranding = query({
   args: groupBrandingArgs,
-  handler: (ctx, args) => previewGroupBrandingHelper(ctx, args),
+  handler: async (ctx, args) => {
+    await assertSelectedGroup(ctx, args.schoolId, args.groupId);
+    return previewGroupBrandingHelper(ctx, args);
+  },
 });
 export const saveGroupBranding = mutation({
   args: { ...groupBrandingArgs, confirmation: v.string() },
-  handler: (ctx, args) => saveGroupBrandingHelper(ctx, args),
+  handler: async (ctx, args) => {
+    await assertSelectedGroup(ctx, args.schoolId, args.groupId);
+    return saveGroupBrandingHelper(ctx, args);
+  },
 });
 export const getBranchBranding = query({
-  args: { groupId: v.id("schoolGroups"), schoolId: v.id("schools") },
-  handler: (ctx, args) => getBranchBrandingHelper(ctx, args),
+  args: { contextSchoolId: v.optional(v.id("schools")), groupId: v.id("schoolGroups"), schoolId: v.id("schools") },
+  handler: async (ctx, args) => {
+    await assertSelectedGroup(ctx, args.contextSchoolId, args.groupId);
+    return getBranchBrandingHelper(ctx, args);
+  },
 });
 export const saveBranchBranding = mutation({
   args: {
+    contextSchoolId: v.optional(v.id("schools")),
     groupId: v.id("schoolGroups"),
     schoolId: v.id("schools"),
     expectedVersion: v.number(),
@@ -99,56 +132,79 @@ export const saveBranchBranding = mutation({
       v.object({ mode: v.literal("override"), theme: schoolThemeValidator }),
     ),
   },
-  handler: (ctx, args) => saveBranchBrandingHelper(ctx, args),
+  handler: async (ctx, args) => {
+    await assertSelectedGroup(ctx, args.contextSchoolId, args.groupId);
+    return saveBranchBrandingHelper(ctx, args);
+  },
 });
 
 export const createGroupRoleTemplateVersion = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     groupId: v.id("schoolGroups"),
     name: v.string(),
     capabilities: v.array(v.string()),
     confirmation: v.string(),
   },
-  handler: (ctx, args) => createGroupRoleTemplateVersionHelper(ctx, args),
+  handler: async (ctx, args) => {
+    await assertSelectedGroup(ctx, args.schoolId, args.groupId);
+    return createGroupRoleTemplateVersionHelper(ctx, args);
+  },
 });
 
 export const getGroupDomainSetting = query({
   args: {
+    schoolId: v.optional(v.id("schools")),
     groupId: v.id("schoolGroups"),
     domain: groupDefaultDomainValidator,
   },
-  handler: (ctx, args) =>
-    getGroupDomainSettingHelper(ctx, args.groupId, args.domain),
+  handler: async (ctx, args) => {
+    await assertSelectedGroup(ctx, args.schoolId, args.groupId);
+    return getGroupDomainSettingHelper(ctx, args.groupId, args.domain);
+  },
 });
 export const previewGroupDomainSetting = query({
   args: {
+    schoolId: v.optional(v.id("schools")),
     groupId: v.id("schoolGroups"),
     expectedVersion: v.number(),
     allowBranchOverride: v.boolean(),
     setting: groupDefaultSettingValidator,
   },
-  handler: (ctx, args) => previewGroupDomainSettingHelper(ctx, args),
+  handler: async (ctx, args) => {
+    await assertSelectedGroup(ctx, args.schoolId, args.groupId);
+    return previewGroupDomainSettingHelper(ctx, args);
+  },
 });
 export const saveGroupDomainSetting = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     groupId: v.id("schoolGroups"),
     expectedVersion: v.number(),
     allowBranchOverride: v.boolean(),
     confirmation: v.string(),
     setting: groupDefaultSettingValidator,
   },
-  handler: (ctx, args) => saveGroupDomainSettingHelper(ctx, args),
+  handler: async (ctx, args) => {
+    await assertSelectedGroup(ctx, args.schoolId, args.groupId);
+    return saveGroupDomainSettingHelper(ctx, args);
+  },
 });
 export const getBranchDomainSetting = query({
   args: {
+    contextSchoolId: v.optional(v.id("schools")),
     groupId: v.id("schoolGroups"),
     schoolId: v.id("schools"),
     domain: groupDefaultDomainValidator,
   },
-  handler: (ctx, args) => getBranchDomainSettingHelper(ctx, args),
+  handler: async (ctx, args) => {
+    await assertSelectedGroup(ctx, args.contextSchoolId, args.groupId);
+    return getBranchDomainSettingHelper(ctx, args);
+  },
 });
 export const saveBranchDomainSetting = mutation({
   args: {
+    contextSchoolId: v.optional(v.id("schools")),
     groupId: v.id("schoolGroups"),
     schoolId: v.id("schools"),
     expectedGroupVersion: v.number(),
@@ -156,7 +212,10 @@ export const saveBranchDomainSetting = mutation({
     confirmation: v.string(),
     change: branchSettingChangeValidator,
   },
-  handler: (ctx, args) => saveBranchDomainSettingHelper(ctx, args),
+  handler: async (ctx, args) => {
+    await assertSelectedGroup(ctx, args.contextSchoolId, args.groupId);
+    return saveBranchDomainSettingHelper(ctx, args);
+  },
 });
 
 export async function resolveGroupPlatformOperator(ctx: Context) {
@@ -228,8 +287,10 @@ export interface UserBranchSummary {
 }
 
 export const listUserBranches = query({
-  args: {},
-  handler: async (ctx): Promise<UserBranchSummary[]> => {
+  args: { schoolId: v.optional(v.id("schools")) },
+  handler: async (ctx, args): Promise<UserBranchSummary[]> => {
+    const groupId = args.schoolId ? await getSelectedGroupId(ctx, args.schoolId) : undefined;
+    if (args.schoolId && !groupId) return [];
     const person = await currentPerson(ctx);
     let candidates: { schoolId: Id<"schools">; displayTitle?: string; legacyUserId?: Id<"users"> }[];
     if (person) {
@@ -271,6 +332,7 @@ export const listUserBranches = query({
         .query("schoolGroupBranches")
         .withIndex("by_school", (q) => q.eq("schoolId", school._id))
         .unique();
+      if (groupId && link?.groupId !== groupId) continue;
       const group = link ? await ctx.db.get(link.groupId) : null;
       results.push({
         schoolId: school._id,
@@ -359,8 +421,9 @@ export async function getGroupOverviewHelper(
 }
 
 export const getGroupOverview = query({
-  args: { groupId: v.id("schoolGroups") },
-  handler: async (ctx, { groupId }) => {
+  args: { schoolId: v.optional(v.id("schools")), groupId: v.id("schoolGroups") },
+  handler: async (ctx, { schoolId, groupId }) => {
+    await assertSelectedGroup(ctx, schoolId, groupId);
     const overview = await getGroupOverviewHelper(ctx, groupId);
     const proprietor = await ctx.db.get("persons", overview.group.proprietorPersonId);
     return { ...overview, proprietor: proprietor ? { name: proprietor.name, email: proprietor.email } : null };
@@ -373,8 +436,13 @@ export const listGroupBranches = query({
 });
 
 export const listGroups = query({
-  args: { paginationOpts: paginationOptsValidator },
+  args: { schoolId: v.optional(v.id("schools")), paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {
+    if (args.schoolId) {
+      const groupId = await getSelectedGroupId(ctx, args.schoolId);
+      const group = groupId ? await ctx.db.get(groupId) : null;
+      return { page: group ? [groupMetadata(group)] : [], isDone: true, continueCursor: "" };
+    }
     const platform = await isGroupPlatformOperator(ctx);
     if (platform) {
       const page = await ctx.db.query("schoolGroups").order("desc").paginate({
@@ -482,9 +550,10 @@ type GroupBranch = {
 async function requireGroupManager(
   ctx: Context,
   group: Doc<"schoolGroups">,
+  schoolId?: Id<"schools">,
 ): Promise<GroupManager> {
   const platformAdmin = await resolveGroupPlatformOperator(ctx);
-  if (platformAdmin?.isActive)
+  if (!schoolId && platformAdmin?.isActive)
     return { kind: "platform_admin", platformAdmin };
 
   const person = await currentPerson(ctx);
@@ -492,6 +561,12 @@ async function requireGroupManager(
     throw new ConvexError(
       "Forbidden: Platform or Group Proprietor authority required",
     );
+  if (schoolId) {
+    const resolved = await resolveActiveMembership(ctx, schoolId);
+    const membership = resolved.membershipId ? await ctx.db.get(resolved.membershipId) : null;
+    if (!membership || membership.personId !== person._id) throw new ConvexError("Forbidden: Active proprietor membership required");
+    return { kind: "user", person, membership };
+  }
   const memberships = await ctx.db
     .query("branchMemberships")
     .withIndex("by_person_and_status", (q) =>
@@ -512,14 +587,15 @@ async function requireGroupManager(
 }
 
 export const updateBranchLabel = mutation({
-  args: { schoolId: v.id("schools"), groupId: v.optional(v.id("schoolGroups")), branchLabel: v.optional(v.string()) },
+  args: { contextSchoolId: v.optional(v.id("schools")), schoolId: v.id("schools"), groupId: v.optional(v.id("schoolGroups")), branchLabel: v.optional(v.string()) },
   returns: v.null(),
-  handler: async (ctx, { schoolId, groupId, branchLabel }) => {
+  handler: async (ctx, { contextSchoolId, schoolId, groupId, branchLabel }) => {
+    await assertSelectedGroup(ctx, contextSchoolId, groupId);
     let manager: GroupManager;
     if (groupId) {
       const group = await ctx.db.get("schoolGroups", groupId);
       if (group?.status !== "active") throw new ConvexError("This school group is unavailable.");
-      manager = await requireGroupManager(ctx, group);
+      manager = await requireGroupManager(ctx, group, contextSchoolId);
     } else {
       const platformAdmin = await resolveGroupPlatformOperator(ctx);
       if (!platformAdmin?.isActive) throw new ConvexError("You don’t have permission to edit this branch label.");
@@ -588,15 +664,17 @@ function managerAuditFields(manager: GroupManager) {
       };
 }
 
-async function requireGroupAndManager(ctx: Context, groupId: Id<"schoolGroups">) {
+async function requireGroupAndManager(ctx: Context, groupId: Id<"schoolGroups">, schoolId?: Id<"schools">) {
+  await assertSelectedGroup(ctx, schoolId, groupId);
   const group = await ctx.db.get(groupId);
   if (!group || group.status !== "active")
     throw new ConvexError("School group is not active");
-  return { group, manager: await requireGroupManager(ctx, group) };
+  return { group, manager: await requireGroupManager(ctx, group, schoolId) };
 }
 
 export const listGroupStaffCandidates = query({
   args: {
+    schoolId: v.optional(v.id("schools")),
     groupId: v.id("schoolGroups"),
     sourceSchoolId: v.id("schools"),
     targetSchoolId: v.id("schools"),
@@ -605,7 +683,7 @@ export const listGroupStaffCandidates = query({
   handler: async (ctx, args) => {
     if (args.paginationOpts.numItems > 50)
       throw new ConvexError("Request at most 50 staff candidates per page");
-    const { group } = await requireGroupAndManager(ctx, args.groupId);
+    const { group } = await requireGroupAndManager(ctx, args.groupId, args.schoolId);
     const [source, target] = await Promise.all([
       requireActiveGroupBranch(ctx, group._id, args.sourceSchoolId),
       requireActiveGroupBranch(ctx, group._id, args.targetSchoolId),
@@ -667,11 +745,12 @@ export const listGroupStaffCandidates = query({
 
 export const listGroupAssignableRoleTemplates = query({
   args: {
+    schoolId: v.optional(v.id("schools")),
     groupId: v.id("schoolGroups"),
     targetSchoolId: v.id("schools"),
   },
   handler: async (ctx, args) => {
-    const { group } = await requireGroupAndManager(ctx, args.groupId);
+    const { group } = await requireGroupAndManager(ctx, args.groupId, args.schoolId);
     await requireActiveGroupBranch(ctx, group._id, args.targetSchoolId);
     const [globalTemplates, groupTemplates, branchTemplates] = await Promise.all([
       ctx.db
@@ -718,6 +797,7 @@ export const listGroupAssignableRoleTemplates = query({
 
 export const listGroupBranchStaff = query({
   args: {
+    contextSchoolId: v.optional(v.id("schools")),
     groupId: v.id("schoolGroups"),
     schoolId: v.id("schools"),
     paginationOpts: paginationOptsValidator,
@@ -725,7 +805,7 @@ export const listGroupBranchStaff = query({
   handler: async (ctx, args) => {
     if (args.paginationOpts.numItems > 50)
       throw new ConvexError("Request at most 50 staff memberships per page");
-    const { group } = await requireGroupAndManager(ctx, args.groupId);
+    const { group } = await requireGroupAndManager(ctx, args.groupId, args.contextSchoolId);
     const branch = await requireActiveGroupBranch(ctx, group._id, args.schoolId);
     const page = await ctx.db
       .query("branchMemberships")
@@ -801,6 +881,7 @@ async function clearMembershipPermissionConfiguration(
 
 export const assignUserToBranch = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     groupId: v.id("schoolGroups"),
     sourceSchoolId: v.id("schools"),
     targetSchoolId: v.id("schools"),
@@ -815,7 +896,7 @@ export const assignUserToBranch = mutation({
     confirmation: v.string(),
   },
   handler: async (ctx, args) => {
-    const { group, manager } = await requireGroupAndManager(ctx, args.groupId);
+    const { group, manager } = await requireGroupAndManager(ctx, args.groupId, args.schoolId);
     const [source, target, person] = await Promise.all([
       requireActiveGroupBranch(ctx, group._id, args.sourceSchoolId),
       requireActiveGroupBranch(ctx, group._id, args.targetSchoolId),
@@ -1001,6 +1082,7 @@ export const assignUserToBranch = mutation({
 
 export const revokeUserBranchMembership = mutation({
   args: {
+    contextSchoolId: v.optional(v.id("schools")),
     groupId: v.id("schoolGroups"),
     schoolId: v.id("schools"),
     personId: v.id("persons"),
@@ -1008,7 +1090,7 @@ export const revokeUserBranchMembership = mutation({
     confirmation: v.string(),
   },
   handler: async (ctx, args) => {
-    const { group, manager } = await requireGroupAndManager(ctx, args.groupId);
+    const { group, manager } = await requireGroupAndManager(ctx, args.groupId, args.contextSchoolId);
     const branch = await requireActiveGroupBranch(ctx, group._id, args.schoolId);
     if (args.confirmation !== branch.school.slug)
       throw new ConvexError("Confirm the branch slug");

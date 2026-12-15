@@ -12,14 +12,16 @@ const endpoints = api.functions.academic.groups;
 type GroupBrandingData = FunctionReturnType<typeof endpoints.getGroupBranding>;
 
 export default function GroupBranding({
+  contextSchoolId,
   groupId,
   branches,
 }: {
+  contextSchoolId?: Id<"schools">;
   groupId: Id<"schoolGroups">;
   branches: { schoolId: Id<"schools">; name: string; slug: string; branchLabel?: string }[];
 }) {
-  const data = useQuery(endpoints.getGroupBranding, { groupId });
-  const memberships = useQuery(endpoints.listUserBranches, {});
+  const data = useQuery(endpoints.getGroupBranding, { schoolId: contextSchoolId, groupId });
+  const memberships = useQuery(endpoints.listUserBranches, { schoolId: contextSchoolId });
   const [schoolId, setSchoolId] = useState<Id<"schools">>();
   const permitted = branches.filter((branch) =>
     memberships?.some((member) => member.schoolId === branch.schoolId),
@@ -30,7 +32,7 @@ export default function GroupBranding({
       {!data ? (
         <p role="status">Loading group branding…</p>
       ) : (
-        <DefaultEditor key={groupId} data={data} />
+        <DefaultEditor key={groupId} schoolId={contextSchoolId} data={data} />
       )}
       <label className="block text-sm">
         Branch branding (explicit membership required)
@@ -60,7 +62,7 @@ export default function GroupBranding({
       )}
       {schoolId && (
         <BranchBoundary key={schoolId}>
-          <BranchEditor groupId={groupId} schoolId={schoolId} />
+          <BranchEditor contextSchoolId={contextSchoolId} groupId={groupId} schoolId={schoolId} />
         </BranchBoundary>
       )}
       <details className="text-sm">
@@ -125,7 +127,7 @@ class BranchBoundary extends Component<
   }
 }
 
-function DefaultEditor({ data }: { data: GroupBrandingData }) {
+function DefaultEditor({ schoolId, data }: { schoolId?: Id<"schools">; data: GroupBrandingData }) {
   const convex = useConvex();
   const save = useMutation(endpoints.saveGroupBranding);
   const [draftVersion, setDraftVersion] = useState(data.version);
@@ -144,6 +146,7 @@ function DefaultEditor({ data }: { data: GroupBrandingData }) {
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState(false);
   const args = {
+    schoolId,
     groupId: data.groupId,
     expectedVersion: draftVersion,
     theme: { primaryColor, accentColor },
@@ -288,15 +291,17 @@ function DefaultEditor({ data }: { data: GroupBrandingData }) {
 }
 
 function BranchEditor({
+  contextSchoolId,
   groupId,
   schoolId,
 }: {
+  contextSchoolId?: Id<"schools">;
   groupId: Id<"schoolGroups">;
   schoolId: Id<"schools">;
 }) {
-  const data = useQuery(endpoints.getBranchBranding, { groupId, schoolId });
+  const data = useQuery(endpoints.getBranchBranding, { contextSchoolId, groupId, schoolId });
   return data ? (
-    <BranchForm data={data} groupId={groupId} schoolId={schoolId} />
+    <BranchForm data={data} contextSchoolId={contextSchoolId} groupId={groupId} schoolId={schoolId} />
   ) : (
     <p role="status">Checking branch branding authority…</p>
   );
@@ -304,9 +309,11 @@ function BranchEditor({
 
 function BranchForm({
   data,
+  contextSchoolId,
   groupId,
   schoolId,
 }: {
+  contextSchoolId?: Id<"schools">;
   data: FunctionReturnType<typeof endpoints.getBranchBranding>;
   groupId: Id<"schoolGroups">;
   schoolId: Id<"schools">;
@@ -410,6 +417,7 @@ function BranchForm({
             setMessage("");
             try {
               const revision = await save({
+                contextSchoolId,
                 groupId,
                 schoolId,
                 expectedVersion: draft.groupVersion,

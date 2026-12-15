@@ -1,4 +1,5 @@
 import { getUnboundStorageUrl } from "./assetStorageBoundary";
+import { requireCapability } from "./rbac";
 import { ACADEMIC_CONTEXT_CAPABILITIES } from "../../../shared/src/capability-contract";
 import { mutation, query } from "../../_generated/server";
 import type { Id } from "../../_generated/dataModel";
@@ -562,7 +563,13 @@ export const getStudentReportCardExtrasEntry = query({
   }),
   handler: async (ctx, args) => {
     const { userId, schoolId, role, isSchoolAdmin } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.report_cards.preview" });
-    const access = await getExtrasWorkspaceAccess(ctx, {
+    const scopedStaff = args.schoolId && role !== "teacher";
+    if (scopedStaff) {
+      await requireCapability(ctx, schoolId, "academic.report_cards.preview");
+      const classDoc = await ctx.db.get(args.classId);
+      if (!classDoc || classDoc.schoolId !== schoolId || classDoc.isArchived) throw new ConvexError("Class not found");
+    }
+    const access = scopedStaff && !isSchoolAdmin ? { canEdit: false, isAdmin: false } : await getExtrasWorkspaceAccess(ctx, {
       userId,
       schoolId,
       role,

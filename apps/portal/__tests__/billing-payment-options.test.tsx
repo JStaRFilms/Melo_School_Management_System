@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { PortalBillingData, PortalBillingInvoice, PortalWorkspaceData } from "../lib/portal-types";
@@ -8,12 +8,14 @@ import { PortalWorkspaceContent } from "../app/(portal)/components/portal-worksp
 
 const mocks = vi.hoisted(() => ({
   action: vi.fn(),
+  toggleAddOn: vi.fn(),
   useQuery: vi.fn(),
   preview: vi.fn(),
   params: new URLSearchParams("studentId=student"),
 }));
 vi.mock("convex/react", () => ({
   useAction: () => mocks.action,
+  useMutation: (ref: Parameters<typeof getFunctionName>[0]) => getFunctionName(ref).endsWith(":togglePortalInvoiceOptionalItem") ? mocks.toggleAddOn : vi.fn(),
   useQuery: mocks.useQuery,
   useConvex: () => ({ query: mocks.preview }),
   useConvexConnectionState: () => ({ isWebSocketConnected: true, connectionCount: 1 }),
@@ -142,6 +144,58 @@ it("shows discounts and waivers on the bill and excludes cancelled, draft and ot
   expect(screen.getAllByText("Discount")[0].parentElement).toHaveTextContent("−₦2,500.00");
   expect(screen.getAllByText("Waiver")[0].parentElement).toHaveTextContent("−₦1,500.00");
   expect(screen.queryByRole("heading", { name: "Payment history" })).not.toBeInTheDocument();
+});
+
+const tuition = { id: "tuition", label: "Tuition", amount: 20_000, category: "tuition", order: 0, isOptional: false, isSelected: true };
+const cardigan = { id: "cardigan", label: "Cardigan", amount: 10_000, category: "other", order: 1, isOptional: true, isSelected: false };
+
+it("shows add-ons separately and updates only from the saved bill", async () => {
+  let finishSave: () => void = () => { throw new Error("Save not started"); };
+  mocks.toggleAddOn.mockImplementation(() => new Promise<void>(resolve => { finishSave = resolve; }));
+  const { rerender } = show({}, { lineItems: [tuition, cardigan] });
+  const group = within(screen.getByRole("region", { name: "Optional add-ons" }));
+  const checkbox = group.getByRole("checkbox", { name: /Cardigan — ₦10,000/ });
+  expect(screen.getByText("Tuition")).toBeVisible();
+  expect(group.queryByText("Tuition")).not.toBeInTheDocument();
+  expect(group.getByText("Optional")).toBeVisible();
+  fireEvent.click(checkbox);
+  expect(mocks.toggleAddOn).toHaveBeenCalledWith({ invoiceId: "invoice", lineItemId: "cardigan", isSelected: true });
+  expect(checkbox).not.toBeChecked();
+  expect(checkbox).toBeDisabled();
+  expect(group.getByRole("status")).toHaveTextContent("Saving add-ons");
+  expect(screen.getByRole("button", { name: "Pay now" })).toBeDisabled();
+  const getCurrent = mocks.useQuery.getMockImplementation();
+  mocks.useQuery.mockImplementation((ref, args) => {
+    const value = getCurrent?.(ref, args);
+    if (!getFunctionName(ref).endsWith(":getBillingData")) return value;
+    return { ...value, invoices: [{ ...value.invoices[0], subtotal: 30_000, totalAmount: 30_000, balanceDue: 30_000,
+      lineItems: [tuition, { ...cardigan, isSelected: true }] }] };
+  });
+  await act(async () => { finishSave(); rerender(<PortalWorkspaceContent mode="billing" />); });
+  expect(checkbox).toBeChecked();
+  expect(group.getByText("Included")).toBeVisible();
+  expect(screen.getByText("Balance due").parentElement).toHaveTextContent("₦30,000");
+});
+
+it("shows a failed add-on change without changing its selection and explains protected part-payments", async () => {
+  mocks.toggleAddOn.mockRejectedValue({ data: "A payment may still be in progress." });
+  show({}, { status: "partially_paid", amountPaid: 25_000, balanceDue: 5_000, totalAmount: 30_000,
+    lineItems: [tuition, { ...cardigan, isSelected: true }, { ...cardigan, id: "bus", label: "Bus" }] });
+  const cardiganInput = screen.getByRole("checkbox", { name: /Cardigan/ });
+  expect(cardiganInput).toBeDisabled();
+  expect(cardiganInput).toHaveAccessibleDescription(/less than the amount already paid/);
+  const bus = screen.getByRole("checkbox", { name: /Bus/ });
+  fireEvent.click(bus);
+  expect(await screen.findByRole("alert")).toHaveTextContent("A payment may still be in progress.");
+  expect(bus).not.toBeChecked();
+});
+
+it.each(["paid", "cancelled", "waived"] as const)("shows selected items only and no toggles on a %s bill", status => {
+  show({}, { status, balanceDue: 0, lineItems: [tuition, cardigan, { ...cardigan, id: "bus", label: "Bus", isSelected: true }] });
+  const group = within(screen.getByRole("region", { name: "Optional add-ons" }));
+  expect(group.getByText(/Bus — ₦10,000/)).toBeVisible();
+  expect(group.queryByText(/Cardigan/)).not.toBeInTheDocument();
+  expect(group.queryByRole("checkbox")).not.toBeInTheDocument();
 });
 
 it("shows no payment action or transfer details on a settled bill", () => {

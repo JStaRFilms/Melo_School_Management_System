@@ -1,4 +1,5 @@
 import { ACADEMIC_CONTEXT_CAPABILITIES } from "../../../shared/src/capability-contract";
+import { requireCapability } from "./rbac";
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { mutation, query, type QueryCtx } from "../../_generated/server";
@@ -242,7 +243,8 @@ export const getTermReportCardSettings = query({
   handler: async (ctx, args) => {
     const { userId, schoolId, role } =
       await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: ACADEMIC_CONTEXT_CAPABILITIES });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, ACADEMIC_CONTEXT_CAPABILITIES);
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const [term, groups] = await Promise.all([
       ctx.db.get(args.termId),
@@ -299,7 +301,8 @@ export const saveTermReportCardDefaults = mutation({
   handler: async (ctx, args) => {
     const { userId, schoolId, role } =
       await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.grading_bands.manage" });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "academic.grading_bands.manage");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const term = await ctx.db.get(args.termId);
     if (!term || term.schoolId !== schoolId) {
@@ -384,7 +387,8 @@ export const saveTermReportCardSettingGroup = mutation({
   handler: async (ctx, args) => {
     const { userId, schoolId, role } =
       await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.grading_bands.manage" });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "academic.grading_bands.manage");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const term = await ctx.db.get(args.termId);
     if (!term || term.schoolId !== schoolId) {
@@ -502,7 +506,8 @@ export const deleteTermReportCardSettingGroup = mutation({
   handler: async (ctx, args) => {
     const { userId, schoolId, role } =
       await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.grading_bands.manage" });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "academic.grading_bands.manage");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const group = await ctx.db.get(args.groupId);
     if (!group || group.schoolId !== schoolId) {

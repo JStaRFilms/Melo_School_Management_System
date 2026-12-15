@@ -51,10 +51,12 @@ function MetricView({ metric }: { metric: DisplayMetric }) {
 }
 
 export default function OperationalOverview({
+  contextSchoolId,
   groupId,
   branches,
   onOpenBranchAudit,
 }: {
+  contextSchoolId?: Id<"schools">;
   groupId: Id<"schoolGroups">;
   branches: { schoolId: Id<"schools">; name: string; slug: string; branchLabel?: string }[];
   onOpenBranchAudit?: (schoolId: Id<"schools">) => Promise<void>;
@@ -74,7 +76,7 @@ export default function OperationalOverview({
   const [drilldownError, setDrilldownError] = useState("");
   const overview = useQuery(
     api.functions.academic.groups.getOperationalOverview,
-    { groupId, ...period },
+    { schoolId: contextSchoolId, groupId, ...period },
   );
   return (
     <section className="space-y-4 rounded-xl border border-ui-border bg-ui-surface p-5">

@@ -137,6 +137,8 @@ export interface PortalBillingInvoice {
     amount: number;
     category: string;
     order: number;
+    isOptional: boolean;
+    isSelected: boolean;
   }>;
   notes: string | null;
 }

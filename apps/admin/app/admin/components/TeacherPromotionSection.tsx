@@ -1,5 +1,7 @@
 "use client";
 
+import type { Id } from "@school/convex/_generated/dataModel";
+
 import { AdminSurface } from "@/components/ui/AdminSurface";
 import { getUserFacingErrorMessage } from "@school/shared";
 import { useMutation } from "convex/react";
@@ -13,12 +15,14 @@ interface TeacherRecord {
 }
 
 interface TeacherPromotionSectionProps {
+  schoolId: Id<"schools">;
   teachers: TeacherRecord[];
   onSuccess: (message: string) => void;
   onError: (title: string, message: string) => void;
 }
 
 export function TeacherPromotionSection({
+  schoolId,
   teachers,
   onSuccess,
   onError,
@@ -38,7 +42,7 @@ export function TeacherPromotionSection({
     setIsBusy(true);
 
     try {
-      await promoteTeacherToAdmin({ teacherId: selectedTeacherId } as never);
+      await promoteTeacherToAdmin({ schoolId, teacherId: selectedTeacherId } as never);
       setSelectedTeacherId("");
       onSuccess("School admin access granted. Teaching credentials are unchanged.");
     } catch (error) {

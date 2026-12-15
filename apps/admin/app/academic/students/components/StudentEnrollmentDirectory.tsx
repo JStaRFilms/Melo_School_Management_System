@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { usePaginatedQuery } from "convex/react";
+import type { Id } from "@school/convex/_generated/dataModel";
 import type { FunctionArgs } from "convex/server";
 import { Search } from "lucide-react";
 import { WorkspacePanel, workspaceInputClass } from "@school/ui";
@@ -24,11 +25,13 @@ const STATUS_OPTIONS: Array<{ value: Status; label: string }> = [
 ];
 
 export function StudentEnrollmentDirectory({
+  schoolId,
   status,
   onStatusChange,
   selectedStudentId,
   onSelect,
 }: {
+  schoolId: Id<"schools">;
   status: Status;
   onStatusChange: (status: Status) => void;
   selectedStudentId: string | null;
@@ -37,7 +40,7 @@ export function StudentEnrollmentDirectory({
   const [search, setSearch] = useState("");
   const directory = usePaginatedQuery(
     api.functions.academic.studentEnrollment.listStudentEnrollmentDirectory,
-    { status },
+    { schoolId, status },
     { initialNumItems: 25 },
   );
 
@@ -47,9 +50,9 @@ export function StudentEnrollmentDirectory({
   );
 
   return (
-    <WorkspacePanel compact title="Enrollment records">
+    <WorkspacePanel compact title="Students">
       <div className="space-y-3 border-t border-ui-border p-3 sm:p-4">
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
         <label className="block space-y-1">
           <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-ui-fg-muted">
             Enrollment filter
