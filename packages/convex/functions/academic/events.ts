@@ -46,6 +46,7 @@ function assertEventDateRange(startDate: number, endDate: number) {
 
 export const listEvents = query({
   args: {
+    schoolId: v.optional(v.id("schools")),
     fromTimestamp: v.optional(v.number()),
   },
   returns: v.array(
@@ -62,7 +63,7 @@ export const listEvents = query({
   ),
   handler: async (ctx, args) => {
     const { schoolId } =
-      await getAuthenticatedSchoolMembership(ctx, { capability: "academic.classes.manage" });
+      await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.classes.manage" });
     await requireCapability(ctx, schoolId, "academic.classes.manage");
 
     const events = await ctx.db

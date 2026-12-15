@@ -757,7 +757,7 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
       {branding.groupId && canManageBranding && (
         <BranchBrandingEditor
           groupId={branding.groupId as Id<"schoolGroups">}
-          schoolId={branding.schoolId as Id<"schools">}
+          schoolId={schoolId}
         />
       )}
 

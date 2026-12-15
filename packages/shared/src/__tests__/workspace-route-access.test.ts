@@ -368,9 +368,13 @@ describe("selected branch route adapters", () => {
 
   it("admits only audited explicit-school callers and requires canonical target membership", () => {
     expect(isWorkspaceBranchScopedRoute("admin", "/admin/permissions")).toBe(true);
-    expect(isWorkspaceBranchScopedRoute("admin", "/admin/dashboard")).toBe(false);
+    expect(isWorkspaceBranchScopedRoute("admin", "/admin/dashboard")).toBe(true);
+    for (const unaudited of ["/admin/dashboard/extra", "/billing/subscription", "/academic/students/onboarding", "/admin/settings/group-defaults", "/admin/group"]) {
+      expect(isWorkspaceBranchScopedRoute("admin", unaudited)).toBe(false);
+      expect(getBranchScopedWorkspaceAccess("admin", unaudited, selected).state).toBe("reconciliation_required");
+    }
     expect(getBranchScopedWorkspaceAccess("admin", "/admin/permissions", selected).state).toBe("allowed");
-    expect(getBranchScopedWorkspaceAccess("admin", "/admin/dashboard", selected).state).toBe("reconciliation_required");
+    expect(getBranchScopedWorkspaceAccess("admin", "/admin/dashboard", selected).state).toBe("forbidden");
     expect(getBranchScopedWorkspaceAccess("admin", "/admin/permissions", { ...selected, membership: null }).state).toBe("forbidden");
   });
 

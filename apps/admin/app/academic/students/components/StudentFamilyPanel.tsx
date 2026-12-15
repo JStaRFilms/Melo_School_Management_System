@@ -23,8 +23,8 @@ type ContactEdit = {
 };
 const inputClass = "mt-1 h-10 w-full rounded-lg border border-ui-border px-3 text-sm text-ui-fg";
 
-export function StudentFamilyPanel({ studentId, studentName, onNotice }: { studentId: string; studentName: string; onNotice: (notice: EnrollmentNotice) => void }) {
-  const profile = useQuery(api.functions.academic.studentEnrollment.getStudentFamilyProfile, { studentId: studentId as Id<"students"> });
+export function StudentFamilyPanel({ schoolId, studentId, studentName, onNotice }: { schoolId?: Id<"schools">; studentId: string; studentName: string; onNotice: (notice: EnrollmentNotice) => void }) {
+  const profile = useQuery(api.functions.academic.studentEnrollment.getStudentFamilyProfile, { schoolId, studentId: studentId as Id<"students"> });
   const link = useMutation(api.functions.academic.studentEnrollment.upsertStudentFamilyLink);
   const editContact = useMutation(api.functions.academic.studentEnrollment.updateStudentFamilyParentContact);
   const editHousehold = useMutation(api.functions.academic.studentEnrollment.updateHousehold);
@@ -32,7 +32,7 @@ export function StudentFamilyPanel({ studentId, studentName, onNotice }: { stude
   const unlinkStudent = useMutation(api.functions.academic.studentEnrollment.unlinkStudentFromFamily);
   const deleteParent = useMutation(api.functions.academic.studentEnrollment.deleteUnusedParent);
   const [contact, setContact] = useState(emptyAdmissionContact);
-  const selectedReview = useQuery(api.functions.academic.studentEnrollment.getParentEmailReview, contact.contactChoice === "existing" && contact.parentEmail ? { email: contact.parentEmail } : "skip");
+  const selectedReview = useQuery(api.functions.academic.studentEnrollment.getParentEmailReview, contact.contactChoice === "existing" && contact.parentEmail ? { schoolId, email: contact.parentEmail } : "skip");
   const [edit, setEdit] = useState<ContactEdit | null>(null);
   const [household, setHousehold] = useState<{ name: string; residentialAddress: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -53,7 +53,7 @@ export function StudentFamilyPanel({ studentId, studentName, onNotice }: { stude
       const choice = admissionParentGuardian(contact);
       if (choice.kind === "none") throw new Error("Choose or create a contact first.");
       const { kind, ...args } = choice;
-      await link({ studentId: studentId as Id<"students">, ...args, confirmDuplicateLink: confirmed });
+      await link({ schoolId, studentId: studentId as Id<"students">, ...args, confirmDuplicateLink: confirmed });
       setContact(emptyAdmissionContact); setReview(null);
       onNotice({ tone: "success", message: `Contact linked to ${studentName}. Stored identity and credentials were not reset.` });
     } catch (error) {
@@ -71,6 +71,7 @@ export function StudentFamilyPanel({ studentId, studentName, onNotice }: { stude
       if (edit.structured && (!name.firstName || !name.lastName)) throw new Error("First and last name are required when entering name parts.");
       const nameChanged = edit.structured !== Boolean(old.firstName && old.lastName) || edit.firstName !== (old.firstName ?? "") || edit.middleName !== (old.middleName ?? "") || edit.lastName !== (old.lastName ?? "");
       await editContact({
+        schoolId,
         familyMemberId: old._id,
         ...(edit.structured ? (nameChanged ? { firstName: name.firstName, middleName: name.middleName || null, lastName: name.lastName } : {}) : edit.fullName !== old.name || old.firstName ? { name: edit.fullName } : {}),
         email: edit.email !== old.email ? edit.email : undefined,
@@ -90,14 +91,14 @@ export function StudentFamilyPanel({ studentId, studentName, onNotice }: { stude
   const saveHousehold = async () => {
     if (!household || !profile?.family || busy) return;
     setBusy(true);
-    try { await editHousehold({ familyId: profile.family._id, name: household.name, residentialAddress: household.residentialAddress || null, confirmed: true }); setHousehold(null); setReview(null); }
+    try { await editHousehold({ schoolId, familyId: profile.family._id, name: household.name, residentialAddress: household.residentialAddress || null, confirmed: true }); setHousehold(null); setReview(null); }
     catch (error) { errorNotice(error); } finally { setBusy(false); }
   };
   const confirmRemove = async () => {
     if (!remove || busy) return;
     setBusy(true);
     try {
-      await removeLink({ familyMemberId: remove._id });
+      await removeLink({ schoolId, familyMemberId: remove._id });
       if (remove.role === "parent") setLastUnlinked({ id: remove.parentUserId, name: remove.name });
       setRemove(null); onNotice({ tone: "success", message: "Contact unlinked. The identity and credentials remain." });
     } catch (error) { errorNotice(error); } finally { setBusy(false); }
@@ -105,7 +106,7 @@ export function StudentFamilyPanel({ studentId, studentName, onNotice }: { stude
   const confirmDelete = async () => {
     if (!deleteTarget || busy) return;
     setBusy(true);
-    try { await deleteParent({ parentUserId: deleteTarget.id, confirmed: true }); setDeleteTarget(null); setLastUnlinked(null); setContact(emptyAdmissionContact); onNotice({ tone: "success", message: "Unused school-local parent deleted. Shared identity and authentication records were preserved." }); }
+    try { await deleteParent({ schoolId, parentUserId: deleteTarget.id, confirmed: true }); setDeleteTarget(null); setLastUnlinked(null); setContact(emptyAdmissionContact); onNotice({ tone: "success", message: "Unused school-local parent deleted. Shared identity and authentication records were preserved." }); }
     catch (error) { errorNotice(error); } finally { setBusy(false); }
   };
   if (!profile) return <p role="status">Loading household...</p>;
@@ -144,10 +145,10 @@ export function StudentFamilyPanel({ studentId, studentName, onNotice }: { stude
         {edit.isPrimaryContact && !parent.isPrimaryContact && profile.parents.some(item => item.isPrimaryContact) && <label className="flex gap-2"><input type="checkbox" required checked={edit.confirmPrimaryChange} onChange={event => setEdit({ ...edit, confirmPrimaryChange: event.target.checked })} />I confirm changing the primary contact for all linked students.</label>}
         <button disabled={busy} type="submit">Save contact</button><button type="button" className="ml-3" onClick={() => setEdit(null)}>Cancel contact edit</button>
       </form>}
-      {parent.role === "parent" && <PortalCredentialPanel key={parent.parentUserId} title={`Portal access for ${parent.name}`} userId={parent.parentUserId} userName={parent.name} email={parent.email} onNotice={onNotice} />}
+      {parent.role === "parent" && <PortalCredentialPanel schoolId={schoolId} key={parent.parentUserId} title={`Portal access for ${parent.name}`} userId={parent.parentUserId} userName={parent.name} email={parent.email} onNotice={onNotice} />}
     </article>)}
     <form onSubmit={event => { event.preventDefault(); void submitLink(); }} className="space-y-3">
-      <AdmissionContactFields value={contact} onChange={setContact} />
+      <AdmissionContactFields schoolId={schoolId} value={contact} onChange={setContact} />
       <button type="submit" disabled={busy || contact.contactChoice === "none"}>Link contact</button>
       {selectedReview?.matches.some(match => match.userId === contact.selectedContactId && match.role === "parent" && !match.isArchived) && <button type="button" className="ml-3" onClick={() => setDeleteTarget({ id: contact.selectedContactId as Id<"users">, name: selectedReview.matches.find(match => match.userId === contact.selectedContactId)?.name ?? contact.parentEmail })}>Delete selected parent if unused</button>}
     </form>
@@ -156,7 +157,7 @@ export function StudentFamilyPanel({ studentId, studentName, onNotice }: { stude
       if (review === "link") void submitLink(true);
       else if (review === "edit") void saveEdit(true);
       else if (review === "household") void saveHousehold();
-      else if (review === "unlinkStudent") { setBusy(true); void unlinkStudent({ studentId: studentId as Id<"students"> }).then(() => setReview(null)).catch(errorNotice).finally(() => setBusy(false)); }
+      else if (review === "unlinkStudent") { setBusy(true); void unlinkStudent({ schoolId, studentId: studentId as Id<"students"> }).then(() => setReview(null)).catch(errorNotice).finally(() => setBusy(false)); }
     }} title={review === "household" ? "Confirm household change" : review === "unlinkStudent" ? "Unlink student?" : "Confirm contact review"} description={review === "household" ? "The label and residential address change for this household. All inheriting students and contacts use the new address. Different-address overrides and identities remain unchanged." : review === "unlinkStudent" ? "Remove this student's household link. No parent identity or credentials will be deleted." : "Review the matching identity and household before continuing. Linking keeps stored identity read-only. An explicit email edit may link to another account; confirm only if it is the intended contact."} confirmLabel="Confirm" isLoading={busy} />
     <ConfirmationModal isOpen={remove !== null} onClose={() => setRemove(null)} onConfirm={() => void confirmRemove()} title="Unlink contact?" description={`Remove ${remove?.name ?? "this contact"} from the household? This is not identity deletion and does not reset access.`} confirmLabel="Unlink contact" isLoading={busy} />
     <ConfirmationModal isOpen={deleteTarget !== null} onClose={() => setDeleteTarget(null)} onConfirm={() => void confirmDelete()} title="Permanently delete unused parent?" description={`Delete the school's record for ${deleteTarget?.name ?? "this parent"} only if no records still use it. Student links, archived records, retained references, or review limits can block deletion. Shared sign-in and other-school identities are not deleted.`} confirmLabel="Delete unused parent" confirmVariant="danger" isLoading={busy} />

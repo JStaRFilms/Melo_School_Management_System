@@ -59,7 +59,7 @@ export function StudentProfileEditor({
   const { workspaceAccess } = useAuth();
   const schoolId =
     workspaceAccess?.state === "ready"
-      ? workspaceAccess.branch.schoolId
+      ? workspaceAccess.branch.schoolId as Id<"schools">
       : null;
   const canOverrideAdmissionNumber = Boolean(
     workspaceAccess?.state === "ready" &&
@@ -346,6 +346,7 @@ export function StudentProfileEditor({
         ? [submittedName.firstName, submittedName.middleName, submittedName.lastName].filter(Boolean).join(" ")
         : normalizePersonName(fullName);
       await updateStudent({
+        schoolId: schoolId ?? undefined,
         studentId,
         ...(structuredName ? (firstName !== studentProfile.firstName || middleName !== (studentProfile.middleName ?? "") || lastName !== studentProfile.lastName ? { firstName, middleName: middleName.trim() || null, lastName } : {}) : (fullName !== studentProfile.displayName || studentProfile.firstName ? { name: fullName } : {})),
         admissionNumber: admissionNumberChanged ? admissionNumber : undefined,
@@ -401,7 +402,7 @@ export function StudentProfileEditor({
       let photoUploadError: string | null = null;
       if (photoFile) {
         try {
-          await uploadStudentPhoto(photoFile, studentId, saveStudentPhoto);
+          await uploadStudentPhoto(photoFile, studentId, saveStudentPhoto, schoolId ?? undefined);
           setPhotoFile(null);
         } catch (photoErr) {
           photoUploadError = getUserFacingErrorMessage(photoErr, "Photo upload failed.");
@@ -572,6 +573,7 @@ export function StudentProfileEditor({
             )}
 
             <PortalCredentialPanel
+              schoolId={schoolId ?? undefined}
               title="Student Portal Access"
               description="Set or reset the student’s portal password. Use a different password for each account."
               userId={studentProfile.userId}
@@ -626,6 +628,7 @@ export function StudentProfileEditor({
           </div>
 
           <StudentFamilyPanel
+            schoolId={schoolId ?? undefined}
             studentId={studentProfile._id}
             studentName={displayName}
             onNotice={onNotice}

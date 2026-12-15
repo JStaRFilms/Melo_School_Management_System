@@ -12,11 +12,13 @@ import {
 import { StudentCreationOptionalFields } from "./StudentCreationOptionalFields";
 import { JoiningDayField } from "@/components/lifecycle/JoiningDayField";
 import { StudentPhotoPanel } from "./StudentPhotoPanel";
+import type { Id } from "@school/convex/_generated/dataModel";
 import type { ClassSummary } from "./types";
 import { AdmissionContactFields } from "./AdmissionContactFields";
 import type { AdmissionContact } from "./admissionContact";
 
 interface StudentCreationFormProps {
+  schoolId?: Id<"schools">;
   selectedClassName: string;
   admissionDay?: string;
   onAdmissionDayChange?: (day: string) => void;
@@ -86,6 +88,7 @@ export function StudentCreationForm({
   studentFirstName,
   studentMiddleName,
   onStudentMiddleNameChange,
+  schoolId,
   contact,
   onContactChange,
   emergencyContactMode,
@@ -377,7 +380,7 @@ export function StudentCreationForm({
           onAddressChange={onAddressChange}
         />
 
-        <AdmissionContactFields value={contact} onChange={onContactChange} />
+        <AdmissionContactFields schoolId={schoolId} value={contact} onChange={onContactChange} />
         {children}
         </fieldset>
         <div className="pt-2">

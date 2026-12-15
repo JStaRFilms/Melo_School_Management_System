@@ -36,6 +36,12 @@ Admin and Teacher read the stored display name through `functions/auth:getViewer
 5. Portal is now a live workspace destination in the navigation model, so the area switcher can route to the authenticated parent/student portal instead of a placeholder.
 6. The admin workspace now includes a dedicated Finance/Billing link so school billing surfaces remain discoverable without mixing them into assessment routes.
 
+### Active branch in Admin
+
+Home, Billing & Invoices, Collections, Fee Clearance, Bank Accounts, Settlements, Students, Teachers, and School Settings use the branch selected in the Admin shell. The route registry gates those exact pages by active membership and capabilities. A page's unreviewed descendants remain unavailable on a non-default branch; independently scoped descendants keep their own rules.
+
+The client sends the selected `schoolId` to Convex for every operation on those pages. Convex checks membership and authority for that school and checks the school on referenced records. Existing callers that omit a newly optional `schoolId` keep their legacy scope. Changing the selected branch resets open forms and drawers before the target branch records appear.
+
 ## Database Schema
 
 No schema change.

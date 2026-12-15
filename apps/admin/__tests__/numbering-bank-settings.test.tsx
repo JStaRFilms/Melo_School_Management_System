@@ -27,7 +27,7 @@ const mockPolicyState = {
   sequences: [],
 };
 
-const mocks = vi.hoisted(() => ({ allowed: true, save: vi.fn() }));
+const mocks = vi.hoisted(() => ({ allowed: true, save: vi.fn(), banks: vi.fn(async () => []) }));
 const toastErrorSpy = vi.spyOn(appToast, "error");
 const toastSuccessSpy = vi.spyOn(appToast, "success");
 
@@ -38,6 +38,7 @@ vi.mock("@/AuthProvider", () => ({
 }));
 vi.mock("convex/react", () => ({
   useMutation: () => mocks.save,
+  useAction: () => mocks.banks,
   useQuery: (
     reference: Parameters<typeof getFunctionName>[0],
     args: unknown,

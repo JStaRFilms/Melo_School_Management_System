@@ -2,6 +2,7 @@ import { ACADEMIC_CONTEXT_CAPABILITIES } from "../../../shared/src/capability-co
 import { query } from "../../_generated/server";
 import { v } from "convex/values";
 import { ConvexError } from "convex/values";
+import { requireCapability } from "./rbac";
 import {
   assertAdminForSchool,
   getAuthenticatedSchoolMembership,
@@ -37,7 +38,8 @@ export const getTermsBySession = query({
   returns: v.array(v.object({ id: v.string(), name: v.string() })),
   handler: async (ctx, args) => {
     const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: ACADEMIC_CONTEXT_CAPABILITIES });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, ACADEMIC_CONTEXT_CAPABILITIES);
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const session = await ctx.db.get(args.sessionId);
     assertBranchDoc(session, schoolId, { excludeArchived: true });

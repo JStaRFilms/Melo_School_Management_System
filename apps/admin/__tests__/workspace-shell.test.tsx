@@ -469,7 +469,44 @@ describe("default-school shell", () => {
     await waitFor(() => expect(selectSchool).toHaveBeenCalledWith("default"));
   });
 
+  it("keeps daily workspaces in navigation after a proprietor switches branches", async () => {
+    availableBranches = [
+      { ...ready.branch, isHeadquarters: true },
+      { ...ready.branch, schoolId: "branch-two", name: "Annex", slug: "annex", isHeadquarters: false },
+    ];
+    const effectiveCapabilities = ["settings.general.view", "settings.general.edit", "finance.reports.view",
+      "finance.bank_details.manage", "finance.settlements.view", "enrollment.intakes.manage", "staff.list.view"];
+    access = { ...ready, effectiveCapabilities, membership: { membershipId: "hq-member", personId: "owner",
+      displayTitle: "Proprietor", isProprietor: true }, compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true } };
+    mocks.query.mockImplementation((_query, args) => args === "skip" ? undefined : {
+      schoolId: args.schoolId, name: args.schoolId === "branch-two" ? "Annex" : "Default School", status: "active",
+      features: { billing: true, collectionsV2: true },
+    });
+    const view = render(<StaffWorkspace><p>Home content</p></StaffWorkspace>);
+    fireEvent.change(screen.getByRole("combobox", { name: "Active branch" }), { target: { value: "branch-two" } });
+    await waitFor(() => expect(selectSchool).toHaveBeenCalledWith("branch-two"));
+    selectedSchoolId = "branch-two";
+    access = { ...access, branch: { ...ready.branch, schoolId: "branch-two", name: "Annex", slug: "annex" } };
+    view.rerender(<StaffWorkspace><p>Home content</p></StaffWorkspace>);
+
+    const nav = within(screen.getByRole("navigation", { name: "Primary workspace navigation" }));
+    expect(nav.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/admin/dashboard");
+    for (const [area, destinations] of [
+      ["Finance", ["Billing & Invoices", "Collections", "Fee clearance policy", "Bank accounts", "Settlements"]],
+      ["People", ["Students", "Teachers"]],
+      ["Operations", ["School Settings"]],
+    ] as const) {
+      fireEvent.click(nav.getByRole("button", { name: area }));
+      const dialog = screen.getByRole("dialog", { name: area });
+      for (const destination of destinations) expect(within(dialog).getByRole("link", { name: destination })).toBeVisible();
+      fireEvent(dialog, new Event("cancel", { cancelable: true }));
+    }
+    expect(mocks.query).toHaveBeenCalledWith(expect.anything(), { schoolId: "branch-two" });
+    expect(screen.getByText("Home content")).toBeVisible();
+  });
+
   it("blocks a persisted selected branch on an unscoped route and offers an explicit reset", () => {
+    path = "/admin/group";
     selectedSchoolId = "branch-two";
     access = {
       ...ready,
