@@ -8,8 +8,9 @@ import { ArrowRight, Banknote, ChevronRight, Link2, Search } from "lucide-react"
 import { PageHeader, WorkspaceDialog, WorkspacePriority, workspaceContentClass, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
+import { getUserFacingErrorMessage } from "@school/shared";
 import { appToast } from "@school/shared/toast";
-import { useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useDirtyForm, type DraftPayload } from "@school/shared/drafts";
 import { PersistentFormDraftControls } from "@/components/drafts/PersistentFormDraftControls";
@@ -299,6 +300,7 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
       : "skip"
   ) as NonNullable<typeof data>["paymentAttempts"] | undefined;
   const actions = useBillingActions();
+  const toggleInvoiceOptionalLineItem = useMutation(api.functions.billing.toggleInvoiceOptionalLineItem);
   const { sortPreferences, setSortPreferences } = useBillingSortPreferences();
 
   const sortedInvoices = useMemo(
@@ -722,6 +724,13 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
           {!context && invoice?.invoice.feePlanApplicationId && canCancelBatch && <button type="button" className={workspaceControlClass}
             onClick={() => setInspector({ kind: "cancel-batch", id: invoice.invoice.feePlanApplicationId as Id<"feePlanApplications"> })}>Review batch cancellation</button>}
           {invoice && <InvoiceDetails row={invoice}
+            onToggleAddOn={schoolId && canIssueInvoices ? async (lineItemId, isSelected) => {
+              try {
+                await toggleInvoiceOptionalLineItem({ schoolId, invoiceId: invoice.invoice._id as Id<"studentInvoices">, lineItemId, isSelected });
+              } catch (error) {
+                return getUserFacingErrorMessage(error, "The add-on change wasn’t confirmed. Check this invoice before trying again.");
+              }
+            } : undefined}
             onCancelBill={canCancelSingle ? () => setInspector({ kind: "cancel-single", id: invoice.invoice._id as Id<"studentInvoices">,
               student: invoice.studentName }) : undefined}
             onRecord={allowRecord && supportsSingleInvoicePayment(invoice) ? () => setInspector({ kind: "record", invoiceId: invoice.invoice._id }) : undefined}
