@@ -385,7 +385,7 @@ test("an offline Mode A school without Family Portal can review and record docum
   vi.stubEnv("MELO_OLDEST_FIRST_ENABLED", "false");
   try {
     const preview = await f.maker.query(previewDocumentedArrears, args);
-    expect(preview).toMatchObject({ existingBills: [], canRecord: true, bankTransferAccount: null });
+    expect(preview).toMatchObject({ classId: f.classId, existingBills: [], canRecord: true, bankTransferAccount: null });
     const confirmed = { ...args, reviewedVersion: preview.reviewedVersion, confirmedNotAlreadyBilled: true as const, idempotencyKey: "offline-arrears" };
     await expect(f.parent.query(previewDocumentedArrears, args)).rejects.toThrow();
     await expect(f.parent.mutation(confirmDocumentedArrears, confirmed)).rejects.toThrow();
@@ -404,7 +404,7 @@ test("an offline Mode A school without Family Portal can review and record docum
     expect(charge).toMatchObject({ kind: "charge", amountMinor: 1200, externalReference: args.sourceReference });
     if (!charge.invoiceId) throw new Error("Missing arrears bill");
     const invoice = await f.invoice(charge.invoiceId);
-    expect(invoice).toMatchObject({ status: "issued", balanceDue: 12, amountPaid: 0 });
+    expect(invoice).toMatchObject({ classId: f.classId, status: "issued", balanceDue: 12, amountPaid: 0 });
     expect(invoice?.paymentInstructionsSnapshot).toBeUndefined();
     expect(await f.t.run(ctx => ctx.db.query("billingPayments").take(1))).toEqual([]);
   } finally { vi.unstubAllEnvs(); }
@@ -490,6 +490,73 @@ test("documented arrears options search by name, admission number and class with
     student: { id: studentIds[0] }, students: [{ id: studentIds[0] }],
   });
   await expect(f.parent.query(options, { schoolId, search: "Okafor" })).rejects.toThrow();
+});
+
+test("documented arrears search, review and Collections use the billed session's promoted class", async () => {
+  const f = await fixture();
+  const { schoolId, classId, sessionId, termId, adminId } = f;
+  const times = { createdAt: 1, updatedAt: 1 };
+  const next = await f.t.run(async ctx => {
+    await ctx.db.patch("academicSessions", sessionId, { isActive: false });
+    const dates = { startDate: f.dueDate + 1, endDate: f.dueDate + 86400000, isActive: true, ...times };
+    const nextSession = await ctx.db.insert("academicSessions", { schoolId, name: "2027/2028", ...dates });
+    const nextTerm = await ctx.db.insert("academicTerms", { schoolId, sessionId: nextSession, name: "First Term", ...dates });
+    for (let i = 3; i <= 8; i++) {
+      await ctx.db.insert("classes", { schoolId, name: `Junior ${i}`, gradeName: `Junior ${i}`, level: "Junior", ...times });
+    }
+    const nextClass = await ctx.db.insert("classes", { schoolId, name: "Junior Two", gradeName: "Junior Two", level: "Junior", ...times });
+    const userId = await ctx.db.insert("users", { schoolId, role: "student", name: "Zara Okafor", email: "zara@example.test", authId: "zara", ...times });
+    // The promoted student must be discoverable beyond the bounded directory sample.
+    for (let i = 0; i < 400; i++) {
+      await ctx.db.insert("students", { schoolId, classId, userId, admissionNumber: `archived-${i}`, isArchived: true, ...times });
+    }
+    const studentId = await ctx.db.insert("students", { schoolId, classId, userId, admissionNumber: "PROMOTED", ...times });
+    return { nextSession, nextTerm, nextClass, studentId };
+  });
+  const { getDocumentedArrearsOptions, previewDocumentedArrears, confirmDocumentedArrears } = finance.billingClassBills;
+  const scope = { schoolId, sessionId: next.nextSession, termId: next.nextTerm };
+  const args = { ...scope, studentId: next.studentId, sourceReference: "PROMOTED-ARREARS",
+    asOf: Date.now() - 10_000, dueDate: f.dueDate, amountMinor: 1200, reason: "Verified fees register" };
+  const staleReview = await f.maker.query(previewDocumentedArrears, args);
+  expect(staleReview.classId).toBe(classId);
+  await f.t.run(ctx => ctx.db.insert("studentPromotions", {
+    schoolId, studentId: next.studentId, fromClassId: classId, toClassId: next.nextClass, fromSessionId: sessionId,
+    toSessionId: next.nextSession, subjectEnrollmentMode: "none", subjectEnrollmentCount: 0, batchKey: "promotion",
+    createdAt: 1, createdBy: adminId,
+  }));
+  const search = { schoolId, includePeriods: false, search: "Junior Two" };
+  const match = { id: next.studentId, className: "Junior Two" };
+  await expect(f.maker.query(getDocumentedArrearsOptions, search)).resolves.toMatchObject({ students: [match] });
+  await expect(f.maker.query(getDocumentedArrearsOptions, { ...search, sessionId: next.nextSession })).resolves
+    .toMatchObject({ students: [match] });
+  await expect(f.maker.query(getDocumentedArrearsOptions, { ...search, sessionId })).resolves.toMatchObject({ students: [] });
+  const otherSchool = await f.otherSchool();
+  const foreignSession = await f.t.run(ctx => ctx.db.insert("academicSessions", {
+    schoolId: otherSchool, name: "Other session", startDate: 1, endDate: 2, isActive: true, ...times,
+  }));
+  await expect(f.maker.query(getDocumentedArrearsOptions, { ...search, sessionId: foreignSession })).rejects.toThrow(/session in this school/);
+  const confirm = (reviewedVersion: string) => f.maker.mutation(confirmDocumentedArrears, {
+    ...args, reviewedVersion, confirmedNotAlreadyBilled: true, idempotencyKey: "promoted-arrears",
+  });
+  await expect(confirm(staleReview.reviewedVersion)).rejects.toThrow(/Review again/);
+  const review = await f.maker.query(previewDocumentedArrears, args);
+  expect(review.classId).toBe(next.nextClass);
+  await confirm(review.reviewedVersion);
+  const [charge] = await f.ledger();
+  if (!charge.invoiceId) throw new Error("Missing arrears bill");
+  expect(await f.invoice(charge.invoiceId)).toMatchObject({ ...scope, classId: next.nextClass });
+  const overview = finance.billingCollections.getCollectionsOverview;
+  const collections = { ...scope, currency: "NGN" };
+  await expect(f.maker.query(overview, { ...collections, classId: next.nextClass })).resolves.toMatchObject({
+    classes: [{ classId: next.nextClass }], students: [{ studentId: next.studentId }],
+  });
+  await expect(f.maker.query(overview, { ...collections, classId })).resolves.toMatchObject({ students: [] });
+
+  await f.t.run(ctx => ctx.db.patch("students", next.studentId, { classId: next.nextClass }));
+  await expect(f.maker.query(previewDocumentedArrears, { ...args, sessionId, termId, sourceReference: "PRIOR-ARREARS" }))
+    .resolves.toMatchObject({ classId });
+  await expect(f.maker.query(getDocumentedArrearsOptions, { schoolId, sessionId, admissionNumber: "PROMOTED", search: "" }))
+    .resolves.toMatchObject({ student: { id: next.studentId, className: "Primary 1" } });
 });
 
 test("documented arrears post one charge, keep both references and reject duplicate or stale records", async () => {

@@ -30,8 +30,12 @@ export function SelectDocumentedArrears({ schoolId }: { schoolId: Request["schoo
     return () => clearTimeout(timer);
   }, [needle, searching]);
   const options = useQuery(arrears.getDocumentedArrearsOptions, target ? "skip" : { schoolId });
-  const results = useQuery(arrears.getDocumentedArrearsOptions, searching && needle === settledSearch ? { schoolId, search: needle, includePeriods: false } : "skip");
   const session = options?.sessions.find(row => row.id === sessionId);
+  const results = useQuery(arrears.getDocumentedArrearsOptions, searching && needle === settledSearch
+    ? { schoolId, sessionId: session?.id, search: needle, includePeriods: false } : "skip");
+  const selected = useQuery(arrears.getDocumentedArrearsOptions, !target && student
+    ? { schoolId, sessionId: session?.id, admissionNumber: student.admissionNumber, search: "", includePeriods: false } : "skip");
+  const className = selected?.student && selected.student.id === student?.id ? selected.student.className : undefined;
   const term = session?.terms.find(row => row.id === termId);
 
   if (target) return <DocumentedArrearsReview {...target} />;
@@ -41,7 +45,7 @@ export function SelectDocumentedArrears({ schoolId }: { schoolId: Request["schoo
     setTarget({ scope: { schoolId, studentId: student.id, sessionId: session.id, termId: term.id },
       student: student.name, period: `${term.name} · ${session.name}` });
   }}>
-    {student ? <WorkspaceDetail title={student.name} description={`${student.className} · ${student.admissionNumber}`}>
+    {student ? <WorkspaceDetail title={student.name} description={[className, student.admissionNumber].filter(Boolean).join(" · ")}>
       <button type="button" className={workspaceControlClass} onClick={() => { setStudent(undefined); setSearch(""); }}>Change</button>
     </WorkspaceDetail> : <>
       <label className="grid gap-1 text-sm font-semibold">Find student
