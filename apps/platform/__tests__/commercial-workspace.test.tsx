@@ -54,6 +54,29 @@ it("exposes the three workspaces before selecting a school and searches only loa
   expect(screen.getByRole("button", { name: "Prices, contracts & invoices" })).toHaveAttribute("aria-pressed", "true");
 });
 
+it("waits for all portfolio pages, then shows separate Live and Test totals", () => {
+  const defaultPaginated = mocks.paginated.getMockImplementation();
+  const loadMore = vi.fn();
+  const live = { mode: "live", schoolCount: 1, incompleteSchoolCount: 0, activeBillableStudents: 2, expectedSaasKobo: 200_000, collectedKobo: 50_000, netBalanceOwedKobo: 140_000, convenienceMarginKobo: 2_500 };
+  const test = { ...live, mode: "test", activeBillableStudents: 0, expectedSaasKobo: 0, collectedKobo: 90_000, netBalanceOwedKobo: 0, convenienceMarginKobo: 4_000, incompleteSchoolCount: 1 };
+  let portfolio = { results: [live, test], status: "CanLoadMore", loadMore };
+  mocks.paginated.mockImplementation((name: string) => name === "getPlatformRevenueOverviewPage" ? portfolio : defaultPaginated?.(name));
+
+  const view = render(<CommercialPage />);
+  expect(screen.getByText("Loading revenue totals for active schools…")).toBeVisible();
+  expect(screen.queryByRole("region", { name: "Live revenue" })).not.toBeInTheDocument();
+  expect(loadMore).toHaveBeenCalledWith(5);
+
+  portfolio = { ...portfolio, results: [live, test, live], status: "Exhausted" };
+  view.rerender(<CommercialPage />);
+  const liveRegion = within(screen.getByRole("region", { name: "Live revenue" }));
+  expect(liveRegion.getAllByRole("definition").map(item => item.textContent)).toEqual(["4", "₦4,000.00", "₦1,000.00", "₦2,800.00", "₦50.00"]);
+  expect(liveRegion.queryByText(/partial totals/i)).not.toBeInTheDocument();
+  const testRegion = within(screen.getByRole("region", { name: "Test revenue" }));
+  expect(testRegion.getAllByRole("definition").map(item => item.textContent)).toEqual(["0", "₦0.00", "₦900.00", "₦0.00", "₦40.00"]);
+  expect(testRegion.getByText(/partial totals/i)).toBeVisible();
+});
+
 it("moves focus from the disappearing recent-school row to the selected school", () => {
   mocks.query.mockImplementation((name: string) => name === "getPlatformReceivablesSummary" ? { rows: [
     { schoolId, schoolName: "Juniper Steps", periodLabel: "Term 1", activeMode: "live", routingMode: "mode_b_split", netBalanceOwedKobo: 0 },

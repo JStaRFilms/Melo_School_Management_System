@@ -343,6 +343,80 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     delete process.env.BILLING_PROVIDER_SECRET_ENCRYPTION_KEY;
   });
 
+  it("pages active schools and keeps Live collections separate from Test", async () => {
+    const { t, ids, platform, admin } = await seedSplitFixture();
+    const { schoolId, termId } = ids;
+    await t.run(async ctx => {
+      const now = Date.now();
+      const timestamps = { createdAt: now, updatedAt: now };
+      const settings = await ctx.db.query("schoolBillingSettings").withIndex("by_school", q => q.eq("schoolId", schoolId)).unique();
+      if (!settings) throw new Error("Missing fixture settings");
+      await ctx.db.patch(settings._id, { paymentProviderMode: "live" });
+      const aggregate = {
+        cadence: "termly", saasFeePerStudentKobo: 100_000, autoCollectedSplitsKobo: 20_000,
+        directPaymentsPaidKobo: 30_000, overcollectedCreditKobo: 10_000, settledStudentCount: 0,
+        partiallySettledStudentCount: 0, convenienceMarginKobo: 2_500, paystackFeeVarianceKobo: 900, updatedAt: now,
+      } as const;
+      await ctx.db.insert("schoolReceivablesPeriodAggregates", {
+        ...aggregate, schoolId, billingPeriodKey: `term:${termId}`, providerMode: "live",
+      });
+      await ctx.db.insert("schoolReceivablesPeriodAggregates", {
+        ...aggregate, schoolId, billingPeriodKey: `term:${termId}`, providerMode: "test", directPaymentsPaidKobo: 999_000,
+      });
+      const testSchoolId = await ctx.db.insert("schools", { name: "Test school", slug: "test-school", status: "active", ...timestamps });
+      const testSessionId = await ctx.db.insert("academicSessions", {
+        schoolId: testSchoolId, name: "Test session", startDate: now - 1_000, endDate: now + 86_400_000, isActive: true, ...timestamps,
+      });
+      const testTermId = await ctx.db.insert("academicTerms", {
+        schoolId: testSchoolId, sessionId: testSessionId, name: "Test term", startDate: now - 1_000, endDate: now + 86_400_000, isActive: true, ...timestamps,
+      });
+      await ctx.db.insert("schoolReceivablesPeriodAggregates", {
+        ...aggregate, schoolId: testSchoolId, billingPeriodKey: `term:${testTermId}`, providerMode: "test",
+        directPaymentsPaidKobo: 70_000, convenienceMarginKobo: 4_000,
+      });
+      for (let i = 0; i < 4; i++) {
+        await ctx.db.insert("schools", { name: `School ${i}`, slug: `school-${i}`, status: "active", ...timestamps });
+      }
+      await ctx.db.insert("schools", { name: "Suspended", slug: "suspended", status: "suspended", ...timestamps });
+    });
+
+    const query = splitApi.getPlatformRevenueOverviewPage;
+    const paginationOpts = { cursor: null, numItems: 50 };
+    await expect(admin.query(query, { paginationOpts })).rejects.toThrow(/Platform authority required/);
+    const first = await platform.query(query, { paginationOpts });
+    expect(first.isDone).toBe(false);
+    expect(first.page).toMatchObject([
+      { mode: "live", schoolCount: 0, collectedKobo: 0, convenienceMarginKobo: 0 },
+      { mode: "test", schoolCount: 5, activeBillableStudents: 0, expectedSaasKobo: 0, collectedKobo: 90_000, netBalanceOwedKobo: 0, convenienceMarginKobo: 4_000, incompleteSchoolCount: 0 },
+    ]);
+    const last = await platform.query(query, { paginationOpts: { ...paginationOpts, cursor: first.continueCursor } });
+    expect(last.isDone).toBe(true);
+    expect(last.page).toMatchObject([
+      { mode: "live", schoolCount: 1, activeBillableStudents: 2, expectedSaasKobo: 200_000, collectedKobo: 50_000, netBalanceOwedKobo: 140_000, convenienceMarginKobo: 2_500, incompleteSchoolCount: 0 },
+      { mode: "test", schoolCount: 0, collectedKobo: 0, convenienceMarginKobo: 0 },
+    ]);
+  });
+
+  it("reports a zero effective rate without losing billable or excluded student counts", async () => {
+    const { t, ids, platform } = await seedSplitFixture();
+    const { schoolId, termId, studentB } = ids;
+    await t.run(async ctx => {
+      await ctx.db.patch(studentB, { enrollmentStatus: "withdrawn" });
+      await ctx.db.insert("schoolReceivablesPeriodAggregates", {
+        schoolId, billingPeriodKey: `term:${termId}`, providerMode: "test", cadence: "termly", saasFeePerStudentKobo: 0,
+        autoCollectedSplitsKobo: 0, directPaymentsPaidKobo: 1_000, overcollectedCreditKobo: 0,
+        settledStudentCount: 0, partiallySettledStudentCount: 0, convenienceMarginKobo: 0,
+        paystackFeeVarianceKobo: 0, updatedAt: Date.now(),
+      });
+    });
+    expect(await platform.query(splitApi.getSchoolReceivablesStatement, { schoolId })).toMatchObject({
+      routing: { saasFeePerStudentKobo: 0 }, activeBillableStudents: 1, excludedStudents: 1,
+      balanceComplete: true, expectedSaasKobo: 0,
+    });
+    const { page } = await platform.query(splitApi.getPlatformRevenueOverviewPage, { paginationOpts: { cursor: null, numItems: 5 } });
+    expect(page.find(row => row.mode === "test")).toMatchObject({ activeBillableStudents: 1, expectedSaasKobo: 0, incompleteSchoolCount: 0 });
+  });
+
   it.each([50, 100])("repairs an old active snapshot with %i legacy records without publishing a partial balance", async (legacyCount) => {
     const { t, ids, platform, admin } = await seedSplitFixture();
     const { schoolId, classId, termId, studentA, studentB } = ids;

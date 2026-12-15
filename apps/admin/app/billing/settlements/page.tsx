@@ -17,7 +17,8 @@ import { billingTime } from "../components/BillingRecordDetails";
 type Settlement = FunctionReturnType<typeof api.functions.academic.commercial.getSettlementLedger>[number];
 const statusLabel = { pending_clearing: "Pending clearing", settled: "Settled in ledger", held_dispute: "Held for dispute", failed: "Failed" };
 const routingLabel = (row: Settlement) => row.routingMode === "mode_a_direct" ? "School-owned merchant" : "Melo split payout";
-const hasClearingEvidence = (row: Settlement) => row.clearingCycle === "provider_reported" && Boolean(row.providerSettlementReference && row.providerClearingCycle);
+const hasClearingEvidence = (row: Settlement) => row.providerMode !== "test" && row.clearingCycle === "provider_reported" && Boolean(row.providerSettlementReference && row.providerClearingCycle);
+const hasPaystackBatch = (row: Settlement) => row.providerMode === "live" && row.providerSettlementObservedAt !== undefined && hasClearingEvidence(row);
 
 export default function SettlementsPage() {
   const { workspaceAccess } = useAuth();
@@ -58,7 +59,8 @@ export default function SettlementsPage() {
         empty="No settlement records." note="A ledger row alone does not confirm that funds reached the bank."
         rows={rows.map(row => ({ id: row._id, onSelect: () => setPicked(row._id), cells: [
           <WorkspaceRecordCell key="transaction" value={row.transactionRef} detail={`${routingLabel(row)}${row.transactionKind ? ` · ${row.transactionKind.replace("_", " ")}` : ""}`} />,
-          <WorkspaceRecordCell key="clearing" value={hasClearingEvidence(row) ? "Provider reported" : "No clearing evidence"} />,
+          <WorkspaceRecordCell key="clearing" value={row.providerMode === "test" ? "Test mode" : hasClearingEvidence(row) ? "Provider reported" : "No clearing evidence"}
+            detail={row.providerMode === "test" ? "No bank payout" : hasPaystackBatch(row) ? `Paystack batch ${row.providerSettlementReference}` : undefined} />,
           <WorkspaceRecordCell key="gross" value={formatBillingMinor(row.grossAmountKobo, row.currency)} />,
           <StatusBadge key="status" label={statusLabel[row.status]} tone={row.status === "failed" ? "error" : row.status === "settled" ? "neutral" : "warning"} borderStyle={row.status === "failed" ? "dotted" : row.status === "settled" ? "solid" : "dashed"} className="!whitespace-normal !rounded-md !text-[10px] !leading-4" />,
           <WorkspaceRecordCell key="payout" value={formatBillingMinor(row.netPayoutKobo, row.currency)} detail={row.destinationAccount ?? "Payout not confirmed here"} />,
@@ -112,9 +114,15 @@ function SettlementDetails({ row }: { row: Settlement }) {
       kind.charAt(0).toUpperCase() + kind.slice(1),
       row.legs.some(leg => leg.kind === kind) ? <span className="grid gap-1">{row.legs.filter(leg => leg.kind === kind).map(leg => <span key={leg._id}>{money(leg.amountMinor)} · {leg.evidenceReference}</span>)}</span> : "Not recorded separately",
     ])} />
-    {hasClearingEvidence(row) ? <WorkspaceDetail title="Provider clearing evidence" description="This information is not a guarantee of payout." rows={[
-      ["Settlement reference", row.providerSettlementReference], ["Clearing cycle", row.providerClearingCycle],
-      ["Estimated date", row.estimatedSettlementDate ? billingTime(row.estimatedSettlementDate, true) : "Unavailable"],
-    ]} /> : <WorkspaceDetail title="Verified clearing evidence unavailable" description="No verified payout date is available for this record." />}
+    {row.providerMode === "test" ? <WorkspaceDetail title="Test payment" description="Test payments do not reach the bank or receive bank clearing evidence." /> :
+      hasClearingEvidence(row) ? <WorkspaceDetail title="Provider clearing evidence" rows={[
+        [hasPaystackBatch(row) ? "Paystack batch" : "Settlement reference", row.providerSettlementReference],
+        ["Clearing cycle", row.providerClearingCycle],
+        ...(hasPaystackBatch(row) && row.status === "settled" && row.settledAt
+          ? [["Paystack payout date (WAT)", billingTime(row.settledAt, true)] as [string, string]]
+          : row.estimatedSettlementDate
+            ? [["Reported batch date (WAT)", billingTime(row.estimatedSettlementDate, true)] as [string, string]]
+            : []),
+      ]} /> : <WorkspaceDetail title="Verified clearing evidence unavailable" description="No verified payout date is available for this record." />}
   </div>;
 }

@@ -45,14 +45,18 @@ export function snapshotSteps({ paths, mobile, dark }) {
     } }];
     if (dark) steps.push({ name: `${route} dark (${slug}-dark.png)`, run: async actor => {
       const { page, expect } = actor;
-      const toggle = page.getByLabel('Color theme', { exact: true });
+      const toggle = page.getByRole('button', { name: 'Color theme', exact: true });
       const usesToggle = await toggle.count() > 0;
-      if (usesToggle) await toggle.selectOption('dark');
+      const chooseTheme = async name => {
+        await toggle.click();
+        await page.getByRole('group', { name: 'Color theme options' }).getByRole('button', { name, exact: true }).click();
+      };
+      if (usesToggle) await chooseTheme('Dark');
       else await page.evaluate(() => document.documentElement.classList.add('dark'));
       await expect(page.locator('html.dark')).toHaveCount(1);
       await captureCheckedPage(actor, route, `${slug}-dark`);
       // Do not carry the dark preference into later desktop or mobile captures.
-      if (usesToggle) await toggle.selectOption('light');
+      if (usesToggle) await chooseTheme('Light');
       else await page.evaluate(() => document.documentElement.classList.remove('dark'));
       await expect(page.locator('html.dark')).toHaveCount(0);
       return usesToggle ? 'Dark mode selected using the Color theme control.' : 'The Color theme control is absent; applied the .dark class to the page only.';

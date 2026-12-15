@@ -15,7 +15,6 @@ vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ isLoading: false, session: 
 vi.mock("@/auth-client", () => ({ authClient: {} }));
 vi.mock("@/convex-runtime", () => ({ isConvexConfigured: () => true }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
-vi.mock("@school/shared/drafts", () => ({ WorkspaceConnectionStatus: () => null }));
 vi.mock("convex/react", () => ({
   useConvex: () => ({ query: mocks.query }),
   useConvexAuth: () => ({ isLoading: false, isAuthenticated: mocks.authenticated }),
@@ -71,7 +70,7 @@ it.each(["light", "dark"] as const)("keeps the portal shell and receipt in the t
   const shell = screen.getByRole("main").closest<HTMLElement>(".melo-first-bell");
   expect(shell?.classList.contains("dark")).toBe(mode === "dark");
   expect(document.documentElement.classList.contains("dark")).toBe(mode === "dark");
-  expect(screen.getByRole("combobox", { name: "Color theme" })).toHaveValue(mode);
+  expect(screen.getByRole("button", { name: "Color theme" })).toHaveAccessibleDescription(mode === "dark" ? "Dark" : "Light");
   expect(mocks.shell).toHaveBeenCalledWith({ studentId: bill.studentId });
   expect(mocks.branding).toHaveBeenCalledWith({ schoolId: "school" });
   expect(shell?.style.getPropertyValue("--school-primary-surface")).toBe(deriveSchoolTheme(brand.primaryColor, brand.accentColor, mode)["--school-primary-surface"]);

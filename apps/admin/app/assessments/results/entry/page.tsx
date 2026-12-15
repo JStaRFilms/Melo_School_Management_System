@@ -2,7 +2,7 @@
 
 import { scoreRowPolicy } from "@school/shared/exam-recording";
 
-import { PageHeader, WorkspaceDialog, workspaceControlClass, workspaceInputClass } from "@school/ui";
+import { PageHeader, WorkspaceDialog, workspaceContentClass, workspaceControlClass, workspaceInputClass } from "@school/ui";
 import { humanNameFinalStrict } from "@/human-name";
 import { isConvexConfigured } from "@/convex-runtime";
 import { useAuth } from "@/AuthProvider";
@@ -180,9 +180,9 @@ function LiveAdminScoreEntryPage({
   if (invalid || (selection.classId && classes && !klass)) return <UnavailableClassSelection href="/assessments/results/entry" />;
   if ((selection.classId && selection.sessionId && entryMode === undefined) || (selection.termId && terms === undefined)) return <p role="status">Checking class selection…</p>;
   if (entryMode?.mode === "narrative") return entryMode.canEnterNarrative
-    ? <LiveNarrativeEntry selection={selection} schoolId={schoolId} renderContext={dirty => context && <ClassWorkspaceContext {...context}
-      dirtyForm={{ name: "Subject comments", isDirty: dirty, discard: () => {} }} />} />
-    : <>{context && <ClassWorkspaceContext {...context} />}<p role="alert" className="p-6">Subject comments are unavailable for your account or this class. Ask a school admin to check your report preview permission and class assignment.</p></>;
+    ? <LiveNarrativeEntry selection={selection} schoolId={schoolId} renderContext={context ? dirty => <ClassWorkspaceContext {...context} eyebrow="Academics / Score entry"
+      dirtyForm={{ name: "Subject comments", isDirty: dirty, discard: () => {} }} /> : undefined} />
+    : <div className={workspaceContentClass}>{context && <ClassWorkspaceContext {...context} eyebrow="Academics / Score entry" />}<p role="alert">Subject comments are unavailable for your account or this class. Ask a school admin to check your report preview permission and class assignment.</p></div>;
   return (
     <AdminScoreEntryContent
       selection={selection}
@@ -718,15 +718,15 @@ function AdminScoreEntryContent({
       "Select Session"
   );
   return (
-    <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-3 px-3.5 py-4 min-[721px]:gap-5 min-[721px]:px-[25px] lg:h-full lg:min-h-0">
-      <PageHeader
+    <div className={`${workspaceContentClass} !flex flex-col lg:h-full lg:min-h-0`}>
+      {!context && <PageHeader
         tone="first-bell"
         className="[&_h1]:font-[family-name:var(--melo-font-ui)]"
         eyebrow="Academics / Score entry"
         title={selectedSubjectName}
-        description={isSheetReady && !context ? `${selectedClassName} · ${selectedTermName} · ${selectedSessionName}` : undefined}
-      />
-      {context && <ClassWorkspaceContext {...context} dirtyForm={{
+        description={isSheetReady ? `${selectedClassName} · ${selectedTermName} · ${selectedSessionName}` : undefined}
+      />}
+      {context && <ClassWorkspaceContext {...context} eyebrow="Academics / Score entry" dirtyForm={{
         name: "Score sheet", isDirty: hasUnsavedChanges, discard: handleCancel,
         save: async () => {
           // Edits are written synchronously by useScoreSheetDraft, but storage is not always available.
@@ -735,6 +735,7 @@ function AdminScoreEntryContent({
           }
         },
       }} />}
+      {context && <p className="text-sm font-semibold text-ui-fg-muted">{selectedSubjectName}</p>}
       <div className="grid min-h-0 gap-3 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(13rem,16rem)] lg:grid-rows-[minmax(0,1fr)] lg:gap-4">
         <aside className="min-w-0 self-start rounded-xl border border-ui-border bg-ui-surface lg:col-start-2 lg:row-start-1 lg:max-h-full lg:overflow-y-auto">
           <button type="button" aria-expanded={showSelector || !isSheetReady} aria-controls="score-sheet-selector"

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import "@school/ui/tokens.css";
 import "./globals.css";
 
 export default function RootLayout({ children }: { children: ReactNode }) {

@@ -57,11 +57,13 @@ beforeEach(() => {
 
 it("shows the release roster in review order and keeps exclusions out of the eligible count", () => {
   render(launcher());
-  const roster = within(screen.getByRole("region", { name: "class a roster" }));
+  const roster = within(screen.getByRole("region", { name: "Student reports" }));
   expect(roster.getAllByRole("link", { name: /Open report/ }).map(link => link.getAttribute("aria-label"))).toEqual(["Open report for Ada Cole", "Open report for Bola Eze"]);
   expect(roster.getByText("Archived before term")).toBeVisible();
-  expect(roster.getByText("Report not certified")).toBeVisible();
-  expect(screen.getByText("1 of 2 eligible students need attention before release.")).toBeVisible();
+  expect(roster.getAllByText("Report not certified").length).toBeGreaterThan(0);
+  expect(screen.getByText("Certify the remaining report")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Review Bola Eze’s report" })).toHaveAttribute("href", expect.stringContaining("studentId=bola"));
+  expect(screen.getByText("Missing certification")).toBeVisible();
   expect(screen.getByRole("button", { name: "Review release" })).toBeDisabled();
   expect(roster.getByRole("link", { name: "Open report for Ada Cole" })).toHaveAttribute("href", `${path}?schoolId=a&sessionId=session-a&termId=term-a&classId=class-a&studentId=ada&releaseKind=full_term`);
 });
@@ -77,22 +79,21 @@ it("keeps the selected report type in readiness and student links", () => {
 
 it("keeps a cleared class empty and clears dependent selections when changing session or term", () => {
   const view = render(launcher());
+  fireEvent.click(screen.getByRole("button", { name: "Change class or term" }));
   const klass = () => screen.getByRole("combobox", { name: "Class" });
   fireEvent.change(klass(), { target: { value: "" } });
-  view.rerender(launcher());
   expect(klass()).toHaveValue("");
+  expect(screen.getByRole("button", { name: "View class" })).toBeDisabled();
   expect(screen.queryByText("Ada Cole")).not.toBeInTheDocument();
-  fireEvent.change(klass(), { target: { value: "class-a" } });
-  view.rerender(launcher());
-  expect(screen.getByText("Ada Cole")).toBeVisible();
   fireEvent.change(screen.getByRole("combobox", { name: "Term" }), { target: { value: "term-second" } });
-  view.rerender(launcher());
   expect(klass()).toHaveValue("");
-  expect(screen.queryByText("Ada Cole")).not.toBeInTheDocument();
+  expect(window.location.search).toContain("termId=term-a");
   fireEvent.change(screen.getByRole("combobox", { name: "Session" }), { target: { value: "session-previous" } });
-  view.rerender(launcher());
   expect(screen.getByRole("combobox", { name: "Term" })).toHaveValue("");
   expect(klass()).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  view.rerender(launcher());
+  expect(screen.getByText("Ada Cole")).toBeVisible();
 });
 
 it("does not fetch an old period or roster while showing a different branch's options", () => {
@@ -111,7 +112,7 @@ it.each(["sessionId", "termId", "classId"])("does not open a roster when the lin
   params.set(field, "removed");
   window.history.replaceState(null, "", `${path}?${params}`);
   render(launcher());
-  expect(screen.getByText(/Choose a new selection above/)).toBeVisible();
+  expect(screen.getByText(/Choose a new selection/)).toBeVisible();
   expect(read).not.toHaveBeenCalledWith(expect.stringMatching(/:getStudentsForReportCardBatch$/), expect.anything());
 });
 

@@ -164,6 +164,7 @@ export const TENANT_SCHOOL_TABLES = [
   "paymentGatewayEvents",
   "paymentMandates",
   "pdfCompressionCandidates",
+  "paystackSettlementSyncRuns",
   "pendingSettlementReversals",
   "platformSchoolPayments",
   "rateLimitCounters",
