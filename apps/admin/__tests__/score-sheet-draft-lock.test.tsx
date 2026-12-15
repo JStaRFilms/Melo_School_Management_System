@@ -1,6 +1,7 @@
-import { getFunctionName } from "convex/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { getFunctionName } from "convex/server";
+import { DepartureGuardProvider } from "@school/shared/drafts";
 import AdminScoreEntryPage from "../app/assessments/results/entry/page";
 
 const state = vi.hoisted(() => ({ locked: false, version: 0, existing: false, save: vi.fn() }));
@@ -33,19 +34,19 @@ describe("admin score draft during scan lock", () => {
   it.each([["Enter CA", false], ["Enter zero", true]] as const)("%s saves the exam entry status", async (action, examScoreEntered) => {
     state.existing = true;
     state.save.mockResolvedValue({ created: 0, updated: 1, errors: [] });
-    render(<AdminScoreEntryPage />);
+    render(<AdminScoreEntryPage />, { wrapper: DepartureGuardProvider });
     fireEvent.click(screen.getByRole("button", { name: action }));
     fireEvent.click(screen.getByRole("button", { name: "Save scores" }));
     await waitFor(() => expect(state.save).toHaveBeenCalledWith(expect.objectContaining({ schoolId: "school1", records: [expect.objectContaining({ examRawScore: 0, examScoreEntered })] })));
   });
   it("keeps the draft after an unmount and blocks saving until unlocked and reviewed", () => {
-    const view = render(<AdminScoreEntryPage />);
+    const view = render(<AdminScoreEntryPage />, { wrapper: DepartureGuardProvider });
     fireEvent.click(screen.getByRole("button", { name: "Enter 35" }));
     expect(screen.getByText("Draft: 35")).toBeTruthy();
     view.unmount();
     state.locked = true;
     state.version = 1;
-    const recovered = render(<AdminScoreEntryPage />);
+    const recovered = render(<AdminScoreEntryPage />, { wrapper: DepartureGuardProvider });
     expect(screen.getByText("Draft: 35")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Save scores" }).hasAttribute("disabled")).toBe(true);
     state.locked = false;

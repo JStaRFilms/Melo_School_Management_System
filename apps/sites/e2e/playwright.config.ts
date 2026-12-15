@@ -6,7 +6,7 @@ const enabledPort = production ? 3217 : denied ? 3216 : 3215;
 const server = (port: number, optIn: string, mode: "dev" | "start") => ({
   command: `pnpm exec cross-env OBHIS_LOCAL_REVIEW=${optIn} SITES_ENABLE_LEGACY_DEMOS=enabled pnpm --filter @school/sites exec next ${mode} ${mode === "dev" ? "--webpack " : ""}--hostname 127.0.0.1 --port ${port}`,
   cwd: "../../..",
-  url: `http://127.0.0.1:${port}/icon.png`,
+  url: `http://127.0.0.1:${port}/melo-favicon.png`,
   reuseExistingServer: false,
   timeout: 180_000,
 });
