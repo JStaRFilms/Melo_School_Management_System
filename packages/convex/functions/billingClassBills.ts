@@ -1,4 +1,5 @@
 import { ConvexError, v, type Infer } from "convex/values";
+import type { Doc } from "../_generated/dataModel";
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { maskAccountNumber, resolveInvoiceBankAccount, snapshotInvoicePaymentInstructionsHelper } from "./academic/bankAccounts";
 import { isStudentEnrolledInClassForSession } from "./academic/studentClassMembership";
@@ -56,6 +57,46 @@ const arrearsArgs = v.object({
 });
 type ArrearsArgs = Infer<typeof arrearsArgs>;
 
+const arrearsReferenceArgs = arrearsArgs.pick("schoolId", "studentId", "sourceReference");
+type ArrearsReferenceArgs = Infer<typeof arrearsReferenceArgs>;
+
+function activeInvoice(invoice: Doc<"studentInvoices">) {
+  return invoice.status !== "cancelled" && invoice.revokedAt == null;
+}
+
+async function arrearsInvoiceHistory(ctx: QueryCtx, { schoolId, studentId }: Omit<ArrearsReferenceArgs, "sourceReference">) {
+  const history = await ctx.db.query("studentInvoices").withIndex("by_student", q => q.eq("studentId", studentId)).take(101);
+  if (history.length > 100) throw new ConvexError("This student's invoice history is too large to review here");
+  return history.filter(invoice => invoice.schoolId === schoolId && activeInvoice(invoice));
+}
+
+async function arrearsReferenceInUse(ctx: QueryCtx, schoolId: ArrearsArgs["schoolId"], sourceReference: string,
+  history: Doc<"studentInvoices">[]) {
+  const normalized = sourceReference.toLowerCase();
+  if (history.some(invoice => invoice.manualOutstandingFee?.sourceReference.trim().toLowerCase() === normalized ||
+      invoice.invoiceNumber.toLowerCase() === normalized)) return true;
+  const claim = await ctx.db.query("documentedArrearsReferences").withIndex("by_school_and_reference_and_status", q =>
+    q.eq("schoolId", schoolId).eq("normalizedReference", normalized).eq("status", "active")).first();
+  if (claim) return true;
+  const variants = [...new Set([sourceReference, sourceReference.toUpperCase(), normalized])];
+  const hits = await Promise.all(variants.map(number => ctx.db.query("studentInvoices")
+    .withIndex("by_school_and_number", q => q.eq("schoolId", schoolId).eq("invoiceNumber", number))
+    .filter(q => q.and(q.neq(q.field("status"), "cancelled"),
+      q.or(q.eq(q.field("revokedAt"), undefined), q.eq(q.field("revokedAt"), null)))).first()));
+  return hits.some(Boolean);
+}
+
+export const checkDocumentedArrearsReference = query({
+  args: arrearsReferenceArgs,
+  handler: async (ctx, args) => {
+    await financeActor(ctx, args.schoolId, "finance.invoices.issue");
+    const student = await ctx.db.get("students", args.studentId);
+    if (student?.schoolId !== args.schoolId || student.isArchived) throw new ConvexError("Choose a student in this school");
+    const reference = financeKey(args.sourceReference);
+    return { available: !await arrearsReferenceInUse(ctx, args.schoolId, reference, await arrearsInvoiceHistory(ctx, args)) };
+  },
+});
+
 async function previewArrears(ctx: QueryCtx, args: ArrearsArgs) {
   requirePositiveMinor(args.amountMinor);
   if (!Number.isSafeInteger(args.asOf) || args.asOf <= 0 || !Number.isSafeInteger(args.dueDate) || args.dueDate <= 0) {
@@ -63,23 +104,18 @@ async function previewArrears(ctx: QueryCtx, args: ArrearsArgs) {
   }
   const sourceReference = financeKey(args.sourceReference);
   const reason = financeReason(args.reason);
-  const [student, session, term, history] = await Promise.all([
+  const [student, session, term] = await Promise.all([
     ctx.db.get("students", args.studentId), ctx.db.get("academicSessions", args.sessionId), ctx.db.get("academicTerms", args.termId),
-    ctx.db.query("studentInvoices").withIndex("by_student", q => q.eq("studentId", args.studentId)).take(101),
   ]);
   if (student?.schoolId !== args.schoolId || student.isArchived || session?.schoolId !== args.schoolId ||
       term?.schoolId !== args.schoolId || term.sessionId !== session._id || (await ctx.db.get("classes", student.classId))?.schoolId !== args.schoolId) {
     throw new ConvexError("Choose a student, session and term in this school");
   }
-  if (history.length > 100) throw new ConvexError("This student's invoice history is too large to review here");
-  const key = sourceReference.toLowerCase();
-  const existing = history.filter(invoice => invoice.schoolId === args.schoolId);
-  if (existing.some(invoice => invoice.manualOutstandingFee?.sourceReference.toLowerCase() === key ||
-      invoice.invoiceNumber.toLowerCase() === key)) {
-    throw new ConvexError("This school record already appears in the student's fees");
+  const existing = await arrearsInvoiceHistory(ctx, args);
+  if (await arrearsReferenceInUse(ctx, args.schoolId, sourceReference, existing)) {
+    throw new ConvexError("This school record reference already appears on a bill in this school.");
   }
-  const review = existing.filter(invoice => invoice.manualOutstandingFee ||
-    (invoice.status !== "draft" && invoice.status !== "cancelled" && invoice.revokedAt == null));
+  const review = existing.filter(invoice => invoice.manualOutstandingFee || invoice.status !== "draft");
   const account = await resolveInvoiceBankAccount(ctx, args.schoolId, "NGN", args.bankAccountId);
   const evidence = JSON.stringify([{ ...args, sourceReference, reason }, student.classId,
     account ? [account._id, account.updatedAt, account.accountNumber] : null,
@@ -207,6 +243,10 @@ async function recordArrears(ctx: MutationCtx, args: Infer<typeof recordArrearsA
         externalReference: preview.sourceReference });
       await ctx.db.patch("studentInvoices", invoiceId, { invoiceNumber: generateBillingInvoiceNumber({ prefix: "OF", invoiceId }) });
       await snapshotInvoicePaymentInstructionsHelper(ctx, invoiceId, charge.bankAccountId);
+      await ctx.db.insert("documentedArrearsReferences", {
+        schoolId: charge.schoolId, invoiceId, normalizedReference: preview.sourceReference.toLowerCase(),
+        sourceReference: preview.sourceReference, status: "active", createdAt: now, updatedAt: now,
+      });
       return [entryId];
     });
 }

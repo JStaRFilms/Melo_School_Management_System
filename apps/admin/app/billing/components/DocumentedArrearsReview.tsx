@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useConvex, useMutation, useQuery } from "convex/react";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { api } from "@school/convex/_generated/api";
@@ -80,6 +80,7 @@ export function SelectDocumentedArrears({ schoolId }: { schoolId: Request["schoo
 
 export function DocumentedArrearsReview({ scope, student, period }: ReviewTarget) {
   const convex = useConvex();
+  const referenceInputId = useId();
   const record = useMutation(arrears.confirmDocumentedArrears);
   const [draft, setDraft] = useState({ sourceReference: "", asOf: "", dueDate: "", amount: "", reason: "", bankAccountId: "" });
   const [review, setReview] = useState<{ request: Request; data: FunctionReturnType<typeof arrears.previewDocumentedArrears>; key: string }>();
@@ -87,6 +88,51 @@ export function DocumentedArrearsReview({ scope, student, period }: ReviewTarget
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [recorded, setRecorded] = useState<string>();
+  const [generating, setGenerating] = useState(false);
+  const [duplicateReference, setDuplicateReference] = useState<string>();
+  const [referenceCheckFailed, setReferenceCheckFailed] = useState<string>();
+  const reference = draft.sourceReference.trim();
+  const { schoolId, studentId } = scope;
+  const duplicate = duplicateReference === reference;
+
+  useEffect(() => {
+    if (!reference || review || generating) return;
+    let current = true;
+    const timer = setTimeout(async () => {
+      try {
+        const { available } = await convex.query(arrears.checkDocumentedArrearsReference, { schoolId, studentId, sourceReference: reference });
+        if (current) {
+          setDuplicateReference(available ? undefined : reference);
+          setReferenceCheckFailed(undefined);
+        }
+      } catch {
+        if (current) setReferenceCheckFailed(reference);
+      }
+    }, 250);
+    return () => { current = false; clearTimeout(timer); };
+  }, [convex, schoolId, studentId, reference, review, generating]);
+
+  async function generateReference() {
+    setGenerating(true);
+    setError("");
+    const day = new Date().toISOString().slice(0, 10).replaceAll("-", "");
+    try {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const candidate = `ARR-${day}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
+        const { available } = await convex.query(arrears.checkDocumentedArrearsReference, { schoolId, studentId, sourceReference: candidate });
+        if (available) {
+          setDuplicateReference(undefined);
+          setReferenceCheckFailed(undefined);
+          setDraft(previous => ({ ...previous, sourceReference: candidate }));
+          return;
+        }
+      }
+      setError("Couldn’t find an unused reference. Try again or enter your own.");
+    } catch (cause) {
+      setError(getUserFacingErrorMessage(cause, "Couldn’t check a new reference. Try again or enter your own."));
+    } finally { setGenerating(false); }
+  }
+
   if (recorded) return <p role="status">Outstanding fees recorded as {recorded}. No payment was recorded.</p>;
   const bank = review?.data.bankTransferAccount;
 
@@ -94,7 +140,7 @@ export function DocumentedArrearsReview({ scope, student, period }: ReviewTarget
     <WorkspaceDetail title={student} rows={[["Record under", period]]} />
     {!review ? <form className="space-y-3" onSubmit={async event => {
       event.preventDefault();
-      if (busy) return;
+      if (busy || generating || duplicate) return;
       setError("");
       const [whole, fraction = ""] = draft.amount.trim().split(".");
       const amountMinor = Number(`${whole}${fraction.padEnd(2, "0")}`);
@@ -113,8 +159,30 @@ export function DocumentedArrearsReview({ scope, student, period }: ReviewTarget
       } catch (cause) { setError(getUserFacingErrorMessage(cause, "Couldn’t review these outstanding fees.")); }
       finally { setBusy(false); }
     }}>
-      <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2">
-        {([ ["sourceReference", "School record reference", "text"], ["asOf", "Balance as of", "date"],
+      <fieldset disabled={busy || generating} className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-1 sm:col-span-2">
+          <label htmlFor={referenceInputId} className="text-sm font-semibold">School record reference</label>
+          <div className="flex items-center gap-2">
+            <input id={referenceInputId} required className={`${workspaceInputClass} min-w-0 flex-1`} maxLength={200}
+              value={draft.sourceReference} aria-invalid={duplicate} aria-describedby={`${referenceInputId}-feedback`}
+              onChange={event => {
+                if (event.target.value.trim() !== reference) {
+                  setDuplicateReference(undefined);
+                  setReferenceCheckFailed(undefined);
+                }
+                setDraft({ ...draft, sourceReference: event.target.value });
+              }} />
+            <button type="button" className={workspaceControlClass} onClick={() => void generateReference()}>
+              {generating ? "Checking…" : "Generate"}
+            </button>
+          </div>
+          <p id={`${referenceInputId}-feedback`} role="status" className={duplicate ? "text-sm text-status-error-fg" : "text-sm text-ui-fg-muted"}>
+            {duplicate ? "This school record reference already appears on a bill in this school."
+              : referenceCheckFailed === reference ? "Couldn’t check this reference yet. We’ll check it again when you review."
+              : "Enter the reference from your school records, or generate one."}
+          </p>
+        </div>
+        {([ ["asOf", "Balance as of", "date"],
           ["dueDate", "Due date", "date"], ["amount", "Amount (NGN)", "text"], ["reason", "Reason for recording", "text"] ] as const).map(([field, label, type]) =>
           <label key={field} className="space-y-1 text-sm font-semibold">{label}
             <input required className={workspaceInputClass} type={type} inputMode={field === "amount" ? "decimal" : undefined}
@@ -124,7 +192,7 @@ export function DocumentedArrearsReview({ scope, student, period }: ReviewTarget
         <BankAccountSelection schoolId={scope.schoolId} currency="NGN" label="Bank transfer account (optional)"
           value={draft.bankAccountId} onChange={bankAccountId => setDraft({ ...draft, bankAccountId })} />
       </fieldset>
-      <button type="submit" className={workspacePrimaryClass} disabled={busy}>Review before recording</button>
+      <button type="submit" className={workspacePrimaryClass} disabled={busy || generating || duplicate}>Review before recording</button>
     </form> : <>
       <WorkspaceDetail title="Review the school record" rows={[["School record reference", review.data.sourceReference],
         ["Melo record reference", "Assigned after recording"], ["Balance as of", billingDate(review.request.asOf, true)],

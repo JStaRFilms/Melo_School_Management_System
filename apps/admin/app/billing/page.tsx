@@ -27,6 +27,7 @@ import { FeePlanList } from "./components/FeePlanList";
 import { InvoiceTable } from "./components/InvoiceTable";
 import { OutstandingFeeReview } from "./components/OutstandingFeeReview";
 import { DocumentedArrearsReview, SelectDocumentedArrears } from "./components/DocumentedArrearsReview";
+import { SingleInvoiceCancellation } from "./components/SingleInvoiceCancellation";
 import { OutstandingPaymentRecovery } from "./components/OutstandingPaymentRecovery";
 import { PaymentAction } from "./components/PaymentAction";
 import { PaymentTable } from "./components/PaymentTable";
@@ -70,6 +71,7 @@ const unfiltered: DashboardFilters = { classId: "", sessionId: "", termId: "", s
 
 type BillingInspector =
   | { kind: "payment" | "invoice" | "allocation" | "arrears" | "waiver" | "approval"; id: string }
+  | { kind: "cancel-single"; id: Id<"studentInvoices">; student: string }
   | { kind: "reduction-reversal"; id: Id<"ledgerEntries">; schoolId: Id<"schools"> }
   | { kind: "record" | "link"; invoiceId?: string }
   | { kind: "sponsor-deposit"; schoolId: Id<"schools">; invoiceId?: string }
@@ -581,6 +583,11 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
 
   const payment = inspector?.kind === "payment" ? (context ? classPayments.rows : data?.payments)?.find(row => row.payment._id === inspector.id) : undefined;
   const invoice = inspector?.kind === "invoice" ? invoicesById.get(inspector.id) : undefined;
+  const canCancelSingle = canIssueInvoices && features?.collectionsV2 && invoice && invoice.invoice.schoolId === schoolId &&
+    !invoice.invoice.feePlanApplicationId && (invoice.invoice.origin === "adhoc" || invoice.invoice.requiresOldestFirstPayment) &&
+    (invoice.invoice.status === "issued" || invoice.invoice.status === "overdue") && invoice.invoice.revokedAt == null &&
+    invoice.invoice.balanceDue > 0 && !invoice.invoice.amountPaid && !invoice.invoice.lastPaymentId &&
+    !invoice.invoice.waiverAmount && !invoice.invoice.discountAmount;
   const allocation = inspector?.kind === "allocation" ? invoicesById.get(inspector.id) : undefined;
   const arrears = inspector?.kind === "arrears" ? invoicesById.get(inspector.id) : undefined;
   const selectArrears = inspector?.kind === "select-arrears" && inspector.schoolId === schoolId;
@@ -709,6 +716,8 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
           {!context && invoice?.invoice.feePlanApplicationId && canCancelBatch && <button type="button" className={workspaceControlClass}
             onClick={() => setInspector({ kind: "cancel-batch", id: invoice.invoice.feePlanApplicationId as Id<"feePlanApplications"> })}>Review batch cancellation</button>}
           {invoice && <InvoiceDetails row={invoice}
+            onCancelBill={canCancelSingle ? () => setInspector({ kind: "cancel-single", id: invoice.invoice._id as Id<"studentInvoices">,
+              student: invoice.studentName }) : undefined}
             onRecord={allowRecord && supportsSingleInvoicePayment(invoice) ? () => setInspector({ kind: "record", invoiceId: invoice.invoice._id }) : undefined}
             onCreateLink={allowLink && supportsSingleInvoicePayment(invoice) ? () => setInspector({ kind: "link", invoiceId: invoice.invoice._id }) : undefined}
             onPreviewAllocation={canReviewAllocation && isPayable(invoice) ? () => setInspector({ kind: "allocation", id: invoice.invoice._id }) : undefined}
@@ -726,6 +735,15 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
             branchName={data.school.name} onClose={() => setInspector(null)} />}
         {canCancelBatch && inspector?.kind === "cancel-batch" && <BatchCancellation key={inspector.id}
           applicationId={inspector.id} onClose={() => setInspector(null)} />}
+        {schoolId && canIssueInvoices && features?.collectionsV2 && inspector?.kind === "cancel-single" &&
+          <CollectionsReadBoundary key={`${schoolId}:${inspector.id}`} fallback={retry => <WorkspaceDialog title="Cancel bill"
+            placement="right" wide onClose={() => setInspector({ kind: "invoice", id: inspector.id })}>
+            <p role="alert" className="text-sm text-status-error-fg">Couldn’t load the cancellation review.</p>
+            <button type="button" className={`${workspaceControlClass} mt-3`} onClick={retry}>Try again</button>
+          </WorkspaceDialog>}>
+            <SingleInvoiceCancellation schoolId={schoolId} invoiceId={inspector.id} student={inspector.student}
+              onClose={() => setInspector({ kind: "invoice", id: inspector.id })} />
+          </CollectionsReadBoundary>}
         {schoolId && canReviewAllocation && allocation && <WorkspaceDialog title="Review how this payment will be applied"
           description={allocation.invoice.invoiceNumber} placement="right" wide onClose={() => setInspector({ kind: "invoice", id: allocation.invoice._id })}>
           <OutstandingFeeReview key={`${schoolId}:${allocation.invoice._id}`} schoolId={schoolId} invoiceId={allocation.invoice._id as Id<"studentInvoices">}

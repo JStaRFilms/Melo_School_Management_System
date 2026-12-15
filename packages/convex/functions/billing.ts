@@ -61,6 +61,7 @@ import {
   hasPaystackReceiptInOtherMode, paymentReversal, paystackTransfersForReference, postLedgerEntry, receiptStatus, requirePositiveMinor, unmatchedBySettlement,
   type SplitPaymentMetadata,
 } from "./billingLedger";
+import { financeActor, financeInvoice, runFinanceBatch } from "./billingFinanceAccess";
 import { familyOldestFirstQuote, quoteOldestFirstCheckout, resumableOldestFirstCheckout, reviewOldestFirstPayment } from "./billingOutstandingFees";
 import { oldestFirstPaymentsEnabled } from "./foundation/billingGate";
 import { oldestFirstReview, settlementProvider } from "../schema/v2Finance";
@@ -2393,7 +2394,7 @@ const batchCancellationArgs = {
   feePlanApplicationId: v.id("feePlanApplications"), sendNotices: v.boolean(),
 };
 
-async function invoiceCancellationState(ctx: QueryCtx, invoice: Doc<"studentInvoices">) {
+async function invoiceCancellationState(ctx: QueryCtx, invoice: Doc<"studentInvoices">, checkoutScope: "session" | "student" = "session") {
   if (invoice.status === "cancelled" || invoice.revokedAt != null) return "already_cancelled" as const;
   if (invoice.amountPaid > 0 || invoice.status === "paid" || invoice.status === "partially_paid" || invoice.lastPaymentId) return "paid" as const;
   const payments = await ctx.db.query("billingPayments").withIndex("by_invoice", q => q.eq("invoiceId", invoice._id)).take(51);
@@ -2404,7 +2405,9 @@ async function invoiceCancellationState(ctx: QueryCtx, invoice: Doc<"studentInvo
   if (related.length > 100) return "in_flight" as const;
   for (const bill of related) {
     if (bill.schoolId !== invoice.schoolId || bill.currency !== invoice.currency) continue;
-    if (bill._id !== invoice._id && (bill.sessionId !== invoice.sessionId || bill.status === "cancelled")) continue;
+    // A multi-period checkout can include an individual past-due bill from an earlier session.
+    if (bill._id !== invoice._id && checkoutScope === "session" &&
+      (bill.sessionId !== invoice.sessionId || bill.status === "cancelled")) continue;
     const pending = await ctx.db.query("billingPaymentAttempts").withIndex("by_school_and_invoice", q =>
       q.eq("schoolId", invoice.schoolId).eq("invoiceId", bill._id)).filter(q => q.and(
         q.or(q.eq(q.field("paymentId"), null), q.eq(q.field("paymentId"), undefined)),
@@ -2414,6 +2417,64 @@ async function invoiceCancellationState(ctx: QueryCtx, invoice: Doc<"studentInvo
   }
   return invoice.status === "waived" ? "unchanged" as const : "cancellable" as const;
 }
+
+const singleCancellationArgs = { schoolId: v.id("schools"), invoiceId: v.id("studentInvoices") };
+
+async function reviewSingleInvoiceCancellation(ctx: QueryCtx, invoice: Doc<"studentInvoices">) {
+  const state = invoice.feePlanApplicationId || !(invoice.manualOutstandingFee || invoice.origin === "adhoc")
+    ? "ineligible" : await invoiceCancellationState(ctx, invoice, "student");
+  let blockedReason = {
+    ineligible: "Only individual past-due fees or ad hoc bills can be cancelled here.",
+    already_cancelled: "This bill is already cancelled.",
+    paid: "This bill has a payment on record.",
+    in_flight: "A payment may still be in progress. Check its status before cancelling.",
+    unchanged: "This bill has a fee reduction and cannot be cancelled here.",
+    cancellable: null,
+  }[state];
+  if (!blockedReason && await ctx.db.query("paymentAllocations").withIndex("by_invoice", q =>
+    q.eq("invoiceId", invoice._id)).first()) blockedReason = "This bill has a payment on record.";
+  if (!blockedReason && (invoice.waiverAmount > 0 || invoice.discountAmount > 0)) {
+    blockedReason = "This bill has a fee reduction and cannot be cancelled here.";
+  }
+  if (!blockedReason && (!(invoice.status === "issued" || invoice.status === "overdue") || invoice.balanceDue <= 0)) {
+    blockedReason = "Only an unpaid bill with a balance due can be cancelled here.";
+  }
+  const sourceReference = invoice.manualOutstandingFee?.sourceReference ?? null;
+  const evidence = JSON.stringify([invoice._id, invoice.invoiceNumber, invoiceVersion(invoice), blockedReason, sourceReference]);
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(evidence));
+  return { invoiceNumber: invoice.invoiceNumber, billName: invoice.feePlanNameSnapshot, sourceReference,
+    balanceDue: invoice.balanceDue, currency: invoice.currency, blockedReason,
+    reviewedVersion: Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("") };
+}
+
+export const previewCancelSingleInvoice = query({
+  args: singleCancellationArgs,
+  handler: async (ctx, { schoolId, invoiceId }) => {
+    await financeActor(ctx, schoolId, "finance.invoices.issue");
+    return reviewSingleInvoiceCancellation(ctx, await financeInvoice(ctx, schoolId, invoiceId));
+  },
+});
+
+export const cancelSingleInvoice = mutation({
+  args: { ...singleCancellationArgs, reason: v.string(), reviewedVersion: v.string(), idempotencyKey: v.string() },
+  handler: async (ctx, { schoolId, invoiceId, reason: inputReason, reviewedVersion, idempotencyKey }) => {
+    const actor = await financeActor(ctx, schoolId, "finance.invoices.issue");
+    const reason = financeReason(inputReason);
+    const key = `cancel-single:${financeKey(idempotencyKey)}`;
+    const request = JSON.stringify([invoiceId, reason, reviewedVersion]);
+    await runFinanceBatch(ctx, schoolId, key, request, async () => {
+      const invoice = await financeInvoice(ctx, schoolId, invoiceId);
+      const preview = await reviewSingleInvoiceCancellation(ctx, invoice);
+      if (preview.reviewedVersion !== reviewedVersion) throw new ConvexError("The bill or its payments changed. Review it again before cancelling.");
+      if (preview.blockedReason) throw new ConvexError(preview.blockedReason);
+      const entryId = await postLedgerEntry(ctx, { schoolId, invoice, kind: "cancel", idempotencyKey: `cancel:${invoiceId}`,
+        request, actor, reason });
+      await financeAudit(ctx, schoolId, actor, "cancel_single_invoice", "studentInvoice", invoiceId, key);
+      return [entryId];
+    });
+    return { cancelled: true };
+  },
+});
 
 async function reviewFeePlanBatchCancellation(ctx: QueryCtx, schoolId: Id<"schools">, args: {
   feePlanApplicationId: Id<"feePlanApplications">; sendNotices: boolean;

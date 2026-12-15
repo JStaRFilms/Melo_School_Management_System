@@ -202,6 +202,12 @@ Batch cancellation uses the exact `feePlanApplicationId`. The preview separates 
 - Cancelled invoice balances remain preserved on the invoice record but are excluded from active school and household outstanding totals.
 - Lifecycle changes write permanent finance audit events with canonical actor links where available and a resolved email snapshot for legacy actors, plus the target plan, result, reason where applicable, and affected invoice count; empty scan pages do not create audit noise.
 
+## Past-due fees and individual bill cancellation
+
+In Admin Billing, staff with `finance.invoices.issue` can type a school record reference or generate one, then review the past-due fee before posting it. Generating checks availability without reserving the reference. Confirming rechecks it in the same Convex transaction that posts the charge and creates an active `documentedArrearsReferences` claim. Claims are school-wide and ignore case and surrounding spaces. Existing invoice numbers are checked through the school invoice-number index. Past-due fees recorded before claims existed are still checked in the selected student's history; this change does not backfill other students' historical references.
+
+The Invoice details drawer offers cancellation for an eligible unpaid past-due or ad hoc bill outside a fee-plan batch. Convex checks the same capability, school and reviewed bill version, and blocks cancellation when a payment or reduction is on record or a checkout is in progress. A confirmed cancellation adds a compensating ledger entry and an audit event, marks the bill cancelled without deleting it, and releases its reference claim in the same transaction. Retrying the same request does not post another cancellation.
+
 ## UX Direction
 
 - Keep billing tasks compact and mobile-friendly for bursary staff.

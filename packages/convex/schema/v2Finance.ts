@@ -250,6 +250,18 @@ export const v2Finance = {
     .index("by_school_and_resolution", ["schoolId", "resolution"])
     .index("by_school_provider_mode_and_ref", ["schoolId", "provider", "providerMode", "externalSettlementRef"]),
 
+  documentedArrearsReferences: defineTable({
+    schoolId: v.id("schools"),
+    invoiceId: v.id("studentInvoices"),
+    normalizedReference: v.string(),
+    sourceReference: v.string(),
+    status: v.union(v.literal("active"), v.literal("released")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_school_and_reference_and_status", ["schoolId", "normalizedReference", "status"])
+    .index("by_invoice", ["invoiceId"]),
+
   financeOperations: defineTable({
     schoolId: v.id("schools"), idempotencyKey: v.string(), request: v.string(),
     entryIds: v.array(v.id("ledgerEntries")),
