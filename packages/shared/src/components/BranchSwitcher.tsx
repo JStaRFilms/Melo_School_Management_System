@@ -94,7 +94,10 @@ export function BranchSwitcher({ currentBranch, availableBranches, onSelectBranc
       }} onKeyDown={event => {
         if (event.key === "Escape" && shown) { event.preventDefault(); event.stopPropagation(); close(); }
         if (!pending && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
-          event.preventDefault(); setFocusId(currentBranch.schoolId); setOpen(true);
+          event.preventDefault();
+          setFocusId(currentBranch.schoolId);
+          if (shown) options.current.get(currentBranch.schoolId)?.focus();
+          else setOpen(true);
         }
       }}>
       <Building2 className="size-3.5 shrink-0 text-ui-fg-muted" aria-hidden="true" />

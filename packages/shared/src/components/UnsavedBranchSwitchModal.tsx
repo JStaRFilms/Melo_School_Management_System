@@ -17,7 +17,8 @@ export function UnsavedBranchSwitchModal({ isOpen, formName, targetBranchName, l
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const titleId = useId(); const descriptionId = useId();
-  const ref = useDialogFocus(isOpen, onStay);
+  const handleStay = () => { if (!busy) onStay(); };
+  const ref = useDialogFocus(isOpen, handleStay);
   useEffect(() => { if (isOpen) { setBusy(false); setError(null); } }, [isOpen]);
   if (!isOpen) return null;
   const run = async (action: () => void | Promise<void>) => {
@@ -35,7 +36,7 @@ export function UnsavedBranchSwitchModal({ isOpen, formName, targetBranchName, l
       {error && <p role="alert" className="mt-3 text-sm text-status-error-fg">{error}</p>}
       {busy && <p role="status" className="text-sm">Please wait…</p>}
       <div className="mt-4 flex flex-col gap-2">
-        <button type="button" data-dialog-initial className={workspaceControlClass} onClick={onStay}>Stay here</button>
+        <button type="button" data-dialog-initial disabled={busy} className={workspaceControlClass} onClick={handleStay}>Stay here</button>
         {supportsDraftSave && onSaveDraftAndSwitch && <button type="button" disabled={busy} className={workspaceControlClass} onClick={() => void run(onSaveDraftAndSwitch)}>Save draft and leave</button>}
         <button type="button" disabled={busy} className={`${workspaceControlClass} text-status-error-fg`} onClick={() => void run(onDiscardAndSwitch)}>Discard and leave</button>
       </div>

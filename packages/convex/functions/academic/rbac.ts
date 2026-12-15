@@ -703,7 +703,32 @@ export const getPermissionWorkspace = query({
         "Directory exceeds supported size; bounded support review required",
       );
     const templates = [...global, ...availableTemplates];
-    const templateNames = new Map([...templates, ...branch].map((template) => [template._id, template.name]));
+    const templatesById = new Map<Id<"roleTemplates">, Doc<"roleTemplates">>(
+      [...templates, ...branch].map((template) => [template._id, template]),
+    );
+    const groupLinks = await ctx.db
+      .query("schoolGroupBranches")
+      .withIndex("by_school", (q) => q.eq("schoolId", args.schoolId))
+      .take(2);
+    const groupLink = groupLinks[0] ?? null;
+    const singleGroupId = groupLinks.length === 1 ? groupLinks[0].groupId : null;
+    const activeGroup = groupLink ? await ctx.db.get(groupLink.groupId) : null;
+    const proprietorPersonId = activeGroup?.status === "active" ? activeGroup.proprietorPersonId : null;
+    const extraTemplates = new Map<Id<"roleTemplates">, Promise<Doc<"roleTemplates"> | null>>();
+    const loadTemplate = (id: Id<"roleTemplates">) => {
+      const cached = templatesById.get(id);
+      if (cached) return Promise.resolve(cached);
+      let pending = extraTemplates.get(id);
+      if (!pending) {
+        pending = ctx.db.get(id);
+        extraTemplates.set(id, pending);
+      }
+      return pending;
+    };
+    const isTemplateInSchoolScope = (template: Doc<"roleTemplates">) =>
+      template.scope === "global" ||
+      (template.scope === "branch" && template.schoolId === args.schoolId) ||
+      (template.scope === "group" && singleGroupId !== null && template.groupId === singleGroupId);
     return {
       catalog: canonicalCapabilities([...CAPABILITY_CATALOG]),
       factoryTemplates: Object.entries(FACTORY_ROLE_DEFINITIONS).map(
@@ -725,14 +750,29 @@ export const getPermissionWorkspace = query({
       ceiling: auth.ceiling,
       members: await Promise.all(
         members.map(async (m) => {
-          const [person, isProprietor, roles] = await Promise.all([
+          const [person, roles] = await Promise.all([
             ctx.db.get(m.personId),
-            isMembershipProprietor(ctx, m),
             ctx.db.query("membershipRoleAssignments")
               .withIndex("by_membership", (q) => q.eq("membershipId", m._id)).take(101),
           ]);
-          const legacyBaseline = Boolean(m.legacyUserId) && !isProprietor && roles.length === 0 &&
-            m.permissionsManagedAt === undefined && !(await isMembershipPermissionManaged(ctx, m._id));
+          let isProprietor = proprietorPersonId !== null && proprietorPersonId === m.personId;
+          if (!isProprietor) {
+            const roleTemplates = await Promise.all(roles.map(({ roleTemplateId }) => loadTemplate(roleTemplateId)));
+            isProprietor = roles.some((ra, index) => {
+              const template = roleTemplates[index];
+              if (template?.code === "proprietor") return isTemplateInSchoolScope(template);
+              return !template && ra.roleTemplateKey === "proprietor";
+            });
+          }
+          let legacyBaseline = false;
+          if (Boolean(m.legacyUserId) && !isProprietor && roles.length === 0 && m.permissionsManagedAt === undefined) {
+            const [directGrant, directRestriction, ceiling] = await Promise.all([
+              ctx.db.query("membershipDirectGrants").withIndex("by_membership", (q) => q.eq("membershipId", m._id)).first(),
+              ctx.db.query("membershipDirectRestrictions").withIndex("by_membership", (q) => q.eq("membershipId", m._id)).first(),
+              ctx.db.query("delegationCeilings").withIndex("by_membership", (q) => q.eq("membershipId", m._id)).first(),
+            ]);
+            legacyBaseline = !directGrant && !directRestriction && !ceiling;
+          }
           return {
             membershipId: m._id,
             personId: m.personId,
@@ -742,7 +782,7 @@ export const getPermissionWorkspace = query({
             isProprietor,
             legacyBaseline,
             roleNames: [...new Set(roles.flatMap(({ roleTemplateId, roleTemplateKey }) => {
-              const name = templateNames.get(roleTemplateId) ?? (roleTemplateKey ? FACTORY_ROLE_DEFINITIONS[roleTemplateKey]?.name : undefined);
+              const name = templatesById.get(roleTemplateId)?.name ?? (roleTemplateKey ? FACTORY_ROLE_DEFINITIONS[roleTemplateKey]?.name : undefined);
               return name ? [name] : [];
             }))],
           };

@@ -114,7 +114,7 @@ export function MemberEditor({ schoolId, branchName, member, workspace, initial,
     </> : <>
       {stale && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-status-warning-border bg-status-warning-bg p-3 text-sm text-status-warning-fg">
         Access changed while you were editing. Reload access and review your changes again.
-        <button type="button" className={workspaceControlClass} onClick={discard}>Reload access</button>
+        <button type="button" className={workspaceControlClass} disabled={pending} onClick={discard}>Reload access</button>
       </div>}
       {message && <p role={submitted ? "status" : "alert"} className="rounded-lg border border-ui-border bg-ui-surface p-3 text-sm">{message}</p>}
       {!review ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-ui-border bg-ui-surface p-2.5">
