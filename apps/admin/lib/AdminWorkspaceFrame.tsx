@@ -194,7 +194,7 @@ export function AdminWorkspaceFrame({
         status={status}
         navItems={navItems}
         mobileNavItems={mobileNavItems}
-        railFooter={<div className="min-h-[57px] pb-[57px]">{branchSwitcher}</div>}
+        railFooter={<div className="min-h-[57px] w-full min-w-0 pb-[68px]">{branchSwitcher}</div>}
         renderLink={renderLink}
         overlay={dialog && <WorkspaceDialog key={dialog} dismissOnBackdrop placement={isDirectory ? "directory" : "center"} title={dialog === "search" ? "Search pages and records" : dialog === "notifications" ? "Notifications" : dialog === "more" ? "More" : domainLabels[dialog]} onClose={() => setDialog(null)}>
           {dialog === "search" ? <>
