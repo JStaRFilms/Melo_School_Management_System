@@ -121,6 +121,8 @@ function sameBranchDirectory(
       item.schoolId === b[index]?.schoolId &&
       item.name === b[index]?.name &&
       item.slug === b[index]?.slug &&
+      item.branchLabel === b[index]?.branchLabel &&
+      item.address === b[index]?.address &&
       item.status === b[index]?.status &&
       item.isHeadquarters === b[index]?.isHeadquarters &&
       item.membershipRoleTitle === b[index]?.membershipRoleTitle &&

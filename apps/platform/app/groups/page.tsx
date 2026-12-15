@@ -8,6 +8,7 @@ import type { Id } from "../../../../packages/convex/_generated/dataModel";
 import { useAuth } from "@/AuthProvider";
 import { isConvexConfigured } from "@/convex-runtime";
 import { getErrorMessage } from "@school/shared/toast";
+import { formatBranchName } from "@school/shared";
 import GroupBranchAccess from "./GroupBranchAccess";
 import {
   Building2,
@@ -197,7 +198,7 @@ function GroupWorkbench() {
         confirmation: selectedBranchToLink.slug,
       });
 
-      setMessage(`Linked "${selectedBranchToLink.name}" to the group.`);
+      setMessage(`Linked "${formatBranchName(selectedBranchToLink)} (${selectedBranchToLink.slug})" to the group.`);
       setBranchToLinkId(undefined);
       setIsLinkingBranch(false);
     } catch (error) {
@@ -436,7 +437,7 @@ function GroupWorkbench() {
                         <option value="">Choose an available school…</option>
                         {availableUnlinkedSchools.map((s) => (
                           <option key={s.schoolId} value={s.schoolId}>
-                            {s.name} ({s.slug})
+                            {formatBranchName(s)} ({s.slug})
                           </option>
                         ))}
                       </select>
@@ -493,7 +494,7 @@ function GroupWorkbench() {
                               <td className="px-4 py-3 font-semibold text-ui-fg">
                                 <div className="flex items-center gap-2">
                                   <School className="w-3.5 h-3.5 text-ui-fg-muted" />
-                                  <span>{b.name}</span>
+                                  <span>{formatBranchName(b, overview.branches)}</span>
                                 </div>
                               </td>
                               <td className="px-4 py-3 font-mono text-ui-fg-muted">{b.slug}</td>
@@ -615,7 +616,7 @@ function GroupWorkbench() {
                     <option value="">Select an active school to serve as Headquarters…</option>
                     {availableUnlinkedSchools.map((s) => (
                       <option key={s.schoolId} value={s.schoolId}>
-                        {s.name} ({s.slug})
+                        {formatBranchName(s)} ({s.slug})
                       </option>
                     ))}
                   </select>
@@ -714,7 +715,7 @@ function GroupWorkbench() {
                     <CheckCircle2 className="w-4 h-4 text-ui-accent-fg shrink-0" />
                     <span>
                       Ready to establish <strong>{name || "Group"}</strong> with{" "}
-                      <strong>{selectedHeadquartersSchool.name}</strong> as Headquarters.
+                      <strong>{formatBranchName(selectedHeadquartersSchool)} ({selectedHeadquartersSchool.slug})</strong> as Headquarters.
                     </span>
                   </div>
                 )}

@@ -4,6 +4,11 @@ import { FeePlanList } from "../app/billing/components/FeePlanList";
 import { BillingTabs } from "../app/billing/components/BillingTabs";
 import { PaymentTable } from "../app/billing/components/PaymentTable";
 import type { BillingDashboardData } from "../app/billing/types";
+import { useState } from "react";
+import { FeePlanForm } from "../app/billing/components/forms/FeePlanForm";
+import { initialFeePlanDraft } from "../app/billing/utils";
+
+vi.mock("../app/billing/components/BankAccountSelection", () => ({ BankAccountSelection: () => null }));
 
 beforeEach(() => {
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
@@ -109,6 +114,28 @@ describe("payment reconciliation status", () => {
     expect(record.getByText("Unapplied · review")).toBeVisible();
     expect(record.getByText("Confirmed")).toBeVisible();
   });
+});
+
+it("gives fee presets the right categories and shows the chosen category in plan details", () => {
+  function Editor() {
+    const [draft, setDraft] = useState(initialFeePlanDraft);
+    return <FeePlanForm draft={draft} onChange={setDraft} onSubmit={vi.fn()} classes={[]} />;
+  }
+  const view = render(<Editor />);
+  for (const preset of ["Tuition", "Bus Service", "Development Levy", "Uniform", "PTA Levy"]) {
+    fireEvent.click(screen.getByRole("button", { name: `+ ${preset}` }));
+  }
+  fireEvent.click(screen.getByRole("button", { name: "Add item" }));
+  const categories = screen.getAllByRole<HTMLSelectElement>("combobox", { name: "Category" });
+  expect(categories.map(select => select.value)).toEqual(["tuition", "tuition", "transport", "other", "other", "other", "other"]);
+  fireEvent.change(categories[2], { target: { value: "activity" } });
+  expect(categories[2]).toHaveValue("activity");
+  view.unmount();
+  render(<FeePlanList {...listProps} plans={[plan({ lineItems: [{
+    id: "bus", label: "Bus Service", amount: 1000, category: "transport", order: 0, isOptional: true,
+  }] })]} />);
+  fireEvent.click(screen.getByRole("button", { name: "Details" }));
+  expect(screen.getByText("Bus Service · Transport (optional)")).toBeVisible();
 });
 
 describe("FeePlanList lifecycle controls", () => {

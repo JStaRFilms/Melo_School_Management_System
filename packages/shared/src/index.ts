@@ -67,6 +67,7 @@ export { SchoolSuspendedLockScreen } from "./components/SchoolSuspendedLockScree
 export type { SuspendedSchoolDetails } from "./components/SchoolSuspendedLockScreen";
 export { AuthoritativeForbiddenView } from "./components/AuthoritativeForbiddenView";
 export type { AuthoritativeForbiddenViewProps } from "./components/AuthoritativeForbiddenView";
+export { formatBranchName } from "./branch-display";
 export { BranchSwitcher } from "./components/BranchSwitcher";
 export type { BranchSwitcherProps, BranchSummary } from "./components/BranchSwitcher";
 export { InviteClaimView } from "./components/InviteClaimView";

@@ -121,6 +121,9 @@ export interface PortalBillingInvoice {
   invoiceNumber: string;
   feePlanName: string;
   currency: string;
+  subtotal: number;
+  discountAmount: number;
+  waiverAmount: number;
   totalAmount: number;
   amountPaid: number;
   balanceDue: number;

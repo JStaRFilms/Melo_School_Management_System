@@ -519,6 +519,16 @@ describe("branch and departure seams", () => {
     expect(select).toHaveBeenCalledWith(other);
     await waitFor(() => expect(screen.queryByText("Checking target branch…")).not.toBeInTheDocument());
   });
+  it("shows branch labels and falls back to slugs only for duplicate active branches", () => {
+    const hq = { ...branch, branchLabel: "Main campus", isHeadquarters: true };
+    const duplicate = { ...branch, schoolId: "other", slug: "other-campus" };
+    const unique = { ...branch, schoolId: "unique", name: "Unique School", slug: "unique" };
+    const suspended = { ...unique, schoolId: "suspended", slug: "suspended", status: "suspended" as const };
+    render(<BranchSwitcher currentBranch={hq} availableBranches={[hq, duplicate, unique, suspended]} onSelectBranch={vi.fn()} />);
+    expect(screen.getByRole("option", { name: "Default School — Main campus (HQ)" })).toBeVisible();
+    expect(screen.getByRole("option", { name: "Default School (other-campus)" })).toBeVisible();
+    expect(screen.getByRole("option", { name: "Unique School" })).toBeVisible();
+  });
   it("awaits sign-out approval and attaches/removes browser guard callbacks", async () => {
     const requestDeparture = vi.fn().mockResolvedValue(false);
     const signOut = vi.fn();
