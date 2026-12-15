@@ -18,7 +18,9 @@ const period = { periodLabel: "Live first term", billingPeriodKey: "term:one" };
 const testStatement = {
   activeMode: "test", period: { periodLabel: "Test first term", billingPeriodKey: "term:one" },
   netBalanceOwedKobo: 650_000, expectedSaasKobo: 800_000, balanceComplete: true, autoCollectedSplitsKobo: 150_000,
-  overcollectedCreditKobo: 0, directPaymentsPaidKobo: 0, convenienceMarginKobo: 0, paystackFeeVarianceKobo: 0, routing: { routingMode: "mode_b_split" }, recentPayments: [],
+  activeBillableStudents: 8, excludedStudents: 1, rosterTruncated: false,
+  overcollectedCreditKobo: 0, directPaymentsPaidKobo: 0, convenienceMarginKobo: 25_000, paystackFeeVarianceKobo: 300,
+  routing: { routingMode: "mode_b_split", billingCadence: "termly", saasFeePerStudentKobo: 100_000 }, recentPayments: [],
 };
 const liveStatement = { ...testStatement, activeMode: "live", period, recentPayments: [{ _id: "payment-1", reference: "transfer-1", provider: "bank_transfer", status: "paid", amountKobo: 100_000, billingPeriodKey: "term:one" }] };
 const validPreview = {
@@ -27,17 +29,46 @@ const validPreview = {
 };
 let preview: unknown;
 let live: typeof liveStatement;
+let statement: typeof testStatement;
 
 beforeEach(() => {
   vi.clearAllMocks();
   preview = undefined;
   live = liveStatement;
+  statement = testStatement;
   mocks.query.mockImplementation((name: string, args: { providerMode?: string }) => {
-    if (name === "getSchoolReceivablesStatement") return args.providerMode === "live" ? live : testStatement;
+    if (name === "getSchoolReceivablesStatement") return args.providerMode === "live" ? live : statement;
     if (name === "previewManualSchoolSaasPayment") return preview;
   });
 });
 afterEach(cleanup);
+
+it("shows the fee calculation and estimates revenue from subscription and recorded convenience fees only", () => {
+  render(<SplitRoutingAndReceivables school={school} />);
+  expect(screen.getByText("8 active billable students × ₦1,000.00 / term = ₦8,000.00")).toBeVisible();
+  expect(screen.getByText("1 student excluded from billing.")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Approximate total Melo revenue (period)" })).toBeVisible();
+  expect(screen.getByText("₦8,250.00")).toBeVisible();
+  expect(screen.getByText(/excludes future convenience fees and differences in gateway charges/i)).toBeVisible();
+});
+
+it("distinguishes a zero rate from an empty roster and an unavailable count", () => {
+  statement = { ...testStatement, expectedSaasKobo: 0, routing: { ...testStatement.routing, saasFeePerStudentKobo: 0 } };
+  const view = render(<SplitRoutingAndReceivables school={school} />);
+  expect(screen.getByText("8 active billable students × ₦0.00 / term = ₦0.00")).toBeVisible();
+  expect(screen.getByText(/this school has a ₦0 subscription rate/i)).toBeVisible();
+
+  statement = { ...testStatement, activeBillableStudents: 0, excludedStudents: 0, expectedSaasKobo: 0, routing: { ...testStatement.routing, billingCadence: "annually" } };
+  view.rerender(<SplitRoutingAndReceivables school={school} />);
+  expect(screen.getByText("0 active billable students × ₦1,000.00 / session = ₦0.00")).toBeVisible();
+  expect(screen.getByText("This school has no active billable students.")).toBeVisible();
+  expect(screen.queryByText(/excluded from billing/i)).not.toBeInTheDocument();
+
+  statement = { ...statement, rosterTruncated: true, balanceComplete: false };
+  view.rerender(<SplitRoutingAndReceivables school={school} />);
+  expect(screen.getByText("The full billable student count is unavailable.")).toBeVisible();
+  expect(screen.queryByText("This school has no active billable students.")).not.toBeInTheDocument();
+});
 
 function beginTransfer() {
   fireEvent.click(screen.getByRole("button", { name: "Record a bank transfer received" }));
