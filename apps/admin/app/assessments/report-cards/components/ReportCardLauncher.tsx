@@ -88,28 +88,26 @@ export function ReportCardLauncher({ schoolId, branchName = "Default branch", ca
 
   if (chooser) return <div className={`${workspaceContentClass} rc-no-print`}>
     <PageHeader tone="first-bell" eyebrow="Academics / Report Cards" title="Choose a class" description="Choose the term and class whose reports you want to review." />
-    <div className="w-full max-w-[760px]">
-      <WorkspacePanel compact headingTone="hero" title="Class and term">
-        <form className="space-y-3 p-3.5" onSubmit={event => {
-          event.preventDefault();
-          if (!validDraft) return;
-          changeSelection(editing.sessionId, editing.termId, editing.classId);
-          setDraft(null);
-        }}>
-          <p className="text-xs text-ui-fg-muted">Branch: <strong>{branchName}</strong></p>
-          {unavailable && !draft && <p role="status" className="text-sm font-bold">This class or term isn’t available in your branch. Choose a new selection.</p>}
-          <div className="grid gap-2 sm:grid-cols-3">
-            <PeriodSelect label="Session" value={editing.sessionId} options={sessions} onChange={id => setDraft({ sessionId: id, termId: "", classId: "" })} />
-            <PeriodSelect label="Term" value={editing.termId} options={choices} disabled={!editingSession} onChange={id => setDraft({ ...editing, termId: id, classId: "" })} />
-            <PeriodSelect label="Class" value={editing.classId} options={classes} disabled={!editing.termId} onChange={id => setDraft({ ...editing, classId: id })} />
-          </div>
-          <div className="flex gap-2 border-t border-ui-border pt-3">
-            <button type="submit" className={workspacePrimaryClass} disabled={!validDraft}>View class</button>
-            {selection && <button type="button" className={workspaceControlClass} onClick={() => setDraft(null)}>Cancel</button>}
-          </div>
-        </form>
-      </WorkspacePanel>
-    </div>
+    <WorkspacePanel compact headingTone="hero" title="Class and term">
+      <form className="space-y-3 p-3.5" onSubmit={event => {
+        event.preventDefault();
+        if (!validDraft) return;
+        changeSelection(editing.sessionId, editing.termId, editing.classId);
+        setDraft(null);
+      }}>
+        <p className="text-xs text-ui-fg-muted">Branch: <strong>{branchName}</strong></p>
+        {unavailable && !draft && <p role="status" className="text-sm font-bold">This class or term isn’t available in your branch. Choose a new selection.</p>}
+        <div className="grid gap-2 sm:grid-cols-3">
+          <PeriodSelect label="Session" value={editing.sessionId} options={sessions} onChange={id => setDraft({ sessionId: id, termId: "", classId: "" })} />
+          <PeriodSelect label="Term" value={editing.termId} options={choices} disabled={!editingSession} onChange={id => setDraft({ ...editing, termId: id, classId: "" })} />
+          <PeriodSelect label="Class" value={editing.classId} options={classes} disabled={!editing.termId} onChange={id => setDraft({ ...editing, classId: id })} />
+        </div>
+        <div className="flex gap-2 border-t border-ui-border pt-3">
+          <button type="submit" className={workspacePrimaryClass} disabled={!validDraft}>View class</button>
+          {selection && <button type="button" className={workspaceControlClass} onClick={() => setDraft(null)}>Cancel</button>}
+        </div>
+      </form>
+    </WorkspacePanel>
   </div>;
 
   return <div className={`${workspaceContentClass} rc-no-print`}>

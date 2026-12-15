@@ -238,7 +238,7 @@ function EventsPageContent({ schoolId }: { schoolId: Id<"schools"> }) {
 
   if (events === undefined) {
     return (
-      <div className="mx-auto max-w-[1600px] px-3 py-10 md:px-8">
+      <div className={workspaceContentClass}>
         <div className="animate-pulse space-y-10">
           <div className="h-10 w-48 rounded-lg bg-ui-surface-subtle" />
           <div className="grid gap-10 lg:grid-cols-3">

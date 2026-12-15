@@ -11,6 +11,7 @@ import {
   PageHeader,
   StatusBadge,
   resolveThemeMode,
+  workspaceContentClass,
 } from "../index";
 
 describe("@school/ui foundation tokens and contracts", () => {
@@ -56,6 +57,23 @@ describe("@school/ui foundation tokens and contracts", () => {
     expect(html.match(/<button\b/g)).toHaveLength(8);
     expect(html.match(/aria-current="page"/g)).toHaveLength(1);
     expect(html).toMatch(/<button[^>]*aria-current="page"[^>]*><span>Page 5<\/span>/);
+  });
+
+  it("reserves the workspace scrollbar gutter on screen but not in print", () => {
+    const html = renderToStaticMarkup(createElement(AppShell, { standalone: true, brandSlot: "School", children: "Workspace" }));
+    expect(html).toMatch(/<main[^>]* \[scrollbar-gutter:stable\] print:\[scrollbar-gutter:auto\]/);
+    expect(html).toMatch(/workspace-print-content mx-auto max-w-\[1600px\] px-4/);
+  });
+
+  it("keeps full-height content sizing with a custom workspace frame", () => {
+    const html = renderToStaticMarkup(createElement(AppShell, { brandSlot: "School", children: "Workspace", fullBleed: true, contentClassName: "custom-frame" }));
+    expect(html).toContain('class="workspace-print-content custom-frame min-h-full lg:h-full lg:min-h-0"');
+  });
+
+  it("keeps workspace records in one full-width track without a second gutter", () => {
+    const classes = workspaceContentClass.split(" ");
+    expect(classes).toEqual(expect.arrayContaining(["grid", "grid-cols-1", "w-full", "min-w-0"]));
+    expect(classes.some(className => /(^|:)px-/.test(className))).toBe(false);
   });
 
   it("exports all 6 lean Option A shell primitives", () => {

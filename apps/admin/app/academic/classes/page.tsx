@@ -401,7 +401,7 @@ function ClassesWorkspace({ schoolId, initialClass, initialSession, initialTerm 
   }
   if (classes === undefined || subjects === undefined || (canViewTeachers && teacherRows === undefined) || (termChoice !== null && !term)) {
     return (
-      <div className="mx-auto max-w-[1600px] px-3 py-10 md:px-8">
+      <div className={workspaceContentClass}>
         <div className="animate-pulse space-y-10">
           <div className="h-10 w-48 rounded-lg bg-ui-surface-subtle" />
           <div className="grid gap-10 lg:grid-cols-3">
@@ -494,7 +494,7 @@ function ClassesWorkspace({ schoolId, initialClass, initialSession, initialTerm 
       </AdminSheet>
 
       {classContext && <div className={`${workspaceContentClass} relative shrink-0`}>{classContext}</div>}
-      <div className={`relative flex-1 flex flex-col lg:flex-row-reverse min-h-0 lg:h-full lg:overflow-hidden ${classContext ? `${workspaceContentClass} !flex` : ""}`}>
+      <div className="relative flex min-h-0 flex-1 flex-col gap-3 lg:h-full lg:flex-row-reverse lg:overflow-hidden">
         {/* Sidebar Bucket - Locked & Pinned */}
         <aside className="w-full lg:w-[400px] xl:w-[420px] lg:h-full lg:overflow-hidden flex flex-col justify-between border-t lg:border-t-0 lg:border-l border-ui-border bg-ui-surface backdrop-blur-xl p-4 md:p-5 z-10 shrink-0 gap-2">
           <div id="class-builder-section" className="flex-1 min-h-0 flex flex-col">
@@ -563,8 +563,8 @@ function ClassesWorkspace({ schoolId, initialClass, initialSession, initialTerm 
         </aside>
 
         {/* Main Content Bucket - Independent Scroll */}
-        <main className={`flex-1 min-w-0 lg:h-full lg:overflow-y-auto custom-scrollbar ${classContext ? "" : "px-4 py-6 md:px-10 md:py-12"}`}>
-          <div className="max-w-[1200px] mx-auto space-y-8">
+        <main className={`min-w-0 flex-1 custom-scrollbar lg:h-full lg:overflow-y-auto lg:[scrollbar-gutter:stable] ${classContext ? "" : "py-6 md:py-12"}`}>
+          <div className="space-y-8">
             {classContext ? classStats : <PageHeader tone="first-bell" className="[&_h1]:font-[family-name:var(--melo-font-ui)]"
               eyebrow="Academics / Setup" title="Classes" actions={classStats} />}
             {!term && currentClass && currentSession && terms && terms.length > 0 && <ClassTermPicker terms={terms} value="" onChange={setTermChoice} />}

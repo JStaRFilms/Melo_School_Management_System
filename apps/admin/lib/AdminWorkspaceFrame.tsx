@@ -168,7 +168,7 @@ export function AdminWorkspaceFrame({
         }}
         dark={themeMode === "dark"}
         fullBleed={fullBleed}
-        contentClassName={activeDomain === "home" ? "mx-auto max-w-[1180px] px-3.5 pb-3 pt-4 min-[721px]:px-[25px] min-[721px]:pb-3.5 min-[721px]:pt-6" : undefined}
+        contentClassName={`mx-auto w-full min-w-0 max-w-[1180px] px-3.5 min-[721px]:px-[25px]${activeDomain === "home" ? " pb-3 pt-4 min-[721px]:pb-3.5 min-[721px]:pt-6" : ""}`}
         sidebar={sidebar}
         brandSlot={<div className="flex min-w-0 items-center gap-2.5 min-[1200px]:group-data-[sidebar-compact=true]/sidebar:justify-center">
           {brandMark}

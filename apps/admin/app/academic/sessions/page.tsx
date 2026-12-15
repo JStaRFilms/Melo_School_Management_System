@@ -148,8 +148,8 @@ function SessionsPageContent({ schoolId }: { schoolId: Id<"schools"> }) {
 
   if (sessions === undefined) {
     return (
-      <main className="min-h-screen bg-ui-surface-subtle px-4 py-6 md:px-8">
-        <div className="mx-auto max-w-7xl space-y-6 animate-pulse">
+      <main className="min-h-full bg-ui-surface-subtle py-6">
+        <div className="space-y-6 animate-pulse">
           <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 pb-2">
             <div className="space-y-2">
               <div className="h-3 w-28 rounded bg-ui-surface-subtle" />
@@ -167,8 +167,8 @@ function SessionsPageContent({ schoolId }: { schoolId: Id<"schools"> }) {
   }
 
   return (
-    <main className="min-h-screen bg-ui-surface-subtle px-4 py-6 md:px-8">
-      <div className="mx-auto max-w-7xl space-y-6">
+    <main className="min-h-full bg-ui-surface-subtle py-6">
+      <div className="space-y-6">
         
         {/* ═══ ADMIN HEADER ════════════════════════════════════ */}
         <PageHeader tone="first-bell" className="[&_h1]:font-[family-name:var(--melo-font-ui)]"

@@ -1,7 +1,8 @@
 import { useId, type ReactNode } from "react";
 import { WorkspacePanel } from "./WorkspacePanel";
 
-export const workspaceContentClass = "mx-auto grid w-full min-w-0 max-w-[1180px] gap-3 px-3.5 pb-3 pt-3.5 min-[721px]:gap-3.5 min-[721px]:px-[25px] min-[721px]:py-5";
+// The workspace frame owns the page width and horizontal gutters.
+export const workspaceContentClass = "grid w-full min-w-0 grid-cols-1 gap-3 pb-3 pt-3.5 min-[721px]:gap-3.5 min-[721px]:py-5";
 export const workspaceControlClass = "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-ui-border bg-ui-surface px-2.5 text-xs font-extrabold text-ui-fg hover:bg-ui-surface-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-fg disabled:opacity-50";
 export const workspacePrimaryClass = "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-ui-accent px-3 text-xs font-extrabold text-ui-accent-contrast hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ui-accent-fg disabled:opacity-50";
 export const workspaceInputClass = "min-h-11 w-full min-w-0 rounded-lg border border-ui-border bg-ui-surface px-2.5 text-sm font-semibold text-ui-fg placeholder:text-ui-fg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg disabled:opacity-50";

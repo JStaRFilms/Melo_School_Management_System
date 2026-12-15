@@ -179,7 +179,7 @@ function LiveAdminScoreEntryPage({
   );
 
   if (invalid || (selection.classId && classes && !klass)) return <UnavailableClassSelection href="/assessments/results/entry" />;
-  if ((selection.classId && selection.sessionId && entryMode === undefined) || (selection.termId && terms === undefined)) return <p role="status">Checking class selection…</p>;
+  if ((selection.classId && selection.sessionId && entryMode === undefined) || (selection.termId && terms === undefined)) return <p role="status" className={workspaceContentClass}>Checking class selection…</p>;
   if (entryMode?.mode === "narrative") return entryMode.canEnterNarrative
     ? <LiveNarrativeEntry selection={selection} schoolId={schoolId} renderContext={context ? dirty => <ClassWorkspaceContext {...context} eyebrow="Academics / Score entry"
       dirtyForm={{ name: "Subject comments", isDirty: dirty, discard: () => {} }} /> : undefined} />
