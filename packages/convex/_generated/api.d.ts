@@ -36,6 +36,9 @@ import type * as functions_academic_branchSplitV2 from "../functions/academic/br
 import type * as functions_academic_branchSplitV2Action from "../functions/academic/branchSplitV2Action.js";
 import type * as functions_academic_bulkReportCertification from "../functions/academic/bulkReportCertification.js";
 import type * as functions_academic_commercial from "../functions/academic/commercial.js";
+import type * as functions_academic_paystackSettlementEvidence from "../functions/academic/paystackSettlementEvidence.js";
+import type * as functions_academic_paystackSettlementRecords from "../functions/academic/paystackSettlementRecords.js";
+import type * as functions_academic_paystackSettlementSync from "../functions/academic/paystackSettlementSync.js";
 import type * as functions_academic_comms from "../functions/academic/comms.js";
 import type * as functions_academic_commsAudience from "../functions/academic/commsAudience.js";
 import type * as functions_academic_commsDispatch from "../functions/academic/commsDispatch.js";
@@ -305,6 +308,9 @@ declare const fullApi: ApiFromModules<{
   "functions/academic/branchSplitV2Action": typeof functions_academic_branchSplitV2Action;
   "functions/academic/bulkReportCertification": typeof functions_academic_bulkReportCertification;
   "functions/academic/commercial": typeof functions_academic_commercial;
+  "functions/academic/paystackSettlementEvidence": typeof functions_academic_paystackSettlementEvidence;
+  "functions/academic/paystackSettlementRecords": typeof functions_academic_paystackSettlementRecords;
+  "functions/academic/paystackSettlementSync": typeof functions_academic_paystackSettlementSync;
   "functions/academic/comms": typeof functions_academic_comms;
   "functions/academic/commsAudience": typeof functions_academic_commsAudience;
   "functions/academic/commsDispatch": typeof functions_academic_commsDispatch;
