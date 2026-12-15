@@ -66,6 +66,7 @@ type WorkspaceRouteDefinition = {
   /** No rule means inherit the nearest matching path family's rule. */
   access?: CapabilityRule | "legacy-only" | "public" | "entry";
   nav?: { label: string; legacyGroup: LegacyNavGroup; matchers?: string[] };
+  searchKeywords?: readonly string[];
   /** A path family, not a page. */
   page?: false;
   legacyPaths?: readonly string[];
@@ -146,10 +147,10 @@ const routes: readonly WorkspaceRouteDefinition[] = [
   { id: "report-card-extras", workspace: "admin", path: "/assessments/report-card-extras", domain: "academics", group: "Report cards", access: { requiredCapabilities: ["academic.report_cards.preview"] } },
   { id: "report-card-release", workspace: "admin", path: "/assessments/report-cards/release", domain: "academics", group: "Report cards" },
   { id: "reporting-modes", workspace: "admin", path: "/assessments/setup/reporting-modes", domain: "academics", group: "Report cards" },
-  { id: "bank-accounts", workspace: "admin", path: "/billing/bank-accounts", domain: "finance", group: "Banking & settlements", access: { requiredCapabilities: ["finance.bank_details.manage"] }, platform: { area: "billing", order: 2, group: "Banking", label: "Bank Accounts" } },
-  { id: "settlements", workspace: "admin", path: "/billing/settlements", domain: "finance", group: "Banking & settlements", access: { requiredCapabilities: ["finance.settlements.view"] }, platform: { area: "billing", order: 5, group: "Payments", label: "Settlements" } },
-  { id: "subscription", workspace: "admin", path: "/billing/subscription", domain: "finance", group: "Subscription & usage", platform: { area: "billing", order: 3, group: "Platform account", label: "Subscription" } },
-  { id: "usage", workspace: "admin", path: "/billing/usage", domain: "finance", group: "Subscription & usage", platform: { area: "billing", order: 4, group: "Platform account", label: "Usage" } },
+  { id: "bank-accounts", workspace: "admin", path: "/billing/bank-accounts", domain: "finance", group: "Banking & settlements", nav: { legacyGroup: "finance", label: "Bank accounts" }, searchKeywords: ["bank details", "transfer", "payout"], requiresExplicitCapability: true, access: { requiredCapabilities: ["finance.bank_details.manage"] }, platform: { area: "billing", order: 2, group: "Banking", label: "Bank Accounts" } },
+  { id: "settlements", workspace: "admin", path: "/billing/settlements", domain: "finance", group: "Banking & settlements", nav: { legacyGroup: "finance", label: "Settlements" }, searchKeywords: ["payment", "Paystack", "payout"], requiresExplicitCapability: true, access: { requiredCapabilities: ["finance.settlements.view"] }, platform: { area: "billing", order: 5, group: "Payments", label: "Settlements" } },
+  { id: "subscription", workspace: "admin", path: "/billing/subscription", domain: "finance", group: "Subscription & usage", nav: { legacyGroup: "finance", label: "Melo subscription" }, searchKeywords: ["Melo balance", "plan", "payment"], requiresExplicitCapability: true, access: { requiredCapabilities: ["finance.reports.view"] }, platform: { area: "billing", order: 3, group: "Platform account", label: "Subscription" } },
+  { id: "usage", workspace: "admin", path: "/billing/usage", domain: "finance", group: "Subscription & usage", nav: { legacyGroup: "finance", label: "Usage" }, searchKeywords: ["allowance", "limits", "storage"], requiresExplicitCapability: true, access: { requiredCapabilities: ["finance.reports.view"] }, platform: { area: "billing", order: 4, group: "Platform account", label: "Usage" } },
   { id: "knowledge-family", workspace: "admin", path: "/academic/knowledge", domain: "academics", group: "Curriculum & resources", page: false, access: { requiredCapabilities: ["academic.curriculum.manage"] } },
   { id: "assessment-setup-family", workspace: "admin", path: "/assessments/setup", domain: "academics", group: "Assessments", page: false, access: { requiredCapabilities: ["academic.grading_bands.manage"] } },
   { id: "teacher-dashboard", workspace: "teacher", path: "/", domain: "home", group: "Overview", nav: { legacyGroup: "overview", label: "Dashboard", matchers: ["/$"] }, branchScoped: true, access: { exact: true, requiredCapabilities: [] }, platform: { area: "operations", order: 11, group: "Classroom", label: "Teacher Dashboard", match: "exact" } },
@@ -170,7 +171,7 @@ const routes: readonly WorkspaceRouteDefinition[] = [
 
 export const WORKSPACE_ROUTE_REGISTRY: readonly WorkspaceRoute[] = routes.map(route => ({
   ...route,
-  searchKeywords: route.id.split("-"),
+  searchKeywords: [...route.id.split("-"), ...(route.searchKeywords ?? [])],
 }));
 
 export function isWithinRoute(path: string, prefix: string) {

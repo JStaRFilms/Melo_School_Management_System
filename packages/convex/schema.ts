@@ -4738,6 +4738,7 @@ export default defineSchema({
     metadata: v.optional(v.any()),
     createdAt: v.number(),
     settledAt: v.optional(v.number()),
+    providerSettlementObservedAt: v.optional(v.number()),
   })
     .index("by_school_and_ref", ["schoolId", "transactionRef"])
     .index("by_school_and_status", ["schoolId", "status"])

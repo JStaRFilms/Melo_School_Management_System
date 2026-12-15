@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ConnectionIndicator } from "@school/ui";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ArrowRight, ArrowUpRight, Menu, X } from "lucide-react";
@@ -21,6 +22,7 @@ export function SiteHeaderNav() {
         <div className={invoiceStyles.mastInner}>
           <MeloWordmark />
           <nav aria-label="Main">
+            <ConnectionIndicator />
             <a href="#what-melo-does">Skip to what Melo does</a>
             <Link href="/contact" className={invoiceStyles.demo}>
               Request a demo <ArrowUpRight size={14} aria-hidden="true" />
@@ -61,6 +63,7 @@ export function SiteHeaderNav() {
         </nav>
 
         <div className="flex items-center gap-2">
+          <ConnectionIndicator />
           <Link
             href="/contact"
             onClick={() => setMobileOpen(false)}

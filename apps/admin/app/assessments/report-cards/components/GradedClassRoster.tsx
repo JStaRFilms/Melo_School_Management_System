@@ -6,6 +6,7 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
 import type { ReportCardBatchStudent } from "@school/shared";
+import { WorkspacePanel } from "@school/ui";
 import { ClassReleaseReview } from "../release/ClassReleasePanel";
 import type { ReportReleaseKind } from "@school/shared/exam-recording";
 import { useReportType } from "./ReportTypeSelect";
@@ -15,11 +16,11 @@ const publication = api.functions.academic.resultPublication;
 
 type Selection = { sessionId: Id<"academicSessions">; termId: Id<"academicTerms">; classId: Id<"classes"> };
 
-export function GradedClassRoster({ schoolId, selection, className, students, matches, studentHref, canCertify, children, releaseKind }: {
+export function GradedClassRoster({ schoolId, selection, className, students, matches, studentHref, canCertify, children, toolbar, releaseKind }: {
   releaseKind: ReportReleaseKind;
   schoolId: Id<"schools">; selection: Selection; className: string; students: ReportCardBatchStudent[] | undefined;
   matches: (name: string, number: string) => boolean; studentHref: (studentId: string) => string;
-  canCertify?: boolean; children: ReactNode;
+  canCertify?: boolean; children: ReactNode; toolbar: ReactNode;
 }) {
   const { sessionId, termId, classId } = selection;
   const scopeQueries = useMemo(() => ({
@@ -46,17 +47,18 @@ export function GradedClassRoster({ schoolId, selection, className, students, ma
   const { readiness } = useQueries(requests) as { readiness?: FunctionReturnType<typeof publication.getClassReadiness> | Error };
   if (readiness instanceof Error || !verifiedPeriod || !verifiedContext || !canRead || !readiness || !students) {
     const unavailable = readiness instanceof Error || context instanceof Error || period instanceof Error;
-    return <>
-      {bulkCertification}
-      <p role="status" className="px-2 text-sm text-ui-fg-muted">{unavailable ? "Class readiness is unavailable. You can still open individual reports." : verifiedPeriod === null ? "This class or term is unavailable." : verifiedPeriod && !isActive && !verifiedPeriod.released ? "New releases require an active session and term and a class that has not been archived." : "Checking class readiness…"}</p>
-      {verifiedPeriod !== null && children}
-    </>;
+    return <section className="grid items-start gap-3 min-[1080px]:grid-cols-[minmax(0,1fr)_270px]" aria-label="Class reports">
+      {verifiedPeriod === null ? <p role="status" className="text-sm text-ui-fg-muted">This class or term is unavailable.</p> : children}
+      {verifiedPeriod !== null && <WorkspacePanel compact title="Class status">
+        <div className="space-y-2 px-3.5 pb-3.5">
+          <p role="status" className="text-xs text-ui-fg-muted">{unavailable ? "Class readiness is unavailable. You can still open individual reports." : verifiedPeriod && !isActive && !verifiedPeriod.released ? "New releases require an active session and term and a class that has not been archived." : "Checking class readiness…"}</p>
+          {bulkCertification}
+        </div>
+      </WorkspacePanel>}
+    </section>;
   }
-  return <>
-    {bulkCertification}
-    <ClassReleaseReview releaseKind={releaseKind} onSwitchToMidterm={() => setReleaseKind("midterm_ca")} schoolId={schoolId} selection={selection} readiness={readiness}
+  return <ClassReleaseReview releaseKind={releaseKind} onSwitchToMidterm={() => setReleaseKind("midterm_ca")} schoolId={schoolId} selection={selection} readiness={readiness}
       context={{ school: verifiedContext.schoolName, session: verifiedPeriod.session.name, term: verifiedPeriod.term.name, klass: className,
         canRelease: verifiedContext.canRelease && isActive, canExclude: verifiedContext.canExclude && isActive, releasesPaused: verifiedContext.releasesPaused }}
-      workspace={{ students, matches, studentHref }} />
-  </>;
+      workspace={{ students, matches, studentHref, toolbar, bulkCertification }} />;
 }

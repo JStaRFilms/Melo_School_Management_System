@@ -1,3 +1,4 @@
+import { paginationOptsValidator } from "convex/server";
 import { ConvexError, v } from "convex/values";
 import {
   action,
@@ -1249,99 +1250,7 @@ export const getPlatformReceivablesSummary = query({
     const schools = await ctx.db.query("schools").order("desc").take(limit);
     const activeSchools = schools.filter((s) => s.status === "active");
 
-    let rosterScanBudgetRemaining = 300;
-    const rows = [];
-    for (const school of activeSchools) {
-      const [routing, settings] = await Promise.all([
-        resolveEffectiveSchoolRouting(ctx, school._id),
-        ctx.db
-          .query("schoolBillingSettings")
-          .withIndex("by_school", (q) => q.eq("schoolId", school._id))
-          .unique(),
-      ]);
-      const activeMode: ProviderMode =
-        args.providerMode ?? ((settings?.paymentProviderMode ?? "test") as ProviderMode);
-      const period = await resolveActiveBillingPeriod(ctx, school._id, routing.billingCadence);
-      const { aggregate, effectiveRateKobo } = await resolvePeriodAggregateAndRate(ctx, {
-        schoolId: school._id,
-        billingPeriodKey: period.billingPeriodKey,
-        providerMode: activeMode,
-        routing,
-      });
-
-      let billableCount = currentBillableSnapshotCount(aggregate);
-      if (billableCount === null && rosterScanBudgetRemaining > 0) {
-        const cap = Math.min(100, rosterScanBudgetRemaining);
-        const counted = await countActiveBillableStudents(ctx, school._id, cap);
-        rosterScanBudgetRemaining -= counted.count + counted.excludedCount;
-        if (!counted.truncated) billableCount = counted.count;
-      }
-
-      const baseline =
-        !aggregate && period.billingPeriodKey
-          ? await computePeriodAggregateBaseline(ctx, {
-              schoolId: school._id,
-              billingPeriodKey: period.billingPeriodKey,
-              providerMode: activeMode,
-            })
-          : null;
-      const totalsSource =
-        aggregate ??
-        baseline ?? {
-          complete: true,
-          autoCollectedSplitsKobo: 0,
-          overcollectedCreditKobo: 0,
-          settledStudentCount: 0,
-          partiallySettledStudentCount: 0,
-          convenienceMarginKobo: 0,
-          paystackFeeVarianceKobo: 0,
-          directPaymentsPaidKobo: 0,
-        };
-      const balanceComplete =
-        billableCount !== null && (aggregate !== null || (baseline?.complete ?? true));
-
-      const autoCollectedSplitsKobo = totalsSource.autoCollectedSplitsKobo;
-      const overcollectedCreditKobo = totalsSource.overcollectedCreditKobo;
-      const convenienceMarginKobo = totalsSource.convenienceMarginKobo;
-      const paystackFeeVarianceKobo = totalsSource.paystackFeeVarianceKobo;
-      const directPaymentsPaidKobo = totalsSource.directPaymentsPaidKobo;
-      const expectedSaasKobo =
-        balanceComplete && billableCount !== null ? billableCount * effectiveRateKobo : null;
-      const netBalanceOwedKobo =
-        expectedSaasKobo !== null
-          ? Math.max(
-              0,
-              expectedSaasKobo -
-                autoCollectedSplitsKobo -
-                overcollectedCreditKobo -
-                directPaymentsPaidKobo,
-            )
-          : null;
-
-      rows.push({
-        schoolId: school._id,
-        schoolName: school.name,
-        schoolSlug: school.slug,
-        routingMode: routing.routingMode,
-        billingCadence: routing.billingCadence,
-        saasFeePerStudentKobo: effectiveRateKobo,
-        activeMode,
-        periodLabel: period.periodLabel,
-        billingPeriodKey: period.billingPeriodKey,
-        activeBillableStudents: balanceComplete ? billableCount : null,
-        rosterCountComplete: balanceComplete,
-        expectedSaasKobo,
-        autoCollectedSplitsKobo,
-        overcollectedCreditKobo,
-        convenienceMarginKobo,
-        paystackFeeVarianceKobo,
-        directPaymentsPaidKobo,
-        netBalanceOwedKobo,
-        hasLiveSubaccount: Boolean(routing.liveSubaccountCode),
-        hasTestSubaccount: Boolean(routing.testSubaccountCode),
-      });
-    }
-
+    const rows = await readReceivablesSummaryRows(ctx, activeSchools, args.providerMode);
     const totals = rows.reduce(
       (acc, row) => ({
         expectedSaasKobo: acc.expectedSaasKobo + (row.expectedSaasKobo ?? 0),
@@ -1364,6 +1273,147 @@ export const getPlatformReceivablesSummary = query({
     );
 
     return { rows, totals };
+  },
+});
+
+async function readReceivablesSummaryRows(
+  ctx: QueryCtx,
+  schools: Doc<"schools">[],
+  providerMode?: ProviderMode,
+  rosterScan = { total: 300, perSchool: 100 },
+) {
+  let rosterScanBudgetRemaining = rosterScan.total;
+  const rows = [];
+  for (const school of schools) {
+    const [routing, settings] = await Promise.all([
+      resolveEffectiveSchoolRouting(ctx, school._id),
+      ctx.db
+        .query("schoolBillingSettings")
+        .withIndex("by_school", (q) => q.eq("schoolId", school._id))
+        .unique(),
+    ]);
+    const activeMode: ProviderMode =
+      providerMode ?? ((settings?.paymentProviderMode ?? "test") as ProviderMode);
+    const period = await resolveActiveBillingPeriod(ctx, school._id, routing.billingCadence);
+    const { aggregate, effectiveRateKobo } = await resolvePeriodAggregateAndRate(ctx, {
+      schoolId: school._id,
+      billingPeriodKey: period.billingPeriodKey,
+      providerMode: activeMode,
+      routing,
+    });
+
+    let billableCount = currentBillableSnapshotCount(aggregate);
+    if (billableCount === null && rosterScanBudgetRemaining > 0) {
+      const cap = Math.min(rosterScan.perSchool, rosterScanBudgetRemaining);
+      const counted = await countActiveBillableStudents(ctx, school._id, cap);
+      rosterScanBudgetRemaining -= counted.count + counted.excludedCount;
+      if (!counted.truncated) billableCount = counted.count;
+    }
+
+    const baseline =
+      !aggregate && period.billingPeriodKey
+        ? await computePeriodAggregateBaseline(ctx, {
+            schoolId: school._id,
+            billingPeriodKey: period.billingPeriodKey,
+            providerMode: activeMode,
+          })
+        : null;
+    const totalsSource =
+      aggregate ??
+      baseline ?? {
+        complete: true,
+        autoCollectedSplitsKobo: 0,
+        overcollectedCreditKobo: 0,
+        settledStudentCount: 0,
+        partiallySettledStudentCount: 0,
+        convenienceMarginKobo: 0,
+        paystackFeeVarianceKobo: 0,
+        directPaymentsPaidKobo: 0,
+      };
+    const balanceComplete =
+      billableCount !== null && (aggregate !== null || (baseline?.complete ?? true));
+
+    const autoCollectedSplitsKobo = totalsSource.autoCollectedSplitsKobo;
+    const overcollectedCreditKobo = totalsSource.overcollectedCreditKobo;
+    const convenienceMarginKobo = totalsSource.convenienceMarginKobo;
+    const paystackFeeVarianceKobo = totalsSource.paystackFeeVarianceKobo;
+    const directPaymentsPaidKobo = totalsSource.directPaymentsPaidKobo;
+    const expectedSaasKobo =
+      balanceComplete && billableCount !== null ? billableCount * effectiveRateKobo : null;
+    const netBalanceOwedKobo =
+      expectedSaasKobo !== null
+        ? Math.max(
+            0,
+            expectedSaasKobo -
+              autoCollectedSplitsKobo -
+              overcollectedCreditKobo -
+              directPaymentsPaidKobo,
+          )
+        : null;
+
+    rows.push({
+      schoolId: school._id,
+      schoolName: school.name,
+      schoolSlug: school.slug,
+      routingMode: routing.routingMode,
+      billingCadence: routing.billingCadence,
+      saasFeePerStudentKobo: effectiveRateKobo,
+      activeMode,
+      periodLabel: period.periodLabel,
+      billingPeriodKey: period.billingPeriodKey,
+      activeBillableStudents: balanceComplete ? billableCount : null,
+      rosterCountComplete: balanceComplete,
+      expectedSaasKobo,
+      autoCollectedSplitsKobo,
+      overcollectedCreditKobo,
+      convenienceMarginKobo,
+      paystackFeeVarianceKobo,
+      directPaymentsPaidKobo,
+      netBalanceOwedKobo,
+      hasLiveSubaccount: Boolean(routing.liveSubaccountCode),
+      hasTestSubaccount: Boolean(routing.testSubaccountCode),
+    });
+  }
+
+  return rows;
+}
+
+export const getPlatformRevenueOverviewPage = query({
+  args: { paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { paginationOpts }) => {
+    if (!(await isGroupPlatformOperator(ctx))) {
+      throw new ConvexError("Forbidden: active Platform authority required");
+    }
+    const schools = await ctx.db.query("schools")
+      .withIndex("by_status", q => q.eq("status", "active"))
+      .order("desc")
+      // Schools without aggregates can each read up to five bounded payment ranges.
+      .paginate({ ...paginationOpts, numItems: Math.min(Math.max(paginationOpts.numItems, 1), 5), maximumRowsRead: 5 });
+    const rows = await readReceivablesSummaryRows(ctx, schools.page, undefined, { total: 1500, perSchool: 300 });
+    const page = (["live", "test"] as const).map(mode => {
+      const totals = {
+        mode,
+        schoolCount: 0,
+        incompleteSchoolCount: 0,
+        activeBillableStudents: 0,
+        expectedSaasKobo: 0,
+        collectedKobo: 0,
+        netBalanceOwedKobo: 0,
+        convenienceMarginKobo: 0,
+      };
+      for (const row of rows) {
+        if (row.activeMode !== mode) continue;
+        totals.schoolCount++;
+        if (!row.rosterCountComplete) totals.incompleteSchoolCount++;
+        totals.activeBillableStudents += row.activeBillableStudents ?? 0;
+        totals.expectedSaasKobo += row.expectedSaasKobo ?? 0;
+        totals.collectedKobo += row.autoCollectedSplitsKobo + row.directPaymentsPaidKobo;
+        totals.netBalanceOwedKobo += row.netBalanceOwedKobo ?? 0;
+        totals.convenienceMarginKobo += row.convenienceMarginKobo;
+      }
+      return totals;
+    });
+    return { ...schools, page };
   },
 });
 

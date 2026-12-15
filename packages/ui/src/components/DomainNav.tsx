@@ -20,19 +20,18 @@ interface NavControlProps {
 
 export function NavControl({ item, mobile, compact, onNavigate, renderLink }: NavControlProps) {
   const className = [
-    "flex min-h-11 w-full items-center rounded-lg font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg",
+    "flex min-h-11 w-full items-center rounded-lg font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-fg",
     mobile ? "min-h-14 flex-col justify-center gap-1 px-[3px] text-[10px]" : "gap-2.5 px-3 text-[13px]",
     item.active
       ? `${mobile ? "" : "bg-[color:var(--melo-nav-selected)]"} text-ui-fg`
       : "text-ui-fg-muted hover:bg-ui-surface-subtle hover:text-ui-fg",
     compact && "min-[1200px]:min-h-[44px] min-[1200px]:justify-center min-[1200px]:px-0 min-[1200px]:focus-visible:outline-offset-[-2px] min-[1200px]:[&_svg]:size-[18px]",
-    compact && item.active && "min-[1200px]:shadow-[inset_3px_0_var(--school-primary-foreground,var(--melo-brand-primary))]",
+    compact && item.active && "min-[1200px]:shadow-[inset_3px_0_var(--melo-fg)]",
   ].filter(Boolean).join(" ");
   const content = <>
     {item.icon && <span aria-hidden="true" className={[
       "grid shrink-0 place-items-center",
       mobile ? "h-[26px] w-11 rounded-full" : "",
-      item.active ? "text-ui-accent-fg" : "",
       mobile && item.active ? "bg-[color:var(--melo-nav-selected)]" : "",
     ].join(" ")}>{item.icon}</span>}
     <span className={`min-w-0 truncate ${compact ? "min-[1200px]:sr-only" : ""}`}>{item.label}</span>
@@ -79,7 +78,7 @@ export function DomainNav({ items, brand, footer, onNavigate, renderLink, classN
       {brand}
       {sidebar && <div className="-mb-[7px] -mt-1.5 hidden min-[1200px]:block">
         <RailLabel label={toggleLabel} compact={compact}>
-          <button type="button" aria-controls={navId} aria-expanded={!compact} onClick={sidebar.onToggle} className={`flex min-h-[44px] w-full items-center gap-2 rounded-lg border border-ui-border bg-ui-surface text-xs font-bold text-ui-fg-muted hover:bg-ui-surface-subtle hover:text-ui-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ui-accent-fg ${compact ? "justify-center" : "px-2.5"}`}>
+          <button type="button" aria-controls={navId} aria-expanded={!compact} onClick={sidebar.onToggle} className={`flex min-h-[44px] w-full items-center gap-2 rounded-lg border border-ui-border bg-ui-surface text-xs font-bold text-ui-fg-muted hover:bg-ui-surface-subtle hover:text-ui-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ui-fg ${compact ? "justify-center" : "px-2.5"}`}>
             <svg aria-hidden="true" className={compact ? "size-[19px]" : "size-4"} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
               <rect x="3" y="3" width="18" height="18" rx="2" />
               <path d={compact ? "M9 3v18m5-12 3 3-3 3" : "M9 3v18m8-12-3 3 3 3"} />

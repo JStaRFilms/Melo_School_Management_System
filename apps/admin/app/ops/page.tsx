@@ -2,8 +2,8 @@
 
 import { useState, type CSSProperties } from "react";
 import Link from "next/link";
-import { useQuery } from "convex/react";
-import { PageHeader, StandaloneRoleWorkspace, WorkspacePriority, workspacePrimaryClass } from "@school/ui";
+import { useConvexConnectionState, useQuery } from "convex/react";
+import { ConnectionIndicator, PageHeader, StandaloneRoleWorkspace, WorkspacePriority, workspacePrimaryClass } from "@school/ui";
 import { deriveSchoolTheme, getWorkspaceCapabilityDenial, getWorkspaceModuleDenial, MELO_BRAND_PALETTE } from "@school/shared";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
@@ -18,6 +18,7 @@ export default function OpsPage() {
 }
 
 function AuthorizedOps() {
+  const { isWebSocketConnected } = useConvexConnectionState();
   const { isAuthenticated, isLoading, authSessionId, workspaceAccess, signOut } = useAuth();
   const denied = getWorkspaceCapabilityDenial("ops", "/ops", workspaceAccess);
   const access = workspaceAccess?.state === "ready" ? workspaceAccess : undefined;
@@ -28,6 +29,7 @@ function AuthorizedOps() {
     !getWorkspaceModuleDenial("ops", "/ops", branding.features);
 
   return <StandaloneRoleWorkspace name={access?.branch.name ?? "Purchases"} schoolName={active ? branding.name : undefined}
+    connectionStatus={active && <ConnectionIndicator connected={isWebSocketConnected} />}
     theme={mode => ({ ...deriveSchoolTheme(
       branding?.theme?.primaryColor ?? MELO_BRAND_PALETTE.pine,
       branding?.theme?.accentColor ?? MELO_BRAND_PALETTE.lime,

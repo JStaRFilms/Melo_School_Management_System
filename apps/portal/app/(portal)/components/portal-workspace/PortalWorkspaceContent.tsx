@@ -809,8 +809,14 @@ function BillingView({
       {billing.invoices.length > 0 ? (
         <section aria-labelledby="portal-bills-title" className="space-y-4">
           <h2 id="portal-bills-title" className="text-lg font-extrabold">Bills</h2>
-          {billing.invoices.map((invoice) => (
-            <div key={invoice.invoiceId} className="overflow-hidden rounded-xl border border-ui-border">
+          {billing.invoices.map((invoice) => {
+            const payable = invoice.balanceDue > 0 && ["issued", "overdue", "partially_paid"].includes(invoice.status);
+            const canReview = payable && billing.settings.oldestFirstReviewAvailable;
+            const canStartReview = canReview && billing.settings.oldestFirstRequired &&
+              billing.settings.allowOnlinePayments && billing.settings.preferredProvider === "paystack";
+            const showDirectCheckout = payable && invoice.canPayOnline && !billing.settings.oldestFirstRequired;
+            const hasOnlineAction = canStartReview || showDirectCheckout;
+            return <div key={invoice.invoiceId} className="overflow-hidden rounded-xl border border-ui-border">
               {/* Invoice header */}
               <div className="flex flex-wrap items-start justify-between gap-2 border-b border-ui-border bg-ui-surface-subtle px-4 py-4 sm:px-5">
                 <div>
@@ -866,14 +872,7 @@ function BillingView({
                 </div>}
               </div>
 
-              {/* Pay button & split checkout preview */}
-              <div className="px-4 [&_section]:border-ui-border [&_section]:text-ui-fg sm:px-5">
-                <InvoicePaymentInstructions instructions={invoice.paymentInstructions} reference={invoice.invoiceNumber} payable={invoice.balanceDue > 0 && ["issued", "overdue", "partially_paid"].includes(invoice.status)} />
-              </div>
-              {billing.settings.oldestFirstReviewAvailable && invoice.balanceDue > 0 && ["issued", "overdue", "partially_paid"].includes(invoice.status) &&
-                <div className="px-5 py-3"><button className={workspaceControlClass} type="button" disabled={payingInvoiceId !== null}
-                  onClick={() => setReviewInvoiceId(invoice.invoiceId)}>Review oldest unpaid fees</button></div>}
-              {invoice.canPayOnline && invoice.balanceDue > 0 && !billing.settings.oldestFirstRequired && (
+              {showDirectCheckout && (
                 <PortalInvoiceCheckoutCard
                   invoice={invoice}
                   allowPartialPayments={billing.settings.allowPartialPayments !== false}
@@ -882,8 +881,22 @@ function BillingView({
                   onPayNow={onPayNow}
                 />
               )}
-            </div>
-          ))}
+              {canReview && (
+                <div className="px-4 py-3 sm:px-5">
+                  <button className={canStartReview ? `${workspacePrimaryClass} w-full sm:w-auto sm:min-w-32` : workspaceControlClass}
+                    type="button" disabled={payingInvoiceId !== null} onClick={() => setReviewInvoiceId(invoice.invoiceId)}>
+                    {canStartReview ? (payingInvoiceId === invoice.invoiceId ? "Opening Paystack…" : "Pay now") : "View unpaid fees"}
+                  </button>
+                </div>
+              )}
+              {payable && (!hasOnlineAction || invoice.paymentInstructions) && (
+                <div className="px-4 pb-3 sm:px-5">
+                  <InvoicePaymentInstructions instructions={invoice.paymentInstructions} reference={invoice.invoiceNumber} payable={payable}
+                    presentation={hasOnlineAction ? "disclosure" : "inline"} />
+                </div>
+              )}
+            </div>;
+          })}
         </section>
       ) : (
         <div className="rounded-2xl border border-dashed border-ui-border py-12 text-center text-sm text-ui-fg-muted">
