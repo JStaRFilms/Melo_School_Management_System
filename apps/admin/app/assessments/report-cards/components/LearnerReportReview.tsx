@@ -1,28 +1,30 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { FileText, Printer } from "lucide-react";
 import { DEFAULT_REPORT_AUTHORITY_TITLE } from "@school/shared/report-authority";
 import type { ReportCardSheetData } from "@school/shared";
 import type { Id } from "@school/convex/_generated/dataModel";
 import type { ReportCardCertificationState } from "../../../../../../packages/convex/functions/academic/reportCardCertificationState";
-import { StatusBadge, workspaceControlClass } from "@school/ui";
+import { StatusBadge, workspaceControlClass, workspaceIdentityLinkClass } from "@school/ui";
 import { ReportResults } from "./ReportResults";
 import { ReportCardAdminPanel } from "./ReportCardAdminPanel";
 import { CertifyReportCard } from "./CertifyReportCard";
+import { StudentQuickDrawer } from "../../../admin/records/StudentQuickDrawer";
 
 const panel = "min-w-0 space-y-2 rounded-[14px] border border-ui-border bg-ui-surface p-3.5";
 const heading = "text-base font-extrabold leading-tight tracking-tight";
 
 export function LearnerReportReview({ reportCard, issuedReport = reportCard, schoolId, branchName, sessionId, termId, extrasHref, canEnterScores, canManageGrading, canAdjustScores,
   certificationState, previewMode = "issued", onPreviewModeChange,
-  showCaBreakdown, onToggleCaBreakdown, previewAction, onPrintClass, onNextStudent, profileHref }: {
+  showCaBreakdown, onToggleCaBreakdown, previewAction, onPrintClass, onNextStudent, reportHref }: {
   reportCard: ReportCardSheetData; issuedReport?: ReportCardSheetData; schoolId: Id<"schools">; branchName: string; sessionId: string; termId: string;
   extrasHref?: string; canEnterScores: boolean; canManageGrading: boolean; canAdjustScores: boolean;
   certificationState?: ReportCardCertificationState | null; previewMode?: "issued" | "live"; onPreviewModeChange?: (mode: "issued" | "live") => void;
   showCaBreakdown: boolean; onToggleCaBreakdown: () => void; previewAction: ReactNode;
-  onPrintClass?: () => void; onNextStudent?: () => void; profileHref?: string;
+  onPrintClass?: () => void; onNextStudent?: () => void; reportHref: string;
 }) {
   const { student } = reportCard;
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const midterm = reportCard.excludesFinalExam === true;
   const isCertified = Boolean(issuedReport.certifiedAt || certificationState?.issued);
   const canEditComments =
@@ -34,18 +36,23 @@ export function LearnerReportReview({ reportCard, issuedReport = reportCard, sch
       <div className="min-w-0">
         <p className="text-[11px] font-bold text-ui-fg-muted sm:text-xs">{[branchName || reportCard.schoolName, reportCard.className, reportCard.termName, reportCard.sessionName].filter(Boolean).join(" · ")}</p>
         {midterm && <div className="text-sm font-bold">{reportCard.reportTitle ?? "Midterm / CA Progress Report"} · Excludes final exam{reportCard.reportSubtitle && <p className="font-normal text-ui-fg-muted">{reportCard.reportSubtitle}</p>}</div>}
-        <h1 className="mt-0.5 break-words text-[26px] font-extrabold leading-tight tracking-[-.045em] sm:text-[34px]">{student.displayName || student.name}</h1>
+        <h1 className="mt-0.5 break-words text-[26px] font-extrabold leading-tight tracking-[-.045em] sm:text-[34px]">
+          <button type="button" aria-haspopup="dialog" className={`${workspaceIdentityLinkClass} min-h-11 text-left`}
+            onClick={event => { event.currentTarget.focus(); setDrawerOpen(true); }}>{student.displayName || student.name}</button>
+        </h1>
         <div className="mt-1 flex flex-wrap items-center gap-2">
           <span className="font-[family-name:var(--melo-font-mono)] text-xs font-semibold text-ui-fg-muted">{student.admissionNumber}</span>
           <StatusBadge label={previewMode === "live" ? "Updated draft" : isCertified ? "Certified" : "Not certified"} tone={previewMode === "live" ? "warning" : isCertified ? "success" : "neutral"} borderStyle={previewMode === "live" ? "dashed" : "solid"} className="!rounded-md !px-1.5 !py-0 !text-[11px]" />
         </div>
       </div>
       <div className="flex flex-wrap gap-2">
-        {profileHref && <Link className={workspaceControlClass} href={profileHref}>Student profile</Link>}
         {onPrintClass && <button type="button" className={workspaceControlClass} onClick={onPrintClass}><Printer aria-hidden="true" size={14} />Print class batch</button>}
         {previewAction}
       </div>
     </header>
+    {drawerOpen && <StudentQuickDrawer context="reports" contextClassName={reportCard.className} schoolId={schoolId} studentId={student._id as Id<"students">}
+      initialPeriod={{ sessionId, termId, classId: reportCard.classId }} onClose={() => setDrawerOpen(false)}
+      report={{ href: reportHref, releaseKind: midterm ? "midterm_ca" : undefined, onOpen: () => setDrawerOpen(false) }} />}
     {reportCard.scoringPolicyWarning && <p role="status" className="rounded-lg border border-status-warning-border bg-status-warning-bg p-3 text-sm text-status-warning-fg">{reportCard.scoringPolicyWarning}</p>}
     <div className="grid items-start gap-3 min-[1080px]:grid-cols-[minmax(0,1.9fr)_minmax(250px,1fr)]">
       <div className="order-2 min-w-0 min-[1080px]:order-none"><ReportResults reportCard={reportCard} expanded={showCaBreakdown} onToggle={onToggleCaBreakdown} /></div>

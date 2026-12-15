@@ -23,6 +23,8 @@ const EXPECTED_CONTRACT: readonly ContractEntry[] = [
   { workspace: "admin", path: "/admin/dashboard", exact: true, required: [], requiredAny: ["settings.general.view", "finance.reports.view"] },
   { workspace: "admin", path: "/admin", exact: true, required: ["staff.list.view"], requiredAny: [] },
   { workspace: "admin", path: "/academic/students", required: ["enrollment.intakes.manage"], requiredAny: [] },
+  { workspace: "admin", path: "/academic/students/edit", exact: true, required: ["enrollment.intakes.manage"], requiredAny: [] },
+  { workspace: "admin", path: "/admin/records/family", exact: true, required: ["enrollment.intakes.manage"], requiredAny: [] },
   { workspace: "admin", path: "/admin/records/student", exact: true, required: [], requiredAny: ["enrollment.intakes.manage", "academic.report_cards.preview"] },
   { workspace: "admin", path: "/admin/records/staff", exact: true, required: ["staff.list.view"], requiredAny: [] },
   { workspace: "admin", path: "/admin/records/class", exact: true, required: ["academic.classes.manage"], requiredAny: [] },

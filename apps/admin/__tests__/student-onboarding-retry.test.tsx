@@ -4,6 +4,7 @@ import { getFunctionName, type FunctionReference } from "convex/server";
 import { DepartureGuardProvider } from "@school/shared/drafts";
 import StudentOnboardingPage from "../app/academic/students/onboarding/page";
 import StudentsPage from "../app/academic/students/page";
+import StudentEditorPage from "../app/academic/students/edit/page";
 
 const mocks = vi.hoisted(() => ({
   queries: vi.fn(), create: vi.fn(), link: vi.fn(), action: vi.fn(), subjects: vi.fn(), closure: vi.fn(), restore: null as null | ((payload: unknown) => void),
@@ -72,13 +73,16 @@ function fillStudent() {
   if (screen.queryByLabelText("Target class")) fireEvent.change(screen.getByLabelText("Target class"), { target: { value: "class-one" } });
 }
 
-for (const [entry, Page] of [["standalone student-first", StudentOnboardingPage], ["unified roster Quick/Family", StudentsPage]] as const) {
+for (const [entry, Page] of [["standalone student-first", StudentOnboardingPage], ["directory Quick/Family", StudentEditorPage]] as const) {
   it(`${entry} submits structured names and all captured fields in one atomic request`, async () => {
     render(<DepartureGuardProvider><Page /></DepartureGuardProvider>);
     if (entry === "standalone student-first") {
       expect(mocks.queries).toHaveBeenCalledWith("functions/academic/academicSetup:listClassOptions");
       expect(mocks.queries).not.toHaveBeenCalledWith("functions/academic/academicSetup:listClasses");
+    } else {
+      fireEvent.click(screen.getByRole("button", { name: "New admission" }));
     }
+    await screen.findByLabelText("First name");
     fillStudent();
     fireEvent.change(screen.getByLabelText("Contact choice"), { target: { value: "existing" } });
     fireEvent.click(await screen.findByRole("button", { name: /Grace Anthony.*grace@example.test/ }));
@@ -88,6 +92,7 @@ for (const [entry, Page] of [["standalone student-first", StudentOnboardingPage]
     fireEvent.click(screen.getByRole("button", { name: "Admit student" }));
     await waitFor(() => expect(mocks.create).toHaveBeenCalledOnce());
     expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({
+      ...(Page === StudentEditorPage && { schoolId: "school-one" }),
       firstName: "Mary", middleName: "Jane", lastName: "De La Cruz", admissionNumber: "TEST-1", classId: "class-one",
       gender: "Female", houseName: "Blue", dateOfBirth: Date.UTC(2014, 4, 15), address: "Captured student address", addressMode: "residential",
       emergencyContactMode: "override", guardianName: "Separate Contact", guardianPhone: "+2348098765432",
@@ -100,6 +105,8 @@ for (const [entry, Page] of [["standalone student-first", StudentOnboardingPage]
   it(`${entry} keeps an unlinked student's address and its reviewed retry intent`, async () => {
     mocks.create.mockRejectedValueOnce(new Error("Lost response")).mockResolvedValueOnce("student-one");
     render(<DepartureGuardProvider><Page /></DepartureGuardProvider>);
+    if (Page === StudentEditorPage) fireEvent.click(screen.getByRole("button", { name: "New admission" }));
+    await screen.findByLabelText("First name");
     fillStudent();
     fireEvent.click(screen.getByRole("button", { name: "Admit student" }));
     const retry = await screen.findByRole("button", { name: "Retry reviewed admission" });
@@ -121,6 +128,8 @@ for (const [entry, Page] of [["standalone student-first", StudentOnboardingPage]
       .mockRejectedValueOnce(new Error("Lost response"))
       .mockResolvedValueOnce("student-one");
     render(<DepartureGuardProvider><Page /></DepartureGuardProvider>);
+    if (Page === StudentEditorPage) fireEvent.click(screen.getByRole("button", { name: "New admission" }));
+    await screen.findByLabelText("First name");
     fillStudent();
     fireEvent.change(screen.getByLabelText("Contact choice"), { target: { value: "existing" } });
     fireEvent.click(await screen.findByRole("button", { name: /Grace Anthony.*grace@example.test/ }));
@@ -220,11 +229,11 @@ it("clears and reselects promoted-session subjects without opening or saving ide
   mocks.matrix.students = [{ _id: "promoted-student", studentName: "Promoted Student", admissionNumber: "PROM-1", photoUrl: null, selectedSubjectIds: ["math"], promotionStatus: { isPromoted: true, targetClassId: "class-one", targetSessionId: "session-new" } }];
   const view = render(<DepartureGuardProvider><StudentsPage /></DepartureGuardProvider>);
   fireEvent.click(await screen.findByRole("button", { name: "Clear" }));
-  await waitFor(() => expect(mocks.subjects).toHaveBeenCalledWith({ studentId: "promoted-student", classId: "class-one", sessionId: "session-new", subjectIds: [] }));
+  await waitFor(() => expect(mocks.subjects).toHaveBeenCalledWith({ schoolId: "school-one", studentId: "promoted-student", classId: "class-one", sessionId: "session-new", subjectIds: [] }));
   mocks.matrix = { ...mocks.matrix, students: mocks.matrix.students.map(student => ({ ...student, selectedSubjectIds: [] })) };
   view.rerender(<DepartureGuardProvider><StudentsPage /></DepartureGuardProvider>);
   fireEvent.click(screen.getByRole("button", { name: "All" }));
-  await waitFor(() => expect(mocks.subjects).toHaveBeenCalledWith({ studentId: "promoted-student", classId: "class-one", sessionId: "session-new", subjectIds: ["math"] }));
+  await waitFor(() => expect(mocks.subjects).toHaveBeenCalledWith({ schoolId: "school-one", studentId: "promoted-student", classId: "class-one", sessionId: "session-new", subjectIds: ["math"] }));
   expect(mocks.create).not.toHaveBeenCalled();
   expect(screen.queryByRole("button", { name: "Save Identity" })).not.toBeInTheDocument();
 });

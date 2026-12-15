@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useActiveBranch } from "@/useActiveBranch";
 import { useMutation } from "convex/react";
 import {
   CalendarDays,
@@ -53,6 +54,7 @@ function parseDateInputToTimestamp(dateStr: string) {
 
 export function TermCard({ term, sessionName }: TermCardProps) {
   const { requestDeparture } = useDepartureGuard();
+  const { activeBranchId: schoolId } = useActiveBranch();
   const activateTerm = useMutation("functions/academic/academicSetup:activateTerm" as never);
   const updateTermDates = useMutation("functions/academic/academicSetup:updateTermDates" as never);
   const updateCalculationMode = useMutation("functions/academic/academicSetup:updateTermCalculationMode" as never);
@@ -78,7 +80,9 @@ export function TermCard({ term, sessionName }: TermCardProps) {
 
   const handleModeChange = async (mode: "standalone" | "cumulative_annual") => {
     try {
+      if (!schoolId) return;
       await updateCalculationMode({
+        schoolId,
         termId: term._id,
         resultCalculationMode: mode,
       } as never);
@@ -98,7 +102,8 @@ export function TermCard({ term, sessionName }: TermCardProps) {
   const handleConfirmActivate = async () => {
     setIsActivating(true);
     try {
-      await activateTerm({ termId: term._id } as never);
+      if (!schoolId) return;
+      await activateTerm({ schoolId, termId: term._id } as never);
       setJustActivated(true);
       setTimeout(() => setJustActivated(false), 2400);
 
@@ -143,7 +148,9 @@ export function TermCard({ term, sessionName }: TermCardProps) {
     }
     setIsSavingDates(true);
     try {
+      if (!schoolId) return;
       await updateTermDates({
+        schoolId,
         termId: term._id,
         startDate: startTs,
         endDate: endTs,

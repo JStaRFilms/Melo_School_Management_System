@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useQuery } from "convex/react";
 import { api } from "@school/convex/_generated/api";
+import type { Id } from "@school/convex/_generated/dataModel";
 import { cleanEmailInput, cleanPhoneInput } from "@school/shared";
 import { normalizeStructuredPersonName } from "@school/shared/name-format";
 import type { AdmissionContact } from "./admissionContact";
@@ -12,23 +13,23 @@ import { PortalStateLabel } from "./PortalStateLabel";
 
 const inputClass = "mt-1 h-10 w-full rounded-lg border border-ui-border bg-ui-surface px-3 text-sm text-ui-fg";
 
-type ContactFieldsProps = { value: AdmissionContact; onChange: (value: AdmissionContact) => void };
+type ContactFieldsProps = { schoolId?: Id<"schools">; value: AdmissionContact; onChange: (value: AdmissionContact) => void };
 
 export function AdmissionContactFields(props: ContactFieldsProps) {
   return <QueryErrorBoundary key={props.value.contactChoice} message="Could not load contacts or check portal access."><AdmissionContactFieldsContent {...props} /></QueryErrorBoundary>;
 }
 
-function AdmissionContactFieldsContent({ value, onChange }: ContactFieldsProps) {
+function AdmissionContactFieldsContent({ schoolId, value, onChange }: ContactFieldsProps) {
   const [search, setSearch] = useState("");
   const [searchField, setSearchField] = useState<"name" | "email">("name");
   const [cursor, setCursor] = useState<string | null>(null);
   const contacts = useQuery(api.functions.academic.studentEnrollment.searchParentContacts,
-    value.contactChoice === "existing" && !value.selectedContactId ? { search, searchField, paginationOpts: { numItems: 20, cursor } } : "skip");
+    value.contactChoice === "existing" && !value.selectedContactId ? { schoolId, search, searchField, paginationOpts: { numItems: 20, cursor } } : "skip");
   const review = useQuery(api.functions.academic.studentEnrollment.getParentEmailReview,
-    value.contactChoice !== "none" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.parentEmail) ? { email: value.parentEmail } : "skip");
+    value.contactChoice !== "none" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.parentEmail) ? { schoolId, email: value.parentEmail } : "skip");
   const selected = review?.matches.find(match => match.userId === value.selectedContactId && !match.isArchived && match.role !== "student");
   const household = selected?.families[0];
-  const state = useQuery(api.functions.academic.studentEnrollment.getPortalAccountState, selected ? { userId: selected.userId } : "skip");
+  const state = useQuery(api.functions.academic.studentEnrollment.getPortalAccountState, selected ? { schoolId, userId: selected.userId } : "skip");
   const patch = (changes: Partial<AdmissionContact>) => onChange({ ...value, ...changes });
   const choose = (userId: string, email: string) => patch({ contactChoice: "existing", selectedContactId: userId, parentEmail: email, isParentPrimaryContact: false, confirmPrimaryChange: false });
   return <section className="space-y-4 border-t border-ui-border pt-4">

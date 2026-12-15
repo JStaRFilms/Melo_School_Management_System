@@ -1,8 +1,11 @@
 import { renderHook } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
+import type { Id } from "@school/convex/_generated/dataModel";
 import { useBillingData } from "../app/billing/hooks/useBillingData";
 
 const mocks = vi.hoisted(() => ({ query: vi.fn() }));
+
+const schoolId = "branch-two" as Id<"schools">;
 
 vi.mock("convex/react", () => ({ useQuery: mocks.query }));
 
@@ -14,19 +17,20 @@ beforeEach(() => {
 it("only loads sessions and terms while the bulk invoice inspector is open", () => {
   const filters = { classId: "", sessionId: "", termId: "", status: "", search: "" } as const;
   const { rerender } = renderHook(({ open }) =>
-    useBillingData(filters, { sessionId: "chosen-session" }, true, true, false, open),
+    useBillingData(filters, schoolId, { sessionId: "chosen-session" }, true, true, false, open),
   { initialProps: { open: false } });
-  expect(mocks.query).toHaveBeenCalledWith("functions/billing:getBillingDashboard", expect.objectContaining({ omitDiagnosticRows: true }));
+  expect(mocks.query).toHaveBeenCalledWith("functions/billing:getBillingDashboard", expect.objectContaining({ schoolId, omitDiagnosticRows: true }));
   expect(mocks.query).toHaveBeenCalledWith("functions/academic/academicSetup:listSessions", "skip");
   expect(mocks.query).toHaveBeenCalledWith("functions/academic/academicSetup:listTermsBySession", "skip");
   rerender({ open: true });
-  expect(mocks.query).toHaveBeenCalledWith("functions/academic/academicSetup:listSessions", {});
-  expect(mocks.query).toHaveBeenCalledWith("functions/academic/academicSetup:listTermsBySession", { sessionId: "chosen-session" });
+  expect(mocks.query).toHaveBeenCalledWith("functions/academic/academicSetup:listSessions", { schoolId });
+  expect(mocks.query).toHaveBeenCalledWith("functions/academic/academicSetup:listTermsBySession", { schoolId, sessionId: "chosen-session" });
 });
 
 it("skips admin-only academic selectors for a delegated billing manager", () => {
   renderHook(() => useBillingData(
     { classId: "", sessionId: "", termId: "", status: "", search: "" },
+    schoolId,
     { sessionId: "chosen-session" },
     false,
     true,
@@ -46,5 +50,5 @@ it("skips admin-only academic selectors for a delegated billing manager", () => 
   )?.[1]).toBe("skip");
   expect(mocks.query.mock.calls.find(
     ([name]) => name === "functions/billing:listFeePlanClassOptions",
-  )?.[1]).not.toBe("skip");
+  )?.[1]).toEqual({ schoolId });
 });

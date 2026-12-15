@@ -1,9 +1,11 @@
 import Link from "next/link";
-import { StatusBadge, StudentStatusAvatar, WorkspaceActionRow, WorkspaceDetail, workspaceControlClass, workspacePrimaryClass, type UiStatusTone } from "@school/ui";
+import { InvoiceAddOns, StatusBadge, StudentStatusAvatar, WorkspaceActionRow, WorkspaceDetail, workspaceControlClass, workspaceIdentityLinkClass, workspacePrimaryClass, type UiStatusTone } from "@school/ui";
 import type { ClassPaymentRow } from "./ClassBillingPayments";
 import type { BillingDashboardData } from "../types";
 import { paymentMethods } from "../constants";
 import { formatBillingMinor, formatMoney } from "../utils";
+import { useAuth } from "@/AuthProvider";
+import { authorizedStudentProfileHref } from "../../admin/records/student-record-scope";
 
 export type InvoiceRow = BillingDashboardData["invoices"][number];
 export type PaymentRow = BillingDashboardData["payments"][number];
@@ -132,18 +134,35 @@ function SettlementDetail({ canViewSettlements }: { canViewSettlements: boolean 
   </WorkspaceDetail>;
 }
 
-export function InvoiceDetails({ row, onRecord, onCreateLink, onPreviewAllocation, onReviewArrears, onPrint, onStatement, onNotifyGuardians, onWaiver, onSponsorPayment, onCancelBill }: {
-  row: InvoiceRow; onRecord?: () => void; onCreateLink?: () => void; onPreviewAllocation?: () => void; onReviewArrears?: () => void; onPrint?: () => void; onStatement?: () => void; onNotifyGuardians?: () => void; onWaiver?: () => void; onSponsorPayment?: () => void; onCancelBill?: () => void;
+export function InvoiceDetails({ row, onToggleAddOn, onRecord, onCreateLink, onPreviewAllocation, onReviewArrears, onPrint, onStatement, onNotifyGuardians, onWaiver, onSponsorPayment, onCancelBill }: {
+  row: InvoiceRow; onToggleAddOn?: (id: string, selected: boolean) => Promise<string | void>; onRecord?: () => void; onCreateLink?: () => void; onPreviewAllocation?: () => void; onReviewArrears?: () => void; onPrint?: () => void; onStatement?: () => void; onNotifyGuardians?: () => void; onWaiver?: () => void; onSponsorPayment?: () => void; onCancelBill?: () => void;
 }) {
   const { invoice } = row;
+  const { workspaceAccess, selectedSchoolId } = useAuth();
+  const studentHref = workspaceAccess?.state === "ready" && workspaceAccess.branch.schoolId === invoice.schoolId
+    ? authorizedStudentProfileHref(workspaceAccess, Boolean(selectedSchoolId), {
+      schoolId: invoice.schoolId, studentId: invoice.studentId, classId: invoice.classId, sessionId: invoice.sessionId, termId: invoice.termId,
+    }) : undefined;
   const money = (value: number) => formatMoney(value, invoice.currency);
+  const canChangeAddOns = onToggleAddOn && !invoice.revokedAt && ["issued", "overdue", "partially_paid"].includes(invoice.status);
+  const addOns = invoice.lineItems.filter(item => item.isOptional);
   return <div className="grid gap-3">
     <BalanceHighlight label="Outstanding balance" value={money(invoice.balanceDue)} detail={`Due ${billingDate(invoice.dueDate, true)} · ${invoice.currency}`} badge={invoiceBadge(invoice)} onRecord={onRecord} />
-    <WorkspaceDetail title={row.studentName} rows={[["Invoice", invoice.invoiceNumber], ["Class", row.className], ["Academic term", `${row.termName} · ${row.sessionName}`], ["Issued", invoice.status === "draft" ? "Not issued" : billingDate(invoice.issuedAt, true)]]} />
+    <WorkspaceDetail title={row.studentName} titleContent={studentHref && <Link className={workspaceIdentityLinkClass} href={studentHref}>{row.studentName}</Link>} rows={[["Invoice", invoice.invoiceNumber], ["Class", row.className], ["Academic term", `${row.termName} · ${row.sessionName}`], ["Issued", invoice.status === "draft" ? "Not issued" : billingDate(invoice.issuedAt, true)]]} />
     <WorkspaceDetail title="Invoice breakdown" rows={[
-      ...invoice.lineItems.filter(item => !item.isOptional || item.isSelected).map<[string, string]>(item => [item.label, money(item.amount)]),
+      ...invoice.lineItems.filter(item => !item.isOptional || item.isSelected !== false).map<[string, string]>(item => [item.label, money(item.amount)]),
       ["Discounts", money(invoice.discountAmount ? -invoice.discountAmount : 0)], ["Waivers", money(invoice.waiverAmount ? -invoice.waiverAmount : 0)], ["Net billed", money(invoice.totalAmount)], ["Payments applied", money(invoice.amountPaid)],
     ]} />
+    {onToggleAddOn && addOns.length > 0 && <div className="rounded-xl border border-ui-border bg-ui-surface p-3">
+      <InvoiceAddOns key={invoice._id} onChange={onToggleAddOn} disabled={!canChangeAddOns} items={addOns.map(item => ({
+        id: item.id, label: item.label, price: money(item.amount), selected: item.isSelected !== false,
+        blockedReason: !canChangeAddOns ? undefined : item.amount < 0 ? "This add-on can’t be changed here."
+          : item.isSelected !== false && Math.round(item.amount * 100) > Math.round(invoice.balanceDue * 100)
+            ? (invoice.amountPaid > 0 ? "Removing this would make the bill less than the amount already paid."
+              : "Removing this would make the bill less than its discounts and waivers.") : undefined,
+      }))} />
+      {!canChangeAddOns && <p className="mt-1 text-xs text-ui-fg-muted">Add-ons can only be changed on open bills.</p>}
+    </div>}
     {(onCreateLink || onPreviewAllocation || onReviewArrears || onPrint || onStatement || onNotifyGuardians || onWaiver || onSponsorPayment || onCancelBill) && <WorkspaceDetail title="Invoice actions">
       <div className="divide-y divide-ui-border">
         {(onCreateLink || onPreviewAllocation || onSponsorPayment) && <div role="group" aria-label="Payments" className="py-2">

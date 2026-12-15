@@ -1,5 +1,8 @@
 "use client";
 
+import type { Id } from "@school/convex/_generated/dataModel";
+import { useActiveBranch } from "@/useActiveBranch";
+
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import {
@@ -63,12 +66,19 @@ function timelineEventLabel(eventType: TimelineAuditEvent["eventType"]) {
 }
 
 export default function SessionsPage() {
+  const { activeBranchId: schoolId } = useActiveBranch();
+  return schoolId ? <SessionsPageContent key={schoolId} schoolId={schoolId} /> : null;
+}
+
+function SessionsPageContent({ schoolId }: { schoolId: Id<"schools"> }) {
   const sessions = useQuery(
-    "functions/academic/academicSetup:listSessions" as never
+    "functions/academic/academicSetup:listSessions" as never,
+    { schoolId } as never
   ) as SessionRecord[] | undefined;
 
   const auditEvents = useQuery(
-    "functions/academic/academicSetup:listAcademicTimelineAuditEvents" as never
+    "functions/academic/academicSetup:listAcademicTimelineAuditEvents" as never,
+    { schoolId } as never
   ) as TimelineAuditEvent[] | undefined;
 
   const updateSession = useMutation(
@@ -110,7 +120,7 @@ export default function SessionsPage() {
   const handleMakeActive = async (sessionId: string) => {
     setSwappingSessionId(sessionId);
     try {
-      await updateSession({ sessionId, isActive: true } as never);
+      await updateSession({ schoolId, sessionId, isActive: true } as never);
       appToast.success("Active Session Swapped", {
         description: "The selected academic session is now live as the primary school calendar.",
       });
@@ -125,7 +135,7 @@ export default function SessionsPage() {
 
   const handleArchive = async (sessionId: string) => {
     try {
-      await archiveSession({ sessionId } as never);
+      await archiveSession({ schoolId, sessionId } as never);
       appToast.success("Session Archived", {
         description: "The session has been moved to history.",
       });
@@ -138,8 +148,8 @@ export default function SessionsPage() {
 
   if (sessions === undefined) {
     return (
-      <main className="min-h-screen bg-ui-surface-subtle px-4 py-6 md:px-8">
-        <div className="mx-auto max-w-7xl space-y-6 animate-pulse">
+      <main className="min-h-full bg-ui-surface-subtle py-6">
+        <div className="space-y-6 animate-pulse">
           <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 pb-2">
             <div className="space-y-2">
               <div className="h-3 w-28 rounded bg-ui-surface-subtle" />
@@ -157,8 +167,8 @@ export default function SessionsPage() {
   }
 
   return (
-    <main className="min-h-screen bg-ui-surface-subtle px-4 py-6 md:px-8">
-      <div className="mx-auto max-w-7xl space-y-6">
+    <main className="min-h-full bg-ui-surface-subtle py-6">
+      <div className="space-y-6">
         
         {/* ═══ ADMIN HEADER ════════════════════════════════════ */}
         <PageHeader tone="first-bell" className="[&_h1]:font-[family-name:var(--melo-font-ui)]"

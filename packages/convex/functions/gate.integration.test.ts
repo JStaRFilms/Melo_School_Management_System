@@ -89,7 +89,7 @@ async function fixture() {
       issuedAt: now - 20_000, issuedBy: createdBy, ...stamp,
       collectionFundingMinor: { family: 0, sponsor: 200, grant: 0, loan: 0 },
     });
-    return { schoolId, foreignSchoolId, studentId, foreignStudentId, guardUserId, membershipId, personId, parentId, familyLinkId, scanGrant, revealGrant, invoiceId, termId };
+    return { schoolId, foreignSchoolId, studentId, foreignStudentId, guardUserId, membershipId, personId, parentId, familyLinkId, scanGrant, revealGrant, invoiceId, sessionId, termId };
   });
   const scope = { schoolId: ids.schoolId, deviceId };
   const guard = t.withIdentity({ ...identity("guard"), sessionId: "guard-session" });
@@ -114,6 +114,11 @@ test("projects only Gate data and defaults to Cleared without an enabled milesto
     lastNameRedacted: true, hasEmergencyContact: true, leaseExpiresAt: lease.leaseExpiresAt,
   }]);
   expect(JSON.stringify(roster)).not.toMatch(/amount|balance|invoice|sponsor|98765|\bNGN\b|Hidden|ADMISSION-SECRET|parent@example|0805555/i);
+  const { schoolId, studentId, sessionId, termId } = f;
+  const student = api.functions.academic.studentEnrollment;
+  await expect(f.guard.query(student.getStudentRecordSummary, { schoolId, studentId })).rejects.toThrow("Forbidden");
+  await expect(f.guard.query(student.getStudentRecordAttendance, { schoolId, studentId, sessionId, termId })).rejects.toThrow("Forbidden");
+  await expect(f.guard.query(api.functions.billingCollections.getStudentTermFees, { schoolId, studentId, sessionId, termId, currency: "NGN" })).rejects.toThrow("Forbidden");
   const otherSession = f.t.withIdentity({ ...identity("guard"), sessionId: "other-session" });
   await expect(otherSession.query(gate.getGateRoster, args)).rejects.toThrow("Refresh the Gate roster");
 }, 30_000);

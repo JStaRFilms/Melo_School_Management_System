@@ -126,6 +126,7 @@ export function StaffDirectorySection({ schoolId }: { schoolId: Id<"schools"> })
               setBusy(true);
               try {
                 const result = await createStaff({
+                  schoolId,
                   name: name.trim(),
                   ...parts,
                   email: email.trim().toLowerCase(),

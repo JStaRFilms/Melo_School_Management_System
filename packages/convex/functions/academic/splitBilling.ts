@@ -12,6 +12,7 @@ import {
 import type { Doc, Id } from "../../_generated/dataModel";
 import { api, internal } from "../../_generated/api";
 import { isGroupPlatformOperator } from "./groups";
+import { getAuthenticatedSchoolMembership } from "./auth";
 import { requireCapability } from "./rbac";
 import { recordAuditEventHelper } from "./audit";
 import { findDirectMeloSettlement, matchesDirectMeloSettlement, readDirectRefundEvidence } from "./directMeloRefundEvidence";
@@ -2251,6 +2252,16 @@ async function getBankLinkProviderMode(ctx: QueryCtx | MutationCtx, schoolId: Id
   return settings?.paymentProviderMode ?? "test";
 }
 
+export const authorizeBankAccountManagement = internalQuery({
+  args: { schoolId: v.id("schools") },
+  handler: async (ctx, { schoolId }) => {
+    const { userId } = await getAuthenticatedSchoolMembership(ctx, { schoolId, capability: "finance.bank_details.manage" });
+    await requireCapability(ctx, schoolId, "finance.bank_details.manage");
+    const user = await ctx.db.get("users", userId);
+    return { email: user?.email };
+  },
+});
+
 export const getBankAccountForSubaccountInternal = internalQuery({
   args: {
     schoolId: v.id("schools"),
@@ -2376,12 +2387,7 @@ export const listNigerianBanks = action({
     ctx,
     args,
   ): Promise<Array<{ name: string; code: string; slug: string; active: boolean }>> => {
-    const viewer = await ctx.runQuery(api.functions.auth.getViewerContext, {
-      capability: "finance.bank_details.manage",
-    });
-    if (!viewer || !viewer.isSchoolAdmin || String(viewer.schoolId) !== String(args.schoolId)) {
-      throw new ConvexError("Bank details management access required");
-    }
+    await ctx.runQuery(internal.functions.academic.splitBilling.authorizeBankAccountManagement, { schoolId: args.schoolId });
 
     const secretKey =
       getMeloMasterPaystackSecretKey("live") ?? getMeloMasterPaystackSecretKey("test");
@@ -2407,12 +2413,7 @@ export const resolveNigerianBankAccount = action({
     ctx,
     args,
   ): Promise<{ accountName: string; accountNumber: string; bankId: number | null }> => {
-    const viewer = await ctx.runQuery(api.functions.auth.getViewerContext, {
-      capability: "finance.bank_details.manage",
-    });
-    if (!viewer || !viewer.isSchoolAdmin || String(viewer.schoolId) !== String(args.schoolId)) {
-      throw new ConvexError("Bank details management access required");
-    }
+    await ctx.runQuery(internal.functions.academic.splitBilling.authorizeBankAccountManagement, { schoolId: args.schoolId });
 
     const secretKey =
       getMeloMasterPaystackSecretKey("live") ?? getMeloMasterPaystackSecretKey("test");
@@ -2446,12 +2447,7 @@ export const linkBankAccountPaystackSubaccount = action({
     testSubaccountCode: string | null;
     liveSubaccountCode: string | null;
   }> => {
-    const viewer = await ctx.runQuery(api.functions.auth.getViewerContext, {
-      capability: "finance.bank_details.manage",
-    });
-    if (!viewer || !viewer.isSchoolAdmin || String(viewer.schoolId) !== String(args.schoolId)) {
-      throw new ConvexError("Bank details management access required");
-    }
+    const viewer = await ctx.runQuery(internal.functions.academic.splitBilling.authorizeBankAccountManagement, { schoolId: args.schoolId });
     if (args.confirmation !== "CONFIRM") {
       throw new ConvexError("Type CONFIRM before linking or updating the school payout subaccount");
     }
@@ -2738,18 +2734,22 @@ async function canViewerPreviewInvoice(
 
 export const getInvoiceSplitPreview = query({
   args: {
+    schoolId: v.optional(v.id("schools")),
     invoiceId: v.id("studentInvoices"),
     requestedAmount: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
+    if (args.schoolId) {
+      const capability = ["finance.invoices.issue", "finance.reports.view"] as const;
+      await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability });
+      await requireCapability(ctx, args.schoolId, capability);
+    }
     const invoice = await ctx.db.get(args.invoiceId);
-    if (!invoice || invoice.balanceDue <= 0 || invoice.status === "draft" || invoice.status === "cancelled" || invoice.status === "waived" || invoice.status === "paid") {
+    if (!invoice || (args.schoolId && invoice.schoolId !== args.schoolId) ||
+      invoice.balanceDue <= 0 || invoice.status === "draft" || invoice.status === "cancelled" || invoice.status === "waived" || invoice.status === "paid") {
       return null;
     }
-
-    if (!(await canViewerPreviewInvoice(ctx, invoice))) {
-      return null;
-    }
+    if (!args.schoolId && !(await canViewerPreviewInvoice(ctx, invoice))) return null;
 
     const settings = await ctx.db
       .query("schoolBillingSettings")

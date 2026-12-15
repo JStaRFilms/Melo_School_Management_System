@@ -38,14 +38,14 @@ export function StudentStatusAvatar({ name, photoUrl, status, className = "" }: 
 export function StudentStatusGrid({ students, selectedId, onSelect }: {
   students: StudentTile[];
   selectedId?: string;
-  onSelect: (id: string) => void;
+  onSelect: (id: string, trigger: HTMLButtonElement) => void;
 }) {
   return (
     <ul className="grid grid-cols-2 gap-2 min-[721px]:grid-cols-4 min-[721px]:gap-2.5">
       {students.map(student => {
         const tone = student.statusLabel ? "neutral" : student.status;
         return <li key={student.id} className="min-w-0">
-          <button type="button" aria-haspopup="dialog" onClick={() => onSelect(student.id)}
+          <button type="button" aria-haspopup="dialog" onClick={event => onSelect(student.id, event.currentTarget)}
             className={`flex h-full min-h-[88px] w-full items-center gap-2 rounded-[14px] border p-2 text-left leading-tight hover:border-ui-accent-fg hover:bg-[color:var(--melo-nav-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg min-[721px]:min-h-28 min-[721px]:gap-2.5 min-[721px]:p-3 ${selectedId === student.id ? "border-ui-accent-fg bg-[color:var(--melo-nav-selected)]" : "border-ui-border bg-ui-surface"}`}>
             <StudentStatusAvatar name={student.name} photoUrl={student.photoUrl} status={tone} className="size-9 min-[721px]:size-11" />
             <span className="grid min-w-0 gap-1 [overflow-wrap:anywhere]">

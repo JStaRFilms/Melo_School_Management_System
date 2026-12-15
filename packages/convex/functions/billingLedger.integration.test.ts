@@ -83,7 +83,7 @@ test("billing class links use reporting authority and the exact invoice scope", 
   const tuple = { schoolId, classId, sessionId, termId };
   await expect(f.maker.query(query, tuple)).resolves.toEqual({ className: "Primary 1", sessionName: "2026/2027", termName: "First Term" });
   await expect(f.parent.query(query, tuple)).rejects.toThrow();
-  await expect(f.maker.query(query, { ...tuple, schoolId: await f.otherSchool() })).resolves.toBeNull();
+  await expect(f.maker.query(query, { ...tuple, schoolId: await f.otherSchool() })).rejects.toThrow();
   const anotherSession = await f.t.run(ctx => ctx.db.insert("academicSessions", {
     schoolId, name: "Another year", isActive: false, startDate: 1, endDate: 2, createdAt: 1, updatedAt: 1,
   }));
@@ -98,10 +98,12 @@ test("class payments project only in-scope allocations even when the receipt anc
   await f.t.run(async ctx => {
     const otherClass = await ctx.db.insert("classes", { schoolId, name: "Primary 2", gradeName: "Primary 2", level: "Primary", createdAt: 1, updatedAt: 1 });
     await ctx.db.patch("studentInvoices", f.invoiceIds[0], { classId: otherClass });
-    await ctx.db.insert("billingPayments", { schoolId, invoiceId: f.invoiceIds[0], reference: "SPLIT-1", gatewayReference: "GATEWAY-1", paymentMethod: "online",
+    const paymentId = await ctx.db.insert("billingPayments", { schoolId, invoiceId: f.invoiceIds[0], reference: "SPLIT-1", gatewayReference: "GATEWAY-1", paymentMethod: "online",
       amountReceived: 100, amountApplied: 80, unappliedAmount: 20, status: "successful", applicationStatus: "partial",
       allocationSplit: [{ invoiceId: f.invoiceIds[0], invoiceNumber: "V1-0", amountMinor: 5500 }, { invoiceId: f.invoiceIds[1], invoiceNumber: "V1-1", amountMinor: 2500 }],
       receivedAt: 1, recordedBy: f.adminId, reconciliationStatus: "unreconciled", reconciledBy: null, createdAt: 1, updatedAt: 1 });
+    await ctx.db.insert("paymentAllocations", { schoolId, invoiceId: f.invoiceIds[1], paymentId, amountApplied: 25, createdAt: 1, createdBy: f.adminId });
+    await ctx.db.patch("studentInvoices", f.invoiceIds[1], { amountPaid: 25, balanceDue: 75, status: "partially_paid" });
   });
   const query = finance.billing.listClassBillingPayments;
   const args = { schoolId, classId, sessionId, termId, paginationOpts };
@@ -114,20 +116,33 @@ test("class payments project only in-scope allocations even when the receipt anc
   expect((await f.maker.query(query, { ...args, search: "gateway-1" })).page).toHaveLength(1);
   await expect(f.maker.query(query, { ...args, schoolId: await f.otherSchool() })).rejects.toThrow();
   await expect(f.parent.query(query, args)).rejects.toThrow();
+  const studentFees = finance.billingCollections.getStudentTermFees;
+  const feeScope = { schoolId, sessionId, termId, studentId: f.studentIds[1], currency: "NGN" };
+  const fees = await f.maker.query(studentFees, feeScope);
+  expect(fees.invoices.map(row => row.number)).toEqual(["V1-1"]);
+  expect(fees.payments).toEqual([{ id: expect.any(String), reference: "SPLIT-1", receivedAt: 1, amountMinor: 2500 }]);
+  expect(fees.totals).toMatchObject({ collectedMinor: 2500, unpaidMinor: 7500 });
+  const otherTerm = await f.t.run(ctx => ctx.db.insert("academicTerms", { schoolId, sessionId, name: "Second Term",
+    startDate: f.dueDate + 1, endDate: f.dueDate + 2, isActive: false, createdAt: 1, updatedAt: 1 }));
+  expect(await f.maker.query(studentFees, { ...feeScope, termId: otherTerm })).toMatchObject({ invoices: [], payments: [] });
+  await expect(f.parent.query(studentFees, feeScope)).rejects.toThrow();
+  await expect(f.maker.query(studentFees, { ...feeScope, schoolId: await f.otherSchool() })).rejects.toThrow();
+  await f.t.run(ctx => ctx.db.patch("schools", schoolId, { features: { ...ALL_SCHOOL_MODULE_FEATURES, collectionsV2: false } }));
+  await expect(f.maker.query(studentFees, feeScope)).rejects.toThrow();
 });
 
 test("billing guide reads the selected routing and environment without exposing payout details", async () => {
   const direct = await fixture("mode_a_direct");
-  expect(await direct.maker.query(finance.billing.getBillingGuideContext)).toEqual({ routingMode: "mode_a_direct", mode: "test",
+  expect(await direct.maker.query(finance.billing.getBillingGuideContext, {})).toEqual({ routingMode: "mode_a_direct", mode: "test",
     onlinePaymentsEnabled: false, partialPaymentsAllowed: true, billingEmailEnabled: false, oldestFirstEnabled: false });
   const split = await fixture("mode_b_split");
   const settingsId = await enableTestCheckout(split);
   await split.t.run(ctx => ctx.db.patch("schoolBillingSettings", settingsId, { paymentProviderMode: "live" }));
-  expect(await split.maker.query(finance.billing.getBillingGuideContext)).toMatchObject({ routingMode: "mode_b_split", mode: "live", onlinePaymentsEnabled: true });
-  expect(Object.keys(await split.maker.query(finance.billing.getBillingGuideContext)).sort()).toEqual([
+  expect(await split.maker.query(finance.billing.getBillingGuideContext, {})).toMatchObject({ routingMode: "mode_b_split", mode: "live", onlinePaymentsEnabled: true });
+  expect(Object.keys(await split.maker.query(finance.billing.getBillingGuideContext, {})).sort()).toEqual([
     "billingEmailEnabled", "mode", "oldestFirstEnabled", "onlinePaymentsEnabled", "partialPaymentsAllowed", "routingMode",
   ]);
-  await expect(split.parent.query(finance.billing.getBillingGuideContext)).rejects.toThrow();
+  await expect(split.parent.query(finance.billing.getBillingGuideContext, {})).rejects.toThrow();
 });
 
 test.each(["mode_a_direct", "mode_b_split"] as const)("%s quotes and checkout enforce snapshotted minima, including after reversals", async mode => {
@@ -615,7 +630,10 @@ test("single bill cancellation blocks an oldest-first checkout stored on another
   await f.t.run(async ctx => {
     const invoice = await ctx.db.get("studentInvoices", invoiceId);
     if (!invoice) throw new Error("Missing fixture bill");
-    await ctx.db.patch("studentInvoices", invoiceId, { manualOutstandingFee: { sourceReference: "REG-OLD", asOf: 1 } });
+    await ctx.db.patch("studentInvoices", invoiceId, {
+      manualOutstandingFee: { sourceReference: "REG-OLD", asOf: 1 },
+      lineItems: [baseTuition, optionalCardigan],
+    });
     const dates = { startDate: f.dueDate + 1, endDate: f.dueDate + 1000, isActive: false, createdAt: 1, updatedAt: 1 };
     const sessionId = await ctx.db.insert("academicSessions", { schoolId, name: "Next year", ...dates });
     const termId = await ctx.db.insert("academicTerms", { schoolId, sessionId, name: "Next term", ...dates });
@@ -632,6 +650,8 @@ test("single bill cancellation blocks an oldest-first checkout stored on another
   expect(preview.blockedReason).toMatch(/payment may still be in progress/i);
   await expect(f.maker.mutation(finance.billing.cancelSingleInvoice, { schoolId, invoiceId, reason: "Wrong charge",
     reviewedVersion: preview.reviewedVersion, idempotencyKey: "blocked-by-checkout" })).rejects.toThrow(/payment may still be in progress/i);
+  await expect(f.parent.mutation(finance.portal.togglePortalInvoiceOptionalItem,
+    { invoiceId, lineItemId: optionalCardigan.id, isSelected: true })).rejects.toThrow(/payment may still be in progress/i);
 });
 
 test("one attempt-bound settlement posts an immutable split and reverses the remainder after a partial refund", async () => {
@@ -1248,7 +1268,7 @@ test("a guardian can read line items on an issued upcoming-term tuition invoice"
   const visible = portal.invoices.find(invoice => invoice.invoiceId === issued?._id);
   expect(visible).toMatchObject({ totalAmount: 12500, amountPaid: 0, balanceDue: 12500, status: "issued" });
   expect(visible?.lineItems).toEqual([{
-    id: issued?.lineItems[0].id, label: "Tuition", amount: 12500, category: "tuition", order: 0,
+    id: issued?.lineItems[0].id, label: "Tuition", amount: 12500, category: "tuition", order: 0, isOptional: false, isSelected: true,
   }]);
 });
 
@@ -2370,6 +2390,156 @@ test("sponsor credit pages respect Convex's end cursor when a reactive query gro
     ...input, paginationOpts: { ...paginationOpts, cursor: first.continueCursor },
   });
   expect(next.page).toHaveLength(2);
+});
+
+const baseTuition = { id: "tuition", label: "Tuition", amount: 100, category: "tuition" as const, order: 0 };
+const optionalCardigan = { id: "cardigan", label: "Cardigan", amount: 25.55, category: "other" as const, order: 1, isOptional: true, isSelected: false };
+
+test("linked guardian adjusts an open bill in kobo; duplicate selections are no-ops", async () => {
+  const f = await fixture();
+  const [invoiceId] = f.invoiceIds;
+  const args = { invoiceId, lineItemId: optionalCardigan.id };
+  await f.t.run(ctx => ctx.db.patch("studentInvoices", invoiceId, { lineItems: [baseTuition, optionalCardigan] }));
+  const select = (isSelected: boolean) => f.parent.mutation(finance.portal.togglePortalInvoiceOptionalItem, { ...args, isSelected });
+  const read = async () => (await f.parent.query(finance.portal.getBillingData, { studentId: f.studentIds[0] })).invoices[0];
+  expect((await read()).lineItems).toMatchObject([{ isOptional: false, isSelected: true }, { isOptional: true, isSelected: false }]);
+  await select(true);
+  await select(true);
+  expect(await read()).toMatchObject({ subtotal: 125.55, totalAmount: 125.55, balanceDue: 125.55,
+    lineItems: [expect.objectContaining({ id: "tuition" }), expect.objectContaining({ id: "cardigan", isSelected: true })] });
+  await select(false);
+  expect(await read()).toMatchObject({ subtotal: 100, totalAmount: 100, balanceDue: 100,
+    lineItems: [expect.objectContaining({ id: "tuition" }), expect.objectContaining({ id: "cardigan", isSelected: false })] });
+  const adjustments = (await f.ledger()).filter(entry => entry.kind === "adjustment");
+  expect(adjustments.map(({ actorRole, amountMinor }) => ({ actorRole, amountMinor }))).toEqual([
+    { actorRole: "parent", amountMinor: 2555 }, { actorRole: "parent", amountMinor: -2555 },
+  ]);
+  const audits = await f.t.run(ctx => ctx.db.query("auditEvents").collect());
+  expect(audits.filter(event => event.action === "adjustment").map(event => event.targetId)).toEqual(adjustments.map(entry => entry._id));
+});
+
+test("legacy optional invoice items stay included until explicitly removed", async () => {
+  const f = await fixture();
+  const [invoiceId] = f.invoiceIds;
+  await f.t.run(ctx => ctx.db.patch("studentInvoices", invoiceId, {
+    subtotal: 125.55, totalAmount: 125.55, balanceDue: 125.55,
+    lineItems: [baseTuition, { ...optionalCardigan, isSelected: undefined }],
+  }));
+  const read = async () => (await f.parent.query(finance.portal.getBillingData, { studentId: f.studentIds[0] })).invoices[0];
+  expect(await read()).toMatchObject({ balanceDue: 125.55,
+    lineItems: [expect.objectContaining({ id: "tuition" }), expect.objectContaining({ id: "cardigan", isSelected: true })] });
+  const args = { schoolId: f.schoolId, invoiceId, lineItemId: "cardigan" };
+  expect(await f.maker.mutation(finance.billing.toggleInvoiceOptionalLineItem, { ...args, isSelected: true })).toMatchObject({ balanceDue: 125.55 });
+  expect(await f.ledger()).toEqual([]);
+  expect(await f.maker.mutation(finance.billing.toggleInvoiceOptionalLineItem, { ...args, isSelected: false })).toMatchObject({ balanceDue: 100 });
+});
+
+test("an add-on-only fee plan stays open at zero and keeps its bank instructions after opt-in", async () => {
+  const f = await fixture("mode_b_split");
+  const plan = await f.maker.mutation(finance.billing.createFeePlan, { name: "Uniforms", billingMode: "manual_extra",
+    lineItems: [{ label: "Cardigan", amount: 125.55, isOptional: true }] });
+  const bill = await f.maker.mutation(finance.billing.createInvoiceFromFeePlan, { feePlanId: plan._id,
+    studentId: f.studentIds[0], classId: f.classId, sessionId: f.sessionId, termId: f.termId });
+  expect(bill).toMatchObject({ status: "issued", totalAmount: 0, balanceDue: 0 });
+  const snapshot = (await f.invoice(bill._id))?.paymentInstructionsSnapshot;
+  expect(snapshot?.accountNumber).toBe("1234567890");
+  const args = { invoiceId: bill._id, lineItemId: bill.lineItems[0].id };
+  await f.parent.mutation(finance.portal.togglePortalInvoiceOptionalItem, { ...args, isSelected: true });
+  expect(await f.invoice(bill._id)).toMatchObject({ status: "issued", balanceDue: 125.55, paymentInstructionsSnapshot: snapshot });
+  await f.parent.mutation(finance.portal.togglePortalInvoiceOptionalItem, { ...args, isSelected: false });
+  expect(await f.invoice(bill._id)).toMatchObject({ status: "issued", balanceDue: 0 });
+});
+
+test("both callers reject closed or draft bills, underpayment after reductions, and unresolved direct checkout", async () => {
+  const f = await fixture("mode_a_direct");
+  await enableTestCheckout(f);
+  const [invoiceId] = f.invoiceIds;
+  const args = { invoiceId, lineItemId: optionalCardigan.id };
+  const actions = (isSelected: boolean) => [
+    f.parent.mutation(finance.portal.togglePortalInvoiceOptionalItem, { ...args, isSelected }),
+    f.maker.mutation(finance.billing.toggleInvoiceOptionalLineItem, { ...args, schoolId: f.schoolId, isSelected }),
+  ];
+  await f.t.run(ctx => ctx.db.patch("studentInvoices", invoiceId, { lineItems: [baseTuition, optionalCardigan] }));
+  for (const status of ["waived", "paid", "cancelled", "draft"] as const) {
+    await f.t.run(ctx => ctx.db.patch("studentInvoices", invoiceId, { status }));
+    await Promise.all(actions(true).map(result => expect(result).rejects.toThrow(/only be changed on open bills/i)));
+  }
+  await f.t.run(ctx => ctx.db.patch("studentInvoices", invoiceId, { status: "partially_paid", subtotal: 125.55,
+    totalAmount: 105.55, amountPaid: 90, balanceDue: 15.55, waiverAmount: 13, discountAmount: 7,
+    lineItems: [baseTuition, { ...optionalCardigan, isSelected: true }],
+  }));
+  await Promise.all(actions(false).map(result => expect(result).rejects.toThrow(/less than the amount already paid/i)));
+  const checkout = await f.t.query(internal.functions.billing.resolveBillingInvoiceForPaymentLinkInternal, { schoolId: f.schoolId, invoiceId });
+  if (!checkout) throw new Error("Missing checkout context");
+  await f.t.mutation(internal.functions.billing.reserveInvoicePaymentLinkInternal, { schoolId: f.schoolId, invoiceId,
+    quote: checkout.quote, reference: "optional-item-pending" });
+  const selectAnother = { invoiceId, lineItemId: "bus", isSelected: true };
+  await f.t.run(ctx => ctx.db.patch("studentInvoices", invoiceId, { lineItems: [baseTuition, { ...optionalCardigan, isSelected: true },
+    { ...optionalCardigan, id: "bus", label: "Bus", order: 2 }],
+  }));
+  await expect(f.parent.mutation(finance.portal.togglePortalInvoiceOptionalItem, selectAnother)).rejects.toThrow(/payment may still be in progress/i);
+  await expect(f.maker.mutation(finance.billing.toggleInvoiceOptionalLineItem, { ...selectAnother, schoolId: f.schoolId }))
+    .rejects.toThrow(/payment may still be in progress/i);
+  expect(await f.ledger()).toEqual([]);
+});
+
+test("only the linked guardian or authorized staff in the invoice school can change add-ons", async () => {
+  const f = await fixture();
+  const [invoiceId] = f.invoiceIds;
+  const otherSchoolId = await f.otherSchool();
+  const otherGuardian = identity("unrelated-guardian");
+  const foreignInvoiceId = await f.t.run(async ctx => {
+    const times = { createdAt: 1, updatedAt: 1 };
+    const familyId = await ctx.db.insert("families", { schoolId: f.schoolId, name: "Another household", createdBy: f.adminId, updatedBy: f.adminId, ...times });
+    const parentUserId = await ctx.db.insert("users", { schoolId: f.schoolId, name: "Other guardian", email: "other@example.test",
+      role: "parent", authId: otherGuardian.subject, authTokenIdentifier: otherGuardian.tokenIdentifier, ...times });
+    await ctx.db.insert("familyMembers", { schoolId: f.schoolId, familyId, parentUserId, isPrimaryContact: true,
+      createdBy: f.adminId, updatedBy: f.adminId, ...times });
+    const bill = await ctx.db.get("studentInvoices", invoiceId);
+    if (!bill) throw new Error("Missing fixture bill");
+    const { _id, _creationTime, ...fields } = bill;
+    const lineItems = [baseTuition, optionalCardigan];
+    await ctx.db.patch("studentInvoices", invoiceId, { lineItems });
+    return ctx.db.insert("studentInvoices", { ...fields, schoolId: otherSchoolId, lineItems });
+  });
+  const args = { invoiceId, lineItemId: optionalCardigan.id, isSelected: true };
+  for (const viewer of [f.t.withIdentity(otherGuardian), f.t.withIdentity(identity("student-one"))]) {
+    await expect(viewer.mutation(finance.portal.togglePortalInvoiceOptionalItem, args)).rejects.toThrow(/bill not found/i);
+  }
+  await expect(f.parent.mutation(finance.portal.togglePortalInvoiceOptionalItem, { ...args, invoiceId: foreignInvoiceId })).rejects.toThrow(/bill not found/i);
+  await expect(f.parent.mutation(finance.billing.toggleInvoiceOptionalLineItem, { ...args, schoolId: f.schoolId })).rejects.toThrow(/forbidden/i);
+  await expect(f.maker.mutation(finance.billing.toggleInvoiceOptionalLineItem,
+    { ...args, invoiceId: foreignInvoiceId, schoolId: f.schoolId })).rejects.toThrow(/invoice not found/i);
+  expect(await f.ledger()).toEqual([]);
+});
+
+test("delegated billing staff can change add-ons only in the branch granting invoice issuance", async () => {
+  const f = await fixture();
+  const [invoiceId] = f.invoiceIds;
+  const defaultSchoolId = await f.otherSchool();
+  const staff = identity("branch-bursar");
+  const membershipId = await f.t.run(async ctx => {
+    const times = { createdAt: 1, updatedAt: 1 };
+    const personId = await ctx.db.insert("persons", { name: "Branch bursar", email: "bursar@example.test",
+      authTokenIdentifier: staff.tokenIdentifier, status: "active", ...times });
+    const addMembership = async (schoolId: Id<"schools">, isDefaultBranch: boolean) => {
+      const legacyUserId = await ctx.db.insert("users", { schoolId, personId, name: "Branch bursar", email: "bursar@example.test",
+        role: "teacher", authId: staff.subject, authTokenIdentifier: staff.tokenIdentifier, ...times });
+      return ctx.db.insert("branchMemberships", { schoolId, personId, legacyUserId, isDefaultBranch, status: "active",
+        permissionsManagedAt: 1, joinedAt: 1, updatedAt: 1 });
+    };
+    await addMembership(defaultSchoolId, true);
+    await ctx.db.patch("studentInvoices", invoiceId, { lineItems: [baseTuition, optionalCardigan] });
+    return addMembership(f.schoolId, false);
+  });
+  const viewer = f.t.withIdentity(staff);
+  const args = { invoiceId, lineItemId: optionalCardigan.id, isSelected: true };
+  const scoped = { ...args, schoolId: f.schoolId };
+  await expect(viewer.mutation(finance.billing.toggleInvoiceOptionalLineItem, scoped)).rejects.toThrow(/finance.invoices.issue/);
+  await f.t.run(ctx => ctx.db.insert("membershipDirectGrants", { membershipId, capability: "finance.invoices.issue", grantedAt: 1 }));
+  await expect(viewer.mutation(finance.billing.toggleInvoiceOptionalLineItem, args)).rejects.toThrow(/finance.invoices.issue/);
+  expect(await viewer.mutation(finance.billing.toggleInvoiceOptionalLineItem, scoped)).toMatchObject({ balanceDue: 125.55 });
+  expect((await f.ledger()).find(entry => entry.kind === "adjustment")).toMatchObject({ schoolId: f.schoolId, actorRole: "school_finance" });
 });
 
 test("fee-plan issue and optional-item edits cannot use negative charges to bypass approvals", async () => {

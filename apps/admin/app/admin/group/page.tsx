@@ -12,11 +12,17 @@ import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { api } from "../../../../../packages/convex/_generated/api";
 import type { Id } from "../../../../../packages/convex/_generated/dataModel";
 import { useAuth } from "@/AuthProvider";
+import { useActiveBranch } from "@/useActiveBranch";
 import { formatBranchName, getUserFacingErrorMessage, hasEffectiveCapability } from "@school/shared";
 import { appToast } from "@school/shared/toast";
 import { useDepartureGuard } from "@school/shared/drafts";
 
 export default function GroupPage() {
+  const { activeBranchId: schoolId } = useActiveBranch();
+  return schoolId ? <GroupPageContent key={schoolId} schoolId={schoolId} /> : null;
+}
+
+function GroupPageContent({ schoolId }: { schoolId: Id<"schools"> }) {
   const { selectSchool, workspaceAccess } = useAuth();
   const { requestDeparture } = useDepartureGuard();
   const router = useRouter();
@@ -26,7 +32,7 @@ export default function GroupPage() {
     workspaceAccess.membership?.isProprietor === true;
   const groups = usePaginatedQuery(
     api.functions.academic.groups.listGroups,
-    {},
+    { schoolId },
     { initialNumItems: 25 },
   );
   const [selectedGroupId, setGroupId] = useState<Id<"schoolGroups">>();
@@ -35,7 +41,7 @@ export default function GroupPage() {
     ?? (onlyGroup?.status === "active" ? onlyGroup._id : undefined);
   const overview = useQuery(
     api.functions.academic.groups.getGroupOverview,
-    groupId ? { groupId } : "skip",
+    groupId ? { schoolId, groupId } : "skip",
   );
   const canEditLabels = overview && workspaceAccess?.state === "ready" &&
     workspaceAccess.membership?.personId === overview.group.proprietorPersonId;
@@ -127,7 +133,7 @@ export default function GroupPage() {
                   <div><dt className="text-ui-fg-muted">Linked date</dt><dd>{new Date(b.linkedAt).toLocaleDateString()}</dd></div>
                 </dl>
                 {canEditLabels && b.status === "active" && (editingBranchId === b.schoolId ?
-                  <BranchLabelForm groupId={overview.group._id} schoolId={b.schoolId} label={b.branchLabel ?? ""} onClose={() => setEditingBranchId(undefined)} /> :
+                  <BranchLabelForm contextSchoolId={schoolId} groupId={overview.group._id} schoolId={b.schoolId} label={b.branchLabel ?? ""} onClose={() => setEditingBranchId(undefined)} /> :
                   <button type="button" className={workspaceControlClass} onClick={() => setEditingBranchId(b.schoolId)}>Edit branch label</button>)}
               </li>
             ))}
@@ -139,22 +145,26 @@ export default function GroupPage() {
         <>
           <GroupBranchAccess
             key={`access:${groupId}`}
+            contextSchoolId={schoolId}
             groupId={groupId}
             groupSlug={overview.group.slug}
             branches={overview.branches}
           />
           <GroupBranding
             key={`branding:${groupId}`}
+            contextSchoolId={schoolId}
             groupId={groupId}
             branches={overview.branches}
           />
           <GroupDomainDefaults
             key={`domains:${groupId}`}
+            contextSchoolId={schoolId}
             groupId={groupId}
             branches={overview.branches}
           />
           <OperationalOverview
             key={`operations:${groupId}`}
+            contextSchoolId={schoolId}
             groupId={groupId}
             branches={overview.branches}
             onOpenBranchAudit={async (schoolId) => {
@@ -170,7 +180,8 @@ export default function GroupPage() {
   );
 }
 
-function BranchLabelForm({ groupId, schoolId, label, onClose }: {
+function BranchLabelForm({ contextSchoolId, groupId, schoolId, label, onClose }: {
+  contextSchoolId: Id<"schools">;
   groupId: Id<"schoolGroups">; schoolId: Id<"schools">; label: string; onClose: () => void;
 }) {
   const save = useMutation(api.functions.academic.groups.updateBranchLabel);
@@ -183,7 +194,7 @@ function BranchLabelForm({ groupId, schoolId, label, onClose }: {
     setPending(true);
     setError("");
     try {
-      await save({ groupId, schoolId, branchLabel: value });
+      await save({ contextSchoolId, groupId, schoolId, branchLabel: value });
       appToast.success("Branch label saved");
       onClose();
     } catch (cause) {

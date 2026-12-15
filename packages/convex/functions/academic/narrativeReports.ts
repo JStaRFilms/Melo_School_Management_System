@@ -2,11 +2,11 @@ import { ConvexError, v } from "convex/values";
 import { mutation, query, type MutationCtx, type QueryCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { assertStudentParticipating } from "./studentLifecycle";
-import { getAuthenticatedSchoolMembership } from "./auth";
+import { getAuthenticatedSchoolMembership, resolveActiveMembership } from "./auth";
 import { assertTeacherAssignment, teacherHasClassAccess } from "./teacherAccess";
 import { listActiveClassSubjectAggregations } from "./subjectAggregationHelpers";
 import { deriveNarrativeSubjectSelectionIds } from "./subjectAggregationSelectionHelpers";
-import { requireCapability } from "./rbac";
+import { isPermissionManaged, requireCapability } from "./rbac";
 import type { ReportReleaseKind } from "@school/shared/exam-recording";
 import { resolveStudentTermIssuedReports } from "./issuedReportRevisions";
 import { recordAuditEventHelper } from "./audit";
@@ -52,6 +52,7 @@ function withAuthorityTitle(snapshot: Doc<"issuedNarrativeReports">["snapshot"])
 }
 type Context = QueryCtx | MutationCtx;
 type Selection = {
+  schoolId?: Id<"schools">;
   classId: Id<"classes">;
   sessionId: Id<"academicSessions">;
   termId: Id<"academicTerms">;
@@ -74,6 +75,7 @@ async function issuedFor(ctx: Context, args: {
 async function schoolContext(ctx: Context, classId: Id<"classes">, expectedSchoolId?: Id<"schools">) {
   if (expectedSchoolId) {
     const auth = await getAuthenticatedSchoolMembership(ctx, { schoolId: expectedSchoolId, capability: "academic.report_cards.preview" });
+    if (auth.role !== "teacher") await requireCapability(ctx, auth.schoolId, "academic.report_cards.preview");
     const classDoc = await ctx.db.get(classId);
     if (!classDoc || classDoc.schoolId !== auth.schoolId) throw new ConvexError("Class not found");
     return { classDoc, auth };
@@ -92,8 +94,9 @@ async function assertAdmin(ctx: Context, schoolId: Id<"schools">) {
 type StaffReportOptions = { allowIssuedHistory?: boolean; allowDepartureRead?: boolean; publishing?: boolean };
 
 async function assertStaff(ctx: Context, args: Selection, options?: StaffReportOptions) {
-  const { classDoc, auth } = await schoolContext(ctx, args.classId);
-  if (!auth.isSchoolAdmin) {
+  const { classDoc, auth } = await schoolContext(ctx, args.classId, args.schoolId);
+  const hasSchoolAccess = auth.isSchoolAdmin || (args.schoolId !== undefined && auth.role !== "teacher");
+  if (!hasSchoolAccess) {
     if (auth.role !== "teacher") throw new ConvexError("Staff access required");
     const historicalTeacher = await ctx.db.query("classSessionFormTeachers")
       .withIndex("by_class_and_session", q => q.eq("classId", args.classId).eq("sessionId", args.sessionId))
@@ -257,26 +260,28 @@ export const getEntryClassMode = query({
       throw new ConvexError("Staff access required");
     // Legacy staff have no role-based assessment-entry fallback; require an
     // explicit grant even before the school's permission migration.
-    if (auth.role === "staff") await requireCapability(ctx, auth.schoolId, "academic.assessments.enter");
+    if (auth.role === "staff" || (args.schoolId && auth.role !== "teacher")) await requireCapability(ctx, auth.schoolId, "academic.assessments.enter");
     const [classDoc, session] = await Promise.all([ctx.db.get(args.classId), ctx.db.get(args.sessionId)]);
     if (!classDoc || classDoc.schoolId !== auth.schoolId || !session || session.schoolId !== auth.schoolId)
       throw new ConvexError("Invalid entry selection");
     const mode = await modeFor(ctx, args.classId, args.sessionId);
     if (mode && mode.schoolId !== auth.schoolId) throw new ConvexError("Invalid entry selection");
-    if (!mode || classDoc.isArchived || (auth.role !== "teacher" && !auth.isSchoolAdmin))
+    const hasSchoolAccess = auth.isSchoolAdmin || (args.schoolId !== undefined && auth.role !== "teacher");
+    if (!mode || classDoc.isArchived || (auth.role !== "teacher" && !hasSchoolAccess))
       return { mode: mode ? "narrative" as const : "graded" as const, canEnterNarrative: false };
     let hasPreview = true;
     try {
       // Match the actual getSubjectOptions/getSheet permission gate. Do not
       // infer narrative access from assessment-entry permission or admin title.
-      await getAuthenticatedSchoolMembership(ctx, {
+      if (args.schoolId && auth.role !== "teacher") await requireCapability(ctx, auth.schoolId, "academic.report_cards.preview");
+      else await getAuthenticatedSchoolMembership(ctx, {
         schoolId: auth.schoolId, capability: "academic.report_cards.preview",
       });
     } catch (error) {
-      if (!(error instanceof ConvexError) || error.data !== "Forbidden: Required operation capability is missing") throw error;
+      if (!(error instanceof ConvexError) || (error.data !== "Forbidden: Required operation capability is missing" && error.data?.code !== "FORBIDDEN")) throw error;
       hasPreview = false;
     }
-    const hasClassAccess = auth.isSchoolAdmin || await teacherHasClassAccess(ctx, auth.userId, auth.schoolId, args.classId);
+    const hasClassAccess = hasSchoolAccess || await teacherHasClassAccess(ctx, auth.userId, auth.schoolId, args.classId);
     return { mode: "narrative" as const, canEnterNarrative: hasPreview && hasClassAccess };
   },
 });
@@ -288,7 +293,7 @@ export const getClassMode = query({
     const { auth } = await schoolContext(ctx, args.classId, args.schoolId);
     const session = await ctx.db.get(args.sessionId);
     if (!session || session.schoolId !== auth.schoolId) throw new ConvexError("Session not found");
-    if (!auth.isSchoolAdmin) {
+    if (!auth.isSchoolAdmin && (!args.schoolId || auth.role === "teacher")) {
       const historical = await ctx.db.query("classSessionFormTeachers")
         .withIndex("by_class_and_session", q => q.eq("classId", args.classId).eq("sessionId", args.sessionId)).unique();
       if (auth.role !== "teacher" ||
@@ -330,7 +335,7 @@ async function subjectAccess(
   const { auth } = await assertNarrative(ctx, args, options);
   const subjects = await applicableSubjects(ctx, args, auth.schoolId);
   if (!subjects.some(subject => subject._id === args.subjectId)) throw new ConvexError("Subject not selected for student");
-  if (!auth.isSchoolAdmin) await assertTeacherAssignment(ctx, auth.userId, args.classId, args.subjectId);
+  if (!auth.isSchoolAdmin && (!args.schoolId || auth.role === "teacher")) await assertTeacherAssignment(ctx, auth.userId, args.classId, args.subjectId);
   return auth;
 }
 async function draftFor(ctx: Context, args: Selection & { subjectId: Id<"subjects"> }) {
@@ -346,7 +351,7 @@ async function preview(ctx: Context, args: Selection) {
   if (issued) return { issued, snapshot: issued.snapshot, reviewedKey: "" };
   // Teachers assigned to the class may read an issued copy, never the full
   // multi-subject draft preview (which contains other teachers' comments).
-  if (!auth.isSchoolAdmin) throw new ConvexError("Admin access required for full report preview");
+  if (!auth.isSchoolAdmin && (!args.schoolId || auth.role === "teacher")) throw new ConvexError("Admin access required for full report preview");
   const subjects = await applicableSubjects(ctx, args, auth.schoolId);
   const drafts = await Promise.all(subjects.map(subject => draftFor(ctx, { ...args, subjectId: subject._id })));
   if (drafts.some(draft => draft && (draft.schoolId !== auth.schoolId || draft.classId !== args.classId)))
@@ -374,11 +379,11 @@ async function preview(ctx: Context, args: Selection) {
 // Batch printing never builds a live preview. A large roster or issued set must
 // fail closed rather than print a partial class without warning.
 export const getIssuedClassBatch = query({
-  args: { classId: selection.classId, sessionId: selection.sessionId, termId: selection.termId },
+  args: { schoolId: v.optional(v.id("schools")), classId: selection.classId, sessionId: selection.sessionId, termId: selection.termId },
   returns: v.object({ reports: v.array(portalIssuedValidator), skipped: v.number() }),
   handler: async (ctx, args) => {
-    const { classDoc, auth } = await schoolContext(ctx, args.classId);
-    if (!auth.isSchoolAdmin) throw new ConvexError("Admin access required");
+    const { classDoc, auth } = await schoolContext(ctx, args.classId, args.schoolId);
+    if (!auth.isSchoolAdmin && (!args.schoolId || auth.role === "teacher")) throw new ConvexError("Admin access required");
     const [session, term] = await Promise.all([ctx.db.get(args.sessionId), ctx.db.get(args.termId)]);
     if (classDoc.schoolId !== auth.schoolId || !session || session.schoolId !== auth.schoolId ||
         !term || term.schoolId !== auth.schoolId || term.sessionId !== session._id)
@@ -484,10 +489,18 @@ export const getDraft = query({
   },
 });
 export const saveDraft = mutation({
-  args: { ...subjectSelection, comment: v.string() },
+  args: { ...subjectSelection, schoolId: v.optional(v.id("schools")), comment: v.string() },
   returns: v.null(),
   handler: async (ctx, args) => {
     const auth = await subjectAccess(ctx, args);
+    if (args.schoolId) {
+      await requireCapability(ctx, auth.schoolId, "academic.assessments.enter");
+    } else {
+      const context = await resolveActiveMembership(ctx, auth.schoolId);
+      if (await isPermissionManaged(ctx, context)) {
+        await requireCapability(ctx, auth.schoolId, "academic.assessments.enter");
+      }
+    }
     if (args.comment.length > 10000) throw new ConvexError("Comment cannot exceed 10000 characters");
     if (await issuedFor(ctx, args)) throw new ConvexError("Published reports cannot be edited");
     const draft = await draftFor(ctx, args);
@@ -501,7 +514,7 @@ export const saveDraft = mutation({
   },
 });
 export const getStaffPreview = query({
-  args: selection,
+  args: { ...selection, schoolId: v.optional(v.id("schools")) },
   returns: v.object({ status: v.union(v.literal("issued"), v.literal("draft")),
     snapshot: snapshotValidator, reviewedKey: v.union(v.string(), v.null()),
     issuedAt: v.union(v.number(), v.null()) }),
@@ -513,11 +526,11 @@ export const getStaffPreview = query({
   },
 });
 export const publish = mutation({
-  args: { ...selection, reviewedKey: v.string() },
+  args: { ...selection, schoolId: v.optional(v.id("schools")), reviewedKey: v.string() },
   returns: issuedValidator,
   handler: async (ctx, args) => {
     const { auth } = await assertNarrative(ctx, args, { allowIssuedHistory: true, publishing: true });
-    if (!auth.isSchoolAdmin) throw new ConvexError("Admin access required");
+    if (!auth.isSchoolAdmin && (!args.schoolId || auth.role === "teacher")) throw new ConvexError("Admin access required");
     const actor = await requireCapability(ctx, auth.schoolId, "academic.report_cards.publish_final");
     const result = await preview(ctx, args);
     if (result.issued) return { ...result.issued, snapshot: withAuthorityTitle(result.issued.snapshot) };
@@ -623,6 +636,7 @@ export const getStaffPeriodReportMode = query({
     let student;
     if (args.schoolId) {
       auth = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.report_cards.preview" });
+      if (auth.role !== "teacher") await requireCapability(ctx, auth.schoolId, "academic.report_cards.preview");
       student = await ctx.db.get(args.studentId);
       if (!student || student.isArchived || student.schoolId !== auth.schoolId) throw new ConvexError("Student not found");
     } else {
@@ -630,7 +644,8 @@ export const getStaffPeriodReportMode = query({
       if (!student || student.isArchived) throw new ConvexError("Student not found");
       auth = await getAuthenticatedSchoolMembership(ctx, { schoolId: student.schoolId, capability: "academic.report_cards.preview" });
     }
-    if (!auth.isSchoolAdmin && auth.role !== "teacher") throw new ConvexError("Staff access required");
+    const hasSchoolAccess = auth.isSchoolAdmin || (args.schoolId !== undefined && auth.role !== "teacher");
+    if (!hasSchoolAccess && auth.role !== "teacher") throw new ConvexError("Staff access required");
     const [session, term] = await Promise.all([ctx.db.get(args.sessionId), ctx.db.get(args.termId)]);
     if (!session || session.schoolId !== auth.schoolId || !term || term.schoolId !== auth.schoolId || term.sessionId !== session._id)
       throw new ConvexError("Invalid report selection");
@@ -643,7 +658,7 @@ export const getStaffPeriodReportMode = query({
     if (!classId) return null;
     const classDoc = await ctx.db.get(classId);
     if (!classDoc || classDoc.schoolId !== auth.schoolId) throw new ConvexError("Invalid report selection");
-    if (!auth.isSchoolAdmin) {
+    if (!hasSchoolAccess) {
       const historical = await ctx.db.query("classSessionFormTeachers")
         .withIndex("by_class_and_session", q => q.eq("classId", classId).eq("sessionId", session._id)).unique();
       if (!(historical?.schoolId === auth.schoolId && historical.formTeacherId === auth.userId) &&

@@ -162,13 +162,14 @@ describe("billing registered functions", () => {
           })
         );
       }
+      const optionalItem = { id: "cardigan", label: "Cardigan", amount: 1250, category: "other" as const, order: 1, isOptional: true };
       const directFeePlanId = await ctx.db.insert("feePlans", {
         schoolId,
         name: "Direct Tuition",
         currency: "NGN",
         billingMode: "class_default",
         targetClassIds: [],
-        lineItems: storedLineItems,
+        lineItems: [...storedLineItems, optionalItem, { ...optionalItem, id: "bus", label: "Bus", order: 2, isSelected: true }],
         installmentPolicy: { enabled: false, installmentCount: 1, intervalDays: 0, firstDueDays: 14 },
         isActive: true,
         createdAt: now,
@@ -184,7 +185,7 @@ describe("billing registered functions", () => {
         currency: "NGN",
         billingMode: "class_default",
         targetClassIds: [],
-        lineItems: storedLineItems,
+        lineItems: [...storedLineItems, optionalItem],
         installmentPolicy: { enabled: false, installmentCount: 1, intervalDays: 0, firstDueDays: 14 },
         isActive: true,
         createdAt: now,
@@ -257,7 +258,10 @@ describe("billing registered functions", () => {
         dueDate: Date.now() - 1,
       }
     );
-    expect(directInvoice.status).toBe("overdue");
+    expect(directInvoice).toMatchObject({ status: "overdue", subtotal: 6250, totalAmount: 6250, balanceDue: 6250,
+      lineItems: [expect.objectContaining({ id: "tuition" }), expect.objectContaining({ id: "cardigan", isSelected: false }),
+        expect.objectContaining({ id: "bus", isSelected: true })], installmentSchedule: [expect.objectContaining({ amount: 6250 })],
+    });
     const issuedDirectInvoice = await t.run((ctx) =>
       ctx.db.get("studentInvoices", directInvoice._id)
     );
@@ -356,7 +360,10 @@ describe("billing registered functions", () => {
     await expect(t.withIdentity({ subject: "snapshot-student-1", tokenIdentifier: "https://auth.school.test|snapshot-student-1" }).query(api.functions.portal.resolvePortalInvoicePaymentContext, { invoiceId: directInvoice._id })).rejects.toThrow();
     expect(bulkInvoices).toHaveLength(2);
     for (const invoice of bulkInvoices) {
-      expect(invoice).toMatchObject({ allowPartialPayments: true, firstPaymentMinMinor: 180_000 });
+      expect(invoice).toMatchObject({ allowPartialPayments: true, firstPaymentMinMinor: 180_000,
+        subtotal: 5000, totalAmount: 5000, balanceDue: 5000, installmentSchedule: [expect.objectContaining({ amount: 5000 })],
+        lineItems: [expect.objectContaining({ id: "tuition" }), expect.objectContaining({ id: "cardigan", isSelected: false })],
+      });
       expect(invoice.paymentInstructionsSnapshot).toMatchObject({
         bankAccountId: ids.secondBankId,
         bankName: "GTBank",

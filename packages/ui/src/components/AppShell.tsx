@@ -43,7 +43,7 @@ export function AppShell({
   standalone = false,
   dark = false,
   fullBleed = false,
-  contentClassName = "mx-auto max-w-[1600px] px-4 py-5 sm:px-6 sm:py-7 lg:px-10",
+  contentClassName = fullBleed ? "w-full" : "mx-auto max-w-[1600px] px-4 py-5 sm:px-6 sm:py-7 lg:px-10",
   scrollResetKey,
   style,
   onClickCapture,
@@ -84,8 +84,8 @@ export function AppShell({
           <div className="ml-auto flex shrink-0 items-center gap-1 min-[721px]:gap-2">{headerCenter}{headerRight}</div>
         </header>
         {status}
-        <main ref={mainRef} className="workspace-print-scroll relative min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none]">
-          <div className={`workspace-print-content ${fullBleed ? "w-full min-h-full lg:h-full lg:min-h-0" : contentClassName}`}>
+        <main ref={mainRef} className="workspace-print-scroll relative min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none] [scrollbar-gutter:stable] print:[scrollbar-gutter:auto]">
+          <div className={`workspace-print-content ${contentClassName}${fullBleed ? " min-h-full lg:h-full lg:min-h-0" : ""}`}>
             {children}
           </div>
         </main>

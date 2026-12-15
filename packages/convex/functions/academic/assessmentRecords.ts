@@ -4,6 +4,7 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import {
   getAuthenticatedSchoolMembership,
 } from "./auth";
+import { requireCapability } from "./rbac";
 import { assertTeacherAssignment } from "./teacherAccess";
 import {
   deriveForSessionPolicy,
@@ -174,18 +175,22 @@ export const getExamEntrySheet = query({
     const sessionDoc = await ctx.db.get(args.sessionId);
     assertBranchDoc(sessionDoc, schoolId, { excludeArchived: true });
 
-    // Verify term belongs to user's school
+    // Verify term belongs to user's school and selected session
     const termDoc = await ctx.db.get(args.termId);
     assertBranchDoc(termDoc, schoolId);
+    if (termDoc.sessionId !== sessionDoc._id) {
+      throw new ConvexError("Term does not belong to the selected session");
+    }
 
     const narrativeMode = await ctx.db.query("classSessionReportModes")
       .withIndex("by_classId_and_sessionId", q => q.eq("classId", args.classId).eq("sessionId", args.sessionId)).unique();
     if (narrativeMode) throw new ConvexError("This class uses narrative reports for this session");
 
     // Authorization check
+    if (args.schoolId && role !== "teacher") await requireCapability(ctx, schoolId, "academic.assessments.enter");
     if (role === "teacher" && !isSchoolAdmin) {
       await assertTeacherAssignment(ctx, userId, args.classId, args.subjectId);
-    } else if (!isSchoolAdmin && role !== "admin") {
+    } else if (!args.schoolId && !isSchoolAdmin && role !== "admin") {
       throw new ConvexError("Unauthorized");
     }
 
@@ -447,18 +452,22 @@ export const upsertAssessmentRecordsBulk = mutation({
     const sessionDoc = await ctx.db.get(args.sessionId);
     assertBranchDoc(sessionDoc, schoolId, { excludeArchived: true });
 
-    // Verify term belongs to user's school
+    // Verify term belongs to user's school and selected session
     const termDoc = await ctx.db.get(args.termId);
     assertBranchDoc(termDoc, schoolId);
+    if (termDoc.sessionId !== sessionDoc._id) {
+      throw new ConvexError("Term does not belong to the selected session");
+    }
 
     const narrativeMode = await ctx.db.query("classSessionReportModes")
       .withIndex("by_classId_and_sessionId", q => q.eq("classId", args.classId).eq("sessionId", args.sessionId)).unique();
     if (narrativeMode) throw new ConvexError("This class uses narrative reports for this session");
 
     // Authorization check
+    if (args.schoolId && role !== "teacher") await requireCapability(ctx, schoolId, "academic.assessments.enter");
     if (role === "teacher" && !isSchoolAdmin) {
       await assertTeacherAssignment(ctx, userId, args.classId, args.subjectId);
-    } else if (!isSchoolAdmin && role !== "admin") {
+    } else if (!args.schoolId && !isSchoolAdmin && role !== "admin") {
       throw new ConvexError("Unauthorized");
     }
 
