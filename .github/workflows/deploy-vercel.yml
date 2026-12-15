@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: "Deployment environment (preview -> preview branch, pilot -> pilot branch / melo-admin only, production -> master branch)"
+        description: "Deployment environment (preview -> preview branch, pilot -> pilot branch, production -> master branch)"
         type: choice
         required: true
         default: preview
@@ -13,11 +13,12 @@ on:
           - pilot
           - production
       app:
-        description: "Single app to deploy, or 'all' (pilot always deploys melo-admin only)"
+        description: "App selection: 'changed' (auto-detect from git diff), 'all', or a single app"
         type: choice
         required: true
-        default: melo-portal
+        default: changed
         options:
+          - changed
           - all
           - melo-portal
           - melo-admin
@@ -26,8 +27,18 @@ on:
           - melo-apply
           - melo-sites
           - melo-www
+      apps:
+        description: "Optional comma-separated app override (e.g. melo-admin,melo-platform); overrides 'app' when set"
+        type: string
+        required: false
+        default: ""
       ref:
         description: "Optional Git branch or commit SHA override (leave blank for target default: preview / pilot / master)"
+        type: string
+        required: false
+        default: ""
+      base_ref:
+        description: "Optional Git base ref/SHA for 'changed' diff (leave blank for <ref>^1)"
         type: string
         required: false
         default: ""
@@ -43,12 +54,14 @@ concurrency:
 
 jobs:
   deploy:
-    name: Deploy ${{ inputs.app }} (${{ inputs.target }})
+    name: Deploy ${{ inputs.apps || inputs.app }} (${{ inputs.target }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -61,12 +74,21 @@ jobs:
           VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
           INPUT_TARGET: ${{ inputs.target }}
           INPUT_APP: ${{ inputs.app }}
+          INPUT_APPS: ${{ inputs.apps }}
           INPUT_REF: ${{ inputs.ref }}
+          INPUT_BASE_REF: ${{ inputs.base_ref }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          ARGS=(--target "$INPUT_TARGET" --app "$INPUT_APP")
+          SELECTED_APP="$INPUT_APP"
+          if [ -n "$INPUT_APPS" ]; then
+            SELECTED_APP="$INPUT_APPS"
+          fi
+          ARGS=(--target "$INPUT_TARGET" --app "$SELECTED_APP")
           if [ -n "$INPUT_REF" ]; then
             ARGS+=(--ref "$INPUT_REF")
+          fi
+          if [ -n "$INPUT_BASE_REF" ]; then
+            ARGS+=(--base "$INPUT_BASE_REF")
           fi
           if [ "$INPUT_DRY_RUN" = "true" ]; then
             ARGS+=(--dry-run)
