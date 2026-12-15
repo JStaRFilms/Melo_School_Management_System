@@ -21,7 +21,7 @@ const sampleInvoice: PortalBillingInvoice = {
   invoiceNumber: "MSA-001",
   feePlanName: "Term 1 Tuition",
   currency: "NGN",
-  lineItems: [{ id: "1", label: "Tuition", amount: 20_000, category: "tuition", order: 0 }],
+  lineItems: [{ id: "1", label: "Tuition", amount: 20_000, category: "tuition", order: 0, isOptional: false, isSelected: true }],
   subtotal: 20_000,
   discountAmount: 0,
   waiverAmount: 0,

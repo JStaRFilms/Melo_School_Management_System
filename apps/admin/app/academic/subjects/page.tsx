@@ -1,5 +1,8 @@
 "use client";
 
+import type { Id } from "@school/convex/_generated/dataModel";
+import { useActiveBranch } from "@/useActiveBranch";
+
 import { PageHeader } from "@school/ui";
 import { AdminSheet } from "@/components/ui/AdminSheet";
 import { ConfirmationModal } from "@/components/ui/ConfirmationModal";
@@ -15,8 +18,14 @@ import { SubjectCreationForm } from "./components/SubjectCreationForm";
 import { SubjectEditForm } from "./components/SubjectEditForm";
 
 export default function SubjectsPage() {
+  const { activeBranchId: schoolId } = useActiveBranch();
+  return schoolId ? <SubjectsPageContent key={schoolId} schoolId={schoolId} /> : null;
+}
+
+function SubjectsPageContent({ schoolId }: { schoolId: Id<"schools"> }) {
   const subjects = useQuery(
-    "functions/academic/academicSetup:listSubjects" as never
+    "functions/academic/academicSetup:listSubjects" as never,
+    { schoolId } as never
   ) as SubjectRecord[] | undefined;
 
   const createSubject = useMutation("functions/academic/academicSetup:createSubject" as never);
@@ -99,7 +108,7 @@ export default function SubjectsPage() {
   const handleCreate = async (name: string, code: string) => {
     setIsSubmitting(true);
     try {
-      await createSubject({ name, code } as never);
+      await createSubject({ schoolId, name, code } as never);
       showNotice({ tone: "success", title: "Catalog Updated", message: `${name} has been added.` });
     } catch (err) {
       showNotice({
@@ -116,7 +125,7 @@ export default function SubjectsPage() {
   const handleUpdate = async (id: string, name: string, code: string) => {
     setIsSaving(true);
     try {
-      await updateSubject({ subjectId: id, name, code } as never);
+      await updateSubject({ schoolId, subjectId: id, name, code } as never);
       showNotice({ tone: "success", title: "Record Updated", message: "Subject details saved." });
     } catch (err) {
       showNotice({
@@ -137,7 +146,7 @@ export default function SubjectsPage() {
     if (!subjectToArchive) return;
     setIsArchiving(true);
     try {
-      await archiveSubject({ subjectId: subjectToArchive._id } as never);
+      await archiveSubject({ schoolId, subjectId: subjectToArchive._id } as never);
       if (selectedSubjectId === subjectToArchive._id) {
         setSelectedSubjectId(null);
       }
@@ -164,8 +173,8 @@ export default function SubjectsPage() {
               <div className="h-20 rounded-xl bg-ui-surface-subtle" />
             </div>
           </aside>
-          <main className="flex-1 min-w-0 lg:h-full lg:overflow-y-auto px-4 py-6 md:px-10 md:py-12 custom-scrollbar">
-            <div className="max-w-[1200px] mx-auto animate-pulse space-y-10">
+          <main className="flex-1 min-w-0 lg:h-full lg:overflow-y-auto py-6 md:py-12 custom-scrollbar lg:[scrollbar-gutter:stable]">
+            <div className="animate-pulse space-y-10">
               <div className="h-10 w-48 rounded-lg bg-ui-surface-subtle" />
               <div className="h-32 rounded-xl bg-ui-surface-subtle" />
               <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
@@ -255,8 +264,8 @@ export default function SubjectsPage() {
         </aside>
 
         {/* Main Bucket */}
-        <main className="flex-1 min-w-0 lg:h-full lg:overflow-y-auto px-4 py-6 md:px-10 md:py-12 custom-scrollbar">
-          <div className="max-w-[1200px] mx-auto space-y-6 md:space-y-8">
+        <main className="flex-1 min-w-0 lg:h-full lg:overflow-y-auto py-6 md:py-12 custom-scrollbar lg:[scrollbar-gutter:stable]">
+          <div className="space-y-6 md:space-y-8">
             <PageHeader tone="first-bell" className="[&_h1]:font-[family-name:var(--melo-font-ui)]"
               eyebrow="Academics / Setup"
               title="Subject catalogue"

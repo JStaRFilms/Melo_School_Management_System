@@ -7,7 +7,7 @@ import type { FunctionReturnType } from "convex/server";
 import type { ReportReleaseKind } from "@school/shared/exam-recording";
 import { appToast } from "@school/shared/toast";
 import type { ReportCardBatchStudent } from "@school/shared";
-import { StatusBadge, WorkspacePanel, WorkspacePriority, workspaceControlClass, workspacePrimaryClass } from "@school/ui";
+import { StatusBadge, WorkspacePanel, WorkspacePriority, workspaceControlClass, workspaceIdentityLinkClass, workspacePrimaryClass } from "@school/ui";
 import {
   AlertTriangle,
   ArrowRight,
@@ -76,6 +76,7 @@ type WorkspaceRoster = {
   students: ReportCardBatchStudent[];
   matches: (name: string, number: string) => boolean;
   studentHref: (studentId: string) => string;
+  onOpenStudent: (id: string, href: string) => void;
   toolbar: ReactNode;
   bulkCertification: ReactNode;
 };
@@ -435,15 +436,17 @@ export function ClassReleaseReview({
             const excluded = row.status === "excluded";
             const certified = row.status === "certified";
             const canReview = order.has(row.studentId) || certified;
+            const href = row.liveDrift === "outdated" ? reviewHref(row.studentId, true) : workspace.studentHref(row.studentId);
             const outdated = row.liveDrift === "outdated" || row.reasonCode === "certification_outdated";
             return <li key={row.studentId} className="grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(80px,.9fr)] items-center gap-x-2 gap-y-1 px-2.5 py-2 text-xs min-[860px]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(102px,.9fr)] min-[860px]:px-3.5">
-              <div className="flex min-w-0 items-center gap-2"><span aria-hidden="true" className="hidden size-8 shrink-0 place-items-center rounded-lg bg-ui-surface-subtle text-[10px] font-extrabold min-[860px]:grid">{getInitials(row.name)}</span><div className="min-w-0 break-words"><strong className="font-extrabold">{row.name}</strong><span className="block text-[11px] text-ui-fg-muted">{row.admissionNumber}</span>{row.reason && <span className="block text-[11px] text-ui-fg-muted min-[860px]:hidden">{row.reason}</span>}</div></div>
+              <div className="flex min-w-0 items-center gap-2"><span aria-hidden="true" className="hidden size-8 shrink-0 place-items-center rounded-lg bg-ui-surface-subtle text-[10px] font-extrabold min-[860px]:grid">{getInitials(row.name)}</span><div className="min-w-0 break-words">{canReview ? <button type="button" aria-haspopup="dialog" className={`${workspaceIdentityLinkClass} min-h-11 text-left font-extrabold`}
+                onClick={event => { event.currentTarget.focus(); workspace.onOpenStudent(row.studentId, href); }}>{row.name}</button> : <strong className="font-extrabold">{row.name}</strong>}<span className="block text-[11px] text-ui-fg-muted">{row.admissionNumber}</span>{row.reason && <span className="block text-[11px] text-ui-fg-muted min-[860px]:hidden">{row.reason}</span>}</div></div>
               <div className="min-w-0"><StatusBadge label={outdated ? "Needs re-certification" : certified ? "Certified" : archived ? "Archived before term" : excluded ? "Excluded" : row.reasonCode === "not_certified" ? "Needs certification" : "Needs attention"} tone={certified && !outdated ? "success" : excluded ? "neutral" : "warning"} borderStyle={certified && !outdated ? "solid" : excluded ? "dotted" : "dashed"} className="max-w-full !whitespace-normal !px-1.5 !text-[10px] [overflow-wrap:anywhere]" /></div>
               <div className={`col-span-3 row-start-2 break-words text-ui-fg-muted min-[860px]:col-span-1 min-[860px]:row-auto ${excluded || (row.status === "blocked" && needsAdmin(row.reasonCode)) ? "" : "hidden min-[860px]:block"}`}><span className="hidden min-[860px]:inline">{row.reason ?? "—"}</span>{archived ? <span className="block">{row.archivedAt === null ? "Archive date unavailable." : `Archived ${new Date(row.archivedAt).toLocaleString()}.`} {row.termStartDate === null ? "Term start date unavailable." : `This term began ${new Date(row.termStartDate).toLocaleString()}.`}</span> : excluded && <span className="block">Approved by {row.approvedByName || "Staff member"}</span>}
                 {row.status === "blocked" && needsAdmin(row.reasonCode) && <span className="block">{context.canExclude && row.canExclude ? "Review this student before excluding them from this release." : "Contact your school administrator for review"}</span>}
               </div>
               <div className="col-start-3 row-start-1 flex min-w-0 flex-wrap gap-1.5 empty:hidden min-[860px]:col-start-4 min-[860px]:flex-col min-[860px]:items-start">
-                {canReview && <Link className={`${button} !px-1.5 text-center min-[860px]:!px-3`} href={row.liveDrift === "outdated" ? reviewHref(row.studentId, true) : workspace.studentHref(row.studentId)} aria-label={`Open report for ${row.name}`}>Open report</Link>}
+                {canReview && <Link className={`${button} !px-1.5 text-center min-[860px]:!px-3`} href={href} aria-label={`Open report for ${row.name}`}>Open report</Link>}
                 {context.canExclude && !released && row.canExclude && <button type="button" className={button} onClick={() => { setStudentId(row.studentId); setReason(""); setChecked(false); setError(""); setDialog("exclude"); }}>Exclude student</button>}
                 {context.canExclude && !released && row.canRestore && row.activeExclusionId && <button type="button" className={button} onClick={() => { setStudentId(row.studentId); setOpenedExclusionId(row.activeExclusionId); setReason(""); setChecked(false); setError(""); setDialog("restore"); }}>Undo exclusion</button>}
               </div>

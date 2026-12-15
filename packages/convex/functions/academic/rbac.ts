@@ -336,12 +336,22 @@ async function permissionRows(
 }
 
 /** Configuration, including a later-cleared configuration, terminates role-only compatibility. */
+export async function isMembershipPermissionManaged(
+  ctx: Context,
+  membershipId: Id<"branchMemberships">,
+) {
+  const membership = await ctx.db.get(membershipId);
+  const rows = await permissionRows(ctx, membershipId);
+  return (
+    membership?.permissionsManagedAt !== undefined ||
+    Boolean(rows.roles.length || rows.grants.length || rows.restrictions.length || rows.ceiling)
+  );
+}
+
 export async function isPermissionManaged(ctx: Context, context: ActiveMembershipContext) {
   if (context.isPlatformAdmin) return true;
   if (!context.membershipId) return false;
-  const membership = await ctx.db.get(context.membershipId);
-  const rows = await permissionRows(ctx, context.membershipId);
-  return membership?.permissionsManagedAt !== undefined || Boolean(rows.roles.length || rows.grants.length || rows.restrictions.length || rows.ceiling);
+  return isMembershipPermissionManaged(ctx, context.membershipId);
 }
 
 /** Candidate and persisted evaluation share legacy fallback, scope, alias and restriction logic. */

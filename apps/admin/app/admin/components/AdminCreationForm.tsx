@@ -12,11 +12,12 @@ import type { Id } from "@school/convex/_generated/dataModel";
 import { AccountNoticePanel } from "../../academic/students/components/AccountNoticePanel";
 
 interface AdminCreationFormProps {
+  schoolId: Id<"schools">;
   onSuccess: (message: string) => void;
   onError: (title: string, message: string) => void;
 }
 
-export function AdminCreationForm({ onSuccess, onError }: AdminCreationFormProps) {
+export function AdminCreationForm({ schoolId, onSuccess, onError }: AdminCreationFormProps) {
   const createSchoolAdmin = useAction(
     api.functions.academic.adminLeadership.createSchoolAdmin
   );
@@ -43,6 +44,7 @@ export function AdminCreationForm({ onSuccess, onError }: AdminCreationFormProps
 
     try {
       const created = await createSchoolAdmin({
+        schoolId,
         name,
         firstName: parts.firstName,
         middleName: parts.middleName,
@@ -128,7 +130,7 @@ export function AdminCreationForm({ onSuccess, onError }: AdminCreationFormProps
           {isBusy ? "Processing..." : "Authorize Role"}
         </button>
       </form>
-      {completedAdminId && <AccountNoticePanel userId={completedAdminId} />}
+      {completedAdminId && <AccountNoticePanel schoolId={schoolId} userId={completedAdminId} />}
     </AdminSurface>
   );
 }

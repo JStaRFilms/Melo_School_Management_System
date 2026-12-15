@@ -6,7 +6,7 @@ import { ConvexError, v } from "convex/values";
 import type { Id } from "../_generated/dataModel";
 import type { WorkspaceAccessSummary } from "../../shared/src/workspace-access";
 import { getAuthenticatedSchoolMembership, resolveActiveMembership, resolveLegacyViewer } from "./academic/auth";
-import { CAPABILITY_CATALOG, getContextCapabilities, isMembershipProprietor, isPermissionManaged } from "./academic/rbac";
+import { CAPABILITY_CATALOG, getContextCapabilities, isMembershipProprietor, isPermissionManaged, requireCapability } from "./academic/rbac";
 import { isTrustedLegacySubjectIssuer } from "./academic/identityResolver";
 
 export const { getAuthUser } = authComponent.clientApi();
@@ -161,7 +161,10 @@ export const getViewerContext = query({
         if (!capability) throw new ConvexError("Unknown operation capability");
         return capability;
       });
-      await getAuthenticatedSchoolMembership(ctx, { schoolId: appUser.schoolId, capability: capabilities });
+      const schoolId = args.schoolId ?? appUser.schoolId;
+      if (appUser.schoolId !== schoolId) return null;
+      await getAuthenticatedSchoolMembership(ctx, { schoolId, capability: capabilities });
+      if (args.schoolId) await requireCapability(ctx, schoolId, capabilities);
     } else if (args.legacyOperation) {
       await getAuthenticatedSchoolMembership(ctx, { schoolId: appUser.schoolId });
     }

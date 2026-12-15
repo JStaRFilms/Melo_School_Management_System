@@ -39,7 +39,7 @@ export function WorkspaceComparison({ rows }: { rows: { label: string; value: nu
   );
 }
 
-export function WorkspaceQueueRow({ title, detail, status, action }: { title: string; detail?: string; status: ReactNode; action: ReactNode }) {
+export function WorkspaceQueueRow({ title, detail, status, action }: { title: ReactNode; detail?: string; status: ReactNode; action: ReactNode }) {
   return (
     <li className="grid min-h-[62px] grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5 border-t border-ui-border py-1.5 pl-[11px] pr-1 min-[721px]:gap-2 min-[721px]:pl-4 min-[721px]:pr-3">
       <div className="min-w-0">

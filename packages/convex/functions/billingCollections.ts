@@ -6,7 +6,7 @@ import { getReadableUserName } from "./academic/studentNameCompat";
 import { getUnboundStorageUrl, isStorageOwnershipDenied } from "./academic/assetStorageBoundary";
 import { formatClassDisplayName } from "@school/shared/name-format";
 import { financeActor, financePage } from "./billingFinanceAccess";
-import { emptyCollectionFunding } from "./billingLedger";
+import { emptyCollectionFunding, receiptStatus } from "./billingLedger";
 import { nairaToMinor, normalizeCurrencyCode } from "./billingShared";
 
 const scope = {
@@ -195,5 +195,142 @@ export const getCollectionsContributionPage = query({
         student: student ? await student : null, ...totals };
     }));
     return { ...result, page };
+  },
+});
+
+const FAMILY_RECORD_STUDENT_LIMIT = 50;
+const STUDENT_INVOICE_SUMMARY_LIMIT = 200;
+
+/** Read one student's issued fees, and only the portions of receipts applied to those invoices. */
+export const getStudentTermFees = query({
+  args: { ...scope, studentId: v.id("students") },
+  handler: async (ctx, { schoolId, studentId, sessionId, termId, currency }) => {
+    await financeActor(ctx, schoolId, "finance.reports.view");
+    const [student, session, term] = await Promise.all([
+      ctx.db.get("students", studentId), ctx.db.get("academicSessions", sessionId), ctx.db.get("academicTerms", termId),
+    ]);
+    if (student?.schoolId !== schoolId || session?.schoolId !== schoolId || term?.schoolId !== schoolId || term.sessionId !== sessionId) {
+      throw new ConvexError("Choose a student and term in this branch.");
+    }
+    const candidates = await ctx.db.query("studentInvoices")
+      .withIndex("by_student", q => q.eq("studentId", studentId)).order("desc").take(STUDENT_INVOICE_SUMMARY_LIMIT + 1);
+    if (candidates.length > STUDENT_INVOICE_SUMMARY_LIMIT) throw new ConvexError("Too many invoices to summarize for this student.");
+    const issued = candidates.filter(invoice => invoice.schoolId === schoolId && invoice.sessionId === sessionId &&
+      invoice.termId === termId && normalizeCurrencyCode(invoice.currency) === normalizeCurrencyCode(currency) &&
+      invoice.status !== "cancelled" && invoice.status !== "draft");
+    const totals = emptyTotals();
+    const invoiceIds = new Set(issued.map(invoice => invoice._id));
+    const classes = new Map<Id<"classes">, Promise<Doc<"classes"> | null>>();
+    const allocations = new Map<Id<"billingPayments">, number>();
+    const receipts = new Map<Id<"billingPayments">, Doc<"billingPayments">>();
+    // Bound the entire read, not only each invoice's slice.
+    let remainingRows = 400;
+    const invoices = await Promise.all(issued.map(async invoice => {
+      addInvoice(totals, invoice);
+      let klass = classes.get(invoice.classId);
+      if (!klass) classes.set(invoice.classId, klass = ctx.db.get("classes", invoice.classId));
+      const classDoc = await klass;
+      return { id: invoice._id, number: invoice.invoiceNumber, issuedAt: invoice.issuedAt,
+        className: classDoc?.schoolId === schoolId ? formatClassDisplayName(classDoc) : null,
+        billedMinor: nairaToMinor(invoice.totalAmount), dueMinor: nairaToMinor(invoice.balanceDue) };
+    }));
+    for (const invoice of issued) {
+      const [applied, anchored] = await Promise.all([
+        ctx.db.query("paymentAllocations").withIndex("by_invoice", q => q.eq("invoiceId", invoice._id)).take(remainingRows + 1),
+        ctx.db.query("billingPayments").withIndex("by_invoice", q => q.eq("invoiceId", invoice._id)).take(remainingRows + 1),
+      ]);
+      remainingRows -= applied.length + anchored.length;
+      if (remainingRows < 0) throw new ConvexError("Too many payment records to summarize for this term.");
+      for (const row of applied) if (row.schoolId === schoolId) {
+        allocations.set(row.paymentId, (allocations.get(row.paymentId) ?? 0) + nairaToMinor(row.amountApplied));
+      }
+      for (const row of anchored) if (row.schoolId === schoolId) receipts.set(row._id, row);
+    }
+    const paymentIds = new Set([...allocations.keys(), ...receipts.keys()]);
+    const payments = (await Promise.all([...paymentIds].map(async id => {
+      const receipt = receipts.get(id) ?? await ctx.db.get("billingPayments", id);
+      if (receipt?.schoolId !== schoolId) return null;
+      const status = await receiptStatus(ctx, receipt);
+      if (status !== "reconciled" && status !== "successful") return null;
+      const amountMinor = receipt.allocationSplit
+        ? receipt.allocationSplit.reduce((sum, line) => sum + (invoiceIds.has(line.invoiceId) ? line.amountMinor : 0), 0)
+        : allocations.get(id) ?? (invoiceIds.has(receipt.invoiceId) ? nairaToMinor(receipt.amountApplied) : 0);
+      return amountMinor > 0 ? { id, reference: receipt.reference, receivedAt: receipt.receivedAt, amountMinor } : null;
+    }))).filter(row => row !== null).sort((a, b) => b.receivedAt - a.receivedAt);
+    return { totals, invoices, payments };
+  },
+});
+
+/** Bounded per-student applied fee totals for one authorized household in a term and currency. */
+export const getFamilyTermAppliedFees = query({
+  args: { ...scope, anchorStudentId: v.id("students") },
+  returns: v.object({
+    currency: v.string(),
+    students: v.array(v.object({
+      studentId: v.id("students"),
+      hasIssuedInvoices: v.boolean(),
+      collectedMinor: v.number(),
+    })),
+  }),
+  handler: async (ctx, { schoolId, anchorStudentId, sessionId, termId, currency }) => {
+    const actor = await financeActor(ctx, schoolId, "finance.reports.view");
+    if (actor.role !== "admin" && actor.role !== "staff" && actor.role !== "teacher") {
+      throw new ConvexError("School staff access is required for Collections.");
+    }
+    const normalizedCurrency = normalizeCurrencyCode(currency);
+    const [anchorStudent, session, term] = await Promise.all([
+      ctx.db.get(anchorStudentId),
+      ctx.db.get(sessionId),
+      ctx.db.get(termId),
+    ]);
+    if (!anchorStudent || anchorStudent.schoolId !== schoolId || anchorStudent.isArchived) {
+      throw new ConvexError("Student not found");
+    }
+    if (!session || session.schoolId !== schoolId || !term || term.schoolId !== schoolId || term.sessionId !== sessionId) {
+      throw new ConvexError("Choose a session and term in this school.");
+    }
+    if (!anchorStudent.familyId) {
+      return { currency: normalizedCurrency, students: [] };
+    }
+    const family = await ctx.db.get(anchorStudent.familyId);
+    if (!family || family.schoolId !== schoolId) {
+      return { currency: normalizedCurrency, students: [] };
+    }
+    const familyStudents = await ctx.db
+      .query("students")
+      .withIndex("by_family", (q) => q.eq("familyId", family._id))
+      .take(FAMILY_RECORD_STUDENT_LIMIT + 1);
+    if (familyStudents.length > FAMILY_RECORD_STUDENT_LIMIT) {
+      throw new ConvexError("Too many linked students in this household to summarize at once.");
+    }
+    const eligibleStudents = familyStudents.filter(
+      (student) => student.schoolId === schoolId && !student.isArchived,
+    );
+    const students = await Promise.all(
+      eligibleStudents.map(async (student) => {
+        const rows = await ctx.db
+          .query("studentInvoices")
+          .withIndex("by_student", (q) => q.eq("studentId", student._id))
+          .take(STUDENT_INVOICE_SUMMARY_LIMIT + 1);
+        if (rows.length > STUDENT_INVOICE_SUMMARY_LIMIT) {
+          throw new ConvexError("Too many invoices on this student account to summarize at once.");
+        }
+        const issued = rows.filter(
+          (invoice) =>
+            invoice.schoolId === schoolId &&
+            invoice.sessionId === sessionId &&
+            invoice.termId === termId &&
+            normalizeCurrencyCode(invoice.currency) === normalizedCurrency &&
+            invoice.status !== "cancelled" &&
+            invoice.status !== "draft",
+        );
+        return {
+          studentId: student._id,
+          hasIssuedInvoices: issued.length > 0,
+          collectedMinor: issued.reduce((sum, invoice) => sum + nairaToMinor(invoice.amountPaid), 0),
+        };
+      }),
+    );
+    return { currency: normalizedCurrency, students };
   },
 });

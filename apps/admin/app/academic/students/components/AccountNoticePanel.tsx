@@ -18,12 +18,12 @@ const noticeLabels = {
   reconciliation_required: "Notice needs operator review. Account credentials are unchanged.",
 };
 
-export function AccountNoticePanel({ userId }: { userId: Id<"users"> }) {
-  return <QueryErrorBoundary message="Could not check the account notice. Credential status is separate."><NoticeContent key={userId} userId={userId} /></QueryErrorBoundary>;
+export function AccountNoticePanel({ schoolId, userId }: { schoolId?: Id<"schools">; userId: Id<"users"> }) {
+  return <QueryErrorBoundary message="Could not check the account notice. Credential status is separate."><NoticeContent key={`${schoolId}:${userId}`} schoolId={schoolId} userId={userId} /></QueryErrorBoundary>;
 }
 
-function NoticeContent({ userId }: { userId: Id<"users"> }) {
-  const state = useQuery(api.functions.academic.accountNotices.getAccountNoticeState, { userId });
+function NoticeContent({ schoolId, userId }: { schoolId?: Id<"schools">; userId: Id<"users"> }) {
+  const state = useQuery(api.functions.academic.accountNotices.getAccountNoticeState, { schoolId, userId });
   const enqueue = useMutation(api.functions.academic.accountNotices.enqueueAccountNotice);
   const retry = useMutation(api.functions.academic.accountNotices.retryAccountNotice);
   const [guardianUserId, setGuardianUserId] = useState<Id<"users"> | null>(null);
@@ -33,8 +33,8 @@ function NoticeContent({ userId }: { userId: Id<"users"> }) {
     if (!state?.operationId || !state.linked || pending || state.student && !state.notice && !guardianUserId) return;
     setPending(true); setError("");
     try {
-      if (state.notice) await retry({ outboxId: state.notice.id });
-      else await enqueue({ userId, operationId: state.operationId, ...(state.student && guardianUserId ? { guardianUserId } : {}) });
+      if (state.notice) await retry({ schoolId, outboxId: state.notice.id });
+      else await enqueue({ schoolId, userId, operationId: state.operationId, ...(state.student && guardianUserId ? { guardianUserId } : {}) });
     } catch (failure) { setError(getUserFacingErrorMessage(failure, "Could not queue the account notice. Credentials remain available.")); }
     finally { setPending(false); }
   };

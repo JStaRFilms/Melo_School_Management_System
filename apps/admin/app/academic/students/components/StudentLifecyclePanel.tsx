@@ -61,6 +61,7 @@ export function StudentLifecyclePanel({
   profile: StudentLifecycleProfile;
 }) {
   const { workspaceAccess } = useAuth();
+  const schoolId = workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId as Id<"schools"> : undefined;
   const allowed = hasEffectiveCapability(workspaceAccess, "enrollment.intakes.manage");
   const [action, setAction] = useState<Action>();
   const [saved, setSaved] = useState("");
@@ -160,6 +161,7 @@ export function StudentLifecyclePanel({
           if (!profile.graduatingSessionId || correctionBusy) return;
           setCorrectionBusy(true);
           void cancelGraduation({
+            schoolId,
             studentId: profile._id,
             sessionId: profile.graduatingSessionId,
           })
@@ -185,8 +187,9 @@ export function StudentLifecyclePanel({
         )}
       </ConfirmationModal>
 
-      {action && (
+      {action && schoolId && (
         <StudentLifecycleActionModal
+          schoolId={schoolId}
           key={action}
           profile={profile}
           action={action}
@@ -209,15 +212,16 @@ export function StudentEnrollmentHistory({
   inactive: boolean;
 }) {
   const { workspaceAccess } = useAuth();
+  const schoolId = workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId as Id<"schools"> : undefined;
   const allowed = hasEffectiveCapability(workspaceAccess, "enrollment.intakes.manage");
   const history = usePaginatedQuery(
     enrollment.getStudentEnrollmentHistory,
-    allowed ? { studentId } : "skip",
+    allowed && schoolId ? { schoolId, studentId } : "skip",
     { initialNumItems: 25 },
   );
   const periods = usePaginatedQuery(
     enrollment.getStudentEnrollmentPeriods,
-    allowed ? { studentId } : "skip",
+    allowed && schoolId ? { schoolId, studentId } : "skip",
     { initialNumItems: 25 },
   );
 
@@ -275,7 +279,7 @@ function StudentTransitionControls({
   );
   const transfers = useQuery(
     api.functions.academic.transfers.getStudentTransferHistory,
-    pilot?.allowed ? { studentId: profile._id } : "skip",
+    pilot?.allowed && schoolId ? { schoolId, studentId: profile._id } : "skip",
   );
   const pendingTransfer = transfers?.some(
     (t) => t.status === "initiated" || t.status === "source_released",

@@ -5,8 +5,8 @@ import type { Id } from "@school/convex/_generated/dataModel";
 import { getUserFacingErrorMessage } from "@school/shared";
 import { WorkspaceDetail, WorkspaceDialog, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 
-export function BatchCancellation({ applicationId, onClose }: {
-  applicationId: Id<"feePlanApplications">; onClose: () => void;
+export function BatchCancellation({ schoolId, applicationId, onClose }: {
+  schoolId: Id<"schools">; applicationId: Id<"feePlanApplications">; onClose: () => void;
 }) {
   const [sendNotices, setSendNotices] = useState(false);
   const [reason, setReason] = useState("");
@@ -15,7 +15,7 @@ export function BatchCancellation({ applicationId, onClose }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [submitted, setSubmitted] = useState(false);
-  const preview = useQuery(api.functions.billing.previewCancelFeePlanBatch, { feePlanApplicationId: applicationId, sendNotices });
+  const preview = useQuery(api.functions.billing.previewCancelFeePlanBatch, { schoolId, feePlanApplicationId: applicationId, sendNotices });
   const cancel = useMutation(api.functions.billing.cancelFeePlanBatch);
   const changed = Boolean(review && preview && review.version !== preview.reviewedVersion);
 
@@ -25,7 +25,7 @@ export function BatchCancellation({ applicationId, onClose }: {
     setBusy(true);
     setError("");
     try {
-      setResult(await cancel({ feePlanApplicationId: applicationId, sendNotices, reason,
+      setResult(await cancel({ schoolId, feePlanApplicationId: applicationId, sendNotices, reason,
         reviewedVersion: review.version, idempotencyKey: review.key }));
     } catch (cause) {
       setError(getUserFacingErrorMessage(cause, "Cancellation wasn't confirmed. Check this request before trying again."));

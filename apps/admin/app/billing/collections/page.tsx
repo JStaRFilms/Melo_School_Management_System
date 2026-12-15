@@ -8,13 +8,12 @@ import { useQueries, useQuery, type RequestForQueries } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
-import { getAdminWorkspaceAccess } from "@school/shared";
 import { formatBillingMinor } from "../utils";
-import { MetricCard, PageHeader, PAYMENT_STATUS_META, StudentStatusGrid, WorkspaceDialog, WorkspacePanel, workspaceContentClass, workspaceControlClass } from "@school/ui";
+import { MetricCard, PageHeader, PAYMENT_STATUS_META, StudentStatusGrid, WorkspacePanel, workspaceContentClass, workspaceControlClass } from "@school/ui";
 import { useAuth } from "@/AuthProvider";
-import { recordProfileHref } from "@/admin-record-links";
+import { StudentQuickDrawer } from "../../admin/records/StudentQuickDrawer";
 import { ClassWorkspaceContext, isDifferentClassBranch, UnavailableClassSelection } from "@/ClassWorkspaceContext";
-import { StudentBalance, zeroBalanceLabel } from "./StudentBalance";
+import { zeroBalanceLabel } from "./StudentBalance";
 import { CollectionsReadBoundary, useCollectionsSummary, type CollectionsScope, type CollectionsSummary, type CollectionStudent } from "./collections-data";
 
 const reports = api.functions.billingCollections;
@@ -135,7 +134,7 @@ function TermCollections({ schoolId, term, periods, klass, previousClass, onTerm
     </CollectionsReadBoundary>}
     {klass && <CollectionsReadBoundary key={`${scopeKey}:${klass.id}`}
       fallback={retry => <CollectionsState kind="error" title="Student balances unavailable" onRetry={retry} />}>
-      <ClassResults scope={scope} classId={klass.id} className={klass.name} term={term} money={money} />
+      <ClassResults scope={scope} classId={klass.id} className={klass.name} money={money} />
     </CollectionsReadBoundary>}
   </>;
 }
@@ -162,25 +161,27 @@ function TermResults({ scope, money, previousClass, lastClassButton, termPicker,
   </>;
 }
 
-function ClassResults({ scope, classId, className, term, money }: {
-  scope: CollectionsScope; classId: Id<"classes">; className: string;
-  term: Term; money: (minor: number) => string;
+function ClassResults({ scope, classId, className, money }: {
+  scope: CollectionsScope; classId: Id<"classes">; className: string; money: (minor: number) => string;
 }) {
-  const [studentId, setStudentId] = useState<string>();
-  const { workspaceAccess, selectedSchoolId } = useAuth();
+  const [studentId, setStudentId] = useState<Id<"students">>();
+  const returnFocus = useRef<HTMLButtonElement | null>(null);
   const roster = useCollectionsSummary(scope, classId);
+  useEffect(() => {
+    if (!studentId && returnFocus.current) {
+      returnFocus.current.focus();
+      returnFocus.current = null;
+    }
+  }, [studentId]);
   if (!roster) return <CollectionsState kind="loading" title="Loading student balances" />;
-  const student = roster.students.find(item => item.studentId === studentId);
-  const profileHref = student?.displayName ? recordProfileHref("student", {
-    studentId: student.studentId, classId, sessionId: scope.sessionId, termId: scope.termId,
-  }) : undefined;
-  const canOpenProfile = profileHref && getAdminWorkspaceAccess(profileHref.split("?")[0], workspaceAccess, Boolean(selectedSchoolId)).state === "allowed";
   return <>
     <CollectionTotals totals={roster.totals} className={className} owing={roster.students.filter(item => item.unpaidMinor > 0).length} money={money} />
-    <ClassStudents students={roster.students} studentId={studentId} onSelect={setStudentId} money={money} />
-    {student && <WorkspaceDialog title="Student balance" description={`${className} · ${termText(term)} · ${scope.currency}`} placement="right" onClose={() => setStudentId(undefined)}>
-      <StudentBalance student={student} className={className} money={money} profileHref={canOpenProfile ? profileHref : undefined} />
-    </WorkspaceDialog>}
+    <ClassStudents students={roster.students} studentId={studentId} onSelect={(id, trigger) => {
+      returnFocus.current = trigger;
+      setStudentId(id as Id<"students">);
+    }} money={money} />
+    {studentId && <StudentQuickDrawer context="collections" contextClassName={className} schoolId={scope.schoolId} studentId={studentId}
+      initialPeriod={{ classId, sessionId: scope.sessionId, termId: scope.termId }} onClose={() => setStudentId(undefined)} />}
   </>;
 }
 
@@ -248,7 +249,7 @@ function TermProgress({ totals, money }: { totals: CollectionsSummary["totals"];
   </aside>;
 }
 
-function ClassStudents({ students, studentId, onSelect, money }: { students: CollectionStudent[]; studentId?: string; onSelect: (id: string) => void; money: (minor: number) => string }) {
+function ClassStudents({ students, studentId, onSelect, money }: { students: CollectionStudent[]; studentId?: string; onSelect: (id: string, trigger: HTMLButtonElement) => void; money: (minor: number) => string }) {
   const counts = new Map<string, number>([["Paid", 0], ["Part-paid", 0], ["Unpaid", 0], ["Fully reduced", 0], ["No balance", 0]]);
   const tiles = [...students].sort((a, b) => (a.displayName ?? "").localeCompare(b.displayName ?? "")).map(item => {
     const status = item.status === "waived" ? "neutral" as const : item.status;

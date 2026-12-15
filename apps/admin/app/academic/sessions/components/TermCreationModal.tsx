@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useActiveBranch } from "@/useActiveBranch";
 import { useDirtyForm } from "@school/shared/drafts";
 import { createPortal } from "react-dom";
 import { useMutation } from "convex/react";
@@ -105,6 +106,7 @@ export function TermCreationModal({
   const [isAnimating, setIsAnimating] = useState(false);
   const prevOverflowRef = useRef("");
 
+  const { activeBranchId: schoolId } = useActiveBranch();
   const createTerm = useMutation("functions/academic/academicSetup:createTerm" as never);
 
   const [termName, setTermName] = useState("First Term");
@@ -380,7 +382,9 @@ export function TermCreationModal({
 
     setIsSaving(true);
     try {
+      if (!schoolId) return;
       await createTerm({
+        schoolId,
         sessionId,
         name: normalizedName,
         startDate: startTimestamp,

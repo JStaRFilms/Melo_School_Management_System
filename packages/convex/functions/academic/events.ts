@@ -46,6 +46,7 @@ function assertEventDateRange(startDate: number, endDate: number) {
 
 export const listEvents = query({
   args: {
+    schoolId: v.optional(v.id("schools")),
     fromTimestamp: v.optional(v.number()),
   },
   returns: v.array(
@@ -62,7 +63,7 @@ export const listEvents = query({
   ),
   handler: async (ctx, args) => {
     const { schoolId } =
-      await getAuthenticatedSchoolMembership(ctx, { capability: "academic.classes.manage" });
+      await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.classes.manage" });
     await requireCapability(ctx, schoolId, "academic.classes.manage");
 
     const events = await ctx.db
@@ -92,6 +93,7 @@ export const listEvents = query({
 
 export const createEvent = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     title: v.string(),
     description: v.optional(v.union(v.string(), v.null())),
     location: v.optional(v.union(v.string(), v.null())),
@@ -103,7 +105,7 @@ export const createEvent = mutation({
   returns: v.id("schoolEvents"),
   handler: async (ctx, args) => {
     const { userId, schoolId } =
-      await getAuthenticatedSchoolMembership(ctx, { capability: "academic.classes.manage" });
+      await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.classes.manage" });
     await requireCapability(ctx, schoolId, "academic.classes.manage");
 
     const title = normalizeEventTitle(args.title);
@@ -136,6 +138,7 @@ export const createEvent = mutation({
 
 export const updateEvent = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     eventId: v.id("schoolEvents"),
     title: v.string(),
     description: v.optional(v.union(v.string(), v.null())),
@@ -148,7 +151,7 @@ export const updateEvent = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const { userId, schoolId } =
-      await getAuthenticatedSchoolMembership(ctx, { capability: "academic.classes.manage" });
+      await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.classes.manage" });
     await requireCapability(ctx, schoolId, "academic.classes.manage");
 
     const event = await ctx.db.get(args.eventId);
@@ -207,12 +210,13 @@ export const updateEvent = mutation({
 
 export const archiveEvent = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     eventId: v.id("schoolEvents"),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
     const { userId, schoolId } =
-      await getAuthenticatedSchoolMembership(ctx, { capability: "academic.classes.manage" });
+      await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.classes.manage" });
     await requireCapability(ctx, schoolId, "academic.classes.manage");
 
     const event = await ctx.db.get(args.eventId);

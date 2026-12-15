@@ -22,8 +22,8 @@ import { MidtermPrint } from "./components/MidtermPrint";
 import { ReportCardLauncher } from "./components/ReportCardLauncher";
 import { formatChangedArea } from "./components/certificationLabels";
 import { useAuth } from "@/AuthProvider";
+import { useActiveBranch } from "@/useActiveBranch";
 import { useAdminFeatures } from "@/AdminWorkspaceFrame";
-import { recordProfileHref } from "@/admin-record-links";
 import type { Id } from "../../../../../packages/convex/_generated/dataModel";
 import type { ReportCardCertificationState } from "../../../../../packages/convex/functions/academic/reportCardCertificationState";
 import { NarrativeReview } from "./components/NarrativeReview";
@@ -41,8 +41,7 @@ export default function AdminReportCardPage() {
 function SelectedBranchReportCardPage() {
   const { workspaceAccess } = useAuth();
   const features = useAdminFeatures();
-  const schoolId = workspaceAccess?.state === "ready"
-    ? workspaceAccess.branch.schoolId as Id<"schools"> : null;
+  const { activeBranchId: schoolId } = useActiveBranch();
   const [branch, setBranch] = useState<{ schoolId: Id<"schools"> | null; switched: boolean }>({ schoolId: null, switched: false });
   // Remount on a branch change, even if workspace access briefly enters loading.
   if (schoolId && branch.schoolId !== schoolId)
@@ -98,10 +97,10 @@ function AdminReportCardPageContent({ schoolId, resetTuple, branchName, canEnter
 
   const inferred = useQuery("functions/academic/narrativeReports:getStaffPeriodReportMode" as never,
     !clearingTuple && !wrongBranch && !classIdParam && studentId && sessionId && termId
-      ? { studentId, sessionId, termId } as never : "skip") as { classId: string; mode: "graded" | "narrative" } | null | undefined;
+      ? { schoolId, studentId, sessionId, termId } as never : "skip") as { classId: string; mode: "graded" | "narrative" } | null | undefined;
   const selectedClassId = classIdParam ?? inferred?.classId ?? null;
   const explicitMode = useQuery("functions/academic/narrativeReports:getClassMode" as never,
-    !clearingTuple && !wrongBranch && (studentId || isPrintClassMode) && classIdParam && sessionId ? { classId: classIdParam, sessionId } as never : "skip") as "graded" | "narrative" | undefined;
+    !clearingTuple && !wrongBranch && (studentId || isPrintClassMode) && classIdParam && sessionId ? { schoolId, classId: classIdParam, sessionId } as never : "skip") as "graded" | "narrative" | undefined;
   const mode = classIdParam ? explicitMode : inferred?.mode;
   const queriedReport = useQuery(
     "functions/academic/reportCards:getStudentReportCard" as never,
@@ -214,7 +213,7 @@ function AdminReportCardPageContent({ schoolId, resetTuple, branchName, canEnter
   // Narrative class printing uses issued snapshots, not a graded roster.
   if (isPrintClassMode && classIdParam && sessionId && termId) {
     if (mode === undefined) return <ReportCardPageFallback message="Checking reporting mode..." />;
-    if (mode === "narrative") return <NarrativeClassPrint key={`${schoolId}-${classIdParam}-${sessionId}-${termId}`} classId={classIdParam} sessionId={sessionId} termId={termId} onExit={exitFullClassPrint} />;
+    if (mode === "narrative") return <NarrativeClassPrint schoolId={schoolId} key={`${schoolId}-${classIdParam}-${sessionId}-${termId}`} classId={classIdParam} sessionId={sessionId} termId={termId} onExit={exitFullClassPrint} />;
   }
 
   if (!studentId || !sessionId || !termId) {
@@ -229,9 +228,9 @@ function AdminReportCardPageContent({ schoolId, resetTuple, branchName, canEnter
   if (isPrintClassMode) {
     if (classReportCards === undefined) return <ReportCardPageFallback message="Preparing full class batch print..." />;
     if (!classReportCards.length) return (
-      <div className="mx-auto max-w-3xl space-y-3 p-6 text-ui-fg-muted">
+      <div className={`${workspaceContentClass} text-ui-fg-muted`}>
         <p>No students available to print for this class and term.</p>
-        <button type="button" onClick={exitFullClassPrint} className={workspaceControlClass}>Back</button>
+        <button type="button" onClick={exitFullClassPrint} className={`${workspaceControlClass} justify-self-start`}>Back</button>
       </div>
     );
     return (
@@ -260,6 +259,9 @@ function AdminReportCardPageContent({ schoolId, resetTuple, branchName, canEnter
 
   const extrasHref = buildReportCardExtrasHref({ studentId, sessionId, termId, classId: resolvedClassId });
   const branchExtrasHref = extrasHref ? `${extrasHref}&schoolId=${encodeURIComponent(schoolId)}` : undefined;
+  const reviewParams = new URLSearchParams(searchParamsString);
+  for (const [key, value] of Object.entries({ schoolId, studentId, classId: resolvedClassId ?? selectedClassId, sessionId, termId, releaseKind })) reviewParams.set(key, value);
+  reviewParams.delete("view");
   const baseReturnTo = searchParams.get("returnTo");
   const fallbackBackHref = `/assessments/report-cards?${new URLSearchParams({ schoolId, sessionId, termId, classId: selectedClassId, releaseKind })}`;
   const backHref =
@@ -357,7 +359,7 @@ function AdminReportCardPageContent({ schoolId, resetTuple, branchName, canEnter
         )}
         <div hidden={isPrintable} className="rc-no-print min-w-0">
           <LearnerReportReview key={batchContext} reportCard={displayedReportCard ?? reportCard} issuedReport={reportCard} schoolId={schoolId} branchName={branchName}
-            profileHref={resolvedClassId ? recordProfileHref("student", { studentId, classId: resolvedClassId, sessionId, termId, tab: "results", returnTo: `/assessments/report-cards?${searchParams}` }) : undefined}
+            reportHref={`${pathname}?${reviewParams}`}
             sessionId={sessionId} termId={termId} extrasHref={branchExtrasHref} canEnterScores={canEnterScores} canManageGrading={canManageGrading} canAdjustScores={canAdjustScores}
             certificationState={certificationState} previewMode={activePreviewMode} onPreviewModeChange={handlePreviewModeChange}
             showCaBreakdown={showCaBreakdown} onToggleCaBreakdown={() => setShowCaBreakdown(value => !value)}

@@ -44,11 +44,13 @@ function initialSetting(domain: Domain, value?: Setting["value"]): Setting {
 }
 
 export default function GroupDomainDefaults({
+  contextSchoolId,
   groupId,
   branches,
   branchOnly = false,
   initialSchoolId,
 }: {
+  contextSchoolId?: Id<"schools">;
   groupId: Id<"schoolGroups">;
   branches: Array<{ schoolId: Id<"schools">; name: string; slug: string; branchLabel?: string }>;
   branchOnly?: boolean;
@@ -56,13 +58,13 @@ export default function GroupDomainDefaults({
 }) {
   const [domain, setDomain] = useState<Domain>("role_templates");
   const [schoolId, setSchoolId] = useState<Id<"schools"> | undefined>(initialSchoolId);
-  const memberships = useQuery(endpoints.listUserBranches, {});
+  const memberships = useQuery(endpoints.listUserBranches, { schoolId: contextSchoolId });
   const permitted = branches.filter((branch) =>
     memberships?.some((membership) => membership.schoolId === branch.schoolId),
   );
   const group = useQuery(
     endpoints.getGroupDomainSetting,
-    branchOnly ? "skip" : { groupId, domain },
+    branchOnly ? "skip" : { schoolId: contextSchoolId, groupId, domain },
   );
   const selected = DOMAINS.find((item) => item.id === domain)!;
 
@@ -91,14 +93,14 @@ export default function GroupDomainDefaults({
       </div>
       <p className="text-sm text-ui-fg-muted">{selected.note}</p>
       {!branchOnly && (!group ? <p role="status">Loading {selected.label.toLowerCase()} default…</p> : (
-        <GroupEditor key={`${domain}:${group.version}`} data={group} />
+        <GroupEditor key={`${domain}:${group.version}`} schoolId={contextSchoolId} data={group} />
       ))}
       {memberships && permitted.length === 0 && (
         <p className="text-sm text-ui-fg-muted">No explicitly authorized branch is available for overrides. Group ownership alone does not grant branch access.</p>
       )}
       {schoolId && (
         <DomainBranchBoundary key={`${schoolId}:${domain}`}>
-          <BranchDomainEditor groupId={groupId} schoolId={schoolId} domain={domain} />
+          <BranchDomainEditor contextSchoolId={contextSchoolId} groupId={groupId} schoolId={schoolId} domain={domain} />
         </DomainBranchBoundary>
       )}
       <div className="border-t border-ui-border pt-4 text-sm">
@@ -112,7 +114,7 @@ export default function GroupDomainDefaults({
   );
 }
 
-function GroupEditor({ data }: { data: GroupData }) {
+function GroupEditor({ schoolId, data }: { schoolId?: Id<"schools">; data: GroupData }) {
   const convex = useConvex();
   const save = useMutation(endpoints.saveGroupDomainSetting);
   const [setting, setSetting] = useState<Setting>(() => initialSetting(data.domain, data.defaults?.value));
@@ -129,13 +131,14 @@ function GroupEditor({ data }: { data: GroupData }) {
       {data.version !== expectedVersion && <p role="alert">A newer version exists. Your draft is retained; discard it to load the latest.</p>}
       <TypedFields setting={setting} setSetting={setSetting} roleCandidates={data.roleCandidates} disabled={pending || reviewing} />
       {setting.domain === "role_templates" && (
-        <GroupRoleTemplateCreator data={data} />
+        <GroupRoleTemplateCreator schoolId={schoolId} data={data} />
       )}
       <label className="flex gap-2"><input type="checkbox" checked={allowBranchOverride} disabled={pending || reviewing} onChange={(event) => setAllowBranchOverride(event.target.checked)} />Allow explicit branch override</label>
       {!reviewing ? <button className="rounded border border-ui-border px-3 py-2" disabled={pending} onClick={async () => {
         setPending(true); setMessage("");
         try {
           const preview = await convex.query(endpoints.previewGroupDomainSetting, {
+            schoolId,
             groupId: data.groupId,
             expectedVersion,
             allowBranchOverride,
@@ -152,7 +155,7 @@ function GroupEditor({ data }: { data: GroupData }) {
             <button className="rounded border border-ui-border px-3 py-2" disabled={pending || confirmation !== data.slug} onClick={async () => {
               setPending(true); setMessage("");
               try {
-                const version = await save({ groupId: data.groupId, expectedVersion, allowBranchOverride, confirmation, setting });
+                const version = await save({ schoolId, groupId: data.groupId, expectedVersion, allowBranchOverride, confirmation, setting });
                 setExpectedVersion(version); setReviewing(false); setPreviewWarning(""); setConfirmation(""); setMessage("Group default saved");
               } catch (error) { setMessage(error instanceof Error ? error.message : "Save failed; retry"); }
               finally { setPending(false); }
@@ -182,14 +185,14 @@ class DomainBranchBoundary extends Component<
   }
 }
 
-function BranchDomainEditor({ groupId, schoolId, domain }: { groupId: Id<"schoolGroups">; schoolId: Id<"schools">; domain: Domain }) {
-  const data = useQuery(endpoints.getBranchDomainSetting, { groupId, schoolId, domain });
+function BranchDomainEditor({ contextSchoolId, groupId, schoolId, domain }: { contextSchoolId?: Id<"schools">; groupId: Id<"schoolGroups">; schoolId: Id<"schools">; domain: Domain }) {
+  const data = useQuery(endpoints.getBranchDomainSetting, { contextSchoolId, groupId, schoolId, domain });
   return data ? (
-    <BranchEditor key={`${data.groupVersion}:${data.revision}`} groupId={groupId} schoolId={schoolId} data={data} />
+    <BranchEditor key={`${data.groupVersion}:${data.revision}`} contextSchoolId={contextSchoolId} groupId={groupId} schoolId={schoolId} data={data} />
   ) : <p role="status">Loading branch origin…</p>;
 }
 
-function BranchEditor({ groupId, schoolId, data }: { groupId: Id<"schoolGroups">; schoolId: Id<"schools">; data: BranchData }) {
+function BranchEditor({ contextSchoolId, groupId, schoolId, data }: { contextSchoolId?: Id<"schools">; groupId: Id<"schoolGroups">; schoolId: Id<"schools">; data: BranchData }) {
   const save = useMutation(endpoints.saveBranchDomainSetting);
   const [mode, setMode] = useState<"inherit" | "override">(data.mode === "override" ? "override" : "inherit");
   const [setting, setSetting] = useState<Setting>(() =>
@@ -218,7 +221,7 @@ function BranchEditor({ groupId, schoolId, data }: { groupId: Id<"schoolGroups">
       <button className="rounded border border-ui-border px-3 py-2" disabled={pending || confirmation !== data.slug} onClick={async () => {
         setPending(true); setMessage("");
         try {
-          await save({ groupId, schoolId, expectedGroupVersion: data.groupVersion, expectedRevision: data.revision, confirmation, change });
+          await save({ contextSchoolId, groupId, schoolId, expectedGroupVersion: data.groupVersion, expectedRevision: data.revision, confirmation, change });
           setConfirmation(""); setMessage(mode === "inherit" ? "Branch reset to group default" : "Branch override saved");
         } catch (error) { setMessage(error instanceof Error ? error.message : "Save failed; retry"); }
         finally { setPending(false); }
@@ -228,7 +231,7 @@ function BranchEditor({ groupId, schoolId, data }: { groupId: Id<"schoolGroups">
   );
 }
 
-function GroupRoleTemplateCreator({ data }: { data: GroupData }) {
+function GroupRoleTemplateCreator({ schoolId, data }: { schoolId?: Id<"schools">; data: GroupData }) {
   const create = useMutation(endpoints.createGroupRoleTemplateVersion);
   const [name, setName] = useState("");
   const [capabilities, setCapabilities] = useState<string[]>([]);
@@ -247,7 +250,7 @@ function GroupRoleTemplateCreator({ data }: { data: GroupData }) {
         <button className="rounded border border-ui-border px-3 py-2" disabled={!name.trim() || confirmation !== data.slug} onClick={async () => {
           setMessage("");
           try {
-            await create({ groupId: data.groupId, name, capabilities, confirmation });
+            await create({ schoolId, groupId: data.groupId, name, capabilities, confirmation });
             setName(""); setCapabilities([]); setConfirmation(""); setMessage("Role template version created; no role assigned");
           } catch (error) { setMessage(error instanceof Error ? error.message : "Create failed; retry"); }
         }}>Create template version</button>
