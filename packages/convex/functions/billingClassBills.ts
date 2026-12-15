@@ -1,6 +1,6 @@
 import { ConvexError, v, type Infer } from "convex/values";
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
-import { snapshotInvoicePaymentInstructionsHelper } from "./academic/bankAccounts";
+import { maskAccountNumber, resolveInvoiceBankAccount, snapshotInvoicePaymentInstructionsHelper } from "./academic/bankAccounts";
 import { isStudentEnrolledInClassForSession } from "./academic/studentClassMembership";
 import { getReadableUserName } from "./academic/studentNameCompat";
 import { financeActor, requireUniqueBatch, runFinanceBatch } from "./billingFinanceAccess";
@@ -10,6 +10,7 @@ import { billingLineItemCategoryValidator, generateBillingInvoiceNumber, minorTo
 const classBillValidator = v.object({
   schoolId: v.id("schools"), classId: v.id("classes"), sessionId: v.id("academicSessions"), termId: v.id("academicTerms"),
   studentIds: v.array(v.id("students")), name: v.string(), dueDate: v.number(),
+  bankAccountId: v.optional(v.id("schoolBankAccounts")),
   lineItems: v.array(v.object({ label: v.string(), amountMinor: v.number(), category: billingLineItemCategoryValidator })),
 });
 type ClassBill = Infer<typeof classBillValidator>;
@@ -27,6 +28,7 @@ async function previewBill(ctx: QueryCtx, args: ClassBill) {
       term?.schoolId !== args.schoolId || term.sessionId !== session._id) {
     throw new ConvexError("The class, session and term must belong to this school");
   }
+  if (args.bankAccountId) await resolveInvoiceBankAccount(ctx, args.schoolId, "NGN", args.bankAccountId);
   let amountMinor = 0;
   const lineItems = args.lineItems.map((item, order) => {
     requirePositiveMinor(item.amountMinor);
@@ -50,6 +52,7 @@ async function previewBill(ctx: QueryCtx, args: ClassBill) {
 const arrearsArgs = v.object({
   schoolId: v.id("schools"), studentId: v.id("students"), sessionId: v.id("academicSessions"), termId: v.id("academicTerms"),
   sourceReference: v.string(), asOf: v.number(), dueDate: v.number(), amountMinor: v.number(), reason: v.string(),
+  bankAccountId: v.optional(v.id("schoolBankAccounts")),
 });
 type ArrearsArgs = Infer<typeof arrearsArgs>;
 
@@ -77,33 +80,71 @@ async function previewArrears(ctx: QueryCtx, args: ArrearsArgs) {
   }
   const review = existing.filter(invoice => invoice.manualOutstandingFee ||
     (invoice.status !== "draft" && invoice.status !== "cancelled" && invoice.revokedAt == null));
+  const account = await resolveInvoiceBankAccount(ctx, args.schoolId, "NGN", args.bankAccountId);
   const evidence = JSON.stringify([{ ...args, sourceReference, reason }, student.classId,
+    account ? [account._id, account.updatedAt, account.accountNumber] : null,
     review.map(invoice => [invoice._id, invoice.invoiceNumber, invoice.sessionId, invoice.termId, invoice.manualOutstandingFee, invoiceVersion(invoice)])]);
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(evidence));
   return { classId: student.classId, sourceReference, reason,
+    bankTransferAccount: account ? {
+      bankAccountId: account._id, label: account.label, bankName: account.bankName, accountName: account.accountName,
+      maskedAccountNumber: maskAccountNumber(account.accountNumber), currency: account.currency, isDefault: account.isDefault,
+    } : null,
     existingBills: review.map(invoice => ({ invoiceId: invoice._id, invoiceNumber: invoice.invoiceNumber, currency: invoice.currency,
       termId: invoice.termId, name: invoice.feePlanNameSnapshot, status: invoice.status, balanceDue: invoice.balanceDue })),
     reviewedVersion: Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("") };
 }
 
+async function findArrearsStudents(ctx: QueryCtx, schoolId: ArrearsArgs["schoolId"], number: string, search: string) {
+  const exactAdmission = (value: string) => value && value.length <= 200
+    ? ctx.db.query("students").withIndex("by_school_and_admission_number", q =>
+      q.eq("schoolId", schoolId).eq("admissionNumber", value)).take(2)
+    : [];
+  const needle = search.toLowerCase();
+  const tokens = search.length >= 2 && search.length <= 200 ? needle.match(/[\p{L}\p{N}]+/gu) ?? [] : [];
+  const [legacyExact, searchExact, candidates, nameHits] = await Promise.all([
+    exactAdmission(number),
+    search.length >= 2 && search !== number ? exactAdmission(search) : [],
+    // A bounded directory fallback supports fragments that aren't indexed for full-text search.
+    tokens.length ? ctx.db.query("students").withIndex("by_school", q => q.eq("schoolId", schoolId)).take(400) : [],
+    tokens.length ? ctx.db.query("users").withSearchIndex("search_name_and_school", q =>
+      q.search("name", tokens[0]).eq("schoolId", schoolId)).filter(q => q.eq(q.field("role"), "student")).take(32) : [],
+  ]);
+  const indexedStudents = await Promise.all(nameHits.map(user => ctx.db.query("students")
+    .withIndex("by_school_and_user", q => q.eq("schoolId", schoolId).eq("userId", user._id)).take(2)));
+  const unique = new Map([...legacyExact, ...searchExact, ...indexedStudents.flat(), ...candidates].map(row => [row._id, row]));
+  const summaries = await Promise.all([...unique.values()].map(async row => {
+    if (row.isArchived) return null;
+    const [user, klass] = await Promise.all([ctx.db.get("users", row.userId), ctx.db.get("classes", row.classId)]);
+    if (user?.schoolId !== schoolId || klass?.schoolId !== schoolId) return null;
+    const { displayName, firstName, middleName, lastName } = getReadableUserName(user);
+    const summary = { id: row._id, name: displayName, className: klass.name, admissionNumber: row.admissionNumber };
+    const text = [displayName, firstName, middleName, lastName, klass.name, row.admissionNumber].join(" ").toLowerCase();
+    const exact = row.admissionNumber.toLowerCase() === needle;
+    const matches = search.length >= 2 && (exact || (tokens.length > 0 && tokens.every(token => text.includes(token))));
+    return { summary, matches, exact };
+  }));
+  return {
+    student: legacyExact.length === 1 ? summaries.find(row => row?.summary.id === legacyExact[0]._id)?.summary ?? null : null,
+    students: summaries.filter(row => row !== null).filter(row => row.matches)
+      .sort((a, b) => Number(b.exact) - Number(a.exact) || a.summary.name.localeCompare(b.summary.name))
+      .slice(0, 10).map(row => row.summary),
+  };
+}
+
 export const getDocumentedArrearsOptions = query({
-  args: { schoolId: v.id("schools"), admissionNumber: v.optional(v.string()) },
-  handler: async (ctx, { schoolId, admissionNumber }) => {
+  args: { schoolId: v.id("schools"), admissionNumber: v.optional(v.string()), search: v.optional(v.string()) },
+  handler: async (ctx, { schoolId, admissionNumber, search }) => {
     await financeActor(ctx, schoolId, "finance.invoices.issue");
-    const number = admissionNumber?.trim();
+    const number = admissionNumber?.trim() ?? "";
     const limit = 500;
     const [sessions, terms, matches] = await Promise.all([
       ctx.db.query("academicSessions").withIndex("by_school", q => q.eq("schoolId", schoolId)).take(limit + 1),
       ctx.db.query("academicTerms").withIndex("by_school_and_start_date", q => q.eq("schoolId", schoolId)).order("desc").take(limit + 1),
-      number && number.length <= 200 ? ctx.db.query("students").withIndex("by_school_and_admission_number", q =>
-        q.eq("schoolId", schoolId).eq("admissionNumber", number)).take(2) : [],
+      findArrearsStudents(ctx, schoolId, number, search?.trim() || number),
     ]);
-    if (sessions.length > limit || terms.length > limit) return { student: null, sessions: [], periodsUnavailable: true };
-    const candidate = matches.length === 1 && !matches[0].isArchived ? matches[0] : null;
-    const [user, klass] = candidate ? await Promise.all([ctx.db.get("users", candidate.userId), ctx.db.get("classes", candidate.classId)]) : [null, null];
-    const student = candidate && user?.schoolId === schoolId && klass?.schoolId === schoolId
-      ? { id: candidate._id, name: getReadableUserName(user).displayName, className: klass.name, admissionNumber: candidate.admissionNumber } : null;
-    return { student, periodsUnavailable: false, sessions: sessions.filter(session => !session.isArchived)
+    if (sessions.length > limit || terms.length > limit) return { student: null, students: [], sessions: [], periodsUnavailable: true };
+    return { ...matches, periodsUnavailable: false, sessions: sessions.filter(session => !session.isArchived)
       .sort((a, b) => b.startDate - a.startDate).map(session => ({ id: session._id, name: session.name,
         terms: terms.filter(term => term.sessionId === session._id && !term.isArchived).map(term => ({ id: term._id, name: term.name })) })) };
   },
@@ -127,7 +168,7 @@ async function recordArrears(ctx: MutationCtx, args: Infer<typeof recordArrearsA
     const request = JSON.stringify([charge, reviewedVersion, confirmedNotAlreadyBilled]);
     return runFinanceBatch(ctx, args.schoolId, idempotencyKey, request, async () => {
       const preview = await previewArrears(ctx, charge);
-      if (preview.reviewedVersion !== reviewedVersion) throw new ConvexError("The existing fees changed. Review them again before recording the charge");
+      if (preview.reviewedVersion !== reviewedVersion) throw new ConvexError("The existing fees changed or the bank transfer details were updated. Review again before recording the charge");
       const now = Date.now();
       if (charge.asOf > now) throw new ConvexError("The balance date cannot be in the future");
       const invoiceId = await ctx.db.insert("studentInvoices", {
@@ -144,6 +185,7 @@ async function recordArrears(ctx: MutationCtx, args: Infer<typeof recordArrearsA
         idempotencyKey: `charge:${invoiceId}`, request, actor, amountMinor: charge.amountMinor, reason: preview.reason,
         externalReference: preview.sourceReference });
       await ctx.db.patch("studentInvoices", invoiceId, { invoiceNumber: generateBillingInvoiceNumber({ prefix: "OF", invoiceId }) });
+      await snapshotInvoicePaymentInstructionsHelper(ctx, invoiceId, charge.bankAccountId);
       return [entryId];
     });
 }
@@ -199,7 +241,7 @@ export const issueAdHocClassBill = mutation({
         await ctx.db.patch("studentInvoices", invoiceId, {
           invoiceNumber: generateBillingInvoiceNumber({ prefix: settings?.invoicePrefix ?? preview.schoolPrefix, invoiceId }),
         });
-        await snapshotInvoicePaymentInstructionsHelper(ctx, invoiceId);
+        await snapshotInvoicePaymentInstructionsHelper(ctx, invoiceId, bill.bankAccountId);
       }
       return entryIds;
     });
