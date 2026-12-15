@@ -767,7 +767,7 @@ function BillingView({
   }
 
   const activeBills = billing.invoices.filter(invoice => invoice.status !== "cancelled" && invoice.status !== "draft");
-  const summaryCurrency = billing.invoices[0]?.currency ?? billing.settings.defaultCurrency;
+  const summaryCurrency = activeBills[0]?.currency ?? billing.settings.defaultCurrency;
   let discountCents = 0;
   let waiverCents = 0;
   for (const invoice of activeBills) {
