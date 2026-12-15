@@ -115,6 +115,32 @@ it("opens a directly linked profile and dismisses it on Escape", () => {
   expect(window.location.search).toBe(`?${scope}`);
 });
 
+it("keeps the roster usable and lets Clear selection recover from a stale studentId link", () => {
+  const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    mocks.params.set("studentId", "archived-student");
+    mocks.params.set("tab", "profile");
+    window.history.replaceState(null, "", `/academic/students?${mocks.params}`);
+    const baseQuery = mocks.query.getMockImplementation();
+    mocks.query.mockImplementation((ref, args) => {
+      const name = typeof ref === "string" ? ref : getFunctionName(ref);
+      if (args !== "skip" && name.endsWith(":getStudentProfile")) {
+        throw new Error("Student not found");
+      }
+      return baseQuery?.(ref, args);
+    });
+    render(<StudentsPage />);
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    const dialog = screen.getByRole("dialog", { name: "Student profile" });
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("This student record isn’t available.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Clear selection" }));
+    expect(dialog).not.toBeInTheDocument();
+    expect(window.location.search).toBe(`?${scope}`);
+  } finally {
+    errSpy.mockRestore();
+  }
+});
+
 it("shows subject navigation only when columns overflow and tracks both ends", () => {
   render(<StudentsPage />);
   expect(screen.queryByRole("button", { name: "Next subjects" })).not.toBeInTheDocument();

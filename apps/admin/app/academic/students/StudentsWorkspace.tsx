@@ -40,6 +40,7 @@ import { PromotionConfirmationModal } from "./components/PromotionConfirmationMo
 import { StudentCreationForm } from "./components/StudentCreationForm";
 import { StudentEnrollmentDirectory } from "./components/StudentEnrollmentDirectory";
 import { StudentProfileEditor } from "./components/StudentProfileEditor";
+import { QueryErrorBoundary } from "./components/QueryErrorBoundary";
 import { StudentPromotionPanel, type PromotionSubjectMode } from "./components/StudentPromotionPanel";
 import { StudentUnifiedEditorSheet } from "./components/StudentUnifiedEditorSheet";
 import { LifecycleStatusBadge } from "@/components/lifecycle/LifecycleHistory";
@@ -170,15 +171,6 @@ function StudentsPageContent({ directory, schoolId }: { directory: boolean; scho
   const [directoryStatus, setDirectoryStatus] = useState<
     "active" | "suspended" | "withdrawn" | "graduated" | "transferred_out"
   >("active");
-  const selectedProfile = useQuery(
-    api.functions.academic.studentEnrollment.getStudentProfile,
-    selectedStudentId && !invalidContext && !pendingTerm
-      ? {
-          studentId: selectedStudentId as Id<"students">,
-          schoolId,
-        }
-      : "skip",
-  );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isPromoting, setIsPromoting] = useState(false);
   const [promotionStudentIds, setPromotionStudentIds] = useState<string[]>([]);
@@ -481,19 +473,6 @@ function StudentsPageContent({ directory, schoolId }: { directory: boolean; scho
       setIsCancellingPromotion(false);
     }
   };
-
-  const activeStudentForSheet = useMemo(() => {
-    if (!selectedProfile) return null;
-    const matrixStudent = matrix?.students.find((s) => s._id === selectedProfile._id);
-    return {
-      _id: selectedProfile._id,
-      studentName: selectedProfile.displayName,
-      admissionNumber: selectedProfile.admissionNumber,
-      selectedSubjectIds: matrixStudent?.selectedSubjectIds ?? [],
-      photoUrl: selectedProfile.photoUrl,
-      enrollmentStatus: selectedProfile.enrollmentStatus,
-    };
-  }, [matrix, selectedProfile]);
 
   const selectedClassName =
     classes?.find((classDoc) => classDoc._id === selectedClassId)?.name ??
@@ -1129,25 +1108,6 @@ function StudentsPageContent({ directory, schoolId }: { directory: boolean; scho
   </label>;
   const filters = <EnrollmentFilters classes={classes} sessions={sessions} selectedClassId={selectedClassId}
     selectedSessionId={selectedSessionId} onClassChange={handleClassChange} onSessionChange={handleSessionChange} />;
-  const profileDetails = selectedProfile && <div className="space-y-4">
-    <div className="flex items-center gap-3 rounded-xl border border-ui-border bg-ui-surface-subtle p-3">
-      {selectedProfile.photoUrl && <Image src={selectedProfile.photoUrl} width={56} height={56} unoptimized alt="" className="size-14 shrink-0 rounded-xl border border-ui-border object-cover" />}
-      <div className="min-w-0 space-y-1">
-        <h3 className="break-words text-lg font-extrabold text-ui-fg">{selectedProfile.displayName}</h3>
-        <p className="break-words text-sm text-ui-fg-muted">{selectedProfile.admissionNumber} · {selectedProfile.className}</p>
-        <LifecycleStatusBadge status={selectedProfile.enrollmentStatus} />
-      </div>
-    </div>
-    {matrix?.students.some(student => student._id === selectedProfile._id) &&
-      <p className="text-sm">{activeStudentForSheet?.selectedSubjectIds.length ?? 0} of {matrixSummary.totalSubjects} subjects selected</p>}
-    <div className="flex flex-wrap gap-2">
-      <Link href={editorHref} className={workspacePrimaryClass}>Edit student profile</Link>
-      <Link href={recordProfileHref("student", { schoolId, studentId: selectedProfile._id,
-        ...(context.classId && { classId: context.classId }), ...(context.sessionId && { sessionId: context.sessionId }),
-        ...(context.termId && { termId: context.termId }),
-      })} className={workspaceControlClass}>Open Student 360</Link>
-    </div>
-  </div>;
   return (
     <div className={workspaceContentClass}>
       {directory && (
@@ -1164,27 +1124,54 @@ function StudentsPageContent({ directory, schoolId }: { directory: boolean; scho
           />
       )}
 
-      {!directory && <StudentUnifiedEditorSheet
-        activeStudent={activeStudentForSheet}
-        subjects={matrix?.subjects ?? []}
-        totalSubjects={matrixSummary.totalSubjects}
-        isOpen={isSubjectEditorOpen}
-        onClose={() => handleSelectStudent(null)}
-        onToggle={handleToggleSubject}
-        onSetStudentSubjects={handleSetStudentSubjects}
-        classes={classes}
-        onNotice={showNotice}
-        initialTab="subjects"
-        subjectsOnly
-        canEditSubjects={selectedProfile?.enrollmentStatus === "active" &&
-          Boolean(matrix?.students.some(student => student._id === selectedStudentId))}
-      />}
+      {!directory && isSubjectEditorOpen && selectedStudentId && (
+        <QueryErrorBoundary
+          key={`${schoolId}:${selectedStudentId}:subjects`}
+          message="This student record isn’t available."
+          fallback={
+            <WorkspaceDialog title="Student profile" placement="right" dismissOnBackdrop onClose={() => handleSelectStudent(null)}>
+              <div className="space-y-3">
+                <p role="alert" className="text-sm text-status-error-fg">This student record isn’t available.</p>
+                <button type="button" className={workspaceControlClass} onClick={() => handleSelectStudent(null)}>Clear selection</button>
+              </div>
+            </WorkspaceDialog>
+          }
+        >
+          <SelectedStudentSubjectSheet
+            schoolId={schoolId}
+            studentId={selectedStudentId as Id<"students">}
+            matrix={matrix}
+            totalSubjects={matrixSummary.totalSubjects}
+            classes={classes}
+            onClose={() => handleSelectStudent(null)}
+            onToggle={handleToggleSubject}
+            onSetStudentSubjects={handleSetStudentSubjects}
+            onNotice={showNotice}
+          />
+        </QueryErrorBoundary>
+      )}
 
-      {directory ? <PageHeader tone="first-bell" eyebrow="People / Student directory"
-        title={selectedProfile?.displayName ?? "Student directory"}
-        description={selectedProfile ? `${selectedProfile.admissionNumber} · ${selectedProfile.className}` : "Find a student to open their record."}
-        actions={<Link className={workspaceControlClass} href={assignmentHref}>Back to subject assignments</Link>} />
-      : scopedRoster ? <ClassWorkspaceContext
+      {directory ? (
+        <QueryErrorBoundary
+          key={`${schoolId}:${selectedStudentId ?? "none"}:header`}
+          message="This student record isn’t available."
+          fallback={
+            <PageHeader tone="first-bell" eyebrow="People / Student directory"
+              title="Student directory"
+              description="This student record isn’t available."
+              actions={<div className="flex flex-wrap gap-2">
+                {selectedStudentId && <button type="button" className={workspaceControlClass} onClick={() => handleSelectStudent(null)}>Clear selection</button>}
+                <Link className={workspaceControlClass} href={assignmentHref}>Back to subject assignments</Link>
+              </div>} />
+          }
+        >
+          <DirectoryStudentHeader
+            schoolId={schoolId}
+            studentId={selectedStudentId && !invalidContext && !pendingTerm ? (selectedStudentId as Id<"students">) : null}
+            assignmentHref={assignmentHref}
+          />
+        </QueryErrorBoundary>
+      ) : scopedRoster ? <ClassWorkspaceContext
         selection={{ schoolId, classId: selectedClass._id, sessionId: selectedSession._id, termId: rosterTerm.id }}
         className={selectedClass.name} sessionName={selectedSession.name} termName={rosterTerm.name} eyebrow="People / Subject assignments"
         actions={<div className="flex flex-wrap items-end gap-2">{termPicker}<Link className={workspaceControlClass} href={editorHref}>Student directory</Link></div>} />
@@ -1226,9 +1213,20 @@ function StudentsPageContent({ directory, schoolId }: { directory: boolean; scho
               </nav>
               <WorkspacePanel title="Student details">
                 <div className="p-4">
-                  <StudentProfileEditor key={selectedStudentId} studentId={selectedStudentId} classes={classes} onNotice={showNotice}
-                    onStudentArchived={() => handleSelectStudent(null)} onViewAttestation={handleOpenAttestation}
-                    section={activeTab} familyHref={selectedSchoolId ? undefined : studentWorkspaceHref("family", context)} />
+                  <QueryErrorBoundary
+                    key={`${schoolId}:${selectedStudentId}:editor`}
+                    message="This student record isn’t available."
+                    fallback={
+                      <div className="space-y-3">
+                        <p role="alert" className="text-sm text-status-error-fg">This student record isn’t available.</p>
+                        <button type="button" className={workspaceControlClass} onClick={() => handleSelectStudent(null)}>Clear selection</button>
+                      </div>
+                    }
+                  >
+                    <StudentProfileEditor key={selectedStudentId} studentId={selectedStudentId} classes={classes} onNotice={showNotice}
+                      onStudentArchived={() => handleSelectStudent(null)} onViewAttestation={handleOpenAttestation}
+                      section={activeTab} familyHref={selectedSchoolId ? undefined : studentWorkspaceHref("family", context)} />
+                  </QueryErrorBoundary>
                 </div>
               </WorkspacePanel>
             </> : <p className="text-sm text-ui-fg-muted">Select a student to edit their profile.</p>}
@@ -1288,7 +1286,25 @@ function StudentsPageContent({ directory, schoolId }: { directory: boolean; scho
         </WorkspacePanel>
         {selectedStudentId && !isSubjectEditorOpen && <WorkspaceDialog title="Student profile" placement="right"
           dismissOnBackdrop onClose={() => handleSelectStudent(null)}>
-          {profileDetails ?? <p className="text-sm text-ui-fg-muted" role="status">Loading student profile…</p>}
+          <QueryErrorBoundary
+            key={`${schoolId}:${selectedStudentId}:drawer`}
+            message="This student record isn’t available."
+            fallback={
+              <div className="space-y-3">
+                <p role="alert" className="text-sm text-status-error-fg">This student record isn’t available.</p>
+                <button type="button" className={workspaceControlClass} onClick={() => handleSelectStudent(null)}>Clear selection</button>
+              </div>
+            }
+          >
+            <SelectedStudentProfileDrawerBody
+              schoolId={schoolId}
+              studentId={selectedStudentId as Id<"students">}
+              matrix={matrix}
+              totalSubjects={matrixSummary.totalSubjects}
+              editorHref={editorHref}
+              context={context}
+            />
+          </QueryErrorBoundary>
         </WorkspaceDialog>}
       </>}
 
@@ -1442,4 +1458,129 @@ function joinFieldLabels(fields: string[]) {
   if (fields.length === 1) return fields[0];
   if (fields.length === 2) return `${fields[0]} and ${fields[1]}`;
   return `${fields.slice(0, -1).join(", ")}, and ${fields[fields.length - 1]}`;
+}
+
+function SelectedStudentProfileDrawerBody({
+  schoolId,
+  studentId,
+  matrix,
+  totalSubjects,
+  editorHref,
+  context,
+}: {
+  schoolId?: Id<"schools">;
+  studentId: Id<"students">;
+  matrix: { students: Array<{ _id: string; selectedSubjectIds: string[] }> } | undefined;
+  totalSubjects: number;
+  editorHref: string;
+  context: { schoolId?: string; classId?: string; sessionId?: string; termId?: string; studentId?: string };
+}) {
+  const selectedProfile = useQuery(
+    api.functions.academic.studentEnrollment.getStudentProfile,
+    { studentId, schoolId },
+  );
+  if (!selectedProfile) {
+    return <p className="text-sm text-ui-fg-muted" role="status">Loading student profile…</p>;
+  }
+  const matrixStudent = matrix?.students.find(student => student._id === selectedProfile._id);
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-3 rounded-xl border border-ui-border bg-ui-surface-subtle p-3">
+        {selectedProfile.photoUrl && <Image src={selectedProfile.photoUrl} width={56} height={56} unoptimized alt="" className="size-14 shrink-0 rounded-xl border border-ui-border object-cover" />}
+        <div className="min-w-0 space-y-1">
+          <h3 className="break-words text-lg font-extrabold text-ui-fg">{selectedProfile.displayName}</h3>
+          <p className="break-words text-sm text-ui-fg-muted">{selectedProfile.admissionNumber} · {selectedProfile.className}</p>
+          <LifecycleStatusBadge status={selectedProfile.enrollmentStatus} />
+        </div>
+      </div>
+      {matrixStudent && (
+        <p className="text-sm">{matrixStudent.selectedSubjectIds.length} of {totalSubjects} subjects selected</p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Link href={editorHref} className={workspacePrimaryClass}>Edit student profile</Link>
+        <Link href={recordProfileHref("student", { schoolId, studentId: selectedProfile._id,
+          ...(context.classId && { classId: context.classId }), ...(context.sessionId && { sessionId: context.sessionId }),
+          ...(context.termId && { termId: context.termId }),
+        })} className={workspaceControlClass}>Open Student 360</Link>
+      </div>
+    </div>
+  );
+}
+
+function SelectedStudentSubjectSheet({
+  schoolId,
+  studentId,
+  matrix,
+  totalSubjects,
+  classes,
+  onClose,
+  onToggle,
+  onSetStudentSubjects,
+  onNotice,
+}: {
+  schoolId?: Id<"schools">;
+  studentId: Id<"students">;
+  matrix: {
+    students: Array<{ _id: string; selectedSubjectIds: string[] }>;
+    subjects: Array<{ _id: string; name: string; code: string }>;
+  } | undefined;
+  totalSubjects: number;
+  classes: Array<{ _id: string; name: string; level?: string }> | undefined;
+  onClose: () => void;
+  onToggle: (studentId: string, subjectId: string) => void;
+  onSetStudentSubjects: (studentId: string, subjectIds: string[]) => void;
+  onNotice: (notice: { tone: "success" | "error" | "info"; message: string }) => void;
+}) {
+  const selectedProfile = useQuery(
+    api.functions.academic.studentEnrollment.getStudentProfile,
+    { studentId, schoolId },
+  );
+  const matrixStudent = matrix?.students.find(s => s._id === selectedProfile?._id);
+  const activeStudent = selectedProfile
+    ? {
+        _id: selectedProfile._id,
+        studentName: selectedProfile.displayName,
+        admissionNumber: selectedProfile.admissionNumber,
+        selectedSubjectIds: matrixStudent?.selectedSubjectIds ?? [],
+        photoUrl: selectedProfile.photoUrl,
+        enrollmentStatus: selectedProfile.enrollmentStatus,
+      }
+    : null;
+  return (
+    <StudentUnifiedEditorSheet
+      activeStudent={activeStudent}
+      subjects={matrix?.subjects ?? []}
+      totalSubjects={totalSubjects}
+      isOpen
+      onClose={onClose}
+      onToggle={onToggle}
+      onSetStudentSubjects={onSetStudentSubjects}
+      classes={classes}
+      onNotice={onNotice}
+      initialTab="subjects"
+      subjectsOnly
+      canEditSubjects={selectedProfile?.enrollmentStatus === "active" && Boolean(matrixStudent)}
+    />
+  );
+}
+
+function DirectoryStudentHeader({
+  schoolId,
+  studentId,
+  assignmentHref,
+}: {
+  schoolId?: Id<"schools">;
+  studentId: Id<"students"> | null;
+  assignmentHref: string;
+}) {
+  const selectedProfile = useQuery(
+    api.functions.academic.studentEnrollment.getStudentProfile,
+    studentId ? { studentId, schoolId } : "skip",
+  );
+  return (
+    <PageHeader tone="first-bell" eyebrow="People / Student directory"
+      title={selectedProfile?.displayName ?? "Student directory"}
+      description={selectedProfile ? `${selectedProfile.admissionNumber} · ${selectedProfile.className}` : "Find a student to open their record."}
+      actions={<Link className={workspaceControlClass} href={assignmentHref}>Back to subject assignments</Link>} />
+  );
 }

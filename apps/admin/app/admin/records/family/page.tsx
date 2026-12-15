@@ -10,6 +10,7 @@ import type { Id } from "@school/convex/_generated/dataModel";
 import { getAdminWorkspaceAccess } from "@school/shared";
 import { PageHeader, WorkspacePanel, workspaceContentClass, workspaceControlClass, workspaceInputClass } from "@school/ui";
 import { useAuth } from "@/AuthProvider";
+import { useAdminSections } from "@/AdminWorkspaceFrame";
 import { isDifferentClassBranch } from "@/ClassWorkspaceContext";
 import { QueryErrorBoundary } from "../../../academic/students/components/QueryErrorBoundary";
 import { studentWorkspaceHref } from "../../../academic/students/student-workspace-links";
@@ -17,7 +18,7 @@ import { CollectionsReadBoundary } from "../../../billing/collections/collection
 import { formatBillingMinor } from "../../../billing/utils";
 
 const enrollment = api.functions.academic.studentEnrollment;
-type Family = FunctionReturnType<typeof enrollment.getStudentFamilyProfile>;
+type Family = FunctionReturnType<typeof enrollment.getFamilyRecordProfile>;
 type BillingTerms = FunctionReturnType<typeof api.functions.billingCollections.listCollectionTerms>;
 
 export default function FamilyPage() {
@@ -28,6 +29,7 @@ export default function FamilyPage() {
 
 function FamilyRoute() {
   const { workspaceAccess, selectedSchoolId } = useAuth();
+  const sections = useAdminSections();
   const pathname = usePathname();
   const params = useSearchParams();
   if (workspaceAccess?.state !== "ready") return <p role="status">Checking access…</p>;
@@ -42,9 +44,11 @@ function FamilyRoute() {
   const editorHref = studentWorkspaceHref("editor", {
     schoolId, studentId, termId, classId: params.get("classId") ?? undefined, sessionId: params.get("sessionId") ?? undefined,
   }, "family");
+  const canViewFees = workspaceAccess.effectiveCapabilities.includes("finance.reports.view") &&
+    sections.some(section => section.href === "/billing/collections");
   return <QueryErrorBoundary key={`${schoolId}:${studentId}`} message="Couldn’t load this family record.">
     <FamilyRecord schoolId={schoolId} studentId={studentId} termId={termId} editorHref={editorHref}
-      canViewFees={workspaceAccess.effectiveCapabilities.includes("finance.reports.view")} />
+      canViewFees={canViewFees} />
   </QueryErrorBoundary>;
 }
 
@@ -53,7 +57,7 @@ function FamilyRecord({ schoolId, studentId, termId, editorHref, canViewFees }: 
 }) {
   // The explicit school read confirms the anchor before any same-school household data is requested.
   const student = useQuery(enrollment.getStudentProfile, { schoolId, studentId });
-  const record = useQuery(enrollment.getStudentFamilyProfile, student ? { schoolId, studentId } : "skip");
+  const record = useQuery(enrollment.getFamilyRecordProfile, student ? { schoolId, studentId } : "skip");
   const [picked, setPicked] = useState<Family["parents"][number]["_id"]>();
   const guardian = record?.parents.find(parent => parent._id === picked) ?? record?.parents.find(parent => parent.isPrimaryContact) ?? record?.parents[0];
   if (!record) return <p role="status">Loading family…</p>;
@@ -83,7 +87,7 @@ function FamilyRecord({ schoolId, studentId, termId, editorHref, canViewFees }: 
           </ul>
         </WorkspacePanel>
         {canViewFees && <CollectionsReadBoundary fallback={() => <p role="alert">Couldn’t load family fee information.</p>}>
-          <FamilyFees schoolId={schoolId} initialTermId={termId} students={record.students} />
+          <FamilyFees schoolId={schoolId} anchorStudentId={studentId} initialTermId={termId} students={record.students} />
         </CollectionsReadBoundary>}
       </div>
       <WorkspacePanel title="Family members">
@@ -101,8 +105,8 @@ function FamilyRecord({ schoolId, studentId, termId, editorHref, canViewFees }: 
   </>;
 }
 
-function FamilyFees({ schoolId, initialTermId, students }: {
-  schoolId: Id<"schools">; initialTermId?: string; students: Family["students"];
+function FamilyFees({ schoolId, anchorStudentId, initialTermId, students }: {
+  schoolId: Id<"schools">; anchorStudentId: Id<"students">; initialTermId?: string; students: Family["students"];
 }) {
   const periods = useQuery(api.functions.billingCollections.listCollectionTerms, { schoolId });
   const [picked, setPicked] = useState(initialTermId);
@@ -116,28 +120,31 @@ function FamilyFees({ schoolId, initialTermId, students }: {
             {periods.terms.map(row => <option key={row.termId} value={row.termId}>{row.termName} · {row.sessionName}</option>)}
           </select>
         </label>
-        {term && <ul className="divide-y divide-ui-border">
-          {students.map(child => <li key={child._id} className="flex flex-wrap items-baseline justify-between gap-2 py-2">
-            <span className="font-semibold">{child.studentName}</span>
-            <CollectionsReadBoundary key={term.termId} fallback={() => <span className="text-ui-fg-muted">Amount unavailable</span>}>
-              <AppliedFees schoolId={schoolId} studentId={child._id} term={term} currency={periods.currency} />
-            </CollectionsReadBoundary>
-          </li>)}
-        </ul>}
+        {term && <CollectionsReadBoundary key={`${schoolId}:${anchorStudentId}:${term.termId}:${periods.currency}`} fallback={() => <p role="alert">Couldn’t load family fee amounts.</p>}>
+          <FamilyTermFeeRows schoolId={schoolId} anchorStudentId={anchorStudentId} term={term} currency={periods.currency} students={students} />
+        </CollectionsReadBoundary>}
         {term && <p className="text-ui-fg-muted">Amounts applied to issued school fees. They don’t identify who paid.</p>}
       </> : <p>No fee terms are available.</p>}
     </div>
   </WorkspacePanel>;
 }
 
-function AppliedFees({ schoolId, studentId, term, currency }: {
-  schoolId: Id<"schools">; studentId: Id<"students">; term: BillingTerms["terms"][number]; currency: string;
+function FamilyTermFeeRows({ schoolId, anchorStudentId, term, currency, students }: {
+  schoolId: Id<"schools">; anchorStudentId: Id<"students">; term: BillingTerms["terms"][number]; currency: string; students: Family["students"];
 }) {
-  const fees = useQuery(api.functions.billing.listStudentInvoicesAndPayments, { schoolId, studentId });
-  if (!fees) return <span role="status">Loading amount…</span>;
-  const invoices = fees.invoices.map(row => row.invoice).filter(invoice => invoice.schoolId === schoolId && invoice.studentId === studentId &&
-    invoice.sessionId === term.sessionId && invoice.termId === term.termId && invoice.currency === currency &&
-    invoice.status !== "cancelled" && invoice.status !== "draft");
-  return invoices.length ? <strong>{formatBillingMinor(invoices.reduce((total, invoice) => total + Math.round(invoice.amountPaid * 100), 0), currency)}</strong>
-    : <span className="text-ui-fg-muted">No issued fees in {currency}</span>;
+  const summary = useQuery(api.functions.billingCollections.getFamilyTermAppliedFees, {
+    schoolId, anchorStudentId, sessionId: term.sessionId, termId: term.termId, currency,
+  });
+  const byStudent = new Map(summary?.students.map(row => [row.studentId, row]));
+  return <ul className="divide-y divide-ui-border">
+    {students.map(child => {
+      const totals = byStudent.get(child._id);
+      return <li key={child._id} className="flex flex-wrap items-baseline justify-between gap-2 py-2">
+        <span className="font-semibold">{child.studentName}</span>
+        {!summary ? <span role="status">Loading amount…</span>
+          : totals?.hasIssuedInvoices ? <strong>{formatBillingMinor(totals.collectedMinor, summary.currency)}</strong>
+            : <span className="text-ui-fg-muted">No issued fees in {summary.currency}</span>}
+      </li>;
+    })}
+  </ul>;
 }
