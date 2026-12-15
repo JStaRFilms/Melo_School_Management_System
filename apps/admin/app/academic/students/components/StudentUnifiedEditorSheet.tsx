@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { BookOpen, Check, Info, UserCog, Users } from "lucide-react";
 import { AdminSheet } from "@/components/ui/AdminSheet";
 import { lifecycleButton } from "@/components/lifecycle/LifecycleContextFields";
@@ -21,6 +21,8 @@ interface StudentUnifiedEditorSheetProps {
   onViewAttestation?: (studentId: string) => void;
   initialTab?: "subjects" | "profile" | "family";
   canEditSubjects?: boolean;
+  subjectsOnly?: boolean;
+  profileSummary?: ReactNode;
 }
 
 export function StudentUnifiedEditorSheet({
@@ -37,6 +39,8 @@ export function StudentUnifiedEditorSheet({
   onViewAttestation,
   initialTab = "profile",
   canEditSubjects = false,
+  subjectsOnly = false,
+  profileSummary,
 }: StudentUnifiedEditorSheetProps) {
   const [tab, setTab] = useState<"subjects" | "profile" | "family">(initialTab);
   useEffect(() => {
@@ -56,7 +60,7 @@ export function StudentUnifiedEditorSheet({
     >
       {activeStudent && (
         <div className="space-y-4">
-          <div
+          {!subjectsOnly && <div
             className="grid grid-cols-3 gap-1 rounded-xl bg-ui-surface-subtle p-1"
             aria-label="Student editor sections"
           >
@@ -82,14 +86,13 @@ export function StudentUnifiedEditorSheet({
                 {label}
               </button>
             ))}
-          </div>
+          </div>}
 
           {tab === "subjects" && canEditSubjects ? (
             <div className="space-y-3.5">
               <div className="flex items-center justify-between gap-3 rounded-xl border border-ui-border bg-ui-surface-subtle p-3">
                 <p className="text-xs text-ui-fg-muted">
-                  Active roster subjects ({activeStudent.selectedSubjectIds.length} of{" "}
-                  {totalSubjects}). Changes save immediately.
+                  {activeStudent.selectedSubjectIds.length} of {totalSubjects} subjects selected
                 </p>
               </div>
 
@@ -151,6 +154,8 @@ export function StudentUnifiedEditorSheet({
                 })}
               </div>
             </div>
+          ) : subjectsOnly ? (
+            tab === "subjects" ? <p className="text-sm text-ui-fg-muted">This student’s subjects can’t be edited in the selected class and session.</p> : profileSummary
           ) : (
             <div className="space-y-4">
               {tab === "subjects" && (

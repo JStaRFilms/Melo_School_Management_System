@@ -89,21 +89,12 @@ export function SubjectSelectionMobileEditor({
               <div className="min-w-0 flex-1">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="truncate text-[15px] font-black tracking-tight text-ui-fg">
-                      {humanNameFinalStrict(student.studentName)}
-                    </p>
+                    <button type="button" className="min-h-11 text-left text-[15px] font-bold text-ui-accent-fg underline underline-offset-2"
+                      onClick={() => openUnifiedEditor(student._id, "profile")}>{humanNameFinalStrict(student.studentName)}</button>
                     <p className="mt-1 text-[9px] font-bold uppercase tracking-[0.2em] text-ui-fg-muted">
                       ID: {student.admissionNumber}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => openUnifiedEditor(student._id, "profile")}
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-ui-border bg-ui-surface shadow-sm ring-1 ring-ui-border transition-all active:scale-[0.98] hover:border-ui-border hover:bg-ui-surface-subtle cursor-pointer"
-                    aria-label="Edit Profile"
-                  >
-                    <UserCog className="h-4 w-4 text-ui-fg-muted" />
-                  </button>
                 </div>
 
                 {/* Status Badges */}

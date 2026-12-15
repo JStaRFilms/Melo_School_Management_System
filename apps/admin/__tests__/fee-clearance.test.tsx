@@ -42,11 +42,30 @@ it("shows counts to Finance viewers but does not offer policy editing or load da
   expect(mocks.read).not.toHaveBeenCalled();
 });
 
+it("marks current and next milestones without inventing counts for an unavailable roster", () => {
+  const next = { effectiveOn: "2027-02-01", minimumPercent: 75 };
+  mocks.read.mockImplementation((name: string) => {
+    if (name === "listCollectionTerms") return { terms: [{ termId: "term", termName: "First Term", sessionName: "2026/27", active: true }] };
+    if (name === "getFeeClearancePolicy") return { enabled: true, milestones: [...milestones, next], version: 3 };
+    if (name === "getTermClearanceOverview") return { current: milestones[0], next, nextAt: null, counts: null };
+  });
+  render(<FeeClearancePage />);
+  const schedule = within(screen.getByRole("region", { name: "Milestone schedule" }));
+  expect(schedule.getByText("In effect")).toBeInTheDocument();
+  expect(schedule.getByText("Next")).toBeInTheDocument();
+  const today = within(screen.getByRole("region", { name: "Clearance today" }));
+  expect(today.getByText("50%")).toBeInTheDocument();
+  expect(today.getByText(/counts aren’t available/i)).toBeInTheDocument();
+  expect(today.queryByText("0")).not.toBeInTheDocument();
+});
+
 it("requires a server preview and retries an unconfirmed save with the same request reference", async () => {
   mocks.query.mockResolvedValue({ enabled: true, milestones, version: 4, confirmation: "reviewed" });
   mocks.save.mockRejectedValueOnce(new Error("Disconnected")).mockResolvedValueOnce({ version: 4 });
   render(<FeeClearancePage />);
   fireEvent.click(screen.getByRole("button", { name: "Edit schedule" }));
+  expect(screen.getByRole("heading", { name: "Edit schedule" })).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Clearance today" })).not.toBeInTheDocument();
   fireEvent.click(screen.getByLabelText("Enable fee clearance"));
   fireEvent.click(screen.getByRole("button", { name: "Add milestone" }));
   fireEvent.change(screen.getByLabelText("Milestone 1 date"), { target: { value: milestones[0].effectiveOn } });

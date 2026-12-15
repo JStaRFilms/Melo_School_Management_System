@@ -28,6 +28,7 @@ interface StudentProfileFormFieldsProps {
   address: string;
   classes: ClassSummary[];
   placementDisabled?: boolean;
+  section?: "placement" | "identity";
   onFirstNameChange: (value: string) => void;
   onLastNameChange: (value: string) => void;
   onAdmissionNumberChange: (value: string) => void;
@@ -54,6 +55,7 @@ export function StudentProfileFormFields({
   address,
   classes,
   placementDisabled = false,
+  section,
   onFirstNameChange,
   onLastNameChange,
   onAdmissionNumberChange,
@@ -67,7 +69,7 @@ export function StudentProfileFormFields({
 }: StudentProfileFormFieldsProps) {
   return (
     <div className="grid gap-4 sm:grid-cols-2">
-      {!structuredName ? <Field label="Full name"><input value={fullName} onChange={event => onFullNameChange(event.target.value)} className={fieldInputClassName} /><button type="button" onClick={() => onStructuredNameChange(true)}>Enter name parts</button></Field> : <>
+      {section !== "placement" && <>{!structuredName ? <Field label="Full name"><input value={fullName} onChange={event => onFullNameChange(event.target.value)} className={fieldInputClassName} /><button type="button" onClick={() => onStructuredNameChange(true)}>Enter name parts</button></Field> : <>
       <p className="text-xs text-ui-fg-muted sm:col-span-2">Recorded name: {fullName}<button type="button" className="ml-2 underline" onClick={() => onStructuredNameChange(false)}>Use full name</button></p>
       <Field label="First Name">
         <input
@@ -95,8 +97,8 @@ export function StudentProfileFormFields({
           className={fieldInputClassName}
           placeholder="4A-..."
         />
-      </Field>
-      <Field label="Active Class">
+      </Field></>}
+      {section !== "identity" && <><Field label="Active Class">
         <select
           value={classId}
           disabled={placementDisabled}
@@ -117,8 +119,8 @@ export function StudentProfileFormFields({
           className={fieldInputClassName}
           placeholder="e.g. Blue House"
         />
-      </Field>
-      <Field label="Gender">
+      </Field></>}
+      {section !== "placement" && <><Field label="Gender">
         <select
           value={gender}
           onChange={(event) => onGenderChange(event.target.value)}
@@ -167,7 +169,7 @@ export function StudentProfileFormFields({
           className={fieldInputClassName}
           placeholder="Residential address"
         />
-      </Field>}
+      </Field>}</>}
     </div>
   );
 }

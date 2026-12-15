@@ -42,22 +42,21 @@ export function SubjectSelectionDesktopTable({
       <table className="w-full border-separate border-spacing-0">
         <thead>
           <tr>
-            <th className="sticky left-0 z-30 min-w-[340px] w-[340px] border-b border-r-2 border-b-slate-200 border-r-slate-100 bg-ui-surface-subtle px-4 py-3 text-left text-[9px] font-black uppercase tracking-[0.15em] text-ui-fg">
-              Student Identity & Enrollment
+            <th scope="col" className="sticky left-0 z-30 min-w-[210px] w-[32%] border-b border-r border-ui-border bg-ui-surface-subtle px-4 py-3 text-left text-xs font-bold text-ui-fg">
+              Student
             </th>
             {matrix.subjects.length === 0 ? (
-              <th className="border-b border-b-slate-200 bg-ui-surface-subtle p-3 text-left text-[9px] font-extrabold uppercase tracking-[0.05em] text-ui-fg-muted">
-                Subject Enrollment Status
+              <th scope="col" className="border-b border-ui-border bg-ui-surface-subtle p-3 text-left text-xs font-bold text-ui-fg">
+                Subjects
               </th>
             ) : (
               matrix.subjects.map((subject) => (
                 <th
                   key={subject._id}
-                  className="min-w-[64px] border-b border-b-slate-200 bg-ui-surface-subtle p-3 text-center text-[9px] font-extrabold uppercase tracking-[0.05em] text-ui-fg-muted"
+                  scope="col"
+                  className="min-w-[64px] border-b border-ui-border bg-ui-surface-subtle p-3 text-center text-xs font-bold text-ui-fg"
                 >
-                  <div className="truncate" title={subject.name}>
-                    {subject.code}
-                  </div>
+                  {subject.name}
                 </th>
               ))
             )}
@@ -74,7 +73,7 @@ export function SubjectSelectionDesktopTable({
                   selectedStudentId === student._id ? "bg-[color:var(--melo-nav-selected)]" : ""
                 } ${isSelectedForPromotion ? "bg-[color:var(--melo-nav-selected)] ring-1 ring-inset ring-ui-accent-fg" : ""}`}
               >
-                <td className="sticky left-0 z-20 min-w-[340px] w-[340px] border-r-2 border-r-slate-100 bg-ui-surface p-3.5">
+                <td className={`sticky left-0 z-20 min-w-[210px] border-r border-ui-border p-3 ${selectedStudentId === student._id ? "bg-[color:var(--melo-nav-selected)]" : "bg-ui-surface"}`}>
                   <div className="flex items-start gap-3">
                     {/* Checkbox */}
                     <div className="pt-1 shrink-0">
@@ -112,7 +111,7 @@ export function SubjectSelectionDesktopTable({
                           onClick={() => onSelectStudent?.(student._id)}
                           className="min-w-0 flex-1 truncate text-left group cursor-pointer"
                         >
-                          <p className="truncate text-xs font-bold text-ui-fg group-hover:text-ui-accent-fg transition-colors">
+                          <p className="truncate text-sm font-bold text-ui-accent-fg underline decoration-ui-border underline-offset-2 group-hover:decoration-current">
                             {humanNameFinalStrict(student.studentName)}
                           </p>
                           <p className="truncate text-[10px] font-semibold text-ui-fg-muted">

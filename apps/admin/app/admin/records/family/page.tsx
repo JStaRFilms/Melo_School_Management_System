@@ -1,0 +1,140 @@
+"use client";
+
+import { Suspense, useState } from "react";
+import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
+import { api } from "@school/convex/_generated/api";
+import type { Id } from "@school/convex/_generated/dataModel";
+import { getAdminWorkspaceAccess } from "@school/shared";
+import { PageHeader, WorkspacePanel, workspaceContentClass, workspaceControlClass, workspaceInputClass } from "@school/ui";
+import { useAuth } from "@/AuthProvider";
+import { isDifferentClassBranch } from "@/ClassWorkspaceContext";
+import { studentWorkspaceHref } from "../../../academic/students/student-workspace-links";
+import { CollectionsReadBoundary } from "../../../billing/collections/collections-data";
+import { formatBillingMinor } from "../../../billing/utils";
+
+const enrollment = api.functions.academic.studentEnrollment;
+type Family = FunctionReturnType<typeof enrollment.getStudentFamilyProfile>;
+type BillingTerms = FunctionReturnType<typeof api.functions.billingCollections.listCollectionTerms>;
+
+export default function FamilyPage() {
+  return <div className={workspaceContentClass}>
+    <Suspense fallback={<p role="status">Loading family…</p>}><FamilyRoute /></Suspense>
+  </div>;
+}
+
+function FamilyRoute() {
+  const { workspaceAccess, selectedSchoolId } = useAuth();
+  const pathname = usePathname();
+  const params = useSearchParams();
+  if (workspaceAccess?.state !== "ready") return <p role="status">Checking access…</p>;
+  if (getAdminWorkspaceAccess(pathname, workspaceAccess, Boolean(selectedSchoolId)).state !== "allowed") {
+    return <p>This family record isn’t available to your account.</p>;
+  }
+  const schoolId = workspaceAccess.branch.schoolId as Id<"schools">;
+  if (isDifferentClassBranch(params, schoolId)) return <p>This family record isn’t in your selected branch.</p>;
+  const studentId = params.get("studentId") as Id<"students"> | null;
+  if (!studentId) return <p>Open a family from a student’s Parents & contacts section.</p>;
+  const termId = params.get("termId") ?? undefined;
+  const editorHref = studentWorkspaceHref("editor", {
+    schoolId, studentId, termId, classId: params.get("classId") ?? undefined, sessionId: params.get("sessionId") ?? undefined,
+  }, "family");
+  return <FamilyRecord key={`${schoolId}:${studentId}`} {...{ schoolId, studentId, termId, editorHref }}
+    canViewFees={workspaceAccess.effectiveCapabilities.includes("finance.reports.view")} />;
+}
+
+function FamilyRecord({ schoolId, studentId, termId, editorHref, canViewFees }: {
+  schoolId: Id<"schools">; studentId: Id<"students">; termId?: string; editorHref: string; canViewFees: boolean;
+}) {
+  // The explicit school read confirms the anchor before any same-school household data is requested.
+  const student = useQuery(enrollment.getStudentProfile, { schoolId, studentId });
+  const record = useQuery(enrollment.getStudentFamilyProfile, student ? { studentId } : "skip");
+  const [picked, setPicked] = useState<Family["parents"][number]["_id"]>();
+  const guardian = record?.parents.find(parent => parent._id === picked) ?? record?.parents.find(parent => parent.isPrimaryContact) ?? record?.parents[0];
+  if (!record) return <p role="status">Loading family…</p>;
+  return <>
+    <PageHeader tone="first-bell" eyebrow="People / Family" title={record.family?.name ?? "Family"}
+      description={student ? `Opened from ${student.displayName}` : undefined}
+      actions={<Link href={editorHref} className={workspaceControlClass}>Back to student editor</Link>} />
+    {record.family ? <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(230px,1fr)]">
+      <div className="space-y-4">
+        <WorkspacePanel title={guardian?.name ?? "Guardian details"} eyebrow={guardian ? "Selected guardian" : undefined}>
+          {guardian ? <div className="space-y-3 p-4 text-sm">
+            <dl className="grid gap-3 sm:grid-cols-2">
+              <div><dt className="text-ui-fg-muted">Email</dt><dd className="break-all font-semibold">{guardian.email || "No email listed"}</dd></div>
+              <div><dt className="text-ui-fg-muted">Phone</dt><dd className="font-semibold">{guardian.phone || "No phone listed"}</dd></div>
+              <div><dt className="text-ui-fg-muted">Relationship</dt><dd className="font-semibold">{guardian.relationship || "Not recorded"}</dd></div>
+              {guardian.effectiveAddress && <div><dt className="text-ui-fg-muted">Contact address</dt><dd className="break-words font-semibold">{guardian.effectiveAddress}</dd></div>}
+            </dl>
+            <p className="text-ui-fg-muted">Sending email to an individual guardian from Melo isn’t available.</p>
+          </div> : <p className="p-4 text-sm text-ui-fg-muted">No guardians are linked to this family.</p>}
+        </WorkspacePanel>
+        <WorkspacePanel title="Linked students">
+          <ul className="divide-y divide-ui-border px-4">
+            {record.students.map(child => <li className="py-3 text-sm" key={child._id}>
+              <span className="font-semibold">{child.studentName}</span>
+              <p className="text-ui-fg-muted">{child.admissionNumber} · {child.className}</p>
+            </li>)}
+          </ul>
+        </WorkspacePanel>
+        {canViewFees && <CollectionsReadBoundary fallback={() => <p role="alert">Couldn’t load family fee information.</p>}>
+          <FamilyFees schoolId={schoolId} initialTermId={termId} students={record.students} />
+        </CollectionsReadBoundary>}
+      </div>
+      <WorkspacePanel title="Family members">
+        {record.parents.length ? <ul className="divide-y divide-ui-border p-2">
+          {record.parents.map(parent => <li key={parent._id}>
+            <button type="button" aria-pressed={guardian?._id === parent._id} onClick={() => setPicked(parent._id)}
+              className={`min-h-11 w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-ui-surface-subtle ${guardian?._id === parent._id ? "bg-[color:var(--melo-nav-selected)]" : ""}`}>
+              <span className="block font-semibold">{parent.name}</span>
+              <span className="text-ui-fg-muted">{[parent.relationship || "Guardian", parent.isPrimaryContact && "Primary contact"].filter(Boolean).join(" · ")}</span>
+            </button>
+          </li>)}
+        </ul> : <p className="p-4 text-sm text-ui-fg-muted">No linked contacts.</p>}
+      </WorkspacePanel>
+    </div> : <p className="text-sm text-ui-fg-muted">This student isn’t linked to a family.</p>}
+  </>;
+}
+
+function FamilyFees({ schoolId, initialTermId, students }: {
+  schoolId: Id<"schools">; initialTermId?: string; students: Family["students"];
+}) {
+  const periods = useQuery(api.functions.billingCollections.listCollectionTerms, { schoolId });
+  const [picked, setPicked] = useState(initialTermId);
+  const term = picked ? periods?.terms.find(row => row.termId === picked) : periods?.terms.find(row => row.active) ?? periods?.terms[0];
+  return <WorkspacePanel title="Collected by student" description={periods?.currency}>
+    <div className="space-y-3 p-4 text-sm">
+      {!periods ? <p role="status">Loading fee terms…</p> : periods.terms.length ? <>
+        <label className="grid max-w-md gap-1 font-semibold">Fee term
+          <select className={workspaceInputClass} value={term?.termId ?? ""} onChange={event => setPicked(event.currentTarget.value)}>
+            {!term && <option value="" disabled>Choose an available term</option>}
+            {periods.terms.map(row => <option key={row.termId} value={row.termId}>{row.termName} · {row.sessionName}</option>)}
+          </select>
+        </label>
+        {term && <ul className="divide-y divide-ui-border">
+          {students.map(child => <li key={child._id} className="flex flex-wrap items-baseline justify-between gap-2 py-2">
+            <span className="font-semibold">{child.studentName}</span>
+            <CollectionsReadBoundary key={term.termId} fallback={() => <span className="text-ui-fg-muted">Amount unavailable</span>}>
+              <AppliedFees schoolId={schoolId} studentId={child._id} term={term} currency={periods.currency} />
+            </CollectionsReadBoundary>
+          </li>)}
+        </ul>}
+        {term && <p className="text-ui-fg-muted">Amounts applied to issued school fees. They don’t identify who paid.</p>}
+      </> : <p>No fee terms are available.</p>}
+    </div>
+  </WorkspacePanel>;
+}
+
+function AppliedFees({ schoolId, studentId, term, currency }: {
+  schoolId: Id<"schools">; studentId: Id<"students">; term: BillingTerms["terms"][number]; currency: string;
+}) {
+  const fees = useQuery(api.functions.billing.listStudentInvoicesAndPayments, { studentId });
+  if (!fees) return <span role="status">Loading amount…</span>;
+  const invoices = fees.invoices.map(row => row.invoice).filter(invoice => invoice.schoolId === schoolId && invoice.studentId === studentId &&
+    invoice.sessionId === term.sessionId && invoice.termId === term.termId && invoice.currency === currency &&
+    invoice.status !== "cancelled" && invoice.status !== "draft");
+  return invoices.length ? <strong>{formatBillingMinor(invoices.reduce((total, invoice) => total + Math.round(invoice.amountPaid * 100), 0), currency)}</strong>
+    : <span className="text-ui-fg-muted">No issued fees in {currency}</span>;
+}
