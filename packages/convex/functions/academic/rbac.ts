@@ -686,10 +686,6 @@ export const getPermissionWorkspace = query({
         q.eq("scope", "branch").eq("schoolId", args.schoolId),
       )
       .take(101);
-    const link = await ctx.db
-      .query("schoolGroupBranches")
-      .withIndex("by_school", (q) => q.eq("schoolId", args.schoolId))
-      .unique();
     const effectiveRoleTemplates = await resolveEffectiveGroupSetting(
       ctx,
       args.schoolId,
@@ -706,6 +702,33 @@ export const getPermissionWorkspace = query({
       throw new ConvexError(
         "Directory exceeds supported size; bounded support review required",
       );
+    const templates = [...global, ...availableTemplates];
+    const templatesById = new Map<Id<"roleTemplates">, Doc<"roleTemplates">>(
+      [...templates, ...branch].map((template) => [template._id, template]),
+    );
+    const groupLinks = await ctx.db
+      .query("schoolGroupBranches")
+      .withIndex("by_school", (q) => q.eq("schoolId", args.schoolId))
+      .take(2);
+    const groupLink = groupLinks[0] ?? null;
+    const singleGroupId = groupLinks.length === 1 ? groupLinks[0].groupId : null;
+    const activeGroup = groupLink ? await ctx.db.get(groupLink.groupId) : null;
+    const proprietorPersonId = activeGroup?.status === "active" ? activeGroup.proprietorPersonId : null;
+    const extraTemplates = new Map<Id<"roleTemplates">, Promise<Doc<"roleTemplates"> | null>>();
+    const loadTemplate = (id: Id<"roleTemplates">) => {
+      const cached = templatesById.get(id);
+      if (cached) return Promise.resolve(cached);
+      let pending = extraTemplates.get(id);
+      if (!pending) {
+        pending = ctx.db.get(id);
+        extraTemplates.set(id, pending);
+      }
+      return pending;
+    };
+    const isTemplateInSchoolScope = (template: Doc<"roleTemplates">) =>
+      template.scope === "global" ||
+      (template.scope === "branch" && template.schoolId === args.schoolId) ||
+      (template.scope === "group" && singleGroupId !== null && template.groupId === singleGroupId);
     return {
       catalog: canonicalCapabilities([...CAPABILITY_CATALOG]),
       factoryTemplates: Object.entries(FACTORY_ROLE_DEFINITIONS).map(
@@ -715,7 +738,8 @@ export const getPermissionWorkspace = query({
           capabilities: canonicalCapabilities(value.capabilities),
         }),
       ),
-      templates: [...global, ...availableTemplates],
+      templates: templates.map((template) => ({ ...template, capabilities: effectiveTemplateCapabilities(template) })),
+      branchVersions: branch,
       templateGovernance: {
         source: effectiveRoleTemplates.source,
         mode: effectiveRoleTemplates.mode,
@@ -725,13 +749,44 @@ export const getPermissionWorkspace = query({
       canConfigureTemplates: auth.owner,
       ceiling: auth.ceiling,
       members: await Promise.all(
-        members.map(async (m) => ({
-          membershipId: m._id,
-          personId: m.personId,
-          name: (await ctx.db.get(m.personId))?.name ?? "Unavailable person",
-          displayTitle: m.displayTitle ?? "",
-          isSelf: m._id === auth.membershipId,
-        })),
+        members.map(async (m) => {
+          const [person, roles] = await Promise.all([
+            ctx.db.get(m.personId),
+            ctx.db.query("membershipRoleAssignments")
+              .withIndex("by_membership", (q) => q.eq("membershipId", m._id)).take(101),
+          ]);
+          let isProprietor = proprietorPersonId !== null && proprietorPersonId === m.personId;
+          if (!isProprietor) {
+            const roleTemplates = await Promise.all(roles.map(({ roleTemplateId }) => loadTemplate(roleTemplateId)));
+            isProprietor = roles.some((ra, index) => {
+              const template = roleTemplates[index];
+              if (template?.code === "proprietor") return isTemplateInSchoolScope(template);
+              return !template && ra.roleTemplateKey === "proprietor";
+            });
+          }
+          let legacyBaseline = false;
+          if (Boolean(m.legacyUserId) && !isProprietor && roles.length === 0 && m.permissionsManagedAt === undefined) {
+            const [directGrant, directRestriction, ceiling] = await Promise.all([
+              ctx.db.query("membershipDirectGrants").withIndex("by_membership", (q) => q.eq("membershipId", m._id)).first(),
+              ctx.db.query("membershipDirectRestrictions").withIndex("by_membership", (q) => q.eq("membershipId", m._id)).first(),
+              ctx.db.query("delegationCeilings").withIndex("by_membership", (q) => q.eq("membershipId", m._id)).first(),
+            ]);
+            legacyBaseline = !directGrant && !directRestriction && !ceiling;
+          }
+          return {
+            membershipId: m._id,
+            personId: m.personId,
+            name: person?.name ?? "Unavailable person",
+            displayTitle: m.displayTitle ?? "",
+            isSelf: m._id === auth.membershipId,
+            isProprietor,
+            legacyBaseline,
+            roleNames: [...new Set(roles.flatMap(({ roleTemplateId, roleTemplateKey }) => {
+              const name = templatesById.get(roleTemplateId)?.name ?? (roleTemplateKey ? FACTORY_ROLE_DEFINITIONS[roleTemplateKey]?.name : undefined);
+              return name ? [name] : [];
+            }))],
+          };
+        }),
       ),
     };
   },

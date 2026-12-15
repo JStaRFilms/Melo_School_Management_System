@@ -459,7 +459,7 @@ describe("default-school shell", () => {
     fireEvent.click(screen.getByRole("button", { name: "Search pages and records" }));
     expect(within(screen.getByRole("dialog")).getByRole("link", { name: "Import Students" })).toHaveAttribute("href", "/students/import");
     expect(screen.queryByText(/Branch switching is unavailable/)).not.toBeInTheDocument();
-    expect(screen.queryByRole("combobox", { name: "Active branch" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Active branch:/ })).not.toBeInTheDocument();
   });
   it("switches only on a scoped route after guard approval and scopes branding to the target", async () => {
     path = "/admin/permissions";
@@ -482,19 +482,19 @@ describe("default-school shell", () => {
     expect(screen.getByText("Scoped permissions")).toBeInTheDocument();
     expect(mocks.query).toHaveBeenCalledWith(expect.anything(), { schoolId: "branch-two" });
     expect(screen.queryByRole("link", { name: "Students" })).not.toBeInTheDocument();
-    const branch = screen.getByRole("combobox", { name: "Active branch" });
+    const branch = screen.getByRole("button", { name: "Active branch: Branch Two" });
     fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
-    expect(screen.getByRole("combobox", { name: "Active branch" })).toBe(branch);
-    expect(branch).toHaveValue("branch-two");
+    expect(screen.getByRole("button", { name: "Active branch: Branch Two" })).toBe(branch);
     expect(mocks.departure).not.toHaveBeenCalled();
-    fireEvent.change(branch, { target: { value: "default" } });
+    fireEvent.click(branch);
+    fireEvent.click(screen.getByRole("option", { name: /Default School/ }));
     await waitFor(() => expect(selectSchool).toHaveBeenCalledWith("default"));
   });
 
   it("keeps daily workspaces in navigation after a proprietor switches branches", async () => {
     availableBranches = [
-      { ...ready.branch, isHeadquarters: true },
-      { ...ready.branch, schoolId: "branch-two", name: "Annex", slug: "annex", isHeadquarters: false },
+      { ...ready.branch, status: "active", isHeadquarters: true },
+      { ...ready.branch, status: "active", schoolId: "branch-two", name: "Annex", slug: "annex", isHeadquarters: false },
     ];
     const effectiveCapabilities = ["settings.general.view", "settings.general.edit", "finance.reports.view",
       "finance.bank_details.manage", "finance.settlements.view", "enrollment.intakes.manage", "staff.list.view"];
@@ -505,7 +505,8 @@ describe("default-school shell", () => {
       features: { billing: true, collectionsV2: true },
     });
     const view = render(<StaffWorkspace><p>Home content</p></StaffWorkspace>);
-    fireEvent.change(screen.getByRole("combobox", { name: "Active branch" }), { target: { value: "branch-two" } });
+    fireEvent.click(screen.getByRole("button", { name: /Active branch:/ }));
+    fireEvent.click(screen.getByRole("option", { name: "Annex" }));
     await waitFor(() => expect(selectSchool).toHaveBeenCalledWith("branch-two"));
     selectedSchoolId = "branch-two";
     access = { ...access, branch: { ...ready.branch, schoolId: "branch-two", name: "Annex", slug: "annex" } };
@@ -548,13 +549,14 @@ describe("default-school shell", () => {
     window.history.replaceState(null, "", `${path}?schoolId=default&classId=old-class&sessionId=old-session&termId=old-term&studentId=old-student&view=print&releaseKind=final`);
     access = { ...ready, effectiveCapabilities: ["academic.report_cards.preview"] };
     availableBranches = [
-      { ...ready.branch, isHeadquarters: true },
-      { ...ready.branch, schoolId: "branch-two", name: "Annex", slug: "annex", isHeadquarters: false },
+      { ...ready.branch, status: "active", isHeadquarters: true },
+      { ...ready.branch, status: "active", schoolId: "branch-two", name: "Annex", slug: "annex", isHeadquarters: false },
     ];
     try {
       selectSchool.mockImplementation(() => expect(window.location.search).toBe("?releaseKind=final"));
       render(<StaffWorkspace><p>Report cards</p></StaffWorkspace>);
-      fireEvent.change(screen.getByRole("combobox", { name: "Active branch" }), { target: { value: "branch-two" } });
+      fireEvent.click(screen.getByRole("button", { name: /Active branch:/ }));
+      fireEvent.click(screen.getByRole("option", { name: "Annex" }));
       await waitFor(() => expect(selectSchool).toHaveBeenCalledWith("branch-two"));
       expect(window.location.search).toBe("?releaseKind=final");
     } finally {
@@ -619,25 +621,41 @@ describe("branch and departure seams", () => {
   const branch: BranchSummary = { schoolId: "default", name: "Default School", slug: "default", status: "active", isHeadquarters: false };
   it("shows no selector for zero/single branches or a blocked route", () => {
     const select = vi.fn();
+    const other = { ...branch, schoolId: "other" };
     const view = render(<BranchSwitcher currentBranch={branch} availableBranches={[]} onSelectBranch={select} />);
-    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
     view.rerender(<BranchSwitcher currentBranch={branch} availableBranches={[branch]} onSelectBranch={select} />);
-    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
-    view.rerender(<BranchSwitcher currentBranch={branch} availableBranches={[branch, { ...branch, schoolId: "other" }]} onSelectBranch={select} disabled />);
-    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    view.rerender(<BranchSwitcher currentBranch={branch} availableBranches={[branch, other]} onSelectBranch={select} disabled />);
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    view.rerender(<BranchSwitcher currentBranch={branch} availableBranches={[branch, other]} />);
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
     expect(select).not.toHaveBeenCalled();
   });
-  it("uses a labelled native keyboard selector with no suspended target in the DOM", async () => {
-    const select = vi.fn();
+  it("supports arrow navigation, Escape and outside dismissal with no suspended option", async () => {
     const other = { ...branch, schoolId: "other", name: "Other School" };
+    const select = vi.fn().mockRejectedValueOnce(new Error("offline"));
     render(<BranchSwitcher currentBranch={branch} availableBranches={[branch, other, { ...branch, schoolId: "suspended", name: "Suspended School", status: "suspended" }]} onSelectBranch={select} />);
-    const input = screen.getByRole("combobox", { name: "Active branch" });
-    input.focus();
-    expect(input).toHaveFocus();
+    const trigger = screen.getByRole("button", { name: "Active branch: Default School" });
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    const current = screen.getByRole("option", { name: /Default School/ });
+    expect(current).toHaveAttribute("aria-selected", "true");
+    expect(current).toHaveFocus();
     expect(screen.queryByRole("option", { name: "Suspended School" })).not.toBeInTheDocument();
-    fireEvent.change(input, { target: { value: "other" } });
+    fireEvent.keyDown(current, { key: "End" });
+    const target = screen.getByRole("option", { name: "Other School" });
+    expect(target).toHaveFocus();
+    fireEvent.keyDown(target, { key: "Escape" });
+    expect(trigger).toHaveFocus();
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(trigger);
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("option", { name: "Other School" }));
     expect(select).toHaveBeenCalledWith(other);
-    await waitFor(() => expect(screen.queryByText("Checking target branch…")).not.toBeInTheDocument());
+    expect(screen.getByRole("status")).toHaveTextContent("Switching branch");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t switch branch");
   });
   it("shows branch labels and falls back to slugs only for duplicate active branches", () => {
     const hq = { ...branch, branchLabel: "Main campus", isHeadquarters: true };
@@ -645,7 +663,8 @@ describe("branch and departure seams", () => {
     const unique = { ...branch, schoolId: "unique", name: "Unique School", slug: "unique" };
     const suspended = { ...unique, schoolId: "suspended", slug: "suspended", status: "suspended" as const };
     render(<BranchSwitcher currentBranch={hq} availableBranches={[hq, duplicate, unique, suspended]} onSelectBranch={vi.fn()} />);
-    expect(screen.getByRole("option", { name: "Default School — Main campus (HQ)" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: /Active branch:/ }));
+    expect(screen.getByRole("option", { name: /Default School — Main campus \(HQ\) Headquarters Current/ })).toBeVisible();
     expect(screen.getByRole("option", { name: "Default School (other-campus)" })).toBeVisible();
     expect(screen.getByRole("option", { name: "Unique School" })).toBeVisible();
   });
