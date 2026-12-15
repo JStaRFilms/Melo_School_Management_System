@@ -137,6 +137,17 @@ export const v2SplitBilling = {
       "providerMode",
     ]),
 
+  paystackSettlementSyncRuns: defineTable({
+    schoolId: v.id("schools"),
+    idempotencyKey: v.string(),
+    request: v.string(),
+    matched: v.number(),
+    updated: v.number(),
+    createdAt: v.number(),
+  })
+    .index("by_school", ["schoolId"])
+    .index("by_school_and_idempotency_key", ["schoolId", "idempotencyKey"]),
+
   pendingSettlementReversals: defineTable({
     schoolId: v.id("schools"),
     transactionRef: v.string(),

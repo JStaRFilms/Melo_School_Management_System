@@ -21,7 +21,7 @@ export function LiveNarrativeEntry({ selection, schoolId, renderContext }: {
   const save = useMutation("functions/academic/narrativeReports:saveDraft" as never);
   const className = classes?.find((item) => item.id === selection.classId)?.name;
   return <div className={workspaceContentClass}>
-    <PageHeader tone="first-bell" className="[&_h1]:font-[family-name:var(--melo-font-ui)]" eyebrow="Academics / Score entry" title={className ?? "Subject comments"} description="Narrative reporting" />
+    {!renderContext && <PageHeader tone="first-bell" className="[&_h1]:font-[family-name:var(--melo-font-ui)]" eyebrow="Academics / Score entry" title={className ?? "Subject comments"} description="Narrative reporting" />}
     <div className={styles.narrative}><NarrativeSubjectEntry renderContext={renderContext} selection={selection} sessions={sessions ?? []} terms={terms ?? []} classes={classes ?? []} subjects={subjects ?? []} rows={ready ? rows : undefined} subjectUnavailable={Boolean(selection.subjectId && subjects && !validSubject)} onSelect={(field, value) => {
     const params = new URLSearchParams(window.location.search);
     if (value) params.set(field, value); else params.delete(field);

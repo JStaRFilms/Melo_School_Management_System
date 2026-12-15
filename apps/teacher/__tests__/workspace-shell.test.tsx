@@ -74,7 +74,8 @@ describe("teacher selected-branch shell", () => {
     try {
       render(<StaffWorkspace><p>Exam records</p></StaffWorkspace>);
       const shell = screen.getByRole("main").closest<HTMLElement>(".melo-first-bell");
-      fireEvent.change(screen.getByRole("combobox", { name: "Color theme" }), { target: { value: "system" } });
+      fireEvent.click(screen.getByRole("button", { name: "Color theme" }));
+      fireEvent.click(screen.getByRole("button", { name: "System" }));
       expect(shell).toHaveClass("dark");
       expect(shell?.style.getPropertyValue("--school-primary-surface")).toBe(deriveSchoolTheme(primaryColor, accentColor, "dark")["--school-primary-surface"]);
       act(() => { media.matches = false; media.dispatchEvent(new Event("change")); });
@@ -126,12 +127,25 @@ describe("teacher selected-branch shell", () => {
     expect(mocks.replace).toHaveBeenCalledWith("/assessments/exams/entry");
   });
 
+  it("shows connection issues in the header and stays quiet while connected", () => {
+    render(<StaffWorkspace><p>Exam records</p></StaffWorkspace>);
+    const header = within(screen.getByRole("banner"));
+    expect(screen.queryByText("Connected")).not.toBeInTheDocument();
+    const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    fireEvent(window, new Event("offline"));
+    expect(header.getByRole("status")).toHaveTextContent("Browser offline");
+    onLine.mockRestore();
+    fireEvent(window, new Event("online"));
+    expect(header.queryByRole("status")).not.toBeInTheDocument();
+  });
+
   it("does not flash old data while a selected branch summary is revalidating", () => {
     const view = render(<StaffWorkspace><p>Default exam records</p></StaffWorkspace>);
     expect(screen.getByText("Default exam records")).toBeInTheDocument();
     selectedSchoolId = "branch-two";
     access = undefined;
-    fireEvent.change(screen.getByRole("combobox", { name: "Color theme" }), { target: { value: "dark" } });
+    fireEvent.click(screen.getByRole("button", { name: "Color theme" }));
+    fireEvent.click(screen.getByRole("button", { name: "Dark" }));
     view.rerender(<StaffWorkspace><p>Default exam records</p></StaffWorkspace>);
     expect(screen.queryByText("Default exam records")).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveClass("melo-loader-fullscreen");

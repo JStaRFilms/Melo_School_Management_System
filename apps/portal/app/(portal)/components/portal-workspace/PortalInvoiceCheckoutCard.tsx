@@ -250,8 +250,8 @@ export function PortalInvoiceCheckoutCard({
 
       {isModeB && preview?.payoutReady === false && (
         <p className="text-xs font-medium text-[var(--melo-status-warning-fg)]">
-          Online checkout is awaiting school payout bank setup. You can still use the bank transfer
-          instructions above.
+          Online payment is unavailable for this bill.{" "}
+          {invoice.paymentInstructions ? "You can pay by bank transfer instead." : "Contact the school for payment options."}
         </p>
       )}
 

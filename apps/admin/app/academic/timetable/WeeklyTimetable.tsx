@@ -42,10 +42,7 @@ export function WeeklyTimetable({ scope, options, selected, day, onSelect }: {
       {!options.classes.length && <option value="">No classes available</option>}
       {options.classes.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}
     </select></label>
-    <WorkspacePanel title="Weekly template" compact action={setup && <div className="flex flex-wrap gap-2">
-      <button type="button" className={workspaceControlClass} aria-haspopup="dialog" disabled={!setup.offerings.length && !setup.pattern} onClick={() => setDialog("edit")}>Edit template</button>
-      <button type="button" className={workspacePrimaryClass} aria-haspopup="dialog" disabled={!slots.length} onClick={() => setDialog("generate")}>Add dated lessons</button>
-    </div>}>
+    <WorkspacePanel title="Weekly template" compact>
       <div className="space-y-2 p-3 text-sm">
         <p className="text-ui-fg-muted">Saving a template doesn’t change the dated timetable. Review the dates before adding lessons.</p>
         {!selected ? <p>Choose an active class to set up a timetable.</p> : !setup ? <p role="status">Loading weekly template…</p> : <>
@@ -56,6 +53,10 @@ export function WeeklyTimetable({ scope, options, selected, day, onSelect }: {
           </li>)}</ul> : <p>{setup.pattern ? "No lesson times in this template." : "No template saved for this class."}</p>}
         </>}
       </div>
+      {setup && (setup.offerings.length > 0 || setup.pattern) && <div className="flex flex-wrap items-center justify-end gap-2 border-t border-ui-border px-3 py-2.5">
+        <button type="button" className={slots.length ? workspaceControlClass : workspacePrimaryClass} aria-haspopup="dialog" onClick={() => setDialog("edit")}>{setup.pattern ? "Edit template" : "Create template"}</button>
+        {slots.length > 0 && <button type="button" className={workspacePrimaryClass} aria-haspopup="dialog" onClick={() => setDialog("generate")}>Add dated lessons</button>}
+      </div>}
     </WorkspacePanel>
     {classScope && setup && dialog === "edit" && <TemplateEditor scope={classScope} setup={setup} onClose={() => setDialog(undefined)} />}
     {classScope && setup?.pattern && dialog === "generate" && <GenerateLessons scope={classScope} setup={setup} day={day} onClose={() => setDialog(undefined)} />}

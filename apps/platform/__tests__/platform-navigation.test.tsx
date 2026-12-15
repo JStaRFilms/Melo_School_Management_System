@@ -7,6 +7,7 @@ vi.mock("next/navigation", () => ({ usePathname: () => "/services", useRouter: (
 vi.mock("@/AuthProvider", () => ({ useAuth: mocks.auth }));
 vi.mock("@/auth-client", () => ({ authClient: {} }));
 vi.mock("@/convex-runtime", () => ({ isConvexConfigured: () => true }));
+vi.mock("convex/react", () => ({ useConvexConnectionState: () => ({ isWebSocketConnected: true }) }));
 vi.mock("@school/shared", async () => ({
   ChangePasswordModal: () => null,
   ...await import("../../../packages/shared/src/components/MeloLoader"),
@@ -26,14 +27,15 @@ it("wraps Services in the Platform menu and exposes labeled destinations and acc
   expect(dialog.getByRole("link", { name: "Services" })).toHaveAttribute("aria-current", "page");
   expect(dialog.getByRole("link", { name: "Commercial" })).toHaveAttribute("href", "/commercial");
   expect(dialog.getByRole("button", { name: "Sign out" })).toBeVisible();
-  const theme = dialog.getByRole("combobox", { name: "Color theme" });
-  expect(theme).toHaveValue("light");
-  fireEvent.change(theme, { target: { value: "dark" } });
+  const theme = dialog.getByRole("button", { name: "Color theme" });
+  expect(theme).toHaveAccessibleDescription("Light");
+  fireEvent.click(theme);
+  fireEvent.click(dialog.getByRole("button", { name: "Dark" }));
   expect(document.documentElement).toHaveClass("dark");
   expect(screen.getByRole("main").parentElement).toHaveClass("bg-ui-bg", "text-ui-fg");
   fireEvent.click(dialog.getByRole("button", { name: "Close" }));
   expect(menu).toHaveAttribute("aria-expanded", "false");
-  expect(screen.getByRole("combobox", { name: "Color theme" })).toHaveValue("dark");
+  expect(screen.getByRole("button", { name: "Color theme" })).toHaveAccessibleDescription("Dark");
 });
 
 it("uses the saved dark theme while checking Platform access and mounts content when ready", () => {

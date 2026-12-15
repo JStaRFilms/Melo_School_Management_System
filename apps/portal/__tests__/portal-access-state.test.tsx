@@ -26,7 +26,6 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: mocks.replace }),
   useSearchParams: () => new URLSearchParams(),
 }));
-vi.mock("@school/shared/drafts", () => ({ WorkspaceConnectionStatus: () => null }));
 vi.mock("@school/shared", async importOriginal => ({
   ...await importOriginal<typeof import("@school/shared")>(),
   AuthoritativeForbiddenView: ({ message }: { message: string }) => <p role="alert">{message}</p>,
@@ -95,12 +94,19 @@ it("applies the selected child's school theme and preserves child context in the
   });
 
   render(<PortalLayout>Portal home</PortalLayout>, { wrapper: AuthProvider });
-  const control = screen.getByRole("combobox", { name: "Color theme" });
+  const control = screen.getByRole("button", { name: "Color theme" });
+  expect(screen.queryByText("Connected")).not.toBeInTheDocument();
+  const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  fireEvent(window, new Event("offline"));
+  expect(within(screen.getByRole("banner")).getByRole("status")).toHaveTextContent("Browser offline");
+  onLine.mockRestore();
+  fireEvent(window, new Event("online"));
   const shell = screen.getByRole("main").closest<HTMLElement>(".melo-first-bell");
-  expect(control).toHaveValue("light");
+  expect(control).toHaveAccessibleDescription("Light");
   expect(shell?.style.getPropertyValue("--school-primary-surface")).toBe(deriveSchoolTheme(primaryColor, accentColor, "light")["--school-primary-surface"]);
 
-  fireEvent.change(control, { target: { value: "dark" } });
+  fireEvent.click(control);
+  fireEvent.click(screen.getByRole("button", { name: "Dark" }));
   expect(shell).toHaveClass("dark");
   expect(shell?.style.getPropertyValue("--school-primary-surface")).toBe(deriveSchoolTheme(primaryColor, accentColor, "dark")["--school-primary-surface"]);
   expect(within(screen.getByRole("navigation", { name: "Mobile workspace navigation" })).getByRole("link", { name: "Report Cards" })).toHaveAttribute("href", "/report-cards?studentId=student");

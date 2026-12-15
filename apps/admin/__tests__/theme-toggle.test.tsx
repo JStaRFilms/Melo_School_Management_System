@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { StandaloneRoleWorkspace } from "@school/ui";
 import { deriveSchoolTheme } from "@school/shared/theme";
@@ -22,17 +22,18 @@ it("defaults to Light, then follows the system only when System is selected", ()
   vi.stubGlobal("matchMedia", matchMedia);
   const first = render(workspace());
   const root = document.documentElement;
-  const select = screen.getByRole("combobox", { name: "Color theme" });
+  const trigger = screen.getByRole("button", { name: "Color theme" });
   const primaryColor = () => screen.getByRole("main").closest<HTMLElement>(".melo-first-bell")?.style.getPropertyValue("--school-primary-surface");
   const light = deriveSchoolTheme(primary, accent, "light")["--school-primary-surface"];
   const dark = deriveSchoolTheme(primary, accent, "dark")["--school-primary-surface"];
   expect(light).not.toBe(dark);
-  expect(select).toHaveValue("light");
+  expect(trigger).toHaveAccessibleDescription("Light");
   expect(root).not.toHaveClass("dark");
   expect(primaryColor()).toBe(light);
   expect(matchMedia).not.toHaveBeenCalled();
 
-  fireEvent.change(select, { target: { value: "system" } });
+  fireEvent.click(trigger);
+  fireEvent.click(screen.getByRole("button", { name: "System" }));
   expect(matchMedia).toHaveBeenCalledWith("(prefers-color-scheme: dark)");
   expect(root).toHaveClass("dark");
   expect(primaryColor()).toBe(dark);
@@ -42,12 +43,39 @@ it("defaults to Light, then follows the system only when System is selected", ()
 
   first.unmount();
   const second = render(workspace());
-  const restored = screen.getByRole("combobox", { name: "Color theme" });
-  expect(restored).toHaveValue("system");
+  const restored = screen.getByRole("button", { name: "Color theme" });
+  expect(restored).toHaveAccessibleDescription("System");
   expect(root).not.toHaveClass("dark");
-  fireEvent.change(restored, { target: { value: "dark" } });
+  fireEvent.click(restored);
+  fireEvent.click(screen.getByRole("button", { name: "Dark" }));
   expect(root).toHaveClass("dark");
   expect(localStorage.getItem("melo:admin-theme")).toBe("dark");
   second.unmount();
   expect(root).not.toHaveClass("dark");
+});
+
+it("shows labeled choices, marks the current theme and returns focus when dismissed", () => {
+  render(workspace());
+  const trigger = screen.getByRole("button", { name: "Color theme" });
+  trigger.focus();
+  fireEvent.click(trigger);
+  expect(trigger).toHaveAttribute("aria-expanded", "true");
+  const options = within(screen.getByRole("group", { name: "Color theme options" }));
+  expect(options.getByRole("button", { name: "Light", pressed: true })).toBeVisible();
+  expect(options.getByRole("button", { name: "System", pressed: false })).toBeVisible();
+  const dark = options.getByRole("button", { name: "Dark", pressed: false });
+  dark.focus();
+  fireEvent.keyDown(dark, { key: "Escape" });
+  expect(trigger).toHaveFocus();
+  expect(trigger).toHaveAttribute("aria-expanded", "false");
+  expect(trigger).toHaveAccessibleDescription("Light");
+
+  fireEvent.click(trigger);
+  fireEvent.pointerDown(screen.getByRole("main"));
+  expect(screen.queryByRole("group", { name: "Color theme options" })).not.toBeInTheDocument();
+
+  fireEvent.click(trigger);
+  fireEvent.click(screen.getByRole("button", { name: "Dark" }));
+  expect(trigger).toHaveFocus();
+  expect(trigger).toHaveAccessibleDescription("Dark");
 });

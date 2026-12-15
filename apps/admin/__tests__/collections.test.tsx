@@ -2,11 +2,22 @@ import { useSyncExternalStore } from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { ConvexProvider, ConvexReactClient } from "convex/react";
 import { getFunctionName } from "convex/server";
+import type { WorkspaceAccessSummary } from "@school/shared";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { formatBillingMinor } from "../app/billing/utils";
 import CollectionsPage from "../app/billing/collections/page";
 
-vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ workspaceAccess: { state: "ready", branch: { schoolId: "school" } } }) }));
+type ReadyAccess = Extract<WorkspaceAccessSummary, { state: "ready" }>;
+let effectiveCapabilities: ReadyAccess["effectiveCapabilities"];
+const readyAccess = () => ({
+  state: "ready", branch: { schoolId: "school", name: "School", slug: "school", status: "active" },
+  membership: null, displayTitle: null, effectiveCapabilities,
+  compatibility: { mode: "canonical", permissionManaged: true, legacyRole: "admin", legacyUserId: "staff",
+    legacyDefaultSchoolId: "school", legacyIsSchoolAdmin: false, adminParity: "not_applicable" },
+  teacherAssignments: { source: "domain_checks_required", legacyTeacherId: null },
+} satisfies ReadyAccess);
+vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ workspaceAccess: readyAccess() }) }));
+vi.mock("@/AdminWorkspaceFrame", () => ({ useAdminNavigation: () => ({ pathname: "/billing/collections", access: readyAccess(), sections: [] }) }));
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/billing/collections",
@@ -48,6 +59,7 @@ const page = (rows: unknown[], next?: string) => ({ page: rows, isDone: next ===
 const term = (termId: string, termName: string, active: boolean) => ({ sessionId: "session", sessionName: "2026/2027", termId, termName, active });
 
 beforeEach(() => {
+  effectiveCapabilities = ["finance.reports.view"];
   replaceState(null, "", "/billing/collections");
   vi.spyOn(window.history, "replaceState").mockImplementation((...args) => {
     replaceState(...args);
@@ -86,11 +98,15 @@ it("opens the active term, then drills into a class and separates sponsor paymen
   expect(within(classes[0]).getByText("2 students billed")).toBeVisible();
   fireEvent.click(classes[0]);
   expect(screen.getByRole("button", { name: "All classes" })).toHaveFocus();
+  expect(screen.getByText("School · First Term · 2026/2027")).toBeVisible();
+  expect(screen.queryByRole("combobox", { name: "Term" })).not.toBeInTheDocument();
+  expect(screen.getAllByText("Primary 4")).toHaveLength(1);
   expect(screen.getByRole("button", { name: /Dara Nwosu.*Fully reduced/i })).toBeVisible();
   expect(readPage).toHaveBeenCalledWith(expect.objectContaining({ schoolId: "school", sessionId: "session", termId: "first", currency: "NGN", classId: "p4" }));
   fireEvent.click(screen.getByRole("button", { name: /Ada Cole.*Part-paid/i }));
   const inspector = within(screen.getByRole("dialog", { name: "Student balance" }));
   expect(inspector.getByText("Ada Cole")).toBeVisible();
+  expect(inspector.queryByRole("link", { name: /Ada Cole/ })).not.toBeInTheDocument();
   expect(within(inspector.getByRole("region", { name: "Payments applied" })).getByText(money(2000))).toBeVisible();
   const reductions = within(inspector.getByRole("region", { name: "Fees and reductions" }));
   expect(reductions.getByText(money(-1000))).toBeVisible();
@@ -112,6 +128,17 @@ it("opens the active term, then drills into a class and separates sponsor paymen
   expect(screen.getByText("No invoices issued for this term")).toBeVisible();
   expect(readPage).not.toHaveBeenCalledWith(expect.objectContaining({ classId: expect.anything() }));
   expect(screen.queryByText("Ada Cole")).not.toBeInTheDocument();
+});
+
+it.each(["enrollment.intakes.manage", "academic.report_cards.preview"] as const)("links the student name to the profile with the selected class and term for %s", capability => {
+  effectiveCapabilities = ["finance.reports.view", capability];
+  renderCollections();
+  fireEvent.click(screen.getByRole("button", { name: /Primary 4/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Ada Cole.*Part-paid/i }));
+  const inspector = within(screen.getByRole("dialog", { name: "Student balance" }));
+  expect(inspector.getByRole("link", { name: "Ada Cole, student profile" })).toHaveAttribute(
+    "href", "/admin/records/student?studentId=student&classId=p4&sessionId=session&termId=first",
+  );
 });
 
 it("does not show zero totals when the term is loading or unavailable", () => {

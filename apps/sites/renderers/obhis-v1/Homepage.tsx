@@ -3,6 +3,7 @@
 /* First-party images bypass next/image and its optimizer so asset rights are checked on each request. */
 /* eslint-disable @next/next/no-img-element */
 import { useEffect, useRef, type CSSProperties } from "react";
+import { ConnectionIndicator } from "@school/ui";
 import { calculateContrastRatio, getContrastSafeText } from "@school/shared/theme";
 import type { OliveModel } from "./model";
 import { mountInteractions } from "./interactions";
@@ -43,7 +44,7 @@ export function Homepage({ model }: { model: OliveModel }) {
   <a className="skip" href="#main">Skip to the school introduction</a>
   <header className="site-header">
     <a className="brand" href="#main" aria-label={`${text.school_name} home`}><img src={assets.school_logo.src} width="44" height="44" alt={assets.school_logo.alt} /><div className="brand-name"><span>{text.school_name}</span></div></a>
-    <nav className="nav" aria-label="School navigation"><a className="school-link" href="#our-school">Our school</a><a href="#school-life">School life</a><a href="#campuses">Our campuses</a><a className="admissions" href="#admissions">Admissions <span className="arrow" aria-hidden="true">↗</span></a></nav>
+    <nav className="nav" aria-label="School navigation"><ConnectionIndicator /><a className="school-link" href="#our-school">Our school</a><a href="#school-life">School life</a><a href="#campuses">Our campuses</a><a className="admissions" href="#admissions">Admissions <span className="arrow" aria-hidden="true">↗</span></a></nav>
   </header>
   <main id="main" tabIndex={-1}>
     <section className="hero-stage" id="hero-stage" data-scene="olive" aria-label={`${text.short_name} and you`}>

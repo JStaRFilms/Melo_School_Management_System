@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { CoverDesk } from "../app/academic/timetable/CoverDesk";
 import { TeacherPicker } from "../app/academic/timetable/TeacherPicker";
-import { isScheduleDay, scheduleLocation, timetableHref, todayInSchool, weekDays, type Absence, type TimetableOptions } from "../app/academic/timetable/schedule";
+import { isScheduleDay, matchesSchedule, scheduleLocation, timetableHref, todayInSchool, weekDays, type Absence, type Lesson, type TimetableOptions } from "../app/academic/timetable/schedule";
 import { useTimetableReview } from "../app/academic/timetable/useTimetableReview";
 
 afterEach(cleanup);
@@ -52,6 +52,16 @@ describe("timetable date and return context", () => {
     expect(todayInSchool("Africa/Lagos", new Date("2026-12-06T23:30:00Z"))).toBe("2026-12-07");
     expect(weekDays("2026-12-07")).toEqual(["2026-12-06", "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12"]);
     expect(isScheduleDay("2026-02-29")).toBe(false);
+  });
+
+  it("filters teacher results within an active class without narrowing the school-wide teacher view", () => {
+    const location = { day: "2026-12-07", view: "teacher", classId, teacherId } as const;
+    const period = { schoolId, sessionId: "session" as Id<"academicSessions">, termId: "term" as Id<"academicTerms"> };
+    const lesson = { classId, teacherId: "other", coverTeacherId: teacherId } as Lesson;
+    const otherClass = { ...lesson, classId: "other-class" as Id<"classes"> };
+    expect(matchesSchedule(lesson, { ...location, period })).toBe(true);
+    expect(matchesSchedule(otherClass, { ...location, period })).toBe(false);
+    expect(matchesSchedule(otherClass, location)).toBe(true);
   });
 
   it("keeps the original date, view, class and teacher when inspecting another date’s cover", () => {

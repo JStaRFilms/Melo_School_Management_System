@@ -4,12 +4,11 @@ import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Bell, BookOpen, ClipboardList, CreditCard, Ellipsis, FileText, Home } from "lucide-react";
-import { AppShell, NavControl, ThemeToggle, WorkspaceDialog, type useThemePreference } from "@school/ui";
+import { AppShell, ConnectionIndicator, NavControl, ThemeToggle, WorkspaceDialog, type useThemePreference } from "@school/ui";
 import { useConvexAuth, useConvexConnectionState } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
-import { WorkspaceConnectionStatus } from "@school/shared/drafts";
 import { WorkspaceNavbar, isWorkspaceSectionActive, type WorkspaceNavbarProps } from "@school/shared";
 import { authClient } from "@/auth-client";
 import { isConvexConfigured } from "@/convex-runtime";
@@ -73,12 +72,12 @@ export function PortalWorkspaceShell({
           style={style}
           brandSlot={brandMark}
           headerTitle="Family portal"
-          headerRight={<><ThemeToggle preference={preference} onChange={onChange} />{accountMenu}</>}
-          status={<>{isConvexConfigured() && <div className="rc-no-print px-3.5"><LiveConnectionStatus /></div>}{status}</>}
+          headerRight={<>{isConvexConfigured() && <LiveConnectionStatus />}<ThemeToggle preference={preference} onChange={onChange} />{accountMenu}</>}
+          status={status}
           navItems={items}
           mobileNavItems={extra.length ? [...dock, { id: "more", label: "More", icon: <Ellipsis className="size-[18px]" />, active: extra.some(item => item.active), onSelect: () => setMoreAt(locationKey) }] : dock}
           renderLink={renderLink}
-          overlay={moreAt === locationKey && extra.length > 0 && <WorkspaceDialog title="More family tools" onClose={() => setMoreAt(undefined)}>
+          overlay={moreAt === locationKey && extra.length > 0 && <WorkspaceDialog dismissOnBackdrop title="More family tools" onClose={() => setMoreAt(undefined)}>
             <nav aria-label="More family tools">{extra.map(item => <NavControl key={item.id} item={item} renderLink={renderLink} />)}</nav>
           </WorkspaceDialog>}
         >{content}</AppShell>;
@@ -92,5 +91,5 @@ export function PortalWorkspaceShell({
 function LiveConnectionStatus() {
   const connection = useConvexConnectionState();
   const auth = useConvexAuth();
-  return <WorkspaceConnectionStatus connected={connection.isWebSocketConnected} authenticated={auth.isAuthenticated && !auth.isLoading} />;
+  return <ConnectionIndicator connected={connection.isWebSocketConnected} authenticated={auth.isAuthenticated && !auth.isLoading} />;
 }

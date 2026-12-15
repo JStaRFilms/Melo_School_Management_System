@@ -1,6 +1,7 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { DraftHeaderStatus, WorkspaceConnectionStatus } from "@school/shared/drafts";
+import { DraftHeaderStatus } from "@school/shared/drafts";
+import { ConnectionIndicator } from "@school/ui";
 import { WorkspaceNavbar } from "../../../packages/shared/src/components/WorkspaceNavbar";
 import { MobileProgressIndicator } from "../../../packages/shared/src/components/MobileProgressIndicator";
 import { PersistentFormDraftControls } from "../lib/components/drafts/PersistentFormDraftControls";
@@ -9,7 +10,7 @@ import type { PersistentFormDraftController } from "../lib/usePersistentFormDraf
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 it("reserves fixed mobile/desktop bounds and portals draft actions out of page flow without mobile duplicates", () => {
-  const shell = (dirty: boolean) => <WorkspaceNavbar workspace="admin" currentPath="/academic/students" connectionStatus={<WorkspaceConnectionStatus connected authenticated />} renderLink={props => <a href={props.href}>{props.children}</a>}>
+  const shell = (dirty: boolean) => <WorkspaceNavbar workspace="admin" currentPath="/academic/students" connectionStatus={<ConnectionIndicator connected authenticated />} renderLink={props => <a href={props.href}>{props.children}</a>}>
     <div data-testid="form-body"><DraftHeaderStatus>{dirty && <button>Preview unsaved draft</button>}</DraftHeaderStatus><MobileProgressIndicator mode="scroll" draftStatus="save_failed" /><p>Form fields</p></div>
   </WorkspaceNavbar>;
   const view = render(shell(false));
@@ -34,7 +35,7 @@ it("keeps compact offline unsaved edits visible in the header but clean drafts s
     prepareSubmission: vi.fn(async () => null), submissionFailed: vi.fn(), submissionSucceeded: vi.fn(),
     previewLatest: vi.fn(), dismissRecoveryModal: vi.fn(),
   };
-  const shell = (controller: PersistentFormDraftController) => <WorkspaceNavbar workspace="admin" currentPath="/academic/teachers" connectionStatus={<WorkspaceConnectionStatus connected={controller.isOnline} authenticated />} renderLink={props => <a href={props.href}>{props.children}</a>}>
+  const shell = (controller: PersistentFormDraftController) => <WorkspaceNavbar workspace="admin" currentPath="/academic/teachers" connectionStatus={<ConnectionIndicator connected={controller.isOnline} authenticated />} renderLink={props => <a href={props.href}>{props.children}</a>}>
     <PersistentFormDraftControls draft={controller} formTitle="Teacher" isDirty={controller.hasUnsavedChanges} variant="compact" onDiscard={async () => {}} />
   </WorkspaceNavbar>;
   const view = render(shell(draft));
@@ -47,7 +48,7 @@ it("keeps compact offline unsaved edits visible in the header but clean drafts s
   expect(screen.queryByText("Unsaved draft")).not.toBeInTheDocument();
   expect(screen.getByRole("status")).toHaveTextContent("Server reconnecting");
   view.rerender(shell({ ...draft, status: "saved", hasUnsavedChanges: false, isOnline: true, lastSavedAt: 1 }));
-  expect(screen.getByRole("status")).toHaveTextContent("Connected");
+  expect(screen.queryByText("Connected")).not.toBeInTheDocument();
   expect(screen.queryByText("Unsaved draft")).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Save draft" })).not.toBeInTheDocument();
   expect(draft.retrySave).not.toHaveBeenCalled();
@@ -55,15 +56,18 @@ it("keeps compact offline unsaved edits visible in the header but clean drafts s
 
 it("distinguishes backend, browser and authentication state", () => {
   const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
-  const view = render(<WorkspaceConnectionStatus connected={false} authenticated />);
+  const view = render(<ConnectionIndicator connected={false} authenticated />);
   expect(screen.getByRole("status")).toHaveTextContent("Server reconnecting");
-  view.rerender(<WorkspaceConnectionStatus connected authenticated={false} />);
+  view.rerender(<ConnectionIndicator connected authenticated={false} />);
   expect(screen.getByRole("status")).toHaveTextContent("Sign in required");
   online.mockReturnValue(false);
   act(() => { window.dispatchEvent(new Event("offline")); });
   expect(screen.getByRole("status")).toHaveTextContent("Browser offline");
   online.mockReturnValue(true);
   act(() => { window.dispatchEvent(new Event("online")); });
-  view.rerender(<WorkspaceConnectionStatus connected authenticated />);
-  expect(screen.getByRole("status")).toHaveTextContent("Connected");
+  view.rerender(<ConnectionIndicator />);
+  expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  online.mockReturnValue(false);
+  act(() => { window.dispatchEvent(new Event("offline")); });
+  expect(screen.getByRole("status")).toHaveTextContent("Browser offline");
 });
