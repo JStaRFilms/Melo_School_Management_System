@@ -192,6 +192,8 @@ export const getSchoolForAdminAssignment = query({
   returns: v.union(v.null(), v.object({
     _id: v.id("schools"),
     name: v.string(),
+    slug: v.string(),
+    branchLabel: v.optional(v.string()),
     status: v.union(v.literal("pending"), v.literal("active"), v.literal("suspended")),
     adminName: v.union(v.string(), v.null()),
     adminEmail: v.union(v.string(), v.null()),
@@ -206,6 +208,8 @@ export const getSchoolForAdminAssignment = query({
     return {
       _id: school._id,
       name: school.name,
+      slug: school.slug,
+      branchLabel: school.branchLabel,
       status: school.status ?? "active",
       adminName: admin?.name ?? null,
       adminEmail: admin?.email ?? null,
@@ -238,6 +242,7 @@ export const listSchools = query({
         _id: school._id,
         name: school.name,
         slug: school.slug,
+        branchLabel: school.branchLabel,
         status: school.status ?? "active",
         createdAt: school.createdAt,
         updatedAt: school.updatedAt,

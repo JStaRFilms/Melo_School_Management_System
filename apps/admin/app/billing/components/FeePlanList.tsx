@@ -3,7 +3,7 @@ import { Plus } from "lucide-react";
 import { WorkspaceDetail, WorkspaceDialog, WorkspacePanel, workspaceControlClass, workspacePrimaryClass } from "@school/ui";
 import { BillingSort } from "./BillingRecordList";
 import { ConfirmationModal } from "@/components/ui/ConfirmationModal";
-import { formatMoney } from "../utils";
+import { feeCategoryOptions, formatMoney } from "../utils";
 import type { BillingDashboardData, FeePlanSortKey, SortDirection } from "../types";
 
 interface FeePlanListProps {
@@ -143,7 +143,10 @@ export function FeePlanList({
             ["Paid or partly paid", selectedPlan.usage.blockedPaidInvoiceCount],
           ]} />
           <WorkspaceDetail title="Fee breakdown" rows={[
-            ...selectedPlan.lineItems.map<[string, string]>(item => [`${item.label}${item.isOptional ? " (optional)" : ""}`, formatMoney(item.amount, selectedPlan.currency)]),
+            ...selectedPlan.lineItems.map<[string, string]>(item => {
+              const category = feeCategoryOptions.find(([value]) => value === item.category)?.[1] ?? "Other";
+              return [`${item.label} · ${category}${item.isOptional ? " (optional)" : ""}`, formatMoney(item.amount, selectedPlan.currency)];
+            }),
             ["Required fees", total(selectedPlan, false)], ["Total including optional fees", total(selectedPlan, true)],
           ]} />
           <div className="flex flex-wrap gap-2">

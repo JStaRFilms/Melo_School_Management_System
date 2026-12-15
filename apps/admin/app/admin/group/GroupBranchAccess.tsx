@@ -13,6 +13,7 @@ type Branch = {
   schoolId: Id<"schools">;
   name: string;
   slug: string;
+  branchLabel?: string;
   status: string;
 };
 

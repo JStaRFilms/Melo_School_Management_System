@@ -72,7 +72,11 @@ export default function StudentsPage() {
 }
 
 function StudentsPageFallback() {
-  return <MeloLoader fullScreen message="Loading student records…" />;
+  return (
+    <div className="flex min-h-48 items-center justify-center p-6">
+      <MeloLoader message="Loading student records…" />
+    </div>
+  );
 }
 
 function StudentsPageContent() {
@@ -176,7 +180,8 @@ function StudentsPageContent() {
         }
       : "skip",
   );
-  const [isMobile, setIsMobile] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>();
+  const isMobile = isMobileViewport === true;
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isPromoting, setIsPromoting] = useState(false);
   const [promotionStudentIds, setPromotionStudentIds] = useState<string[]>([]);
@@ -221,7 +226,7 @@ function StudentsPageContent() {
   )?.level;
   const admissionNumbering = useQuery(
     "functions/academic/admissionNumbers:getAdmissionNumberPolicy" as never,
-    schoolId
+    schoolId && (isMobileViewport === false || isCreationSheetOpen)
       ? ({
           schoolId,
           ...(selectedClassLevel ? { level: selectedClassLevel } : {}),
@@ -284,7 +289,7 @@ function StudentsPageContent() {
   }, []);
 
   useEffect(() => {
-    const checkMobile = () => setIsMobile(window.innerWidth < 1024);
+    const checkMobile = () => setIsMobileViewport(window.innerWidth < 1024);
     checkMobile();
     window.addEventListener("resize", checkMobile);
     return () => window.removeEventListener("resize", checkMobile);

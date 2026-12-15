@@ -226,6 +226,7 @@ export type BillingDashboardData = {
       schoolId: string;
       feePlanId: string;
       feePlanApplicationId: string | null;
+      origin?: "fee_plan" | "adhoc";
       requiresOldestFirstPayment?: boolean;
       studentId: string;
       classId: string;

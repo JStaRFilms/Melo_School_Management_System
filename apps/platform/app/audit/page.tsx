@@ -14,6 +14,7 @@ import {
   AuditExplorerView,
   EMPTY_AUDIT_FILTERS,
   exportAudit,
+  formatBranchName,
   type AuditFilters,
 } from "@school/shared";
 import { useAuth } from "@/AuthProvider";
@@ -116,7 +117,7 @@ function PlatformAuditWorkspace() {
             <option value="">All Schools (Platform Actions)</option>
             {schools.results.map((s) => (
               <option key={s.schoolId} value={s.schoolId}>
-                {s.name} ({s.slug})
+                {formatBranchName(s)} ({s.slug})
               </option>
             ))}
           </select>

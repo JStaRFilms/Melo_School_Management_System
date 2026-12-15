@@ -139,7 +139,7 @@ function buildLatestPromotionMap(
   return latestByStudent;
 }
 
-async function loadUsersById(
+export async function loadUsersById(
   ctx: AcademicCtx,
   userIds: Array<Id<"users">>,
 ): Promise<Map<string, Doc<"users"> | null>> {
@@ -408,6 +408,7 @@ export async function isStudentEnrolledInClassForSession(
     allowGraduatedInSession?: boolean;
     allowHistoricalNonActive?: boolean;
     termId?: Id<"academicTerms">;
+    studentUser?: Doc<"users"> | null;
   },
 ): Promise<boolean> {
   if (args.student.schoolId !== args.schoolId || args.student.isArchived) {
@@ -440,7 +441,7 @@ export async function isStudentEnrolledInClassForSession(
       if (!isCurrentEnrollment(args.student) && !graduatedInSession) {
         return false;
       }
-      const studentUser = await ctx.db.get(args.student.userId);
+      const studentUser = args.studentUser === undefined ? await ctx.db.get(args.student.userId) : args.studentUser;
       if (!isActiveStudentUser(studentUser, args.schoolId)) {
         return false;
       }
@@ -457,7 +458,7 @@ export async function isStudentEnrolledInClassForSession(
     if (!isCurrentEnrollment(args.student)) {
       return false;
     }
-    const studentUser = await ctx.db.get(args.student.userId);
+    const studentUser = args.studentUser === undefined ? await ctx.db.get(args.student.userId) : args.studentUser;
     if (!isActiveStudentUser(studentUser, args.schoolId)) {
       return false;
     }
@@ -473,7 +474,7 @@ export async function isStudentEnrolledInClassForSession(
     return false;
   }
 
-  const studentUser = await ctx.db.get(args.student.userId);
+  const studentUser = args.studentUser === undefined ? await ctx.db.get(args.student.userId) : args.studentUser;
   if (!isActiveStudentUser(studentUser, args.schoolId)) {
     return false;
   }
