@@ -110,17 +110,17 @@ export function DocumentedArrearsReview({ scope, student, period }: ReviewTarget
         </ul> : <p className="text-sm">No existing bills to compare.</p>}
       </WorkspaceDetail>
       <p className="text-sm">Recording creates an unpaid fee. It does not record a payment or issue a receipt.</p>
-      {review.data.canRecord && <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} disabled={busy}
-        onChange={event => setConfirmed(event.target.checked)} />I checked that these fees aren’t already billed.</label>}
+      <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} disabled={busy}
+        onChange={event => setConfirmed(event.target.checked)} />I checked that these fees aren’t already billed.</label>
       <div className="flex flex-wrap gap-2">
         <button type="button" className={workspaceControlClass} disabled={busy} onClick={() => { setReview(undefined); setConfirmed(false); setError(""); }}>Back</button>
-        {review.data.canRecord ? <button type="button" className={workspacePrimaryClass} disabled={!confirmed || busy} onClick={async () => {
+        <button type="button" className={workspacePrimaryClass} disabled={!confirmed || busy} onClick={async () => {
           setBusy(true);
           setError("");
           try { setRecorded((await record({ ...review.request, reviewedVersion: review.data.reviewedVersion, confirmedNotAlreadyBilled: true, idempotencyKey: review.key })).invoiceNumber); }
           catch (cause) { setError(getUserFacingErrorMessage(cause, "Couldn’t confirm the record. Check this review again.")); }
           finally { setBusy(false); }
-        }}>Record outstanding fees</button> : <p className="self-center text-sm text-ui-fg-muted">Recording outstanding fees is not available yet.</p>}
+        }}>Record outstanding fees</button>
       </div>
     </>}
     {error && <p role="alert" className="text-sm">{error}</p>}

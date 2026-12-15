@@ -17,9 +17,10 @@ vi.mock("convex/react", () => ({
   },
 }));
 
-it("opens the existing evidence review for a selected student and term without an invoice", async () => {
+it("reviews and records outstanding fees for a selected student and term without an invoice", async () => {
   const schoolId = "school" as Id<"schools">;
-  mocks.preview.mockResolvedValue({ sourceReference: "REGISTER-1", reason: "Verified school record", existingBills: [], canRecord: false });
+  mocks.preview.mockResolvedValue({ sourceReference: "REGISTER-1", reason: "Verified school record", existingBills: [], reviewedVersion: "review-1" });
+  mocks.confirm.mockResolvedValue({ invoiceNumber: "OF-1" });
   render(<SelectDocumentedArrears schoolId={schoolId} />);
   const proceed = screen.getByRole("button", { name: "Continue to arrears review" });
   expect(proceed).toBeDisabled();
@@ -40,10 +41,16 @@ it("opens the existing evidence review for a selected student and term without a
   }
   fireEvent.click(screen.getByRole("button", { name: "Review outstanding fees" }));
   expect(await screen.findByText("No existing bills to compare.")).toBeVisible();
-  expect(screen.getByText("Recording outstanding fees is not available yet.")).toBeVisible();
+  const record = screen.getByRole("button", { name: "Record outstanding fees" });
+  expect(record).toBeDisabled();
   expect(mocks.preview.mock.calls.map(([ref, args]) => [getFunctionName(ref), args])).toEqual([
     ["functions/billingClassBills:previewDocumentedArrears", { schoolId, studentId: "student", sessionId: "session-2", termId: "new-term",
       sourceReference: "REGISTER-1", asOf: expect.any(Number), dueDate: expect.any(Number), amountMinor: 125_025, reason: "Verified school record" }],
   ]);
   expect(mocks.confirm).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("checkbox", { name: "I checked that these fees aren’t already billed." }));
+  fireEvent.click(record);
+  expect(await screen.findByText("Outstanding fees recorded as OF-1. No payment was recorded.")).toBeVisible();
+  expect(mocks.confirm).toHaveBeenCalledWith({ ...mocks.preview.mock.calls[0][1], reviewedVersion: "review-1",
+    confirmedNotAlreadyBilled: true, idempotencyKey: expect.any(String) });
 });
