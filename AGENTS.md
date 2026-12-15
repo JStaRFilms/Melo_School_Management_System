@@ -6,9 +6,13 @@ When working on Convex code, **always read `packages\convex/_generated/ai/guidel
 Convex agent skills for common tasks can be installed by running `npx convex ai-files install`.
 <!-- convex-ai-end -->
 
+## Verify Live State Before Assuming
+
+Treat branch names, domain bindings, app/skill inventories, rollout flags, and active deployment targets mentioned in this file as **starting pointers**, not static truth. Before acting on infrastructure, deployments, or cross-app boundaries, cross-check the live repository (`apps/`, `packages/`, `.agents/skills/`, `git branch -r`) and live provider state (e.g. `vercel api /v9/projects/<project>/domains`, Convex target checks) rather than assuming an older note is exhaustive.
+
 ## Melo V2 Blueprint & Orchestration
 
-This branch (`v2`, bootstrapped from `v2/foundation` / `v2-foundation-v0`) is the collaborative Melo V2 integration line. Before designing or editing any V2 feature, read:
+The collaborative Melo V2 integration line currently lives on `v2` (check `git branch -r` for active release/integration lines). Before designing or editing any V2 feature, read the relevant architecture docs under `docs/v2/`:
 - [Melo V2 Operating Manual](docs/v2/README.md)
 - [Melo V2 Architecture](docs/v2/ARCHITECTURE.md)
 - [Admin IA & UX Contract](docs/v2/ADMIN_IA_CONTRACT.md)
@@ -16,14 +20,14 @@ This branch (`v2`, bootstrapped from `v2/foundation` / `v2-foundation-v0`) is th
 - [Team & Agent Onboarding](docs/v2/TEAM_ONBOARDING.md)
 - [Takomi Master Plan](docs/tasks/orchestrator-sessions/orch-melo-v2-foundation/master_plan.md)
 
-For V2 Admin UI, use the approved [Doop — Home · First Bell](https://doop.design/c/yDCUiwC-AF?page=7n8BlCdzqZ) as the design reference. It supersedes Page 5 — C · Calm hierarchy and Page 3 — Version B. Follow the [design handoff](docs/v2/design-explorations/README.md). For each new or redesigned Admin page, brief the designer in [Melo V2 Design Thread](t3-thread://v2/523736d1-4feb-4a1f-b38b-47f78188c73e/409dc34b-0236-4d20-9a5f-7d224e13e01b), share the mockup with the user, and wait for an explicit go-ahead before implementation. At approval, recheck the latest mockups and user feedback in that thread before building.
+For V2 Admin UI, check the current approved design reference in [docs/v2/design-explorations/README.md](docs/v2/design-explorations/README.md) (currently [Doop — Home · First Bell](https://doop.design/c/yDCUiwC-AF?page=7n8BlCdzqZ)). For each new or redesigned Admin page, brief the designer in [Melo V2 Design Thread](t3-thread://v2/523736d1-4feb-4a1f-b38b-47f78188c73e/409dc34b-0236-4d20-9a5f-7d224e13e01b), share the mockup with the user, and wait for an explicit go-ahead before implementation. At approval, recheck the latest mockups and user feedback in that thread before building.
 
 ## Shared UI System (`@school/ui`) & Cross-App Unification
 
 - **Reuse before creating:** All reusable V2 UI primitives, layout shells, cards, metric tiles, badges, tables, drawers, and design tokens belong in `packages/ui` (`@school/ui`). Never create bespoke, one-off component duplicates inside a single app (`apps/*`) when a shared primitive exists or should be extracted.
-- **Cross-check all 7 apps:** Before changing any shared component, theme token, route helper, or Convex contract, search references across `apps/admin`, `apps/portal`, `apps/teacher`, `apps/apply`, `apps/sites`, `apps/platform`, and `apps/www` (plus `packages/*`) and unify rather than fork.
+- **Cross-check all workspace apps:** Before changing any shared component, theme token, route helper, or Convex contract, inspect `apps/` (such as `admin`, `portal`, `teacher`, `apply`, `sites`, `platform`, `www`) and `packages/*`, search references across all consuming workspaces, and unify rather than fork.
 - **Presentational boundary:** `@school/ui` is purely presentational (zero Convex imports, zero domain route tables). Domain logic and the **single canonical route & capability registry** live in `@school/shared`.
-- **Dark-mode-ready semantic tokens:** Every new or modified V2 surface MUST import `@school/ui/tokens.css` in its consuming layout, use semantic tokens (`--melo-*` / `--school-*`), and support Tailwind `darkMode: "class"` cleanly — no hardcoded light-only `bg-white`, `bg-slate-50`, or raw hex surfaces on V2 components. Phase 1 pilot ships Light Mode by default; the Dark Mode toggle enables after visual QA. Legacy V1 pages stay Light Mode until migrated.
+- **Dark-mode-ready semantic tokens:** Every new or modified V2 surface MUST import `@school/ui/tokens.css` in its consuming layout, use semantic tokens (`--melo-*` / `--school-*`), and support Tailwind `darkMode: "class"` cleanly — no hardcoded light-only `bg-white`, `bg-slate-50`, or raw hex surfaces on V2 components. Check each app's current layout and theme toggle wiring rather than assuming Light-only defaults.
 - **UI copy hygiene:** Apply [unslop-gpt-ui](.agents/skills/unslop-gpt-ui/SKILL.md) to every changed UI screen — zero developer jargon, zero unsupported claims, and honest loading/error/offline states (never show a payment or result publication as confirmed before the server confirms).
 
 ## Tenant theme tokens & Favicon hardening
@@ -45,10 +49,11 @@ For V2 Admin UI, use the approved [Doop — Home · First Bell](https://doop.des
 
 ## Convex V2 Schema, Ledger & Agent/MCP Readiness
 
-- **Widen-only schema safety:** Every new field added to an existing populated Convex table MUST be `v.optional(...)` until backfilled on copied-data Preview (`expert-giraffe-253`) and Production. Any new index on a large existing table MUST start with `{ fields: [...], staged: true }`.
+- **Widen-only schema safety:** Every new field added to an existing populated Convex table MUST be `v.optional(...)` until backfilled on copied-data Preview (verify the active Preview target, e.g., `expert-giraffe-253`) and Production. Any new index on a large existing table MUST start with `{ fields: [...], staged: true }`.
 - **Modular V2 schemas:** Place new V2 tables in domain files under `packages/convex/schema/v2*.ts` spread into `packages/convex/schema.ts` to minimize team merge conflicts.
-- **Single-writer financial ledger:** Cut over legacy `createPaymentAndAllocation` (`billing.ts:1080`) and all V2 money, sponsor credit, waiver, and reversal writes into one authoritative atomic write-through writer (`postLedgerEntry`) in **integer minor units (`amountMinor` kobo)**, enforcing `(schoolId, idempotencyKey)` plus canonical settlement identity `(schoolId, provider, externalSettlementRef)`, explicit `fundingSource` (`family | sponsor | grant | loan | waiver`), version-bound atomic `approvalRequests`, and immutable posted receipts (corrections via compensating `reversal` entries, never edits). Offline/bulk sponsor credits and manual waivers are allowed when documented with actor, timestamp, reason, and reference.
-- **Always design for Agent Control (`#151`) / MCP:** Every new bulk or high-impact V2 mutation MUST ship a pure server-side `preview*` dry-run query, strict `v.*` structured arguments, an `idempotencyKey`, server-side RBAC, an `auditEvents` trail, and a clear reversal or `approvalRequests` path so Phase 3 MCP/AI operators plug straight in.
+- **Single-writer financial ledger:** Route all money, sponsor credit, waiver, and reversal writes through the authoritative atomic write-through ledger writer (`postLedgerEntry` — search `packages/convex/functions/billing*` for current writers) in **integer minor units (`amountMinor` kobo)**, enforcing `(schoolId, idempotencyKey)` plus canonical settlement identity `(schoolId, provider, externalSettlementRef)`, explicit `fundingSource` (`family | sponsor | grant | loan | waiver`), version-bound atomic `approvalRequests`, and immutable posted receipts (corrections via compensating `reversal` entries, never edits). Offline/bulk sponsor credits and manual waivers are allowed when documented with actor, timestamp, reason, and reference.
+- **Always design for Agent Control (`#151`) / MCP:** Every new bulk or high-impact V2 mutation MUST ship a pure server-side `preview*` dry-run query, strict `v.*` structured arguments, an `idempotencyKey`, server-side RBAC, an `auditEvents` trail, and a clear reversal or `approvalRequests` path so AI/MCP operators plug straight in.
+- **Convex CLI working directory & target safety:** Always run `npx convex deploy`, `dev`, or `export` from the **repository root** where `convex.json` lives (never from `packages/convex/`), and confirm the exact deployment target before pushing.
 
 ## Autonomous Pushback & Deviation Log (`docs/v2/DEVIATIONS.md`)
 
@@ -57,11 +62,11 @@ For V2 Admin UI, use the approved [Doop — Home · First Bell](https://doop.des
 
 ## Bundled Skills & Mandatory Pre-PR Audit
 
-All core team skills are permanently bundled in `.agents/skills/` (`melo-v2-guard`, `delivery-loops`, `unslop-gpt-ui`, `frontend-ui`, `convex`, `engineering-principles`, `code-review`, `grill-me`, `sync-docs`, `takomi`, `security-audit`, `verify-melo`).
+Core team skills are bundled under `.agents/skills/` (check that directory for the current set — including `melo-v2-guard`, `delivery-loops`, `unslop-gpt-ui`, `frontend-ui`, `convex`, `engineering-principles`, `code-review`, `grill-me`, `sync-docs`, `takomi`, `security-audit`, `verify-melo`).
 - **Mandatory before opening or merging any PR into `v2`:** Run [melo-v2-guard](.agents/skills/melo-v2-guard/SKILL.md) against `git diff origin/v2...HEAD` and include its verdict table in the PR description.
-- **Git Flow A:** Branch feature work as `feat/v2-<slice>` from `origin/v2` (avoid `v2/<slice>` because Git cannot hold both `v2` and `v2/*` refs), test on your own personal Convex dev deployment (`pnpm convex:dev` + `pnpm demo:seed`), and open PRs targeting `v2`. Never push directly to `v2`, `preview`, or `master`.
-- **Vercel builds:** Automatic Git-triggered deployment creation is disabled via `vercel.json` (`git.deploymentEnabled: false`) across the repo root and all seven apps so normal PR pushes never consume Vercel Hobby's 100/day deployment-creation quota. After explicit deployment approval, run the on-demand GitHub Actions workflow `.github/workflows/deploy-vercel.yml` (`scripts/deploy-vercel.mjs`), selecting `target` (`preview` / `pilot` / `production`) and either a single app (e.g., `melo-portal`) or `all` (`pilot` allows `melo-admin` only). Requires `VERCEL_TOKEN` (and optional `VERCEL_TEAM_ID`) in GitHub Actions Secrets.
-- **Review and worker routing:** Prefer the `takomi` harness with `openai/gpt-6.2-sol` for `sol-loop` and delegated code reviews or implementation work.
+- **Git Flow A:** Branch feature work as `feat/v2-<slice>` or `fix/v2-<slice>` from `origin/v2` (avoid `v2/<slice>` because Git cannot hold both `v2` and `v2/*` refs), test on your own personal Convex dev deployment (`pnpm convex:dev` + `pnpm demo:seed`), and open PRs targeting `v2`. Never push directly to shared integration/release branches (`v2`, `preview`, `pilot`, `master` — check `git branch -r` for active lines).
+- **Vercel builds & branch domains:** Automatic Git-triggered deployment creation is disabled via `vercel.json` (`git.deploymentEnabled: false`) across the repo root and workspace apps so normal PR pushes never consume Vercel's daily deployment-creation cap. Environment domains follow branch prefixes such as `pilot-*.meloschool.com` (`pilot`), `preview-*.meloschool.com` (`preview`, plus standalone preview projects like `melo-sites-preview`), and production domains (`master`). **Always cross-check live Vercel project domain bindings** (e.g. `vercel api /v9/projects/<project>/domains`) and changed files rather than assuming which apps are bound or need rebuilding. After explicit deployment approval, run `.github/workflows/deploy-vercel.yml` (`scripts/deploy-vercel.mjs`), choosing `target` (`preview` / `pilot` / `production`) and the leanest app scope (`changed` to auto-detect affected apps from the live workspace dependency graph, a comma-separated app list, a single app like `melo-portal`, or `all`). Requires `VERCEL_TOKEN` (and optional `VERCEL_TEAM_ID`) in GitHub Actions Secrets.
+- **Review and worker routing:** Prefer the `takomi` harness with `openai/gpt-6.2-sol` for `sol-loop` and delegated code reviews or implementation work when available; check available providers/models (such as Antigravity `gemini-4-neon`) if quota-limited or directed by the user.
 
 ## Local development configuration
 
@@ -81,7 +86,7 @@ Before merging into `preview`, deploying its backend, or claiming a Preview feat
 ## Error tracking
 
 - Use `@school/observability/*` for runtime error reporting; never import `posthog-js`, `posthog-node`, or `@posthog/nextjs-config` directly in apps or Convex. See [ErrorTrackingObservability.md](docs/features/ErrorTrackingObservability.md).
-- Unhandled browser errors, Next.js server/API `onRequestError` faults, and `app/global-error.tsx` crashes are wired automatically across all seven apps. Any new route-level `error.tsx` must call `useReportErrorBoundary(error, { app, boundary })` from `@school/observability/react` (checked by `packages/observability/src/e2e-collector.test.ts`).
+- Unhandled browser errors, Next.js server/API `onRequestError` faults, and `app/global-error.tsx` crashes are wired automatically across workspace apps under `apps/*`. Any new route-level `error.tsx` must call `useReportErrorBoundary(error, { app, boundary })` from `@school/observability/react` (checked by `packages/observability/src/e2e-collector.test.ts`).
 - New Convex HTTP, webhook, or AI/OCR actions that catch failures and return `5xx` or persist failed job states should report via `reportConvexError` from `@school/observability/convex` only (pure V8 `fetch`; never import `/client`, `/server`, `/react`, or `/next-config` into `packages/convex`).
 - Telemetry is allowlist-first for K-12 privacy: pass only reviewed static `safeMessage` values and allowlisted code labels, never raw student/guardian PII, grades, files, payment payloads, AI prompts, or raw pathnames. Keep Session Replay, autocapture, and pageviews disabled.
 - Local development and QA run without PostHog credentials; do not require PostHog variables in `scripts/infisical-dev.mjs`.
