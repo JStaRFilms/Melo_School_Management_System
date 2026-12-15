@@ -1,6 +1,7 @@
 import {
   assertStorageUnclaimed,
   getUnboundStorageUrl,
+  getSafeReportImageUrl,
   secureUploadUnavailable,
   storageClaimedOnlyBy,
 } from "./assetStorageBoundary";
@@ -45,7 +46,11 @@ import {
 import {
   teacherHasClassAccess,
 } from "./teacherAccess";
-import { normalizeHumanName } from "@school/shared/name-format";
+import { formatClassDisplayName, normalizeHumanName } from "@school/shared/name-format";
+import { resolveSchoolModuleFeatures } from "@school/shared/product-modules";
+import { requireSchoolModule } from "../foundation/moduleAccess";
+import { gateDirection } from "../../schema/v2Gate";
+import { pickMostRecentDoc } from "./docSelection";
 import { provisionSchoolPortalAuthUser, prepareSchoolPortalPassword } from "../platform/provisioningHelpers";
 import {
   getReadableUserName,
@@ -1572,6 +1577,110 @@ export async function studentContactDetails(ctx: QueryCtx | MutationCtx, student
     ? { source: "primary" as const, parentUserId: parent._id, name: getReadableUserName(parent).displayName, phone: parent.phone ?? null, email: parent.email }
     : { ...empty, source: "none" as const } };
 }
+
+const studentRecordScope = { schoolId: v.id("schools"), studentId: v.id("students") };
+const studentRecordPeriod = { ...studentRecordScope, sessionId: v.id("academicSessions"), termId: v.id("academicTerms") };
+const studentLearningCapabilities = ["enrollment.intakes.manage", "academic.report_cards.preview"] as const;
+
+/** Only the identity shown on Admin rosters, never contact or account details. */
+export const getStudentRecordSummary = query({
+  args: studentRecordScope,
+  returns: v.union(v.null(), v.object({
+    name: v.string(), admissionNumber: v.string(), classId: v.id("classes"), className: v.string(), photoUrl: v.union(v.null(), v.string()),
+    status: v.union(studentEnrollmentStatus, v.literal("archived")), sessionId: v.union(v.null(), v.id("academicSessions")),
+    termId: v.union(v.null(), v.id("academicTerms")),
+  })),
+  handler: async (ctx, { schoolId, studentId }) => {
+    const actor = await requireCapability(ctx, schoolId, [...studentLearningCapabilities, "finance.reports.view"]);
+    if (!actor.effectiveCapabilities.some(capability => studentLearningCapabilities.some(allowed => allowed === capability))) {
+      await requireSchoolModule(ctx, schoolId, "billing", "collectionsV2");
+    }
+    const student = await ctx.db.get("students", studentId);
+    if (student?.schoolId !== schoolId) return null;
+    const activeSession = await getActiveSession(ctx, schoolId);
+    const classId = activeSession ? await getStudentClassForSession(ctx, { student, schoolId, sessionId: activeSession._id }) : student.classId;
+    const [user, klass, terms, photoUrl] = await Promise.all([
+      ctx.db.get("users", student.userId),
+      ctx.db.get("classes", classId),
+      ctx.db.query("academicTerms").withIndex("by_school_active", q => q.eq("schoolId", schoolId).eq("isActive", true)).take(2),
+      getSafeReportImageUrl(ctx, student.photoStorageId),
+    ]);
+    if (user?.schoolId !== schoolId || user.role !== "student" || klass?.schoolId !== schoolId) return null;
+    return {
+      name: getReadableUserName(user).displayName || "Unnamed student", admissionNumber: student.admissionNumber,
+      classId: klass._id, className: formatClassDisplayName(klass), photoUrl,
+      status: student.isArchived ? "archived" as const : student.enrollmentStatus ?? "active",
+      sessionId: activeSession?._id ?? null,
+      termId: terms.length === 1 && !terms[0].isArchived && terms[0].sessionId === activeSession?._id ? terms[0]._id : null,
+    };
+  },
+});
+
+export const getStudentRecordSubjects = query({
+  args: { ...studentRecordScope, sessionId: v.id("academicSessions"), classId: v.optional(v.id("classes")) },
+  returns: v.union(v.null(), v.object({ subjects: v.array(v.object({ id: v.id("subjects"), name: v.string() })) })),
+  handler: async (ctx, { schoolId, studentId, sessionId, classId }) => {
+    await requireCapability(ctx, schoolId, studentLearningCapabilities);
+    const [student, session] = await Promise.all([ctx.db.get("students", studentId), ctx.db.get("academicSessions", sessionId)]);
+    if (student?.schoolId !== schoolId || session?.schoolId !== schoolId || session.isArchived) return null;
+    const selections = await ctx.db.query("studentSubjectSelections").withIndex("by_student_and_session", q =>
+      q.eq("studentId", studentId).eq("sessionId", sessionId)).take(201);
+    if (selections.length > 200) throw new ConvexError("Too many subject selections to display.");
+    const local = selections.filter(row => row.schoolId === schoolId);
+    const currentClass = session.isActive && isCurrentEnrollment(student)
+      ? await getStudentClassForSession(ctx, { student, schoolId, sessionId }) : undefined;
+    const selectionClasses = [...new Set(local.map(row => row.classId))];
+    const selectedClass = classId ?? currentClass ?? (selectionClasses.length === 1 ? selectionClasses[0] : undefined);
+    if (!selectedClass) return null;
+    const klass = await ctx.db.get("classes", selectedClass);
+    if (klass?.schoolId !== schoolId) return null;
+    const own = local.filter(row => row.classId === selectedClass);
+    // Class offerings are only a fallback for a verified current placement.
+    const offerings = own.length === 0 && currentClass === selectedClass
+      ? await ctx.db.query("classSubjects").withIndex("by_class", q => q.eq("classId", selectedClass)).take(201) : [];
+    if (offerings.length > 200) throw new ConvexError("Too many class subjects to display.");
+    const subjects = await Promise.all([...new Set((own.length ? own : offerings.filter(row => row.schoolId === schoolId)).map(row => row.subjectId))]
+      .map(id => ctx.db.get("subjects", id)));
+    return {
+      subjects: subjects.flatMap(subject => subject?.schoolId === schoolId && !subject.isArchived
+        ? [{ id: subject._id, name: normalizeHumanName(subject.name) }] : []).sort((a, b) => a.name.localeCompare(b.name)),
+    };
+  },
+});
+
+export const getStudentRecordAttendance = query({
+  args: studentRecordPeriod,
+  returns: v.union(v.null(), v.object({
+    daysPresent: v.union(v.null(), v.number()), note: v.union(v.null(), v.string()), gateEnabled: v.boolean(),
+    recent: v.array(v.object({ id: v.id("gateEvents"), direction: gateDirection, at: v.number() })),
+  })),
+  handler: async (ctx, { schoolId, studentId, sessionId, termId }) => {
+    await requireCapability(ctx, schoolId, studentLearningCapabilities);
+    const [student, school, session, term] = await Promise.all([
+      ctx.db.get("students", studentId), ctx.db.get("schools", schoolId),
+      ctx.db.get("academicSessions", sessionId), ctx.db.get("academicTerms", termId),
+    ]);
+    if (student?.schoolId !== schoolId || session?.schoolId !== schoolId || term?.schoolId !== schoolId ||
+      term.sessionId !== sessionId || !Number.isFinite(term.startDate) || !Number.isFinite(term.endDate) || term.endDate < term.startDate) return null;
+    const gateEnabled = resolveSchoolModuleFeatures(school?.features).gateAttendance;
+    // Term dates represent school days; include the entire final day in West Africa Time.
+    const day = 86_400_000;
+    const watOffset = 3_600_000;
+    const startOfDay = (timestamp: number) => Math.floor((timestamp + watOffset) / day) * day - watOffset;
+    const [attendance, events] = await Promise.all([
+      ctx.db.query("reportCardAttendanceStudentValues").withIndex("by_student_session_term", q =>
+        q.eq("studentId", studentId).eq("sessionId", sessionId).eq("termId", termId)).take(21),
+      gateEnabled ? ctx.db.query("gateEvents").withIndex("by_school_and_student_and_captured_at", q =>
+        q.eq("schoolId", schoolId).eq("studentId", studentId).gte("capturedAt", startOfDay(term.startDate))
+          .lt("capturedAt", startOfDay(term.endDate) + day)).order("desc").take(8) : [],
+    ]);
+    if (attendance.length > 20) throw new ConvexError("Attendance records need review.");
+    const recorded = pickMostRecentDoc(attendance.filter(row => row.schoolId === schoolId));
+    return { daysPresent: recorded?.timesPresent ?? null, note: recorded?.attendanceCode ?? null, gateEnabled,
+      recent: events.filter(row => !row.branchId || row.branchId === schoolId)
+        .map(row => ({ id: row._id, direction: row.direction, at: row.capturedAt })) };
+  },
+});
 
 export const getStudentProfile = query({
   args: { studentId: v.id("students"), schoolId: v.optional(v.id("schools")) },

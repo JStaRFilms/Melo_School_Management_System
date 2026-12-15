@@ -7,6 +7,9 @@ import { ReportCardLauncher } from "../app/assessments/report-cards/components/R
 
 vi.mock("next/navigation", () => ({ usePathname: () => path, useRouter: () => ({ push: vi.fn(), replace: (href: string) => window.history.replaceState(null, "", href) }), useSearchParams: () => new URLSearchParams(window.location.search) }));
 
+vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ workspaceAccess: { state: "ready", branch: { schoolId: "a", status: "active" },
+  compatibility: { mode: "canonical", permissionManaged: true, legacyDefaultSchoolId: "a", legacyUserId: "staff", legacyRole: "admin" }, effectiveCapabilities: ["academic.report_cards.preview"] } }) }));
+
 const path = "/assessments/report-cards";
 const client = new ConvexReactClient("https://report-cards.invalid");
 const read = vi.fn();
@@ -30,6 +33,8 @@ function launcher(schoolId = "a") {
 beforeEach(() => {
   readinessFails = false;
   canRelease = true;
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
   watch.mockClear();
   window.history.replaceState(null, "", `${path}?schoolId=a&sessionId=session-a&termId=term-a&classId=class-a`);
   read.mockReset().mockImplementation((ref: string, args: { schoolId?: string; sessionId?: string; classId?: string; termId?: string }) => {
@@ -41,6 +46,7 @@ beforeEach(() => {
     if (ref.endsWith(":getAllClasses")) return [klass];
     if (ref.endsWith(":getClassMode")) return "graded";
     if (ref.endsWith(":getStudentsForReportCardBatch")) return students;
+    if (ref.endsWith(":getStudentRecordSummary")) return { name: "Ada Cole", admissionNumber: "001", className: klass.name, photoUrl: null, status: "active" };
     if (ref.endsWith(":getReleaseContext")) return { schoolId: branch, schoolName: `Branch ${branch}`, canRelease, canExclude: false, releasesPaused: false };
     if (ref.endsWith(":getReleaseSelection")) return { session, term, klass, released: false };
     if (ref.endsWith(":getClassReadiness")) {
@@ -66,6 +72,15 @@ it("shows the release roster in review order and keeps exclusions out of the eli
   expect(screen.getByText("Missing certification")).toBeVisible();
   expect(screen.getByRole("button", { name: "Review release" })).toBeDisabled();
   expect(roster.getByRole("link", { name: "Open report for Ada Cole" })).toHaveAttribute("href", `${path}?schoolId=a&sessionId=session-a&termId=term-a&classId=class-a&studentId=ada&releaseKind=full_term`);
+});
+
+it.each([false, true])("opens a student in Academics from the class roster (readiness unavailable: %s)", fails => {
+  readinessFails = fails;
+  render(launcher());
+  fireEvent.click(screen.getByRole("button", { name: "Ada Cole" }));
+  const drawer = within(screen.getByRole("dialog", { name: "Student profile" }));
+  expect(drawer.getByRole("tab", { name: "Academics", selected: true })).toBeVisible();
+  expect(drawer.getByRole("link", { name: "Open report" })).toHaveAttribute("href", `${path}?schoolId=a&sessionId=session-a&termId=term-a&classId=class-a&studentId=ada&releaseKind=full_term`);
 });
 
 it("keeps the selected report type in readiness and student links", () => {

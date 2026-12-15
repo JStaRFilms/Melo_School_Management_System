@@ -12,37 +12,28 @@ import { recordProfileHref } from "@/admin-record-links";
 const academic = api.functions.academic;
 export type ClassPeriod = { schoolId: Id<"schools">; classId: Id<"classes">; sessionId: Id<"academicSessions">; termId: Id<"academicTerms"> };
 
-export function ProfileFees({ period, studentId }: { period: ClassPeriod; studentId?: Id<"students"> }) {
+export function ProfileFees({ period }: { period: ClassPeriod }) {
   const terms = useQuery(api.functions.billingCollections.listCollectionTerms, { schoolId: period.schoolId });
   if (!terms) return <p role="status">Loading fees…</p>;
   if (!terms.terms.some(term => term.sessionId === period.sessionId && term.termId === period.termId)) return <p>Fees aren’t available for this term.</p>;
   return <CollectionsReadBoundary key={JSON.stringify(period)} fallback={retry => <p role="alert">Couldn’t load fees. <button className={workspaceControlClass} onClick={retry}>Try again</button></p>}>
-    <FeeSummary scope={{ schoolId: period.schoolId, sessionId: period.sessionId, termId: period.termId, currency: terms.currency }} classId={period.classId} studentId={studentId} />
+    <FeeSummary scope={{ schoolId: period.schoolId, sessionId: period.sessionId, termId: period.termId, currency: terms.currency }} classId={period.classId} />
   </CollectionsReadBoundary>;
 }
 
-function FeeSummary({ scope, classId, studentId }: { scope: CollectionsScope; classId: Id<"classes">; studentId?: Id<"students"> }) {
+function FeeSummary({ scope, classId }: { scope: CollectionsScope; classId: Id<"classes"> }) {
   const summary = useCollectionsSummary(scope, classId);
   if (!summary) return <p role="status">Loading fees…</p>;
-  const totals = studentId ? summary.students.find(row => row.studentId === studentId) : summary.classes.find(row => row.classId === classId);
+  const totals = summary.classes.find(row => row.classId === classId);
   return totals ? <div className="grid gap-2 sm:grid-cols-3">
     {([["Billed", totals.expectedMinor], ["Collected", totals.collectedMinor], ["Due", totals.unpaidMinor]] as const).map(([label, amount]) =>
       <MetricCard key={label} label={label} value={formatBillingMinor(amount, scope.currency)} />)}
   </div> : <p>No issued invoices for this term.</p>;
 }
 
-export function ProfileResults({ period, studentId }: { period: ClassPeriod; studentId?: Id<"students"> }) {
-  const href = `/assessments/report-cards?${new URLSearchParams({ ...period, ...(studentId ? { studentId } : {}) })}`;
-  return <p><Link className={workspaceControlClass} href={href}>{studentId ? "Open report card" : "Open class reports"}</Link></p>;
-}
-
-export function StudentAttendance({ period, studentId }: { period: ClassPeriod; studentId: Id<"students"> }) {
-  const report = useQuery(academic.reportCardExtras.getStudentReportCardExtrasEntry, { ...period, studentId });
-  if (!report) return <p role="status">Loading attendance…</p>;
-  const attendance = report.bundles.flatMap(bundle => bundle.sections.flatMap(section => section.fields.flatMap(field =>
-    field.source === "system_attendance" && field.value?.printValue ? [{ key: `${bundle._id}:${section.id}:${field.id}`, label: field.label, value: field.value.printValue }] : [])));
-  return attendance.length ? <dl className="divide-y divide-ui-border">{attendance.map(row => <div key={row.key} className="flex justify-between gap-3 py-2"><dt>{row.label}</dt><dd className="font-bold">{row.value}</dd></div>)}</dl>
-    : <p>No report-card attendance recorded for this term.</p>;
+export function ProfileResults({ period }: { period: ClassPeriod }) {
+  const href = `/assessments/report-cards?${new URLSearchParams(period)}`;
+  return <p><Link className={workspaceControlClass} href={href}>Open class reports</Link></p>;
 }
 
 export function ClassAttendance({ period }: { period: ClassPeriod }) {

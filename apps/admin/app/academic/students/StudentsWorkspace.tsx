@@ -11,7 +11,6 @@ import {
 } from "@school/shared";
 import { WorkspaceDialog, WorkspacePanel, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { appToast } from "@school/shared/toast";
-import Image from "next/image";
 import Link from "next/link";
 
 import {
@@ -43,8 +42,7 @@ import { StudentProfileEditor } from "./components/StudentProfileEditor";
 import { QueryErrorBoundary } from "./components/QueryErrorBoundary";
 import { StudentPromotionPanel, type PromotionSubjectMode } from "./components/StudentPromotionPanel";
 import { StudentUnifiedEditorSheet } from "./components/StudentUnifiedEditorSheet";
-import { LifecycleStatusBadge } from "@/components/lifecycle/LifecycleHistory";
-import { recordProfileHref } from "@/admin-record-links";
+import { StudentQuickDrawer } from "../../admin/records/StudentQuickDrawer";
 import { studentWorkspaceHref } from "./student-workspace-links";
 import { SubjectSelectionMatrix } from "./components/SubjectSelectionMatrix";
 import { uploadStudentPhoto } from "./components/studentPhotoUpload";
@@ -1284,28 +1282,8 @@ function StudentsPageContent({ directory, schoolId }: { directory: boolean; scho
             </> : <p className="text-sm text-ui-fg-muted">Choose a class and session to view subject assignments.</p>}
             </div>
         </WorkspacePanel>
-        {selectedStudentId && !isSubjectEditorOpen && <WorkspaceDialog title="Student profile" placement="right"
-          dismissOnBackdrop onClose={() => handleSelectStudent(null)}>
-          <QueryErrorBoundary
-            key={`${schoolId}:${selectedStudentId}:drawer`}
-            message="This student record isn’t available."
-            fallback={
-              <div className="space-y-3">
-                <p role="alert" className="text-sm text-status-error-fg">This student record isn’t available.</p>
-                <button type="button" className={workspaceControlClass} onClick={() => handleSelectStudent(null)}>Clear selection</button>
-              </div>
-            }
-          >
-            <SelectedStudentProfileDrawerBody
-              schoolId={schoolId}
-              studentId={selectedStudentId as Id<"students">}
-              matrix={matrix}
-              totalSubjects={matrixSummary.totalSubjects}
-              editorHref={editorHref}
-              context={context}
-            />
-          </QueryErrorBoundary>
-        </WorkspaceDialog>}
+        {selectedStudentId && !isSubjectEditorOpen && <StudentQuickDrawer context="students" schoolId={schoolId}
+          studentId={selectedStudentId as Id<"students">} initialPeriod={context} onClose={() => handleSelectStudent(null)} />}
       </>}
 
       {directory && isCreationSheetOpen && <WorkspacePanel title="New admission" description={selectedClassName}
@@ -1458,53 +1436,6 @@ function joinFieldLabels(fields: string[]) {
   if (fields.length === 1) return fields[0];
   if (fields.length === 2) return `${fields[0]} and ${fields[1]}`;
   return `${fields.slice(0, -1).join(", ")}, and ${fields[fields.length - 1]}`;
-}
-
-function SelectedStudentProfileDrawerBody({
-  schoolId,
-  studentId,
-  matrix,
-  totalSubjects,
-  editorHref,
-  context,
-}: {
-  schoolId?: Id<"schools">;
-  studentId: Id<"students">;
-  matrix: { students: Array<{ _id: string; selectedSubjectIds: string[] }> } | undefined;
-  totalSubjects: number;
-  editorHref: string;
-  context: { schoolId?: string; classId?: string; sessionId?: string; termId?: string; studentId?: string };
-}) {
-  const selectedProfile = useQuery(
-    api.functions.academic.studentEnrollment.getStudentProfile,
-    { studentId, schoolId },
-  );
-  if (!selectedProfile) {
-    return <p className="text-sm text-ui-fg-muted" role="status">Loading student profile…</p>;
-  }
-  const matrixStudent = matrix?.students.find(student => student._id === selectedProfile._id);
-  return (
-    <div className="space-y-4">
-      <div className="flex items-center gap-3 rounded-xl border border-ui-border bg-ui-surface-subtle p-3">
-        {selectedProfile.photoUrl && <Image src={selectedProfile.photoUrl} width={56} height={56} unoptimized alt="" className="size-14 shrink-0 rounded-xl border border-ui-border object-cover" />}
-        <div className="min-w-0 space-y-1">
-          <h3 className="break-words text-lg font-extrabold text-ui-fg">{selectedProfile.displayName}</h3>
-          <p className="break-words text-sm text-ui-fg-muted">{selectedProfile.admissionNumber} · {selectedProfile.className}</p>
-          <LifecycleStatusBadge status={selectedProfile.enrollmentStatus} />
-        </div>
-      </div>
-      {matrixStudent && (
-        <p className="text-sm">{matrixStudent.selectedSubjectIds.length} of {totalSubjects} subjects selected</p>
-      )}
-      <div className="flex flex-wrap gap-2">
-        <Link href={editorHref} className={workspacePrimaryClass}>Edit student profile</Link>
-        <Link href={recordProfileHref("student", { schoolId, studentId: selectedProfile._id,
-          ...(context.classId && { classId: context.classId }), ...(context.sessionId && { sessionId: context.sessionId }),
-          ...(context.termId && { termId: context.termId }),
-        })} className={workspaceControlClass}>Open Student 360</Link>
-      </div>
-    </div>
-  );
 }
 
 function SelectedStudentSubjectSheet({

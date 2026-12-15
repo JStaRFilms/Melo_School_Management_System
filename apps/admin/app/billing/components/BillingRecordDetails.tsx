@@ -1,9 +1,11 @@
 import Link from "next/link";
-import { InvoiceAddOns, StatusBadge, StudentStatusAvatar, WorkspaceActionRow, WorkspaceDetail, workspaceControlClass, workspacePrimaryClass, type UiStatusTone } from "@school/ui";
+import { InvoiceAddOns, StatusBadge, StudentStatusAvatar, WorkspaceActionRow, WorkspaceDetail, workspaceControlClass, workspaceIdentityLinkClass, workspacePrimaryClass, type UiStatusTone } from "@school/ui";
 import type { ClassPaymentRow } from "./ClassBillingPayments";
 import type { BillingDashboardData } from "../types";
 import { paymentMethods } from "../constants";
 import { formatBillingMinor, formatMoney } from "../utils";
+import { useAuth } from "@/AuthProvider";
+import { authorizedStudentProfileHref } from "../../admin/records/student-record-scope";
 
 export type InvoiceRow = BillingDashboardData["invoices"][number];
 export type PaymentRow = BillingDashboardData["payments"][number];
@@ -136,12 +138,17 @@ export function InvoiceDetails({ row, onToggleAddOn, onRecord, onCreateLink, onP
   row: InvoiceRow; onToggleAddOn?: (id: string, selected: boolean) => Promise<string | void>; onRecord?: () => void; onCreateLink?: () => void; onPreviewAllocation?: () => void; onReviewArrears?: () => void; onPrint?: () => void; onStatement?: () => void; onNotifyGuardians?: () => void; onWaiver?: () => void; onSponsorPayment?: () => void; onCancelBill?: () => void;
 }) {
   const { invoice } = row;
+  const { workspaceAccess, selectedSchoolId } = useAuth();
+  const studentHref = workspaceAccess?.state === "ready" && workspaceAccess.branch.schoolId === invoice.schoolId
+    ? authorizedStudentProfileHref(workspaceAccess, Boolean(selectedSchoolId), {
+      schoolId: invoice.schoolId, studentId: invoice.studentId, classId: invoice.classId, sessionId: invoice.sessionId, termId: invoice.termId,
+    }) : undefined;
   const money = (value: number) => formatMoney(value, invoice.currency);
   const canChangeAddOns = onToggleAddOn && !invoice.revokedAt && ["issued", "overdue", "partially_paid"].includes(invoice.status);
   const addOns = invoice.lineItems.filter(item => item.isOptional);
   return <div className="grid gap-3">
     <BalanceHighlight label="Outstanding balance" value={money(invoice.balanceDue)} detail={`Due ${billingDate(invoice.dueDate, true)} · ${invoice.currency}`} badge={invoiceBadge(invoice)} onRecord={onRecord} />
-    <WorkspaceDetail title={row.studentName} rows={[["Invoice", invoice.invoiceNumber], ["Class", row.className], ["Academic term", `${row.termName} · ${row.sessionName}`], ["Issued", invoice.status === "draft" ? "Not issued" : billingDate(invoice.issuedAt, true)]]} />
+    <WorkspaceDetail title={row.studentName} titleContent={studentHref && <Link className={workspaceIdentityLinkClass} href={studentHref}>{row.studentName}</Link>} rows={[["Invoice", invoice.invoiceNumber], ["Class", row.className], ["Academic term", `${row.termName} · ${row.sessionName}`], ["Issued", invoice.status === "draft" ? "Not issued" : billingDate(invoice.issuedAt, true)]]} />
     <WorkspaceDetail title="Invoice breakdown" rows={[
       ...invoice.lineItems.filter(item => !item.isOptional || item.isSelected !== false).map<[string, string]>(item => [item.label, money(item.amount)]),
       ["Discounts", money(invoice.discountAmount ? -invoice.discountAmount : 0)], ["Waivers", money(invoice.waiverAmount ? -invoice.waiverAmount : 0)], ["Net billed", money(invoice.totalAmount)], ["Payments applied", money(invoice.amountPaid)],

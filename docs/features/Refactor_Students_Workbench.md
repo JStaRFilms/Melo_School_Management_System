@@ -2,7 +2,7 @@
 
 ## What staff can do
 
-- **Subject assignments** (`/academic/students`): choose a class and session, assign subjects in the table or phone picker, and select a student’s name to open a read-only profile. The profile links to the dedicated editor and the existing Student 360. There is no admission form or profile editor in the assignments view.
+- **Subject assignments** (`/academic/students`): choose a class and session, assign subjects in the table or phone picker, and select a student’s name to open the [student drawer](./AdminRecordProfiles.md#profiles) on Overview. Enrollment staff can open the dedicated editor from Overview. Select the name in the drawer to open the full student profile. There is no admission form or profile editor in the assignments view.
 - **Student directory and editor** (`/academic/students/edit`): search the enrollment directory by name or admission number and filter by enrollment status. Open Identity & photo, Placement, Parents & contacts, or Enrollment history. Start an admission explicitly from the directory. Student onboarding and the existing transfer, corrections, and import workflows remain separate.
 - **Family** (`/admin/records/family?studentId=…`): open the household linked to an authorized student, select a guardian, and see linked students. Finance viewers can see how much was applied to each student’s issued fees for a specified term and currency. This does not identify a payer.
 
