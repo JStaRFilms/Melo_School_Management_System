@@ -50,6 +50,9 @@ export function SplitRoutingAndReceivables({ school }: { school: CommercialSchoo
   const [dialog, setDialog] = useState<"settings" | "transfer" | { payment: DirectPayment; periodLabel: string }>();
   if (!statement) return <p role="status" className="text-sm text-ui-fg-muted">Loading the school balance…</p>;
   const balance = statement.balanceComplete ? statement.netBalanceOwedKobo : null;
+  const { activeBillableStudents, excludedStudents, rosterTruncated, expectedSaasKobo } = statement;
+  const { billingCadence, saasFeePerStudentKobo } = statement.routing;
+  const periodUnit = billingCadence === "termly" ? "term" : "session";
   return <div className="grid min-w-0 gap-4">
     <section aria-label="Selected school balance" className="rounded-xl border border-ui-border bg-ui-surface p-4 sm:p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -73,7 +76,15 @@ export function SplitRoutingAndReceivables({ school }: { school: CommercialSchoo
         ...(statement.overcollectedCreditKobo > 0 ? [["Extra split credit", formatNaira(statement.overcollectedCreditKobo)] as [string, string]] : []),
         ["Paid directly to Melo", formatNaira(statement.directPaymentsPaidKobo)],
         ["Balance owed to Melo", formatNaira(balance)],
-      ]} />
+      ]}>
+        <p className="mt-2 text-sm font-bold tabular-nums [overflow-wrap:anywhere]">
+          {rosterTruncated ? "The full billable student count is unavailable." :
+            `${activeBillableStudents.toLocaleString()} active billable ${activeBillableStudents === 1 ? "student" : "students"} × ${formatNaira(saasFeePerStudentKobo)} / ${periodUnit} = ${formatNaira(expectedSaasKobo)}`}
+        </p>
+        {!rosterTruncated && excludedStudents > 0 && <p className="mt-1 text-xs text-ui-fg-muted">{excludedStudents.toLocaleString()} {excludedStudents === 1 ? "student" : "students"} excluded from billing.</p>}
+        {saasFeePerStudentKobo === 0 && <p className="mt-1 text-xs text-ui-fg-muted">This school has a ₦0 subscription rate for this {periodUnit}.</p>}
+        {!rosterTruncated && activeBillableStudents === 0 && <p className="mt-1 text-xs text-ui-fg-muted">This school has no active billable students.</p>}
+      </WorkspaceDetail>
       <WorkspaceDetail title="Payment activity" description={routingLabel(statement.routing.routingMode)} rows={[
         ["Melo convenience fees recorded", formatNaira(statement.convenienceMarginKobo)],
         ["Paystack fees vs estimate (where reported)", formatNaira(statement.paystackFeeVarianceKobo)],
@@ -82,6 +93,9 @@ export function SplitRoutingAndReceivables({ school }: { school: CommercialSchoo
         <p className="mt-2 text-xs text-ui-fg-muted">Convenience fees do not reduce the balance owed. A posted payment or linked account does not prove that the school received a bank payout.</p>
       </WorkspaceDetail>
     </div>
+    <WorkspacePanel compact title="Approximate total Melo revenue (period)" description="Expected subscription revenue plus recorded convenience fees. Excludes future convenience fees and differences in gateway charges.">
+      <p className="px-3 pb-3 text-lg font-bold tabular-nums [overflow-wrap:anywhere] sm:px-4">{formatNaira(statement.balanceComplete ? expectedSaasKobo + statement.convenienceMarginKobo : null)}</p>
+    </WorkspacePanel>
     <WorkspacePanel compact title="Live direct payments to Melo" description="Up to 25 matches from the latest 50 school payment records.">
       <div className="space-y-3 px-3 pb-3 sm:px-4">
         {status === "active" && <button type="button" className={workspacePrimaryClass} onClick={() => setDialog("transfer")}><Landmark className="size-4" aria-hidden="true" /> Record a bank transfer received</button>}
