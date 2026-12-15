@@ -19,7 +19,7 @@ interface SubjectSelectionMatrixProps {
   onCancelPromotion?: (studentId: string) => void;
   onCancelGraduation?: (studentId: string) => void;
   onViewAttestation?: (studentId: string) => void;
-  onOpenUnifiedEditor: (studentId: string, tab: "subjects" | "profile") => void;
+  onOpenSubjectEditor: (studentId: string) => void;
   onToggle: (studentId: string, subjectId: string) => void;
   onSetStudentSubjects: (studentId: string, subjectIds: string[]) => void;
 }
@@ -38,7 +38,7 @@ export function SubjectSelectionMatrix({
   onCancelPromotion,
   onCancelGraduation,
   onViewAttestation,
-  onOpenUnifiedEditor,
+  onOpenSubjectEditor,
   onToggle,
   onSetStudentSubjects,
 }: SubjectSelectionMatrixProps) {
@@ -94,7 +94,7 @@ export function SubjectSelectionMatrix({
                 onCancelPromotion={onCancelPromotion}
                 onCancelGraduation={onCancelGraduation}
                 onViewAttestation={onViewAttestation}
-                openUnifiedEditor={onOpenUnifiedEditor}
+                openSubjectEditor={onOpenSubjectEditor}
               />
             </div>
             <div className="hidden md:block">
