@@ -439,7 +439,10 @@ export async function snapshotInvoicePaymentInstructionsHelper(
   if (!invoice) throw new ConvexError("Invoice not found");
   if (invoice.paymentInstructionsSnapshot)
     return invoice.paymentInstructionsSnapshot;
-  if (invoice.balanceDue <= 0 || invoice.status === "waived") return null;
+  // An add-on-only fee plan can become payable after issuance. Freeze its bank details now.
+  const awaitingAddOn = invoice.origin === "fee_plan" && invoice.status === "issued" &&
+    invoice.lineItems.some(item => item.isOptional && item.isSelected === false && item.amount > 0);
+  if (invoice.status === "waived" || (invoice.balanceDue <= 0 && !awaitingAddOn)) return null;
   if (!["issued", "overdue"].includes(invoice.status))
     throw new ConvexError("Invoice is not being issued");
   const account = await resolveInvoiceBankAccount(ctx, invoice.schoolId, invoice.currency, bankAccountId);

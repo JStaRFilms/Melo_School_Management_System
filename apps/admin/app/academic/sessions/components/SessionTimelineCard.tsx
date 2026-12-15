@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useActiveBranch } from "@/useActiveBranch";
 import { useMutation, useQuery } from "convex/react";
 import {
   Calendar,
@@ -59,9 +60,10 @@ export function SessionTimelineCard({
   defaultExpanded = true,
 }: SessionTimelineCardProps) {
   const { requestDeparture } = useDepartureGuard();
+  const { activeBranchId: schoolId } = useActiveBranch();
   const terms = useQuery(
     "functions/academic/academicSetup:listTermsBySession" as never,
-    { sessionId: session._id } as never
+    schoolId ? { schoolId, sessionId: session._id } as never : "skip"
   ) as TermRecord[] | undefined;
 
   const createTerm = useMutation("functions/academic/academicSetup:createTerm" as never);
@@ -136,7 +138,9 @@ export function SessionTimelineCard({
     }
     setIsSavingDates(true);
     try {
+      if (!schoolId) return;
       await updateSessionDates({
+        schoolId,
         sessionId: session._id,
         name: sessionName.trim() || session.name,
         startDate: startTs,
@@ -198,8 +202,10 @@ export function SessionTimelineCard({
 
     setIsAutoFilling(true);
     try {
+      if (!schoolId) return;
       // First Term
       await createTerm({
+        schoolId,
         sessionId: session._id,
         name: "First Term",
         startDate: new Date(yr, 8, 8, 12, 0, 0).getTime(),
@@ -210,6 +216,7 @@ export function SessionTimelineCard({
 
       // Second Term
       await createTerm({
+        schoolId,
         sessionId: session._id,
         name: "Second Term",
         startDate: new Date(nextYr, 0, 12, 12, 0, 0).getTime(),
@@ -220,6 +227,7 @@ export function SessionTimelineCard({
 
       // Third Term
       await createTerm({
+        schoolId,
         sessionId: session._id,
         name: "Third Term",
         startDate: new Date(nextYr, 4, 4, 12, 0, 0).getTime(),

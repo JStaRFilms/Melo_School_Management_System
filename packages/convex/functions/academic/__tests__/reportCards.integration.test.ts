@@ -223,6 +223,14 @@ describe("report card registered functions", () => {
     expect(reportCard.schoolLogoUrl).toBeNull();
     expect(reportCard.student.photoUrl).toBeNull();
 
+    const scoreQuery = api.functions.academic.reportCards.getStudentRecordResults;
+    const scoreArgs = { ...reportArgs, schoolId: ids.schoolId };
+    const scores = await admin.query(scoreQuery, scoreArgs);
+    expect(scores).toMatchObject({ classId: ids.classId, results: reportCard.results });
+    expect(scores).not.toHaveProperty("student");
+    expect(scores).not.toHaveProperty("classTeacherComment");
+    await expect(t.query(scoreQuery, scoreArgs)).rejects.toThrow();
+
     const roster = await admin.query(
       api.functions.academic.reportCards.getStudentsForReportCardBatch,
       {

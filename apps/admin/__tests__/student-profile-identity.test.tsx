@@ -66,7 +66,7 @@ it("reopens captured names, demographics, effective class, legacy emergency deta
   expect(screen.getByLabelText("Birth Date")).toHaveValue("2014-05-15");
   expect(screen.getByLabelText("Guardian Name")).toHaveValue("Recorded Guardian");
   expect(screen.getByLabelText("Contact Phone")).toHaveValue("legacy phone");
-  expect(screen.getByText(/Effective address: Household address/)).toBeInTheDocument();
+  expect(screen.getByText(/Address on file: Household address/)).toBeInTheDocument();
   expect(screen.getByAltText("Retained photo")).toHaveAttribute("src", "https://example.test/photo.jpg");
   expect(screen.queryByLabelText("Confirm class assignment")).not.toBeInTheDocument();
 });

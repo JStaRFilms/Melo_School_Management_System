@@ -18,10 +18,12 @@ type Branch = {
 };
 
 export default function GroupBranchAccess({
+  contextSchoolId,
   groupId,
   groupSlug,
   branches,
 }: {
+  contextSchoolId: Id<"schools">;
   groupId: Id<"schoolGroups">;
   groupSlug: string;
   branches: Branch[];
@@ -36,17 +38,17 @@ export default function GroupBranchAccess({
   const candidates = usePaginatedQuery(
     groups.listGroupStaffCandidates,
     sourceSchoolId && targetSchoolId
-      ? { groupId, sourceSchoolId, targetSchoolId }
+      ? { schoolId: contextSchoolId, groupId, sourceSchoolId, targetSchoolId }
       : "skip",
     { initialNumItems: 25 },
   );
   const roleTemplates = useQuery(
     groups.listGroupAssignableRoleTemplates,
-    targetSchoolId ? { groupId, targetSchoolId } : "skip",
+    targetSchoolId ? { schoolId: contextSchoolId, groupId, targetSchoolId } : "skip",
   );
   const branchStaff = usePaginatedQuery(
     groups.listGroupBranchStaff,
-    targetSchoolId ? { groupId, schoolId: targetSchoolId } : "skip",
+    targetSchoolId ? { contextSchoolId, groupId, schoolId: targetSchoolId } : "skip",
     { initialNumItems: 25 },
   );
   const assign = useMutation(groups.assignUserToBranch);
@@ -86,6 +88,7 @@ export default function GroupBranchAccess({
         setMessage(undefined);
         try {
           const result = await assign({
+            schoolId: contextSchoolId,
             groupId,
             sourceSchoolId,
             targetSchoolId,
@@ -118,6 +121,7 @@ export default function GroupBranchAccess({
         setMessage(undefined);
         try {
           await revoke({
+            contextSchoolId,
             groupId,
             schoolId: targetSchoolId,
             personId: person.personId,

@@ -344,6 +344,7 @@ export function TeacherCreationForm({
         </div>
 
         <AccountNoticePanel
+          schoolId={draftContext?.schoolId}
           userId={("teacherId" in result ? result.teacherId : result.userId) as Id<"users">}
         />
         {renderProvisionAction?.(result)}

@@ -8,7 +8,7 @@ import {
 import React, { useState } from "react";
 import { MobileProgressIndicator } from "@school/shared";
 import { workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
-import { createDraftLineItem, feeCategoryOptions } from "../../utils";
+import { createDraftLineItem, feeCategoryOptions, formatMoney } from "../../utils";
 import type { DraftStatus } from "@school/shared/drafts";
 import { feePlanValidation } from "../../fee-plan-validation";
 import { BankAccountSelection } from "../BankAccountSelection";
@@ -84,7 +84,6 @@ export function FeePlanForm({ draft, onChange, onSubmit, classes, draftStatus, d
     .filter((i) => i.isOptional)
     .reduce((acc, curr) => acc + (parseFloat(curr.amount) || 0), 0);
 
-  const totalAmount = mandatoryAmount + optionalAmount;
 
   return (
     <form onSubmit={onSubmit} className="flex flex-col h-full min-h-0 overflow-hidden">
@@ -367,6 +366,7 @@ export function FeePlanForm({ draft, onChange, onSubmit, classes, draftStatus, d
                     onClick={() => updateLineItem(idx, { isOptional: !item.isOptional })}
                     className={workspaceControlClass}
                     aria-label="Optional fee"
+                    title="Optional fees are not charged unless a family or staff member adds them to the invoice."
                     aria-pressed={item.isOptional}
                   >
                     {item.isOptional ? "Optional" : "Required"}
@@ -415,27 +415,20 @@ export function FeePlanForm({ draft, onChange, onSubmit, classes, draftStatus, d
         {/* Dynamic Real-Time Breakdown Card */}
         <div className="rounded-xl bg-ui-surface-subtle p-3.5 text-ui-fg shadow-xs space-y-1.5">
           <div className="flex items-center justify-between text-[11px]">
-            <span className="text-ui-fg-muted font-semibold">Mandatory Base:</span>
+            <span className="text-ui-fg-muted font-semibold">Initial invoice total:</span>
             <span className="font-mono font-bold text-ui-fg">
-              ₦{mandatoryAmount.toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              {formatMoney(mandatoryAmount, draft.currency)}
             </span>
           </div>
-          {optionalAmount > 0 && (
+          {draft.lineItems.some(item => item.isOptional) && <>
             <div className="flex items-center justify-between text-[11px]">
-              <span className="text-ui-fg-muted font-semibold">+ Optional Add-ons:</span>
+              <span className="text-ui-fg-muted font-semibold">Optional add-ons:</span>
               <span className="font-mono font-bold text-ui-fg">
-                ₦{optionalAmount.toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                {formatMoney(optionalAmount, draft.currency)}
               </span>
             </div>
-          )}
-          <div className="flex items-center justify-between pt-1.5 border-t border-ui-border">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-ui-fg-muted">
-              Total (All Included)
-            </span>
-            <span className="text-sm font-black font-mono tracking-tight text-ui-fg">
-              ₦{totalAmount.toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </span>
-          </div>
+            <p className="text-xs text-ui-fg-muted">Add-ons start unchecked and only count toward the bill if a family or staff member adds them.</p>
+          </>}
         </div>
 
         <button

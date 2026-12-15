@@ -132,7 +132,7 @@ function ReleasePageContent({
   if (wrongBranch || selected === null) return <UnavailableClassSelection href="/assessments/report-cards/release" />;
   if (!authorized || !context) {
     return (
-      <main className="mx-auto max-w-6xl p-6 text-sm font-medium text-slate-500" role="status">
+      <main className="py-6 text-sm font-medium text-slate-500" role="status">
         Loading release options...
       </main>
     );
@@ -181,7 +181,7 @@ function ReleasePageContent({
 
   return (
     <div className="min-h-full w-full bg-slate-50/40">
-      <main className="mx-auto max-w-6xl space-y-6 px-4 py-6 pb-20 text-slate-900 sm:p-8">
+      <main className="space-y-6 py-6 pb-20 text-slate-900 sm:pt-8">
         {/* Page Header */}
         <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div className="space-y-2">
@@ -492,7 +492,7 @@ function SelectedBranchReleasePage({ schoolId }: { schoolId: Id<"schools"> | nul
       useDeepLink={!branch.switched && (branch.schoolId === null || branch.schoolId === schoolId)}
     />
   ) : (
-    <main className="mx-auto max-w-6xl p-6 text-sm font-medium text-slate-500" role="status">
+    <main className="py-6 text-sm font-medium text-slate-500" role="status">
       Loading release options...
     </main>
   );
@@ -507,7 +507,7 @@ export default function ClassReleasePage() {
   return (
     <Suspense
       fallback={
-        <p role="status" className="mx-auto max-w-6xl p-6 text-sm font-medium text-slate-500">
+        <p role="status" className="py-6 text-sm font-medium text-slate-500">
           Loading release options...
         </p>
       }

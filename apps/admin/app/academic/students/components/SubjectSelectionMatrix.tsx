@@ -19,7 +19,7 @@ interface SubjectSelectionMatrixProps {
   onCancelPromotion?: (studentId: string) => void;
   onCancelGraduation?: (studentId: string) => void;
   onViewAttestation?: (studentId: string) => void;
-  onOpenUnifiedEditor: (studentId: string, tab: "subjects" | "profile") => void;
+  onOpenSubjectEditor: (studentId: string) => void;
   onToggle: (studentId: string, subjectId: string) => void;
   onSetStudentSubjects: (studentId: string, subjectIds: string[]) => void;
 }
@@ -38,23 +38,12 @@ export function SubjectSelectionMatrix({
   onCancelPromotion,
   onCancelGraduation,
   onViewAttestation,
-  onOpenUnifiedEditor,
+  onOpenSubjectEditor,
   onToggle,
   onSetStudentSubjects,
 }: SubjectSelectionMatrixProps) {
   return (
     <section className="space-y-4">
-      <div className="flex flex-col gap-1 px-1 sm:flex-row sm:items-end sm:justify-between">
-        <div className="space-y-0.5">
-          <h2 className="font-display text-xl font-bold tracking-tight text-ui-fg uppercase">
-            Roster Matrix
-          </h2>
-          <p className="text-xs font-medium text-ui-fg-muted">
-            Manage subject enrollments for the active session.
-          </p>
-        </div>
-      </div>
-
       {totalSubjects === 0 && matrix && matrix.students.length > 0 ? (
         <div className="rounded-2xl border border-ui-border bg-ui-surface-subtle px-4 py-3 text-xs text-ui-fg-muted flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <span>
@@ -83,13 +72,13 @@ export function SubjectSelectionMatrix({
       <div className="overflow-hidden rounded-xl border border-ui-border bg-ui-surface shadow-sm">
         {!matrix ? (
           <div className="p-8 text-center text-sm text-ui-fg-muted">
-            Loading enrollment data...
+            Loading subject assignments…
           </div>
         ) : matrix.students.length === 0 ? (
           <div className="p-8 text-center text-sm text-ui-fg-muted">
             {totalSubjects === 0
-              ? "No students or subjects are in this class yet. Add a student above or configure subjects in Classes."
-              : "No students are in this class yet. Add one above to begin."}
+              ? "No students or subjects are in this class yet."
+              : "No students are in this class yet."}
           </div>
         ) : (
           <>
@@ -105,7 +94,7 @@ export function SubjectSelectionMatrix({
                 onCancelPromotion={onCancelPromotion}
                 onCancelGraduation={onCancelGraduation}
                 onViewAttestation={onViewAttestation}
-                openUnifiedEditor={onOpenUnifiedEditor}
+                openSubjectEditor={onOpenSubjectEditor}
               />
             </div>
             <div className="hidden md:block">

@@ -70,8 +70,10 @@ export function isTeacherAssignmentRequiredRoute(path: string) {
 
 /** Routes in this allowlist pass the selected school to every mounted data operation. */
 export function isWorkspaceBranchScopedRoute(workspace: AccessWorkspace, path: string) {
+  const normalized = normalizePath(path);
   return WORKSPACE_ROUTE_REGISTRY.some(route =>
-    route.workspace === workspace && route.branchScoped && isWithinRoute(path, route.path));
+    route.workspace === workspace && route.branchScoped &&
+    (route.branchScopedExact ? normalized === route.path : isWithinRoute(normalized, route.path)));
 }
 
 function getCapabilityRule(workspace: RouteWorkspace, path: string) {

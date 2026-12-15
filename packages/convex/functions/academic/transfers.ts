@@ -7,7 +7,7 @@ import {
 import { paginationOptsValidator } from "convex/server";
 import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
-import { type ActiveMembershipContext } from "./auth";
+import { getAuthenticatedSchoolMembership, type ActiveMembershipContext } from "./auth";
 import { requireCapability } from "./rbac";
 import { getActiveSession } from "./sessionScope";
 import { recordAuditEventHelper } from "./audit";
@@ -1272,12 +1272,16 @@ export const listTransfersByGroup = query({
 export const getStudentTransferHistory = query({
   args: {
     studentId: v.string(),
+    schoolId: v.optional(v.id("schools")),
   },
   handler: async (ctx, args) => {
+    if (args.schoolId) {
+      await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "enrollment.intakes.manage" });
+    }
     const studentId = ctx.db.normalizeId("students", args.studentId);
     if (!studentId) return [];
     const student = await ctx.db.get(studentId);
-    if (!student) return [];
+    if (!student || (args.schoolId && student.schoolId !== args.schoolId)) return [];
     await assertTransferAuthority(ctx, student.schoolId);
     await assertTransferPilotForSchool(ctx, student.schoolId);
     const queue: Id<"students">[] = [student._id];
@@ -1309,6 +1313,11 @@ export const getStudentTransferHistory = query({
       if (outgoing.length > 100 || incoming.length > 100)
         throw new ConvexError("Transfer history exceeds supported bounds");
       for (const transfer of [...outgoing, ...incoming]) {
+        if (args.schoolId) {
+          if (transfer.sourceSchoolId === args.schoolId) visible.set(transfer._id, redactTransferForScope(transfer, "source"));
+          else if (transfer.destinationSchoolId === args.schoolId) visible.set(transfer._id, redactTransferForScope(transfer, "destination"));
+          continue;
+        }
         let scope: TransferScope;
         try {
           scope = await getAuthorizedTransferScope(ctx, transfer);

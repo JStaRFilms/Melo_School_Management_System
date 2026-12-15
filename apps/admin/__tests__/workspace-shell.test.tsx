@@ -8,6 +8,7 @@ import { StaffWorkspace } from "../lib/StaffWorkspace";
 import { BranchSwitcher, type BranchSummary } from "../../../packages/shared/src/components/BranchSwitcher";
 import { WorkspaceNavbar } from "../../../packages/shared/src/components/WorkspaceNavbar";
 import { deriveSchoolTheme } from "@school/shared/theme";
+import { workspaceContentClass } from "@school/ui";
 import { DraftHeaderStatus } from "@school/shared/drafts";
 import { DepartureGuardProvider, useDepartureGuard, useDirtyForm } from "../../../packages/shared/src/drafts/DepartureGuard";
 
@@ -109,6 +110,27 @@ describe("default-school shell", () => {
     expect(primary.getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
     expect(screen.queryByRole("link", { name: "Students" })).not.toBeInTheDocument();
   });
+  it("keeps the same content width and one horizontal gutter across Home, Settings, and Classes", () => {
+    const view = render(<StaffWorkspace><p>Home content</p></StaffWorkspace>);
+    const main = screen.getByRole("main");
+    const frame = main.querySelector(".workspace-print-content");
+    const horizontalClasses = ["mx-auto", "w-full", "min-w-0", "max-w-[1180px]", "px-3.5", "min-[721px]:px-[25px]"];
+
+    expect(main).toHaveClass("[scrollbar-gutter:stable]");
+    expect(frame).toHaveClass(...horizontalClasses);
+
+    for (const [pathname, fullBleed] of [["/admin/settings", false], ["/academic/classes", true]] as const) {
+      path = pathname;
+      view.rerender(<StaffWorkspace fullBleed={fullBleed}><div className={workspaceContentClass}>Records content</div></StaffWorkspace>);
+
+      expect(screen.getByText("Records content").parentElement).toBe(frame);
+      expect(frame).toHaveClass(...horizontalClasses);
+      expect(frame).not.toHaveClass("lg:px-10");
+      expect(screen.getByText("Records content").className).not.toMatch(/(^|:|\s)px-/);
+      expect(frame?.classList.contains("lg:h-full")).toBe(fullBleed);
+    }
+  });
+
   it("toggles the First Bell theme, remembers it on reload and locates reconnecting in the header", () => {
     const view = render(<StaffWorkspace><p>Home content</p></StaffWorkspace>);
     expect(screen.queryByText("Connected")).not.toBeInTheDocument();
@@ -469,7 +491,44 @@ describe("default-school shell", () => {
     await waitFor(() => expect(selectSchool).toHaveBeenCalledWith("default"));
   });
 
+  it("keeps daily workspaces in navigation after a proprietor switches branches", async () => {
+    availableBranches = [
+      { ...ready.branch, isHeadquarters: true },
+      { ...ready.branch, schoolId: "branch-two", name: "Annex", slug: "annex", isHeadquarters: false },
+    ];
+    const effectiveCapabilities = ["settings.general.view", "settings.general.edit", "finance.reports.view",
+      "finance.bank_details.manage", "finance.settlements.view", "enrollment.intakes.manage", "staff.list.view"];
+    access = { ...ready, effectiveCapabilities, membership: { membershipId: "hq-member", personId: "owner",
+      displayTitle: "Proprietor", isProprietor: true }, compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true } };
+    mocks.query.mockImplementation((_query, args) => args === "skip" ? undefined : {
+      schoolId: args.schoolId, name: args.schoolId === "branch-two" ? "Annex" : "Default School", status: "active",
+      features: { billing: true, collectionsV2: true },
+    });
+    const view = render(<StaffWorkspace><p>Home content</p></StaffWorkspace>);
+    fireEvent.change(screen.getByRole("combobox", { name: "Active branch" }), { target: { value: "branch-two" } });
+    await waitFor(() => expect(selectSchool).toHaveBeenCalledWith("branch-two"));
+    selectedSchoolId = "branch-two";
+    access = { ...access, branch: { ...ready.branch, schoolId: "branch-two", name: "Annex", slug: "annex" } };
+    view.rerender(<StaffWorkspace><p>Home content</p></StaffWorkspace>);
+
+    const nav = within(screen.getByRole("navigation", { name: "Primary workspace navigation" }));
+    expect(nav.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/admin/dashboard");
+    for (const [area, destinations] of [
+      ["Finance", ["Billing & Invoices", "Collections", "Fee clearance policy", "Bank accounts", "Settlements"]],
+      ["People", ["Students", "Teachers"]],
+      ["Operations", ["School Settings"]],
+    ] as const) {
+      fireEvent.click(nav.getByRole("button", { name: area }));
+      const dialog = screen.getByRole("dialog", { name: area });
+      for (const destination of destinations) expect(within(dialog).getByRole("link", { name: destination })).toBeVisible();
+      fireEvent(dialog, new Event("cancel", { cancelable: true }));
+    }
+    expect(mocks.query).toHaveBeenCalledWith(expect.anything(), { schoolId: "branch-two" });
+    expect(screen.getByText("Home content")).toBeVisible();
+  });
+
   it("blocks a persisted selected branch on an unscoped route and offers an explicit reset", () => {
+    path = "/admin/settings/group-defaults";
     selectedSchoolId = "branch-two";
     access = {
       ...ready,
@@ -481,6 +540,67 @@ describe("default-school shell", () => {
     expect(screen.queryByText("Default dashboard records")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Return to default branch" }));
     expect(clearSelectedSchool).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears the old report tuple before selecting another branch", async () => {
+    path = "/assessments/report-cards";
+    const original = window.location.href;
+    window.history.replaceState(null, "", `${path}?schoolId=default&classId=old-class&sessionId=old-session&termId=old-term&studentId=old-student&view=print&releaseKind=final`);
+    access = { ...ready, effectiveCapabilities: ["academic.report_cards.preview"] };
+    availableBranches = [
+      { ...ready.branch, isHeadquarters: true },
+      { ...ready.branch, schoolId: "branch-two", name: "Annex", slug: "annex", isHeadquarters: false },
+    ];
+    try {
+      selectSchool.mockImplementation(() => expect(window.location.search).toBe("?releaseKind=final"));
+      render(<StaffWorkspace><p>Report cards</p></StaffWorkspace>);
+      fireEvent.change(screen.getByRole("combobox", { name: "Active branch" }), { target: { value: "branch-two" } });
+      await waitFor(() => expect(selectSchool).toHaveBeenCalledWith("branch-two"));
+      expect(window.location.search).toBe("?releaseKind=final");
+    } finally {
+      window.history.replaceState(null, "", original);
+    }
+  });
+
+  it.each([
+    ["/academic/sessions", "academic.classes.manage"], ["/academic/classes", "academic.classes.manage"],
+    ["/academic/subjects", "academic.subjects.manage"], ["/academic/events", "academic.classes.manage"],
+    ["/assessments/results/entry", "academic.assessments.enter"], ["/assessments/report-cards", "academic.report_cards.preview"],
+    ["/admin", "staff.list.view"], ["/admin/group", "audit.group.view"],
+    ["/admin/records/student", "enrollment.intakes.manage"], ["/admin/records/class", "academic.classes.manage"],
+  ])("mounts the exact route %s with selected-branch authority", (route, capability) => {
+    path = route;
+    selectedSchoolId = "branch-two";
+    access = {
+      ...ready,
+      branch: { ...ready.branch, schoolId: "branch-two" },
+      membership: { membershipId: "member", personId: "person", displayTitle: null, isProprietor: false },
+      effectiveCapabilities: [capability],
+      compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true },
+    };
+    mocks.query.mockImplementation((_query, args) => args === "skip" ? undefined : {
+      schoolId: "branch-two", name: "Annex", status: "active", features: {},
+    });
+    render(<StaffWorkspace><p>Selected branch record</p></StaffWorkspace>);
+    expect(screen.getByText("Selected branch record")).toBeVisible();
+    expect(mocks.query).toHaveBeenCalledWith(expect.anything(), { schoolId: "branch-two" });
+  });
+
+  it.each([
+    "/assessments/report-cards/manual-adjustments", "/assessments/report-cards/backfill",
+    "/assessments/report-cards/release", "/assessments/report-card-extras", "/admin/unreviewed",
+  ])("does not mount an unaudited page after a branch switch: %s", route => {
+    path = route;
+    selectedSchoolId = "branch-two";
+    access = {
+      ...ready,
+      branch: { ...ready.branch, schoolId: "branch-two" },
+      membership: { membershipId: "member", personId: "person", displayTitle: null, isProprietor: true },
+      effectiveCapabilities: ["academic.report_cards.preview", "academic.assessments.adjust", "academic.report_cards.publish_final", "staff.list.view"],
+    };
+    render(<StaffWorkspace><p>Private records</p></StaffWorkspace>);
+    expect(screen.queryByText("Private records")).not.toBeInTheDocument();
+    expect(mocks.query.mock.calls.at(-1)?.[1]).toBe("skip");
   });
 
   it("unmounts records after revocation and never renders a target header over default data", () => {

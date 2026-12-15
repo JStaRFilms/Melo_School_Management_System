@@ -5,13 +5,16 @@ import { invoicePaymentInstructions, paymentInstructionsValidator } from "./foun
 import { isOnlineCheckoutOffered, oldestFirstPaymentsEnabled } from "./foundation/billingGate";
 import { resolveSchoolModuleFeatures } from "@school/shared/product-modules";
 import { fundingSource, receiptAllocationSplit } from "../schema/v2Finance";
-import { matchesPortalCheckoutPeriod, paymentRefundTotals, receiptStatus, unmatchedBySettlement } from "./billingLedger";
+import {
+  matchesPortalCheckoutPeriod, optionalInvoiceSelectionArgs, paymentRefundTotals, receiptStatus,
+  unmatchedBySettlement, updateOptionalInvoiceSelection,
+} from "./billingLedger";
 import { resumableOldestFirstCheckout } from "./billingOutstandingFees";
 import { minorToNaira, nairaToMinor } from "./billingShared";
 import { resolveEffectiveSchoolRouting } from "./academic/splitBilling";
 import type { Doc, Id } from "../_generated/dataModel";
 import { api } from "../_generated/api";
-import { query, type QueryCtx } from "../_generated/server";
+import { mutation, query, type QueryCtx } from "../_generated/server";
 import { formatClassDisplayName, normalizeHumanName } from "@school/shared/name-format";
 import { getPortalStudentAccess, resolvePortalMemberships, resolvePortalStudentContext, type PortalAuth } from "./academic/portalIdentity";
 import { getReleasedStudentReportCard, reportCardResultValidator } from "./academic/reportCards";
@@ -135,6 +138,8 @@ const portalBillingInvoiceValidator = v.object({
       amount: v.number(),
       category: v.string(),
       order: v.number(),
+      isOptional: v.boolean(),
+      isSelected: v.boolean(),
     })
   ),
   notes: v.union(v.string(), v.null()),
@@ -1088,8 +1093,8 @@ export const getBillingData = query({
           allowOnlinePayments: Boolean(settingsRecord?.allowOnlinePayments),
           invoice: { balanceDue: invoice.balanceDue, status: invoice.status },
         }),
-        lineItems: invoice.lineItems.map(({ id, label, amount, category, order }) => ({
-          id, label, amount, category, order,
+        lineItems: invoice.lineItems.map(({ id, label, amount, category, order, isOptional, isSelected }) => ({
+          id, label, amount, category, order, isOptional: Boolean(isOptional), isSelected: !isOptional || isSelected !== false,
         })),
         notes: invoice.notes ?? null,
       }));
@@ -1129,6 +1134,25 @@ export const getBillingData = query({
       invoices,
       payments,
     };
+  },
+});
+
+export const togglePortalInvoiceOptionalItem = mutation({
+  args: optionalInvoiceSelectionArgs,
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const auth = await resolvePortalMemberships(ctx);
+    const invoice = await ctx.db.get("studentInvoices", args.invoiceId);
+    const access = invoice && (await getPortalStudentAccess(ctx, auth)).find(({ student, portalMembership }) =>
+      portalMembership.role === "parent" && portalMembership.user.schoolId === invoice.schoolId &&
+      student._id === invoice.studentId && student.schoolId === invoice.schoolId);
+    if (!invoice || !access) throw new ConvexError("Bill not found.");
+
+    await updateOptionalInvoiceSelection(ctx, invoice, args, {
+      role: "parent", userId: access.portalMembership.user._id,
+      personId: auth.canonicalPersonId ?? undefined, membershipId: access.portalMembership.membershipId ?? undefined,
+    });
+    return null;
   },
 });
 

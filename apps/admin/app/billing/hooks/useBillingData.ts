@@ -1,10 +1,11 @@
 import { useQuery } from "convex/react";
 import { useMemo } from "react";
+import type { Id } from "@school/convex/_generated/dataModel";
 import type { BillingDashboardData, DashboardFilters, ClassOption, SessionOption, TermOption, FeePlanApplicationDraft } from "../types";
-import { toQueryArgs } from "../utils";
 
 export function useBillingData(
   filters: DashboardFilters,
+  schoolId: Id<"schools"> | undefined,
   feePlanApplicationDraft: Pick<FeePlanApplicationDraft, "sessionId">,
   canLoadAcademicOptions: boolean,
   canManageFeePlans: boolean,
@@ -12,6 +13,7 @@ export function useBillingData(
   bulkApplicationOpen = false,
 ) {
   const dashboardArgs = {
+    schoolId,
     ...(classScoped ? { classPaymentsSeparate: true } : {}),
     omitDiagnosticRows: true,
     classId: filters.classId ? (filters.classId as never) : (null as never),
@@ -21,28 +23,29 @@ export function useBillingData(
     search: filters.search.trim() ? filters.search.trim() : undefined,
   };
 
-  const data = useQuery("functions/billing:getBillingDashboard" as never, dashboardArgs as never) as
+  const data = useQuery("functions/billing:getBillingDashboard" as never, schoolId ? dashboardArgs as never : "skip") as
     | BillingDashboardData
     | undefined;
 
   const classes = useQuery(
     "functions/academic/academicSetup:listClasses" as never,
-    canLoadAcademicOptions ? ({} as never) : "skip",
+    schoolId && canLoadAcademicOptions ? ({ schoolId } as never) : "skip",
   ) as ClassOption[] | undefined;
 
   const feePlanClasses = useQuery(
     "functions/billing:listFeePlanClassOptions" as never,
-    !canLoadAcademicOptions && canManageFeePlans ? ({} as never) : "skip",
+    schoolId && !canLoadAcademicOptions && canManageFeePlans ? ({ schoolId } as never) : "skip",
   ) as ClassOption[] | undefined;
 
   const sessions = useQuery(
     "functions/academic/academicSetup:listSessions" as never,
-    canLoadAcademicOptions && bulkApplicationOpen ? ({} as never) : "skip",
+    schoolId && canLoadAcademicOptions && bulkApplicationOpen ? ({ schoolId } as never) : "skip",
   ) as SessionOption[] | undefined;
 
   const applicationTerms = useQuery(
     "functions/academic/academicSetup:listTermsBySession" as never,
-    canLoadAcademicOptions && bulkApplicationOpen ? toQueryArgs("sessionId", feePlanApplicationDraft.sessionId) : "skip"
+    schoolId && canLoadAcademicOptions && bulkApplicationOpen && feePlanApplicationDraft.sessionId
+      ? ({ schoolId, sessionId: feePlanApplicationDraft.sessionId } as never) : "skip"
   ) as TermOption[] | undefined;
 
   const availableClasses = classes ?? feePlanClasses;
