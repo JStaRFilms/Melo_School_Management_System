@@ -59,7 +59,7 @@ import { createBillingGatewayAdapter, getMeloMasterPaystackSecretKey, isDefiniti
 import {
   financeAudit, financeKey, financeOperationByKey, financeReason, invoiceVersion, findCompatibleReceipt, getInvoiceReceipt, ledgerByKey, ledgerBySettlement,
   hasPaystackReceiptInOtherMode, paymentReversal, paystackTransfersForReference, postLedgerEntry, receiptStatus, requirePositiveMinor, unmatchedBySettlement,
-  type SplitPaymentMetadata,
+  optionalInvoiceSelectionArgs, updateOptionalInvoiceSelection, type SplitPaymentMetadata,
 } from "./billingLedger";
 import { financeActor, financeInvoice, runFinanceBatch } from "./billingFinanceAccess";
 import { familyOldestFirstQuote, quoteOldestFirstCheckout, resumableOldestFirstCheckout, reviewOldestFirstPayment } from "./billingOutstandingFees";
@@ -699,7 +699,9 @@ async function createInvoiceFromFeePlanRecord(args: {
   if (args.feePlan.lineItems.some((item: Doc<"feePlans">["lineItems"][number]) => item.amount < 0)) {
     throw new ConvexError("Use a fee plan without negative items and request approval for discounts");
   }
-  const total = computeBillingInvoiceTotal({ lineItems: args.feePlan.lineItems });
+  const lineItems = args.feePlan.lineItems.map(item =>
+    item.isOptional ? { ...item, isSelected: item.isSelected ?? false } : item);
+  const total = computeBillingInvoiceTotal({ lineItems });
   const dueDate =
     args.dueDate ??
     issuedAt +
@@ -733,7 +735,7 @@ async function createInvoiceFromFeePlanRecord(args: {
     invoiceNumber: "",
     feePlanNameSnapshot: args.feePlan.name,
     currency: args.feePlan.currency,
-    lineItems: args.feePlan.lineItems,
+    lineItems,
     installmentSchedule,
     subtotal: 0,
     waiverAmount: 0,
@@ -3973,58 +3975,17 @@ export const initializePortalOnlinePayment = action({
 });
 
 export const toggleInvoiceOptionalLineItem = mutation({
-  args: {
-    invoiceId: v.id("studentInvoices"),
-    lineItemId: v.string(),
-    isSelected: v.boolean(),
-  },
+  args: { ...optionalInvoiceSelectionArgs, schoolId: v.optional(v.id("schools")) },
   returns: billingInvoiceValidator,
   handler: async (ctx, args) => {
-    const viewer = await getAuthenticatedSchoolMembership(ctx, { capability: "finance.invoices.issue" });
-    const invoice = await ctx.db.get(args.invoiceId);
-    if (!invoice || invoice.schoolId !== viewer.schoolId) {
-      throw new ConvexError("Invoice not found");
-    }
+    const schoolId = args.schoolId ?? (await getAuthenticatedSchoolMembership(ctx)).schoolId;
+    const actor = await requireCapability(ctx, schoolId, "finance.invoices.issue");
+    if (!actor.userId || actor.isPlatformAdmin) throw new ConvexError("School finance access required");
+    const invoice = await financeInvoice(ctx, schoolId, args.invoiceId);
+    await updateOptionalInvoiceSelection(ctx, invoice, args, { ...actor, role: "school_finance" });
 
-    assertAdmin(viewer);
-
-    if (invoice.status === "paid" || invoice.status === "cancelled") {
-      throw new ConvexError("Cannot modify items on a paid or cancelled invoice");
-    }
-
-    let found = false;
-    const updatedLineItems = invoice.lineItems.map((item) => {
-      if (item.id === args.lineItemId && item.isOptional) {
-        if (item.amount < 0) throw new ConvexError("Negative invoice items cannot be changed. Request approval for discounts separately.");
-        found = true;
-        return { ...item, isSelected: args.isSelected };
-      }
-      return item;
-    });
-
-    if (!found) {
-      throw new ConvexError("Optional line item not found on this invoice");
-    }
-
-    if (invoice.lineItems.every((item, index) => item.isSelected === updatedLineItems[index]?.isSelected)) {
-      return invoiceDocToReturn(invoice);
-    }
-    const subtotal = computeBillingInvoiceTotal({ lineItems: updatedLineItems }).subtotal;
-    await postLedgerEntry(ctx, {
-      kind: "adjustment", invoice, schoolId: viewer.schoolId,
-      idempotencyKey: `items:${invoice._id}:${invoice.ledgerVersion ?? "legacy"}`,
-      request: JSON.stringify([args.lineItemId, args.isSelected]),
-      amountMinor: nairaToMinor(subtotal) - nairaToMinor(invoice.subtotal), lineItems: updatedLineItems,
-      actor: { role: "school_finance", userId: viewer.userId },
-      reason: args.isSelected ? "Selected an optional invoice item" : "Removed an optional invoice item",
-    });
-
-
-    const refreshed = await ctx.db.get(invoice._id);
-    if (!refreshed) {
-      throw new ConvexError("Invoice not found after update");
-    }
-
+    const refreshed = await ctx.db.get("studentInvoices", invoice._id);
+    if (!refreshed) throw new ConvexError("Invoice not found after update");
     return invoiceDocToReturn(refreshed);
   },
 });

@@ -80,6 +80,8 @@ The Admin and guardian reviews can run without payment activity. Starting an old
 
 On a synthetic parent account with an unpaid bill, verify **Pay now** opens the oldest-first review when that checkout path is enabled. The review shows the amount, fees and allocation before **Confirm and continue to Paystack**. Close without confirming; no checkout should start. On a direct-checkout bill, the quoted payment button likewise comes before transfer details. Expand **Bank transfer details** and check that the issued account and payment reference are still visible. For a transfer-only bill, check that the details or school contact fallback are visible without expanding anything; if the fee review is offered without checkout, its action is **View unpaid fees**. Settled bills have neither payment action nor transfer details. Check phone and keyboard access without initiating a provider payment.
 
+For optional fees, issue a synthetic fee plan with a required item and an add-on. In the linked guardian's **Bills**, verify the unchecked add-on is separate and the initial balance includes only the required fee. Change the add-on by keyboard, wait for the bill to update, then reload and check that the choice persists. Remove it and compare the balance with Admin. On a part-paid bill, check the explanation when removing an add-on would drop the total below what's paid. On a closed bill, check that only included add-ons appear. Use a pre-seeded unresolved checkout to test rejection; do not start a provider payment.
+
 ### Family Portal payment return
 
 The authenticated Portal initializer records `checkoutOrigin: family_portal` and the invoice’s original session, term and checkout cadence on a new `billingPaymentAttempts` row. Existing attempts are not upgraded. The writer and return read match the stored period key to those IDs and the same invoice. A termly key names the term; an annual key names the session, so the snapshot also proves the original term. Changes to the active term or the school’s current cadence do not change this check. If period evidence is missing or conflicts, the return cannot confirm a receipt or a closing payment, but posting is unaffected.
@@ -111,6 +113,14 @@ Before rollout, an authorized operator can page through `previewOpeningBalances`
 17. A billing manager can archive an active fee plan or restore an archived plan. Archived plans remain visible in the archive view but cannot issue invoices.
 18. Staff with permission to manage fee plans and issue invoices can review and cancel one issuance batch. This does not archive the plan. See the cancellation rules below.
 
+
+### Optional fee plan add-ons
+
+New fee plan invoices (single or bulk) exclude unchecked add-ons from the amount billed, installment amounts at issuance, and unpaid balances. An explicitly selected item is included. Historical invoice items with no saved selection remain included; no migration is needed. A bill containing only unchecked add-ons stays open with nothing due.
+
+Linked guardians can change add-ons under **Bills** in the Family Portal. Staff with `finance.invoices.issue` can do the same in **Invoice details** for their selected branch. The screens show the saved selection and balance, not a local estimate. Both mutations verify access on the server and reject changes to closed or draft bills, changes that would leave less due than the amount already paid, and changes while an unresolved checkout may cover the bill. Clearing the checkbox on an open bill reverses the selection through another adjustment, not by rewriting an old entry.
+
+The existing `studentInvoices.lineItems[].isSelected` field holds the selection. The ledger records each change in kobo against the current invoice version and updates the invoice and audit trail in the same transaction. No schema or index changes are required.
 
 ### Billing guide, part payments and issuance batches
 

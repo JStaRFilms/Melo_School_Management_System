@@ -6,7 +6,7 @@ import type { BillingDashboardData, PaystackProviderModeState } from "../app/bil
 
 const mocks = vi.hoisted(() => ({ managed: false, schoolAdmin: false, record: vi.fn(), link: vi.fn(), billingData: vi.fn(),
   capabilities: ["finance.reports.view"], params: "", preview: vi.fn(), request: vi.fn(), apply: vi.fn(), decide: vi.fn(), decisionPreview: vi.fn(),
-  policy: vi.fn(), savePolicy: vi.fn(), successToast: vi.fn(), approvals: vi.fn(),
+  policy: vi.fn(), savePolicy: vi.fn(), successToast: vi.fn(), approvals: vi.fn(), toggleAddOn: vi.fn(),
   query: vi.fn(), pages: vi.fn(), deposit: vi.fn(), allocate: vi.fn(), reverse: vi.fn(), saveProfile: vi.fn(), setProfileStatus: vi.fn(),
 }));
 vi.mock("@/AuthProvider", () => ({ useAuth: () => ({
@@ -32,6 +32,7 @@ vi.mock("convex/react", () => ({
     }
   },
   useMutation: (ref: FunctionReference<"mutation">) => new Map([
+    ["functions/billing:toggleInvoiceOptionalLineItem", mocks.toggleAddOn],
     ["functions/billingApprovals:requestReliefApproval", mocks.request],
     ["functions/billingApprovals:applyInvoiceReductionDirectly", mocks.apply],
     ["functions/billingApprovals:saveInvoiceReductionPolicy", mocks.savePolicy],
@@ -81,6 +82,7 @@ beforeEach(() => {
   for (const mock of [mocks.query, mocks.pages, mocks.deposit, mocks.allocate, mocks.reverse, mocks.saveProfile, mocks.setProfileStatus]) mock.mockReset();
   mocks.pages.mockReturnValue({ results: [], status: "Exhausted" });
   mocks.record.mockReset();
+  mocks.toggleAddOn.mockReset();
   mocks.link.mockReset();
   mocks.billingData.mockClear();
   mocks.billingData.mockReturnValue({ data: {
@@ -152,6 +154,48 @@ function openInvoice() {
   fireEvent.click(payment.getByRole("button", { name: "View invoice" }));
   return within(screen.getByRole("dialog", { name: "Invoice details" }));
 }
+
+const cardigan = { id: "cardigan", label: "Cardigan", amount: 10_000, category: "other" as const, order: 1, isOptional: true, isSelected: false };
+const bus = { ...cardigan, id: "bus", label: "Bus", amount: 60_000, order: 2, isSelected: undefined };
+
+it("uses the selected branch to change add-ons and keeps the displayed selection on error", async () => {
+  mocks.managed = true;
+  mocks.capabilities.push("finance.invoices.issue");
+  mocks.toggleAddOn.mockRejectedValue({ data: "A payment may still be in progress." });
+  const baseline = mocks.billingData();
+  mocks.billingData.mockReturnValue({ ...baseline, data: { ...baseline.data,
+    invoices: [{ ...invoice, invoice: { ...invoice.invoice, lineItems: [...invoice.invoice.lineItems, cardigan, bus] } }],
+  } });
+  render(<BillingPage />);
+  const details = openInvoice();
+  const breakdown = within(details.getByRole("region", { name: "Invoice breakdown" }));
+  expect(breakdown.getByText("Bus")).toBeVisible();
+  expect(breakdown.queryByText("Cardigan")).not.toBeInTheDocument();
+  const addOns = within(details.getByRole("region", { name: "Optional add-ons" }));
+  const locked = addOns.getByRole("checkbox", { name: /Bus — ₦60,000/ });
+  expect(locked).toBeChecked();
+  expect(locked).toBeDisabled();
+  expect(locked).toHaveAccessibleDescription(/less than the amount already paid/);
+  const input = addOns.getByRole("checkbox", { name: /Cardigan — ₦10,000/ });
+  fireEvent.click(input);
+  expect(mocks.toggleAddOn).toHaveBeenCalledWith({ schoolId: "school", invoiceId: "invoice", lineItemId: "cardigan", isSelected: true });
+  expect(await addOns.findByRole("alert")).toHaveTextContent("A payment may still be in progress.");
+  expect(input).not.toBeChecked();
+});
+
+it("keeps waived add-ons locked for issuers and hides controls from read-only staff", () => {
+  const baseline = mocks.billingData();
+  mocks.billingData.mockReturnValue({ ...baseline, data: { ...baseline.data,
+    invoices: [{ ...invoice, invoice: { ...invoice.invoice, status: "waived", balanceDue: 0, lineItems: [cardigan] } }],
+  } });
+  const { rerender } = render(<BillingPage />);
+  const details = openInvoice();
+  expect(details.queryByRole("checkbox", { name: /Cardigan/ })).not.toBeInTheDocument();
+  mocks.capabilities.push("finance.invoices.issue");
+  rerender(<BillingPage />);
+  expect(details.getByRole("checkbox", { name: /Cardigan/ })).toBeDisabled();
+  expect(details.getByText("Add-ons can only be changed on open bills.")).toBeVisible();
+});
 
 it("does not offer manual payment or a payment link for documented arrears", () => {
   const baseline = mocks.billingData();

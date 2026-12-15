@@ -15,3 +15,4 @@ export * from "./components/WorkspaceDialog";
 export * from "./components/WorkspaceRecords";
 export * from "./components/WorkspacePanel";
 export * from "./components/WorkspacePriority";
+export * from "./components/InvoiceAddOns";

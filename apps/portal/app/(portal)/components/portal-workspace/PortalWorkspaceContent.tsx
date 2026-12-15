@@ -26,12 +26,12 @@ import { MidtermHistory, PublishedResults } from "./PublishedResults";
 import { ReleasedTermReports } from "./ReleasedTermReports";
 import type { ReportReleaseKind } from "@school/shared/exam-recording";
 import { useResultView } from "./useResultView";
-import { PageHeader, StatusBadge, WorkspacePanel, workspaceControlClass, workspacePrimaryClass } from "@school/ui";
+import { InvoiceAddOns, PageHeader, StatusBadge, WorkspacePanel, workspaceControlClass, workspacePrimaryClass } from "@school/ui";
 import { OldestFirstCheckoutReview } from "./OldestFirstCheckoutReview";
 import { ProfileCorrections } from "./ProfileCorrections";
 import { OptionalContributions } from "./OptionalContributions";
 import { PortalInvoiceCheckoutCard, type PortalCheckoutOptions } from "./PortalInvoiceCheckoutCard";
-import { useAction,useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 import { ArrowRight,ChevronRight } from "lucide-react";
 import Link from "next/link";
@@ -757,6 +757,8 @@ function BillingView({
   ) => Promise<void>;
 }) {
   const [reviewInvoiceId, setReviewInvoiceId] = useState<string>();
+  const [savingAddOns, setSavingAddOns] = useState(false);
+  const toggleAddOn = useMutation(api.functions.portal.togglePortalInvoiceOptionalItem);
   if (billing === undefined) {
     return (
       <div className="animate-pulse space-y-6">
@@ -811,14 +813,18 @@ function BillingView({
       )}
 
       {reviewInvoice && <OldestFirstCheckoutReview key={reviewInvoice.invoiceId}
-        invoiceId={reviewInvoice.invoiceId as Id<"studentInvoices">} currency={reviewInvoice.currency} busy={payingInvoiceId !== null}
+        invoiceId={reviewInvoice.invoiceId as Id<"studentInvoices">} currency={reviewInvoice.currency} busy={payingInvoiceId !== null || savingAddOns}
         onClose={() => setReviewInvoiceId(undefined)} onPay={async options => { setReviewInvoiceId(undefined); await onPayNow(reviewInvoice, options); }} />}
       {/* Invoices */}
       {billing.invoices.length > 0 ? (
         <section aria-labelledby="portal-bills-title" className="space-y-4">
           <h2 id="portal-bills-title" className="text-lg font-extrabold">Bills</h2>
           {billing.invoices.map((invoice) => {
-            const payable = invoice.balanceDue > 0 && ["issued", "overdue", "partially_paid"].includes(invoice.status);
+            const open = ["issued", "overdue", "partially_paid"].includes(invoice.status);
+            const canChangeAddOns = open && workspace.viewer.role === "parent";
+            const requiredItems = invoice.lineItems.filter(item => !item.isOptional);
+            const addOns = invoice.lineItems.filter(item => item.isOptional && (canChangeAddOns || item.isSelected));
+            const payable = invoice.balanceDue > 0 && open;
             const canReview = payable && billing.settings.oldestFirstReviewAvailable;
             const canStartReview = canReview && billing.settings.oldestFirstRequired &&
               billing.settings.allowOnlinePayments && billing.settings.preferredProvider === "paystack";
@@ -841,9 +847,9 @@ function BillingView({
               </div>
 
               {/* Line items — receipt style */}
-              {invoice.lineItems.length > 0 && (
+              {requiredItems.length > 0 && (
                 <div className="divide-y divide-ui-border px-5">
-                  {invoice.lineItems.map((item) => (
+                  {requiredItems.map((item) => (
                     <div key={item.id} className="flex items-center justify-between py-3 text-sm">
                       <span className="text-ui-fg-muted">{item.label}</span>
                       <span className="font-semibold text-ui-fg tabular-nums">
@@ -853,6 +859,25 @@ function BillingView({
                   ))}
                 </div>
               )}
+
+              {addOns.length > 0 && <div className="border-t border-ui-border px-5 py-3">
+                <InvoiceAddOns items={addOns.map(item => ({
+                  id: item.id, label: item.label, price: formatMoney(item.amount, invoice.currency), selected: item.isSelected,
+                  blockedReason: item.amount < 0 ? "This add-on can’t be changed here."
+                    : item.isSelected && Math.round(item.amount * 100) > Math.round(invoice.balanceDue * 100)
+                      ? (invoice.amountPaid > 0 ? "Removing this would make the bill less than the amount already paid."
+                        : "Removing this would make the bill less than its discounts and waivers.") : undefined,
+                }))} disabled={payingInvoiceId !== null || savingAddOns} onChange={canChangeAddOns ? async (lineItemId, isSelected) => {
+                  setSavingAddOns(true);
+                  try {
+                    await toggleAddOn({ invoiceId: invoice.invoiceId as Id<"studentInvoices">, lineItemId, isSelected });
+                  } catch (error) {
+                    return getUserFacingErrorMessage(error, "The add-on change wasn’t confirmed. Check this bill before trying again.");
+                  } finally {
+                    setSavingAddOns(false);
+                  }
+                } : undefined} />
+              </div>}
 
               {/* Totals */}
               <div className="border-t border-ui-border bg-ui-surface-subtle px-5 py-4 space-y-2">
@@ -897,14 +922,14 @@ function BillingView({
                   invoice={invoice}
                   allowPartialPayments={billing.settings.allowPartialPayments !== false}
                   isPaying={payingInvoiceId === invoice.invoiceId}
-                  disabled={payingInvoiceId !== null}
+                  disabled={payingInvoiceId !== null || savingAddOns}
                   onPayNow={onPayNow}
                 />
               )}
               {canReview && (
                 <div className="px-4 py-3 sm:px-5">
                   <button className={canStartReview ? `${workspacePrimaryClass} w-full sm:w-auto sm:min-w-32` : workspaceControlClass}
-                    type="button" disabled={payingInvoiceId !== null} onClick={() => setReviewInvoiceId(invoice.invoiceId)}>
+                    type="button" disabled={payingInvoiceId !== null || savingAddOns} onClick={() => setReviewInvoiceId(invoice.invoiceId)}>
                     {canStartReview ? (payingInvoiceId === invoice.invoiceId ? "Opening Paystack…" : "Pay now") : "View unpaid fees"}
                   </button>
                 </div>
