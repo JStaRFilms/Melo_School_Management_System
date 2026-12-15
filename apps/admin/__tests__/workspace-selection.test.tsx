@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
 import { AuthProvider, useAuth } from "../lib/AuthProvider";
+import { WarmQueryCacheContext, type WarmQueryCacheController } from "@school/auth";
 import { gateStore, purgeGateStorage, type GateEvent } from "../lib/gate-store";
 import type { WorkspaceAccessSummary } from "@school/shared/workspace-access";
 
@@ -394,5 +395,59 @@ describe("authentication synchronization and query gating", () => {
     expect(mocks.convexAuth).not.toHaveBeenCalled();
     expect(screen.getByTestId("is-loading")).toHaveTextContent("false");
     expect(screen.getByTestId("has-session")).toHaveTextContent("true");
+  });
+
+  it("clears and disables the warm Convex query cache on branch switch and sign-out", async () => {
+    const cacheController: WarmQueryCacheController = {
+      clear: vi.fn(),
+      setEnabled: vi.fn(),
+      setScope: vi.fn(),
+      dispose: vi.fn(),
+      idleSize: 0,
+      hits: 0,
+      evictions: 0,
+    };
+    mocks.signOut.mockResolvedValue({ data: { success: true } });
+
+    function BranchCacheProbe() {
+      const auth = useAuth();
+      return (
+        <div>
+          <p data-testid="access">
+            {auth.workspaceAccess?.state === "ready"
+              ? auth.workspaceAccess.branch.schoolId
+              : auth.workspaceAccess?.state ?? "loading"}
+          </p>
+          <button onClick={() => auth.selectSchool("branch-two")}>Select branch</button>
+          <button onClick={() => auth.clearSelectedSchool()}>Reset branch</button>
+          <button onClick={() => void auth.signOut()}>Sign out</button>
+        </div>
+      );
+    }
+
+    render(
+      <WarmQueryCacheContext.Provider value={cacheController}>
+        <AuthProvider>
+          <BranchCacheProbe />
+        </AuthProvider>
+      </WarmQueryCacheContext.Provider>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId("access")).toHaveTextContent("default"));
+    expect(cacheController.setEnabled).toHaveBeenCalledWith(true);
+    expect(cacheController.setScope).toHaveBeenCalledWith("account-1:session:default");
+
+    fireEvent.click(screen.getByRole("button", { name: "Select branch" }));
+    expect(cacheController.clear).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.getByTestId("access")).toHaveTextContent("branch-two"));
+    expect(cacheController.setScope).toHaveBeenCalledWith("account-1:session:branch-two");
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset branch" }));
+    expect(cacheController.clear).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(screen.getByTestId("access")).toHaveTextContent("default"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(cacheController.setEnabled).toHaveBeenCalledWith(false);
+    await waitFor(() => expect(mocks.signOut).toHaveBeenCalledOnce());
   });
 });

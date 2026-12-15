@@ -61,7 +61,20 @@ export function AdminWorkspaceFrame({
   fullBleed, focus, branchSwitcher, branchName, themeMode, themeToggle, sidebar, connectionStatus, notificationSchoolId,
   searchSchoolId, access, features, branchScopedOnly = false,
 }: FrameProps) {
-  const [dialog, setDialog] = useState<AdminDomain | "more" | "search" | "notifications" | null>(null);
+  const [dialogState, setDialogState] = useState<{
+    kind: AdminDomain | "more" | "search" | "notifications";
+    pathname: string;
+  } | null>(null);
+  const dialog = dialogState?.pathname === pathname ? dialogState.kind : null;
+  const setDialog = useCallback(
+    (next: AdminDomain | "more" | "search" | "notifications" | null) => {
+      setDialogState(next ? { kind: next, pathname } : null);
+    },
+    [pathname],
+  );
+  useEffect(() => {
+    setDialogState((current) => (current && current.pathname !== pathname ? null : current));
+  }, [pathname]);
   const [search, setSearch] = useState("");
   const [shortcut, setShortcut] = useState("Ctrl K");
   useEffect(() => {
@@ -74,7 +87,7 @@ export function AdminWorkspaceFrame({
   const domainTitle = activeDomain ? domainLabels[activeDomain] : "Admin";
   const currentPageLabel = sections.find(section => section.href === pathname)?.label ?? currentPage?.nav?.label ?? currentPage?.platform?.label;
   const groups = ADMIN_DOMAINS.map(id => ({ id, links: sections.filter(section => section.domain === id) })).filter(group => group.links.length > 0);
-  const openDirectory = useCallback((id: AdminDomain | "more" | "search") => { setSearch(""); setDialog(id); }, []);
+  const openDirectory = useCallback((id: AdminDomain | "more" | "search") => { setSearch(""); setDialog(id); }, [setDialog]);
   const navItems = groups.map(({ id, links }): UiNavItem => {
     const Icon = domainIcons[id];
     const destination = id === "home" ? links[0] : null;
@@ -130,7 +143,8 @@ export function AdminWorkspaceFrame({
       section.task && ADMIN_TASK_DESCRIPTIONS[section.task], ...(section.searchKeywords ?? [])].join(" ").toLowerCase();
     return keywords.every(word => haystack.includes(word));
   };
-  const renderLink: NonNullable<AppShellProps["renderLink"]> = props => <Link {...props} />;
+  const renderLink = useCallback<NonNullable<AppShellProps["renderLink"]>>(props => <Link {...props} />, []);
+  const navigationValue = useMemo(() => ({ sections, pathname, access }), [sections, pathname, access]);
   const markActive = (links: WorkspaceSection[]) => links.map(link => ({ ...link, active: link === activeSection }));
   const results = dialog === "search" ? sections.filter(matches) : [];
   const directory = groups.filter(group => dialog === "more" || group.id === dialog)
@@ -140,9 +154,10 @@ export function AdminWorkspaceFrame({
     });
   return (
     <FeaturesContext.Provider value={features}>
-    <NavigationContext.Provider value={{ sections, pathname, access }}>
+    <NavigationContext.Provider value={navigationValue}>
       <AppShell
         style={style}
+        scrollResetKey={pathname}
         onClickCapture={event => {
           if (dialog && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.target instanceof Element) {
             // Release native modal focus before the unsaved-changes guard opens its own dialog.
@@ -179,7 +194,7 @@ export function AdminWorkspaceFrame({
         status={status}
         navItems={navItems}
         mobileNavItems={mobileNavItems}
-        railFooter={<div className="min-h-[57px] pb-[57px]">{branchSwitcher}</div>}
+        railFooter={<div className="min-h-[57px] w-full min-w-0 pb-[68px]">{branchSwitcher}</div>}
         renderLink={renderLink}
         overlay={dialog && <WorkspaceDialog key={dialog} dismissOnBackdrop placement={isDirectory ? "directory" : "center"} title={dialog === "search" ? "Search pages and records" : dialog === "notifications" ? "Notifications" : dialog === "more" ? "More" : domainLabels[dialog]} onClose={() => setDialog(null)}>
           {dialog === "search" ? <>

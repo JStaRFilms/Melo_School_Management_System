@@ -1,4 +1,6 @@
-import type { CSSProperties, MouseEventHandler, ReactNode } from "react";
+"use client";
+
+import { useEffect, useRef, type CSSProperties, type MouseEventHandler, type ReactNode } from "react";
 import { DomainNav, NavControl, type DomainNavProps, type NavLinkRenderer } from "./DomainNav";
 import type { UiNavItem } from "../types";
 
@@ -18,6 +20,7 @@ export interface AppShellProps {
   dark?: boolean;
   fullBleed?: boolean;
   contentClassName?: string;
+  scrollResetKey?: string;
   style?: CSSProperties;
   onClickCapture?: MouseEventHandler<HTMLDivElement>;
   onNavigate?: (item: UiNavItem) => void;
@@ -41,6 +44,7 @@ export function AppShell({
   dark = false,
   fullBleed = false,
   contentClassName = "mx-auto max-w-[1600px] px-4 py-5 sm:px-6 sm:py-7 lg:px-10",
+  scrollResetKey,
   style,
   onClickCapture,
   onNavigate,
@@ -49,6 +53,22 @@ export function AppShell({
 }: AppShellProps) {
   const bottomItems = standalone ? [] : mobileNavItems.slice(0, 5);
   const desktopSidebar = standalone ? undefined : sidebar;
+  const mainRef = useRef<HTMLElement>(null);
+  const lastScrollResetKey = useRef(scrollResetKey);
+
+  useEffect(() => {
+    if (scrollResetKey === undefined || scrollResetKey === lastScrollResetKey.current) {
+      return;
+    }
+    lastScrollResetKey.current = scrollResetKey;
+    if (typeof window !== "undefined" && window.location.hash) {
+      return;
+    }
+    if (mainRef.current) {
+      mainRef.current.scrollTop = 0;
+    }
+  }, [scrollResetKey]);
+
   return (
     <div style={style} onClickCapture={onClickCapture} data-sidebar-compact={desktopSidebar?.collapsed} className={`melo-first-bell workspace-print-root flex h-screen w-full overflow-hidden bg-ui-bg font-[family-name:var(--melo-font-ui)] text-ui-fg supports-[height:100dvh]:h-[100dvh] ${desktopSidebar ? "group/sidebar" : ""} ${dark ? "dark" : ""}`}>
       {!standalone && (
@@ -64,7 +84,7 @@ export function AppShell({
           <div className="ml-auto flex shrink-0 items-center gap-1 min-[721px]:gap-2">{headerCenter}{headerRight}</div>
         </header>
         {status}
-        <main className="workspace-print-scroll relative min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none]">
+        <main ref={mainRef} className="workspace-print-scroll relative min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none]">
           <div className={`workspace-print-content ${fullBleed ? "w-full min-h-full lg:h-full lg:min-h-0" : contentClassName}`}>
             {children}
           </div>

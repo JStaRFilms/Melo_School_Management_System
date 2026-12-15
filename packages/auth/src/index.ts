@@ -14,4 +14,21 @@ export {
 
 export { createAppAuthServer } from "./server";
 
-export { BetterAuthConvexProvider } from "./provider";
+export {
+  BetterAuthConvexProvider,
+  useWarmQueryCache,
+  WarmQueryCacheContext,
+} from "./provider";
+
+export {
+  attachWarmQueryCache,
+  clearWarmQueryCache,
+  DEFAULT_WARM_QUERY_CACHE_OPTIONS,
+  defaultShouldCacheQuery,
+  getWarmQueryCache,
+} from "./warm-query-cache";
+export type {
+  WarmableConvexClient,
+  WarmQueryCacheController,
+  WarmQueryCacheOptions,
+} from "./warm-query-cache";

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { Component, useState, type ReactNode } from "react";
+import { formatBranchName } from "@school/shared";
 import { useConvex, useMutation, useQuery } from "convex/react";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { api } from "../../../../../packages/convex/_generated/api";
@@ -49,7 +50,7 @@ export default function GroupDomainDefaults({
   initialSchoolId,
 }: {
   groupId: Id<"schoolGroups">;
-  branches: Array<{ schoolId: Id<"schools">; name: string }>;
+  branches: Array<{ schoolId: Id<"schools">; name: string; slug: string; branchLabel?: string }>;
   branchOnly?: boolean;
   initialSchoolId?: Id<"schools">;
 }) {
@@ -84,7 +85,7 @@ export default function GroupDomainDefaults({
           Authorized branch override
           <select className="mt-1 w-full rounded border border-ui-border p-2" value={schoolId ?? ""} onChange={(event) => setSchoolId(permitted.find((item) => item.schoolId === event.target.value)?.schoolId)}>
             <option value="">Select a branch</option>
-            {permitted.map((branchItem) => <option key={branchItem.schoolId} value={branchItem.schoolId}>{branchItem.name}</option>)}
+            {permitted.map((branchItem) => <option key={branchItem.schoolId} value={branchItem.schoolId}>{formatBranchName(branchItem, permitted)}</option>)}
           </select>
         </label>
       </div>

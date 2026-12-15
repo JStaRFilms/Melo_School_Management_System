@@ -51,6 +51,7 @@ describe("Task B-04 / M3: School Group Operations and Branch Switcher (F2/H2)", 
         const schoolB = await ctx.db.insert("schools", {
           name: "Olive Crest Lekki",
           slug: "olive-lekki",
+          address: "12 School Lane",
           status: "active",
           createdAt: now,
           updatedAt: now,
@@ -176,8 +177,30 @@ describe("Task B-04 / M3: School Group Operations and Branch Switcher (F2/H2)", 
       groupSlug: "olive-crest-group",
     });
 
-    // Suspended branch C must not be in list
+    // Suspended branch C must not be in list.
     expect(branchC).toBeUndefined();
+    const update = groupsApi.updateBranchLabel;
+    await expect(paulaSession.mutation(update, { schoolId: schoolC, groupId: groupA, branchLabel: "Outside branch" })).rejects.toThrow(/not an active branch/);
+    await expect(paulaSession.mutation(update, { schoolId: schoolB, branchLabel: "Missing group" })).rejects.toThrow(/permission/);
+    await expect(paulaSession.mutation(update, { schoolId: schoolB, groupId: groupA, branchLabel: "X".repeat(61) })).rejects.toThrow(/60 characters/);
+    await paulaSession.mutation(update, { schoolId: schoolB, groupId: groupA, branchLabel: "  Lekki Campus  " });
+    expect((await paulaSession.query(listUserBranchesRef, {})).find(b => b.schoolId === schoolB)).toMatchObject({
+      name: "Olive Crest Lekki", branchLabel: "Lekki Campus", slug: "olive-lekki", address: "12 School Lane",
+    });
+    const overview = await paulaSession.query(getGroupOverviewRef, { groupId: groupA });
+    expect(overview.proprietor).toEqual({ name: "Paula Adebayo", email: "paula@olivecrest.test" });
+    expect(overview.branches.find(b => b.schoolId === schoolB)).toMatchObject({ name: "Olive Crest Lekki", branchLabel: "Lekki Campus", slug: "olive-lekki", address: "12 School Lane" });
+    await t.run(ctx => ctx.db.insert("platformAdmins", { authId: "operator", authTokenIdentifier: "https://auth.melo.test|operator", email: "operator@example.test", name: "Platform operator", isActive: true, createdAt: now, updatedAt: now }));
+    const operator = t.withIdentity({ subject: "operator", tokenIdentifier: "https://auth.melo.test|operator" });
+    const directory = await operator.query(api.functions.platform.index.listSchools, {});
+    expect(directory.find(school => school._id === schoolB)).toMatchObject({ branchLabel: "Lekki Campus" });
+    await operator.mutation(update, { schoolId: schoolB, branchLabel: "   " });
+    expect((await t.run(ctx => ctx.db.get("schools", schoolB)))?.branchLabel).toBeUndefined();
+    const events = await t.run(ctx => ctx.db.query("auditEvents").withIndex("by_school_and_timestamp", q => q.eq("schoolId", schoolB)).take(5));
+    expect(events).toMatchObject([
+      { action: "group.branch_label_update", actorPersonId: personId, afterSummary: "Lekki Campus", groupId: groupA },
+      { action: "group.branch_label_update", actorKind: "platform_admin", beforeSummary: "Lekki Campus", groupId: groupA },
+    ]);
     await t.run(ctx => ctx.db.patch(personId, { status: "suspended" }));
     await expect(paulaSession.query(listUserBranchesRef, {})).rejects.toThrow("Forbidden");
     await expect(paulaSession.query(getGroupOverviewRef, { groupId: groupA })).rejects.toThrow("Forbidden");

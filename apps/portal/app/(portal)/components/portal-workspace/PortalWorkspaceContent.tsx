@@ -139,12 +139,15 @@ export function PortalWorkspaceContent({ mode }: { mode: PortalWorkspaceMode }) 
 
   const workspaceData = useQuery(
     api.functions.portal.getWorkspaceData,
-    unsupportedKind ? "skip" : buildQueryArgs(studentId, sessionId, termId, historyLimit)
+    unsupportedKind ? "skip" : {
+      ...buildQueryArgs(studentId, sessionId, termId, historyLimit),
+      ...(mode === "billing" ? { omitAcademicContent: true as const } : {}),
+    }
   );
   const workspace = workspaceData as PortalWorkspaceData | undefined;
   const billing = useQuery(
     api.functions.portal.getBillingData,
-    mode === "billing"
+    mode === "billing" && !unsupportedKind
       ? { studentId: studentId ? (studentId as Id<"students">) : null }
       : "skip"
   ) as PortalBillingData | undefined;
@@ -763,7 +766,16 @@ function BillingView({
     );
   }
 
-  const summaryCurrency = billing.invoices[0]?.currency ?? billing.settings.defaultCurrency;
+  const activeBills = billing.invoices.filter(invoice => invoice.status !== "cancelled" && invoice.status !== "draft");
+  const summaryCurrency = activeBills[0]?.currency ?? billing.settings.defaultCurrency;
+  let discountCents = 0;
+  let waiverCents = 0;
+  for (const invoice of activeBills) {
+    if (invoice.currency !== summaryCurrency) continue;
+    discountCents += Math.round(invoice.discountAmount * 100);
+    waiverCents += Math.round(invoice.waiverAmount * 100);
+  }
+  const savingsLabel = discountCents > 0 ? (waiverCents > 0 ? "discounts and waivers" : "discounts") : "waivers";
   const studentName = workspace.selectedStudent?.name ?? "your child";
   const reviewInvoice = billing.settings.oldestFirstReviewAvailable ? billing.invoices.find(invoice => invoice.invoiceId === reviewInvoiceId &&
     invoice.studentId === billing.selectedStudentId && invoice.balanceDue > 0) : undefined;
@@ -780,18 +792,14 @@ function BillingView({
               </span>{" "}
               outstanding across {billing.studentSummary.invoiceCount} invoice
               {billing.studentSummary.invoiceCount !== 1 ? "s" : ""}.
-              {billing.studentSummary.totalPaid > 0 && (
-                <span className="text-ui-fg-muted">
-                  {" "}
-                  {formatMoney(billing.studentSummary.totalPaid, summaryCurrency)} paid so far.
-                </span>
-              )}
             </>
           ) : (
             <>
               <span className="font-semibold text-status-success-fg">No outstanding balance</span> for {studentName}.
             </>
           )}
+          {billing.studentSummary.totalPaid > 0 && <> {formatMoney(billing.studentSummary.totalPaid, summaryCurrency)} paid so far.</>}
+          {discountCents + waiverCents > 0 && <> {formatMoney((discountCents + waiverCents) / 100, summaryCurrency)} in {savingsLabel} applied.</>}
         </p>
       </WorkspacePanel>
 
@@ -848,6 +856,18 @@ function BillingView({
 
               {/* Totals */}
               <div className="border-t border-ui-border bg-ui-surface-subtle px-5 py-4 space-y-2">
+                {(invoice.discountAmount > 0 || invoice.waiverAmount > 0) && <>
+                  <div className="flex justify-between text-sm">
+                    <span className="text-ui-fg-muted">Subtotal</span>
+                    <span className="font-semibold tabular-nums">{formatMoney(invoice.subtotal, invoice.currency)}</span>
+                  </div>
+                  {([["Discount", invoice.discountAmount], ["Waiver", invoice.waiverAmount]] as const).map(([label, amount]) => amount > 0 && (
+                    <div className="flex justify-between text-sm" key={label}>
+                      <span className="text-ui-fg-muted">{label}</span>
+                      <span className="font-semibold text-status-success-fg tabular-nums">−{formatMoney(amount, invoice.currency)}</span>
+                    </div>
+                  ))}
+                </>}
                 <div className="flex justify-between text-sm">
                   <span className="text-ui-fg-muted">Total</span>
                   <span className="font-bold text-ui-fg tabular-nums">

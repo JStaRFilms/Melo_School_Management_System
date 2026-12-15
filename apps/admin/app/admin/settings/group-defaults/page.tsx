@@ -2,6 +2,7 @@
 
 import { PageHeader, WorkspacePanel, workspaceContentClass, workspaceControlClass } from "@school/ui";
 import Link from "next/link";
+import { formatBranchName } from "@school/shared";
 import { useState } from "react";
 import { useQuery } from "convex/react";
 import { api } from "../../../../../../packages/convex/_generated/api";
@@ -39,7 +40,7 @@ export default function BranchGroupDefaultsPage() {
           <label className="block max-w-xl space-y-1 border-t border-ui-border p-3.5 text-sm font-semibold">
             Branch
             <select className="mt-1 w-full rounded border border-ui-border p-2" value={selected?.schoolId ?? ""} onChange={(event) => setSchoolId(linked.find((item) => item.schoolId === event.target.value)?.schoolId)}>
-              {linked.map((membership) => <option key={membership.schoolId} value={membership.schoolId}>{membership.name} · {membership.groupName}</option>)}
+              {linked.map((membership) => <option key={membership.schoolId} value={membership.schoolId}>{formatBranchName(membership, linked)} · {membership.groupName}</option>)}
             </select>
           </label>
           </WorkspacePanel>
@@ -47,7 +48,7 @@ export default function BranchGroupDefaultsPage() {
             <GroupDomainDefaults
               key={`${selected.groupId}:${selected.schoolId}`}
               groupId={selected.groupId}
-              branches={[{ schoolId: selected.schoolId, name: selected.name }]}
+              branches={[selected]}
               branchOnly
               initialSchoolId={selected.schoolId}
             />

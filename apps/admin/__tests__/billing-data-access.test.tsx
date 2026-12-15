@@ -11,6 +11,19 @@ beforeEach(() => {
   mocks.query.mockReturnValue(undefined);
 });
 
+it("only loads sessions and terms while the bulk invoice inspector is open", () => {
+  const filters = { classId: "", sessionId: "", termId: "", status: "", search: "" } as const;
+  const { rerender } = renderHook(({ open }) =>
+    useBillingData(filters, { sessionId: "chosen-session" }, true, true, false, open),
+  { initialProps: { open: false } });
+  expect(mocks.query).toHaveBeenCalledWith("functions/billing:getBillingDashboard", expect.objectContaining({ omitDiagnosticRows: true }));
+  expect(mocks.query).toHaveBeenCalledWith("functions/academic/academicSetup:listSessions", "skip");
+  expect(mocks.query).toHaveBeenCalledWith("functions/academic/academicSetup:listTermsBySession", "skip");
+  rerender({ open: true });
+  expect(mocks.query).toHaveBeenCalledWith("functions/academic/academicSetup:listSessions", {});
+  expect(mocks.query).toHaveBeenCalledWith("functions/academic/academicSetup:listTermsBySession", { sessionId: "chosen-session" });
+});
+
 it("skips admin-only academic selectors for a delegated billing manager", () => {
   renderHook(() => useBillingData(
     { classId: "", sessionId: "", termId: "", status: "", search: "" },
