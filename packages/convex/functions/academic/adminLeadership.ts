@@ -14,6 +14,7 @@ import {
 } from "./auth";
 import {
   assertPermissionManagementTargetForLegacyUser,
+  isMembershipPermissionManaged,
   isMembershipProprietor,
   isPermissionManaged,
   requireCapability,
@@ -237,6 +238,11 @@ export const createSchoolAdmin = action({
           schoolId: viewer.schoolId,
         }
       );
+      if (teacher.sharedIdentity) {
+        throw new ConvexError(
+          "This teacher uses a shared or self-managed login across branches. Use the credential-preserving promotion flow instead.",
+        );
+      }
       const auth = createAuth(ctx);
       const authContext = await auth.$context;
       const passwordHash = await authContext.password.hash(args.temporaryPassword);
@@ -254,6 +260,11 @@ export const createSchoolAdmin = action({
       try {
         if (Date.now() >= lock.lockExpiresAt) {
           throw new ConvexError("Credential lock expired before promotion write. Please retry.");
+        }
+        if (lock.sharedIdentity) {
+          throw new ConvexError(
+            "This teacher uses a shared or self-managed login across branches. Use the credential-preserving promotion flow instead.",
+          );
         }
         await authContext.internalAdapter.updatePassword(lock.authId, passwordHash);
         await authContext.internalAdapter.deleteSessions(lock.authId);
@@ -366,6 +377,32 @@ export const promoteTeacherToAdmin = mutation({
       schoolId,
       target._id,
     );
+    const actorContext = await resolveActiveMembership(ctx, schoolId);
+    if (await isPermissionManaged(ctx, actorContext)) {
+      const targetMemberships = await ctx.db
+        .query("branchMemberships")
+        .withIndex("by_legacy_user", (q) => q.eq("legacyUserId", target._id))
+        .take(2);
+      const targetMembership = targetMemberships.length === 1 ? targetMemberships[0] : null;
+      const targetManaged = Boolean(
+        targetMembership &&
+        targetMembership.schoolId === schoolId &&
+        (await isMembershipPermissionManaged(ctx, targetMembership._id)),
+      );
+      if (!targetManaged) {
+        const actorMembership = actorContext.membershipId
+          ? await ctx.db.get(actorContext.membershipId)
+          : null;
+        if (
+          !actorContext.isPlatformAdmin &&
+          (!actorMembership || !(await isMembershipProprietor(ctx, actorMembership)))
+        ) {
+          throw new ConvexError(
+            "Forbidden: Promoting an unmanaged teacher to full branch administrator requires proprietor authority",
+          );
+        }
+      }
+    }
 
     await ctx.runMutation(
       internal.functions.academic.adminLeadershipHelpers.promoteTeacherToAdminInternal,

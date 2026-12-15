@@ -198,3 +198,99 @@ test("a grant in the selected branch does not inherit the caller’s HQ admin pe
   await expect(singleBranch.query(reportCards.getStudentReportCard, { schoolId, classId, sessionId, termId, studentId })).rejects.toThrow();
   await expect(singleBranch.query(groups.getGroupOverview, { schoolId, groupId })).rejects.toThrow();
 }, 15_000);
+
+test("review regressions: unmanaged promotion ceiling, narrative entry capability, omitted-scope class session, and term-session match", async () => {
+  const { t, viewer, singleBranch, localPersonId, hq, branch } = await fixture();
+  const { schoolId, classId, sessionId, termId, subjectId, studentId } = branch;
+  const now = Date.now();
+  const dates = { createdAt: 1, updatedAt: 1 };
+
+  // 1. Omitted-scope createClass/updateClass still reject a cross-school sessionId.
+  await expect(
+    singleBranch.mutation(academicSetup.createClass, { sessionId, name: "Cross Session Class", level: "Primary" })
+  ).rejects.toThrow();
+  await expect(
+    singleBranch.mutation(academicSetup.updateClass, { classId: hq.classId, sessionId, formTeacherId: null })
+  ).rejects.toThrow();
+
+  // 2. Score entry rejects a term that belongs to a different session in the same school.
+  const otherSessionId = await t.run(ctx =>
+    ctx.db.insert("academicSessions", { schoolId, name: "Other Annex Session", isActive: false, startDate: now, endDate: now + 86_400_000, ...dates })
+  );
+  const otherTermId = await t.run(ctx =>
+    ctx.db.insert("academicTerms", { schoolId, sessionId: otherSessionId, name: "Other Term", isActive: false, startDate: now, endDate: now + 86_400_000, ...dates })
+  );
+  await expect(
+    viewer.query(assessmentRecords.getExamEntrySheet, { schoolId, classId, sessionId, termId: otherTermId, subjectId })
+  ).rejects.toThrow("Term does not belong to the selected session");
+  await expect(
+    viewer.mutation(assessmentRecords.upsertAssessmentRecordsBulk, {
+      schoolId, classId, sessionId, termId: otherTermId, subjectId,
+      records: [{ studentId, ca1: 10, ca2: 10, ca3: 10, examRawScore: 20, expectedRow: null }],
+    })
+  ).rejects.toThrow("Term does not belong to the selected session");
+
+  // 3. Delegated permission manager (not proprietor) cannot promote a teacher with an unmanaged branch membership to full branch admin.
+  const unmanagedTeacherId = await t.run(async ctx => {
+    const delegatedUserId = await ctx.db.insert("users", {
+      schoolId, personId: localPersonId, name: "Delegated Manager", email: "local@wave2.test",
+      authId: local.subject, authTokenIdentifier: local.tokenIdentifier, role: "staff", ...dates,
+    });
+    const delegatedMembershipId = await ctx.db.insert("branchMemberships", {
+      schoolId, personId: localPersonId, legacyUserId: delegatedUserId, status: "active",
+      isDefaultBranch: false, joinedAt: 1, updatedAt: 1, permissionsManagedAt: 1,
+    });
+    await ctx.db.insert("membershipDirectGrants", { membershipId: delegatedMembershipId, capability: "staff.permissions.manage", grantedAt: 1 });
+    await ctx.db.insert("delegationCeilings", {
+      membershipId: delegatedMembershipId,
+      allowedCapabilities: [
+        "academic.assessments.enter",
+        "academic.report_cards.preview",
+        "academic.planning.use",
+        "enrollment.intakes.manage",
+      ],
+      updatedAt: 1,
+    });
+    const unmanagedPersonId = await ctx.db.insert("persons", {
+      name: "Unmanaged Teacher", email: "unmanaged@wave2.test", authTokenIdentifier: "https://wave2.test|unmanaged-teacher", status: "active", ...dates,
+    });
+    const teacherId = await ctx.db.insert("users", {
+      schoolId, personId: unmanagedPersonId, name: "Unmanaged Teacher", role: "teacher", authId: "unmanaged-teacher", email: "unmanaged@wave2.test", ...dates,
+    });
+    await ctx.db.insert("branchMemberships", {
+      schoolId, personId: unmanagedPersonId, legacyUserId: teacherId, status: "active",
+      isDefaultBranch: true, joinedAt: 1, updatedAt: 1,
+    });
+    return teacherId;
+  });
+  await expect(
+    singleBranch.mutation(adminLeadership.promoteTeacherToAdmin, { schoolId, teacherId: unmanagedTeacherId })
+  ).rejects.toThrow("proprietor authority");
+
+  // 4. Permission-managed teacher with preview + assignment but without academic.assessments.enter cannot save narrative drafts.
+  const previewTeacherIdentity = { subject: "preview-teacher", issuer: "https://wave2.test", tokenIdentifier: "https://wave2.test|preview-teacher" };
+  await t.run(async ctx => {
+    await ctx.db.insert("classSessionReportModes", { schoolId, classId, sessionId, mode: "narrative", updatedBy: branch.ownerUserId, updatedAt: 1 });
+    const teacherPersonId = await ctx.db.insert("persons", {
+      name: "Preview Teacher", email: "preview-teacher@wave2.test", authTokenIdentifier: previewTeacherIdentity.tokenIdentifier, status: "active", ...dates,
+    });
+    const teacherUserId = await ctx.db.insert("users", {
+      schoolId, personId: teacherPersonId, name: "Preview Teacher", email: "preview-teacher@wave2.test",
+      authId: previewTeacherIdentity.subject, authTokenIdentifier: previewTeacherIdentity.tokenIdentifier, role: "teacher", ...dates,
+    });
+    const teacherMembershipId = await ctx.db.insert("branchMemberships", {
+      schoolId, personId: teacherPersonId, legacyUserId: teacherUserId, status: "active",
+      isDefaultBranch: true, joinedAt: 1, updatedAt: 1, permissionsManagedAt: 1,
+    });
+    await ctx.db.insert("membershipDirectGrants", { membershipId: teacherMembershipId, capability: "academic.report_cards.preview", grantedAt: 1 });
+    const cs = await ctx.db.query("classSubjects").withIndex("by_class_and_subject", q => q.eq("classId", classId).eq("subjectId", subjectId)).unique();
+    if (cs) await ctx.db.patch(cs._id, { teacherId: teacherUserId, updatedAt: now });
+  });
+  const previewTeacher = t.withIdentity(previewTeacherIdentity);
+  await expect(
+    previewTeacher.mutation(narrativeReports.saveDraft, { schoolId, classId, sessionId, termId, studentId, subjectId, comment: "Blocked" })
+  ).rejects.toThrow();
+  await expect(
+    previewTeacher.mutation(narrativeReports.saveDraft, { classId, sessionId, termId, studentId, subjectId, comment: "Blocked omitted" })
+  ).rejects.toThrow();
+}, 20_000);

@@ -2717,7 +2717,7 @@ export const createClass = mutation({
 
     // Resolve target session
     let targetSessionId = args.sessionId;
-    if (args.schoolId && targetSessionId) assertBranchDoc(await ctx.db.get(targetSessionId), schoolId, { excludeArchived: true });
+    if (targetSessionId) assertBranchDoc(await ctx.db.get(targetSessionId), schoolId, { excludeArchived: true });
     if (!targetSessionId) {
       const activeSession = await getActiveSession(ctx, schoolId);
       targetSessionId = activeSession?._id;
@@ -3013,7 +3013,7 @@ export const updateClass = mutation({
     const activeSession = await getActiveSession(ctx, schoolId);
 
     const targetSessionId = args.sessionId ?? activeSession?._id;
-    if (args.schoolId && args.sessionId) assertBranchDoc(await ctx.db.get(args.sessionId), schoolId, { excludeArchived: true });
+    if (args.sessionId) assertBranchDoc(await ctx.db.get(args.sessionId), schoolId, { excludeArchived: true });
     const isTargetSessionActive =
       targetSessionId && activeSession && String(targetSessionId) === String(activeSession._id);
 

@@ -2,11 +2,11 @@ import { ConvexError, v } from "convex/values";
 import { mutation, query, type MutationCtx, type QueryCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { assertStudentParticipating } from "./studentLifecycle";
-import { getAuthenticatedSchoolMembership } from "./auth";
+import { getAuthenticatedSchoolMembership, resolveActiveMembership } from "./auth";
 import { assertTeacherAssignment, teacherHasClassAccess } from "./teacherAccess";
 import { listActiveClassSubjectAggregations } from "./subjectAggregationHelpers";
 import { deriveNarrativeSubjectSelectionIds } from "./subjectAggregationSelectionHelpers";
-import { requireCapability } from "./rbac";
+import { isPermissionManaged, requireCapability } from "./rbac";
 import type { ReportReleaseKind } from "@school/shared/exam-recording";
 import { resolveStudentTermIssuedReports } from "./issuedReportRevisions";
 import { recordAuditEventHelper } from "./audit";
@@ -493,7 +493,14 @@ export const saveDraft = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const auth = await subjectAccess(ctx, args);
-    if (args.schoolId && auth.role !== "teacher") await requireCapability(ctx, auth.schoolId, "academic.assessments.enter");
+    if (args.schoolId) {
+      await requireCapability(ctx, auth.schoolId, "academic.assessments.enter");
+    } else {
+      const context = await resolveActiveMembership(ctx, auth.schoolId);
+      if (await isPermissionManaged(ctx, context)) {
+        await requireCapability(ctx, auth.schoolId, "academic.assessments.enter");
+      }
+    }
     if (args.comment.length > 10000) throw new ConvexError("Comment cannot exceed 10000 characters");
     if (await issuedFor(ctx, args)) throw new ConvexError("Published reports cannot be edited");
     const draft = await draftFor(ctx, args);

@@ -175,9 +175,12 @@ export const getExamEntrySheet = query({
     const sessionDoc = await ctx.db.get(args.sessionId);
     assertBranchDoc(sessionDoc, schoolId, { excludeArchived: true });
 
-    // Verify term belongs to user's school
+    // Verify term belongs to user's school and selected session
     const termDoc = await ctx.db.get(args.termId);
     assertBranchDoc(termDoc, schoolId);
+    if (termDoc.sessionId !== sessionDoc._id) {
+      throw new ConvexError("Term does not belong to the selected session");
+    }
 
     const narrativeMode = await ctx.db.query("classSessionReportModes")
       .withIndex("by_classId_and_sessionId", q => q.eq("classId", args.classId).eq("sessionId", args.sessionId)).unique();
@@ -449,9 +452,12 @@ export const upsertAssessmentRecordsBulk = mutation({
     const sessionDoc = await ctx.db.get(args.sessionId);
     assertBranchDoc(sessionDoc, schoolId, { excludeArchived: true });
 
-    // Verify term belongs to user's school
+    // Verify term belongs to user's school and selected session
     const termDoc = await ctx.db.get(args.termId);
     assertBranchDoc(termDoc, schoolId);
+    if (termDoc.sessionId !== sessionDoc._id) {
+      throw new ConvexError("Term does not belong to the selected session");
+    }
 
     const narrativeMode = await ctx.db.query("classSessionReportModes")
       .withIndex("by_classId_and_sessionId", q => q.eq("classId", args.classId).eq("sessionId", args.sessionId)).unique();
