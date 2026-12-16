@@ -50,7 +50,7 @@ vi.mock("convex/react", () => ({
   ]).get(getFunctionName(ref)) ?? mocks.record,
   useAction: () => mocks.link,
   useConvex: () => ({ query: (ref: FunctionReference<"query">, args: unknown) => mocks.preview(getFunctionName(ref), args) }),
-  usePaginatedQuery: (ref: FunctionReference<"query">, ...args: unknown[]) => /^functions\/billing(?:Credits:|SponsorProfiles:|ClassBills:|:listClassBillingPayments$)/.test(getFunctionName(ref))
+  usePaginatedQuery: (ref: FunctionReference<"query">, ...args: unknown[]) => /^functions\/billing(?:Credits:|SponsorProfiles:|ClassBills:|Runs:|:listClassBillingPayments$)/.test(getFunctionName(ref))
     ? mocks.pages(getFunctionName(ref), ...args) : mocks.approvals(ref, ...args),
 }));
 vi.mock("../app/billing/hooks/useBillingData", () => ({ useBillingData: mocks.billingData }));
@@ -143,12 +143,11 @@ it("keeps one-off billing in the invoice toolbar and asks for scope only in the 
   fireEvent.click(trigger);
   const dialog = screen.getByRole("dialog", { name: "Create one-off bill" });
   const next = within(dialog).getByRole("button", { name: "Choose students" });
-  expect(next).toBeDisabled();
-  fireEvent.change(within(dialog).getByRole("combobox", { name: "Class" }), { target: { value: "class" } });
+  expect(next).toBeEnabled();
   fireEvent.click(next);
   const bill = screen.getByRole("dialog", { name: "Create one-off bill" });
-  expect(bill).toHaveAccessibleDescription("Primary 4 · First Term · 2026/27 · NGN");
-  expect(within(bill).queryByRole("combobox", { name: "Class" })).not.toBeInTheDocument();
+  expect(bill).toHaveAccessibleDescription("First Term · 2026/27 · NGN");
+  expect(within(bill).getByRole("button", { name: /Primary 4/ })).toBeVisible();
 });
 
 it("does not offer one-off issuance or invoice overflow to report-only staff", () => {
@@ -156,6 +155,40 @@ it("does not offer one-off issuance or invoice overflow to report-only staff", (
   fireEvent.click(within(screen.getByRole("navigation", { name: "Billing views" })).getByRole("button", { name: "Invoices" }));
   expect(screen.queryByRole("button", { name: "Create one-off bill" })).not.toBeInTheDocument();
   expect(screen.queryByText("More actions")).not.toBeInTheDocument();
+  expect(screen.queryByText("Bill issuance")).not.toBeInTheDocument();
+  expect(mocks.pages).not.toHaveBeenCalledWith("functions/billingRuns:listBillingRuns", expect.anything(), expect.anything());
+});
+
+it("opens bill issuance from the existing phone menu and restores its focus", async () => {
+  mocks.capabilities.push("finance.invoices.issue");
+  render(<BillingPage />);
+  fireEvent.click(within(screen.getByRole("navigation", { name: "Billing views" })).getByRole("button", { name: "Invoices" }));
+  const menu = screen.getByText("More actions");
+  fireEvent.click(menu);
+  const actions = menu.closest("details");
+  if (!actions) throw new Error("Missing toolbar disclosure");
+  fireEvent.click(within(actions).getByRole("button", { name: "Bill issuance" }));
+  const dialog = screen.getByRole("dialog", { name: "Bill issuance" });
+  expect(mocks.pages).toHaveBeenCalledWith("functions/billingRuns:listBillingRuns", { schoolId: "school" }, { initialNumItems: 10 });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+  expect(menu).toHaveFocus();
+});
+
+it("keeps existing NGN requests discoverable after a default currency change", () => {
+  mocks.capabilities.push("finance.invoices.issue");
+  const { data } = mocks.billingData();
+  mocks.billingData.mockReturnValue({ data: { ...data, settings: { ...data.settings, defaultCurrency: "USD" } }, classNameById: new Map() });
+  render(<BillingPage />);
+  fireEvent.click(within(screen.getByRole("navigation", { name: "Billing views" })).getByRole("button", { name: "Invoices" }));
+  expect(screen.queryByRole("button", { name: "Create one-off bill" })).not.toBeInTheDocument();
+  expect(screen.getAllByText("Bill issuance")).toHaveLength(2);
+});
+
+it("opens a confirmed invoice link only in the visible Billing records", () => {
+  mocks.params = "invoiceId=invoice";
+  render(<BillingPage />);
+  expect(screen.getByRole("searchbox", { name: "Search invoices" })).toBeInTheDocument();
+  expect(screen.getByRole("dialog", { name: "Invoice details" })).toHaveAccessibleDescription("INV-1");
 });
 
 it("links only the invoice’s student name without replacing its action rows", () => {
