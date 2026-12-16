@@ -23,9 +23,10 @@ const profile: StudentLifecycleProfile = {
   emergencyContact: { source: "none", parentUserId: null, name: null, phone: null, email: null },
   _id: "student" as Id<"students">, userId: "student-user" as Id<"users">, email: "student@test.invalid", name: "Ada Student", displayName: "Ada Student", firstName: "Ada", lastName: "Student", admissionNumber: "001", classId: "class" as Id<"classes">, className: "Primary 1", houseName: null, gender: null, dateOfBirth: null, guardianName: null, guardianPhone: null, address: null, photoUrl: null, photoFileName: null, photoContentType: null, enrollmentStatus: "withdrawn", enrollmentRevision: 3, graduatedAt: null, graduatingSessionId: null, graduatingSessionName: null, graduatingClassId: null, graduatingClassName: null,
 };
+const schoolId = "school" as Id<"schools">;
 function open(action: "withdraw" | "re_enrol" = "withdraw", props: StudentLifecycleProfile = profile) {
   const onClose = vi.fn(), onSaved = vi.fn();
-  return { ...render(<StudentLifecycleActionModal profile={props} action={action} onClose={onClose} onSaved={onSaved} />), onClose, onSaved };
+  return { ...render(<StudentLifecycleActionModal schoolId={schoolId} profile={props} action={action} onClose={onClose} onSaved={onSaved} />), onClose, onSaved };
 }
 beforeEach(() => {
   mocks.query.mockImplementation((name: string) => {
@@ -50,12 +51,12 @@ describe("student lifecycle UI", () => {
 
   it("finds inactive students with no class or session dependency and continues sparse pages", () => {
     const change = vi.fn(), select = vi.fn();
-    const view = render(<StudentEnrollmentDirectory status="withdrawn" onStatusChange={change} selectedStudentId={null} onSelect={select} />);
-    expect(mocks.paginated).toHaveBeenCalledWith("functions/academic/studentEnrollment:listStudentEnrollmentDirectory", { status: "withdrawn" });
+    const view = render(<StudentEnrollmentDirectory schoolId={schoolId} status="withdrawn" onStatusChange={change} selectedStudentId={null} onSelect={select} />);
+    expect(mocks.paginated).toHaveBeenCalledWith("functions/academic/studentEnrollment:listStudentEnrollmentDirectory", { schoolId, status: "withdrawn" });
     fireEvent.click(screen.getByRole("button", { name: "Load more students" }));
     expect(mocks.loadMore).toHaveBeenCalledWith(25);
     mocks.paginated.mockReturnValue({ results: [{ studentId: "student", studentName: "Ada Student", admissionNumber: "001", status: "withdrawn" }], status: "Exhausted", loadMore: mocks.loadMore });
-    view.rerender(<StudentEnrollmentDirectory status="withdrawn" onStatusChange={change} selectedStudentId={null} onSelect={select} />);
+    view.rerender(<StudentEnrollmentDirectory schoolId={schoolId} status="withdrawn" onStatusChange={change} selectedStudentId={null} onSelect={select} />);
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "001" } });
     fireEvent.click(screen.getByRole("button", { name: /Ada Student/ }));
     expect(select).toHaveBeenCalledWith("student");
@@ -111,7 +112,7 @@ describe("student lifecycle UI", () => {
     expect(screen.getByLabelText(/I reviewed this class/)).toBeChecked();
     expect(screen.getByRole("button", { name: "Re-enroll" })).toBeEnabled();
     activeSessionId = "session-2";
-    view.rerender(<StudentLifecycleActionModal profile={profile} action="re_enrol" onClose={view.onClose} onSaved={view.onSaved} />);
+    view.rerender(<StudentLifecycleActionModal schoolId={schoolId} profile={profile} action="re_enrol" onClose={view.onClose} onSaved={view.onSaved} />);
     expect(screen.getByLabelText(/I reviewed this class/)).not.toBeChecked();
     expect(screen.getByRole("button", { name: "Re-enroll" })).toBeDisabled();
   });
@@ -123,7 +124,7 @@ describe("student lifecycle UI", () => {
     fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
     await screen.findByRole("alert");
     const first = mocks.transition.mock.calls[0][0];
-    view.rerender(<StudentLifecycleActionModal profile={{ ...profile, enrollmentStatus: "active", enrollmentRevision: 5 }} action="withdraw" onClose={view.onClose} onSaved={view.onSaved} />);
+    view.rerender(<StudentLifecycleActionModal schoolId={schoolId} profile={{ ...profile, enrollmentStatus: "active", enrollmentRevision: 5 }} action="withdraw" onClose={view.onClose} onSaved={view.onSaved} />);
     fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
     await waitFor(() => expect(view.onSaved).toHaveBeenCalledOnce());
     expect(mocks.transition.mock.calls[1][0]).toEqual(first);
@@ -155,7 +156,7 @@ describe("student lifecycle UI", () => {
 
   it("keeps the mobile profile sheet open when cancelling or waiting for a lifecycle commit", async () => {
     const sheetClose = vi.fn(), modalClose = vi.fn();
-    render(<AdminSheet isOpen onClose={sheetClose} title="Mobile profile"><StudentLifecycleActionModal profile={profile} action="withdraw" onClose={modalClose} onSaved={vi.fn()} /></AdminSheet>);
+    render(<AdminSheet isOpen onClose={sheetClose} title="Mobile profile"><StudentLifecycleActionModal schoolId={schoolId} profile={profile} action="withdraw" onClose={modalClose} onSaved={vi.fn()} /></AdminSheet>);
     await screen.findByRole("dialog", { name: "Mobile profile" });
     fireEvent.keyDown(document, { key: "Escape", bubbles: true });
     expect(modalClose).toHaveBeenCalledOnce();
