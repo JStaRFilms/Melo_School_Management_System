@@ -9,7 +9,7 @@ function isBackdrop(event: MouseEvent<HTMLDialogElement>) {
 }
 
 /** Mount while open. The browser handles modal focus and Escape. */
-export function WorkspaceDialog({ title, description, onClose, children, headerContent, placement = "center", wide = false, closeDisabled = false, dismissOnBackdrop = false, scrollBody = false }: {
+export function WorkspaceDialog({ title, description, onClose, children, headerContent, placement = "center", wide = false, closeDisabled = false, beforeClose, dismissOnBackdrop = false, scrollBody = false }: {
   title: string;
   description?: string;
   onClose: () => void;
@@ -18,6 +18,8 @@ export function WorkspaceDialog({ title, description, onClose, children, headerC
   placement?: "center" | "right" | "directory";
   wide?: boolean;
   closeDisabled?: boolean;
+  /** Keep the native dialog open while a departure prompt is answered. */
+  beforeClose?: () => Promise<boolean>;
   dismissOnBackdrop?: boolean;
   /** Pin the header and scroll the body with a thin scrollbar. The centered variant centers horizontally only. */
   scrollBody?: boolean;
@@ -31,8 +33,8 @@ export function WorkspaceDialog({ title, description, onClose, children, headerC
     dialog?.showModal();
     return () => { if (dialog?.open) dialog.close(); };
   }, []);
-  function dismiss() {
-    if (closeDisabled) return;
+  async function dismiss() {
+    if (closeDisabled || (beforeClose && !(await beforeClose()))) return;
     ref.current?.close();
     onClose();
   }

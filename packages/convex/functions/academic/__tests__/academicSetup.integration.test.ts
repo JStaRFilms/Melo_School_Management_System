@@ -57,16 +57,24 @@ describe("academic setup registered functions", () => {
       const classId = await ctx.db.insert("classes", { schoolId, name: "Primary 3", gradeName: "Primary 3", level: "Primary", formTeacherId: currentTeacherId, createdAt: now, updatedAt: now });
       await ctx.db.insert("classSessionFormTeachers", { schoolId, classId, sessionId: currentSessionId, formTeacherId: currentTeacherId, createdAt: now, updatedAt: now, updatedBy: adminId });
       await ctx.db.insert("classSessionFormTeachers", { schoolId, classId, sessionId: historicalSessionId, formTeacherId: historicalTeacherId, createdAt: now, updatedAt: now, updatedBy: adminId });
-      return { classId, currentSessionId, historicalSessionId, currentTeacherId, historicalTeacherId };
+      return { schoolId, classId, currentSessionId, historicalSessionId, currentTeacherId, historicalTeacherId };
     });
 
+    const setup = api.functions.academic.academicSetup;
+    const actor = t.withIdentity(adminIdentity);
     const [current, historical] = await Promise.all([
-      t.withIdentity(adminIdentity).query(api.functions.academic.academicSetup.listClasses, { sessionId: ids.currentSessionId }),
-      t.withIdentity(adminIdentity).query(api.functions.academic.academicSetup.listClasses, { sessionId: ids.historicalSessionId }),
+      actor.query(setup.listClasses, { schoolId: ids.schoolId, sessionId: ids.currentSessionId }),
+      actor.query(setup.listClasses, { schoolId: ids.schoolId, sessionId: ids.historicalSessionId }),
     ]);
 
     expect(current).toContainEqual(expect.objectContaining({ _id: ids.classId, formTeacherId: ids.currentTeacherId, formTeacherName: "Current Teacher" }));
     expect(historical).toContainEqual(expect.objectContaining({ _id: ids.classId, formTeacherId: ids.historicalTeacherId, formTeacherName: "Historical Teacher" }));
+
+    const historicalScope = { schoolId: ids.schoolId, sessionId: ids.historicalSessionId };
+    await actor.mutation(setup.updateClass, { ...historicalScope, classId: ids.classId, formTeacherId: null });
+    expect(await actor.query(setup.listClasses, historicalScope)).toContainEqual(expect.objectContaining({
+      _id: ids.classId, formTeacherId: ids.currentTeacherId, formTeacherName: "Current Teacher",
+    }));
   });
 
   it("updates session dates through the mutation, clamps affected terms, and rejects an empty term range", async () => {
