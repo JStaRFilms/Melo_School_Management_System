@@ -888,6 +888,14 @@ test("one attempt-bound settlement posts an immutable split and reverses the rem
   ] });
   expect((await f.parent.query(finance.portal.getBillingData, { studentId: f.studentIds[0] })).payments)
     .toMatchObject([{ reference, allocationSplit: posted.payment?.allocationSplit }]);
+  const statementScope = { schoolId: f.schoolId, invoiceId };
+  const statement = () => f.maker.query(finance.billing.getPrintableStudentStatement, statementScope);
+  await expect(f.parent.query(finance.billing.getPrintableStudentStatement, statementScope)).rejects.toThrow();
+  await expect(f.maker.query(finance.billing.getPrintableStudentStatement, { ...statementScope, schoolId: await f.otherSchool() })).rejects.toThrow();
+  const printed = await statement();
+  expect(printed.reconciled).toBe(true);
+  expect(printed.invoices).toHaveLength(2);
+  expect(printed.activity).toMatchObject([{ kind: "Payment", reference, invoiceNumbers: ["OLD", "V1-0"], amountMinor }]);
   expect((await f.t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal, event)).payment?._id).toBe(posted.payment?._id);
   expect((await f.t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal, { ...event, eventId: "return-after-webhook" })).payment?._id).toBe(posted.payment?._id);
   const originalPayment = (await f.ledger()).find(entry => entry.kind === "payment");
@@ -918,6 +926,16 @@ test("one attempt-bound settlement posts an immutable split and reverses the rem
   expect(await previewReversal()).toMatchObject({ alreadyReversed: true, invoiceBalanceChanges: [] });
   expect(await f.t.run(ctx => ctx.db.query("billingPayments").take(2))).toEqual([receipt]);
   expect(await f.t.run(ctx => ctx.db.get("ledgerEntries", entryId))).toEqual(original);
+  await expect(statement()).resolves.toMatchObject({ reconciled: true, activity: [
+    { kind: "Payment", amountMinor: 15_002 }, { kind: "Refund", amountMinor: -5001, invoiceNumbers: ["V1-0"] },
+    { kind: "Reversal", amountMinor: -10_001, invoiceNumbers: ["OLD", "V1-0"] },
+  ] });
+  // Even an offsetting pair of import discrepancies cannot pass account reconciliation.
+  await f.t.run(async ctx => {
+    await ctx.db.patch("studentInvoices", invoiceId, { balanceDue: 99 });
+    await ctx.db.patch("studentInvoices", olderBill, { balanceDue: 101 });
+  });
+  await expect(statement()).resolves.toMatchObject({ reconciled: false });
 });
 
 test("a verified stale checkout stays unapplied until an authorized fresh split review posts the original reference", async () => {

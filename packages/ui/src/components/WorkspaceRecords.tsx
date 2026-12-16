@@ -41,7 +41,7 @@ export function WorkspaceRecordList({ title, description, action, columns, rows,
   </WorkspacePanel>;
 }
 
-export function WorkspaceActionRow({ title, description, onSelect }: { title: string; description: string; onSelect: () => void }) {
+export function WorkspaceActionRow({ title, description, onSelect }: { title: string; description: string; onSelect: React.MouseEventHandler<HTMLButtonElement> }) {
   const descriptionId = useId();
   return <button type="button" aria-describedby={descriptionId} onClick={onSelect}
     className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left text-ui-fg hover:bg-ui-surface-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg">

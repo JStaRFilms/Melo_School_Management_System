@@ -31,6 +31,13 @@
   --melo-fg-muted: #556660;
   --melo-border: #e2dccb;
 
+  /* Light paper is intentional in both preview themes. */
+  --melo-document-paper: #ffffff;
+  --melo-document-ink: var(--melo-forest);
+  --melo-document-muted: #4a5b55;
+  --melo-document-rule: #a9b5b0;
+  --melo-document-shade: #f1f3eb;
+
   /* Protected Semantic Status Tokens (Light) */
   --melo-status-success-bg: #ecfdf5;
   --melo-status-success-fg: #065f46;

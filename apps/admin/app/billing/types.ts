@@ -134,6 +134,8 @@ export type BillingDashboardData = {
     id: string;
     name: string;
     slug: string;
+    address?: string;
+    contactEmail?: string;
   };
   settings: {
     _id: string;
