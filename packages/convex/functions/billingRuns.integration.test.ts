@@ -3,7 +3,7 @@ import { convexTest } from "convex-test";
 import type { FunctionArgs } from "convex/server";
 import { expect, test } from "vitest";
 import { api, internal } from "../_generated/api";
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import schema from "../schema";
 import { inspectTenantTableInventory } from "./academic/tenantPurgeAction";
 import { billingRunSize } from "./billingRunReview";
@@ -73,7 +73,7 @@ async function fixture(sizes: number[] = [2, 2], withBank = true) {
     return { saved, request, target, confirm: { ...target, reviewedVersion } };
   };
   const records = async () => {
-    const invoices = [];
+    const invoices: Doc<"studentInvoices">[] = [];
     let cursor: string | null = null;
     do {
       const page = await t.run(ctx => ctx.db.query("studentInvoices").paginate({ cursor, numItems: 25 }));
