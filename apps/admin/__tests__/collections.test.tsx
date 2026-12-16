@@ -167,6 +167,19 @@ it.each(["enrollment.intakes.manage", "academic.report_cards.preview"] as const)
   );
 });
 
+it("hands off the class and term to Billing only for issuers and restores focus on return", () => {
+  const { rerender } = renderCollections();
+  fireEvent.click(screen.getByRole("button", { name: /Primary 4/ }));
+  expect(screen.queryByRole("link", { name: /Create one-off bill/ })).not.toBeInTheDocument();
+  effectiveCapabilities.push("finance.invoices.issue");
+  rerender(<ConvexProvider client={client}><CollectionsPage /></ConvexProvider>);
+  expect(screen.getByRole("link", { name: /Create one-off bill/ })).toHaveAttribute("href",
+    "/billing?schoolId=school&classId=p4&sessionId=session&termId=first&from=collections&oneOff=1");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  act(() => window.history.replaceState(null, "", "/billing/collections?schoolId=school&classId=p4&sessionId=session&termId=first&focus=oneOffBill"));
+  expect(screen.getByRole("link", { name: /Create one-off bill/ })).toHaveFocus();
+});
+
 it("does not show zero totals when the term is loading or unavailable", () => {
   readPage.mockReturnValue(undefined);
   renderCollections();

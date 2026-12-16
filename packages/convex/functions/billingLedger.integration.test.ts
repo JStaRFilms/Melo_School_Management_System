@@ -2329,6 +2329,35 @@ test("legacy sibling requests cannot start, but exact existing requests and deci
   expect(await f.checker.mutation(finance.billingApprovals.decideReliefApproval, decision)).toEqual(posted);
 });
 
+test("ad-hoc recipient roster requires issuance access and keeps paging until historical enrollment is checked", async () => {
+  const f = await fixture();
+  const { schoolId, classId, sessionId, termId, studentIds } = f;
+  const roster = finance.billingClassBills.listAdHocBillRecipients;
+  const active = { schoolId, classId, sessionId, termId, paginationOpts: { cursor: null, numItems: 1 } };
+  await expect(f.parent.query(roster, active)).rejects.toThrow();
+  await expect(f.maker.query(roster, { ...active, schoolId: await f.otherSchool() })).rejects.toThrow();
+  const current = await f.maker.query(roster, active);
+  expect(current.isDone).toBe(true);
+  expect(current.page.map(row => row.studentId)).toEqual(studentIds);
+  expect(Object.keys(current.page[0]).sort()).toEqual(["admissionNumber", "name", "studentId"]);
+
+  const past = await f.t.run(async ctx => {
+    const dates = { isActive: false, startDate: Date.UTC(2023, 0, 1), endDate: Date.UTC(2023, 5, 1), createdAt: 1, updatedAt: 1 };
+    const sessionId = await ctx.db.insert("academicSessions", { schoolId, name: "Past session", ...dates });
+    const termId = await ctx.db.insert("academicTerms", { schoolId, sessionId, name: "Past term", ...dates });
+    await ctx.db.patch("students", studentIds[1], { enrollmentRevision: 1 });
+    await ctx.db.insert("studentEnrollmentPeriods", { schoolId, classId, sessionId, termId, studentId: studentIds[1],
+      startProvenance: "legacy_unknown", recordedAt: 1 });
+    return { sessionId, termId };
+  });
+  await expect(f.maker.query(roster, { ...active, termId: past.termId })).rejects.toThrow(/class and term/);
+  const first = await f.maker.query(roster, { ...active, ...past });
+  expect(first).toMatchObject({ page: [], isDone: false });
+  const second = await f.maker.query(roster, { ...active, ...past, paginationOpts: { cursor: first.continueCursor, numItems: 1 } });
+  expect(second).toMatchObject({ page: [{ studentId: studentIds[1] }], isDone: true });
+  expect(await f.ledger()).toEqual([]);
+});
+
 test("ad-hoc itemized billing preview is read-only until posting; collections match the parent balance", async () => {
   const f = await fixture();
   const { schoolId, classId, sessionId, termId, dueDate, studentIds } = f;
