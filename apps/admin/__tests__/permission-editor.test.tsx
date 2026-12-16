@@ -66,7 +66,7 @@ beforeEach(() => {
         factoryTemplates, branchVersions: [],
         members: args.schoolId === "school" ? [
           { membershipId: "member", name: "Lara Bello", roleNames: [bursar.name], legacyBaseline },
-          { membershipId: "owner", name: "Bisi Adebayo", isProprietor: true, isSelf: true },
+          { membershipId: "owner", name: "Bisi Adebayo", displayTitle: "Founder", isProprietor: true, isSelf: true },
         ] : [{ membershipId: "other", name: "Annex member" }],
       };
       case "getMemberPermissionConfiguration": return {
@@ -127,6 +127,14 @@ it("shows protected ownership as a read-only list and deduplicates older aliases
   expect(screen.queryByText("bank.manage")).not.toBeInTheDocument();
   expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   expect(lastPreview()).toBe("skip");
+});
+
+it("shows the owner's job title without losing the Proprietor label or protection", async () => {
+  open();
+  await pick("Bisi Adebayo");
+  expect(screen.getAllByText(/Founder · Proprietor/).length).toBeGreaterThan(0);
+  expect(screen.getByText("School ownership")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Review changes" })).not.toBeInTheDocument();
 });
 
 it("toggles and resets mutually exclusive overrides and saves only a reviewed server preview", async () => {

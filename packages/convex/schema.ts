@@ -19,6 +19,7 @@ import { v2TeacherSignatures } from "./schema/v2TeacherSignatures";
 import { examCoverageSummaryValidator, midtermSettingsValidator, releaseKindValidator, v2MidtermReports } from "./schema/v2MidtermReports";
 import { portalCheckoutPeriod, v2SplitBilling } from "./schema/v2SplitBilling";
 import { v2AuditMaintenance } from "./schema/v2AuditMaintenance";
+import { v2SchoolGovernance } from "./schema/v2SchoolGovernance";
 import { v2Observability } from "./schema/v2Observability";
 import { v } from "convex/values";
 import { v2Gate } from "./schema/v2Gate";
@@ -286,6 +287,7 @@ export default defineSchema({
   ...v2Gate,
   ...v2SplitBilling,
   ...v2AuditMaintenance,
+  ...v2SchoolGovernance,
   // Platform super admin accounts (not school-scoped)
   platformAdmins: defineTable({
     authId: v.string(),
@@ -1412,6 +1414,8 @@ export default defineSchema({
     membershipId: v.id("branchMemberships"),
     roleTemplateId: v.id("roleTemplates"),
     roleTemplateKey: v.optional(v.string()),
+    // Ownership granted in Platform Schools must not carry into a school group.
+    standaloneOwnership: v.optional(v.literal(true)),
     assignedBy: v.optional(v.id("persons")),
     assignedAt: v.number(),
   })
