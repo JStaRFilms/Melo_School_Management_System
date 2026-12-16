@@ -21,7 +21,7 @@ export function StartingRoles({ draft, startingIds, roles, allowed, disabled, on
     const selected = isStartingRoleSelected(role, draft);
     const outsideLimit = allowed !== null && canonicalPermissionKeys(role.capabilities).some(key => key === "staff.permissions.manage" || !allowed.includes(key));
     const description = role.scope === "global" ? roleDescription(role.code) : undefined;
-    return <div key={role.factoryCode ?? role._id} className="rounded-lg border border-ui-border px-2.5">
+    return <div key={role._id ?? role.factoryCode} className="rounded-lg border border-ui-border px-2.5">
       <label className="flex min-h-11 items-center gap-2 py-2 text-sm">
         <input type="checkbox" checked={selected} disabled={outsideLimit && !selected} className="size-4 shrink-0 accent-ui-accent-fg"
           onChange={event => {

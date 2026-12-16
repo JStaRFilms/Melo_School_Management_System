@@ -193,8 +193,9 @@ it("lists each operational starting role once and reviews and saves a built-in s
   expect(screen.getByRole("checkbox", { name: "Record gate check-ins" })).toBeChecked();
   gatePersisted = true;
   view.rerender(<PermissionsPage />);
-  expect(list.getAllByRole("checkbox", { name: /Gate Security/ })).toHaveLength(1);
-  expect(list.getByRole("checkbox", { name: /Gate Security/ })).toBeChecked();
+  const refreshedList = within(screen.getByRole("group", { name: "Job title and starting roles" }));
+  expect(refreshedList.getAllByRole("checkbox", { name: /Gate Security/ })).toHaveLength(1);
+  expect(refreshedList.getByRole("checkbox", { name: /Gate Security/ })).toBeChecked();
   review(); reason(); fireEvent.click(screen.getByLabelText(/I reviewed Lara/));
   fireEvent.click(screen.getByRole("button", { name: "Save access changes" }));
   await waitFor(() => expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({
@@ -216,10 +217,15 @@ it("shows the classroom and gate roles once each, with their permissions in the 
   for (const role of factoryTemplates) {
     expect(await screen.findAllByRole("heading", { name: role.name })).toHaveLength(1);
   }
-  for (const [role, label] of [[teacher, "Plan lessons"], [gate, "Record gate check-ins"]] as const) {
+  for (const [role, expectedLabels] of [
+    [teacher, ["Plan lessons"]],
+    [gate, ["Record gate check-ins"]],
+  ] as const) {
     fireEvent.click(screen.getByRole("button", { name: `Preview permissions for ${role.name}` }));
     const drawer = screen.getByRole("dialog", { name: role.name });
-    expect(within(drawer).getByText(label)).toBeVisible();
+    const items = within(drawer).getAllByRole("listitem").map(item => item.textContent);
+    expect(items).toEqual(expect.arrayContaining([...expectedLabels]));
+    expect(items).toHaveLength(expectedLabels.length);
     expect(within(drawer).queryByText("Reveal emergency contact at the gate")).not.toBeInTheDocument();
     fireEvent.click(within(drawer).getByRole("button", { name: "Close" }));
   }

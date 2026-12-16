@@ -305,7 +305,7 @@ async function resolveOperationalFactoryRole(ctx: Context, code: string) {
     .query("roleTemplates")
     .withIndex("by_code", (q) => q.eq("code", code))
     .take(101);
-  const matches = rows.filter((template) => template.scope === "global" && template.isSystem);
+  const matches = rows.filter((template) => template.scope === "global" && template.isSystem !== false);
   if (rows.length > 100 || matches.length > 1)
     throw new ConvexError("Factory role template requires review");
   return { definition: FACTORY_ROLE_DEFINITIONS[code], template: matches[0] };
@@ -526,7 +526,7 @@ export const previewEffectiveCapabilities = query({
     if (!target || target.schoolId !== args.schoolId)
       throw new ConvexError("Target membership does not exist in this branch");
     const codes = args.candidateFactoryRoleCodes ?? [];
-    if (codes.length > 0 && codes.length + (args.candidateRoleTemplateIds?.length ?? 0) > 30)
+    if (codes.length + (args.candidateRoleTemplateIds?.length ?? 0) > 30)
       throw new ConvexError("Choose at most 30 templates");
     const roles = await Promise.all([...new Set(codes)].map(code => resolveOperationalFactoryRole(ctx, code)));
     return evaluateEffectiveCapabilities(ctx, args.membershipId, {
@@ -1005,7 +1005,7 @@ export async function saveMemberPermissionsHelper(
     assertDelegable(auth, [
       ...grants,
       ...restrictions,
-      ...templates.flatMap((template) => template.capabilities),
+      ...templates.flatMap((template) => effectiveTemplateCapabilities(template)),
     ]);
     const previous = await permissionRows(ctx, target._id);
     // Removal can restore restricted rights or the legacy baseline; evaluate the full resulting set too.

@@ -10,9 +10,9 @@ export type PermissionDraft = Configuration & { factoryRoleCodes?: string[] };
 
 export function startingRoleOptions(workspace: Workspace) {
   const persisted = workspace.templates.filter(role => role.code !== "proprietor");
-  const factoryCodes = new Set(persisted.filter(role => role.scope === "global" && role.isSystem).map(role => role.code));
+  const factoryCodes = new Set(persisted.filter(role => role.scope === "global" && role.isSystem !== false).map(role => role.code));
   return [
-    ...persisted.map(role => ({ ...role, factoryCode: role.scope === "global" && role.isSystem ? role.code : undefined })),
+    ...persisted.map(role => ({ ...role, factoryCode: role.scope === "global" && role.isSystem !== false ? role.code : undefined })),
     ...workspace.factoryTemplates.filter(role => role.code !== "proprietor" && !factoryCodes.has(role.code))
       .map(role => ({ ...role, _id: undefined, scope: "global" as const, factoryCode: role.code })),
   ];
