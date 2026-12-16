@@ -502,7 +502,7 @@ describe("Task B-03 / M2: Capability RBAC and Append-Only Audit Kernel (H2/F1)",
     ).rejects.toThrow("Forbidden: You cannot alter direct grants of the School Proprietor");
     const owner = t.withIdentity({ tokenIdentifier: "https://auth.melo.test|proprietor-paula" });
     const workspace = await owner.query(api.functions.academic.rbac.getPermissionWorkspace, { schoolId });
-    expect(workspace.factoryTemplates).toHaveLength(7);
+    expect(workspace.factoryTemplates.map(role => role.code)).toContain("proprietor");
     expect(workspace.members).toContainEqual(expect.objectContaining({ membershipId: proprietorMembershipId, isSelf: true, isProprietor: true, legacyBaseline: false }));
     const revokeRelease = "academic.report_cards.revoke_release";
     expect(SENSITIVE_CAPABILITIES.has(revokeRelease)).toBe(true);
@@ -530,6 +530,101 @@ describe("Task B-03 / M2: Capability RBAC and Append-Only Audit Kernel (H2/F1)",
     });
     await expect(owner.query(api.functions.academic.rbac.previewEffectiveCapabilities, { schoolId, membershipId: managerMembershipId, candidateRoleTemplateIds: [foreignTemplate] })).rejects.toThrow("another scope");
     await expect(owner.mutation(api.functions.academic.rbac.assignRoleToMembership, { schoolId, targetMembershipId: managerMembershipId, roleTemplateId: foreignTemplate })).rejects.toThrow("another scope");
+  });
+
+  it("previews and assigns unpersisted starting roles without seeding or bypassing delegation", async () => {
+    const t = convexTest(schema, modules);
+    const now = Date.now();
+    const timestamps = { createdAt: now, updatedAt: now };
+    const { schoolId, targetMembershipId } = await t.run(async ctx => {
+      const schoolId = await ctx.db.insert("schools", {
+        name: "School", slug: "starting-roles", status: "active", ...timestamps,
+      });
+      async function addMember(name: string) {
+        const personId = await ctx.db.insert("persons", {
+          name, email: `${name}@school.test`, authTokenIdentifier: `https://auth.melo.test|${name}`, status: "active",
+          primarySchoolId: schoolId, ...timestamps,
+        });
+        const membershipId = await ctx.db.insert("branchMemberships", {
+          personId, schoolId, status: "active", isDefaultBranch: true, joinedAt: now, updatedAt: now,
+        });
+        return { personId, membershipId };
+      }
+      const owner = await addMember("owner");
+      const manager = await addMember("manager");
+      const target = await addMember("target");
+      const groupId = await ctx.db.insert("schoolGroups", {
+        name: "Group", slug: "starting-roles-group", proprietorPersonId: owner.personId,
+        status: "active", ...timestamps,
+      });
+      await ctx.db.insert("schoolGroupBranches", { schoolId, groupId, isHeadquarters: true, linkedAt: now });
+      await ctx.db.insert("membershipDirectGrants", {
+        membershipId: manager.membershipId, capability: "staff.permissions.manage", grantedAt: now,
+      });
+      await ctx.db.insert("delegationCeilings", {
+        membershipId: manager.membershipId, allowedCapabilities: ["gate.scan"], updatedBy: owner.personId, updatedAt: now,
+      });
+      await ctx.db.insert("roleTemplates", {
+        code: "principal", name: "Principal / Head of School", capabilities: FACTORY_ROLE_DEFINITIONS.principal.capabilities,
+        scope: "global", isSystem: true, ...timestamps,
+      });
+      return { schoolId, targetMembershipId: target.membershipId };
+    });
+    const owner = t.withIdentity({ tokenIdentifier: "https://auth.melo.test|owner" });
+    const manager = t.withIdentity({ tokenIdentifier: "https://auth.melo.test|manager" });
+    const rbac = api.functions.academic.rbac;
+    const memberArgs = { schoolId, membershipId: targetMembershipId };
+    const previewArgs = { ...memberArgs, candidateRoleTemplateIds: [] };
+    const saveArgs = {
+      schoolId, targetMembershipId, expectedRevision: now, displayTitle: "Staff member",
+      roleTemplateIds: [], grants: [], restrictions: [], reason: "Reviewed starting role assignment",
+    };
+    const teacherCaps = ["academic.assessments.enter", "academic.planning.use", "academic.report_cards.preview",
+      "assets.download.standard", "assets.library.view"];
+    const workspace = await owner.query(rbac.getPermissionWorkspace, { schoolId });
+    expect(workspace.templates.map(role => role.code)).toEqual(["principal"]);
+    expect(workspace.factoryTemplates.map(role => role.code).sort()).toEqual([
+      "academic_director", "bursar", "classroom_teacher", "exam_officer", "gate_security", "principal",
+      "proprietor", "registrar", "staff_administrator",
+    ]);
+    expect(workspace.factoryTemplates.find(role => role.code === "classroom_teacher")?.capabilities).toEqual(teacherCaps);
+    expect(workspace.factoryTemplates.find(role => role.code === "gate_security")?.capabilities).toEqual(["gate.scan"]);
+    expect(await owner.query(rbac.previewEffectiveCapabilities, {
+      ...previewArgs, candidateFactoryRoleCodes: ["classroom_teacher"],
+    })).toEqual(teacherCaps);
+    expect(await manager.query(rbac.previewEffectiveCapabilities, {
+      ...previewArgs, candidateFactoryRoleCodes: ["gate_security"],
+    })).toEqual(["gate.scan"]);
+    await expect(owner.query(rbac.previewEffectiveCapabilities, {
+      ...previewArgs, candidateFactoryRoleCodes: ["proprietor"],
+    })).rejects.toThrow("Ownership assignment");
+    await expect(owner.mutation(rbac.saveMemberPermissions, {
+      ...saveArgs, factoryRoleCodes: ["proprietor"],
+    })).rejects.toThrow("Ownership assignment");
+    await expect(manager.mutation(rbac.saveMemberPermissions, {
+      ...saveArgs, factoryRoleCodes: ["bursar"],
+    })).rejects.toThrow("Delegation ceiling violation");
+    expect(await t.run(ctx => ctx.db.query("roleTemplates").collect())).toHaveLength(1);
+
+    await manager.mutation(rbac.saveMemberPermissions, { ...saveArgs, factoryRoleCodes: ["gate_security"] });
+    const gate = await owner.query(rbac.getMemberPermissionConfiguration, memberArgs);
+    expect(gate.effective).toEqual(["gate.scan"]);
+    const both = { ...saveArgs, roleTemplateIds: gate.roleTemplateIds, factoryRoleCodes: ["classroom_teacher", "gate_security"] };
+    await expect(owner.mutation(rbac.saveMemberPermissions, both)).rejects.toThrow("CONFLICT");
+    await owner.mutation(rbac.saveMemberPermissions, { ...both, expectedRevision: gate.revision });
+    const saved = await owner.query(rbac.getMemberPermissionConfiguration, memberArgs);
+    expect(saved.effective).toEqual([...teacherCaps, "gate.scan"]);
+    expect(saved.roleTemplateIds).toHaveLength(2);
+    await owner.mutation(rbac.saveMemberPermissions, { ...both, expectedRevision: saved.revision, roleTemplateIds: saved.roleTemplateIds });
+    const repeated = await owner.query(rbac.getMemberPermissionConfiguration, memberArgs);
+    expect(repeated.roleTemplateIds.sort()).toEqual(saved.roleTemplateIds.sort());
+    expect((await owner.query(rbac.getPermissionWorkspace, { schoolId })).templates.map(role => role.code).sort())
+      .toEqual(["classroom_teacher", "gate_security", "principal"]);
+    const audit = await t.run(ctx => ctx.db.query("auditEvents").collect());
+    expect(audit).toContainEqual(expect.objectContaining({
+      action: "permissions_configuration_saved", targetId: targetMembershipId,
+      safeSummary: expect.stringContaining(saveArgs.reason),
+    }));
   });
 
   it("5. Audit sanitization: Pre-write redaction masks bank account numbers and secrets", async () => {

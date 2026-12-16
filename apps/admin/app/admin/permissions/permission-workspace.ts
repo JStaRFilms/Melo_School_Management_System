@@ -6,7 +6,24 @@ export const rbac = api.functions.academic.rbac;
 export type Workspace = FunctionReturnType<typeof rbac.getPermissionWorkspace>;
 export type Member = Workspace["members"][number];
 export type Configuration = FunctionReturnType<typeof rbac.getMemberPermissionConfiguration>;
-export type Template = Workspace["templates"][number];
+export type PermissionDraft = Configuration & { factoryRoleCodes?: string[] };
+
+export function startingRoleOptions(workspace: Workspace) {
+  const persisted = workspace.templates.filter(role => role.code !== "proprietor");
+  const factoryCodes = new Set(persisted.filter(role => role.scope === "global" && role.isSystem).map(role => role.code));
+  return [
+    ...persisted.map(role => ({ ...role, factoryCode: role.scope === "global" && role.isSystem ? role.code : undefined })),
+    ...workspace.factoryTemplates.filter(role => role.code !== "proprietor" && !factoryCodes.has(role.code))
+      .map(role => ({ ...role, _id: undefined, scope: "global" as const, factoryCode: role.code })),
+  ];
+}
+
+export type StartingRole = ReturnType<typeof startingRoleOptions>[number];
+
+export function isStartingRoleSelected(role: StartingRole, draft: PermissionDraft) {
+  return (role._id !== undefined && draft.roleTemplateIds.includes(role._id)) ||
+    (role.factoryCode !== undefined && draft.factoryRoleCodes?.includes(role.factoryCode) === true);
+}
 
 export function staffTitle(member: Member) {
   return member.isProprietor ? "Proprietor" : member.displayTitle || member.roleNames?.join(", ") || "Staff member";
@@ -20,6 +37,8 @@ const roleDescriptions: Record<string, string> = {
   bursar: "Manages fee plans, invoices, payments and finance reports.",
   registrar: "Manages intakes and reviews admissions applications.",
   staff_administrator: "Manages staff records, onboarding and teaching assignments.",
+  classroom_teacher: "Enters marks, previews report cards, plans lessons and uses teaching resources for assigned classes.",
+  gate_security: "Scans passes and checks clearance without seeing fee amounts or parent contact details.",
 };
 
 export function roleDescription(code: string) {
