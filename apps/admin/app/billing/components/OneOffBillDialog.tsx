@@ -1,176 +1,216 @@
 "use client";
 
-import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
-import { useConvex, useMutation, usePaginatedQuery, useQuery } from "convex/react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useConvex, useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 import { api } from "@school/convex/_generated/api";
-import { getUserFacingErrorMessage } from "@school/shared";
 import { WorkspaceDialog, workspaceControlClass, workspacePrimaryClass } from "@school/ui";
-import { formatBillingMinor } from "../utils";
 import { OneOffBillDraft } from "./OneOffBillDraft";
-import { type Bill, type BillPreview, type Recipient, matchesBill, sameRecipients } from "./one-off-bill";
+import { BillRunDetails } from "./OneOffBillRunDetails";
+import {
+  billingRuns, blockedReason, matchesReview, type BillClass, type BillDraft, type BillPeriod,
+  type BillPreview, type BillRun, type SaveReview, type Selection,
+} from "./one-off-bill";
 
-const bills = api.functions.billingClassBills;
-const money = (minor: number) => formatBillingMinor(minor, "NGN");
-const formatDate = new Intl.DateTimeFormat("en-NG", { dateStyle: "medium", timeZone: "UTC" });
-const detailsClass = "grid gap-1 rounded-lg border border-ui-border bg-ui-surface-subtle p-3 text-sm";
-
-export type OneOffBillScope = Pick<Bill, "schoolId" | "classId" | "sessionId" | "termId"> & {
-  className: string;
-  sessionName: string;
-  termName: string;
+type Source = { period: BillPeriod; lockedClass?: BillClass; initialRun?: never } | {
+  initialRun: BillRun; period?: never; lockedClass?: never;
 };
+type Uncertain = { kind: "save"; request: SaveReview } | { kind: "check"; staleReview?: boolean };
 
-type Review = { bill: Bill; preview: BillPreview; recipients: Recipient[]; bankLabel: string; all: boolean };
-type Issue = Bill & { idempotencyKey: string };
+function reviewChanged(error: unknown) {
+  return error instanceof ConvexError && typeof error.data === "object" && error.data !== null &&
+    "code" in error.data && error.data.code === "REVIEW_CHANGED";
+}
 
-export function OneOffBillDialog({ scope, onClose, invoicesHref, onViewInvoices, connected }: {
-  scope: OneOffBillScope;
-  onClose: () => void;
-  invoicesHref: string;
-  onViewInvoices?: () => void;
+export function OneOffBillDialog({ period, lockedClass, initialRun, schoolId, onClose, connected }: Source & {
+  schoolId: BillPeriod["schoolId"];
   connected: boolean;
+  onClose: () => void;
 }) {
-  const { schoolId, classId, sessionId, termId, className, sessionName, termName } = scope;
-  const billScope = { schoolId, classId, sessionId, termId };
   const client = useConvex();
-  const issueBills = useMutation(bills.issueAdHocClassBill);
-  const [review, setReview] = useState<Review>();
-  const [confirmed, setConfirmed] = useState(false);
+  const save = useMutation(billingRuns.saveBillingRunReview);
+  const confirm = useMutation(billingRuns.confirmBillingRun);
+  const advance = useMutation(billingRuns.advanceBillingRun);
+  const [selection, setSelection] = useState<Selection>(new Map());
+  const [run, setRun] = useState(initialRun);
+  const [conflicts, setConflicts] = useState<BillPreview>();
+  const [uncertain, setUncertain] = useState<Uncertain>();
+  const [stale, setStale] = useState(false);
+  const [accepted, setAccepted] = useState(false);
+  const [busy, setBusy] = useState<"checking" | "issuing">();
   const [error, setError] = useState("");
-  const [retry, setRetry] = useState<Issue>();
-  const [issued, setIssued] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const pending = useRef(false);
-  const reviewHeading = useRef<HTMLParagraphElement>(null);
+  const windowOpen = useRef(false);
+  const connection = useRef(connected);
+  const interrupted = useRef(false);
+  const working = useRef(false);
+  const heading = useRef<HTMLDivElement>(null);
 
-  const checking = usePaginatedQuery(bills.listAdHocBillRecipients, retry || issued ? "skip" : billScope, { initialNumItems: 25 });
-  const accounts = useQuery(api.functions.academic.bankAccounts.listBankAccounts, retry || issued ? "skip" : { schoolId })
+  // Cleanup happens on scope/actor changes as well as a normal close. An already sent step can still commit.
+  useLayoutEffect(() => {
+    windowOpen.current = true;
+    return () => { windowOpen.current = false; };
+  }, []);
+  useLayoutEffect(() => {
+    connection.current = connected;
+    if (!connected && working.current) interrupted.current = true;
+  }, [connected]);
+
+  const draft = period && !run && !uncertain && !conflicts;
+  const listedClasses = useQuery(api.functions.academic.academicSetup.listClasses,
+    draft && !lockedClass ? { schoolId, sessionId: period.sessionId } : "skip");
+  const classes = lockedClass ? [lockedClass] : listedClasses?.map(item => ({ classId: item._id, name: item.name }));
+  const accounts = useQuery(api.functions.academic.bankAccounts.listBankAccounts, draft ? { schoolId } : "skip")
     ?.filter(account => account.status === "active" && account.currency === "NGN");
-  const roster = [...checking.results].sort((a, b) => a.name.localeCompare(b.name) || a.admissionNumber.localeCompare(b.admissionNumber));
-  const complete = checking.status === "Exhausted";
-  const conflict = review && !matchesBill(review.bill, review.preview);
-  const rosterChanged = review && (!review.bill.studentIds.every(id => roster.some(row => row.studentId === id)) ||
-    (review.all && (!complete || !sameRecipients(review.bill.studentIds, roster.map(row => row.studentId)))));
-  const accountChanged = review?.bill.bankAccountId && !accounts?.some(account => account._id === review.bill.bankAccountId);
-  const canIssue = review && !conflict && !rosterChanged && !accountChanged && confirmed;
-  const phase = issued ? "issued" : retry ? "uncertain" : review ? conflict || rosterChanged || accountChanged ? "blocked" : "review" : "draft";
-  useEffect(() => {
-    if (phase !== "draft") reviewHeading.current?.focus();
-  }, [phase]);
 
-  async function previewBill(values: Omit<Bill, keyof typeof billScope>, all: boolean) {
-    if (!connected || pending.current) return;
-    const bill = { ...billScope, ...values };
-    const recipients = roster.filter(row => bill.studentIds.includes(row.studentId));
-    if (!sameRecipients(bill.studentIds, recipients.map(row => row.studentId))) return;
-    const account = accounts?.find(item => item._id === bill.bankAccountId);
-    if (bill.bankAccountId && !account) return;
-    pending.current = true;
-    setBusy(true);
-    setError("");
-    setConfirmed(false);
-    try {
-      const preview = await client.query(bills.previewAdHocClassBill, bill);
-      setReview({ bill, preview, recipients, all, bankLabel: account ? `${account.label || account.bankName} · ${account.accountNumber}`
-        : "School default at issuance, if available" });
-    } catch (error) {
-      setError(getUserFacingErrorMessage(error, "We couldn’t review this bill. Try again."));
-    } finally {
-      pending.current = false;
-      setBusy(false);
-    }
+  function close() {
+    windowOpen.current = false;
+    onClose();
   }
-
-  async function issue() {
-    if (!connected || pending.current || !review || (!retry && !canIssue)) return;
-    const request = retry ?? { ...review.bill, idempotencyKey: crypto.randomUUID() };
-    pending.current = true;
-    setBusy(true);
+  function canSend() {
+    return windowOpen.current && connection.current && !interrupted.current;
+  }
+  async function act(work: () => Promise<void>) {
+    if (!windowOpen.current || !connection.current || working.current) return;
+    working.current = true;
+    interrupted.current = false;
+    setBusy("checking");
     setError("");
     try {
-      const result = await issueBills(request);
-      if (result.length !== request.studentIds.length) {
-        setRetry(request);
-        return;
-      }
-      setIssued(true);
-      setRetry(undefined);
-    } catch (error) {
-      if (!retry && error instanceof ConvexError) {
-        setReview(undefined);
-        setConfirmed(false);
-        setError(`No bills issued. ${getUserFacingErrorMessage(error, "Review the bill and try again.")}`);
-      } else {
-        setRetry(request);
-      }
+      await work();
     } finally {
-      pending.current = false;
-      setBusy(false);
+      working.current = false;
+      if (windowOpen.current) setBusy(undefined);
     }
   }
+  async function saveReview(request: SaveReview) {
+    if (!canSend()) return;
+    try {
+      const saved = await save(request);
+      if (!windowOpen.current) return;
+      setRun(saved);
+      setAccepted(false);
+      setUncertain(undefined);
+    } catch (failure) {
+      if (!windowOpen.current) return;
+      // A stale result on the first attempt means no review was saved. After an uncertain attempt,
+      // keep the original request: the error does not establish whether an earlier reply was lost.
+      if (reviewChanged(failure) && !uncertain) setError("The bill details changed. Review them again before issuing.");
+      else setUncertain({ kind: "save", request });
+    }
+  }
+  async function preview(draftValues: BillDraft) {
+    if (!period) return;
+    await act(async () => {
+      const bill = { schoolId, sessionId: period.sessionId, termId: period.termId, ...draftValues };
+      try {
+        const checked = await client.query(billingRuns.previewBillingRun, bill);
+        if (!canSend()) return;
+        if (!matchesReview(bill, checked)) {
+          setConflicts(checked);
+          return;
+        }
+        await saveReview({ ...bill, reviewedVersion: checked.reviewedVersion, idempotencyKey: crypto.randomUUID() });
+      } catch {
+        if (windowOpen.current) setError("We couldn’t review this bill. Check your connection and the selected term, account and students, then try again.");
+      }
+    });
+  }
+  async function issueSteps(start: BillRun) {
+    if (!canSend() || start.state !== "ready") return;
+    setBusy("issuing");
+    let current = start;
+    while (canSend() && current.state === "ready") {
+      const result = await advance({ schoolId, runId: current.runId, expectedStep: current.nextStep });
+      if (!windowOpen.current) return;
+      setRun(result);
+      // Let staff see new blockers before choosing whether to continue the remaining recipients.
+      if (result.blocked > current.blocked || result.nextStep <= current.nextStep) return;
+      current = result;
+    }
+  }
+  async function confirmReview(current: BillRun) {
+    await act(async () => {
+      let confirming = true;
+      try {
+        const confirmed = await confirm({ schoolId, runId: current.runId, reviewedVersion: current.reviewedVersion });
+        if (!windowOpen.current) return;
+        setRun(confirmed);
+        setAccepted(false);
+        confirming = false;
+        await issueSteps(confirmed);
+      } catch (failure) {
+        if (windowOpen.current) setUncertain({ kind: "check", staleReview: confirming && reviewChanged(failure) });
+      }
+    });
+  }
+  async function readRun(current: BillRun, resume: boolean) {
+    await act(async () => {
+      try {
+        const checked = await client.query(billingRuns.getBillingRun, { schoolId, runId: current.runId });
+        if (!windowOpen.current) return;
+        setRun(checked);
+        setStale(checked.state === "review" && uncertain?.kind === "check" && uncertain.staleReview === true);
+        setAccepted(false);
+        setUncertain(undefined);
+        if (resume) await issueSteps(checked);
+      } catch {
+        if (windowOpen.current) setUncertain({ kind: "check", staleReview: uncertain?.kind === "check" && uncertain.staleReview });
+      }
+    });
+  }
+  const title = uncertain?.kind === "save" ? "Review not confirmed" : uncertain ? "Issuance not confirmed" :
+    conflicts || stale ? "Review the selected students" : !run ? "Create one-off bill" : run.state === "review" ? "Review one-off bill" :
+    run.state === "stopped" ? "Issuance stopped" : run.state === "finished" ? (run.blocked ? "Issuance finished with blocked bills" : "One-off bills issued") :
+    busy === "issuing" ? "Issuing one-off bills" : run.blocked ? "Issuance needs attention" : "Issuance paused";
+  useEffect(() => { heading.current?.focus(); }, [title]);
 
-  const count = review?.bill.studentIds.length ?? 0;
-  const title = { draft: "Create one-off bill", review: "Review one-off bill", blocked: "Review the selected students",
-    uncertain: "Issuance not confirmed", issued: count === 1 ? "One-off bill issued" : "One-off bills issued" }[phase];
-  return <WorkspaceDialog title={title} description={`${className} · ${termName} · ${sessionName} · NGN`} onClose={onClose} closeDisabled={busy || phase === "uncertain"}>
-    {!connected && !issued && <p role="status" className="mb-2 text-sm text-ui-fg-muted">Not connected. Reconnect to continue.</p>}
-    {error && <p role="alert" className="mb-2 rounded-lg border border-ui-border p-2 text-sm font-bold text-status-error-fg">{error}</p>}
-    <div hidden={phase !== "draft"}>
-      <OneOffBillDraft className={className} roster={roster} complete={complete} rosterLoading={checking.status === "LoadingFirstPage" || checking.status === "LoadingMore"}
-        accounts={accounts} busy={busy} onPreview={previewBill} canPreview={connected}
-        loadMore={checking.status === "CanLoadMore" ? () => checking.loadMore(25) : undefined} />
-    </div>
-    {review && <div className="grid min-w-0 gap-3">
-      {phase === "blocked" ? <>
-        <p ref={reviewHeading} tabIndex={-1} role="alert" className="rounded-lg border border-ui-border p-3 text-sm font-bold text-status-error-fg">No bills issued. {accountChanged
-          ? "The selected bank account is no longer available. Choose an account and review again."
-          : conflict && review.preview.conflictCount > 0 ? "Some students are no longer enrolled in this class for this session. Update your selection and review again."
-          : "We couldn’t match the reviewed bill to this selection. Check the selection and review again."}</p>
-        <p className="text-sm">{count} selected{review.preview.conflictCount > 0 && ` · ${review.preview.count} eligible · ${review.preview.conflictCount} with enrollment conflicts`}</p>
-        <ul className="max-h-44 overflow-y-auto rounded-lg border border-ui-border px-3 text-sm">
-          {review.recipients.map(row => <li key={row.studentId} className="break-words py-1">{row.name} · {row.admissionNumber}
-            {review.preview.rows.some(result => result.studentId === row.studentId && result.conflict) && <strong className="ml-1 text-status-error-fg">Not enrolled</strong>}</li>)}
-        </ul>
-      </> : phase === "uncertain" ? <>
-        <p ref={reviewHeading} tabIndex={-1} role="alert" className="rounded-lg border border-ui-border p-3 text-sm font-bold text-status-warning-fg">We couldn’t confirm whether the bills were issued. Don’t create another batch. Retry this same request or check the class invoices first.</p>
-        <p className={detailsClass}>{count} {count === 1 ? "student" : "students"} · {money(review.preview.totalMinor)} requested</p>
-      </> : <>
-        <div className={detailsClass}>
-          <p ref={reviewHeading} tabIndex={-1} role={issued ? "status" : undefined} className="font-extrabold">{issued ? `${count} ${count === 1 ? "bill" : "bills"} issued` : "Total to issue"}</p>
-          <p className="text-lg font-extrabold tabular-nums">{money(review.preview.totalMinor)}</p>
-          <p className="text-xs text-ui-fg-muted">{issued ? "No payment recorded." : `${count} ${count === 1 ? "student" : "students"}`}</p>
-        </div>
-        {!issued && <section aria-label="Students receiving this bill" className="grid gap-1">
-          <h3 className="text-sm font-extrabold">Students receiving this bill</h3>
-          <ul className="max-h-40 divide-y divide-ui-border overflow-y-auto rounded-lg border border-ui-border px-3 text-sm">
-            {review.recipients.map(row => <li className="break-words py-1.5" key={row.studentId}>{row.name} <span className="text-ui-fg-muted">· {row.admissionNumber}</span></li>)}
-          </ul>
-        </section>}
-        <dl className={`${detailsClass} break-words`}>
-          <div><dt className="inline font-bold">Bill: </dt><dd className="inline">{review.preview.name}</dd></div>
-          <div><dt className="inline font-bold">Due: </dt><dd className="inline">{formatDate.format(review.bill.dueDate)}</dd></div>
-          {!issued && <div><dt className="inline font-bold">Bank transfers: </dt><dd className="inline">{review.bankLabel}</dd></div>}
-          {review.bill.lineItems.map((item, index) => <div key={index}><dt className="inline">{item.label}: </dt><dd className="inline tabular-nums">{money(item.amountMinor)}</dd></div>)}
-          <div className="font-extrabold"><dt className="inline">Amount per student: </dt><dd className="inline tabular-nums">{money(review.preview.amountMinor)}</dd></div>
-        </dl>
-        {!issued && <label className="flex min-h-11 items-center gap-2 text-sm font-bold">
-          <input type="checkbox" checked={confirmed} disabled={busy} onChange={event => setConfirmed(event.target.checked)} />I checked the students and amounts. This creates bills. It does not record a payment.
-        </label>}
+  return <WorkspaceDialog title={title} description={period ? [lockedClass?.name, period.termName, period.sessionName, "NGN"].filter(Boolean).join(" · ") : "NGN"}
+    onClose={close} placement="right" wide scrollBody>
+    <div ref={heading} tabIndex={-1} aria-label={title} className="space-y-3">
+      {!connected && <p role="status" className="text-sm text-ui-fg-muted">Not connected. Reconnect to continue.</p>}
+      {error && <p role="alert" className="text-sm font-bold text-status-error-fg">{error}</p>}
+      {period && (!run || run.state === "review") && <div hidden={!draft}>
+        <OneOffBillDraft period={period} classes={classes} selection={selection} onSelection={setSelection}
+          accounts={accounts} busy={Boolean(busy)} canPreview={connected} onPreview={values => void preview(values)} />
+      </div>}
+      {(conflicts || stale) && <>
+        <p role="alert" className="text-sm font-bold text-status-error-fg">No bills were issued from this review. The students or bill details changed. Check them before reviewing again.</p>
+        {conflicts?.classes.filter(group => group.conflictCount > 0).map(group => <section key={group.classId} className="text-sm">
+          <h3 className="font-bold">{group.name}</h3>
+          <ul>{group.rows.filter(row => row.conflict).map(row => <li key={row.studentId}>
+            {row.name ?? selection.get(group.classId)?.find(student => student.studentId === row.studentId)?.name ?? "Student unavailable"}
+            {row.conflict && ` · ${blockedReason(row.conflict)}`}
+          </li>)}</ul>
+        </section>)}
       </>}
-      <footer className="flex flex-wrap justify-end gap-2 border-t border-ui-border pt-3">
-        {(phase === "review" || phase === "blocked") && <button type="button" className={workspaceControlClass} disabled={busy} onClick={() => {
-          setReview(undefined);
-          setConfirmed(false);
-        }}>{phase === "blocked" ? "Back to selection" : "Back to draft"}</button>}
-        {phase === "uncertain" && <Link className={workspaceControlClass} href={invoicesHref} target="_blank" rel="noopener noreferrer">Check class invoices (new tab)</Link>}
-        {(phase === "review" || phase === "uncertain") && <button type="button" className={workspacePrimaryClass} disabled={busy || !connected || (phase === "review" && !canIssue)} onClick={() => void issue()}>
-          {busy ? "Issuing bills…" : phase === "uncertain" ? "Retry same request" : `Issue ${count} ${count === 1 ? "bill" : "bills"}`}
+      {uncertain && <p role="alert" className="rounded-lg border border-dashed border-ui-border p-3 text-sm text-status-warning-fg">
+        {uncertain.kind === "save" ? "We couldn’t confirm that this review was saved. Check the same request or find it under Bill issuance in All-school Billing."
+          : "We couldn’t confirm what happened. Check this request under Bill issuance. Don’t create another batch."}
+      </p>}
+      {run && !conflicts && !stale && <BillRunDetails run={run} schoolId={schoolId} selection={selection} lockedClass={lockedClass} uncertain={Boolean(uncertain)} issuing={busy === "issuing"} onOpenInvoice={close} />}
+      {run?.state === "review" && !uncertain && !stale && <label className="flex min-h-11 items-center gap-2 text-sm font-bold">
+        <input type="checkbox" checked={accepted} disabled={Boolean(busy)} onChange={event => setAccepted(event.target.checked)} />
+        I checked the students, amounts and bank transfer details. Issuing these bills won’t record a payment.
+      </label>}
+      {!draft && <footer className="flex flex-wrap justify-end gap-2 border-t border-ui-border pt-3">
+        {period && !uncertain && (conflicts || stale || run?.state === "review") && <button type="button" className={workspaceControlClass} disabled={Boolean(busy)} onClick={() => {
+          setRun(undefined);
+          setConflicts(undefined);
+          setStale(false);
+          setAccepted(false);
+        }}>Back to selection</button>}
+        <button type="button" className={workspaceControlClass} onClick={close}>{run?.state === "finished" || run?.state === "stopped" ? "Back to invoices" : "Close for now"}</button>
+        {uncertain?.kind === "save" && <button type="button" className={workspacePrimaryClass} disabled={!connected || Boolean(busy)}
+          onClick={() => void act(() => saveReview(uncertain.request))}>{busy ? "Checking…" : "Check saved review"}</button>}
+        {uncertain?.kind === "check" && run && <button type="button" className={workspacePrimaryClass} disabled={!connected || Boolean(busy)}
+          onClick={() => void readRun(run, false)}>{busy ? "Checking…" : "Check issuance status"}</button>}
+        {!uncertain && !stale && run?.state === "review" && <button type="button" className={workspacePrimaryClass} disabled={!connected || Boolean(busy) || !accepted}
+          onClick={() => void confirmReview(run)}>{busy ? "Checking…" : `Confirm and issue ${run.count} ${run.count === 1 ? "bill" : "bills"}`}</button>}
+        {!uncertain && run?.state === "ready" && busy !== "issuing" && <button type="button" className={workspacePrimaryClass}
+          disabled={!connected || Boolean(busy)} onClick={() => void readRun(run, true)}>
+          {busy ? "Checking…" : run.blocked ? `Resume ${run.pending} pending ${run.pending === 1 ? "bill" : "bills"}` : "Resume issuance"}
         </button>}
-        {issued && (onViewInvoices ? <button type="button" className={workspacePrimaryClass} onClick={onViewInvoices}>View class invoices</button>
-          : <Link className={workspacePrimaryClass} href={invoicesHref}>View class invoices</Link>)}
-      </footer>
-    </div>}
+      </footer>}
+    </div>
   </WorkspaceDialog>;
 }

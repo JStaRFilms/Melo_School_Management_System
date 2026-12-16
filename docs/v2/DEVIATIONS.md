@@ -49,6 +49,12 @@ This file is the auditable record of **deliberate human overrides** that depart 
 - **Decision:** Architecture approved the First Bell handoff and automated verification for this PR. No authenticated browser run, dev server, deployment, payment or send is authorized for this slice.
 - **Follow-up:** Run the [Admin subscription acceptance checks](../features/MeloSplitBillingAndReceivables.md#admin-subscription-records-browser-acceptance-294) in separately authorized isolated QA before rollout. Component tests do not verify phone layout, native date entry, or authenticated request persistence.
 
+#### Reviewed multi-class bills (#370)
+
+- **Branch:** `feat/v2-multi-class-billing-admin`.
+- **Decision:** Use the approved Doop handoff and automated checks for the `v2` PR. Defer authenticated browser testing; no deployment, copied-data testing, real payments, or sends are authorized.
+- **Risk and follow-up:** Component tests do not verify hosted disconnect/reload behavior, authenticated role revocation, or phone layout and native focus. Run the [hosted synthetic acceptance checks](../features/MultiClassBillingRuns.md#hosted-synthetic-qa-before-rollout) before enabling the flow for a live school.
+
 #### One-off bills (#290)
 
 - **Branch:** `feat/v2-one-off-bill`.
