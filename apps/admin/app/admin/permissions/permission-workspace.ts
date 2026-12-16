@@ -26,7 +26,9 @@ export function isStartingRoleSelected(role: StartingRole, draft: PermissionDraf
 }
 
 export function staffTitle(member: Member) {
-  return member.isProprietor ? "Proprietor" : member.displayTitle || member.roleNames?.join(", ") || "Staff member";
+  const title = member.displayTitle?.trim();
+  if (member.isProprietor) return title && title !== "Proprietor" ? `${title} · Proprietor` : "Proprietor";
+  return title || member.roleNames?.join(", ") || "Staff member";
 }
 
 const roleDescriptions: Record<string, string> = {

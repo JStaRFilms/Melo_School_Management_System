@@ -41,6 +41,7 @@ import {
 import { recordAuditEventHelper } from "../academic/audit";
 import { applySchoolAdminEmailUpdate } from "./schoolAdminEmailUpdate";
 import { recordStaffServiceEvent } from "../academic/staffServiceHistory";
+import { applyStandaloneGovernance, assertStandaloneSchool, schoolStartingAuthority } from "./schoolGovernance";
 
 const MAX_ENROLLMENT_COUNT_RECALCULATION_ROWS = 10_000;
 
@@ -598,16 +599,18 @@ export const assignSchoolAdminInternal = internalMutation({
     authId: v.string(),
     authTokenIdentifier: v.string(),
     actorEmail: v.string(),
+    startingAuthority: v.optional(schoolStartingAuthority),
+    displayTitle: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const school = await ctx.db.get(args.schoolId);
     if (!school) {
       throw new ConvexError("School not found");
     }
-
     if (school.status !== "pending") {
       throw new ConvexError("School already has an admin assigned");
     }
+    await assertStandaloneSchool(ctx, args.schoolId);
 
     // Check if the email is already in use by a school-scoped user
     const existingUser = await ctx.db
@@ -641,11 +644,18 @@ export const assignSchoolAdminInternal = internalMutation({
     if (!adminUser) {
       throw new ConvexError("School administrator provisioning failed");
     }
-    await ensureVerifiedSchoolAdminIdentity(
-      ctx,
-      adminUser,
-      args.authTokenIdentifier,
-    );
+    const personId = await ensureVerifiedSchoolAdminIdentity(ctx, adminUser, args.authTokenIdentifier);
+    const membership = await ctx.db.query("branchMemberships").withIndex("by_person_and_school", q =>
+      q.eq("personId", personId).eq("schoolId", args.schoolId)).unique();
+    if (!membership) throw new ConvexError("School administrator membership is missing");
+    const startingAuthority = args.startingAuthority ?? "primary_admin";
+    await applyStandaloneGovernance(ctx, membership, startingAuthority, args.displayTitle, "Initial school administrator setup");
+    await recordAuditEventHelper(ctx, {
+      schoolId: args.schoolId, actorKind: "platform_admin", actorEmailSnapshot: args.actorEmail, module: "rbac", action: "starting_school_governance_assigned",
+      targetType: "branchMembership", targetId: membership._id, outcome: "success",
+      safeSummary: "Starting school governance role assigned", afterSummary: startingAuthority,
+      alertTier: "tier1_critical", retentionClass: "permanent_statutory",
+    });
     const joinedAdmin = await ctx.db.get(adminUserId);
     if (!joinedAdmin) throw new ConvexError("School administrator joining failed");
     await recordStaffServiceEvent(ctx, joinedAdmin, { type: "joined", reason: "Initial school admin joining" });
@@ -765,6 +775,8 @@ export const provisionSchoolAdmin = action({
     lastName: v.optional(v.string()),
     adminEmail: v.string(),
     adminPassword: v.string(),
+    startingAuthority: v.optional(schoolStartingAuthority),
+    displayTitle: v.optional(v.string()),
     // Kept for older clients; provisioning does not use caller-supplied origins.
     origin: v.optional(v.string()),
   },
@@ -823,6 +835,8 @@ export const provisionSchoolAdmin = action({
           authId,
           authTokenIdentifier,
           actorEmail: platformAdmin.email,
+          startingAuthority: args.startingAuthority,
+          displayTitle: args.displayTitle,
         }
       );
     } catch (error) {

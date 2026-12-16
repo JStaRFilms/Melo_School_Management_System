@@ -532,6 +532,63 @@ describe("Task B-03 / M2: Capability RBAC and Append-Only Audit Kernel (H2/F1)",
     await expect(owner.mutation(api.functions.academic.rbac.assignRoleToMembership, { schoolId, targetMembershipId: managerMembershipId, roleTemplateId: foreignTemplate })).rejects.toThrow("another scope");
   });
 
+  it("lets a provisioned Primary Admin move legacy teachers to managed roles without reaching peer or owner authority", async () => {
+    const t = convexTest(schema, modules);
+    const dates = { createdAt: 1, updatedAt: 1 };
+    const schoolId = await t.run(ctx => ctx.db.insert("schools", { name: "School", slug: "legacy-staff-cutover", status: "pending", ...dates }));
+    const token = (name: string) => `https://auth.melo.test|${name}`;
+    await t.mutation(internal.functions.platform.index.assignSchoolAdminInternal, {
+      schoolId, adminName: "Head of IT", adminEmail: "manager@school.test", authId: "manager",
+      authTokenIdentifier: token("manager"), actorEmail: "platform@example.test", startingAuthority: "primary_admin",
+    });
+    const { teacher, guard, peer, flagged, owner, proprietorRole } = await t.run(async ctx => {
+      const add = async (name: string, role: "teacher" | "staff" | "admin", isSchoolAdmin = false) => {
+        const contact = { name, email: `${name}@school.test`, authTokenIdentifier: token(name) };
+        const personId = await ctx.db.insert("persons", { ...contact, ...dates, status: "active" });
+        const userId = await ctx.db.insert("users", { ...contact, ...dates, schoolId, personId, role, isSchoolAdmin, authId: name });
+        return { userId, membershipId: await ctx.db.insert("branchMemberships", {
+          personId, schoolId, legacyUserId: userId, status: "active", isDefaultBranch: true, joinedAt: 1, updatedAt: 1,
+        }) };
+      };
+      const teacher = await add("teacher", "teacher");
+      const guard = await add("guard", "staff");
+      const peer = await add("peer", "admin");
+      const flagged = await add("flagged", "teacher", true);
+      const owner = await add("owner", "admin");
+      const proprietorRole = await ctx.db.insert("roleTemplates", {
+        code: "proprietor", scope: "global", isSystem: true, ...FACTORY_ROLE_DEFINITIONS.proprietor, ...dates,
+      });
+      await ctx.db.insert("membershipRoleAssignments", { membershipId: owner.membershipId, roleTemplateId: proprietorRole, assignedAt: 1 });
+      await ctx.db.insert("schoolCapabilityGrants", { schoolId, userId: teacher.userId, grantedByUserId: peer.userId,
+        capability: "settings.view", scope: "school", reason: "Existing settings access", isBreakGlass: false, createdAt: 1 });
+      await ctx.db.insert("schoolCapabilityGrants", { schoolId, userId: guard.userId, grantedByUserId: peer.userId,
+        capability: "settings.view", scope: "school", reason: "Expired settings access", isBreakGlass: false, createdAt: 1, expiresAt: 2 });
+      return { teacher, guard, peer, flagged, owner, proprietorRole };
+    });
+    const manager = t.withIdentity({ tokenIdentifier: token("manager") });
+    const rbac = api.functions.academic.rbac;
+    const save = { schoolId, expectedRevision: 1, displayTitle: "Teacher", roleTemplateIds: [],
+      factoryRoleCodes: ["classroom_teacher"], grants: [], restrictions: [], reason: "Reviewed starting role" };
+    await expect(manager.mutation(rbac.saveMemberPermissions, { ...save, targetMembershipId: owner.membershipId })).rejects.toThrow("School Proprietor");
+    for (const admin of [peer, flagged]) {
+      await expect(manager.mutation(rbac.saveMemberPermissions, { ...save, targetMembershipId: admin.membershipId })).rejects.toThrow("Proprietor review");
+    }
+    await expect(manager.mutation(rbac.saveMemberPermissions, { ...save, targetMembershipId: teacher.membershipId })).rejects.toThrow("Compatibility grants");
+    await expect(manager.mutation(rbac.saveMemberPermissions, { ...save, targetMembershipId: guard.membershipId, factoryRoleCodes: [], roleTemplateIds: [proprietorRole] })).rejects.toThrow("Ownership assignment");
+    await expect(manager.mutation(rbac.saveMemberPermissions, { ...save, targetMembershipId: guard.membershipId, grants: ["permissions.manage"] })).rejects.toThrow("Delegation ceiling");
+    await manager.mutation(rbac.saveMemberPermissions, { ...save, targetMembershipId: guard.membershipId, factoryRoleCodes: ["gate_security"] });
+    expect(await manager.query(rbac.getMemberPermissionConfiguration, { schoolId, membershipId: guard.membershipId })).toMatchObject({ legacyBaseline: false, effective: ["gate.scan"] });
+    await t.run(async ctx => {
+      const grant = await ctx.db.query("schoolCapabilityGrants").withIndex("by_school_and_user", q => q.eq("schoolId", schoolId).eq("userId", teacher.userId)).unique();
+      if (!grant) throw new Error("Missing fixture grant");
+      await ctx.db.patch(grant._id, { revokedAt: 3 });
+    });
+    await manager.mutation(rbac.saveMemberPermissions, { ...save, targetMembershipId: teacher.membershipId });
+    expect(await manager.query(rbac.getMemberPermissionConfiguration, { schoolId, membershipId: teacher.membershipId })).toMatchObject({
+      legacyBaseline: false, effective: expect.arrayContaining(["academic.planning.use"]),
+    });
+  });
+
   it("previews and assigns unpersisted starting roles without seeding or bypassing delegation", async () => {
     const t = convexTest(schema, modules);
     const now = Date.now();

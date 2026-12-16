@@ -259,6 +259,7 @@ import type * as functions_platform_legacyPortalCredentials from "../functions/p
 import type * as functions_platform_provisioningHelpers from "../functions/platform/provisioningHelpers.js";
 import type * as functions_platform_retiredPortalPassword from "../functions/platform/retiredPortalPassword.js";
 import type * as functions_platform_schoolAdminEmailUpdate from "../functions/platform/schoolAdminEmailUpdate.js";
+import type * as functions_platform_schoolGovernance from "../functions/platform/schoolGovernance.js";
 import type * as functions_portal from "../functions/portal.js";
 import type * as functions_portalResultViews from "../functions/portalResultViews.js";
 import type * as functions_recurringPayrollDrafts from "../functions/recurringPayrollDrafts.js";
@@ -560,6 +561,7 @@ declare const fullApi: ApiFromModules<{
   "functions/platform/provisioningHelpers": typeof functions_platform_provisioningHelpers;
   "functions/platform/retiredPortalPassword": typeof functions_platform_retiredPortalPassword;
   "functions/platform/schoolAdminEmailUpdate": typeof functions_platform_schoolAdminEmailUpdate;
+  "functions/platform/schoolGovernance": typeof functions_platform_schoolGovernance;
   "functions/portal": typeof functions_portal;
   "functions/portalResultViews": typeof functions_portalResultViews;
   "functions/recurringPayrollDrafts": typeof functions_recurringPayrollDrafts;
