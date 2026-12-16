@@ -6,6 +6,7 @@ import {
   computeMinimumPartialPaymentKobo,
   DEFAULT_CONVENIENCE_FEE_BPS,
   DEFAULT_CONVENIENCE_FEE_CAP_KOBO,
+  DEFAULT_SAAS_FEE_PER_STUDENT_KOBO,
   estimatePaystackLocalNgnFeeKobo,
   grossUpPaystackLocalNgnKobo,
 } from "../splitPricing";
@@ -43,13 +44,13 @@ describe("splitPricing — Paystack NGN local gross-up & split math", () => {
     expect(grossUpPaystackLocalNgnKobo(2_500_000)).toBe(2_548_223);
   });
 
-  it("computes full Mode B tuition payment with Melo SaaS fee on top and exact school payout", () => {
+  it("adds the standard ₦2,000 termly fee to full Mode B tuition and preserves the exact school payout", () => {
     const breakdown = calculateSplitPricing({
       routingMode: "mode_b_split",
       transactionKind: "tuition_invoice",
       balanceDueKobo: 2_000_000, // ₦20,000
       requestedAmountKobo: 2_000_000,
-      meloSaasRemainingKobo: 200_000, // ₦2,000 termly
+      meloSaasRemainingKobo: DEFAULT_SAAS_FEE_PER_STUDENT_KOBO,
     });
 
     expect(breakdown.isPartialPayment).toBe(false);

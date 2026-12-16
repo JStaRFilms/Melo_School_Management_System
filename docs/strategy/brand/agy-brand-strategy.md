@@ -11,7 +11,7 @@ This document establishes the strategic brand and art direction foundation for *
 It acts as a digital command center that:
 - **Streamlines Admin Operations**: Manages class configurations, teacher-subject mapping, and term calendars built for the Nigerian school structure.
 - **Automates Academics**: Handles exam recordings, calculates cumulative grades, generates broadsheets, and compiles professional, beautifully branded report cards.
-- **Secures Financial Collections**: Resolves cash flow friction through invoice generation, automated debt tracking, and parent mobile payments powered by direct, per-school **Paystack Merchant Routing** (delivering funds instantly to the school's bank account with zero middleman hold).
+- **Secures Financial Collections**: Resolves cash flow friction through invoice generation, automated debt tracking, and online payments for families. In Mode A, School Direct, Paystack settles online payments to the school's own bank account on Paystack's schedule.
 - **Engages Families**: Provides a secure parent portal for real-time visibility into student performance, fee statements, and instant payment clearance.
 - **Establishes Public Prestige**: Dynamically generates managed public school websites that automatically sync admissions and results directly from the admin dashboard.
 
@@ -44,7 +44,7 @@ Based on the actual codebase analysis, the monorepo structurally supports and im
 
 | Feature Pillar | Codebase/System Anchor | Real-World Operational Value for Nigerian Schools |
 |:---|:---|:---|
-| **Direct Merchant Paystack Integration** | `packages/convex/.../schoolBranding.ts`, `docs/features/PerSchoolPaystackMerchantRouting.md` | School owners retain absolute control of cash flow. Parents pay tuition instantly via bank transfer, USSD, or card. Funds settle directly into the school's GTBank, Zenith, or Access accounts without passing through Melo's middleman bank. |
+| **Direct Merchant Paystack Integration** | `packages/convex/.../schoolBranding.ts`, `docs/features/PerSchoolPaystackMerchantRouting.md` | In Mode A, School Direct, parents can pay tuition by bank transfer, USSD, or card where available. Paystack settles funds directly to the school's verified bank account, subject to Paystack's fees and settlement schedule. |
 | **Academic Command & Automated Broadsheets** | `apps/teacher`, `apps/admin`, `docs/features/ClassActivatedSubjectAggregation.md` | Eliminates the manual end-of-term spreadsheet nightmare. Teachers enter assessment and exam marks, and Melo instantly compiles complex academic broadsheets, student rankings, and cumulative term GPAs. |
 | **Session-Aware Term & Class Promotion** | `docs/features/StudentPromotionWorkflow.md`, `docs/features/SessionAwareTermManagement.md` | Handles the specific complexity of Nigerian term structures (1st, 2nd, 3rd term) and bulk-promotes student cohorts between academic sessions while archiving historic academic records. |
 | **Multi-School Parent Context** | `docs/features/SchoolBrandingAndParentMultiSchoolContext.md` | Parents with multiple children enrolled in different schools using Melo's system can seamlessly switch context under a single login, experiencing customized school branding per child. |
@@ -157,10 +157,10 @@ A high-fidelity perspective rendering of an iPad Pro alongside an iPhone.
 ### Key Sections to Include
 1.  **The Elite Promise**: A bold, editorial introductory statement: *"Melo is not a template website. It is a premium school operating system built to handle the complex reality of school administration, financial collections, and parent trust in Nigeria."*
 2.  **The Three Pillars of Command**:
-    *   **Financial Command**: Automated billing plans, debt tracking, and *Direct Paystack Settlement* straight to the school bank account.
+    *   **Financial Command**: Automated billing plans, debt tracking, and direct Paystack settlement to the school's verified account in Mode A, School Direct.
     *   **Academic Precision**: Auto-calculated GPAs, instant term broadsheets, and beautifully compiled branded report cards.
     *   **Parent Visibility**: Secure, mobile-first student progress portal and seamless remote school fee clearance.
-3.  **The Direct Deposit Trust Seal**: Highlight Paystack integration: *"Direct Integration. Parents pay via Transfer, Card, or USSD. Funds go 100% directly to your school's bank account instantly."*
+3.  **The Direct Deposit Trust Seal**: Show this only for Mode A, School Direct: *"Parents can pay by transfer, card, or USSD where available. Paystack settles directly to your school's verified bank account, subject to its processing fees and settlement schedule."*
 4.  **Executive Call to Action**: *"Schedule a 15-Minute Dashboard Demonstration."* Include a premium studio contact section: *“Call/WhatsApp: +234 815 265 7887 | Abuja, Nigeria”*.
 
 ### ❌ What NOT to Include
