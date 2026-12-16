@@ -50,11 +50,12 @@ The current implementation now uses a **per-school Paystack merchant** model:
 
 `postLedgerEntry` in `packages/convex/functions/billingLedger.ts` writes an entry and updates the invoice in the same Convex transaction. The ledger uses integer kobo. Existing invoice and receipt APIs still use naira. A request key prevents duplicate submissions; provider and settlement reference identify one payment across manual and Paystack recording. For an offline copy of a provider transfer, use the provider's original reference. A different reference cannot identify the same payment.
 
-The new finance API does not introduce any screens:
+Finance APIs:
 
 | Module | API contract |
 | --- | --- |
-| `billingClassBills` | Preview and issue itemized bills for up to 50 selected students in a class and term. These invoices have `origin: "adhoc"` and no `feePlanId`. Issuance rechecks enrollment. |
+| `billing` | `previewManualPaymentReversal` and `reverseManualPayment` require school-scoped manual payment permission. The preview resolves the original ledger entry and projects the invoice change. The mutation checks the reviewed invoice version when supplied and posts one compensating entry per request key. It keeps the original payment and records the reason and references in the audit log. It does not send a refund. Old receipts without a matching payment ledger entry are blocked. |
+| `billingClassBills` | Preview and issue itemized bills for up to 50 selected students in a class and term. These invoices have `origin: "adhoc"` and no `feePlanId`. Issuance rechecks enrollment. Internal class repair previews and rechecks up to 50 documented-arrears invoices in one school. It applies the billed session's canonical class, audits the old and new class and skips invoices that already match. No invoice amounts or receipts change. |
 | `billingApprovals` | Preview waivers and sibling discounts, then request approval. A second person with `finance.waivers.approve` can approve or reject. The approval records the exact invoice versions, amounts and reason. A change to an invoice requires a fresh approval. Direct fee-plan invoice issuance no longer accepts a nonzero waiver or discount. |
 | `billingCredits` | Record a prepaid sponsor deposit and allocate it later across invoices. Reverse an allocation to restore available credit. A deposit can be reversed only after its allocations have been reversed. The original receipts do not change. |
 | `billingReconciliation` | Page through verified transfers that need matching. Preview how much will apply to the invoice and how much will remain unapplied. The invoice must be open and the currency and current Paystack mode must match. A checker can replace an incorrect V2 manual bank receipt. The original, its reversal, and the verified replacement are kept. |

@@ -1,6 +1,7 @@
 import { ConvexError, v, type Infer } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
-import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
+import { internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
+import { recordAuditEventHelper } from "./academic/audit";
 import { maskAccountNumber, resolveInvoiceBankAccount, snapshotInvoicePaymentInstructionsHelper } from "./academic/bankAccounts";
 import { getActiveSession } from "./academic/sessionScope";
 import { classifySessionPhase, getStudentClassForSession, isStudentEnrolledInClassForSession } from "./academic/studentClassMembership";
@@ -281,6 +282,65 @@ async function recordArrears(ctx: MutationCtx, args: Infer<typeof recordArrearsA
 }
 
 export const recordDocumentedArrears = internalMutation({ args: recordArrearsArgs, handler: (ctx, args) => recordArrears(ctx, args) });
+
+const arrearsClassRepairTargets = v.object({ schoolId: v.id("schools"), invoiceIds: v.array(v.id("studentInvoices")) });
+
+async function reviewArrearsClassRepair(ctx: QueryCtx, { schoolId, invoiceIds }: Infer<typeof arrearsClassRepairTargets>) {
+  requireUniqueBatch(invoiceIds);
+  const activeSession = await getActiveSession(ctx, schoolId);
+  const changes = [];
+  const skipped: { invoiceId: Id<"studentInvoices">; reason: string }[] = [];
+  for (const invoiceId of invoiceIds) {
+    const invoice = await ctx.db.get("studentInvoices", invoiceId);
+    if (!invoice || invoice.schoolId !== schoolId || !invoice.manualOutstandingFee || !activeInvoice(invoice)) {
+      skipped.push({ invoiceId, reason: "Not an active documented-arrears invoice in this school." });
+      continue;
+    }
+    const [student, session] = await Promise.all([
+      ctx.db.get("students", invoice.studentId), ctx.db.get("academicSessions", invoice.sessionId),
+    ]);
+    if (student?.schoolId !== schoolId || session?.schoolId !== schoolId) {
+      skipped.push({ invoiceId, reason: "Learner or session not found in this school." });
+      continue;
+    }
+    const newClassId = await getStudentClassForSession(ctx, { student, schoolId, sessionId: session._id,
+      preferHistoricalSource: classifySessionPhase(session, activeSession) === "historical" });
+    if (newClassId === invoice.classId) {
+      skipped.push({ invoiceId, reason: "Class already matches." });
+      continue;
+    }
+    if ((await ctx.db.get("classes", newClassId))?.schoolId !== schoolId) {
+      skipped.push({ invoiceId, reason: "Class not found in this school." });
+      continue;
+    }
+    changes.push({ invoiceId, invoiceNumber: invoice.invoiceNumber, oldClassId: invoice.classId, newClassId });
+  }
+  return { changes, skipped };
+}
+
+export const previewDocumentedArrearsInvoiceClassRepair = internalQuery({
+  args: arrearsClassRepairTargets.fields,
+  handler: reviewArrearsClassRepair,
+});
+
+export const repairDocumentedArrearsInvoiceClass = internalMutation({
+  args: { ...arrearsClassRepairTargets.fields, reason: v.string() },
+  handler: async (ctx, args) => {
+    const reason = financeReason(args.reason);
+    const { changes, skipped } = await reviewArrearsClassRepair(ctx, args);
+    const updatedAt = Date.now();
+    for (const { invoiceId, invoiceNumber, oldClassId, newClassId } of changes) {
+      await ctx.db.patch("studentInvoices", invoiceId, { classId: newClassId, updatedAt });
+      await recordAuditEventHelper(ctx, {
+        schoolId: args.schoolId, actorKind: "system", actorEmailSnapshot: "documented arrears class repair",
+        module: "finance", action: "billing.documented_arrears_class_repaired", targetType: "studentInvoice", targetId: invoiceId,
+        outcome: "success", safeSummary: JSON.stringify({ invoiceNumber, reason }),
+        beforeSummary: JSON.stringify({ classId: oldClassId }), afterSummary: JSON.stringify({ classId: newClassId }),
+      });
+    }
+    return { repaired: changes, skipped };
+  },
+});
 
 export const confirmDocumentedArrears = mutation({
   args: recordArrearsArgs,
