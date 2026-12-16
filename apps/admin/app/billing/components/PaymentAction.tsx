@@ -1,9 +1,9 @@
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { getUserFacingErrorMessage } from "@school/shared";
-import { WorkspaceDetail, WorkspaceDialog, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
+import { StatusBadge, WorkspaceDetail, WorkspaceDialog, WorkspaceSearchPicker, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { formatMoney } from "../utils";
 import { supportsSingleInvoicePayment, type InvoiceRow } from "./BillingRecordDetails";
 
@@ -16,8 +16,13 @@ const label = "grid gap-1 text-xs font-extrabold";
 export function PaymentAction({ kind, schoolId, invoices, invoiceId, onClose }: {
   kind: "record" | "link"; schoolId: Id<"schools">; invoices: InvoiceRow[]; invoiceId?: string; onClose: () => void;
 }) {
-  const [picked, setPicked] = useState(() => invoices.some(row => row.invoice._id === invoiceId && supportsSingleInvoicePayment(row)) ? invoiceId ?? "" : "");
-  const invoice = invoices.find(row => row.invoice._id === picked && !row.invoice.requiresOldestFirstPayment);
+  const invoiceOptions = useMemo(() => invoices.filter(supportsSingleInvoicePayment).map(row => ({
+    id: row.invoice._id,
+    searchText: `${row.studentName} ${row.invoice.invoiceNumber} ${row.className} ${row.termName} ${row.sessionName}`,
+    row,
+  })), [invoices]);
+  const [picked, setPicked] = useState(() => invoiceOptions.some(option => option.id === invoiceId) ? invoiceId ?? "" : "");
+  const invoice = invoices.find(row => row.invoice._id === picked);
   const recording = kind === "record";
   const [amount, setAmount] = useState(() => recording ? "" : invoice?.invoice.balanceDue.toString() ?? "");
   const [reference, setReference] = useState({ value: "", generated: false });
@@ -44,13 +49,13 @@ export function PaymentAction({ kind, schoolId, invoices, invoiceId, onClose }: 
     : outcome?.kind === "link" ? "Payment link ready" : recording ? "Record payment" : "Create payment link";
 
   function changeReferenceMode() {
-    if (submitting.current || outcome) return;
+    if (submitting.current || outcome || (!reference.generated && reference.value.trim())) return;
+    setError("");
     if (reference.generated) {
       setReference({ value: "", generated: false });
       referenceInput.current?.focus();
-    } else if (!reference.value.trim()) {
+    } else {
       setReference({ value: `REC-${crypto.randomUUID().toUpperCase()}`, generated: true });
-      setError("");
     }
   }
 
@@ -114,13 +119,23 @@ export function PaymentAction({ kind, schoolId, invoices, invoiceId, onClose }: 
       </div>}
       {error && <p role="alert" className="text-xs text-status-error-fg">{error}</p>}
       <fieldset disabled={pending || Boolean(outcome)} className="grid min-w-0 gap-3">
-        <label className={label}>Invoice<select required className={workspaceInputClass} value={picked} onChange={event => {
-          const next = invoices.find(row => row.invoice._id === event.target.value);
-          setPicked(event.target.value);
-          setAmount(recording ? "" : next?.invoice.balanceDue.toString() ?? "");
-        }}><option value="">Select an invoice</option>
-          {invoices.filter(row => !row.invoice.requiresOldestFirstPayment && (row.invoice._id === picked || supportsSingleInvoicePayment(row))).map(row => <option key={row.invoice._id} value={row.invoice._id}>{row.invoice.invoiceNumber} · {row.studentName}</option>)}
-        </select></label>
+        <WorkspaceSearchPicker label="Invoice" placeholder="Search by name, invoice number, class or term"
+          options={invoiceOptions} selected={invoice && { id: picked, label: `${invoice.studentName} · ${invoice.invoice.invoiceNumber}` }}
+          disabled={pending || Boolean(outcome)} onChange={option => {
+            if ((option?.id ?? "") === picked) return;
+            setPicked(option?.id ?? "");
+            setAmount(recording ? "" : option?.row.invoice.balanceDue.toString() ?? "");
+            setError("");
+          }} renderOption={({ row }) => <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+            <div className="min-w-0 flex-1 basis-40 break-words">
+              <p className="text-sm font-bold">{row.studentName}</p>
+              <p className="text-xs text-ui-fg-muted">{row.invoice.invoiceNumber} · {row.className} · {row.termName} · {row.sessionName}</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs font-bold tabular-nums">{formatMoney(row.invoice.balanceDue, row.invoice.currency)} due</span>
+              {row.invoice.status === "overdue" && <StatusBadge label="Past due" tone="error" borderStyle="dotted" />}
+            </div>
+          </div>} />
         {invoice && <p className="text-xs text-ui-fg-muted">{invoice.className} · {invoice.termName} · {invoice.sessionName} · {money(invoice.invoice.balanceDue)} due</p>}
         <div className={`grid gap-2 ${recording ? "grid-cols-2" : ""}`}>
           {recording && <label className={label}>Payment method<select className={workspaceInputClass} value={method} onChange={event => setMethod(event.target.value === "bank_transfer" ? "bank_transfer" : "cash")}><option value="cash">Cash</option><option value="bank_transfer">Bank transfer</option></select></label>}
