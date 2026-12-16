@@ -43,6 +43,12 @@ This file is the auditable record of **deliberate human overrides** that depart 
 - **Follow-up:** Verify phone and desktop guard flows, Finance policy updates, and offline expiry at a milestone on isolated QA before pilot rollout.
 - **Audit status:** Pending review.
 
+#### Admin subscription records (#294)
+
+- **Branch:** `feat/v2-subscription-records`.
+- **Decision:** Architecture approved the First Bell handoff and automated verification for this PR. No authenticated browser run, dev server, deployment, payment or send is authorized for this slice.
+- **Follow-up:** Run the [Admin subscription acceptance checks](../features/MeloSplitBillingAndReceivables.md#admin-subscription-records-browser-acceptance-294) in separately authorized isolated QA before rollout. Component tests do not verify phone layout, native date entry, or authenticated request persistence.
+
 #### One-off bills (#290)
 
 - **Branch:** `feat/v2-one-off-bill`.
