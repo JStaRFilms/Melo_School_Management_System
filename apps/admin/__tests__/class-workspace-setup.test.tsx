@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DepartureGuardProvider } from "@school/shared/drafts";
 import ClassesPage from "../app/academic/classes/page";
 import TimetablePage from "../app/academic/timetable/page";
@@ -16,7 +16,7 @@ const access = {
 vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ workspaceAccess: access }) }));
 vi.mock("@/AdminWorkspaceFrame", () => ({ useAdminNavigation: () => ({ access, pathname: mocks.path, sections: [
   { href: "/academic/timetable", label: "Timetable & Cover", classContext: 6 },
-  { href: "/academic/classes", label: "Classes", classContext: 7 },
+  { href: "/academic/classes", label: "Classes" },
 ] }) }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(mocks.params), useRouter: () => ({ replace: mocks.replace }) }));
 vi.mock("convex/react", () => ({
@@ -25,15 +25,14 @@ vi.mock("convex/react", () => ({
   usePaginatedQuery: () => ({ status: "Exhausted", results: [] }),
   useQueries: () => ({}),
 }));
-vi.mock("../app/academic/classes/components/ClassEditForm", () => ({ ClassEditForm: ({ classDoc }: { classDoc: { name: string } }) => <p>Editing {classDoc.name}</p> }));
-vi.mock("../app/academic/classes/components/ClassCreationForm", () => ({ ClassCreationForm: () => null }));
-
 const classes = [
   { _id: "first", name: "Primary 1", level: "Primary", subjectNames: [], studentCount: 0 },
   { _id: "selected", name: "Primary 4", level: "Primary", subjectNames: [], studentCount: 0 },
 ];
 const link = "schoolId=school&classId=selected&sessionId=session&termId=term";
 beforeEach(() => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
   mocks.params = link;
   mocks.path = "/academic/classes";
   mocks.replace.mockReset();
@@ -53,30 +52,21 @@ beforeEach(() => {
   });
 });
 
-it("selects and opens the linked class in the requested session", async () => {
+afterEach(cleanup);
+
+it("keeps the validated class shortcuts visible and opens the linked class only on request", () => {
   render(<DepartureGuardProvider><ClassesPage /></DepartureGuardProvider>);
-  expect(await screen.findByText("Editing Primary 4")).toBeVisible();
   expect(mocks.query).toHaveBeenCalledWith("listClasses", { schoolId: "school", sessionId: "session" });
-  expect(mocks.query).toHaveBeenCalledWith("getClassSubjects", { schoolId: "school", classId: "selected" });
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(mocks.query.mock.calls.some(([name, args]) => name === "getClassSubjects" && args !== "skip")).toBe(false);
   const views = within(screen.getByRole("navigation", { name: "Class context views" }));
-  expect(views.getByText("Classes")).toHaveAttribute("aria-current", "page");
+  expect(views.queryByText("Classes")).not.toBeInTheDocument();
   for (const shortcut of views.getAllByRole("link", { name: "Timetable & Cover" })) {
     expect(shortcut).toHaveAttribute("href", `/academic/timetable?${link}`);
   }
-  expect(screen.getByRole("heading", { level: 1, name: "Primary 4" })).toBeVisible();
-});
-
-it("keeps class links reachable on a phone without opening the editor over them", async () => {
-  vi.stubGlobal("innerWidth", 390);
-  try {
-    render(<DepartureGuardProvider><ClassesPage /></DepartureGuardProvider>);
-    expect(await screen.findByRole("navigation", { name: "Class context views" })).toBeVisible();
-    expect(screen.queryByText("Editing Primary 4")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Edit class" }));
-    expect(await screen.findByText("Editing Primary 4")).toBeVisible();
-  } finally {
-    vi.unstubAllGlobals();
-  }
+  fireEvent.click(within(screen.getByRole("listitem", { name: "Primary 4" })).getByRole("button", { name: "Edit" }));
+  expect(mocks.query).toHaveBeenCalledWith("getClassSubjects", { schoolId: "school", classId: "selected" });
+  expect(screen.getByRole("dialog", { name: "Edit Primary 4" })).toBeVisible();
 });
 
 it("opens the linked class and term in the timetable, keeping the period when the class changes", () => {

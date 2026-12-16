@@ -5,6 +5,8 @@ import { workspaceInputClass } from "@school/ui";
 
 export type SchoolAuthority = "primary_admin" | "proprietor";
 
+export const primaryAdminAccess = "Can manage staff access and billing, including fees and invoices, and certify and publish report cards. This role does not grant access to change payout bank details, manage custom domains, or transfer ownership.";
+
 export function SchoolGovernanceFields({ authority, title, onAuthority, onTitle, disabled, starting = false }: {
   authority: SchoolAuthority;
   title: string;
@@ -24,7 +26,7 @@ export function SchoolGovernanceFields({ authority, title, onAuthority, onTitle,
           <option value="proprietor">School Owner (Proprietor)</option>
         </select>
         <p id={`${id}-access`} className="mt-1.5 text-xs text-ui-fg-muted">
-          {authority === "proprietor" ? "Has full control of school access." : "Can run school operations and assign staff roles without becoming the school owner."}
+          {authority === "proprietor" ? "Has full control of school access." : primaryAdminAccess}
         </p>
       </div>
       <div>

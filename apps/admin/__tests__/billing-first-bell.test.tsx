@@ -3,6 +3,8 @@ import { getFunctionName, type FunctionReference } from "convex/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import BillingPage from "../app/billing/page";
 import { InvoiceDetails } from "../app/billing/components/BillingRecordDetails";
+import { FinanceDocument, type StudentStatement } from "../app/billing/components/FinanceDocument";
+import { PrintableInvoice } from "../app/billing/components/PrintableFinanceModal";
 import type { BillingDashboardData, PaystackProviderModeState } from "../app/billing/types";
 
 const mocks = vi.hoisted(() => ({ schoolId: "school", managed: false, schoolAdmin: false, record: vi.fn(), link: vi.fn(), billingData: vi.fn(),
@@ -14,6 +16,7 @@ vi.mock("@/AuthProvider", () => ({ useAuth: () => ({
   session: { user: { id: "staff", role: "admin" } },
   workspaceAccess: { state: "ready", branch: { schoolId: mocks.schoolId, status: "active" }, compatibility: { permissionManaged: mocks.managed, legacyIsSchoolAdmin: mocks.schoolAdmin, legacyDefaultSchoolId: "school", legacyUserId: "staff", legacyRole: "admin" }, effectiveCapabilities: mocks.capabilities },
 }) }));
+vi.mock("qrcode", () => ({ default: { toCanvas: vi.fn(async () => {}) } }));
 vi.mock("@/useDraftConnection", () => ({ useDraftConnection: () => "online" }));
 vi.mock("@/usePersistentFormDraft", () => ({ usePersistentFormDraft: () => ({}) }));
 vi.mock("@school/shared/drafts", async importOriginal => ({ ...await importOriginal<typeof import("@school/shared/drafts")>(), useDirtyForm: () => vi.fn(async () => true) }));
@@ -226,15 +229,85 @@ it("preselects documented arrears from invoice details for manual payment, but d
   const details = openInvoice();
   expect(details.getByRole("button", { name: "Record payment" })).toBeVisible();
   expect(details.queryByRole("button", { name: "Create payment link" })).not.toBeInTheDocument();
-  fireEvent.click(details.getByRole("button", { name: "Print / Save PDF" }));
-  expect(screen.getByRole("button", { name: "Print / Save PDF" })).toBeEnabled();
-  expect(screen.queryByRole("button", { name: "Generate Link" })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Close document" }));
+  const opener = details.getByRole("button", { name: "Print / Save PDF" });
+  fireEvent.click(opener);
+  const preview = within(screen.getByRole("dialog", { name: "Student billing invoice" }));
+  expect(preview.getByRole("button", { name: "Print / Save PDF" })).toBeEnabled();
+  expect(preview.queryByRole("heading", { name: "Online payment link" })).not.toBeInTheDocument();
+  fireEvent.click(preview.getByRole("button", { name: "Close document" }));
+  expect(opener).toHaveFocus();
   const reopenedDetails = within(screen.getByRole("dialog", { name: "Invoice details" }));
   fireEvent.click(reopenedDetails.getByRole("button", { name: "Record payment" }));
   const form = within(screen.getByRole("dialog", { name: "Record payment" }));
   expect(form.getByRole("combobox", { name: "Invoice" })).toHaveValue("Ada Cole · INV-1");
   expect(form.getByText("Past due")).toBeVisible();
+});
+
+it("opens the statement directly, scopes the read to the source invoice, and restores the exact action on Escape", () => {
+  mocks.capabilities.push("finance.invoices.issue");
+  render(<BillingPage />);
+  const opener = openInvoice().getByRole("button", { name: "View statement" });
+  fireEvent.click(opener);
+  const preview = screen.getByRole("dialog", { name: "Statement of account" });
+  expect(within(preview).getByRole("status")).toHaveTextContent("Loading the statement");
+  expect(within(preview).getByRole("button", { name: "Print / Save PDF" })).toBeDisabled();
+  expect(mocks.query).toHaveBeenCalledWith("functions/billing:getPrintableStudentStatement", { schoolId: "school", invoiceId: "invoice" });
+  fireEvent(preview, new Event("cancel", { cancelable: true }));
+  expect(opener).toHaveFocus();
+});
+
+it("reuses only a matching unpaid Paystack attempt and shows the checkout total outside the paper", () => {
+  mocks.capabilities.push("finance.invoices.issue");
+  const attempt = { invoiceId: "invoice", provider: "paystack", providerMode: "test", currency: "NGN",
+    amount: 55500, schoolAmountKobo: 5500000, authorizationUrl: "https://checkout.paystack.com/still-open", paymentId: null };
+  mocks.query.mockImplementation((name, args) => name === "functions/billing:listBillingPaymentAttemptsForInvoice" && args !== "skip" ? [
+    { attempt: { ...attempt, authorizationUrl: "http://wrong.example" } },
+    { attempt: { ...attempt, currency: "USD", authorizationUrl: "https://checkout.paystack.com/wrong-currency" } },
+    { attempt: { ...attempt, schoolAmountKobo: 5500001, authorizationUrl: "https://checkout.paystack.com/wrong-amount" } },
+    { attempt: { ...attempt, paymentId: "settled", authorizationUrl: "https://checkout.paystack.com/paid" } },
+    { attempt },
+  ] : undefined);
+  render(<BillingPage />);
+  fireEvent.click(openInvoice().getByRole("button", { name: "Print / Save PDF" }));
+  const preview = within(screen.getByRole("dialog", { name: "Student billing invoice" }));
+  expect(preview.getByRole("link", { name: "Pay online" })).toHaveAttribute("href", attempt.authorizationUrl);
+  expect(preview.getByText(/Checkout total:.*55,500/)).toBeVisible();
+  expect(within(preview.getByRole("article")).queryByText(/Checkout total/)).not.toBeInTheDocument();
+  expect(mocks.link).not.toHaveBeenCalled();
+});
+
+it.each([["paid", "Paid"], ["partially_paid", "Part-paid"], ["overdue", "Overdue"], ["waived", "Reduced"]])("prints %s as %s", (status, label) => {
+  render(<FinanceDocument row={{ ...invoice, invoice: { ...invoice.invoice, status } }} asOf={invoice.invoice.issuedAt}
+    school={{ id: "school", name: "School", slug: "school" }} />);
+  expect(screen.getByText(label)).toBeVisible();
+});
+
+it.each([6, 44])("keeps all %s invoice items in a single flowing table, separate from screen controls", count => {
+  const row = { ...invoice, invoice: { ...invoice.invoice, lineItems: Array.from({ length: count }, (_, i) => ({
+    ...invoice.invoice.lineItems[0], id: `item-${i}`, label: `Fee ${i + 1}`,
+  })) } };
+  const { container } = render(<PrintableInvoice row={row} asOf={row.invoice.issuedAt} school={{ id: "school", name: "School", slug: "school" }}
+    onClose={vi.fn()} payment={{ url: null, loading: false, email: "", busy: false, onEmailChange: vi.fn(), onGenerate: vi.fn() }} />);
+  const paper = within(screen.getByRole("article"));
+  expect(paper.getAllByRole("table")).toHaveLength(1);
+  expect(paper.getAllByRole("row")).toHaveLength(count + 1);
+  expect(paper.getByText("Bank transfer details are unavailable for INV-1. Contact the school for payment instructions.")).toBeVisible();
+  expect(paper.queryByRole("button")).not.toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Online payment link" }).closest(".print\\:hidden")).toBeTruthy();
+  expect(container.querySelector("style")?.textContent).toContain("display: table-header-group");
+});
+
+it.each([[4, true], [10, false], [36, true]] as const)("shows %s statement entries with running balances only when reconciled (%s)", (count, reconciled) => {
+  const statement: StudentStatement = { reconciled, invoices: [{ ...invoice, invoice: {
+    ...invoice.invoice, amountPaid: count - 1, balanceDue: invoice.invoice.totalAmount - count + 1,
+  } }], activity: Array.from({ length: count - 1 }, (_, i) => ({ key: `payment-${i}`, at: invoice.invoice.issuedAt + i + 1,
+    reference: `Receipt ${i + 1}`, invoiceNumbers: ["INV-1"], kind: "Payment", amountMinor: 100 })) };
+  render(<FinanceDocument row={invoice} statement={statement} asOf={invoice.invoice.dueDate} school={{ id: "school", name: "School", slug: "school" }} />);
+  expect(screen.getAllByRole("row")).toHaveLength(count + 1);
+  expect(screen.getByText("All available terms · NGN")).toBeVisible();
+  expect(screen.getByText("Class on INV-1")).toBeVisible();
+  expect(!!screen.queryByRole("columnheader", { name: "Running balance" })).toBe(reconciled);
+  expect(!!screen.queryByRole("note")).toBe(!reconciled);
 });
 
 const overdueInvoice = { ...invoice, studentName: "Ibrahim Bello", className: "JSS 2", termName: "Second Term", sessionName: "2025/26",

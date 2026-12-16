@@ -402,6 +402,20 @@ describe("default-school shell", () => {
     expect(search.queryByText("Staff record")).not.toBeInTheDocument();
     expect(search.queryByText("Other School Learner")).not.toBeInTheDocument();
   });
+  it("opens class search results in Students with the supplied school and period", async () => {
+    access = { ...ready, effectiveCapabilities: ["settings.general.view", "enrollment.intakes.manage", "academic.classes.manage"],
+      compatibility: { ...ready.compatibility, mode: "canonical", permissionManaged: true } };
+    const roster = "/academic/students?schoolId=default&classId=jss1&sessionId=2026&termId=first";
+    mocks.queries.mockImplementation(request => request.records ? { records: { students: [], staff: [], classes: [
+      { id: "jss1", label: "JSS 1 Orchid", branchId: "default", href: roster },
+    ] } } : {});
+    render(<StaffWorkspace><p>Dashboard</p></StaffWorkspace>);
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const search = within(screen.getByRole("dialog", { name: "Search pages and records" }));
+    fireEvent.change(search.getByRole("searchbox"), { target: { value: "Orchid" } });
+    expect(await search.findByRole("link", { name: /JSS 1 Orchid/ })).toHaveAttribute("href", roster);
+  });
+
   it.each([
     ["/admin/records/student", "enrollment.intakes.manage"],
     ["/admin/records/staff", "staff.list.view"],

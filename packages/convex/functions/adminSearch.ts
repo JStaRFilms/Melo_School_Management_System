@@ -3,7 +3,7 @@ import { formatClassDisplayName } from "@school/shared/name-format";
 import type { Doc, Id } from "../_generated/dataModel";
 import { query, type QueryCtx } from "../_generated/server";
 import { adminPath, adminScopeArgs, resolveAdminReadScope } from "./adminReadScope";
-import { getActiveSession } from "./academic/sessionScope";
+import { getActiveSession, getActiveTerm } from "./academic/sessionScope";
 import { classifySessionPhase, getStudentClassForSession, hasHistoricalClassMembershipEvidence, studentMembershipReadBudget, studentPromotionContext } from "./academic/studentClassMembership";
 import { getReadableUserName } from "./academic/studentNameCompat";
 import { requireCapability } from "./academic/rbac";
@@ -151,14 +151,22 @@ async function searchStaff(ctx: QueryCtx, schoolId: Id<"schools">, search: strin
 }
 
 async function searchClasses(ctx: QueryCtx, schoolId: Id<"schools">, search: string, sessionId?: Id<"academicSessions">) {
-  const rows = await ctx.db.query("classes").withIndex("by_school", q => q.eq("schoolId", schoolId)).take(directoryLimit);
+  const [rows, term] = await Promise.all([
+    ctx.db.query("classes").withIndex("by_school", q => q.eq("schoolId", schoolId)).take(directoryLimit),
+    sessionId ? getActiveTerm(ctx, schoolId, sessionId) : null,
+  ]);
   const needle = search.toLowerCase();
   return rows.filter(klass => !klass.isArchived &&
     [klass.name, formatClassDisplayName(klass)].some(name => name.toLowerCase().includes(needle)))
-    .slice(0, resultLimit).map(klass => ({
-      id: klass._id, label: formatClassDisplayName(klass), subtitle: klass.level,
-      branchId: schoolId, classId: klass._id, sessionId, href: `${adminPath("classes")}?classId=${klass._id}`,
-    }));
+    .slice(0, resultLimit).map(klass => {
+      const params = new URLSearchParams({ schoolId, classId: klass._id });
+      if (sessionId) params.set("sessionId", sessionId);
+      if (term) params.set("termId", term._id);
+      return {
+        id: klass._id, label: formatClassDisplayName(klass), subtitle: klass.level,
+        branchId: schoolId, classId: klass._id, sessionId, href: `${adminPath("students")}?${params}`,
+      };
+    });
 }
 
 export const getAdminStaffRecord = query({

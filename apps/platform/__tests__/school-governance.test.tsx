@@ -24,10 +24,14 @@ it("previews and confirms managed Primary Admin access with a title and reason",
   expect(screen.getByRole("dialog", { name: "Owner & Admin roles" })).toBeVisible();
   expect(screen.getByLabelText("School administrator")).toHaveValue("admin");
   expect(screen.getByRole("option", { name: /Sam/ })).toBeDisabled();
-  expect(screen.getByLabelText("New role")).toHaveValue("primary_admin");
+  const role = screen.getByLabelText("New role");
+  expect(role).toHaveValue("primary_admin");
+  expect(role).toHaveAccessibleDescription(/fees and invoices, and certify and publish report cards/);
+  expect(role).toHaveAccessibleDescription(/does not grant access to change payout bank details, manage custom domains, or transfer ownership/);
   fireEvent.change(screen.getByLabelText(/Job title/), { target: { value: "Head of IT" } });
   fireEvent.click(screen.getByRole("button", { name: "Review role change" }));
   expect(await screen.findByText("Job title: Head of IT")).toBeVisible();
+  expect(screen.getByText(/does not grant access to change payout bank details, manage custom domains, or transfer ownership/)).toBeVisible();
   const [ref, args] = mocks.preview.mock.calls[0];
   expect(getFunctionName(ref)).toMatch(/:previewStandaloneSchoolGovernanceRole$/);
   expect(args).toEqual({ schoolId: "school", userId: "admin", startingAuthority: "primary_admin", displayTitle: "Head of IT" });

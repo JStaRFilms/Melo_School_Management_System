@@ -174,6 +174,8 @@ const billingDashboardValidator = v.object({
     id: v.id("schools"),
     name: v.string(),
     slug: v.string(),
+    address: v.optional(v.string()),
+    contactEmail: v.optional(v.string()),
   }),
   settings: billingSettingsValidator,
   paymentGateway: v.union(billingPaystackProviderOverviewValidator, v.null()),
@@ -1728,6 +1730,8 @@ export const getBillingDashboard = query({
         id: school._id,
         name: school.name,
         slug: school.slug,
+        address: school.address,
+        contactEmail: school.contactEmail,
       },
       settings: settingsRecord ? billingSettingsDocToReturn(settingsRecord) : null,
       paymentGateway,
@@ -1883,11 +1887,122 @@ export const listStudentInvoicesAndPayments = query({
   },
 });
 
+// This statement covers one student's issued invoices in the source invoice's currency,
+// regardless of the billing workspace's current term or class filter.
+export const getPrintableStudentStatement = query({
+  args: { schoolId: v.id("schools"), invoiceId: v.id("studentInvoices") },
+  returns: v.object({
+    invoices: v.array(v.object({
+      invoice: billingInvoiceValidator.pick("_id", "invoiceNumber", "currency", "status", "issuedAt", "totalAmount", "balanceDue", "amountPaid", "paymentInstructions"),
+      className: v.string(), sessionName: v.string(), termName: v.string(),
+    })),
+    activity: v.array(v.object({
+      key: v.string(), at: v.number(), reference: v.string(), invoiceNumbers: v.array(v.string()),
+      kind: v.union(v.literal("Payment"), v.literal("Reversal"), v.literal("Refund")), amountMinor: v.number(),
+    })),
+    reconciled: v.boolean(),
+  }),
+  handler: async (ctx, args) => {
+    const { schoolId } = await getAuthorizedBillingViewer(ctx, "finance.reports.view", args.schoolId);
+    const anchor = await ctx.db.get(args.invoiceId);
+    if (!anchor || anchor.schoolId !== schoolId) throw new ConvexError("Invoice not found");
+    const student = await ctx.db.get(anchor.studentId);
+    if (student?.schoolId !== schoolId) throw new ConvexError("Student not found");
+
+    const invoiceLimit = 120;
+    const invoices = await ctx.db.query("studentInvoices").withIndex("by_student", q => q.eq("studentId", anchor.studentId))
+      .filter(q => q.and(q.eq(q.field("schoolId"), schoolId), q.eq(q.field("currency"), anchor.currency),
+        q.neq(q.field("status"), "draft"), q.neq(q.field("status"), "cancelled"))).take(invoiceLimit + 1);
+    if (invoices.length > invoiceLimit) throw new ConvexError("Too many invoices to prepare this statement.");
+
+    const invoicesById = new Map(invoices.map(invoice => [invoice._id, invoice]));
+    const payments = new Map<Id<"billingPayments">, Doc<"billingPayments">>();
+    const allocations = new Map<Id<"billingPayments">, { invoiceId: Id<"studentInvoices">; amountMinor: number }[]>();
+    let remaining = 480;
+    for (const invoice of invoices) {
+      const [applied, anchored] = await Promise.all([
+        ctx.db.query("paymentAllocations").withIndex("by_invoice", q => q.eq("invoiceId", invoice._id)).take(remaining + 1),
+        ctx.db.query("billingPayments").withIndex("by_invoice", q => q.eq("invoiceId", invoice._id)).take(remaining + 1),
+      ]);
+      remaining -= applied.length + anchored.length;
+      if (remaining < 0) throw new ConvexError("Too many payments to prepare this statement.");
+      for (const row of anchored) if (row.schoolId === schoolId) payments.set(row._id, row);
+      for (const row of applied) if (row.schoolId === schoolId) {
+        const lines = allocations.get(row.paymentId) ?? [];
+        lines.push({ invoiceId: invoice._id, amountMinor: nairaToMinor(row.amountApplied) });
+        allocations.set(row.paymentId, lines);
+      }
+    }
+
+    type Activity = { key: string; at: number; reference: string; invoiceNumbers: string[];
+      kind: "Payment" | "Reversal" | "Refund"; amountMinor: number };
+    const activity: Activity[] = [];
+    const appliedByInvoice = new Map<Id<"studentInvoices">, number>();
+    let reconciled = true;
+    function record(entry: Omit<Activity, "amountMinor" | "invoiceNumbers">, lines: { invoiceId: Id<"studentInvoices">; amountMinor: number }[]) {
+      const invoiceNumbers = new Set<string>();
+      let amountMinor = 0;
+      for (const line of lines) {
+        const invoice = invoicesById.get(line.invoiceId);
+        if (!invoice || !line.amountMinor) continue;
+        invoiceNumbers.add(getInvoiceDisplayName(invoice.invoiceNumber));
+        amountMinor += line.amountMinor;
+        appliedByInvoice.set(line.invoiceId, (appliedByInvoice.get(line.invoiceId) ?? 0) + line.amountMinor);
+      }
+      if (amountMinor) activity.push({ ...entry, invoiceNumbers: [...invoiceNumbers], amountMinor });
+    }
+
+    for (const id of new Set([...payments.keys(), ...allocations.keys()])) {
+      const payment = payments.get(id) ?? await ctx.db.get(id);
+      if (!payment || payment.schoolId !== schoolId) { reconciled = false; continue; }
+      if (payment.status !== "successful" && payment.status !== "reconciled") {
+        if (payment.status === "reversed") reconciled = false;
+        continue;
+      }
+      let lines = payment.allocationSplit ?? allocations.get(id);
+      if (!lines) {
+        const allocatedElsewhere = await ctx.db.query("paymentAllocations").withIndex("by_payment", q => q.eq("paymentId", id)).first();
+        lines = allocatedElsewhere ? [] : [{ invoiceId: payment.invoiceId, amountMinor: nairaToMinor(payment.amountApplied) }];
+      }
+      record({ key: id, at: payment.receivedAt, reference: payment.reference, kind: "Payment" }, lines);
+      if (!payment.fundingSource) continue;
+      const [reversal, refunds] = await Promise.all([
+        paymentReversal(ctx, id),
+        ctx.db.query("ledgerEntries").withIndex("by_payment_id_and_kind", q => q.eq("paymentId", id).eq("kind", "payment_refund")).take(remaining + 1),
+      ]);
+      remaining -= refunds.length + Number(!!reversal);
+      if (remaining < 0) throw new ConvexError("Too many adjustments to prepare this statement.");
+      for (const entry of reversal ? [...refunds, reversal] : refunds) {
+        if (entry.schoolId !== schoolId || entry.currency !== anchor.currency) { reconciled = false; continue; }
+        if (entry.invoiceId && !entry.allocationSplit && lines.length > 1) { reconciled = false; continue; }
+        record({ key: entry._id, at: entry.recordedAt, reference: payment.reference,
+          kind: entry.kind === "reversal" ? "Reversal" : "Refund" }, entry.allocationSplit ??
+            (entry.invoiceId ? [{ invoiceId: entry.invoiceId, amountMinor: entry.effect?.paidMinor ?? 0 }] : []));
+      }
+    }
+
+    // Reconcile each bill, not just the account total: two misallocated payments can cancel out.
+    reconciled &&= invoices.every(invoice => {
+      const applied = appliedByInvoice.get(invoice._id) ?? 0;
+      return applied === nairaToMinor(invoice.amountPaid) &&
+        nairaToMinor(invoice.totalAmount) - applied === nairaToMinor(invoice.balanceDue);
+    });
+    return { reconciled, activity, invoices: await Promise.all(invoices.map(async invoice => {
+      const [klass, session, term] = await Promise.all([ctx.db.get(invoice.classId), ctx.db.get(invoice.sessionId), ctx.db.get(invoice.termId)]);
+      const { _id, invoiceNumber, currency, status, issuedAt, totalAmount, balanceDue, amountPaid } = invoice;
+      return { invoice: { _id, invoiceNumber, currency, status, issuedAt, totalAmount, balanceDue, amountPaid,
+        paymentInstructions: invoicePaymentInstructions(invoice) }, className: klass?.schoolId === schoolId ? formatClassDisplayName(klass) : "Unknown class",
+        sessionName: session?.schoolId === schoolId ? session.name : "Unknown session", termName: term?.schoolId === schoolId ? term.name : "Unknown term" };
+    })) };
+  },
+});
+
 export const listBillingPaymentAttemptsForInvoice = query({
   args: {
     schoolId: v.optional(v.id("schools")),
     invoiceId: v.id("studentInvoices"),
     statuses: v.optional(v.array(billingPaymentAttemptStatusValidator)),
+    singleInvoiceOnly: v.optional(v.boolean()),
   },
   returns: v.array(billingPaymentAttemptRowValidator),
   handler: async (ctx, args) => {
@@ -1927,8 +2042,9 @@ export const listBillingPaymentAttemptsForInvoice = query({
       .collect();
 
     return attempts
-      .filter((attempt: any) => !statusSet || statusSet.has(attempt.status))
-      .map((attempt: any) => ({
+      .filter(attempt => (!statusSet || statusSet.has(attempt.status)) &&
+        (!args.singleInvoiceOnly || (!attempt.oldestFirstReview && !attempt.checkoutOrigin)))
+      .map(attempt => ({
         attempt: billingPaymentAttemptDocToReturn(attempt),
         invoiceNumber: getInvoiceDisplayName(invoice.invoiceNumber),
         studentName,
