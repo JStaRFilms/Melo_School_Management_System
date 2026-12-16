@@ -138,7 +138,7 @@ export function OldestFirstCheckoutReview({ invoiceId, currency, busy, onClose, 
       return;
     }
     if (
-      serverError || (customState?.connection === connectionCount && customState.requestedMinor === parsedCustomMinor)
+      loadingCustom || serverError || (customState?.connection === connectionCount && customState.requestedMinor === parsedCustomMinor)
     ) {
       return;
     }
@@ -154,6 +154,7 @@ export function OldestFirstCheckoutReview({ invoiceId, currency, busy, onClose, 
     fetchCustomPreview,
     freshFull,
     isWebSocketConnected,
+    loadingCustom,
     parsedCustomMinor,
     paymentMode,
     serverError,

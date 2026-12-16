@@ -171,7 +171,7 @@ function computeOldestFirstPartialPolicy(args: {
   if (policy.allowPartialPayments && splitMinimum !== null) {
     const invoiceMinimum = Math.max(MIN_PARTIAL_PAYMENT_KOBO, policy.firstPaymentMinMinor ?? 0);
     let requestedMinimum = invoiceMinimum;
-    if (first.bills.length > 1 && saasRemaining > 0) {
+    if (first.bills.length > 1 && saasRemaining > 0 && saasRemaining < first.balanceMinor) {
       // Invert the rounded SaaS deduction so the amount applied to the bill meets its minimum.
       const bucketBalance = BigInt(first.balanceMinor);
       const schoolShare = bucketBalance - BigInt(saasRemaining);
