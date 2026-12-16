@@ -175,7 +175,7 @@ function computeOldestFirstPartialPolicy(args: {
       // Invert the rounded SaaS deduction so the amount applied to the bill meets its minimum.
       const bucketBalance = BigInt(first.balanceMinor);
       const schoolShare = bucketBalance - BigInt(saasRemaining);
-      requestedMinimum = Number((BigInt(invoiceMinimum) * bucketBalance - (bucketBalance - 1n) / 2n + schoolShare - 1n) / schoolShare);
+      requestedMinimum = Number((BigInt(invoiceMinimum) * bucketBalance - (bucketBalance - BigInt(1)) / BigInt(2) + schoolShare - BigInt(1)) / schoolShare);
     }
     minimum = Math.min(balanceMinor, Math.max(splitMinimum, requestedMinimum));
   }
