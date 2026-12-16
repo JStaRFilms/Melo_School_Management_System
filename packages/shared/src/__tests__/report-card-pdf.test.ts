@@ -1,6 +1,6 @@
-import { PDFDocument, StandardFonts } from "pdf-lib";
+import { PDFDict, PDFDocument, PDFName, StandardFonts } from "pdf-lib";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ReportCardSheetData } from "../components/ReportCardSheet";
 import { getReportCardPdfTemplate, listReportCardPdfTemplates, renderReportCardPdf } from "../report-card-pdf";
 import { A4, MARGIN } from "../report-card-pdf/layout";
@@ -73,6 +73,26 @@ const paragraphs = (label: string, count: number) => Array.from({ length: count 
 )).join("\n\n");
 
 describe("deterministic report card PDF", () => {
+  it.each(templates)("embeds the class teacher image only when present in the %s template", async templateId => {
+    const source = { ...card(), templateId };
+    const classTeacherSignatureUrl = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j0XQAAAAASUVORK5CYII=";
+    const render = async (url: string | null) => {
+      vi.stubGlobal("window", {});
+      try {
+        return await renderReportCardPdf([{ ...source, classTeacherSignatureUrl: url }]);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    };
+    for (const url of [classTeacherSignatureUrl, null]) {
+      const { bytes } = await render(url);
+      const pdf = await PDFDocument.load(bytes);
+      const xObjects = pdf.getPage(0).node.Resources()?.lookupMaybe(PDFName.of("XObject"), PDFDict);
+      expect(xObjects?.keys().length ?? 0).toBe(url ? 1 : 0);
+      expect((await readPages(bytes))[0]).toContain("Class Teacher Signature / Date");
+    }
+  });
+
   it.each(templates)("prints the frozen authority title and the legacy fallback in the %s template", async (templateId) => {
     const reportAuthorityTitle = "Executive Director for Learning and School Administration";
     const source = { ...card(), templateId, headTeacherComment: "Strong work.", headTeacherName: "Ada Okoro" };

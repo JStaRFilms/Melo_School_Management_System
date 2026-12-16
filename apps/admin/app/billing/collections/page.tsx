@@ -9,8 +9,9 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { formatBillingMinor } from "../utils";
-import { MetricCard, PageHeader, PAYMENT_STATUS_META, StudentStatusGrid, WorkspacePanel, workspaceContentClass, workspaceControlClass } from "@school/ui";
+import { MetricCard, PageHeader, PAYMENT_STATUS_META, StudentStatusGrid, WorkspacePanel, WorkspaceProgressTrack, workspaceContentClass, workspaceControlClass } from "@school/ui";
 import { useAuth } from "@/AuthProvider";
+import { useAdminSections } from "@/AdminWorkspaceFrame";
 import { StudentQuickDrawer } from "../../admin/records/StudentQuickDrawer";
 import { ClassWorkspaceContext, isDifferentClassBranch, UnavailableClassSelection } from "@/ClassWorkspaceContext";
 import { zeroBalanceLabel } from "./StudentBalance";
@@ -35,8 +36,8 @@ export default function CollectionsPage() {
 }
 
 function CollectionsPageContent() {
-  const hasClassSelection = useSearchParams().has("classId");
   const { workspaceAccess } = useAuth();
+  const billing = useAdminSections().find(section => section.href === "/billing");
   const schoolId = workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId as Id<"schools"> : undefined;
   // Convex's useQueries uses the request object identity to track the subscription.
   const periodQueries = useMemo((): RequestForQueries => {
@@ -49,13 +50,10 @@ function CollectionsPageContent() {
       {schoolId && periods && !(periods instanceof Error) ? <CollectionsWorkspace key={schoolId} schoolId={schoolId} periods={periods} /> : <>
         <CollectionsHeading />
         {!schoolId ? <CollectionsState kind="error" title="No school available" />
-          : periods instanceof Error ? <CollectionsState kind="error" title="Terms unavailable">Open Billing &amp; Invoices to check individual invoices.</CollectionsState>
+          : periods instanceof Error ? <CollectionsState kind="error" title="Terms unavailable">{billing && "Open Billing & Invoices to check individual invoices."}</CollectionsState>
           : !periods ? <CollectionsState kind="loading" title="Loading terms" />
           : <CollectionsState kind="empty" title="No academic terms are available" />}
       </>}
-      {!hasClassSelection && <footer className="flex justify-end">
-        <Link href="/billing" className="inline-flex min-h-11 items-center gap-1 text-[11px] font-extrabold text-ui-accent-fg hover:underline">Billing &amp; Invoices <ArrowRight aria-hidden="true" className="size-3.5" /></Link>
-      </footer>}
     </div>
   );
 }
@@ -93,8 +91,12 @@ function CollectionsWorkspace({ schoolId, periods }: { schoolId: Id<"schools">; 
 }
 
 function CollectionsHeading() {
-  return <PageHeader tone="first-bell" eyebrow={<>Finance <ChevronRight aria-hidden="true" className="size-3" /> Collections</>}
-    title="Collections" description="See what was billed, paid and still due." />;
+  const billing = useAdminSections().find(section => section.href === "/billing");
+  return <PageHeader tone="first-bell" className="sm:!items-end" eyebrow={<>Finance <ChevronRight aria-hidden="true" className="size-3" /> Collections</>}
+    title="Collections" description="See what was billed, paid and still due."
+    actions={billing && <Link href={billing.href} className={`${workspaceControlClass} text-ui-accent-fg`}>
+      {billing.label} <ArrowRight aria-hidden="true" className="size-3.5" />
+    </Link>} />;
 }
 
 function TermCollections({ schoolId, term, periods, klass, previousClass, onTermChange, onOpenClass, onCloseClass }: {
@@ -105,6 +107,7 @@ function TermCollections({ schoolId, term, periods, klass, previousClass, onTerm
   const termPicker = useRef<HTMLSelectElement>(null);
   const lastClassButton = useRef<HTMLButtonElement>(null);
   const { currency } = periods;
+  const canOpenBilling = useAdminSections().some(section => section.href === "/billing");
   const scope = { schoolId, sessionId: term.sessionId, termId: term.termId, currency };
   const scopeKey = `${term.sessionId}:${term.termId}:${currency}`;
   const money = (minor: number) => formatBillingMinor(minor, currency);
@@ -128,7 +131,7 @@ function TermCollections({ schoolId, term, periods, klass, previousClass, onTerm
       </label>}
       <span className={`${chip} shrink-0`}>{currency}</span>
     </div>
-    {!klass && <CollectionsReadBoundary key={scopeKey} fallback={retry => <CollectionsState kind="error" title="Totals unavailable for this term" onRetry={retry}>You can also check individual invoices in Billing &amp; Invoices.</CollectionsState>}>
+    {!klass && <CollectionsReadBoundary key={scopeKey} fallback={retry => <CollectionsState kind="error" title="Totals unavailable for this term" onRetry={retry}>{canOpenBilling && "You can also check individual invoices in Billing & Invoices."}</CollectionsState>}>
       <TermResults scope={scope} money={money} previousClass={previousClass} lastClassButton={lastClassButton} termPicker={termPicker}
         onSelect={({ classId }) => onOpenClass(classId)} />
     </CollectionsReadBoundary>}
@@ -200,10 +203,6 @@ function CollectionTotals({ totals, className, owing, money }: { totals: Collect
   </section>;
 }
 
-function ProgressTrack({ label, percent }: { label: string; percent: number }) {
-  return <progress aria-label={label} value={percent} max={100} className="h-[5px] w-full min-w-0 appearance-none overflow-hidden rounded-full bg-ui-surface-subtle [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-ui-accent-fg [&::-webkit-progress-bar]:bg-ui-surface-subtle [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-ui-accent-fg" />;
-}
-
 function ClassProgress({ classes, previousClass, lastClassButton, money, onSelect }: {
   classes: CollectionsSummary["classes"]; previousClass?: string; lastClassButton: RefObject<HTMLButtonElement>; money: (minor: number) => string;
   onSelect: (item: CollectionsSummary["classes"][number]) => void;
@@ -224,7 +223,7 @@ function ClassProgress({ classes, previousClass, lastClassButton, money, onSelec
               <small className="mt-0.5 block text-[10px] font-semibold text-ui-fg-muted min-[721px]:text-[11px]">{billed}</small>
             </span>
             {percent === null ? <span className="text-[10px] text-ui-fg-muted">Nothing billed</span> : <span className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1 min-[721px]:gap-2">
-              <ProgressTrack label={`${name} fees collected`} percent={percent} /><span className={`${mono} text-right tracking-normal text-ui-fg-muted`}>{percent}%</span>
+              <WorkspaceProgressTrack label={`${name} fees collected`} percent={percent} /><span className={`${mono} text-right tracking-normal text-ui-fg-muted`}>{percent}%</span>
             </span>}
             <strong className="text-right font-extrabold tabular-nums [overflow-wrap:anywhere]">{money(item.unpaidMinor)}</strong>
             <ChevronRight aria-hidden="true" className="size-3.5 text-ui-accent-fg" />
@@ -242,7 +241,7 @@ function TermProgress({ totals, money }: { totals: CollectionsSummary["totals"];
       <h2 className={`${mono} flex items-center gap-1.5 text-ui-accent-fg`}><TrendingUp aria-hidden="true" className="size-3.5" /> Term progress</h2>
       {percent === null ? <p className="text-xs text-ui-fg-muted">Nothing billed after reductions.</p> : <>
         <div><p className="text-4xl font-extrabold leading-none tracking-[-.06em]">{percent}%</p><p className="mt-1 text-[11px] text-ui-fg-muted">of net billed collected</p></div>
-        <div className="grid gap-2"><ProgressTrack label="Term fees collected" percent={percent} /><div className="flex justify-between gap-2 text-[11px] tabular-nums text-ui-fg-muted"><span>{money(0)}</span><span>{money(totals.expectedMinor)}</span></div></div>
+        <div className="grid gap-2"><WorkspaceProgressTrack label="Term fees collected" percent={percent} /><div className="flex justify-between gap-2 text-[11px] tabular-nums text-ui-fg-muted"><span>{money(0)}</span><span>{money(totals.expectedMinor)}</span></div></div>
       </>}
     </div>
     <p className="border-t border-ui-border px-[15px] py-3 text-xs leading-normal text-ui-fg-muted">Collected totals reflect payments applied to invoices, not bank settlements.</p>

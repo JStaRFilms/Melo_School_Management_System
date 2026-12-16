@@ -132,8 +132,9 @@ export async function buildReportCardCertificationState(
 
   try {
     const context = await loadReportCardClassPeriod(ctx, period, classDoc._id, { forceActiveGradingPolicy: true, releaseKind });
-    const { report, extraSystemKeys } = await calculateLiveReportCard(ctx, context, student, undefined, releaseKind);
+    const { report, extraSystemKeys, classTeacherSignatureStorageId } = await calculateLiveReportCard(ctx, context, student, undefined, releaseKind);
     const liveAssets = {
+      classTeacherSignatureStorageId,
       schoolLogoStorageId: school.logoStorageId,
       headTeacherSignatureStorageId: school.headTeacherSignatureStorageId,
       schoolStampStorageId: school.schoolStampStorageId,

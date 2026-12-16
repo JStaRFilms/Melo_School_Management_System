@@ -121,9 +121,11 @@ it("distinguishes no recorded costs from reported costs in the original currenci
   mocks.query.mockReturnValue({ rows: [], truncated: false });
   const view = render(<UsageCosts schoolId={schoolId} />);
   expect(screen.getByText(/spend is unknown, not zero/i)).toBeVisible();
-  mocks.query.mockReturnValue({ rows: [{ _id: "evidence-1", currency: "USD", costMinor: 30, outcome: "failed", provider: "OpenRouter", model: "test-model", operationId: "demo", measuredAt: 0 }], truncated: true });
+  mocks.query.mockReturnValue({ rows: [{ _id: "evidence-1", currency: "USD", costMinor: 30, outcome: "failed", provider: "OpenRouter", model: "test-model", operationId: "demo", measuredAt: 0, inputTokens: 40 }], truncated: true });
   view.rerender(<UsageCosts schoolId={schoolId} />);
   expect(screen.getByText(/\$0.30 · USD/)).toBeVisible();
   expect(screen.getByText("Failed")).toBeVisible();
+  fireEvent.click(screen.getByText(/view usage record/i));
+  expect(screen.getByText(/input tokens: 40/i)).toHaveTextContent(/output tokens: unknown/i);
   expect(screen.getByText(/older cost records are not shown/i)).toBeVisible();
 });

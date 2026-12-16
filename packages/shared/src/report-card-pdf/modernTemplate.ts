@@ -105,7 +105,7 @@ function signOff(ctx: TemplateContext): FlowGroup {
   const gutter = 20;
   const width = (WIDTH - 2 * gutter) / 3;
   const columns = [
-    { label: "Class Teacher Signature / Date", image: null, detail: card.certifiedAt == null ? null : `Issued: ${printDate(card.certifiedAt)}` },
+    { label: "Class Teacher Signature / Date", image: images.classTeacherSignature, detail: card.certifiedAt == null ? null : `Issued: ${printDate(card.certifiedAt)}` },
     { label: `${card.reportAuthorityTitle ?? DEFAULT_REPORT_AUTHORITY_TITLE} Signature`, image: images.signature, detail: card.headTeacherName },
     { label: "School Stamp", image: images.stamp },
   ].map(column => ({ ...column, lines: wrapPdfText(column.label, bold, 9, width) }));

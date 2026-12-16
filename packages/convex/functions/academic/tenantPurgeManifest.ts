@@ -151,6 +151,7 @@ export const TENANT_SCHOOL_TABLES = [
   "reportCardCertificationBatches",
   "midtermReportSettingRequests",
   "issuedReportCards",
+  "teacherSignatureAssets",
   "knowledgeMaterialChunks",
   "knowledgeMaterialClassBindings",
   "knowledgeMaterialFileFingerprints",

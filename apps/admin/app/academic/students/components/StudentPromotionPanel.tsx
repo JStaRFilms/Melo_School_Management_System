@@ -25,6 +25,7 @@ export type PromotionSubjectMode =
   | "none";
 
 interface StudentPromotionPanelProps {
+  defaultExpanded?: boolean;
   classes: ClassSummary[];
   sessions: SessionSummary[];
   selectedCount: number;
@@ -53,6 +54,7 @@ interface StudentPromotionPanelProps {
 }
 
 export function StudentPromotionPanel({
+  defaultExpanded = false,
   classes,
   sessions,
   selectedCount,
@@ -75,7 +77,7 @@ export function StudentPromotionPanel({
   onPromote,
   onGraduate,
 }: StudentPromotionPanelProps) {
-  const [isExpanded, setIsExpanded] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(defaultExpanded);
   const [panelMode, setPanelMode] = useState<"promotion" | "graduation">("promotion");
   const [graduationDate, setGraduationDate] = useState(() => {
     return new Date().toISOString().split("T")[0];

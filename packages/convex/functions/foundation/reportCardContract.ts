@@ -61,6 +61,7 @@ export const reportCardResultValidator = v.object({
   headTeacherName: v.optional(v.union(v.string(), v.null())),
   reportAuthorityTitle: v.optional(v.string()),
   headTeacherSignatureUrl: v.optional(v.union(v.string(), v.null())),
+  classTeacherSignatureUrl: v.optional(v.union(v.string(), v.null())),
   schoolStampUrl: v.optional(v.union(v.string(), v.null())),
   templateId: v.optional(v.union(v.literal("classic"), v.literal("modern"))),
   schoolAddress: v.optional(v.union(v.string(), v.null())),
