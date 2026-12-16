@@ -21,7 +21,7 @@ export function WorkspaceSearchPicker<Option extends SearchOption>({ label, plac
   const [query, setQuery] = useState<string>();
   const [activeId, setActiveId] = useState<string>();
   const expanded = open && !disabled;
-  const words = query?.trim().toLowerCase().split(/\s+/).filter(Boolean) ?? [];
+  const words = query ? query.trim().toLowerCase().split(/\s+/).filter(Boolean) : [];
   const matches = !expanded ? [] : words.length ? options.filter(option => {
     const text = option.searchText.toLowerCase();
     return words.every(word => text.includes(word));
@@ -72,7 +72,7 @@ export function WorkspaceSearchPicker<Option extends SearchOption>({ label, plac
         aria-controls={expanded ? listId : undefined} aria-activedescendant={active && optionId(active)}
         autoComplete="off" placeholder={placeholder} className={workspaceInputClass} disabled={disabled}
         value={query ?? selected?.label ?? ""} onChange={event => {
-          if (selected) onChange(undefined);
+          if (selected && query === undefined) onChange(undefined);
           setOpen(true);
           setQuery(event.target.value);
           setActiveId(undefined);
@@ -80,7 +80,8 @@ export function WorkspaceSearchPicker<Option extends SearchOption>({ label, plac
           if (!expanded) event.currentTarget.select();
           setOpen(true);
         }} onBlur={close} onKeyDown={handleKey} />
-      {selected && <button type="button" className={`${workspaceControlClass} shrink-0`} aria-label={`Clear ${label.toLowerCase()} selection`} disabled={disabled} onClick={() => {
+      {selected && <button type="button" className={`${workspaceControlClass} shrink-0`} aria-label={`Clear ${label.toLowerCase()} selection`} disabled={disabled}
+        onMouseDown={event => event.preventDefault()} onClick={() => {
         onChange(undefined);
         setQuery(undefined);
         setActiveId(undefined);
