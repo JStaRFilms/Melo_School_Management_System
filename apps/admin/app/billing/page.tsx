@@ -11,7 +11,7 @@ import type { Id } from "@school/convex/_generated/dataModel";
 import { getUserFacingErrorMessage } from "@school/shared";
 import { appToast } from "@school/shared/toast";
 import { useMutation, useQuery } from "convex/react";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useDirtyForm, type DraftPayload } from "@school/shared/drafts";
 import { PersistentFormDraftControls } from "@/components/drafts/PersistentFormDraftControls";
 import { useDraftConnection } from "@/useDraftConnection";
@@ -33,9 +33,8 @@ import { OutstandingPaymentRecovery } from "./components/OutstandingPaymentRecov
 import { PaymentAction } from "./components/PaymentAction";
 import { ReverseManualPaymentDialog } from "./components/ReverseManualPaymentDialog";
 import { PaymentTable } from "./components/PaymentTable";
-import { PrintableFinanceModal } from "./components/PrintableFinanceModal";
+import { PrintableInvoice, PrintableStatement, safePaystackUrl } from "./components/PrintableFinanceModal";
 import { SettingsPanel } from "./components/SettingsPanel";
-import { StatementPreview } from "./components/StatementPreview";
 import { TransferInstructionWorkspace } from "./components/TransferInstructionWorkspace";
 import { WaiverApprovals, WaiverDecision } from "./components/WaiverApprovals";
 import { WaiverRequest } from "./components/WaiverRequest";
@@ -54,7 +53,7 @@ import { useClassBillingPayments } from "./components/ClassBillingPayments";
 import { CollectionsReadBoundary } from "./collections/collections-data";
 import { useBillingData } from "./hooks/useBillingData";
 import { useBillingSortPreferences } from "./hooks/useBillingSortPreferences";
-import type { BillingSettingsDraft, DashboardFilters, FeePlanApplicationDraft, FeePlanDraft, FeePlanSortKey, InvoiceSortKey, PaymentLinkResult, PaymentSortKey, PaystackGatewayConfigDraft } from "./types";
+import type { BillingSettingsDraft, DashboardFilters, FeePlanApplicationDraft, FeePlanDraft, FeePlanSortKey, InvoiceSortKey, PaymentSortKey, PaystackGatewayConfigDraft } from "./types";
 import { buildBillingSettingsDraft, initialBillingSettingsDraft, initialFeePlanApplicationDraft, initialFeePlanDraft, initialPaystackGatewayConfigDraft, matchesSearch, sortFeePlans, sortInvoiceRows, sortPaymentRows, toggleSortDirection } from "./utils";
 
 const billingDescription: Record<BillingTab, string> = {
@@ -88,17 +87,6 @@ type FeePlanDeletionResult = {
   status: "archived" | "deleted";
   hasMore: boolean;
   continueRunId: string | null;
-};
-
-type PaymentLinkActionResult = {
-  provider?: string;
-  reference?: string;
-  authorizationUrl?: string | null;
-  authorization_url?: string | null;
-  accessCode?: string | null;
-  access_code?: string | null;
-  checkoutPayload?: Record<string, unknown>;
-  checkout_payload?: Record<string, unknown>;
 };
 
 export default function BillingPage() {
@@ -259,10 +247,10 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
   const [billingSettingsDraft, setBillingSettingsDraft] = useState<BillingSettingsDraft>(initialBillingSettingsDraft());
   const [gatewayConfigDraft, setGatewayConfigDraft] = useState<PaystackGatewayConfigDraft>(initialPaystackGatewayConfigDraft());
   const [selectedGatewayMode, setSelectedGatewayMode] = useState<"test" | "live">("test");
-  const [financePack, setFinancePack] = useState<{ mode: "invoice" | "statement"; invoiceId: string; print: boolean } | null>(null);
+  const [financePack, setFinancePack] = useState<{ mode: "invoice" | "statement"; invoiceId: string; asOf: number; opener: HTMLButtonElement } | null>(null);
   const [financePackPaymentEmail, setFinancePackPaymentEmail] = useState("");
-  const [financePackPaymentLinks, setFinancePackPaymentLinks] = useState<Record<string, PaymentLinkResult>>({});
   const [isGeneratingFinancePackPaymentLink, setIsGeneratingFinancePackPaymentLink] = useState(false);
+  const generatingFinanceLink = useRef(false);
 
   const { data, classes, sessions, classNameById, applicationTerms } = useBillingData(
     context ? {
@@ -291,16 +279,23 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
     () => canPrintFinanceRecords ? data?.invoices.find((row) => row.invoice._id === financePack?.invoiceId) ?? null : null,
     [canPrintFinanceRecords, data?.invoices, financePack?.invoiceId]
   );
+  const canCreateFinanceLink = financePack?.mode === "invoice" && allowLink && selectedFinanceInvoice &&
+    supportsSingleInvoicePayment(selectedFinanceInvoice) && ["issued", "overdue", "partially_paid"].includes(selectedFinanceInvoice.invoice.status);
   const financePackReusableAttempts = useQuery(
     api.functions.billing.listBillingPaymentAttemptsForInvoice,
-    selectedFinanceInvoice
-      ? {
-          schoolId,
-          invoiceId: selectedFinanceInvoice.invoice._id as Id<"studentInvoices">,
-          statuses: ["link_generated", "awaiting_payer_return"],
-        }
+    canCreateFinanceLink && schoolId && selectedFinanceInvoice
+      ? { schoolId, invoiceId: selectedFinanceInvoice.invoice._id as Id<"studentInvoices">,
+          statuses: ["link_generated", "awaiting_payer_return"], singleInvoiceOnly: true }
       : "skip"
-  ) as NonNullable<typeof data>["paymentAttempts"] | undefined;
+  );
+  const selectedBill = selectedFinanceInvoice?.invoice;
+  const financePackAttempt = selectedBill && financePackReusableAttempts?.find(({ attempt }) =>
+    attempt.invoiceId === selectedBill._id && attempt.provider === "paystack" && !attempt.paymentId &&
+    attempt.providerMode === data?.paymentGateway?.activeMode && attempt.currency === selectedBill.currency &&
+    typeof attempt.amount === "number" && attempt.amount >= selectedBill.balanceDue &&
+    (attempt.schoolAmountKobo ?? Math.round(attempt.amount * 100)) === Math.round(selectedBill.balanceDue * 100) &&
+    safePaystackUrl(attempt.authorizationUrl)
+  )?.attempt;
   const actions = useBillingActions();
   const toggleInvoiceOptionalLineItem = useMutation(api.functions.billing.toggleInvoiceOptionalLineItem);
   const { sortPreferences, setSortPreferences } = useBillingSortPreferences();
@@ -319,36 +314,6 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
     () => sortFeePlans(data?.feePlans ?? [], sortPreferences.plans),
     [data?.feePlans, sortPreferences.plans]
   );
-  const selectedStudentBilling = useQuery(
-    api.functions.billing.listStudentInvoicesAndPayments,
-    financePack?.mode === "statement" && selectedFinanceInvoice
-      ? { schoolId, studentId: selectedFinanceInvoice.invoice.studentId as Id<"students"> }
-      : "skip"
-  ) as { invoices: NonNullable<typeof data>["invoices"]; payments: NonNullable<typeof data>["payments"] } | undefined;
-  const selectedStudentInvoices = selectedStudentBilling?.invoices.filter(({ invoice }) =>
-    invoice.currency === selectedFinanceInvoice?.invoice.currency && invoice.status !== "cancelled" && invoice.status !== "draft") ?? [];
-  const statementInvoiceIds = new Set(selectedStudentInvoices.map(row => row.invoice._id));
-  const selectedStudentPayments = selectedStudentBilling?.payments.filter(({ payment }) =>
-    statementInvoiceIds.has(payment.invoiceId) && payment.amountApplied > 0 && (payment.status === "successful" || payment.status === "reconciled")) ?? [];
-  const selectedInvoiceLatestPaymentAttempt = useMemo(() => {
-    if (
-      !selectedFinanceInvoice ||
-      selectedFinanceInvoice.invoice.status === "cancelled" ||
-      selectedFinanceInvoice.invoice.balanceDue <= 0
-    ) {
-      return null;
-    }
-
-    return (financePackReusableAttempts ?? [])
-      .filter((row) =>
-        row.attempt.invoiceId === selectedFinanceInvoice.invoice._id &&
-        row.attempt.authorizationUrl &&
-        row.attempt.currency === selectedFinanceInvoice.invoice.currency &&
-        Math.abs(row.attempt.amount - selectedFinanceInvoice.invoice.balanceDue) < 0.005
-      )
-      .sort((left, right) => right.attempt.createdAt - left.attempt.createdAt)[0] ?? null;
-  }, [financePackReusableAttempts, selectedFinanceInvoice]);
-
   const handleInvoiceSortChange = (key: InvoiceSortKey) => {
     setSortPreferences((current) => ({
       ...current,
@@ -504,56 +469,37 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
     }
   };
 
-  const handleOpenFinancePack = (mode: "invoice" | "statement", invoiceId: string) => {
-    setInspector(null);
-    setFinancePack({ mode, invoiceId, print: mode === "invoice" });
+  const handleOpenFinancePack = (mode: "invoice" | "statement", invoiceId: string, opener: HTMLButtonElement) => {
+    setFinancePack({ mode, invoiceId, opener, asOf: Date.now() });
     setFinancePackPaymentEmail("");
   };
 
+  function closeFinancePack() {
+    financePack?.opener.focus();
+    setFinancePack(null);
+  }
+
   const handleGenerateFinancePackPaymentLink = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!data || !selectedFinanceInvoice || selectedFinanceInvoice.invoice.requiresOldestFirstPayment || !allowLink) {
-      return;
-    }
-    if (selectedFinanceInvoice.invoice.balanceDue <= 0) {
-      appToast.error("This invoice has no outstanding balance.");
-      return;
-    }
+    if (!schoolId || !canCreateFinanceLink || !selectedBill || !financePackReusableAttempts || financePackAttempt || generatingFinanceLink.current) return;
 
+    generatingFinanceLink.current = true;
     setIsGeneratingFinancePackPaymentLink(true);
-    let success = false;
     try {
-      success = await actions.runAction(async () => {
-        const result = await actions.createInvoicePaymentLink({
-        schoolId,
-        invoiceId: selectedFinanceInvoice.invoice._id,
-        amount: selectedFinanceInvoice.invoice.balanceDue,
-        email: financePackPaymentEmail,
-        description: `Payment for ${selectedFinanceInvoice.invoice.invoiceNumber}`,
-        callbackUrl: `${window.location.origin}/payments/paystack/return`,
-        } as never) as PaymentLinkActionResult;
-
-        const nextPaymentLink: PaymentLinkResult = {
-        provider: result?.provider ?? "paystack",
-        reference: result?.reference ?? "",
-        authorizationUrl: result?.authorizationUrl ?? result?.authorization_url ?? null,
-        accessCode: result?.accessCode ?? result?.access_code ?? null,
-        checkoutPayload: result?.checkoutPayload ?? result?.checkout_payload ?? {},
-        amount: selectedFinanceInvoice.invoice.balanceDue,
-        currency: selectedFinanceInvoice.invoice.currency,
-        };
-
-        setFinancePackPaymentLinks((current) => ({
-          ...current,
-          [selectedFinanceInvoice.invoice._id]: nextPaymentLink,
-        }));
-      }, "Payment Link Ready", "Unable to generate a payment link for this invoice.");
+      const success = await actions.runAction(async () => {
+        await actions.createInvoicePaymentLink({
+          schoolId,
+          invoiceId: selectedBill._id,
+          amount: selectedBill.balanceDue,
+          email: financePackPaymentEmail,
+          description: `Payment for ${selectedBill.invoiceNumber}`,
+          callbackUrl: `${window.location.origin}/payments/paystack/return`,
+        } as never);
+      }, "Paystack link created. No payment recorded.", "Couldn’t create a payment link for this invoice.");
+      if (success) setFinancePackPaymentEmail("");
     } finally {
+      generatingFinanceLink.current = false;
       setIsGeneratingFinancePackPaymentLink(false);
-    }
-
-    if (success) {
-      setFinancePackPaymentEmail("");
     }
   };
 
@@ -585,11 +531,6 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
       await actions.validateSchoolPaystackGatewayConfig({ schoolId, mode: selectedGatewayMode } as never);
     }, "Credentials Validated", "Verification failed for merchant credentials.");
   };
-
-  function backToInvoice(id: string) {
-    setInspector({ kind: "invoice", id });
-    setFinancePack(null);
-  }
 
   const payment = inspector?.kind === "payment" ? (context ? classPayments.rows : data?.payments)?.find(row => row.payment._id === inspector.id) : undefined;
   const invoice = inspector?.kind === "invoice" ? invoicesById.get(inspector.id) : undefined;
@@ -747,8 +688,8 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
             onWaiver={canRequestWaiver && isPayable(invoice) ? () => setInspector({ kind: "waiver", id: invoice.invoice._id }) : undefined}
             onSponsorPayment={!context && schoolId && canRecordSponsor && invoice.invoice.currency === "NGN" && supportsSingleInvoicePayment(invoice)
               ? () => setInspector({ kind: "sponsor-deposit", schoolId, invoiceId: invoice.invoice._id }) : undefined}
-            onPrint={canPrintFinanceRecords ? () => handleOpenFinancePack("invoice", invoice.invoice._id) : undefined}
-            onStatement={canPrintFinanceRecords ? () => handleOpenFinancePack("statement", invoice.invoice._id) : undefined}
+            onPrint={canPrintFinanceRecords ? event => handleOpenFinancePack("invoice", invoice.invoice._id, event.currentTarget) : undefined}
+            onStatement={canPrintFinanceRecords && schoolId ? event => handleOpenFinancePack("statement", invoice.invoice._id, event.currentTarget) : undefined}
             onNotifyGuardians={schoolId && canReviewNotices && isPayable(invoice) ? () => setInspector({ kind: "notice", schoolId,
               source: { kind: "invoice", invoiceId: invoice.invoice._id as Id<"studentInvoices"> } }) : undefined} />}
         </WorkspaceDialog>}
@@ -833,28 +774,16 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
         </AdminSheet>}
       </>}
 
-      {financePack?.mode === "statement" && !financePack.print && selectedFinanceInvoice && <StatementPreview
-        invoice={selectedFinanceInvoice} invoices={selectedStudentInvoices} payments={selectedStudentPayments} loading={!selectedStudentBilling}
-        onPrint={() => setFinancePack({ ...financePack, print: true })} onClose={() => backToInvoice(financePack.invoiceId)} />}
-      {data && financePack?.print && selectedFinanceInvoice && (financePack.mode === "invoice" || selectedStudentBilling) && (
-        <PrintableFinanceModal
-          mode={financePack.mode}
-          school={data.school}
-          invoice={selectedFinanceInvoice}
-          studentInvoices={selectedStudentInvoices}
-          studentPayments={selectedStudentPayments}
-          latestPaymentAttempt={selectedInvoiceLatestPaymentAttempt}
-          generatedPaymentLink={financePackPaymentLinks[selectedFinanceInvoice.invoice._id] ?? null}
-          paymentEmail={financePackPaymentEmail}
-          isGeneratingPaymentLink={isGeneratingFinancePackPaymentLink}
-          onPaymentEmailChange={setFinancePackPaymentEmail}
-          onGeneratePaymentLink={handleGenerateFinancePackPaymentLink}
-          onClose={() => {
-            if (financePack.mode === "statement") setFinancePack({ ...financePack, print: false });
-            else backToInvoice(financePack.invoiceId);
-          }}
-        />
-      )}
+      {data && financePack && selectedFinanceInvoice && (financePack.mode === "invoice" ?
+        <PrintableInvoice row={selectedFinanceInvoice} school={data.school} asOf={financePack.asOf} onClose={closeFinancePack}
+          payment={canCreateFinanceLink ? { url: safePaystackUrl(financePackAttempt?.authorizationUrl), loading: !financePackReusableAttempts,
+            checkoutTotal: financePackAttempt?.amount === undefined ? undefined : new Intl.NumberFormat("en-NG", {
+              style: "currency", currency: selectedFinanceInvoice.invoice.currency,
+            }).format(financePackAttempt.amount),
+            email: financePackPaymentEmail, busy: isGeneratingFinancePackPaymentLink,
+            onEmailChange: setFinancePackPaymentEmail, onGenerate: handleGenerateFinancePackPaymentLink } : undefined} /> :
+        schoolId && <PrintableStatement key={`${schoolId}:${financePack.invoiceId}`} schoolId={schoolId} row={selectedFinanceInvoice}
+          school={data.school} asOf={financePack.asOf} onClose={closeFinancePack} />)}
     </div>
   );
 }
