@@ -16,7 +16,7 @@ vi.mock("@school/shared/drafts", async importOriginal => ({ ...await importOrigi
 vi.mock("convex/react", () => ({
   useQuery: (ref: string | FunctionReference<"query">, args: unknown) => { const name = typeof ref === "string" ? ref : getFunctionName(ref); mocks.query(name, args); if (args === "skip") return undefined;
     if (name.endsWith(":hasViewerCapability")) return mocks.canManagePermissions;
-    if (name.endsWith(":listClasses")) return [];
+    if (name.endsWith(":listClassOptions")) return [];
     if (name.endsWith(":listSessions")) return [];
     if (name.endsWith(":getStudentProfile")) return { _id: "student", userId: "student-user", email: "student@test.invalid", name: "Ada Student", displayName: "Ada Student", firstName: "Ada", lastName: "Student", admissionNumber: "001", classId: "old-class", className: "Old class", enrollmentStatus: "withdrawn", enrollmentRevision: 3, houseName: null, gender: null, dateOfBirth: null, guardianName: null, guardianPhone: null, address: null, photoUrl: null, photoFileName: null, photoContentType: null };
     if (name.endsWith(":getTransferPilotAccess")) return { allowed: false };
@@ -59,7 +59,7 @@ it("keeps the dedicated editor available on phones without offering subject writ
   expect(await screen.findByRole("heading", { name: "Ada Student" })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Enrollment history" }));
   expect(screen.getByRole("button", { name: "Re-enroll" })).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Back to subject assignments" })).toHaveAttribute("href", expect.stringContaining("studentId=student"));
+  expect(screen.getByRole("link", { name: "Back to Students" })).toHaveAttribute("href", expect.stringContaining("studentId=student"));
   expect(screen.queryByRole("button", { name: "Select all" })).not.toBeInTheDocument();
   expect(mocks.mutation).not.toHaveBeenCalled();
 });

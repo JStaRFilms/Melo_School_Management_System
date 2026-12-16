@@ -225,7 +225,7 @@ it("reviews an exact-email household without sending mistyped contact identity a
 });
 
 it("clears and reselects promoted-session subjects without opening or saving identity", async () => {
-  mocks.queryParams = "classId=class-one&sessionId=session-new";
+  mocks.queryParams = "classId=class-one&sessionId=session-new&view=subjects";
   mocks.matrix.students = [{ _id: "promoted-student", studentName: "Promoted Student", admissionNumber: "PROM-1", photoUrl: null, selectedSubjectIds: ["math"], promotionStatus: { isPromoted: true, targetClassId: "class-one", targetSessionId: "session-new" } }];
   const view = render(<DepartureGuardProvider><StudentsPage /></DepartureGuardProvider>);
   fireEvent.click(await screen.findByRole("button", { name: "Clear" }));
