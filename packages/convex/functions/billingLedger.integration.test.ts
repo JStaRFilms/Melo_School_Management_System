@@ -231,6 +231,28 @@ test("class payments project only in-scope allocations even when the receipt anc
   await expect(f.maker.query(studentFees, feeScope)).rejects.toThrow();
 });
 
+test("student fees split original bills and sum past-due invoices before discounts and waivers", async () => {
+  const f = await fixture();
+  const { schoolId, sessionId, termId } = f;
+  const [invoiceId] = f.invoiceIds;
+  await f.t.run(async ctx => {
+    const invoice = await ctx.db.get("studentInvoices", invoiceId);
+    if (!invoice) throw new Error("Missing fixture invoice");
+    const { _id, _creationTime, ...bill } = invoice;
+    await ctx.db.patch("studentInvoices", invoiceId, { subtotal: 100.23, discountAmount: 10.02, waiverAmount: 0.01, totalAmount: 90.20, balanceDue: 90.20 });
+    await ctx.db.insert("studentInvoices", { ...bill, invoiceNumber: "PAST-DUE-1",
+      manualOutstandingFee: { sourceReference: "REGISTER-1", asOf: 1 }, subtotal: 40.12, totalAmount: 40.12, balanceDue: 40.12 });
+    await ctx.db.insert("studentInvoices", { ...bill, invoiceNumber: "OF-LEGACY", subtotal: 30.15, totalAmount: 30.15, balanceDue: 30.15 });
+    await ctx.db.insert("studentInvoices", { ...bill, invoiceNumber: "OF-DRAFT", status: "draft" });
+    await ctx.db.insert("studentInvoices", { ...bill, invoiceNumber: "OF-USD", currency: "USD" });
+  });
+  const { totals } = await f.maker.query(finance.billingCollections.getStudentTermFees, {
+    schoolId, sessionId, termId, studentId: f.studentIds[0], currency: "NGN",
+  });
+  expect(totals).toMatchObject({ termAndRegularBilledMinor: 10023, pastDueBilledMinor: 7027, discountMinor: 1002, expectedMinor: 16047 });
+  expect(totals.termAndRegularBilledMinor + totals.pastDueBilledMinor - totals.discountMinor - totals.fundingMinor.waiver).toBe(totals.expectedMinor);
+});
+
 test("billing guide reads the selected routing and environment without exposing payout details", async () => {
   const direct = await fixture("mode_a_direct");
   expect(await direct.maker.query(finance.billing.getBillingGuideContext, {})).toEqual({ routingMode: "mode_a_direct", mode: "test",

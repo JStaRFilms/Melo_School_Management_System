@@ -43,7 +43,7 @@ vi.spyOn(client, "watchQuery").mockImplementation((...[query, args]) => ({
   localQueryResult: () => {
     const name = getFunctionName(query);
     if (name.endsWith(":getStudentRecordSummary")) return { name: "Ada Cole", admissionNumber: "123", className: "Primary 4", photoUrl: null, status: "active" };
-    if (name.endsWith(":getStudentTermFees")) return { totals, invoices: [{ number: "INV-1", issuedAt: 1, billedMinor: 12500, dueMinor: 5500 }], payments: [] };
+    if (name.endsWith(":getStudentTermFees")) return { totals: { ...totals, termAndRegularBilledMinor: totals.subtotalMinor, pastDueBilledMinor: 0 }, invoices: [{ number: "INV-1", issuedAt: 1, billedMinor: 12500, dueMinor: 5500 }], payments: [] };
     return name.endsWith(":listCollectionTerms") ? readTerms() : name.endsWith(":getCollectionClass") ? readClass(args) : readPage(args);
   },
   onUpdate(callback) {

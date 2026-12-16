@@ -1,15 +1,15 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { getFunctionName, type FunctionReference } from "convex/server";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { StudentQuickDrawer } from "../app/admin/records/StudentQuickDrawer";
 import { RecordProfile } from "../app/admin/records/RecordProfile";
 
-const mocks = vi.hoisted(() => ({ capabilities: [] as string[], collections: true, query: vi.fn(), search: vi.fn(), push: vi.fn(), params: "" }));
+const mocks = vi.hoisted(() => ({ capabilities: [] as string[], collections: true, query: vi.fn(), search: vi.fn(), push: vi.fn(), pathname: "", params: "" }));
 vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ workspaceAccess: { state: "ready", branch: { schoolId: "branch", status: "active" },
   compatibility: { mode: "canonical", permissionManaged: true, legacyDefaultSchoolId: "branch", legacyUserId: "staff", legacyRole: "admin" }, effectiveCapabilities: mocks.capabilities } }) }));
 vi.mock("@/AdminWorkspaceFrame", () => ({ useAdminSections: () => mocks.collections ? [{ href: "/billing/collections" }] : [] }));
-vi.mock("next/navigation", () => ({ usePathname: () => "/admin/records/student", useSearchParams: () => new URLSearchParams(mocks.params), useRouter: () => ({ push: mocks.push }) }));
+vi.mock("next/navigation", () => ({ usePathname: () => mocks.pathname, useSearchParams: () => new URLSearchParams(mocks.params), useRouter: () => ({ push: mocks.push }) }));
 vi.mock("convex/react", () => ({ useQuery: (ref: string | FunctionReference<"query">, args: unknown) =>
   args === "skip" ? undefined : mocks.query((typeof ref === "string" ? ref : getFunctionName(ref)).split(":").at(-1), args), useQueries: mocks.search }));
 
@@ -30,6 +30,7 @@ beforeEach(() => {
   mocks.search.mockReset().mockImplementation(request => request.students ? {
     students: [{ studentId: "student", name: "Naya Kuro", admissionNumber: "JS-0412", classId: "class", className: "Primary 4" }],
   } : {});
+  mocks.pathname = "/admin/records/student";
   mocks.params = "schoolId=branch&studentId=student&tab=results";
   window.history.replaceState(null, "", `/admin/records/student?${mocks.params}`);
   mocks.query.mockReset().mockImplementation((name: string, args: { sessionId?: string; termId?: string }) => {
@@ -46,13 +47,30 @@ beforeEach(() => {
         results: [subject("Mathematics"), subject("English")], certifiedAt: 1 };
       case "listCollectionTerms": return { currency: "NGN", terms: [current, historical] };
       case "getStudentTermFees": return { invoices: args.termId === "first" ? [{ id: "invoice", number: "INV-F1", className: "Primary 4", issuedAt: 1, billedMinor: 10000, dueMinor: 0 }] : [],
-        payments: [{ id: "paid", reference: "RECEIPT-1", receivedAt: 1, amountMinor: 10000 }], totals: { unpaidMinor: 0, expectedMinor: 10000, subtotalMinor: 10000, discountMinor: 0, collectedMinor: 10000,
-          fundingMinor: { family: 10000, sponsor: 0, grant: 0, loan: 0, waiver: 0, legacyUnattributed: 0 } } };
+        payments: [{ id: "paid", reference: "RECEIPT-1", receivedAt: 1, amountMinor: 10000 }], totals: { unpaidMinor: 0, expectedMinor: 10000, subtotalMinor: 11500, termAndRegularBilledMinor: 9000, pastDueBilledMinor: 2500, discountMinor: 500, collectedMinor: 10000,
+          fundingMinor: { family: 10000, sponsor: 0, grant: 0, loan: 0, waiver: 1000, legacyUnattributed: 0 } } };
       case "getStudentRecordAttendance": return { daysPresent: 12, note: null, gateEnabled: false, recent: [] };
       default: return undefined;
     }
   });
 });
+
+afterEach(cleanup);
+
+it.each([["students", "/academic/students"], ["collections", "/billing/collections"], ["profile", "/admin/records/student"]] as const)(
+  "carries the exact originating %s view to the family record", (view, pathname) => {
+    mocks.pathname = pathname;
+    mocks.params = view === "profile" ? "schoolId=branch&studentId=student&tab=overview" : "schoolId=branch&classId=class&termId=first";
+    if (view === "profile") render(<RecordProfile kind="student" />);
+    else {
+      render(<StudentQuickDrawer {...scope} context={view} initialPeriod={initialPeriod} onClose={vi.fn()} />);
+      if (view === "collections") fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
+    }
+    const link = screen.getByRole("link", { name: "View family record" });
+    expect(new URL(link.getAttribute("href") ?? "", window.location.origin).searchParams.get("returnTo"))
+      .toBe(`${pathname}?${mocks.params}`);
+  },
+);
 
 it.each([["students", "Overview"], ["collections", "Fees"], ["reports", "Academics"]] as const)("opens %s on %s and offers exactly one profile entry", (context, tab) => {
   render(<StudentQuickDrawer {...scope} context={context} initialPeriod={initialPeriod} onClose={vi.fn()} />);
@@ -90,6 +108,19 @@ it("shows four subjects, expands inline, and links to the same report period and
   expect(screen.getByText("12")).toBeVisible();
   expect(mocks.query).toHaveBeenCalledWith("getStudentRecordAttendance", { ...scope, sessionId: "current", termId: "first" });
   expect(screen.queryByText("Still due")).not.toBeInTheDocument();
+});
+
+it.each(["drawer", "full profile"])("shows the same bill breakdown in the %s", view => {
+  if (view === "drawer") render(<StudentQuickDrawer {...scope} context="collections" initialPeriod={initialPeriod} onClose={vi.fn()} />);
+  else {
+    mocks.params = "schoolId=branch&studentId=student&tab=fees";
+    render(<RecordProfile kind="student" />);
+  }
+  const breakdown = within(screen.getByRole("region", { name: "Fees and reductions" }));
+  expect(breakdown.getAllByRole("term").map(item => item.textContent)).toEqual([
+    "Term & regular bills", "Past-due bills", "Discounts", "Waivers", "Net billed",
+  ]);
+  expect(breakdown.getAllByRole("definition").map(item => item.textContent)).toEqual(["₦90", "₦25", "-₦5", "-₦10", "₦100"]);
 });
 
 it("clears the fee term on session change and distinguishes no fees from a zero balance", () => {

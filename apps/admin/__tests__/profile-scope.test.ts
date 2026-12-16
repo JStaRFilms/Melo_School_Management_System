@@ -1,33 +1,25 @@
-import { describe, expect, it } from "vitest";
-import type { WorkspaceAccessSummary } from "@school/shared";
-import { getProfileTab, getProfileTabs, profileHrefWith, reportReturnHref } from "../app/admin/records/profile-scope";
+import { expect, it, vi } from "vitest";
+import ClassPage from "../app/admin/records/class/page";
+import { reportReturnHref } from "../app/admin/records/profile-scope";
 
-type Ready = Extract<WorkspaceAccessSummary, { state: "ready" }>;
-function access(...effectiveCapabilities: Ready["effectiveCapabilities"]): Ready {
-  return {
-    state: "ready", branch: { schoolId: "school", name: "School", slug: "school", status: "active" },
-    membership: null, displayTitle: null, effectiveCapabilities,
-    compatibility: { mode: "canonical", permissionManaged: true, legacyUserId: "legacy", legacyRole: "admin", legacyIsSchoolAdmin: false, adminParity: "review_required", legacyDefaultSchoolId: "school" },
-    teacherAssignments: { source: "domain_checks_required", legacyTeacherId: null },
-  };
-}
+const redirect = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ redirect }));
 
-describe("record profile tabs", () => {
-  it("ignores a direct Fees or Roster request without the matching capability", () => {
-    const tabs = getProfileTabs("class", access("academic.classes.manage", "academic.report_cards.preview"));
-    expect(tabs).toEqual(["overview", "results", "attendance"]);
-    expect(getProfileTab(tabs, "fees")).toBe("overview");
-    expect(getProfileTab(tabs, "roster")).toBe("overview");
-    expect(getProfileTabs("student", access("academic.report_cards.preview"))).toEqual(tabs);
-  });
+const scope = { schoolId: "s".repeat(32), classId: "c".repeat(32), sessionId: "e".repeat(32), termId: "t".repeat(32) };
 
-  it("adds only applicable tabs and retains the class and period when switching", () => {
-    const viewer = access("academic.classes.manage", "enrollment.intakes.manage", "finance.reports.view", "academic.report_cards.preview");
-    expect(getProfileTabs("class", viewer)).toEqual(["overview", "fees", "results", "attendance", "roster"]);
-    expect(getProfileTabs("staff", viewer)).toEqual(["overview"]);
-    expect(profileHrefWith(new URLSearchParams("classId=class&sessionId=session&termId=term&tab=fees"), { tab: "results" }))
-      .toBe("?classId=class&sessionId=session&termId=term&tab=results");
-    expect(reportReturnHref("/assessments/report-cards?studentId=student&termId=term")).toBe("/assessments/report-cards?studentId=student&termId=term");
-    expect(reportReturnHref("//example.com")).toBeNull();
-  });
+it.each([["overview", "/academic/students"], ["fees", "/billing/collections"], ["results", "/assessments/report-cards"]])(
+  "redirects legacy class bookmarks with tab %s to the matching workspace", async (tab, path) => {
+    await ClassPage({ searchParams: Promise.resolve({ ...scope, tab, returnTo: "//example.com" }) });
+    expect(redirect).toHaveBeenLastCalledWith(`${path}?${new URLSearchParams(scope)}`);
+  },
+);
+
+it("falls back to Classes without a valid class and drops malformed or repeated scope values", async () => {
+  await ClassPage({ searchParams: Promise.resolve({ schoolId: scope.schoolId, classId: [scope.classId, scope.classId], termId: "../records", tab: "fees" }) });
+  expect(redirect).toHaveBeenLastCalledWith(`/academic/classes?schoolId=${scope.schoolId}`);
+});
+
+it("only accepts report-card return links on student profiles", () => {
+  expect(reportReturnHref("/assessments/report-cards?studentId=student&termId=term")).toBe("/assessments/report-cards?studentId=student&termId=term");
+  expect(reportReturnHref("//example.com")).toBeNull();
 });
