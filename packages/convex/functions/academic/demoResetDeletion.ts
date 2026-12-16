@@ -63,6 +63,9 @@ async function verifySnapshot(ctx: MutationCtx, operation: {
   // Non-inventory links are never safe to delete implicitly. Indexed first()
   // reads protect against links introduced after the operator prepared the inventory.
   const id = operation.schoolId;
+  if (await ctx.db.query("schoolGovernanceRequests").withIndex("by_school_and_key", (q) => q.eq("schoolId", id)).first()) {
+    refuse("school governance history requires review");
+  }
   if (await ctx.db.query("studentTransfers").withIndex("by_source_school", (q) => q.eq("sourceSchoolId", id)).first() ||
       await ctx.db.query("studentTransfers").withIndex("by_destination_school", (q) => q.eq("destinationSchoolId", id)).first() ||
       await ctx.db.query("assetBranchShares").withIndex("by_owner", (q) => q.eq("ownerSchoolId", id)).first() ||
