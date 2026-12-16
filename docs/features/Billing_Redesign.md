@@ -39,7 +39,7 @@ Setting up reductions and applying them directly use distinct proprietor capabil
 
 Staff with permission to issue invoices can open **Create one-off bill** in the **Invoices** toolbar. Choose one session and term, then select students from up to 10 classes (200 students total). A class workspace or Collections handoff keeps the school, class, session and term fixed. Whole-class selection requires a complete roster; searching does not change the selection. Collections never issues a bill.
 
-Each student receives the same 1–30 required non-tuition charges in NGN. Review shows the exact recipients, per-student amount, total, due date and masked bank destination (or no transfer details). A saved review issues nothing until staff confirm. Progress stops sending new steps when the dialog closes. Reopen the original request in **All-school Billing → Invoices → Bill issuance**, under **More actions** on phone. Check an uncertain outcome there instead of creating another batch. See [Reviewed multi-class bills](MultiClassBillingRuns.md) for issuance and recovery details.
+Each student receives the same 1–30 required non-tuition charges in NGN. Review shows the exact recipients, per-student amount, total, due date and masked bank destination (or no transfer details). Reviewing alone saves nothing. Confirming saves the reviewed request before issuing. Progress stops sending new steps when the dialog closes. Reopen the original request in **All-school Billing → Invoices → Bill issuance**, under **More actions** on phone. Check an uncertain outcome there instead of creating another batch. See [Reviewed multi-class bills](MultiClassBillingRuns.md) for issuance and recovery details.
 
 ## Missing transfer details on issued invoices
 

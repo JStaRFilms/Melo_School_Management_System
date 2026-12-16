@@ -41,6 +41,7 @@ const classB = { classId: id<"classes">("classB"), name: "Primary 5" };
 const bank = { bankName: "Sample Bank", accountName: "Fees", maskedAccountNumber: "••4821" };
 const target = { schoolId: period.schoolId, runId: id<"billingRuns">("run") };
 const readName = "functions/billingRuns:getBillingRun";
+const scopeName = "functions/billing:getBillingClassContext";
 
 function preview(bill: Bill) {
   const groups = bill.classes.map(group => ({ classId: group.classId, name: group.classId === classA.classId ? classA.name : classB.name,
@@ -101,7 +102,7 @@ async function confirmBill() {
   fireEvent.click(screen.getByRole("button", { name: /Confirm and issue/ }));
 }
 
-it("selects across classes, preserves exclusions and search, and reviews the saved exact pairs and destination before one confirmation", async () => {
+it("selects across classes, preserves exclusions and search, and reviews the exact pairs and destination before one confirmation", async () => {
   const saved = () => fromSaved(mocks.save.mock.calls[0][0]);
   mocks.confirm.mockImplementation(async () => ready(saved()));
   mocks.advance.mockImplementation(async () => completed(ready(saved())));
@@ -120,13 +121,19 @@ it("selects across classes, preserves exclusions and search, and reviews the sav
   expect(within(review).getByRole("region", { name: "Exact recipients" })).not.toHaveTextContent("Ada Cole");
   expect(within(review).getByText("Fees · Sample Bank ••4821")).toBeInTheDocument();
   expect(within(review).getByText("₦250.1")).toBeInTheDocument();
-  expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({ classes: [
-    { classId: classA.classId, studentIds: ["zuri"] }, { classId: classB.classId, studentIds: ["lara"] },
-  ] }));
+  expect(mocks.save).not.toHaveBeenCalled();
   expect(within(review).getByRole("button", { name: "Confirm and issue 2 bills" })).toBeDisabled();
   expect(mocks.confirm).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Back to selection" }));
+  fireEvent.click(screen.getByRole("button", { name: "Review bill" }));
+  await screen.findByRole("dialog", { name: "Review one-off bill" });
+  expect(mocks.query).toHaveBeenCalledTimes(2);
+  expect(mocks.save).not.toHaveBeenCalled();
   await confirmBill();
   expect(await screen.findByRole("dialog", { name: "One-off bills issued" })).toHaveTextContent("No payment was recorded.");
+  expect(mocks.save.mock.calls).toEqual([[expect.objectContaining({ classes: [
+    { classId: classA.classId, studentIds: ["zuri"] }, { classId: classB.classId, studentIds: ["lara"] },
+  ] })]]);
   expect(mocks.confirm.mock.calls).toEqual([[{ ...target, reviewedVersion: "review-v1" }]]);
   expect(mocks.advance.mock.calls).toEqual([[{ ...target, expectedStep: 0 }]]);
   const group = screen.getByText("Primary 4", { selector: "summary strong" }).closest("details");
@@ -152,7 +159,7 @@ it("requires a complete roster for all and an explicit resolution for overlappin
   fireEvent.click(screen.getByRole("button", { name: "Use Primary 5 for Ada Cole" }));
   fireEvent.click(screen.getByRole("button", { name: "Review bill" }));
   await screen.findByRole("dialog", { name: "Review one-off bill" });
-  expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({ classes: [{ classId: classB.classId, studentIds: ["ada"] }] }));
+  expect(mocks.query).toHaveBeenCalledWith("functions/billingRuns:previewBillingRun", expect.objectContaining({ classes: [{ classId: classB.classId, studentIds: ["ada"] }] }));
 });
 
 it.each([200, 1])("enforces recipient and class limits without splitting (%i students in the first class)", firstSize => {
@@ -198,9 +205,13 @@ it("retries a lost save verbatim, then reads an unconfirmed response before offe
   openBill();
   selectAll("Primary 4");
   reviewBill();
-  fireEvent.click(await screen.findByRole("button", { name: "Check saved review" }));
   await confirmBill();
+  fireEvent.click(await screen.findByRole("button", { name: "Retry saving this review" }));
+  await screen.findByRole("dialog", { name: "Review one-off bill" });
+  expect(mocks.confirm).not.toHaveBeenCalled();
   expect(mocks.save.mock.calls[1]).toEqual(mocks.save.mock.calls[0]);
+  expect(screen.queryByRole("button", { name: "Back to selection" })).not.toBeInTheDocument();
+  await confirmBill();
   fireEvent.click(await screen.findByRole("button", { name: "Check issuance status" }));
   const resume = await screen.findByRole("button", { name: "Resume issuance" });
   expect(mocks.query).toHaveBeenLastCalledWith(readName, target);
@@ -211,7 +222,7 @@ it("retries a lost save verbatim, then reads an unconfirmed response before offe
   expect(mocks.advance.mock.calls).toEqual([[{ ...target, expectedStep: 3 }]]);
 });
 
-it("reads the original saved review before allowing changes after a stale confirmation", async () => {
+it("reads the original saved review before reporting a stale confirmation without allowing a new request", async () => {
   mocks.confirm.mockRejectedValueOnce(new ConvexError({ code: "REVIEW_CHANGED" }));
   mocks.query.mockImplementation(async (ref, bill: Bill) => ref === readName ? fromSaved(mocks.save.mock.calls[0][0]) : preview(bill));
   openBill();
@@ -220,22 +231,22 @@ it("reads the original saved review before allowing changes after a stale confir
   await confirmBill();
   fireEvent.click(await screen.findByRole("button", { name: "Check issuance status" }));
   expect(await screen.findByText(/No bills were issued from this review/)).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /Confirm and issue/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Confirm and issue|Back to selection/ })).not.toBeInTheDocument();
   expect(mocks.advance).not.toHaveBeenCalled();
 });
 
 it("discovers the original run read-only, then recovers a lost step without guessing what committed", async () => {
   const current = ready(savedFixture);
   mocks.history.mockReturnValue({ results: [current], status: "Exhausted" });
-  mocks.query.mockResolvedValueOnce(current).mockResolvedValueOnce(current).mockRejectedValueOnce(new Error("Denied"));
+  mocks.query.mockResolvedValueOnce(current).mockResolvedValueOnce(period).mockResolvedValueOnce(current).mockRejectedValueOnce(new Error("Denied"));
   mocks.advance.mockRejectedValueOnce(new Error("No reply"));
   render(<OneOffBillHistory schoolId={period.schoolId} connected onClose={vi.fn()} />);
   fireEvent.click(screen.getByRole("button", { name: /Science fair/ }));
-  expect(await screen.findByRole("dialog", { name: "Issuance paused" })).toBeInTheDocument();
+  expect(await screen.findByRole("dialog", { name: "Issuance paused" })).toHaveAccessibleDescription("First Term · 2026/27 · NGN");
   expect(mocks.advance).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Resume issuance" }));
   fireEvent.click(await screen.findByRole("button", { name: "Check issuance status" }));
-  await waitFor(() => expect(mocks.query).toHaveBeenCalledTimes(3));
+  await waitFor(() => expect(mocks.query).toHaveBeenCalledTimes(4));
   expect(screen.getByRole("dialog", { name: "Issuance not confirmed" })).toHaveTextContent("Don’t create another batch");
   mocks.query.mockResolvedValueOnce(completed(current));
   fireEvent.click(await screen.findByRole("button", { name: "Check issuance status" }));
@@ -243,12 +254,40 @@ it("discovers the original run read-only, then recovers a lost step without gues
   expect(mocks.advance.mock.calls).toEqual([[{ ...target, expectedStep: 0 }]]);
 });
 
+it.each(["review", "ready"] as const)("opens a saved %s with its exact period or keeps it read-only when verification fails", async state => {
+  const saved = { ...(state === "review" ? savedFixture : ready(savedFixture)), sessionId: id<"academicSessions">("older-session"), termId: id<"academicTerms">("older-term") };
+  mocks.history.mockReturnValue({ results: [saved], status: "Exhausted" });
+  mocks.query.mockResolvedValueOnce(saved).mockResolvedValueOnce({ sessionName: "2025/26", termName: "Second Term" })
+    .mockResolvedValueOnce(saved).mockResolvedValueOnce(null);
+  const title = state === "review" ? "Review one-off bill" : "Issuance paused";
+  const action = state === "review" ? /Confirm and issue/ : "Resume issuance";
+  const { unmount } = render(<OneOffBillHistory schoolId={period.schoolId} connected onClose={vi.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: /Science fair/ }));
+  const dialog = await screen.findByRole("dialog", { name: title });
+  expect(dialog).toHaveAccessibleDescription("Second Term · 2025/26 · NGN");
+  expect(mocks.query).toHaveBeenCalledWith(scopeName, { schoolId: period.schoolId, classId: classA.classId,
+    sessionId: saved.sessionId, termId: saved.termId });
+  if (state === "review") fireEvent.click(within(dialog).getByRole("checkbox", { name: /I checked the students/ }));
+  expect(within(dialog).getByRole("button", { name: action })).toBeEnabled();
+  unmount();
+  render(<OneOffBillHistory schoolId={period.schoolId} connected onClose={vi.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: /Science fair/ }));
+  const unavailable = await screen.findByRole("dialog", { name: title });
+  expect(within(unavailable).getByText(/saved session and term couldn’t be verified/)).toBeInTheDocument();
+  const disabled = within(unavailable).getByRole("button", { name: action });
+  expect(disabled).toBeDisabled();
+  fireEvent.click(disabled);
+  expect(mocks.save).not.toHaveBeenCalled();
+  expect(mocks.confirm).not.toHaveBeenCalled();
+  expect(mocks.advance).not.toHaveBeenCalled();
+});
+
 it.each(["close", "unmount", "disconnect"] as const)("stops sending steps after %s while a step is in flight", async interruption => {
   const current = ready(savedFixture);
   let finishStep: ((run: BillRun) => void) | undefined;
   mocks.query.mockResolvedValue(current);
   mocks.advance.mockImplementation(() => new Promise<BillRun>(resolve => { finishStep = resolve; }));
-  const props = { initialRun: current, schoolId: period.schoolId, onClose: vi.fn() };
+  const props = { initialRun: current, savedPeriod: period, schoolId: period.schoolId, onClose: vi.fn() };
   const { unmount, rerender } = render(<OneOffBillDialog {...props} connected />);
   fireEvent.click(screen.getByRole("button", { name: "Resume issuance" }));
   await waitFor(() => expect(mocks.advance).toHaveBeenCalledTimes(1));
@@ -270,7 +309,7 @@ it("advances acknowledged steps in order, then pauses when enrolment blocks a st
       rows: group.rows.map((row, i) => i === 0 ? { ...row, outcome: { status: "blocked", reason: "enrollment_changed" } } : row) })) };
   mocks.query.mockResolvedValue(current);
   mocks.advance.mockResolvedValueOnce(ready(current, 1)).mockResolvedValueOnce(blocked);
-  render(<OneOffBillDialog initialRun={current} schoolId={period.schoolId} connected onClose={vi.fn()} />);
+  render(<OneOffBillDialog initialRun={current} savedPeriod={period} schoolId={period.schoolId} connected onClose={vi.fn()} />);
   fireEvent.click(screen.getByRole("button", { name: "Resume issuance" }));
   expect(await screen.findByRole("button", { name: "Resume 1 pending bill" })).toBeEnabled();
   expect(mocks.advance.mock.calls).toEqual([[{ ...target, expectedStep: 0 }], [{ ...target, expectedStep: 1 }]]);

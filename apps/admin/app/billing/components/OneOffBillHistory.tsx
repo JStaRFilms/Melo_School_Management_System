@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useConvex, usePaginatedQuery } from "convex/react";
+import { api } from "@school/convex/_generated/api";
 import { WorkspaceDialog, workspaceControlClass } from "@school/ui";
 import { CollectionsReadBoundary } from "../collections/collections-data";
 import { OneOffBillDialog } from "./OneOffBillDialog";
@@ -19,22 +20,38 @@ export function OneOffBillHistory(props: Props) {
 
 function History({ schoolId, connected, onClose }: Props) {
   const client = useConvex();
-  const [run, setRun] = useState<BillRun>();
+  const [opened, setOpened] = useState<{ run: BillRun; period?: BillPeriod }>();
   const [opening, setOpening] = useState(false);
   const [failed, setFailed] = useState(false);
-  const history = usePaginatedQuery(billingRuns.listBillingRuns, run ? "skip" : { schoolId }, { initialNumItems: 10 });
+  const history = usePaginatedQuery(billingRuns.listBillingRuns, opened ? "skip" : { schoolId }, { initialNumItems: 10 });
   async function openRun(runId: BillRun["runId"]) {
     setOpening(true);
     setFailed(false);
     try {
-      setRun(await client.query(billingRuns.getBillingRun, { schoolId, runId }));
+      const run = await client.query(billingRuns.getBillingRun, { schoolId, runId });
+      const { sessionId, termId } = run;
+      let period: BillPeriod | undefined;
+      try {
+        // One class can disappear while the other classes and the reviewed period remain valid.
+        for (const { classId } of run.classes) {
+          const context = await client.query(api.functions.billing.getBillingClassContext, { schoolId, classId, sessionId, termId });
+          if (context?.sessionName.trim() && context.termName.trim()) {
+            period = { schoolId, sessionId, termId, sessionName: context.sessionName, termName: context.termName };
+            break;
+          }
+        }
+      } catch {
+        // Keep the run readable even when its period cannot be verified.
+      }
+      setOpened({ run, period });
     } catch {
       setFailed(true);
     } finally {
       setOpening(false);
     }
   }
-  if (run) return <OneOffBillDialog key={run.runId} schoolId={schoolId} initialRun={run} connected={connected} onClose={onClose} />;
+  if (opened) return <OneOffBillDialog key={opened.run.runId} schoolId={schoolId} initialRun={opened.run} savedPeriod={opened.period}
+    connected={connected} onClose={onClose} />;
   return <WorkspaceDialog title="Bill issuance" description="Open a saved review or check the outcome of an earlier request." onClose={onClose} placement="right" wide scrollBody>
     {(!connected || opening || history.status === "LoadingFirstPage" || history.status === "LoadingMore") && <p role="status" className="mb-2 text-sm text-ui-fg-muted">
       {!connected ? "Not connected. Reconnect to check your bill requests." : opening ? "Checking the selected request…" : "Loading bill requests…"}
