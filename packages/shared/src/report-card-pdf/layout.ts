@@ -44,7 +44,7 @@ export type TemplateContext = {
   primaryInk: RGB;
   accent: RGB;
   accentContrast: RGB;
-  images: { logo: PDFImage | null; photo: PDFImage | null; signature: PDFImage | null; stamp: PDFImage | null };
+  images: { logo: PDFImage | null; photo: PDFImage | null; classTeacherSignature: PDFImage | null; signature: PDFImage | null; stamp: PDFImage | null };
   draftNotices: string[];
 };
 export type TemplateSections = { results: FlowGroup[]; remarks: FlowGroup[]; signatures: FlowGroup };

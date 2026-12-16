@@ -165,6 +165,7 @@ import type * as functions_academic_subjectAggregationSelectionHelpers from "../
 import type * as functions_academic_subjectAggregations from "../functions/academic/subjectAggregations.js";
 import type * as functions_academic_teacherAccess from "../functions/academic/teacherAccess.js";
 import type * as functions_academic_teacherSelectors from "../functions/academic/teacherSelectors.js";
+import type * as functions_academic_teacherSignatures from "../functions/academic/teacherSignatures.js";
 import type * as functions_academic_tenantPurge from "../functions/academic/tenantPurge.js";
 import type * as functions_academic_tenantPurgeAction from "../functions/academic/tenantPurgeAction.js";
 import type * as functions_academic_tenantPurgeManifest from "../functions/academic/tenantPurgeManifest.js";
@@ -465,6 +466,7 @@ declare const fullApi: ApiFromModules<{
   "functions/academic/subjectAggregations": typeof functions_academic_subjectAggregations;
   "functions/academic/teacherAccess": typeof functions_academic_teacherAccess;
   "functions/academic/teacherSelectors": typeof functions_academic_teacherSelectors;
+  "functions/academic/teacherSignatures": typeof functions_academic_teacherSignatures;
   "functions/academic/tenantPurge": typeof functions_academic_tenantPurge;
   "functions/academic/tenantPurgeAction": typeof functions_academic_tenantPurgeAction;
   "functions/academic/tenantPurgeManifest": typeof functions_academic_tenantPurgeManifest;

@@ -2653,6 +2653,17 @@
     },
     "shape": "1557:24869dc:546c480"
   },
+  "documentedArrearsReferences": {
+    "ownership": "direct-unindexed",
+    "reason": "School-owned arrears reference claims indexed by school and reference; no standalone by_school index or storage.",
+    "references": [
+      { "path": "invoiceId", "target": "studentInvoices", "optional": false },
+      { "path": "schoolId", "target": "schools", "optional": false }
+    ],
+    "bySchool": false,
+    "storage": {},
+    "shape": "593:23152b4f:8b8a1ce3"
+  },
   "demoSeedStorageCleanup": {
     "ownership": "direct-indexed",
     "reason": "schoolId with by_school; indexed tenant purge candidate, demo reset needs separate review",
@@ -3340,14 +3351,19 @@
         "optional": false
       },
       {
-        "path": "issuedBy",
-        "target": "users",
-        "optional": false
+        "path": "classTeacherSignatureStorageId",
+        "target": "_storage",
+        "optional": true
       },
       {
         "path": "headTeacherSignatureStorageId",
         "target": "_storage",
         "optional": true
+      },
+      {
+        "path": "issuedBy",
+        "target": "users",
+        "optional": false
       },
       {
         "path": "report.classId",
@@ -3425,9 +3441,10 @@
       "headTeacherSignatureStorageId": "legacy-extractor",
       "schoolLogoStorageId": "legacy-extractor",
       "schoolStampStorageId": "legacy-extractor",
-      "studentPhotoStorageId": "legacy-extractor"
+      "studentPhotoStorageId": "legacy-extractor",
+      "classTeacherSignatureStorageId": "legacy-extractor"
     },
-    "shape": "11396:51bff6f:d55d1039"
+    "shape": "11614:25a72514:93043348"
   },
   "knowledgeMaterialChunks": {
     "ownership": "direct-indexed",
@@ -5200,7 +5217,7 @@
       "logoStorageId": "school-root",
       "schoolStampStorageId": "school-root"
     },
-    "shape": "3299:6eb90070:6210f15c"
+    "shape": "3361:9dbd905d:8555f61"
   },
   "schoolSiteAssets": {
     "ownership": "direct-indexed",
@@ -6540,6 +6557,32 @@
     "storage": {},
     "shape": "1731:12123d95:81e25645"
   },
+  "teacherSignatureAssets": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned class teacher signature assets, including those retained by certified reports.",
+    "storage": {
+      "storageId": "legacy-extractor"
+    },
+    "bySchool": true,
+    "references": [
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      },
+      {
+        "path": "storageId",
+        "target": "_storage",
+        "optional": false
+      },
+      {
+        "path": "userId",
+        "target": "users",
+        "optional": false
+      }
+    ],
+    "shape": "320:c6bab479:afad8b93"
+  },
   "users": {
     "ownership": "direct-indexed",
     "reason": "schoolId with by_school; indexed tenant purge candidate, demo reset needs separate review",
@@ -6575,14 +6618,21 @@
         "optional": false
       },
       {
+        "path": "signatureStorageId",
+        "target": "_storage",
+        "optional": true
+      },
+      {
         "path": "staffArchiveAccess.membershipId",
         "target": "branchMemberships",
         "optional": true
       }
     ],
     "bySchool": true,
-    "storage": {},
-    "shape": "3615:87b490e5:b77159c3"
+    "storage": {
+      "signatureStorageId": "legacy-extractor"
+    },
+    "shape": "3911:e375264a:895a4420"
   },
   "classResultExclusions": {
     "ownership": "direct-indexed",

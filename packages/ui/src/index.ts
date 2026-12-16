@@ -17,3 +17,4 @@ export * from "./components/WorkspaceProfile";
 export * from "./components/WorkspacePanel";
 export * from "./components/WorkspacePriority";
 export * from "./components/InvoiceAddOns";
+export * from "./components/SignatureUpload";
