@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { WORKSPACE_ROUTE_REGISTRY } from "@school/shared";
+import { WORKSPACE_ROUTE_REGISTRY } from "@school/shared/workspace-route-registry";
 
 export default async function Page({ searchParams }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
