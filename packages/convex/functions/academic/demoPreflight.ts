@@ -161,7 +161,7 @@ export const inspectDemoLinksInternal = internalQuery({
     }
     if (!school) return { school: null, blockers };
     const id = school._id;
-    const [transfersOut, transfersIn, sharesOut, sharesIn, migrationsOut, migrationsIn, groups, claims, pendingStorage] = await Promise.all([
+    const [transfersOut, transfersIn, sharesOut, sharesIn, migrationsOut, migrationsIn, groups, claims, governance, pendingStorage] = await Promise.all([
       ctx.db.query("studentTransfers").withIndex("by_source_school", (q) => q.eq("sourceSchoolId", id)).first(),
       ctx.db.query("studentTransfers").withIndex("by_destination_school", (q) => q.eq("destinationSchoolId", id)).first(),
       ctx.db.query("assetBranchShares").withIndex("by_owner", (q) => q.eq("ownerSchoolId", id)).first(),
@@ -170,6 +170,7 @@ export const inspectDemoLinksInternal = internalQuery({
       ctx.db.query("migrationState").withIndex("by_target_school", (q) => q.eq("targetSchoolId", id)).first(),
       ctx.db.query("schoolGroupBranches").withIndex("by_school", (q) => q.eq("schoolId", id)).first(),
       ctx.db.query("admissionNumberClaims").withIndex("by_school_number", (q) => q.eq("schoolId", id)).first(),
+      ctx.db.query("schoolGovernanceRequests").withIndex("by_school_and_key", (q) => q.eq("schoolId", id)).first(),
       ctx.db.query("demoSeedStorageCleanup").withIndex("by_school", (q) => q.eq("schoolId", id)).first(),
     ]);
     if (transfersOut || transfersIn) blockers.push("studentTransfers: school link requires cross-school review");
@@ -177,6 +178,7 @@ export const inspectDemoLinksInternal = internalQuery({
     if (migrationsOut || migrationsIn) blockers.push("migrationState: school link requires cross-school review");
     if (groups) blockers.push("schoolGroupBranches: shared group ownership not resolved");
     if (claims) blockers.push("admissionNumberClaims: direct school rows lack by_school index");
+    if (governance) blockers.push("schoolGovernanceRequests: governance history requires review before reset");
     if (pendingStorage && !blockers.includes("demoSeedStorageCleanup: pending storage claims")) blockers.push("demoSeedStorageCleanup: pending storage claims");
     return { school: { id, name: school.name }, blockers };
   },
