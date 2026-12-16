@@ -16,7 +16,7 @@ afterEach(cleanup);
 describe("staff narrative print", () => {
   it("marks draft paper unpublished and separates issued print", () => {
     state.issued = false;
-    const view = render(<NarrativeReview studentId="child" classId="class" sessionId="session" termId="term" />);
+    const view = render(<NarrativeReview schoolId="school" studentId="child" classId="class" sessionId="session" termId="term" />);
     expect(screen.getByText(/Draft, not published - not visible to families/)).toBeTruthy();
     expect(screen.queryByText("Print issued report")).toBeNull();
     expect(screen.getByText("School head title: Director")).toBeTruthy();
@@ -39,7 +39,7 @@ describe("staff narrative print", () => {
     expect(css).toContain("main * { color: #111827 !important; background: white !important; }");
     expect(css).toContain("border-color: #111827 !important");
     state.issued = true;
-    view.rerender(<NarrativeReview studentId="child" classId="class" sessionId="session" termId="term" />);
+    view.rerender(<NarrativeReview schoolId="school" studentId="child" classId="class" sessionId="session" termId="term" />);
     expect(screen.getByText("Print issued report")).toBeTruthy();
     expect(screen.getByText("School head title: Principal")).toBeTruthy();
     expect(screen.queryByText(/Draft, not published/)).toBeNull();

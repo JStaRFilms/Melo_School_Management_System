@@ -12,7 +12,7 @@ vi.mock("convex/react", () => ({ useQuery: () => state.empty ? { skipped: 0, rep
 } }] } }));
 afterEach(() => { cleanup(); state.empty = false; });
 it("prints only issued snapshots with skipped count and page-safe long comments", () => {
-  const { container } = render(<NarrativeClassPrint classId="class" sessionId="session" termId="term" onExit={() => {}} />);
+  const { container } = render(<NarrativeClassPrint schoolId="school" classId="class" sessionId="session" termId="term" onExit={() => {}} />);
   expect(screen.getByText(/1 issued reports ready. 1 students skipped/)).toBeTruthy();
   expect(screen.getByText("School head title: Head of School")).toBeTruthy();
   expect(screen.getByText(/Former class | 2025/)).toBeTruthy();
@@ -43,7 +43,7 @@ it("prints only issued snapshots with skipped count and page-safe long comments"
 });
 it("shows an empty issued batch safely without a paper or print action", () => {
   state.empty = true;
-  const { container } = render(<NarrativeClassPrint classId="class" sessionId="session" termId="term" onExit={() => {}} />);
+  const { container } = render(<NarrativeClassPrint schoolId="school" classId="class" sessionId="session" termId="term" onExit={() => {}} />);
   expect(screen.getByRole("status").textContent).toContain("0 issued reports ready. 0 students skipped");
   expect(screen.queryByRole("button", { name: "Print issued class reports" })).toBeNull();
   expect(container.querySelector(".batch-sheet")).toBeNull();
