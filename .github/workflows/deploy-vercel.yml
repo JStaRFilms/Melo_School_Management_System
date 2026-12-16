@@ -56,7 +56,8 @@ jobs:
   deploy:
     name: Deploy ${{ inputs.apps || inputs.app }} (${{ inputs.target }})
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Leave five minutes outside the deployment step for checkout and setup.
+    timeout-minutes: 125
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -69,6 +70,8 @@ jobs:
           node-version: "22"
 
       - name: Run on-demand Vercel deploy
+        # Seven serial deployments can take up to 116m 40s including API requests and polling.
+        timeout-minutes: 120
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
