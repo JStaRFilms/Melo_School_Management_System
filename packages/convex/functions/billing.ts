@@ -3685,11 +3685,11 @@ export const reserveInvoicePaymentLinkInternal = internalMutation({
 });
 
 export const releaseRejectedInvoiceLinkInternal = internalMutation({
-  args: { schoolId: v.id("schools"), reference: v.string() },
-  handler: async (ctx, { schoolId, reference }) => {
+  args: { schoolId: v.id("schools"), reference: v.string(), oldestFirst: v.optional(v.boolean()) },
+  handler: async (ctx, { schoolId, reference, oldestFirst }) => {
     const attempt = await loadBillingPaymentAttemptByReference(ctx, schoolId, reference);
     if (attempt?.status === "link_generated" && !attempt.authorizationUrl && !attempt.paymentId && !attempt.gatewayEventId &&
-        !attempt.oldestFirstReview) await ctx.db.delete(attempt._id);
+        Boolean(attempt.oldestFirstReview) === Boolean(oldestFirst)) await ctx.db.delete(attempt._id);
   },
 });
 
@@ -3932,7 +3932,13 @@ export const initializePortalOnlinePayment = action({
           checkoutPayload: paymentLink.checkoutPayload,
         });
         return paymentLink;
-      } catch {
+      } catch (error) {
+        if (isDefinitiveBillingGatewayRejection(error)) {
+          await ctx.runMutation(internal.functions.billing.releaseRejectedInvoiceLinkInternal, {
+            schoolId: reserved.schoolId, reference, oldestFirst: true,
+          });
+          throw new ConvexError("Paystack rejected this checkout. Try again.");
+        }
         // A missing reply does not prove that the provider rejected this reference.
         throw new ConvexError({ code: "CHECK_ORIGINAL_PAYMENT", reference,
           message: "Couldn’t open checkout. Check the original payment before trying again." });

@@ -4,7 +4,7 @@ import { mutation, query, type MutationCtx, type QueryCtx } from "../_generated/
 import { gateCaptureMethod, gateDirection, gateEntryStatus } from "../schema/v2Gate";
 import { DEFAULT_SCHOOL_TIMEZONE } from "./academic/emailSender";
 import { activeGateClearancePolicy, gateEntryStatusForStudent } from "./feeClearanceEvaluation";
-import { auditGateOperation, gateLeaseExpiry, getGateStudent, requireGateAccess } from "./gateAccess";
+import { auditGateOperation, gateLeaseExpiry, getGateStudent, leaseDurationMs, requireGateAccess } from "./gateAccess";
 
 const eventInput = v.object({
   studentId: v.id("students"),
@@ -36,9 +36,9 @@ function validateDeviceId(deviceId: string) {
   if (!deviceId.trim() || deviceId.length > 128) throw new ConvexError("Enter a valid Gate device ID.");
 }
 
-function sameEvent(event: GateEventInput, previous: GateEventInput) {
+function sameEvent(event: GateEventInput, previous: GateEventInput & { clientCapturedAt?: number }) {
   return previous.studentId === event.studentId && previous.direction === event.direction &&
-    previous.capturedAt === event.capturedAt && previous.captureMethod === event.captureMethod &&
+    (previous.clientCapturedAt ?? previous.capturedAt) === event.capturedAt && previous.captureMethod === event.captureMethod &&
     previous.note === event.note;
 }
 
@@ -47,10 +47,11 @@ async function planEvent(
   scope: DeviceScope,
   event: GateEventInput,
   asOf: number,
+  offline: boolean,
 ) {
   const ref = { clientEventId: event.clientEventId, studentId: event.studentId };
   if (!event.clientEventId.trim() || event.clientEventId.length > 128 || (event.note?.length ?? 0) > 500 ||
-      !Number.isSafeInteger(event.capturedAt) || event.capturedAt <= 0 || event.capturedAt > asOf + 60_000) {
+      !Number.isSafeInteger(event.capturedAt) || event.capturedAt <= 0) {
     return { ...ref, status: "conflict", code: "invalid_event" } as const;
   }
   const previous = await ctx.db.query("gateEvents")
@@ -60,6 +61,9 @@ async function planEvent(
     return previous.actorMembershipId === scope.membershipId && previous.deviceId === scope.deviceId && sameEvent(event, previous)
       ? { ...ref, status: "duplicate" } as const
       : { ...ref, status: "conflict", code: "event_id_in_use" } as const;
+  }
+  if (offline && (event.capturedAt < asOf - leaseDurationMs || event.capturedAt > asOf + 60_000)) {
+    return { ...ref, status: "conflict", code: "invalid_event" } as const;
   }
   const student = await ctx.db.get(event.studentId);
   if (!student || !await getGateStudent(ctx, scope.schoolId, student)) {
@@ -104,9 +108,11 @@ async function postEvent(
   policy: Doc<"feeClearancePolicies"> | null,
   offlineLease: Doc<"gateRosterLeases"> | null | undefined,
 ): Promise<Infer<typeof eventResult>> {
-  const plan = await planEvent(ctx, scope, event, recordedAt);
+  const offline = offlineLease !== undefined;
+  const plan = await planEvent(ctx, scope, event, recordedAt, offline);
   if (plan.status !== "ready") return plan;
-  const { studentId, clientEventId, direction, capturedAt, captureMethod, note } = event;
+  const { studentId, clientEventId, direction, captureMethod, note } = event;
+  const capturedAt = offline ? event.capturedAt : recordedAt;
   const hasLeasedClearance = offlineLease && event.observedEntryStatus === "cleared" &&
     capturedAt >= offlineLease.issuedAt && capturedAt < gateLeaseExpiry(offlineLease, policy);
   // A queued observation can only carry clearance if it had a valid lease and
@@ -118,6 +124,7 @@ async function postEvent(
   const eventId = await ctx.db.insert("gateEvents", {
     schoolId: scope.schoolId, branchId: scope.schoolId, studentId, direction, clientEventId,
     capturedAt, recordedAt, captureMethod, actorUserId: scope.actorUserId, actorMembershipId: scope.membershipId,
+    clientCapturedAt: offline ? undefined : event.capturedAt,
     deviceId: scope.deviceId, entryStatusAtCapture, note,
   });
   const dateParts = new Map(dateFormatter.formatToParts(capturedAt).map(part => [part.type, part.value]));
@@ -131,7 +138,7 @@ async function postEvent(
   if (daily) await ctx.db.patch(daily._id, timestamps);
   else await ctx.db.insert("attendanceDaily", { schoolId: scope.schoolId, studentId, dateKey, ...timestamps });
 
-  await addParentNotices(ctx, plan.student, eventId, event);
+  await addParentNotices(ctx, plan.student, eventId, { ...event, capturedAt });
   await auditGateOperation(ctx, scope, {
     action: "gate.event_recorded", targetType: "student", targetId: studentId,
     correlationId: eventId, safeSummary: direction === "in" ? "Recorded a Gate arrival." : "Recorded a Gate departure.",
@@ -194,7 +201,7 @@ export const previewGateSyncBatch = query({
     const planned = new Map<string, GateEventInput>();
     const results: Array<Infer<typeof duplicate> | Infer<typeof rejected> | { clientEventId: string; studentId: Id<"students">; status: "ready" }> = [];
     for (const event of events) {
-      const plan = await planEvent(ctx, { ...access, deviceId }, event, asOf);
+      const plan = await planEvent(ctx, { ...access, deviceId }, event, asOf, true);
       if (plan.status !== "ready") {
         results.push(plan);
         continue;

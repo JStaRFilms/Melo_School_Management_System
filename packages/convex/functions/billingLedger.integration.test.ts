@@ -1070,6 +1070,73 @@ test("family oldest-first confirmation reserves one mocked checkout and returns 
   } finally { vi.unstubAllEnvs(); vi.unstubAllGlobals(); }
 });
 
+test.each([400, 503, "network"] as const)("oldest-first checkout handles provider failure %s without losing recovery", async failure => {
+  const f = await twoTermModeB("termly");
+  await enableTestCheckout(f);
+  vi.stubEnv("MELO_OLDEST_FIRST_ENABLED", "true");
+  vi.stubEnv("MELO_PAYSTACK_TEST_SECRET_KEY", "sk_test_rejected_oldest_first");
+  const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+    status: true, data: { authorization_url: "https://checkout.paystack.com/retry" },
+  })));
+  if (failure === "network") fetchMock.mockRejectedValueOnce(new Error("network disconnected"));
+  else fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ status: false, message: "Invalid checkout" }), { status: failure }));
+  vi.stubGlobal("fetch", fetchMock);
+  try {
+    const invoiceId = f.invoiceId;
+    const preview = await f.parent.query(finance.billingOutstandingFees.previewOwnOldestFirstCheckout, { invoiceId });
+    const args = { invoiceId, oldestFirst: { amountMinor: preview.requestedMinor, confirmation: preview.confirmation } };
+    const checkout = () => f.parent.action(finance.billing.initializePortalOnlinePayment, args);
+    const attempts = () => f.t.run(ctx => ctx.db.query("billingPaymentAttempts").take(2));
+    if (failure === 400) {
+      await expect(checkout()).rejects.toThrow(/Paystack rejected this checkout/);
+      expect(await attempts()).toEqual([]);
+      await expect(checkout()).resolves.toMatchObject({ authorizationUrl: "https://checkout.paystack.com/retry" });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } else {
+      await expect(checkout()).rejects.toThrow(/CHECK_ORIGINAL_PAYMENT/);
+      const [attempt] = await attempts();
+      expect(attempt).toMatchObject({ oldestFirstReview: expect.any(Object) });
+      expect(attempt.authorizationUrl).toBeFalsy();
+      await expect(checkout()).rejects.toThrow(/Check the original payment/);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(await attempts()).toEqual([attempt]);
+    }
+  } finally { vi.unstubAllEnvs(); vi.unstubAllGlobals(); }
+});
+
+test("oldest-first can stop at a full-pay bill within the same tuition bucket", async () => {
+  const f = await twoTermModeB("termly");
+  await f.t.run(ctx => ctx.db.patch(f.oldest, { allowPartialPayments: false }));
+  const preview = (amountMinor?: number) => f.parent.query(finance.billingOutstandingFees.previewOwnOldestFirstCheckout, {
+    invoiceId: f.invoiceId, amountMinor,
+  });
+  expect(await preview()).toMatchObject({ allowPartialPayments: true, minimumPartialMinor: 600_000 });
+  await expect(preview(599_999)).rejects.toThrow(/full remaining balance/);
+  expect(await preview(600_000)).toMatchObject({
+    amountMinor: 600_000, rows: [
+      { invoiceId: f.oldest, appliedMinor: 600_000, afterMinor: 0 },
+      { invoiceId: f.second, appliedMinor: 0, afterMinor: 200_000 },
+      { invoiceId: f.invoiceId, appliedMinor: 0 },
+    ],
+  });
+  expect(await preview(700_000)).toMatchObject({
+    amountMinor: 700_000, rows: [
+      { invoiceId: f.oldest, appliedMinor: 600_000, afterMinor: 0 },
+      { invoiceId: f.second, appliedMinor: 100_000, afterMinor: 100_000 },
+      { invoiceId: f.invoiceId, appliedMinor: 0 },
+    ],
+  });
+});
+
+test("a same-bucket spill into an invoice without overrides must meet the default minimum", async () => {
+  const f = await twoTermModeB("termly");
+  await expect(f.preview(650_000)).rejects.toThrow(/Part payments start at/);
+  await expect(f.preview(700_000)).resolves.toMatchObject({ rows: [
+    { invoiceId: f.oldest, appliedMinor: 600_000 }, { invoiceId: f.second, appliedMinor: 100_000 },
+    { invoiceId: f.invoiceId, appliedMinor: 0 },
+  ] });
+});
+
 test("an exact one-bill oldest-first checkout retains the paid-in-full proof until that proof changes", async () => {
   const f = await twoTermModeB("termly");
   await f.t.run(ctx => ctx.db.patch("studentInvoices", f.second, { status: "paid", balanceDue: 0, amountPaid: 2000 }));

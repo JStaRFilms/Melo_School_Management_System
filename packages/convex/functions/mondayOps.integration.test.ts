@@ -270,7 +270,7 @@ test("absence and cover previews find exact conflicts and stale slot commands ca
   await expect(teacher.session.query(timetable.listDayAbsences, { schoolId: f.schoolId, day, ...page })).rejects.toThrow("permission");
 });
 
-test("payroll staff search returns only active school payee labels to managers", async () => {
+test("inactive matches do not crowd active payees out of the payroll search", async () => {
   const f = await fixture();
   const manager = await f.actor("preparer", ["finance.payroll.manage"]);
   const reviewer = await f.actor("reviewer", ["finance.payroll.approve"]);
@@ -278,7 +278,10 @@ test("payroll staff search returns only active school payee labels to managers",
   const driver = await f.t.run(async (ctx) => {
     const staff = { schoolId: f.schoolId, role: "staff" as const, ...dates };
     await ctx.db.insert("users", { ...staff, role: "teacher", name: "Adanna Teacher", email: "teacher@school.test", authId: "teacher" });
-    await ctx.db.insert("users", { ...staff, isArchived: true, name: "Adanna Archived", email: "archived@school.test", authId: "archived" });
+    for (let i = 0; i < 40; i++) {
+      const inactive = i % 2 ? { isArchived: true } : { employmentStatus: "departed" as const };
+      await ctx.db.insert("users", { ...staff, ...inactive, name: "Adanna", email: `inactive-${i}@school.test`, authId: `inactive-${i}` });
+    }
     await ctx.db.insert("users", { ...staff, schoolId: f.otherSchoolId, name: "Adanna Other", email: "other@school.test", authId: "other" });
     return ctx.db.insert("users", { ...staff, name: "Adanna Driver", email: "driver@school.test", authId: "driver" });
   });
