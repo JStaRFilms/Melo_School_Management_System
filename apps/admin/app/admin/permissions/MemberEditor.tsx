@@ -11,7 +11,7 @@ import { PermissionList, PermissionPicker } from "../components/CapabilityCheckl
 import { AccessChangeDetails, AccessChangeSummary, PermissionReviewFields } from "./PermissionReview";
 import { StartingRoles } from "./StartingRoles";
 import { DelegationReview } from "./DelegationReview";
-import { permissionDiff, rbac, staffTitle, type Configuration, type Member, type Workspace } from "./permission-workspace";
+import { isStartingRoleSelected, permissionDiff, rbac, staffTitle, startingRoleOptions, type Configuration, type Member, type PermissionDraft, type Workspace } from "./permission-workspace";
 
 const filters = ["All", "Changed", "Sensitive"] as const;
 const summaryLink = "flex min-h-11 cursor-pointer items-center text-xs font-extrabold text-ui-accent-fg hover:underline";
@@ -24,7 +24,7 @@ export function MemberEditor({ schoolId, branchName, member, workspace, initial,
   initial: Configuration;
   chooseStaff: ReactNode;
 }) {
-  const [snapshot, setSnapshot] = useState<Configuration | null>(null);
+  const [snapshot, setSnapshot] = useState<PermissionDraft | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [reason, setReason] = useState("");
   const [confirmation, setConfirmation] = useState<string | null>(null);
@@ -36,25 +36,28 @@ export function MemberEditor({ schoolId, branchName, member, workspace, initial,
   const [message, setMessage] = useState("");
   const [filter, setFilter] = useState<(typeof filters)[number]>("All");
   const save = useMutation(rbac.saveMemberPermissions);
-  const draft = snapshot && (!submitted || snapshot.revision === initial.revision) ? snapshot : initial;
+  const draft: PermissionDraft = snapshot && (!submitted || snapshot.revision === initial.revision) ? snapshot : initial;
   const stale = conflict || (!submitted && draft.revision !== initial.revision);
   const locked = pending || stale || (submitted && draft === snapshot) || !initial.editable;
-  const hasUnavailableRole = draft.roleTemplateIds.some(id => !workspace.templates.some(template => template._id === id && template.code !== "proprietor"));
+  const roles = startingRoleOptions(workspace);
+  const hasUnavailableRole = draft.roleTemplateIds.some(id => !roles.some(role => role._id === id));
+  const factoryRoleCodes = draft.factoryRoleCodes?.length ? draft.factoryRoleCodes : undefined;
   const preview = useQuery(rbac.previewEffectiveCapabilities, locked || hasUnavailableRole ? "skip" : {
     schoolId, membershipId: member.membershipId, candidateRoleTemplateIds: draft.roleTemplateIds,
+    ...(factoryRoleCodes && { candidateFactoryRoleCodes: factoryRoleCodes }),
     candidateDirectGrants: canonicalPermissionKeys(draft.grants), candidateDirectRestrictions: canonicalPermissionKeys(draft.restrictions),
   });
   const grants = canonicalPermissionKeys(draft.grants);
   const restrictions = canonicalPermissionKeys(draft.restrictions);
   const sameSet = (left: string[], right: string[]) => left.length === right.length && left.every(key => right.includes(key));
-  const changed = draft.displayTitle.trim() !== initial.displayTitle || !sameSet(draft.roleTemplateIds, initial.roleTemplateIds) ||
+  const changed = Boolean(factoryRoleCodes) || draft.displayTitle.trim() !== initial.displayTitle || !sameSet(draft.roleTemplateIds, initial.roleTemplateIds) ||
     !sameSet(grants, canonicalPermissionKeys(initial.grants)) || !sameSet(restrictions, canonicalPermissionKeys(initial.restrictions));
   const dirty = !submitted && Boolean(changed || reason || legacyAcknowledged);
   const diff = preview === undefined ? undefined : permissionDiff(draft.effective, preview);
   const previewKey = preview === undefined ? null : JSON.stringify(canonicalPermissionKeys(preview).sort());
   const canSave = !locked && previewKey !== null && confirmation === previewKey && reason.trim().length >= 8 &&
     (!draft.legacyBaseline || legacyAcknowledged) && (changed || draft.legacyBaseline);
-  const assignedCaps = canonicalPermissionKeys(workspace.templates.filter(template => draft.roleTemplateIds.includes(template._id)).flatMap(template => template.capabilities));
+  const assignedCaps = canonicalPermissionKeys(roles.filter(role => isStartingRoleSelected(role, draft)).flatMap(role => role.capabilities));
   const authority = workspace.canConfigureTemplates ? null : canonicalPermissionKeys(workspace.ceiling ?? []);
   const canAssign = workspace.canConfigureTemplates && !initial.legacyBaseline &&
     (canonicalPermissionKeys(initial.effective).includes("staff.permissions.manage") || initial.ceiling.length > 0);
@@ -64,7 +67,7 @@ export function MemberEditor({ schoolId, branchName, member, workspace, initial,
     setReview(false); setReason(""); setConfirmation(null); setLegacyAcknowledged(false);
   };
   const requestDeparture = useDirtyForm({ name: `Access for ${member.name}`, isDirty: dirty || pending, discard });
-  const change = (values: Partial<Configuration>) => {
+  const change = (values: Partial<PermissionDraft>) => {
     setSnapshot({ ...draft, ...values }); setSubmitted(false); setConfirmation(null); setMessage("");
   };
 
@@ -128,7 +131,8 @@ export function MemberEditor({ schoolId, branchName, member, workspace, initial,
         setPending(true); setMessage("");
         try {
           await save({ schoolId, targetMembershipId: member.membershipId, expectedRevision: draft.revision,
-            displayTitle: draft.displayTitle, roleTemplateIds: draft.roleTemplateIds, grants, restrictions, reason: reason.trim() });
+            displayTitle: draft.displayTitle, roleTemplateIds: draft.roleTemplateIds,
+            ...(factoryRoleCodes && { factoryRoleCodes }), grants, restrictions, reason: reason.trim() });
           setSnapshot(draft); setSubmitted(true); setReview(false); setReason(""); setLegacyAcknowledged(false);
           setMessage("Access changes saved.");
         } catch (error) {
@@ -156,7 +160,7 @@ export function MemberEditor({ schoolId, branchName, member, workspace, initial,
           <button type="button" className={workspaceControlClass} disabled={pending} onClick={discard}>Discard draft</button>
         </div>
       </form>}
-      <StartingRoles draft={draft} startingIds={initial.roleTemplateIds} workspace={workspace} disabled={locked} onChange={change} />
+      <StartingRoles draft={draft} startingIds={initial.roleTemplateIds} roles={roles} allowed={authority} disabled={locked} onChange={change} />
       <WorkspacePanel title="2. Custom adjustments" compact description="See what comes with the starting roles and make exceptions for this person.">
         <div className="mt-2 border-t border-ui-border px-3.5 pb-3.5 pt-3">
           <PermissionPicker catalog={pickerCatalog} stateFor={stateFor} disabled={locked} legend="Custom adjustments"

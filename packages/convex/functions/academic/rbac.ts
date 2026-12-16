@@ -131,6 +131,24 @@ export const FACTORY_ROLE_DEFINITIONS: Record<
       "enrollment.decisions.record",
     ],
   },
+  classroom_teacher: {
+    name: "Classroom Teacher",
+    description:
+      "Classroom score entry, report card previews, lesson planning, and teaching resources for assigned classes.",
+    capabilities: [
+      "academic.assessments.enter",
+      "academic.report_cards.preview",
+      "academic.planning.use",
+      "assets.library.view",
+      "assets.download.standard",
+    ],
+  },
+  gate_security: {
+    name: "Gate Security",
+    description:
+      "Standalone Gate verification workspace to scan passes and check clearance status without fee amounts.",
+    capabilities: ["gate.scan"],
+  },
   staff_administrator: {
     name: "Staff Administrator",
     description:
@@ -192,6 +210,7 @@ export async function isMembershipProprietor(
 type Context = QueryCtx | MutationCtx;
 type Candidate = {
   candidateRoleTemplateIds?: Id<"roleTemplates">[];
+  candidateFactoryCapabilities?: string[];
   candidateDirectGrants?: string[];
   candidateDirectRestrictions?: string[];
 };
@@ -277,19 +296,24 @@ export async function getAssignableRoleTemplateForSchool(
   return template;
 }
 
-export async function ensureFactoryRoleTemplateForAssignment(
-  ctx: MutationCtx,
-  code: "principal" | "staff_administrator",
-) {
-  const definition = FACTORY_ROLE_DEFINITIONS[code];
-  const matches = (await ctx.db
+async function resolveOperationalFactoryRole(ctx: Context, code: string) {
+  if (code === "proprietor")
+    throw new ConvexError("Ownership assignment requires separate reviewed recovery");
+  if (!Object.hasOwn(FACTORY_ROLE_DEFINITIONS, code))
+    throw new ConvexError("Unknown built-in role");
+  const rows = await ctx.db
     .query("roleTemplates")
     .withIndex("by_code", (q) => q.eq("code", code))
-    .take(101))
-    .filter((template) => template.scope === "global" && template.isSystem);
-  if (matches.length > 1)
+    .take(101);
+  const matches = rows.filter((template) => template.scope === "global" && template.isSystem !== false);
+  if (rows.length > 100 || matches.length > 1)
     throw new ConvexError("Factory role template requires review");
-  if (matches[0]) return matches[0];
+  return { definition: FACTORY_ROLE_DEFINITIONS[code], template: matches[0] };
+}
+
+export async function ensureFactoryRoleTemplateForAssignment(ctx: MutationCtx, code: string) {
+  const { definition, template: existing } = await resolveOperationalFactoryRole(ctx, code);
+  if (existing) return existing;
   const now = Date.now();
   const roleTemplateId = await ctx.db.insert("roleTemplates", {
     code,
@@ -383,7 +407,7 @@ export async function evaluateEffectiveCapabilities(
   if (await isMembershipProprietor(ctx, membership))
     return [...CAPABILITY_CATALOG];
   const rows = await permissionRows(ctx, membershipId);
-  const effective = new Set<string>();
+  const effective = new Set(candidate.candidateFactoryCapabilities);
   const ids =
     candidate.candidateRoleTemplateIds ??
     rows.roles.map((r) => r.roleTemplateId);
@@ -490,6 +514,7 @@ export const previewEffectiveCapabilities = query({
     schoolId: v.id("schools"),
     membershipId: v.id("branchMemberships"),
     candidateRoleTemplateIds: v.optional(v.array(v.id("roleTemplates"))),
+    candidateFactoryRoleCodes: v.optional(v.array(v.string())),
     candidateDirectGrants: v.optional(v.array(v.string())),
     candidateDirectRestrictions: v.optional(v.array(v.string())),
   },
@@ -500,7 +525,15 @@ export const previewEffectiveCapabilities = query({
     const target = await ctx.db.get(args.membershipId);
     if (!target || target.schoolId !== args.schoolId)
       throw new ConvexError("Target membership does not exist in this branch");
-    return evaluateEffectiveCapabilities(ctx, args.membershipId, args);
+    const codes = args.candidateFactoryRoleCodes ?? [];
+    if (codes.length + (args.candidateRoleTemplateIds?.length ?? 0) > 30)
+      throw new ConvexError("Choose at most 30 templates");
+    const roles = await Promise.all([...new Set(codes)].map(code => resolveOperationalFactoryRole(ctx, code)));
+    return evaluateEffectiveCapabilities(ctx, args.membershipId, {
+      ...args,
+      candidateFactoryCapabilities: roles.flatMap(({ definition, template }) =>
+        template ? effectiveTemplateCapabilities(template) : canonicalCapabilities(definition.capabilities)),
+    });
   },
 });
 
@@ -911,18 +944,19 @@ export async function reviewStaffPermissions(
   }) };
 }
 
-const saveMemberPermissionArgs = {
+const saveMemberPermissionArgs = v.object({
     schoolId: v.id("schools"),
     targetMembershipId: v.id("branchMemberships"),
     expectedRevision: v.number(),
     displayTitle: v.string(),
     roleTemplateIds: v.array(v.id("roleTemplates")),
+    factoryRoleCodes: v.optional(v.array(v.string())),
     grants: v.array(v.string()),
     restrictions: v.array(v.string()),
     reason: v.string(),
-};
+});
 export async function saveMemberPermissionsHelper(
-  ctx: MutationCtx, args: { [K in keyof typeof saveMemberPermissionArgs]: Infer<typeof saveMemberPermissionArgs[K]> },
+  ctx: MutationCtx, args: Infer<typeof saveMemberPermissionArgs>,
   lifecycleReview = false,
 ) {
     const { auth, target } = await editableTarget(
@@ -939,7 +973,7 @@ export async function saveMemberPermissionsHelper(
       args.reason.trim().length < 8 ||
       args.reason.length > 240 ||
       args.displayTitle.length > 100 ||
-      args.roleTemplateIds.length > 30
+      args.roleTemplateIds.length + (args.factoryRoleCodes?.length ?? 0) > 30
     )
       throw new ConvexError(
         "Provide a concise reason (8–240 characters), title and at most 30 templates",
@@ -960,10 +994,18 @@ export async function saveMemberPermissionsHelper(
       throw new ConvexError(
         "Ownership assignment requires separate reviewed recovery",
       );
+    const templatesById = new Map(templates.map(template => [template._id, template]));
+    // Materialize only during the assignment. A rejected save rolls these writes back too.
+    for (const code of new Set(args.factoryRoleCodes ?? [])) {
+      const template = await ensureFactoryRoleTemplateForAssignment(ctx, code);
+      assertDelegable(auth, effectiveTemplateCapabilities(template));
+      templatesById.set(template._id, template);
+    }
+    const roleTemplateIds = [...templatesById.keys()];
     assertDelegable(auth, [
       ...grants,
       ...restrictions,
-      ...templates.flatMap((t) => t.capabilities),
+      ...templates.flatMap((template) => effectiveTemplateCapabilities(template)),
     ]);
     const previous = await permissionRows(ctx, target._id);
     // Removal can restore restricted rights or the legacy baseline; evaluate the full resulting set too.
@@ -971,7 +1013,7 @@ export async function saveMemberPermissionsHelper(
       ...previous.grants.map((g) => g.capability),
       ...previous.restrictions.map((r) => r.capability),
       ...(await evaluateEffectiveCapabilities(ctx, target._id, {
-        candidateRoleTemplateIds: args.roleTemplateIds,
+        candidateRoleTemplateIds: roleTemplateIds,
         candidateDirectGrants: grants,
         candidateDirectRestrictions: restrictions,
       }, lifecycleReview)),
@@ -983,7 +1025,7 @@ export async function saveMemberPermissionsHelper(
     ])
       await ctx.db.delete(row._id);
     const now = Math.max(Date.now(), target.updatedAt + 1);
-    for (const template of templates)
+    for (const template of templatesById.values())
       await ctx.db.insert("membershipRoleAssignments", {
         membershipId: target._id,
         roleTemplateId: template._id,
@@ -1025,7 +1067,7 @@ export async function saveMemberPermissionsHelper(
           restrictions: previous.restrictions.map((r) => r.capability),
         }),
         afterSummary: JSON.stringify({
-          templates: args.roleTemplateIds,
+          templates: roleTemplateIds,
           grants,
           restrictions,
           titleChanged: target.displayTitle !== args.displayTitle.trim(),
@@ -1035,7 +1077,7 @@ export async function saveMemberPermissionsHelper(
     return { success: true };
 }
 export const saveMemberPermissions = mutation({
-  args: saveMemberPermissionArgs,
+  args: saveMemberPermissionArgs.fields,
   handler: (ctx, args) => saveMemberPermissionsHelper(ctx, args),
 });
 
