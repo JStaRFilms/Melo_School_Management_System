@@ -47,6 +47,48 @@ function familyLinks(ctx: QueryCtx, schoolId: Id<"schools">, read: MembershipRea
   };
 }
 
+async function classOverviewSetup(ctx: QueryCtx, klass: Doc<"classes">, session: Doc<"academicSessions">,
+  activeSession: Doc<"academicSessions"> | null, read: MembershipRead, guardian: ReturnType<typeof familyLinks>,
+  subjectCache: Map<Id<"subjects">, Promise<Doc<"subjects"> | null>>) {
+  const { _id: classId, schoolId } = klass;
+  const sessionId = session._id;
+  const historical = classifySessionPhase(session, activeSession) === "historical";
+  const roster = await listActiveStudentsInClassForSession(ctx, { schoolId, classId, session, activeSession, read });
+  if (!roster.length) return { roster: [] };
+  const offered = historical ? null : await loadOfferedSubjects(ctx, classId, schoolId, read);
+  const loadSubject = (id: Id<"subjects">) => {
+    let entry = subjectCache.get(id);
+    if (!entry) {
+      entry = ctx.db.get(id);
+      subjectCache.set(id, entry);
+    }
+    return entry;
+  };
+  const isValidSelection = async (row: Doc<"studentSubjectSelections">) => {
+    if (row.schoolId !== schoolId) return false;
+    if (offered) return offered.has(row.subjectId);
+    return (await loadSubject(row.subjectId))?.schoolId === schoolId;
+  };
+  const hasAnySubject = async (studentId: Id<"students">) => {
+    if (offered && offered.size === 0) return false;
+    const baseQuery = () => ctx.db.query("studentSubjectSelections")
+      .withIndex("by_student_and_class_and_session", q => q.eq("studentId", studentId).eq("classId", classId).eq("sessionId", sessionId));
+    const first = await baseQuery().first();
+    if (!first) return false;
+    if (await isValidSelection(first)) return true;
+    const all = await read(baseQuery(), 100);
+    for (const row of all) {
+      if (row._id !== first._id && await isValidSelection(row)) return true;
+    }
+    return false;
+  };
+  const students = await Promise.all(roster.map(async ({ student, user }) => {
+    const [family, hasSubjects] = await Promise.all([guardian(student.familyId), hasAnySubject(student._id)]);
+    return { student, user, hasSubjects, hasGuardianLink: family.linked, hasPortal: family.portal };
+  }));
+  return { roster: students };
+}
+
 async function classSetup(ctx: QueryCtx, klass: Doc<"classes">, session: Doc<"academicSessions">,
   activeSession: Doc<"academicSessions"> | null, read: MembershipRead, guardian: ReturnType<typeof familyLinks>) {
   const { _id: classId, schoolId } = klass;
@@ -104,10 +146,11 @@ export const getStudentsOverview = query({
     const guardianLinked = new Set<Id<"students">>();
     const portalCovered = new Set<Id<"students">>();
     const promotedStudents = new Set<Id<"students">>();
+    const subjectCache = new Map<Id<"subjects">, Promise<Doc<"subjects"> | null>>();
     const breakdown = [];
     for (const klass of classes) {
       if (klass.isArchived) continue;
-      const { roster } = await classSetup(ctx, klass, session, activeSession, read, guardian);
+      const { roster } = await classOverviewSetup(ctx, klass, session, activeSession, read, guardian, subjectCache);
       let missingSubjectsCount = 0;
       let missingGuardianCount = 0;
       const rosterById = new Map<Id<"students">, Doc<"students">>();
@@ -115,9 +158,9 @@ export const getStudentsOverview = query({
         const id = row.student._id;
         rosterById.set(id, row.student);
         active.set(id, row.student);
-        if (!row.subjectCount) missingSubjectsCount++;
+        if (!row.hasSubjects) missingSubjectsCount++;
         if (!row.hasGuardianLink) missingGuardianCount++;
-        if (!row.subjectCount || !row.hasGuardianLink) needsSetup.add(id);
+        if (!row.hasSubjects || !row.hasGuardianLink) needsSetup.add(id);
         if (row.hasGuardianLink) guardianLinked.add(id);
         if (row.hasPortal) portalCovered.add(id);
       }
@@ -143,9 +186,9 @@ export const getStudentsOverview = query({
       });
     }
     const firstEvents = await Promise.all([...active.values()].map(student =>
-      read(ctx.db.query("studentEnrollmentEvents").withIndex("by_student_revision", q => q.eq("studentId", student._id).eq("revision", 1)), 1),
+      ctx.db.query("studentEnrollmentEvents").withIndex("by_student_revision", q => q.eq("studentId", student._id).eq("revision", 1)).first(),
     ));
-    const newIntakes = firstEvents.filter(([firstEvent]) =>
+    const newIntakes = firstEvents.filter(firstEvent =>
       firstEvent?.schoolId === schoolId && firstEvent.type === "admitted" && firstEvent.sessionId === sessionId,
     ).length;
     const promoted = promotedStudents.size;
