@@ -10,6 +10,7 @@ import type { Id } from "@school/convex/_generated/dataModel";
 import { getAdminWorkspaceAccess } from "@school/shared";
 import { PageHeader, WorkspacePanel, workspaceContentClass, workspaceControlClass, workspaceInputClass } from "@school/ui";
 import { useAuth } from "@/AuthProvider";
+import { recordProfileHref } from "@/admin-record-links";
 import { useAdminSections } from "@/AdminWorkspaceFrame";
 import { isDifferentClassBranch } from "@/ClassWorkspaceContext";
 import { QueryErrorBoundary } from "../../../academic/students/components/QueryErrorBoundary";
@@ -20,6 +21,13 @@ import { formatBillingMinor } from "../../../billing/utils";
 const enrollment = api.functions.academic.studentEnrollment;
 type Family = FunctionReturnType<typeof enrollment.getFamilyRecordProfile>;
 type BillingTerms = FunctionReturnType<typeof api.functions.billingCollections.listCollectionTerms>;
+
+const backLabels = new Map([
+  ["/academic/students", "Back to students"],
+  ["/billing/collections", "Back to collections"],
+  ["/admin/records/student", "Back to student profile"],
+  ["/academic/students/edit", "Back to student editor"],
+]);
 
 export default function FamilyPage() {
   return <div className={workspaceContentClass}>
@@ -41,19 +49,34 @@ function FamilyRoute() {
   const studentId = params.get("studentId") as Id<"students"> | null;
   if (!studentId) return <p>Open a family from a student’s Parents & contacts section.</p>;
   const termId = params.get("termId") ?? undefined;
-  const editorHref = studentWorkspaceHref("editor", {
-    schoolId, studentId, termId, classId: params.get("classId") ?? undefined, sessionId: params.get("sessionId") ?? undefined,
-  }, "family");
+  const classId = params.get("classId");
+  const sessionId = params.get("sessionId");
+  const scope = { schoolId, studentId, ...(termId && { termId }), ...(classId && { classId }), ...(sessionId && { sessionId }) };
   const canViewFees = workspaceAccess.effectiveCapabilities.includes("finance.reports.view") &&
     sections.some(section => section.href === "/billing/collections");
+  const canOpen = (path: string) => getAdminWorkspaceAccess(path, workspaceAccess, Boolean(selectedSchoolId)).state === "allowed";
+  const fallback = recordProfileHref("student", scope);
+  const requested = params.get("returnTo") ?? params.get("from");
+  let back = canOpen("/admin/records/student") ? { href: fallback, label: "Back to student profile" } : undefined;
+  if (requested && !/[#\\\s\p{Cc}]/u.test(requested)) {
+    const path = requested.split("?")[0];
+    const label = backLabels.get(path);
+    const destination = new URLSearchParams(requested.slice(path.length + 1));
+    if (label && canOpen(path) && (path !== "/billing/collections" || canViewFees) &&
+      destination.getAll("schoolId").every(id => id === schoolId) && destination.getAll("studentId").every(id => id === studentId)) {
+      // A path-only origin still needs the anchor student on detail pages.
+      const href = path === "/academic/students/edit" && !destination.has("studentId") ? studentWorkspaceHref("editor", scope, "family")
+        : path === "/admin/records/student" && !destination.has("studentId") ? fallback : requested;
+      back = { href, label };
+    }
+  }
   return <QueryErrorBoundary key={`${schoolId}:${studentId}`} message="Couldn’t load this family record.">
-    <FamilyRecord schoolId={schoolId} studentId={studentId} termId={termId} editorHref={editorHref}
-      canViewFees={canViewFees} />
+    <FamilyRecord schoolId={schoolId} studentId={studentId} termId={termId} back={back} canViewFees={canViewFees} />
   </QueryErrorBoundary>;
 }
 
-function FamilyRecord({ schoolId, studentId, termId, editorHref, canViewFees }: {
-  schoolId: Id<"schools">; studentId: Id<"students">; termId?: string; editorHref: string; canViewFees: boolean;
+function FamilyRecord({ schoolId, studentId, termId, back, canViewFees }: {
+  schoolId: Id<"schools">; studentId: Id<"students">; termId?: string; back?: { href: string; label: string }; canViewFees: boolean;
 }) {
   // The explicit school read confirms the anchor before any same-school household data is requested.
   const student = useQuery(enrollment.getStudentProfile, { schoolId, studentId });
@@ -64,7 +87,7 @@ function FamilyRecord({ schoolId, studentId, termId, editorHref, canViewFees }: 
   return <>
     <PageHeader tone="first-bell" eyebrow="People / Family" title={record.family?.name ?? "Family"}
       description={student ? `Opened from ${student.displayName}` : undefined}
-      actions={<Link href={editorHref} className={workspaceControlClass}>Back to student editor</Link>} />
+      actions={back && <Link href={back.href} className={workspaceControlClass}>{back.label}</Link>} />
     {record.family ? <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(230px,1fr)]">
       <div className="space-y-4">
         <WorkspacePanel title={guardian?.name ?? "Guardian details"} eyebrow={guardian ? "Selected guardian" : undefined}>

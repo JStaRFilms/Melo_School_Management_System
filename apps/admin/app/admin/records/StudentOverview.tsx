@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useQuery } from "convex/react";
 import { api } from "@school/convex/_generated/api";
 import { StatusBadge, WorkspacePanel, workspaceControlClass } from "@school/ui";
@@ -16,12 +17,14 @@ const date = new Intl.DateTimeFormat("en-NG", { dateStyle: "medium", timeZone: "
 
 export function StudentOverview({ scope, selection, className }: { scope: StudentScope; selection: StudentPeriodSelection; className: string }) {
   const { workspaceAccess, selectedSchoolId } = useAuth();
+  const pathname = usePathname();
+  const query = useSearchParams().toString();
   const profile = useQuery(enrollment.getStudentProfile, scope);
   const family = useQuery(enrollment.getFamilyRecordProfile, scope);
   const history = useQuery(enrollment.getStudentEnrollmentHistory, { ...scope, paginationOpts: { cursor: null, numItems: 8 } });
   const guardian = family?.parents.find(parent => parent.isPrimaryContact) ?? family?.parents[0];
   const params = { schoolId: scope.schoolId, ...studentPeriodParams({ ...selection, termId: selection.termId || undefined }), studentId: scope.studentId };
-  const familyHref = studentWorkspaceHref("family", params);
+  const familyHref = studentWorkspaceHref("family", { ...params, returnTo: query ? `${pathname}?${query}` : pathname });
   const canOpenFamily = getAdminWorkspaceAccess(familyHref.split("?")[0], workspaceAccess, Boolean(selectedSchoolId)).state === "allowed";
   const details = [profile?.houseName && ["House", profile.houseName], profile?.dateOfBirth && ["Date of birth", date.format(profile.dateOfBirth)]];
   const guardianName = guardian?.name ?? profile?.guardianName;

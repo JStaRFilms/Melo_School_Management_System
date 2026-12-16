@@ -33,8 +33,9 @@ export function StudentBalance({ fees, money }: {
     </section>
     <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,290px),1fr))] gap-2.5">
       <WorkspaceDetail title="Fees and reductions" rows={[
-        ["Original bill", money(totals.subtotalMinor)], ["Discounts", money(totals.discountMinor ? -totals.discountMinor : 0)],
-        ["Waivers", money(waiver ? -waiver : 0)], ["Net billed", money(totals.expectedMinor)],
+        ["Term & regular bills", money(totals.termAndRegularBilledMinor)], ["Past-due bills", money(totals.pastDueBilledMinor)],
+        ["Discounts", money(totals.discountMinor ? -totals.discountMinor : 0)], ["Waivers", money(waiver ? -waiver : 0)],
+        ["Net billed", money(totals.expectedMinor)],
       ]} />
       <WorkspaceDetail title="Payments applied" rows={[
         ...funding.map<[string, string]>(([name, amount]) => [name, money(amount)]), ["Total applied", money(totals.collectedMinor)],

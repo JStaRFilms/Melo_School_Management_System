@@ -24,6 +24,7 @@ type Selection = Infer<typeof governanceSelection>;
 const assignmentAction = "standalone_school_governance_assigned";
 const managePermissions = "staff.permissions.manage";
 const maxOwnershipMemberships = 1_500;
+const primaryAdminRoles = ["principal", "exam_officer", "bursar"] as const;
 const operationalCapabilities = [...new Set(CAPABILITY_CATALOG.map(normalizeCapability))].filter(capability =>
   !capability.startsWith("system.") && !capability.startsWith("audit.group.") &&
   ![managePermissions, "assets.group_share.manage", "finance.bank_details.manage", "settings.domains.manage"].includes(capability),
@@ -54,21 +55,26 @@ export async function applyStandaloneGovernance(
   reason: string,
 ) {
   const rows = await permissionRows(ctx, member._id);
-  const role = await ensureFactoryRoleTemplate(ctx, authority === "proprietor" ? "proprietor" : "principal");
   const now = Math.max(Date.now(), member.updatedAt + 1);
-  const existingRole = rows.roles.find(row => row.roleTemplateId === role._id);
-  if (authority === "proprietor") {
-    for (const assignment of await proprietorRoleAssignments(ctx, member)) {
-      if (assignment._id !== existingRole?._id) await ctx.db.delete(assignment._id);
+  for (const code of authority === "proprietor" ? ["proprietor"] : primaryAdminRoles) {
+    const role = await ensureFactoryRoleTemplate(ctx, code);
+    if (authority === "primary_admin" && role.capabilities.some(cap => !operationalCapabilities.includes(normalizeCapability(cap)))) {
+      throw new ConvexError("A built-in role grants access reserved for the school owner. Review it before assigning Primary Admin.");
     }
-  }
-  if (!existingRole) {
-    await ctx.db.insert("membershipRoleAssignments", {
-      membershipId: member._id, roleTemplateId: role._id, roleTemplateKey: role.code, assignedAt: now,
-      standaloneOwnership: authority === "proprietor" ? true : undefined,
-    });
-  } else if (authority === "proprietor" && !existingRole.standaloneOwnership) {
-    await ctx.db.patch(existingRole._id, { standaloneOwnership: true });
+    const existingRole = rows.roles.find(row => row.roleTemplateId === role._id);
+    if (authority === "proprietor") {
+      for (const assignment of await proprietorRoleAssignments(ctx, member)) {
+        if (assignment._id !== existingRole?._id) await ctx.db.delete(assignment._id);
+      }
+    }
+    if (!existingRole) {
+      await ctx.db.insert("membershipRoleAssignments", {
+        membershipId: member._id, roleTemplateId: role._id, roleTemplateKey: role.code, assignedAt: now,
+        standaloneOwnership: authority === "proprietor" ? true : undefined,
+      });
+    } else if (authority === "proprietor" && !existingRole.standaloneOwnership) {
+      await ctx.db.patch(existingRole._id, { standaloneOwnership: true });
+    }
   }
   if (authority === "primary_admin") {
     if (!rows.grants.some(row => normalizeCapability(row.capability) === managePermissions)) {
