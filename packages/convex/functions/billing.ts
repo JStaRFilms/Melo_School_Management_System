@@ -38,6 +38,7 @@ import {
   buildBillingInstallmentPolicy,
   buildBillingInstallmentSchedule,
   computeBillingInvoiceTotal,
+  deriveBillingInvoiceStatus,
   generateBillingInvoiceNumber,
   minorToNaira,
   nairaToMinor,
@@ -58,7 +59,7 @@ import { resolveSchoolModuleFeatures } from "@school/shared/product-modules";
 import { createBillingGatewayAdapter, getMeloMasterPaystackSecretKey, isDefinitiveBillingGatewayRejection, type PaymentLinkResult } from "./billingGateway";
 import {
   financeAudit, financeKey, financeOperationByKey, financeReason, invoiceVersion, findCompatibleReceipt, getInvoiceReceipt, ledgerByKey, ledgerBySettlement,
-  hasPaystackReceiptInOtherMode, paymentReversal, paystackTransfersForReference, postLedgerEntry, receiptStatus, requirePositiveMinor, unmatchedBySettlement,
+  hasPaystackReceiptInOtherMode, paymentLedgerEntry, paymentReversal, paystackTransfersForReference, postLedgerEntry, receiptStatus, requirePositiveMinor, unmatchedBySettlement,
   optionalInvoiceSelectionArgs, updateOptionalInvoiceSelection, type SplitPaymentMetadata,
 } from "./billingLedger";
 import { financeActor, financeInvoice, runFinanceBatch } from "./billingFinanceAccess";
@@ -2874,6 +2875,93 @@ export const recordManualPayment = mutation({
       invoice: invoiceDocToReturn(paymentResult.invoice),
       payment: paymentDocToReturn(paymentResult.payment, await receiptStatus(ctx, paymentResult.payment)),
     };
+  },
+});
+
+const manualPaymentReversalTarget = v.object({ schoolId: v.id("schools"), paymentId: v.id("billingPayments") });
+
+async function reviewManualReversal(ctx: QueryCtx, { schoolId, paymentId }: Infer<typeof manualPaymentReversalTarget>, asOf?: number) {
+  const payment = await ctx.db.get("billingPayments", paymentId);
+  if (!payment || payment.schoolId !== schoolId) throw new ConvexError("Payment not found");
+  if ((payment.provider && payment.provider !== "manual") || payment.paymentMethod === "online" || payment.fundingSource === "sponsor") {
+    return { blockedReason: "Only recorded manual payments can be reversed here." };
+  }
+  if (payment.status === "reversed" || await paymentReversal(ctx, paymentId)) {
+    return { blockedReason: "This payment has already been reversed." };
+  }
+  if (payment.status !== "successful" && payment.status !== "reconciled") {
+    return { blockedReason: "This payment has not cleared." };
+  }
+  const entry = await paymentLedgerEntry(ctx, paymentId);
+  if (!entry || entry.schoolId !== schoolId || entry.invoiceId !== payment.invoiceId ||
+      (entry.provider && entry.provider !== "manual") || entry.fundingSource === "sponsor" || entry.allocationSplit || !entry.effect) {
+    return { blockedReason: "This payment does not have a manual ledger entry that can be reversed." };
+  }
+  // Verified provider settlements can be linked to an existing manual transfer receipt.
+  const gatewayEvent = await ctx.db.query("paymentGatewayEvents").withIndex("by_reference", q => q.eq("reference", payment.reference))
+    .filter(q => q.and(q.eq(q.field("schoolId"), schoolId), q.eq(q.field("paymentId"), paymentId),
+      q.neq(q.field("provider"), "manual"), q.eq(q.field("signatureValid"), true), q.eq(q.field("verificationStatus"), "verified")))
+    .first();
+  if (gatewayEvent) return { blockedReason: "This receipt is linked to a verified provider payment." };
+  const invoice = await ctx.db.get("studentInvoices", payment.invoiceId);
+  if (!invoice || invoice.schoolId !== schoolId || invoice.revokedAt != null || invoice.status === "cancelled" || invoice.status === "draft") {
+    return { blockedReason: "This payment's invoice is not available for reversal." };
+  }
+  const paidMinor = nairaToMinor(invoice.amountPaid) - entry.effect.paidMinor;
+  const totalMinor = nairaToMinor(invoice.subtotal) - nairaToMinor(invoice.waiverAmount) - nairaToMinor(invoice.discountAmount);
+  if (paidMinor < 0 || totalMinor < paidMinor) return { blockedReason: "Reversing this payment would leave an invalid invoice balance." };
+  const amountPaid = minorToNaira(paidMinor);
+  return {
+    blockedReason: null, reviewedVersion: invoiceVersion(invoice), entryId: entry._id, amountMinor: entry.amountMinor,
+    paymentReference: payment.reference, invoiceNumber: invoice.invoiceNumber, currency: invoice.currency,
+    current: { amountPaid: invoice.amountPaid, balanceDue: invoice.balanceDue, status: invoice.status },
+    projected: { amountPaid, balanceDue: minorToNaira(totalMinor - paidMinor), status: deriveBillingInvoiceStatus({
+      amountPaid, totalAmount: minorToNaira(totalMinor), dueDate: invoice.dueDate, now: asOf ?? invoice.updatedAt,
+    }) },
+  };
+}
+
+export const previewManualPaymentReversal = query({
+  // Without a caller's review time, project the due-date status at the invoice's last update.
+  args: { ...manualPaymentReversalTarget.fields, asOf: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    await financeActor(ctx, args.schoolId, "finance.payments.record_manual");
+    return reviewManualReversal(ctx, args, args.asOf);
+  },
+});
+
+export const reverseManualPayment = mutation({
+  args: { ...manualPaymentReversalTarget.fields, reason: v.string(), idempotencyKey: v.string(), expectedInvoiceVersion: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const { schoolId, paymentId } = args;
+    const actor = await financeActor(ctx, schoolId, "finance.payments.record_manual");
+    const reason = args.reason.trim();
+    if (reason.length < 8 || reason.length > 240) throw new ConvexError("Enter a reason of 8 to 240 characters.");
+    const idempotencyKey = `reverse-manual:${financeKey(args.idempotencyKey)}`;
+    const request = JSON.stringify([paymentId, reason, args.expectedInvoiceVersion]);
+    const existing = await ledgerByKey(ctx, schoolId, idempotencyKey);
+    if (existing) {
+      if (existing.request !== request) throw new ConvexError("This request reference has already been used for different details");
+      return existing._id;
+    }
+    const review = await reviewManualReversal(ctx, args);
+    if (review.blockedReason !== null) throw new ConvexError(review.blockedReason);
+    if (args.expectedInvoiceVersion !== undefined && args.expectedInvoiceVersion !== review.reviewedVersion) {
+      throw new ConvexError("The invoice changed. Review the updated balance before reversing the payment.");
+    }
+    const entryId = await postLedgerEntry(ctx, {
+      kind: "reversal", schoolId, actor, reason, idempotencyKey, request, reversesEntryId: review.entryId,
+      externalReference: review.paymentReference,
+    });
+    await recordAuditEventHelper(ctx, {
+      schoolId, actorKind: "user", actorPersonId: actor.personId, actorMembershipId: actor.membershipId,
+      actorEmailSnapshot: (await ctx.db.get("users", actor.userId))?.email ?? "finance",
+      module: "finance", action: "billing.manual_payment_reversed", targetType: "billingPayment", targetId: paymentId,
+      outcome: "success", correlationId: entryId,
+      safeSummary: JSON.stringify({ paymentReference: review.paymentReference, invoiceNumber: review.invoiceNumber,
+        amountMinor: review.amountMinor, reason }),
+    });
+    return entryId;
   },
 });
 
