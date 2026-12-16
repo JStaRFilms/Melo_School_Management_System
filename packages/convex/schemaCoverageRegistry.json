@@ -2036,6 +2036,26 @@
     "storage": {},
     "shape": "3486:17f6839f:6cfba3c3"
   },
+  "billingRuns": {
+    "ownership": "direct-indexed",
+    "reason": "School-owned bill reviews and issuance outcomes; remove before linked invoices and school records. The bank snapshot contains no storage assets.",
+    "references": [
+      { "path": "actor.membershipId", "target": "branchMemberships", "optional": true },
+      { "path": "actor.personId", "target": "persons", "optional": true },
+      { "path": "actor.userId", "target": "users", "optional": false },
+      { "path": "bankAccountId", "target": "schoolBankAccounts", "optional": true },
+      { "path": "classes[].classId", "target": "classes", "optional": false },
+      { "path": "classes[].rows[].outcome.invoiceId", "target": "studentInvoices", "optional": false },
+      { "path": "classes[].rows[].studentId", "target": "students", "optional": false },
+      { "path": "destination.bankAccountId", "target": "schoolBankAccounts", "optional": true },
+      { "path": "schoolId", "target": "schools", "optional": false },
+      { "path": "sessionId", "target": "academicSessions", "optional": false },
+      { "path": "termId", "target": "academicTerms", "optional": false }
+    ],
+    "bySchool": true,
+    "storage": {},
+    "shape": "4213:84fb7f66:4e46b64a"
+  },
   "branchMemberships": {
     "ownership": "direct-indexed",
     "reason": "schoolId with by_school; indexed tenant purge candidate, demo reset needs separate review",
