@@ -3903,7 +3903,7 @@
     ],
     "bySchool": false,
     "storage": {},
-    "shape": "416:7391f379:ce4d69a9"
+    "shape": "500:5a1ea8e5:6a2cf3f5"
   },
   "migrationFeatureSignals": {
     "ownership": "direct-indexed",
@@ -5109,6 +5109,30 @@
     "bySchool": true,
     "storage": {},
     "shape": "1122:eec5ec86:2f9b9082"
+  },
+  "schoolGovernanceRequests": {
+    "ownership": "direct-unindexed",
+    "reason": "School governance replay records link to platform actors and audit events. No by_school index; block demo reset rather than orphaning the audit link.",
+    "references": [
+      {
+        "path": "actorPlatformAdminId",
+        "target": "platformAdmins",
+        "optional": false
+      },
+      {
+        "path": "auditEventId",
+        "target": "auditEvents",
+        "optional": false
+      },
+      {
+        "path": "schoolId",
+        "target": "schools",
+        "optional": false
+      }
+    ],
+    "bySchool": false,
+    "storage": {},
+    "shape": "413:64252192:eeed271c"
   },
   "schoolGroupBranches": {
     "ownership": "direct-indexed",
@@ -7633,7 +7657,7 @@
     ],
     "bySchool": true,
     "storage": {},
-    "shape": "1233:cf2459c9:5162856d"
+    "shape": "1300:490c64ee:56734338"
   },
   "gateParentNotices": {
     "ownership": "direct-indexed",
