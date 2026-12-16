@@ -233,7 +233,7 @@ it("only explicitly inherits immutable group versions and rejects forbidden over
   ).toBe(1);
 });
 
-it("preserves certified outputs after policy and score edits; old reports never use today's thresholds", async () => {
+it("certifies active terms after their calendar end and preserves issued grades after policy and score edits", async () => {
   const { t, viewer, schoolId, userId } = await fixture();
   await viewer.mutation(endpoints.saveGradingBands, { schoolId, bands });
   const ids = await t.run(async (ctx) => {
@@ -259,7 +259,7 @@ it("preserves certified outputs after policy and score edits; old reports never 
       sessionId,
       name: "First Term",
       startDate: now - 10000,
-      endDate: now + 100000,
+      endDate: now - 1000,
       isActive: true,
       createdAt: 1,
       updatedAt: 1,

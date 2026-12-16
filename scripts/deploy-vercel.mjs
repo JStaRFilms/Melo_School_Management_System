@@ -47,6 +47,10 @@ export const APP_DIR_TO_PROJECT = {
   www: "melo-www",
 };
 
+export const API_TIMEOUT_MS = 30_000;
+export const POLL_INTERVAL_MS = 10_000;
+export const DEPLOYMENT_WAIT_MS = 15 * 60_000;
+
 export const TARGET_DEFAULT_REF = {
   preview: "preview",
   pilot: "pilot",
@@ -62,9 +66,12 @@ const GLOBAL_IMPACT_FILES = new Set([
   "vercel.json",
 ]);
 
-function readJsonIfExists(filePath) {
-  if (!fs.existsSync(filePath)) return null;
-  return JSON.parse(fs.readFileSync(filePath, "utf8"));
+function git(repoRoot, args) {
+  return execFileSync("git", args, {
+    cwd: repoRoot,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
 }
 
 function collectWorkspaceDeps(pkgJson) {
@@ -80,28 +87,30 @@ function collectWorkspaceDeps(pkgJson) {
 }
 
 /**
- * Dynamically inspects `apps/* /package.json` and `packages/* /package.json` so
- * changed-file routing always reflects the live workspace dependency graph.
+ * Reads workspace manifests from the same commit used for changed-file routing.
  */
-export function buildWorkspaceDependencyGraph(repoRoot = REPO_ROOT) {
+export function buildWorkspaceDependencyGraph(targetSha, repoRoot = REPO_ROOT) {
   const pkgDirToName = new Map();
   const pkgNameToDeps = new Map();
-  const packagesRoot = path.join(repoRoot, "packages");
-  if (fs.existsSync(packagesRoot)) {
-    for (const entry of fs.readdirSync(packagesRoot, { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue;
-      const pkg = readJsonIfExists(path.join(packagesRoot, entry.name, "package.json"));
-      if (!pkg?.name) continue;
-      pkgDirToName.set(entry.name, pkg.name);
+  const appDirToDeps = new Map();
+  const paths = git(repoRoot, ["ls-tree", "-r", "-z", "--name-only", targetSha, "--", "apps", "packages"]);
+  for (const file of paths.split("\0")) {
+    const match = /^(apps|packages)\/([^/]+)\/package\.json$/.exec(file);
+    if (!match) continue;
+    const [, workspace, dir] = match;
+    if (workspace === "apps" && !Object.hasOwn(APP_DIR_TO_PROJECT, dir)) continue;
+    const pkg = JSON.parse(git(repoRoot, ["show", `${targetSha}:${file}`]));
+    if (workspace === "apps") {
+      appDirToDeps.set(dir, collectWorkspaceDeps(pkg));
+    } else if (pkg?.name) {
+      pkgDirToName.set(dir, pkg.name);
       pkgNameToDeps.set(pkg.name, collectWorkspaceDeps(pkg));
     }
   }
 
   const appProjectToTransitiveDeps = new Map();
-  const appsRoot = path.join(repoRoot, "apps");
   for (const [appDir, projectName] of Object.entries(APP_DIR_TO_PROJECT)) {
-    const pkg = readJsonIfExists(path.join(appsRoot, appDir, "package.json"));
-    const direct = collectWorkspaceDeps(pkg);
+    const direct = appDirToDeps.get(appDir) ?? [];
     const seen = new Set();
     const queue = [...direct];
     while (queue.length > 0) {
@@ -122,7 +131,7 @@ export function buildWorkspaceDependencyGraph(repoRoot = REPO_ROOT) {
  * Maps a list of repo-relative changed file paths to the subset of Vercel
  * projects in `ALL_APPS` that need rebuilding.
  */
-export function detectAffectedApps(changedFiles, graph = buildWorkspaceDependencyGraph()) {
+export function detectAffectedApps(changedFiles, graph) {
   const affected = new Set();
   for (const rawFile of changedFiles) {
     const file = rawFile.replace(/\\/g, "/").trim();
@@ -157,32 +166,29 @@ export function detectAffectedApps(changedFiles, graph = buildWorkspaceDependenc
   return ALL_APPS.filter((app) => affected.has(app));
 }
 
-function getChangedFilesFromGit({ ref, base, repoRoot = REPO_ROOT }) {
-  const targetRev = ref || "HEAD";
-  const baseRev = (base ?? "").trim() || `${targetRev}^1`;
-  const stdout = execFileSync("git", ["diff", "--name-only", `${baseRev}..${targetRev}`], {
-    cwd: repoRoot,
-    encoding: "utf8",
-  });
-  return stdout
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
+function resolveGitCommit(ref, flag, repoRoot) {
+  // Prefer the fetched branch over a potentially stale local branch of the same name.
+  let candidates = [ref];
+  if (ref.startsWith("origin/")) {
+    candidates = [`refs/remotes/${ref}`];
+  } else if (!ref.startsWith("refs/") && !/^[0-9a-f]{40}(?:$|[~^])/i.test(ref)) {
+    candidates = [`refs/remotes/origin/${ref}`, `refs/heads/${ref}`, ref];
+  }
+  for (const candidate of candidates) {
+    try {
+      return git(repoRoot, ["rev-parse", "--verify", "--quiet", "--end-of-options", `${candidate}^{commit}`]).trim();
+    } catch (error) {
+      if (error.status !== 1) throw error;
+    }
+  }
+  throw new Error(`Cannot resolve ${flag} "${ref}" to a Git commit. Fetch the branch and its history, or pass a known branch name or full commit SHA.`);
 }
 
-export function resolveDeployPlan({
-  target,
-  app,
-  ref,
-  base = "",
-  changedFiles,
-  graph,
-  getChangedFilesFn,
-}) {
+export function resolveDeployPlan({ target, app, ref, base = "", repoRoot = REPO_ROOT }) {
   if (!Object.hasOwn(TARGET_DEFAULT_REF, target)) {
     throw new Error(`Unsupported target "${target}". Expected one of: preview, pilot, production.`);
   }
-  const resolvedRef = (ref ?? "").trim() || TARGET_DEFAULT_REF[target];
+  const requestedRef = (ref ?? "").trim() || TARGET_DEFAULT_REF[target];
   const vercelTarget = target === "production" ? "production" : undefined;
   const rawApp = (app ?? "").trim();
 
@@ -190,57 +196,27 @@ export function resolveDeployPlan({
     throw new Error(`Missing --app value. Expected "changed", "all", or one/more of: ${ALL_APPS.join(", ")}.`);
   }
 
-  if (rawApp === "all") {
-    return {
-      target,
-      vercelTarget,
-      ref: resolvedRef,
-      projects: [...ALL_APPS],
-    };
-  }
-
-  if (rawApp === "changed") {
-    const files =
-      changedFiles ??
-      (getChangedFilesFn ?? getChangedFilesFromGit)({
-        ref: resolvedRef,
-        base,
-      });
-    return {
-      target,
-      vercelTarget,
-      ref: resolvedRef,
-      projects: detectAffectedApps(files, graph ?? buildWorkspaceDependencyGraph()),
-      changedFileCount: files.length,
-    };
-  }
-
-  const requested = rawApp
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
-  if (requested.length === 0) {
-    throw new Error(`Unsupported app "${app}". Expected "changed", "all", or one/more of: ${ALL_APPS.join(", ")}.`);
-  }
-
-  const seen = new Set();
-  const projects = [];
-  for (const name of requested) {
-    if (!ALL_APPS.includes(name)) {
-      throw new Error(`Unsupported app "${name}". Expected "changed", "all", or one/more of: ${ALL_APPS.join(", ")}.`);
-    }
-    if (!seen.has(name)) {
-      seen.add(name);
-      projects.push(name);
-    }
-  }
-
-  return {
+  const plan = {
     target,
     vercelTarget,
-    ref: resolvedRef,
-    projects,
+    ref: requestedRef.replace(/^(?:refs\/heads\/|(?:refs\/remotes\/)?origin\/)/, ""),
   };
+  if (rawApp === "changed") {
+    const sha = resolveGitCommit(requestedRef, "--ref", repoRoot);
+    const baseSha = resolveGitCommit(base.trim() || `${sha}^1`, "--base", repoRoot);
+    const files = git(repoRoot, ["diff", "--name-only", "-z", baseSha, sha, "--"]).split("\0").filter(Boolean);
+    const graph = buildWorkspaceDependencyGraph(sha, repoRoot);
+    return { ...plan, sha, projects: detectAffectedApps(files, graph), changedFileCount: files.length };
+  }
+
+  const projects = rawApp === "all"
+    ? [...ALL_APPS]
+    : [...new Set(rawApp.split(",").map((item) => item.trim()).filter(Boolean))];
+  const invalid = projects.find((name) => !ALL_APPS.includes(name));
+  if (invalid || projects.length === 0) {
+    throw new Error(`Unsupported app "${invalid ?? app}". Expected "changed", "all", or one/more of: ${ALL_APPS.join(", ")}.`);
+  }
+  return { ...plan, sha: resolveGitCommit(requestedRef, "--ref", repoRoot), projects };
 }
 
 function teamQuery(teamId, prefix = "?") {
@@ -255,7 +231,7 @@ async function vercelJson(url, token, init = {}) {
       "Content-Type": "application/json",
       ...(init.headers ?? {}),
     },
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(API_TIMEOUT_MS),
   });
   const text = await res.text();
   let body;
@@ -271,7 +247,7 @@ async function vercelJson(url, token, init = {}) {
   return body;
 }
 
-export async function deployProject({ projectName, ref, vercelTarget, token, teamId, dryRun = false, fetchFn }) {
+export async function deployProject({ projectName, ref, sha, vercelTarget, token, teamId, dryRun = false, fetchFn }) {
   const api = fetchFn ?? vercelJson;
   const projectUrl = `https://api.vercel.com/v9/projects/${encodeURIComponent(projectName)}${teamQuery(teamId)}`;
   const project = await api(projectUrl, token);
@@ -290,6 +266,7 @@ export async function deployProject({ projectName, ref, vercelTarget, token, tea
       type: linkType,
       repoId,
       ref,
+      sha,
     },
     // Explicitly bypass any legacy Ignored Build Step since this deploy was intentionally requested.
     projectSettings: {
@@ -318,9 +295,9 @@ export async function deployProject({ projectName, ref, vercelTarget, token, tea
     throw new Error(`Vercel did not return a deployment ID for "${projectName}".`);
   }
 
-  const deadline = Date.now() + 15 * 60_000;
+  const deadline = performance.now() + DEPLOYMENT_WAIT_MS;
   let latest = created;
-  while (Date.now() < deadline) {
+  while (performance.now() < deadline) {
     const state = latest.readyState || latest.status || "QUEUED";
     if (state === "READY") {
       return {
@@ -335,7 +312,7 @@ export async function deployProject({ projectName, ref, vercelTarget, token, tea
         `Deployment ${deploymentId} for "${projectName}" finished with state ${state}${latest.errorMessage ? `: ${latest.errorMessage}` : ""}`,
       );
     }
-    await new Promise((r) => setTimeout(r, 10_000));
+    await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
     const pollUrl = `https://api.vercel.com/v13/deployments/${encodeURIComponent(deploymentId)}${teamQuery(teamId)}`;
     latest = await api(pollUrl, token);
   }
@@ -391,10 +368,13 @@ async function main() {
     const result = await deployProject({
       projectName,
       ref: plan.ref,
+      sha: plan.sha,
       vercelTarget: plan.vercelTarget,
       token,
       teamId,
       dryRun: args.dryRun,
+    }).catch((error) => {
+      throw new Error(`${projectName}: ${error.message}`);
     });
     console.log(`    ${result.projectName}: ${result.state} (${result.deploymentId}) -> ${result.url}`);
     results.push(result);

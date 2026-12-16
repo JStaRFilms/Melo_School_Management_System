@@ -43,7 +43,7 @@ type FrameProps = Parameters<NonNullable<WorkspaceNavbarProps["renderShell"]>>[0
   schoolName: string;
   fullBleed: boolean;
   focus: ReturnType<typeof getAdminHomeFocus>;
-  branchSwitcher: ReactNode;
+  renderBranchSwitcher: (placement: "rail" | "drawer") => ReactNode;
   branchName?: string;
   themeMode: ThemeMode;
   themeToggle: ReactNode;
@@ -58,7 +58,7 @@ type FrameProps = Parameters<NonNullable<WorkspaceNavbarProps["renderShell"]>>[0
 
 export function AdminWorkspaceFrame({
   pathname, schoolName, brandMark, accountMenu, status, content, sections, style, onClickCapture,
-  fullBleed, focus, branchSwitcher, branchName, themeMode, themeToggle, sidebar, connectionStatus, notificationSchoolId,
+  fullBleed, focus, renderBranchSwitcher, branchName, themeMode, themeToggle, sidebar, connectionStatus, notificationSchoolId,
   searchSchoolId, access, features, branchScopedOnly = false,
 }: FrameProps) {
   const [dialogState, setDialogState] = useState<{
@@ -90,7 +90,10 @@ export function AdminWorkspaceFrame({
   const openDirectory = useCallback((id: AdminDomain | "more" | "search") => { setSearch(""); setDialog(id); }, [setDialog]);
   const navItems = groups.map(({ id, links }): UiNavItem => {
     const Icon = domainIcons[id];
-    const destination = id === "home" ? links[0] : null;
+    // The registry orders Finance entry points. The permitted menu is still
+    // available from the active Finance item and from More.
+    const destination = id === "home" ? links[0] : id === "finance" && activeDomain !== "finance"
+      ? links.find(link => link.task === "Billing") : undefined;
     return {
       id, label: domainLabels[id], icon: <Icon className="h-4 w-4" />,
       href: destination?.href,
@@ -194,7 +197,7 @@ export function AdminWorkspaceFrame({
         status={status}
         navItems={navItems}
         mobileNavItems={mobileNavItems}
-        railFooter={<div className="min-h-[57px] w-full min-w-0 pb-[68px]">{branchSwitcher}</div>}
+        railFooter={<div className="min-h-[57px] w-full min-w-0 pb-[68px]">{renderBranchSwitcher("rail")}</div>}
         renderLink={renderLink}
         overlay={dialog && <WorkspaceDialog key={dialog} dismissOnBackdrop placement={isDirectory ? "directory" : "center"} title={dialog === "search" ? "Search pages and records" : dialog === "notifications" ? "Notifications" : dialog === "more" ? "More" : domainLabels[dialog]} onClose={() => setDialog(null)}>
           {dialog === "search" ? <>
@@ -206,7 +209,7 @@ export function AdminWorkspaceFrame({
             ? <AdminNotifications schoolId={notificationSchoolId} canOpenAudit={sections.some(section => section.href === "/admin/audit")} />
             : <p className="py-2 text-sm text-ui-fg-muted">Notifications aren’t available for this account.</p>
           : <div className="space-y-4">
-            {dialog === "more" && branchSwitcher && <div className="min-[721px]:hidden">{branchSwitcher}</div>}
+            {dialog === "more" && <div className="empty:hidden min-[721px]:hidden">{renderBranchSwitcher("drawer")}</div>}
             <input ref={searchInput} type="search" value={search} onChange={event => setSearch(event.target.value)} maxLength={100}
               aria-label="Find a page" placeholder={dialog === "more" ? "Find a page" : `Search ${domainLabels[dialog]}`}
               className="min-h-11 w-full rounded-lg border border-ui-border bg-ui-surface-subtle px-3 text-sm text-ui-fg focus-visible:outline focus-visible:outline-ui-accent-fg" />

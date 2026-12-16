@@ -206,6 +206,35 @@ describe("OldestFirstCheckoutReview", () => {
     });
   });
 
+  it("keeps the confirmation active after an equivalent amount edit", async () => {
+    const onPay = vi.fn(async () => undefined);
+    mocks.query.mockResolvedValueOnce(fullMultiBucketReview)
+      .mockResolvedValueOnce({ ...fullMultiBucketReview, requestedMinor: 100_000, confirmation: "custom" });
+    render(<OldestFirstCheckoutReview invoiceId={invoiceId} currency="NGN" busy={false} onClose={() => undefined} onPay={onPay} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Pay custom amount" }));
+    await screen.findByRole("button", { name: "Confirm and continue to Paystack" });
+
+    fireEvent.change(screen.getByLabelText("Amount to pay now (NGN)"), { target: { value: "1000.00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm and continue to Paystack" }));
+    expect(mocks.query).toHaveBeenCalledTimes(2);
+    expect(onPay).toHaveBeenCalledWith({ oldestFirst: { amountMinor: 100_000, confirmation: "custom" } });
+  });
+
+  it.each(["full", "custom"])("can retry a failed %s preview without changing the amount", async mode => {
+    if (mode === "custom") mocks.query.mockResolvedValueOnce(fullMultiBucketReview);
+    mocks.query.mockRejectedValueOnce(new Error("Fees unavailable")).mockResolvedValueOnce(fullMultiBucketReview);
+    render(<OldestFirstCheckoutReview invoiceId={invoiceId} currency="NGN" busy={false} onClose={() => undefined} onPay={vi.fn()} />);
+    if (mode === "custom") fireEvent.click(await screen.findByRole("button", { name: "Pay custom amount" }));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Confirm and continue to Paystack" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry fee breakdown" }));
+    expect(await screen.findByRole("button", { name: "Confirm and continue to Paystack" })).toBeTruthy();
+    const args = mode === "custom" ? { invoiceId, amountMinor: 100_000 } : { invoiceId };
+    expect(mocks.query.mock.calls.filter(([, request]) => request.amountMinor === ("amountMinor" in args ? args.amountMinor : undefined))).toHaveLength(2);
+    expect(mocks.query).toHaveBeenLastCalledWith(expect.anything(), args);
+  });
+
   it("hides stale review details while offline and automatically refreshes on reconnect", async () => {
     const onPay = vi.fn(async () => undefined);
     mocks.query

@@ -31,6 +31,7 @@ import { DocumentedArrearsReview, SelectDocumentedArrears } from "./components/D
 import { SingleInvoiceCancellation } from "./components/SingleInvoiceCancellation";
 import { OutstandingPaymentRecovery } from "./components/OutstandingPaymentRecovery";
 import { PaymentAction } from "./components/PaymentAction";
+import { ReverseManualPaymentDialog } from "./components/ReverseManualPaymentDialog";
 import { PaymentTable } from "./components/PaymentTable";
 import { PrintableFinanceModal } from "./components/PrintableFinanceModal";
 import { SettingsPanel } from "./components/SettingsPanel";
@@ -75,6 +76,7 @@ type BillingInspector =
   | { kind: "cancel-single"; id: Id<"studentInvoices">; student: string }
   | { kind: "reduction-reversal"; id: Id<"ledgerEntries">; schoolId: Id<"schools"> }
   | { kind: "record" | "link"; invoiceId?: string }
+  | { kind: "reverse-manual"; schoolId: Id<"schools">; id: Id<"billingPayments"> }
   | { kind: "sponsor-deposit"; schoolId: Id<"schools">; invoiceId?: string }
   | { kind: "sponsor-credit"; schoolId: Id<"schools">; creditId: Id<"sponsorCredits">; invoiceId?: string; justRecorded?: boolean }
   | { kind: "cancel-batch"; id: Id<"feePlanApplications"> }
@@ -603,7 +605,7 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
 
   if (directSetup) return <div className={workspaceContentClass}>
     <PageHeader tone="first-bell" title="Reduction settings" />
-    <button type="button" className={`${workspaceControlClass} self-start`} onClick={() => {
+    <button type="button" className={`${workspaceControlClass} justify-self-start`} onClick={() => {
       window.history.replaceState(null, "", window.location.pathname + window.location.search);
       setDirectSetup(false);
     }}>Back to Billing</button>
@@ -641,14 +643,25 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
             {allowRecord && <button type="button" className={`${workspacePrimaryClass} !bg-[color:var(--melo-lime)] !text-[color:var(--melo-hero)] focus-visible:!outline-[color:var(--melo-lime)]`} onClick={() => setInspector({ kind: "record" })}><Banknote aria-hidden="true" className="size-4" />Record payment</button>}
             {allowLink && <button type="button" className={`${workspaceControlClass} !border-[color:var(--melo-hero-muted)] !bg-transparent !text-[color:var(--melo-hero-fg)] hover:!bg-[color:color-mix(in_srgb,var(--melo-hero-fg)_10%,transparent)] focus-visible:!outline-[color:var(--melo-lime)]`} onClick={() => setInspector({ kind: "link" })}><Link2 aria-hidden="true" className="size-4" />Create payment link</button>}
           </div>} />}
-        {(tab === "invoices" || tab === "payments") && <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        {(tab === "invoices" || tab === "payments") && <div className="flex flex-wrap items-center justify-between gap-2.5">
           <label className="relative block w-full min-[721px]:max-w-xs">
             <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-3.5 size-4 text-ui-fg-muted" />
             <input type="search" aria-label={tab === "payments" ? "Search payments" : "Search invoices"} placeholder={tab === "payments" ? "Search payments" : "Search invoices"}
               value={search} onChange={(event) => setSearch(event.target.value)} className={`${workspaceInputClass} pl-8 text-xs`} />
           </label>
-          {!context && tab === "payments" && canReviewAllocation && <button type="button" className={workspaceControlClass}
-            onClick={() => setInspector({ kind: "recovery" })}>Check payment reference</button>}
+          {!context && <div className="flex flex-wrap items-center gap-2 empty:hidden">
+            {tab === "payments" && canReviewAllocation && <button type="button" className={workspaceControlClass}
+              onClick={() => setInspector({ kind: "recovery" })}>Check payment reference</button>}
+            {tab === "invoices" && schoolId && <>
+              {canIssueInvoices && features?.collectionsV2 && <button type="button" className={workspaceControlClass}
+                onClick={() => setInspector({ kind: "select-arrears", schoolId })}>Add past-due fees</button>}
+              {canReviewNotices && <button type="button" className={workspaceControlClass}
+                title="Review overdue invoices and linked guardians before sending reminders"
+                onClick={() => setInspector({ kind: "notice", schoolId })}>Preview reminder</button>}
+              {canReviewTransferInstructions && <button type="button" className={workspaceControlClass}
+                onClick={() => setInspector({ kind: "transfer-instructions", schoolId })}>Issued invoice transfer details</button>}
+            </>}
+          </div>}
         </div>}
         {tab === "overview" && <BillingOverview invoices={data.invoices} defaultCurrency={data.settings?.defaultCurrency ?? "NGN"}
           onViewPayments={() => changeTab("payments")} onViewInvoices={() => changeTab("invoices")} canViewCollections={canViewCollections}
@@ -661,14 +674,6 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
         {context && tab === "payments" && classPayments.status === "CanLoadMore" && <button type="button" className={`${workspaceControlClass} justify-self-start`}
           onClick={() => classPayments.loadMore(30)}>Check older payments</button>}
         {context && tab === "payments" && classPayments.status === "LoadingMore" && <p role="status" className="text-sm text-ui-fg-muted">Checking older payments…</p>}
-        {tab === "invoices" && !context && schoolId && canReviewNotices && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-ui-border bg-ui-surface px-3 py-2">
-          <div><p className="text-sm font-extrabold">Outstanding school fees</p><p className="text-xs text-ui-fg-muted">Review invoices and linked guardians before sending.</p></div>
-          <button type="button" className={workspaceControlClass} onClick={() => setInspector({ kind: "notice", schoolId })}>Preview reminder</button>
-        </div>}
-        {tab === "invoices" && !context && schoolId && canIssueInvoices && features?.collectionsV2 && <button type="button" className={workspaceControlClass}
-          onClick={() => setInspector({ kind: "select-arrears", schoolId })}>Add past-due fees</button>}
-        {tab === "invoices" && !context && schoolId && canReviewTransferInstructions && <button type="button" className={workspaceControlClass}
-          onClick={() => setInspector({ kind: "transfer-instructions", schoolId })}>Issued invoice transfer details</button>}
         {tab === "invoices" && <InvoiceTable invoices={sortedInvoices} sortKey={sortPreferences.invoices.key}
           sortDirection={sortPreferences.invoices.direction} onSortChange={handleInvoiceSortChange}
           onViewInvoice={id => setInspector({ kind: "invoice", id })} searching={Boolean(search.trim())} />}
@@ -713,7 +718,9 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
         {(payment || invoice) && <WorkspaceDialog title={invoice ? "Invoice details" : "Payment details"} description={invoice?.invoice.invoiceNumber ?? payment?.payment.reference}
           placement="right" wide onClose={() => { setReturnPaymentId(undefined); setInspector(null); }}>
           {payment && <PaymentDetails row={payment} invoices={invoicesById} invoice={"invoiceId" in payment.payment ? invoicesById.get(payment.payment.invoiceId) : undefined}
-            canViewSettlements={canViewSettlements} onViewInvoice={id => {
+            canViewSettlements={canViewSettlements} onReverseManualPayment={schoolId && canRecordManual && features?.collectionsV2
+              ? () => setInspector({ kind: "reverse-manual", schoolId, id: payment.payment._id as Id<"billingPayments"> }) : undefined}
+            onViewInvoice={id => {
               setReturnPaymentId(payment.payment._id);
               setInspector({ kind: "invoice", id });
             }} />}
@@ -733,7 +740,7 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
             } : undefined}
             onCancelBill={canCancelSingle ? () => setInspector({ kind: "cancel-single", id: invoice.invoice._id as Id<"studentInvoices">,
               student: invoice.studentName }) : undefined}
-            onRecord={allowRecord && supportsSingleInvoicePayment(invoice) ? () => setInspector({ kind: "record", invoiceId: invoice.invoice._id }) : undefined}
+            onRecord={allowRecord && isPayable(invoice) ? () => setInspector({ kind: "record", invoiceId: invoice.invoice._id }) : undefined}
             onCreateLink={allowLink && supportsSingleInvoicePayment(invoice) ? () => setInspector({ kind: "link", invoiceId: invoice.invoice._id }) : undefined}
             onPreviewAllocation={canReviewAllocation && isPayable(invoice) ? () => setInspector({ kind: "allocation", id: invoice.invoice._id }) : undefined}
             onReviewArrears={features?.collectionsV2 && canIssueInvoices && invoice.invoice.status !== "draft" ? () => setInspector({ kind: "arrears", id: invoice.invoice._id }) : undefined}
@@ -745,6 +752,15 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
             onNotifyGuardians={schoolId && canReviewNotices && isPayable(invoice) ? () => setInspector({ kind: "notice", schoolId,
               source: { kind: "invoice", invoiceId: invoice.invoice._id as Id<"studentInvoices"> } }) : undefined} />}
         </WorkspaceDialog>}
+        {schoolId && inspector?.kind === "reverse-manual" && inspector.schoolId === schoolId && canRecordManual && features?.collectionsV2 &&
+          <CollectionsReadBoundary key={`${schoolId}:${inspector.id}`} fallback={retry => <WorkspaceDialog title="Reverse manual payment"
+            onClose={() => setInspector({ kind: "payment", id: inspector.id })}>
+            <p role="alert" className="text-sm text-status-error-fg">Couldn’t load the payment review.</p>
+            <button type="button" className={`${workspaceControlClass} mt-3`} onClick={retry}>Try again</button>
+          </WorkspaceDialog>}>
+            <ReverseManualPaymentDialog schoolId={schoolId} paymentId={inspector.id}
+              onClose={() => setInspector({ kind: "payment", id: inspector.id })} />
+          </CollectionsReadBoundary>}
         {canReviewTransferInstructions && schoolId && data.school.id === schoolId && inspector?.kind === "transfer-instructions" &&
           inspector.schoolId === schoolId && <TransferInstructionWorkspace key={schoolId} schoolId={schoolId}
             branchName={data.school.name} onClose={() => setInspector(null)} />}

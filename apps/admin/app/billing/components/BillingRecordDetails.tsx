@@ -78,9 +78,15 @@ export function supportsSingleInvoicePayment(row: InvoiceRow) {
   return !row.invoice.requiresOldestFirstPayment && isPayable(row);
 }
 
-export function PaymentDetails({ row, invoice, invoices, canViewSettlements, onViewInvoice }: {
-  row: DisplayPaymentRow; invoice?: InvoiceRow; invoices?: Map<string, InvoiceRow>; canViewSettlements: boolean; onViewInvoice: (id: string) => void;
+export function PaymentDetails({ row, invoice, invoices, canViewSettlements, onViewInvoice, onReverseManualPayment }: {
+  row: DisplayPaymentRow; invoice?: InvoiceRow; invoices?: Map<string, InvoiceRow>; canViewSettlements: boolean;
+  onViewInvoice: (id: string) => void; onReverseManualPayment?: () => void;
 }) {
+  const { provider, fundingSource, paymentMethod, status } = row.payment;
+  const canReverse = onReverseManualPayment && (!provider || provider === "manual") && fundingSource !== "sponsor" &&
+    paymentMethod !== "online" && (status === "successful" || status === "reconciled");
+  const reversalAction = canReverse && <button type="button" className={`${workspaceControlClass} justify-self-start`}
+    onClick={onReverseManualPayment}>Reverse manual payment</button>;
   if ("scopedAllocations" in row) return <div className="grid gap-3">
     <BalanceHighlight label={row.payment.status === "reversed" ? "Amount reversed here" : "Amount applied here"}
       value={scopedPaymentAmount(row)} detail={`${paymentChannel(row.payment)} · ${billingTime(row.payment.receivedAt, true)}`} badge={paymentBadge(row.payment)} />
@@ -95,6 +101,7 @@ export function PaymentDetails({ row, invoice, invoices, canViewSettlements, onV
     {row.scopedAllocations.map(line => <RelatedPaymentInvoice key={line.invoiceId} row={{ ...row, ...line }} invoice={invoices?.get(line.invoiceId)}
       onViewInvoice={invoices?.has(line.invoiceId) ? () => onViewInvoice(line.invoiceId) : undefined} />)}
     <SettlementDetail canViewSettlements={canViewSettlements} />
+    {row.scopedAllocations.length === 1 && reversalAction}
   </div>;
   const { payment } = row;
   const money = (value: number) => invoice ? formatMoney(value, invoice.invoice.currency) : `${value.toLocaleString("en-NG")} (currency unavailable)`;
@@ -112,6 +119,7 @@ export function PaymentDetails({ row, invoice, invoices, canViewSettlements, onV
     </WorkspaceDetail> : <WorkspaceDetail title="Invoice application" description={applicationBadge(payment).label} rows={payment.status === "reversed" ? undefined : [[`Applied to ${row.invoiceNumber}`, money(payment.amountApplied)], ["Unapplied", money(payment.unappliedAmount)]]} />}
     <RelatedPaymentInvoice row={row} invoice={invoice} onViewInvoice={invoice ? () => onViewInvoice(payment.invoiceId) : undefined} />
     <SettlementDetail canViewSettlements={canViewSettlements} />
+    {reversalAction}
   </div>;
 }
 

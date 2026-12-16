@@ -10,10 +10,11 @@ import {
   billingPaymentProviderStatusValidator,
   normalizeBillingText,
 } from "./billingShared";
-import { createBillingGatewayAdapter } from "./billingGateway";
+import { createBillingGatewayAdapter, getMeloMasterPaystackSecretKey } from "./billingGateway";
 import { isProviderReadyForPayments } from "./foundation/billingGate";
 import { getAuthenticatedSchoolMembership } from "./academic/auth";
 import { requireCapability } from "./academic/rbac";
+import { resolveEffectiveSchoolRouting } from "./academic/splitBilling";
 
 type PaystackMode = "test" | "live";
 
@@ -310,11 +311,20 @@ async function buildPaystackProviderOverview(
     live: await buildStateForMode("live"),
   };
 
+  const commercialRouting = await resolveEffectiveSchoolRouting(ctx, schoolId);
+  const activeSubaccount = activeMode === "live"
+    ? commercialRouting.liveSubaccountCode
+    : commercialRouting.testSubaccountCode;
+  const allowOnlinePayments = Boolean(settingsRecord?.allowOnlinePayments);
+  const readyForPayments = commercialRouting.routingMode === "mode_b_split"
+    ? allowOnlinePayments && Boolean(activeSubaccount) && Boolean(getMeloMasterPaystackSecretKey(activeMode))
+    : modes[activeMode].readyForPayments;
+
   return {
     provider: "paystack" as const,
     activeMode,
-    allowOnlinePayments: Boolean(settingsRecord?.allowOnlinePayments),
-    readyForPayments: modes[activeMode].readyForPayments,
+    allowOnlinePayments,
+    readyForPayments,
     modes,
   };
 }

@@ -5,13 +5,13 @@ import type { Id } from "@school/convex/_generated/dataModel";
 import { StudentQuickDrawer } from "../app/admin/records/StudentQuickDrawer";
 import { RecordProfile } from "../app/admin/records/RecordProfile";
 
-const mocks = vi.hoisted(() => ({ capabilities: [] as string[], collections: true, query: vi.fn(), params: "" }));
+const mocks = vi.hoisted(() => ({ capabilities: [] as string[], collections: true, query: vi.fn(), search: vi.fn(), push: vi.fn(), params: "" }));
 vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ workspaceAccess: { state: "ready", branch: { schoolId: "branch", status: "active" },
   compatibility: { mode: "canonical", permissionManaged: true, legacyDefaultSchoolId: "branch", legacyUserId: "staff", legacyRole: "admin" }, effectiveCapabilities: mocks.capabilities } }) }));
 vi.mock("@/AdminWorkspaceFrame", () => ({ useAdminSections: () => mocks.collections ? [{ href: "/billing/collections" }] : [] }));
-vi.mock("next/navigation", () => ({ usePathname: () => "/admin/records/student", useSearchParams: () => new URLSearchParams(mocks.params) }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/admin/records/student", useSearchParams: () => new URLSearchParams(mocks.params), useRouter: () => ({ push: mocks.push }) }));
 vi.mock("convex/react", () => ({ useQuery: (ref: string | FunctionReference<"query">, args: unknown) =>
-  args === "skip" ? undefined : mocks.query((typeof ref === "string" ? ref : getFunctionName(ref)).split(":").at(-1), args) }));
+  args === "skip" ? undefined : mocks.query((typeof ref === "string" ? ref : getFunctionName(ref)).split(":").at(-1), args), useQueries: mocks.search }));
 
 const scope = { schoolId: "branch" as Id<"schools">, studentId: "student" as Id<"students"> };
 const initialPeriod = { sessionId: "current", termId: "first", classId: "class" };
@@ -26,6 +26,10 @@ beforeEach(() => {
   HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
   mocks.capabilities = ["enrollment.intakes.manage", "academic.report_cards.preview", "finance.reports.view"];
   mocks.collections = true;
+  mocks.push.mockReset();
+  mocks.search.mockReset().mockImplementation(request => request.students ? {
+    students: [{ studentId: "student", name: "Naya Kuro", admissionNumber: "JS-0412", classId: "class", className: "Primary 4" }],
+  } : {});
   mocks.params = "schoolId=branch&studentId=student&tab=results";
   window.history.replaceState(null, "", `/admin/records/student?${mocks.params}`);
   mocks.query.mockReset().mockImplementation((name: string, args: { sessionId?: string; termId?: string }) => {
@@ -143,6 +147,26 @@ it("shows searchable score rows and the inline badge to report-only staff withou
   expect(screen.getByRole("rowheader", { name: "English" })).toBeVisible();
   expect(screen.queryByText(/student 360/i)).not.toBeInTheDocument();
   expect(mocks.query.mock.calls.some(([name]) => name === "getFamilyRecordProfile" || name === "getStudentProfile")).toBe(false);
+});
+
+it("searches the active branch when no student is selected and keeps the requested tab", async () => {
+  mocks.params = "tab=fees";
+  render(<RecordProfile kind="student" />);
+  expect(screen.getByRole("heading", { name: "Choose a student" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Open Students overview" })).toHaveAttribute("href", "/academic/students");
+  expect(mocks.query).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByRole("searchbox", { name: "Quick student search" }), { target: { value: "JS-0412" } });
+  fireEvent.click(await screen.findByRole("button", { name: /Naya Kuro/ }));
+  expect(mocks.search).toHaveBeenCalledWith({ students: { query: expect.anything(), args: { schoolId: "branch", search: "JS-0412" } } });
+  expect(mocks.push).toHaveBeenCalledWith("/admin/records/student?studentId=student&tab=fees");
+});
+
+it("lets report-only staff search without showing the unavailable Students link", () => {
+  mocks.params = "";
+  mocks.capabilities = ["academic.report_cards.preview"];
+  render(<RecordProfile kind="student" />);
+  expect(screen.getByRole("searchbox", { name: "Quick student search" })).toBeVisible();
+  expect(screen.queryByRole("link", { name: "Open Students overview" })).not.toBeInTheDocument();
 });
 
 it("remembers a cleared fee term in the full profile URL", () => {

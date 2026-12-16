@@ -15,7 +15,7 @@ const jsonBytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(va
 
 async function fixture() {
   const t = convexTest(schema, modules);
-  await t.run(async (ctx) => {
+  const ids = await t.run(async (ctx) => {
     const schoolId = await ctx.db.insert("schools", { name: "Synthetic", slug: "class-options", status: "active", createdAt: 1, updatedAt: 1 });
     const foreignId = await ctx.db.insert("schools", { name: "Foreign", slug: "class-options-foreign", status: "active", createdAt: 1, updatedAt: 1 });
     const operator = await seedReviewedTenantOperator(ctx, [schoolId], identity.tokenIdentifier);
@@ -32,8 +32,9 @@ async function fixture() {
       for (const subjectId of subjects) await ctx.db.insert("classSubjects", { schoolId, classId, subjectId, createdAt: 1, updatedAt: 1 });
       for (let j = 0; j < 30; j++) await ctx.db.insert("students", { schoolId, classId, userId, admissionNumber: `SYN-${i}-${j}`, createdAt: 1, updatedAt: 1 });
     }
+    return { schoolId, foreignId };
   });
-  return { t, viewer: t.withIdentity(identity) };
+  return { t, ...ids, viewer: t.withIdentity(identity) };
 }
 
 it("returns every active class option with identical names, levels and ordering, without detail reads", { timeout: 30_000 }, async () => {
@@ -63,9 +64,11 @@ it("returns every active class option with identical names, levels and ordering,
 });
 
 it("keeps anonymous and non-admin access denied at the registered API", async () => {
-  const { t } = await fixture();
+  const { t, viewer, schoolId, foreignId } = await fixture();
   await expect(t.query(endpoint, {})).rejects.toThrow();
+  await expect(viewer.query(endpoint, { schoolId: foreignId })).rejects.toThrow();
   await expect(t.withIdentity({ subject: "class-options-teacher", tokenIdentifier: "class-options-teacher" }).query(endpoint, {})).rejects.toThrow();
-  const result = await t.withIdentity(identity).query(endpoint, {});
+  const result = await viewer.query(endpoint, { schoolId });
+  expect(result).toHaveLength(12);
   expect(result.some((row) => /Foreign|Archived/.test(row.name))).toBe(false);
 });

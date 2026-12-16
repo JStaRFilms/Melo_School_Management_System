@@ -308,7 +308,7 @@ async function isSelfManagedOrSharedPortalUser(ctx: QueryCtx | MutationCtx, user
   return acceptedInvites.length > 0;
 }
 
-async function portalAccountState(ctx: QueryCtx | MutationCtx, user: Doc<"users">) {
+export async function portalAccountState(ctx: QueryCtx | MutationCtx, user: Doc<"users">) {
   const evidence = user.portalAccount;
   if (evidence?.state === "provisioning" || evidence?.state === "resetting") return evidence.state;
   if (evidence?.state === "reconciliation_required") return evidence.state;

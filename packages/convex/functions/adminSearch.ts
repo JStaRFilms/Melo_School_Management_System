@@ -4,8 +4,9 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { query, type QueryCtx } from "../_generated/server";
 import { adminPath, adminScopeArgs, resolveAdminReadScope } from "./adminReadScope";
 import { getActiveSession } from "./academic/sessionScope";
-import { getStudentClassForSession } from "./academic/studentClassMembership";
+import { classifySessionPhase, getStudentClassForSession, hasHistoricalClassMembershipEvidence, studentMembershipReadBudget, studentPromotionContext } from "./academic/studentClassMembership";
 import { getReadableUserName } from "./academic/studentNameCompat";
+import { requireCapability } from "./academic/rbac";
 
 const resultLimit = 8;
 const searchCandidates = 32;
@@ -29,10 +30,10 @@ async function activeUser(ctx: QueryCtx, user: Doc<"users">) {
   return personId === undefined || isActivePerson(await ctx.db.get("persons", personId));
 }
 
-async function searchUsers(ctx: QueryCtx, schoolId: Id<"schools">, search: string, type: "student" | "staff") {
+async function searchUsers(ctx: QueryCtx, schoolId: Id<"schools">, search: string, type: "student" | "staff", nameOnly = false) {
   // These callers already hold the same capability that exposes account email
   // in the student profile or staff directory.
-  const indexes = search.includes("@")
+  const indexes = nameOnly ? ["search_name_and_school"] as const : search.includes("@")
     ? ["search_email_and_school"] as const
     : ["search_name_and_school", "search_email_and_school"] as const;
   const needle = search.toLowerCase();
@@ -73,6 +74,53 @@ async function searchStudents(ctx: QueryCtx, schoolId: Id<"schools">, search: st
   }));
   return results.filter(result => result !== null).slice(0, resultLimit);
 }
+
+/** Picker for Admin student records. Only return the identity needed to select a student. */
+export const quickStudentSearch = query({
+  args: { ...adminScopeArgs, sessionId: v.optional(v.id("academicSessions")), search: v.string() },
+  handler: async (ctx, { schoolId, branchId, sessionId, search }) => {
+    if (branchId !== undefined && branchId !== schoolId) throw new ConvexError("Select your current branch.");
+    await requireCapability(ctx, schoolId, ["enrollment.intakes.manage", "academic.report_cards.preview"]);
+    const needle = search.trim();
+    const terms = needle.match(/[\p{L}\p{N}]+/gu);
+    if (needle.length > 100 || (terms?.length ?? 0) > 16) throw new ConvexError("Enter a shorter name or admission number.");
+    if (needle.length < 2 || !terms?.length) return [];
+    const activeSession = await getActiveSession(ctx, schoolId);
+    const session = sessionId ? await ctx.db.get(sessionId) : activeSession;
+    if (sessionId && (session?.schoolId !== schoolId || session.isArchived)) throw new ConvexError("This session is not available in your branch.");
+    const phase = classifySessionPhase(session, activeSession);
+    const [nameHits, numberHits] = await Promise.all([
+      searchUsers(ctx, schoolId, needle, "student", true),
+      Promise.all([...new Set([needle, needle.toUpperCase(), needle.toLowerCase()])].map(prefix =>
+        ctx.db.query("students").withIndex("by_school_and_admission_number", q => q.eq("schoolId", schoolId)
+          .gte("admissionNumber", prefix).lt("admissionNumber", `${prefix}\uffff`)).take(searchCandidates))),
+    ]);
+    const byName = await Promise.all(nameHits.map(async user => {
+      const rows = await ctx.db.query("students").withIndex("by_school_and_user", q => q.eq("schoolId", schoolId).eq("userId", user._id)).take(2);
+      return rows.length === 1 ? rows[0] : null;
+    }));
+    const candidates = [...new Map([...numberHits.flat(), ...byName].flatMap(student => student ? [[student._id, student] as const] : [])).values()];
+    const nameUsers = new Map(nameHits.map(user => [user._id, user]));
+    const read = studentMembershipReadBudget();
+    const results = [];
+    for (const student of candidates) {
+      if (results.length === resultLimit) break;
+      if (student.isArchived || student.enrollmentStatus === "transferred_out") continue;
+      const user = nameUsers.get(student.userId) ?? await ctx.db.get(student.userId);
+      if (user?.schoolId !== schoolId || user.role !== "student" || !await activeUser(ctx, user)) continue;
+      const context = session ? { student, schoolId, sessionId: session._id } : null;
+      const classId = context ? await getStudentClassForSession(ctx, { ...context, preferHistoricalSource: phase === "historical" }) : student.classId;
+      const verified = !context || phase === "active" || (phase === "upcoming"
+        ? Boolean(await studentPromotionContext(ctx, { ...context, read }))
+        : await hasHistoricalClassMembershipEvidence(ctx, { ...context, classId, read }));
+      const classDoc = verified ? await ctx.db.get(classId) : null;
+      const klass = classDoc?.schoolId === schoolId && (phase === "historical" || !classDoc.isArchived) ? classDoc : null;
+      results.push({ studentId: student._id, name: getReadableUserName(user).displayName || "Unnamed student", admissionNumber: student.admissionNumber,
+        classId: klass?._id ?? null, className: klass ? formatClassDisplayName(klass) : null });
+    }
+    return results;
+  },
+});
 
 async function searchStaff(ctx: QueryCtx, schoolId: Id<"schools">, search: string) {
   const [users, memberships] = await Promise.all([

@@ -344,14 +344,14 @@ export const generateSchoolLogoUploadUrl = mutation({
   },
 });
 
-const MAX_SCHOOL_IMAGE_BYTES = 768 * 1024;
+export const MAX_SCHOOL_IMAGE_BYTES = 768 * 1024;
 const SCHOOL_LOGO_CONTENT_TYPES = [
   "image/png",
   "image/jpeg",
   "image/webp",
 ] as const;
 
-function detectSchoolImageContentType(bytes: Uint8Array): string | null {
+export function detectSchoolImageContentType(bytes: Uint8Array): string | null {
   const matches = (...expected: number[]) =>
     expected.every((value, index) => bytes[index] === value);
   if (matches(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a))

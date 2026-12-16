@@ -20,6 +20,8 @@ export const TENANT_STORAGE_TABLES = [
   "schoolSiteAssets",
   "students",
   "issuedReportCards",
+  "teacherSignatureAssets",
+  "users",
   "knowledgeMaterials",
   "knowledgeMaterialUploadIntents",
   "knowledgeOcrJobs",
