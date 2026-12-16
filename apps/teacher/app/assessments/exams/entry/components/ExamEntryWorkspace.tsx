@@ -326,6 +326,7 @@ export function ExamEntryWorkspace({
     }
 
     const records: SaveArgs["records"] = [];
+    const incompleteRows: typeof extraErrorSummaries = [];
 
     for (const [studentId, scores] of draftScores.entries()) {
       const rosterEntry = rosterById.get(studentId);
@@ -340,10 +341,17 @@ export function ExamEntryWorkspace({
       const expectedRow = draftBaselines.get(studentId);
       if (ca1 !== null && ca2 !== null && ca3 !== null && expectedRow !== undefined) {
         records.push({ studentId, ca1, ca2, ca3, examRawScore: exam ?? 0, examScoreEntered: exam !== null, expectedRow });
+      } else {
+        incompleteRows.push({
+          studentName: humanNameFinalStrict(rosterEntry?.studentName ?? "Unknown student"),
+          message: "Not saved. Enter the missing CA scores, then save again.",
+        });
       }
     }
 
     if (records.length === 0) {
+      setExtraErrorSummaries(incompleteRows);
+      setShowErrorBanner(true);
       appToast.warning("Review required before saving", {
         id: TEACHER_EXAM_ENTRY_SAVE_BLOCKED_TOAST_ID,
         description: "Enter the required CA scores for at least one student before saving.",
@@ -388,15 +396,13 @@ export function ExamEntryWorkspace({
       setDraftScores(nextDraftScores);
       setValidationErrors(nextValidationErrors);
       setRecordErrors(nextRecordErrors);
-      setExtraErrorSummaries(
-        result.errors.map((error) => ({
-          studentName:
-    humanNameFinalStrict(
-              rosterById.get(error.studentId)?.studentName ?? "Unknown student"
-            ),
+      setExtraErrorSummaries([
+        ...result.errors.map((error) => ({
+          studentName: humanNameFinalStrict(rosterById.get(error.studentId)?.studentName ?? "Unknown student"),
           message: error.message,
-        }))
-      );
+        })),
+        ...incompleteRows,
+      ]);
       setShowErrorBanner(true);
 
       const savedCount = result.updated + result.created;
@@ -417,12 +423,20 @@ export function ExamEntryWorkspace({
       throw createHandledSaveError("Save blocked by row-level validation errors.");
     }
 
-    setDraftScores(new Map());
-    writeScoreSheetPolicyStamp(draftKey, null);
+    setDraftScores(nextDraftScores);
+    if (nextDraftScores.size === 0) writeScoreSheetPolicyStamp(draftKey, null);
     setValidationErrors(new Map());
     setRecordErrors(new Map());
-    setShowErrorBanner(false);
-    setExtraErrorSummaries([]);
+    setShowErrorBanner(incompleteRows.length > 0);
+    setExtraErrorSummaries(incompleteRows);
+    if (incompleteRows.length > 0) {
+      const savedCount = result.updated + result.created;
+      appToast.warning("Some scores are still unsaved", {
+        id: TEACHER_EXAM_ENTRY_PARTIAL_SAVE_TOAST_ID,
+        description: `Saved ${savedCount} record${savedCount === 1 ? "" : "s"}. Enter the missing CA scores for the students listed above.`,
+      });
+      throw createHandledSaveError("Some scores are still unsaved.");
+    }
     return result;
   }, [draftScores, draftBaselines, draftHasMissingBaseline, isSheetReady, onSaveRecords, rosterById, selection, sheetData, policyChanged, draftKey, setDraftScores]);
 

@@ -45,7 +45,13 @@ export function OldestFirstCheckoutReview({ invoiceId, currency, busy, onClose, 
   const [serverError, setServerError] = useState("");
   const fullRequestSeq = useRef(0);
   const customRequestSeq = useRef(0);
-  const lastRequestedCustom = useRef<{ connection: number; minor: number } | null>(null);
+  const inFlightCustom = useRef<{ invoiceId: Id<"studentInvoices">; connection: number; minor: number } | null>(null);
+
+  const cancelCustomPreview = () => {
+    customRequestSeq.current += 1;
+    inFlightCustom.current = null;
+    setLoadingCustom(false);
+  };
 
   const money = (minor: number) => formatMoneyMajor(minor / 100, currency);
 
@@ -79,9 +85,10 @@ export function OldestFirstCheckoutReview({ invoiceId, currency, busy, onClose, 
   }, [connectionCount, invoiceId, isWebSocketConnected]);
 
   const fetchCustomPreview = useCallback(async (requestedMinor: number) => {
-    if (!isWebSocketConnected) return;
+    const pending = inFlightCustom.current;
+    if (!isWebSocketConnected || (pending?.invoiceId === invoiceId && pending.connection === connectionCount && pending.minor === requestedMinor)) return;
     const seq = ++customRequestSeq.current;
-    lastRequestedCustom.current = { connection: connectionCount, minor: requestedMinor };
+    inFlightCustom.current = { invoiceId, connection: connectionCount, minor: requestedMinor };
     setLoadingCustom(true);
     setServerError("");
     try {
@@ -93,7 +100,10 @@ export function OldestFirstCheckoutReview({ invoiceId, currency, busy, onClose, 
       setCustomState(undefined);
       setServerError(getUserFacingErrorMessage(cause, "Couldn’t load the current fees. Try again."));
     } finally {
-      if (seq === customRequestSeq.current) setLoadingCustom(false);
+      if (seq === customRequestSeq.current) {
+        inFlightCustom.current = null;
+        setLoadingCustom(false);
+      }
     }
   }, [connectionCount, invoiceId, isWebSocketConnected]);
 
@@ -123,13 +133,12 @@ export function OldestFirstCheckoutReview({ invoiceId, currency, busy, onClose, 
   useEffect(() => {
     if (paymentMode !== "custom" || !isWebSocketConnected || !freshFull || clientValidationError || parsedCustomMinor === null) {
       customRequestSeq.current += 1;
-      lastRequestedCustom.current = null;
+      inFlightCustom.current = null;
       setLoadingCustom(false);
       return;
     }
     if (
-      (customState?.connection === connectionCount && customState.requestedMinor === parsedCustomMinor) ||
-      (lastRequestedCustom.current?.connection === connectionCount && lastRequestedCustom.current.minor === parsedCustomMinor)
+      serverError || (customState?.connection === connectionCount && customState.requestedMinor === parsedCustomMinor)
     ) {
       return;
     }
@@ -147,6 +156,7 @@ export function OldestFirstCheckoutReview({ invoiceId, currency, busy, onClose, 
     isWebSocketConnected,
     parsedCustomMinor,
     paymentMode,
+    serverError,
   ]);
 
   const freshCustom =
@@ -202,6 +212,8 @@ export function OldestFirstCheckoutReview({ invoiceId, currency, busy, onClose, 
                 aria-pressed={paymentMode === "full"}
                 disabled={busy}
                 onClick={() => {
+                  if (paymentMode === "full") return;
+                  cancelCustomPreview();
                   setPaymentMode("full");
                   setServerError("");
                 }}
@@ -214,7 +226,7 @@ export function OldestFirstCheckoutReview({ invoiceId, currency, busy, onClose, 
                 aria-pressed={paymentMode === "custom"}
                 disabled={busy}
                 onClick={() => {
-                  if (minimumPartialMinor === null) return;
+                  if (minimumPartialMinor === null || paymentMode === "custom") return;
                   setPaymentMode("custom");
                   setServerError("");
                   setCustomState(undefined);
@@ -248,9 +260,13 @@ export function OldestFirstCheckoutReview({ invoiceId, currency, busy, onClose, 
                   value={customAmount}
                   disabled={busy || !isWebSocketConnected}
                   onChange={(event) => {
-                    setCustomAmount(event.target.value);
-                    setCustomState(undefined);
-                    setServerError("");
+                    const nextAmount = event.target.value;
+                    setCustomAmount(nextAmount);
+                    if (parseAmountMinor(nextAmount) !== parsedCustomMinor) {
+                      cancelCustomPreview();
+                      setCustomState(undefined);
+                      setServerError("");
+                    }
                   }}
                 />
                 {minimumPartialMinor !== null && (
@@ -267,6 +283,18 @@ export function OldestFirstCheckoutReview({ invoiceId, currency, busy, onClose, 
           <p role="alert" className="rounded-lg border border-status-error-border bg-status-error-bg px-3 py-2 text-sm font-medium text-status-error-fg">
             {validationMessage}
           </p>
+        )}
+
+        {isWebSocketConnected && serverError && !clientValidationError && (
+          <button type="button" className={workspacePrimaryClass} disabled={reviewing} onClick={() => {
+            if (paymentMode === "custom" && freshFull && parsedCustomMinor !== null) {
+              void fetchCustomPreview(parsedCustomMinor);
+            } else {
+              void fetchFullPreview();
+            }
+          }}>
+            Retry fee breakdown
+          </button>
         )}
 
         {isWebSocketConnected && paymentMode === "custom" && checking && !validationMessage && (

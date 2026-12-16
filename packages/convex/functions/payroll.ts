@@ -6,7 +6,6 @@ import { admissionsOpsScope as scope } from "../schema/v2AdmissionsOps";
 import { payrollPayeeKind, payrollReviewDecision } from "../schema/v2Payroll";
 import { checkedInteger, checkSchoolDay, finishOperation, requireAdmissionsOpsModule, requiredText, startOperation, type BranchScope, type ReadCtx } from "./admissionsOpsSupport";
 import type { PermissionCapability } from "./academic/rbac";
-import { isActiveStaff } from "./staffAttendanceSupport";
 
 const requirePayrollAccess = (ctx: ReadCtx, scope: BranchScope, ...capabilities: PermissionCapability[]) =>
   requireAdmissionsOpsModule(ctx, scope, ["payroll"], ...capabilities);
@@ -200,11 +199,15 @@ export const searchPayees = query({
     await requirePayrollAccess(ctx, args, manage);
     const name = args.name.trim();
     if (name.length < 2 || name.length > 100 || !/[\p{L}\p{N}]/u.test(name)) return [];
-    const staff = await ctx.db.query("users").withSearchIndex("search_name_and_school", (q) =>
+    const { page: staff } = await ctx.db.query("users").withSearchIndex("search_name_and_school", (q) =>
       q.search("name", name).eq("schoolId", args.schoolId))
-      .filter(q => args.payeeKind === "bus_driver" ? q.eq(q.field("role"), "staff") :
-        q.or(q.eq(q.field("role"), "staff"), q.eq(q.field("role"), "teacher"), q.eq(q.field("role"), "admin")))
-      .take(30);
-    return staff.filter(isActiveStaff).slice(0, 15).map(user => ({ userId: user._id, name: user.name, role: user.role }));
+      .filter(q => q.and(
+        q.neq(q.field("isArchived"), true),
+        q.neq(q.field("employmentStatus"), "departed"),
+        args.payeeKind === "bus_driver" ? q.eq(q.field("role"), "staff") :
+          q.or(q.eq(q.field("role"), "staff"), q.eq(q.field("role"), "teacher"), q.eq(q.field("role"), "admin")),
+      ))
+      .paginate({ cursor: null, numItems: 15, maximumRowsRead: 256 });
+    return staff.map(user => ({ userId: user._id, name: user.name, role: user.role }));
   },
 });
