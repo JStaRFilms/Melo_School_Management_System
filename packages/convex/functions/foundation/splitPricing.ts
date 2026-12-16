@@ -15,7 +15,7 @@ export type RoutingMode = "mode_a_direct" | "mode_b_split";
 export type BillingCadence = "termly" | "annually";
 export type SplitTransactionKind = "tuition_invoice" | "non_tuition" | "admissions";
 
-export const DEFAULT_SAAS_FEE_PER_STUDENT_KOBO = 100_000; // ₦1,000.00 (matches Core/Basic anchor)
+export const DEFAULT_SAAS_FEE_PER_STUDENT_KOBO = 200_000; // ₦2,000.00 per active student per term
 export const DEFAULT_CONVENIENCE_FEE_BPS = 100; // 1.00%
 export const DEFAULT_CONVENIENCE_FEE_CAP_KOBO = 50_000; // ₦500.00
 export const MIN_PARTIAL_PAYMENT_KOBO = 100_000; // ₦1,000.00 minimum partial payment

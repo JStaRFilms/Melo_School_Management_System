@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { FileText, Printer } from "lucide-react";
 import { DEFAULT_REPORT_AUTHORITY_TITLE } from "@school/shared/report-authority";
-import type { ReportCardSheetData } from "@school/shared";
+import { ReportCardSignatures, type ReportCardSheetData } from "@school/shared";
 import type { Id } from "@school/convex/_generated/dataModel";
 import type { ReportCardCertificationState } from "../../../../../../packages/convex/functions/academic/reportCardCertificationState";
 import { StatusBadge, workspaceControlClass, workspaceIdentityLinkClass } from "@school/ui";
@@ -55,7 +55,10 @@ export function LearnerReportReview({ reportCard, issuedReport = reportCard, sch
       report={{ href: reportHref, releaseKind: midterm ? "midterm_ca" : undefined, onOpen: () => setDrawerOpen(false) }} />}
     {reportCard.scoringPolicyWarning && <p role="status" className="rounded-lg border border-status-warning-border bg-status-warning-bg p-3 text-sm text-status-warning-fg">{reportCard.scoringPolicyWarning}</p>}
     <div className="grid items-start gap-3 min-[1080px]:grid-cols-[minmax(0,1.9fr)_minmax(250px,1fr)]">
-      <div className="order-2 min-w-0 min-[1080px]:order-none"><ReportResults reportCard={reportCard} expanded={showCaBreakdown} onToggle={onToggleCaBreakdown} /></div>
+      <div className="order-2 min-w-0 min-[1080px]:order-none">
+        <ReportResults reportCard={reportCard} expanded={showCaBreakdown} onToggle={onToggleCaBreakdown} />
+        <ReportCardSignatures report={reportCard} />
+      </div>
       <div className="contents min-[1080px]:block min-[1080px]:space-y-3">
         <section className={`${panel} order-1`} aria-label="Comments">
           <h2 className={heading}>Comments</h2>

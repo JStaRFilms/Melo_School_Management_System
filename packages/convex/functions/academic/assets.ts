@@ -199,7 +199,7 @@ async function markStorageReconciliationRequired(
   );
 }
 
-async function applyStorageAccounting(
+export async function applyStorageAccounting(
   ctx: MutationCtx,
   schoolId: Id<"schools">,
   delta: StorageBucketDelta

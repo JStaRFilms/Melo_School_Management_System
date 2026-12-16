@@ -42,7 +42,7 @@ const retainedSchoolStorageRef = makeFunctionReference<"query", {
 const extractedPaths = new Set([
   "storageId", "photoStorageId", "logoStorageId", "schoolLogoStorageId",
   "studentPhotoStorageId", "rollbackStorageId", "candidateStorageId", "portraitStorageIds[]",
-  "headTeacherSignatureStorageId", "schoolStampStorageId",
+  "headTeacherSignatureStorageId", "schoolStampStorageId", "classTeacherSignatureStorageId", "signatureStorageId",
 ]);
 const rootStoragePaths = new Set(["logoStorageId", "headTeacherSignatureStorageId", "schoolStampStorageId"]);
 

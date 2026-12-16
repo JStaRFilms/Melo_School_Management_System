@@ -165,6 +165,7 @@ import type * as functions_academic_subjectAggregationSelectionHelpers from "../
 import type * as functions_academic_subjectAggregations from "../functions/academic/subjectAggregations.js";
 import type * as functions_academic_teacherAccess from "../functions/academic/teacherAccess.js";
 import type * as functions_academic_teacherSelectors from "../functions/academic/teacherSelectors.js";
+import type * as functions_academic_teacherSignatures from "../functions/academic/teacherSignatures.js";
 import type * as functions_academic_tenantPurge from "../functions/academic/tenantPurge.js";
 import type * as functions_academic_tenantPurgeAction from "../functions/academic/tenantPurgeAction.js";
 import type * as functions_academic_tenantPurgeManifest from "../functions/academic/tenantPurgeManifest.js";
@@ -258,6 +259,7 @@ import type * as functions_platform_legacyPortalCredentials from "../functions/p
 import type * as functions_platform_provisioningHelpers from "../functions/platform/provisioningHelpers.js";
 import type * as functions_platform_retiredPortalPassword from "../functions/platform/retiredPortalPassword.js";
 import type * as functions_platform_schoolAdminEmailUpdate from "../functions/platform/schoolAdminEmailUpdate.js";
+import type * as functions_platform_schoolGovernance from "../functions/platform/schoolGovernance.js";
 import type * as functions_portal from "../functions/portal.js";
 import type * as functions_portalResultViews from "../functions/portalResultViews.js";
 import type * as functions_recurringPayrollDrafts from "../functions/recurringPayrollDrafts.js";
@@ -465,6 +467,7 @@ declare const fullApi: ApiFromModules<{
   "functions/academic/subjectAggregations": typeof functions_academic_subjectAggregations;
   "functions/academic/teacherAccess": typeof functions_academic_teacherAccess;
   "functions/academic/teacherSelectors": typeof functions_academic_teacherSelectors;
+  "functions/academic/teacherSignatures": typeof functions_academic_teacherSignatures;
   "functions/academic/tenantPurge": typeof functions_academic_tenantPurge;
   "functions/academic/tenantPurgeAction": typeof functions_academic_tenantPurgeAction;
   "functions/academic/tenantPurgeManifest": typeof functions_academic_tenantPurgeManifest;
@@ -558,6 +561,7 @@ declare const fullApi: ApiFromModules<{
   "functions/platform/provisioningHelpers": typeof functions_platform_provisioningHelpers;
   "functions/platform/retiredPortalPassword": typeof functions_platform_retiredPortalPassword;
   "functions/platform/schoolAdminEmailUpdate": typeof functions_platform_schoolAdminEmailUpdate;
+  "functions/platform/schoolGovernance": typeof functions_platform_schoolGovernance;
   "functions/portal": typeof functions_portal;
   "functions/portalResultViews": typeof functions_portalResultViews;
   "functions/recurringPayrollDrafts": typeof functions_recurringPayrollDrafts;

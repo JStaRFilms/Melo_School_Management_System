@@ -186,6 +186,7 @@ export async function schoolHasExistingStorageClaims(
   if (school.logoStorageId || school.headTeacherSignatureStorageId || school.schoolStampStorageId) return true;
 
   const storageOwners = await Promise.all([
+    ctx.db.query("teacherSignatureAssets").withIndex("by_school", (q) => q.eq("schoolId", school._id)).first(),
     ctx.db
       .query("admissionsDocuments")
       .withIndex("by_school", (q) => q.eq("schoolId", school._id))
@@ -246,6 +247,7 @@ export async function schoolHasExistingStorageClaims(
         q.or(
           q.neq(q.field("schoolLogoStorageId"), undefined),
           q.neq(q.field("headTeacherSignatureStorageId"), undefined),
+          q.neq(q.field("classTeacherSignatureStorageId"), undefined),
           q.neq(q.field("schoolStampStorageId"), undefined),
           q.neq(q.field("studentPhotoStorageId"), undefined),
         ),
@@ -296,7 +298,7 @@ export async function inspectSchoolStorageForReconciliation(
   const school = await ctx.db.get(schoolId);
   if (!school) throw new ConvexError("School not found");
 
-  const [admissions, admissionsIntents, siteAssets, students, materials, knowledgeIntents, ocrJobs, assets, assetIntents, compressionCandidates, cleanup, reports, demoRuns, imports] = await Promise.all([
+  const [admissions, admissionsIntents, siteAssets, students, materials, knowledgeIntents, ocrJobs, assets, assetIntents, compressionCandidates, cleanup, reports, demoRuns, imports, teacherSignatures] = await Promise.all([
     ctx.db.query("admissionsDocuments").withIndex("by_school", (q) => q.eq("schoolId", schoolId)).take(STORAGE_RECONCILIATION_ROW_LIMIT + 1),
     ctx.db.query("admissionsDocumentUploadIntents").withIndex("by_school", (q) => q.eq("schoolId", schoolId)).take(STORAGE_RECONCILIATION_ROW_LIMIT + 1),
     ctx.db.query("schoolSiteAssets").withIndex("by_school", (q) => q.eq("schoolId", schoolId)).take(STORAGE_RECONCILIATION_ROW_LIMIT + 1),
@@ -311,8 +313,9 @@ export async function inspectSchoolStorageForReconciliation(
     ctx.db.query("issuedReportCards").withIndex("by_school", (q) => q.eq("schoolId", schoolId)).take(STORAGE_RECONCILIATION_ROW_LIMIT + 1),
     ctx.db.query("demoSeedRuns").withIndex("by_school", (q) => q.eq("schoolId", schoolId)).take(STORAGE_RECONCILIATION_ROW_LIMIT + 1),
     ctx.db.query("importWorkspaces").withIndex("by_school", (q) => q.eq("schoolId", schoolId)).take(STORAGE_RECONCILIATION_ROW_LIMIT + 1),
+    ctx.db.query("teacherSignatureAssets").withIndex("by_school", (q) => q.eq("schoolId", schoolId)).take(STORAGE_RECONCILIATION_ROW_LIMIT + 1),
   ]);
-  const boundedRows = [admissions, admissionsIntents, siteAssets, students, materials, knowledgeIntents, ocrJobs, assets, assetIntents, compressionCandidates, cleanup, reports, demoRuns, imports];
+  const boundedRows = [admissions, admissionsIntents, siteAssets, students, materials, knowledgeIntents, ocrJobs, assets, assetIntents, compressionCandidates, cleanup, reports, demoRuns, imports, teacherSignatures];
   const blockers: string[] = [];
   if (boundedRows.some((rows) => rows.length > STORAGE_RECONCILIATION_ROW_LIMIT)) {
     blockers.push("Storage history is too large for the reviewed reconciliation workflow.");
@@ -336,6 +339,7 @@ export async function inspectSchoolStorageForReconciliation(
   add(school.logoStorageId, "active", "school_logo");
   add(school.headTeacherSignatureStorageId, "active", "school_signature");
   add(school.schoolStampStorageId, "active", "school_stamp");
+  for (const row of teacherSignatures.slice(0, STORAGE_RECONCILIATION_ROW_LIMIT)) add(row.storageId, "active", "class_teacher_signature");
   for (const row of admissions.slice(0, STORAGE_RECONCILIATION_ROW_LIMIT)) add(row.storageId, ["deleted", "superseded", "archived"].includes(row.state) ? "trash" : "active", "admissions_document");
   for (const row of admissionsIntents.slice(0, STORAGE_RECONCILIATION_ROW_LIMIT)) add(row.storageId, "temp", "admissions_upload_intent");
   for (const row of siteAssets.slice(0, STORAGE_RECONCILIATION_ROW_LIMIT)) add(row.storageId, "active", "site_asset");
@@ -353,6 +357,7 @@ export async function inspectSchoolStorageForReconciliation(
   for (const row of reports.slice(0, STORAGE_RECONCILIATION_ROW_LIMIT)) {
     add(row.schoolLogoStorageId, "active", "issued_report_logo");
     add(row.headTeacherSignatureStorageId, "active", "issued_report_signature");
+    add(row.classTeacherSignatureStorageId, "active", "issued_class_teacher_signature");
     add(row.schoolStampStorageId, "active", "issued_report_stamp");
     add(row.studentPhotoStorageId, "active", "issued_report_photo");
   }
@@ -384,7 +389,9 @@ export async function inspectSchoolStorageForReconciliation(
     const claims = claimInventory.get(String(candidate.storageId)) ?? [];
     const crossSchool = claims.some((claim) => claim.schoolId !== schoolId);
     const primaryClaims = claims.filter((claim) => !["admissionsDocumentUploadIntent", "knowledgeMaterialUploadIntent", "knowledgeOcrJobReference", "assetUploadIntent", "demoSeedRunLogoReference", "demoSeedRunPortraitReference", "issuedReportLogoReference", "issuedReportPhotoReference", "issuedReportSignatureReference", "issuedReportStampReference"].includes(claim.purpose));
-    const conflicting = crossSchool || new Set(primaryClaims.map((claim) => `${claim.purpose}:${claim.ownerId}`)).size > 1;
+    const unownedTeacherSignature = candidate.sources.has("issued_class_teacher_signature") &&
+      !primaryClaims.some((claim) => claim.purpose === "classTeacherSignature");
+    const conflicting = crossSchool || unownedTeacherSignature || new Set(primaryClaims.map((claim) => `${claim.purpose}:${claim.ownerId}`)).size > 1;
     const unresolvedUploadIntent = claims.some((claim) => {
       if (!["admissionsDocumentUploadIntent", "knowledgeMaterialUploadIntent", "assetUploadIntent"].includes(claim.purpose)) return false;
       return !claim.linkedOwnerId || !claims.some((owner) => owner.ownerId === claim.linkedOwnerId);

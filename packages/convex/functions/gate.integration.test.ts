@@ -237,8 +237,10 @@ test("denies missing capabilities, unmanaged admins, foreign records and revoked
 }, 30_000);
 
 test("records one attendance update, audit and parent notice per event with out-of-order replay", async () => {
-  const f = await fixture();
+  vi.useFakeTimers({ toFake: ["Date"] });
   const captureTime = Date.parse("2026-01-02T23:30:00Z");
+  vi.setSystemTime(captureTime + 60 * 60_000);
+  const f = await fixture();
   const arrival = { ...f.event, capturedAt: captureTime };
   const departure = { ...arrival, direction: "out", clientEventId: "departure", capturedAt: captureTime + 40 * 60_000 } as const;
   const earlier = { ...arrival, clientEventId: "earlier", capturedAt: captureTime - 300_000 };
@@ -277,6 +279,35 @@ test("records one attendance update, audit and parent notice per event with out-
   expect(studentPortal.notifications.some(notice => notice.id.startsWith("gate-"))).toBe(false);
   await f.t.run(ctx => ctx.db.delete(f.familyLinkId));
   await expect(parent.query(api.functions.portal.getWorkspaceData, { studentId: f.studentId })).rejects.toThrow();
+}, 30_000);
+
+test("uses server time online, bounds new offline captures, and still accepts exact replays", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-01-03T08:00:00Z"));
+  const f = await fixture();
+  const day = 24 * 60 * 60_000;
+  const online = { ...f.scope, ...f.event, capturedAt: f.now - 7 * day };
+  expect(await f.guard.mutation(gate.recordGateEvent, online)).toMatchObject({ status: "recorded" });
+  expect(await f.t.run(ctx => ctx.db.query("gateEvents").first())).toMatchObject({ capturedAt: f.now, recordedAt: f.now });
+  expect(await f.t.run(ctx => ctx.db.query("gateParentNotices").first())).toMatchObject({ capturedAt: f.now });
+  expect(await f.t.run(ctx => ctx.db.query("attendanceDaily").first())).toMatchObject({ dateKey: "2026-01-03", firstArrivalAt: f.now });
+
+  const skew = { ...f.event, clientEventId: "skew", capturedAt: f.now + 30_000 };
+  const edge = { ...f.event, clientEventId: "edge", capturedAt: f.now - day };
+  const old = { ...edge, clientEventId: "too-old", capturedAt: edge.capturedAt - 1 };
+  const future = { ...skew, clientEventId: "too-far-ahead", capturedAt: f.now + 60_001 };
+  const batch = { ...f.scope, events: [skew, edge, old, future] };
+  expect((await f.guard.query(gate.previewGateSyncBatch, { ...batch, asOf: f.now })).map(row => row.status))
+    .toEqual(["ready", "ready", "conflict", "conflict"]);
+  expect((await f.guard.mutation(gate.syncOfflineGateEvents, batch)).map(row => row.status))
+    .toEqual(["recorded", "recorded", "conflict", "conflict"]);
+
+  vi.setSystemTime(f.now + 2 * day);
+  expect(await f.guard.mutation(gate.recordGateEvent, online)).toMatchObject({ status: "duplicate" });
+  expect(await f.guard.mutation(gate.recordGateEvent, { ...online, capturedAt: f.now })).toMatchObject({ code: "event_id_in_use" });
+  expect((await f.guard.mutation(gate.syncOfflineGateEvents, batch)).map(row => row.status))
+    .toEqual(["duplicate", "duplicate", "conflict", "conflict"]);
+  expect(await f.t.run(ctx => ctx.db.query("gateEvents").take(4))).toHaveLength(3);
 }, 30_000);
 
 test("accepts a prior offline clearance only within the roster lease for the current device and session", async () => {

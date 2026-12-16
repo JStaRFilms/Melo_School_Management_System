@@ -38,6 +38,7 @@ type StorageClaimPurpose =
   | "schoolSiteAsset"
   | "schoolLogo"
   | "schoolHeadTeacherSignature"
+  | "classTeacherSignature"
   | "schoolStamp"
   | "studentPhoto"
   | "knowledgeMaterial"
@@ -77,6 +78,8 @@ async function collectIndexedStorageClaims(
   includeReportAssets: boolean,
 ): Promise<CollectedStorageClaim[]> {
   const reportAssets = includeReportAssets ? reportAssetReferences(ctx, storageId) : undefined;
+  const teacherSignatures = await ctx.db.query("teacherSignatureAssets")
+    .withIndex("by_storage", q => q.eq("storageId", storageId)).take(PRIMARY_CLAIM_LIMIT + 1);
   const [admissions, admissionsUploadIntents, siteAssets, schools, students, materials, knowledgeUploadIntents, intents, assets, rollbacks, candidates, cleanup, reportLogos, reportPhotos, schoolSignatures, schoolStamps, reportSignatures, reportStamps] = await Promise.all([
     ctx.db.query("admissionsDocuments").withIndex("by_storage", q => q.eq("storageId", storageId)).take(PRIMARY_CLAIM_LIMIT + 1),
     ctx.db.query("admissionsDocumentUploadIntents").withIndex("by_storage_id", q => q.eq("storageId", storageId)).take(PRIMARY_CLAIM_LIMIT + 1),
@@ -97,7 +100,7 @@ async function collectIndexedStorageClaims(
     reportAssets?.issuedSignatures.take(REFERENCE_CLAIM_LIMIT + 1) ?? [],
     reportAssets?.issuedStamps.take(REFERENCE_CLAIM_LIMIT + 1) ?? [],
   ]);
-  const primaryClaimSets = [admissions, admissionsUploadIntents, siteAssets, students, materials, knowledgeUploadIntents, intents, assets, rollbacks, candidates, cleanup, schoolSignatures, schoolStamps];
+  const primaryClaimSets = [admissions, admissionsUploadIntents, siteAssets, students, materials, knowledgeUploadIntents, intents, assets, rollbacks, candidates, cleanup, schoolSignatures, schoolStamps, teacherSignatures];
   const referenceClaimSets = [schools, reportLogos, reportPhotos, reportSignatures, reportStamps];
   if (primaryClaimSets.some((rows) => rows.length > PRIMARY_CLAIM_LIMIT) || referenceClaimSets.some((rows) => rows.length > REFERENCE_CLAIM_LIMIT)) {
     throw new ConvexError("Storage ownership inventory exceeds the reviewed bound");
@@ -132,6 +135,7 @@ async function collectIndexedStorageClaims(
     ...cleanup.map(row => ({ purpose: "demoSeedCleanup" as const, ownerId: String(row._id), schoolId: row.schoolId })),
     ...reportLogos.map(row => ({ purpose: "issuedReportLogoReference" as const, ownerId: String(row._id), schoolId: row.schoolId })),
     ...reportPhotos.map(row => ({ purpose: "issuedReportPhotoReference" as const, ownerId: String(row._id), schoolId: row.schoolId })),
+    ...teacherSignatures.map(row => ({ purpose: "classTeacherSignature" as const, ownerId: String(row._id), schoolId: row.schoolId })),
     ...schoolSignatures.map(row => ({ purpose: "schoolHeadTeacherSignature" as const, ownerId: String(row._id), schoolId: row._id })),
     ...schoolStamps.map(row => ({ purpose: "schoolStamp" as const, ownerId: String(row._id), schoolId: row._id })),
     ...reportSignatures.map(row => ({ purpose: "issuedReportSignatureReference" as const, ownerId: String(row._id), schoolId: row.schoolId })),
@@ -297,7 +301,7 @@ export async function isSharedActiveGroupLogo(
 }
 
 export type SchoolReportAssetKind = "head_teacher_signature" | "school_stamp";
-type ReportAssetOwner = { kind: SchoolReportAssetKind; schoolId: Id<"schools"> };
+type ReportAssetOwner = { kind: SchoolReportAssetKind | "class_teacher_signature"; schoolId: Id<"schools"> };
 
 function reportAssetReferences(ctx: Context, storageId: Id<"_storage">) {
   return {
@@ -334,6 +338,17 @@ async function hasExpectedReportAssetOwner(ctx: Context, storageId: Id<"_storage
 /** Read a legacy image, or a report asset from an already authorized school or issued report. */
 export async function getUnboundStorageUrl(ctx: Context, storageId: Id<"_storage">, reportAssetOwner?: ReportAssetOwner) {
   await assertStorageNotBoundToAsset(ctx, storageId);
+  const teacherSignatures = await ctx.db.query("teacherSignatureAssets")
+    .withIndex("by_storage", q => q.eq("storageId", storageId)).take(2);
+  if (reportAssetOwner?.kind === "class_teacher_signature") {
+    const [signature] = teacherSignatures;
+    if (teacherSignatures.length !== 1 || signature.schoolId !== reportAssetOwner.schoolId ||
+      !(await storageClaimedOnlyBy(ctx, storageId, { purpose: "classTeacherSignature", ownerId: signature._id }))) {
+      throw new ConvexError("Storage object has conflicting ownership and cannot be served");
+    }
+    return ctx.storage.getUrl(storageId);
+  }
+  if (teacherSignatures.length) throw new ConvexError("Storage object has conflicting ownership and cannot be served");
   const [schools, students, materials, admissions, siteAssets, cleanup] = await Promise.all([
     ctx.db.query("schools").withIndex("by_logo_storage", q => q.eq("logoStorageId", storageId)).take(101),
     ctx.db.query("students").withIndex("by_photo_storage", q => q.eq("photoStorageId", storageId)).take(2),
