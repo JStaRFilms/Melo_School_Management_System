@@ -64,7 +64,7 @@ describe("Admin task directory", () => {
 
 describe("class workspace routes", () => {
   const paths = ["/academic/students", "/assessments/results/entry", "/assessments/report-cards",
-    "/billing/collections", "/billing", "/academic/timetable", "/academic/classes", "/admin/admissions/capacity"];
+    "/billing/collections", "/billing", "/academic/timetable", "/admin/admissions/capacity"];
   const allCapabilities = ["academic.assessments.enter", "academic.report_cards.preview", "academic.timetables.manage",
     "academic.classes.manage", "enrollment.intakes.manage", "finance.reports.view"] as const;
 
@@ -72,6 +72,7 @@ describe("class workspace routes", () => {
     expect(getWorkspaceSections("admin").filter(item => item.classContext)
       .sort((a, b) => (a.classContext ?? 0) - (b.classContext ?? 0)).map(item => item.href)).toEqual(paths);
     expect(getWorkspaceSections("teacher").some(item => item.classContext)).toBe(false);
+    expect(getWorkspaceSections("admin").find(item => item.href === "/academic/classes")).toMatchObject({ domain: "academics", task: "Academic setup" });
   });
 
   it.each([

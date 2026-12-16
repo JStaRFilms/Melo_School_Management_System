@@ -74,7 +74,7 @@ function PermissionWorkspace({ schoolId, branchName, requestedId }: { schoolId: 
       }} />
     </div>
     {tab === "staff" ? <div role="tabpanel" id="permissions-staff-panel" aria-labelledby="permissions-staff"
-      className="grid items-start gap-3.5 lg:grid-cols-[minmax(0,218px)_minmax(0,1fr)]">
+      className="grid items-start gap-3.5 lg:grid-cols-[minmax(0,296px)_minmax(0,1fr)]">
       <div className="hidden lg:block">
         <WorkspacePanel title="Staff in this branch" compact><StaffPicker {...pickerProps} /></WorkspacePanel>
       </div>

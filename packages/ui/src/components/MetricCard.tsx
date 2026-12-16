@@ -13,6 +13,7 @@ export interface MetricCardProps {
   hint?: string;
   grouped?: boolean;
   compact?: boolean;
+  appearance?: "default" | "hero";
   tone?: UiStatusTone;
   segments?: MetricSegment[];
   footer?: ReactNode;
@@ -40,27 +41,31 @@ export function MetricCard({
   hint,
   grouped = false,
   compact = false,
+  appearance = "default",
   tone = "neutral",
   segments,
   footer,
   className = "",
 }: MetricCardProps) {
+  const hero = appearance === "hero";
+  const muted = hero ? "text-[color:var(--melo-hero-muted)]" : "text-ui-fg-muted";
   return (
     <section
       className={[
-        compact ? "min-w-0 bg-ui-surface px-3 py-2.5 min-[721px]:px-[15px] min-[721px]:py-[13px]" : "min-w-0 bg-ui-surface p-3.5 sm:p-5",
+        hero ? "bg-[color:var(--melo-hero)] text-[color:var(--melo-hero-fg)]" : "bg-ui-surface text-ui-fg",
+        compact ? "min-w-0 px-3 py-2.5 min-[721px]:px-[15px] min-[721px]:py-[13px]" : "min-w-0 p-3.5 sm:p-5",
         grouped ? "" : "rounded-xl border border-ui-border",
         className,
       ]
         .filter(Boolean)
         .join(" ")}
     >
-      <p className={`text-xs text-ui-fg-muted ${compact ? "font-bold leading-tight" : "font-medium"}`}>{label}</p>
-      <p className={`break-words text-ui-fg tabular-nums ${compact ? "mt-[5px] text-[22px] font-extrabold leading-[1.16] tracking-[-.05em] min-[721px]:text-[27px]" : "mt-1.5 text-xl font-semibold tracking-tight lg:text-2xl"}`}>
+      <p className={`text-xs ${muted} ${compact ? "font-bold leading-tight" : "font-medium"}`}>{label}</p>
+      <p className={`break-words tabular-nums ${compact ? "mt-[5px] text-[22px] font-extrabold leading-[1.16] tracking-[-.05em] min-[721px]:text-[27px]" : "mt-1.5 text-xl font-semibold tracking-tight lg:text-2xl"}`}>
         {value}
       </p>
       {hint ? (
-        <p className={`mt-1 ${compact ? "text-[11px] font-semibold" : "text-xs font-medium"} ${HINT_TONE_CLASSES[tone]}`}>
+        <p className={`mt-1 ${compact ? "text-[11px] font-semibold" : "text-xs font-medium"} ${hero ? muted : HINT_TONE_CLASSES[tone]}`}>
           {hint}
         </p>
       ) : null}
