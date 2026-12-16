@@ -17,7 +17,7 @@ vi.mock("@/AuthProvider", () => ({ useAuth: () => ({
   workspaceAccess: { state: "ready", branch: { schoolId: mocks.schoolId, status: "active" }, compatibility: { permissionManaged: mocks.managed, legacyIsSchoolAdmin: mocks.schoolAdmin, legacyDefaultSchoolId: "school", legacyUserId: "staff", legacyRole: "admin" }, effectiveCapabilities: mocks.capabilities },
 }) }));
 vi.mock("qrcode", () => ({ default: { toCanvas: vi.fn(async () => {}) } }));
-vi.mock("@/useDraftConnection", () => ({ useDraftConnection: () => "online" }));
+vi.mock("@/useDraftConnection", () => ({ useDraftConnection: () => ({ connected: true, authenticated: true, accountId: "staff" }) }));
 vi.mock("@/usePersistentFormDraft", () => ({ usePersistentFormDraft: () => ({}) }));
 vi.mock("@school/shared/drafts", async importOriginal => ({ ...await importOriginal<typeof import("@school/shared/drafts")>(), useDirtyForm: () => vi.fn(async () => true) }));
 vi.mock("@/AdminWorkspaceFrame", () => ({ useAdminFeatures: () => ({ collectionsV2: true }), useAdminNavigation: () => ({
@@ -50,7 +50,7 @@ vi.mock("convex/react", () => ({
   ]).get(getFunctionName(ref)) ?? mocks.record,
   useAction: () => mocks.link,
   useConvex: () => ({ query: (ref: FunctionReference<"query">, args: unknown) => mocks.preview(getFunctionName(ref), args) }),
-  usePaginatedQuery: (ref: FunctionReference<"query">, ...args: unknown[]) => /^functions\/billing(?:Credits:|SponsorProfiles:|:listClassBillingPayments$)/.test(getFunctionName(ref))
+  usePaginatedQuery: (ref: FunctionReference<"query">, ...args: unknown[]) => /^functions\/billing(?:Credits:|SponsorProfiles:|ClassBills:|:listClassBillingPayments$)/.test(getFunctionName(ref))
     ? mocks.pages(getFunctionName(ref), ...args) : mocks.approvals(ref, ...args),
 }));
 vi.mock("../app/billing/hooks/useBillingData", () => ({ useBillingData: mocks.billingData }));
@@ -102,6 +102,24 @@ beforeEach(() => {
       invoiceNumber: "INV-1", studentName: "Ada Cole", className: "Primary 4", termName: "First Term", sessionName: "2026/27",
     }],
   }, classNameById: new Map() });
+});
+
+it("opens the Collections handoff in scoped Billing and returns focus on Escape", () => {
+  mocks.capabilities.push("finance.invoices.issue");
+  mocks.params = "schoolId=school&classId=class&sessionId=session&termId=term&from=collections&oneOff=1";
+  mocks.query.mockImplementation((name: string) => name.endsWith(":getBillingClassContext")
+    ? { className: "Primary 4", sessionName: "2026/27", termName: "First Term" } : undefined);
+  render(<BillingPage />);
+  const dialog = screen.getByRole("dialog", { name: "Create one-off bill" });
+  expect(dialog).toHaveAccessibleDescription("Primary 4 · First Term · 2026/27 · NGN");
+  expect(mocks.pages).toHaveBeenCalledWith("functions/billingClassBills:listAdHocBillRecipients",
+    { schoolId: "school", classId: "class", sessionId: "session", termId: "term" }, { initialNumItems: 25 });
+  const request = new Event("cancel", { bubbles: true, cancelable: true });
+  fireEvent(dialog, request);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Create one-off bill" })).toHaveFocus();
+  expect(screen.getByRole("link", { name: "Back to Collections" })).toHaveAttribute("href",
+    "/billing/collections?schoolId=school&classId=class&sessionId=session&termId=term&focus=oneOffBill");
 });
 
 it("links only the invoice’s student name without replacing its action rows", () => {

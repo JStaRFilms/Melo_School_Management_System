@@ -419,6 +419,7 @@ export async function isStudentEnrolledInClassForSession(
     allowHistoricalNonActive?: boolean;
     termId?: Id<"academicTerms">;
     studentUser?: Doc<"users"> | null;
+    read?: MembershipRead;
   },
 ): Promise<boolean> {
   if (args.student.schoolId !== args.schoolId || args.student.isArchived) {
@@ -461,6 +462,7 @@ export async function isStudentEnrolledInClassForSession(
       schoolId: args.schoolId,
       classId: args.classId,
       sessionId: args.sessionId,
+      read: args.read,
     });
   }
 

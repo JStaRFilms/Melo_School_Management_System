@@ -27,6 +27,7 @@ import { BillingTabs, type BillingTab } from "./components/BillingTabs";
 import { FeePlanList } from "./components/FeePlanList";
 import { InvoiceTable } from "./components/InvoiceTable";
 import { OutstandingFeeReview } from "./components/OutstandingFeeReview";
+import { OneOffBillEntry } from "./components/OneOffBillEntry";
 import { DocumentedArrearsReview, SelectDocumentedArrears } from "./components/DocumentedArrearsReview";
 import { SingleInvoiceCancellation } from "./components/SingleInvoiceCancellation";
 import { OutstandingPaymentRecovery } from "./components/OutstandingPaymentRecovery";
@@ -116,8 +117,8 @@ function BillingSelection() {
 }
 
 function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
-  const requestedApproval = useSearchParams().get("approvalRequestId");
-  const approvalRequestId = context ? null : requestedApproval;
+  const params = useSearchParams();
+  const approvalRequestId = context ? null : params.get("approvalRequestId");
   const [activeTab, setActiveTab] = useState<BillingTab>(context ? "invoices" : "payments");
   const [directSetup, setDirectSetup] = useState(false);
   const [search, setSearch] = useState("");
@@ -562,6 +563,9 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
         <Link href="/billing" className={workspaceControlClass}>All-school Billing</Link>
       } /> : <PageHeader tone="first-bell" eyebrow={<>Finance <ChevronRight className="size-3" aria-hidden="true" /> Billing &amp; Invoices</>}
         title="Billing & Invoices" description={billingDescription[tab]} />}
+      {schoolId && canIssueInvoices && canViewCollections && data && (data.settings?.defaultCurrency ?? "NGN") === "NGN" &&
+        <OneOffBillEntry schoolId={schoolId} context={context} fromCollections={params.get("from") === "collections"}
+          autoOpen={params.get("oneOff") === "1"} connected={draftConnection.connected} onViewInvoices={() => changeTab("invoices")} />}
       {!context && canManageFeePlans && (
         <PersistentFormDraftControls
           draft={persistentFeePlanDraft}

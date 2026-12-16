@@ -43,6 +43,12 @@ This file is the auditable record of **deliberate human overrides** that depart 
 - **Follow-up:** Verify phone and desktop guard flows, Finance policy updates, and offline expiry at a milestone on isolated QA before pilot rollout.
 - **Audit status:** Pending review.
 
+#### One-off bills (#290)
+
+- **Branch:** `feat/v2-one-off-bill`.
+- **Decision:** Architecture approved the Doop handoff and a focused automated pass for the `v2` PR. Defer the authenticated browser walkthrough; no dev server, deployment, or live billing changes are authorized.
+- **Follow-up:** Run the [one-off billing acceptance steps](../features/Billing_Redesign.md#browser-acceptance) in isolated QA before rollout. Automated tests do not verify phone layout, native keyboard behavior, or a real disconnect during issuance.
+
 #### First Bell toast styling (#299)
 
 - **Branch:** `fix/v2-299-first-bell-toast-system`.
