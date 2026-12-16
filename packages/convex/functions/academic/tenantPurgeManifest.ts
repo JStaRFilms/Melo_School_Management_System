@@ -31,6 +31,7 @@ export const TENANT_SCHOOL_TABLES = [
   "feeClearancePolicies",
   "opsProcurementLogs",
   "operatingExpenseEntries",
+  "billingRuns",
   "transferInstructionProposals",
   "approvalRequests",
   "invoiceReductionPolicies",
