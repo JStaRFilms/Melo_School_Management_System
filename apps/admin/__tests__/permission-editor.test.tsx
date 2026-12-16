@@ -24,11 +24,22 @@ let revision: number;
 let editable: boolean;
 let legacyBaseline: boolean;
 let previewAvailable: boolean;
+let gatePersisted: boolean;
+let delegationCeiling: string[] | null;
 const invoices = "finance.invoices.issue";
 const bank = "finance.bank_details.manage";
 const manage = "staff.permissions.manage";
-const bursar = { code: "bursar", name: "Bursar / Finance Officer", capabilities: [invoices], scope: "global", _id: "role" };
-const proprietor = { code: "proprietor", name: "Proprietor (School Owner)", capabilities: [bank], scope: "global", _id: "owner" };
+const bursar = { code: "bursar", name: "Bursar / Finance Officer", capabilities: [invoices], scope: "global", isSystem: true, _id: "role" };
+const proprietor = { code: "proprietor", name: "Proprietor (School Owner)", capabilities: [bank], scope: "global", isSystem: true, _id: "owner" };
+const teacher = { code: "classroom_teacher", name: "Classroom Teacher", capabilities: ["academic.planning.use"] };
+const gate = { code: "gate_security", name: "Gate Security", capabilities: ["gate.scan"] };
+const factoryTemplates = [proprietor, bursar, teacher, gate,
+  { code: "principal", name: "Principal / Head of School", capabilities: [] },
+  { code: "academic_director", name: "Academic Director", capabilities: [] },
+  { code: "exam_officer", name: "Examination Officer", capabilities: [] },
+  { code: "registrar", name: "Registrar / Admissions Officer", capabilities: [] },
+  { code: "staff_administrator", name: "Staff Administrator", capabilities: [] },
+];
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -39,6 +50,8 @@ beforeEach(() => {
   editable = true;
   legacyBaseline = false;
   previewAvailable = true;
+  gatePersisted = false;
+  delegationCeiling = null;
   mocks.requestedId = "";
   mocks.schoolId = "school";
   mocks.capabilities = [manage];
@@ -47,11 +60,13 @@ beforeEach(() => {
     switch (getFunctionName(ref).split(":")[1]) {
       case "hasViewerCapability": return allowed;
       case "getPermissionWorkspace": return {
-        catalog: ["bank.manage", bank, manage, invoices], templates: [bursar, proprietor], canConfigureTemplates: true,
-        factoryTemplates: [proprietor, bursar], branchVersions: [],
+        catalog: ["bank.manage", bank, manage, invoices, ...gate.capabilities, ...teacher.capabilities],
+        templates: [bursar, proprietor, ...(gatePersisted ? [{ ...gate, scope: "global", isSystem: true, _id: "gate-role" }] : [])],
+        canConfigureTemplates: delegationCeiling === null, ceiling: delegationCeiling,
+        factoryTemplates, branchVersions: [],
         members: args.schoolId === "school" ? [
           { membershipId: "member", name: "Lara Bello", roleNames: [bursar.name], legacyBaseline },
-          { membershipId: "owner", name: "Bisi Adebayo", isProprietor: true, isSelf: true },
+          { membershipId: "owner", name: "Bisi Adebayo", displayTitle: "Founder", isProprietor: true, isSelf: true },
         ] : [{ membershipId: "other", name: "Annex member" }],
       };
       case "getMemberPermissionConfiguration": return {
@@ -60,6 +75,8 @@ beforeEach(() => {
       };
       case "previewEffectiveCapabilities": return previewAvailable ? [
         ...(args.candidateRoleTemplateIds.includes("role") && !args.candidateDirectRestrictions.includes(invoices) ? [invoices] : []),
+        ...factoryTemplates.filter(role => args.candidateFactoryRoleCodes?.includes(role.code))
+          .flatMap(role => role.capabilities.filter(key => !args.candidateDirectRestrictions.includes(key))),
         ...args.candidateDirectGrants,
       ] : undefined;
     }
@@ -112,6 +129,14 @@ it("shows protected ownership as a read-only list and deduplicates older aliases
   expect(lastPreview()).toBe("skip");
 });
 
+it("shows the owner's job title without losing the Proprietor label or protection", async () => {
+  open();
+  await pick("Bisi Adebayo");
+  expect(screen.getAllByText(/Founder · Proprietor/).length).toBeGreaterThan(0);
+  expect(screen.getByText("School ownership")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Review changes" })).not.toBeInTheDocument();
+});
+
 it("toggles and resets mutually exclusive overrides and saves only a reviewed server preview", async () => {
   open(); await pick();
   const issue = screen.getByRole("checkbox", { name: "Issue invoices" });
@@ -161,6 +186,57 @@ it("requires separate acknowledgement before replacing older access", async () =
   expect(screen.getByText(/Saving replaces this account’s older access setup/)).toBeVisible();
   fireEvent.click(screen.getByLabelText(/I understand this replaces/));
   expect(save).toBeEnabled();
+});
+
+it("lists each operational starting role once and reviews and saves a built-in selection by code", async () => {
+  const view = open(); await pick();
+  const list = within(screen.getByRole("group", { name: "Job title and starting roles" }));
+  fireEvent.click(list.getByText("See other roles and branch templates"));
+  for (const role of factoryTemplates.filter(role => role.code !== "proprietor")) {
+    expect(list.getAllByRole("checkbox", { name: new RegExp(role.name) })).toHaveLength(1);
+  }
+  expect(list.queryByRole("checkbox", { name: /Proprietor/ })).not.toBeInTheDocument();
+  fireEvent.click(list.getByRole("checkbox", { name: /Gate Security/ }));
+  expect(lastPreview()).toMatchObject({ candidateFactoryRoleCodes: [gate.code], candidateRoleTemplateIds: ["role"] });
+  expect(screen.getByRole("checkbox", { name: "Record gate check-ins" })).toBeChecked();
+  gatePersisted = true;
+  view.rerender(<PermissionsPage />);
+  const refreshedList = within(screen.getByRole("group", { name: "Job title and starting roles" }));
+  expect(refreshedList.getAllByRole("checkbox", { name: /Gate Security/ })).toHaveLength(1);
+  expect(refreshedList.getByRole("checkbox", { name: /Gate Security/ })).toBeChecked();
+  review(); reason(); fireEvent.click(screen.getByLabelText(/I reviewed Lara/));
+  fireEvent.click(screen.getByRole("button", { name: "Save access changes" }));
+  await waitFor(() => expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({
+    roleTemplateIds: ["role"], factoryRoleCodes: [gate.code],
+  })));
+});
+
+it("disables a built-in role outside the manager’s delegation limit", async () => {
+  delegationCeiling = [invoices, "gate.scan"];
+  open(); await pick();
+  fireEvent.click(screen.getByText("See other roles and branch templates"));
+  expect(screen.getByRole("checkbox", { name: /Classroom Teacher.*can’t assign/ })).toBeDisabled();
+  expect(screen.getByRole("checkbox", { name: /Gate Security/ })).toBeEnabled();
+});
+
+it("shows the classroom and gate roles once each, with their permissions in the preview drawer", async () => {
+  gatePersisted = true;
+  open(); fireEvent.click(screen.getByRole("tab", { name: "Role templates" }));
+  for (const role of factoryTemplates) {
+    expect(await screen.findAllByRole("heading", { name: role.name })).toHaveLength(1);
+  }
+  for (const [role, expectedLabels] of [
+    [teacher, ["Plan lessons"]],
+    [gate, ["Record gate check-ins"]],
+  ] as const) {
+    fireEvent.click(screen.getByRole("button", { name: `Preview permissions for ${role.name}` }));
+    const drawer = screen.getByRole("dialog", { name: role.name });
+    const items = within(drawer).getAllByRole("listitem").map(item => item.textContent);
+    expect(items).toEqual(expect.arrayContaining([...expectedLabels]));
+    expect(items).toHaveLength(expectedLabels.length);
+    expect(within(drawer).queryByText("Reveal emergency contact at the gate")).not.toBeInTheDocument();
+    fireEvent.click(within(drawer).getByRole("button", { name: "Close" }));
+  }
 });
 
 it("keeps role previews in a drawer and only creates a branch copy after confirmation", async () => {

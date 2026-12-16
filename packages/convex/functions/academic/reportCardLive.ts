@@ -24,7 +24,7 @@ import { getSafeReportImageUrl, getSchoolReportAssetUrls, type ReportImageUrlCac
 import { resolveMidtermReportSettings } from "./midtermReportSettings";
 
 type Sheet = Infer<typeof reportCardResultValidator>;
-export type ReportCardContent = Omit<Sheet, "schoolLogoUrl" | "headTeacherSignatureUrl" | "schoolStampUrl" | "student"> & {
+export type ReportCardContent = Omit<Sheet, "schoolLogoUrl" | "headTeacherSignatureUrl" | "classTeacherSignatureUrl" | "schoolStampUrl" | "student"> & {
   student: Omit<Sheet["student"], "photoUrl">;
 };
 
@@ -626,21 +626,25 @@ export async function calculateLiveReportCard(
     classTeacherComment: reportCardComment?.classTeacherComment ?? null,
     headTeacherComment: reportCardComment?.headTeacherComment ?? null,
   };
-  return { report, extraSystemKeys: getReportExtraSystemKeys(extrasView) };
+  return {
+    report, extraSystemKeys: getReportExtraSystemKeys(extrasView),
+    classTeacherSignatureStorageId: classTeacher?._id !== student.userId ? classTeacher?.signatureStorageId : undefined,
+  };
 }
 
 export type ReportCardAssets = Pick<Doc<"issuedReportCards">,
-  "schoolLogoStorageId" | "headTeacherSignatureStorageId" | "schoolStampStorageId" | "studentPhotoStorageId">;
+  "schoolLogoStorageId" | "headTeacherSignatureStorageId" | "classTeacherSignatureStorageId" | "schoolStampStorageId" | "studentPhotoStorageId">;
 
 export async function hydrateReportCard(
   ctx: QueryCtx, schoolId: Id<"schools">, report: ReportCardContent,
   assets: ReportCardAssets, cache?: ReportImageUrlCache,
 ): Promise<Sheet> {
-  const [schoolLogoUrl, photoUrl, reportAssetUrls] = await Promise.all([
+  const [schoolLogoUrl, photoUrl, reportAssetUrls, classTeacherSignatureUrl] = await Promise.all([
     getSafeReportImageUrl(ctx, assets.schoolLogoStorageId, undefined, cache),
     getSafeReportImageUrl(ctx, assets.studentPhotoStorageId, undefined, cache),
     getSchoolReportAssetUrls(ctx, schoolId, assets, cache),
+    getSafeReportImageUrl(ctx, assets.classTeacherSignatureStorageId, { schoolId, kind: "class_teacher_signature" }, cache),
   ]);
   return { ...report, reportAuthorityTitle: report.reportAuthorityTitle ?? DEFAULT_REPORT_AUTHORITY_TITLE,
-    ...reportAssetUrls, schoolLogoUrl, student: { ...report.student, photoUrl } };
+    ...reportAssetUrls, classTeacherSignatureUrl, schoolLogoUrl, student: { ...report.student, photoUrl } };
 }

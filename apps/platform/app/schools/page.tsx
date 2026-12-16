@@ -33,12 +33,13 @@ import { ResetSchoolAdminPasswordModal } from "./ResetSchoolAdminPasswordModal";
 import { StudentCountValue } from "./StudentCountValue";
 import { ChangeSchoolAdminEmailModal } from "./ChangeSchoolAdminEmailModal";
 import { BranchLabelSheet } from "./BranchLabelSheet";
+import { SchoolGovernanceModal } from "./SchoolGovernanceModal";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { appToast, getErrorMessage } from "@school/shared/toast";
 import { useAutoAnimate } from "@school/shared";
 
 interface SchoolItem {
-  _id: string;
+  _id: Id<"schools">;
   name: string;
   slug: string;
   branchLabel?: string;
@@ -93,6 +94,7 @@ function formatDate(timestamp: number): string {
 function SchoolsTable({
   schools,
   onManageFeatures,
+  onManageGovernance,
   onResetPassword,
   onChangeEmail,
   onManageStorage,
@@ -100,6 +102,7 @@ function SchoolsTable({
   onEditBranchLabel,
 }: {
   schools: SchoolItem[];
+  onManageGovernance: (school: SchoolItem) => void;
   onManageFeatures: (school: SchoolItem) => void;
   onResetPassword: (school: SchoolItem) => void;
   onChangeEmail: (school: SchoolItem) => void;
@@ -202,6 +205,10 @@ function SchoolsTable({
                       </Link>
                     ) : (
                       <>
+                        <button type="button" onClick={() => onManageGovernance(school)}
+                          className="rounded-lg px-2.5 py-1 text-xs font-semibold text-ui-fg-muted hover:bg-ui-surface-subtle hover:text-ui-fg">
+                          Owner &amp; Admin roles
+                        </button>
                         <button
                           type="button"
                           onClick={() => onChangeEmail(school)}
@@ -269,6 +276,7 @@ function SchoolsTable({
 function SchoolsCards({
   schools,
   onManageFeatures,
+  onManageGovernance,
   onResetPassword,
   onChangeEmail,
   onManageStorage,
@@ -276,6 +284,7 @@ function SchoolsCards({
   onEditBranchLabel,
 }: {
   schools: SchoolItem[];
+  onManageGovernance: (school: SchoolItem) => void;
   onManageFeatures: (school: SchoolItem) => void;
   onResetPassword: (school: SchoolItem) => void;
   onChangeEmail: (school: SchoolItem) => void;
@@ -379,6 +388,9 @@ function SchoolsCards({
                 </Link>
               ) : (
                 <div className="space-y-2">
+                  <button type="button" onClick={() => onManageGovernance(school)} className={`${sheetSecondaryButton} w-full`}>
+                    Owner &amp; Admin roles
+                  </button>
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
@@ -585,6 +597,7 @@ function StatusConfirmModal({
 function SchoolsListPageWithConvex() {
   const [featureModalSchool, setFeatureModalSchool] = useState<SchoolItem | null>(null);
   const [resetPasswordSchool, setResetPasswordSchool] = useState<SchoolItem | null>(null);
+  const [governanceSchool, setGovernanceSchool] = useState<SchoolItem | null>(null);
   const [changeEmailSchool, setChangeEmailSchool] = useState<SchoolItem | null>(null);
   const [branchLabelSchool, setBranchLabelSchool] = useState<SchoolItem | null>(null);
   const [storageModalSchool, setStorageModalSchool] = useState<SchoolItem | null>(null);
@@ -734,6 +747,7 @@ function SchoolsListPageWithConvex() {
         <>
           <SchoolsTable
             schools={filteredSchools}
+            onManageGovernance={setGovernanceSchool}
             onManageFeatures={(school) => setFeatureModalSchool(school)}
             onResetPassword={(school) => setResetPasswordSchool(school)}
             onChangeEmail={(school) => setChangeEmailSchool(school)}
@@ -743,6 +757,7 @@ function SchoolsListPageWithConvex() {
           />
           <SchoolsCards
             schools={filteredSchools}
+            onManageGovernance={setGovernanceSchool}
             onManageFeatures={(school) => setFeatureModalSchool(school)}
             onResetPassword={(school) => setResetPasswordSchool(school)}
             onChangeEmail={(school) => setChangeEmailSchool(school)}
@@ -754,6 +769,8 @@ function SchoolsListPageWithConvex() {
       )}
 
       {/* Modals */}
+      {governanceSchool && <SchoolGovernanceModal key={governanceSchool._id} school={governanceSchool}
+        onClose={() => setGovernanceSchool(null)} />}
       {branchLabelSchool && <BranchLabelSheet schoolId={branchLabelSchool._id as Id<"schools">} name={branchLabelSchool.name}
         slug={branchLabelSchool.slug} branchLabel={branchLabelSchool.branchLabel} onClose={() => setBranchLabelSchool(null)} />}
       <ManageFeaturesModal

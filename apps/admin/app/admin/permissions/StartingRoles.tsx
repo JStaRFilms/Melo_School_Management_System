@@ -3,29 +3,35 @@
 import { canonicalPermissionKeys } from "@school/shared";
 import { WorkspacePanel, workspaceControlClass, workspaceInputClass } from "@school/ui";
 import { PermissionList } from "../components/CapabilityChecklist";
-import { roleDescription, type Configuration, type Template, type Workspace } from "./permission-workspace";
+import { isStartingRoleSelected, roleDescription, type Configuration, type PermissionDraft, type StartingRole } from "./permission-workspace";
 
-export function StartingRoles({ draft, startingIds, workspace, disabled, onChange }: {
-  draft: Configuration;
+export function StartingRoles({ draft, startingIds, roles, allowed, disabled, onChange }: {
+  draft: PermissionDraft;
   startingIds: Configuration["roleTemplateIds"];
-  workspace: Workspace;
+  roles: StartingRole[];
+  allowed: string[] | null;
   disabled: boolean;
-  onChange: (values: Partial<Configuration>) => void;
+  onChange: (values: Partial<PermissionDraft>) => void;
 }) {
-  const roles = workspace.templates.filter(template => template.code !== "proprietor");
-  const assigned = roles.filter(role => startingIds.includes(role._id));
-  const other = roles.filter(role => !startingIds.includes(role._id));
+  const assigned = roles.filter(role => role._id !== undefined && startingIds.includes(role._id));
+  const other = roles.filter(role => !assigned.includes(role));
   const unavailable = draft.roleTemplateIds.filter(id => !roles.some(role => role._id === id));
-  const allowed = workspace.canConfigureTemplates ? null : canonicalPermissionKeys(workspace.ceiling ?? []);
 
-  function card(role: Template) {
-    const selected = draft.roleTemplateIds.includes(role._id);
+  function card(role: StartingRole) {
+    const selected = isStartingRoleSelected(role, draft);
     const outsideLimit = allowed !== null && canonicalPermissionKeys(role.capabilities).some(key => key === "staff.permissions.manage" || !allowed.includes(key));
     const description = role.scope === "global" ? roleDescription(role.code) : undefined;
-    return <div key={role._id} className="rounded-lg border border-ui-border px-2.5">
+    return <div key={role._id ?? role.factoryCode} className="rounded-lg border border-ui-border px-2.5">
       <label className="flex min-h-11 items-center gap-2 py-2 text-sm">
         <input type="checkbox" checked={selected} disabled={outsideLimit && !selected} className="size-4 shrink-0 accent-ui-accent-fg"
-          onChange={event => onChange({ roleTemplateIds: event.target.checked ? [...draft.roleTemplateIds, role._id] : draft.roleTemplateIds.filter(id => id !== role._id) })} />
+          onChange={event => {
+            if (!event.target.checked) onChange({
+              roleTemplateIds: draft.roleTemplateIds.filter(id => id !== role._id),
+              factoryRoleCodes: draft.factoryRoleCodes?.filter(code => code !== role.factoryCode),
+            });
+            else if (role._id !== undefined) onChange({ roleTemplateIds: [...draft.roleTemplateIds, role._id] });
+            else onChange({ factoryRoleCodes: [...(draft.factoryRoleCodes ?? []), role.factoryCode] });
+          }} />
         <span className="min-w-0 break-words"><span className="block font-extrabold">{role.name}</span>
           <span className="block text-xs text-ui-fg-muted">{outsideLimit && !selected ? "You can’t assign all permissions in this role." : description ?? (role.scope === "group" ? "School group template" : role.scope === "branch" ? "Branch template" : "School role")}</span>
         </span>

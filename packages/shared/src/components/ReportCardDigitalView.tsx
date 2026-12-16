@@ -3,6 +3,7 @@ import { DEFAULT_REPORT_AUTHORITY_TITLE } from "../report-authority";
 import { resolveGradeColor } from "../exam-recording/grade-policy";
 import { deriveSchoolTheme } from "../theme/themeDerivation";
 import { getInitials } from "./Avatar";
+import { ReportCardSignatures } from "./ReportCardSignatures";
 import { isIncompleteCumulativeResult, type ReportCardSheetData } from "./ReportCardSheet";
 
 type ReportCardResult = ReportCardSheetData["results"][number];
@@ -135,6 +136,7 @@ export function ReportCardDigitalView({ reportCard }: { reportCard: ReportCardSh
             </div>
           ))}
         </dl>
+        <ReportCardSignatures report={reportCard} />
       </section>
     </article>
   );

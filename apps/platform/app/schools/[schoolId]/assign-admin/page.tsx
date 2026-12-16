@@ -11,6 +11,7 @@ import { isConvexConfigured } from "@/convex-runtime";
 import { appToast, getErrorMessage } from "@school/shared/toast";
 import { ResetSchoolAdminPasswordModal } from "../../ResetSchoolAdminPasswordModal";
 import { ManageFeaturesModal } from "../../ManageFeaturesModal";
+import { SchoolGovernanceFields, type SchoolAuthority } from "../../SchoolGovernanceFields";
 
 function AssignAdminForm() {
   const router = useRouter();
@@ -22,6 +23,8 @@ function AssignAdminForm() {
   const adminName = [parts.firstName, parts.middleName, parts.lastName].filter(Boolean).join(" ");
   const [adminEmail, setAdminEmail] = useState("");
   const [adminPassword, setAdminPassword] = useState("");
+  const [startingAuthority, setStartingAuthority] = useState<SchoolAuthority>("primary_admin");
+  const [displayTitle, setDisplayTitle] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
   const [showResetModal, setShowResetModal] = useState(false);
@@ -73,6 +76,8 @@ function AssignAdminForm() {
         lastName: parts.lastName,
         adminEmail: trimmedEmail,
         adminPassword,
+        startingAuthority,
+        displayTitle: displayTitle.trim() || undefined,
       });
 
       setSuccess(true);
@@ -262,6 +267,8 @@ function AssignAdminForm() {
 
         <form onSubmit={handleSubmit} className="p-6 space-y-5">
           <PersonNameFields value={person} onChange={setPerson} disabled={isSubmitting} inputClassName="editor-input" />
+          <SchoolGovernanceFields starting authority={startingAuthority} title={displayTitle} disabled={isSubmitting}
+            onAuthority={setStartingAuthority} onTitle={setDisplayTitle} />
 
           {/* Admin Email */}
           <div>

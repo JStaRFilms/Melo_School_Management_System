@@ -45,7 +45,7 @@ export async function renderReportCardPdf(
   const italic = await doc.embedFont(StandardFonts.HelveticaOblique);
   const loader = createPdfImageLoader(doc, signal);
   for (const card of reportCards) {
-    loader.preload([card.schoolLogoUrl, card.student.photoUrl, card.headTeacherSignatureUrl, card.schoolStampUrl]);
+    loader.preload([card.schoolLogoUrl, card.student.photoUrl, card.classTeacherSignatureUrl, card.headTeacherSignatureUrl, card.schoolStampUrl]);
   }
   const studentSummaries: ReportCardPdfBuildResult["studentSummaries"] = [];
   let contentPages = 0;
@@ -54,6 +54,7 @@ export async function renderReportCardPdf(
     const images = {
       logo: await loader.embed(card.schoolLogoUrl),
       photo: await loader.embed(card.student.photoUrl),
+      classTeacherSignature: await loader.embed(card.classTeacherSignatureUrl),
       signature: await loader.embed(card.headTeacherSignatureUrl),
       stamp: await loader.embed(card.schoolStampUrl),
     };

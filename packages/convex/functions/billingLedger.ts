@@ -388,7 +388,7 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
     splitAttempt.oldestFirstReview.termId !== invoice.termId || splitAttempt.oldestFirstReview.amountMinor !== amountMinor ||
     command.fundingSource !== "family" || command.supersedesEntryId
   )) throw new ConvexError("The payment does not match the reviewed checkout");
-  if (invoice?.manualOutstandingFee && command.kind === "payment" && !splitAttempt) {
+  if (invoice?.manualOutstandingFee && command.kind === "payment" && command.provider !== "manual" && !splitAttempt) {
     throw new ConvexError("Use the original reviewed fee checkout for this payment");
   }
   let approvedVersion = splitAttempt?.oldestFirstReview?.reviewedVersion;
