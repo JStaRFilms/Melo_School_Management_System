@@ -344,6 +344,40 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     delete process.env.BILLING_PROVIDER_SECRET_ENCRYPTION_KEY;
   });
 
+  it.each([
+    { contractRateKobo: undefined, expectedRateKobo: 200_000 },
+    { contractRateKobo: 100_000, expectedRateKobo: 100_000 },
+  ])("quotes $expectedRateKobo kobo per student with a configured rate of $contractRateKobo", async ({
+    contractRateKobo,
+    expectedRateKobo,
+  }) => {
+    const { ids, platform, parent, admin } = await seedSplitFixture();
+    const { schoolId, invoiceA } = ids;
+    if (contractRateKobo !== undefined) {
+      await platform.mutation(splitApi.updateSchoolCommercialRouting, {
+        schoolId,
+        routingMode: "mode_b_split",
+        billingCadence: "termly",
+        saasFeePerStudentKobo: contractRateKobo,
+        convenienceFeeBps: 100,
+        convenienceFeeCapKobo: 50_000,
+        allowPartialPayments: true,
+        confirmation: "CONFIRM",
+      });
+    }
+
+    expect(await admin.query(splitApi.getSchoolCommercialRouting, { schoolId })).toMatchObject({
+      routingMode: "mode_b_split",
+      billingCadence: "termly",
+      isExplicitConfig: contractRateKobo !== undefined,
+      saasFeePerStudentKobo: expectedRateKobo,
+    });
+    expect(await parent.query(splitApi.getInvoiceSplitPreview, { invoiceId: invoiceA })).toMatchObject({
+      error: null,
+      breakdown: { meloSaasFeeKobo: expectedRateKobo, meloConvenienceFeeKobo: 0 },
+    });
+  });
+
   it("reports live Mode B payments ready without verified school merchant keys", async () => {
     const { t, ids, platform, admin } = await seedSplitFixture();
     const { schoolId, settingsId, bankAccountId, adminUserId: userId } = ids;
@@ -538,7 +572,7 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     expect(await t.run((ctx) => ctx.db.get(manuallyEnrolledId))).toMatchObject({ enrollmentStatus: "active" });
 
     const activeBillableStudents = legacyCount + 1;
-    const expectedSaasKobo = activeBillableStudents * 100_000;
+    const expectedSaasKobo = activeBillableStudents * 200_000;
     const balance = { activeBillableStudents, expectedSaasKobo, netBalanceOwedKobo: expectedSaasKobo };
     expect(await admin.query(splitApi.getSchoolReceivablesStatement, { schoolId })).toMatchObject({
       ...balance, excludedStudents: 2, balanceComplete: true,
@@ -2030,7 +2064,8 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     expect(histPreviewNoSnapshot.currentOwedKobo).toBeNull();
     expect(histPreviewNoSnapshot.afterOwedKobo).toBeNull();
 
-    // S16: Historical term WITH a saved roster snapshot (5 students @ ₦1,000, distinct from today's 2 students) uses that snapshot!
+    // The historical snapshot supplies the 5-student roster, not today's 2 students.
+    // Without verified activity, its old rate is unlocked and the current fallback applies.
     const historicalAggregateId = await t.run(async (ctx) => {
       return await ctx.db.insert("schoolReceivablesPeriodAggregates", {
         schoolId: ids.schoolId,
@@ -2058,8 +2093,8 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
       providerMode: "live",
     });
     expect(histPreviewWithSnapshot.balanceUnavailable).toBe(false);
-    expect(histPreviewWithSnapshot.currentOwedKobo).toBe(500_000);
-    expect(histPreviewWithSnapshot.afterOwedKobo).toBe(400_000);
+    expect(histPreviewWithSnapshot.currentOwedKobo).toBe(1_000_000);
+    expect(histPreviewWithSnapshot.afterOwedKobo).toBe(900_000);
     await platform.mutation(splitApi.recordManualSchoolSaasPayment, {
       schoolId: ids.schoolId, amountKobo: 100_000, reference: "HIST-TERM-REF", providerMode: "live",
       billingPeriodKey: `term:${historicalTermId}`, confirmation: "CONFIRM",
