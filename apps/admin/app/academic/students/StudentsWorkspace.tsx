@@ -1271,7 +1271,9 @@ function StudentsPageContent({ directory, schoolId }: { directory: boolean; scho
                   >
                     <StudentProfileEditor key={selectedStudentId} studentId={selectedStudentId} classes={classes} onNotice={showNotice}
                       onStudentArchived={() => handleSelectStudent(null)} onViewAttestation={handleOpenAttestation}
-                      section={activeTab} familyHref={selectedSchoolId ? undefined : studentWorkspaceHref("family", context)} />
+                      section={activeTab} familyHref={selectedSchoolId ? undefined : studentWorkspaceHref("family", {
+                        ...context, returnTo: studentWorkspaceHref("editor", context, "family"),
+                      })} />
                   </QueryErrorBoundary>
                 </div>
               </WorkspacePanel>

@@ -59,7 +59,34 @@ it("selects a linked guardian and keeps Finance data out of an enrollment-only v
   expect(screen.queryByText("mina@example.test")).not.toBeInTheDocument();
   expect(screen.queryByRole("region", { name: "Collected by student" })).not.toBeInTheDocument();
   expect(mocks.query).not.toHaveBeenCalledWith("listCollectionTerms", expect.anything());
+  expect(screen.getByRole("link", { name: "Back to student profile" })).toHaveAttribute("href", "/admin/records/student?schoolId=school&studentId=student&termId=term&classId=class&sessionId=session");
+});
+
+it.each([
+  ["Back to students", "/academic/students?schoolId=school&classId=class&view=subjects"],
+  ["Back to collections", "/billing/collections?schoolId=school&termId=term&status=unpaid"],
+  ["Back to student profile", "/admin/records/student?studentId=student&tab=overview"],
+  ["Back to student editor", "/academic/students/edit?studentId=student&tab=family"],
+])("returns to the originating workspace with %s", (label, href) => {
+  mocks.capabilities.push("finance.reports.view");
+  mocks.params.set("returnTo", href);
+  render(<FamilyPage />);
+  expect(screen.getByRole("link", { name: label })).toHaveAttribute("href", href);
+});
+
+it("uses the family tab when a path-only editor origin is supplied", () => {
+  mocks.params.set("from", "/academic/students/edit");
+  render(<FamilyPage />);
   expect(screen.getByRole("link", { name: "Back to student editor" })).toHaveAttribute("href", "/academic/students/edit?schoolId=school&studentId=student&termId=term&classId=class&sessionId=session&tab=family");
+});
+
+it.each([
+  "https://example.test/academic/students", "//example.test", "/\\example.test", "/academic/students/../classes",
+  "/admin/settings", "/billing/collections", "/academic/students?schoolId=other", "/academic/students/edit?studentId=other",
+])("falls back to the student profile instead of linking to %s", href => {
+  mocks.params.set("returnTo", href);
+  render(<FamilyPage />);
+  expect(screen.getByRole("link", { name: "Back to student profile" })).toHaveAttribute("href", expect.stringMatching(/^\/admin\/records\/student\?/));
 });
 
 it("hides family fee queries when Collections module is unavailable even with finance capability", () => {
