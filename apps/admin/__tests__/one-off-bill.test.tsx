@@ -54,8 +54,8 @@ function enterCharge() {
 it("reviews the complete enrolled class, even with a filtered roster, then retries an unconfirmed issue verbatim", async () => {
   mocks.issue.mockRejectedValueOnce(new Error("No reply")).mockResolvedValueOnce(["entry1", "entry2"]);
   openBill();
-  fireEvent.click(screen.getByRole("radio", { name: "All 2 enrolled students" }));
-  fireEvent.change(screen.getByLabelText("Find enrolled students"), { target: { value: "Ada" } });
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select all enrolled students in Primary 4" }));
+  fireEvent.change(screen.getByLabelText("Find students"), { target: { value: "Ada" } });
   enterCharge();
   const bank = screen.getByRole("combobox", { name: /Bank transfer account/ });
   expect(within(bank).queryByRole("option", { name: /Old account/ })).not.toBeInTheDocument();
@@ -90,8 +90,7 @@ it.each(["enrollment conflict", "different ID"])("blocks the whole request on %s
       : { ...result, rows: [{ ...result.rows[0], studentId: "not-in-authorized-roster" }] });
   });
   openBill();
-  fireEvent.click(screen.getByRole("radio", { name: "One student" }));
-  fireEvent.click(screen.getByRole("radio", { name: /Ada Cole/ }));
+  fireEvent.click(screen.getByRole("checkbox", { name: /Ada Cole/ }));
   enterCharge();
   fireEvent.click(screen.getByRole("button", { name: "Review bill" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("No bills issued");
@@ -100,16 +99,36 @@ it.each(["enrollment conflict", "different ID"])("blocks the whole request on %s
   expect(mocks.issue).not.toHaveBeenCalled();
 });
 
+it("keeps selections through collapse and search, marks the class mixed, and can clear all selections", () => {
+  openBill();
+  const wholeClass = screen.getByRole("checkbox", { name: /Select all enrolled/ });
+  const row = screen.getByRole("button", { name: /Primary 4/ });
+  fireEvent.click(wholeClass);
+  expect(wholeClass).toBeChecked();
+  fireEvent.click(screen.getByRole("checkbox", { name: /Ada Cole/ }));
+  expect(wholeClass).toBePartiallyChecked();
+  expect(row).toHaveTextContent("1 selected of 2 enrolled");
+  fireEvent.click(row);
+  expect(row).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByRole("checkbox", { name: /Zuri Okafor/ })).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Find students"), { target: { value: "Z63" } });
+  expect(screen.getByRole("checkbox", { name: /Zuri Okafor/ })).toBeChecked();
+  expect(screen.queryByRole("checkbox", { name: /Ada Cole/ })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
+  expect(wholeClass).not.toBePartiallyChecked();
+  expect(screen.getByRole("checkbox", { name: /Zuri Okafor/ })).not.toBeChecked();
+});
+
 it("requires a complete roster for all and never selects or splits a class over fifty", () => {
   mocks.roster.mockReturnValue({ results: students, status: "CanLoadMore", loadMore: mocks.loadMore });
   const { rerender } = openBill();
-  expect(screen.getByRole("radio", { name: "All enrolled students" })).toBeDisabled();
+  expect(screen.getByRole("checkbox", { name: /Select all enrolled/ })).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "Load more students" }));
   expect(mocks.loadMore).toHaveBeenCalledWith(25);
   mocks.roster.mockReturnValue({ results: Array.from({ length: 51 }, (_, index) => ({ studentId: `${index}`, name: `Student ${index}`, admissionNumber: `${index}` })), status: "Exhausted" });
   rerender(<OneOffBillDialog scope={scope} connected onClose={vi.fn()} invoicesHref="/billing?classId=class" />);
-  expect(screen.getByRole("radio", { name: "All 51 enrolled students" })).toBeDisabled();
-  const boxes = screen.getAllByRole("checkbox");
+  expect(screen.getByRole("checkbox", { name: /Select all enrolled/ })).toBeDisabled();
+  const boxes = within(screen.getByRole("list", { name: "Enrolled students" })).getAllByRole("checkbox");
   for (const box of boxes.slice(0, 50)) fireEvent.click(box);
   expect(boxes[50]).toBeDisabled();
   expect(boxes.filter(box => (box as HTMLInputElement).checked)).toHaveLength(50);

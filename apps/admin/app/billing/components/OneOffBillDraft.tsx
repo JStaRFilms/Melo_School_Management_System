@@ -1,16 +1,18 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { formatBillingMinor, parseBillingMinor } from "../utils";
-import { type Bill, type Recipient, type TransferAccount, MAX_BILL_RECIPIENTS } from "./one-off-bill";
+import { type Bill, type Recipient, type TransferAccount, MAX_BILL_RECIPIENTS, sameRecipients } from "./one-off-bill";
 
 const categories = ["activity", "boarding", "transport", "exam", "other"] as const;
 type Item = { key: number; label: string; category: typeof categories[number]; amount: string };
 const newItem = (key: number): Item => ({ key, label: "", category: "activity", amount: "" });
 const labelClass = "grid min-w-0 gap-1 text-xs font-extrabold";
 
-export function OneOffBillDraft({ roster, complete, rosterLoading, loadMore, accounts, busy, canPreview, onPreview }: {
+export function OneOffBillDraft({ className, roster, complete, rosterLoading, loadMore, accounts, busy, canPreview, onPreview }: {
+  className: string;
   roster: Recipient[];
   complete: boolean;
   rosterLoading: boolean;
@@ -20,23 +22,27 @@ export function OneOffBillDraft({ roster, complete, rosterLoading, loadMore, acc
   canPreview: boolean;
   onPreview: (bill: Omit<Bill, "schoolId" | "classId" | "sessionId" | "termId">, all: boolean) => void;
 }) {
-  const [mode, setMode] = useState<"one" | "selected" | "all">("selected");
   const [chosen, setChosen] = useState<Recipient["studentId"][]>([]);
+  const [wholeClass, setWholeClass] = useState(false);
+  const [expanded, setExpanded] = useState(true);
   const [search, setSearch] = useState("");
+  const rosterPanel = useId();
   const [name, setName] = useState("");
   const [date, setDate] = useState("");
   const [bank, setBank] = useState("");
   const [items, setItems] = useState<Item[]>([newItem(0)]);
   const nextItem = useRef(1);
+  const rosterIds = roster.map(row => row.studentId);
   const canBillAll = complete && roster.length > 0 && roster.length <= MAX_BILL_RECIPIENTS;
-  const rosterIds = new Set(roster.map(row => row.studentId));
-  const selectedIds = mode === "all" ? (canBillAll ? [...rosterIds] : []) : chosen.filter(id => rosterIds.has(id));
+  const allChecked = canBillAll && sameRecipients(chosen, rosterIds);
+  const selected = new Set(chosen);
+  const changed = chosen.some(id => !rosterIds.includes(id)) || (wholeClass && !allChecked);
   const bankAccount = accounts?.find(account => account._id === bank);
   const lineItems = items.map(({ label, category, amount }) => ({ label: label.trim(), category, amountMinor: parseBillingMinor(amount) ?? 0 }));
   const amount = lineItems.reduce((sum, item) => sum + item.amountMinor, 0);
   const dueDate = Date.parse(date);
-  const valid = selectedIds.length > 0 && name.trim() && dueDate > 0 && accounts && (!bank || bankAccount) &&
-    lineItems.every(item => item.label && item.amountMinor > 0) && Number.isSafeInteger(amount * selectedIds.length);
+  const valid = !changed && chosen.length > 0 && name.trim() && dueDate > 0 && accounts && (!bank || bankAccount) &&
+    lineItems.every(item => item.label && item.amountMinor > 0) && Number.isSafeInteger(amount * chosen.length);
   const filter = search.trim().toLowerCase();
   const shown = roster.filter(row => `${row.name} ${row.admissionNumber}`.toLowerCase().includes(filter));
   function updateItem(key: number, patch: Partial<Item>) {
@@ -44,43 +50,59 @@ export function OneOffBillDraft({ roster, complete, rosterLoading, loadMore, acc
   }
   return <form className="space-y-4" onSubmit={event => {
     event.preventDefault();
-    if (!busy && canPreview && valid) onPreview({ name: name.trim(), dueDate, studentIds: selectedIds, lineItems,
-      ...(bankAccount ? { bankAccountId: bankAccount._id } : {}) }, mode === "all");
+    if (!busy && canPreview && valid) onPreview({ name: name.trim(), dueDate, studentIds: chosen, lineItems,
+      ...(bankAccount ? { bankAccountId: bankAccount._id } : {}) }, wholeClass);
   }}>
     <fieldset disabled={busy} className="grid min-w-0 gap-2">
       <legend className="mb-2 text-sm font-extrabold">Who should receive this bill?</legend>
-      <div className="flex flex-wrap gap-2 text-xs font-bold">
-        {([ ["one", "One student"], ["selected", "Selected students"], ["all", complete ? `All ${roster.length} enrolled students` : "All enrolled students"] ] as const).map(([value, text]) => <label key={value} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-ui-border px-2 has-[:checked]:bg-ui-surface-subtle has-[:disabled]:opacity-70">
-          <input type="radio" name="recipients" checked={mode === value} disabled={value === "all" && !canBillAll} onChange={() => {
-            setMode(value);
-            if (value === "one") setChosen(ids => ids.slice(0, 1));
-          }} />{text}
-        </label>)}
+      <p className="text-xs text-ui-fg-muted">Select the whole class or check individual students. Searching doesn’t change your selection.</p>
+      <label className={labelClass}>Find students
+        <input type="search" value={search} onChange={event => { setSearch(event.target.value); setExpanded(true); }}
+          placeholder="Name or admission number" className={workspaceInputClass} />
+      </label>
+      <div className="overflow-hidden rounded-lg border border-ui-border">
+        <div className="flex items-center gap-1 border-b border-ui-border bg-ui-surface-subtle px-2">
+          <label className="grid size-11 shrink-0 cursor-pointer place-items-center has-[:disabled]:cursor-default">
+            <input type="checkbox" aria-label={`Select all enrolled students in ${className}`} checked={allChecked}
+              ref={input => { if (input) input.indeterminate = chosen.length > 0 && !allChecked; }} disabled={!canBillAll}
+              onChange={() => { setChosen(allChecked ? [] : rosterIds); setWholeClass(!allChecked); }} />
+          </label>
+          <button type="button" aria-expanded={expanded} aria-controls={rosterPanel} onClick={() => setExpanded(!expanded)}
+            className="flex min-h-11 min-w-0 flex-1 items-center justify-between gap-2 text-left text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-fg">
+            <span className="break-words"><strong className="block">{className}</strong>
+              <span className="text-ui-fg-muted">{chosen.length} selected{complete ? ` of ${roster.length} enrolled` : " · roster incomplete"}</span>
+            </span>
+            <ChevronDown aria-hidden="true" className={`mr-1 size-4 shrink-0 ${expanded ? "rotate-180" : ""}`} />
+          </button>
+        </div>
+        <div id={rosterPanel} hidden={!expanded} className="space-y-2">
+          {rosterLoading && <p role="status" className="px-3 py-2 text-xs text-ui-fg-muted">Loading enrolled students…</p>}
+          {complete && roster.length === 0 && <p role="status" className="px-3 py-2 text-sm text-ui-fg-muted">No students are enrolled in this class for this session.</p>}
+          {roster.length > 0 && <ul aria-label="Enrolled students" className="max-h-44 divide-y divide-ui-border overflow-y-auto">
+            {shown.map(row => <li key={row.studentId}><label className="flex min-h-11 items-center gap-2 px-3 py-1 text-xs">
+              <input type="checkbox" checked={selected.has(row.studentId)} disabled={!selected.has(row.studentId) && chosen.length >= MAX_BILL_RECIPIENTS}
+                onChange={() => {
+                  setChosen(ids => selected.has(row.studentId) ? ids.filter(id => id !== row.studentId) : [...ids, row.studentId]);
+                  setWholeClass(false);
+                }} />
+              <span className="min-w-0 flex-1 break-words"><strong>{row.name}</strong></span>
+              <span className="min-w-0 break-words text-ui-fg-muted">{row.admissionNumber}</span>
+            </label></li>)}
+            {shown.length === 0 && <li className="p-3 text-xs text-ui-fg-muted">No matches among the students loaded.</li>}
+          </ul>}
+          {loadMore && <button type="button" className={`${workspaceControlClass} m-2`} onClick={loadMore}>Load more students</button>}
+        </div>
       </div>
-      {roster.length > MAX_BILL_RECIPIENTS ? <p className="text-xs font-bold text-status-warning-fg">A bill can go to up to 50 students. Choose one student or select up to 50.</p>
-        : !complete && !rosterLoading && <p className="text-xs text-ui-fg-muted">Load the full roster before choosing all students.</p>}
-      {rosterLoading && <p role="status" className="text-xs text-ui-fg-muted">Loading enrolled students…</p>}
-      {complete && roster.length === 0 && <p role="status" className="text-sm text-ui-fg-muted">No students are enrolled in this class for this session.</p>}
-      {roster.length > 0 && <>
-        <label className={labelClass}>Find enrolled students
-          <input type="search" value={search} onChange={event => setSearch(event.target.value)} className={workspaceInputClass} />
-        </label>
-        <ul className="max-h-40 divide-y divide-ui-border overflow-y-auto rounded-lg border border-ui-border">
-          {shown.map(row => {
-            const checked = selectedIds.includes(row.studentId);
-            return <li key={row.studentId}><label className="flex min-h-11 items-center gap-2 px-2.5 py-1 text-xs">
-              <input type={mode === "one" ? "radio" : "checkbox"} name="student" checked={checked}
-                disabled={mode === "all" || (mode === "selected" && !checked && selectedIds.length >= MAX_BILL_RECIPIENTS)}
-                onChange={() => setChosen(mode === "one" ? [row.studentId] : checked
-                  ? selectedIds.filter(id => id !== row.studentId) : [...selectedIds, row.studentId])} />
-              <span className="min-w-0 break-words"><strong>{row.name}</strong> <span className="text-ui-fg-muted">{row.admissionNumber}</span></span>
-            </label></li>;
-          })}
-          {shown.length === 0 && <li className="p-2 text-xs text-ui-fg-muted">No matches among the students loaded.</li>}
-        </ul>
-        <p aria-live="polite" className="text-xs text-ui-fg-muted">{selectedIds.length} selected · Up to 50 per bill</p>
-      </>}
-      {loadMore && <button type="button" className={`${workspaceControlClass} justify-self-start`} onClick={loadMore}>Load more students</button>}
+      {roster.length > MAX_BILL_RECIPIENTS ? <p className="text-xs font-bold text-status-warning-fg">This class has more than 50 students. Choose up to 50 for this bill.</p>
+        : !complete && !rosterLoading && <p className="text-xs text-ui-fg-muted">Load the full roster before selecting all students.</p>}
+      {changed && <p role="alert" className="text-xs font-bold text-status-warning-fg">The roster changed. Clear the selection or select the whole class again before reviewing.</p>}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p aria-live="polite" className="text-xs text-ui-fg-muted">{chosen.length} selected · Up to 50 per bill</p>
+        <button type="button" className={workspaceControlClass} disabled={!chosen.length} onClick={() => {
+          setChosen([]);
+          setWholeClass(false);
+        }}>Clear selection</button>
+      </div>
     </fieldset>
     <fieldset disabled={busy} className="grid min-w-0 gap-2 sm:grid-cols-2">
       <legend className="mb-2 text-sm font-extrabold">Bill details</legend>

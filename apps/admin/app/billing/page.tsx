@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ClassWorkspaceContext, isDifferentClassBranch, UnavailableClassSelection, type ClassContextDetails } from "@/ClassWorkspaceContext";
 import { AdminSheet } from "@/components/ui/AdminSheet";
-import { ArrowRight, Banknote, ChevronRight, Link2, Search } from "lucide-react";
+import { ArrowRight, Banknote, ChevronDown, ChevronRight, Link2, Search } from "lucide-react";
 import { PageHeader, WorkspaceDialog, WorkspacePriority, workspaceContentClass, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
@@ -557,15 +557,18 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
         ? "Checking access to reduction settings…" : "You don’t have access to direct apply settings."}</p>}
   </div>;
 
+  const oneOffAvailable = canIssueInvoices && canViewCollections && (data?.settings?.defaultCurrency ?? "NGN") === "NGN";
+  const invoiceActions = !context && schoolId ? [
+    ...(canIssueInvoices && features?.collectionsV2 ? [{ label: "Add past-due fees", inspector: { kind: "select-arrears", schoolId } as const }] : []),
+    ...(canReviewNotices ? [{ label: "Preview reminder", inspector: { kind: "notice", schoolId } as const }] : []),
+    ...(canReviewTransferInstructions ? [{ label: "Issued invoice transfer details", inspector: { kind: "transfer-instructions", schoolId } as const }] : []),
+  ] : [];
   return (
     <div id="settings" className={workspaceContentClass}>
       {context ? <ClassWorkspaceContext {...context} eyebrow="Finance / Billing & Invoices" actions={
         <Link href="/billing" className={workspaceControlClass}>All-school Billing</Link>
       } /> : <PageHeader tone="first-bell" eyebrow={<>Finance <ChevronRight className="size-3" aria-hidden="true" /> Billing &amp; Invoices</>}
         title="Billing & Invoices" description={billingDescription[tab]} />}
-      {schoolId && canIssueInvoices && canViewCollections && data && (data.settings?.defaultCurrency ?? "NGN") === "NGN" &&
-        <OneOffBillEntry schoolId={schoolId} context={context} fromCollections={params.get("from") === "collections"}
-          autoOpen={params.get("oneOff") === "1"} connected={draftConnection.connected} onViewInvoices={() => changeTab("invoices")} />}
       {!context && canManageFeePlans && (
         <PersistentFormDraftControls
           draft={persistentFeePlanDraft}
@@ -594,19 +597,36 @@ function BillingWorkspace({ context }: { context?: ClassContextDetails }) {
             <input type="search" aria-label={tab === "payments" ? "Search payments" : "Search invoices"} placeholder={tab === "payments" ? "Search payments" : "Search invoices"}
               value={search} onChange={(event) => setSearch(event.target.value)} className={`${workspaceInputClass} pl-8 text-xs`} />
           </label>
-          {!context && <div className="flex flex-wrap items-center gap-2 empty:hidden">
-            {tab === "payments" && canReviewAllocation && <button type="button" className={workspaceControlClass}
+          <div className={`flex flex-wrap items-center gap-2 empty:hidden ${tab === "invoices" ? "w-full justify-between min-[721px]:w-auto min-[721px]:justify-end" : ""}`}>
+            {!context && tab === "payments" && canReviewAllocation && <button type="button" className={workspaceControlClass}
               onClick={() => setInspector({ kind: "recovery" })}>Check payment reference</button>}
             {tab === "invoices" && schoolId && <>
-              {canIssueInvoices && features?.collectionsV2 && <button type="button" className={workspaceControlClass}
-                onClick={() => setInspector({ kind: "select-arrears", schoolId })}>Add past-due fees</button>}
-              {canReviewNotices && <button type="button" className={workspaceControlClass}
-                title="Review overdue invoices and linked guardians before sending reminders"
-                onClick={() => setInspector({ kind: "notice", schoolId })}>Preview reminder</button>}
-              {canReviewTransferInstructions && <button type="button" className={workspaceControlClass}
-                onClick={() => setInspector({ kind: "transfer-instructions", schoolId })}>Issued invoice transfer details</button>}
+              {oneOffAvailable && <OneOffBillEntry schoolId={schoolId} context={context} fromCollections={params.get("from") === "collections"}
+                autoOpen={params.get("oneOff") === "1"} connected={draftConnection.connected} onViewInvoices={() => changeTab("invoices")} />}
+              {invoiceActions.length > 0 && <>
+                <div className="hidden flex-wrap gap-2 xl:flex">
+                  {invoiceActions.map(action => <button key={action.label} type="button" className={workspaceControlClass}
+                    onClick={() => setInspector(action.inspector)}>{action.label}</button>)}
+                </div>
+                <details className="relative z-10 ml-auto xl:hidden">
+                  <summary className={`${workspaceControlClass} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}>
+                    More actions <ChevronDown aria-hidden="true" className="size-3.5" />
+                  </summary>
+                  <div className="absolute right-0 mt-1 grid w-max max-w-[calc(100vw-2rem)] gap-1 rounded-lg border border-ui-border bg-ui-surface p-1 shadow-lg">
+                    {invoiceActions.map(action => <button key={action.label} type="button" className={`${workspaceControlClass} justify-start`}
+                      onClick={event => {
+                        const disclosure = event.currentTarget.closest("details");
+                        if (disclosure) {
+                          disclosure.open = false;
+                          disclosure.querySelector("summary")?.focus();
+                        }
+                        setInspector(action.inspector);
+                      }}>{action.label}</button>)}
+                  </div>
+                </details>
+              </>}
             </>}
-          </div>}
+          </div>
         </div>}
         {tab === "overview" && <BillingOverview invoices={data.invoices} defaultCurrency={data.settings?.defaultCurrency ?? "NGN"}
           onViewPayments={() => changeTab("payments")} onViewInvoices={() => changeTab("invoices")} canViewCollections={canViewCollections}

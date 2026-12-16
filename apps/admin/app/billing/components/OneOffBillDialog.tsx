@@ -118,7 +118,7 @@ export function OneOffBillDialog({ scope, onClose, invoicesHref, onViewInvoices,
     {!connected && !issued && <p role="status" className="mb-2 text-sm text-ui-fg-muted">Not connected. Reconnect to continue.</p>}
     {error && <p role="alert" className="mb-2 rounded-lg border border-ui-border p-2 text-sm font-bold text-status-error-fg">{error}</p>}
     <div hidden={phase !== "draft"}>
-      <OneOffBillDraft roster={roster} complete={complete} rosterLoading={checking.status === "LoadingFirstPage" || checking.status === "LoadingMore"}
+      <OneOffBillDraft className={className} roster={roster} complete={complete} rosterLoading={checking.status === "LoadingFirstPage" || checking.status === "LoadingMore"}
         accounts={accounts} busy={busy} onPreview={previewBill} canPreview={connected}
         loadMore={checking.status === "CanLoadMore" ? () => checking.loadMore(25) : undefined} />
     </div>

@@ -125,9 +125,15 @@ function TermCollections({ schoolId, term, periods, klass, previousClass, return
   return <>
     {klass ? <ClassWorkspaceContext selection={{ schoolId, sessionId: term.sessionId, termId: term.termId, classId: klass.id }}
       className={klass.name} sessionName={term.sessionName} termName={term.termName} eyebrow="Finance / Collections"
-      actions={<button ref={backButton} type="button" className={workspaceControlClass} onClick={onCloseClass}>
-        <ArrowLeft aria-hidden="true" className="size-4 shrink-0" />All classes
-      </button>} /> : <CollectionsHeading />}
+      actions={<div className="flex flex-wrap gap-2">
+        <button ref={backButton} type="button" className={workspaceControlClass} onClick={onCloseClass}>
+          <ArrowLeft aria-hidden="true" className="size-4 shrink-0" />All classes
+        </button>
+        {canHandOffBill && <Link ref={oneOffLink} className={workspacePrimaryClass} href={`${billing.href}?${new URLSearchParams({ schoolId,
+          classId: klass.id, sessionId: term.sessionId, termId: term.termId, from: "collections", oneOff: "1" })}`}>
+          Create one-off bill in Billing <ArrowRight aria-hidden="true" className="size-3.5" />
+        </Link>}
+      </div>} /> : <CollectionsHeading />}
     <div className="flex flex-wrap items-center gap-1.5 min-[721px]:gap-2">
       {!klass && <label className="relative inline-flex min-w-0 max-w-full items-center">
         <CalendarDays aria-hidden="true" className="pointer-events-none absolute left-2.5 size-3.5 text-ui-accent-fg" />
@@ -138,13 +144,6 @@ function TermCollections({ schoolId, term, periods, klass, previousClass, return
       </label>}
       <span className={`${chip} shrink-0`}>{currency}</span>
     </div>
-    {klass && canHandOffBill && <section aria-label="One-off bills" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-ui-border bg-ui-surface p-3">
-      <p className="text-xs text-ui-fg-muted">Open Billing &amp; Invoices for {klass.name} to create a bill.</p>
-      <Link ref={oneOffLink} className={workspacePrimaryClass} href={`${billing.href}?${new URLSearchParams({ schoolId,
-        classId: klass.id, sessionId: term.sessionId, termId: term.termId, from: "collections", oneOff: "1" })}`}>
-        Create one-off bill in Billing <ArrowRight aria-hidden="true" className="size-3.5" />
-      </Link>
-    </section>}
     {!klass && <CollectionsReadBoundary key={scopeKey} fallback={retry => <CollectionsState kind="error" title="Totals unavailable for this term" onRetry={retry}>{canOpenBilling && "You can also check individual invoices in Billing & Invoices."}</CollectionsState>}>
       <TermResults scope={scope} money={money} previousClass={previousClass} lastClassButton={lastClassButton} termPicker={termPicker}
         onSelect={({ classId }) => onOpenClass(classId)} />
