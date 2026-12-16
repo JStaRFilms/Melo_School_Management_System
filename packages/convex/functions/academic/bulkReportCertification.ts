@@ -9,7 +9,7 @@ import { requiredText } from "../admissionsOpsSupport";
 import { requireSchoolModule } from "../foundation/moduleAccess";
 import { getAuthenticatedSchoolMembership } from "./auth";
 import { requireCapability } from "./rbac";
-import { buildStudentReportCard, insertInitialCertification } from "./reportCards";
+import { buildStudentReportCardWithSignature, insertInitialCertification } from "./reportCards";
 import type { ReportImageUrlCache } from "./assetStorageBoundary";
 import { resolveStudentTermIssuedReports } from "./issuedReportRevisions";
 import { isReportCardCorrectionWindow, loadNarrativeReportGuards, loadReportCardClassPeriod, loadReportCardPeriod, type ReportCardClassPeriod } from "./reportCardLiveContext";
@@ -81,7 +81,7 @@ function buildClassReview(ctx: QueryCtx, tuple: Tuple, scope: CertificationClass
         return { status: "already_certified" as const, issued: issued.active };
       }
       if (narrative || issuedNarrative) return blocked("narrative_report");
-      const report = await buildStudentReportCard(ctx, {
+      const { report, classTeacherSignatureStorageId } = await buildStudentReportCardWithSignature(ctx, {
         ...scope.viewer, ...tuple, studentId, preferredClassId: tuple.classId, skipRoleCheck: true, imageUrlCache,
         loadClassPeriod: () => classPeriod ??= loadReportCardClassPeriod(ctx, scope.period, tuple.classId, { releaseKind: tuple.releaseKind }),
       });
@@ -103,8 +103,9 @@ function buildClassReview(ctx: QueryCtx, tuple: Tuple, scope: CertificationClass
       const reviewedKey = await digest(JSON.stringify([tuple.schoolId, tuple.classId, tuple.sessionId, tuple.termId, studentId,
         reportCardReviewKey(report), report.schoolLogoUrl ? scope.period.school.logoStorageId : null,
         report.headTeacherSignatureUrl ? scope.period.school.headTeacherSignatureStorageId : null,
-        report.schoolStampUrl ? scope.period.school.schoolStampStorageId : null, report.student.photoUrl ? student.photoStorageId : null]));
-      return { status: "ready" as const, reviewedKey, student, report };
+        report.schoolStampUrl ? scope.period.school.schoolStampStorageId : null, report.student.photoUrl ? student.photoStorageId : null,
+        ...(classTeacherSignatureStorageId ? [classTeacherSignatureStorageId] : [])]));
+      return { status: "ready" as const, reviewedKey, student, report, classTeacherSignatureStorageId };
     } catch (error) {
       if (error instanceof ClassResultReadBudgetExceeded || !(error instanceof ConvexError)) throw error;
       return blocked("report_unavailable");
@@ -189,6 +190,7 @@ export const certifyClassReports = mutation({
       else if (result.reviewedKey !== reviewedKey) outcomes.push({ studentId, status: "changed" });
       else {
         const issuedAt = await insertInitialCertification(ctx, { ...scope.viewer, ...tuple, student: result.student, report: result.report,
+          classTeacherSignatureStorageId: result.classTeacherSignatureStorageId,
           personId: scope.authority.personId, membershipId: scope.authority.membershipId });
         outcomes.push({ studentId, status: "certified", issuedAt });
       }

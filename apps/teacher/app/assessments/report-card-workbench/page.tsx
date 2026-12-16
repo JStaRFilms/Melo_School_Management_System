@@ -1,13 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useMemo } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
+import { api } from "@school/convex/_generated/api";
+import type { Id } from "@school/convex/_generated/dataModel";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { buildReportCardHref } from "@school/shared";
+import { buildReportCardHref, getUserFacingErrorMessage } from "@school/shared";
 import type { ReportCardSheetData } from "@school/shared";
 import { useAuth } from "@/lib/AuthProvider";
 import Link from "next/link";
-import { workspaceInputClass } from "@school/ui";
+import { SignatureUpload, workspaceInputClass } from "@school/ui";
 
 import { CommentSection } from "./components/CommentSection";
 import { ExtrasSection } from "./components/ExtrasSection";
@@ -40,6 +42,17 @@ function normalizeLegacyOptions(
     id: option._id,
     name: option.name,
   })) ?? [];
+}
+
+function MySignature({ schoolId }: { schoolId: Id<"schools"> }) {
+  const args = { schoolId };
+  const signatures = api.functions.academic.teacherSignatures;
+  const signature = useQuery(signatures.get, args);
+  const save = useAction(signatures.save);
+  const remove = useMutation(signatures.remove);
+  return <SignatureUpload title="My signature" signature={signature} getErrorMessage={getUserFacingErrorMessage}
+    onUpload={async file => { await save({ ...args, bytes: await file.arrayBuffer(), fileName: file.name, contentType: file.type }); }}
+    onRemove={async () => { await remove(args); }} />;
 }
 
 export default function TeacherReportCardWorkbenchPage() {
@@ -456,6 +469,10 @@ export default function TeacherReportCardWorkbenchPage() {
         onNextStudent={handleNextStudent}
         printHref={printHref}
       />
+
+      {session?.user.role === "teacher" && session.user.schoolId && (
+        <MySignature key={session.user.schoolId} schoolId={session.user.schoolId as Id<"schools">} />
+      )}
 
       {mode === "graded" && <label className="block max-w-xs space-y-1 text-xs font-bold text-ui-fg-muted">Report type
         <select className={workspaceInputClass} value={releaseKind} onChange={event => {

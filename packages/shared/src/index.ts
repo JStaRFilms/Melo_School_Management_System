@@ -30,6 +30,7 @@ export type { ReportCardSheetData } from "./components/ReportCardSheet";
 export { ReportCardBatchPreflight } from "./components/ReportCardBatchPreflight";
 export { evaluateReportCardReadiness } from "./report-card-readiness";
 export { ReportCardDigitalView } from "./components/ReportCardDigitalView";
+export { ReportCardSignatures } from "./components/ReportCardSignatures";
 export { ReportCardPreview } from "./components/ReportCardPreview";
 export { ReportCardPdfPrintView } from "./components/ReportCardPdfPrintView";
 export type { ReportCardPdfPrintViewProps } from "./components/ReportCardPdfPrintView";

@@ -28,6 +28,7 @@ import {
   resolveUnissuedReportClass, type ReportCardClassPeriod,
 } from "./reportCardLiveContext";
 import { calculateLiveReportCard, hydrateReportCard, usesGradingBands } from "./reportCardLive";
+import { retainClassTeacherSignature } from "./teacherSignatures";
 import { buildReportCardCertificationState, reportCardCertificationStateValidator } from "./reportCardCertificationState";
 
 const MAX_COMMENT_LENGTH = 1000;
@@ -217,7 +218,11 @@ async function getStudentsForClassReportCardBatch(
   });
 }
 
-export async function buildStudentReportCard(
+export async function buildStudentReportCard(ctx: QueryCtx, args: Parameters<typeof buildStudentReportCardWithSignature>[1]) {
+  return (await buildStudentReportCardWithSignature(ctx, args)).report;
+}
+
+export async function buildStudentReportCardWithSignature(
   ctx: QueryCtx,
   args: {
     userId: Id<"users">;
@@ -234,7 +239,7 @@ export async function buildStudentReportCard(
     imageUrlCache?: ReportImageUrlCache;
     loadClassPeriod?: () => Promise<ReportCardClassPeriod>;
   },
-): Promise<Infer<typeof reportCardResultValidator>> {
+): Promise<{ report: Infer<typeof reportCardResultValidator>; classTeacherSignatureStorageId?: Id<"_storage"> }> {
   const [student, period] = await Promise.all([
     ctx.db.get(args.studentId), loadReportCardPeriod(ctx, args),
   ]);
@@ -255,7 +260,7 @@ export async function buildStudentReportCard(
   if (issued) {
     const changedPolicy = await ctx.db.query("sessionScoringPolicies")
       .withIndex("by_school_and_sessionId", q => q.eq("schoolId", args.schoolId).eq("sessionId", args.sessionId)).unique();
-    return hydrateReportCard(ctx, args.schoolId, {
+    const report = await hydrateReportCard(ctx, args.schoolId, {
       ...issued.report,
       revision: issued.revision ?? 1,
       templateId: issued.report.templateId ?? "classic",
@@ -263,16 +268,19 @@ export async function buildStudentReportCard(
         scoringPolicyWarning: ISSUED_SCORING_WARNING,
       } : {}),
     }, issued, args.imageUrlCache);
+    return { report, classTeacherSignatureStorageId: issued.classTeacherSignatureStorageId };
   }
 
   const context = await (args.loadClassPeriod?.() ?? loadReportCardClassPeriod(ctx, period, classId, { releaseKind: args.releaseKind }));
-  const { report } = await calculateLiveReportCard(ctx, context, student, evidence, args.releaseKind);
-  return hydrateReportCard(ctx, args.schoolId, report, {
+  const { report: content, classTeacherSignatureStorageId } = await calculateLiveReportCard(ctx, context, student, evidence, args.releaseKind);
+  const report = await hydrateReportCard(ctx, args.schoolId, content, {
+    classTeacherSignatureStorageId,
     schoolLogoStorageId: period.school.logoStorageId,
     headTeacherSignatureStorageId: period.school.headTeacherSignatureStorageId,
     schoolStampStorageId: period.school.schoolStampStorageId,
     studentPhotoStorageId: student.photoStorageId,
   }, args.imageUrlCache);
+  return { report, classTeacherSignatureStorageId: report.classTeacherSignatureUrl ? classTeacherSignatureStorageId : undefined };
 }
 
 // Portal callers must authorize the student and select the historical class first.
@@ -686,7 +694,7 @@ export const certifyStudentReportCard = mutation({
       .withIndex("by_studentId_and_sessionId_and_termId", q =>
         q.eq("studentId", args.studentId).eq("sessionId", args.sessionId).eq("termId", args.termId)).first();
     if (issuedNarrative) throw new ConvexError("A narrative report was already issued for this period");
-    const report = await buildStudentReportCard(ctx, {
+    const { report, classTeacherSignatureStorageId } = await buildStudentReportCardWithSignature(ctx, {
       ...args,
       schoolId,
       userId,
@@ -726,7 +734,7 @@ export const certifyStudentReportCard = mutation({
       )
     )
       throw new ConvexError("Complete all scores before certification");
-    return insertInitialCertification(ctx, { ...args, schoolId, userId, role, personId: auth.personId, membershipId: auth.membershipId, student, report });
+    return insertInitialCertification(ctx, { ...args, schoolId, userId, role, personId: auth.personId, membershipId: auth.membershipId, student, report, classTeacherSignatureStorageId });
   },
 });
 
@@ -734,21 +742,23 @@ export const certifyStudentReportCard = mutation({
 export async function insertInitialCertification(ctx: MutationCtx, args: {
   schoolId: Id<"schools">; sessionId: Id<"academicSessions">; termId: Id<"academicTerms">; classId: Id<"classes">;
   userId: Id<"users">; role: string; personId?: Id<"persons">; membershipId?: Id<"branchMemberships">;
-  student: Doc<"students">; report: Awaited<ReturnType<typeof buildStudentReportCard>>;
+  student: Doc<"students">; report: Awaited<ReturnType<typeof buildStudentReportCard>>; classTeacherSignatureStorageId?: Id<"_storage">;
 }) {
   const { schoolId, userId, role, student, report, sessionId, termId, classId } = args;
   if (usesGradingBands(report) && report.gradingPolicy?.source !== "current") throw new ConvexError("A current grading policy is required for certification");
   const now = Date.now();
   const school = await ctx.db.get("schools", schoolId);
+  await retainClassTeacherSignature(ctx, schoolId, args.classTeacherSignatureStorageId);
   await ctx.db.insert("issuedReportCards", {
     schoolId, studentId: student._id, sessionId, termId, classId, issuedAt: now, issuedBy: userId, revision: 1,
     releaseKind: report.releaseKind,
     scoringPolicyVersion: (await resolveSessionScoringPolicy(ctx, schoolId, sessionId)).version,
     schoolLogoStorageId: report.schoolLogoUrl ? school?.logoStorageId : undefined,
+    classTeacherSignatureStorageId: args.classTeacherSignatureStorageId,
     headTeacherSignatureStorageId: report.headTeacherSignatureUrl ? school?.headTeacherSignatureStorageId : undefined,
     schoolStampStorageId: report.schoolStampUrl ? school?.schoolStampStorageId : undefined,
     studentPhotoStorageId: report.student.photoUrl ? student.photoStorageId : undefined,
-    report: { ...report, certifiedAt: now, headTeacherSignatureUrl: null, schoolStampUrl: null,
+    report: { ...report, certifiedAt: now, classTeacherSignatureUrl: null, headTeacherSignatureUrl: null, schoolStampUrl: null,
       gradingPolicy: report.gradingPolicy ? { ...report.gradingPolicy, source: "snapshot" } : undefined },
   });
   await recordAuditEventHelper(ctx, {
@@ -845,7 +855,7 @@ export const recertifyStudentReportCard = mutation({
     }
 
     const context = await loadReportCardClassPeriod(ctx, period, classId, { forceActiveGradingPolicy: true, releaseKind: args.releaseKind });
-    const { report, extraSystemKeys } = await calculateLiveReportCard(ctx, context, student, undefined, args.releaseKind);
+    const { report, extraSystemKeys, classTeacherSignatureStorageId } = await calculateLiveReportCard(ctx, context, student, undefined, args.releaseKind);
     const { drift, liveReviewedKey } = await compareReportCardDrift(active.report, report, { extraSystemKeys });
     if (drift !== "outdated") throw new ConvexError("Report card already matches the latest saved records");
     if (liveReviewedKey !== args.liveReviewedKey)
@@ -858,6 +868,7 @@ export const recertifyStudentReportCard = mutation({
 
     const { school } = period;
     const hydrated = await hydrateReportCard(ctx, schoolId, report, {
+      classTeacherSignatureStorageId,
       schoolLogoStorageId: school.logoStorageId,
       headTeacherSignatureStorageId: school.headTeacherSignatureStorageId,
       schoolStampStorageId: school.schoolStampStorageId,
@@ -866,7 +877,10 @@ export const recertifyStudentReportCard = mutation({
     const previousRevision = active.revision ?? 1;
     const revision = previousRevision + 1;
     const issuedAt = Date.now();
+    const frozenSignature = hydrated.classTeacherSignatureUrl ? classTeacherSignatureStorageId : undefined;
+    await retainClassTeacherSignature(ctx, schoolId, frozenSignature);
     const issuedReportCardId = await ctx.db.insert("issuedReportCards", {
+      classTeacherSignatureStorageId: frozenSignature,
       ...tuple, studentId, issuedAt, issuedBy: userId, revision,
       supersedesReportCardId: active._id, amendmentReason: reason,
       scoringPolicyVersion: context.settings.version,
@@ -876,7 +890,7 @@ export const recertifyStudentReportCard = mutation({
       studentPhotoStorageId: hydrated.student.photoUrl ? student.photoStorageId : undefined,
       report: {
         ...report, certifiedAt: issuedAt, revision, schoolLogoUrl: null,
-        headTeacherSignatureUrl: null, schoolStampUrl: null, student: { ...report.student, photoUrl: null },
+        classTeacherSignatureUrl: null, headTeacherSignatureUrl: null, schoolStampUrl: null, student: { ...report.student, photoUrl: null },
         gradingPolicy: report.gradingPolicy ? { ...report.gradingPolicy, source: "snapshot" } : undefined,
       },
     });

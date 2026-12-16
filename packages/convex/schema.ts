@@ -15,6 +15,7 @@ import { v2Payroll } from "./schema/v2Payroll";
 import { v2RecurringPayroll } from "./schema/v2RecurringPayroll";
 import { v2AgentCover } from "./schema/v2AgentCover";
 import { v2BulkCertification } from "./schema/v2BulkCertification";
+import { v2TeacherSignatures } from "./schema/v2TeacherSignatures";
 import { examCoverageSummaryValidator, midtermSettingsValidator, releaseKindValidator, v2MidtermReports } from "./schema/v2MidtermReports";
 import { portalCheckoutPeriod, v2SplitBilling } from "./schema/v2SplitBilling";
 import { v2AuditMaintenance } from "./schema/v2AuditMaintenance";
@@ -279,6 +280,7 @@ export default defineSchema({
   ...v2RecurringPayroll,
   ...v2AgentCover,
   ...v2BulkCertification,
+  ...v2TeacherSignatures,
   ...v2MidtermReports,
   ...v2Observability,
   ...v2Gate,
@@ -1592,6 +1594,10 @@ export default defineSchema({
 
   users: defineTable({
     schoolId: v.id("schools"),
+    signatureStorageId: v.optional(v.id("_storage")),
+    signatureFileName: v.optional(v.string()),
+    signatureContentType: v.optional(v.string()),
+    signatureUpdatedAt: v.optional(v.number()),
     authId: v.string(),
     // New writes use the canonical Convex token identifier. authId remains the
     // Better Auth bridge for existing memberships until a reviewed backfill.
@@ -1652,6 +1658,7 @@ export default defineSchema({
     .index("by_auth_and_archived", ["authId", "isArchived"])
     .index("by_auth_token_identifier", ["authTokenIdentifier"])
     .index("by_auth_token_identifier_and_archived", ["authTokenIdentifier", "isArchived"])
+    .index("by_signature_storage", { fields: ["signatureStorageId"], staged: true })
     .index("by_email", ["email"])
     .index("by_school_and_manager_user", ["schoolId", "managerUserId"])
     .index("by_person", ["personId"])
@@ -2576,6 +2583,7 @@ export default defineSchema({
     issuedBy: v.id("users"),
     scoringPolicyVersion: v.optional(v.number()),
     schoolLogoStorageId: v.optional(v.id("_storage")),
+    classTeacherSignatureStorageId: v.optional(v.id("_storage")),
     headTeacherSignatureStorageId: v.optional(v.id("_storage")),
     schoolStampStorageId: v.optional(v.id("_storage")),
     studentPhotoStorageId: v.optional(v.id("_storage")),
@@ -2592,6 +2600,7 @@ export default defineSchema({
     // Separate narrative mode-lock backfill. No query uses this index yet.
     .index("by_classId_and_sessionId", { fields: ["classId", "sessionId"], staged: true })
     .index("by_school_logo_storage", ["schoolLogoStorageId"])
+    .index("by_class_teacher_signature_storage", { fields: ["classTeacherSignatureStorageId"], staged: true })
     .index("by_head_teacher_signature_storage", ["headTeacherSignatureStorageId"])
     .index("by_school_stamp_storage", ["schoolStampStorageId"])
     .index("by_head_teacher_signature_storage_id_and_school_id", ["headTeacherSignatureStorageId", "schoolId"])
