@@ -9,6 +9,7 @@ import CollectionsPage from "../app/billing/collections/page";
 
 type ReadyAccess = Extract<WorkspaceAccessSummary, { state: "ready" }>;
 let effectiveCapabilities: ReadyAccess["effectiveCapabilities"];
+let billingAuthorized: boolean;
 const readyAccess = () => ({
   state: "ready", branch: { schoolId: "school", name: "School", slug: "school", status: "active" },
   membership: null, displayTitle: null, effectiveCapabilities,
@@ -19,7 +20,7 @@ const readyAccess = () => ({
 vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ workspaceAccess: readyAccess() }) }));
 vi.mock("@/AdminWorkspaceFrame", () => ({
   useAdminNavigation: () => ({ pathname: "/billing/collections", access: readyAccess(), sections: [] }),
-  useAdminSections: () => [{ href: "/billing/collections" }],
+  useAdminSections: () => [{ href: "/billing/collections" }, ...(billingAuthorized ? [{ href: "/billing", label: "Billing & Invoices" }] : [])],
 }));
 
 vi.mock("next/navigation", () => ({
@@ -65,6 +66,7 @@ const term = (termId: string, termName: string, active: boolean) => ({ sessionId
 
 beforeEach(() => {
   effectiveCapabilities = ["finance.reports.view"];
+  billingAuthorized = true;
   replaceState(null, "", "/billing/collections");
   vi.spyOn(window.history, "replaceState").mockImplementation((...args) => {
     replaceState(...args);
@@ -91,6 +93,19 @@ beforeEach(() => {
 });
 
 afterEach(() => { vi.mocked(window.history.replaceState).mockRestore(); });
+
+it.each([true, false])("shows the header action only when Billing is authorized (%s), even if totals fail", (authorized) => {
+  billingAuthorized = authorized;
+  readPage.mockImplementationOnce(() => { throw new Error("Unavailable"); });
+  renderCollections();
+  expect(screen.getByRole("heading", { name: "Collections" })).toBeVisible();
+  const billing = screen.queryByRole("link", { name: "Billing & Invoices" });
+  if (authorized) {
+    expect(billing).toHaveAttribute("href", "/billing");
+    expect(billing?.closest("header")).toContainElement(screen.getByRole("heading", { name: "Collections" }));
+  } else expect(billing).not.toBeInTheDocument();
+  expect(window.location.pathname).toBe("/billing/collections");
+});
 
 it("opens the active term, then drills into a class and separates sponsor payments from waivers", () => {
   renderCollections();

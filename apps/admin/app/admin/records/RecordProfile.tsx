@@ -2,20 +2,22 @@
 
 import { Suspense, type ReactNode } from "react";
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "convex/react";
 import { ArrowLeft } from "lucide-react";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { getAdminWorkspaceAccess, hasEffectiveCapability } from "@school/shared";
-import { PageHeader, WorkspacePanel, workspaceContentClass, workspaceControlClass } from "@school/ui";
+import { PageHeader, WorkspacePanel, workspaceContentClass, workspaceControlClass, workspacePrimaryClass } from "@school/ui";
 import { useAuth } from "@/AuthProvider";
 import { useActiveBranch } from "@/useActiveBranch";
 import { isDifferentClassBranch } from "@/ClassWorkspaceContext";
-import type { RecordKind } from "@/admin-record-links";
+import { recordProfileHref, type RecordKind } from "@/admin-record-links";
 import { useAdminSections } from "@/AdminWorkspaceFrame";
 import { ClassAttendance, ProfileFees, ProfileResults, ProfileRoster, type ClassPeriod } from "./ProfileTabs";
 import { FullStudentRecord } from "./StudentQuickDrawer";
+import { QuickStudentSearch } from "./QuickStudentSearch";
+import { studentWorkspaceHref } from "../../academic/students/student-workspace-links";
 import { getProfileTab, getProfileTabs, profileHrefWith, profileTabLabels, reportReturnHref } from "./profile-scope";
 
 const academic = api.functions.academic;
@@ -40,7 +42,8 @@ function RecordProfileContent({ kind }: { kind: RecordKind }) {
   }
   if (kind === "student") {
     const studentId = params.get("studentId") as Id<"students"> | null;
-    if (!studentId) return message("Choose a student using Search or open a profile from a student’s name.");
+    if (!studentId) return <ChooseStudent key={schoolId} schoolId={schoolId} tab={params.get("tab") ?? "overview"}
+      canBrowse={hasEffectiveCapability(workspaceAccess, "enrollment.intakes.manage")} />;
     const back = hasEffectiveCapability(workspaceAccess, "academic.report_cards.preview") ? reportReturnHref(params.get("returnTo")) : null;
     const releaseKind = back ? new URLSearchParams(back.split("?")[1]).get("releaseKind") : null;
     return <FullStudentRecord key={`${schoolId}:${studentId}`} schoolId={schoolId} studentId={studentId} initialTab={params.get("tab")} back={back}
@@ -49,6 +52,22 @@ function RecordProfileContent({ kind }: { kind: RecordKind }) {
   }
   const tabs = getProfileTabs(kind, workspaceAccess).filter(tab => tab !== "fees" || sections.some(section => section.href === "/billing/collections"));
   return <AcademicRecord key={`${schoolId}:${params.get("classId")}`} {...{ schoolId, tabs }} />;
+}
+
+function ChooseStudent({ schoolId, tab, canBrowse }: { schoolId: Id<"schools">; tab: string; canBrowse: boolean }) {
+  const router = useRouter();
+  return <>
+    <PageHeader tone="first-bell" eyebrow="People / Student profile" title="Student profile" description="Find a student in this branch." />
+    <div className="w-full max-w-[500px]">
+      <WorkspacePanel compact title="Choose a student">
+        <div className="grid gap-3 px-3.5 pb-3.5">
+          <p className="text-sm text-ui-fg-muted">Search by name or admission number{canBrowse ? ", or browse by class." : "."}</p>
+          <QuickStudentSearch schoolId={schoolId} onSelect={student => router.push(recordProfileHref("student", { studentId: student.studentId, tab }))} />
+          {canBrowse && <Link className={`${workspacePrimaryClass} justify-self-start`} href={studentWorkspaceHref("students", {})}>Open Students overview</Link>}
+        </div>
+      </WorkspacePanel>
+    </div>
+  </>;
 }
 
 function StaffRecord({ schoolId, recordId }: { schoolId: Id<"schools">; recordId: Id<"users"> | Id<"branchMemberships"> }) {

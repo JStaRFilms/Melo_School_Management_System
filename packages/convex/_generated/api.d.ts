@@ -159,6 +159,7 @@ import type * as functions_academic_studentEnrollmentCounts from "../functions/a
 import type * as functions_academic_studentLifecycle from "../functions/academic/studentLifecycle.js";
 import type * as functions_academic_studentLifecycleContract from "../functions/academic/studentLifecycleContract.js";
 import type * as functions_academic_studentNameCompat from "../functions/academic/studentNameCompat.js";
+import type * as functions_academic_studentWorkspace from "../functions/academic/studentWorkspace.js";
 import type * as functions_academic_subjectAggregationHelpers from "../functions/academic/subjectAggregationHelpers.js";
 import type * as functions_academic_subjectAggregationSelectionHelpers from "../functions/academic/subjectAggregationSelectionHelpers.js";
 import type * as functions_academic_subjectAggregations from "../functions/academic/subjectAggregations.js";
@@ -458,6 +459,7 @@ declare const fullApi: ApiFromModules<{
   "functions/academic/studentLifecycle": typeof functions_academic_studentLifecycle;
   "functions/academic/studentLifecycleContract": typeof functions_academic_studentLifecycleContract;
   "functions/academic/studentNameCompat": typeof functions_academic_studentNameCompat;
+  "functions/academic/studentWorkspace": typeof functions_academic_studentWorkspace;
   "functions/academic/subjectAggregationHelpers": typeof functions_academic_subjectAggregationHelpers;
   "functions/academic/subjectAggregationSelectionHelpers": typeof functions_academic_subjectAggregationSelectionHelpers;
   "functions/academic/subjectAggregations": typeof functions_academic_subjectAggregations;

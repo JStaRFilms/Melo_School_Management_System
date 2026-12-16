@@ -90,7 +90,10 @@ export function AdminWorkspaceFrame({
   const openDirectory = useCallback((id: AdminDomain | "more" | "search") => { setSearch(""); setDialog(id); }, [setDialog]);
   const navItems = groups.map(({ id, links }): UiNavItem => {
     const Icon = domainIcons[id];
-    const destination = id === "home" ? links[0] : null;
+    // The registry orders Finance entry points. The permitted menu is still
+    // available from the active Finance item and from More.
+    const destination = id === "home" ? links[0] : id === "finance" && activeDomain !== "finance"
+      ? links.find(link => link.task === "Billing") : undefined;
     return {
       id, label: domainLabels[id], icon: <Icon className="h-4 w-4" />,
       href: destination?.href,
