@@ -56,7 +56,7 @@ function createHandledSaveError(message: string) {
 
 function getScoreFieldLabel(field: ScoreField): string {
   if (field === "examRawScore") return "Exam score";
-  return field.toUpperCase();
+  return `CA ${field.slice(-1)}`;
 }
 
 function getClearedScoreMessage(field: ScoreField): string {
@@ -150,13 +150,6 @@ export function ExamEntryWorkspace({
       const previousValue = rosterEntry?.assessmentRecord?.[field] ?? null;
       const isClearingSavedScore = field !== "examRawScore" && value === null && previousValue !== null;
 
-      if (isClearingSavedScore) {
-        appToast.info("Saved score cleared", {
-          id: "teacher-exam-entry-score-cleared",
-          description: "Previous values are kept until you save. Use Restore previous values if this was accidental.",
-        });
-      }
-
       captureBaseline(studentId, scoreRowBaseline(rosterEntry?.assessmentRecord));
       setDraftScores((prev) => {
         const next = new Map(prev);
@@ -207,47 +200,48 @@ export function ExamEntryWorkspace({
     [rosterById, sheetData, draftKey, policyStamp, setDraftScores, captureBaseline]
   );
 
-  const clearedScoreCount = useMemo(() => {
-    if (!sheetData) return 0;
-    let count = 0;
-    for (const [studentId, scores] of draftScores.entries()) {
-      const rosterEntry = rosterById.get(studentId);
+  const clearedScores = useMemo(() => {
+    const cleared: Array<{ studentId: Id<"students">; studentName: string; field: "ca1" | "ca2" | "ca3"; savedValue: number }> = [];
+    for (const [studentId, scores] of draftScores) {
+      const student = rosterById.get(studentId);
+      if (!student?.assessmentRecord) continue;
       for (const field of ["ca1", "ca2", "ca3"] as const) {
-        if (scores[field] === null && (rosterEntry?.assessmentRecord?.[field] ?? null) !== null) {
-          count += 1;
+        const savedValue = student.assessmentRecord[field];
+        if (scores[field] === null && savedValue != null) {
+          cleared.push({ studentId, studentName: student.studentName, field, savedValue });
         }
       }
     }
-    return count;
-  }, [draftScores, rosterById, sheetData]);
+    return cleared;
+  }, [draftScores, rosterById]);
 
-  const handleRestoreClearedScores = useCallback(() => {
-    if (!sheetData) return;
-    const restoredStudentIds = new Set<Id<"students">>();
-    setDraftScores((prev) => {
+  function handleRestoreClearedScores() {
+    if (!sheetData?.editingState.canEdit) return;
+    const next = new Map(draftScores);
+    for (const { studentId, field } of clearedScores) {
+      const rest = { ...next.get(studentId) };
+      delete rest[field];
+      if (Object.keys(rest).length > 0) next.set(studentId, rest);
+      else next.delete(studentId);
+    }
+    setDraftScores(next);
+    if (next.size === 0) writeScoreSheetPolicyStamp(draftKey, null);
+    setValidationErrors((prev) => {
       const next = new Map(prev);
-      for (const [studentId, scores] of prev.entries()) {
-        const rosterEntry = rosterById.get(studentId);
-        const rest = { ...scores };
-        for (const field of ["ca1", "ca2", "ca3"] as const) {
-          if (scores[field] === null && (rosterEntry?.assessmentRecord?.[field] ?? null) !== null) {
-            delete rest[field];
-            restoredStudentIds.add(studentId);
-          }
-        }
+      for (const { studentId, field } of clearedScores) {
+        const rest = { ...next.get(studentId) };
+        delete rest[field];
         if (Object.keys(rest).length > 0) next.set(studentId, rest);
         else next.delete(studentId);
       }
       return next;
     });
-    setValidationErrors((prev) => {
-      const next = new Map(prev);
-      for (const studentId of restoredStudentIds) {
-        next.delete(studentId);
-      }
-      return next;
-    });
-  }, [rosterById, sheetData, setDraftScores]);
+  }
+
+  const firstClear = clearedScores[0];
+  const recoveryMessage = !firstClear ? undefined : clearedScores.length === 1
+    ? `${getScoreFieldLabel(firstClear.field)} cleared for ${humanNameFinalStrict(firstClear.studentName)}. Restore ${firstClear.savedValue} or enter a score before saving.`
+    : `${clearedScores.length} saved scores cleared. Restore them or fill in the blank scores before saving.`;
 
   const handleSave = useCallback(async () => {
     if (!isSheetReady || !sheetData) {
@@ -478,7 +472,7 @@ export function ExamEntryWorkspace({
     sheetData?.settings?.examInputMode ?? "raw40";
   const editingState = sheetData?.editingState;
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 md:space-y-6">
       <PageHeader tone="first-bell" eyebrow="Assessments" title="Exam score entry"
         description="Enter continuous assessment and exam scores for your assigned classes." />
 
@@ -551,26 +545,10 @@ export function ExamEntryWorkspace({
         />
       )}
 
-      {clearedScoreCount > 0 ? (
-        <div className="fixed bottom-24 left-1/2 z-50 w-[min(38rem,calc(100vw-2rem))] -translate-x-1/2 rounded-2xl border border-ui-border bg-ui-surface px-4 py-3 shadow-2xl">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="text-sm font-black text-ui-fg">{clearedScoreCount} saved score{clearedScoreCount === 1 ? "" : "s"} cleared</p>
-              <p className="text-xs font-medium text-ui-fg-muted">Previous values are kept until you save. Restore them or enter new scores.</p>
-            </div>
-            <button
-              type="button"
-              onClick={handleRestoreClearedScores}
-              className="rounded-xl bg-ui-accent px-4 py-2 text-xs font-black uppercase tracking-wider text-ui-accent-contrast hover:brightness-95"
-            >
-              Restore previous values
-            </button>
-          </div>
-        </div>
-      ) : null}
-
       {isSheetReady && roster.length > 0 ? (
         <SaveActionBar
+          recoveryMessage={recoveryMessage}
+          onRestore={handleRestoreClearedScores}
           hasUnsavedChanges={hasUnsavedChanges}
           hasValidationErrors={hasAnyErrors(validationErrors)}
           errorCount={countErrors(validationErrors)}

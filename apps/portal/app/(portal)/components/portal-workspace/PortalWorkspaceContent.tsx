@@ -951,56 +951,55 @@ function BillingView({
 
       {/* Payment history */}
       {billing.payments.length > 0 && (
-        <section className="space-y-4">
-          <h2 className="text-lg font-extrabold text-ui-fg">Payment history</h2>
-          <div className="overflow-x-auto rounded-xl border border-ui-border bg-ui-surface">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-ui-border bg-ui-surface-subtle">
-                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-ui-fg-muted">Invoice</th>
-                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-ui-fg-muted">Method</th>
-                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-ui-fg-muted">Date</th>
-                  <th className="px-4 py-2.5 text-right text-xs font-semibold text-ui-fg-muted">Amount</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-ui-border">
-                {billing.payments.map((payment) => (
-                  <tr key={payment.paymentId}>
-                    <td className="px-4 py-3 font-medium text-ui-fg">
-                      {payment.allocationSplit?.length && payment.routingMode === "mode_b_split" ? <div>
-                        <p>{payment.allocationSplit.length} {payment.allocationSplit.length === 1 ? "bill" : "bills"}</p>
-                        <Link className="inline-flex min-h-11 items-center text-xs text-ui-accent-fg underline"
-                          href={buildPortalHref("/payments/paystack/return", { reference: payment.reference, studentId: billing.selectedStudentId })}>View itemized receipt</Link>
-                      </div> : <div>{payment.invoiceNumber}</div>}
-                      {payment.routingMode === "mode_b_split" &&
-                        payment.portalServiceFeeKobo !== undefined &&
-                        payment.portalServiceFeeKobo !== null &&
-                        payment.portalServiceFeeKobo > 0 && (
-                          <div className="mt-0.5 text-[11px] font-normal text-ui-fg-muted">
-                            Paid{" "}
-                            {formatMoney(
-                              (payment.grossAmountKobo ?? Math.round(payment.amountApplied * 100) + payment.portalServiceFeeKobo) /
-                                100,
-                              summaryCurrency,
-                            )}{" "}
-                            · Portal service fee:{" "}
-                            {formatMoney(payment.portalServiceFeeKobo / 100, summaryCurrency)} ·
-                            Applied to school fees:{" "}
-                            {formatMoney(payment.amountApplied, summaryCurrency)}
-                          </div>
-                        )}
-                    </td>
-                    <td className="px-4 py-3 text-ui-fg-muted">{payment.provider ?? payment.paymentMethod}</td>
-                    <td className="px-4 py-3 text-ui-fg-muted tabular-nums">{formatDate(payment.receivedAt)}</td>
-                    <td className="px-4 py-3 text-right font-bold text-status-success-fg tabular-nums">
-                      {formatMoney(payment.amountApplied, summaryCurrency)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
+        <WorkspacePanel title="Payment history" compact>
+          <ul className="divide-y divide-ui-border border-t border-ui-border">
+            {billing.payments.map((payment) => {
+              const isSplit = payment.routingMode === "mode_b_split";
+              const billCount = isSplit ? payment.allocationSplit?.length ?? 0 : 0;
+              const serviceFee = isSplit ? payment.portalServiceFeeKobo ?? 0 : 0;
+              const method = payment.provider && payment.provider !== "manual" ? payment.provider : payment.paymentMethod;
+              const methodLabel = method.replaceAll("_", " ").replace(/^\w/, initial => initial.toUpperCase());
+              return (
+                <li key={payment.paymentId} className="px-4 py-3 sm:px-5">
+                  <div className="grid grid-cols-2 items-start gap-2 text-sm sm:gap-4">
+                    <div className="min-w-0 [overflow-wrap:anywhere]">
+                      <p className="font-bold text-ui-fg">
+                        {billCount > 0 ? `${billCount} ${billCount === 1 ? "bill" : "bills"}` : payment.invoiceNumber}
+                      </p>
+                      <p className="mt-1 text-xs text-ui-fg-muted tabular-nums">
+                        {formatDate(payment.receivedAt)} · {methodLabel}
+                      </p>
+                    </div>
+                    <div className="min-w-0 text-right [overflow-wrap:anywhere]">
+                      <p className="font-bold text-status-success-fg tabular-nums">{formatMoney(payment.amountApplied, summaryCurrency)}</p>
+                      <p className="mt-1 text-xs text-ui-fg-muted">Applied to school fees</p>
+                    </div>
+                  </div>
+                  {serviceFee > 0 && (
+                    <dl className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ui-fg-muted">
+                      <div className="flex flex-wrap gap-x-1">
+                        <dt>Paid:</dt>
+                        <dd className="font-semibold text-ui-fg tabular-nums">
+                          {formatMoney((payment.grossAmountKobo ?? Math.round(payment.amountApplied * 100) + serviceFee) / 100, summaryCurrency)}
+                        </dd>
+                      </div>
+                      <div className="flex flex-wrap gap-x-1">
+                        <dt>Portal service fee:</dt>
+                        <dd className="font-semibold text-ui-fg tabular-nums">{formatMoney(serviceFee / 100, summaryCurrency)}</dd>
+                      </div>
+                    </dl>
+                  )}
+                  {billCount > 0 && (
+                    <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-ui-accent-fg underline underline-offset-2"
+                      href={buildPortalHref("/payments/paystack/return", { reference: payment.reference, studentId: billing.selectedStudentId })}>
+                      View itemized receipt
+                    </Link>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </WorkspacePanel>
       )}
     </div>
   );

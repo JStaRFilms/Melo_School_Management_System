@@ -42,7 +42,7 @@ export type FeePlanDraft = {
   currency: string;
   billingMode: "class_default" | "manual_extra";
   targetClassIds: string[];
-  allowPartialPayments: boolean;
+  allowPartialPayments: boolean | undefined;
   firstPaymentMinimum: string;
   installmentEnabled: boolean;
   installmentCount: string;
@@ -176,11 +176,13 @@ export type BillingDashboardData = {
       id: string;
       label: string;
       amount: number;
-      category: string;
+      category: FeePlanDraftItem["category"];
       order: number;
       isOptional?: boolean;
       isSelected?: boolean;
     }>;
+    allowPartialPayments?: boolean;
+    firstPaymentMinMinor?: number;
     installmentPolicy: {
       enabled: boolean;
       installmentCount: number;

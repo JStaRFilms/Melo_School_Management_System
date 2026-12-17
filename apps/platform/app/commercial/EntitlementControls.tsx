@@ -1,13 +1,13 @@
 "use client";
 
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
 import type { UsageEntitlement } from "@school/convex/functions/foundation/usageContract";
 import { appToast } from "@school/shared/toast";
-import { WorkspaceDialog, WorkspacePanel, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
+import { WorkspaceActionRow, WorkspaceDialog, WorkspacePanel, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import type { CommercialData } from "./CommercialRecordForms";
 import { commercialError, utcDay } from "./display";
 
@@ -51,21 +51,28 @@ export function EntitlementControls({ schoolId, data, contracts }: {
   contracts: CommercialData["contracts"];
 }) {
   const [dialog, setDialog] = useState<"limits" | "review">();
-  return <WorkspacePanel compact title="Manage allowances" description="Publishing limits does not grant an allowance. A school needs a usage cycle tied to a contract.">
-    <div className="flex flex-wrap gap-2 px-3 pb-3 sm:px-4">
-      <button type="button" className={workspaceControlClass} aria-haspopup="dialog" onClick={() => setDialog("limits")}>Configure limits and cycles</button>
-      <button type="button" className={workspaceControlClass} aria-haspopup="dialog" onClick={() => setDialog("review")}>Review AI usage</button>
+  const requestCount = data.requests.length;
+  return <WorkspacePanel compact title="Manage allowances">
+    <div className="space-y-2 px-3 pb-3 sm:px-4">
+      {(data.closingCycle || requestCount > 0) && <ul className="text-sm text-ui-fg-muted">
+        {data.closingCycle && <li>Ended cycle needs review before closing.</li>}
+        {requestCount > 0 && <li>{requestCount.toLocaleString()} pending allowance {requestCount === 1 ? "request" : "requests"} in the latest records.</li>}
+      </ul>}
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={workspaceControlClass} aria-haspopup="dialog" onClick={() => setDialog("limits")}>Limits and cycles</button>
+        <button type="button" className={workspaceControlClass} aria-haspopup="dialog" onClick={() => setDialog("review")}>Review AI usage</button>
+      </div>
     </div>
     {dialog === "limits" && <LimitActions schoolId={schoolId} data={data} contracts={contracts} onClose={() => setDialog(undefined)} />}
     {dialog === "review" && <AiReview schoolId={schoolId} onClose={() => setDialog(undefined)} />}
   </WorkspacePanel>;
 }
 
-function ActionForm({ title, children, confirmation = "CONFIRM", pending, error, disabled, onSubmit }: {
-  title: string; children: ReactNode; confirmation?: string; pending: boolean; error?: string; disabled?: boolean; onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+function ActionForm({ title, children, showHeading = true, confirmation = "CONFIRM", pending, error, disabled, onSubmit }: {
+  title: string; children: ReactNode; showHeading?: boolean; confirmation?: string; pending: boolean; error?: string; disabled?: boolean; onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
   return <form className="grid gap-3 rounded-lg border border-ui-border p-3 sm:grid-cols-2" onSubmit={onSubmit}>
-    <h3 className="font-extrabold sm:col-span-2">{title}</h3>{children}
+    {showHeading && <h3 className="font-extrabold sm:col-span-2">{title}</h3>}{children}
     <label className={label}>Type {confirmation}<input className={workspaceInputClass} name="confirmation" pattern={confirmation} required /></label>
     {error && <p role="alert" className="break-words text-sm text-status-error-fg sm:col-span-2">{error}</p>}
     <button className={`${workspacePrimaryClass} sm:col-span-2 sm:justify-self-start`} type="submit" disabled={pending || disabled}>{pending ? "Saving…" : title}</button>
@@ -99,6 +106,16 @@ function useAllowanceAction() {
   return { action, busy: pendingKey !== undefined };
 }
 
+const limitTasks = {
+  close: "Close reviewed cycle",
+  publish: "Publish a limits version",
+  start: "Start a usage cycle",
+  grant: "Record an approved top-up",
+  exceptions: "Decide allowance exceptions",
+  pool: "Create a group pool",
+} as const;
+type LimitTask = keyof typeof limitTasks;
+
 function LimitActions({ schoolId, contracts, data, onClose }: {
   schoolId: Id<"schools">; contracts: CommercialData["contracts"]; data: FunctionReturnType<typeof usage.getPlatformEntitlementWorkspace>; onClose: () => void;
 }) {
@@ -109,60 +126,114 @@ function LimitActions({ schoolId, contracts, data, onClose }: {
   const decide = useMutation(usage.decideUsageException);
   const createPool = useMutation(usage.createGroupPool);
   const [poolId, setPoolId] = useState(() => crypto.randomUUID());
+  const [task, setTask] = useState<LimitTask>();
+  const taskHeading = useRef<HTMLHeadingElement>(null);
+  const menuHeading = useRef<HTMLHeadingElement>(null);
+  const taskTrigger = useRef<HTMLButtonElement | null>(null);
   const { action, busy } = useAllowanceAction();
+  useEffect(() => {
+    if (task) taskHeading.current?.focus();
+    else if (taskTrigger.current) {
+      (taskTrigger.current.isConnected ? taskTrigger.current : menuHeading.current)?.focus();
+      taskTrigger.current = null;
+    }
+  }, [task]);
   const versionOptions = data.versions.map(row => <option key={row._id} value={row._id}>{row.name} · v{row.version} · {utcDay(row.effectiveFrom)}</option>);
   const day = (form: FormData, name: string) => Date.parse(String(form.get(name)));
   const closing = data.closingCycle;
 
-  return <WorkspaceDialog title="Limits and cycles" placement="right" wide closeDisabled={busy} onClose={onClose}>
-    <div className="grid gap-4">
-      {closing && <ActionForm title="Close reviewed cycle" confirmation="CLOSE" {...action("close", "Usage cycle closed", form => close({ schoolId, cycleId: closing._id, expectedMeters: closing.meters.map(({ meterType, allocatedUnits, consumedUnits }) => ({ meterType, allocatedUnits, consumedUnits })), reconciliationNote: String(form.get("reason")), confirmation: String(form.get("confirmation")) }))} disabled={busy || closing.meters.some(row => row.reservedUnits > 0)}>
-        <p className="text-sm sm:col-span-2">{closing.code} ended {utcDay(closing.endAt)} (UTC). Review the balances. Any held usage or unreviewed AI overage blocks closing.</p>
-        <ul className="text-sm sm:col-span-2">{closing.meters.map(row => <li key={row.meterType}>{labels[row.meterType]}: {row.allocatedUnits.toLocaleString()} allocated · {row.consumedUnits.toLocaleString()} used · {row.reservedUnits.toLocaleString()} held</li>)}</ul>
-        <Input name="reason" title="Reconciliation note" />
-      </ActionForm>}
-      <ActionForm title="Publish a limits version" {...action("publish", "Limits version published", form => publish({ journalSchoolId: schoolId, code: String(form.get("code")), name: String(form.get("name")), expectedVersion: Math.max(0, ...data.versions.filter(row => row.code === form.get("code")).map(row => row.version)), effectiveFrom: day(form, "effective"), entitlement: entitlement(form), confirmation: String(form.get("confirmation")) }))}>
-        <p className="text-sm text-ui-fg-muted sm:col-span-2">The Free / Starter preset is 100 MiB per school. Saving a version does not grant storage or activate a provider.</p>
-        <Input name="code" title="Limits code" initial="free_starter_storage" /><Input name="name" title="Name" initial="Free / Starter storage" /><Input name="effective" title="Effective date (UTC)" type="date" />
-        <Input name="warning" title="Notice threshold (%)" type="number" initial={75} /><Input name="critical" title="Urgent threshold (%)" type="number" initial={90} /><Input name="stop" title="Hard stop (%)" type="number" initial={100} />
-        <Input name="fileCap" title="Maximum file size (bytes)" type="number" initial={fileCap} /><Input name="pageCap" title="Maximum pages per task" type="number" initial={80} />
-        <label className={`${label} sm:col-span-2`}>Allowances (meter:base units:extra units)<textarea className={workspaceInputClass} name="allowances" rows={2} defaultValue={`storage_bytes:${starterStorage}:0`} required /></label>
-        <label className={`${label} sm:col-span-2`}>Task limits (task:meter:units per item:max items:model)<textarea className={workspaceInputClass} name="profiles" rows={2} defaultValue={`knowledge_upload:storage_bytes:1:${fileCap}:secure-upload`} required /></label>
-        <details className="break-words text-xs text-ui-fg-muted sm:col-span-2"><summary className="cursor-pointer py-2 font-bold text-ui-accent-fg">Meter and task names</summary><p>Meters: {Object.keys(labels).join(", ")}</p><p>Tasks: {tasks.join(", ")}</p><p>Teacher planning and assessment need separate AI token task limits. Each limit must cover the largest allowed prompt and match the approved OpenRouter model. OCR remains unavailable.</p></details>
-      </ActionForm>
-      <ActionForm title="Start a usage cycle" {...action("start", "Usage cycle started", form => {
-        const contract = contracts.find(row => row._id === form.get("contract"));
-        const version = data.versions.find(row => row._id === form.get("version"));
-        if (!contract || !version) throw new Error("Choose a contract and limits version.");
-        return start({ schoolId, contractId: contract._id, entitlementVersionId: version._id, startAt: day(form, "start"), endAt: day(form, "end"), confirmation: String(form.get("confirmation")) });
-      })} disabled={busy || contracts.length === 0 || data.versions.length === 0}>
-        <Select name="contract" title="School contract">{contracts.map(row => <option key={row._id} value={row._id}>{row.code} · v{row.version} · {utcDay(row.effectiveFrom)} to {utcDay(row.effectiveTo)}</option>)}</Select>
-        <Select name="version" title="Limits version">{versionOptions}</Select><Input name="start" title="Start (UTC)" type="date" /><Input name="end" title="End (UTC, end date excluded)" type="date" />
-      </ActionForm>
-      <ActionForm title="Record an approved top-up" {...action("grant", "Usage top-up recorded", form => {
-        const cycle = data.cycles.find(row => row._id === form.get("cycle"));
-        if (!cycle) throw new Error("Choose the usage cycle.");
-        return grant({ schoolId, cycleId: cycle._id, meterType: meter(String(form.get("meter"))), units: Number(form.get("units")), evidenceReference: String(form.get("reference")), reason: String(form.get("reason")), expiresAt: form.get("expiry") ? day(form, "expiry") : undefined, confirmation: String(form.get("confirmation")) });
-      })} disabled={busy || data.cycles.length === 0}>
-        <p className="text-sm text-ui-fg-muted sm:col-span-2">Adds approved units to a current cycle. No purchase takes place.</p>
-        <Select name="cycle" title="Usage cycle">{data.cycles.map(row => <option key={row._id} value={row._id}>{row.code} · {utcDay(row.startAt)} to {utcDay(row.endAt)}</option>)}</Select>
-        <Select name="meter" title="Allowance">{meterOptions}</Select><Input name="units" title="Units" type="number" /><Input name="expiry" title="Expiry (optional, UTC)" type="date" optional /><Input name="reference" title="Reviewed evidence reference" /><Input name="reason" title="Reason" />
-      </ActionForm>
-      <section className="space-y-3"><h3 className="font-extrabold">Allowance exceptions</h3>
-        {!data.requests.length && <p className="text-sm text-ui-fg-muted">No pending requests among the latest 100.</p>}
-        {data.requests.map(request => <ActionForm key={request._id} title={`Decide request for ${request.units.toLocaleString()} ${labels[request.meterType]}`} {...action(request._id, "Exception decision recorded", form => decide({ schoolId, requestId: request._id, outcome: form.get("outcome") === "approved" ? "approved" : "declined", reason: String(form.get("reason")), confirmation: String(form.get("confirmation")) }))}>
-          <Select name="outcome" title="Decision"><option value="approved">Approve</option><option value="declined">Decline</option></Select><Input name="reason" title="Reason" />
-        </ActionForm>)}
-      </section>
-      <ActionForm title="Create a group pool" {...action("pool", "Group pool created", form => {
-        const version = data.versions.find(row => row._id === form.get("version"));
-        if (!version) throw new Error("Choose a limits version.");
-        return createPool({ journalSchoolId: schoolId, groupId: String(form.get("group")) as Id<"schoolGroups">, entitlementVersionId: version._id, meterType: meter(String(form.get("meter"))), idempotencyKey: poolId, totalUnits: Number(form.get("units")), startAt: day(form, "start"), endAt: day(form, "end"), reason: String(form.get("reason")), confirmation: String(form.get("confirmation")) });
-      }, () => setPoolId(crypto.randomUUID()))} disabled={busy || data.versions.length === 0}>
-        <p className="text-sm text-ui-fg-muted sm:col-span-2">Creating a pool does not allocate units to any branch or charge the group.</p>
-        <Input name="group" title="Reviewed group ID" /><Select name="version" title="Limits version">{versionOptions}</Select><Select name="meter" title="Allowance">{meterOptions}</Select><Input name="units" title="Total units" type="number" />
-        <Input name="start" title="Start (UTC)" type="date" /><Input name="end" title="End (UTC, end date excluded)" type="date" /><Input name="reason" title="Reason" />
-      </ActionForm>
+  const requestCount = data.requests.length;
+  const taskDetails: Record<LimitTask, string> = {
+    close: closing ? `${closing.code} ended ${utcDay(closing.endAt)} (UTC). Review held usage and AI overages before closing.` : "No ended cycle to close.",
+    publish: "Publish limits without granting any units.",
+    start: "Choose a school contract and a published limits version.",
+    grant: "Add approved units to a current cycle without making a purchase.",
+    exceptions: requestCount ? `${requestCount.toLocaleString()} pending ${requestCount === 1 ? "request" : "requests"} in the latest records.` : "No pending requests in the latest records.",
+    pool: "Set up a shared allowance without allocating units to branches or charging the group.",
+  };
+
+  return <WorkspaceDialog title="Limits and cycles" description="Publishing limits does not grant an allowance. A school needs a usage cycle tied to a contract." placement="right" wide scrollBody closeDisabled={busy} onClose={onClose}>
+    <div hidden={task !== undefined}>
+      <h3 ref={menuHeading} tabIndex={-1} className="mb-1 text-sm font-extrabold">Tasks</h3>
+      <ul className="divide-y divide-ui-border border-y border-ui-border">
+        {(Object.keys(limitTasks) as LimitTask[]).filter(key => key !== "close" || closing).map(key => <li key={key}>
+          <WorkspaceActionRow title={limitTasks[key]} description={taskDetails[key]} onSelect={event => {
+            taskTrigger.current = event.currentTarget;
+            setTask(key);
+          }} />
+        </li>)}
+      </ul>
+    </div>
+    <div hidden={task === undefined}>
+      <button type="button" className={workspaceControlClass} disabled={busy} onClick={() => setTask(undefined)}>Back to tasks</button>
+      <h3 ref={taskHeading} tabIndex={-1} className="mt-3 font-extrabold">{task && limitTasks[task]}</h3>
+      {task && <p className="mb-3 text-sm text-ui-fg-muted [overflow-wrap:anywhere]">{taskDetails[task]}</p>}
+      <div hidden={task !== "close"}>
+        {closing && <ActionForm key={closing._id} showHeading={false} title={limitTasks.close} confirmation="CLOSE" {...action("close", "Usage cycle closed", form => close({ schoolId, cycleId: closing._id, expectedMeters: closing.meters.map(({ meterType, allocatedUnits, consumedUnits }) => ({ meterType, allocatedUnits, consumedUnits })), reconciliationNote: String(form.get("reason")), confirmation: String(form.get("confirmation")) }))} disabled={busy || closing.meters.some(row => row.reservedUnits > 0)}>
+          <ul className="space-y-1 text-sm tabular-nums sm:col-span-2">{closing.meters.map(row => <li key={row.meterType}><strong>{labels[row.meterType]}:</strong> {row.allocatedUnits.toLocaleString()} allocated · {row.consumedUnits.toLocaleString()} used · {row.reservedUnits.toLocaleString()} held</li>)}</ul>
+          <p className="text-sm text-ui-fg-muted sm:col-span-2">Any held usage or unreviewed AI overage blocks closing.</p>
+          <Input name="reason" title="Reconciliation note" />
+        </ActionForm>}
+      </div>
+      <div hidden={task !== "publish"}>
+        <ActionForm showHeading={false} title={limitTasks.publish} {...action("publish", "Limits version published", form => publish({ journalSchoolId: schoolId, code: String(form.get("code")), name: String(form.get("name")), expectedVersion: Math.max(0, ...data.versions.filter(row => row.code === form.get("code")).map(row => row.version)), effectiveFrom: day(form, "effective"), entitlement: entitlement(form), confirmation: String(form.get("confirmation")) }))}>
+          <p className="text-sm text-ui-fg-muted sm:col-span-2">The Free / Starter preset is 100 MiB per school. Saving a version does not grant storage or activate a provider.</p>
+          <Input name="code" title="Limits code" initial="free_starter_storage" /><Input name="name" title="Name" initial="Free / Starter storage" /><Input name="effective" title="Effective date (UTC)" type="date" />
+          <Input name="warning" title="Notice threshold (%)" type="number" initial={75} /><Input name="critical" title="Urgent threshold (%)" type="number" initial={90} /><Input name="stop" title="Hard stop (%)" type="number" initial={100} />
+          <Input name="fileCap" title="Maximum file size (bytes)" type="number" initial={fileCap} /><Input name="pageCap" title="Maximum pages per task" type="number" initial={80} />
+          <label className={`${label} sm:col-span-2`}>Allowances (meter:base units:extra units)<textarea className={workspaceInputClass} name="allowances" rows={2} defaultValue={`storage_bytes:${starterStorage}:0`} required /></label>
+          <label className={`${label} sm:col-span-2`}>Task limits (task:meter:units per item:max items:model)<textarea className={workspaceInputClass} name="profiles" rows={2} defaultValue={`knowledge_upload:storage_bytes:1:${fileCap}:secure-upload`} required /></label>
+          <details className="break-words text-xs text-ui-fg-muted sm:col-span-2"><summary className="cursor-pointer py-2 font-bold text-ui-accent-fg">Meter and task names</summary><p>Meters: {Object.keys(labels).join(", ")}</p><p>Tasks: {tasks.join(", ")}</p><p>Teacher planning and assessment need separate AI token task limits. Each limit must cover the largest allowed prompt and match the approved OpenRouter model. OCR remains unavailable.</p></details>
+        </ActionForm>
+      </div>
+      <div hidden={task !== "start"}>
+        <ActionForm showHeading={false} title={limitTasks.start} {...action("start", "Usage cycle started", form => {
+          const contract = contracts.find(row => row._id === form.get("contract"));
+          const version = data.versions.find(row => row._id === form.get("version"));
+          if (!contract || !version) throw new Error("Choose a contract and limits version.");
+          return start({ schoolId, contractId: contract._id, entitlementVersionId: version._id, startAt: day(form, "start"), endAt: day(form, "end"), confirmation: String(form.get("confirmation")) });
+        })} disabled={busy || contracts.length === 0 || data.versions.length === 0}>
+          {(contracts.length === 0 || data.versions.length === 0) && <p className="text-sm text-ui-fg-muted sm:col-span-2">{contracts.length === 0 ? "No school contract on record. " : ""}{data.versions.length === 0 ? "No published limits version on record." : ""}</p>}
+          <Select name="contract" title="School contract">{contracts.map(row => <option key={row._id} value={row._id}>{row.code} · v{row.version} · {utcDay(row.effectiveFrom)} to {utcDay(row.effectiveTo)}</option>)}</Select>
+          <Select name="version" title="Limits version">{versionOptions}</Select><Input name="start" title="Start (UTC)" type="date" /><Input name="end" title="End (UTC, end date excluded)" type="date" />
+        </ActionForm>
+      </div>
+      <div hidden={task !== "grant"}>
+        <ActionForm showHeading={false} title={limitTasks.grant} {...action("grant", "Usage top-up recorded", form => {
+          const cycle = data.cycles.find(row => row._id === form.get("cycle"));
+          if (!cycle) throw new Error("Choose the usage cycle.");
+          return grant({ schoolId, cycleId: cycle._id, meterType: meter(String(form.get("meter"))), units: Number(form.get("units")), evidenceReference: String(form.get("reference")), reason: String(form.get("reason")), expiresAt: form.get("expiry") ? day(form, "expiry") : undefined, confirmation: String(form.get("confirmation")) });
+        })} disabled={busy || data.cycles.length === 0}>
+          {data.cycles.length === 0 && <p className="text-sm text-ui-fg-muted sm:col-span-2">No usage cycle on record.</p>}
+          <Select name="cycle" title="Usage cycle">{data.cycles.map(row => <option key={row._id} value={row._id}>{row.code} · {utcDay(row.startAt)} to {utcDay(row.endAt)}</option>)}</Select>
+          <Select name="meter" title="Allowance">{meterOptions}</Select><Input name="units" title="Amount (tokens, pages or bytes)" type="number" /><Input name="expiry" title="Expiry (optional, UTC)" type="date" optional /><Input name="reference" title="Reviewed evidence reference" /><Input name="reason" title="Reason" />
+        </ActionForm>
+      </div>
+      <div hidden={task !== "exceptions"}>
+        <div className="space-y-3">
+          {data.requests.map(request => {
+            const cycle = data.cycles.find(row => row._id === request.cycleId);
+            return <ActionForm key={request._id} title={`Decide request for ${request.units.toLocaleString()} ${request.meterType === "storage_bytes" ? "bytes" : labels[request.meterType]}`} {...action(request._id, "Exception decision recorded", form => decide({ schoolId, requestId: request._id, outcome: form.get("outcome") === "approved" ? "approved" : "declined", reason: String(form.get("reason")), confirmation: String(form.get("confirmation")) }))}>
+              <div className="space-y-1 text-sm text-ui-fg-muted [overflow-wrap:anywhere] sm:col-span-2">
+                <p>{cycle ? `${cycle.code} · ${utcDay(cycle.startAt)} to ${utcDay(cycle.endAt)} (UTC)` : `Cycle ${request.cycleId}`} · Requested {utcDay(request.requestedAt)} (UTC)</p>
+                <p>Request reason: {request.reason}</p>
+              </div>
+              <Select name="outcome" title="Decision"><option value="approved">Approve</option><option value="declined">Decline</option></Select><Input name="reason" title="Decision reason" />
+            </ActionForm>;
+          })}
+        </div>
+      </div>
+      <div hidden={task !== "pool"}>
+        <ActionForm showHeading={false} title={limitTasks.pool} {...action("pool", "Group pool created", form => {
+          const version = data.versions.find(row => row._id === form.get("version"));
+          if (!version) throw new Error("Choose a limits version.");
+          return createPool({ journalSchoolId: schoolId, groupId: String(form.get("group")) as Id<"schoolGroups">, entitlementVersionId: version._id, meterType: meter(String(form.get("meter"))), idempotencyKey: poolId, totalUnits: Number(form.get("units")), startAt: day(form, "start"), endAt: day(form, "end"), reason: String(form.get("reason")), confirmation: String(form.get("confirmation")) });
+        }, () => setPoolId(crypto.randomUUID()))} disabled={busy || data.versions.length === 0}>
+          {data.versions.length === 0 && <p className="text-sm text-ui-fg-muted sm:col-span-2">No published limits version on record.</p>}
+          <Input name="group" title="Reviewed group ID" /><Select name="version" title="Limits version">{versionOptions}</Select><Select name="meter" title="Allowance">{meterOptions}</Select><Input name="units" title="Total amount (tokens, pages or bytes)" type="number" />
+          <Input name="start" title="Start (UTC)" type="date" /><Input name="end" title="End (UTC, end date excluded)" type="date" /><Input name="reason" title="Reason" />
+        </ActionForm>
+      </div>
     </div>
   </WorkspaceDialog>;
 }

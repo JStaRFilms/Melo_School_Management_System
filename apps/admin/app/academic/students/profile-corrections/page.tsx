@@ -5,12 +5,14 @@ import { PageHeader, WorkspacePanel, workspaceContentClass, workspaceControlClas
 import { usePaginatedQuery, useQuery } from "convex/react";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
+import { CORRECTION_FIELD_LABELS } from "@school/shared/profile-corrections";
 import { useAuth } from "@/AuthProvider";
 import { QueryErrorBoundary } from "../components/QueryErrorBoundary";
 import { CorrectionDecision, InvalidCorrectionRequestAction } from "./CorrectionActions";
+import { requestLabels } from "./request-labels";
 const refs = api.functions.academic.profileCorrections;
-type State = "requested" | "granted" | "applied" | "rejected" | "revoked";
-const states: State[] = ["requested", "granted", "applied", "rejected", "revoked"];
+type State = keyof typeof requestLabels;
+const states = Object.keys(requestLabels) as State[];
 export default function ProfileCorrectionRequestsPage() {
   const { workspaceAccess } = useAuth();
   if (workspaceAccess?.state !== "ready") return <p role="status">Loading school access...</p>;
@@ -31,18 +33,18 @@ function CorrectionRequests({ schoolId }: { schoolId: Id<"schools"> }) {
       <WorkspacePanel compact title="Requests">
         <div className="space-y-3 border-t border-ui-border p-3 sm:p-4">
           <label className="block space-y-1 text-sm font-semibold">
-            <span>Request state</span>
+            <span>Request status</span>
             <select className={workspaceInputClass} value={state} onChange={e => { const next = states.find(s => s === e.target.value); if (next) { setState(next); setRequestId(undefined); } }}>
-              {states.map(s => <option key={s} value={s}>{s === "requested" ? "Requested permission" : s === "applied" ? "Applied history" : s}</option>)}
+              {states.map(s => <option key={s} value={s}>{requestLabels[s]}</option>)}
             </select>
           </label>
-          {status === "LoadingFirstPage" ? <p role="status">Loading requests…</p> : !results.length ? <p className="text-sm text-ui-fg-muted">No {state} requests.</p> : (
+          {status === "LoadingFirstPage" ? <p role="status">Loading requests…</p> : !results.length ? <p className="text-sm text-ui-fg-muted">No requests with this status.</p> : (
             <ul className="divide-y divide-ui-border border-y border-ui-border">
               {results.map(r => <li key={r.requestId} className="space-y-1 px-2 py-2">
                 <button type="button" className={workspaceControlClass} aria-pressed={requestId === r.requestId} disabled={!r.currentAccess} onClick={() => setRequestId(r.requestId)}>
-                  Request {r.requestId.slice(-6)} · {new Date(r.createdAt).toLocaleDateString()} · {r.state}{!r.currentAccess && " · access changed"}
+                  Request {r.requestId.slice(-6)} · {new Date(r.createdAt).toLocaleDateString()} · {requestLabels[r.state]}{!r.currentAccess && " · access changed"}
                 </button>
-                <p className="text-xs text-ui-fg-muted">Parent fields: {r.requestedScope.parentFields.join(", ") || "none"}. Child fields: {r.requestedScope.childFields.join(", ") || "none"}.</p>
+                <p className="text-xs text-ui-fg-muted">Parent fields: {r.requestedScope.parentFields.map(field => CORRECTION_FIELD_LABELS[field]).join(", ") || "none"}. Child fields: {r.requestedScope.childFields.map(field => CORRECTION_FIELD_LABELS[field]).join(", ") || "none"}.</p>
                 {!r.currentAccess && (r.state === "requested" || r.state === "granted") && <InvalidCorrectionRequestAction schoolId={schoolId} request={r} />}
               </li>)}
             </ul>

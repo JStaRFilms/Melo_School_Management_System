@@ -7,6 +7,7 @@ import type { FunctionReturnType } from "convex/server";
 import { getUserFacingErrorMessage } from "@school/shared";
 import { CORRECTION_FIELD_LABELS, toggleCorrectionField, hasUsableCorrectionNameScope, type ParentCorrectionField, type ChildCorrectionField } from "@school/shared/profile-corrections";
 import { ProfileCorrectionChanges } from "@school/shared/components/ProfileCorrectionChanges";
+import { requestLabels } from "./request-labels";
 
 const refs = api.functions.academic.profileCorrections;
 const buttonClass = "rounded-lg border border-ui-border px-3 py-2 text-sm font-semibold disabled:opacity-50";
@@ -42,7 +43,7 @@ export function CorrectionDecision({ schoolId, request }: { schoolId: Id<"school
     } catch (e) { setError(getUserFacingErrorMessage(e, "Permission decision failed. Reload the request before retrying.")); } finally { setPending(false); }
   }
   return <section aria-label="Restricted correction request detail" className="space-y-4 border-t border-ui-border pt-6">
-    <h2 className="text-lg font-semibold">Request {request._id.slice(-6)} · {request.state}</h2>
+    <h2 className="text-lg font-semibold">Request {request._id.slice(-6)} · {requestLabels[request.state]}</h2>
     <p className="text-sm">Current parent: {request.requesterName}. {request.childName && `Current child: ${request.childName}.`}</p>
     <p className="text-xs text-ui-fg-muted">Requester ID: {request.requesterUserId}. {request.requestedScope.childId && `Child ID: ${request.requestedScope.childId}.`}</p>
     <p className="text-sm">Parent&apos;s reason: {request.reason}</p>
@@ -52,7 +53,7 @@ export function CorrectionDecision({ schoolId, request }: { schoolId: Id<"school
       {(request.parentRequiresNamePair || request.childRequiresNamePair) && <p className="text-sm">Incomplete names need both first and last name permission. Selecting a name field includes the requested pair. If either part was not requested, grant unrelated fields only or reject this request so the parent can request both.</p>}
       <button className={buttonClass} disabled={(!parentFields.length && !childFields.length) || !hasUsableCorrectionNameScope(parentFields, request.parentRequiresNamePair) || !hasUsableCorrectionNameScope(childFields, request.childRequiresNamePair)} onClick={() => void decision("grant")}>Grant selected edit permission</button>
     </fieldset>}
-    {request.allowedScope && <p className="text-sm">Granted parent fields: {request.allowedScope.parentFields.join(", ") || "none"}. Granted child fields: {request.allowedScope.childFields.join(", ") || "none"}.</p>}
+    {request.allowedScope && <p className="text-sm">Granted parent fields: {request.allowedScope.parentFields.map(field => CORRECTION_FIELD_LABELS[field]).join(", ") || "none"}. Granted child fields: {request.allowedScope.childFields.map(field => CORRECTION_FIELD_LABELS[field]).join(", ") || "none"}.</p>}
     {request.state === "granted" && <p className="text-sm">Approved for a single update by the parent. {request.stale ? "Because the profile changed after approval, the parent must reload the latest details before submitting." : "No changes have been submitted yet."}</p>}
     {(request.state === "requested" || request.state === "granted") && <div className="space-y-2"><label className="block text-sm">Reason to {request.state === "requested" ? "reject" : "revoke"}<textarea className="mt-1 block w-full rounded border border-ui-border p-2" value={reason} maxLength={500} disabled={pending} onChange={e => setReason(e.target.value)} /></label><button className={buttonClass} disabled={pending || !reason.trim()} onClick={() => void decision(request.state === "requested" ? "reject" : "revoke")}>{request.state === "requested" ? "Reject permission request" : "Revoke unused permission"}</button></div>}
     {error && <p role="alert" className="text-sm text-status-error-fg">{error}</p>}
