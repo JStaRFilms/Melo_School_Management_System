@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState, useMemo } from "react";
+import { workspaceInputClass } from "@school/ui";
 import { useMutation, useQuery } from "convex/react";
 import { isConvexConfigured } from "@/convex-runtime";
 import {
@@ -194,7 +195,7 @@ function SchoolsTable({
                       <SlidersHorizontal className="h-3.5 w-3.5" />
                       Features
                     </button>
-                    <Link href={`/schools/${school._id}/site`} className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-ui-fg-muted hover:bg-ui-surface-subtle" aria-label={`Site operations for ${school.name}`}>Site & domains</Link>
+                    <Link href={`/schools/${school._id}/site`} className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-ui-fg-muted hover:bg-ui-surface-subtle" aria-label={`Site & domains for ${school.name}${school.branchLabel ? `, ${school.branchLabel}` : ""}`}>Site & domains</Link>
                     {isPending ? (
                       <Link
                         href={`/schools/${school._id}/assign-admin`}
@@ -376,7 +377,7 @@ function SchoolsCards({
               </div>
             </div>
 
-            <Link href={`/schools/${school._id}/site`} className="block py-2 text-sm font-semibold text-ui-fg">Site & domains</Link>
+            <Link href={`/schools/${school._id}/site`} className="inline-flex min-h-11 items-center text-sm font-semibold text-ui-fg underline decoration-ui-border underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg" aria-label={`Site & domains for ${school.name}${school.branchLabel ? `, ${school.branchLabel}` : ""}`}>Site & domains</Link>
             {/* Action Buttons Grid with Proper Spacing */}
             <div className="pt-2 border-t border-ui-border">
               {isPending ? (
@@ -670,70 +671,49 @@ function SchoolsListPageWithConvex() {
       <MetricStrip schools={schools} />
 
       {/* Control Bar: Search, Status Filter & Create Action */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 mb-4">
-        <div className="flex items-center gap-2 flex-1 max-w-md">
-          <div className="relative w-full">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-ui-fg-muted" />
+      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+        <label className="grid w-full min-w-0 max-w-md gap-1 text-xs font-bold sm:w-auto sm:flex-[1_1_15rem]">
+          Search schools
+          <span className="relative">
+            <Search aria-hidden="true" className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ui-fg-muted" />
             <input
-              type="text"
+              type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by school, slug, or admin email..."
-              className="w-full rounded-xl border border-ui-border bg-ui-surface pl-9 pr-3.5 py-2 text-xs text-ui-fg placeholder:text-ui-fg-muted focus:border-ui-border focus:outline-none shadow-2xs"
+              placeholder="Name, branch, slug or admin email"
+              className={`${workspaceInputClass} pl-9 max-sm:text-base`}
             />
-          </div>
-        </div>
+          </span>
+        </label>
 
-        <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-          <div className="inline-flex rounded-lg bg-ui-surface-subtle p-0.5 border border-ui-border">
-            <button
-              type="button"
-              onClick={() => setStatusFilter("all")}
-              className={`px-3 py-1.5 rounded-md text-xs font-bold transition-colors ${
-                statusFilter === "all" ? "bg-ui-surface text-ui-fg shadow-2xs" : "text-ui-fg-muted hover:text-ui-fg"
-              }`}
-            >
-              All ({schools.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setStatusFilter("active")}
-              className={`px-3 py-1.5 rounded-md text-xs font-bold transition-colors ${
-                statusFilter === "active" ? "bg-ui-surface text-status-success-fg shadow-2xs" : "text-ui-fg-muted hover:text-ui-fg"
-              }`}
-            >
-              Active ({schools.filter((s) => s.status === "active").length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setStatusFilter("pending")}
-              className={`px-3 py-1.5 rounded-md text-xs font-bold transition-colors ${
-                statusFilter === "pending" ? "bg-ui-surface text-status-warning-fg shadow-2xs" : "text-ui-fg-muted hover:text-ui-fg"
-              }`}
-            >
-              Pending ({schools.filter((s) => s.status === "pending").length})
-            </button>
-            {schools.some((s) => s.status === "suspended") && (
-              <button
-                type="button"
-                onClick={() => setStatusFilter("suspended")}
-                className={`px-3 py-1.5 rounded-md text-xs font-bold transition-colors ${
-                  statusFilter === "suspended" ? "bg-ui-surface text-status-error-fg shadow-2xs" : "text-ui-fg-muted hover:text-ui-fg"
-                }`}
-              >
-                Suspended ({schools.filter((s) => s.status === "suspended").length})
-              </button>
-            )}
+        <fieldset className="min-w-0 max-w-full">
+          <legend className="mb-1 text-xs font-bold">School status</legend>
+          <div className="flex flex-wrap gap-0.5 rounded-lg border border-ui-border bg-ui-surface-subtle p-0.5">
+            {([
+              ["all", "All schools", "text-ui-fg"],
+              ["active", "Active", "text-status-success-fg"],
+              ["pending", "Pending", "text-status-warning-fg"],
+              ["suspended", "Suspended", "text-status-error-fg"],
+            ] as const).map(([status, title, selectedColor]) => {
+              const count = status === "all" ? schools.length : schools.filter((school) => school.status === status).length;
+              if (status === "suspended" && count === 0 && statusFilter !== status) return null;
+              return <button key={status} type="button" aria-pressed={statusFilter === status} onClick={() => setStatusFilter(status)}
+                className={`min-h-11 rounded-md px-3 text-xs font-bold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg ${
+                  statusFilter === status ? `bg-ui-surface shadow-2xs ${selectedColor}` : "text-ui-fg-muted hover:text-ui-fg"
+                }`}>
+                {title} ({count})
+              </button>;
+            })}
           </div>
+        </fieldset>
 
-          <Link
-            href="/schools/create"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-ui-accent px-3.5 py-2 text-xs font-bold text-ui-accent-contrast shadow-xs hover:brightness-95 transition-all"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Create School
-          </Link>
-        </div>
+        <Link
+          href="/schools/create"
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-ui-accent px-3.5 py-2 text-xs font-bold text-ui-accent-contrast shadow-xs transition-all hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ui-accent-fg"
+        >
+          <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+          Create School
+        </Link>
       </div>
 
       {/* Empty States */}

@@ -58,8 +58,9 @@ describe("student lifecycle UI", () => {
     mocks.paginated.mockReturnValue({ results: [{ studentId: "student", studentName: "Ada Student", admissionNumber: "001", status: "withdrawn" }], status: "Exhausted", loadMore: mocks.loadMore });
     view.rerender(<StudentEnrollmentDirectory schoolId={schoolId} status="withdrawn" onStatusChange={change} selectedStudentId={null} onSelect={select} />);
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "001" } });
-    fireEvent.click(screen.getByRole("button", { name: /Ada Student/ }));
-    expect(select).toHaveBeenCalledWith("student");
+    const student = screen.getByRole("button", { name: /Ada Student/ });
+    fireEvent.click(student);
+    expect(select).toHaveBeenCalledWith("student", student);
     fireEvent.change(screen.getByLabelText("Enrollment filter"), { target: { value: "suspended" } });
     expect(change).toHaveBeenCalledWith("suspended");
   });

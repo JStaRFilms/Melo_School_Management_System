@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "convex/react";
+import { useId } from "react";
 import { useAuth } from "@/AuthProvider";
 import { api } from "../../../../../packages/convex/_generated/api";
 import type { Id } from "../../../../../packages/convex/_generated/dataModel";
@@ -34,17 +35,22 @@ function BankAccountField({ schoolId, value, onChange, label = "Bank account (op
   );
 
   const activeAccounts = accounts?.filter(account => account.status === "active" && (!currency || account.currency === currency)) ?? [];
+  const fieldId = useId();
+  const hintId = `${fieldId}-hint`;
+  const unavailable = value && !activeAccounts.some(account => account._id === value);
 
   return (
-    <label className="grid gap-1 text-xs font-extrabold">
-      {label}
-      <select className={workspaceInputClass} value={value} disabled={!accounts} onChange={event => onChange(event.target.value)}>
+    <div className="grid gap-1 text-xs font-extrabold">
+      <label htmlFor={fieldId}>{label}</label>
+      <select id={fieldId} aria-describedby={hintId} className={workspaceInputClass} value={value} disabled={!accounts} onChange={event => onChange(event.target.value)}>
         <option value="">{accounts ? "Use the school default" : "Loading bank accounts…"}</option>
+        {unavailable && <option value={value} disabled>{accounts ? "Account no longer available" : "Checking selected account…"}</option>}
         {activeAccounts.map(account => <option key={account._id} value={account._id}>
           {account.label || account.bankName} · {account.accountNumber} ({account.currency})
         </option>)}
       </select>
-      <span className="font-medium text-ui-fg-muted">This account appears on the invoice payment instructions.</span>
-    </label>
+      <span id={hintId} className="font-medium text-ui-fg-muted">{unavailable && accounts
+        ? "Choose another account or use the school default." : "This account appears on the invoice payment instructions."}</span>
+    </div>
   );
 }

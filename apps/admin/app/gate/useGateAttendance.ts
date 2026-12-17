@@ -52,6 +52,7 @@ export function useGateAttendance(scope: Scope, online: boolean) {
   const loadedRefresh = useRef(-1);
   const captureBusy = useRef(false);
   const [saving, setSaving] = useState(false);
+  const [captureFailed, setCaptureFailed] = useState(false);
   const leaseQueries = useMemo((): RequestForQueries => online && ready && !revoked ? {
     expiry: { query: gate.getGateRosterLeaseExpiry, args: { schoolId: scope.schoolId, deviceId: scope.deviceId } },
   } : {}, [online, ready, revoked, scope.schoolId, scope.deviceId]);
@@ -204,6 +205,7 @@ export function useGateAttendance(scope: Scope, online: boolean) {
     if (captureBusy.current || !ready || revoked) return false;
     captureBusy.current = true;
     setSaving(true);
+    setCaptureFailed(false);
     const capturedAt = Date.now();
     const event: GateEvent = {
       clientEventId: crypto.randomUUID(), studentId: student.studentId, capturedAt,
@@ -217,7 +219,7 @@ export function useGateAttendance(scope: Scope, online: boolean) {
       setPending(count => count + 1);
       return true;
     } catch {
-      setError("Attendance wasn’t saved on this device. Try recording it again.");
+      setCaptureFailed(true);
       return false;
     } finally {
       captureBusy.current = false;
@@ -226,7 +228,7 @@ export function useGateAttendance(scope: Scope, online: boolean) {
   }
 
   return { roster, lease, pending, conflicts, receipt, lastCapture, saving, syncing: online && syncing,
-    ready, error, revoked, capture,
+    ready, error, revoked, capture, captureFailed,
     retry: () => setRefresh(value => value + 1),
   };
 }

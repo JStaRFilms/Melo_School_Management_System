@@ -8,7 +8,11 @@ const mocks = vi.hoisted(() => ({
   pageStatus: "Exhausted" as "Exhausted" | "CanLoadMore" | "LoadingMore", draft: null as null | Record<string, unknown>,
   save: vi.fn(), guard: vi.fn(), loadMore: vi.fn(), begin: vi.fn(), draftSave: vi.fn(), draftDiscard: vi.fn(), draftCommit: vi.fn(),
 }));
-vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ workspaceAccess: { state: "ready", branch: { schoolId: "school" } }, session: { user: { id: "account" } } }) }));
+vi.mock("@/AuthProvider", () => ({ useAuth: () => ({
+  workspaceAccess: { state: "ready", branch: { schoolId: "school", status: "active" }, effectiveCapabilities: ["settings.domains.manage"],
+    compatibility: { mode: "canonical", permissionManaged: true, legacyRole: "admin", legacyUserId: "user", legacyDefaultSchoolId: "school" } },
+  session: { user: { id: "account" } },
+}) }));
 vi.mock("@/useDraftConnection", () => ({ useDraftConnection: () => ({ connected: true, authenticated: true, accountId: "account" }) }));
 vi.mock("@school/shared/drafts", async importOriginal => ({ ...(await importOriginal<typeof import("@school/shared/drafts")>()), useDirtyForm: (options: unknown) => mocks.guard(options) }));
 vi.mock("convex/react", () => ({

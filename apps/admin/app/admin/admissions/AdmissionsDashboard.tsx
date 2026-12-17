@@ -254,7 +254,10 @@ export function AdmissionsDashboard() {
   return <main className={workspaceContentClass}>
     <PageHeader tone="first-bell" className="[&_h1]:font-[family-name:var(--melo-font-ui)]" eyebrow="Admissions" title={openDraftId ? (selected?.intakeName ?? "New campaign") : "Applications"}
       description={openDraftId ? "Set up the application form for this intake." : "Review applications and manage intake campaigns."}
-      actions={<Link className={secondaryButtonClass} href="/admin/admissions/retention">Retention</Link>} />
+      actions={<>
+        {canList && canManage && !openDraftId && <a className={secondaryButtonClass} href="#campaigns-and-forms">Campaigns and forms</a>}
+        <Link className={secondaryButtonClass} href="/admin/admissions/retention">Retention</Link>
+      </>} />
     <div role="status" aria-live="polite" className="rounded-lg border border-ui-border bg-ui-surface-subtle px-3 py-2.5 text-sm font-medium text-ui-fg">
       {feedback}
     </div>
@@ -336,7 +339,8 @@ export function AdmissionsDashboard() {
         {queue && !queue.isDone ? <button className={`${secondaryButtonClass} w-full sm:w-auto`} onClick={() => setCursor(queue.continueCursor)}>Next page</button> : null}
         </div>
       </WorkspacePanel> : null}
-      {canManage ? <WorkspacePanel compact title={openDraftId ? "Application form" : "Campaigns and forms"}
+      {canManage ? <div id="campaigns-and-forms" tabIndex={-1} className="min-w-0 scroll-mt-2">
+        <WorkspacePanel compact title={openDraftId ? "Application form" : "Campaigns and forms"}
         action={!openDraftId && <button className={buttonClass} onClick={() => begin()}>New campaign</button>}>
         <div className="space-y-3 border-t border-ui-border p-3 sm:p-4">
         {openDraftId ? <div ref={formTopRef} className="scroll-mt-2">
@@ -379,7 +383,8 @@ export function AdmissionsDashboard() {
         </div>}
         {openDraftId ? <CampaignForm values={values} update={update} errors={errors} busy={busy || (openDraftId !== "new" && !selected)} replacement={replacement} isNew={openDraftId === "new"} campaign={selected?.lifecycle === "draft" ? selected : null} canApproveFinance={canApproveFinance} customSlugs={customSlugs} onCustomizeSlug={(key) => setCustomSlugs((current) => ({ ...current, [key]: true }))} conflict={feedback.startsWith("This campaign changed")} onApprovePrice={() => void approveCurrentPrice()} onReload={reloadOpenDraft} onSave={() => void save()} onCancel={cancelEdit} /> : null}
         </div>
-      </WorkspacePanel> : null}
+        </WorkspacePanel>
+      </div> : null}
     </div>
     <ConfirmDialog open={Boolean(confirm)} title={confirm?.action === "publish" ? requiresPublicationApproval(confirm.campaign) ? "Approve requirements and publish?" : "Publish campaign version?" : "Close campaign?"} description={confirm?.action === "publish" ? requiresPublicationApproval(confirm.campaign) ? "This records your approval for the saved fee terms and controlled application requirements, then publishes the campaign." : "The public application route will begin using this immutable version when it is currently effective." : "New purchases will stop. Existing owned applications remain available."} confirmLabel={confirm?.action === "publish" ? requiresPublicationApproval(confirm.campaign) ? "Approve & publish" : "Publish" : "Close"} onConfirm={() => void confirmedAction()} onCancel={() => setConfirm(null)} />
   </main>;

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import BillingPage from "../app/billing/page";
@@ -6,10 +6,14 @@ import { InvoiceDetails } from "../app/billing/components/BillingRecordDetails";
 import { FinanceDocument, type StudentStatement } from "../app/billing/components/FinanceDocument";
 import { PrintableInvoice } from "../app/billing/components/PrintableFinanceModal";
 import type { BillingDashboardData, PaystackProviderModeState } from "../app/billing/types";
+import type { PersistentFormDraftOptions } from "@/usePersistentFormDraft";
+import { parseDraftPayload } from "@school/shared/drafts";
 
 const mocks = vi.hoisted(() => ({ schoolId: "school", managed: false, schoolAdmin: false, record: vi.fn(), link: vi.fn(), billingData: vi.fn(),
   capabilities: ["finance.reports.view"], params: "", preview: vi.fn(), request: vi.fn(), apply: vi.fn(), decide: vi.fn(), decisionPreview: vi.fn(),
   policy: vi.fn(), savePolicy: vi.fn(), successToast: vi.fn(), approvals: vi.fn(), toggleAddOn: vi.fn(),
+  createFeePlan: vi.fn(), draft: vi.fn<[PersistentFormDraftOptions<"fee_plan_builder">], object>(),
+  prepareDraft: vi.fn(), discardDraft: vi.fn(), draftCommitted: vi.fn(),
   query: vi.fn(), pages: vi.fn(), deposit: vi.fn(), allocate: vi.fn(), reverse: vi.fn(), reverseManual: vi.fn(), saveProfile: vi.fn(), setProfileStatus: vi.fn(),
 }));
 vi.mock("@/AuthProvider", () => ({ useAuth: () => ({
@@ -18,7 +22,7 @@ vi.mock("@/AuthProvider", () => ({ useAuth: () => ({
 }) }));
 vi.mock("qrcode", () => ({ default: { toCanvas: vi.fn(async () => {}) } }));
 vi.mock("@/useDraftConnection", () => ({ useDraftConnection: () => ({ connected: true, authenticated: true, accountId: "staff" }) }));
-vi.mock("@/usePersistentFormDraft", () => ({ usePersistentFormDraft: () => ({}) }));
+vi.mock("@/usePersistentFormDraft", () => ({ usePersistentFormDraft: mocks.draft }));
 vi.mock("@school/shared/drafts", async importOriginal => ({ ...await importOriginal<typeof import("@school/shared/drafts")>(), useDirtyForm: () => vi.fn(async () => true) }));
 vi.mock("@/AdminWorkspaceFrame", () => ({ useAdminFeatures: () => ({ collectionsV2: true }), useAdminNavigation: () => ({
   pathname: "/billing", access: { state: "ready", branch: { schoolId: "school", name: "School" },
@@ -36,6 +40,7 @@ vi.mock("convex/react", () => ({
     }
   },
   useMutation: (ref: FunctionReference<"mutation">) => new Map([
+    ["functions/billing:createFeePlan", mocks.createFeePlan],
     ["functions/billing:toggleInvoiceOptionalLineItem", mocks.toggleAddOn],
     ["functions/billing:reverseManualPayment", mocks.reverseManual],
     ["functions/billingApprovals:requestReliefApproval", mocks.request],
@@ -88,6 +93,12 @@ beforeEach(() => {
   for (const mock of [mocks.query, mocks.pages, mocks.deposit, mocks.allocate, mocks.reverse, mocks.reverseManual, mocks.saveProfile, mocks.setProfileStatus]) mock.mockReset();
   mocks.pages.mockReturnValue({ results: [], status: "Exhausted" });
   mocks.record.mockReset();
+  mocks.createFeePlan.mockReset().mockResolvedValue(null);
+  mocks.prepareDraft.mockReset().mockResolvedValue({ draftId: "draft", expectedRevision: 3 });
+  mocks.discardDraft.mockReset().mockResolvedValue(undefined);
+  mocks.draftCommitted.mockReset();
+  mocks.draft.mockReset().mockReturnValue({ serverDraft: null, isOnline: true, prepareSubmission: mocks.prepareDraft,
+    handleDiscardDraft: mocks.discardDraft, submissionSucceeded: mocks.draftCommitted, submissionFailed: vi.fn() });
   mocks.toggleAddOn.mockReset();
   mocks.link.mockReset();
   mocks.billingData.mockClear();
@@ -174,6 +185,20 @@ it("opens bill issuance from the existing phone menu and restores its focus", as
   expect(menu).toHaveFocus();
 });
 
+it("dismisses the phone actions on Escape without leaving Invoices", () => {
+  mocks.capabilities.push("finance.invoices.issue");
+  render(<BillingPage />);
+  fireEvent.click(screen.getByRole("button", { name: "Invoices" }));
+  const summary = screen.getByText("More actions");
+  fireEvent.click(summary);
+  const disclosure = summary.closest("details");
+  expect(disclosure?.open).toBe(true);
+  fireEvent.keyDown(summary, { key: "Escape" });
+  expect(disclosure?.open).toBe(false);
+  expect(summary).toHaveFocus();
+  expect(screen.getByRole("searchbox", { name: "Search invoices" })).toBeVisible();
+});
+
 it("keeps existing NGN requests discoverable after a default currency change", () => {
   mocks.capabilities.push("finance.invoices.issue");
   const { data } = mocks.billingData();
@@ -182,6 +207,123 @@ it("keeps existing NGN requests discoverable after a default currency change", (
   fireEvent.click(within(screen.getByRole("navigation", { name: "Billing views" })).getByRole("button", { name: "Invoices" }));
   expect(screen.queryByRole("button", { name: "Create one-off bill" })).not.toBeInTheDocument();
   expect(screen.getAllByText("Bill issuance")).toHaveLength(2);
+});
+
+function showFeePlans() {
+  const source = {
+    _id: "source-plan", bankAccountId: "source-bank", name: "Upper primary fees", description: "Old term notes", currency: "NGN",
+    billingMode: "class_default", targetClassIds: ["class-1"], allowPartialPayments: true, firstPaymentMinMinor: 125050,
+    lineItems: [{ id: "source-id", label: "Tuition", amount: 15000, category: "tuition", order: 0 },
+      { id: "source-opt", label: "Uniform", amount: 2500, category: "other", order: 1, isOptional: true, isSelected: true }],
+    installmentPolicy: { enabled: true, installmentCount: 3, intervalDays: 21, firstDueDays: 9 }, isActive: true,
+    usage: { applicationCount: 1, invoiceCount: 1, revocableInvoiceCount: 0, blockedPaidInvoiceCount: 1, cancelledInvoiceCount: 0, canDelete: false },
+    createdAt: 1, updatedAt: 1, createdBy: "staff", updatedBy: "staff",
+  } as const;
+  const { data } = mocks.billingData();
+  const classes = [{ _id: "class-1", name: "Primary 1" }, { _id: "class-2", name: "Primary 2" }];
+  mocks.billingData.mockReturnValue({ data: { ...data, feePlans: [source,
+    { ...source, _id: "copy-plan", name: "COPY OF UPPER PRIMARY FEES", createdAt: 0 },
+    { ...source, _id: "existing-plan", name: "Primary 1 fees", createdAt: 0 }], applications: [] }, classes,
+    classNameById: new Map(classes.map(option => [option._id, option.name])) });
+  mocks.query.mockImplementation((name: string) => name.endsWith(":listBankAccounts") ? [] : undefined);
+  render(<BillingPage />);
+  fireEvent.click(screen.getByRole("button", { name: "Fee plans" }));
+  return source;
+}
+
+function feePlanDetails() {
+  const plan = screen.getByRole("heading", { name: "Upper primary fees" });
+  const row = plan.closest("li");
+  if (!row) throw new Error("Missing fee plan row");
+  fireEvent.click(within(row).getByRole("button", { name: "Details" }));
+  return within(screen.getByRole("dialog", { name: "Fee plan details" }));
+}
+
+it("opens an independent copy without writes, then saves only the edited plan settings", async () => {
+  mocks.capabilities.push("finance.fee_plans.manage");
+  const source = showFeePlans();
+  fireEvent.click(feePlanDetails().getByRole("button", { name: "Duplicate" }));
+  const copy = within(screen.getByRole("dialog", { name: "Duplicate fee plan" }));
+  expect(copy.getByRole("textbox", { name: "Plan name" })).toHaveValue("Copy of Upper primary fees (2)");
+  expect(copy.getByRole("combobox", { name: "Bank transfer account" })).toHaveValue("");
+  expect(copy.getByRole("combobox", { name: "Applies to" })).toHaveValue("");
+  expect(copy.getByRole("spinbutton", { name: /first part-payment minimum/i })).toHaveValue(1250.5);
+  expect(copy.getByRole("spinbutton", { name: "Days between payments" })).toHaveValue(21);
+  fireEvent.click(copy.getByRole("button", { name: "Save fee plan" }));
+  expect(copy.getByRole("alert")).toHaveTextContent("Choose which classes can use this plan");
+  fireEvent.change(copy.getByRole("combobox", { name: "Applies to" }), { target: { value: "selected" } });
+  fireEvent.click(copy.getByRole("checkbox", { name: "Primary 2" }));
+  fireEvent.change(copy.getByRole("textbox", { name: "Plan name" }), { target: { value: "Revised primary fees" } });
+  fireEvent.change(copy.getAllByRole("textbox", { name: "Amount (NGN)" })[0], { target: { value: "20000" } });
+  fireEvent.change(copy.getByRole("combobox", { name: "Online payment options" }), { target: { value: "full" } });
+  expect(copy.queryByRole("spinbutton", { name: /first part-payment minimum/i })).not.toBeInTheDocument();
+  expect(copy.getByRole("checkbox", { name: /suggested instalment schedule/ })).toBeChecked();
+  expect(mocks.draft.mock.lastCall?.[0].isDirty).toBe(false);
+  expect(mocks.prepareDraft).not.toHaveBeenCalled();
+  expect(mocks.createFeePlan).not.toHaveBeenCalled();
+  fireEvent.click(copy.getByRole("button", { name: "Save fee plan" }));
+
+  await waitFor(() => expect(mocks.createFeePlan).toHaveBeenCalledTimes(1));
+  expect(mocks.createFeePlan).toHaveBeenCalledWith({ schoolId: "school", draftId: undefined, expectedDraftRevision: undefined,
+    bankAccountId: undefined, name: "Revised primary fees", description: undefined, currency: "NGN", billingMode: "class_default",
+    targetClassIds: ["class-2"], allowPartialPayments: false, firstPaymentMinMinor: undefined, installmentPolicy: source.installmentPolicy,
+    lineItems: [{ label: "Tuition", amount: 20000, category: "tuition", isOptional: false },
+      { label: "Uniform", amount: 2500, category: "other", isOptional: true }],
+  });
+  expect(source.lineItems[0].amount).toBe(15000);
+  expect(mocks.record).not.toHaveBeenCalled();
+  expect(mocks.draftCommitted).not.toHaveBeenCalled();
+});
+
+it("warns about matching active names and never replaces an entered name when classes change", () => {
+  mocks.capabilities.push("finance.fee_plans.manage");
+  showFeePlans();
+  fireEvent.click(screen.getByRole("button", { name: "New fee plan" }));
+  const editor = within(screen.getByRole("dialog", { name: "New fee plan" }));
+  fireEvent.change(editor.getByRole("combobox", { name: "Applies to" }), { target: { value: "one" } });
+  fireEvent.change(editor.getByRole("combobox", { name: "Target class" }), { target: { value: "class-1" } });
+  const name = editor.getByRole("textbox", { name: "Plan name" });
+  expect(name).toHaveValue("Primary 1 fees (2)");
+  fireEvent.change(editor.getByRole("combobox", { name: "Target class" }), { target: { value: "class-2" } });
+  expect(name).toHaveValue("Primary 2 fees");
+  fireEvent.change(name, { target: { value: "  PRIMARY   1 FEES " } });
+  fireEvent.change(editor.getByRole("combobox", { name: "Target class" }), { target: { value: "class-1" } });
+  expect(name).toHaveValue("  PRIMARY   1 FEES ");
+  expect(name).toHaveAccessibleDescription(/An active plan already uses this name/);
+});
+
+it("blocks duplicate while a saved draft exists and preserves restored edits through an inline discard prompt", async () => {
+  mocks.capabilities.push("finance.fee_plans.manage");
+  mocks.draft.mockReturnValue({ serverDraft: { lastSavedAt: 10 }, isOnline: true, handleDiscardDraft: mocks.discardDraft });
+  showFeePlans();
+  const details = feePlanDetails();
+  expect(details.getByRole("button", { name: "Duplicate" })).toBeDisabled();
+  expect(details.getByText(/Finish or discard your current fee plan draft/)).toBeVisible();
+  fireEvent.click(details.getByRole("button", { name: "Close" }));
+  const options = mocks.draft.mock.lastCall?.[0];
+  if (!options) throw new Error("Missing recovery options");
+  act(() => options.onRestore(parseDraftPayload("fee_plan_builder", { name: "Restored term plan", targetClassIds: ["class-1"],
+    lineItems: [{ label: "Tuition", amount: "12000" }] })));
+  const editor = screen.getByRole("dialog", { name: "New fee plan" });
+  const form = within(editor);
+  fireEvent.change(form.getByRole("combobox", { name: "Target class" }), { target: { value: "class-2" } });
+  expect(form.getByRole("textbox", { name: "Plan name" })).toHaveValue("Restored term plan");
+  fireEvent(editor, new Event("cancel", { bubbles: true, cancelable: true }));
+  expect(screen.getAllByRole("dialog")).toEqual([editor]);
+  expect(form.getByRole("button", { name: "Keep editing" })).toHaveFocus();
+  fireEvent.click(form.getByRole("button", { name: "Keep editing" }));
+  expect(form.getByRole("textbox", { name: "Plan name" })).toHaveValue("Restored term plan");
+  fireEvent.click(form.getByRole("button", { name: "Discard draft" }));
+  fireEvent.click(within(form.getByRole("region", { name: "Discard this draft?" })).getByRole("button", { name: "Discard draft" }));
+  await waitFor(() => expect(editor).not.toBeInTheDocument());
+  expect(mocks.discardDraft).toHaveBeenCalledTimes(1);
+  expect(mocks.createFeePlan).not.toHaveBeenCalled();
+});
+
+it("does not offer duplication or new fee plans to read-only staff", () => {
+  showFeePlans();
+  expect(screen.queryByRole("button", { name: "New fee plan" })).not.toBeInTheDocument();
+  expect(feePlanDetails().queryByRole("button", { name: "Duplicate" })).not.toBeInTheDocument();
 });
 
 it("opens a confirmed invoice link only in the visible Billing records", () => {
