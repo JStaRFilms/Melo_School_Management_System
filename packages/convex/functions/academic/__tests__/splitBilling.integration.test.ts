@@ -229,7 +229,7 @@ async function seedSplitFixture() {
       updatedAt: now,
     });
 
-    await ctx.db.insert("schoolBillingSettings", {
+    const settingsId = await ctx.db.insert("schoolBillingSettings", {
       schoolId,
       invoicePrefix: "MSA",
       defaultCurrency: "NGN",
@@ -296,6 +296,7 @@ async function seedSplitFixture() {
       studentA,
       studentB,
       bankAccountId,
+      settingsId,
       invoiceA,
       adminUserId,
       feePlanId,
@@ -341,6 +342,129 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     delete process.env.MELO_PAYSTACK_TEST_SECRET_KEY;
     delete process.env.MELO_PAYSTACK_LIVE_SECRET_KEY;
     delete process.env.BILLING_PROVIDER_SECRET_ENCRYPTION_KEY;
+  });
+
+  it.each([
+    { contractRateKobo: undefined, expectedRateKobo: 200_000 },
+    { contractRateKobo: 100_000, expectedRateKobo: 100_000 },
+  ])("quotes $expectedRateKobo kobo per student with a configured rate of $contractRateKobo", async ({
+    contractRateKobo,
+    expectedRateKobo,
+  }) => {
+    const { ids, platform, parent, admin } = await seedSplitFixture();
+    const { schoolId, invoiceA } = ids;
+    if (contractRateKobo !== undefined) {
+      await platform.mutation(splitApi.updateSchoolCommercialRouting, {
+        schoolId,
+        routingMode: "mode_b_split",
+        billingCadence: "termly",
+        saasFeePerStudentKobo: contractRateKobo,
+        convenienceFeeBps: 100,
+        convenienceFeeCapKobo: 50_000,
+        allowPartialPayments: true,
+        confirmation: "CONFIRM",
+      });
+    }
+
+    expect(await admin.query(splitApi.getSchoolCommercialRouting, { schoolId })).toMatchObject({
+      routingMode: "mode_b_split",
+      billingCadence: "termly",
+      isExplicitConfig: contractRateKobo !== undefined,
+      saasFeePerStudentKobo: expectedRateKobo,
+    });
+    expect(await parent.query(splitApi.getInvoiceSplitPreview, { invoiceId: invoiceA })).toMatchObject({
+      error: null,
+      breakdown: { meloSaasFeeKobo: expectedRateKobo, meloConvenienceFeeKobo: 0 },
+    });
+  });
+
+  it("reports live Mode B payments ready without verified school merchant keys", async () => {
+    const { t, ids, platform, admin } = await seedSplitFixture();
+    const { schoolId, settingsId, bankAccountId, adminUserId: userId } = ids;
+    process.env.MELO_PAYSTACK_LIVE_SECRET_KEY = "sk_live_melo_fixture";
+    process.env.BILLING_PROVIDER_SECRET_ENCRYPTION_KEY = "billing-encryption-fixture";
+    await t.run(async ctx => {
+      await ctx.db.patch(settingsId, { paymentProviderMode: "live" });
+      await ctx.db.patch(bankAccountId, { paystackLiveSubaccountCode: "ACCT_live_school_01" });
+    });
+    await platform.mutation(splitApi.updateSchoolCommercialRouting, {
+      schoolId,
+      routingMode: "mode_b_split",
+      billingCadence: "termly",
+      saasFeePerStudentKobo: 150_000,
+      convenienceFeeBps: 100,
+      convenienceFeeCapKobo: 50_000,
+      allowPartialPayments: true,
+      confirmation: "CONFIRM",
+    });
+
+    const readGateway = async () => (await admin.query(billingApi.getBillingDashboard, { schoolId })).paymentGateway;
+    expect(await readGateway()).toMatchObject({
+      activeMode: "live",
+      readyForPayments: true,
+      modes: { live: { status: "not_configured", readyForPayments: false } },
+    });
+
+    const providers = internal.functions.billingProviders;
+    await t.mutation(providers.saveSchoolPaystackGatewayConfigInternal, {
+      schoolId, userId, mode: "live", publicKey: null, secretKey: "sk_live_school_fixture",
+    });
+    expect(await readGateway()).toMatchObject({
+      readyForPayments: true,
+      modes: { live: { status: "rotation_pending", readyForPayments: false } },
+    });
+
+    await t.mutation(providers.markSchoolPaystackGatewayConfigReadyInternal, {
+      schoolId, userId, mode: "live", successMessage: "Verified fixture",
+    });
+    delete process.env.MELO_PAYSTACK_LIVE_SECRET_KEY;
+    expect(await readGateway()).toMatchObject({
+      readyForPayments: false,
+      modes: { live: { status: "ready", readyForPayments: true } },
+    });
+  });
+
+  it.each([
+    { missing: "online payments enabled", allowOnlinePayments: false, liveSubaccount: "ACCT_live_school_01", liveKey: "sk_live_melo_fixture" },
+    { missing: "a live subaccount", allowOnlinePayments: true, liveSubaccount: undefined, liveKey: "sk_live_melo_fixture" },
+    { missing: "the live master key", allowOnlinePayments: true, liveSubaccount: "ACCT_live_school_01", liveKey: "" },
+  ])("reports live Mode B payments not ready without $missing", async ({ allowOnlinePayments, liveSubaccount, liveKey }) => {
+    const { t, ids, admin } = await seedSplitFixture();
+    process.env.MELO_PAYSTACK_TEST_SECRET_KEY = "sk_test_melo_fixture";
+    process.env.MELO_PAYSTACK_LIVE_SECRET_KEY = liveKey;
+    await t.run(async ctx => {
+      await ctx.db.patch(ids.settingsId, { paymentProviderMode: "live", allowOnlinePayments });
+      await ctx.db.patch(ids.bankAccountId, { paystackLiveSubaccountCode: liveSubaccount });
+    });
+
+    const { paymentGateway } = await admin.query(billingApi.getBillingDashboard, { schoolId: ids.schoolId });
+    expect(paymentGateway).toMatchObject({ activeMode: "live", readyForPayments: false });
+  });
+
+  it("uses only school merchant readiness for legacy Mode A", async () => {
+    const { t, ids, admin } = await seedSplitFixture();
+    const { schoolId, adminUserId: userId } = ids;
+    process.env.MELO_PAYSTACK_TEST_SECRET_KEY = "sk_test_melo_fixture";
+    process.env.BILLING_PROVIDER_SECRET_ENCRYPTION_KEY = "billing-encryption-fixture";
+    const providers = internal.functions.billingProviders;
+    await t.mutation(providers.saveSchoolPaystackGatewayConfigInternal, {
+      schoolId, userId, mode: "test", publicKey: null, secretKey: "sk_test_school_fixture",
+    });
+
+    const readGateway = async () => (await admin.query(billingApi.getBillingDashboard, { schoolId })).paymentGateway;
+    expect(await readGateway()).toMatchObject({
+      readyForPayments: false,
+      modes: { test: { status: "rotation_pending", readyForPayments: false } },
+    });
+
+    delete process.env.MELO_PAYSTACK_TEST_SECRET_KEY;
+    await t.mutation(providers.markSchoolPaystackGatewayConfigReadyInternal, {
+      schoolId, userId, mode: "test", successMessage: "Verified fixture",
+    });
+    expect(await readGateway()).toMatchObject({
+      readyForPayments: true,
+      modes: { test: { status: "ready", readyForPayments: true } },
+    });
   });
 
   it("pages active schools and keeps Live collections separate from Test", async () => {
@@ -448,7 +572,7 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     expect(await t.run((ctx) => ctx.db.get(manuallyEnrolledId))).toMatchObject({ enrollmentStatus: "active" });
 
     const activeBillableStudents = legacyCount + 1;
-    const expectedSaasKobo = activeBillableStudents * 100_000;
+    const expectedSaasKobo = activeBillableStudents * 200_000;
     const balance = { activeBillableStudents, expectedSaasKobo, netBalanceOwedKobo: expectedSaasKobo };
     expect(await admin.query(splitApi.getSchoolReceivablesStatement, { schoolId })).toMatchObject({
       ...balance, excludedStudents: 2, balanceComplete: true,
@@ -1940,7 +2064,8 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
     expect(histPreviewNoSnapshot.currentOwedKobo).toBeNull();
     expect(histPreviewNoSnapshot.afterOwedKobo).toBeNull();
 
-    // S16: Historical term WITH a saved roster snapshot (5 students @ ₦1,000, distinct from today's 2 students) uses that snapshot!
+    // The historical snapshot supplies the 5-student roster, not today's 2 students.
+    // Without verified activity, its old rate is unlocked and the current fallback applies.
     const historicalAggregateId = await t.run(async (ctx) => {
       return await ctx.db.insert("schoolReceivablesPeriodAggregates", {
         schoolId: ids.schoolId,
@@ -1968,8 +2093,8 @@ describe("Mode B split billing, webhooks, receivables & edge cases", () => {
       providerMode: "live",
     });
     expect(histPreviewWithSnapshot.balanceUnavailable).toBe(false);
-    expect(histPreviewWithSnapshot.currentOwedKobo).toBe(500_000);
-    expect(histPreviewWithSnapshot.afterOwedKobo).toBe(400_000);
+    expect(histPreviewWithSnapshot.currentOwedKobo).toBe(1_000_000);
+    expect(histPreviewWithSnapshot.afterOwedKobo).toBe(900_000);
     await platform.mutation(splitApi.recordManualSchoolSaasPayment, {
       schoolId: ids.schoolId, amountKobo: 100_000, reference: "HIST-TERM-REF", providerMode: "live",
       billingPeriodKey: `term:${historicalTermId}`, confirmation: "CONFIRM",

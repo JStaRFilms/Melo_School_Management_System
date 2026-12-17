@@ -18,13 +18,13 @@ export function EnrollmentFilters({
   onSessionChange,
 }: EnrollmentFiltersProps) {
   return (
-    <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-4 w-full border-b border-ui-border pb-6">
+    <div className="flex w-full flex-col items-stretch gap-3 sm:flex-row sm:items-end">
       <div className="flex-1 space-y-1.5">
-        <label className="block text-[10px] font-black uppercase tracking-[0.2em] text-ui-fg-muted opacity-60 px-1">
-          Class Context
+        <label htmlFor="student-context-class" className="block text-sm font-semibold">Class
         </label>
         <div className="relative group">
           <select
+            id="student-context-class"
             value={selectedClassId ?? ""}
             onChange={(event) => onClassChange(event.target.value || null)}
             className="h-10 w-full appearance-none rounded-lg border border-ui-border bg-ui-surface backdrop-blur-sm px-3.5 text-xs font-bold text-ui-fg outline-none transition-all focus:bg-ui-surface focus:ring-4 focus:ring-ui-border focus:border-ui-border pr-10"
@@ -43,11 +43,11 @@ export function EnrollmentFilters({
       </div>
 
       <div className="flex-1 space-y-1.5">
-        <label className="block text-[10px] font-black uppercase tracking-[0.2em] text-ui-fg-muted opacity-60 px-1">
-          Academic Session
+        <label htmlFor="student-context-session" className="block text-sm font-semibold">Session
         </label>
         <div className="relative group">
           <select
+            id="student-context-session"
             value={selectedSessionId ?? ""}
             onChange={(event) => onSessionChange(event.target.value || null)}
             className="h-10 w-full appearance-none rounded-lg border border-ui-border bg-ui-surface backdrop-blur-sm px-3.5 text-xs font-bold text-ui-fg outline-none transition-all focus:bg-ui-surface focus:ring-4 focus:ring-ui-border focus:border-ui-border pr-10"

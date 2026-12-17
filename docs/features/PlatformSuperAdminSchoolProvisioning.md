@@ -125,7 +125,7 @@ When a new school is created, the system must provision:
 
 ### Trigger
 
-Platform super admin assigns an admin to a newly created (or existing) school.
+A platform admin creates the first administrator account for a pending standalone school. For an active standalone school, use **Schools → Owner & Admin roles** to update an existing administrator.
 
 ### Required Information
 
@@ -135,6 +135,20 @@ Platform super admin assigns an admin to a newly created (or existing) school.
 | Admin Name | Yes | Full name |
 | Admin Email | Yes | Login email; must be unique across Better Auth |
 | Temporary Password | Yes | Auto-generated or manually set |
+| Starting Role | Yes in Platform | Primary Admin by default; choose School Owner (Proprietor) only for the owner |
+| Job Title | No | The title displayed in the staff permissions workspace, independent of authority |
+
+### Standalone governance
+
+The first account is provisioned with a canonical `persons` identity, an active `branchMemberships` row and built-in `membershipRoleAssignments` rows. Callers that omit the starting role receive Primary Admin access. On provisioning or promotion, Primary Admin gets Principal, Examination Officer, and Bursar, plus a direct grant for managing staff access and an operational delegation ceiling. The bundle covers report certification and publishing, fee plans, invoicing, payments, and Collections. It does not grant payout bank management, custom domain management, group asset sharing, group audits, system capabilities, or ownership transfer. The ceiling also excludes delegation of staff access management. Existing role assignments are preserved; previous Primary Admin assignments are not backfilled. Proprietor gets the built-in ownership template instead. The title alone never conveys ownership.
+
+For an existing school, Platform lists active staff and lets an operator review a change for an administrator with a verified school sign-in. Teacher and staff accounts are listed but not eligible for governance roles; they use separate credential and employment flows. Group schools are managed in **Groups**. A standalone ownership assignment stops granting access when the school links to a group. This changes school access, not credentials or the separate lead-admin record.
+
+The review shows the proposed role and names the previous owner when transferring ownership. Record the approved school request or ownership evidence in the reason. The server rechecks the reviewed access state and writes the role change, permanent audit event and idempotency receipt (`schoolGovernanceRequests`) in one transaction. A transfer removes the former owner's ownership assignment while preserving their other managed access; it does not restore legacy administrator access. To reverse a documented transfer, review a new transfer back to the former owner. This is not a substitute for emergency account recovery verification. Schools with more than 1,500 membership records or conflicting ownership records require a manual ownership review.
+
+### Browser acceptance
+
+Use a separately approved isolated Platform account and synthetic fixtures. On `/schools`, provision a pending standalone school with a Primary Admin and a custom title; confirm the role and title in Admin Permissions. Open **Owner & Admin roles** on an active standalone school, review and transfer ownership, then reopen Admin Permissions to confirm who holds owner access. Check cancellation, a blank reason, and the **Groups** redirect for a linked school. On a phone, check that the dialog, confirmation and close controls remain reachable. As Primary Admin, certify a synthetic report and issue a synthetic invoice. Confirm payout bank details and custom domains cannot be changed. Try assigning a legacy teacher a classroom role and verify that the owner and a peer legacy admin are protected. Do not run these writes on a shared or copied school.
 
 ### Provisioning Steps
 

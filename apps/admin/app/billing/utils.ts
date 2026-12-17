@@ -192,6 +192,11 @@ export function sortFeePlans(
   });
 }
 
+export const feeCategoryOptions = [
+  ["tuition", "Tuition"], ["boarding", "Boarding"], ["transport", "Transport"],
+  ["exam", "Exam"], ["activity", "Activity"], ["other", "Other"],
+] as const;
+
 export function createDraftLineItem(
   overrides?: Partial<Omit<FeePlanDraftItem, "draftId">>
 ): FeePlanDraftItem {

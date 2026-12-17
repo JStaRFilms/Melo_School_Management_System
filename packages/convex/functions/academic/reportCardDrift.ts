@@ -58,6 +58,7 @@ function projectReport(
     student_details: [student._id, student.name, student.displayName, student.firstName, student.lastName,
       student.admissionNumber, student.gender, student.dateOfBirth, student.guardianName, student.guardianPhone,
       student.address, student.houseName, report.classId, report.className],
+    // Replacing a sign-off image is not a correction to an already issued report.
     presentation: [report.templateId ?? "classic", report.schoolName, report.schoolAddress ?? null,
       report.schoolContact ?? null, report.schoolMotto ?? null, report.headTeacherName ?? null, report.classTeacherName,
       report.theme?.primaryColor || "#0f172a", report.theme?.accentColor || "#d97706",

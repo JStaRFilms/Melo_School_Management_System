@@ -41,7 +41,7 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
   const toggleSidebar = () => {
     const next = !sidebarCollapsed;
     setSidebarCollapsed(next);
-    // Admin route prefixes have separate layouts, so retain the choice across their mounts.
+    // Retain the collapsed sidebar preference across browser reloads.
     try { localStorage.setItem(sidebarPreferenceKey, String(next)); } catch { /* In-memory preference is enough. */ }
   };
   const access = !isLoading && !isAuthenticated ? { state: "unauthenticated" as const } : workspaceAccess;
@@ -93,12 +93,18 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
     return <AuthoritativeForbiddenView moduleTitle="Admin workspace" state="reconciliation_required" message="The default-school context could not be verified. No workspace data has been opened. Retry after your school administrator reviews access." returnLabel="Retry access check" onReturnToDashboard={() => window.location.reload()} onSignOut={() => void handleSignOut()} />;
   }
   const moduleDenial = getWorkspaceModuleDenial("admin", pathname, schoolBranding?.features);
-  const branchSwitcher = access?.state === "ready" ? <BranchSwitcher
+  const renderBranchSwitcher = (placement: "rail" | "drawer") => access?.state === "ready" ? <BranchSwitcher
+    placement={placement}
     currentBranch={availableBranches?.find(branch => branch.schoolId === access.branch.schoolId) ?? { ...access.branch, status: "active", isHeadquarters: false }}
     availableBranches={availableBranches ?? []}
-    className="admin-branch-switcher"
     onSelectBranch={branchScopedRoute ? async target => {
       if (!await requestDeparture({ kind: "branch", schoolId: target.schoolId })) return false;
+      // URL record IDs belong to the branch that opened them, not the next branch.
+      const current = new URL(window.location.href);
+      for (const key of ["schoolId", "classId", "sessionId", "termId", "subjectId", "studentId", "userId", "membershipId", "reportCardId", "groupId", "returnTo", "printClass", "view", "preview"]) {
+        current.searchParams.delete(key);
+      }
+      if (current.href !== window.location.href) window.history.replaceState(null, "", current);
       selectSchool(target.schoolId);
       return true;
     } : undefined}
@@ -126,12 +132,11 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
       onChangePassword={authClient.changePassword}
       renderShell={slots => <AdminWorkspaceFrame
         {...slots}
-        key={pathname}
         pathname={pathname}
         schoolName={schoolBranding?.name ?? "Melo Admin"}
         fullBleed={fullBleed}
         focus={getAdminHomeFocus(access)}
-        branchSwitcher={branchSwitcher}
+        renderBranchSwitcher={renderBranchSwitcher}
         branchName={access?.state === "ready" && access.branch.name !== schoolBranding?.name ? access.branch.name : undefined}
         themeMode={themeMode}
         themeToggle={<ThemeToggle preference={preference} onChange={onChange} />}

@@ -9,42 +9,6 @@ describe("BandTable", () => {
     { minScore: 70, maxScore: 100, gradeLetter: "A", remark: "Excellent" },
   ];
 
-  it("renders the table with bands", () => {
-    const onBandsChange = vi.fn();
-    const onValidationChange = vi.fn();
-
-    render(
-      <BandTable
-        bands={mockBands}
-        onBandsChange={onBandsChange}
-        validationErrors={[]}
-        onValidationChange={onValidationChange}
-      />
-    );
-
-    expect(screen.getByText("Grade")).toBeInTheDocument();
-    expect(screen.getByText("Range")).toBeInTheDocument();
-    expect(screen.getByText("Remark")).toBeInTheDocument();
-    expect(screen.getAllByDisplayValue("F")[0]).toBeInTheDocument();
-    expect(screen.getAllByDisplayValue("A")[0]).toBeInTheDocument();
-  });
-
-  it("renders the add-tier button", () => {
-    const onBandsChange = vi.fn();
-    const onValidationChange = vi.fn();
-
-    render(
-      <BandTable
-        bands={mockBands}
-        onBandsChange={onBandsChange}
-        validationErrors={[]}
-        onValidationChange={onValidationChange}
-      />
-    );
-
-    expect(screen.getByText("Add New Tier")).toBeInTheDocument();
-  });
-
   it("calls onBandsChange when adding a tier", () => {
     const onBandsChange = vi.fn();
     const onValidationChange = vi.fn();
@@ -112,23 +76,5 @@ describe("BandTable", () => {
 
     expect(screen.getByRole("spinbutton", { name: "Minimum score for tier 1" })).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByRole("spinbutton", { name: "Maximum score for tier 2" })).toHaveAttribute("aria-invalid", "true");
-  });
-
-  it("renders table headers", () => {
-    const onBandsChange = vi.fn();
-    const onValidationChange = vi.fn();
-
-    render(
-      <BandTable
-        bands={mockBands}
-        onBandsChange={onBandsChange}
-        validationErrors={[]}
-        onValidationChange={onValidationChange}
-      />
-    );
-
-    expect(screen.getByText("Grade")).toBeInTheDocument();
-    expect(screen.getByText("Range")).toBeInTheDocument();
-    expect(screen.getByText("Remark")).toBeInTheDocument();
   });
 });

@@ -134,6 +134,8 @@ export type BillingDashboardData = {
     id: string;
     name: string;
     slug: string;
+    address?: string;
+    contactEmail?: string;
   };
   settings: {
     _id: string;
@@ -226,6 +228,7 @@ export type BillingDashboardData = {
       schoolId: string;
       feePlanId: string;
       feePlanApplicationId: string | null;
+      origin?: "fee_plan" | "adhoc";
       requiresOldestFirstPayment?: boolean;
       studentId: string;
       classId: string;

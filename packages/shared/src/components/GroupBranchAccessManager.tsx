@@ -2,11 +2,13 @@
 
 import { useMemo, useState } from "react";
 import { UserMinus, UserPlus } from "lucide-react";
+import { formatBranchName } from "../branch-display";
 
 export interface GroupBranchOption {
   schoolId: string;
   name: string;
   slug: string;
+  branchLabel?: string;
   status: string;
 }
 
@@ -133,14 +135,14 @@ export function GroupBranchAccessManager({
   };
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-5">
+    <section className="rounded-xl border border-ui-border bg-ui-surface p-5">
       <div className="flex items-start gap-3">
-        <div className="rounded-lg bg-indigo-50 p-2 text-indigo-700">
+        <div className="rounded-lg bg-ui-surface-subtle p-2 text-ui-accent-fg">
           <UserPlus className="h-5 w-5" />
         </div>
         <div>
-          <h2 className="font-semibold text-slate-900">People &amp; branch access</h2>
-          <p className="mt-1 text-sm text-slate-600">
+          <h2 className="font-semibold text-ui-fg">People &amp; branch access</h2>
+          <p className="mt-1 text-sm text-ui-fg-muted">
             Give an existing group staff member access to another campus without
             creating a second login. Group links alone never grant tenant access.
           </p>
@@ -152,8 +154,8 @@ export function GroupBranchAccessManager({
           role="status"
           className={`mt-4 rounded-lg border p-3 text-sm ${
             message.kind === "error"
-              ? "border-rose-200 bg-rose-50 text-rose-800"
-              : "border-emerald-200 bg-emerald-50 text-emerald-800"
+              ? "border-status-error-border bg-status-error-bg text-status-error-fg"
+              : "border-status-success-border bg-status-success-bg text-status-success-fg"
           }`}
         >
           {message.text}
@@ -161,36 +163,36 @@ export function GroupBranchAccessManager({
       )}
 
       <div className="mt-5 grid gap-4 sm:grid-cols-2">
-        <label className="text-sm font-medium text-slate-700">
+        <label className="text-sm font-medium text-ui-fg">
           Existing campus
           <select
             value={sourceSchoolId}
             onChange={(event) =>
               updateSelection(event.target.value, targetSchoolId)
             }
-            className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5"
+            className="mt-1 w-full rounded-lg border border-ui-border bg-ui-surface p-2.5 text-ui-fg"
           >
             <option value="">Select staff source</option>
             {sourceBranches.map((branch) => (
               <option key={branch.schoolId} value={branch.schoolId}>
-                {branch.name}
+                {formatBranchName(branch, branches)}
               </option>
             ))}
           </select>
         </label>
-        <label className="text-sm font-medium text-slate-700">
+        <label className="text-sm font-medium text-ui-fg">
           Destination campus
           <select
             value={targetSchoolId}
             onChange={(event) =>
               updateSelection(sourceSchoolId, event.target.value)
             }
-            className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5"
+            className="mt-1 w-full rounded-lg border border-ui-border bg-ui-surface p-2.5 text-ui-fg"
           >
             <option value="">Select destination</option>
             {branches.map((branch) => (
               <option key={branch.schoolId} value={branch.schoolId}>
-                {branch.name}
+                {formatBranchName(branch, branches)}
               </option>
             ))}
           </select>
@@ -199,7 +201,7 @@ export function GroupBranchAccessManager({
 
       {sourceSchoolId && targetBranch && (
         <form
-          className="mt-5 space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-4"
+          className="mt-5 space-y-4 rounded-xl border border-ui-border bg-ui-surface-subtle p-4"
           onSubmit={async (event) => {
             event.preventDefault();
             if (!selectedCandidate) return;
@@ -221,13 +223,13 @@ export function GroupBranchAccessManager({
           }}
         >
           <div className="grid gap-4 sm:grid-cols-2">
-            <label className="text-sm font-medium text-slate-700">
+            <label className="text-sm font-medium text-ui-fg">
               Existing group member
               <select
                 required
                 value={personId}
                 onChange={(event) => setPersonId(event.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5"
+                className="mt-1 w-full rounded-lg border border-ui-border bg-ui-surface p-2.5"
               >
                 <option value="">
                   {candidatesLoading ? "Loading staff…" : "Select a person"}
@@ -240,26 +242,26 @@ export function GroupBranchAccessManager({
                 ))}
               </select>
             </label>
-            <label className="text-sm font-medium text-slate-700">
+            <label className="text-sm font-medium text-ui-fg">
               Branch account type
               <select
                 value={role}
                 onChange={(event) =>
                   setRole(event.target.value as "admin" | "teacher" | "staff")
                 }
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5"
+                className="mt-1 w-full rounded-lg border border-ui-border bg-ui-surface p-2.5"
               >
                 <option value="admin">Administrator</option>
                 <option value="staff">Staff</option>
                 <option value="teacher">Teacher</option>
               </select>
             </label>
-            <label className="text-sm font-medium text-slate-700">
+            <label className="text-sm font-medium text-ui-fg">
               Permission role
               <select
                 value={roleTemplateId}
                 onChange={(event) => setRoleTemplateId(event.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5"
+                className="mt-1 w-full rounded-lg border border-ui-border bg-ui-surface p-2.5"
               >
                 <option value="">
                   {role === "admin"
@@ -278,30 +280,30 @@ export function GroupBranchAccessManager({
                 ))}
               </select>
             </label>
-            <label className="text-sm font-medium text-slate-700">
+            <label className="text-sm font-medium text-ui-fg">
               Display title (optional)
               <input
                 maxLength={100}
                 value={displayTitle}
                 onChange={(event) => setDisplayTitle(event.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5"
+                className="mt-1 w-full rounded-lg border border-ui-border bg-ui-surface p-2.5"
                 placeholder="e.g. Ruga Branch Administrator"
               />
             </label>
           </div>
           {selectedCandidate && (
-            <p className="text-xs text-slate-600">
+            <p className="text-xs text-ui-fg-muted">
               Assigning {selectedCandidate.name} ({selectedCandidate.email}) to
-              {" "}{targetBranch.name}. Their existing login remains unchanged.
+              {" "}{formatBranchName(targetBranch, branches)}. Their existing login remains unchanged.
             </p>
           )}
-          <label className="block text-sm font-medium text-slate-700">
+          <label className="block text-sm font-medium text-ui-fg">
             Type <span className="font-mono">{targetBranch.slug}</span> to confirm
             <input
               required
               value={confirmation}
               onChange={(event) => setConfirmation(event.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 font-mono"
+              className="mt-1 w-full rounded-lg border border-ui-border bg-ui-surface p-2.5 font-mono"
             />
           </label>
           <div className="flex flex-wrap items-center gap-3">
@@ -312,7 +314,7 @@ export function GroupBranchAccessManager({
                 !selectedCandidate ||
                 confirmation !== targetBranch.slug
               }
-              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+              className="rounded-lg bg-ui-accent px-4 py-2 text-sm font-semibold text-ui-accent-contrast disabled:opacity-50"
             >
               {pending ? "Saving…" : "Grant branch access"}
             </button>
@@ -326,22 +328,22 @@ export function GroupBranchAccessManager({
       )}
 
       {targetBranch && (
-        <div className="mt-6 border-t border-slate-200 pt-5">
-          <h3 className="text-sm font-semibold text-slate-900">
-            Active staff in {targetBranch.name}
+        <div className="mt-6 border-t border-ui-border pt-5">
+          <h3 className="text-sm font-semibold text-ui-fg">
+            Active staff in {formatBranchName(targetBranch, branches)}
           </h3>
           {branchStaffLoading ? (
-            <p className="mt-3 text-sm text-slate-500">Loading branch staff…</p>
+            <p className="mt-3 text-sm text-ui-fg-muted">Loading branch staff…</p>
           ) : branchStaff.length === 0 ? (
-            <p className="mt-3 text-sm text-slate-500">No active staff found.</p>
+            <p className="mt-3 text-sm text-ui-fg-muted">No active staff found.</p>
           ) : (
-            <ul className="mt-3 divide-y rounded-lg border border-slate-200">
+            <ul className="mt-3 divide-y rounded-lg border border-ui-border">
               {branchStaff.map((member) => (
                 <li key={member.personId} className="p-3">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      <p className="text-sm font-semibold text-slate-900">{member.name}</p>
-                      <p className="text-xs text-slate-500">
+                      <p className="text-sm font-semibold text-ui-fg">{member.name}</p>
+                      <p className="text-xs text-ui-fg-muted">
                         {member.email} · {member.displayTitle ?? member.role}
                       </p>
                     </div>
@@ -353,7 +355,7 @@ export function GroupBranchAccessManager({
                         !member.hasOtherBranch
                       }
                       onClick={() => setRevokePersonId(member.personId)}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-rose-700 disabled:text-slate-400"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-status-error-fg disabled:text-ui-fg-muted"
                     >
                       <UserMinus className="h-3.5 w-3.5" />
                       Revoke
@@ -373,7 +375,7 @@ export function GroupBranchAccessManager({
 
       {selectedRevocation && targetBranch && (
         <form
-          className="mt-4 space-y-3 rounded-xl border border-rose-200 bg-rose-50 p-4"
+          className="mt-4 space-y-3 rounded-xl border border-status-error-border bg-status-error-bg p-4"
           onSubmit={async (event) => {
             event.preventDefault();
             const revoked = await onRevoke({
@@ -389,10 +391,10 @@ export function GroupBranchAccessManager({
             }
           }}
         >
-          <p className="text-sm font-semibold text-rose-900">
-            Revoke {selectedRevocation.name} from {targetBranch.name}
+          <p className="text-sm font-semibold text-status-error-fg">
+            Revoke {selectedRevocation.name} from {formatBranchName(targetBranch, branches)}
           </p>
-          <label className="block text-sm font-medium text-rose-900">
+          <label className="block text-sm font-medium text-status-error-fg">
             Reason
             <textarea
               required
@@ -400,30 +402,30 @@ export function GroupBranchAccessManager({
               maxLength={500}
               value={revokeReason}
               onChange={(event) => setRevokeReason(event.target.value)}
-              className="mt-1 min-h-20 w-full rounded-lg border border-rose-300 bg-white p-2.5"
+              className="mt-1 min-h-20 w-full rounded-lg border border-status-error-border bg-ui-surface p-2.5"
             />
           </label>
-          <label className="block text-sm font-medium text-rose-900">
+          <label className="block text-sm font-medium text-status-error-fg">
             Type <span className="font-mono">{targetBranch.slug}</span> to confirm
             <input
               required
               value={revokeConfirmation}
               onChange={(event) => setRevokeConfirmation(event.target.value)}
-              className="mt-1 w-full rounded-lg border border-rose-300 bg-white p-2.5 font-mono"
+              className="mt-1 w-full rounded-lg border border-status-error-border bg-ui-surface p-2.5 font-mono"
             />
           </label>
           <div className="flex gap-3">
             <button
               type="submit"
               disabled={pending || revokeConfirmation !== targetBranch.slug}
-              className="rounded-lg bg-rose-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+              className="rounded-lg bg-status-error-bg px-4 py-2 text-sm font-semibold text-status-error-fg disabled:opacity-50"
             >
               {pending ? "Saving…" : "Confirm revocation"}
             </button>
             <button
               type="button"
               onClick={() => setRevokePersonId("")}
-              className="text-sm font-semibold text-slate-700"
+              className="text-sm font-semibold text-ui-fg"
             >
               Cancel
             </button>
@@ -431,7 +433,7 @@ export function GroupBranchAccessManager({
         </form>
       )}
 
-      <p className="mt-4 text-xs text-slate-500">
+      <p className="mt-4 text-xs text-ui-fg-muted">
         Group: <span className="font-mono">{groupSlug}</span>. Revocation takes
         effect on the next authorized branch request; it does not delete the person.
       </p>

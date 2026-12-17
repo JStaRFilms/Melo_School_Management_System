@@ -6,7 +6,7 @@ import { draftRegistry, isDraftFormKey, parseDraftPayload, type DraftFormKey } f
 import { getAuthenticatedSchoolMembership } from "./auth";
 import { resolveDraftExpiryDate } from "../foundation/draftGuard";
 import { recordAuditEventHelper } from "./audit";
-import { TEACHER_PLANNING_CAPABILITIES } from "./rbac";
+import { requireCapability, TEACHER_PLANNING_CAPABILITIES } from "./rbac";
 
 const scope = { schoolId: v.id("schools"), formKey: v.string(), entityId: v.optional(v.string()) };
 const instance = { schoolId: v.id("schools"), draftId: v.id("formDrafts"), expectedRevision: v.number() };
@@ -19,9 +19,9 @@ async function authority(ctx: QueryCtx | MutationCtx, schoolId: Id<"schools">, f
   const auth = await getAuthenticatedSchoolMembership(ctx, { schoolId });
   if (!isDraftFormKey(formKey)) return fail("SCHEMA_REJECTED", "This form has no reviewed draft schema.");
   const policy = draftRegistry[formKey];
-  const admitsDelegatedEmailReviewer = formKey === "institutional_email_review";
-  const admitsDelegatedFeePlanManager = formKey === "fee_plan_builder";
-  if (!auth.isSchoolAdmin && !(policy.authority === "staff" && auth.role === "teacher") && !admitsDelegatedEmailReviewer && !admitsDelegatedFeePlanManager)
+  const admitsDelegatedOperator = formKey === "family_onboarding" || formKey === "staff_onboarding" ||
+    formKey === "institutional_email_review" || formKey === "fee_plan_builder";
+  if (!auth.isSchoolAdmin && !(policy.authority === "staff" && auth.role === "teacher") && !admitsDelegatedOperator)
     fail("FORBIDDEN", "Draft creation is not permitted for this form.");
   const capability = formKey === "curriculum_plan" ? TEACHER_PLANNING_CAPABILITIES : ({
     student_onboarding: "enrollment.intakes.manage", family_onboarding: "enrollment.intakes.manage",
@@ -32,6 +32,7 @@ async function authority(ctx: QueryCtx | MutationCtx, schoolId: Id<"schools">, f
   } as const)[formKey];
   // Managed teachers are subject to the same restrictions as managed administrators.
   await getAuthenticatedSchoolMembership(ctx, { schoolId, capability });
+  if (admitsDelegatedOperator) await requireCapability(ctx, schoolId, capability);
   // Entity editing requires a domain-specific ownership resolver, not arbitrary string IDs.
   if (entityId !== undefined) fail("SCHEMA_REJECTED", "This draft schema supports new records only.");
   return { auth, policy, formKey };

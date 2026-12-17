@@ -1,4 +1,4 @@
-import { ConvexError } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -7,7 +7,7 @@ import { buildBillingPeriodKey } from "./foundation/splitPricing";
 import { requireCapability } from "./academic/rbac";
 import { canManageInvoiceReductions, currentInvoiceReductionPolicy, directReductionPermission, siblingPostingKey } from "./invoiceReductionRules";
 import {
-  deriveBillingInvoiceStatus, matchesReviewedPeriodAllocations, minorToNaira, nairaToMinor, normalizeBillingText, oldestFirstAttemptScope,
+  computeBillingInvoiceTotal, deriveBillingInvoiceStatus, matchesReviewedPeriodAllocations, minorToNaira, nairaToMinor, normalizeBillingText, oldestFirstAttemptScope,
 } from "./billingShared";
 
 type Invoice = Doc<"studentInvoices">;
@@ -64,6 +64,54 @@ export function financeKey(value: string) {
   const key = value.trim();
   if (!key || key.length > 200) throw new ConvexError("Enter a valid request reference");
   return key;
+}
+
+export const optionalInvoiceSelectionArgs = {
+  invoiceId: v.id("studentInvoices"), lineItemId: v.string(), isSelected: v.boolean(),
+};
+
+export async function updateOptionalInvoiceSelection(ctx: MutationCtx, invoice: Invoice,
+  { lineItemId, isSelected }: { lineItemId: string; isSelected: boolean }, actor: Actor) {
+  if (invoice.revokedAt != null || !["issued", "overdue", "partially_paid"].includes(invoice.status)) {
+    throw new ConvexError("Add-ons can only be changed on open bills.");
+  }
+  const item = invoice.lineItems.find(row => row.id === lineItemId && row.isOptional);
+  if (!item) throw new ConvexError("Optional add-on not found on this bill.");
+  if (item.amount < 0) throw new ConvexError("Negative invoice items cannot be changed. Request approval for discounts separately.");
+  if ((item.isSelected !== false) === isSelected) return;
+
+  const lineItems = invoice.lineItems.map(row => row === item ? { ...row, isSelected } : row);
+  const { subtotal } = computeBillingInvoiceTotal({ lineItems });
+  const subtotalMinor = nairaToMinor(subtotal);
+  const { paidMinor, waiverMinor, discountMinor } = invoiceAmounts(invoice);
+  if (subtotalMinor - waiverMinor - discountMinor < paidMinor) {
+    throw new ConvexError(paidMinor > 0 ? "Removing this add-on would make the bill less than the amount already paid."
+      : "Removing this add-on would make the bill less than its discounts and waivers.");
+  }
+
+  // An oldest-first attempt can be stored against a different bill, even in an earlier session.
+  const related = await ctx.db.query("studentInvoices").withIndex("by_student", q => q.eq("studentId", invoice.studentId)).take(101);
+  const paymentPending = () => new ConvexError("A payment may still be in progress. Check its status before changing add-ons.");
+  if (related.length > 100) throw paymentPending();
+  const pendingPayment = await ctx.db.query("billingPayments").withIndex("by_invoice", q => q.eq("invoiceId", invoice._id))
+    .filter(q => q.eq(q.field("status"), "pending")).first();
+  if (pendingPayment) throw paymentPending();
+  for (const bill of related) {
+    if (bill.schoolId !== invoice.schoolId || bill.currency !== invoice.currency) continue;
+    const pending = await ctx.db.query("billingPaymentAttempts").withIndex("by_school_and_invoice", q =>
+      q.eq("schoolId", invoice.schoolId).eq("invoiceId", bill._id)).filter(q => q.and(
+        q.or(q.eq(q.field("paymentId"), null), q.eq(q.field("paymentId"), undefined)),
+        ...(bill._id === invoice._id ? [] : [q.neq(q.field("oldestFirstReview"), undefined)]),
+      )).first();
+    if (pending) throw paymentPending();
+  }
+
+  await postLedgerEntry(ctx, {
+    kind: "adjustment", invoice, schoolId: invoice.schoolId,
+    idempotencyKey: `items:${invoice._id}:${invoice.ledgerVersion ?? "legacy"}`,
+    request: JSON.stringify([lineItemId, isSelected]), amountMinor: subtotalMinor - nairaToMinor(invoice.subtotal),
+    lineItems, actor, reason: isSelected ? "Selected an optional invoice item" : "Removed an optional invoice item",
+  });
 }
 
 export async function matchesPortalCheckoutPeriod(ctx: QueryCtx, attempt: Doc<"billingPaymentAttempts">, invoice: Invoice) {
@@ -248,12 +296,16 @@ async function applyInvoiceEffect(ctx: MutationCtx, invoice: Invoice, effect: Ef
   const amountPaid = minorToNaira(paidMinor);
   const collectionFundingMinor = { ...(invoice.collectionFundingMinor ?? emptyCollectionFunding) };
   if (fundingSource !== "waiver") collectionFundingMinor[fundingSource] += effect.paidMinor;
+  // A fee-plan bill with only unchecked add-ons isn't waived; there is nothing to pay yet.
+  const awaitingFirstSelection = invoice.origin === "fee_plan" && subtotalMinor === 0 &&
+    (invoice.status === "issued" || invoice.status === "overdue") &&
+    (patch.lineItems ?? invoice.lineItems).some(item => item.isOptional && item.isSelected === false && item.amount > 0);
   await ctx.db.patch("studentInvoices", invoice._id, {
     subtotal: minorToNaira(subtotalMinor), amountPaid, totalAmount,
     waiverAmount: minorToNaira(waiverMinor), discountAmount: minorToNaira(discountMinor),
     balanceDue: minorToNaira(totalMinor - paidMinor), collectionFundingMinor,
     ledgerVersion: (invoice.ledgerVersion ?? 0) + 1, updatedAt: now,
-    status: deriveBillingInvoiceStatus({ totalAmount, amountPaid, dueDate: invoice.dueDate, now }),
+    status: awaitingFirstSelection ? "issued" : deriveBillingInvoiceStatus({ totalAmount, amountPaid, dueDate: invoice.dueDate, now }),
     ...patch,
   });
 }
@@ -336,7 +388,7 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
     splitAttempt.oldestFirstReview.termId !== invoice.termId || splitAttempt.oldestFirstReview.amountMinor !== amountMinor ||
     command.fundingSource !== "family" || command.supersedesEntryId
   )) throw new ConvexError("The payment does not match the reviewed checkout");
-  if (invoice?.manualOutstandingFee && command.kind === "payment" && !splitAttempt) {
+  if (invoice?.manualOutstandingFee && command.kind === "payment" && command.provider !== "manual" && !splitAttempt) {
     throw new ConvexError("Use the original reviewed fee checkout for this payment");
   }
   let approvedVersion = splitAttempt?.oldestFirstReview?.reviewedVersion;
@@ -555,6 +607,13 @@ export async function postLedgerEntry(ctx: MutationCtx, command: Command): Promi
           lastPaymentId: paymentId, lastPaymentAt: command.kind === "payment" ? command.receipt.receivedAt : now,
         } : {}),
       });
+      if (cancel && invoice.manualOutstandingFee) {
+        const claim = await ctx.db.query("documentedArrearsReferences").withIndex("by_invoice", q =>
+          q.eq("invoiceId", invoice._id)).unique();
+        if (claim?.status === "active") {
+          await ctx.db.patch("documentedArrearsReferences", claim._id, { status: "released", updatedAt: now });
+        }
+      }
     }
   }
   if (credit) {

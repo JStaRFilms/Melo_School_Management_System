@@ -5,13 +5,16 @@ import { invoicePaymentInstructions, paymentInstructionsValidator } from "./foun
 import { isOnlineCheckoutOffered, oldestFirstPaymentsEnabled } from "./foundation/billingGate";
 import { resolveSchoolModuleFeatures } from "@school/shared/product-modules";
 import { fundingSource, receiptAllocationSplit } from "../schema/v2Finance";
-import { matchesPortalCheckoutPeriod, paymentRefundTotals, receiptStatus, unmatchedBySettlement } from "./billingLedger";
+import {
+  matchesPortalCheckoutPeriod, optionalInvoiceSelectionArgs, paymentRefundTotals, receiptStatus,
+  unmatchedBySettlement, updateOptionalInvoiceSelection,
+} from "./billingLedger";
 import { resumableOldestFirstCheckout } from "./billingOutstandingFees";
 import { minorToNaira, nairaToMinor } from "./billingShared";
 import { resolveEffectiveSchoolRouting } from "./academic/splitBilling";
 import type { Doc, Id } from "../_generated/dataModel";
 import { api } from "../_generated/api";
-import { query, type QueryCtx } from "../_generated/server";
+import { mutation, query, type QueryCtx } from "../_generated/server";
 import { formatClassDisplayName, normalizeHumanName } from "@school/shared/name-format";
 import { getPortalStudentAccess, resolvePortalMemberships, resolvePortalStudentContext, type PortalAuth } from "./academic/portalIdentity";
 import { getReleasedStudentReportCard, reportCardResultValidator } from "./academic/reportCards";
@@ -110,6 +113,7 @@ const portalBillingInvoiceValidator = v.object({
   invoiceNumber: v.string(),
   feePlanName: v.string(),
   currency: v.string(),
+  subtotal: v.number(),
   totalAmount: v.number(),
   amountPaid: v.number(),
   balanceDue: v.number(),
@@ -134,6 +138,8 @@ const portalBillingInvoiceValidator = v.object({
       amount: v.number(),
       category: v.string(),
       order: v.number(),
+      isOptional: v.boolean(),
+      isSelected: v.boolean(),
     })
   ),
   notes: v.union(v.string(), v.null()),
@@ -239,7 +245,7 @@ export const portalWorkspaceDataValidator = v.object({
   ),
   selectedResultKind: v.literal("end_of_term"),
   selectedReportCard: v.union(v.null(), reportCardResultValidator),
-  selectedResultState: v.union(v.literal("released"), v.literal("withheld"), v.literal("no_eligible_record"), v.literal("revoked")),
+  selectedResultState: v.union(v.literal("released"), v.literal("withheld"), v.literal("no_eligible_record"), v.literal("revoked"), v.null()),
   selectedReportMode: v.union(v.null(), v.literal("graded"), v.literal("narrative")),
   selectedReportNeedsReview: v.boolean(),
   selectedNarrativeReport: v.union(v.null(), portalNarrativeReportValidator),
@@ -349,13 +355,29 @@ export const canAccessPortal = query({
   },
 });
 
-async function getAccessibleStudentsAcrossPortalMemberships(ctx: QueryCtx, portalAuth: PortalAuth) {
+async function getAccessibleStudentsWithSchools(ctx: QueryCtx, portalAuth: PortalAuth) {
   const access = await getPortalStudentAccess(ctx, portalAuth);
-  const entries = [];
-  for (const entry of access) {
-    const school = await ctx.db.get(entry.student.schoolId);
-    if (!school) continue;
-    const classDoc = await ctx.db.get(entry.student.classId);
+  const schoolIds = [...new Set(access.map(({ student }) => student.schoolId))];
+  const schoolsById = new Map(await Promise.all(schoolIds.map(async id => [id, await ctx.db.get(id)] as const)));
+  return access.flatMap(entry => {
+    const school = schoolsById.get(entry.student.schoolId);
+    return school ? [{ ...entry, school }] : [];
+  });
+}
+
+async function getAccessibleStudentsAcrossPortalMemberships(ctx: QueryCtx, portalAuth: PortalAuth) {
+  const access = await getAccessibleStudentsWithSchools(ctx, portalAuth);
+  const classIds = [...new Set(access.map(({ student }) => student.classId))];
+  const schools = new Map(access.map(({ school }) => [school._id, school]));
+  const [classes, schoolLogos] = await Promise.all([
+    Promise.all(classIds.map(async id => [id, await ctx.db.get(id)] as const)),
+    Promise.all([...schools.values()].map(async school => [school._id, await getSafeReportImageUrl(ctx, school.logoStorageId)] as const)),
+  ]);
+  const classById = new Map(classes);
+  const logosById = new Map(schoolLogos);
+  return access.map(entry => {
+    const { school } = entry;
+    const classDoc = classById.get(entry.student.classId);
     const className = classDoc && classDoc.schoolId === school._id && !classDoc.isArchived
       ? formatClassDisplayName({
           gradeName: classDoc.gradeName,
@@ -363,14 +385,8 @@ async function getAccessibleStudentsAcrossPortalMemberships(ctx: QueryCtx, porta
           name: classDoc.name,
         })
       : "Current class";
-    entries.push({
-      ...entry,
-      school,
-      schoolLogoUrl: await getSafeReportImageUrl(ctx, school.logoStorageId),
-      className,
-    });
-  }
-  return entries;
+    return { ...entry, schoolLogoUrl: logosById.get(school._id) ?? null, className };
+  });
 }
 
 async function portalReleaseEvidence(ctx: QueryCtx, args: {
@@ -582,6 +598,7 @@ export const getWorkspaceData = query({
     termId: v.optional(v.union(v.id("academicTerms"), v.null())),
     resultKind: v.optional(v.literal("end_of_term")),
     historyLimit: v.optional(v.number()),
+    omitAcademicContent: v.optional(v.literal(true)),
     now: v.optional(v.number()),
   },
   returns: portalWorkspaceDataValidator,
@@ -614,11 +631,12 @@ export const getWorkspaceData = query({
     // student's issued card or its older history.
     const eventTime = args.now;
     if (eventTime !== undefined) validateEventTime(eventTime);
-    const [requestedTerm, requestedSession, activeSessions, notificationSetting] = await Promise.all([
+    const [requestedTerm, requestedSession, activeSessions, activeTerms, notificationSetting] = await Promise.all([
       args.termId ? ctx.db.get(args.termId) : Promise.resolve(null),
       args.sessionId ? ctx.db.get(args.sessionId) : Promise.resolve(null),
       ctx.db.query("academicSessions").withIndex("by_school_active", q => q.eq("schoolId", schoolId).eq("isActive", true)).take(2),
-      resolveDomainSetting(ctx, schoolId, "notification_preferences"),
+      ctx.db.query("academicTerms").withIndex("by_school_active", q => q.eq("schoolId", schoolId).eq("isActive", true)).take(64),
+      args.omitAcademicContent ? null : resolveDomainSetting(ctx, schoolId, "notification_preferences"),
     ]);
     if ((args.termId && (!requestedTerm || requestedTerm.schoolId !== schoolId)) ||
         (args.sessionId && (!requestedSession || requestedSession.schoolId !== schoolId)) ||
@@ -630,26 +648,26 @@ export const getWorkspaceData = query({
     const activeSession = activeSessions.find(session => !session.isArchived) ??
       sortNewestFirst(recentSessions.filter(session => !session.isArchived))[0] ?? null;
     const selectedSession = requestedTerm
-      ? await ctx.db.get(requestedTerm.sessionId)
+      ? requestedSession ?? (activeSession?._id === requestedTerm.sessionId ? activeSession : await ctx.db.get(requestedTerm.sessionId))
       : requestedSession ?? activeSession;
     if (selectedSession && selectedSession.schoolId !== schoolId) throw new ConvexError("Invalid session or term");
-    const sessionTerms = selectedSession && !requestedTerm
-      ? await ctx.db.query("academicTerms").withIndex("by_session", q => q.eq("sessionId", selectedSession._id)).take(64)
-      : [];
-    const activeTerms = await ctx.db.query("academicTerms")
-      .withIndex("by_school_active", q => q.eq("schoolId", schoolId).eq("isActive", true)).take(64);
+    const [sessionTerms, separateActiveTerms] = await Promise.all([
+      selectedSession && !requestedTerm
+        ? ctx.db.query("academicTerms").withIndex("by_session", q => q.eq("sessionId", selectedSession._id)).take(64)
+        : [],
+      activeSession && (requestedTerm || activeSession._id !== selectedSession?._id)
+        ? ctx.db.query("academicTerms").withIndex("by_session", q => q.eq("sessionId", activeSession._id)).take(64)
+        : null,
+    ]);
     const pickTerm = (sessionId: Id<"academicSessions"> | undefined, fallback: typeof sessionTerms) =>
       activeTerms.find(term => term.sessionId === sessionId) ??
       sortNewestFirst(fallback)[0] ?? null;
     const selectedTerm = requestedTerm ?? pickTerm(selectedSession?._id, sessionTerms);
-    const activeSessionTerms = activeSession && (requestedTerm || activeSession._id !== selectedSession?._id)
-      ? await ctx.db.query("academicTerms").withIndex("by_session", q => q.eq("sessionId", activeSession._id)).take(64)
-      : sessionTerms;
-    const activeTerm = pickTerm(activeSession?._id, activeSessionTerms);
+    const activeTerm = pickTerm(activeSession?._id, separateActiveTerms ?? sessionTerms);
     const selectedSessionId = selectedSession?._id ?? null;
     const selectedTermId = selectedTerm?._id ?? null;
     const notificationPreferences =
-      notificationSetting.value ?? {
+      notificationSetting?.value ?? {
         showReportUpdates: true,
         showTeacherComments: true,
         showUpcomingEvents: true,
@@ -709,6 +727,39 @@ export const getWorkspaceData = query({
     const students = normalizedStudents.filter(
       (student): student is NonNullable<typeof student> => student !== null
     );
+
+    const context = {
+      school: {
+        id: school._id,
+        name: normalizeHumanName(school.name),
+        logoUrl: selectedStudentRow ? selectedStudentRow.schoolLogoUrl : await getSafeReportImageUrl(ctx, school.logoStorageId),
+        theme: { primaryColor: "#020617", accentColor: "#2563eb" },
+      },
+      viewer: {
+        userId,
+        name: getReadableUserName(selectedMembership.user).displayName || "Portal user",
+        role: portalRole,
+        schoolId,
+      },
+      students,
+      selectedStudentId,
+      selectedSessionId,
+      selectedTermId,
+      selectedStudent: students.find(student => student.studentId === selectedStudentId) ?? null,
+      activeSession: activeSession ? { id: activeSession._id, name: normalizeHumanName(activeSession.name) } : null,
+      activeTerm: activeTerm ? { id: activeTerm._id, name: normalizeHumanName(activeTerm.name) } : null,
+      selectedResultKind: "end_of_term" as const,
+    };
+    if (args.omitAcademicContent) return {
+      ...context,
+      selectedReportCard: null,
+      selectedResultState: null,
+      selectedReportMode: null,
+      selectedReportNeedsReview: false,
+      selectedNarrativeReport: null,
+      history: [],
+      notifications: [],
+    };
 
     // The reporting family is selected before reading a graded payload. A
     // narrative period without an issued snapshot cannot borrow a graded card.
@@ -909,43 +960,9 @@ export const getWorkspaceData = query({
     }
 
     return {
-      school: {
-        id: school._id,
-        name: normalizeHumanName(school.name),
-        logoUrl: await getSafeReportImageUrl(ctx, school.logoStorageId),
-        theme: {
-          primaryColor: "#020617",
-          accentColor: "#2563eb",
-        },
-      },
-      viewer: {
-        userId,
-        name: getReadableUserName(selectedMembership.user).displayName || "Portal user",
-        role: portalRole,
-        schoolId,
-      },
-      students,
-      selectedStudentId,
-      selectedSessionId,
-      selectedTermId,
-      selectedStudent: selectedStudent
-        ? students.find((student) => String(student.studentId) === String(selectedStudent._id)) ?? null
-        : null,
-      activeSession: activeSession
-        ? {
-            id: activeSession._id,
-            name: normalizeHumanName(activeSession.name),
-          }
-        : null,
-      activeTerm: activeTerm
-        ? {
-            id: activeTerm._id,
-            name: normalizeHumanName(activeTerm.name),
-          }
-        : null,
+      ...context,
       selectedReportCard,
       selectedResultState,
-      selectedResultKind: "end_of_term" as const,
       selectedReportMode,
       selectedReportNeedsReview: selectedResolution.needsReview,
       selectedNarrativeReport,
@@ -962,7 +979,7 @@ export const getBillingData = query({
   returns: portalBillingDataValidator,
   handler: async (ctx, args) => {
     const portalAuth = await resolvePortalMemberships(ctx);
-    const accessibleStudentRows = await getAccessibleStudentsAcrossPortalMemberships(ctx, portalAuth);
+    const accessibleStudentRows = await getAccessibleStudentsWithSchools(ctx, portalAuth);
     const selectedStudentRow =
       args.studentId === undefined || args.studentId === null
         ? accessibleStudentRows[0] ?? null
@@ -995,11 +1012,8 @@ export const getBillingData = query({
 
     const householdInvoices = (
       await Promise.all(
-        accessibleStudentRows.map(({ student }) =>
-          ctx.db
-            .query("studentInvoices")
-            .withIndex("by_student", (q: any) => q.eq("studentId", student._id))
-            .collect()
+        accessibleStudentRows.filter(({ student }) => student.schoolId === schoolId).map(({ student }) =>
+          ctx.db.query("studentInvoices").withIndex("by_student", q => q.eq("studentId", student._id)).collect()
         )
       )
     )
@@ -1066,6 +1080,7 @@ export const getBillingData = query({
         invoiceNumber: invoice.invoiceNumber,
         feePlanName: invoice.feePlanNameSnapshot,
         currency: invoice.currency,
+        subtotal: invoice.subtotal,
         totalAmount: invoice.totalAmount,
         amountPaid: invoice.amountPaid,
         balanceDue: invoice.balanceDue,
@@ -1078,8 +1093,8 @@ export const getBillingData = query({
           allowOnlinePayments: Boolean(settingsRecord?.allowOnlinePayments),
           invoice: { balanceDue: invoice.balanceDue, status: invoice.status },
         }),
-        lineItems: invoice.lineItems.map(({ id, label, amount, category, order }) => ({
-          id, label, amount, category, order,
+        lineItems: invoice.lineItems.map(({ id, label, amount, category, order, isOptional, isSelected }) => ({
+          id, label, amount, category, order, isOptional: Boolean(isOptional), isSelected: !isOptional || isSelected !== false,
         })),
         notes: invoice.notes ?? null,
       }));
@@ -1119,6 +1134,25 @@ export const getBillingData = query({
       invoices,
       payments,
     };
+  },
+});
+
+export const togglePortalInvoiceOptionalItem = mutation({
+  args: optionalInvoiceSelectionArgs,
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const auth = await resolvePortalMemberships(ctx);
+    const invoice = await ctx.db.get("studentInvoices", args.invoiceId);
+    const access = invoice && (await getPortalStudentAccess(ctx, auth)).find(({ student, portalMembership }) =>
+      portalMembership.role === "parent" && portalMembership.user.schoolId === invoice.schoolId &&
+      student._id === invoice.studentId && student.schoolId === invoice.schoolId);
+    if (!invoice || !access) throw new ConvexError("Bill not found.");
+
+    await updateOptionalInvoiceSelection(ctx, invoice, args, {
+      role: "parent", userId: access.portalMembership.user._id,
+      personId: auth.canonicalPersonId ?? undefined, membershipId: access.portalMembership.membershipId ?? undefined,
+    });
+    return null;
   },
 });
 

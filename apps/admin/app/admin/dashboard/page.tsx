@@ -51,23 +51,24 @@ export default function AdminDashboardPage() {
   const sections = useAdminSections();
   const canOpen = (href: string) => sections.some(section => section.href === href);
   const can = (capability: string) => hasEffectiveCapability(access, capability);
-  // Academic setup still requires the legacy school-admin identity on the server.
-  const academicAdmin = access?.state === "ready" && (access.compatibility.legacyRole === "admin" || access.compatibility.legacyIsSchoolAdmin);
-  const canViewClasses = academicAdmin && can("academic.classes.manage");
-  const canViewTeachers = academicAdmin && can("staff.list.view");
-  const canViewSubjects = academicAdmin && can("academic.subjects.manage");
-  const canViewBilling = canOpen("/billing") && can("finance.reports.view");
+  const schoolId = access?.state === "ready" ? access.branch.schoolId as Id<"schools"> : undefined;
+  const canViewClasses = Boolean(schoolId) && can("academic.classes.manage");
+  const canViewTeachers = Boolean(schoolId) && can("staff.list.view");
+  const canViewSubjects = Boolean(schoolId) && can("academic.subjects.manage");
+  const canViewBilling = Boolean(schoolId) && canOpen("/billing") && can("finance.reports.view");
   const [now] = useState(() => Date.now());
-  const classes = useQuery(academic.listClasses, canViewClasses ? {} : "skip");
-  const teachers = useQuery(academic.listTeachers, canViewTeachers ? {} : "skip");
-  const subjects = useQuery(academic.listSubjects, canViewSubjects ? {} : "skip");
-  const sessions = useQuery(academic.listSessions, canViewClasses ? {} : "skip");
+  // Bucket upcoming-event queries to the minute so returning to Home hits the warm subscription cache.
+  const eventsFromTimestamp = Math.floor(now / 60_000) * 60_000;
+  const classes = useQuery(academic.listClasses, canViewClasses ? { schoolId } : "skip");
+  const teachers = useQuery(academic.listTeachers, canViewTeachers ? { schoolId } : "skip");
+  const subjects = useQuery(academic.listSubjects, canViewSubjects ? { schoolId } : "skip");
+  const sessions = useQuery(academic.listSessions, canViewClasses ? { schoolId } : "skip");
   const activeSession = sessions?.find(item => item.isActive);
-  const terms = useQuery(academic.listTermsBySession, activeSession ? { sessionId: activeSession._id } : "skip");
+  const terms = useQuery(academic.listTermsBySession, activeSession ? { schoolId, sessionId: activeSession._id } : "skip");
   const activeTerm = terms?.find(item => item.isActive);
-  const updates = useQuery(academic.listAcademicTimelineAuditEvents, canViewClasses ? {} : "skip");
-  const events = useQuery(api.functions.academic.events.listEvents, canViewClasses ? { fromTimestamp: now } : "skip");
-  const billing = useQuery(api.functions.billing.getBillingDashboard, canViewBilling ? {} : "skip");
+  const updates = useQuery(academic.listAcademicTimelineAuditEvents, canViewClasses ? { schoolId } : "skip");
+  const events = useQuery(api.functions.academic.events.listEvents, canViewClasses ? { schoolId, fromTimestamp: eventsFromTimestamp } : "skip");
+  const billing = useQuery(api.functions.billing.getBillingDashboard, canViewBilling ? { schoolId } : "skip");
   const focus = getAdminHomeFocus(access);
   const admissionsSchoolId = focus === "admissions" && access?.state === "ready" && access.membership && canOpen("/admin/admissions") && can("enrollment.applications.list")
     ? access.branch.schoolId as Id<"schools"> : undefined;

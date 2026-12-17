@@ -116,13 +116,17 @@ describe("teacher selected-branch shell", () => {
     mocks.departure.mockResolvedValueOnce(false);
     render(<StaffWorkspace><p>Exam records</p></StaffWorkspace>);
     expect(mocks.query).toHaveBeenCalledWith(expect.anything(), { schoolId: "default" });
-    fireEvent.change(screen.getByRole("combobox", { name: "Active branch" }), { target: { value: "branch-two" } });
-    await waitFor(() => expect(mocks.departure).toHaveBeenCalledWith({ kind: "branch", schoolId: "branch-two" }));
+    const switcher = screen.getByRole("button", { name: /Active branch:/ });
+    fireEvent.click(switcher);
+    fireEvent.click(screen.getByRole("option", { name: "Branch Two" }));
+    await waitFor(() => expect(switcher).toHaveAttribute("aria-disabled", "false"));
+    expect(mocks.departure).toHaveBeenCalledWith({ kind: "branch", schoolId: "branch-two" });
     expect(mocks.select).not.toHaveBeenCalled();
     expect(mocks.replace).not.toHaveBeenCalled();
 
     mocks.departure.mockResolvedValueOnce(true);
-    fireEvent.change(screen.getByRole("combobox", { name: "Active branch" }), { target: { value: "branch-two" } });
+    fireEvent.click(switcher);
+    fireEvent.click(screen.getByRole("option", { name: "Branch Two" }));
     await waitFor(() => expect(mocks.select).toHaveBeenCalledWith("branch-two"));
     expect(mocks.replace).toHaveBeenCalledWith("/assessments/exams/entry");
   });
@@ -218,7 +222,7 @@ describe("teacher selected-branch shell", () => {
     expect(mocks.clear).toHaveBeenCalled();
     expect(mocks.push).toHaveBeenCalledWith("/");
     expect(screen.queryByText(/Sign out \/ use another account/)).not.toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Active branch" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Active branch:/ })).toBeInTheDocument();
   });
 
   it("welcomes an unassigned teacher on the dashboard without ending the session", () => {

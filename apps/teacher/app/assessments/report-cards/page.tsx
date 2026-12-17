@@ -10,6 +10,7 @@ import {
   ReportCardBatchNavigator,
   ReportCardBatchPreflight,
   ReportCardDigitalView,
+  ReportCardSignatures,
   ReportCardPdfPrintView,
   ReportCardToolbar,
   ReportCardPrintBlockedNotice,
@@ -212,6 +213,7 @@ function TeacherReportCardPageContent() {
         reportCard.excludesFinalExam ? <>
           <ResultsSummary reportCard={reportCard} />
           <p className="break-words p-3 text-sm text-ui-fg"><strong>{reportCard.reportAuthorityTitle ?? DEFAULT_REPORT_AUTHORITY_TITLE}:</strong> {reportCard.headTeacherComment || "—"}</p>
+          <ReportCardSignatures report={reportCard} />
         </> : <ReportCardDigitalView reportCard={reportCard} />
       ) : reportCard.excludesFinalExam ? (
         <MidtermPrint reports={singleReport} />

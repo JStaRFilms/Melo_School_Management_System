@@ -10,21 +10,25 @@ import {
   billingPaymentProviderStatusValidator,
   normalizeBillingText,
 } from "./billingShared";
-import { createBillingGatewayAdapter } from "./billingGateway";
+import { createBillingGatewayAdapter, getMeloMasterPaystackSecretKey } from "./billingGateway";
 import { isProviderReadyForPayments } from "./foundation/billingGate";
 import { getAuthenticatedSchoolMembership } from "./academic/auth";
+import { requireCapability } from "./academic/rbac";
+import { resolveEffectiveSchoolRouting } from "./academic/splitBilling";
 
 type PaystackMode = "test" | "live";
 
 const paystackProviderValidator = v.literal("paystack");
 
 const savePaystackGatewayConfigValidator = v.object({
+  schoolId: v.optional(v.id("schools")),
   mode: billingPaymentProviderModeValidator,
   publicKey: v.optional(v.union(v.string(), v.null())),
   secretKey: v.optional(v.union(v.string(), v.null())),
 });
 
 const validatePaystackGatewayConfigValidator = v.object({
+  schoolId: v.optional(v.id("schools")),
   mode: billingPaymentProviderModeValidator,
 });
 
@@ -307,11 +311,20 @@ async function buildPaystackProviderOverview(
     live: await buildStateForMode("live"),
   };
 
+  const commercialRouting = await resolveEffectiveSchoolRouting(ctx, schoolId);
+  const activeSubaccount = activeMode === "live"
+    ? commercialRouting.liveSubaccountCode
+    : commercialRouting.testSubaccountCode;
+  const allowOnlinePayments = Boolean(settingsRecord?.allowOnlinePayments);
+  const readyForPayments = commercialRouting.routingMode === "mode_b_split"
+    ? allowOnlinePayments && Boolean(activeSubaccount) && Boolean(getMeloMasterPaystackSecretKey(activeMode))
+    : modes[activeMode].readyForPayments;
+
   return {
     provider: "paystack" as const,
     activeMode,
-    allowOnlinePayments: Boolean(settingsRecord?.allowOnlinePayments),
-    readyForPayments: modes[activeMode].readyForPayments,
+    allowOnlinePayments,
+    readyForPayments,
     modes,
   };
 }
@@ -534,8 +547,9 @@ export const saveSchoolPaystackGatewayConfig = mutation({
   args: savePaystackGatewayConfigValidator,
   returns: billingPaystackProviderModeStateValidator,
   handler: async (ctx, args): Promise<BillingPaystackProviderModeState> => {
-    const viewer = await getAuthenticatedSchoolMembership(ctx, { capability: "finance.bank_details.manage" });
-    assertAdmin(viewer);
+    const viewer = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "finance.bank_details.manage" });
+    if (args.schoolId) await requireCapability(ctx, viewer.schoolId, "finance.bank_details.manage");
+    else assertAdmin(viewer);
 
     const result: BillingPaystackProviderModeState = await ctx.runMutation((internal as any).functions.billingProviders.saveSchoolPaystackGatewayConfigInternal, {
       schoolId: viewer.schoolId,
@@ -553,11 +567,11 @@ export const validateSchoolPaystackGatewayConfig = action({
   args: validatePaystackGatewayConfigValidator,
   returns: billingPaystackProviderModeStateValidator,
   handler: async (ctx, args): Promise<BillingPaystackProviderModeState> => {
-    const viewer = await ctx.runQuery(api.functions.auth.getViewerContext, { capability: "finance.bank_details.manage" });
+    const viewer = await ctx.runQuery(api.functions.auth.getViewerContext, { schoolId: args.schoolId, capability: "finance.bank_details.manage" });
     if (!viewer) {
       throw new ConvexError("Unauthorized");
     }
-    assertAdmin({ isSchoolAdmin: viewer.isSchoolAdmin === true });
+    if (!args.schoolId) assertAdmin({ isSchoolAdmin: viewer.isSchoolAdmin === true });
 
     const gatewayContext = await ctx.runQuery(
       (internal as any).functions.billingProviders.resolveSchoolPaystackGatewaySecretContextInternal,

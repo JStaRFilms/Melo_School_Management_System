@@ -43,7 +43,7 @@ type FrameProps = Parameters<NonNullable<WorkspaceNavbarProps["renderShell"]>>[0
   schoolName: string;
   fullBleed: boolean;
   focus: ReturnType<typeof getAdminHomeFocus>;
-  branchSwitcher: ReactNode;
+  renderBranchSwitcher: (placement: "rail" | "drawer") => ReactNode;
   branchName?: string;
   themeMode: ThemeMode;
   themeToggle: ReactNode;
@@ -58,10 +58,23 @@ type FrameProps = Parameters<NonNullable<WorkspaceNavbarProps["renderShell"]>>[0
 
 export function AdminWorkspaceFrame({
   pathname, schoolName, brandMark, accountMenu, status, content, sections, style, onClickCapture,
-  fullBleed, focus, branchSwitcher, branchName, themeMode, themeToggle, sidebar, connectionStatus, notificationSchoolId,
+  fullBleed, focus, renderBranchSwitcher, branchName, themeMode, themeToggle, sidebar, connectionStatus, notificationSchoolId,
   searchSchoolId, access, features, branchScopedOnly = false,
 }: FrameProps) {
-  const [dialog, setDialog] = useState<AdminDomain | "more" | "search" | "notifications" | null>(null);
+  const [dialogState, setDialogState] = useState<{
+    kind: AdminDomain | "more" | "search" | "notifications";
+    pathname: string;
+  } | null>(null);
+  const dialog = dialogState?.pathname === pathname ? dialogState.kind : null;
+  const setDialog = useCallback(
+    (next: AdminDomain | "more" | "search" | "notifications" | null) => {
+      setDialogState(next ? { kind: next, pathname } : null);
+    },
+    [pathname],
+  );
+  useEffect(() => {
+    setDialogState((current) => (current && current.pathname !== pathname ? null : current));
+  }, [pathname]);
   const [search, setSearch] = useState("");
   const [shortcut, setShortcut] = useState("Ctrl K");
   useEffect(() => {
@@ -74,10 +87,13 @@ export function AdminWorkspaceFrame({
   const domainTitle = activeDomain ? domainLabels[activeDomain] : "Admin";
   const currentPageLabel = sections.find(section => section.href === pathname)?.label ?? currentPage?.nav?.label ?? currentPage?.platform?.label;
   const groups = ADMIN_DOMAINS.map(id => ({ id, links: sections.filter(section => section.domain === id) })).filter(group => group.links.length > 0);
-  const openDirectory = useCallback((id: AdminDomain | "more" | "search") => { setSearch(""); setDialog(id); }, []);
+  const openDirectory = useCallback((id: AdminDomain | "more" | "search") => { setSearch(""); setDialog(id); }, [setDialog]);
   const navItems = groups.map(({ id, links }): UiNavItem => {
     const Icon = domainIcons[id];
-    const destination = id === "home" ? links[0] : null;
+    // The registry orders Finance entry points. The permitted menu is still
+    // available from the active Finance item and from More.
+    const destination = id === "home" ? links[0] : id === "finance" && activeDomain !== "finance"
+      ? links.find(link => link.task === "Billing") : undefined;
     return {
       id, label: domainLabels[id], icon: <Icon className="h-4 w-4" />,
       href: destination?.href,
@@ -130,7 +146,8 @@ export function AdminWorkspaceFrame({
       section.task && ADMIN_TASK_DESCRIPTIONS[section.task], ...(section.searchKeywords ?? [])].join(" ").toLowerCase();
     return keywords.every(word => haystack.includes(word));
   };
-  const renderLink: NonNullable<AppShellProps["renderLink"]> = props => <Link {...props} />;
+  const renderLink = useCallback<NonNullable<AppShellProps["renderLink"]>>(props => <Link {...props} />, []);
+  const navigationValue = useMemo(() => ({ sections, pathname, access }), [sections, pathname, access]);
   const markActive = (links: WorkspaceSection[]) => links.map(link => ({ ...link, active: link === activeSection }));
   const results = dialog === "search" ? sections.filter(matches) : [];
   const directory = groups.filter(group => dialog === "more" || group.id === dialog)
@@ -140,9 +157,10 @@ export function AdminWorkspaceFrame({
     });
   return (
     <FeaturesContext.Provider value={features}>
-    <NavigationContext.Provider value={{ sections, pathname, access }}>
+    <NavigationContext.Provider value={navigationValue}>
       <AppShell
         style={style}
+        scrollResetKey={pathname}
         onClickCapture={event => {
           if (dialog && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.target instanceof Element) {
             // Release native modal focus before the unsaved-changes guard opens its own dialog.
@@ -153,7 +171,7 @@ export function AdminWorkspaceFrame({
         }}
         dark={themeMode === "dark"}
         fullBleed={fullBleed}
-        contentClassName={activeDomain === "home" ? "mx-auto max-w-[1180px] px-3.5 pb-3 pt-4 min-[721px]:px-[25px] min-[721px]:pb-3.5 min-[721px]:pt-6" : undefined}
+        contentClassName={`mx-auto w-full min-w-0 max-w-[1180px] px-3.5 min-[721px]:px-[25px]${activeDomain === "home" ? " pb-3 pt-4 min-[721px]:pb-3.5 min-[721px]:pt-6" : ""}`}
         sidebar={sidebar}
         brandSlot={<div className="flex min-w-0 items-center gap-2.5 min-[1200px]:group-data-[sidebar-compact=true]/sidebar:justify-center">
           {brandMark}
@@ -179,7 +197,7 @@ export function AdminWorkspaceFrame({
         status={status}
         navItems={navItems}
         mobileNavItems={mobileNavItems}
-        railFooter={<div className="min-h-[57px] pb-[57px]">{branchSwitcher}</div>}
+        railFooter={<div className="min-h-[57px] w-full min-w-0 pb-[68px]">{renderBranchSwitcher("rail")}</div>}
         renderLink={renderLink}
         overlay={dialog && <WorkspaceDialog key={dialog} dismissOnBackdrop placement={isDirectory ? "directory" : "center"} title={dialog === "search" ? "Search pages and records" : dialog === "notifications" ? "Notifications" : dialog === "more" ? "More" : domainLabels[dialog]} onClose={() => setDialog(null)}>
           {dialog === "search" ? <>
@@ -191,7 +209,7 @@ export function AdminWorkspaceFrame({
             ? <AdminNotifications schoolId={notificationSchoolId} canOpenAudit={sections.some(section => section.href === "/admin/audit")} />
             : <p className="py-2 text-sm text-ui-fg-muted">Notifications aren’t available for this account.</p>
           : <div className="space-y-4">
-            {dialog === "more" && branchSwitcher && <div className="min-[721px]:hidden">{branchSwitcher}</div>}
+            {dialog === "more" && <div className="empty:hidden min-[721px]:hidden">{renderBranchSwitcher("drawer")}</div>}
             <input ref={searchInput} type="search" value={search} onChange={event => setSearch(event.target.value)} maxLength={100}
               aria-label="Find a page" placeholder={dialog === "more" ? "Find a page" : `Search ${domainLabels[dialog]}`}
               className="min-h-11 w-full rounded-lg border border-ui-border bg-ui-surface-subtle px-3 text-sm text-ui-fg focus-visible:outline focus-visible:outline-ui-accent-fg" />

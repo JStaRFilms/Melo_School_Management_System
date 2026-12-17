@@ -1,32 +1,24 @@
-# Feature: Refactor Students Workbench
+# Admin Students, subject assignments, and family
 
-**Status:** Implemented
+## What staff can do
 
-## Goal
-Modernize the `/academic/students` page by implementing the "Independent Scroll Workbench" pattern. This will replace the current card-heavy layout with a high-density, split-bucket interface that separates student management/editing (Sidebar) from the enrollment matrix (Main content).
+- **Students overview** (`/academic/students`): choose a session to see enrollment and setup gaps by class. Select a class for its roster, or use quick search to open a student without choosing a class first. Both open the same [student drawer](./AdminRecordProfiles.md#profiles) on Overview. Select the name in the drawer to open the full profile.
+- **Inside a class** (`/academic/students?classId=…`): Roster opens first. Switch to **Subject assignments** to assign or clear subjects in the table or phone picker. The roster and assignments cover the session, not the term. The class links preserve the branch, class, session and term. School-wide Classes remains in Academics, not among the class links.
+- **Student directory and editor** (`/academic/students/edit`): search the enrollment directory by name or admission number and filter by enrollment status. Open Identity & photo, Placement, Parents & contacts, or Enrollment history. Start an admission from **Add student** on Students or from the directory. Adding from a class keeps that class selected; adding from the overview asks for a class. Student onboarding and the existing transfer, corrections, and import workflows remain separate.
+- **Family** (`/admin/records/family?studentId=…`): open the household linked to an authorized student, select a guardian, and see linked students. Finance viewers can see how much was applied to each student’s issued fees for a specified term and currency. This does not identify a payer.
 
-## Layout Structure
-- **Container**: `lg:h-screen lg:overflow-hidden flex flex-col bg-surface-200`
-- **Sidebar (Right, Desktop)**: `lg:w-[450px] lg:h-full lg:overflow-y-auto border-l border-slate-200/60 bg-white/40 backdrop-blur-xl custom-scrollbar p-6`
-  - Purpose: Contains `StudentCreationForm` (when no student selected) or `StudentProfileEditor` (when a student is selected).
-- **Main Content (Left, Desktop)**: `flex-1 lg:h-full lg:overflow-y-auto custom-scrollbar p-6`
-  - Purpose: Contains `AdminHeader`, `EnrollmentFilters`, and the `SubjectSelectionMatrix`.
+The route links preserve the branch, class, session, related term, and selected student. Subject assignments and the editor support the selected branch. The separate Family record and legacy student routes still require the account’s default school; the editor’s Parents & contacts section remains available on the selected branch. A term never scopes subject assignments. The [approved Students design](https://doop.design/c/yDCUiwC-AF?page=HYGaoShf6D) shows the overview, roster, assignments and empty student profile.
 
-## Key Changes
-1.  **Simplify Header**: Remove verbose explanatory text. Use `AdminHeader` with `StatGroup` for matrix summary.
-2.  **Ghost Scrollbars**: Inject custom CSS for clean, high-density scrollbars.
-3.  **Mobile Refinement**: Use `AdminSheet` for editing student profiles on mobile.
-4.  **Density**: Use `AdminSurface` and consistent spacing to reduce visual clutter.
-5.  **State Management**: Maintain `selectedStudentId` to toggle between creation and editing in the sidebar.
+## Data flow and permissions
 
-## Data Flow
-- **RSC Default**: The page remains a Client Component (`"use client"`) due to heavy interactivity with Convex queries and mutations.
-- **Matrix Interaction**: Toggling subjects in the matrix remains instant via Convex mutations.
-- **Sidebar Sync**: Selecting a student in the matrix updates `selectedStudentId`, which swaps the creation form for the profile editor in the sidebar.
+The canonical Admin route registry governs access. The overview and roster queries require `enrollment.intakes.manage` and use the selected branch and session. They use canonical class membership and count recorded subject selections and valid guardian links. A student missing both counts once in Needs setup. The inactive tile counts archived, withdrawn and graduated students in the branch separately. Historical rows use recorded placement evidence; the roster does not guess historical subject offerings from today's class. Session snapshot counts admitted and promoted students on the roster and checks current family portal access against the linked accounts. If the read limit is reached, the page reports that totals are unavailable rather than showing a partial count.
 
-## Components to Reuse/Update
-- `AdminHeader`: For the title and stats.
-- `StatGroup`: For matrix status (Total Students, Total Subjects, etc.).
-- `AdminSheet`: For mobile editing.
-- `StudentCreationForm` & `StudentProfileEditor`: Updated to fit the new workbench layout.
-- `SubjectSelectionMatrix`: The core focal point of the main area.
+Quick search reads the active branch by name or admission number. It requires enrollment or report-preview permission and returns only the student and class identifiers, names and admission number. The same query supports `/admin/records/student` without a student ID. The editor still uses the existing profile, photo, enrollment and household reads and mutations. Changing a student's active class still requires review.
+
+Family opens through the student, not a caller-supplied family or guardian ID. The route confirms the anchor student in the selected school via `getStudentProfile`, then loads the household via `getFamilyRecordProfile`, which requires `enrollment.intakes.manage`, enforces the school boundary, and includes non-archived linked students regardless of enrollment status (active, suspended, graduated, withdrawn). Guardian selection is limited to the returned links. Finance data is requested only when the viewer has `finance.reports.view` and the Billing/Collections workspace section (`/billing/collections`) is enabled; it reads bounded per-student term totals via `getFamilyTermAppliedFees` scoped to school, household, session, term, and currency (excluding draft and cancelled invoices and avoiding school-wide payment scans). An unavailable read or no issued invoices is not reported as zero.
+
+No table, index, migration or mutation was added. [#287](https://github.com/JStaRFilms/Melo_School_Management_System/issues/287) tracks what is not wired, including sending a reviewed email to one selected guardian.
+
+## Browser acceptance
+
+On isolated synthetic QA, open People → Students. Check the totals against the seeded class rosters, including a student missing both setup items and an inactive student. Pick a session and confirm that a class opens on Roster and that All classes returns to the same session and term. Compare the drawer from quick search and from the roster, and verify that a branch switch closes it. Open an empty student profile with `tab=fees`, search, and confirm the resulting profile keeps that tab. Check that Classes stays in Academics but not the class links. Open Subject assignments, make a permitted subject change, and reload to confirm it. Open the student editor, use directory search, and confirm the same branch/class/session/term and selected student on return. Check identity, current placement and separate enrollment history. Open Family, switch guardians, and check that the return link reopens Parents & contacts. With Finance access, verify applied amounts, zero and no-issued-fees states for the chosen term. Without it, verify no fee section; a user without enrollment access must not open the family directly. Repeat the profile and subject selection on a phone. Do not send email or exercise payment paths.

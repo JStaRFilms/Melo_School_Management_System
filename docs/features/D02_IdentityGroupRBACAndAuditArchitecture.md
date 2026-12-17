@@ -252,6 +252,12 @@ In a multi-branch environment, a user (e.g., Proprietor or Traveling Teacher) po
 > **ZERO CLIENT TRUST**:
 > The client-supplied `activeSchoolId` is treated strictly as an **untrusted request argument**. The backend NEVER accepts assertions such as `role`, `isSchoolAdmin`, or `permissions` from the client. Every incoming query and mutation must resolve authority through `resolveActiveMembership(ctx, requestedSchoolId)`.
 
+#### Branch labels
+
+`schools.branchLabel` is optional display text for distinguishing branches that share a school name. The Admin and Teacher switchers use it when present; otherwise, they show the school slug when another active school in the switcher has the same name. The label does not change `schools.name`, report card headers, or branch access.
+
+A group proprietor with an active group membership can set or clear the label for a linked, active branch from **Operations → School group**. Platform administrators can also edit it from **Schools**. Convex checks authority, trims the label, and records the change in `auditEvents`. Existing schools need no backfill.
+
 #### Proposed Backend Resolution Shape (not an implementation inventory)
 
 The code below is a target shape for future membership-capability enforcement, not the current resolver. Until that enforcement migration is separately approved, the implemented identity lookup is exactly the token-first/trusted-subject compatibility model in §2.3: canonical `tokenIdentifier` first; exact trusted-issuer `subject` only for an unlinked `users.authId` legacy row; no email fallback or role-derived canonical assignment.

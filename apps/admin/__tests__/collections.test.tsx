@@ -9,6 +9,7 @@ import CollectionsPage from "../app/billing/collections/page";
 
 type ReadyAccess = Extract<WorkspaceAccessSummary, { state: "ready" }>;
 let effectiveCapabilities: ReadyAccess["effectiveCapabilities"];
+let billingAuthorized: boolean;
 const readyAccess = () => ({
   state: "ready", branch: { schoolId: "school", name: "School", slug: "school", status: "active" },
   membership: null, displayTitle: null, effectiveCapabilities,
@@ -17,7 +18,10 @@ const readyAccess = () => ({
   teacherAssignments: { source: "domain_checks_required", legacyTeacherId: null },
 } satisfies ReadyAccess);
 vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ workspaceAccess: readyAccess() }) }));
-vi.mock("@/AdminWorkspaceFrame", () => ({ useAdminNavigation: () => ({ pathname: "/billing/collections", access: readyAccess(), sections: [] }) }));
+vi.mock("@/AdminWorkspaceFrame", () => ({
+  useAdminNavigation: () => ({ pathname: "/billing/collections", access: readyAccess(), sections: [] }),
+  useAdminSections: () => [{ href: "/billing/collections" }, ...(billingAuthorized ? [{ href: "/billing", label: "Billing & Invoices" }] : [])],
+}));
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/billing/collections",
@@ -38,6 +42,8 @@ const readClass = vi.fn();
 vi.spyOn(client, "watchQuery").mockImplementation((...[query, args]) => ({
   localQueryResult: () => {
     const name = getFunctionName(query);
+    if (name.endsWith(":getStudentRecordSummary")) return { name: "Ada Cole", admissionNumber: "123", className: "Primary 4", photoUrl: null, status: "active" };
+    if (name.endsWith(":getStudentTermFees")) return { totals: { ...totals, termAndRegularBilledMinor: totals.subtotalMinor, pastDueBilledMinor: 0 }, invoices: [{ number: "INV-1", issuedAt: 1, billedMinor: 12500, dueMinor: 5500 }], payments: [] };
     return name.endsWith(":listCollectionTerms") ? readTerms() : name.endsWith(":getCollectionClass") ? readClass(args) : readPage(args);
   },
   onUpdate(callback) {
@@ -60,6 +66,7 @@ const term = (termId: string, termName: string, active: boolean) => ({ sessionId
 
 beforeEach(() => {
   effectiveCapabilities = ["finance.reports.view"];
+  billingAuthorized = true;
   replaceState(null, "", "/billing/collections");
   vi.spyOn(window.history, "replaceState").mockImplementation((...args) => {
     replaceState(...args);
@@ -87,6 +94,19 @@ beforeEach(() => {
 
 afterEach(() => { vi.mocked(window.history.replaceState).mockRestore(); });
 
+it.each([true, false])("shows the header action only when Billing is authorized (%s), even if totals fail", (authorized) => {
+  billingAuthorized = authorized;
+  readPage.mockImplementationOnce(() => { throw new Error("Unavailable"); });
+  renderCollections();
+  expect(screen.getByRole("heading", { name: "Collections" })).toBeVisible();
+  const billing = screen.queryByRole("link", { name: "Billing & Invoices" });
+  if (authorized) {
+    expect(billing).toHaveAttribute("href", "/billing");
+    expect(billing?.closest("header")).toContainElement(screen.getByRole("heading", { name: "Collections" }));
+  } else expect(billing).not.toBeInTheDocument();
+  expect(window.location.pathname).toBe("/billing/collections");
+});
+
 it("opens the active term, then drills into a class and separates sponsor payments from waivers", () => {
   renderCollections();
   expect(screen.getByRole("combobox", { name: "Term" })).toHaveValue("first");
@@ -97,14 +117,18 @@ it("opens the active term, then drills into a class and separates sponsor paymen
   expect(classes[0]).toHaveAccessibleName(/Primary 4/);
   expect(within(classes[0]).getByText("2 students billed")).toBeVisible();
   fireEvent.click(classes[0]);
+  readPage.mockClear();
+  act(() => listeners.forEach(callback => callback()));
+  expect(readPage).not.toHaveBeenCalledWith(expect.objectContaining({ classId: undefined }));
   expect(screen.getByRole("button", { name: "All classes" })).toHaveFocus();
   expect(screen.getByText("School · First Term · 2026/2027")).toBeVisible();
   expect(screen.queryByRole("combobox", { name: "Term" })).not.toBeInTheDocument();
   expect(screen.getAllByText("Primary 4")).toHaveLength(1);
   expect(screen.getByRole("button", { name: /Dara Nwosu.*Fully reduced/i })).toBeVisible();
   expect(readPage).toHaveBeenCalledWith(expect.objectContaining({ schoolId: "school", sessionId: "session", termId: "first", currency: "NGN", classId: "p4" }));
-  fireEvent.click(screen.getByRole("button", { name: /Ada Cole.*Part-paid/i }));
-  const inspector = within(screen.getByRole("dialog", { name: "Student balance" }));
+  const trigger = screen.getByRole("button", { name: /Ada Cole.*Part-paid/i });
+  fireEvent.click(trigger);
+  const inspector = within(screen.getByRole("dialog", { name: "Student profile" }));
   expect(inspector.getByText("Ada Cole")).toBeVisible();
   expect(inspector.queryByRole("link", { name: /Ada Cole/ })).not.toBeInTheDocument();
   expect(within(inspector.getByRole("region", { name: "Payments applied" })).getByText(money(2000))).toBeVisible();
@@ -112,6 +136,7 @@ it("opens the active term, then drills into a class and separates sponsor paymen
   expect(reductions.getByText(money(-1000))).toBeVisible();
   expect(reductions.getByText(money(13500))).toBeVisible();
   fireEvent.click(inspector.getByRole("button", { name: "Close" }));
+  expect(trigger).toHaveFocus();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "Primary 4", level: 1 })).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "All classes" }));
@@ -135,10 +160,24 @@ it.each(["enrollment.intakes.manage", "academic.report_cards.preview"] as const)
   renderCollections();
   fireEvent.click(screen.getByRole("button", { name: /Primary 4/ }));
   fireEvent.click(screen.getByRole("button", { name: /Ada Cole.*Part-paid/i }));
-  const inspector = within(screen.getByRole("dialog", { name: "Student balance" }));
+  const inspector = within(screen.getByRole("dialog", { name: "Student profile" }));
+  expect(inspector.getByRole("tab", { name: "Fees", selected: true })).toBeVisible();
   expect(inspector.getByRole("link", { name: "Ada Cole, student profile" })).toHaveAttribute(
-    "href", "/admin/records/student?studentId=student&classId=p4&sessionId=session&termId=first",
+    "href", "/admin/records/student?schoolId=school&studentId=student&classId=p4&sessionId=session&termId=first&tab=fees",
   );
+});
+
+it("hands off the class and term to Billing only for issuers and restores focus on return", () => {
+  const { rerender } = renderCollections();
+  fireEvent.click(screen.getByRole("button", { name: /Primary 4/ }));
+  expect(screen.queryByRole("link", { name: /Create one-off bill/ })).not.toBeInTheDocument();
+  effectiveCapabilities.push("finance.invoices.issue");
+  rerender(<ConvexProvider client={client}><CollectionsPage /></ConvexProvider>);
+  expect(screen.getByRole("link", { name: /Create one-off bill/ })).toHaveAttribute("href",
+    "/billing?schoolId=school&classId=p4&sessionId=session&termId=first&from=collections&oneOff=1");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  act(() => window.history.replaceState(null, "", "/billing/collections?schoolId=school&classId=p4&sessionId=session&termId=first&focus=oneOffBill"));
+  expect(screen.getByRole("link", { name: /Create one-off bill/ })).toHaveFocus();
 });
 
 it("does not show zero totals when the term is loading or unavailable", () => {
@@ -227,8 +266,8 @@ it("updates the open class and inspector after a rename, then focuses the term p
   readClass.mockReturnValue({ id: "p4", name: "Year 4" });
   act(() => { listeners.forEach(callback => callback()); });
   expect(screen.getByRole("heading", { level: 1, name: "Year 4" })).toBeVisible();
-  const dialog = screen.getByRole("dialog", { name: "Student balance" });
-  expect(dialog).toHaveAccessibleDescription(/Year 4/);
+  const dialog = screen.getByRole("dialog", { name: "Student profile" });
+  expect(within(dialog).getByText("123 · Year 4")).toBeVisible();
   fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
 
   readPage.mockReturnValue(page([]));

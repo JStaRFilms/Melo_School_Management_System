@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { Id } from "@school/convex/_generated/dataModel";
 import { afterEach, expect, it, vi } from "vitest";
 import { DepartureGuardProvider } from "@school/shared/drafts";
 import { TeacherCreationForm } from "../app/academic/teachers/components/TeacherCreationForm";
@@ -39,12 +40,12 @@ it("preserves a teacher's explicit middle and compound surname during a first-na
 
 it("creates admin names with parts rather than reparsing a combined full name", async () => {
   mocks.action.mockResolvedValue({ email: "admin@example.test" });
-  render(<AdminCreationForm onSuccess={vi.fn()} onError={vi.fn()} />);
+  render(<AdminCreationForm schoolId={"branch-two" as Id<"schools">} onSuccess={vi.fn()} onError={vi.fn()} />);
   fill();
   fireEvent.change(screen.getByLabelText("Work email"), { target: { value: "admin@example.test" } });
   fireEvent.change(screen.getByLabelText("Temporary password"), { target: { value: "Synthetic!123" } });
   fireEvent.click(screen.getByRole("button", { name: "Authorize Role" }));
-  await waitFor(() => expect(mocks.action).toHaveBeenCalledWith(expect.objectContaining({ name: "Mary Jane De La Cruz", firstName: "Mary", middleName: "Jane", lastName: "De La Cruz" })));
+  await waitFor(() => expect(mocks.action).toHaveBeenCalledWith(expect.objectContaining({ schoolId: "branch-two", name: "Mary Jane De La Cruz", firstName: "Mary", middleName: "Jane", lastName: "De La Cruz" })));
 });
 
 it("keeps full-name-only import rows editable and switches to parts only by deliberate input", async () => {

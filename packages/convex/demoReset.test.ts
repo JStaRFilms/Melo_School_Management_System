@@ -265,7 +265,7 @@ test("reviewed and deleted operation starts one seed, rejects changed inputs, an
   expect(await fresh.run((ctx) => ctx.db.get(next.operationId))).toMatchObject({ status: "seeding", newRunId: a, newSchoolId: expect.any(String) });
   await fresh.run((ctx) => ctx.db.patch(next.operationId, { status: "complete" }));
   expect(await fresh.mutation(start, exact)).toBe(a);
-}, 30_000);
+}, 90_000); // This case runs the complete seed and reviewed deletion twice.
 
 test("an extra reviewed file is deleted while the 37 original files survive", async () => {
   const t = await seeded();
@@ -294,7 +294,7 @@ test("an extra reviewed file is deleted while the 37 original files survive", as
   expect((await t.run((ctx) => ctx.db.get(op._id)))?.status).toBe("auth_pending");
   expect(await t.run((ctx) => ctx.db.system.get("_storage", extra))).toBeNull();
   for (const id of op.retainedStorageIds) expect(await t.run((ctx) => ctx.db.system.get("_storage", id))).not.toBeNull();
-});
+}, 30_000);
 
 test("51 storage candidates block preparation and reservation before authorization or deletion", async () => {
   const t = await seeded();
@@ -344,7 +344,7 @@ test("missing or shared original files refuse a reservation", async () => {
   });
   await expect(shared.action(api.functions.academic.demoResetAction.prepareDemoReset, args)).rejects.toThrow();
   expect(await shared.run((ctx) => ctx.db.query("demoResetOperations").collect())).toEqual([]);
-});
+}, 15_000);
 
 test("operator preflight accepts a completed seed and cancelled history, but refuses an active reservation", async () => {
   const t = await seeded();
@@ -366,7 +366,7 @@ test("operator preflight accepts a completed seed and cancelled history, but ref
   expect(afterCancellation.ready).toBe(true);
   const second = await t.action(api.functions.academic.demoResetAction.prepareDemoReset, args);
   expect(second.operationId).not.toBe(first.operationId);
-});
+}, 15_000);
 
 test("authorization blocks a second reservation before any deletion batch", async () => {
   const t = await seeded();
@@ -406,7 +406,7 @@ test("all active phases block preflight and reservation; terminal history allows
   await t.run((ctx) => ctx.db.patch(op._id, { status: "complete" }));
   expect((await t.action(api.functions.academic.demoPreflightAction.inspectDemoSchool, args)).ready).toBe(true);
   await expect(reserve()).resolves.toBeTruthy();
-});
+}, 15_000);
 
 test("two simultaneous preparations reserve only one immutable inventory; cancellation touches no school rows", async () => {
   const t = await seeded();

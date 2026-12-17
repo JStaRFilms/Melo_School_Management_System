@@ -158,40 +158,37 @@ function computeOldestFirstPartialPolicy(args: {
     return { allowPartialPayments: false, minimumPartialMinor: null };
   }
   const first = args.buckets[0];
-  const firstInvoice = first.bills[0].invoice;
-  const firstSaasRemaining = args.initialSaasRemainingByPeriod.get(first.billingPeriodKey) ?? 0;
-  let firstBucketMin: number | null =
-    first.transactionKind === "tuition_invoice"
-      ? computeMinimumPartialPaymentKobo({
-          balanceDueKobo: first.balanceMinor,
-          meloSaasRemainingKobo: firstSaasRemaining,
-          routingMode: "mode_b_split",
-        })
-      : first.balanceMinor > MIN_PARTIAL_PAYMENT_KOBO
-        ? MIN_PARTIAL_PAYMENT_KOBO
-        : null;
-
-  if (firstInvoice.allowPartialPayments === false) {
-    firstBucketMin = null;
-  } else if (firstBucketMin !== null) {
-    const minApplied = nairaToMinor(firstInvoice.amountPaid) === 0 ? (firstInvoice.firstPaymentMinMinor ?? 0) : 0;
-    if (minApplied > 0) {
-      const adjustedMin =
-        first.bills.length > 1 && first.transactionKind === "tuition_invoice" && firstSaasRemaining > 0 && firstSaasRemaining < first.balanceMinor
-          ? Math.ceil((minApplied * first.balanceMinor) / (first.balanceMinor - firstSaasRemaining))
-          : minApplied;
-      const effective = Math.max(firstBucketMin, adjustedMin);
-      firstBucketMin = effective < first.balanceMinor ? effective : null;
+  const { invoice, balanceMinor } = first.bills[0];
+  const policy = oldestFirstInvoicePolicy(invoice, args.routingAllowPartial);
+  const saasRemaining = first.transactionKind === "tuition_invoice"
+    ? args.initialSaasRemainingByPeriod.get(first.billingPeriodKey) ?? 0 : 0;
+  const splitMinimum = first.transactionKind === "tuition_invoice"
+    ? computeMinimumPartialPaymentKobo({
+        balanceDueKobo: first.balanceMinor, meloSaasRemainingKobo: saasRemaining, routingMode: "mode_b_split",
+      })
+    : MIN_PARTIAL_PAYMENT_KOBO;
+  let minimum = balanceMinor;
+  if (policy.allowPartialPayments && splitMinimum !== null) {
+    const invoiceMinimum = Math.max(MIN_PARTIAL_PAYMENT_KOBO, policy.firstPaymentMinMinor ?? 0);
+    let requestedMinimum = invoiceMinimum;
+    if (first.bills.length > 1 && saasRemaining > 0 && saasRemaining < first.balanceMinor) {
+      // Invert the rounded SaaS deduction so the amount applied to the bill meets its minimum.
+      const bucketBalance = BigInt(first.balanceMinor);
+      const schoolShare = bucketBalance - BigInt(saasRemaining);
+      requestedMinimum = Number((BigInt(invoiceMinimum) * bucketBalance - (bucketBalance - BigInt(1)) / BigInt(2) + schoolShare - BigInt(1)) / schoolShare);
     }
+    minimum = Math.min(balanceMinor, Math.max(splitMinimum, requestedMinimum));
   }
+  return minimum < args.totalPayableMinor
+    ? { allowPartialPayments: true, minimumPartialMinor: minimum }
+    : { allowPartialPayments: false, minimumPartialMinor: null };
+}
 
-  if (firstBucketMin !== null && firstBucketMin < args.totalPayableMinor) {
-    return { allowPartialPayments: true, minimumPartialMinor: firstBucketMin };
-  }
-  if (args.buckets.length > 1 && first.balanceMinor < args.totalPayableMinor) {
-    return { allowPartialPayments: true, minimumPartialMinor: first.balanceMinor };
-  }
-  return { allowPartialPayments: false, minimumPartialMinor: null };
+function oldestFirstInvoicePolicy(invoice: Doc<"studentInvoices">, routingAllowPartial: boolean) {
+  return {
+    allowPartialPayments: routingAllowPartial && invoice.allowPartialPayments !== false,
+    firstPaymentMinMinor: nairaToMinor(invoice.amountPaid) === 0 ? invoice.firstPaymentMinMinor : undefined,
+  };
 }
 
 async function allocateFees(fees: Awaited<ReturnType<typeof readUnpaidFees>>, amountMinor: number,
@@ -300,19 +297,18 @@ export async function quoteOldestFirstCheckout(ctx: QueryCtx, args: QuoteArgs) {
     const meloSaasRemainingKobo = remainingSaasByPeriod.get(bucket.billingPeriodKey) ?? 0;
     const alreadyChargedSaasInPeriod = saasChargedInPeriod.has(bucket.billingPeriodKey);
     const singleBill = bucket.bills.length === 1 ? bucket.bills[0].invoice : undefined;
-    const invoicePolicy = singleBill
-      ? {
-          allowPartialPayments: routing.allowPartialPayments && singleBill.allowPartialPayments !== false,
-          firstPaymentMinMinor: nairaToMinor(singleBill.amountPaid) === 0 ? singleBill.firstPaymentMinMinor : undefined,
-        }
-      : undefined;
+    const invoicePolicy = singleBill ? oldestFirstInvoicePolicy(singleBill, routing.allowPartialPayments) : undefined;
+    // Once the first bill is covered, collect any remaining SaaS fee on top, as for a full bill.
+    // This lets the allocation land on invoice boundaries instead of deducting SaaS from a full bill.
+    const pricingBalanceKobo = bucketRequestedKobo >= bucket.bills[0].balanceMinor
+      ? bucketRequestedKobo : bucket.balanceMinor;
 
     let bucketBreakdown: ReturnType<typeof calculateSplitPricing>;
     try {
       bucketBreakdown = calculateSplitPricing({
         routingMode: "mode_b_split",
         transactionKind: bucket.transactionKind,
-        balanceDueKobo: bucket.balanceMinor,
+        balanceDueKobo: pricingBalanceKobo,
         requestedAmountKobo: bucketRequestedKobo,
         meloSaasRemainingKobo,
         convenienceFeeBps: 0,
@@ -382,7 +378,6 @@ export async function quoteOldestFirstCheckout(ctx: QueryCtx, args: QuoteArgs) {
     for (const { invoice } of bucket.bills) {
       const row = rowByInvoiceId.get(invoice._id);
       if (!row?.appliedMinor || row.afterMinor === 0) continue;
-      if (invoice.allowPartialPayments === undefined && invoice.firstPaymentMinMinor === undefined) continue;
       try {
         // Aggregate checkout fees do not count toward the amount applied to an individual bill.
         calculateSplitPricing({
@@ -392,10 +387,7 @@ export async function quoteOldestFirstCheckout(ctx: QueryCtx, args: QuoteArgs) {
           requestedAmountKobo: row.appliedMinor,
           currency: invoice.currency,
           meloSaasRemainingKobo: 0,
-          invoicePolicy: {
-            allowPartialPayments: routing.allowPartialPayments && invoice.allowPartialPayments !== false,
-            firstPaymentMinMinor: nairaToMinor(invoice.amountPaid) === 0 ? invoice.firstPaymentMinMinor : undefined,
-          },
+          invoicePolicy: oldestFirstInvoicePolicy(invoice, routing.allowPartialPayments),
         });
       } catch (error) {
         if (!(error instanceof Error)) throw error;

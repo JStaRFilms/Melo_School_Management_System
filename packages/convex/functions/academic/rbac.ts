@@ -131,6 +131,24 @@ export const FACTORY_ROLE_DEFINITIONS: Record<
       "enrollment.decisions.record",
     ],
   },
+  classroom_teacher: {
+    name: "Classroom Teacher",
+    description:
+      "Classroom score entry, report card previews, lesson planning, and teaching resources for assigned classes.",
+    capabilities: [
+      "academic.assessments.enter",
+      "academic.report_cards.preview",
+      "academic.planning.use",
+      "assets.library.view",
+      "assets.download.standard",
+    ],
+  },
+  gate_security: {
+    name: "Gate Security",
+    description:
+      "Standalone Gate verification workspace to scan passes and check clearance status without fee amounts.",
+    capabilities: ["gate.scan"],
+  },
   staff_administrator: {
     name: "Staff Administrator",
     description:
@@ -168,7 +186,10 @@ export async function isMembershipProprietor(
     }
   }
 
-  // Also check if assigned proprietor role template
+  return (await proprietorRoleAssignments(ctx, membership)).some(row => !groupLink || !row.standaloneOwnership);
+}
+
+export async function proprietorRoleAssignments(ctx: Context, membership: Doc<"branchMemberships">) {
   const roleAssignments = await ctx.db
     .query("membershipRoleAssignments")
     .withIndex("by_membership", (q) => q.eq("membershipId", membership._id))
@@ -176,22 +197,23 @@ export async function isMembershipProprietor(
   if (roleAssignments.length > 100)
     throw new ConvexError("Permission configuration requires review");
 
-  for (const ra of roleAssignments) {
-    const template = await ctx.db.get(ra.roleTemplateId);
+  const owners = [];
+  for (const assignment of roleAssignments) {
+    const template = await ctx.db.get(assignment.roleTemplateId);
     if (template?.code === "proprietor") {
       await templateForSchool(ctx, template._id, membership.schoolId);
-      return true;
+      owners.push(assignment);
     }
     // Preserve explicitly reviewed historical ownership, never create it from a title.
-    if (!template && ra.roleTemplateKey === "proprietor") return true;
+    if (!template && assignment.roleTemplateKey === "proprietor") owners.push(assignment);
   }
-
-  return false;
+  return owners;
 }
 
 type Context = QueryCtx | MutationCtx;
 type Candidate = {
   candidateRoleTemplateIds?: Id<"roleTemplates">[];
+  candidateFactoryCapabilities?: string[];
   candidateDirectGrants?: string[];
   candidateDirectRestrictions?: string[];
 };
@@ -277,19 +299,35 @@ export async function getAssignableRoleTemplateForSchool(
   return template;
 }
 
-export async function ensureFactoryRoleTemplateForAssignment(
-  ctx: MutationCtx,
-  code: "principal" | "staff_administrator",
-) {
-  const definition = FACTORY_ROLE_DEFINITIONS[code];
-  const matches = (await ctx.db
+async function resolveFactoryRole(ctx: Context, code: string) {
+  if (!Object.hasOwn(FACTORY_ROLE_DEFINITIONS, code))
+    throw new ConvexError("Unknown built-in role");
+  const rows = await ctx.db
     .query("roleTemplates")
     .withIndex("by_code", (q) => q.eq("code", code))
-    .take(101))
-    .filter((template) => template.scope === "global" && template.isSystem);
-  if (matches.length > 1)
+    .take(101);
+  const matches = rows.filter((template) => template.scope === "global" && template.isSystem !== false);
+  if (rows.length > 100 || matches.length > 1)
     throw new ConvexError("Factory role template requires review");
-  if (matches[0]) return matches[0];
+  return { definition: FACTORY_ROLE_DEFINITIONS[code], template: matches[0] };
+}
+
+async function resolveOperationalFactoryRole(ctx: Context, code: string) {
+  if (code === "proprietor")
+    throw new ConvexError("Ownership assignment requires separate reviewed recovery");
+  return resolveFactoryRole(ctx, code);
+}
+
+export async function ensureFactoryRoleTemplateForAssignment(ctx: MutationCtx, code: string) {
+  if (code === "proprietor")
+    throw new ConvexError("Ownership assignment requires separate reviewed recovery");
+  return ensureFactoryRoleTemplate(ctx, code);
+}
+
+/** Only Platform governance may call this for the proprietor template. */
+export async function ensureFactoryRoleTemplate(ctx: MutationCtx, code: string) {
+  const { definition, template: existing } = await resolveFactoryRole(ctx, code);
+  if (existing) return existing;
   const now = Date.now();
   const roleTemplateId = await ctx.db.insert("roleTemplates", {
     code,
@@ -306,7 +344,7 @@ export async function ensureFactoryRoleTemplateForAssignment(
   return template;
 }
 
-async function permissionRows(
+export async function permissionRows(
   ctx: Context,
   membershipId: Id<"branchMemberships">,
 ) {
@@ -336,12 +374,22 @@ async function permissionRows(
 }
 
 /** Configuration, including a later-cleared configuration, terminates role-only compatibility. */
+export async function isMembershipPermissionManaged(
+  ctx: Context,
+  membershipId: Id<"branchMemberships">,
+) {
+  const membership = await ctx.db.get(membershipId);
+  const rows = await permissionRows(ctx, membershipId);
+  return (
+    membership?.permissionsManagedAt !== undefined ||
+    Boolean(rows.roles.length || rows.grants.length || rows.restrictions.length || rows.ceiling)
+  );
+}
+
 export async function isPermissionManaged(ctx: Context, context: ActiveMembershipContext) {
   if (context.isPlatformAdmin) return true;
   if (!context.membershipId) return false;
-  const membership = await ctx.db.get(context.membershipId);
-  const rows = await permissionRows(ctx, context.membershipId);
-  return membership?.permissionsManagedAt !== undefined || Boolean(rows.roles.length || rows.grants.length || rows.restrictions.length || rows.ceiling);
+  return isMembershipPermissionManaged(ctx, context.membershipId);
 }
 
 /** Candidate and persisted evaluation share legacy fallback, scope, alias and restriction logic. */
@@ -373,7 +421,7 @@ export async function evaluateEffectiveCapabilities(
   if (await isMembershipProprietor(ctx, membership))
     return [...CAPABILITY_CATALOG];
   const rows = await permissionRows(ctx, membershipId);
-  const effective = new Set<string>();
+  const effective = new Set(candidate.candidateFactoryCapabilities);
   const ids =
     candidate.candidateRoleTemplateIds ??
     rows.roles.map((r) => r.roleTemplateId);
@@ -382,6 +430,8 @@ export async function evaluateEffectiveCapabilities(
     const template = await ctx.db.get(id);
     if (template) {
       await templateForSchool(ctx, id, membership.schoolId);
+      // Only the ownership resolver can activate a Proprietor assignment.
+      if (template.code === "proprietor") continue;
       for (const cap of effectiveTemplateCapabilities(template))
         effective.add(cap);
     } else if (candidate.candidateRoleTemplateIds !== undefined)
@@ -391,7 +441,7 @@ export async function evaluateEffectiveCapabilities(
         (r) => r.roleTemplateId === id,
       )?.roleTemplateKey;
       for (const cap of canonicalCapabilities(
-        key ? (FACTORY_ROLE_DEFINITIONS[key]?.capabilities ?? []) : [],
+        key && key !== "proprietor" ? (FACTORY_ROLE_DEFINITIONS[key]?.capabilities ?? []) : [],
       ))
         effective.add(cap);
     }
@@ -480,6 +530,7 @@ export const previewEffectiveCapabilities = query({
     schoolId: v.id("schools"),
     membershipId: v.id("branchMemberships"),
     candidateRoleTemplateIds: v.optional(v.array(v.id("roleTemplates"))),
+    candidateFactoryRoleCodes: v.optional(v.array(v.string())),
     candidateDirectGrants: v.optional(v.array(v.string())),
     candidateDirectRestrictions: v.optional(v.array(v.string())),
   },
@@ -490,7 +541,15 @@ export const previewEffectiveCapabilities = query({
     const target = await ctx.db.get(args.membershipId);
     if (!target || target.schoolId !== args.schoolId)
       throw new ConvexError("Target membership does not exist in this branch");
-    return evaluateEffectiveCapabilities(ctx, args.membershipId, args);
+    const codes = args.candidateFactoryRoleCodes ?? [];
+    if (codes.length + (args.candidateRoleTemplateIds?.length ?? 0) > 30)
+      throw new ConvexError("Choose at most 30 templates");
+    const roles = await Promise.all([...new Set(codes)].map(code => resolveOperationalFactoryRole(ctx, code)));
+    return evaluateEffectiveCapabilities(ctx, args.membershipId, {
+      ...args,
+      candidateFactoryCapabilities: roles.flatMap(({ definition, template }) =>
+        template ? effectiveTemplateCapabilities(template) : canonicalCapabilities(definition.capabilities)),
+    });
   },
 });
 
@@ -522,6 +581,7 @@ async function editableTarget(
   schoolId: Id<"schools">,
   id: Id<"branchMemberships">,
   lifecycleReview = false,
+  mutationTime?: number,
 ) {
   const auth = await managementAuthority(ctx, schoolId);
   const target = await ctx.db.get(id);
@@ -564,6 +624,21 @@ async function editableTarget(
       throw new ConvexError(
         "Delegation ceiling violation: no explicit ceiling assigned",
       );
+    if (target.legacyUserId) {
+      if (!targetUser || targetUser.schoolId !== schoolId)
+        throw new ConvexError("Target identity requires review");
+      if (!(await isMembershipPermissionManaged(ctx, id)) &&
+          ((targetUser.role !== "teacher" && targetUser.role !== "staff") || targetUser.isSchoolAdmin))
+        throw new ConvexError("Legacy administrator access requires Proprietor review");
+      const compatibility = await ctx.db.query("schoolCapabilityGrants")
+        .withIndex("by_school_and_user", q => q.eq("schoolId", schoolId).eq("userId", targetUser._id))
+        .take(101);
+      // The write checks expiry against server time; reactive reads have no wall clock.
+      if (compatibility.length > 100 || compatibility.some(row =>
+        row.revokedAt === undefined && (row.expiresAt === undefined ||
+          (mutationTime !== undefined && row.expiresAt > mutationTime))))
+        throw new ConvexError("Compatibility grants require Proprietor review");
+    }
     if (
       caps.includes("staff.permissions.manage") ||
       caps.some((c) => !auth.ceiling?.includes(c))
@@ -576,13 +651,12 @@ async function editableTarget(
 }
 
 export async function assertPermissionManagementTargetForLegacyUser(
-  ctx: Context,
+  ctx: MutationCtx,
   schoolId: Id<"schools">,
   userId: Id<"users">,
 ) {
   const actorContext = await resolveActiveMembership(ctx, schoolId);
-  if (!(await isPermissionManaged(ctx, actorContext))) return;
-
+  const managedActor = await isPermissionManaged(ctx, actorContext);
   const memberships = await ctx.db
     .query("branchMemberships")
     .withIndex("by_legacy_user", (q) => q.eq("legacyUserId", userId))
@@ -593,9 +667,12 @@ export async function assertPermissionManagementTargetForLegacyUser(
   if (membership) {
     if (membership.schoolId !== schoolId)
       throw new ConvexError("Target membership not found in this branch");
-    await editableTarget(ctx, schoolId, membership._id);
+    if (await isMembershipProprietor(ctx, membership))
+      throw new ConvexError("School Proprietor access can only be changed through ownership review");
+    if (managedActor) await editableTarget(ctx, schoolId, membership._id, false, Date.now());
     return;
   }
+  if (!managedActor) return;
 
   // An unmigrated admin retains historical role-only authority outside the
   // managed capability model. Only the proprietor may alter that peer authority.
@@ -676,10 +753,6 @@ export const getPermissionWorkspace = query({
         q.eq("scope", "branch").eq("schoolId", args.schoolId),
       )
       .take(101);
-    const link = await ctx.db
-      .query("schoolGroupBranches")
-      .withIndex("by_school", (q) => q.eq("schoolId", args.schoolId))
-      .unique();
     const effectiveRoleTemplates = await resolveEffectiveGroupSetting(
       ctx,
       args.schoolId,
@@ -696,6 +769,33 @@ export const getPermissionWorkspace = query({
       throw new ConvexError(
         "Directory exceeds supported size; bounded support review required",
       );
+    const templates = [...global, ...availableTemplates];
+    const templatesById = new Map<Id<"roleTemplates">, Doc<"roleTemplates">>(
+      [...templates, ...branch].map((template) => [template._id, template]),
+    );
+    const groupLinks = await ctx.db
+      .query("schoolGroupBranches")
+      .withIndex("by_school", (q) => q.eq("schoolId", args.schoolId))
+      .take(2);
+    const groupLink = groupLinks[0] ?? null;
+    const singleGroupId = groupLinks.length === 1 ? groupLinks[0].groupId : null;
+    const activeGroup = groupLink ? await ctx.db.get(groupLink.groupId) : null;
+    const proprietorPersonId = activeGroup?.status === "active" ? activeGroup.proprietorPersonId : null;
+    const extraTemplates = new Map<Id<"roleTemplates">, Promise<Doc<"roleTemplates"> | null>>();
+    const loadTemplate = (id: Id<"roleTemplates">) => {
+      const cached = templatesById.get(id);
+      if (cached) return Promise.resolve(cached);
+      let pending = extraTemplates.get(id);
+      if (!pending) {
+        pending = ctx.db.get(id);
+        extraTemplates.set(id, pending);
+      }
+      return pending;
+    };
+    const isTemplateInSchoolScope = (template: Doc<"roleTemplates">) =>
+      template.scope === "global" ||
+      (template.scope === "branch" && template.schoolId === args.schoolId) ||
+      (template.scope === "group" && singleGroupId !== null && template.groupId === singleGroupId);
     return {
       catalog: canonicalCapabilities([...CAPABILITY_CATALOG]),
       factoryTemplates: Object.entries(FACTORY_ROLE_DEFINITIONS).map(
@@ -705,7 +805,8 @@ export const getPermissionWorkspace = query({
           capabilities: canonicalCapabilities(value.capabilities),
         }),
       ),
-      templates: [...global, ...availableTemplates],
+      templates: templates.map((template) => ({ ...template, capabilities: effectiveTemplateCapabilities(template) })),
+      branchVersions: branch,
       templateGovernance: {
         source: effectiveRoleTemplates.source,
         mode: effectiveRoleTemplates.mode,
@@ -715,13 +816,45 @@ export const getPermissionWorkspace = query({
       canConfigureTemplates: auth.owner,
       ceiling: auth.ceiling,
       members: await Promise.all(
-        members.map(async (m) => ({
-          membershipId: m._id,
-          personId: m.personId,
-          name: (await ctx.db.get(m.personId))?.name ?? "Unavailable person",
-          displayTitle: m.displayTitle ?? "",
-          isSelf: m._id === auth.membershipId,
-        })),
+        members.map(async (m) => {
+          const [person, roles] = await Promise.all([
+            ctx.db.get(m.personId),
+            ctx.db.query("membershipRoleAssignments")
+              .withIndex("by_membership", (q) => q.eq("membershipId", m._id)).take(101),
+          ]);
+          const branchRoles = roles.filter(role => !groupLink || !role.standaloneOwnership);
+          let isProprietor = proprietorPersonId !== null && proprietorPersonId === m.personId;
+          if (!isProprietor) {
+            const roleTemplates = await Promise.all(branchRoles.map(({ roleTemplateId }) => loadTemplate(roleTemplateId)));
+            isProprietor = branchRoles.some((ra, index) => {
+              const template = roleTemplates[index];
+              if (template?.code === "proprietor") return isTemplateInSchoolScope(template);
+              return !template && ra.roleTemplateKey === "proprietor";
+            });
+          }
+          let legacyBaseline = false;
+          if (Boolean(m.legacyUserId) && !isProprietor && roles.length === 0 && m.permissionsManagedAt === undefined) {
+            const [directGrant, directRestriction, ceiling] = await Promise.all([
+              ctx.db.query("membershipDirectGrants").withIndex("by_membership", (q) => q.eq("membershipId", m._id)).first(),
+              ctx.db.query("membershipDirectRestrictions").withIndex("by_membership", (q) => q.eq("membershipId", m._id)).first(),
+              ctx.db.query("delegationCeilings").withIndex("by_membership", (q) => q.eq("membershipId", m._id)).first(),
+            ]);
+            legacyBaseline = !directGrant && !directRestriction && !ceiling;
+          }
+          return {
+            membershipId: m._id,
+            personId: m.personId,
+            name: person?.name ?? "Unavailable person",
+            displayTitle: !isProprietor && roles.length !== branchRoles.length && m.displayTitle === "Proprietor" ? "" : m.displayTitle ?? "",
+            isSelf: m._id === auth.membershipId,
+            isProprietor,
+            legacyBaseline,
+            roleNames: [...new Set(branchRoles.flatMap(({ roleTemplateId, roleTemplateKey }) => {
+              const name = templatesById.get(roleTemplateId)?.name ?? (roleTemplateKey ? FACTORY_ROLE_DEFINITIONS[roleTemplateKey]?.name : undefined);
+              return name ? [name] : [];
+            }))],
+          };
+        }),
       ),
     };
   },
@@ -741,10 +874,12 @@ export const getMemberPermissionConfiguration = query({
     } catch {
       editable = false;
     }
+    const grouped = rows.roles.some(row => row.standaloneOwnership) && Boolean(await ctx.db
+      .query("schoolGroupBranches").withIndex("by_school", q => q.eq("schoolId", args.schoolId)).first());
     return {
       revision: member.updatedAt,
       displayTitle: member.displayTitle ?? "",
-      roleTemplateIds: rows.roles.map((r) => r.roleTemplateId),
+      roleTemplateIds: rows.roles.filter(row => !grouped || !row.standaloneOwnership).map(row => row.roleTemplateId),
       grants: canonicalCapabilities(rows.grants.map((g) => g.capability)),
       restrictions: canonicalCapabilities(
         rows.restrictions.map((r) => r.capability),
@@ -846,18 +981,19 @@ export async function reviewStaffPermissions(
   }) };
 }
 
-const saveMemberPermissionArgs = {
+const saveMemberPermissionArgs = v.object({
     schoolId: v.id("schools"),
     targetMembershipId: v.id("branchMemberships"),
     expectedRevision: v.number(),
     displayTitle: v.string(),
     roleTemplateIds: v.array(v.id("roleTemplates")),
+    factoryRoleCodes: v.optional(v.array(v.string())),
     grants: v.array(v.string()),
     restrictions: v.array(v.string()),
     reason: v.string(),
-};
+});
 export async function saveMemberPermissionsHelper(
-  ctx: MutationCtx, args: { [K in keyof typeof saveMemberPermissionArgs]: Infer<typeof saveMemberPermissionArgs[K]> },
+  ctx: MutationCtx, args: Infer<typeof saveMemberPermissionArgs>,
   lifecycleReview = false,
 ) {
     const { auth, target } = await editableTarget(
@@ -865,6 +1001,7 @@ export async function saveMemberPermissionsHelper(
       args.schoolId,
       args.targetMembershipId,
       lifecycleReview,
+      Date.now(),
     );
     if (target.updatedAt !== args.expectedRevision)
       throw new ConvexError(
@@ -874,7 +1011,7 @@ export async function saveMemberPermissionsHelper(
       args.reason.trim().length < 8 ||
       args.reason.length > 240 ||
       args.displayTitle.length > 100 ||
-      args.roleTemplateIds.length > 30
+      args.roleTemplateIds.length + (args.factoryRoleCodes?.length ?? 0) > 30
     )
       throw new ConvexError(
         "Provide a concise reason (8–240 characters), title and at most 30 templates",
@@ -895,10 +1032,18 @@ export async function saveMemberPermissionsHelper(
       throw new ConvexError(
         "Ownership assignment requires separate reviewed recovery",
       );
+    const templatesById = new Map(templates.map(template => [template._id, template]));
+    // Materialize only during the assignment. A rejected save rolls these writes back too.
+    for (const code of new Set(args.factoryRoleCodes ?? [])) {
+      const template = await ensureFactoryRoleTemplateForAssignment(ctx, code);
+      assertDelegable(auth, effectiveTemplateCapabilities(template));
+      templatesById.set(template._id, template);
+    }
+    const roleTemplateIds = [...templatesById.keys()];
     assertDelegable(auth, [
       ...grants,
       ...restrictions,
-      ...templates.flatMap((t) => t.capabilities),
+      ...templates.flatMap((template) => effectiveTemplateCapabilities(template)),
     ]);
     const previous = await permissionRows(ctx, target._id);
     // Removal can restore restricted rights or the legacy baseline; evaluate the full resulting set too.
@@ -906,7 +1051,7 @@ export async function saveMemberPermissionsHelper(
       ...previous.grants.map((g) => g.capability),
       ...previous.restrictions.map((r) => r.capability),
       ...(await evaluateEffectiveCapabilities(ctx, target._id, {
-        candidateRoleTemplateIds: args.roleTemplateIds,
+        candidateRoleTemplateIds: roleTemplateIds,
         candidateDirectGrants: grants,
         candidateDirectRestrictions: restrictions,
       }, lifecycleReview)),
@@ -918,7 +1063,7 @@ export async function saveMemberPermissionsHelper(
     ])
       await ctx.db.delete(row._id);
     const now = Math.max(Date.now(), target.updatedAt + 1);
-    for (const template of templates)
+    for (const template of templatesById.values())
       await ctx.db.insert("membershipRoleAssignments", {
         membershipId: target._id,
         roleTemplateId: template._id,
@@ -960,7 +1105,7 @@ export async function saveMemberPermissionsHelper(
           restrictions: previous.restrictions.map((r) => r.capability),
         }),
         afterSummary: JSON.stringify({
-          templates: args.roleTemplateIds,
+          templates: roleTemplateIds,
           grants,
           restrictions,
           titleChanged: target.displayTitle !== args.displayTitle.trim(),
@@ -970,7 +1115,7 @@ export async function saveMemberPermissionsHelper(
     return { success: true };
 }
 export const saveMemberPermissions = mutation({
-  args: saveMemberPermissionArgs,
+  args: saveMemberPermissionArgs.fields,
   handler: (ctx, args) => saveMemberPermissionsHelper(ctx, args),
 });
 
@@ -1031,6 +1176,8 @@ export const assignRoleToMembership = mutation({
       ctx,
       args.schoolId,
       args.targetMembershipId,
+      false,
+      Date.now(),
     );
     const template = await templateForSchool(
       ctx,
@@ -1088,6 +1235,8 @@ async function setDirect(
     ctx,
     args.schoolId,
     args.targetMembershipId,
+    false,
+    Date.now(),
   );
   const [capability] = canonicalCapabilities([args.capability]);
   assertDelegable(auth, [capability]);

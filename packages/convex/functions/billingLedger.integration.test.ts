@@ -70,6 +70,106 @@ async function fixture(mode?: "mode_a_direct" | "mode_b_split", cadence: "termly
   return { t, ...ids, maker, checker, parent, invoice, ledger, otherSchool };
 }
 
+test("manual reversal previews and restores the exact balance without editing the original receipt", async () => {
+  const f = await fixture();
+  const { schoolId } = f;
+  const [invoiceId] = f.invoiceIds;
+  const { recordManualPayment, previewManualPaymentReversal, reverseManualPayment, listStudentInvoicesAndPayments } = finance.billing;
+  const { payment } = await f.maker.mutation(recordManualPayment, { schoolId, invoiceId,
+    paymentMethod: "bank_transfer", amountReceived: 60.25, reference: "desk-reversal" });
+  const target = { schoolId, paymentId: payment._id };
+  const before = await f.t.run(ctx => ctx.db.get("billingPayments", payment._id));
+  const original = (await f.ledger()).find(entry => entry.paymentId === payment._id);
+  const preview = await f.maker.query(previewManualPaymentReversal, target);
+  expect(preview).toMatchObject({ blockedReason: null, entryId: original?._id, amountMinor: 6025, invoiceNumber: "V1-0",
+    current: { amountPaid: 60.25, balanceDue: 39.75, status: "partially_paid" },
+    projected: { amountPaid: 0, balanceDue: 100, status: "issued" } });
+  const args = { ...target, reason: "  Applied to the wrong bill  ", idempotencyKey: "desk-undo", expectedInvoiceVersion: preview.reviewedVersion };
+  await expect(f.parent.query(previewManualPaymentReversal, target)).rejects.toThrow();
+  await expect(f.parent.mutation(reverseManualPayment, args)).rejects.toThrow();
+  await expect(f.maker.query(previewManualPaymentReversal, { ...target, schoolId: await f.otherSchool() })).rejects.toThrow();
+  await expect(f.maker.mutation(reverseManualPayment, { ...args, reason: "short" })).rejects.toThrow(/8 to 240/);
+  await expect(f.maker.mutation(reverseManualPayment, { ...args, expectedInvoiceVersion: "stale" })).rejects.toThrow(/invoice changed/);
+  const entryId = await f.maker.mutation(reverseManualPayment, args);
+  expect(await f.maker.mutation(reverseManualPayment, args)).toBe(entryId);
+  await expect(f.maker.mutation(reverseManualPayment, { ...args, reason: "A different reason" })).rejects.toThrow(/different details/);
+  await expect(f.maker.mutation(reverseManualPayment, { ...args, idempotencyKey: "desk-undo-again" })).rejects.toThrow(/already been reversed/);
+  expect(await f.maker.query(previewManualPaymentReversal, target)).toMatchObject({ blockedReason: expect.stringMatching(/already been reversed/) });
+  expect(await f.invoice(invoiceId)).toMatchObject(preview.projected ?? {});
+  expect(await f.t.run(ctx => ctx.db.get("billingPayments", payment._id))).toEqual(before);
+  const ledger = await f.ledger();
+  expect(ledger.find(entry => entry._id === original?._id)).toEqual(original);
+  expect(ledger.find(entry => entry._id === entryId)).toMatchObject({ kind: "reversal", reversesEntryId: original?._id, amountMinor: -6025 });
+  const result = await f.maker.query(listStudentInvoicesAndPayments, { studentId: f.studentIds[0] });
+  expect(result.payments.find(row => row.payment._id === payment._id)?.payment.status).toBe("reversed");
+  const events = await f.t.run(ctx => ctx.db.query("auditEvents").filter(q => q.eq(q.field("action"), "billing.manual_payment_reversed")).take(2));
+  expect(events).toMatchObject([{ actorKind: "user", actorEmailSnapshot: "maker@example.test", targetId: payment._id,
+    correlationId: entryId, safeSummary: JSON.stringify({ paymentReference: payment.reference, invoiceNumber: "V1-0", amountMinor: 6025, reason: "Applied to the wrong bill" }) }]);
+});
+
+test("manual reversal excludes provider receipts and sponsor allocations", async () => {
+  const f = await fixture();
+  const { schoolId } = f;
+  const [invoiceId] = f.invoiceIds;
+  const { recordManualPayment, previewManualPaymentReversal, reverseManualPayment } = finance.billing;
+  const gateway = await f.maker.mutation(recordManualPayment, { schoolId, invoiceId, reference: "provider-desk-payment",
+    paymentMethod: "bank_transfer", settlementProvider: "paystack", amountReceived: 20 });
+  const sponsorCreditId = await f.maker.mutation(finance.billingCredits.recordSponsorCredit, { schoolId, amountMinor: 500,
+    paymentMethod: "cash", reason: "Sponsor deposit", reference: "sponsor-reversal", idempotencyKey: "deposit" });
+  const allocation = { schoolId, sponsorCreditId, targets: [{ invoiceId, amountMinor: 500 }] };
+  const review = await f.maker.query(finance.billingCredits.previewSponsorAllocation, allocation);
+  const [entryId] = await f.maker.mutation(finance.billingCredits.allocateSponsorCredit, { ...allocation, reviewedVersion: review.version,
+    reason: "Sponsor named learner", idempotencyKey: "allocation" });
+  const sponsor = await f.t.run(ctx => ctx.db.get("ledgerEntries", entryId));
+  if (!sponsor?.paymentId) throw new Error("Missing sponsor receipt");
+  for (const paymentId of [gateway.payment._id, sponsor.paymentId]) {
+    const target = { schoolId, paymentId };
+    await expect(f.maker.query(previewManualPaymentReversal, target)).resolves.toMatchObject({ blockedReason: expect.stringMatching(/Only recorded manual/) });
+    await expect(f.maker.mutation(reverseManualPayment, { ...target, reason: "Wrong invoice", idempotencyKey: "wrong-kind" })).rejects.toThrow(/Only recorded manual/);
+  }
+  const { payment } = await f.maker.mutation(recordManualPayment, { schoolId, invoiceId, reference: "linked-transfer",
+    paymentMethod: "bank_transfer", amountReceived: 10 });
+  await f.t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal, gatewayEvent(schoolId, payment.reference, 1000, invoiceId));
+  const linked = { schoolId, paymentId: payment._id };
+  await expect(f.maker.query(previewManualPaymentReversal, linked)).resolves.toMatchObject({ blockedReason: expect.stringMatching(/verified provider/) });
+  await expect(f.maker.mutation(reverseManualPayment, { ...linked, reason: "Wrong invoice", idempotencyKey: "linked" })).rejects.toThrow(/verified provider/);
+  expect(await f.invoice(invoiceId)).toMatchObject({ amountPaid: 35, balanceDue: 65 });
+});
+
+test("documented arrears class repair audits only in-school changes and skips replays", async () => {
+  const f = await fixture();
+  const { schoolId, classId } = f;
+  const [invoiceId, ordinaryInvoice] = f.invoiceIds;
+  const foreignSchool = await f.otherSchool();
+  const { oldClassId, revokedInvoice, foreignInvoice } = await f.t.run(async ctx => {
+    const oldClassId = await ctx.db.insert("classes", { schoolId, name: "Stale class", gradeName: "Primary 2", level: "Primary", createdAt: 1, updatedAt: 1 });
+    const invoice = await ctx.db.get("studentInvoices", invoiceId);
+    if (!invoice) throw new Error("Missing fixture invoice");
+    const { _id, _creationTime, ...fields } = invoice;
+    const arrears = { classId: oldClassId, invoiceNumber: "OF-STALE", manualOutstandingFee: { sourceReference: "REGISTER-REPAIR", asOf: 1 } };
+    await ctx.db.patch("studentInvoices", invoiceId, arrears);
+    const revokedInvoice = await ctx.db.insert("studentInvoices", { ...fields, ...arrears, status: "cancelled", revokedAt: 2 });
+    const foreignInvoice = await ctx.db.insert("studentInvoices", { ...fields, ...arrears, schoolId: foreignSchool });
+    return { oldClassId, revokedInvoice, foreignInvoice };
+  });
+  const { previewDocumentedArrearsInvoiceClassRepair, repairDocumentedArrearsInvoiceClass } = internal.functions.billingClassBills;
+  const target = { schoolId, invoiceIds: [invoiceId, ordinaryInvoice, revokedInvoice, foreignInvoice] };
+  const preview = await f.t.query(previewDocumentedArrearsInvoiceClassRepair, target);
+  expect(preview.changes).toEqual([{ invoiceId, invoiceNumber: "OF-STALE", oldClassId, newClassId: classId }]);
+  expect(preview.skipped.map(row => row.invoiceId)).toEqual([ordinaryInvoice, revokedInvoice, foreignInvoice]);
+  expect(await f.invoice(invoiceId)).toMatchObject({ classId: oldClassId });
+  const args = { ...target, reason: "Repair class from enrollment history" };
+  expect(await f.t.mutation(repairDocumentedArrearsInvoiceClass, args)).toEqual({ repaired: preview.changes, skipped: preview.skipped });
+  const fixed = await f.invoice(invoiceId);
+  expect(fixed).toMatchObject({ classId, balanceDue: 100 });
+  expect(await f.t.mutation(repairDocumentedArrearsInvoiceClass, args)).toMatchObject({ repaired: [] });
+  expect(await f.invoice(invoiceId)).toEqual(fixed);
+  await expect(f.t.mutation(repairDocumentedArrearsInvoiceClass, { ...args, invoiceIds: Array(51).fill(invoiceId) })).rejects.toThrow(/1 to 50/);
+  const audits = await f.t.run(ctx => ctx.db.query("auditEvents").filter(q => q.eq(q.field("action"), "billing.documented_arrears_class_repaired")).take(2));
+  expect(audits).toMatchObject([{ targetId: invoiceId, actorKind: "system", beforeSummary: JSON.stringify({ classId: oldClassId }),
+    afterSummary: JSON.stringify({ classId }), safeSummary: JSON.stringify({ invoiceNumber: "OF-STALE", reason: args.reason }) }]);
+});
+
 async function enableTestCheckout(f: Awaited<ReturnType<typeof fixture>>) {
   return f.t.run(ctx => ctx.db.insert("schoolBillingSettings", { schoolId: f.schoolId, invoicePrefix: "LEDGER", defaultCurrency: "NGN",
     defaultDueDays: 14, allowOnlinePayments: true, allowManualPayments: true, preferredProvider: "paystack",
@@ -83,7 +183,7 @@ test("billing class links use reporting authority and the exact invoice scope", 
   const tuple = { schoolId, classId, sessionId, termId };
   await expect(f.maker.query(query, tuple)).resolves.toEqual({ className: "Primary 1", sessionName: "2026/2027", termName: "First Term" });
   await expect(f.parent.query(query, tuple)).rejects.toThrow();
-  await expect(f.maker.query(query, { ...tuple, schoolId: await f.otherSchool() })).resolves.toBeNull();
+  await expect(f.maker.query(query, { ...tuple, schoolId: await f.otherSchool() })).rejects.toThrow();
   const anotherSession = await f.t.run(ctx => ctx.db.insert("academicSessions", {
     schoolId, name: "Another year", isActive: false, startDate: 1, endDate: 2, createdAt: 1, updatedAt: 1,
   }));
@@ -98,10 +198,12 @@ test("class payments project only in-scope allocations even when the receipt anc
   await f.t.run(async ctx => {
     const otherClass = await ctx.db.insert("classes", { schoolId, name: "Primary 2", gradeName: "Primary 2", level: "Primary", createdAt: 1, updatedAt: 1 });
     await ctx.db.patch("studentInvoices", f.invoiceIds[0], { classId: otherClass });
-    await ctx.db.insert("billingPayments", { schoolId, invoiceId: f.invoiceIds[0], reference: "SPLIT-1", gatewayReference: "GATEWAY-1", paymentMethod: "online",
+    const paymentId = await ctx.db.insert("billingPayments", { schoolId, invoiceId: f.invoiceIds[0], reference: "SPLIT-1", gatewayReference: "GATEWAY-1", paymentMethod: "online",
       amountReceived: 100, amountApplied: 80, unappliedAmount: 20, status: "successful", applicationStatus: "partial",
       allocationSplit: [{ invoiceId: f.invoiceIds[0], invoiceNumber: "V1-0", amountMinor: 5500 }, { invoiceId: f.invoiceIds[1], invoiceNumber: "V1-1", amountMinor: 2500 }],
       receivedAt: 1, recordedBy: f.adminId, reconciliationStatus: "unreconciled", reconciledBy: null, createdAt: 1, updatedAt: 1 });
+    await ctx.db.insert("paymentAllocations", { schoolId, invoiceId: f.invoiceIds[1], paymentId, amountApplied: 25, createdAt: 1, createdBy: f.adminId });
+    await ctx.db.patch("studentInvoices", f.invoiceIds[1], { amountPaid: 25, balanceDue: 75, status: "partially_paid" });
   });
   const query = finance.billing.listClassBillingPayments;
   const args = { schoolId, classId, sessionId, termId, paginationOpts };
@@ -114,20 +216,55 @@ test("class payments project only in-scope allocations even when the receipt anc
   expect((await f.maker.query(query, { ...args, search: "gateway-1" })).page).toHaveLength(1);
   await expect(f.maker.query(query, { ...args, schoolId: await f.otherSchool() })).rejects.toThrow();
   await expect(f.parent.query(query, args)).rejects.toThrow();
+  const studentFees = finance.billingCollections.getStudentTermFees;
+  const feeScope = { schoolId, sessionId, termId, studentId: f.studentIds[1], currency: "NGN" };
+  const fees = await f.maker.query(studentFees, feeScope);
+  expect(fees.invoices.map(row => row.number)).toEqual(["V1-1"]);
+  expect(fees.payments).toEqual([{ id: expect.any(String), reference: "SPLIT-1", receivedAt: 1, amountMinor: 2500 }]);
+  expect(fees.totals).toMatchObject({ collectedMinor: 2500, unpaidMinor: 7500 });
+  const otherTerm = await f.t.run(ctx => ctx.db.insert("academicTerms", { schoolId, sessionId, name: "Second Term",
+    startDate: f.dueDate + 1, endDate: f.dueDate + 2, isActive: false, createdAt: 1, updatedAt: 1 }));
+  expect(await f.maker.query(studentFees, { ...feeScope, termId: otherTerm })).toMatchObject({ invoices: [], payments: [] });
+  await expect(f.parent.query(studentFees, feeScope)).rejects.toThrow();
+  await expect(f.maker.query(studentFees, { ...feeScope, schoolId: await f.otherSchool() })).rejects.toThrow();
+  await f.t.run(ctx => ctx.db.patch("schools", schoolId, { features: { ...ALL_SCHOOL_MODULE_FEATURES, collectionsV2: false } }));
+  await expect(f.maker.query(studentFees, feeScope)).rejects.toThrow();
+});
+
+test("student fees split original bills and sum past-due invoices before discounts and waivers", async () => {
+  const f = await fixture();
+  const { schoolId, sessionId, termId } = f;
+  const [invoiceId] = f.invoiceIds;
+  await f.t.run(async ctx => {
+    const invoice = await ctx.db.get("studentInvoices", invoiceId);
+    if (!invoice) throw new Error("Missing fixture invoice");
+    const { _id, _creationTime, ...bill } = invoice;
+    await ctx.db.patch("studentInvoices", invoiceId, { subtotal: 100.23, discountAmount: 10.02, waiverAmount: 0.01, totalAmount: 90.20, balanceDue: 90.20 });
+    await ctx.db.insert("studentInvoices", { ...bill, invoiceNumber: "PAST-DUE-1",
+      manualOutstandingFee: { sourceReference: "REGISTER-1", asOf: 1 }, subtotal: 40.12, totalAmount: 40.12, balanceDue: 40.12 });
+    await ctx.db.insert("studentInvoices", { ...bill, invoiceNumber: "OF-LEGACY", subtotal: 30.15, totalAmount: 30.15, balanceDue: 30.15 });
+    await ctx.db.insert("studentInvoices", { ...bill, invoiceNumber: "OF-DRAFT", status: "draft" });
+    await ctx.db.insert("studentInvoices", { ...bill, invoiceNumber: "OF-USD", currency: "USD" });
+  });
+  const { totals } = await f.maker.query(finance.billingCollections.getStudentTermFees, {
+    schoolId, sessionId, termId, studentId: f.studentIds[0], currency: "NGN",
+  });
+  expect(totals).toMatchObject({ termAndRegularBilledMinor: 10023, pastDueBilledMinor: 7027, discountMinor: 1002, expectedMinor: 16047 });
+  expect(totals.termAndRegularBilledMinor + totals.pastDueBilledMinor - totals.discountMinor - totals.fundingMinor.waiver).toBe(totals.expectedMinor);
 });
 
 test("billing guide reads the selected routing and environment without exposing payout details", async () => {
   const direct = await fixture("mode_a_direct");
-  expect(await direct.maker.query(finance.billing.getBillingGuideContext)).toEqual({ routingMode: "mode_a_direct", mode: "test",
+  expect(await direct.maker.query(finance.billing.getBillingGuideContext, {})).toEqual({ routingMode: "mode_a_direct", mode: "test",
     onlinePaymentsEnabled: false, partialPaymentsAllowed: true, billingEmailEnabled: false, oldestFirstEnabled: false });
   const split = await fixture("mode_b_split");
   const settingsId = await enableTestCheckout(split);
   await split.t.run(ctx => ctx.db.patch("schoolBillingSettings", settingsId, { paymentProviderMode: "live" }));
-  expect(await split.maker.query(finance.billing.getBillingGuideContext)).toMatchObject({ routingMode: "mode_b_split", mode: "live", onlinePaymentsEnabled: true });
-  expect(Object.keys(await split.maker.query(finance.billing.getBillingGuideContext)).sort()).toEqual([
+  expect(await split.maker.query(finance.billing.getBillingGuideContext, {})).toMatchObject({ routingMode: "mode_b_split", mode: "live", onlinePaymentsEnabled: true });
+  expect(Object.keys(await split.maker.query(finance.billing.getBillingGuideContext, {})).sort()).toEqual([
     "billingEmailEnabled", "mode", "oldestFirstEnabled", "onlinePaymentsEnabled", "partialPaymentsAllowed", "routingMode",
   ]);
-  await expect(split.parent.query(finance.billing.getBillingGuideContext)).rejects.toThrow();
+  await expect(split.parent.query(finance.billing.getBillingGuideContext, {})).rejects.toThrow();
 });
 
 test.each(["mode_a_direct", "mode_b_split"] as const)("%s quotes and checkout enforce snapshotted minima, including after reversals", async mode => {
@@ -370,7 +507,7 @@ test("an offline Mode A school without Family Portal can review and record docum
   vi.stubEnv("MELO_OLDEST_FIRST_ENABLED", "false");
   try {
     const preview = await f.maker.query(previewDocumentedArrears, args);
-    expect(preview).toMatchObject({ existingBills: [], canRecord: true });
+    expect(preview).toMatchObject({ classId: f.classId, existingBills: [], canRecord: true, bankTransferAccount: null });
     const confirmed = { ...args, reviewedVersion: preview.reviewedVersion, confirmedNotAlreadyBilled: true as const, idempotencyKey: "offline-arrears" };
     await expect(f.parent.query(previewDocumentedArrears, args)).rejects.toThrow();
     await expect(f.parent.mutation(confirmDocumentedArrears, confirmed)).rejects.toThrow();
@@ -388,9 +525,160 @@ test("an offline Mode A school without Family Portal can review and record docum
     const [charge] = await f.ledger();
     expect(charge).toMatchObject({ kind: "charge", amountMinor: 1200, externalReference: args.sourceReference });
     if (!charge.invoiceId) throw new Error("Missing arrears bill");
-    expect(await f.invoice(charge.invoiceId)).toMatchObject({ status: "issued", balanceDue: 12, amountPaid: 0 });
+    const invoice = await f.invoice(charge.invoiceId);
+    expect(invoice).toMatchObject({ classId: f.classId, status: "issued", balanceDue: 12, amountPaid: 0 });
+    expect(invoice?.paymentInstructionsSnapshot).toBeUndefined();
     expect(await f.t.run(ctx => ctx.db.query("billingPayments").take(1))).toEqual([]);
   } finally { vi.unstubAllEnvs(); }
+});
+
+test.each(["default", "explicit"] as const)("documented arrears review and snapshot the %s bank account", async choice => {
+  const f = await fixture();
+  const foreignSchool = await f.otherSchool();
+  const { schoolId, sessionId, termId, dueDate } = f;
+  const [defaultId, explicitId, inactiveId, wrongCurrencyId, foreignId] = await f.t.run(async ctx => {
+    const account = { schoolId, bankName: "Example Bank", accountName: "Ledger School", accountNumber: "1234567890",
+      currency: "NGN", status: "active" as const, isDefault: false, createdAt: 1, updatedAt: 1 };
+    return [await ctx.db.insert("schoolBankAccounts", { ...account, isDefault: true }),
+      await ctx.db.insert("schoolBankAccounts", { ...account, accountNumber: "9876543210", label: "Fees" }),
+      await ctx.db.insert("schoolBankAccounts", { ...account, status: "suspended" }),
+      await ctx.db.insert("schoolBankAccounts", { ...account, currency: "USD" }),
+      await ctx.db.insert("schoolBankAccounts", { ...account, schoolId: foreignSchool })];
+  });
+  const bankAccountId = choice === "explicit" ? explicitId : undefined;
+  const expectedId = bankAccountId ?? defaultId;
+  const args = { schoolId, studentId: f.studentIds[0], sessionId, termId, dueDate, bankAccountId,
+    sourceReference: "REGISTER-BANK", asOf: Date.now() - 10_000, amountMinor: 1200, reason: "Verified fees register" };
+  const preview = (overrides: Partial<typeof args> = {}) =>
+    f.maker.query(finance.billingClassBills.previewDocumentedArrears, { ...args, ...overrides });
+  const confirm = (reviewedVersion: string, overrides: Partial<typeof args> = {}) =>
+    f.maker.mutation(finance.billingClassBills.confirmDocumentedArrears, { ...args, ...overrides, reviewedVersion,
+      confirmedNotAlreadyBilled: true, idempotencyKey: "arrears-bank" });
+  const review = await preview();
+  expect(review.bankTransferAccount).toMatchObject({ bankAccountId: expectedId, bankName: "Example Bank",
+    maskedAccountNumber: choice === "default" ? "***-****-7890" : "***-****-3210", isDefault: choice === "default" });
+  expect(review.bankTransferAccount).not.toHaveProperty("accountNumber");
+  for (const invalidId of [inactiveId, wrongCurrencyId, foreignId]) {
+    await expect(preview({ bankAccountId: invalidId })).rejects.toThrow(/Select an active school account/);
+    await expect(confirm(review.reviewedVersion, { bankAccountId: invalidId })).rejects.toThrow(/Select an active school account/);
+  }
+  if (choice === "default") {
+    await f.t.run(ctx => ctx.db.patch("schoolBankAccounts", defaultId, { status: "suspended" }));
+    await expect(preview()).rejects.toThrow(/Select an active school account/);
+    await expect(confirm(review.reviewedVersion)).rejects.toThrow(/Select an active school account/);
+  }
+  await f.t.run(ctx => ctx.db.patch("schoolBankAccounts", expectedId, { accountNumber: "1111222233", status: "active" }));
+  await expect(confirm(review.reviewedVersion)).rejects.toThrow(/bank transfer details were updated/);
+  expect(await f.ledger()).toEqual([]);
+  await confirm((await preview()).reviewedVersion);
+  const [entry] = await f.ledger();
+  if (!entry.invoiceId) throw new Error("Missing arrears bill");
+  expect((await f.invoice(entry.invoiceId))?.paymentInstructionsSnapshot).toMatchObject({
+    bankAccountId: expectedId, accountNumber: "1111222233", currency: "NGN",
+  });
+});
+
+test("documented arrears options search by name, admission number and class within the school", async () => {
+  const f = await fixture();
+  const foreignSchool = await f.otherSchool();
+  const { schoolId, classId, studentIds } = f;
+  await f.t.run(async ctx => {
+    const [first, second] = await Promise.all(studentIds.map(id => ctx.db.get("students", id)));
+    if (!first || !second) throw new Error("Missing student fixtures");
+    await ctx.db.patch("users", first.userId, { name: "Zara Lillian Okafor", firstName: "Zara", middleName: "Lillian", lastName: "Okafor" });
+    await ctx.db.patch("users", second.userId, { name: "Ada Okafor" });
+    const times = { createdAt: 1, updatedAt: 1 };
+    const otherClassId = await ctx.db.insert("classes", { schoolId: foreignSchool, name: "Primary 1", gradeName: "Primary 1", level: "Primary", ...times });
+    const otherUserId = await ctx.db.insert("users", { schoolId: foreignSchool, role: "student", name: "Farah Okafor", email: "farah@example.test", authId: "farah", ...times });
+    const row = { schoolId, classId, userId: first.userId, ...times };
+    await ctx.db.insert("students", { ...row, admissionNumber: "student-archived", isArchived: true });
+    await ctx.db.insert("students", { ...row, admissionNumber: "student-foreign", schoolId: foreignSchool, classId: otherClassId, userId: otherUserId });
+    await ctx.db.insert("students", { ...row, admissionNumber: "student-foreign-user", userId: otherUserId });
+    await ctx.db.insert("students", { ...row, admissionNumber: "student-foreign-class", classId: otherClassId });
+  });
+  const options = finance.billingClassBills.getDocumentedArrearsOptions;
+  const search = async (value: string) => (await f.maker.query(options, { schoolId, search: value })).students.map(row => row.id);
+  await expect(search("  LILL OKAF  ")).resolves.toEqual([studentIds[0]]);
+  await expect(search("udent-on")).resolves.toEqual([studentIds[0]]);
+  await expect(search("primary 1")).resolves.toEqual([studentIds[1], studentIds[0]]);
+  await expect(search("primary 1 lill")).resolves.toEqual([studentIds[0]]);
+  await expect(search("student-one")).resolves.toEqual([studentIds[0]]);
+  await expect(search("STUDENT-ONE")).resolves.toEqual([studentIds[0]]);
+  await expect(search("o")).resolves.toEqual([]);
+  await expect(f.maker.query(options, { schoolId, search: "Lillian", includePeriods: false })).resolves.toMatchObject({
+    sessions: [], periodsUnavailable: false, students: [{ id: studentIds[0] }],
+  });
+  await expect(f.maker.query(options, { schoolId, admissionNumber: " student-one " })).resolves.toMatchObject({
+    student: { id: studentIds[0] }, students: [{ id: studentIds[0] }],
+  });
+  await expect(f.parent.query(options, { schoolId, search: "Okafor" })).rejects.toThrow();
+});
+
+test("documented arrears search, review and Collections use the billed session's promoted class", async () => {
+  const f = await fixture();
+  const { schoolId, classId, sessionId, termId, adminId } = f;
+  const times = { createdAt: 1, updatedAt: 1 };
+  const next = await f.t.run(async ctx => {
+    await ctx.db.patch("academicSessions", sessionId, { isActive: false });
+    const dates = { startDate: f.dueDate + 1, endDate: f.dueDate + 86400000, isActive: true, ...times };
+    const nextSession = await ctx.db.insert("academicSessions", { schoolId, name: "2027/2028", ...dates });
+    const nextTerm = await ctx.db.insert("academicTerms", { schoolId, sessionId: nextSession, name: "First Term", ...dates });
+    for (let i = 3; i <= 8; i++) {
+      await ctx.db.insert("classes", { schoolId, name: `Junior ${i}`, gradeName: `Junior ${i}`, level: "Junior", ...times });
+    }
+    const nextClass = await ctx.db.insert("classes", { schoolId, name: "Junior Two", gradeName: "Junior Two", level: "Junior", ...times });
+    const userId = await ctx.db.insert("users", { schoolId, role: "student", name: "Zara Okafor", email: "zara@example.test", authId: "zara", ...times });
+    // The promoted student must be discoverable beyond the bounded directory sample.
+    for (let i = 0; i < 400; i++) {
+      await ctx.db.insert("students", { schoolId, classId, userId, admissionNumber: `archived-${i}`, isArchived: true, ...times });
+    }
+    const studentId = await ctx.db.insert("students", { schoolId, classId, userId, admissionNumber: "PROMOTED", ...times });
+    return { nextSession, nextTerm, nextClass, studentId };
+  });
+  const { getDocumentedArrearsOptions, previewDocumentedArrears, confirmDocumentedArrears } = finance.billingClassBills;
+  const scope = { schoolId, sessionId: next.nextSession, termId: next.nextTerm };
+  const args = { ...scope, studentId: next.studentId, sourceReference: "PROMOTED-ARREARS",
+    asOf: Date.now() - 10_000, dueDate: f.dueDate, amountMinor: 1200, reason: "Verified fees register" };
+  const staleReview = await f.maker.query(previewDocumentedArrears, args);
+  expect(staleReview.classId).toBe(classId);
+  await f.t.run(ctx => ctx.db.insert("studentPromotions", {
+    schoolId, studentId: next.studentId, fromClassId: classId, toClassId: next.nextClass, fromSessionId: sessionId,
+    toSessionId: next.nextSession, subjectEnrollmentMode: "none", subjectEnrollmentCount: 0, batchKey: "promotion",
+    createdAt: 1, createdBy: adminId,
+  }));
+  const search = { schoolId, includePeriods: false, search: "Junior Two" };
+  const match = { id: next.studentId, className: "Junior Two" };
+  await expect(f.maker.query(getDocumentedArrearsOptions, search)).resolves.toMatchObject({ students: [match] });
+  await expect(f.maker.query(getDocumentedArrearsOptions, { ...search, sessionId: next.nextSession })).resolves
+    .toMatchObject({ students: [match] });
+  await expect(f.maker.query(getDocumentedArrearsOptions, { ...search, sessionId })).resolves.toMatchObject({ students: [] });
+  const otherSchool = await f.otherSchool();
+  const foreignSession = await f.t.run(ctx => ctx.db.insert("academicSessions", {
+    schoolId: otherSchool, name: "Other session", startDate: 1, endDate: 2, isActive: true, ...times,
+  }));
+  await expect(f.maker.query(getDocumentedArrearsOptions, { ...search, sessionId: foreignSession })).rejects.toThrow(/session in this school/);
+  const confirm = (reviewedVersion: string) => f.maker.mutation(confirmDocumentedArrears, {
+    ...args, reviewedVersion, confirmedNotAlreadyBilled: true, idempotencyKey: "promoted-arrears",
+  });
+  await expect(confirm(staleReview.reviewedVersion)).rejects.toThrow(/Review again/);
+  const review = await f.maker.query(previewDocumentedArrears, args);
+  expect(review.classId).toBe(next.nextClass);
+  await confirm(review.reviewedVersion);
+  const [charge] = await f.ledger();
+  if (!charge.invoiceId) throw new Error("Missing arrears bill");
+  expect(await f.invoice(charge.invoiceId)).toMatchObject({ ...scope, classId: next.nextClass });
+  const overview = finance.billingCollections.getCollectionsOverview;
+  const collections = { ...scope, currency: "NGN" };
+  await expect(f.maker.query(overview, { ...collections, classId: next.nextClass })).resolves.toMatchObject({
+    classes: [{ classId: next.nextClass }], students: [{ studentId: next.studentId }],
+  });
+  await expect(f.maker.query(overview, { ...collections, classId })).resolves.toMatchObject({ students: [] });
+
+  await f.t.run(ctx => ctx.db.patch("students", next.studentId, { classId: next.nextClass }));
+  await expect(f.maker.query(previewDocumentedArrears, { ...args, sessionId, termId, sourceReference: "PRIOR-ARREARS" }))
+    .resolves.toMatchObject({ classId });
+  await expect(f.maker.query(getDocumentedArrearsOptions, { schoolId, sessionId, admissionNumber: "PROMOTED", search: "" }))
+    .resolves.toMatchObject({ student: { id: next.studentId, className: "Primary 1" } });
 });
 
 test("documented arrears post one charge, keep both references and reject duplicate or stale records", async () => {
@@ -420,6 +708,139 @@ test("documented arrears post one charge, keep both references and reject duplic
     balanceDue: 12, amountPaid: 0 });
   expect(await f.invoice(f.invoiceIds[0])).toMatchObject({ balanceDue: 100, amountPaid: 0 });
   expect(await f.t.run(ctx => ctx.db.query("billingPayments").take(1))).toEqual([]);
+});
+
+test("arrears references are claimed school-wide and released atomically when an unpaid bill is cancelled", async () => {
+  const f = await fixture();
+  const { schoolId, sessionId, termId, dueDate } = f;
+  const arrears = finance.billingClassBills;
+  const billing = finance.billing;
+  const args = { schoolId, sessionId, termId, dueDate, studentId: f.studentIds[0], sourceReference: "REG-REUSE",
+    asOf: Date.now() - 10_000, amountMinor: 1200, reason: "Verified fees register" };
+  const second = { ...args, studentId: f.studentIds[1], sourceReference: " reg-reuse " };
+  const check = (studentId: Id<"students">, sourceReference: string) => f.maker.query(arrears.checkDocumentedArrearsReference,
+    { schoolId, studentId, sourceReference });
+  expect(await check(second.studentId, "v1-0")).toEqual({ available: false });
+  await expect(f.maker.query(arrears.previewDocumentedArrears, { ...second, sourceReference: "v1-0" })).rejects.toThrow(/already appears/);
+  expect(await check(second.studentId, second.sourceReference)).toEqual({ available: true });
+  const firstPreview = await f.maker.query(arrears.previewDocumentedArrears, args);
+  const secondPreview = await f.maker.query(arrears.previewDocumentedArrears, second);
+  const record = (input: typeof args, reviewedVersion: string, idempotencyKey: string) =>
+    f.maker.mutation(arrears.confirmDocumentedArrears, { ...input, reviewedVersion, idempotencyKey, confirmedNotAlreadyBilled: true });
+  const recorded = await record(args, firstPreview.reviewedVersion, "first-record");
+  expect(await check(second.studentId, second.sourceReference)).toEqual({ available: false });
+  await expect(f.maker.query(arrears.previewDocumentedArrears, second)).rejects.toThrow(/already appears/);
+  await expect(record(second, secondPreview.reviewedVersion, "corrected-record")).rejects.toThrow(/already appears/);
+
+  const [charge] = await f.ledger();
+  if (!charge.invoiceId) throw new Error("Missing arrears bill");
+  const target = { schoolId, invoiceId: charge.invoiceId };
+  const preview = await f.maker.query(billing.previewCancelSingleInvoice, target);
+  expect(preview).toMatchObject({ blockedReason: null, invoiceNumber: recorded.invoiceNumber, sourceReference: args.sourceReference });
+  const cancel = { ...target, reason: "Entered by mistake", reviewedVersion: preview.reviewedVersion, idempotencyKey: "cancel-first-record" };
+  await expect(f.parent.query(billing.previewCancelSingleInvoice, target)).rejects.toThrow();
+  await expect(f.parent.query(arrears.checkDocumentedArrearsReference, { schoolId, studentId: args.studentId, sourceReference: args.sourceReference })).rejects.toThrow();
+  await expect(f.parent.mutation(billing.cancelSingleInvoice, cancel)).rejects.toThrow();
+  await expect(f.maker.query(billing.previewCancelSingleInvoice, { ...target, schoolId: await f.otherSchool() })).rejects.toThrow();
+  // A managed Principal with invoice authority does not need the separate fee-plan capability.
+  await f.t.run(async ctx => {
+    const token = identity("checker").tokenIdentifier;
+    const user = await ctx.db.query("users").withIndex("by_auth_token_identifier", q => q.eq("authTokenIdentifier", token)).first();
+    if (!user) throw new Error("Missing checker user");
+    const personId = await ctx.db.insert("persons", { authTokenIdentifier: token, name: "Principal", email: user.email,
+      status: "active", identityReconciliationState: "resolved", createdAt: 1, updatedAt: 1 });
+    await ctx.db.patch("users", user._id, { personId });
+    const membershipId = await ctx.db.insert("branchMemberships", { schoolId, personId, legacyUserId: user._id,
+      displayTitle: "Principal", status: "active", isDefaultBranch: true, permissionsManagedAt: 1, joinedAt: 1, updatedAt: 1 });
+    await ctx.db.insert("membershipDirectGrants", { membershipId, capability: "finance.invoices.issue", reason: "Billing authority", grantedAt: 1 });
+  });
+  expect(await f.checker.query(billing.previewCancelSingleInvoice, target)).toEqual(preview);
+  expect(await f.checker.mutation(billing.cancelSingleInvoice, cancel)).toEqual({ cancelled: true });
+  expect(await f.checker.mutation(billing.cancelSingleInvoice, cancel)).toEqual({ cancelled: true });
+  await expect(f.parent.mutation(billing.cancelSingleInvoice, cancel)).rejects.toThrow();
+  await expect(f.maker.mutation(billing.cancelSingleInvoice, { ...cancel, reason: "Different reason" })).rejects.toThrow(/different details/);
+  expect(await f.invoice(target.invoiceId)).toMatchObject({ status: "cancelled", revokedBy: expect.any(String),
+    revokedAt: expect.any(Number), revocationReason: cancel.reason, manualOutstandingFee: { sourceReference: args.sourceReference } });
+  expect(await f.ledger()).toMatchObject([charge, { kind: "adjustment", amountMinor: -1200, invoiceId: target.invoiceId }]);
+  expect(await f.t.run(async ctx => (await ctx.db.query("auditEvents").collect()).filter(row => row.action === "cancel_single_invoice")))
+    .toMatchObject([{ targetId: target.invoiceId, outcome: "success" }]);
+  expect(await check(args.studentId, args.sourceReference)).toEqual({ available: true });
+  expect(await check(second.studentId, recorded.invoiceNumber)).toEqual({ available: true });
+  expect((await f.maker.query(arrears.previewDocumentedArrears, args)).existingBills.map(bill => bill.invoiceId)).not.toContain(target.invoiceId);
+  await record(second, secondPreview.reviewedVersion, "corrected-record");
+  expect(await f.t.run(ctx => ctx.db.query("documentedArrearsReferences").collect())).toMatchObject([
+    { invoiceId: target.invoiceId, normalizedReference: "reg-reuse", status: "released" },
+    { normalizedReference: "reg-reuse", status: "active" },
+  ]);
+  expect(await check(args.studentId, args.sourceReference)).toEqual({ available: false });
+});
+
+test("single bill cancellation rechecks a reviewed ad hoc bill and blocks payments, checkouts, reductions and fee plans", async () => {
+  const f = await fixture("mode_a_direct");
+  await enableTestCheckout(f);
+  const { schoolId, classId, sessionId, termId, dueDate } = f;
+  const billing = finance.billing;
+  const entries = await f.maker.mutation(finance.billingClassBills.issueAdHocClassBill, { schoolId, classId, sessionId, termId, dueDate,
+    studentIds: f.studentIds, name: "School trip", lineItems: [{ label: "Transport", amountMinor: 1200, category: "transport" }], idempotencyKey: "school-trip" });
+  const [paidId, pendingId] = await f.t.run(async ctx => Promise.all(entries.map(async id => (await ctx.db.get("ledgerEntries", id))?.invoiceId)));
+  if (!paidId || !pendingId) throw new Error("Missing ad hoc bills");
+  const preview = (invoiceId: Id<"studentInvoices">) => f.maker.query(billing.previewCancelSingleInvoice, { schoolId, invoiceId });
+  const cancel = (invoiceId: Id<"studentInvoices">, reviewedVersion: string) => f.maker.mutation(billing.cancelSingleInvoice,
+    { schoolId, invoiceId, reviewedVersion, reason: "Wrong charge", idempotencyKey: `cancel-${invoiceId}` });
+  expect((await preview(f.invoiceIds[0])).blockedReason).toMatch(/only individual/i);
+  const initialPaid = await preview(paidId);
+  const initialPending = await preview(pendingId);
+  expect(initialPending.blockedReason).toBeNull();
+  await f.t.run(ctx => ctx.db.patch("studentInvoices", pendingId, { discountAmount: 1, totalAmount: 11, balanceDue: 11 }));
+  const reduced = await preview(pendingId);
+  expect(reduced.blockedReason).toMatch(/fee reduction/i);
+  await expect(cancel(pendingId, reduced.reviewedVersion)).rejects.toThrow(/fee reduction/i);
+  await f.t.run(ctx => ctx.db.patch("studentInvoices", pendingId, { discountAmount: 0, totalAmount: 12, balanceDue: 12 }));
+  await f.maker.mutation(billing.recordManualPayment, { invoiceId: paidId, amountReceived: 12, reference: "trip-payment", paymentMethod: "cash" });
+  const ctx = await f.t.query(internal.functions.billing.resolveBillingInvoiceForPaymentLinkInternal, { schoolId, invoiceId: pendingId });
+  if (!ctx) throw new Error("Missing checkout context");
+  await f.t.mutation(internal.functions.billing.reserveInvoicePaymentLinkInternal, { schoolId, invoiceId: pendingId,
+    quote: ctx.quote, reference: "pending-trip" });
+  await expect(cancel(paidId, initialPaid.reviewedVersion)).rejects.toThrow(/bill or its payments changed/i);
+  await expect(cancel(pendingId, initialPending.reviewedVersion)).rejects.toThrow(/bill or its payments changed/i);
+  for (const [id, message] of [[paidId, /payment on record/i], [pendingId, /payment may still be in progress/i]] as const) {
+    const blocked = await preview(id);
+    expect(blocked.blockedReason).toMatch(message);
+    await expect(cancel(id, blocked.reviewedVersion)).rejects.toThrow(message);
+  }
+  expect(await f.invoice(paidId)).toMatchObject({ status: "paid" });
+  expect(await f.invoice(pendingId)).toMatchObject({ status: "issued" });
+});
+
+test("single bill cancellation blocks an oldest-first checkout stored on another session's bill", async () => {
+  const f = await fixture();
+  const { schoolId } = f;
+  const [invoiceId] = f.invoiceIds;
+  await f.t.run(async ctx => {
+    const invoice = await ctx.db.get("studentInvoices", invoiceId);
+    if (!invoice) throw new Error("Missing fixture bill");
+    await ctx.db.patch("studentInvoices", invoiceId, {
+      manualOutstandingFee: { sourceReference: "REG-OLD", asOf: 1 },
+      lineItems: [baseTuition, optionalCardigan],
+    });
+    const dates = { startDate: f.dueDate + 1, endDate: f.dueDate + 1000, isActive: false, createdAt: 1, updatedAt: 1 };
+    const sessionId = await ctx.db.insert("academicSessions", { schoolId, name: "Next year", ...dates });
+    const termId = await ctx.db.insert("academicTerms", { schoolId, sessionId, name: "Next term", ...dates });
+    const { _id, _creationTime, ...fields } = invoice;
+    const anchorId = await ctx.db.insert("studentInvoices", { ...fields, sessionId, termId, invoiceNumber: "NEWER-BILL" });
+    await ctx.db.insert("billingPaymentAttempts", { schoolId, invoiceId: anchorId, provider: "paystack", providerMode: "test",
+      reference: "pending-oldest-first", amount: 150, currency: "NGN", status: "link_generated", reconciliationSource: null,
+      gatewayReference: null, authorizationUrl: null, accessCode: null, checkoutPayload: {}, callbackUrl: null, paymentId: null,
+      gatewayEventId: null, lastCheckedAt: null, resolvedAt: null, resolutionMessage: null, createdAt: 1, updatedAt: 1,
+      oldestFirstReview: { amountMinor: 15_000, reviewedVersion: "frozen", scopeInvoiceId: anchorId,
+        multiBucket: true, sessionId, termId, studentId: invoice.studentId } });
+  });
+  const preview = await f.maker.query(finance.billing.previewCancelSingleInvoice, { schoolId, invoiceId });
+  expect(preview.blockedReason).toMatch(/payment may still be in progress/i);
+  await expect(f.maker.mutation(finance.billing.cancelSingleInvoice, { schoolId, invoiceId, reason: "Wrong charge",
+    reviewedVersion: preview.reviewedVersion, idempotencyKey: "blocked-by-checkout" })).rejects.toThrow(/payment may still be in progress/i);
+  await expect(f.parent.mutation(finance.portal.togglePortalInvoiceOptionalItem,
+    { invoiceId, lineItemId: optionalCardigan.id, isSelected: true })).rejects.toThrow(/payment may still be in progress/i);
 });
 
 test("one attempt-bound settlement posts an immutable split and reverses the remainder after a partial refund", async () => {
@@ -467,6 +888,14 @@ test("one attempt-bound settlement posts an immutable split and reverses the rem
   ] });
   expect((await f.parent.query(finance.portal.getBillingData, { studentId: f.studentIds[0] })).payments)
     .toMatchObject([{ reference, allocationSplit: posted.payment?.allocationSplit }]);
+  const statementScope = { schoolId: f.schoolId, invoiceId };
+  const statement = () => f.maker.query(finance.billing.getPrintableStudentStatement, statementScope);
+  await expect(f.parent.query(finance.billing.getPrintableStudentStatement, statementScope)).rejects.toThrow();
+  await expect(f.maker.query(finance.billing.getPrintableStudentStatement, { ...statementScope, schoolId: await f.otherSchool() })).rejects.toThrow();
+  const printed = await statement();
+  expect(printed.reconciled).toBe(true);
+  expect(printed.invoices).toHaveLength(2);
+  expect(printed.activity).toMatchObject([{ kind: "Payment", reference, invoiceNumbers: ["OLD", "V1-0"], amountMinor }]);
   expect((await f.t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal, event)).payment?._id).toBe(posted.payment?._id);
   expect((await f.t.mutation(internal.functions.billing.recordVerifiedGatewayEventInternal, { ...event, eventId: "return-after-webhook" })).payment?._id).toBe(posted.payment?._id);
   const originalPayment = (await f.ledger()).find(entry => entry.kind === "payment");
@@ -497,6 +926,16 @@ test("one attempt-bound settlement posts an immutable split and reverses the rem
   expect(await previewReversal()).toMatchObject({ alreadyReversed: true, invoiceBalanceChanges: [] });
   expect(await f.t.run(ctx => ctx.db.query("billingPayments").take(2))).toEqual([receipt]);
   expect(await f.t.run(ctx => ctx.db.get("ledgerEntries", entryId))).toEqual(original);
+  await expect(statement()).resolves.toMatchObject({ reconciled: true, activity: [
+    { kind: "Payment", amountMinor: 15_002 }, { kind: "Refund", amountMinor: -5001, invoiceNumbers: ["V1-0"] },
+    { kind: "Reversal", amountMinor: -10_001, invoiceNumbers: ["OLD", "V1-0"] },
+  ] });
+  // Even an offsetting pair of import discrepancies cannot pass account reconciliation.
+  await f.t.run(async ctx => {
+    await ctx.db.patch("studentInvoices", invoiceId, { balanceDue: 99 });
+    await ctx.db.patch("studentInvoices", olderBill, { balanceDue: 101 });
+  });
+  await expect(statement()).resolves.toMatchObject({ reconciled: false });
 });
 
 test("a verified stale checkout stays unapplied until an authorized fresh split review posts the original reference", async () => {
@@ -765,10 +1204,82 @@ test("family oldest-first confirmation reserves one mocked checkout and returns 
     const familyBills = await f.parent.query(finance.portal.getBillingData, { studentId: f.studentIds[0] });
     expect(familyBills.invoices.find(row => row.invoiceId === chargeEntry.invoiceId)).toMatchObject({ canPayOnline: false });
     await expect(f.maker.mutation(finance.billing.recordManualPayment, { invoiceId: chargeEntry.invoiceId,
-      reference: "wrong-path", amountReceived: 12, paymentMethod: "cash" })).rejects.toThrow(/original reviewed fee checkout/);
+      reference: "wrong-path", amountReceived: 12, paymentMethod: "bank_transfer", settlementProvider: "paystack" }))
+      .rejects.toThrow(/original reviewed fee checkout/);
     expect(await f.t.run(ctx => ctx.db.query("billingPayments").take(2))).toHaveLength(1);
+    const manual = await f.maker.mutation(finance.billing.recordManualPayment, { invoiceId: chargeEntry.invoiceId,
+      reference: "cash-arrears", amountReceived: 12, paymentMethod: "cash" });
+    expect(manual.payment).toMatchObject({ provider: "manual", amountApplied: 12, status: "successful" });
+    expect(manual.invoice).toMatchObject({ invoiceNumber: recorded.invoiceNumber, amountPaid: 12, balanceDue: 0, status: "paid" });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   } finally { vi.unstubAllEnvs(); vi.unstubAllGlobals(); }
+});
+
+test.each([400, 503, "network"] as const)("oldest-first checkout handles provider failure %s without losing recovery", async failure => {
+  const f = await twoTermModeB("termly");
+  await enableTestCheckout(f);
+  vi.stubEnv("MELO_OLDEST_FIRST_ENABLED", "true");
+  vi.stubEnv("MELO_PAYSTACK_TEST_SECRET_KEY", "sk_test_rejected_oldest_first");
+  const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+    status: true, data: { authorization_url: "https://checkout.paystack.com/retry" },
+  })));
+  if (failure === "network") fetchMock.mockRejectedValueOnce(new Error("network disconnected"));
+  else fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ status: false, message: "Invalid checkout" }), { status: failure }));
+  vi.stubGlobal("fetch", fetchMock);
+  try {
+    const invoiceId = f.invoiceId;
+    const preview = await f.parent.query(finance.billingOutstandingFees.previewOwnOldestFirstCheckout, { invoiceId });
+    const args = { invoiceId, oldestFirst: { amountMinor: preview.requestedMinor, confirmation: preview.confirmation } };
+    const checkout = () => f.parent.action(finance.billing.initializePortalOnlinePayment, args);
+    const attempts = () => f.t.run(ctx => ctx.db.query("billingPaymentAttempts").take(2));
+    if (failure === 400) {
+      await expect(checkout()).rejects.toThrow(/Paystack rejected this checkout/);
+      expect(await attempts()).toEqual([]);
+      await expect(checkout()).resolves.toMatchObject({ authorizationUrl: "https://checkout.paystack.com/retry" });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } else {
+      await expect(checkout()).rejects.toThrow(/CHECK_ORIGINAL_PAYMENT/);
+      const [attempt] = await attempts();
+      expect(attempt).toMatchObject({ oldestFirstReview: expect.any(Object) });
+      expect(attempt.authorizationUrl).toBeFalsy();
+      await expect(checkout()).rejects.toThrow(/Check the original payment/);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(await attempts()).toEqual([attempt]);
+    }
+  } finally { vi.unstubAllEnvs(); vi.unstubAllGlobals(); }
+});
+
+test("oldest-first can stop at a full-pay bill within the same tuition bucket", async () => {
+  const f = await twoTermModeB("termly");
+  await f.t.run(ctx => ctx.db.patch(f.oldest, { allowPartialPayments: false }));
+  const preview = (amountMinor?: number) => f.parent.query(finance.billingOutstandingFees.previewOwnOldestFirstCheckout, {
+    invoiceId: f.invoiceId, amountMinor,
+  });
+  expect(await preview()).toMatchObject({ allowPartialPayments: true, minimumPartialMinor: 600_000 });
+  await expect(preview(599_999)).rejects.toThrow(/full remaining balance/);
+  expect(await preview(600_000)).toMatchObject({
+    amountMinor: 600_000, rows: [
+      { invoiceId: f.oldest, appliedMinor: 600_000, afterMinor: 0 },
+      { invoiceId: f.second, appliedMinor: 0, afterMinor: 200_000 },
+      { invoiceId: f.invoiceId, appliedMinor: 0 },
+    ],
+  });
+  expect(await preview(700_000)).toMatchObject({
+    amountMinor: 700_000, rows: [
+      { invoiceId: f.oldest, appliedMinor: 600_000, afterMinor: 0 },
+      { invoiceId: f.second, appliedMinor: 100_000, afterMinor: 100_000 },
+      { invoiceId: f.invoiceId, appliedMinor: 0 },
+    ],
+  });
+});
+
+test("a same-bucket spill into an invoice without overrides must meet the default minimum", async () => {
+  const f = await twoTermModeB("termly");
+  await expect(f.preview(650_000)).rejects.toThrow(/Part payments start at/);
+  await expect(f.preview(700_000)).resolves.toMatchObject({ rows: [
+    { invoiceId: f.oldest, appliedMinor: 600_000 }, { invoiceId: f.second, appliedMinor: 100_000 },
+    { invoiceId: f.invoiceId, appliedMinor: 0 },
+  ] });
 });
 
 test("an exact one-bill oldest-first checkout retains the paid-in-full proof until that proof changes", async () => {
@@ -1036,7 +1547,7 @@ test("a guardian can read line items on an issued upcoming-term tuition invoice"
   const visible = portal.invoices.find(invoice => invoice.invoiceId === issued?._id);
   expect(visible).toMatchObject({ totalAmount: 12500, amountPaid: 0, balanceDue: 12500, status: "issued" });
   expect(visible?.lineItems).toEqual([{
-    id: issued?.lineItems[0].id, label: "Tuition", amount: 12500, category: "tuition", order: 0,
+    id: issued?.lineItems[0].id, label: "Tuition", amount: 12500, category: "tuition", order: 0, isOptional: false, isSelected: true,
   }]);
 });
 
@@ -1818,10 +2329,43 @@ test("legacy sibling requests cannot start, but exact existing requests and deci
   expect(await f.checker.mutation(finance.billingApprovals.decideReliefApproval, decision)).toEqual(posted);
 });
 
+test("ad-hoc recipient roster requires issuance access and keeps paging until historical enrollment is checked", async () => {
+  const f = await fixture();
+  const { schoolId, classId, sessionId, termId, studentIds } = f;
+  const roster = finance.billingClassBills.listAdHocBillRecipients;
+  const active = { schoolId, classId, sessionId, termId, paginationOpts: { cursor: null, numItems: 1 } };
+  await expect(f.parent.query(roster, active)).rejects.toThrow();
+  await expect(f.maker.query(roster, { ...active, schoolId: await f.otherSchool() })).rejects.toThrow();
+  const current = await f.maker.query(roster, active);
+  expect(current.isDone).toBe(true);
+  expect(current.page.map(row => row.studentId)).toEqual(studentIds);
+  expect(Object.keys(current.page[0]).sort()).toEqual(["admissionNumber", "name", "studentId"]);
+
+  const past = await f.t.run(async ctx => {
+    const dates = { isActive: false, startDate: Date.UTC(2023, 0, 1), endDate: Date.UTC(2023, 5, 1), createdAt: 1, updatedAt: 1 };
+    const sessionId = await ctx.db.insert("academicSessions", { schoolId, name: "Past session", ...dates });
+    const termId = await ctx.db.insert("academicTerms", { schoolId, sessionId, name: "Past term", ...dates });
+    await ctx.db.patch("students", studentIds[1], { enrollmentRevision: 1 });
+    await ctx.db.insert("studentEnrollmentPeriods", { schoolId, classId, sessionId, termId, studentId: studentIds[1],
+      startProvenance: "legacy_unknown", recordedAt: 1 });
+    return { sessionId, termId };
+  });
+  await expect(f.maker.query(roster, { ...active, termId: past.termId })).rejects.toThrow(/class and term/);
+  const first = await f.maker.query(roster, { ...active, ...past });
+  expect(first).toMatchObject({ page: [], isDone: false });
+  const second = await f.maker.query(roster, { ...active, ...past, paginationOpts: { cursor: first.continueCursor, numItems: 1 } });
+  expect(second).toMatchObject({ page: [{ studentId: studentIds[1] }], isDone: true });
+  expect(await f.ledger()).toEqual([]);
+});
+
 test("ad-hoc itemized billing preview is read-only until posting; collections match the parent balance", async () => {
   const f = await fixture();
   const { schoolId, classId, sessionId, termId, dueDate, studentIds } = f;
-  const bill = { schoolId, classId, sessionId, termId, dueDate, studentIds, name: "School trip",
+  const bankAccountId = await f.t.run(ctx => ctx.db.insert("schoolBankAccounts", {
+    schoolId, bankName: "Example Bank", accountName: "Ledger School", accountNumber: "1234567890",
+    currency: "NGN", status: "active", isDefault: false, createdAt: 1, updatedAt: 1,
+  }));
+  const bill = { schoolId, classId, sessionId, termId, dueDate, studentIds, bankAccountId, name: "School trip",
     lineItems: [{ label: "Transport", amountMinor: 801, category: "transport" as const }, { label: "Admission", amountMinor: 204, category: "activity" as const }] };
   expect(await f.maker.query(finance.billingClassBills.previewAdHocClassBill, bill)).toMatchObject({ count: 2, conflictCount: 0, totalMinor: 2010 });
   expect(await f.ledger()).toEqual([]);
@@ -1831,7 +2375,8 @@ test("ad-hoc itemized billing preview is read-only until posting; collections ma
   const invoices = await f.t.run(ctx => ctx.db.query("studentInvoices").collect());
   const adhoc = invoices.filter(invoice => invoice.origin === "adhoc");
   expect(adhoc).toHaveLength(2);
-  expect(adhoc[0]).toMatchObject({ balanceDue: 10.05, lineItems: [{ amount: 8.01 }, { amount: 2.04 }] });
+  expect(adhoc[0]).toMatchObject({ balanceDue: 10.05, lineItems: [{ amount: 8.01 }, { amount: 2.04 }],
+    paymentInstructionsSnapshot: { bankAccountId, accountNumber: "1234567890" } });
   expect(adhoc[0]).not.toHaveProperty("feePlanId");
   const portal = await f.parent.query(finance.portal.getBillingData, { studentId: studentIds[0] });
   const collections = await f.maker.query(finance.billingCollections.getCollectionsOverview, { schoolId, classId, sessionId, termId, currency: "NGN" });
@@ -2153,6 +2698,156 @@ test("sponsor credit pages respect Convex's end cursor when a reactive query gro
     ...input, paginationOpts: { ...paginationOpts, cursor: first.continueCursor },
   });
   expect(next.page).toHaveLength(2);
+});
+
+const baseTuition = { id: "tuition", label: "Tuition", amount: 100, category: "tuition" as const, order: 0 };
+const optionalCardigan = { id: "cardigan", label: "Cardigan", amount: 25.55, category: "other" as const, order: 1, isOptional: true, isSelected: false };
+
+test("linked guardian adjusts an open bill in kobo; duplicate selections are no-ops", async () => {
+  const f = await fixture();
+  const [invoiceId] = f.invoiceIds;
+  const args = { invoiceId, lineItemId: optionalCardigan.id };
+  await f.t.run(ctx => ctx.db.patch("studentInvoices", invoiceId, { lineItems: [baseTuition, optionalCardigan] }));
+  const select = (isSelected: boolean) => f.parent.mutation(finance.portal.togglePortalInvoiceOptionalItem, { ...args, isSelected });
+  const read = async () => (await f.parent.query(finance.portal.getBillingData, { studentId: f.studentIds[0] })).invoices[0];
+  expect((await read()).lineItems).toMatchObject([{ isOptional: false, isSelected: true }, { isOptional: true, isSelected: false }]);
+  await select(true);
+  await select(true);
+  expect(await read()).toMatchObject({ subtotal: 125.55, totalAmount: 125.55, balanceDue: 125.55,
+    lineItems: [expect.objectContaining({ id: "tuition" }), expect.objectContaining({ id: "cardigan", isSelected: true })] });
+  await select(false);
+  expect(await read()).toMatchObject({ subtotal: 100, totalAmount: 100, balanceDue: 100,
+    lineItems: [expect.objectContaining({ id: "tuition" }), expect.objectContaining({ id: "cardigan", isSelected: false })] });
+  const adjustments = (await f.ledger()).filter(entry => entry.kind === "adjustment");
+  expect(adjustments.map(({ actorRole, amountMinor }) => ({ actorRole, amountMinor }))).toEqual([
+    { actorRole: "parent", amountMinor: 2555 }, { actorRole: "parent", amountMinor: -2555 },
+  ]);
+  const audits = await f.t.run(ctx => ctx.db.query("auditEvents").collect());
+  expect(audits.filter(event => event.action === "adjustment").map(event => event.targetId)).toEqual(adjustments.map(entry => entry._id));
+});
+
+test("legacy optional invoice items stay included until explicitly removed", async () => {
+  const f = await fixture();
+  const [invoiceId] = f.invoiceIds;
+  await f.t.run(ctx => ctx.db.patch("studentInvoices", invoiceId, {
+    subtotal: 125.55, totalAmount: 125.55, balanceDue: 125.55,
+    lineItems: [baseTuition, { ...optionalCardigan, isSelected: undefined }],
+  }));
+  const read = async () => (await f.parent.query(finance.portal.getBillingData, { studentId: f.studentIds[0] })).invoices[0];
+  expect(await read()).toMatchObject({ balanceDue: 125.55,
+    lineItems: [expect.objectContaining({ id: "tuition" }), expect.objectContaining({ id: "cardigan", isSelected: true })] });
+  const args = { schoolId: f.schoolId, invoiceId, lineItemId: "cardigan" };
+  expect(await f.maker.mutation(finance.billing.toggleInvoiceOptionalLineItem, { ...args, isSelected: true })).toMatchObject({ balanceDue: 125.55 });
+  expect(await f.ledger()).toEqual([]);
+  expect(await f.maker.mutation(finance.billing.toggleInvoiceOptionalLineItem, { ...args, isSelected: false })).toMatchObject({ balanceDue: 100 });
+});
+
+test("an add-on-only fee plan stays open at zero and keeps its bank instructions after opt-in", async () => {
+  const f = await fixture("mode_b_split");
+  const plan = await f.maker.mutation(finance.billing.createFeePlan, { name: "Uniforms", billingMode: "manual_extra",
+    lineItems: [{ label: "Cardigan", amount: 125.55, isOptional: true }] });
+  const bill = await f.maker.mutation(finance.billing.createInvoiceFromFeePlan, { feePlanId: plan._id,
+    studentId: f.studentIds[0], classId: f.classId, sessionId: f.sessionId, termId: f.termId });
+  expect(bill).toMatchObject({ status: "issued", totalAmount: 0, balanceDue: 0 });
+  const snapshot = (await f.invoice(bill._id))?.paymentInstructionsSnapshot;
+  expect(snapshot?.accountNumber).toBe("1234567890");
+  const args = { invoiceId: bill._id, lineItemId: bill.lineItems[0].id };
+  await f.parent.mutation(finance.portal.togglePortalInvoiceOptionalItem, { ...args, isSelected: true });
+  expect(await f.invoice(bill._id)).toMatchObject({ status: "issued", balanceDue: 125.55, paymentInstructionsSnapshot: snapshot });
+  await f.parent.mutation(finance.portal.togglePortalInvoiceOptionalItem, { ...args, isSelected: false });
+  expect(await f.invoice(bill._id)).toMatchObject({ status: "issued", balanceDue: 0 });
+});
+
+test("both callers reject closed or draft bills, underpayment after reductions, and unresolved direct checkout", async () => {
+  const f = await fixture("mode_a_direct");
+  await enableTestCheckout(f);
+  const [invoiceId] = f.invoiceIds;
+  const args = { invoiceId, lineItemId: optionalCardigan.id };
+  const actions = (isSelected: boolean) => [
+    f.parent.mutation(finance.portal.togglePortalInvoiceOptionalItem, { ...args, isSelected }),
+    f.maker.mutation(finance.billing.toggleInvoiceOptionalLineItem, { ...args, schoolId: f.schoolId, isSelected }),
+  ];
+  await f.t.run(ctx => ctx.db.patch("studentInvoices", invoiceId, { lineItems: [baseTuition, optionalCardigan] }));
+  for (const status of ["waived", "paid", "cancelled", "draft"] as const) {
+    await f.t.run(ctx => ctx.db.patch("studentInvoices", invoiceId, { status }));
+    await Promise.all(actions(true).map(result => expect(result).rejects.toThrow(/only be changed on open bills/i)));
+  }
+  await f.t.run(ctx => ctx.db.patch("studentInvoices", invoiceId, { status: "partially_paid", subtotal: 125.55,
+    totalAmount: 105.55, amountPaid: 90, balanceDue: 15.55, waiverAmount: 13, discountAmount: 7,
+    lineItems: [baseTuition, { ...optionalCardigan, isSelected: true }],
+  }));
+  await Promise.all(actions(false).map(result => expect(result).rejects.toThrow(/less than the amount already paid/i)));
+  const checkout = await f.t.query(internal.functions.billing.resolveBillingInvoiceForPaymentLinkInternal, { schoolId: f.schoolId, invoiceId });
+  if (!checkout) throw new Error("Missing checkout context");
+  await f.t.mutation(internal.functions.billing.reserveInvoicePaymentLinkInternal, { schoolId: f.schoolId, invoiceId,
+    quote: checkout.quote, reference: "optional-item-pending" });
+  const selectAnother = { invoiceId, lineItemId: "bus", isSelected: true };
+  await f.t.run(ctx => ctx.db.patch("studentInvoices", invoiceId, { lineItems: [baseTuition, { ...optionalCardigan, isSelected: true },
+    { ...optionalCardigan, id: "bus", label: "Bus", order: 2 }],
+  }));
+  await expect(f.parent.mutation(finance.portal.togglePortalInvoiceOptionalItem, selectAnother)).rejects.toThrow(/payment may still be in progress/i);
+  await expect(f.maker.mutation(finance.billing.toggleInvoiceOptionalLineItem, { ...selectAnother, schoolId: f.schoolId }))
+    .rejects.toThrow(/payment may still be in progress/i);
+  expect(await f.ledger()).toEqual([]);
+});
+
+test("only the linked guardian or authorized staff in the invoice school can change add-ons", async () => {
+  const f = await fixture();
+  const [invoiceId] = f.invoiceIds;
+  const otherSchoolId = await f.otherSchool();
+  const otherGuardian = identity("unrelated-guardian");
+  const foreignInvoiceId = await f.t.run(async ctx => {
+    const times = { createdAt: 1, updatedAt: 1 };
+    const familyId = await ctx.db.insert("families", { schoolId: f.schoolId, name: "Another household", createdBy: f.adminId, updatedBy: f.adminId, ...times });
+    const parentUserId = await ctx.db.insert("users", { schoolId: f.schoolId, name: "Other guardian", email: "other@example.test",
+      role: "parent", authId: otherGuardian.subject, authTokenIdentifier: otherGuardian.tokenIdentifier, ...times });
+    await ctx.db.insert("familyMembers", { schoolId: f.schoolId, familyId, parentUserId, isPrimaryContact: true,
+      createdBy: f.adminId, updatedBy: f.adminId, ...times });
+    const bill = await ctx.db.get("studentInvoices", invoiceId);
+    if (!bill) throw new Error("Missing fixture bill");
+    const { _id, _creationTime, ...fields } = bill;
+    const lineItems = [baseTuition, optionalCardigan];
+    await ctx.db.patch("studentInvoices", invoiceId, { lineItems });
+    return ctx.db.insert("studentInvoices", { ...fields, schoolId: otherSchoolId, lineItems });
+  });
+  const args = { invoiceId, lineItemId: optionalCardigan.id, isSelected: true };
+  for (const viewer of [f.t.withIdentity(otherGuardian), f.t.withIdentity(identity("student-one"))]) {
+    await expect(viewer.mutation(finance.portal.togglePortalInvoiceOptionalItem, args)).rejects.toThrow(/bill not found/i);
+  }
+  await expect(f.parent.mutation(finance.portal.togglePortalInvoiceOptionalItem, { ...args, invoiceId: foreignInvoiceId })).rejects.toThrow(/bill not found/i);
+  await expect(f.parent.mutation(finance.billing.toggleInvoiceOptionalLineItem, { ...args, schoolId: f.schoolId })).rejects.toThrow(/forbidden/i);
+  await expect(f.maker.mutation(finance.billing.toggleInvoiceOptionalLineItem,
+    { ...args, invoiceId: foreignInvoiceId, schoolId: f.schoolId })).rejects.toThrow(/invoice not found/i);
+  expect(await f.ledger()).toEqual([]);
+});
+
+test("delegated billing staff can change add-ons only in the branch granting invoice issuance", async () => {
+  const f = await fixture();
+  const [invoiceId] = f.invoiceIds;
+  const defaultSchoolId = await f.otherSchool();
+  const staff = identity("branch-bursar");
+  const membershipId = await f.t.run(async ctx => {
+    const times = { createdAt: 1, updatedAt: 1 };
+    const personId = await ctx.db.insert("persons", { name: "Branch bursar", email: "bursar@example.test",
+      authTokenIdentifier: staff.tokenIdentifier, status: "active", ...times });
+    const addMembership = async (schoolId: Id<"schools">, isDefaultBranch: boolean) => {
+      const legacyUserId = await ctx.db.insert("users", { schoolId, personId, name: "Branch bursar", email: "bursar@example.test",
+        role: "teacher", authId: staff.subject, authTokenIdentifier: staff.tokenIdentifier, ...times });
+      return ctx.db.insert("branchMemberships", { schoolId, personId, legacyUserId, isDefaultBranch, status: "active",
+        permissionsManagedAt: 1, joinedAt: 1, updatedAt: 1 });
+    };
+    await addMembership(defaultSchoolId, true);
+    await ctx.db.patch("studentInvoices", invoiceId, { lineItems: [baseTuition, optionalCardigan] });
+    return addMembership(f.schoolId, false);
+  });
+  const viewer = f.t.withIdentity(staff);
+  const args = { invoiceId, lineItemId: optionalCardigan.id, isSelected: true };
+  const scoped = { ...args, schoolId: f.schoolId };
+  await expect(viewer.mutation(finance.billing.toggleInvoiceOptionalLineItem, scoped)).rejects.toThrow(/finance.invoices.issue/);
+  await f.t.run(ctx => ctx.db.insert("membershipDirectGrants", { membershipId, capability: "finance.invoices.issue", grantedAt: 1 }));
+  await expect(viewer.mutation(finance.billing.toggleInvoiceOptionalLineItem, args)).rejects.toThrow(/finance.invoices.issue/);
+  expect(await viewer.mutation(finance.billing.toggleInvoiceOptionalLineItem, scoped)).toMatchObject({ balanceDue: 125.55 });
+  expect((await f.ledger()).find(entry => entry.kind === "adjustment")).toMatchObject({ schoolId: f.schoolId, actorRole: "school_finance" });
 });
 
 test("fee-plan issue and optional-item edits cannot use negative charges to bypass approvals", async () => {

@@ -9,6 +9,7 @@ import { getUserFacingErrorMessage } from "@school/shared";
 import { WorkspaceDetail, WorkspaceDialog, workspaceControlClass, workspaceInputClass, workspacePrimaryClass } from "@school/ui";
 import { formatBillingMinor, parseBillingMinor } from "../utils";
 import type { InvoiceRow } from "./BillingRecordDetails";
+import { studentWorkspaceHref } from "../../academic/students/student-workspace-links";
 
 const approvals = api.functions.billingApprovals;
 type Quote = FunctionReturnType<typeof approvals.previewInvoiceReduction>;
@@ -92,7 +93,7 @@ export function WaiverRequest({ schoolId, row, onClose, onSetupDirect }: {
   }
 
   const reductionName = kind === "sibling" ? "Sibling discount" : kind === "discount" ? "Student discount" : "Waiver";
-  const householdReviewHref = `/academic/students?${new URLSearchParams({ studentId: row.invoice.studentId, tab: "profile" })}#parents-and-guardians`;
+  const householdReviewHref = `${studentWorkspaceHref("editor", { schoolId: row.invoice.schoolId, studentId: row.invoice.studentId }, "family")}#parents-and-guardians`;
   return <WorkspaceDialog title="Reduce invoice" description={`${invoiceNumber} · ${row.studentName}`} placement="right" wide closeDisabled={pending} onClose={onClose}>
     {requested ? <div className="grid gap-3">
       <p role="status" className="rounded-lg border border-dashed border-status-warning-border bg-status-warning-bg p-3 text-sm text-status-warning-fg">

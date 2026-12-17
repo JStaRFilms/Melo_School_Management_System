@@ -465,7 +465,7 @@ function ManualAdjustmentsPageContent() {
 
   return (
     <div className="min-h-screen bg-[radial-gradient(circle_at_top,_rgba(15,23,42,0.06),_transparent_32%),linear-gradient(180deg,_#f8fafc,_#eef2ff_55%,_#f8fafc)]">
-      <div className="mx-auto max-w-[1500px] space-y-6 px-4 py-6 md:px-6 md:py-10">
+      <div className="space-y-6 py-6 md:py-10">
         <AdminHeader
           label="Administrative Result Control"
           title="Manual Annual Adjustments"
@@ -776,5 +776,5 @@ function Selector({
 }
 
 function PageFallback() {
-  return <div className="mx-auto max-w-7xl px-4 py-8 text-sm font-semibold text-slate-500">Loading manual adjustment workspace...</div>;
+  return <div className="py-8 text-sm font-semibold text-slate-500">Loading manual adjustment workspace...</div>;
 }

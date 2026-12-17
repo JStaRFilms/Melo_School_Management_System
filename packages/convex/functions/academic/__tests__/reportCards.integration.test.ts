@@ -1,6 +1,6 @@
 import { convexTest } from "convex-test";
 import { describe, expect, it } from "vitest";
-import { api } from "../../../_generated/api";
+import { api, internal } from "../../../_generated/api";
 import { reportCardReviewKey } from "@school/shared/exam-recording";
 import schema from "../../../schema";
 
@@ -144,11 +144,9 @@ describe("report card registered functions", () => {
         createdAt: now,
         updatedAt: now,
       });
-      const conflictingImageStorageId = await ctx.storage.store(
-        new Blob(["legacy-shared-image"], { type: "image/png" }),
-      );
-      await ctx.db.patch(schoolId, { logoStorageId: conflictingImageStorageId });
-      await ctx.db.patch(studentId, { photoStorageId: conflictingImageStorageId });
+      const foreignSchoolId = await ctx.db.insert("schools", { name: "Other School", slug: "other-signature-school", status: "active", createdAt: now, updatedAt: now });
+      const foreignTeacherId = await ctx.db.insert("users", { schoolId: foreignSchoolId, authId: "foreign-report-teacher", name: "Other Teacher",
+        email: "foreign@reports.test", role: "teacher", createdAt: now, updatedAt: now });
       await ctx.db.insert("studentSubjectSelections", {
         schoolId,
         studentId,
@@ -202,10 +200,34 @@ describe("report card registered functions", () => {
         updatedAt: now,
         updatedBy: adminId,
       });
-      return { adminId, schoolId, studentId, classId, historicalSessionId, termId, otherSessionId, otherTermId };
+      return { adminId, schoolId, studentId, classId, historicalSessionId, termId, otherSessionId, otherTermId, historicalTeacherId, currentTeacherId, foreignTeacherId, foreignSchoolId };
     });
 
+    await t.mutation(internal.functions.academic.storageEntitlementProvisioning.ensureSchoolFreeTrialStorage,
+      { schoolId: ids.schoolId, actorEmail: "operator@reports.test" });
+    await t.run(async ctx => {
+      const conflictingImageStorageId = await ctx.storage.store(new Blob(["legacy-shared-image"], { type: "image/png" }));
+      await ctx.db.patch(ids.schoolId, { logoStorageId: conflictingImageStorageId });
+      await ctx.db.patch(ids.studentId, { photoStorageId: conflictingImageStorageId });
+    });
     const admin = t.withIdentity(adminIdentity);
+    const teacher = t.withIdentity({ subject: "historical-report-teacher-auth", tokenIdentifier: "https://auth.school.test|historical-report-teacher-auth" });
+    const signatures = api.functions.academic.teacherSignatures;
+    const scope = { schoolId: ids.schoolId };
+    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).buffer;
+    const upload = { ...scope, bytes, fileName: "first.png", contentType: "image/png" };
+    await expect(admin.action(signatures.save, { ...upload, teacherId: ids.foreignTeacherId })).rejects.toThrow("Staff member not found");
+    await expect(admin.action(signatures.save, { ...upload, schoolId: ids.foreignSchoolId, teacherId: ids.foreignTeacherId })).rejects.toThrow();
+    await expect(teacher.action(signatures.save, { ...upload, teacherId: ids.currentTeacherId })).rejects.toThrow("staff.profiles.edit");
+    await expect(teacher.action(signatures.save, { ...upload, contentType: "image/webp" })).rejects.toThrow("valid PNG");
+    await teacher.action(signatures.save, upload);
+    const firstUpload = await teacher.query(signatures.get, scope);
+    expect(firstUpload?.fileName).toBe("first.png");
+    const firstStorage = await t.run(async ctx => (await ctx.db.get(ids.historicalTeacherId))?.signatureStorageId);
+    if (!firstStorage) throw new Error("Expected a stored signature");
+    await admin.action(signatures.save, { ...upload, teacherId: ids.historicalTeacherId, fileName: "before-certification.png" });
+    expect(await t.run(ctx => ctx.db.system.get("_storage", firstStorage))).toBeNull();
+    const liveSignature = await teacher.query(signatures.get, scope);
     const setTitle = (reportAuthorityTitle: string) => admin.mutation(api.functions.academic.schoolBranding.updateSchoolProfile, {
       schoolId: ids.schoolId, name: "Report School", reportAuthorityTitle,
     });
@@ -220,8 +242,18 @@ describe("report card registered functions", () => {
     expect(reportCardReviewKey(reportCard)).not.toBe(reportCardReviewKey(legacyReview));
 
     expect(reportCard.classTeacherName).toBe("Historical Teacher");
+    expect(liveSignature?.url).toBeTruthy();
+    expect(reportCard.classTeacherSignatureUrl).toBe(liveSignature?.url);
     expect(reportCard.schoolLogoUrl).toBeNull();
     expect(reportCard.student.photoUrl).toBeNull();
+
+    const scoreQuery = api.functions.academic.reportCards.getStudentRecordResults;
+    const scoreArgs = { ...reportArgs, schoolId: ids.schoolId };
+    const scores = await admin.query(scoreQuery, scoreArgs);
+    expect(scores).toMatchObject({ classId: ids.classId, results: reportCard.results });
+    expect(scores).not.toHaveProperty("student");
+    expect(scores).not.toHaveProperty("classTeacherComment");
+    await expect(t.query(scoreQuery, scoreArgs)).rejects.toThrow();
 
     const roster = await admin.query(
       api.functions.academic.reportCards.getStudentsForReportCardBatch,
@@ -256,6 +288,18 @@ describe("report card registered functions", () => {
         reviewedKey: reportCardReviewKey(reportCard),
       },
     );
+    await teacher.action(signatures.save, { ...upload, fileName: "after-certification.png" });
+    expect((await getReport()).classTeacherSignatureUrl).toBe(liveSignature?.url);
+    await teacher.mutation(signatures.remove, scope);
+    expect(await teacher.query(signatures.get, scope)).toBeNull();
+    expect((await getReport()).classTeacherSignatureUrl).toBe(liveSignature?.url);
+    const meter = await t.run(ctx => ctx.db.query("usageMeterAllocations")
+      .withIndex("by_school_and_meter", q => q.eq("schoolId", ids.schoolId).eq("meterType", "storage_bytes")).unique());
+    expect(meter).toMatchObject({ activeStorageBytes: bytes.byteLength, consumedUnits: bytes.byteLength });
+    const audit = await t.run(ctx => ctx.db.query("auditEvents").withIndex("by_school_and_timestamp", q => q.eq("schoolId", ids.schoolId)).take(20));
+    expect(audit.filter(event => event.action.startsWith("class_teacher_signature.")).map(event => event.action)).toEqual([
+      "class_teacher_signature.upload", "class_teacher_signature.replace", "class_teacher_signature.replace", "class_teacher_signature.remove",
+    ]);
     await setTitle("Director");
     expect((await getReport()).reportAuthorityTitle).toBe("Principal");
     await t.run(async (ctx) => {
@@ -270,11 +314,14 @@ describe("report card registered functions", () => {
         )
         .unique();
       expect(certified?.report.reportAuthorityTitle).toBe("Principal");
+      expect(certified?.classTeacherSignatureStorageId).toBeDefined();
+      expect(certified?.report.classTeacherSignatureUrl).toBeNull();
       expect(certified?.schoolLogoStorageId).toBeUndefined();
       expect(certified?.studentPhotoStorageId).toBeUndefined();
       if (certified) await ctx.db.delete(certified._id);
     });
 
+    await teacher.action(signatures.save, { ...upload, fileName: "new-current.png" });
     const gradingPolicy = reportCard.gradingPolicy;
     if (!gradingPolicy) throw new Error("Expected grading policy");
     const issuedReportId = await t.run(async (ctx) => {
@@ -290,6 +337,7 @@ describe("report card registered functions", () => {
           ...legacyReview,
           certifiedAt: 2,
           schoolLogoUrl: "https://legacy.invalid/logo.png",
+          classTeacherSignatureUrl: undefined,
           student: {
             ...reportCard.student,
             photoUrl: "https://legacy.invalid/student.png",
@@ -313,6 +361,7 @@ describe("report card registered functions", () => {
     );
     expect(issuedReport.reportAuthorityTitle).toBe("Head Teacher");
     expect(issuedReport.schoolLogoUrl).toBeNull();
+    expect(issuedReport.classTeacherSignatureUrl).toBeNull();
     expect(issuedReport.student.photoUrl).toBeNull();
     await t.run(ctx => ctx.db.insert("sessionScoringPolicies", {
       schoolId: ids.schoolId, sessionId: ids.historicalSessionId, version: 1,

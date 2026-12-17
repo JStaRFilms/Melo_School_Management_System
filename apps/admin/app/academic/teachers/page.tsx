@@ -54,6 +54,12 @@ function getTeacherArchiveBlockerMessage(blockers: string[]) {
 }
 
 export default function TeachersPage() {
+  const { workspaceAccess } = useAuth();
+  const schoolId = workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId as Id<"schools"> : undefined;
+  return schoolId ? <TeachersWorkspace key={schoolId} schoolId={schoolId} /> : null;
+}
+
+function TeachersWorkspace({ schoolId }: { schoolId: Id<"schools"> }) {
   const { workspaceAccess, session } = useAuth();
   const draftConnection = useDraftConnection();
   const canOnboard = hasEffectiveCapability(workspaceAccess, "staff.onboard");
@@ -63,15 +69,12 @@ export default function TeachersPage() {
   const canManageTransfers =
     canOnboard || hasEffectiveCapability(workspaceAccess, "staff.assignments.manage");
 
-  const schoolId = workspaceAccess?.state === "ready"
-    ? (workspaceAccess.branch.schoolId as Id<"schools">)
-    : undefined;
   const draftContext = schoolId && session?.user.id
     ? { schoolId, accountId: session.user.id, connection: draftConnection }
     : undefined;
   const teachers = useQuery(
     api.functions.academic.academicSetup.listTeachers,
-    schoolId ? { schoolId } : {},
+    { schoolId },
   ) as TeacherRecord[] | undefined;
   const promotableParents = useQuery(
     api.functions.academic.academicSetup.listPromotableParents,
@@ -117,7 +120,7 @@ export default function TeachersPage() {
   const selectedTeacherArchiveBlockers = useQuery(
     "functions/academic/academicSetup:getTeacherArchiveBlockers" as never,
     selectedTeacherId && canArchive
-      ? ({ teacherId: selectedTeacherId } as never)
+      ? ({ teacherId: selectedTeacherId, schoolId } as never)
       : ("skip" as never)
   ) as string[] | undefined;
   const isArchiveStatusLoading =
@@ -221,6 +224,7 @@ export default function TeachersPage() {
     setIsSubmitting(true);
     try {
       const response = await createTeacher({
+        schoolId,
         name: name.trim(),
         ...parts,
         email: email.trim().toLowerCase(),
@@ -251,7 +255,7 @@ export default function TeachersPage() {
   const handleUpdate = async (id: string, name: string, email: string, parts?: { firstName: string; middleName: string | null; lastName: string }) => {
     setIsSaving(true);
     try {
-      await updateTeacherProfile({ teacherId: id as Id<"users">, name, email, ...parts });
+      await updateTeacherProfile({ schoolId, teacherId: id as Id<"users">, name, email, ...parts });
       showNotice({ tone: "success", title: "Record Updated", message: "Teacher information saved." });
     } catch (err) {
       showNotice({
@@ -267,7 +271,7 @@ export default function TeachersPage() {
   const handleResetPassword = async (id: string, password: string) => {
     setIsResetting(true);
     try {
-      await resetTeacherPassword({ teacherId: id, temporaryPassword: password } as never);
+      await resetTeacherPassword({ schoolId, teacherId: id, temporaryPassword: password } as never);
       showNotice({ tone: "success", title: "Password Updated", message: "New temporary password set." });
     } catch (err) {
       showNotice({

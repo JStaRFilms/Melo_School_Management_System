@@ -95,6 +95,7 @@ function signatures(ctx: TemplateContext): FlowGroup {
     height: (name || date ? 77 : 61) + extraHeight,
     draw(page, top) {
       rule(page, MARGIN, top, WIDTH, ctx.accent, 1.2);
+      if (images.classTeacherSignature) drawImageInBox(page, images.classTeacherSignature, first, top + 4, 148, 29);
       if (images.signature) drawImageInBox(page, images.signature, second, top + 4, 152, 29);
       if (images.stamp) drawImageInBox(page, images.stamp, third, top + 4, 126, 32);
       rule(page, first, top + 37, 148);

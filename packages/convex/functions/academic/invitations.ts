@@ -21,6 +21,7 @@ import {
   getAuthenticatedSchoolMembership,
   resolveActiveMembership,
 } from "./auth";
+import { requireCapability } from "./rbac";
 import { isTrustedLegacySubjectIssuer } from "./identityResolver";
 import { getReadableUserName, resolveStoredUserNameFields } from "./studentNameCompat";
 
@@ -252,7 +253,8 @@ export const createTeacherInvitation = mutation({
       schoolId: args.schoolId,
       capability: "staff.onboard",
     });
-    await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
+    if (args.schoolId) await requireCapability(ctx, actor.schoolId, "staff.onboard");
+    else await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
 
     const normalizedEmail = normalizeDeliverableEmail(args.email);
     const teacherName = resolveStoredUserNameFields({
@@ -360,7 +362,8 @@ export const createParentInvitation = mutation({
       schoolId: args.schoolId ?? targetParent?.schoolId,
       capability: "enrollment.intakes.manage",
     });
-    await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
+    if (args.schoolId) await requireCapability(ctx, actor.schoolId, "enrollment.intakes.manage");
+    else await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
 
     const parent = targetParent;
     if (
@@ -525,7 +528,8 @@ export const resendSchoolInvitation = mutation({
           ? "enrollment.intakes.manage"
           : "staff.onboard",
     });
-    await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
+    if (args.schoolId) await requireCapability(ctx, actor.schoolId, existing.intendedRole === "parent" ? "enrollment.intakes.manage" : "staff.onboard");
+    else await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
     if (existing.schoolId !== actor.schoolId) {
       throw new ConvexError("Invitation not found");
     }
@@ -573,7 +577,8 @@ export const reissueTeacherInvitation = mutation({
       schoolId: args.schoolId ?? teacher?.schoolId,
       capability: "staff.onboard",
     });
-    await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
+    if (args.schoolId) await requireCapability(ctx, actor.schoolId, "staff.onboard");
+    else await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
 
     if (
       !teacher ||
@@ -648,7 +653,8 @@ export const revokeSchoolInvitation = mutation({
           ? "enrollment.intakes.manage"
           : "staff.onboard",
     });
-    await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
+    if (args.schoolId) await requireCapability(ctx, actor.schoolId, existing.intendedRole === "parent" ? "enrollment.intakes.manage" : "staff.onboard");
+    else await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
     if (existing.schoolId !== actor.schoolId) {
       throw new ConvexError("Invitation not found");
     }

@@ -31,6 +31,10 @@ it("assigns school-admin names using the approved structured API", async () => {
   mocks.action.mockRejectedValue(new Error("Synthetic rejection retains the form"));
   const { container } = render(<AssignAdminPage />);
   expect(mocks.query).toHaveBeenCalledWith(expect.anything(), { schoolId: "school" });
+  const startingRole = screen.getByLabelText("Starting role");
+  expect(startingRole).toHaveValue("primary_admin");
+  fireEvent.change(startingRole, { target: { value: "proprietor" } });
+  fireEvent.change(screen.getByLabelText(/Job title/), { target: { value: "  Founder  " } });
   fill();
   fireEvent.change(screen.getByLabelText("Admin Email *"), { target: { value: "admin@example.test" } });
   const password = container.querySelector('input[type="password"]');
@@ -39,5 +43,8 @@ it("assigns school-admin names using the approved structured API", async () => {
   const form = container.querySelector("form");
   if (!form) throw new Error("Form missing");
   fireEvent.submit(form);
-  await waitFor(() => expect(mocks.action).toHaveBeenCalledWith(expect.objectContaining({ schoolId: "school", adminName: "Mary Jane De La Cruz", firstName: "Mary", middleName: "Jane", lastName: "De La Cruz" })));
+  await waitFor(() => expect(mocks.action).toHaveBeenCalledWith(expect.objectContaining({
+    schoolId: "school", adminName: "Mary Jane De La Cruz", firstName: "Mary", middleName: "Jane", lastName: "De La Cruz",
+    startingAuthority: "proprietor", displayTitle: "Founder",
+  })));
 });

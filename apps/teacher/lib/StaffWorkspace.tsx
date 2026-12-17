@@ -151,7 +151,7 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
   }
   const moduleDenial = getWorkspaceModuleDenial("teacher", pathname, schoolBranding?.features);
   const branchSwitcher = access?.state === "ready" ? <BranchSwitcher
-    className="[&_select]:min-h-11 [&_select]:border-ui-border [&_select]:bg-ui-surface [&_select]:text-ui-fg [&_select:hover]:bg-ui-surface-subtle [&_select:focus]:ring-ui-accent-fg [&_svg]:text-ui-fg-muted"
+    placement="header"
     currentBranch={availableBranches?.find(branch => branch.schoolId === access.branch.schoolId) ?? { ...access.branch, status: "active", isHeadquarters: false }}
     availableBranches={availableBranches ?? []}
     onSelectBranch={branchScopedRoute ? async target => {
@@ -192,12 +192,13 @@ export function StaffWorkspace({ children, fullBleed = false }: { children: Reac
           dark={mode === "dark"}
           style={style}
           fullBleed={fullBleed}
-          contentClassName="mx-auto w-full max-w-[1360px] px-4 py-5 sm:px-6 sm:py-7"
+          scrollResetKey={pathname}
+          contentClassName={fullBleed ? undefined : "mx-auto w-full max-w-[1360px] px-4 py-5 sm:px-6 sm:py-7"}
           onClickCapture={onClickCapture}
           brandSlot={brandMark}
           headerTitle="Teacher workspace"
           headerRight={<>{configured && <LiveConnectionStatus />}<ThemeToggle preference={preference} onChange={onChange} />{accountMenu}</>}
-          status={<>{branchSwitcher && <div className="rc-no-print flex flex-wrap items-center gap-2 border-b border-ui-border px-3.5 py-1 min-[721px]:px-[25px]">{branchSwitcher}</div>}{status}</>}
+          status={<>{branchSwitcher && <div className="rc-no-print border-b border-ui-border px-3.5 py-1 empty:hidden min-[721px]:px-[25px]">{branchSwitcher}</div>}{status}</>}
           navItems={items}
           mobileNavItems={extra.length ? [...dock, { id: "more", label: "More", icon: <Ellipsis className="size-[18px]" />, active: extra.some(item => item.active), onSelect: () => setMoreAt(pathname) }] : dock}
           renderLink={renderLink}

@@ -43,6 +43,14 @@ const extras = [{
 }];
 
 describe("ReportCardDigitalView", () => {
+  it("shows the supplied class teacher signature and does not invent one for older reports", () => {
+    const url = "https://example.test/teacher.png";
+    const markup = renderCard({ classTeacherSignatureUrl: url, certifiedAt: Date.UTC(2026, 6, 18) });
+    expect(markup).toContain(`src="${url}" alt="Class teacher signature"`);
+    expect(markup).toContain("Issued: 18 Jul 2026");
+    expect(renderCard({ classTeacherSignatureUrl: null })).not.toContain('alt="Class teacher signature"');
+  });
+
   it("shows standalone scores and pending subjects in both layouts, with independent grade and school colors", () => {
     const markup = renderCard({ resultCalculationMode: "standalone" });
     for (const text of ["Example Academy", "12 Grove Road", "office@example.test", "Keep learning", "AJ/001", "Maple", "15 September 2026", "2 / 3", "1 pending", "80.00", "160.00"]) {

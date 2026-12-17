@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   toastSuccess: vi.fn(),
 }));
 
+vi.mock("@/AuthProvider", () => ({ useAuth: () => ({ workspaceAccess: { state: "ready", branch: { schoolId: "branch-two" } } }) }));
 vi.mock("convex/react", () => ({
   useMutation: () => mocks.createTerm,
 }));
@@ -114,6 +115,7 @@ describe("TermCreationModal", () => {
     expect(mocks.toastError).not.toHaveBeenCalled();
     expect(mocks.createTerm).toHaveBeenCalledWith(
       expect.objectContaining({
+        schoolId: "branch-two",
         sessionId: "session-1",
         name: "First Term",
       })

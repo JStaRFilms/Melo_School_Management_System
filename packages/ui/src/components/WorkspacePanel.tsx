@@ -1,17 +1,18 @@
 import type { ReactNode } from "react";
 
-export function WorkspacePanel({ title, action, description, compact = false, headingTone = "default", eyebrow, children }: {
+export function WorkspacePanel({ title, action, description, compact = false, stackActionOnMobile = false, headingTone = "default", eyebrow, children }: {
   title: string;
   action?: ReactNode;
   description?: string;
   compact?: boolean;
+  stackActionOnMobile?: boolean;
   headingTone?: "default" | "hero";
   eyebrow?: string;
   children: ReactNode;
 }) {
   return (
     <section aria-label={title} className={`min-w-0 border border-ui-border bg-ui-surface ${compact ? "rounded-[14px]" : "rounded-xl"}`}>
-      <header className={`flex items-center justify-between gap-2 ${headingTone === "hero" ? "rounded-t-[inherit] bg-[color:var(--melo-hero)] px-3.5 py-2.5 text-[color:var(--melo-hero-fg)]" : compact ? "min-h-[45px] px-2.5 min-[721px]:min-h-[49px] min-[721px]:px-[15px]" : "min-h-12 border-b border-ui-border px-4 sm:px-5"}`}>
+      <header className={`flex gap-2 ${action && stackActionOnMobile ? "flex-col items-start py-2.5 min-[721px]:flex-row min-[721px]:items-center min-[721px]:justify-between" : "items-center justify-between"} ${headingTone === "hero" ? "rounded-t-[inherit] bg-[color:var(--melo-hero)] px-3.5 py-2.5 text-[color:var(--melo-hero-fg)]" : compact ? "min-h-[45px] px-2.5 min-[721px]:min-h-[49px] min-[721px]:px-[15px]" : "min-h-12 border-b border-ui-border px-4 sm:px-5"}`}>
         <div className="min-w-0">
           {eyebrow && <p className={`mb-1 font-[family-name:var(--melo-font-mono)] text-[10px] font-semibold uppercase tracking-[.13em] ${headingTone === "hero" ? "text-[color:var(--melo-lime)]" : "text-ui-fg-muted"}`}>{eyebrow}</p>}
           <h2 className={headingTone === "hero" ? "text-xl font-extrabold leading-tight tracking-tight" : compact ? "text-[15px] font-extrabold leading-tight tracking-[-.027em] min-[721px]:text-[17px]" : "font-sans text-sm font-semibold text-ui-fg"}>{title}</h2>
@@ -22,6 +23,10 @@ export function WorkspacePanel({ title, action, description, compact = false, he
       {children}
     </section>
   );
+}
+
+export function WorkspaceProgressTrack({ label, percent }: { label: string; percent: number }) {
+  return <progress aria-label={label} value={percent} max={100} className="h-[5px] w-full min-w-0 appearance-none overflow-hidden rounded-full bg-ui-surface-subtle [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-ui-accent-fg [&::-webkit-progress-bar]:bg-ui-surface-subtle [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-ui-accent-fg" />;
 }
 
 export function WorkspaceComparison({ rows }: { rows: { label: string; value: number }[] }) {
@@ -39,7 +44,7 @@ export function WorkspaceComparison({ rows }: { rows: { label: string; value: nu
   );
 }
 
-export function WorkspaceQueueRow({ title, detail, status, action }: { title: string; detail?: string; status: ReactNode; action: ReactNode }) {
+export function WorkspaceQueueRow({ title, detail, status, action }: { title: ReactNode; detail?: string; status: ReactNode; action: ReactNode }) {
   return (
     <li className="grid min-h-[62px] grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5 border-t border-ui-border py-1.5 pl-[11px] pr-1 min-[721px]:gap-2 min-[721px]:pl-4 min-[721px]:pr-3">
       <div className="min-w-0">

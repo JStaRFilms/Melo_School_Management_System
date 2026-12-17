@@ -99,6 +99,30 @@ it("gives the proprietor academic and finance metrics together", () => {
   expect(screen.getByRole("link", { name: "Open admissions" })).toHaveAttribute("href", "/admin/admissions");
 });
 
+it("replaces HQ dashboard reads with Annex reads after switching branches", () => {
+  access = { ...ready, effectiveCapabilities: ["settings.general.view", "academic.classes.manage", "staff.list.view", "finance.reports.view"],
+    membership: { membershipId: "member", personId: "person", displayTitle: "Proprietor", isProprietor: true } };
+  mocks.routes.push("/billing");
+  mocks.query.mockImplementation((query, args) => {
+    if (args === "skip") return undefined;
+    switch (getFunctionName(query)) {
+      case billingQueryName: return billing;
+      case "functions/academic/academicSetup:listClasses": return [{ name: args.schoolId === "school" ? "HQ Class" : "Annex Class", studentCount: 20 }];
+      default: return [];
+    }
+  });
+  const view = render(<AdminDashboardPage />);
+  expect(screen.getByText("HQ Class")).toBeVisible();
+  mocks.query.mockClear();
+  access = { ...access, branch: { ...ready.branch, schoolId: "annex", name: "Annex" } };
+  view.rerender(<AdminDashboardPage />);
+  expect(screen.getByText("Annex Class")).toBeVisible();
+  expect(screen.queryByText("HQ Class")).not.toBeInTheDocument();
+  expect(mocks.query.mock.calls.filter(([, args]) => args !== "skip").map(([, args]) => args.schoolId))
+    .toEqual(expect.arrayContaining(["annex"]));
+  expect(mocks.query.mock.calls.some(([, args]) => args?.schoolId === "school")).toBe(false);
+});
+
 it("does not present a zero balance or cleared queue while billing is loading", () => {
   access = { ...ready, effectiveCapabilities: ["finance.reports.view"] };
   mocks.routes.push("/billing");

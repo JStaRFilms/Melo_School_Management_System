@@ -1,7 +1,8 @@
 import { useId, type ReactNode } from "react";
 import { WorkspacePanel } from "./WorkspacePanel";
 
-export const workspaceContentClass = "mx-auto grid w-full min-w-0 max-w-[1180px] gap-3 px-3.5 pb-3 pt-3.5 min-[721px]:gap-3.5 min-[721px]:px-[25px] min-[721px]:py-5";
+// The workspace frame owns the page width and horizontal gutters.
+export const workspaceContentClass = "grid w-full min-w-0 grid-cols-1 gap-3 pb-3 pt-3.5 min-[721px]:gap-3.5 min-[721px]:py-5";
 export const workspaceControlClass = "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-ui-border bg-ui-surface px-2.5 text-xs font-extrabold text-ui-fg hover:bg-ui-surface-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-fg disabled:opacity-50";
 export const workspacePrimaryClass = "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-ui-accent px-3 text-xs font-extrabold text-ui-accent-contrast hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ui-accent-fg disabled:opacity-50";
 export const workspaceInputClass = "min-h-11 w-full min-w-0 rounded-lg border border-ui-border bg-ui-surface px-2.5 text-sm font-semibold text-ui-fg placeholder:text-ui-fg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg disabled:opacity-50";
@@ -40,7 +41,7 @@ export function WorkspaceRecordList({ title, description, action, columns, rows,
   </WorkspacePanel>;
 }
 
-export function WorkspaceActionRow({ title, description, onSelect }: { title: string; description: string; onSelect: () => void }) {
+export function WorkspaceActionRow({ title, description, onSelect }: { title: string; description: string; onSelect: React.MouseEventHandler<HTMLButtonElement> }) {
   const descriptionId = useId();
   return <button type="button" aria-describedby={descriptionId} onClick={onSelect}
     className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left text-ui-fg hover:bg-ui-surface-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-fg">
@@ -50,9 +51,9 @@ export function WorkspaceActionRow({ title, description, onSelect }: { title: st
   </button>;
 }
 
-export function WorkspaceDetail({ title, description, rows, children }: { title: string; description?: string; rows?: [string, ReactNode][]; children?: ReactNode }) {
+export function WorkspaceDetail({ title, titleContent, description, rows, children }: { title: string; titleContent?: ReactNode; description?: string; rows?: [string, ReactNode][]; children?: ReactNode }) {
   return <section aria-label={title} className="rounded-[14px] border border-ui-border bg-ui-surface px-3 py-2.5">
-    <h3 className="mb-1.5 text-[17px] font-extrabold leading-tight tracking-tight">{title}</h3>
+    <h3 className="mb-1.5 text-[17px] font-extrabold leading-tight tracking-tight">{titleContent ?? title}</h3>
     {description && <p className="mb-1.5 text-xs text-ui-fg-muted">{description}</p>}
     {rows && <dl className="divide-y divide-ui-border text-xs">
       {rows.map(([label, value], i) => <div key={i} className="flex justify-between gap-2 py-1.5">

@@ -5,7 +5,7 @@ import { useConvex, useMutation } from "convex/react";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { ShieldCheck } from "lucide-react";
 import { api } from "@school/convex/_generated/api";
-import { getUserFacingErrorMessage } from "@school/shared";
+import { canonicalPermissionKeys, capabilityLabel, getUserFacingErrorMessage, normalizeCapability, scopedPermissionLabel } from "@school/shared";
 import { appToast } from "@school/shared/toast";
 import { ConfirmationModal } from "@/components/ui/ConfirmationModal";
 import {
@@ -392,7 +392,7 @@ export function StaffLifecycleActionModal({
                       onChange={(grants) =>
                         changeDecision({ ...decision, grants })
                       }
-                      legend="Direct grants"
+                      legend="Extra permissions"
                     />
 
                     <CapabilityChecklist
@@ -401,7 +401,7 @@ export function StaffLifecycleActionModal({
                       onChange={(restrictions) =>
                         changeDecision({ ...decision, restrictions })
                       }
-                      legend="Restrictions"
+                      legend="Blocked permissions"
                     />
                   </div>
                 )}
@@ -489,8 +489,12 @@ function PermissionSummary({
 }) {
   const templates =
     configuration.roleTemplateIds
-      .map((id) => templateNames.get(String(id)) ?? String(id))
+      .map((id) => templateNames.get(String(id)) ?? "Unavailable role")
       .join(", ") || "None";
+  const describe = (permissions: string[]) => canonicalPermissionKeys(permissions).map(capabilityLabel).join(", ") || "None";
+  const scopedGrants = [...new Map(configuration.compatibilityGrants.map(grant => [
+    JSON.stringify([normalizeCapability(grant.capability), grant.scope, grant.programmeId, grant.intakeId, grant.expiresAt, grant.revokedAt]), grant,
+  ])).values()];
 
   return (
     <section className="space-y-2 rounded-xl border border-ui-border bg-ui-surface p-3.5 text-xs">
@@ -505,59 +509,49 @@ function PermissionSummary({
           <dd className="inline break-words">{templates}</dd>
         </div>
         <div>
-          <dt className="inline font-semibold text-ui-fg">Direct grants: </dt>
-          <dd className="inline break-words">
-            {configuration.grants.join(", ") || "None"}
-          </dd>
+          <dt className="inline font-semibold text-ui-fg">Extra permissions: </dt>
+          <dd className="inline break-words">{describe(configuration.grants)}</dd>
         </div>
         <div>
-          <dt className="inline font-semibold text-ui-fg">Restrictions: </dt>
-          <dd className="inline break-words">
-            {configuration.restrictions.join(", ") || "None"}
-          </dd>
+          <dt className="inline font-semibold text-ui-fg">Blocked permissions: </dt>
+          <dd className="inline break-words">{describe(configuration.restrictions)}</dd>
         </div>
         <div>
-          <dt className="inline font-semibold text-ui-fg">Effective access: </dt>
-          <dd className="inline break-words">
-            {configuration.effective.join(", ") || "None"}
-          </dd>
+          <dt className="inline font-semibold text-ui-fg">What they can access: </dt>
+          <dd className="inline break-words">{describe(configuration.effective)}</dd>
         </div>
         <div>
-          <dt className="inline font-semibold text-ui-fg">Delegation ceiling: </dt>
-          <dd className="inline break-words">
-            {configuration.ceiling.join(", ") || "None"}
-          </dd>
+          <dt className="inline font-semibold text-ui-fg">Can assign to others: </dt>
+          <dd className="inline break-words">{describe(configuration.ceiling)}</dd>
         </div>
         <div>
-          <dt className="inline font-semibold text-ui-fg">Legacy baseline: </dt>
+          <dt className="inline font-semibold text-ui-fg">Older access setup: </dt>
           <dd className="inline">{configuration.legacyBaseline ? "Yes" : "No"}</dd>
         </div>
       </dl>
 
-      {configuration.compatibilityGrants.length > 0 && (
+      {scopedGrants.length > 0 && (
         <div className="border-t border-ui-border pt-2">
           <p className="mb-1 text-[11px] font-semibold text-ui-fg">
-            Scoped grants
+            Separately assigned permissions
           </p>
           <ul className="space-y-1 text-[11px] text-ui-fg-muted">
-            {configuration.compatibilityGrants.map((grant) => (
+            {scopedGrants.map((grant) => (
               <li
                 key={grant.grantId}
                 className="rounded-md bg-ui-surface-subtle px-2 py-1 break-words"
               >
-                <span className="font-mono font-medium text-ui-fg">
-                  {grant.capability}
+                <span className="font-semibold text-ui-fg">
+                  {scopedPermissionLabel(grant.capability)}
                 </span>{" "}
-                · {grant.scope}
-                {grant.programmeId ? ` · programme ${grant.programmeId}` : ""}
-                {grant.intakeId ? ` · intake ${grant.intakeId}` : ""} ·{" "}
-                {grant.revokedAt
-                  ? `Revoked ${new Date(grant.revokedAt).toLocaleString()}`
-                  : "Active"}{" "}
-                ·{" "}
-                {grant.expiresAt
-                  ? `Expires ${new Date(grant.expiresAt).toLocaleString()}`
-                  : "No expiry"}
+                · {grant.scope === "intake" ? "One intake" : grant.scope === "programme" ? "One programme" : "School-wide"} ·{" "}
+                {grant.revokedAt ? `Revoked ${new Date(grant.revokedAt).toLocaleString()}` :
+                  !grant.expiresAt ? "No expiry" : `${grant.expiresAt <= Date.now() ? "Expired" : "Expires"} ${new Date(grant.expiresAt).toLocaleString()}`}
+                {(grant.programmeId || grant.intakeId) && <details className="mt-1">
+                  <summary className="cursor-pointer font-semibold text-ui-accent-fg">Scope details</summary>
+                  {grant.programmeId && <p>Programme reference: {grant.programmeId}</p>}
+                  {grant.intakeId && <p>Intake reference: {grant.intakeId}</p>}
+                </details>}
               </li>
             ))}
           </ul>

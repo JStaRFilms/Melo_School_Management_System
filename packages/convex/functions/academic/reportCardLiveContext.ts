@@ -30,7 +30,8 @@ export async function loadReportCardPeriod(ctx: QueryCtx, args: {
   if (!session || session.schoolId !== school._id) throw new ConvexError("Session not found");
   if (!term || term.schoolId !== school._id || term.sessionId !== session._id)
     throw new ConvexError("Term not found");
-  const historicalWithoutPolicy = !session.isActive || !term.isActive || term.endDate < Date.now();
+  const historicalWithoutPolicy =
+    !session.isActive || Boolean(session.isArchived) || !term.isActive || Boolean(term.isArchived);
   return { school, session, term, historicalWithoutPolicy };
 }
 

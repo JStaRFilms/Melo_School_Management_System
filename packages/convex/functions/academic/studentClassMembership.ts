@@ -9,15 +9,16 @@ import {
 
 async function readStudentPeriodOverlap(
   ctx: QueryCtx | MutationCtx,
-  args: { student: Doc<"students">; sessionId: Id<"academicSessions">; termId?: Id<"academicTerms"> },
+  args: { student: Doc<"students">; sessionId: Id<"academicSessions">; termId?: Id<"academicTerms">; read?: MembershipRead },
 ): Promise<{
   periods: Array<Doc<"studentEnrollmentPeriods">>;
   overlapping: Array<Doc<"studentEnrollmentPeriods">>;
   session: Doc<"academicSessions"> | null;
   term: Doc<"academicTerms"> | null;
 }> {
+  const periodsQuery = ctx.db.query("studentEnrollmentPeriods").withIndex("by_student", q => q.eq("studentId", args.student._id));
   const [periods, session, term] = await Promise.all([
-    ctx.db.query("studentEnrollmentPeriods").withIndex("by_student", q => q.eq("studentId", args.student._id)).take(201),
+    args.read ? args.read(periodsQuery, 200) : periodsQuery.take(201),
     ctx.db.get(args.sessionId),
     args.termId ? ctx.db.get(args.termId) : null,
   ]);
@@ -41,7 +42,7 @@ async function readStudentPeriodOverlap(
 
 export async function studentPeriodClasses(
   ctx: QueryCtx | MutationCtx,
-  args: { student: Doc<"students">; sessionId: Id<"academicSessions">; termId?: Id<"academicTerms"> },
+  args: { student: Doc<"students">; sessionId: Id<"academicSessions">; termId?: Id<"academicTerms">; read?: MembershipRead },
 ): Promise<Id<"classes">[]> {
   const { overlapping } = await readStudentPeriodOverlap(ctx, args);
   return [...new Set(overlapping.map(period => period.classId))];
@@ -69,10 +70,11 @@ export async function isStudentPromotionSupersededByDeparture(
 
 export async function studentPromotionContext(
   ctx: QueryCtx | MutationCtx,
-  args: { student: Doc<"students">; schoolId: Id<"schools">; sessionId: Id<"academicSessions"> },
+  args: { student: Doc<"students">; schoolId: Id<"schools">; sessionId: Id<"academicSessions">; read?: MembershipRead },
 ) {
-  const promotions = await ctx.db.query("studentPromotions")
-    .withIndex("by_student_and_to_session", q => q.eq("studentId", args.student._id).eq("toSessionId", args.sessionId)).take(101);
+  const query = ctx.db.query("studentPromotions")
+    .withIndex("by_student_and_to_session", q => q.eq("studentId", args.student._id).eq("toSessionId", args.sessionId));
+  const promotions = args.read ? await args.read(query, 100) : await query.take(101);
   if (promotions.length > 100) throw new ConvexError("Enrollment history requires review");
   const promotion = pickLatestPromotion(promotions, args.schoolId);
   return promotion && await isCurrentPlacementPromotion(ctx, args.student, promotion) ? promotion : undefined;
@@ -89,6 +91,32 @@ export async function isCurrentPlacementPromotion(ctx: AcademicCtx, student: Doc
 }
 
 type AcademicCtx = QueryCtx | MutationCtx;
+type TakeRows<T> = { take(count: number): Promise<T[]>; collect(): Promise<T[]> };
+export type MembershipRead = <T>(query: TakeRows<T>, limit: number) => Promise<T[]>;
+
+// A projection may share one budget across every index scan in its session.
+// Never let a capped scan appear to be a complete roster or total.
+export function studentMembershipReadBudget(maxRows = 14_000): MembershipRead {
+  let remaining = maxRows;
+  let pending = Promise.resolve();
+  return (query, limit) => {
+    const result = pending.then(async () => {
+      const available = Math.min(remaining, limit);
+      const rows = await query.take(available + 1);
+      if (rows.length > available) throw new ConvexError("There are too many records to load this student selection.");
+      remaining -= rows.length;
+      return rows;
+    });
+    pending = result.then(() => undefined);
+    // The returned result still rejects; handle the tail when this was the last read.
+    void pending.catch(() => undefined);
+    return result;
+  };
+}
+
+function readMembershipRows<T>(read: MembershipRead | undefined, query: TakeRows<T>, limit: number) {
+  return read ? read(query, limit) : query.collect();
+}
 
 export type SessionPhase = "active" | "upcoming" | "historical";
 
@@ -139,7 +167,7 @@ function buildLatestPromotionMap(
   return latestByStudent;
 }
 
-async function loadUsersById(
+export async function loadUsersById(
   ctx: AcademicCtx,
   userIds: Array<Id<"users">>,
 ): Promise<Map<string, Doc<"users"> | null>> {
@@ -155,31 +183,20 @@ async function listSessionAssessmentRecordsForClass(
     sessionId: Id<"academicSessions">;
     classId: Id<"classes">;
     terms?: Array<Doc<"academicTerms">>;
+    read?: MembershipRead;
   },
 ): Promise<Array<Doc<"assessmentRecords">>> {
-  const terms =
-    args.terms ??
-    (await ctx.db
-      .query("academicTerms")
-      .withIndex("by_session", (q) => q.eq("sessionId", args.sessionId))
-      .collect());
+  const terms = args.terms ?? await readMembershipRows(args.read, ctx.db
+    .query("academicTerms").withIndex("by_session", (q) => q.eq("sessionId", args.sessionId)), 24);
   const schoolTerms = terms.filter((term) => term.schoolId === args.schoolId);
   if (schoolTerms.length === 0) {
     return [];
   }
   const perTerm = await Promise.all(
-    schoolTerms.map((term) =>
-      ctx.db
-        .query("assessmentRecords")
-        .withIndex("by_sheet", (q) =>
-          q
-            .eq("schoolId", args.schoolId)
-            .eq("sessionId", args.sessionId)
-            .eq("termId", term._id)
-            .eq("classId", args.classId),
-        )
-        .collect(),
-    ),
+    schoolTerms.map((term) => readMembershipRows(args.read, ctx.db
+      .query("assessmentRecords")
+      .withIndex("by_sheet", (q) => q.eq("schoolId", args.schoolId).eq("sessionId", args.sessionId)
+        .eq("termId", term._id).eq("classId", args.classId)), 4_000)),
   );
   return perTerm.flat();
 }
@@ -205,8 +222,19 @@ export async function getStudentClassForSession(
     student: Doc<"students">;
     schoolId: Id<"schools">;
     sessionId: Id<"academicSessions">;
+    preferHistoricalSource?: boolean;
   },
 ): Promise<Id<"classes">> {
+  if (args.preferHistoricalSource) {
+    // The outgoing promotion records the class at the end of that session, even
+    // if the student has since moved. Enrollment periods can overlap multiple classes.
+    const outgoing = await ctx.db.query("studentPromotions")
+      .withIndex("by_student_and_from_session", q => q.eq("studentId", args.student._id).eq("fromSessionId", args.sessionId))
+      .take(101);
+    if (outgoing.length > 100) throw new ConvexError("Enrollment history requires review");
+    const promotion = pickLatestPromotion(outgoing, args.schoolId);
+    if (promotion) return promotion.fromClassId;
+  }
   return (await studentPromotionContext(ctx, args))?.toClassId ?? args.student.classId;
 }
 
@@ -224,29 +252,18 @@ export async function hasHistoricalClassMembershipEvidence(
     classId: Id<"classes">;
     sessionId: Id<"academicSessions">;
     termId?: Id<"academicTerms">;
+    read?: MembershipRead;
   },
 ): Promise<boolean> {
-  const { termId } = args;
+  const { termId, read } = args;
   const [toPromotions, fromPromotions, graduations, selections, records] =
     await Promise.all([
-      ctx.db
-        .query("studentPromotions")
-        .withIndex("by_student_and_to_session", (q) =>
-          q.eq("studentId", args.student._id).eq("toSessionId", args.sessionId),
-        )
-        .collect(),
-      ctx.db
-        .query("studentPromotions")
-        .withIndex("by_student_and_from_session", (q) =>
-          q.eq("studentId", args.student._id).eq("fromSessionId", args.sessionId),
-        )
-        .collect(),
-      ctx.db
-        .query("studentGraduations")
-        .withIndex("by_student_and_session", (q) =>
-          q.eq("studentId", args.student._id).eq("sessionId", args.sessionId),
-        )
-        .collect(),
+      readMembershipRows(read, ctx.db.query("studentPromotions")
+        .withIndex("by_student_and_to_session", (q) => q.eq("studentId", args.student._id).eq("toSessionId", args.sessionId)), 100),
+      readMembershipRows(read, ctx.db.query("studentPromotions")
+        .withIndex("by_student_and_from_session", (q) => q.eq("studentId", args.student._id).eq("fromSessionId", args.sessionId)), 100),
+      readMembershipRows(read, ctx.db.query("studentGraduations")
+        .withIndex("by_student_and_session", (q) => q.eq("studentId", args.student._id).eq("sessionId", args.sessionId)), 100),
       ctx.db
         .query("studentSubjectSelections")
         .withIndex("by_student_and_class_and_session", (q) =>
@@ -256,15 +273,9 @@ export async function hasHistoricalClassMembershipEvidence(
             .eq("sessionId", args.sessionId),
         )
         .take(1),
-      ctx.db
-        .query("assessmentRecords")
-        .withIndex("by_student_and_term", (q) =>
-          q
-            .eq("schoolId", args.schoolId)
-            .eq("studentId", args.student._id)
-            .eq("sessionId", args.sessionId),
-        )
-        .collect(),
+      readMembershipRows(read, ctx.db.query("assessmentRecords")
+        .withIndex("by_student_and_term", (q) => q.eq("schoolId", args.schoolId)
+          .eq("studentId", args.student._id).eq("sessionId", args.sessionId)), 300),
     ]);
 
   // Exact historical marks in this class and session always prove membership.
@@ -408,6 +419,8 @@ export async function isStudentEnrolledInClassForSession(
     allowGraduatedInSession?: boolean;
     allowHistoricalNonActive?: boolean;
     termId?: Id<"academicTerms">;
+    studentUser?: Doc<"users"> | null;
+    read?: MembershipRead;
   },
 ): Promise<boolean> {
   if (args.student.schoolId !== args.schoolId || args.student.isArchived) {
@@ -440,7 +453,7 @@ export async function isStudentEnrolledInClassForSession(
       if (!isCurrentEnrollment(args.student) && !graduatedInSession) {
         return false;
       }
-      const studentUser = await ctx.db.get(args.student.userId);
+      const studentUser = args.studentUser === undefined ? await ctx.db.get(args.student.userId) : args.studentUser;
       if (!isActiveStudentUser(studentUser, args.schoolId)) {
         return false;
       }
@@ -450,6 +463,7 @@ export async function isStudentEnrolledInClassForSession(
       schoolId: args.schoolId,
       classId: args.classId,
       sessionId: args.sessionId,
+      read: args.read,
     });
   }
 
@@ -457,7 +471,7 @@ export async function isStudentEnrolledInClassForSession(
     if (!isCurrentEnrollment(args.student)) {
       return false;
     }
-    const studentUser = await ctx.db.get(args.student.userId);
+    const studentUser = args.studentUser === undefined ? await ctx.db.get(args.student.userId) : args.studentUser;
     if (!isActiveStudentUser(studentUser, args.schoolId)) {
       return false;
     }
@@ -473,7 +487,7 @@ export async function isStudentEnrolledInClassForSession(
     return false;
   }
 
-  const studentUser = await ctx.db.get(args.student.userId);
+  const studentUser = args.studentUser === undefined ? await ctx.db.get(args.student.userId) : args.studentUser;
   if (!isActiveStudentUser(studentUser, args.schoolId)) {
     return false;
   }
@@ -497,9 +511,10 @@ export async function listActiveStudentsInClassForSession(
     classId: Id<"classes">;
     session: Doc<"academicSessions"> | null;
     activeSession?: Doc<"academicSessions"> | null;
+    read?: MembershipRead;
   },
 ): Promise<Array<{ student: Doc<"students">; user: Doc<"users"> }>> {
-  const { schoolId, classId, session } = args;
+  const { schoolId, classId, session, read } = args;
   const effectiveActiveSession =
     args.activeSession !== undefined
       ? args.activeSession
@@ -516,45 +531,17 @@ export async function listActiveStudentsInClassForSession(
     sessionSelections,
     sessionRecords,
   ] = await Promise.all([
-    isActivePhase
-      ? ctx.db
-          .query("students")
-          .withIndex("by_school_and_class", (q) =>
-            q.eq("schoolId", schoolId).eq("classId", classId),
-          )
-          .collect()
-      : Promise.resolve([]),
-    session
-      ? ctx.db
-          .query("studentPromotions")
-          .withIndex("by_to_class_and_to_session", (q) =>
-            q.eq("toClassId", classId).eq("toSessionId", session._id),
-          )
-          .collect()
-      : Promise.resolve([]),
-    session && isHistoricalPhase
-      ? ctx.db
-          .query("studentPromotions")
-          .withIndex("by_from_class_and_from_session", (q) =>
-            q.eq("fromClassId", classId).eq("fromSessionId", session._id),
-          )
-          .collect()
-      : Promise.resolve([]),
-    session && isHistoricalPhase
-      ? ctx.db
-          .query("studentSubjectSelections")
-          .withIndex("by_class_and_session", (q) =>
-            q.eq("classId", classId).eq("sessionId", session._id),
-          )
-          .collect()
-      : Promise.resolve([]),
-    session && isHistoricalPhase
-      ? listSessionAssessmentRecordsForClass(ctx, {
-          schoolId,
-          sessionId: session._id,
-          classId,
-        })
-      : Promise.resolve([]),
+    isActivePhase ? readMembershipRows(read, ctx.db.query("students")
+      .withIndex("by_school_and_class", (q) => q.eq("schoolId", schoolId).eq("classId", classId)), 400) : [],
+    session ? readMembershipRows(read, ctx.db.query("studentPromotions")
+      .withIndex("by_to_class_and_to_session", (q) => q.eq("toClassId", classId).eq("toSessionId", session._id)), 400) : [],
+    session && isHistoricalPhase ? readMembershipRows(read, ctx.db.query("studentPromotions")
+      .withIndex("by_from_class_and_from_session", (q) => q.eq("fromClassId", classId).eq("fromSessionId", session._id)), 400) : [],
+    session && isHistoricalPhase ? readMembershipRows(read, ctx.db.query("studentSubjectSelections")
+      .withIndex("by_class_and_session", (q) => q.eq("classId", classId).eq("sessionId", session._id)), 4_000) : [],
+    session && isHistoricalPhase ? listSessionAssessmentRecordsForClass(ctx, {
+      schoolId, sessionId: session._id, classId, read,
+    }) : [],
   ]);
 
   const candidateById = new Map<string, Doc<"students">>();
@@ -588,6 +575,8 @@ export async function listActiveStudentsInClassForSession(
     }
   }
 
+  if (read && candidateById.size + extraIds.size > 400)
+    throw new ConvexError("This class has too many records to load its roster.");
   if (extraIds.size > 0) {
     const extraStudents = await Promise.all(
       Array.from(extraIds).map((id) => ctx.db.get(id as Id<"students">)),
@@ -622,12 +611,8 @@ export async function listActiveStudentsInClassForSession(
         continue;
       }
 
-      const promotionsToSession = await ctx.db
-        .query("studentPromotions")
-        .withIndex("by_student_and_to_session", (q) =>
-          q.eq("studentId", student._id).eq("toSessionId", session._id),
-        )
-        .collect();
+      const promotionsToSession = await readMembershipRows(read, ctx.db.query("studentPromotions")
+        .withIndex("by_student_and_to_session", (q) => q.eq("studentId", student._id).eq("toSessionId", session._id)), 100);
       const latestPromo = pickLatestPromotion(promotionsToSession, schoolId);
       if (latestPromo && (isHistoricalPhase
         ? !await isStudentPromotionSupersededByDeparture(ctx, latestPromo)

@@ -55,10 +55,17 @@ export const inspectTenantTableInternal = internalQuery({
     schoolId: v.id("schools"),
     schoolSlug: v.string(),
     tableName: tenantSchoolTableValidator,
+    cursor: v.optional(v.string()),
   },
-  returns: v.object({ count: v.number(), truncated: v.boolean() }),
+  returns: v.object({ count: v.number(), truncated: v.boolean(), continueCursor: v.optional(v.string()) }),
   handler: async (ctx, args) => {
     await requireExactSchool(ctx, args.schoolId, args.schoolSlug);
+    if (args.tableName === "billingRuns") {
+      // A run can contain 200 outcomes. Count in small pages; IDs alone are not index projections.
+      const page = await ctx.db.query("billingRuns").withIndex("by_school", q => q.eq("schoolId", args.schoolId))
+        .paginate({ cursor: args.cursor ?? null, numItems: 25 });
+      return { count: page.page.length, truncated: false, continueCursor: page.isDone ? undefined : page.continueCursor };
+    }
     const rows = await ctx.db
       .query(args.tableName)
       .withIndex("by_school", (q) => q.eq("schoolId", args.schoolId))

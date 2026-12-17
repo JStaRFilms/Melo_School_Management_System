@@ -213,6 +213,7 @@ describe("BranchSwitcher multi-school label", () => {
       />,
     );
 
-    expect(screen.getByLabelText("Active school")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Active school: Alpha School" }));
+    expect(screen.getByRole("listbox", { name: "Switch school" })).toBeVisible();
   });
 });

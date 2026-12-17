@@ -2,6 +2,7 @@
 import { DEFAULT_REPORT_AUTHORITY_TITLE } from "../report-authority";
 import { resolveGradeColor } from "../exam-recording/grade-policy";
 import { deriveSchoolTheme } from "../theme/themeDerivation";
+import { ReportCardSignatures } from "./ReportCardSignatures";
 
 import type { MidtermScoreBreakdown, ReportReleaseMetadata } from "../exam-recording/report-release";
 
@@ -12,6 +13,7 @@ export type ReportCardSheetData = ReportReleaseMetadata & {
   headTeacherName?: string | null;
   reportAuthorityTitle?: string;
   headTeacherSignatureUrl?: string | null;
+  classTeacherSignatureUrl?: string | null;
   schoolStampUrl?: string | null;
   /** Screen-only notice for an issued report predating a completed session regrade. */
   scoringPolicyWarning?: string;
@@ -871,6 +873,7 @@ export function ReportCardSheet({
             </div>
           </>
         ) : null}
+        <ReportCardSignatures report={reportCard} />
         </div>
       </div>
     </div>
