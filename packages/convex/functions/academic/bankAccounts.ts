@@ -458,14 +458,12 @@ export async function resolveInvoiceBankAccount(
   currency: string,
   bankAccountId?: Id<"schoolBankAccounts">,
 ) {
-  const account = bankAccountId
-    ? await ctx.db.get("schoolBankAccounts", bankAccountId)
-    : await ctx.db
-        .query("schoolBankAccounts")
-        .withIndex("by_school_and_default", (q) =>
-          q.eq("schoolId", schoolId).eq("isDefault", true),
-        )
-        .unique();
+  const accounts = bankAccountId
+    ? [await ctx.db.get("schoolBankAccounts", bankAccountId)]
+    : await ctx.db.query("schoolBankAccounts")
+        .withIndex("by_school_and_default", (q) => q.eq("schoolId", schoolId).eq("isDefault", true)).take(2);
+  if (accounts.length > 1) throw new ConvexError("Choose a school account. There is more than one default.");
+  const [account] = accounts;
   if (!account) {
     if (bankAccountId) throw new ConvexError("Selected account unavailable");
     return null;
