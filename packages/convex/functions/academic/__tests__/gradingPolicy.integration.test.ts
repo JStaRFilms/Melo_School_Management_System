@@ -233,7 +233,7 @@ it("only explicitly inherits immutable group versions and rejects forbidden over
   ).toBe(1);
 });
 
-it("certifies active terms after their calendar end and preserves issued grades after policy and score edits", async () => {
+it.each(["current", "legacy-admin"] as const)("certifies active terms after their calendar end and preserves issued grades after edits (%s)", async (format) => {
   const { t, viewer, schoolId, userId } = await fixture();
   await viewer.mutation(endpoints.saveGradingBands, { schoolId, bands });
   const ids = await t.run(async (ctx) => {
@@ -339,7 +339,17 @@ it("certifies active terms after their calendar end and preserves issued grades 
   const preview = await viewer.query(reportApi.getStudentReportCard, args);
   expect(preview.gradingPolicy?.source).toBe("current");
   expect(preview.results[0]).toMatchObject({ gradeLetter: "A", remark: "Excellent" });
-  const reviewedKey = reportCardReviewKey(preview);
+  const reviewedKey = reportCardReviewKey(preview, format);
+  if (format === "legacy-admin") {
+    expect(JSON.parse(reviewedKey)).toMatchObject({ reportAuthorityTitle: "Head Teacher", classTeacherSignatureUrl: null });
+    expect(reviewedKey).not.toBe(reportCardReviewKey(preview));
+  }
+  const changedScore = { ...preview, results: preview.results.map(row => ({ ...row, gradeLetter: "B" })) };
+  for (const changed of [changedScore, { ...preview, reportAuthorityTitle: "Principal" }]) {
+    await expect(viewer.mutation(reportApi.certifyStudentReportCard, {
+      ...args, confirmation: "TEST-001", reviewedKey: reportCardReviewKey(changed, format),
+    })).rejects.toThrow("changed since review");
+  }
   await expect(
     viewer.mutation(reportApi.certifyStudentReportCard, {
       ...args,

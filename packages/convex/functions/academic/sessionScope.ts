@@ -23,3 +23,13 @@ export async function getActiveSession(
     .take(2);
   return sessions.length === 1 && !sessions[0].isArchived ? sessions[0] : null;
 }
+
+export async function getActiveTerm(
+  ctx: SessionScopeReadCtx,
+  schoolId: Doc<"academicTerms">["schoolId"],
+  sessionId: Doc<"academicTerms">["sessionId"],
+) {
+  const terms = await ctx.db.query("academicTerms").withIndex("by_school_active", q =>
+    q.eq("schoolId", schoolId).eq("isActive", true)).take(2);
+  return terms.length === 1 && terms[0].sessionId === sessionId && !terms[0].isArchived ? terms[0] : null;
+}

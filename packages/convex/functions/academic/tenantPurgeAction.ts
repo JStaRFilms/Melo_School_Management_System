@@ -75,7 +75,7 @@ type BetterAuthLookup = {
 const targetRef = makeFunctionReference<"query", TargetArgs, TargetResult>(
   "functions/academic/tenantPurge:inspectTenantTargetInternal",
 );
-const tableRef = makeFunctionReference<"query", TableArgs, TableInventory>(
+const tableRef = makeFunctionReference<"query", TableArgs & { cursor?: string }, TableInventory & { continueCursor?: string }>(
   "functions/academic/tenantPurge:inspectTenantTableInternal",
 );
 const verifyTableRef = makeFunctionReference<
@@ -162,14 +162,20 @@ function assertDevelopmentGate(args: {
   }
 }
 
-async function inspectAllTables(
-  ctx: ActionCtx,
-  target: TargetArgs,
-) {
+export async function inspectTenantTableInventory(ctx: Pick<ActionCtx, "runQuery">, args: TableArgs): Promise<TableInventory> {
+  let result = await ctx.runQuery(tableRef, args);
+  let count = result.count;
+  while (result.continueCursor !== undefined && count <= 1_000) {
+    result = await ctx.runQuery(tableRef, { ...args, cursor: result.continueCursor });
+    count += result.count;
+  }
+  return { count: Math.min(count, 1_000), truncated: result.truncated || count > 1_000 };
+}
+
+async function inspectAllTables(ctx: ActionCtx, target: TargetArgs) {
   const tables: Array<{ tableName: TenantSchoolTable; count: number; truncated: boolean }> = [];
   for (const tableName of TENANT_SCHOOL_TABLES) {
-    const result = await ctx.runQuery(tableRef, { ...target, tableName });
-    tables.push({ tableName, ...result });
+    tables.push({ tableName, ...await inspectTenantTableInventory(ctx, { ...target, tableName }) });
   }
   return tables;
 }

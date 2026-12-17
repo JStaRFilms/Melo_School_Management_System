@@ -9,7 +9,7 @@ import type { Id } from "@school/convex/_generated/dataModel";
 import { appToast, getErrorMessage } from "@school/shared/toast";
 import { workspaceInputClass } from "@school/ui";
 import { PlatformSheet, SheetFooterButtons, sheetPrimaryButton, sheetSecondaryButton } from "./PlatformSheet";
-import { SchoolGovernanceFields, type SchoolAuthority } from "./SchoolGovernanceFields";
+import { primaryAdminAccess, SchoolGovernanceFields, type SchoolAuthority } from "./SchoolGovernanceFields";
 
 const governance = api.functions.platform.schoolGovernance;
 type Preview = FunctionReturnType<typeof governance.previewStandaloneSchoolGovernanceRole>;
@@ -87,6 +87,7 @@ export function SchoolGovernanceModal({ school, onClose }: {
                 <div className="space-y-2 rounded-xl border border-ui-border bg-ui-surface-subtle p-4 text-sm text-ui-fg">
                   <p><strong>{review.preview.name}</strong> will become {startingAuthority === "primary_admin" ? "Primary Admin" : "School Owner (Proprietor)"}.</p>
                   <p>Job title: {review.preview.title}</p>
+                  {startingAuthority === "primary_admin" && <p>{primaryAdminAccess}</p>}
                   {review.preview.formerOwnerName && <p><strong>{review.preview.formerOwnerName}</strong> will lose owner access and keep any other assigned roles.</p>}
                 </div>
                 <label className="block space-y-1.5 text-sm font-semibold text-ui-fg">

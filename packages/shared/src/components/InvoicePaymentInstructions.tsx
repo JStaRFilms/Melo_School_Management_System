@@ -13,6 +13,27 @@ export type InvoiceBankInstructions = {
   iban?: string;
   swift?: string;
 };
+const bankFields = [
+  ["Bank", "bankName"], ["Account name", "accountName"], ["Account number", "accountNumber"],
+  ["Currency", "currency"], ["Branch", "branch"], ["Sort code", "sortCode"], ["IBAN", "iban"],
+  ["SWIFT / BIC", "swift"], ["Instructions", "transferNote"],
+] as const;
+
+/** Group by all issued details, not by bank name, account number, or current bank ID alone. */
+export function groupInvoiceBankInstructions(invoices: {
+  reference: string; currency: string; instructions?: InvoiceBankInstructions | null;
+}[]) {
+  const groups = new Map<string, { references: string[]; instructions: InvoiceBankInstructions | null }>();
+  for (const invoice of invoices) {
+    const instructions = invoice.instructions?.currency === invoice.currency ? invoice.instructions : null;
+    const key = instructions ? JSON.stringify([...bankFields.map(([, field]) => instructions[field]), instructions.label]) : "missing";
+    const group = groups.get(key);
+    if (group) group.references.push(invoice.reference);
+    else groups.set(key, { references: [invoice.reference], instructions });
+  }
+  return [...groups.values()];
+}
+
 /** Receives an authorized issued snapshot only. Never fetches current bank configuration. */
 export function InvoicePaymentInstructions({
   instructions,
@@ -22,35 +43,38 @@ export function InvoicePaymentInstructions({
 }: {
   instructions?: InvoiceBankInstructions | null;
   payable: boolean;
-  reference: string;
+  reference: string | readonly string[];
   presentation?: "print" | "inline" | "disclosure";
 }) {
   if (!payable) return null;
+  const references = typeof reference === "string" ? reference : reference.join(", ");
+  if (presentation === "print") return (
+    <section className="break-inside-avoid rounded border border-[color:var(--melo-document-rule)] px-2.5 py-2 [overflow-wrap:anywhere]">
+      <h3 className="mb-1 text-[13px] font-extrabold">Bank transfer</h3>
+      {instructions ? <>
+        <dl className="grid grid-cols-2 gap-x-2 gap-y-1 sm:grid-cols-4 print:grid-cols-4">
+          {[...bankFields.slice(0, 3).map(([label, field]) => [label, instructions[field]]),
+            [typeof reference !== "string" && reference.length > 1 ? "Payment references" : "Payment reference", references],
+            ...bankFields.slice(4, -1).map(([label, field]) => [label, instructions[field]]),
+          ].map(([label, value]) => value && <div key={label}>
+            <dt className="text-[10px] text-[color:var(--melo-document-muted)]">{label}</dt><dd className="font-bold">{value}</dd>
+          </div>)}
+        </dl>
+        <p className="mt-1 text-[10px] text-[color:var(--melo-document-muted)]">Currency: {instructions.currency}. Use the reference for the invoice you are paying.{instructions.transferNote && ` ${instructions.transferNote}`}</p>
+      </> : <p>Bank transfer details are unavailable for {references}. Contact the school for payment instructions.</p>}
+    </section>
+  );
   const details = instructions ? (
     <dl className="space-y-1 break-words">
-      {(
-        [
-          ["Bank", instructions.bankName],
-          ["Account name", instructions.accountName],
-          ["Account number", instructions.accountNumber],
-          ["Currency", instructions.currency],
-          ["Branch", instructions.branch],
-          ["Sort code", instructions.sortCode],
-          ["IBAN", instructions.iban],
-          ["SWIFT / BIC", instructions.swift],
-          ["Instructions", instructions.transferNote],
-        ] as const
-      ).map(([label, value]) =>
-        value ? (
-          <div key={label}>
-            <dt className="inline font-medium">{label}: </dt>
-            <dd className="inline">{value}</dd>
-          </div>
-        ) : null,
-      )}
+      {bankFields.map(([label, field]) => instructions[field] && (
+        <div key={label}>
+          <dt className="inline font-medium">{label}: </dt>
+          <dd className="inline">{instructions[field]}</dd>
+        </div>
+      ))}
       <div>
         <dt className="inline font-medium">Payment reference: </dt>
-        <dd className="inline">{reference}</dd>
+        <dd className="inline">{references}</dd>
       </div>
     </dl>
   ) : (
@@ -73,19 +97,10 @@ export function InvoicePaymentInstructions({
     );
   }
 
-  if (presentation === "inline") {
-    return (
-      <section className="space-y-2 border-t border-ui-border pt-3 text-sm text-ui-fg">
-        <h4 className="font-semibold">Bank transfer</h4>
-        <div className="text-ui-fg-muted">{details}</div>
-      </section>
-    );
-  }
-
   return (
-    <section className="my-3 break-inside-avoid border-t border-slate-300 pt-3 text-sm text-slate-900">
-      <h3 className="font-semibold">Bank transfer · {reference}</h3>
-      {details}
+    <section className="space-y-2 border-t border-ui-border pt-3 text-sm text-ui-fg">
+      <h4 className="font-semibold">Bank transfer</h4>
+      <div className="text-ui-fg-muted">{details}</div>
     </section>
   );
 }

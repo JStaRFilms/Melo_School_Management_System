@@ -219,6 +219,8 @@ export const getStudentTermFees = query({
       invoice.termId === termId && normalizeCurrencyCode(invoice.currency) === normalizeCurrencyCode(currency) &&
       invoice.status !== "cancelled" && invoice.status !== "draft");
     const totals = emptyTotals();
+    const pastDueBilledMinor = issued.reduce((sum, invoice) =>
+      invoice.manualOutstandingFee || invoice.invoiceNumber.startsWith("OF-") ? sum + nairaToMinor(invoice.subtotal) : sum, 0);
     const invoiceIds = new Set(issued.map(invoice => invoice._id));
     const classes = new Map<Id<"classes">, Promise<Doc<"classes"> | null>>();
     const allocations = new Map<Id<"billingPayments">, number>();
@@ -257,7 +259,10 @@ export const getStudentTermFees = query({
         : allocations.get(id) ?? (invoiceIds.has(receipt.invoiceId) ? nairaToMinor(receipt.amountApplied) : 0);
       return amountMinor > 0 ? { id, reference: receipt.reference, receivedAt: receipt.receivedAt, amountMinor } : null;
     }))).filter(row => row !== null).sort((a, b) => b.receivedAt - a.receivedAt);
-    return { totals, invoices, payments };
+    return {
+      totals: { ...totals, termAndRegularBilledMinor: totals.subtotalMinor - pastDueBilledMinor, pastDueBilledMinor },
+      invoices, payments,
+    };
   },
 });
 
