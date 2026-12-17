@@ -52,7 +52,7 @@ it("opens an inactive student profile with no setup context and retains it after
 });
 
 it("keeps the dedicated editor available on phones without offering subject writes for inactive students", async () => {
-  Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+  mocks.mobile = true;
   render(<StudentEditorPage />);
   fireEvent.change(await screen.findByLabelText("Enrollment filter"), { target: { value: "withdrawn" } });
   fireEvent.click(screen.getByRole("button", { name: /Ada Student.*001/i }));
@@ -60,6 +60,8 @@ it("keeps the dedicated editor available on phones without offering subject writ
   fireEvent.click(screen.getByRole("button", { name: "Enrollment history" }));
   expect(screen.getByRole("button", { name: "Re-enroll" })).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Back to Students" })).toHaveAttribute("href", expect.stringContaining("studentId=student"));
+  fireEvent.click(screen.getByRole("button", { name: "Back to directory" }));
+  expect(screen.getByRole("button", { name: /Ada Student.*001/i })).toHaveFocus();
   expect(screen.queryByRole("button", { name: "Select all" })).not.toBeInTheDocument();
   expect(mocks.mutation).not.toHaveBeenCalled();
 });

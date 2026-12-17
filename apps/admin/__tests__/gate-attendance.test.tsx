@@ -1,5 +1,5 @@
 import "fake-indexeddb/auto";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -7,7 +7,7 @@ import type { WorkspaceAccessSummary } from "@school/shared/workspace-access";
 import GatePage from "../app/gate/page";
 import { gateStore, purgeGateStorage, type GateEvent, type GateStudent } from "../lib/gate-store";
 
-const mocks = vi.hoisted(() => ({ connection: true, expiry: undefined as number | undefined, reveal: vi.fn(), mutation: vi.fn(), query: vi.fn(), branding: vi.fn() }));
+const mocks = vi.hoisted(() => ({ connection: true, expiry: undefined as number | Error | undefined, reveal: vi.fn(), mutation: vi.fn(), query: vi.fn(), branding: vi.fn() }));
 vi.mock("@/convex-runtime", () => ({ isConvexConfigured: () => true }));
 vi.mock("@/AuthProvider", () => ({ useAuth: () => ({
   isAuthenticated: true, isLoading: false, authSessionId: "session", workspaceAccess: access, signOut: vi.fn(),
@@ -38,10 +38,19 @@ const naya: GateStudent = {
   entryStatus: "hold", lastNameRedacted: true, hasEmergencyContact: true, leaseExpiresAt: 0,
 };
 
+function mockPhoneViewport() {
+  const media = Object.assign(new EventTarget(), { matches: false });
+  vi.stubGlobal("matchMedia", (query: string) => query === "(min-width: 768px)" ? media : { matches: false });
+  return (wide: boolean) => act(() => {
+    media.matches = wide;
+    media.dispatchEvent(Object.assign(new Event("change"), { matches: wide }));
+  });
+}
+
 beforeEach(async () => {
   await purgeGateStorage();
   localStorage.setItem("melo:gate-device", scope.deviceId);
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   access = guard;
   mocks.connection = true;
   mocks.expiry = undefined;
@@ -51,14 +60,17 @@ beforeEach(async () => {
 });
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
-async function seed(expiresAt = Date.now() + 23 * 3600_000) {
+async function seed(expiresAt = Date.now() + 23 * 3600_000, extraStudents: GateStudent[] = []) {
   const store = gateStore(scope);
   const students = [
     { ...naya, leaseExpiresAt: expiresAt },
     { ...naya, studentId: "other" as GateStudent["studentId"], firstName: "Lami", entryStatus: "cleared" as const, leaseExpiresAt: expiresAt },
+    ...extraStudents.map(student => ({ ...student, leaseExpiresAt: expiresAt })),
   ];
   await store.open();
   await store.saveRoster({ students, expiresAt });
@@ -82,7 +94,119 @@ it("uses only first name, photo or initials, class and protected clearance badge
   await waitFor(() => expect(screen.queryByText("Syncing with the school…")).not.toBeInTheDocument());
 });
 
+it("opens just the face on a phone and returns to the same filtered, scrolled, focused row", async () => {
+  mockPhoneViewport();
+  mocks.connection = false;
+  await seed(undefined, Array.from({ length: 30 }, (_, index) => ({
+    ...naya, studentId: `student-${index}` as GateStudent["studentId"], firstName: `Nay${index}`,
+  })));
+  render(<GatePage />);
+  const roster = screen.getByRole("region", { name: "Student roster" });
+  const search = within(roster).getByRole("searchbox");
+  await within(roster).findByRole("button", { name: /Naya.*Hold/ });
+  expect(screen.queryByRole("region", { name: "Confirm the face" })).not.toBeInTheDocument();
+  fireEvent.change(search, { target: { value: "nay" } });
+  fireEvent.click(within(roster).getByRole("button", { name: "Show more students" }));
+  const row = within(roster).getByRole("button", { name: /Nay29.*Hold/ });
+  const list = within(roster).getByRole("list");
+  const page = screen.getByRole("main");
+  list.scrollTop = 320;
+  page.scrollTop = 75;
+  row.focus();
+  fireEvent.click(row);
+  expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+  expect(screen.getByRole("group", { name: "Confirm arrival" })).toHaveFocus();
+  list.scrollTop = 0;
+  page.scrollTop = 0;
+
+  fireEvent.click(screen.getByRole("button", { name: "Back to search" }));
+  expect(screen.getByRole("searchbox")).toHaveValue("nay");
+  expect(row).toHaveAttribute("aria-pressed", "true");
+  expect(row).toHaveFocus();
+  expect(list.scrollTop).toBe(320);
+  expect(page.scrollTop).toBe(75);
+  expect(screen.queryByRole("button", { name: "Record arrival" })).not.toBeInTheDocument();
+});
+
+it("keeps one confirmation across viewport changes and queues one entry on repeated clicks", async () => {
+  const resize = mockPhoneViewport();
+  resize(true);
+  mocks.connection = false;
+  const store = await seed();
+  render(<GatePage />);
+  const row = await screen.findByRole("button", { name: /Naya.*Hold/ });
+  fireEvent.click(row);
+  const search = screen.getByRole("searchbox");
+  search.focus();
+  resize(false);
+  expect(screen.getByRole("group", { name: "Confirm arrival" })).toHaveFocus();
+  const back = screen.getByRole("button", { name: "Back to search" });
+  back.focus();
+  resize(true);
+  expect(screen.queryByRole("button", { name: "Back to search" })).not.toBeInTheDocument();
+  expect(screen.getByRole("group", { name: "Confirm arrival" })).toHaveFocus();
+  expect(search).toBeVisible();
+
+  const record = screen.getByRole("button", { name: "Record arrival" });
+  record.focus();
+  fireEvent.click(record);
+  resize(false);
+  const saving = screen.getByRole("button", { name: "Saving…" });
+  expect(saving).toBe(record);
+  expect(saving).toBeDisabled();
+  fireEvent.click(saving);
+  fireEvent.click(screen.getByRole("button", { name: "Back to search" }));
+  fireEvent.click(row);
+  expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
+  expect(await screen.findByText("Arrival saved on this device. Waiting to sync.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Record arrival" })).not.toBeInTheDocument();
+  expect(row).toBeVisible();
+  expect(row).toHaveFocus();
+  expect(await store.list()).toHaveLength(1);
+});
+
+it("keeps the face open when saving fails and only records after an explicit retry", async () => {
+  mockPhoneViewport();
+  mocks.connection = false;
+  const store = await seed();
+  render(<GatePage />);
+  fireEvent.click(await screen.findByRole("button", { name: /Naya.*Hold/ }));
+  vi.spyOn(IDBObjectStore.prototype, "add").mockImplementationOnce(() => { throw new Error("Storage full"); });
+  fireEvent.click(screen.getByRole("button", { name: "Record arrival" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Attendance wasn’t saved on this device.");
+  expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+  expect(await store.list()).toEqual([]);
+  fireEvent.click(screen.getByRole("button", { name: "Record arrival" }));
+  expect(await screen.findByText("Arrival saved on this device. Waiting to sync.")).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(await store.list()).toHaveLength(1);
+});
+
+it("offers no confirmation or attendance action offline without a saved roster", async () => {
+  mockPhoneViewport();
+  mocks.connection = false;
+  render(<GatePage />);
+  expect(await screen.findByText("No roster is saved on this device. Reconnect to load it.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Record arrival" })).not.toBeInTheDocument();
+});
+
+it("closes the confirmation and purges the roster when the server withdraws Gate access", async () => {
+  mockPhoneViewport();
+  const store = await seed();
+  const view = render(<GatePage />);
+  fireEvent.click(await screen.findByRole("button", { name: /Naya.*Hold/ }));
+  mocks.expiry = new ConvexError({ code: "FORBIDDEN" });
+  view.rerender(<GatePage />);
+  const revoked = await screen.findByRole("alert");
+  expect(revoked).toHaveTextContent("You no longer have access to Gate attendance.");
+  expect(revoked).toHaveFocus();
+  expect(screen.queryByText("Naya")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Record arrival" })).not.toBeInTheDocument();
+  await waitFor(async () => expect(await store.open()).toBeNull());
+});
+
 it("reveals only after a password and reason, then immediately hides private details offline", async () => {
+  mockPhoneViewport();
   await seed();
   mocks.reveal.mockRejectedValueOnce(new ConvexError("Incorrect password."))
     .mockResolvedValueOnce({ field: "emergencyContact", emergencyContact: { name: "Guardian", phone: "0800 000 0000", email: null } });
@@ -128,20 +252,22 @@ it("does not offer private details to scan-only guards or load a roster for an u
   expect(screen.queryByText("Naya")).not.toBeInTheDocument();
 });
 
-it("warns about a short lease and suppresses clearance at the boundary without blocking attendance", async () => {
+it("suppresses clearance at the lease boundary even with the face open on a phone", async () => {
+  mockPhoneViewport();
   vi.useFakeTimers({ toFake: ["Date"] });
   const expiry = Date.now() + 600_000;
   await seed(expiry);
   mocks.connection = false;
   render(<GatePage />);
   expect(await screen.findByText(/saved clearance expires soon/i)).toBeInTheDocument();
-  expect(screen.getByText("Hold")).toBeInTheDocument();
-  expect(screen.getByText("Cleared")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /Lami.*Cleared/ }));
+  const confirmation = screen.getByRole("group", { name: "Confirm arrival" });
+  expect(within(confirmation).getByText("Cleared")).toBeInTheDocument();
   vi.setSystemTime(expiry);
   fireEvent.focus(window);
   expect(await screen.findByText(/saved clearance has expired/i)).toBeInTheDocument();
   expect(screen.queryByText("Cleared")).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: /Naya.*Clearance unavailable/ }));
+  expect(within(confirmation).getByText("Clearance unavailable")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Record arrival" })).toBeEnabled();
 });
 

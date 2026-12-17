@@ -129,7 +129,8 @@ it("lands Ops-only staff in the standalone workspace and requires a preview to s
   expect(renderHook(() => useAdminLandingRoute("/admin/dashboard", "session")).result.current.destination).toBe("/ops");
   mocks.preview.mockResolvedValue({ totalMinor: 37035, approvalStatus: "pending" });
   render(<OpsPage />);
-  expect(screen.getByRole("heading", { level: 1, name: "Purchase log" })).toBeVisible();
+  expect(screen.getByRole("heading", { level: 1, name: "Purchases" })).toBeVisible();
+  expect(screen.getByRole("region", { name: "Purchase log" })).toBeVisible();
   expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
   expect(screen.queryByRole("link")).not.toBeInTheDocument();
   click("Log purchase");
