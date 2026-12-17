@@ -186,7 +186,7 @@ it("queues a reviewed cancellation notice only for cancelled issued bills and ne
     expect(await cancel()).toEqual({ cancelledCount: 1, noticeCount: 1 });
     const guardian = f.t.withIdentity(identity("fee-family-parent-0"));
     const portal = await guardian.query(api.functions.portal.getBillingData, { studentId: f.family.students[0] });
-    expect(portal.invoices.find(invoice => invoice.invoiceId === f.invoiceIds[0])).toMatchObject({ status: "cancelled", canPayOnline: false });
+    expect(portal.invoices.find(invoice => invoice.invoiceId === f.invoiceIds[0])).toMatchObject({ status: "cancelled", canPayOnline: false, subtotal: 100 });
     await f.t.run(async ctx => {
       const campaign = await ctx.db.query("commsCampaigns").unique();
       if (!campaign) throw new Error("Missing queued cancellation");
@@ -255,6 +255,27 @@ it("billing notice gate blocks new queue work and preserves only exact authorize
   expect(await f.campaign(campaignId)).toMatchObject({ status: "cancelled", sentCount: 0 });
   expect((await f.t.run(ctx => ctx.db.get("studentInvoices", f.invoiceIds[0])))?.status).toBe("issued");
   expect(fetch).not.toHaveBeenCalled();
+});
+
+it("reviews and queues a payment reminder for exactly one invoice", async () => {
+  const f = await billingNoticeFixture();
+  const invoiceId = f.invoiceIds[1];
+  const args = { schoolId: f.schoolId, kind: "fee_reminder" as const, scope: { kind: "invoice" as const, invoiceId } };
+  const preview = await f.admin.query(notices.previewBillingNotice, { ...args, utcDate });
+  expect(preview).toMatchObject({ subject: expect.stringContaining("school fees are outstanding"),
+    invoices: [{ invoiceId, state: "eligible" }], recipientCount: 1 });
+  const newBill = await f.admin.query(notices.previewBillingNotice, { ...args, kind: "new_bill", utcDate });
+  expect(newBill.reviewedVersion).not.toBe(preview.reviewedVersion);
+  const queue = (reviewedVersion: string) => f.admin.mutation(notices.queueBillingNotice, { ...args, reviewedVersion, idempotencyKey: crypto.randomUUID() });
+  try {
+    billingRollout.enabled = true;
+    await expect(queue(newBill.reviewedVersion)).rejects.toThrow(/Review them again/);
+    const queued = await queue(preview.reviewedVersion);
+    expect(await f.campaign(queued.campaignId)).toMatchObject({ triggerKind: "fee_reminder",
+      billingNoticeSnapshot: { invoices: [{ invoiceId }] } });
+    await f.t.run(ctx => ctx.db.patch("studentInvoices", invoiceId, { status: "paid", balanceDue: 0 }));
+    await expect(queue(preview.reviewedVersion)).rejects.toThrow(/Review them again/);
+  } finally { billingRollout.enabled = false; }
 });
 
 it("billing notice rejects foreign and missing invoice terms", async () => {

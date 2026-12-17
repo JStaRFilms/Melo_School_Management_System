@@ -16,7 +16,7 @@ import {
   schoolCommsHealthPulse,
 } from "./adminHomePulse";
 import { listVisibleBranchAuditAlertsHelper } from "./academic/audit";
-import { getActiveSession } from "./academic/sessionScope";
+import { getActiveSession, getActiveTerm } from "./academic/sessionScope";
 import { isActiveEnrolledStudent } from "./academic/studentEnrollmentCounts";
 import { nairaToMinor } from "./billingShared";
 
@@ -51,12 +51,6 @@ async function activeStudents(ctx: QueryCtx, schoolId: Id<"schools">) {
 async function activeClasses(ctx: QueryCtx, schoolId: Id<"schools">) {
   const rows = await ctx.db.query("classes").withIndex("by_school", q => q.eq("schoolId", schoolId)).take(countLimit + 1);
   return rows.length > countLimit ? null : rows.filter(row => !row.isArchived).length;
-}
-
-async function currentTerm(ctx: QueryCtx, schoolId: Id<"schools">, sessionId: Id<"academicSessions">) {
-  const terms = await ctx.db.query("academicTerms").withIndex("by_school_active", q =>
-    q.eq("schoolId", schoolId).eq("isActive", true)).take(2);
-  return terms.length === 1 && terms[0].sessionId === sessionId && !terms[0].isArchived ? terms[0] : null;
 }
 
 async function termCollections(ctx: QueryCtx, term: Doc<"academicTerms">) {
@@ -120,7 +114,7 @@ export const getAdminHomeSummary = query({
       ? await ctx.db.get("schools", schoolId) : null;
     const canListApplications = wantsApplications && school?.status === "active" && school.features?.admissions === true;
     const session = canViewAcademics || canViewFinance ? await getActiveSession(ctx, schoolId) : null;
-    const term = session ? await currentTerm(ctx, schoolId, session._id) : null;
+    const term = session ? await getActiveTerm(ctx, schoolId, session._id) : null;
     const attendanceDateKey = canViewAttendance
       ? resolveOptionalDateKey({ dateKey: args.dateKey, now: args.now }, school?.timezone)
       : null;

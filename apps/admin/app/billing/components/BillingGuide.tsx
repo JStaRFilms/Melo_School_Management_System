@@ -2,6 +2,7 @@ import Link from "next/link";
 import { type ReactNode } from "react";
 import { useQuery } from "convex/react";
 import { api } from "@school/convex/_generated/api";
+import type { Id } from "@school/convex/_generated/dataModel";
 import { WorkspaceDetail, workspaceControlClass } from "@school/ui";
 
 const sections = [
@@ -10,10 +11,10 @@ const sections = [
   ["guide-adjustments", "Reductions and sponsor payments"], ["guide-issued", "Issued bills and fee plans"],
 ] as const;
 
-export function BillingGuide({ canViewCollections, canViewSettlements }: {
-  canViewCollections: boolean; canViewSettlements: boolean;
+export function BillingGuide({ schoolId, canViewCollections, canViewSettlements }: {
+  schoolId: Id<"schools"> | undefined; canViewCollections: boolean; canViewSettlements: boolean;
 }) {
-  const context = useQuery(api.functions.billing.getBillingGuideContext);
+  const context = useQuery(api.functions.billing.getBillingGuideContext, schoolId ? { schoolId } : "skip");
   return <div className="grid gap-3">
     <WorkspaceDetail title="On this page">
       <nav className="mt-2 flex flex-wrap gap-2" aria-label="Billing guide sections">

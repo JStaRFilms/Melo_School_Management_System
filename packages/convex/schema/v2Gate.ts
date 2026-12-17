@@ -33,6 +33,7 @@ export const v2Gate = {
     direction: gateDirection,
     clientEventId: v.string(),
     capturedAt: v.number(),
+    clientCapturedAt: v.optional(v.number()),
     recordedAt: v.number(),
     captureMethod: gateCaptureMethod,
     actorUserId: v.union(v.id("users"), v.id("persons")),

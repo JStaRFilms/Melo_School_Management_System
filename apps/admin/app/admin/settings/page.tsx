@@ -245,7 +245,7 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
 
   if (!branding) {
     return (
-      <div className="max-w-5xl mx-auto p-6">
+      <div className={workspaceContentClass}>
         <div className="rounded-2xl border border-ui-border bg-ui-surface p-12 text-center shadow-xs">
           <p className="text-sm text-ui-fg-muted font-medium">Loading school settings...</p>
         </div>
@@ -757,7 +757,7 @@ function SchoolSettings({ schoolId, canEditProfile, canManageBranding, canViewCo
       {branding.groupId && canManageBranding && (
         <BranchBrandingEditor
           groupId={branding.groupId as Id<"schoolGroups">}
-          schoolId={branding.schoolId as Id<"schools">}
+          schoolId={schoolId}
         />
       )}
 

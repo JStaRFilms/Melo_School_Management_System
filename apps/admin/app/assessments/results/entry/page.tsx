@@ -6,6 +6,7 @@ import { PageHeader, WorkspaceDialog, workspaceContentClass, workspaceControlCla
 import { humanNameFinalStrict } from "@/human-name";
 import { isConvexConfigured } from "@/convex-runtime";
 import { useAuth } from "@/AuthProvider";
+import { useActiveBranch } from "@/useActiveBranch";
 import { ClassWorkspaceContext, isDifferentClassBranch, UnavailableClassSelection, type ClassContextDetails } from "@/ClassWorkspaceContext";
 import { useClassPeriod } from "@/useClassPeriod";
 import type { Id as ConvexId } from "@school/convex/_generated/dataModel";
@@ -80,8 +81,8 @@ function getClearedScoreMessage(field: ScoreField): string {
 
 export default function AdminScoreEntryPage() {
   const searchParams = useSearchParams();
-  const { session, workspaceAccess } = useAuth();
-  const schoolId = workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId as ConvexId<"schools"> : null;
+  const { session } = useAuth();
+  const { activeBranchId: schoolId } = useActiveBranch();
   const draftScope = `${schoolId ?? "preview"}:${session?.user.id ?? "anonymous"}`;
   const studentId = searchParams.get("studentId");
   const selection = useMemo(
@@ -178,7 +179,7 @@ function LiveAdminScoreEntryPage({
   );
 
   if (invalid || (selection.classId && classes && !klass)) return <UnavailableClassSelection href="/assessments/results/entry" />;
-  if ((selection.classId && selection.sessionId && entryMode === undefined) || (selection.termId && terms === undefined)) return <p role="status">Checking class selection…</p>;
+  if ((selection.classId && selection.sessionId && entryMode === undefined) || (selection.termId && terms === undefined)) return <p role="status" className={workspaceContentClass}>Checking class selection…</p>;
   if (entryMode?.mode === "narrative") return entryMode.canEnterNarrative
     ? <LiveNarrativeEntry selection={selection} schoolId={schoolId} renderContext={context ? dirty => <ClassWorkspaceContext {...context} eyebrow="Academics / Score entry"
       dirtyForm={{ name: "Subject comments", isDirty: dirty, discard: () => {} }} /> : undefined} />

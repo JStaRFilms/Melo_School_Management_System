@@ -35,37 +35,6 @@ h3 {
   letter-spacing: -0.025em;
 }
 
-.admin-branch-switcher select {
-  min-height: 44px;
-  max-width: 100%;
-  border-color: var(--melo-border);
-  background: var(--melo-surface);
-  color: var(--melo-fg);
-}
-.admin-branch-switcher select:hover {
-  background: var(--melo-surface-subtle);
-}
-.admin-branch-switcher select:focus-visible {
-  outline: 2px solid var(--school-primary-foreground, var(--melo-brand-primary));
-  outline-offset: -2px;
-  box-shadow: none;
-}
-.admin-branch-switcher svg,
-.admin-branch-switcher [role="status"] {
-  color: var(--melo-fg-muted);
-}
-.admin-branch-switcher [role="alert"] {
-  color: var(--melo-status-error-fg);
-}
-@media (min-width: 1200px) {
-  [data-sidebar-compact="true"] .admin-branch-switcher select:not(:focus-visible) {
-    color: transparent;
-  }
-  [data-sidebar-compact="true"] .admin-branch-switcher option {
-    color: var(--melo-fg);
-  }
-}
-
 /* Compact Nav (from mockup) */
 .compact-nav {
   background: white;

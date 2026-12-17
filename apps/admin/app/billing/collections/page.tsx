@@ -8,13 +8,13 @@ import { useQueries, useQuery, type RequestForQueries } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
-import { getAdminWorkspaceAccess } from "@school/shared";
 import { formatBillingMinor } from "../utils";
-import { MetricCard, PageHeader, PAYMENT_STATUS_META, StudentStatusGrid, WorkspaceDialog, WorkspacePanel, workspaceContentClass, workspaceControlClass } from "@school/ui";
+import { MetricCard, PageHeader, PAYMENT_STATUS_META, StudentStatusGrid, WorkspacePanel, WorkspaceProgressTrack, workspaceContentClass, workspaceControlClass, workspacePrimaryClass } from "@school/ui";
 import { useAuth } from "@/AuthProvider";
-import { recordProfileHref } from "@/admin-record-links";
+import { useAdminSections } from "@/AdminWorkspaceFrame";
+import { StudentQuickDrawer } from "../../admin/records/StudentQuickDrawer";
 import { ClassWorkspaceContext, isDifferentClassBranch, UnavailableClassSelection } from "@/ClassWorkspaceContext";
-import { StudentBalance, zeroBalanceLabel } from "./StudentBalance";
+import { zeroBalanceLabel } from "./StudentBalance";
 import { CollectionsReadBoundary, useCollectionsSummary, type CollectionsScope, type CollectionsSummary, type CollectionStudent } from "./collections-data";
 
 const reports = api.functions.billingCollections;
@@ -36,8 +36,8 @@ export default function CollectionsPage() {
 }
 
 function CollectionsPageContent() {
-  const hasClassSelection = useSearchParams().has("classId");
   const { workspaceAccess } = useAuth();
+  const billing = useAdminSections().find(section => section.href === "/billing");
   const schoolId = workspaceAccess?.state === "ready" ? workspaceAccess.branch.schoolId as Id<"schools"> : undefined;
   // Convex's useQueries uses the request object identity to track the subscription.
   const periodQueries = useMemo((): RequestForQueries => {
@@ -50,13 +50,10 @@ function CollectionsPageContent() {
       {schoolId && periods && !(periods instanceof Error) ? <CollectionsWorkspace key={schoolId} schoolId={schoolId} periods={periods} /> : <>
         <CollectionsHeading />
         {!schoolId ? <CollectionsState kind="error" title="No school available" />
-          : periods instanceof Error ? <CollectionsState kind="error" title="Terms unavailable">Open Billing &amp; Invoices to check individual invoices.</CollectionsState>
+          : periods instanceof Error ? <CollectionsState kind="error" title="Terms unavailable">{billing && "Open Billing & Invoices to check individual invoices."}</CollectionsState>
           : !periods ? <CollectionsState kind="loading" title="Loading terms" />
           : <CollectionsState kind="empty" title="No academic terms are available" />}
       </>}
-      {!hasClassSelection && <footer className="flex justify-end">
-        <Link href="/billing" className="inline-flex min-h-11 items-center gap-1 text-[11px] font-extrabold text-ui-accent-fg hover:underline">Billing &amp; Invoices <ArrowRight aria-hidden="true" className="size-3.5" /></Link>
-      </footer>}
     </div>
   );
 }
@@ -84,6 +81,7 @@ function CollectionsWorkspace({ schoolId, periods }: { schoolId: Id<"schools">; 
   if (!term) return <><CollectionsHeading /><CollectionsState kind="empty" title="No academic terms are available" /></>;
   if (requestedClass && !klass) return <><CollectionsHeading /><CollectionsState kind="loading" title="Checking class selection" /></>;
   return <TermCollections schoolId={schoolId} term={term} periods={periods} klass={klass ?? undefined} previousClass={previousClass}
+    returningFromBilling={params.get("focus") === "oneOffBill"}
     onTermChange={id => {
       const next = periods.terms.find(item => item.termId === id);
       if (next) { setPreviousClass(undefined); setSelection(next); }
@@ -94,32 +92,48 @@ function CollectionsWorkspace({ schoolId, periods }: { schoolId: Id<"schools">; 
 }
 
 function CollectionsHeading() {
-  return <PageHeader tone="first-bell" eyebrow={<>Finance <ChevronRight aria-hidden="true" className="size-3" /> Collections</>}
-    title="Collections" description="See what was billed, paid and still due." />;
+  const billing = useAdminSections().find(section => section.href === "/billing");
+  return <PageHeader tone="first-bell" className="sm:!items-end" eyebrow={<>Finance <ChevronRight aria-hidden="true" className="size-3" /> Collections</>}
+    title="Collections" description="See what was billed, paid and still due."
+    actions={billing && <Link href={billing.href} className={`${workspaceControlClass} text-ui-accent-fg`}>
+      {billing.label} <ArrowRight aria-hidden="true" className="size-3.5" />
+    </Link>} />;
 }
 
-function TermCollections({ schoolId, term, periods, klass, previousClass, onTermChange, onOpenClass, onCloseClass }: {
+function TermCollections({ schoolId, term, periods, klass, previousClass, returningFromBilling, onTermChange, onOpenClass, onCloseClass }: {
   schoolId: Id<"schools">; term: Term; periods: Periods; klass?: { id: Id<"classes">; name: string };
-  previousClass?: Id<"classes">; onTermChange: (id: string) => void; onOpenClass: (id: Id<"classes">) => void; onCloseClass: () => void;
+  previousClass?: Id<"classes">; returningFromBilling: boolean;
+  onTermChange: (id: string) => void; onOpenClass: (id: Id<"classes">) => void; onCloseClass: () => void;
 }) {
   const backButton = useRef<HTMLButtonElement>(null);
+  const oneOffLink = useRef<HTMLAnchorElement>(null);
   const termPicker = useRef<HTMLSelectElement>(null);
   const lastClassButton = useRef<HTMLButtonElement>(null);
   const { currency } = periods;
+  const { workspaceAccess } = useAuth();
+  const billing = useAdminSections().find(section => section.href === "/billing");
+  const canOpenBilling = Boolean(billing);
+  const canHandOffBill = billing && currency === "NGN" && workspaceAccess?.state === "ready" &&
+    workspaceAccess.effectiveCapabilities.includes("finance.invoices.issue");
   const scope = { schoolId, sessionId: term.sessionId, termId: term.termId, currency };
   const scopeKey = `${term.sessionId}:${term.termId}:${currency}`;
   const money = (minor: number) => formatBillingMinor(minor, currency);
   const openClassId = klass?.id;
   useEffect(() => {
-    if (openClassId) backButton.current?.focus();
-    else if (previousClass) (lastClassButton.current ?? termPicker.current)?.focus();
-  }, [openClassId, previousClass]);
+    if (openClassId) ((returningFromBilling && oneOffLink.current) || backButton.current)?.focus();
+  }, [openClassId, returningFromBilling]);
   return <>
     {klass ? <ClassWorkspaceContext selection={{ schoolId, sessionId: term.sessionId, termId: term.termId, classId: klass.id }}
       className={klass.name} sessionName={term.sessionName} termName={term.termName} eyebrow="Finance / Collections"
-      actions={<button ref={backButton} type="button" className={workspaceControlClass} onClick={onCloseClass}>
-        <ArrowLeft aria-hidden="true" className="size-4 shrink-0" />All classes
-      </button>} /> : <CollectionsHeading />}
+      actions={<div className="flex flex-wrap gap-2">
+        <button ref={backButton} type="button" className={workspaceControlClass} onClick={onCloseClass}>
+          <ArrowLeft aria-hidden="true" className="size-4 shrink-0" />All classes
+        </button>
+        {canHandOffBill && <Link ref={oneOffLink} className={workspacePrimaryClass} href={`${billing.href}?${new URLSearchParams({ schoolId,
+          classId: klass.id, sessionId: term.sessionId, termId: term.termId, from: "collections", oneOff: "1" })}`}>
+          Create one-off bill in Billing <ArrowRight aria-hidden="true" className="size-3.5" />
+        </Link>}
+      </div>} /> : <CollectionsHeading />}
     <div className="flex flex-wrap items-center gap-1.5 min-[721px]:gap-2">
       {!klass && <label className="relative inline-flex min-w-0 max-w-full items-center">
         <CalendarDays aria-hidden="true" className="pointer-events-none absolute left-2.5 size-3.5 text-ui-accent-fg" />
@@ -130,23 +144,28 @@ function TermCollections({ schoolId, term, periods, klass, previousClass, onTerm
       </label>}
       <span className={`${chip} shrink-0`}>{currency}</span>
     </div>
-    <CollectionsReadBoundary key={scopeKey} fallback={retry => klass ? null : <CollectionsState kind="error" title="Totals unavailable for this term" onRetry={retry}>You can also check individual invoices in Billing &amp; Invoices.</CollectionsState>}>
-      <TermResults scope={scope} hidden={!!klass} money={money} previousClass={previousClass} lastClassButton={lastClassButton}
+    {!klass && <CollectionsReadBoundary key={scopeKey} fallback={retry => <CollectionsState kind="error" title="Totals unavailable for this term" onRetry={retry}>{canOpenBilling && "You can also check individual invoices in Billing & Invoices."}</CollectionsState>}>
+      <TermResults scope={scope} money={money} previousClass={previousClass} lastClassButton={lastClassButton} termPicker={termPicker}
         onSelect={({ classId }) => onOpenClass(classId)} />
-    </CollectionsReadBoundary>
+    </CollectionsReadBoundary>}
     {klass && <CollectionsReadBoundary key={`${scopeKey}:${klass.id}`}
       fallback={retry => <CollectionsState kind="error" title="Student balances unavailable" onRetry={retry} />}>
-      <ClassResults scope={scope} classId={klass.id} className={klass.name} term={term} money={money} />
+      <ClassResults scope={scope} classId={klass.id} className={klass.name} money={money} />
     </CollectionsReadBoundary>}
   </>;
 }
 
-function TermResults({ scope, hidden, money, previousClass, lastClassButton, onSelect }: {
-  scope: CollectionsScope; hidden: boolean; money: (minor: number) => string; previousClass?: Id<"classes">;
-  lastClassButton: RefObject<HTMLButtonElement>; onSelect: (item: CollectionsSummary["classes"][number]) => void;
+function TermResults({ scope, money, previousClass, lastClassButton, termPicker, onSelect }: {
+  scope: CollectionsScope; money: (minor: number) => string; previousClass?: Id<"classes">;
+  lastClassButton: RefObject<HTMLButtonElement>; termPicker: RefObject<HTMLSelectElement>; onSelect: (item: CollectionsSummary["classes"][number]) => void;
 }) {
   const overview = useCollectionsSummary(scope);
-  if (hidden) return null;
+  const restoredFocus = useRef(false);
+  useEffect(() => {
+    if (!previousClass || !overview || restoredFocus.current) return;
+    restoredFocus.current = true;
+    (lastClassButton.current ?? termPicker.current)?.focus();
+  }, [overview, previousClass, lastClassButton, termPicker]);
   if (!overview) return <CollectionsState kind="loading" title="Loading collections">Getting the issued invoices for this term.</CollectionsState>;
   if (!overview.classes.length) return <CollectionsState kind="empty" title="No invoices issued for this term">Choose another term. Draft and cancelled invoices don’t appear here.</CollectionsState>;
   return <>
@@ -158,25 +177,27 @@ function TermResults({ scope, hidden, money, previousClass, lastClassButton, onS
   </>;
 }
 
-function ClassResults({ scope, classId, className, term, money }: {
-  scope: CollectionsScope; classId: Id<"classes">; className: string;
-  term: Term; money: (minor: number) => string;
+function ClassResults({ scope, classId, className, money }: {
+  scope: CollectionsScope; classId: Id<"classes">; className: string; money: (minor: number) => string;
 }) {
-  const [studentId, setStudentId] = useState<string>();
-  const { workspaceAccess, selectedSchoolId } = useAuth();
+  const [studentId, setStudentId] = useState<Id<"students">>();
+  const returnFocus = useRef<HTMLButtonElement | null>(null);
   const roster = useCollectionsSummary(scope, classId);
+  useEffect(() => {
+    if (!studentId && returnFocus.current) {
+      returnFocus.current.focus();
+      returnFocus.current = null;
+    }
+  }, [studentId]);
   if (!roster) return <CollectionsState kind="loading" title="Loading student balances" />;
-  const student = roster.students.find(item => item.studentId === studentId);
-  const profileHref = student?.displayName ? recordProfileHref("student", {
-    studentId: student.studentId, classId, sessionId: scope.sessionId, termId: scope.termId,
-  }) : undefined;
-  const canOpenProfile = profileHref && getAdminWorkspaceAccess(profileHref.split("?")[0], workspaceAccess, Boolean(selectedSchoolId)).state === "allowed";
   return <>
     <CollectionTotals totals={roster.totals} className={className} owing={roster.students.filter(item => item.unpaidMinor > 0).length} money={money} />
-    <ClassStudents students={roster.students} studentId={studentId} onSelect={setStudentId} money={money} />
-    {student && <WorkspaceDialog title="Student balance" description={`${className} · ${termText(term)} · ${scope.currency}`} placement="right" onClose={() => setStudentId(undefined)}>
-      <StudentBalance student={student} className={className} money={money} profileHref={canOpenProfile ? profileHref : undefined} />
-    </WorkspaceDialog>}
+    <ClassStudents students={roster.students} studentId={studentId} onSelect={(id, trigger) => {
+      returnFocus.current = trigger;
+      setStudentId(id as Id<"students">);
+    }} money={money} />
+    {studentId && <StudentQuickDrawer context="collections" contextClassName={className} schoolId={scope.schoolId} studentId={studentId}
+      initialPeriod={{ classId, sessionId: scope.sessionId, termId: scope.termId }} onClose={() => setStudentId(undefined)} />}
   </>;
 }
 
@@ -193,10 +214,6 @@ function CollectionTotals({ totals, className, owing, money }: { totals: Collect
       {hint && <p className="text-[11px] text-[color:var(--melo-hero-muted)]">{hint}</p>}
     </div>
   </section>;
-}
-
-function ProgressTrack({ label, percent }: { label: string; percent: number }) {
-  return <progress aria-label={label} value={percent} max={100} className="h-[5px] w-full min-w-0 appearance-none overflow-hidden rounded-full bg-ui-surface-subtle [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-ui-accent-fg [&::-webkit-progress-bar]:bg-ui-surface-subtle [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-ui-accent-fg" />;
 }
 
 function ClassProgress({ classes, previousClass, lastClassButton, money, onSelect }: {
@@ -219,7 +236,7 @@ function ClassProgress({ classes, previousClass, lastClassButton, money, onSelec
               <small className="mt-0.5 block text-[10px] font-semibold text-ui-fg-muted min-[721px]:text-[11px]">{billed}</small>
             </span>
             {percent === null ? <span className="text-[10px] text-ui-fg-muted">Nothing billed</span> : <span className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1 min-[721px]:gap-2">
-              <ProgressTrack label={`${name} fees collected`} percent={percent} /><span className={`${mono} text-right tracking-normal text-ui-fg-muted`}>{percent}%</span>
+              <WorkspaceProgressTrack label={`${name} fees collected`} percent={percent} /><span className={`${mono} text-right tracking-normal text-ui-fg-muted`}>{percent}%</span>
             </span>}
             <strong className="text-right font-extrabold tabular-nums [overflow-wrap:anywhere]">{money(item.unpaidMinor)}</strong>
             <ChevronRight aria-hidden="true" className="size-3.5 text-ui-accent-fg" />
@@ -237,14 +254,14 @@ function TermProgress({ totals, money }: { totals: CollectionsSummary["totals"];
       <h2 className={`${mono} flex items-center gap-1.5 text-ui-accent-fg`}><TrendingUp aria-hidden="true" className="size-3.5" /> Term progress</h2>
       {percent === null ? <p className="text-xs text-ui-fg-muted">Nothing billed after reductions.</p> : <>
         <div><p className="text-4xl font-extrabold leading-none tracking-[-.06em]">{percent}%</p><p className="mt-1 text-[11px] text-ui-fg-muted">of net billed collected</p></div>
-        <div className="grid gap-2"><ProgressTrack label="Term fees collected" percent={percent} /><div className="flex justify-between gap-2 text-[11px] tabular-nums text-ui-fg-muted"><span>{money(0)}</span><span>{money(totals.expectedMinor)}</span></div></div>
+        <div className="grid gap-2"><WorkspaceProgressTrack label="Term fees collected" percent={percent} /><div className="flex justify-between gap-2 text-[11px] tabular-nums text-ui-fg-muted"><span>{money(0)}</span><span>{money(totals.expectedMinor)}</span></div></div>
       </>}
     </div>
     <p className="border-t border-ui-border px-[15px] py-3 text-xs leading-normal text-ui-fg-muted">Collected totals reflect payments applied to invoices, not bank settlements.</p>
   </aside>;
 }
 
-function ClassStudents({ students, studentId, onSelect, money }: { students: CollectionStudent[]; studentId?: string; onSelect: (id: string) => void; money: (minor: number) => string }) {
+function ClassStudents({ students, studentId, onSelect, money }: { students: CollectionStudent[]; studentId?: string; onSelect: (id: string, trigger: HTMLButtonElement) => void; money: (minor: number) => string }) {
   const counts = new Map<string, number>([["Paid", 0], ["Part-paid", 0], ["Unpaid", 0], ["Fully reduced", 0], ["No balance", 0]]);
   const tiles = [...students].sort((a, b) => (a.displayName ?? "").localeCompare(b.displayName ?? "")).map(item => {
     const status = item.status === "waived" ? "neutral" as const : item.status;

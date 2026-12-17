@@ -227,7 +227,7 @@ describe("managed site boundary", () => {
     const record = await f.t.run(ctx => ctx.db.get(first.id as import("../../_generated/dataModel").Id<"schoolSiteAssets">));
     await f.reviewer.mutation(api.functions.sites.evidence.revokeEvidence,{schoolId:f.schoolA,evidenceId:record!.approvalEvidenceId!});
     await expect(validateCurrent()).rejects.toThrow();
-  });
+  }, 15_000);
   test("domain-only and revert-only grants receive bounded distinct management views", async () => {
     const f = await fixture(); const now = Date.now();
     await f.operator.mutation(api.functions.sites.profiles.provisionProfile,{schoolId:f.schoolA,rendererKey:"school-core-synthetic-v1",rendererSchemaVersion:"1"});

@@ -2,18 +2,22 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import BillingPage from "../app/billing/page";
+import { InvoiceDetails } from "../app/billing/components/BillingRecordDetails";
+import { FinanceDocument, type StudentStatement } from "../app/billing/components/FinanceDocument";
+import { PrintableInvoice } from "../app/billing/components/PrintableFinanceModal";
 import type { BillingDashboardData, PaystackProviderModeState } from "../app/billing/types";
 
-const mocks = vi.hoisted(() => ({ managed: false, schoolAdmin: false, record: vi.fn(), link: vi.fn(), billingData: vi.fn(),
+const mocks = vi.hoisted(() => ({ schoolId: "school", managed: false, schoolAdmin: false, record: vi.fn(), link: vi.fn(), billingData: vi.fn(),
   capabilities: ["finance.reports.view"], params: "", preview: vi.fn(), request: vi.fn(), apply: vi.fn(), decide: vi.fn(), decisionPreview: vi.fn(),
-  policy: vi.fn(), savePolicy: vi.fn(), successToast: vi.fn(), approvals: vi.fn(),
-  query: vi.fn(), pages: vi.fn(), deposit: vi.fn(), allocate: vi.fn(), reverse: vi.fn(), saveProfile: vi.fn(), setProfileStatus: vi.fn(),
+  policy: vi.fn(), savePolicy: vi.fn(), successToast: vi.fn(), approvals: vi.fn(), toggleAddOn: vi.fn(),
+  query: vi.fn(), pages: vi.fn(), deposit: vi.fn(), allocate: vi.fn(), reverse: vi.fn(), reverseManual: vi.fn(), saveProfile: vi.fn(), setProfileStatus: vi.fn(),
 }));
 vi.mock("@/AuthProvider", () => ({ useAuth: () => ({
   session: { user: { id: "staff", role: "admin" } },
-  workspaceAccess: { state: "ready", branch: { schoolId: "school" }, compatibility: { permissionManaged: mocks.managed, legacyIsSchoolAdmin: mocks.schoolAdmin }, effectiveCapabilities: mocks.capabilities },
+  workspaceAccess: { state: "ready", branch: { schoolId: mocks.schoolId, status: "active" }, compatibility: { permissionManaged: mocks.managed, legacyIsSchoolAdmin: mocks.schoolAdmin, legacyDefaultSchoolId: "school", legacyUserId: "staff", legacyRole: "admin" }, effectiveCapabilities: mocks.capabilities },
 }) }));
-vi.mock("@/useDraftConnection", () => ({ useDraftConnection: () => "online" }));
+vi.mock("qrcode", () => ({ default: { toCanvas: vi.fn(async () => {}) } }));
+vi.mock("@/useDraftConnection", () => ({ useDraftConnection: () => ({ connected: true, authenticated: true, accountId: "staff" }) }));
 vi.mock("@/usePersistentFormDraft", () => ({ usePersistentFormDraft: () => ({}) }));
 vi.mock("@school/shared/drafts", async importOriginal => ({ ...await importOriginal<typeof import("@school/shared/drafts")>(), useDirtyForm: () => vi.fn(async () => true) }));
 vi.mock("@/AdminWorkspaceFrame", () => ({ useAdminFeatures: () => ({ collectionsV2: true }), useAdminNavigation: () => ({
@@ -32,6 +36,8 @@ vi.mock("convex/react", () => ({
     }
   },
   useMutation: (ref: FunctionReference<"mutation">) => new Map([
+    ["functions/billing:toggleInvoiceOptionalLineItem", mocks.toggleAddOn],
+    ["functions/billing:reverseManualPayment", mocks.reverseManual],
     ["functions/billingApprovals:requestReliefApproval", mocks.request],
     ["functions/billingApprovals:applyInvoiceReductionDirectly", mocks.apply],
     ["functions/billingApprovals:saveInvoiceReductionPolicy", mocks.savePolicy],
@@ -44,7 +50,7 @@ vi.mock("convex/react", () => ({
   ]).get(getFunctionName(ref)) ?? mocks.record,
   useAction: () => mocks.link,
   useConvex: () => ({ query: (ref: FunctionReference<"query">, args: unknown) => mocks.preview(getFunctionName(ref), args) }),
-  usePaginatedQuery: (ref: FunctionReference<"query">, ...args: unknown[]) => /^functions\/billing(?:Credits:|SponsorProfiles:|:listClassBillingPayments$)/.test(getFunctionName(ref))
+  usePaginatedQuery: (ref: FunctionReference<"query">, ...args: unknown[]) => /^functions\/billing(?:Credits:|SponsorProfiles:|ClassBills:|Runs:|:listClassBillingPayments$)/.test(getFunctionName(ref))
     ? mocks.pages(getFunctionName(ref), ...args) : mocks.approvals(ref, ...args),
 }));
 vi.mock("../app/billing/hooks/useBillingData", () => ({ useBillingData: mocks.billingData }));
@@ -73,14 +79,16 @@ beforeEach(() => {
   window.sessionStorage.clear();
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
+  mocks.schoolId = "school";
   mocks.managed = false;
   mocks.schoolAdmin = false;
   mocks.capabilities = ["finance.reports.view"];
   mocks.params = "";
   for (const mock of [mocks.preview, mocks.request, mocks.apply, mocks.decide, mocks.decisionPreview, mocks.policy, mocks.savePolicy, mocks.successToast, mocks.approvals]) mock.mockReset();
-  for (const mock of [mocks.query, mocks.pages, mocks.deposit, mocks.allocate, mocks.reverse, mocks.saveProfile, mocks.setProfileStatus]) mock.mockReset();
+  for (const mock of [mocks.query, mocks.pages, mocks.deposit, mocks.allocate, mocks.reverse, mocks.reverseManual, mocks.saveProfile, mocks.setProfileStatus]) mock.mockReset();
   mocks.pages.mockReturnValue({ results: [], status: "Exhausted" });
   mocks.record.mockReset();
+  mocks.toggleAddOn.mockReset();
   mocks.link.mockReset();
   mocks.billingData.mockClear();
   mocks.billingData.mockReturnValue({ data: {
@@ -96,6 +104,109 @@ beforeEach(() => {
   }, classNameById: new Map() });
 });
 
+it("opens the Collections handoff in scoped Billing and returns focus on Escape", () => {
+  mocks.capabilities.push("finance.invoices.issue");
+  mocks.params = "schoolId=school&classId=class&sessionId=session&termId=term&from=collections&oneOff=1";
+  mocks.query.mockImplementation((name: string) => name.endsWith(":getBillingClassContext")
+    ? { className: "Primary 4", sessionName: "2026/27", termName: "First Term" } : undefined);
+  render(<BillingPage />);
+  const dialog = screen.getByRole("dialog", { name: "Create one-off bill" });
+  expect(dialog).toHaveAccessibleDescription("Primary 4 · First Term · 2026/27 · NGN");
+  expect(within(dialog).queryByRole("combobox", { name: "Class" })).not.toBeInTheDocument();
+  expect(mocks.pages).toHaveBeenCalledWith("functions/billingClassBills:listAdHocBillRecipients",
+    { schoolId: "school", classId: "class", sessionId: "session", termId: "term" }, { initialNumItems: 25 });
+  const request = new Event("cancel", { bubbles: true, cancelable: true });
+  fireEvent(dialog, request);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Create one-off bill" })).toHaveFocus();
+  expect(screen.getByRole("link", { name: "Back to Collections" })).toHaveAttribute("href",
+    "/billing/collections?schoolId=school&classId=class&sessionId=session&termId=term&focus=oneOffBill");
+});
+
+it("keeps one-off billing in the invoice toolbar and asks for scope only in the dialog", () => {
+  mocks.capabilities.push("finance.invoices.issue");
+  mocks.query.mockImplementation((name: string, args: unknown) => {
+    if (args === "skip") return undefined;
+    if (name.endsWith(":listClasses")) return [{ _id: "class", name: "Primary 4" }];
+    if (name.endsWith(":listSessions")) return [{ _id: "session", name: "2026/27", isActive: true }];
+    if (name.endsWith(":listTermsBySession")) return [{ _id: "term", name: "First Term", isActive: true }];
+  });
+  render(<BillingPage />);
+  expect(screen.queryByRole("button", { name: "Create one-off bill" })).not.toBeInTheDocument();
+  expect(mocks.query).not.toHaveBeenCalledWith("functions/academic/academicSetup:listSessions", expect.any(Object));
+  fireEvent.click(within(screen.getByRole("navigation", { name: "Billing views" })).getByRole("button", { name: "Invoices" }));
+  const search = screen.getByRole("searchbox", { name: "Search invoices" });
+  const trigger = screen.getByRole("button", { name: "Create one-off bill" });
+  expect(search.closest("label")?.parentElement).toContainElement(trigger);
+  expect(screen.getByText("More actions").tagName).toBe("SUMMARY");
+  expect(screen.queryByRole("combobox", { name: "Class" })).not.toBeInTheDocument();
+  fireEvent.click(trigger);
+  const dialog = screen.getByRole("dialog", { name: "Create one-off bill" });
+  const next = within(dialog).getByRole("button", { name: "Choose students" });
+  expect(next).toBeEnabled();
+  fireEvent.click(next);
+  const bill = screen.getByRole("dialog", { name: "Create one-off bill" });
+  expect(bill).toHaveAccessibleDescription("First Term · 2026/27 · NGN");
+  expect(within(bill).getByRole("button", { name: /Primary 4/ })).toBeVisible();
+});
+
+it("does not offer one-off issuance or invoice overflow to report-only staff", () => {
+  render(<BillingPage />);
+  fireEvent.click(within(screen.getByRole("navigation", { name: "Billing views" })).getByRole("button", { name: "Invoices" }));
+  expect(screen.queryByRole("button", { name: "Create one-off bill" })).not.toBeInTheDocument();
+  expect(screen.queryByText("More actions")).not.toBeInTheDocument();
+  expect(screen.queryByText("Bill issuance")).not.toBeInTheDocument();
+  expect(mocks.pages).not.toHaveBeenCalledWith("functions/billingRuns:listBillingRuns", expect.anything(), expect.anything());
+});
+
+it("opens bill issuance from the existing phone menu and restores its focus", async () => {
+  mocks.capabilities.push("finance.invoices.issue");
+  render(<BillingPage />);
+  fireEvent.click(within(screen.getByRole("navigation", { name: "Billing views" })).getByRole("button", { name: "Invoices" }));
+  const menu = screen.getByText("More actions");
+  fireEvent.click(menu);
+  const actions = menu.closest("details");
+  if (!actions) throw new Error("Missing toolbar disclosure");
+  fireEvent.click(within(actions).getByRole("button", { name: "Bill issuance" }));
+  const dialog = screen.getByRole("dialog", { name: "Bill issuance" });
+  expect(mocks.pages).toHaveBeenCalledWith("functions/billingRuns:listBillingRuns", { schoolId: "school" }, { initialNumItems: 10 });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+  expect(menu).toHaveFocus();
+});
+
+it("keeps existing NGN requests discoverable after a default currency change", () => {
+  mocks.capabilities.push("finance.invoices.issue");
+  const { data } = mocks.billingData();
+  mocks.billingData.mockReturnValue({ data: { ...data, settings: { ...data.settings, defaultCurrency: "USD" } }, classNameById: new Map() });
+  render(<BillingPage />);
+  fireEvent.click(within(screen.getByRole("navigation", { name: "Billing views" })).getByRole("button", { name: "Invoices" }));
+  expect(screen.queryByRole("button", { name: "Create one-off bill" })).not.toBeInTheDocument();
+  expect(screen.getAllByText("Bill issuance")).toHaveLength(2);
+});
+
+it("opens a confirmed invoice link only in the visible Billing records", () => {
+  mocks.params = "invoiceId=invoice";
+  render(<BillingPage />);
+  expect(screen.getByRole("searchbox", { name: "Search invoices" })).toBeInTheDocument();
+  expect(screen.getByRole("dialog", { name: "Invoice details" })).toHaveAccessibleDescription("INV-1");
+});
+
+it("links only the invoice’s student name without replacing its action rows", () => {
+  const onCreateLink = vi.fn();
+  const { rerender } = render(<InvoiceDetails row={invoice} onCreateLink={onCreateLink} onPrint={vi.fn()} onCancelBill={vi.fn()} />);
+  expect(screen.queryByRole("link", { name: "Ada Cole" })).not.toBeInTheDocument();
+  mocks.capabilities.push("academic.report_cards.preview");
+  rerender(<InvoiceDetails row={invoice} onCreateLink={onCreateLink} onPrint={vi.fn()} onCancelBill={vi.fn()} />);
+  expect(screen.getByRole("link", { name: "Ada Cole" })).toHaveAttribute("href", "/admin/records/student?schoolId=school&studentId=student&classId=class&sessionId=session&termId=term");
+  const actions = within(screen.getByRole("region", { name: "Invoice actions" }));
+  const payment = actions.getByRole("button", { name: "Create payment link" });
+  expect(payment).toHaveAccessibleDescription("Make a link someone can use to pay this invoice online.");
+  expect(actions.getByRole("button", { name: "Cancel bill" })).toBeVisible();
+  expect(actions.getByRole("button", { name: "Print / Save PDF" })).toBeVisible();
+  fireEvent.click(payment);
+  expect(onCreateLink).toHaveBeenCalledOnce();
+});
+
 it("opens filtered invoices when staff follow a class-context link", () => {
   mocks.managed = true;
   mocks.params = "schoolId=school&classId=class&sessionId=session&termId=term";
@@ -104,7 +215,7 @@ it("opens filtered invoices when staff follow a class-context link", () => {
   render(<BillingPage />);
   expect(screen.getByRole("searchbox", { name: "Search invoices" })).toBeVisible();
   expect(screen.getByRole("navigation", { name: "Class context views" })).toHaveTextContent("Billing & Invoices");
-  expect(mocks.billingData).toHaveBeenLastCalledWith({ classId: "class", sessionId: "session", termId: "term", status: "", search: "" }, expect.anything(), false, false, true);
+  expect(mocks.billingData).toHaveBeenLastCalledWith({ classId: "class", sessionId: "session", termId: "term", status: "", search: "" }, "school", expect.anything(), false, false, true, false);
   expect(screen.getByRole("heading", { name: "Primary 4", level: 1 })).toBeVisible();
   const tabs = within(screen.getByRole("navigation", { name: "Billing views" }));
   expect(tabs.getAllByRole("button").map(button => button.textContent)).toEqual(["Invoices", "Payments"]);
@@ -153,47 +264,321 @@ function openInvoice() {
   return within(screen.getByRole("dialog", { name: "Invoice details" }));
 }
 
-it("does not offer manual payment or a payment link for documented arrears", () => {
+const cardigan = { id: "cardigan", label: "Cardigan", amount: 10_000, category: "other" as const, order: 1, isOptional: true, isSelected: false };
+const bus = { ...cardigan, id: "bus", label: "Bus", amount: 60_000, order: 2, isSelected: undefined };
+
+it("uses the selected branch to change add-ons and keeps the displayed selection on error", async () => {
+  mocks.managed = true;
+  mocks.capabilities.push("finance.invoices.issue");
+  mocks.toggleAddOn.mockRejectedValue({ data: "A payment may still be in progress." });
+  const baseline = mocks.billingData();
+  mocks.billingData.mockReturnValue({ ...baseline, data: { ...baseline.data,
+    invoices: [{ ...invoice, invoice: { ...invoice.invoice, lineItems: [...invoice.invoice.lineItems, cardigan, bus] } }],
+  } });
+  render(<BillingPage />);
+  const details = openInvoice();
+  const breakdown = within(details.getByRole("region", { name: "Invoice breakdown" }));
+  expect(breakdown.getByText("Bus")).toBeVisible();
+  expect(breakdown.queryByText("Cardigan")).not.toBeInTheDocument();
+  const addOns = within(details.getByRole("region", { name: "Optional add-ons" }));
+  const locked = addOns.getByRole("checkbox", { name: /Bus — ₦60,000/ });
+  expect(locked).toBeChecked();
+  expect(locked).toBeDisabled();
+  expect(locked).toHaveAccessibleDescription(/less than the amount already paid/);
+  const input = addOns.getByRole("checkbox", { name: /Cardigan — ₦10,000/ });
+  fireEvent.click(input);
+  expect(mocks.toggleAddOn).toHaveBeenCalledWith({ schoolId: "school", invoiceId: "invoice", lineItemId: "cardigan", isSelected: true });
+  expect(await addOns.findByRole("alert")).toHaveTextContent("A payment may still be in progress.");
+  expect(input).not.toBeChecked();
+});
+
+it("keeps waived add-ons locked for issuers and hides controls from read-only staff", () => {
+  const baseline = mocks.billingData();
+  mocks.billingData.mockReturnValue({ ...baseline, data: { ...baseline.data,
+    invoices: [{ ...invoice, invoice: { ...invoice.invoice, status: "waived", balanceDue: 0, lineItems: [cardigan] } }],
+  } });
+  const { rerender } = render(<BillingPage />);
+  const details = openInvoice();
+  expect(details.queryByRole("checkbox", { name: /Cardigan/ })).not.toBeInTheDocument();
+  mocks.capabilities.push("finance.invoices.issue");
+  rerender(<BillingPage />);
+  expect(details.getByRole("checkbox", { name: /Cardigan/ })).toBeDisabled();
+  expect(details.getByText("Add-ons can only be changed on open bills.")).toBeVisible();
+});
+
+it("preselects documented arrears from invoice details for manual payment, but does not offer a payment link", () => {
+  mocks.capabilities.push("finance.payments.record_manual", "finance.invoices.issue");
   const baseline = mocks.billingData();
   mocks.billingData.mockReturnValue({ ...baseline, data: { ...baseline.data,
     invoices: [{ ...invoice, invoice: { ...invoice.invoice, requiresOldestFirstPayment: true } }],
   } });
   render(<BillingPage />);
   const details = openInvoice();
-  expect(details.queryByRole("button", { name: "Record payment" })).not.toBeInTheDocument();
+  expect(details.getByRole("button", { name: "Record payment" })).toBeVisible();
   expect(details.queryByRole("button", { name: "Create payment link" })).not.toBeInTheDocument();
-  fireEvent.click(details.getByRole("button", { name: "Print / Save PDF" }));
-  expect(screen.getByRole("button", { name: "Print / Save PDF" })).toBeEnabled();
-  expect(screen.queryByRole("button", { name: "Generate Link" })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Close document" }));
-  const reopenedDetails = screen.queryByRole("dialog", { name: "Invoice details" });
-  if (reopenedDetails) fireEvent.click(within(reopenedDetails).getByRole("button", { name: "Close" }));
-  fireEvent.click(screen.getByRole("button", { name: "Payments" }));
+  const opener = details.getByRole("button", { name: "Print / Save PDF" });
+  fireEvent.click(opener);
+  const preview = within(screen.getByRole("dialog", { name: "Student billing invoice" }));
+  expect(preview.getByRole("button", { name: "Print / Save PDF" })).toBeEnabled();
+  expect(preview.queryByRole("heading", { name: "Online payment link" })).not.toBeInTheDocument();
+  fireEvent.click(preview.getByRole("button", { name: "Close document" }));
+  expect(opener).toHaveFocus();
+  const reopenedDetails = within(screen.getByRole("dialog", { name: "Invoice details" }));
+  fireEvent.click(reopenedDetails.getByRole("button", { name: "Record payment" }));
+  const form = within(screen.getByRole("dialog", { name: "Record payment" }));
+  expect(form.getByRole("combobox", { name: "Invoice" })).toHaveValue("Ada Cole · INV-1");
+  expect(form.getByText("Past due")).toBeVisible();
+});
+
+it("opens the statement directly, scopes the read to the source invoice, and restores the exact action on Escape", () => {
+  mocks.capabilities.push("finance.invoices.issue");
+  render(<BillingPage />);
+  const opener = openInvoice().getByRole("button", { name: "View statement" });
+  fireEvent.click(opener);
+  const preview = screen.getByRole("dialog", { name: "Statement of account" });
+  expect(within(preview).getByRole("status")).toHaveTextContent("Loading the statement");
+  expect(within(preview).getByRole("button", { name: "Print / Save PDF" })).toBeDisabled();
+  expect(mocks.query).toHaveBeenCalledWith("functions/billing:getPrintableStudentStatement", { schoolId: "school", invoiceId: "invoice" });
+  fireEvent(preview, new Event("cancel", { cancelable: true }));
+  expect(opener).toHaveFocus();
+});
+
+it("reuses only a matching unpaid Paystack attempt and shows the checkout total outside the paper", () => {
+  mocks.capabilities.push("finance.invoices.issue");
+  const attempt = { invoiceId: "invoice", provider: "paystack", providerMode: "test", currency: "NGN",
+    amount: 55500, schoolAmountKobo: 5500000, authorizationUrl: "https://checkout.paystack.com/still-open", paymentId: null };
+  mocks.query.mockImplementation((name, args) => name === "functions/billing:listBillingPaymentAttemptsForInvoice" && args !== "skip" ? [
+    { attempt: { ...attempt, authorizationUrl: "http://wrong.example" } },
+    { attempt: { ...attempt, currency: "USD", authorizationUrl: "https://checkout.paystack.com/wrong-currency" } },
+    { attempt: { ...attempt, schoolAmountKobo: 5500001, authorizationUrl: "https://checkout.paystack.com/wrong-amount" } },
+    { attempt: { ...attempt, paymentId: "settled", authorizationUrl: "https://checkout.paystack.com/paid" } },
+    { attempt },
+  ] : undefined);
+  render(<BillingPage />);
+  fireEvent.click(openInvoice().getByRole("button", { name: "Print / Save PDF" }));
+  const preview = within(screen.getByRole("dialog", { name: "Student billing invoice" }));
+  expect(preview.getByRole("link", { name: "Pay online" })).toHaveAttribute("href", attempt.authorizationUrl);
+  expect(preview.getByText(/Checkout total:.*55,500/)).toBeVisible();
+  expect(within(preview.getByRole("article")).queryByText(/Checkout total/)).not.toBeInTheDocument();
+  expect(mocks.link).not.toHaveBeenCalled();
+});
+
+it.each([["paid", "Paid"], ["partially_paid", "Part-paid"], ["overdue", "Overdue"], ["waived", "Reduced"]])("prints %s as %s", (status, label) => {
+  render(<FinanceDocument row={{ ...invoice, invoice: { ...invoice.invoice, status } }} asOf={invoice.invoice.issuedAt}
+    school={{ id: "school", name: "School", slug: "school" }} />);
+  expect(screen.getByText(label)).toBeVisible();
+});
+
+it.each([6, 44])("keeps all %s invoice items in a single flowing table, separate from screen controls", count => {
+  const row = { ...invoice, invoice: { ...invoice.invoice, lineItems: Array.from({ length: count }, (_, i) => ({
+    ...invoice.invoice.lineItems[0], id: `item-${i}`, label: `Fee ${i + 1}`,
+  })) } };
+  const { container } = render(<PrintableInvoice row={row} asOf={row.invoice.issuedAt} school={{ id: "school", name: "School", slug: "school" }}
+    onClose={vi.fn()} payment={{ url: null, loading: false, email: "", busy: false, onEmailChange: vi.fn(), onGenerate: vi.fn() }} />);
+  const paper = within(screen.getByRole("article"));
+  expect(paper.getAllByRole("table")).toHaveLength(1);
+  expect(paper.getAllByRole("row")).toHaveLength(count + 1);
+  expect(paper.getByText("Bank transfer details are unavailable for INV-1. Contact the school for payment instructions.")).toBeVisible();
+  expect(paper.queryByRole("button")).not.toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Online payment link" }).closest(".print\\:hidden")).toBeTruthy();
+  expect(container.querySelector("style")?.textContent).toContain("display: table-header-group");
+});
+
+it.each([[4, true], [10, false], [36, true]] as const)("shows %s statement entries with running balances only when reconciled (%s)", (count, reconciled) => {
+  const statement: StudentStatement = { reconciled, invoices: [{ ...invoice, invoice: {
+    ...invoice.invoice, amountPaid: count - 1, balanceDue: invoice.invoice.totalAmount - count + 1,
+  } }], activity: Array.from({ length: count - 1 }, (_, i) => ({ key: `payment-${i}`, at: invoice.invoice.issuedAt + i + 1,
+    reference: `Receipt ${i + 1}`, invoiceNumbers: ["INV-1"], kind: "Payment", amountMinor: 100 })) };
+  render(<FinanceDocument row={invoice} statement={statement} asOf={invoice.invoice.dueDate} school={{ id: "school", name: "School", slug: "school" }} />);
+  expect(screen.getAllByRole("row")).toHaveLength(count + 1);
+  expect(screen.getByText("All available terms · NGN")).toBeVisible();
+  expect(screen.getByText("Class on INV-1")).toBeVisible();
+  expect(!!screen.queryByRole("columnheader", { name: "Running balance" })).toBe(reconciled);
+  expect(!!screen.queryByRole("note")).toBe(!reconciled);
+});
+
+const overdueInvoice = { ...invoice, studentName: "Ibrahim Bello", className: "JSS 2", termName: "Second Term", sessionName: "2025/26",
+  invoice: { ...invoice.invoice, _id: "overdue", studentId: "ibrahim", invoiceNumber: "INV-204", status: "overdue", balanceDue: 12000 } };
+const reviewedInvoice = { ...overdueInvoice,
+  invoice: { ...overdueInvoice.invoice, _id: "reviewed", invoiceNumber: "OF-13", requiresOldestFirstPayment: true } };
+
+function showPaymentInvoices(...invoices: BillingDashboardData["invoices"]) {
+  const existing = mocks.billingData();
+  mocks.billingData.mockReturnValue({ ...existing, data: { ...existing.data, invoices } });
+}
+
+function searchInvoices(dialog: ReturnType<typeof within>, query: string) {
+  const field = dialog.getByRole("combobox", { name: "Invoice" });
+  fireEvent.change(field, { target: { value: query } });
+  return field;
+}
+
+it.each(["ibRAhim", "inv-204", "JSS 2", "2025/26 second", "ibrahim jss 2"])("finds a payable invoice by %s", query => {
+  mocks.capabilities.push("finance.payments.record_manual");
+  showPaymentInvoices(invoice, overdueInvoice);
+  render(<BillingPage />);
   fireEvent.click(screen.getByRole("button", { name: "Record payment" }));
-  const picker = within(screen.getByRole("dialog", { name: "Record payment" }));
-  expect(picker.queryByRole("option", { name: /INV-1/ })).not.toBeInTheDocument();
-  expect(picker.getByRole("button", { name: "Record payment" })).toBeDisabled();
+  const dialog = within(screen.getByRole("dialog", { name: "Record payment" }));
+  const field = searchInvoices(dialog, query);
+  const result = dialog.getByRole("option", { name: /Ibrahim Bello.*INV-204.*JSS 2.*Second Term.*2025\/26.*12,000.*Past due/ });
+  expect(within(dialog.getByRole("listbox", { name: "Invoice" })).getAllByRole("option")).toEqual([result]);
+  fireEvent.click(result);
+  expect(field).toHaveValue("Ibrahim Bello · INV-204");
+  expect(dialog.queryByRole("listbox")).not.toBeInTheDocument();
+  expect(dialog.getByRole("button", { name: "Record payment" })).toBeEnabled();
+});
+
+it("selects with the keyboard, clears and reselects an invoice, and dismisses results without closing the payment form", () => {
+  mocks.capabilities.push("finance.payments.record_manual");
+  showPaymentInvoices(invoice, overdueInvoice);
+  render(<BillingPage />);
+  fireEvent.click(screen.getByRole("button", { name: "Record payment" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Record payment" }));
+  const field = dialog.getByRole("combobox", { name: "Invoice" });
+  fireEvent.keyDown(field, { key: "ArrowDown" });
+  expect(field).toHaveAttribute("aria-activedescendant", dialog.getByRole("option", { name: /Ada Cole/ }).id);
+  fireEvent.keyDown(field, { key: "ArrowDown" });
+  expect(field).toHaveAttribute("aria-activedescendant", dialog.getByRole("option", { name: /Ibrahim Bello/ }).id);
+  fireEvent.keyDown(field, { key: "ArrowUp" });
+  fireEvent.keyDown(field, { key: "Enter" });
+  expect(field).toHaveValue("Ada Cole · INV-1");
+  fireEvent.change(dialog.getByLabelText("Amount received (NGN)"), { target: { value: "2000" } });
+  fireEvent.click(dialog.getByRole("button", { name: "Clear invoice selection" }));
+  expect(field).toHaveFocus();
+  expect(field).toHaveValue("");
+  expect(dialog.getByLabelText("Amount received")).toHaveValue(null);
+  expect(dialog.getByRole("button", { name: "Record payment" })).toBeDisabled();
+  searchInvoices(dialog, "ibrahim");
+  fireEvent.keyDown(field, { key: "Enter" });
+  expect(field).toHaveValue("Ibrahim Bello · INV-204");
+  fireEvent.click(field);
+  expect(field).toHaveAttribute("aria-expanded", "true");
+  expect(fireEvent.keyDown(field, { key: "Escape" })).toBe(false);
+  expect(field).toHaveAttribute("aria-expanded", "false");
+  expect(field).toHaveValue("Ibrahim Bello · INV-204");
+  expect(screen.getByRole("dialog", { name: "Record payment" })).toBeVisible();
+  searchInvoices(dialog, "ada");
+  fireEvent.keyDown(field, { key: "Escape" });
+  expect(field).toHaveValue("");
+  expect(dialog.getByRole("button", { name: "Record payment" })).toBeDisabled();
+  expect(mocks.record).not.toHaveBeenCalled();
+});
+
+it("excludes bills requiring reviewed checkout from creating a payment link", () => {
+  const action = "Create payment link";
+  mocks.capabilities.push("finance.payments.record_manual", "finance.invoices.issue");
+  showPaymentInvoices(invoice, overdueInvoice, reviewedInvoice);
+  render(<BillingPage />);
+  fireEvent.click(screen.getByRole("button", { name: action }));
+  const dialog = within(screen.getByRole("dialog", { name: action }));
+  searchInvoices(dialog, "ibrahim");
+  expect(dialog.getByRole("option", { name: /INV-204/ })).toBeVisible();
+  expect(dialog.queryByRole("option", { name: /OF-13/ })).not.toBeInTheDocument();
+  searchInvoices(dialog, "OF-13");
+  expect(dialog.getByText("No matches. Try another search.")).toBeVisible();
+  expect(dialog.getByRole("button", { name: action })).toBeDisabled();
+});
+
+it("finds documented arrears and records a manual cash payment against the selected invoice", async () => {
+  mocks.capabilities.push("finance.payments.record_manual");
+  showPaymentInvoices(invoice, reviewedInvoice);
+  mocks.record.mockResolvedValue({ payment: { status: "successful", amountApplied: 2500, reference: "ARREARS-1" }, invoice: { balanceDue: 9500 } });
+  render(<BillingPage />);
+  fireEvent.click(screen.getByRole("button", { name: "Record payment" }));
+  const form = within(screen.getByRole("dialog", { name: "Record payment" }));
+  const field = searchInvoices(form, "of-13");
+  fireEvent.click(form.getByRole("option", { name: /OF-13.*Past due/ }));
+  expect(field).toHaveValue("Ibrahim Bello · OF-13");
+  fireEvent.change(form.getByLabelText("Amount received (NGN)"), { target: { value: "2500" } });
+  fireEvent.change(form.getByLabelText("Receipt or transfer reference"), { target: { value: "ARREARS-1" } });
+  fireEvent.click(form.getByRole("button", { name: "Record payment" }));
+  expect(mocks.record).toHaveBeenCalledWith(expect.objectContaining({ invoiceId: "reviewed", amountReceived: 2500, paymentMethod: "cash" }));
+  expect(await screen.findByRole("dialog", { name: "Payment recorded" })).toBeVisible();
+});
+
+it("shows the older unpaid balance for the selected learner and switches to the oldest bill", () => {
+  mocks.capabilities.push("finance.payments.record_manual");
+  const arrears = { ...reviewedInvoice, studentName: invoice.studentName, invoice: { ...reviewedInvoice.invoice,
+    studentId: invoice.invoice.studentId, dueDate: invoice.invoice.dueDate - 2 } };
+  const olderBill = { ...invoice, invoice: { ...invoice.invoice, _id: "older", invoiceNumber: "INV-OLD", dueDate: invoice.invoice.dueDate - 1, balanceDue: 8000 } };
+  showPaymentInvoices(invoice, overdueInvoice, olderBill, arrears);
+  render(<BillingPage />);
+  const details = openInvoice();
+  fireEvent.click(details.getByRole("button", { name: "Record payment" }));
+  const form = within(screen.getByRole("dialog", { name: "Record payment" }));
+  expect(form.getByText(/This learner also has older unpaid bills \(₦20,000 due\)/)).toBeVisible();
+  fireEvent.change(form.getByLabelText("Amount received (NGN)"), { target: { value: "25000" } });
+  fireEvent.click(form.getByRole("button", { name: "Switch to oldest unpaid bill" }));
+  expect(form.getByRole("combobox", { name: "Invoice" })).toHaveValue("Ada Cole · OF-13");
+  expect(form.getByLabelText("Amount received (NGN)")).toHaveValue(null);
+  expect(mocks.record).not.toHaveBeenCalled();
+});
+
+function openPayment(provider: string, status = "successful", fundingSource = "family") {
+  const baseline = mocks.billingData();
+  const [row] = baseline.data.payments;
+  mocks.billingData.mockReturnValue({ ...baseline, data: { ...baseline.data, payments: [{ ...row, payment: { ...row.payment,
+    provider, status, fundingSource, paymentMethod: provider === "manual" ? "cash" : "online" } }] } });
+  render(<BillingPage />);
+  fireEvent.click(screen.getByRole("button", { name: /PAY-1/ }));
+  return within(screen.getByRole("dialog", { name: "Payment details" }));
+}
+
+it.each([
+  ["paystack", "successful", "family", true], ["manual", "reversed", "family", true],
+  ["manual", "successful", "sponsor", true], ["manual", "successful", "family", false],
+])("hides reversal for %s / %s / %s with manual permission %s", (provider, status, funding, allowed) => {
+  if (allowed) mocks.capabilities.push("finance.payments.record_manual");
+  expect(openPayment(provider, status, funding).queryByRole("button", { name: "Reverse manual payment" })).not.toBeInTheDocument();
+});
+
+it("reviews before and after balances and confirms a manual reversal with a reason", async () => {
+  mocks.capabilities.push("finance.payments.record_manual");
+  mocks.query.mockImplementation((name: string) => name.endsWith(":previewManualPaymentReversal") ? {
+    current: { balanceDue: 55000 }, projected: { balanceDue: 90000 }, paymentReference: "PAY-1", invoiceNumber: "INV-1",
+    currency: "NGN", amountMinor: 3_500_000, blockedReason: null, reviewedVersion: "reviewed-invoice",
+  } : undefined);
+  mocks.reverseManual.mockResolvedValue("reversal-entry");
+  fireEvent.click(openPayment("manual", "reconciled").getByRole("button", { name: "Reverse manual payment" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Reverse manual payment" }));
+  expect(dialog.getByRole("region", { name: "Payment and invoice" })).toHaveTextContent(/PAY-1.*₦35,000.*INV-1.*Balance before reversal₦55,000.*Balance after reversal₦90,000/);
+  const submit = dialog.getByRole("button", { name: "Reverse payment" });
+  expect(submit).toBeDisabled();
+  fireEvent.change(dialog.getByLabelText("Reason for reversal"), { target: { value: "Applied to the wrong invoice" } });
+  expect(submit).toBeDisabled();
+  fireEvent.click(dialog.getByRole("checkbox", { name: /the original payment in the audit log/ }));
+  fireEvent.click(submit);
+  expect(mocks.reverseManual).toHaveBeenCalledWith({ schoolId: "school", paymentId: "payment", reason: "Applied to the wrong invoice",
+    idempotencyKey: expect.any(String), expectedInvoiceVersion: "reviewed-invoice" });
+  expect(await dialog.findByRole("status")).toHaveTextContent("Payment reversed.");
 });
 
 it("uses the server's applied amount and balance after recording against the selected invoice", async () => {
+  mocks.capabilities.push("finance.payments.record_manual");
   mocks.record.mockResolvedValue({ payment: { status: "successful", amountApplied: 25000, reference: "RCT-1" }, invoice: { balanceDue: 30000 } });
   render(<BillingPage />);
   const detail = openInvoice();
   fireEvent.click(detail.getByRole("button", { name: "Record payment" }));
   const form = within(screen.getByRole("dialog", { name: "Record payment" }));
-  expect(form.getByLabelText("Invoice")).toHaveValue("invoice");
+  expect(form.getByRole("combobox", { name: "Invoice" })).toHaveValue("Ada Cole · INV-1");
   fireEvent.change(form.getByLabelText("Amount received (NGN)"), { target: { value: "25000" } });
+  const referenceForm = form.getByLabelText<HTMLInputElement>("Receipt or transfer reference").form;
+  if (!referenceForm) throw new Error("Reference field must belong to the payment form");
+  fireEvent.submit(referenceForm);
+  expect(form.getByRole("alert")).toHaveTextContent("Enter the receipt or transfer reference.");
   const generate = form.getByRole("button", { name: "Generate reference" });
   expect(generate).toHaveAttribute("type", "button");
   expect(generate).toBeEnabled();
   fireEvent.click(generate);
   expect(form.getByLabelText<HTMLInputElement>("Melo reference").value).toMatch(/^REC-/);
+  expect(form.queryByRole("alert")).not.toBeInTheDocument();
   const useActual = form.getByRole("button", { name: "Use actual reference" });
   expect(useActual).toHaveAttribute("type", "button");
   fireEvent.click(useActual);
   const reference = form.getByLabelText("Receipt or transfer reference");
   expect(reference).toHaveFocus();
   expect(reference).toHaveValue("");
+  expect(form.queryByRole("alert")).not.toBeInTheDocument();
   fireEvent.change(reference, { target: { value: "RCT-1" } });
   expect(form.getByRole("button", { name: "Generate reference" })).toBeDisabled();
   expect(mocks.record).not.toHaveBeenCalled();
@@ -207,12 +592,38 @@ it("uses the server's applied amount and balance after recording against the sel
   expect(screen.getByRole("button", { name: "Payments" })).toHaveAttribute("aria-current", "page");
 });
 
+it("records a payment in the selected branch even when HQ is the session default", async () => {
+  mocks.schoolId = "annex";
+  mocks.managed = true;
+  mocks.capabilities.push("finance.payments.record_manual");
+  const annexInvoice = { ...invoice, invoice: { ...invoice.invoice, _id: "annex-invoice", schoolId: "annex", invoiceNumber: "ANNEX-1" } };
+  const existing = mocks.billingData();
+  mocks.billingData.mockReturnValue({ ...existing, data: { ...existing.data,
+    school: { id: "annex", name: "Annex", slug: "annex" }, invoices: [annexInvoice], payments: [],
+  } });
+  mocks.record.mockResolvedValue({ payment: { status: "successful", amountApplied: 25000, reference: "ANNEX-RECEIPT" }, invoice: { balanceDue: 30000 } });
+  render(<BillingPage />);
+  expect(mocks.billingData).toHaveBeenLastCalledWith(expect.anything(), "annex", expect.anything(), false, false, false, false);
+  fireEvent.click(screen.getByRole("button", { name: "Record payment" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Record payment" }));
+  searchInvoices(dialog, "annex-1");
+  fireEvent.click(dialog.getByRole("option", { name: /ANNEX-1/ }));
+  fireEvent.change(dialog.getByLabelText(/Amount received/), { target: { value: "25000" } });
+  fireEvent.change(dialog.getByLabelText("Receipt or transfer reference"), { target: { value: "ANNEX-RECEIPT" } });
+  fireEvent.click(dialog.getByRole("button", { name: "Record payment" }));
+  await screen.findByRole("dialog", { name: "Payment recorded" });
+  expect(mocks.record).toHaveBeenCalledWith(expect.objectContaining({ schoolId: "annex", invoiceId: "annex-invoice" }));
+  expect(screen.queryByText("INV-1")).not.toBeInTheDocument();
+});
+
 it("keeps the exact submitted bank transfer reference when the connection drops", async () => {
+  mocks.capabilities.push("finance.payments.record_manual");
   mocks.record.mockRejectedValue(new Error("Disconnected"));
   render(<BillingPage />);
   fireEvent.click(screen.getByRole("button", { name: "Record payment" }));
   const form = within(screen.getByRole("dialog", { name: "Record payment" }));
-  fireEvent.change(form.getByLabelText("Invoice"), { target: { value: "invoice" } });
+  searchInvoices(form, "INV-1");
+  fireEvent.click(form.getByRole("option", { name: /INV-1/ }));
   fireEvent.change(form.getByLabelText("Payment method"), { target: { value: "bank_transfer" } });
   fireEvent.change(form.getByLabelText("Amount received (NGN)"), { target: { value: "25000" } });
   fireEvent.change(form.getByLabelText("Receipt or transfer reference"), { target: { value: "  Bank-Ref-42  " } });
@@ -231,11 +642,13 @@ it("keeps the exact submitted bank transfer reference when the connection drops"
 });
 
 it("generates a draft only and locks the submitted Melo reference if recording is unconfirmed", async () => {
+  mocks.capabilities.push("finance.payments.record_manual");
   mocks.record.mockResolvedValue({ payment: { status: "pending" } });
   render(<BillingPage />);
   fireEvent.click(screen.getByRole("button", { name: "Record payment" }));
   const form = within(screen.getByRole("dialog", { name: "Record payment" }));
-  fireEvent.change(form.getByLabelText("Invoice"), { target: { value: "invoice" } });
+  searchInvoices(form, "INV-1");
+  fireEvent.click(form.getByRole("option", { name: /INV-1/ }));
   fireEvent.change(form.getByLabelText("Amount received (NGN)"), { target: { value: "25000" } });
   fireEvent.click(form.getByRole("button", { name: "Generate reference" }));
   const field = form.getByLabelText<HTMLInputElement>("Melo reference");
@@ -251,20 +664,23 @@ it("generates a draft only and locks the submitted Melo reference if recording i
   fireEvent.submit(field.form);
   const outcome = within(await screen.findByRole("dialog", { name: "Payment recording not confirmed" }));
   expect(mocks.record).toHaveBeenCalledTimes(1);
-  expect(mocks.record).toHaveBeenCalledWith({ invoiceId: "invoice", reference, amountReceived: 25000, paymentMethod: "cash", notes: undefined });
+  expect(mocks.record).toHaveBeenCalledWith({ schoolId: "school", invoiceId: "invoice", reference, amountReceived: 25000, paymentMethod: "cash", notes: undefined });
   expect(outcome.getByLabelText("Melo reference")).toHaveValue(reference);
   expect(outcome.getByRole("alert")).toHaveTextContent(`Check Payments for ${reference}`);
   expect(outcome.queryByRole("button", { name: /Generate reference|Use actual reference|Record payment/ })).not.toBeInTheDocument();
 });
 
 it("creates a link without recording a payment or changing the displayed invoice balance", async () => {
+  mocks.capabilities.push("finance.invoices.issue");
   mocks.link.mockResolvedValue({ authorizationUrl: "https://checkout.example.test/link" });
   mocks.query.mockImplementation((name: string) => name.endsWith(":getInvoiceSplitPreview") ? {
     quote: "reviewed", breakdown: { minimumPartialPaymentKobo: 328_500 },
   } : undefined);
   render(<BillingPage />);
-  fireEvent.click(openInvoice().getByRole("button", { name: "Create payment link" }));
+  fireEvent.click(screen.getByRole("button", { name: "Create payment link" }));
   const form = within(screen.getByRole("dialog", { name: "Create payment link" }));
+  searchInvoices(form, "ada primary 4");
+  fireEvent.click(form.getByRole("option", { name: /INV-1/ }));
   expect(form.getByText(/minimum part payment:.*3,285/i)).toBeVisible();
   expect(form.getByLabelText("Amount to request (NGN)")).toHaveValue(55000);
   expect(form.queryByRole("button", { name: "Generate reference" })).not.toBeInTheDocument();
@@ -407,7 +823,7 @@ it("opens only direct apply from the invoice even with gateway access, and confi
 
 it("opens an authorized direct-apply deep link and preserves ordinary Billing settings", () => {
   window.history.replaceState(null, "", "/billing#direct-apply");
-  mocks.capabilities.push("finance.waivers.configure");
+  mocks.capabilities.push("finance.waivers.configure", "finance.bank_details.manage");
   mocks.policy.mockReturnValue({ revision: 0, directEnabled: false, canConfigure: true });
   render(<BillingPage />);
   expect(screen.getByRole("region", { name: "Direct apply for fee reductions" })).toBeInTheDocument();
@@ -733,7 +1149,7 @@ it("opens cancellation on the invoice's exact batch and confirms only the review
   render(<BillingPage />);
   fireEvent.click(openInvoice().getByRole("button", { name: "Review batch cancellation" }));
   const panel = within(screen.getByRole("dialog", { name: "Cancel bills from this batch" }));
-  expect(mocks.query).toHaveBeenCalledWith("functions/billing:previewCancelFeePlanBatch", { feePlanApplicationId: "batch-1", sendNotices: false });
+  expect(mocks.query).toHaveBeenCalledWith("functions/billing:previewCancelFeePlanBatch", { schoolId: "school", feePlanApplicationId: "batch-1", sendNotices: false });
   expect(panel.getByText("Payments still being checked")).toBeVisible();
   expect(panel.queryByRole("checkbox")).toBeNull();
   expect(panel.getByRole("button", { name: "Review cancellation" })).toBeDisabled();
@@ -742,6 +1158,6 @@ it("opens cancellation on the invoice's exact batch and confirms only the review
   expect(mocks.record).not.toHaveBeenCalled();
   fireEvent.click(panel.getByRole("button", { name: "Confirm cancellation" }));
   expect(await screen.findByText(/1 bill cancelled/)).toBeVisible();
-  expect(mocks.record).toHaveBeenCalledWith({ feePlanApplicationId: "batch-1", sendNotices: false, reason: "Wrong class",
+  expect(mocks.record).toHaveBeenCalledWith({ schoolId: "school", feePlanApplicationId: "batch-1", sendNotices: false, reason: "Wrong class",
     reviewedVersion: "reviewed-batch-version", idempotencyKey: expect.any(String) });
 });

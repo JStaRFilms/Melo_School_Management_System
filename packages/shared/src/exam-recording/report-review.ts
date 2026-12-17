@@ -14,11 +14,12 @@ function ordered(value: unknown): unknown {
 }
 
 /** Compare reviewed content, excluding volatile generation time and signed media URLs. Not an authorization token. */
-export function reportCardReviewKey(report: ReportCardSheetData): string {
+export function reportCardReviewKey(report: ReportCardSheetData, format: "current" | "legacy-admin" = "current"): string {
   const {
     generatedAt: _generatedAt,
     schoolLogoUrl: _schoolLogoUrl,
     headTeacherSignatureUrl: _headTeacherSignatureUrl,
+    classTeacherSignatureUrl: _classTeacherSignatureUrl,
     schoolStampUrl: _schoolStampUrl,
     student,
     reportAuthorityTitle,
@@ -31,6 +32,11 @@ export function reportCardReviewKey(report: ReportCardSheetData): string {
   if (student) {
     const { photoUrl: _photoUrl, ...safeStudent } = student;
     studentContent = safeStudent;
+  }
+  // Production Admin predates the exclusions for the class signature and default title.
+  if (format === "legacy-admin") {
+    return JSON.stringify(ordered({ ...content, student: studentContent, reportAuthorityTitle,
+      classTeacherSignatureUrl: report.classTeacherSignatureUrl }));
   }
   return JSON.stringify(ordered({ ...content, student: studentContent,
     ...(reportAuthorityTitle && reportAuthorityTitle !== DEFAULT_REPORT_AUTHORITY_TITLE ? { reportAuthorityTitle } : {}),

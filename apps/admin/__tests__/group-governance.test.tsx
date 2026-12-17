@@ -23,6 +23,7 @@ vi.mock("@/AuthProvider", () => ({
     selectSchool: mocks.selectSchool,
     workspaceAccess: {
       state: "ready",
+      branch: { schoolId: "annex" },
       effectiveCapabilities: mocks.capabilities,
       membership: { isProprietor: false },
     },
@@ -45,27 +46,24 @@ beforeEach(() => {
 it("distinguishes loading and empty canonical ownership without fake metrics", () => {
   const view = render(<GroupPage />);
   expect(screen.getByRole("status")).toHaveTextContent(
-    "Loading accessible groups",
+    "Loading school groups…",
   );
   mocks.directory.mockReturnValue({ results: [], status: "Exhausted" });
   view.rerender(<GroupPage />);
-  expect(screen.getByText("No accessible groups")).toBeInTheDocument();
+  expect(screen.getByText("No school groups to show")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Administration" })).toHaveAttribute(
     "href",
     "/admin",
   );
 });
-it("has a labelled native selector and explicit denied retry", () => {
+it("loads the selected branch’s group and offers an explicit denied retry", () => {
   mocks.directory.mockReturnValue({
     results: [{ _id: "group", name: "Test group", status: "active" }],
     status: "Exhausted",
   });
   const view = render(<GroupPage />);
-  const selector = screen.getByRole("combobox", { name: "Accessible group" });
-  selector.focus();
-  expect(selector).toHaveFocus();
-  fireEvent.change(selector, { target: { value: "group" } });
-  expect(mocks.query.mock.calls.at(-1)?.[1]).toEqual({ groupId: "group" });
+  expect(mocks.directory).toHaveBeenCalledWith(expect.anything(), { schoolId: "annex" }, { initialNumItems: 25 });
+  expect(mocks.query.mock.calls.at(-1)?.[1]).toEqual({ schoolId: "annex", groupId: "group" });
   view.unmount();
   const retry = vi.fn();
   render(<GroupError error={new Error("Group access unavailable")} reset={retry} />);

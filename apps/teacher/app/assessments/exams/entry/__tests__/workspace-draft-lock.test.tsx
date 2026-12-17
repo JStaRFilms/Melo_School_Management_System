@@ -5,7 +5,7 @@ import { scoreSheetDraftKey } from "@school/shared/drafts";
 import { appToast } from "@school/shared/toast";
 
 vi.mock("../components/SelectionBar", () => ({ SelectionBar: () => null }));
-vi.mock("../components/RosterGrid", () => ({ RosterGrid: ({ draftScores, onScoreChange, policy }: { draftScores: Map<string, { examRawScore?: number }>; onScoreChange: (id: string, field: "examRawScore", value: number | null) => void; policy?: { examRawMax: number } }) => <><button onClick={() => onScoreChange("student1", "examRawScore", 50)}>Enter 50</button><button onClick={() => onScoreChange("student1", "examRawScore", 35)}>Enter 35</button><button onClick={() => onScoreChange("student1", "examRawScore", 0)}>Enter zero</button><button onClick={() => onScoreChange("student1", "examRawScore", null)}>Clear exam</button><span>Draft: {draftScores.get("student1")?.examRawScore ?? "empty"}</span><span>Exam max: {policy?.examRawMax ?? "missing"}</span></> }));
+vi.mock("../components/RosterGrid", () => ({ RosterGrid: ({ draftScores, onScoreChange, policy }: { draftScores: Map<string, { examRawScore?: number; ca1?: number }>; onScoreChange: (id: string, field: "examRawScore" | "ca1", value: number | null) => void; policy?: { examRawMax: number } }) => <><button onClick={() => onScoreChange("student1", "examRawScore", 50)}>Enter 50</button><button onClick={() => onScoreChange("student1", "examRawScore", 35)}>Enter 35</button><button onClick={() => onScoreChange("student1", "examRawScore", 0)}>Enter zero</button><button onClick={() => onScoreChange("student1", "examRawScore", null)}>Clear exam</button><button onClick={() => onScoreChange("student2", "ca1", 8)}>Enter Bisi CA</button><span>Bisi draft: {draftScores.get("student2")?.ca1 ?? "empty"}</span><span>Draft: {draftScores.get("student1")?.examRawScore ?? "empty"}</span><span>Exam max: {policy?.examRawMax ?? "missing"}</span></> }));
 vi.mock("../components/SaveActionBar", () => ({ SaveActionBar: ({ onSave, isEditingLocked }: { onSave: () => Promise<unknown>; isEditingLocked: boolean }) => <button disabled={isEditingLocked} onClick={() => void Promise.resolve(onSave()).catch(() => {})}>Save scores</button> }));
 vi.mock("@school/shared/toast", () => ({ appToast: { info: vi.fn(), warning: vi.fn(), success: vi.fn() } }));
 
@@ -36,6 +36,31 @@ describe("teacher score draft during session lock", () => {
         expectedRow: { id: "record1", updatedAt: 1, ca1: 10, ca2: 10, ca3: 10, examRawScore: 30 } },
     ] })));
   });
+  it("saves complete rows but keeps and names incomplete drafts", async () => {
+    const record = { _id: "record1", updatedAt: 1, ca1: 10, ca2: 10, ca3: 10, examRawScore: 30 };
+    const withRecord = { ...(sheet(1) as object), roster: [
+      { studentId: "student1", studentName: "Ada", assessmentRecord: record },
+      { studentId: "student2", studentName: "Bisi", assessmentRecord: null },
+    ] } as never;
+    props.onSaveRecords.mockResolvedValue({ updated: 1, created: 0, errors: [] });
+    const first = render(<ExamEntryWorkspace {...props} sheetData={withRecord} isLoadingSheet={false} />);
+    fireEvent.click(screen.getByRole("button", { name: "Enter 35" }));
+    fireEvent.click(screen.getByRole("button", { name: "Enter Bisi CA" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save scores" }));
+
+    expect(await screen.findByText("Bisi: Not saved. Enter the missing CA scores, then save again.")).toBeTruthy();
+    expect(appToast.warning).toHaveBeenCalledWith("Some scores are still unsaved", expect.objectContaining({
+      description: expect.stringContaining("Saved 1 record."),
+    }));
+    expect(props.onSaveRecords).toHaveBeenCalledWith(expect.objectContaining({
+      records: [expect.objectContaining({ studentId: "student1", examRawScore: 35 })],
+    }));
+    expect(screen.getByText("Draft: empty", { exact: true })).toBeTruthy();
+    first.unmount();
+    render(<ExamEntryWorkspace {...props} sheetData={withRecord} isLoadingSheet={false} />);
+    expect(screen.getByText("Bisi draft: 8")).toBeTruthy();
+  });
+
   it.each([["Clear exam", false], ["Enter zero", true]] as const)("%s saves a distinct exam status", async (action, examScoreEntered) => {
     const record = { _id: "record1", updatedAt: 1, ca1: 10, ca2: 10, ca3: 10, examRawScore: 30 };
     const withRecord = { ...(sheet(1) as object), roster: [{ studentId: "student1", studentName: "Ada", assessmentRecord: record }] } as never;

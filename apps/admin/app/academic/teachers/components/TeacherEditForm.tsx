@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { Send, KeyRound, Archive, X, Eye, EyeOff, Copy, Check, RefreshCw, Ban } from "lucide-react";
-import { useMutation, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
+import { SignatureUpload } from "@school/ui";
 import { AdminSurface } from "@/components/ui/AdminSurface";
 import { PersonNameFields, emptyPersonName, getUserFacingErrorMessage } from "@school/shared";
 import { normalizeStructuredPersonName } from "@school/shared/name-format";
@@ -12,6 +13,17 @@ import type { Id } from "@school/convex/_generated/dataModel";
 import { AccountNoticePanel } from "../../students/components/AccountNoticePanel";
 import { TeacherBranchTransferPanel } from "./TeacherBranchTransferPanel";
 import type { TeacherRecord } from "@/types";
+
+function TeacherSignatureEditor({ schoolId, teacherId }: { schoolId: Id<"schools">; teacherId: Id<"users"> }) {
+  const args = { schoolId, teacherId };
+  const signatures = api.functions.academic.teacherSignatures;
+  const signature = useQuery(signatures.get, args);
+  const save = useAction(signatures.save);
+  const remove = useMutation(signatures.remove);
+  return <SignatureUpload title="Class teacher signature" signature={signature} getErrorMessage={getUserFacingErrorMessage}
+    onUpload={async file => { await save({ ...args, bytes: await file.arrayBuffer(), fileName: file.name, contentType: file.type }); }}
+    onRemove={async () => { await remove(args); }} />;
+}
 
 interface TeacherEditFormProps {
   teacher: TeacherRecord;
@@ -275,6 +287,10 @@ export function TeacherEditForm({
         </form>
       )}
 
+      {canEditProfile && schoolId && (
+        <TeacherSignatureEditor key={teacher._id} schoolId={schoolId} teacherId={teacher._id as Id<"users">} />
+      )}
+
       {canManageTransfers && (
         <TeacherBranchTransferPanel
           teacherId={teacher._id as Id<"users">}
@@ -330,7 +346,7 @@ export function TeacherEditForm({
           )}
 
           {canResetPassword && !isPendingInvite && !isUnboundLogin && !isSharedIdentity && (
-            <AccountNoticePanel userId={teacher._id as Id<"users">} />
+            <AccountNoticePanel schoolId={schoolId} userId={teacher._id as Id<"users">} />
           )}
 
           {canArchive && hasArchiveBlockers && (

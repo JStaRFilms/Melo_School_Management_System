@@ -5,7 +5,7 @@ import { useQuery } from "convex/react";
 import { api } from "@school/convex/_generated/api";
 import type { Id } from "@school/convex/_generated/dataModel";
 import { DEFAULT_REPORT_AUTHORITY_TITLE } from "@school/shared/report-authority";
-import type { ReportCardSheetData } from "@school/shared";
+import { ReportCardSignatures, type ReportCardSheetData } from "@school/shared";
 import type { ReportReleaseKind } from "@school/shared/exam-recording";
 import { workspaceControlClass, workspacePrimaryClass } from "@school/ui";
 import { formatScore } from "./format";
@@ -78,6 +78,7 @@ function MidtermReport({ report }: { report: ReportCardSheetData }) {
       </div>
       {report.classTeacherComment && <p><strong>Class teacher:</strong> {report.classTeacherComment}</p>}
       <p className="break-words"><strong>{report.reportAuthorityTitle ?? DEFAULT_REPORT_AUTHORITY_TITLE}:</strong> {report.headTeacherComment || "—"}</p>
+      <ReportCardSignatures report={report} />
     </article>
   </>;
 }

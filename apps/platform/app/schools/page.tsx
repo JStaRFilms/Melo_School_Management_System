@@ -32,13 +32,17 @@ import {
 import { ResetSchoolAdminPasswordModal } from "./ResetSchoolAdminPasswordModal";
 import { StudentCountValue } from "./StudentCountValue";
 import { ChangeSchoolAdminEmailModal } from "./ChangeSchoolAdminEmailModal";
+import { BranchLabelSheet } from "./BranchLabelSheet";
+import { SchoolGovernanceModal } from "./SchoolGovernanceModal";
+import type { Id } from "@school/convex/_generated/dataModel";
 import { appToast, getErrorMessage } from "@school/shared/toast";
 import { useAutoAnimate } from "@school/shared";
 
 interface SchoolItem {
-  _id: string;
+  _id: Id<"schools">;
   name: string;
   slug: string;
+  branchLabel?: string;
   status: string;
   createdAt: number;
   adminUserId: string | null;
@@ -90,17 +94,21 @@ function formatDate(timestamp: number): string {
 function SchoolsTable({
   schools,
   onManageFeatures,
+  onManageGovernance,
   onResetPassword,
   onChangeEmail,
   onManageStorage,
   onToggleStatus,
+  onEditBranchLabel,
 }: {
   schools: SchoolItem[];
+  onManageGovernance: (school: SchoolItem) => void;
   onManageFeatures: (school: SchoolItem) => void;
   onResetPassword: (school: SchoolItem) => void;
   onChangeEmail: (school: SchoolItem) => void;
   onManageStorage: (school: SchoolItem) => void;
   onToggleStatus: (school: SchoolItem) => void;
+  onEditBranchLabel: (school: SchoolItem) => void;
 }) {
   const [tableBodyRef] = useAutoAnimate<HTMLTableSectionElement>({
     duration: 200,
@@ -130,7 +138,8 @@ function SchoolsTable({
             return (
               <tr key={school._id} className="hover:bg-ui-surface-subtle transition-colors">
                 <td className="px-5 py-4">
-                  <div className="font-bold text-sm text-ui-fg leading-snug">{school.name}</div>
+                  <div className="break-words font-bold text-sm text-ui-fg leading-snug">{school.name}{school.branchLabel && ` — ${school.branchLabel}`}</div>
+                  <button type="button" className="min-h-8 text-xs font-semibold text-ui-accent-fg underline" onClick={() => onEditBranchLabel(school)}>Edit branch label</button>
                 </td>
                 <td className="px-4 py-4 whitespace-nowrap">
                   <span className="inline-block rounded-md bg-ui-surface-subtle px-2 py-0.5 text-xs font-mono font-medium text-ui-fg-muted border border-ui-border">
@@ -196,6 +205,10 @@ function SchoolsTable({
                       </Link>
                     ) : (
                       <>
+                        <button type="button" onClick={() => onManageGovernance(school)}
+                          className="rounded-lg px-2.5 py-1 text-xs font-semibold text-ui-fg-muted hover:bg-ui-surface-subtle hover:text-ui-fg">
+                          Owner &amp; Admin roles
+                        </button>
                         <button
                           type="button"
                           onClick={() => onChangeEmail(school)}
@@ -263,17 +276,21 @@ function SchoolsTable({
 function SchoolsCards({
   schools,
   onManageFeatures,
+  onManageGovernance,
   onResetPassword,
   onChangeEmail,
   onManageStorage,
   onToggleStatus,
+  onEditBranchLabel,
 }: {
   schools: SchoolItem[];
+  onManageGovernance: (school: SchoolItem) => void;
   onManageFeatures: (school: SchoolItem) => void;
   onResetPassword: (school: SchoolItem) => void;
   onChangeEmail: (school: SchoolItem) => void;
   onManageStorage: (school: SchoolItem) => void;
   onToggleStatus: (school: SchoolItem) => void;
+  onEditBranchLabel: (school: SchoolItem) => void;
 }) {
   const [cardsRef] = useAutoAnimate<HTMLDivElement>({
     duration: 200,
@@ -301,7 +318,8 @@ function SchoolsCards({
                   className="shrink-0 bg-ui-surface-subtle text-ui-fg font-bold border border-ui-border shadow-2xs"
                 />
                 <div className="min-w-0 flex-1">
-                  <h3 className="font-bold text-ui-fg text-sm leading-snug">{school.name}</h3>
+                  <h3 className="break-words font-bold text-ui-fg text-sm leading-snug">{school.name}{school.branchLabel && ` — ${school.branchLabel}`}</h3>
+                  <button type="button" className="min-h-11 text-xs font-semibold text-ui-accent-fg underline" onClick={() => onEditBranchLabel(school)}>Edit branch label</button>
                   <div className="flex items-center gap-2 mt-1 flex-wrap">
                     <span className="rounded bg-ui-surface-subtle px-1.5 py-0.5 text-[10px] font-mono text-ui-fg-muted border border-ui-border truncate max-w-[160px]">
                       {school.slug}
@@ -370,6 +388,9 @@ function SchoolsCards({
                 </Link>
               ) : (
                 <div className="space-y-2">
+                  <button type="button" onClick={() => onManageGovernance(school)} className={`${sheetSecondaryButton} w-full`}>
+                    Owner &amp; Admin roles
+                  </button>
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
@@ -576,7 +597,9 @@ function StatusConfirmModal({
 function SchoolsListPageWithConvex() {
   const [featureModalSchool, setFeatureModalSchool] = useState<SchoolItem | null>(null);
   const [resetPasswordSchool, setResetPasswordSchool] = useState<SchoolItem | null>(null);
+  const [governanceSchool, setGovernanceSchool] = useState<SchoolItem | null>(null);
   const [changeEmailSchool, setChangeEmailSchool] = useState<SchoolItem | null>(null);
+  const [branchLabelSchool, setBranchLabelSchool] = useState<SchoolItem | null>(null);
   const [storageModalSchool, setStorageModalSchool] = useState<SchoolItem | null>(null);
   const [statusModalSchool, setStatusModalSchool] = useState<SchoolItem | null>(null);
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
@@ -600,6 +623,7 @@ function SchoolsListPageWithConvex() {
         !q ||
         s.name.toLowerCase().includes(q) ||
         s.slug.toLowerCase().includes(q) ||
+        s.branchLabel?.toLowerCase().includes(q) ||
         (s.adminEmail && s.adminEmail.toLowerCase().includes(q)) ||
         (s.adminName && s.adminName.toLowerCase().includes(q));
       return matchesStatus && matchesQuery;
@@ -723,24 +747,32 @@ function SchoolsListPageWithConvex() {
         <>
           <SchoolsTable
             schools={filteredSchools}
+            onManageGovernance={setGovernanceSchool}
             onManageFeatures={(school) => setFeatureModalSchool(school)}
             onResetPassword={(school) => setResetPasswordSchool(school)}
             onChangeEmail={(school) => setChangeEmailSchool(school)}
             onManageStorage={(school) => setStorageModalSchool(school)}
             onToggleStatus={(school) => setStatusModalSchool(school)}
+            onEditBranchLabel={setBranchLabelSchool}
           />
           <SchoolsCards
             schools={filteredSchools}
+            onManageGovernance={setGovernanceSchool}
             onManageFeatures={(school) => setFeatureModalSchool(school)}
             onResetPassword={(school) => setResetPasswordSchool(school)}
             onChangeEmail={(school) => setChangeEmailSchool(school)}
             onManageStorage={(school) => setStorageModalSchool(school)}
             onToggleStatus={(school) => setStatusModalSchool(school)}
+            onEditBranchLabel={setBranchLabelSchool}
           />
         </>
       )}
 
       {/* Modals */}
+      {governanceSchool && <SchoolGovernanceModal key={governanceSchool._id} school={governanceSchool}
+        onClose={() => setGovernanceSchool(null)} />}
+      {branchLabelSchool && <BranchLabelSheet schoolId={branchLabelSchool._id as Id<"schools">} name={branchLabelSchool.name}
+        slug={branchLabelSchool.slug} branchLabel={branchLabelSchool.branchLabel} onClose={() => setBranchLabelSchool(null)} />}
       <ManageFeaturesModal
         isOpen={Boolean(featureModalSchool)}
         onClose={() => setFeatureModalSchool(null)}

@@ -13,6 +13,7 @@ import { QueryErrorBoundary } from "./QueryErrorBoundary";
 import type { EnrollmentNotice } from "./types";
 
 interface PortalCredentialPanelProps {
+  schoolId?: Id<"schools">;
   title: string;
   description?: string;
   userId: string;
@@ -33,6 +34,7 @@ export function PortalCredentialPanel(props: PortalCredentialPanelProps) {
 }
 
 function PortalCredentialPanelContent({
+  schoolId,
   title,
   description,
   userId,
@@ -47,7 +49,7 @@ function PortalCredentialPanelContent({
     api.functions.academic.invitations.createParentInvitation
   );
 
-  const account = useQuery(api.functions.academic.studentEnrollment.getPortalAccountState, { userId: userId as Id<"users"> });
+  const account = useQuery(api.functions.academic.studentEnrollment.getPortalAccountState, { schoolId, userId: userId as Id<"users"> });
   const [temporaryPassword, setTemporaryPassword] = useState("");
   const [result, setResult] = useState<PortalCredentialResult | null>(null);
   const [inviteLink, setInviteLink] = useState<{ url: string; deliveryState: string } | null>(null);
@@ -65,6 +67,7 @@ function PortalCredentialPanelContent({
     setIsInviting(true);
     try {
       const created = await createParentInvitation({
+        schoolId,
         userId: userId as Id<"users">,
       });
       setInviteLink({ url: created.inviteUrl, deliveryState: created.deliveryState });
@@ -120,6 +123,7 @@ function PortalCredentialPanelContent({
     setIsSubmitting(true);
     try {
       const response = await upsertPortalCredentials({
+        schoolId,
         userId: targetUserId as Id<"users">,
         temporaryPassword: password,
         requestKey: crypto.randomUUID(),
@@ -210,7 +214,7 @@ function PortalCredentialPanelContent({
           </button>
         </div>
 
-        <AccountNoticePanel userId={userId as Id<"users">} />
+        <AccountNoticePanel schoolId={schoolId} userId={userId as Id<"users">} />
         <button
           type="button"
           onClick={() => {
@@ -280,7 +284,7 @@ function PortalCredentialPanelContent({
       </div>
 
       <p className="text-xs font-semibold text-ui-fg-muted"><PortalStateLabel state={account?.state} /></p>
-      {account?.state === "provisioned" && <AccountNoticePanel userId={userId as Id<"users">} />}
+      {account?.state === "provisioned" && <AccountNoticePanel schoolId={schoolId} userId={userId as Id<"users">} />}
 
       {!isSyntheticStudentLogin &&
         (account?.canInvite ?? account?.state === "not_provisioned") && (

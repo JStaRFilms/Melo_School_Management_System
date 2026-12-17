@@ -67,6 +67,25 @@ test("changed row and wrong operation status refuse deletion", async () => {
   await expect(f.run()).rejects.toThrow("not in row deletion phase");
 });
 
+test("school governance history blocks preflight and deletion of the linked audit event", async () => {
+  const f = await fixture();
+  const auditEventId = await f.t.run(async (ctx) => {
+    const audit = await ctx.db.query("auditEvents").withIndex("by_school", q => q.eq("schoolId", f.schoolId)).unique();
+    if (!audit) throw new Error("Missing fixture audit event");
+    const actorPlatformAdminId = await ctx.db.insert("platformAdmins", {
+      authId: "operator", email: "operator@example.test", name: "Operator", isActive: true, createdAt: 1, updatedAt: 1,
+    });
+    await ctx.db.insert("schoolGovernanceRequests", {
+      schoolId: f.schoolId, actorPlatformAdminId, auditEventId: audit._id, request: "fixture", idempotencyKey: "fixture",
+    });
+    return audit._id;
+  });
+  const result = await f.t.query(internal.functions.academic.demoPreflight.inspectDemoLinksInternal, {});
+  expect(result.blockers).toContain("schoolGovernanceRequests: governance history requires review before reset");
+  await expect(f.run()).rejects.toThrow("school governance history requires review");
+  expect(await f.t.run(ctx => ctx.db.get(auditEventId))).not.toBeNull();
+});
+
 test("foreign transfer blocks the reviewed inventory", async () => {
   const f = await fixture();
   const other = await f.t.run((ctx) => ctx.db.insert("schools", { name: "Other", slug: "other", createdAt: 1, updatedAt: 1 }));

@@ -14,7 +14,7 @@ import { teacherHasClassAccess } from "./teacherAccess";
 import { getReadableUserName } from "./studentNameCompat";
 import { assertNextTermBeginsFitsAdjacentTerm, resolveAdjacentNextTermInSession } from "./reportCardTermSettings";
 import { getActiveSession } from "./sessionScope";
-import { classifySessionPhase, isStudentEnrolledInClassForSession } from "./studentClassMembership";
+import { classifySessionPhase, isStudentEnrolledInClassForSession, loadUsersById } from "./studentClassMembership";
 import { isCurrentEnrollment } from "./studentEnrollmentCounts";
 import { assertStudentParticipating } from "./studentLifecycle";
 import { pickMostRecentDoc } from "./docSelection";
@@ -28,6 +28,7 @@ import {
   resolveUnissuedReportClass, type ReportCardClassPeriod,
 } from "./reportCardLiveContext";
 import { calculateLiveReportCard, hydrateReportCard, usesGradingBands } from "./reportCardLive";
+import { retainClassTeacherSignature } from "./teacherSignatures";
 import { buildReportCardCertificationState, reportCardCertificationStateValidator } from "./reportCardCertificationState";
 
 const MAX_COMMENT_LENGTH = 1000;
@@ -59,6 +60,7 @@ async function assertClassReportCardAccess(
     schoolId: Id<"schools">;
     role: string;
     isSchoolAdmin: boolean;
+    scopedStaff?: boolean;
     classId: Id<"classes">;
     sessionId: Id<"academicSessions">;
     termId: Id<"academicTerms">;
@@ -90,18 +92,18 @@ async function assertClassReportCardAccess(
 
 async function assertStaffReportClassAccess(ctx: QueryCtx, args: {
   userId: Id<"users">; schoolId: Id<"schools">; role: string;
-  isSchoolAdmin?: boolean; classId: Id<"classes">;
+  isSchoolAdmin?: boolean; scopedStaff?: boolean; classId: Id<"classes">;
 }) {
   if (args.role === "teacher" && !args.isSchoolAdmin) {
     if (!await teacherHasClassAccess(ctx, args.userId, args.schoolId, args.classId))
       throw new ConvexError("Not assigned to this class");
-  } else {
+  } else if (!args.scopedStaff) {
     await assertAdminForSchool(ctx, args.userId, args.schoolId, args.role);
   }
 }
 
 async function getStudentsForClassReportCardBatch(
-  ctx: any,
+  ctx: QueryCtx,
   args: {
     schoolId: Id<"schools">;
     classId: Id<"classes">;
@@ -110,99 +112,51 @@ async function getStudentsForClassReportCardBatch(
   }
 ) {
   await assertSessionScoringAvailable(ctx, args.schoolId, args.sessionId);
-  const [sessionDoc, currentStudents, promotedIntoClass, selectionDocs, sessionRecords] =
+  const [sessionDoc, activeSession, currentStudents, promotedIntoClass] =
     await Promise.all([
       ctx.db.get(args.sessionId),
+      getActiveSession(ctx, args.schoolId),
       ctx.db
         .query("students")
-        .withIndex("by_school_and_class", (q: any) =>
+        .withIndex("by_school_and_class", q =>
           q.eq("schoolId", args.schoolId).eq("classId", args.classId)
         )
         .collect(),
       ctx.db
         .query("studentPromotions")
-        .withIndex("by_to_class_and_to_session", (q: any) =>
+        .withIndex("by_to_class_and_to_session", q =>
           q.eq("toClassId", args.classId).eq("toSessionId", args.sessionId)
         )
         .collect(),
+    ]);
+
+  const isHistoricalSession = classifySessionPhase(sessionDoc, activeSession) === "historical";
+  const currentById = new Map(currentStudents.map(student => [student._id, student]));
+  const studentIds = new Set<Id<"students">>(sessionDoc?.isActive ? currentById.keys() : []);
+  for (const promotion of promotedIntoClass) studentIds.add(promotion.studentId);
+  if (isHistoricalSession) {
+    const [selectionDocs, sessionRecords] = await Promise.all([
       ctx.db
         .query("studentSubjectSelections")
-        .withIndex("by_class_and_session", (q: any) =>
+        .withIndex("by_class_and_session", q =>
           q.eq("classId", args.classId).eq("sessionId", args.sessionId)
         )
         .collect(),
       ctx.db
         .query("assessmentRecords")
-        .withIndex("by_sheet", (q: any) =>
+        .withIndex("by_sheet", q =>
           q.eq("schoolId", args.schoolId).eq("sessionId", args.sessionId).eq("termId", args.termId).eq("classId", args.classId)
         )
         .collect(),
     ]);
-
-  const activeSession = await getActiveSession(ctx, args.schoolId);
-  const isHistoricalSession =
-    classifySessionPhase(sessionDoc, activeSession) === "historical";
-  const studentIds = new Set<string>();
-  if (sessionDoc?.isActive) {
-    for (const student of currentStudents) {
-      if (
-        await isStudentEnrolledInClassForSession(ctx, {
-          student,
-          schoolId: args.schoolId,
-          classId: args.classId,
-          sessionId: args.sessionId,
-          session: sessionDoc,
-          activeSession,
-          allowGraduatedInSession: true,
-        })
-      ) {
-        studentIds.add(String(student._id));
-      }
-    }
-  }
-  for (const promotion of promotedIntoClass) {
-    const student = await ctx.db.get(promotion.studentId);
-    if (
-      student &&
-      (await isStudentEnrolledInClassForSession(ctx, {
-        student,
-        schoolId: args.schoolId,
-        classId: args.classId,
-        sessionId: args.sessionId,
-        session: sessionDoc,
-        activeSession,
-        allowGraduatedInSession: true,
-        allowHistoricalNonActive: isHistoricalSession,
-      }))
-    ) {
-      studentIds.add(String(promotion.studentId));
-    }
-  }
-  for (const selection of selectionDocs) {
-    if (isHistoricalSession || studentIds.has(String(selection.studentId))) {
-      studentIds.add(String(selection.studentId));
-    }
-  }
-  for (const record of sessionRecords) {
-    if (isHistoricalSession || studentIds.has(String(record.studentId))) {
-      studentIds.add(String(record.studentId));
-    }
+    for (const selection of selectionDocs) studentIds.add(selection.studentId);
+    for (const record of sessionRecords) studentIds.add(record.studentId);
   }
 
-  const candidateStudents = (
-    await Promise.all(
-      Array.from(studentIds).map(async (studentId) =>
-        ctx.db.get(studentId as Id<"students">)
-      )
-    )
-  ).filter(
-    (
-      student
-    ): student is Exclude<typeof student, null> =>
-      student !== null &&
-      student.schoolId === args.schoolId &&
-      !student.isArchived
-  );
+  const candidateStudents = (await Promise.all(
+    [...studentIds].map(id => currentById.get(id) ?? ctx.db.get(id)),
+  )).filter((student): student is Doc<"students"> => student !== null && student.schoolId === args.schoolId && !student.isArchived);
+  const usersById = await loadUsersById(ctx, candidateStudents.map(student => student.userId));
 
   // Enforce the same canonical session membership rule used by buildStudentReportCard
   // so stale historical subject selections never admit a student the builder will reject.
@@ -218,6 +172,7 @@ async function getStudentsForClassReportCardBatch(
           activeSession,
           allowGraduatedInSession: true,
           allowHistoricalNonActive: isHistoricalSession,
+          studentUser: usersById.get(String(student.userId)) ?? null,
         });
         return enrolled ? student : null;
       })
@@ -229,7 +184,7 @@ async function getStudentsForClassReportCardBatch(
   const roster = (
     await Promise.all(
       students.map(async (student) => {
-        const studentUser = await ctx.db.get(student.userId);
+        const studentUser = usersById.get(String(student.userId));
         if (
           !studentUser ||
           studentUser.schoolId !== args.schoolId ||
@@ -263,7 +218,11 @@ async function getStudentsForClassReportCardBatch(
   });
 }
 
-export async function buildStudentReportCard(
+export async function buildStudentReportCard(ctx: QueryCtx, args: Parameters<typeof buildStudentReportCardWithSignature>[1]) {
+  return (await buildStudentReportCardWithSignature(ctx, args)).report;
+}
+
+export async function buildStudentReportCardWithSignature(
   ctx: QueryCtx,
   args: {
     userId: Id<"users">;
@@ -276,10 +235,11 @@ export async function buildStudentReportCard(
     preferredClassId?: Id<"classes">;
     releaseKind?: ReportReleaseKind;
     skipRoleCheck?: boolean;
+    scopedStaff?: boolean;
     imageUrlCache?: ReportImageUrlCache;
     loadClassPeriod?: () => Promise<ReportCardClassPeriod>;
   },
-): Promise<Infer<typeof reportCardResultValidator>> {
+): Promise<{ report: Infer<typeof reportCardResultValidator>; classTeacherSignatureStorageId?: Id<"_storage"> }> {
   const [student, period] = await Promise.all([
     ctx.db.get(args.studentId), loadReportCardPeriod(ctx, args),
   ]);
@@ -300,7 +260,7 @@ export async function buildStudentReportCard(
   if (issued) {
     const changedPolicy = await ctx.db.query("sessionScoringPolicies")
       .withIndex("by_school_and_sessionId", q => q.eq("schoolId", args.schoolId).eq("sessionId", args.sessionId)).unique();
-    return hydrateReportCard(ctx, args.schoolId, {
+    const report = await hydrateReportCard(ctx, args.schoolId, {
       ...issued.report,
       revision: issued.revision ?? 1,
       templateId: issued.report.templateId ?? "classic",
@@ -308,16 +268,19 @@ export async function buildStudentReportCard(
         scoringPolicyWarning: ISSUED_SCORING_WARNING,
       } : {}),
     }, issued, args.imageUrlCache);
+    return { report, classTeacherSignatureStorageId: issued.classTeacherSignatureStorageId };
   }
 
   const context = await (args.loadClassPeriod?.() ?? loadReportCardClassPeriod(ctx, period, classId, { releaseKind: args.releaseKind }));
-  const { report } = await calculateLiveReportCard(ctx, context, student, evidence, args.releaseKind);
-  return hydrateReportCard(ctx, args.schoolId, report, {
+  const { report: content, classTeacherSignatureStorageId } = await calculateLiveReportCard(ctx, context, student, evidence, args.releaseKind);
+  const report = await hydrateReportCard(ctx, args.schoolId, content, {
+    classTeacherSignatureStorageId,
     schoolLogoStorageId: period.school.logoStorageId,
     headTeacherSignatureStorageId: period.school.headTeacherSignatureStorageId,
     schoolStampStorageId: period.school.schoolStampStorageId,
     studentPhotoStorageId: student.photoStorageId,
   }, args.imageUrlCache);
+  return { report, classTeacherSignatureStorageId: report.classTeacherSignatureUrl ? classTeacherSignatureStorageId : undefined };
 }
 
 // Portal callers must authorize the student and select the historical class first.
@@ -366,30 +329,39 @@ export const getIssuedReportScoringWarning = query({
   },
 });
 
+const studentReportScope = v.object({
+  studentId: v.id("students"), sessionId: v.id("academicSessions"), termId: v.id("academicTerms"),
+  classId: v.optional(v.id("classes")), releaseKind: v.optional(releaseKindValidator),
+});
+
+async function readStudentReportCard(ctx: QueryCtx, args: Infer<typeof studentReportScope> & { schoolId?: Id<"schools"> }) {
+  const { userId, schoolId, role, isSchoolAdmin } =
+    await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.report_cards.preview" });
+  const scopedStaff = Boolean(args.schoolId && role !== "teacher");
+  if (scopedStaff) await requireCapability(ctx, schoolId, "academic.report_cards.preview");
+  return buildStudentReportCard(ctx, {
+    userId, schoolId, role, isSchoolAdmin, scopedStaff, studentId: args.studentId, sessionId: args.sessionId,
+    termId: args.termId, preferredClassId: args.classId, releaseKind: args.releaseKind,
+  });
+}
+
 export const getStudentReportCard = query({
-  args: {
-    studentId: v.id("students"),
-    sessionId: v.id("academicSessions"),
-    termId: v.id("academicTerms"),
-    classId: v.optional(v.id("classes")),
-    schoolId: v.optional(v.id("schools")),
-    releaseKind: v.optional(releaseKindValidator),
-  },
+  args: { ...studentReportScope.fields, schoolId: v.optional(v.id("schools")) },
   returns: reportCardResultValidator,
+  handler: readStudentReportCard,
+});
+
+/** Profile scores reuse report calculations, but do not return the printable student/contact block. */
+export const getStudentRecordResults = query({
+  args: studentReportScope.extend({ schoolId: v.id("schools") }).fields,
+  returns: reportCardResultValidator.pick("classId", "className", "termName", "certifiedAt", "summary", "results", "assessmentConfig",
+    "resultCalculationMode", "excludesFinalExam", "midtermGradingMode", "includedCaSlots"),
   handler: async (ctx, args) => {
-    const { userId, schoolId, role, isSchoolAdmin } =
-      await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.report_cards.preview" });
-    return await buildStudentReportCard(ctx, {
-      userId,
-      schoolId,
-      role,
-      isSchoolAdmin,
-      studentId: args.studentId,
-      sessionId: args.sessionId,
-      termId: args.termId,
-      preferredClassId: args.classId,
-      releaseKind: args.releaseKind,
-    });
+    await requireCapability(ctx, args.schoolId, "academic.report_cards.preview");
+    const { classId, className, termName, certifiedAt, summary, results, assessmentConfig,
+      resultCalculationMode, excludesFinalExam, midtermGradingMode, includedCaSlots } = await readStudentReportCard(ctx, args);
+    return { classId, className, termName, certifiedAt, summary, results, assessmentConfig,
+      resultCalculationMode, excludesFinalExam, midtermGradingMode, includedCaSlots };
   },
 });
 
@@ -407,8 +379,10 @@ export const getStudentReportCardCertificationState = query({
     const auth = await getAuthenticatedSchoolMembership(ctx, {
       schoolId: args.schoolId, capability: "academic.report_cards.preview",
     });
+    const scopedStaff = Boolean(args.schoolId && auth.role !== "teacher");
+    if (scopedStaff) await requireCapability(ctx, auth.schoolId, "academic.report_cards.preview");
     const [classDoc, period] = await Promise.all([
-      assertClassReportCardAccess(ctx, { ...args, ...auth }),
+      assertClassReportCardAccess(ctx, { ...args, ...auth, scopedStaff }),
       loadReportCardPeriod(ctx, { ...args, schoolId: auth.schoolId }),
     ]);
     return buildReportCardCertificationState(ctx, period, classDoc, args.studentId, auth.isSchoolAdmin, args.releaseKind);
@@ -426,12 +400,15 @@ export const getStudentsForReportCardBatch = query({
   handler: async (ctx, args) => {
     const { userId, schoolId, role, isSchoolAdmin } =
       await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.report_cards.preview" });
+    const scopedStaff = Boolean(args.schoolId && role !== "teacher");
+    if (scopedStaff) await requireCapability(ctx, schoolId, "academic.report_cards.preview");
 
     await assertClassReportCardAccess(ctx, {
       userId,
       schoolId,
       role,
       isSchoolAdmin,
+      scopedStaff,
       classId: args.classId,
       sessionId: args.sessionId,
       termId: args.termId,
@@ -458,12 +435,15 @@ export const getClassReportCards = query({
   handler: async (ctx, args) => {
     const { userId, schoolId, role, isSchoolAdmin } =
       await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "academic.report_cards.preview" });
+    const scopedStaff = Boolean(args.schoolId && role !== "teacher");
+    if (scopedStaff) await requireCapability(ctx, schoolId, "academic.report_cards.preview");
 
     await assertClassReportCardAccess(ctx, {
       userId,
       schoolId,
       role,
       isSchoolAdmin,
+      scopedStaff,
       classId: args.classId,
       sessionId: args.sessionId,
       termId: args.termId,
@@ -521,6 +501,8 @@ export const saveStudentReportCardComments = mutation({
         schoolId: args.schoolId,
         capability: "academic.assessments.enter",
       });
+    const scopedStaff = Boolean(args.schoolId && role !== "teacher");
+    if (scopedStaff) await requireCapability(ctx, schoolId, "academic.assessments.enter");
     await assertSessionScoringAvailable(ctx, schoolId, args.sessionId);
     const [student, session, term, commentDocs, reports] =
       await Promise.all([
@@ -557,15 +539,16 @@ export const saveStudentReportCardComments = mutation({
       .withIndex("by_student_and_term", q => q.eq("schoolId", schoolId).eq("studentId", args.studentId)
         .eq("sessionId", args.sessionId).eq("termId", args.termId)).first();
     const classId = issued?.classId ?? firstRecord?.classId ?? student.classId;
+    const classDoc = await ctx.db.get(classId);
+    if (!classDoc || classDoc.schoolId !== schoolId) throw new ConvexError("Class not found");
     if (issued) {
-      const classDoc = await ctx.db.get(classId);
-      if (!classDoc || classDoc.schoolId !== schoolId || issued.report.classId !== classId ||
+      if (issued.report.classId !== classId ||
           issued.report.student._id !== student._id)
         throw new ConvexError("Conflicting issued report class or student");
       if (!isReportCardCorrectionWindow(session, term, classDoc, student))
         throw new ConvexError("Certified report drafts cannot be edited outside the active correction window");
     }
-    await assertStaffReportClassAccess(ctx, { userId, schoolId, role, isSchoolAdmin, classId });
+    await assertStaffReportClassAccess(ctx, { userId, schoolId, role, isSchoolAdmin, classId, scopedStaff });
     if (role === "teacher" && !isSchoolAdmin && args.headTeacherComment !== undefined)
       throw new ConvexError("Admin access required");
     if (issued) {
@@ -711,13 +694,14 @@ export const certifyStudentReportCard = mutation({
       .withIndex("by_studentId_and_sessionId_and_termId", q =>
         q.eq("studentId", args.studentId).eq("sessionId", args.sessionId).eq("termId", args.termId)).first();
     if (issuedNarrative) throw new ConvexError("A narrative report was already issued for this period");
-    const report = await buildStudentReportCard(ctx, {
+    const { report, classTeacherSignatureStorageId } = await buildStudentReportCardWithSignature(ctx, {
       ...args,
       schoolId,
       userId,
       role,
       isSchoolAdmin,
       preferredClassId: args.classId,
+      scopedStaff: Boolean(args.schoolId),
     });
     if (report.certifiedAt) {
       if (report.scoringPolicyWarning) throw new ConvexError(report.scoringPolicyWarning);
@@ -737,7 +721,10 @@ export const certifyStudentReportCard = mutation({
       throw new ConvexError(
         "Save a versioned grading policy before certification",
       );
-    if (reportCardReviewKey(report) !== args.reviewedKey)
+    if (
+      reportCardReviewKey(report) !== args.reviewedKey &&
+      (args.releaseKind !== undefined || reportCardReviewKey(report, "legacy-admin") !== args.reviewedKey)
+    )
       throw new ConvexError(
         "Report changed since review. Review the latest preview before certifying.",
       );
@@ -750,7 +737,7 @@ export const certifyStudentReportCard = mutation({
       )
     )
       throw new ConvexError("Complete all scores before certification");
-    return insertInitialCertification(ctx, { ...args, schoolId, userId, role, personId: auth.personId, membershipId: auth.membershipId, student, report });
+    return insertInitialCertification(ctx, { ...args, schoolId, userId, role, personId: auth.personId, membershipId: auth.membershipId, student, report, classTeacherSignatureStorageId });
   },
 });
 
@@ -758,21 +745,23 @@ export const certifyStudentReportCard = mutation({
 export async function insertInitialCertification(ctx: MutationCtx, args: {
   schoolId: Id<"schools">; sessionId: Id<"academicSessions">; termId: Id<"academicTerms">; classId: Id<"classes">;
   userId: Id<"users">; role: string; personId?: Id<"persons">; membershipId?: Id<"branchMemberships">;
-  student: Doc<"students">; report: Awaited<ReturnType<typeof buildStudentReportCard>>;
+  student: Doc<"students">; report: Awaited<ReturnType<typeof buildStudentReportCard>>; classTeacherSignatureStorageId?: Id<"_storage">;
 }) {
   const { schoolId, userId, role, student, report, sessionId, termId, classId } = args;
   if (usesGradingBands(report) && report.gradingPolicy?.source !== "current") throw new ConvexError("A current grading policy is required for certification");
   const now = Date.now();
   const school = await ctx.db.get("schools", schoolId);
+  await retainClassTeacherSignature(ctx, schoolId, args.classTeacherSignatureStorageId);
   await ctx.db.insert("issuedReportCards", {
     schoolId, studentId: student._id, sessionId, termId, classId, issuedAt: now, issuedBy: userId, revision: 1,
     releaseKind: report.releaseKind,
     scoringPolicyVersion: (await resolveSessionScoringPolicy(ctx, schoolId, sessionId)).version,
     schoolLogoStorageId: report.schoolLogoUrl ? school?.logoStorageId : undefined,
+    classTeacherSignatureStorageId: args.classTeacherSignatureStorageId,
     headTeacherSignatureStorageId: report.headTeacherSignatureUrl ? school?.headTeacherSignatureStorageId : undefined,
     schoolStampStorageId: report.schoolStampUrl ? school?.schoolStampStorageId : undefined,
     studentPhotoStorageId: report.student.photoUrl ? student.photoStorageId : undefined,
-    report: { ...report, certifiedAt: now, headTeacherSignatureUrl: null, schoolStampUrl: null,
+    report: { ...report, certifiedAt: now, classTeacherSignatureUrl: null, headTeacherSignatureUrl: null, schoolStampUrl: null,
       gradingPolicy: report.gradingPolicy ? { ...report.gradingPolicy, source: "snapshot" } : undefined },
   });
   await recordAuditEventHelper(ctx, {
@@ -817,7 +806,7 @@ export const recertifyStudentReportCard = mutation({
     const { classId, sessionId, termId, studentId } = args;
     const tuple = { schoolId, classId, sessionId, termId, releaseKind: args.releaseKind };
     const [classDoc, period, student] = await Promise.all([
-      assertClassReportCardAccess(ctx, { ...tuple, userId, role, isSchoolAdmin }),
+      assertClassReportCardAccess(ctx, { ...tuple, userId, role, isSchoolAdmin, scopedStaff: Boolean(args.schoolId) }),
       loadReportCardPeriod(ctx, tuple),
       ctx.db.get(studentId),
     ]);
@@ -869,7 +858,7 @@ export const recertifyStudentReportCard = mutation({
     }
 
     const context = await loadReportCardClassPeriod(ctx, period, classId, { forceActiveGradingPolicy: true, releaseKind: args.releaseKind });
-    const { report, extraSystemKeys } = await calculateLiveReportCard(ctx, context, student, undefined, args.releaseKind);
+    const { report, extraSystemKeys, classTeacherSignatureStorageId } = await calculateLiveReportCard(ctx, context, student, undefined, args.releaseKind);
     const { drift, liveReviewedKey } = await compareReportCardDrift(active.report, report, { extraSystemKeys });
     if (drift !== "outdated") throw new ConvexError("Report card already matches the latest saved records");
     if (liveReviewedKey !== args.liveReviewedKey)
@@ -882,6 +871,7 @@ export const recertifyStudentReportCard = mutation({
 
     const { school } = period;
     const hydrated = await hydrateReportCard(ctx, schoolId, report, {
+      classTeacherSignatureStorageId,
       schoolLogoStorageId: school.logoStorageId,
       headTeacherSignatureStorageId: school.headTeacherSignatureStorageId,
       schoolStampStorageId: school.schoolStampStorageId,
@@ -890,7 +880,10 @@ export const recertifyStudentReportCard = mutation({
     const previousRevision = active.revision ?? 1;
     const revision = previousRevision + 1;
     const issuedAt = Date.now();
+    const frozenSignature = hydrated.classTeacherSignatureUrl ? classTeacherSignatureStorageId : undefined;
+    await retainClassTeacherSignature(ctx, schoolId, frozenSignature);
     const issuedReportCardId = await ctx.db.insert("issuedReportCards", {
+      classTeacherSignatureStorageId: frozenSignature,
       ...tuple, studentId, issuedAt, issuedBy: userId, revision,
       supersedesReportCardId: active._id, amendmentReason: reason,
       scoringPolicyVersion: context.settings.version,
@@ -900,7 +893,7 @@ export const recertifyStudentReportCard = mutation({
       studentPhotoStorageId: hydrated.student.photoUrl ? student.photoStorageId : undefined,
       report: {
         ...report, certifiedAt: issuedAt, revision, schoolLogoUrl: null,
-        headTeacherSignatureUrl: null, schoolStampUrl: null, student: { ...report.student, photoUrl: null },
+        classTeacherSignatureUrl: null, headTeacherSignatureUrl: null, schoolStampUrl: null, student: { ...report.student, photoUrl: null },
         gradingPolicy: report.gradingPolicy ? { ...report.gradingPolicy, source: "snapshot" } : undefined,
       },
     });

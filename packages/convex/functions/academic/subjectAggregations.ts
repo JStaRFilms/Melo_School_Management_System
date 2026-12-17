@@ -1,4 +1,5 @@
 import { mutation, query } from "../../_generated/server";
+import { requireCapability } from "./rbac";
 import { ConvexError, v } from "convex/values";
 import {
   assertAdminForSchool,
@@ -111,6 +112,7 @@ async function syncUmbrellaSelectionsForAggregation(
 
 export const getClassSubjectAggregations = query({
   args: {
+    schoolId: v.optional(v.id("schools")),
     classId: v.id("classes"),
   },
   returns: v.array(
@@ -142,10 +144,9 @@ export const getClassSubjectAggregations = query({
     })
   ),
   handler: async (ctx, args) => {
-    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(
-      ctx
-    );
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId });
+    if (args.schoolId) await requireCapability(ctx, schoolId, "academic.classes.manage");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const classDoc = await ctx.db.get(args.classId);
     assertBranchDoc(classDoc, schoolId, { excludeArchived: true });
@@ -169,6 +170,7 @@ export const getClassSubjectAggregations = query({
 
 export const saveClassSubjectAggregation = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     aggregationId: v.optional(v.id("classSubjectAggregations")),
     classId: v.id("classes"),
     umbrellaSubjectId: v.id("subjects"),
@@ -186,16 +188,21 @@ export const saveClassSubjectAggregation = mutation({
   },
   returns: v.id("classSubjectAggregations"),
   handler: async (ctx, args) => {
-    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(
-      ctx
-    );
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId });
+    if (args.schoolId) await requireCapability(ctx, schoolId, "academic.classes.manage");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const classDoc = await ctx.db.get(args.classId);
     assertBranchDoc(classDoc, schoolId, { excludeArchived: true });
 
     if (args.components.length === 0) {
       throw new ConvexError("Select at least one component subject.");
+    }
+
+    if (args.schoolId) {
+      // An offering row alone does not establish ownership of a subject ID.
+      const ids = new Set([args.umbrellaSubjectId, ...args.components.map(component => component.componentSubjectId)]);
+      for (const id of ids) assertBranchDoc(await ctx.db.get(id), schoolId, { excludeArchived: true });
     }
 
     const existingOfferings = await ctx.db
@@ -367,14 +374,14 @@ export const saveClassSubjectAggregation = mutation({
 
 export const removeClassSubjectAggregation = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     aggregationId: v.id("classSubjectAggregations"),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(
-      ctx
-    );
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId });
+    if (args.schoolId) await requireCapability(ctx, schoolId, "academic.classes.manage");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const aggregation = await ctx.db.get(args.aggregationId);
     if (!aggregation || aggregation.schoolId !== schoolId) {

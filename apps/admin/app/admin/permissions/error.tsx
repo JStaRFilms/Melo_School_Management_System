@@ -5,7 +5,7 @@ import Link from "next/link";
 export default function PermissionsError({ error, reset }: { error: Error; reset: () => void }) {
   useReportErrorBoundary(error, { app: "admin", boundary: "admin/permissions" });
   return (
-    <main className="space-y-4 p-6">
+    <main className="space-y-4 py-6">
       <h1 className="text-xl font-semibold">
         Permission workspace unavailable
       </h1>

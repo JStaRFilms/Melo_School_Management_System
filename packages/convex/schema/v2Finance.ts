@@ -1,6 +1,7 @@
 import { SPONSOR_PROFILE_STATUSES, SPONSOR_TYPES } from "@school/shared/sponsor-profiles";
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
+import { paymentInstructionsValidator } from "../functions/foundation/bankInstructions";
 
 export const fundingSource = v.union(
   v.literal("family"), v.literal("sponsor"), v.literal("grant"),
@@ -82,7 +83,40 @@ export const sponsorProfileFields = {
   notes: v.optional(v.string()),
 };
 
+export const billingRunInput = v.object({
+  schoolId: v.id("schools"), sessionId: v.id("academicSessions"), termId: v.id("academicTerms"),
+  name: v.string(), dueDate: v.number(), bankAccountId: v.optional(v.id("schoolBankAccounts")),
+  lineItems: v.array(v.object({ label: v.string(), amountMinor: v.number(), category: v.union(
+    v.literal("boarding"), v.literal("transport"), v.literal("exam"), v.literal("activity"), v.literal("other"),
+  ) })),
+  classes: v.array(v.object({ classId: v.id("classes"), studentIds: v.array(v.id("students")) })),
+});
+export const billingRunActor = v.object({
+  userId: v.id("users"), membershipId: v.optional(v.id("branchMemberships")), personId: v.optional(v.id("persons")),
+});
+export const billingRunConflict = v.union(v.literal("class_unavailable"), v.literal("enrollment_changed"));
+export const billingRunStop = v.union(v.literal("destination_changed"), v.literal("period_changed"));
+export const billingRunRow = v.object({
+  studentId: v.id("students"), name: v.union(v.string(), v.null()), enrollmentVersion: v.optional(v.string()),
+  outcome: v.union(
+    v.object({ status: v.literal("pending") }),
+    v.object({ status: v.literal("blocked"), reason: v.union(billingRunConflict, billingRunStop) }),
+    v.object({ status: v.literal("issued"), invoiceId: v.id("studentInvoices") }),
+  ),
+});
+
 export const v2Finance = {
+  billingRuns: defineTable({
+    ...billingRunInput.omit("classes").fields,
+    classes: v.array(v.object({ classId: v.id("classes"), name: v.string(), rows: v.array(billingRunRow) })),
+    actor: billingRunActor, idempotencyKey: v.string(), requestVersion: v.string(), reviewedVersion: v.string(),
+    periodVersion: v.string(), destinationVersion: v.string(),
+    destination: v.union(v.null(), paymentInstructionsValidator),
+    amountMinor: v.number(), savedAt: v.number(), confirmedAt: v.optional(v.number()),
+    nextStep: v.number(), stopReason: v.optional(billingRunStop),
+  }).index("by_school", ["schoolId"])
+    .index("by_school_and_key", ["schoolId", "idempotencyKey"])
+    .index("by_school_and_actor", ["schoolId", "actor.userId", "actor.membershipId", "actor.personId"]),
   sponsorProfiles: defineTable({
     schoolId: v.id("schools"), ...sponsorProfileFields,
     status: sponsorProfileStatus,
@@ -249,6 +283,18 @@ export const v2Finance = {
     .index("by_school", ["schoolId"])
     .index("by_school_and_resolution", ["schoolId", "resolution"])
     .index("by_school_provider_mode_and_ref", ["schoolId", "provider", "providerMode", "externalSettlementRef"]),
+
+  documentedArrearsReferences: defineTable({
+    schoolId: v.id("schools"),
+    invoiceId: v.id("studentInvoices"),
+    normalizedReference: v.string(),
+    sourceReference: v.string(),
+    status: v.union(v.literal("active"), v.literal("released")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_school_and_reference_and_status", ["schoolId", "normalizedReference", "status"])
+    .index("by_invoice", ["invoiceId"]),
 
   financeOperations: defineTable({
     schoolId: v.id("schools"), idempotencyKey: v.string(), request: v.string(),

@@ -3,6 +3,7 @@ import {
   mutation,
   query,
   type MutationCtx,
+  type QueryCtx,
 } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { v, ConvexError } from "convex/values";
@@ -438,32 +439,38 @@ export async function snapshotInvoicePaymentInstructionsHelper(
   if (!invoice) throw new ConvexError("Invoice not found");
   if (invoice.paymentInstructionsSnapshot)
     return invoice.paymentInstructionsSnapshot;
-  if (invoice.balanceDue <= 0 || invoice.status === "waived") return null;
+  // An add-on-only fee plan can become payable after issuance. Freeze its bank details now.
+  const awaitingAddOn = invoice.origin === "fee_plan" && invoice.status === "issued" &&
+    invoice.lineItems.some(item => item.isOptional && item.isSelected === false && item.amount > 0);
+  if (invoice.status === "waived" || (invoice.balanceDue <= 0 && !awaitingAddOn)) return null;
   if (!["issued", "overdue"].includes(invoice.status))
     throw new ConvexError("Invoice is not being issued");
-  const account = bankAccountId
-    ? await ctx.db.get(bankAccountId)
-    : await ctx.db
-        .query("schoolBankAccounts")
-        .withIndex("by_school_and_default", (q) =>
-          q.eq("schoolId", invoice.schoolId).eq("isDefault", true),
-        )
-        .unique();
+  const account = await resolveInvoiceBankAccount(ctx, invoice.schoolId, invoice.currency, bankAccountId);
+  if (!account) return null;
+  const snapshot = bankTransferSnapshot(account, Date.now());
+  await ctx.db.patch(invoiceId, { paymentInstructionsSnapshot: snapshot });
+  return snapshot;
+}
+
+export async function resolveInvoiceBankAccount(
+  ctx: QueryCtx,
+  schoolId: Id<"schools">,
+  currency: string,
+  bankAccountId?: Id<"schoolBankAccounts">,
+) {
+  const accounts = bankAccountId
+    ? [await ctx.db.get("schoolBankAccounts", bankAccountId)]
+    : await ctx.db.query("schoolBankAccounts")
+        .withIndex("by_school_and_default", (q) => q.eq("schoolId", schoolId).eq("isDefault", true)).take(2);
+  if (accounts.length > 1) throw new ConvexError("Choose a school account. There is more than one default.");
+  const [account] = accounts;
   if (!account) {
     if (bankAccountId) throw new ConvexError("Selected account unavailable");
     return null;
   }
-  if (
-    account.schoolId !== invoice.schoolId ||
-    account.status !== "active" ||
-    account.currency !== invoice.currency
-  )
-    throw new ConvexError(
-      "Select an active school account matching invoice currency",
-    );
-  const snapshot = bankTransferSnapshot(account, Date.now());
-  await ctx.db.patch(invoiceId, { paymentInstructionsSnapshot: snapshot });
-  return snapshot;
+  if (account.schoolId !== schoolId || account.status !== "active" || account.currency !== currency)
+    throw new ConvexError("Select an active school account matching invoice currency");
+  return account;
 }
 
 export function bankTransferSnapshot(account: Doc<"schoolBankAccounts">, snapshottedAt: number):

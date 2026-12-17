@@ -141,7 +141,7 @@ function HistoricalBackfillPageContent() {
 
   return (
     <div className="min-h-screen bg-[radial-gradient(circle_at_top,_rgba(15,23,42,0.05),_transparent_34%),linear-gradient(180deg,_#f8fafc,_#eef2ff_52%,_#f8fafc)]">
-      <div className="mx-auto max-w-7xl px-4 py-6 md:px-6 md:py-10 space-y-6">
+      <div className="space-y-6 py-6 md:py-10">
         <AdminHeader
           label="Assessment Backfill"
           title="Historical Term Totals"
@@ -264,7 +264,7 @@ function HistoricalBackfillPageContent() {
 
 function PageFallback() {
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 text-sm font-medium text-slate-500 md:px-6">
+    <div className="py-8 text-sm font-medium text-slate-500">
       Loading historical backfill workspace...
     </div>
   );

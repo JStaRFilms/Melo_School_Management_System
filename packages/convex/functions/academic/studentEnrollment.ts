@@ -1,6 +1,7 @@
 import {
   assertStorageUnclaimed,
   getUnboundStorageUrl,
+  getSafeReportImageUrl,
   secureUploadUnavailable,
   storageClaimedOnlyBy,
 } from "./assetStorageBoundary";
@@ -45,7 +46,11 @@ import {
 import {
   teacherHasClassAccess,
 } from "./teacherAccess";
-import { normalizeHumanName } from "@school/shared/name-format";
+import { formatClassDisplayName, normalizeHumanName } from "@school/shared/name-format";
+import { resolveSchoolModuleFeatures } from "@school/shared/product-modules";
+import { requireSchoolModule } from "../foundation/moduleAccess";
+import { gateDirection } from "../../schema/v2Gate";
+import { pickMostRecentDoc } from "./docSelection";
 import { provisionSchoolPortalAuthUser, prepareSchoolPortalPassword } from "../platform/provisioningHelpers";
 import {
   getReadableUserName,
@@ -71,6 +76,7 @@ import {
   isGraduatedInClassForSession,
   isStudentEnrolledInClassForSession,
   listActiveStudentsInClassForSession,
+  loadUsersById,
 } from "./studentClassMembership";
 import { assertBranchDoc } from "../foundation/tenantScope";
 import { isEmailAddress } from "../foundation/normalize";
@@ -302,7 +308,7 @@ async function isSelfManagedOrSharedPortalUser(ctx: QueryCtx | MutationCtx, user
   return acceptedInvites.length > 0;
 }
 
-async function portalAccountState(ctx: QueryCtx | MutationCtx, user: Doc<"users">) {
+export async function portalAccountState(ctx: QueryCtx | MutationCtx, user: Doc<"users">) {
   const evidence = user.portalAccount;
   if (evidence?.state === "provisioning" || evidence?.state === "resetting") return evidence.state;
   if (evidence?.state === "reconciliation_required") return evidence.state;
@@ -354,7 +360,7 @@ async function canInviteParentUser(ctx: QueryCtx | MutationCtx, user: Doc<"users
 }
 
 export const getPortalAccountState = query({
-  args: { userId: v.id("users") },
+  args: { schoolId: v.optional(v.id("schools")), userId: v.id("users") },
   returns: v.object({
     userId: v.id("users"),
     email: v.string(),
@@ -364,8 +370,9 @@ export const getPortalAccountState = query({
     hasActiveSchoolLogin: v.optional(v.boolean()),
   }),
   handler: async (ctx, args) => {
-    const actor = await getAuthenticatedSchoolMembership(ctx, { capability: "enrollment.intakes.manage" });
-    await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
+    const actor = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "enrollment.intakes.manage" });
+    if (args.schoolId) await requireCapability(ctx, actor.schoolId, "enrollment.intakes.manage");
+    else await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
     const user = await ctx.db.get(args.userId);
     if (!user || user.schoolId !== actor.schoolId || user.isArchived) throw new ConvexError("User not found");
     const state = await portalAccountState(ctx, user);
@@ -380,10 +387,11 @@ export const getPortalAccountState = query({
 });
 
 export const beginPortalProvisionInternal = internalMutation({
-  args: { userId: v.id("users"), operationId: v.string() },
+  args: { schoolId: v.optional(v.id("schools")), userId: v.id("users"), operationId: v.string() },
   handler: async (ctx, args) => {
-    const actor = await getAuthenticatedSchoolMembership(ctx, { capability: "enrollment.intakes.manage" });
-    await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
+    const actor = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "enrollment.intakes.manage" });
+    if (args.schoolId) await requireCapability(ctx, actor.schoolId, "enrollment.intakes.manage");
+    else await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
     const user = await ctx.db.get(args.userId);
     if (!user || user.schoolId !== actor.schoolId || user.isArchived || (user.role !== "student" && user.role !== "parent"))
       throw new ConvexError("Portal user not found");
@@ -454,8 +462,9 @@ export const recordPortalAuthInternal = internalMutation({
 export const finishPortalProvisionInternal = internalMutation({
   args: { userId: v.id("users"), schoolId: v.id("schools"), operationId: v.string(), authId: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const actor = await getAuthenticatedSchoolMembership(ctx, { capability: "enrollment.intakes.manage" });
-    await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
+    const actor = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "enrollment.intakes.manage" });
+    if (args.schoolId) await requireCapability(ctx, actor.schoolId, "enrollment.intakes.manage");
+    else await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
     const user = await ctx.db.get(args.userId);
     if (!user || user.schoolId !== args.schoolId || actor.schoolId !== args.schoolId || user.portalAccount?.operationId !== args.operationId)
       throw new ConvexError("Portal operation changed");
@@ -826,6 +835,7 @@ export async function createCanonicalStudentEnrollmentHelper(
 
 export const transitionStudentEnrollment = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     studentId: v.id("students"), action: studentTransitionAction,
     expectedRevision: v.number(), operationKey: v.string(),
     effectiveDay: v.optional(v.string()), reason: v.string(),
@@ -838,8 +848,9 @@ export const transitionStudentEnrollment = mutation({
   },
   returns: v.object({ eventId: v.id("studentEnrollmentEvents"), revision: v.number(), status: studentEnrollmentStatus, periodId: v.union(v.id("studentEnrollmentPeriods"), v.null()) }),
   handler: async (ctx, args) => {
-    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { capability: "enrollment.intakes.manage" });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "enrollment.intakes.manage" });
+    if (args.schoolId) await requireCapability(ctx, schoolId, "enrollment.intakes.manage");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
     const student = await ctx.db.get(args.studentId);
     if (!student || student.schoolId !== schoolId) throw new ConvexError("Student not found");
     if (!args.operationKey.trim() || args.operationKey.length > 100 || args.operationKey.startsWith("system:")) throw new ConvexError("Invalid operation key");
@@ -901,10 +912,11 @@ export const transitionStudentEnrollment = mutation({
 });
 
 export const getStudentEnrollmentHistory = query({
-  args: { studentId: v.id("students"), paginationOpts: paginationOptsValidator },
+  args: { schoolId: v.optional(v.id("schools")), studentId: v.id("students"), paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {
-    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { capability: "enrollment.intakes.manage" });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "enrollment.intakes.manage" });
+    if (args.schoolId) await requireCapability(ctx, schoolId, "enrollment.intakes.manage");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
     const student = await ctx.db.get(args.studentId);
     if (!student || student.schoolId !== schoolId) throw new ConvexError("Student not found");
     return ctx.db.query("studentEnrollmentEvents").withIndex("by_student_revision", q => q.eq("studentId", student._id))
@@ -913,10 +925,11 @@ export const getStudentEnrollmentHistory = query({
 });
 
 export const getStudentEnrollmentPeriods = query({
-  args: { studentId: v.id("students"), paginationOpts: paginationOptsValidator },
+  args: { schoolId: v.optional(v.id("schools")), studentId: v.id("students"), paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {
-    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { capability: "enrollment.intakes.manage" });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "enrollment.intakes.manage" });
+    if (args.schoolId) await requireCapability(ctx, schoolId, "enrollment.intakes.manage");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
     const student = await ctx.db.get(args.studentId);
     if (!student || student.schoolId !== schoolId) throw new ConvexError("Student not found");
     return ctx.db.query("studentEnrollmentPeriods").withIndex("by_student", q => q.eq("studentId", student._id))
@@ -925,10 +938,11 @@ export const getStudentEnrollmentPeriods = query({
 });
 
 export const listStudentEnrollmentDirectory = query({
-  args: { status: studentEnrollmentStatus, paginationOpts: paginationOptsValidator },
+  args: { schoolId: v.optional(v.id("schools")), status: studentEnrollmentStatus, paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {
-    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { capability: "enrollment.intakes.manage" });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "enrollment.intakes.manage" });
+    if (args.schoolId) await requireCapability(ctx, schoolId, "enrollment.intakes.manage");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
     const source = ctx.db.query("students").withIndex("by_school", q => q.eq("schoolId", schoolId));
     const page = await source.paginate({ ...args.paginationOpts, numItems: Math.max(1, Math.min(args.paginationOpts.numItems, 100)) });
     const rows = await Promise.all(page.page.filter(student => !student.isArchived && (student.enrollmentStatus ?? "active") === args.status).map(async student => {
@@ -941,10 +955,11 @@ export const listStudentEnrollmentDirectory = query({
 });
 
 export const getStudentEnrollmentReturnContext = query({
-  args: { studentId: v.id("students"), classId: v.optional(v.id("classes")) },
+  args: { schoolId: v.optional(v.id("schools")), studentId: v.id("students"), classId: v.optional(v.id("classes")) },
   handler: async (ctx, args) => {
-    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { capability: "enrollment.intakes.manage" });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "enrollment.intakes.manage" });
+    if (args.schoolId) await requireCapability(ctx, schoolId, "enrollment.intakes.manage");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
     const student = await ctx.db.get(args.studentId);
     if (!student || student.schoolId !== schoolId) throw new ConvexError("Student not found");
     const classId = args.classId ?? student.classId;
@@ -964,6 +979,7 @@ const parentGuardianValidator = v.union(
 
 export const createStudent = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     admissionDay: v.optional(v.string()),
     requestKey: v.optional(v.string()),
     numberingVersion: v.optional(v.number()),
@@ -1018,15 +1034,17 @@ export const createStudent = mutation({
   handler: async (ctx, args) => {
     const { userId, schoolId, role, isSchoolAdmin } =
       await getAuthenticatedSchoolMembership(ctx, {
-        capability: "enrollment.intakes.manage",
+        schoolId: args.schoolId, capability: "enrollment.intakes.manage",
       });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "enrollment.intakes.manage");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
     const draftClosureFields = [args.draftId, args.expectedDraftRevision, args.draftFormKey];
     if (draftClosureFields.some((value) => value !== undefined) && draftClosureFields.some((value) => value === undefined))
       throw new ConvexError("Draft closure requires an ID, revision, and form key");
     const intentFingerprint = args.requestKey
       ? await enrollmentIntentFingerprint({
           ...args,
+          schoolId: undefined,
           requestKey: undefined,
           draftId: undefined,
           expectedDraftRevision: undefined,
@@ -1303,6 +1321,7 @@ async function retireSupersededActiveSessionPromotions(
 
 export const updateStudent = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     overrideReason: v.optional(v.string()),
     overrideConfirmed: v.optional(v.boolean()),
     overrideCounterDecision: v.optional(
@@ -1341,9 +1360,10 @@ export const updateStudent = mutation({
   handler: async (ctx, args) => {
     const { userId, schoolId, role, isSchoolAdmin } =
       await getAuthenticatedSchoolMembership(ctx, {
-        capability: "enrollment.intakes.manage",
+        schoolId: args.schoolId, capability: "enrollment.intakes.manage",
       });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "enrollment.intakes.manage");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const student = await ctx.db.get(args.studentId);
     if (!student || student.schoolId !== schoolId || student.isArchived) {
@@ -1558,6 +1578,115 @@ export async function studentContactDetails(ctx: QueryCtx | MutationCtx, student
     : { ...empty, source: "none" as const } };
 }
 
+const studentRecordScope = { schoolId: v.id("schools"), studentId: v.id("students") };
+const studentRecordPeriod = { ...studentRecordScope, sessionId: v.id("academicSessions"), termId: v.id("academicTerms") };
+const studentLearningCapabilities = ["enrollment.intakes.manage", "academic.report_cards.preview"] as const;
+
+/** Only the identity shown on Admin rosters, never contact or account details. */
+export const getStudentRecordSummary = query({
+  args: studentRecordScope,
+  returns: v.union(v.null(), v.object({
+    name: v.string(), admissionNumber: v.string(), classId: v.id("classes"), className: v.string(), photoUrl: v.union(v.null(), v.string()),
+    status: v.union(studentEnrollmentStatus, v.literal("archived")), sessionId: v.union(v.null(), v.id("academicSessions")),
+    termId: v.union(v.null(), v.id("academicTerms")),
+  })),
+  handler: async (ctx, { schoolId, studentId }) => {
+    const actor = await requireCapability(ctx, schoolId, [...studentLearningCapabilities, "finance.reports.view"]);
+    // Finance-only staff (without enrollment or report-preview capabilities) may still view
+    // basic roster identity in the Collections student drawer when Billing + Collections are enabled.
+    if (!actor.effectiveCapabilities.some(capability => studentLearningCapabilities.some(allowed => allowed === capability))) {
+      await requireSchoolModule(ctx, schoolId, "billing", "collectionsV2");
+    }
+    const student = await ctx.db.get("students", studentId);
+    if (student?.schoolId !== schoolId) return null;
+    const activeSession = await getActiveSession(ctx, schoolId);
+    const classId = activeSession ? await getStudentClassForSession(ctx, { student, schoolId, sessionId: activeSession._id }) : student.classId;
+    const [user, klass, terms, photoUrl] = await Promise.all([
+      ctx.db.get("users", student.userId),
+      ctx.db.get("classes", classId),
+      ctx.db.query("academicTerms").withIndex("by_school_active", q => q.eq("schoolId", schoolId).eq("isActive", true)).take(2),
+      getSafeReportImageUrl(ctx, student.photoStorageId),
+    ]);
+    if (user?.schoolId !== schoolId || user.role !== "student" || klass?.schoolId !== schoolId) return null;
+    return {
+      name: getReadableUserName(user).displayName || "Unnamed student", admissionNumber: student.admissionNumber,
+      classId: klass._id, className: formatClassDisplayName(klass), photoUrl,
+      status: student.isArchived ? "archived" as const : student.enrollmentStatus ?? "active",
+      sessionId: activeSession?._id ?? null,
+      termId: terms.length === 1 && !terms[0].isArchived && terms[0].sessionId === activeSession?._id ? terms[0]._id : null,
+    };
+  },
+});
+
+export const getStudentRecordSubjects = query({
+  args: { ...studentRecordScope, sessionId: v.id("academicSessions"), classId: v.optional(v.id("classes")) },
+  returns: v.union(v.null(), v.object({ subjects: v.array(v.object({ id: v.id("subjects"), name: v.string() })) })),
+  handler: async (ctx, { schoolId, studentId, sessionId, classId }) => {
+    await requireCapability(ctx, schoolId, studentLearningCapabilities);
+    const [student, session] = await Promise.all([ctx.db.get("students", studentId), ctx.db.get("academicSessions", sessionId)]);
+    if (student?.schoolId !== schoolId || session?.schoolId !== schoolId || session.isArchived) return null;
+    const selections = await ctx.db.query("studentSubjectSelections").withIndex("by_student_and_session", q =>
+      q.eq("studentId", studentId).eq("sessionId", sessionId)).take(201);
+    if (selections.length > 200) throw new ConvexError("Too many subject selections to display.");
+    const local = selections.filter(row => row.schoolId === schoolId);
+    const currentClass = session.isActive && isCurrentEnrollment(student)
+      ? await getStudentClassForSession(ctx, { student, schoolId, sessionId }) : undefined;
+    const selectionClasses = [...new Set(local.map(row => row.classId))];
+    const selectedClass = classId ?? currentClass ?? (selectionClasses.length === 1 ? selectionClasses[0] : undefined);
+    if (!selectedClass) return null;
+    const klass = await ctx.db.get("classes", selectedClass);
+    if (klass?.schoolId !== schoolId) return null;
+    const own = local.filter(row => row.classId === selectedClass);
+    // Class offerings are only a fallback for a verified current placement.
+    const offerings = own.length === 0 && currentClass === selectedClass
+      ? await ctx.db.query("classSubjects").withIndex("by_class", q => q.eq("classId", selectedClass)).take(201) : [];
+    if (offerings.length > 200) throw new ConvexError("Too many class subjects to display.");
+    const subjects = await Promise.all([...new Set((own.length ? own : offerings.filter(row => row.schoolId === schoolId)).map(row => row.subjectId))]
+      .map(id => ctx.db.get("subjects", id)));
+    return {
+      subjects: subjects.flatMap(subject => subject?.schoolId === schoolId && !subject.isArchived
+        ? [{ id: subject._id, name: normalizeHumanName(subject.name) }] : []).sort((a, b) => a.name.localeCompare(b.name)),
+    };
+  },
+});
+
+export const getStudentRecordAttendance = query({
+  args: studentRecordPeriod,
+  returns: v.union(v.null(), v.object({
+    daysPresent: v.union(v.null(), v.number()), note: v.union(v.null(), v.string()), gateEnabled: v.boolean(),
+    recent: v.array(v.object({ id: v.id("gateEvents"), direction: gateDirection, at: v.number() })),
+  })),
+  handler: async (ctx, { schoolId, studentId, sessionId, termId }) => {
+    await requireCapability(ctx, schoolId, studentLearningCapabilities);
+    const [student, school, session, term] = await Promise.all([
+      ctx.db.get("students", studentId), ctx.db.get("schools", schoolId),
+      ctx.db.get("academicSessions", sessionId), ctx.db.get("academicTerms", termId),
+    ]);
+    if (student?.schoolId !== schoolId || session?.schoolId !== schoolId || term?.schoolId !== schoolId ||
+      term.sessionId !== sessionId || !Number.isFinite(term.startDate) || !Number.isFinite(term.endDate) || term.endDate < term.startDate) return null;
+    const gateEnabled = resolveSchoolModuleFeatures(school?.features).gateAttendance;
+    // Term dates represent school days; include the entire final day in West Africa Time.
+    const day = 86_400_000;
+    const watOffset = 3_600_000;
+    const startOfDay = (timestamp: number) => Math.floor((timestamp + watOffset) / day) * day - watOffset;
+    const [attendance, events] = await Promise.all([
+      ctx.db.query("reportCardAttendanceStudentValues")
+        .withIndex("by_student_session_term", q =>
+          q.eq("studentId", studentId).eq("sessionId", sessionId).eq("termId", termId))
+        .filter(q => q.eq(q.field("schoolId"), schoolId))
+        .take(21),
+      gateEnabled ? ctx.db.query("gateEvents").withIndex("by_school_and_student_and_captured_at", q =>
+        q.eq("schoolId", schoolId).eq("studentId", studentId).gte("capturedAt", startOfDay(term.startDate))
+          .lt("capturedAt", startOfDay(term.endDate) + day)).order("desc").take(8) : [],
+    ]);
+    if (attendance.length > 20) throw new ConvexError("Attendance records need review.");
+    const recorded = pickMostRecentDoc(attendance);
+    return { daysPresent: recorded?.timesPresent ?? null, note: recorded?.attendanceCode ?? null, gateEnabled,
+      recent: events.filter(row => !row.branchId || row.branchId === schoolId)
+        .map(row => ({ id: row._id, direction: row.direction, at: row.capturedAt })) };
+  },
+});
+
 export const getStudentProfile = query({
   args: { studentId: v.id("students"), schoolId: v.optional(v.id("schools")) },
   returns: v.object({
@@ -1602,7 +1731,8 @@ export const getStudentProfile = query({
         schoolId: args.schoolId,
         capability: "enrollment.intakes.manage",
       });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "enrollment.intakes.manage");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const student = await ctx.db.get(args.studentId);
     if (!student || student.schoolId !== schoolId || student.isArchived) {
@@ -1673,11 +1803,11 @@ export const getStudentProfile = query({
       enrollmentRevision: student.enrollmentRevision ?? 0,
       graduatedAt: student.graduatedAt ?? null,
       graduatingSessionId: student.graduatingSessionId ?? null,
-      graduatingSessionName: gradSessionDoc
+      graduatingSessionName: gradSessionDoc?.schoolId === schoolId
         ? normalizeHumanName(gradSessionDoc.name)
         : null,
       graduatingClassId: student.graduatingClassId ?? null,
-      graduatingClassName: gradClassDoc
+      graduatingClassName: gradClassDoc?.schoolId === schoolId
         ? normalizeHumanName(gradClassDoc.name)
         : null,
     };
@@ -1722,7 +1852,7 @@ function detectStudentPhotoContentType(bytes: Uint8Array): string | null {
 }
 
 export const authorizeStudentPhotoUpload = internalQuery({
-  args: { studentId: v.id("students") },
+  args: { schoolId: v.optional(v.id("schools")), studentId: v.id("students") },
   returns: v.object({
     schoolId: v.id("schools"),
     userId: v.id("users"),
@@ -1731,9 +1861,10 @@ export const authorizeStudentPhotoUpload = internalQuery({
   handler: async (ctx, args) => {
     const { userId, schoolId, role } =
       await getAuthenticatedSchoolMembership(ctx, {
-        capability: "enrollment.intakes.manage",
+        schoolId: args.schoolId, capability: "enrollment.intakes.manage",
       });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "enrollment.intakes.manage");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
     const student = await ctx.db.get(args.studentId);
     if (!student || student.schoolId !== schoolId || student.isArchived) {
       throw new ConvexError("Student not found");
@@ -1756,14 +1887,9 @@ export const applyStudentPhotoUpload = internalMutation({
   }),
   handler: async (ctx, args) => {
     const membership = await getAuthenticatedSchoolMembership(ctx, {
-      capability: "enrollment.intakes.manage",
+      schoolId: args.schoolId, capability: "enrollment.intakes.manage",
     });
-    await assertAdminForSchool(
-      ctx,
-      membership.userId,
-      membership.schoolId,
-      membership.role,
-    );
+    await requireCapability(ctx, args.schoolId, "enrollment.intakes.manage");
     const student = await ctx.db.get(args.studentId);
     if (
       membership.userId !== args.userId ||
@@ -1828,6 +1954,7 @@ export const applyStudentPhotoUpload = internalMutation({
 
 export const saveStudentPhoto = action({
   args: {
+    schoolId: v.optional(v.id("schools")),
     studentId: v.id("students"),
     bytes: v.bytes(),
     photoFileName: v.string(),
@@ -1837,7 +1964,7 @@ export const saveStudentPhoto = action({
   handler: async (ctx, args): Promise<null> => {
     const authorization = await ctx.runQuery(
       internal.functions.academic.studentEnrollment.authorizeStudentPhotoUpload,
-      { studentId: args.studentId },
+      { schoolId: args.schoolId, studentId: args.studentId },
     );
     const fileName = args.photoFileName.trim();
     if (!fileName || fileName.length > 160) {
@@ -1947,7 +2074,8 @@ export const getStudentArchiveContext = query({
     const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, {
       schoolId: args.schoolId, capability: "enrollment.intakes.manage",
     });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "enrollment.intakes.manage");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
     return studentArchiveContext(ctx, schoolId, args.studentId);
   },
 });
@@ -2009,7 +2137,8 @@ export const archiveStudent = mutation({
     const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(ctx, {
       schoolId: args.schoolId, capability: "enrollment.intakes.manage",
     });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "enrollment.intakes.manage");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
     const request = args.resultExclusion;
     const reason = request ? validateExclusionReason(request.reason) : null;
     if (request) {
@@ -2257,6 +2386,7 @@ async function listActiveSubjectIdsForClass(
 
 export const promoteStudents = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     studentIds: v.array(v.id("students")),
     fromClassId: v.id("classes"),
     fromSessionId: v.id("academicSessions"),
@@ -2271,9 +2401,10 @@ export const promoteStudents = mutation({
   handler: async (ctx, args) => {
     const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(
       ctx,
-      { capability: "enrollment.intakes.manage" },
+      { schoolId: args.schoolId, capability: "enrollment.intakes.manage" },
     );
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "enrollment.intakes.manage");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const uniqueStudentIds = [
       ...new Set(args.studentIds.map((id) => String(id))),
@@ -2486,6 +2617,7 @@ export const promoteStudents = mutation({
 
 export const cancelStudentPromotion = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     studentId: v.id("students"),
     fromSessionId: v.id("academicSessions"),
   },
@@ -2495,9 +2627,10 @@ export const cancelStudentPromotion = mutation({
   handler: async (ctx, args) => {
     const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(
       ctx,
-      { capability: "enrollment.intakes.manage" },
+      { schoolId: args.schoolId, capability: "enrollment.intakes.manage" },
     );
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "enrollment.intakes.manage");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const student = await ctx.db.get(args.studentId);
     if (!student || student.schoolId !== schoolId) throw new ConvexError("Student not found");
@@ -2547,6 +2680,7 @@ export const cancelStudentPromotion = mutation({
 
 export const graduateStudents = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     studentIds: v.array(v.id("students")),
     classId: v.id("classes"),
     sessionId: v.id("academicSessions"),
@@ -2560,9 +2694,10 @@ export const graduateStudents = mutation({
   handler: async (ctx, args) => {
     const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(
       ctx,
-      { capability: "enrollment.intakes.manage" },
+      { schoolId: args.schoolId, capability: "enrollment.intakes.manage" },
     );
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "enrollment.intakes.manage");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const uniqueStudentIds = [
       ...new Set(args.studentIds.map((id) => String(id))),
@@ -2699,6 +2834,7 @@ export const graduateStudents = mutation({
 
 export const cancelStudentGraduation = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     studentId: v.id("students"),
     sessionId: v.id("academicSessions"),
   },
@@ -2708,9 +2844,10 @@ export const cancelStudentGraduation = mutation({
   handler: async (ctx, args) => {
     const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(
       ctx,
-      { capability: "enrollment.intakes.manage" },
+      { schoolId: args.schoolId, capability: "enrollment.intakes.manage" },
     );
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "enrollment.intakes.manage");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const student = await ctx.db.get(args.studentId);
     if (!student || student.schoolId !== schoolId || student.isArchived) {
@@ -2760,6 +2897,8 @@ export const setStudentSubjectSelections = mutation({
         capability: "enrollment.intakes.manage",
       });
 
+    if (args.schoolId && role !== "teacher") await requireCapability(ctx, schoolId, "enrollment.intakes.manage");
+
     // Teachers can edit subject selections for their assigned classes
     if (role === "teacher") {
       const hasAccess = await teacherHasClassAccess(
@@ -2772,7 +2911,7 @@ export const setStudentSubjectSelections = mutation({
       if (!hasAccess) {
         throw new ConvexError("Not assigned to this class");
       }
-    } else if (!isSchoolAdmin && role !== "admin") {
+    } else if (!args.schoolId && !isSchoolAdmin && role !== "admin") {
       throw new ConvexError("Admin or teacher access required");
     }
 
@@ -3046,6 +3185,8 @@ export const getClassStudentSubjectMatrix = query({
         capability: "enrollment.intakes.manage",
       });
 
+    if (args.schoolId && role !== "teacher") await requireCapability(ctx, schoolId, "enrollment.intakes.manage");
+
     // Teachers can view their assigned classes
     if (role === "teacher") {
       const hasAccess = await teacherHasClassAccess(
@@ -3058,7 +3199,7 @@ export const getClassStudentSubjectMatrix = query({
       if (!hasAccess) {
         throw new ConvexError("Not assigned to this class");
       }
-    } else if (!isSchoolAdmin && role !== "admin") {
+    } else if (!args.schoolId && !isSchoolAdmin && role !== "admin") {
       throw new ConvexError("Admin or teacher access required");
     }
 
@@ -3081,17 +3222,11 @@ export const getClassStudentSubjectMatrix = query({
       .withIndex("by_class", (q) => q.eq("classId", args.classId))
       .collect();
 
-    const subjects = [];
-    for (const offering of offerings) {
-      const subject = await ctx.db.get(offering.subjectId);
-      if (subject && !subject.isArchived) {
-        subjects.push({
-          _id: subject._id,
-          name: normalizeHumanName(subject.name),
-          code: subject.code,
-        });
-      }
-    }
+    const subjects = (await Promise.all(
+      [...new Set(offerings.map(offering => offering.subjectId))].map(id => ctx.db.get(id)),
+    )).flatMap(subject => subject?.schoolId === schoolId && !subject.isArchived ? [{
+      _id: subject._id, name: normalizeHumanName(subject.name), code: subject.code,
+    }] : []);
     const visibleSubjectIds = new Set(
       subjects.map((subject) => String(subject._id)),
     );
@@ -3101,33 +3236,10 @@ export const getClassStudentSubjectMatrix = query({
     const sessionPhase = classifySessionPhase(sessionDoc, activeSession);
     const isUpcomingSession = sessionPhase === "upcoming";
     const isHistoricalSession = sessionPhase === "historical";
-    const studentIdSet = new Set<string>();
-
-    if (sessionDoc.isActive) {
-      const baselineStudents = await ctx.db
-        .query("students")
-        .withIndex("by_school_and_class", (q) =>
-          q.eq("schoolId", schoolId).eq("classId", args.classId),
-        )
-        .collect();
-      for (const student of baselineStudents) {
-        if (
-          !(await isStudentEnrolledInClassForSession(ctx, {
-            student,
-            schoolId,
-            classId: args.classId,
-            sessionId: args.sessionId,
-            allowGraduatedInSession: true,
-          }))
-        ) {
-          continue;
-        }
-
-        studentIdSet.add(String(student._id));
-      }
-    }
-
-    const [promotedIntoClass, graduationsInClassSession] = await Promise.all([
+    const [baselineStudents, promotedIntoClass, graduationsInClassSession] = await Promise.all([
+      sessionDoc.isActive ? ctx.db.query("students")
+        .withIndex("by_school_and_class", q => q.eq("schoolId", schoolId).eq("classId", args.classId))
+        .collect() : [],
       ctx.db
         .query("studentPromotions")
         .withIndex("by_to_class_and_to_session", (q) =>
@@ -3142,31 +3254,9 @@ export const getClassStudentSubjectMatrix = query({
         .collect(),
     ]);
 
-    for (const promo of promotedIntoClass) {
-      const student = await ctx.db.get(promo.studentId);
-      if (
-        student &&
-        (await isStudentEnrolledInClassForSession(ctx, {
-          student,
-          schoolId,
-          classId: args.classId,
-          sessionId: args.sessionId,
-          allowGraduatedInSession: true,
-          allowHistoricalNonActive: isHistoricalSession,
-        }))
-      ) {
-        studentIdSet.add(String(promo.studentId));
-      }
-    }
-
-    const graduationMap = new Map<
-      string,
-      (typeof graduationsInClassSession)[0]
-    >();
-    for (const grad of graduationsInClassSession) {
-      graduationMap.set(String(grad.studentId), grad);
-      studentIdSet.add(String(grad.studentId));
-    }
+    const baselineById = new Map(baselineStudents.map(student => [student._id, student]));
+    const graduationMap = new Map(graduationsInClassSession.map(grad => [grad.studentId, grad]));
+    const studentIds = new Set([...baselineById.keys(), ...promotedIntoClass.map(promo => promo.studentId), ...graduationMap.keys()]);
 
     const [allSelections, aggregations, optOuts, outgoingPromotions] =
       await Promise.all([
@@ -3194,11 +3284,8 @@ export const getClassStudentSubjectMatrix = query({
           .collect(),
       ]);
 
-    for (const selection of allSelections) {
-      if (isHistoricalSession || studentIdSet.has(String(selection.studentId))) {
-        studentIdSet.add(String(selection.studentId));
-      }
-    }
+    const historicalSelectionIds = new Set(isHistoricalSession ? allSelections.map(selection => selection.studentId) : []);
+    for (const id of historicalSelectionIds) studentIds.add(id);
 
     // Build outgoing promotion lookup maps
     const outgoingPromoMap = new Map<string, (typeof outgoingPromotions)[0]>();
@@ -3211,32 +3298,25 @@ export const getClassStudentSubjectMatrix = query({
       targetSessionIds.add(String(promo.toSessionId));
     }
 
-    const targetClassDocs = await Promise.all(
-      Array.from(targetClassIds).map((id) => ctx.db.get(id as Id<"classes">)),
-    );
+    const [targetClassDocs, targetSessionDocs, candidateStudents] = await Promise.all([
+      Promise.all([...targetClassIds].map(id => id === classDoc._id ? classDoc : ctx.db.get(id as Id<"classes">))),
+      Promise.all([...targetSessionIds].map(id => id === sessionDoc._id ? sessionDoc : id === activeSession?._id ? activeSession : ctx.db.get(id as Id<"academicSessions">))),
+      Promise.all([...studentIds].map(id => baselineById.get(id) ?? ctx.db.get(id))),
+    ]);
     const targetClassMap = new Map<string, string>();
     for (const doc of targetClassDocs) {
-      if (doc)
+      if (doc?.schoolId === schoolId)
         targetClassMap.set(String(doc._id), normalizeHumanName(doc.name));
     }
 
-    const targetSessionDocs = await Promise.all(
-      Array.from(targetSessionIds).map((id) =>
-        ctx.db.get(id as Id<"academicSessions">),
-      ),
-    );
     const targetSessionMap = new Map<string, string>();
     for (const doc of targetSessionDocs) {
-      if (doc)
+      if (doc?.schoolId === schoolId)
         targetSessionMap.set(String(doc._id), normalizeHumanName(doc.name));
     }
 
     // Fetch student documents
-    const studentDocs = (
-      await Promise.all(
-        Array.from(studentIdSet).map((id) => ctx.db.get(id as Id<"students">)),
-      )
-    ).filter((student): student is NonNullable<typeof student> => {
+    const studentDocs = candidateStudents.filter((student): student is NonNullable<typeof student> => {
       if (!student || student.schoolId !== schoolId || student.isArchived) {
         return false;
       }
@@ -3246,7 +3326,7 @@ export const getClassStudentSubjectMatrix = query({
       if (sessionDoc.isActive) {
         return (
           isCurrentEnrollment(student) ||
-          graduationMap.has(String(student._id)) ||
+          graduationMap.has(student._id) ||
           isGraduatedInClassForSession(student, args.classId, args.sessionId)
         );
       }
@@ -3276,18 +3356,19 @@ export const getClassStudentSubjectMatrix = query({
       optOutMap.get(studentKey)!.add(String(optOut.aggregationId));
     }
 
+    const usersById = await loadUsersById(ctx, studentDocs.map(student => student.userId));
     const studentResults = studentDocs
       .sort((a, b) => a.admissionNumber.localeCompare(b.admissionNumber))
       .map(async (student) => {
-        const [studentUser, photoUrl] = await Promise.all([
-          ctx.db.get(student.userId),
-          student.photoStorageId
-            ? getUnboundStorageUrl(ctx, student.photoStorageId)
-            : null,
-        ]);
-        if (!studentUser || studentUser.isArchived) {
-          return null;
-        }
+        const studentUser = usersById.get(String(student.userId)) ?? null;
+        if (!studentUser || studentUser.schoolId !== schoolId || studentUser.isArchived) return null;
+        if (!graduationMap.has(student._id) && !historicalSelectionIds.has(student._id) &&
+          !await isStudentEnrolledInClassForSession(ctx, {
+            student, schoolId, classId: args.classId, sessionId: args.sessionId,
+            session: sessionDoc, activeSession, studentUser,
+            allowGraduatedInSession: true, allowHistoricalNonActive: isHistoricalSession,
+          })) return null;
+        const photoUrl = student.photoStorageId ? await getUnboundStorageUrl(ctx, student.photoStorageId) : null;
         const studentName = getReadableUserName(studentUser);
         const effectiveSubjectIds = deriveEffectiveSubjectSelectionIds({
           explicitSubjectIds: selectionMap.get(String(student._id)) ?? [],
@@ -3312,7 +3393,7 @@ export const getClassStudentSubjectMatrix = query({
               isPromoted: false,
             };
 
-        const grad = graduationMap.get(String(student._id));
+        const grad = graduationMap.get(student._id);
         const graduationStatus = grad
           ? {
               isGraduated: true,
@@ -3361,6 +3442,7 @@ async function loadStudentFamilyProfile(
   ctx: QueryCtx | MutationCtx,
   schoolId: Id<"schools">,
   studentId: Id<"students">,
+  options?: { includeInactiveStudents?: boolean },
 ) {
   const student = await ctx.db.get(studentId);
   if (!student || student.schoolId !== schoolId || student.isArchived) {
@@ -3429,13 +3511,16 @@ async function loadStudentFamilyProfile(
     .withIndex("by_family", (q: any) => q.eq("familyId", family._id))
     .collect();
 
-  const activeStudents = familyStudents.filter(
+  const linkedStudents = familyStudents.filter(
     (familyStudent) =>
-      familyStudent.schoolId === schoolId && isCurrentEnrollment(familyStudent),
+      familyStudent.schoolId === schoolId &&
+      (options?.includeInactiveStudents
+        ? !familyStudent.isArchived
+        : isCurrentEnrollment(familyStudent)),
   );
   const classIds = [
     ...new Set(
-      activeStudents.map((familyStudent: any) => String(familyStudent.classId)),
+      linkedStudents.map((familyStudent: any) => String(familyStudent.classId)),
     ),
   ];
   const classDocs = await Promise.all(
@@ -3452,7 +3537,7 @@ async function loadStudentFamilyProfile(
 
   const students = (
     await Promise.all(
-      activeStudents
+      linkedStudents
         .sort((a: any, b: any) =>
           a.admissionNumber.localeCompare(b.admissionNumber),
         )
@@ -3489,7 +3574,7 @@ async function loadStudentFamilyProfile(
 }
 
 export const getStudentFamilyProfile = query({
-  args: { studentId: v.id("students") },
+  args: { schoolId: v.optional(v.id("schools")), studentId: v.id("students") },
   returns: v.object({
     family: v.union(
       v.null(),
@@ -3537,18 +3622,81 @@ export const getStudentFamilyProfile = query({
     ),
   }),
   handler: async (ctx, args) => {
-    const { userId, schoolId, role, isSchoolAdmin } =
+    const { userId, schoolId, role } =
       await getAuthenticatedSchoolMembership(ctx, {
-        capability: "enrollment.intakes.manage",
+        schoolId: args.schoolId, capability: "enrollment.intakes.manage",
       });
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "enrollment.intakes.manage");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     return await loadStudentFamilyProfile(ctx, schoolId, args.studentId);
   },
 });
 
+export const getFamilyRecordProfile = query({
+  args: { schoolId: v.id("schools"), studentId: v.id("students") },
+  returns: v.object({
+    family: v.union(
+      v.null(),
+      v.object({
+        _id: v.id("families"),
+        name: v.string(),
+        residentialAddress: v.union(v.string(), v.null()),
+        studentCount: v.number(),
+        parentCount: v.number(),
+      }),
+    ),
+    parents: v.array(
+      v.object({
+        _id: v.id("familyMembers"),
+        parentUserId: v.id("users"),
+        name: v.string(),
+        firstName: v.union(v.string(), v.null()),
+        middleName: v.union(v.string(), v.null()),
+        lastName: v.union(v.string(), v.null()),
+        addressMode: v.union(v.literal("residential"), v.literal("different"), v.null()),
+        addressOverride: v.union(v.string(), v.null()),
+        effectiveAddress: v.union(v.string(), v.null()),
+        addressSource: addressSourceValidator,
+        portalState: portalAccountStateValidator,
+        email: v.string(),
+        phone: v.union(v.string(), v.null()),
+        role: v.union(
+          v.literal("parent"),
+          v.literal("teacher"),
+          v.literal("staff"),
+          v.literal("admin"),
+        ),
+        relationship: v.union(v.string(), v.null()),
+        isPrimaryContact: v.boolean(),
+      }),
+    ),
+    students: v.array(
+      v.object({
+        _id: v.id("students"),
+        studentName: v.string(),
+        admissionNumber: v.string(),
+        classId: v.id("classes"),
+        className: v.string(),
+      }),
+    ),
+  }),
+  handler: async (ctx, args) => {
+    const { schoolId } = await getAuthenticatedSchoolMembership(ctx, {
+      schoolId: args.schoolId,
+      capability: "enrollment.intakes.manage",
+    });
+    await requireCapability(ctx, schoolId, "enrollment.intakes.manage");
+
+    return await loadStudentFamilyProfile(ctx, schoolId, args.studentId, {
+      includeInactiveStudents: true,
+    });
+  },
+});
+
 export const getParentEmailReview = query({
   args: {
+    schoolId: v.optional(v.id("schools")),
     email: v.string(),
   },
   returns: v.object({
@@ -3587,9 +3735,10 @@ export const getParentEmailReview = query({
   handler: async (ctx, args) => {
     const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(
       ctx,
-      { capability: "enrollment.intakes.manage" },
+      { schoolId: args.schoolId, capability: "enrollment.intakes.manage" },
     );
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "enrollment.intakes.manage");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const trimmed = (args.email ?? "").trim().toLowerCase();
     if (!trimmed || !isEmailAddress(trimmed)) {
@@ -3627,10 +3776,11 @@ export const getParentEmailReview = query({
 });
 
 export const searchParentContacts = query({
-  args: { search: v.string(), searchField: v.optional(v.union(v.literal("name"), v.literal("email"))), paginationOpts: paginationOptsValidator },
+  args: { schoolId: v.optional(v.id("schools")), search: v.string(), searchField: v.optional(v.union(v.literal("name"), v.literal("email"))), paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {
-    const actor = await getAuthenticatedSchoolMembership(ctx, { capability: "enrollment.intakes.manage" });
-    await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
+    const actor = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "enrollment.intakes.manage" });
+    if (args.schoolId) await requireCapability(ctx, actor.schoolId, "enrollment.intakes.manage");
+    else await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
     if (!Number.isInteger(args.paginationOpts.numItems) || args.paginationOpts.numItems < 1 || args.paginationOpts.numItems > 50 || args.search.length > 100)
       throw new ConvexError("Contact search supports pages of 1 to 50 and at most 100 search characters");
     const search = args.search.trim();
@@ -3653,11 +3803,12 @@ export const searchParentContacts = query({
 });
 
 export const updateHousehold = mutation({
-  args: { familyId: v.id("families"), name: v.optional(v.string()), residentialAddress: v.optional(v.union(v.string(), v.null())), confirmed: v.boolean() },
+  args: { schoolId: v.optional(v.id("schools")), familyId: v.id("families"), name: v.optional(v.string()), residentialAddress: v.optional(v.union(v.string(), v.null())), confirmed: v.boolean() },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const actor = await getAuthenticatedSchoolMembership(ctx, { capability: "enrollment.intakes.manage" });
-    await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
+    const actor = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "enrollment.intakes.manage" });
+    if (args.schoolId) await requireCapability(ctx, actor.schoolId, "enrollment.intakes.manage");
+    else await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
     const family = await ctx.db.get(args.familyId);
     if (!family || family.schoolId !== actor.schoolId) throw new ConvexError("Household not found");
     if (!args.confirmed) throw new ConvexError("Confirm the household change for all inheriting contacts");
@@ -3688,11 +3839,12 @@ async function assertNoRetainedReferences(ctx: QueryCtx | MutationCtx, id: strin
 }
 
 export const deleteUnusedParent = mutation({
-  args: { parentUserId: v.id("users"), confirmed: v.boolean() },
+  args: { schoolId: v.optional(v.id("schools")), parentUserId: v.id("users"), confirmed: v.boolean() },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const actor = await getAuthenticatedSchoolMembership(ctx, { capability: "enrollment.intakes.manage" });
-    await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
+    const actor = await getAuthenticatedSchoolMembership(ctx, { schoolId: args.schoolId, capability: "enrollment.intakes.manage" });
+    if (args.schoolId) await requireCapability(ctx, actor.schoolId, "enrollment.intakes.manage");
+    else await assertAdminForSchool(ctx, actor.userId, actor.schoolId, actor.role);
     if (!args.confirmed) throw new ConvexError("Confirm permanent deletion of the unused school contact");
     const parent = await ctx.db.get(args.parentUserId);
     if (!parent || parent.schoolId !== actor.schoolId || parent.role !== "parent") throw new ConvexError("School parent not found");
@@ -3722,6 +3874,7 @@ export const deleteUnusedParent = mutation({
 
 export const upsertStudentFamilyLink = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     studentId: v.id("students"),
     parentUserId: v.optional(v.id("users")),
     firstName: v.optional(v.string()),
@@ -3746,9 +3899,10 @@ export const upsertStudentFamilyLink = mutation({
   handler: async (ctx, args) => {
     const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(
       ctx,
-      { capability: "enrollment.intakes.manage" },
+      { schoolId: args.schoolId, capability: "enrollment.intakes.manage" },
     );
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "enrollment.intakes.manage");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const student = await ctx.db.get(args.studentId);
     if (!student || student.schoolId !== schoolId || student.isArchived) {
@@ -3961,6 +4115,7 @@ export const upsertStudentFamilyLink = mutation({
 
 export const updateStudentFamilyParentContact = mutation({
   args: {
+    schoolId: v.optional(v.id("schools")),
     familyMemberId: v.id("familyMembers"),
     name: v.optional(v.string()),
     firstName: v.optional(v.string()),
@@ -3983,9 +4138,10 @@ export const updateStudentFamilyParentContact = mutation({
   handler: async (ctx, args) => {
     const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(
       ctx,
-      { capability: "enrollment.intakes.manage" },
+      { schoolId: args.schoolId, capability: "enrollment.intakes.manage" },
     );
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "enrollment.intakes.manage");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const familyMember = await ctx.db.get(args.familyMemberId);
     if (!familyMember || familyMember.schoolId !== schoolId) {
@@ -4188,14 +4344,15 @@ export const updateStudentFamilyParentContact = mutation({
 });
 
 export const unlinkStudentFromFamily = mutation({
-  args: { studentId: v.id("students") },
+  args: { schoolId: v.optional(v.id("schools")), studentId: v.id("students") },
   returns: v.null(),
   handler: async (ctx, args) => {
     const { schoolId, role, userId } = await getAuthenticatedSchoolMembership(
       ctx,
-      { capability: "enrollment.intakes.manage" },
+      { schoolId: args.schoolId, capability: "enrollment.intakes.manage" },
     );
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "enrollment.intakes.manage");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const student = await ctx.db.get(args.studentId);
     if (!student || student.schoolId !== schoolId || student.isArchived) {
@@ -4218,14 +4375,15 @@ export const unlinkStudentFromFamily = mutation({
 });
 
 export const removeStudentFamilyLink = mutation({
-  args: { familyMemberId: v.id("familyMembers") },
+  args: { schoolId: v.optional(v.id("schools")), familyMemberId: v.id("familyMembers") },
   returns: v.null(),
   handler: async (ctx, args) => {
     const { userId, schoolId, role } = await getAuthenticatedSchoolMembership(
       ctx,
-      { capability: "enrollment.intakes.manage" },
+      { schoolId: args.schoolId, capability: "enrollment.intakes.manage" },
     );
-    await assertAdminForSchool(ctx, userId, schoolId, role);
+    if (args.schoolId) await requireCapability(ctx, schoolId, "enrollment.intakes.manage");
+    else await assertAdminForSchool(ctx, userId, schoolId, role);
 
     const familyMember = await ctx.db.get(args.familyMemberId);
     if (!familyMember || familyMember.schoolId !== schoolId) {
@@ -4285,15 +4443,15 @@ type PortalCredentialProvisionResult = {
 
 async function upsertPortalCredentialsHandler(
   ctx: ActionCtx,
-  args: { userId: Id<"users">; temporaryPassword: string; requestKey?: string },
+  args: { schoolId?: Id<"schools">; userId: Id<"users">; temporaryPassword: string; requestKey?: string },
 ): Promise<PortalCredentialProvisionResult> {
   const operationId = args.requestKey ?? crypto.randomUUID();
   if (!operationId || operationId.length > 100) throw new ConvexError("Invalid portal operation key");
   // Preparation cannot change credentials; do it before claiming a mutating operation.
-  await ctx.runQuery(api.functions.academic.studentEnrollment.getPortalAccountState, { userId: args.userId });
+  await ctx.runQuery(api.functions.academic.studentEnrollment.getPortalAccountState, { schoolId: args.schoolId, userId: args.userId });
   const preparedPassword = await prepareSchoolPortalPassword(ctx, args.temporaryPassword);
   const target: { userId: Id<"users">; schoolId: Id<"schools">; name: string; email: string; authId: string } =
-    await ctx.runMutation(internal.functions.academic.studentEnrollment.beginPortalProvisionInternal, { userId: args.userId, operationId });
+    await ctx.runMutation(internal.functions.academic.studentEnrollment.beginPortalProvisionInternal, { schoolId: args.schoolId, userId: args.userId, operationId });
   try {
     const authId = await provisionSchoolPortalAuthUser(ctx, {
       appUserId: String(target.userId), currentAuthId: target.authId, email: target.email,
@@ -4310,12 +4468,13 @@ async function upsertPortalCredentialsHandler(
     throw error;
   }
   // Notice work is separate from the committed credentials. It cannot erase the password handoff.
-  await ctx.runMutation(internal.functions.academic.accountNotices.enqueueAccountNoticeInternal, { userId: target.userId, operationId }).catch(() => null);
+  await ctx.runMutation(internal.functions.academic.accountNotices.enqueueAccountNoticeInternal, { schoolId: args.schoolId, userId: target.userId, operationId }).catch(() => null);
   return { userId: target.userId, email: target.email, temporaryPassword: args.temporaryPassword, operationId };
 }
 
 export const upsertPortalCredentials = action({
   args: {
+    schoolId: v.optional(v.id("schools")),
     userId: v.id("users"),
     requestKey: v.optional(v.string()),
     temporaryPassword: v.string(),
@@ -4406,7 +4565,7 @@ export const upsertStudentPortalCredentialsByStudentId = action({
 });
 
 export const getStudentAttestationData = query({
-  args: { studentId: v.id("students") },
+  args: { schoolId: v.optional(v.id("schools")), studentId: v.id("students") },
   returns: v.object({
     student: v.object({
       _id: v.id("students"),
@@ -4448,8 +4607,9 @@ export const getStudentAttestationData = query({
   }),
   handler: async (ctx, args) => {
     const { schoolId } = await getAuthenticatedSchoolMembership(ctx, {
-      capability: "enrollment.intakes.manage",
+      schoolId: args.schoolId, capability: "enrollment.intakes.manage",
     });
+    if (args.schoolId) await requireCapability(ctx, schoolId, "enrollment.intakes.manage");
     const student = await ctx.db.get(args.studentId);
     if (!student || student.schoolId !== schoolId || student.isArchived) {
       throw new ConvexError("Student not found");
@@ -4478,7 +4638,7 @@ export const getStudentAttestationData = query({
               .first(),
       ]);
 
-    if (!studentUser || !schoolDoc || !classDoc) {
+    if (studentUser?.schoolId !== schoolId || !schoolDoc || classDoc?.schoolId !== schoolId) {
       throw new ConvexError("Required academic records not found");
     }
 
@@ -4503,7 +4663,7 @@ export const getStudentAttestationData = query({
     }
 
     let graduationDetails = null;
-    if (graduationDoc) {
+    if (graduationDoc?.schoolId === schoolId) {
       const [gradClass, gradSession] = await Promise.all([
         ctx.db.get(graduationDoc.classId),
         ctx.db.get(graduationDoc.sessionId),
@@ -4512,10 +4672,10 @@ export const getStudentAttestationData = query({
         graduationDate: graduationDoc.graduationDate,
         certificateNumber: graduationDoc.certificateNumber ?? null,
         honorsOrRemarks: graduationDoc.honorsOrRemarks ?? null,
-        graduatingClassName: gradClass
+        graduatingClassName: gradClass?.schoolId === schoolId
           ? normalizeHumanName(gradClass.name)
           : normalizeHumanName(classDoc.name),
-        graduatingSessionName: gradSession
+        graduatingSessionName: gradSession?.schoolId === schoolId
           ? normalizeHumanName(gradSession.name)
           : "Graduating Session",
       };

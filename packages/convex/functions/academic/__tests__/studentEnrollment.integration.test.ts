@@ -1,5 +1,6 @@
 import { convexTest } from "convex-test";
 import { describe, expect, it } from "vitest";
+import { ALL_SCHOOL_MODULE_FEATURES } from "@school/shared/product-modules";
 import { api } from "../../../_generated/api";
 import schema from "../../../schema";
 
@@ -52,6 +53,51 @@ async function archiveFixture() {
   });
   return { t, ids, admin, args, addCalendar };
 }
+
+describe("Admin student record projections", () => {
+  it("returns the selected branch roster identity and subject names, not guardian or account details", async () => {
+    const f = await archiveFixture();
+    const { sessionId, termId, classId } = await f.addCalendar();
+    await f.t.run(async ctx => {
+      await ctx.db.patch("students", f.ids.studentId, { guardianName: "Private name", guardianPhone: "0000" });
+      const subjectId = await ctx.db.insert("subjects", { schoolId: f.ids.schoolId, name: "English", code: "ENG", createdAt: 1, updatedAt: 1 });
+      await ctx.db.insert("studentSubjectSelections", { ...f.args, classId, sessionId, subjectId, createdAt: 1, updatedAt: 1 });
+    });
+    const apiRead = api.functions.academic.studentEnrollment;
+    await expect(f.admin.query(apiRead.getStudentRecordSummary, f.args)).resolves.toEqual({
+      name: "Archive Pupil", admissionNumber: "ARCHIVE-1", className: "Primary 1", photoUrl: null, status: "active", classId, sessionId, termId,
+    });
+    await expect(f.admin.query(apiRead.getStudentRecordSummary, { ...f.args, schoolId: f.ids.defaultSchoolId })).resolves.toBeNull();
+    await expect(f.t.query(apiRead.getStudentRecordSummary, f.args)).rejects.toThrow();
+    await expect(f.admin.query(apiRead.getStudentRecordSubjects, { ...f.args, classId, sessionId })).resolves.toEqual({
+      subjects: [{ id: expect.any(String), name: "English" }],
+    });
+    await expect(f.admin.query(apiRead.getStudentRecordSubjects, { ...f.args, schoolId: f.ids.defaultSchoolId, classId, sessionId })).resolves.toBeNull();
+  });
+
+  it("scopes attendance to Lagos school days and returns no clearance, device, or contact details", async () => {
+    const f = await archiveFixture();
+    const { sessionId, termId, classId } = await f.addCalendar();
+    const at = Date.parse("2026-06-08T16:30:00+01:00");
+    await f.t.run(async ctx => {
+      await ctx.db.patch("schools", f.ids.schoolId, { features: ALL_SCHOOL_MODULE_FEATURES });
+      await ctx.db.patch("academicTerms", termId, { startDate: Date.parse("2026-06-01T12:00:00Z"), endDate: Date.parse("2026-06-08T12:00:00Z") });
+      const membership = await ctx.db.query("branchMemberships").filter(q => q.eq(q.field("schoolId"), f.ids.schoolId)).first();
+      if (!membership) throw new Error("Missing test membership");
+      for (const [clientEventId, capturedAt] of [["inside", at], ["next-day", at + 86_400_000]] as const) {
+        await ctx.db.insert("gateEvents", { ...f.args, direction: "out", clientEventId, capturedAt, recordedAt: capturedAt,
+          actorUserId: f.ids.adminId, actorMembershipId: membership._id, captureMethod: "search", entryStatusAtCapture: "hold", note: "Private gate note" });
+      }
+      await ctx.db.insert("reportCardAttendanceStudentValues", { ...f.args, sessionId, termId, classId, timesPresent: 0, createdAt: 1, updatedAt: 1, updatedBy: f.ids.adminId });
+    });
+    const query = api.functions.academic.studentEnrollment.getStudentRecordAttendance;
+    const args = { ...f.args, sessionId, termId };
+    await expect(f.admin.query(query, args)).resolves.toEqual({ daysPresent: 0, note: null, gateEnabled: true,
+      recent: [{ id: expect.any(String), direction: "out", at }] });
+    await expect(f.admin.query(query, { ...args, schoolId: f.ids.defaultSchoolId })).resolves.toBeNull();
+    await expect(f.t.query(query, args)).rejects.toThrow();
+  });
+});
 
 describe("student archive entry path", () => {
   it("reads the selected non-default profile and commits its combined action only with that branch's admin authority", async () => {
