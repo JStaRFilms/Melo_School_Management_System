@@ -12,6 +12,7 @@ export * from "./components/ConnectionIndicator";
 export * from "./components/ThemeToggle";
 export * from "./components/StudentStatusGrid";
 export * from "./components/WorkspaceDialog";
+export * from "./components/PrintPreview";
 export * from "./components/WorkspaceSearchPicker";
 export * from "./components/WorkspaceRecords";
 export * from "./components/WorkspaceProfile";

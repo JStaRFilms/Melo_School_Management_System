@@ -1,10 +1,11 @@
+import { paginationOptsValidator } from "convex/server";
 import { ConvexError, v, type Infer } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { recordAuditEventHelper } from "./academic/audit";
 import { maskAccountNumber, resolveInvoiceBankAccount, snapshotInvoicePaymentInstructionsHelper } from "./academic/bankAccounts";
 import { getActiveSession } from "./academic/sessionScope";
-import { classifySessionPhase, getStudentClassForSession, isStudentEnrolledInClassForSession } from "./academic/studentClassMembership";
+import { classifySessionPhase, getStudentClassForSession, isStudentEnrolledInClassForSession, listActiveStudentsInClassForSession, studentMembershipReadBudget } from "./academic/studentClassMembership";
 import { getReadableUserName } from "./academic/studentNameCompat";
 import { financeActor, requireUniqueBatch, runFinanceBatch } from "./billingFinanceAccess";
 import { financeKey, financeReason, invoiceVersion, postLedgerEntry, requirePositiveMinor } from "./billingLedger";
@@ -350,6 +351,40 @@ export const confirmDocumentedArrears = mutation({
     const invoice = entry?.invoiceId ? await ctx.db.get("studentInvoices", entry.invoiceId) : null;
     if (!invoice) throw new ConvexError("Fee record not found");
     return { invoiceNumber: invoice.invoiceNumber };
+  },
+});
+
+export const listAdHocBillRecipients = query({
+  args: { ...classBillValidator.pick("schoolId", "classId", "sessionId", "termId").fields, paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { schoolId, classId, sessionId, termId, paginationOpts }) => {
+    await financeActor(ctx, schoolId, "finance.invoices.issue");
+    const [klass, session, term, activeSession] = await Promise.all([
+      ctx.db.get("classes", classId), ctx.db.get("academicSessions", sessionId),
+      ctx.db.get("academicTerms", termId), getActiveSession(ctx, schoolId),
+    ]);
+    if (klass?.schoolId !== schoolId || session?.schoolId !== schoolId ||
+        term?.schoolId !== schoolId || term.sessionId !== sessionId) {
+      throw new ConvexError("Choose a class and term in this school");
+    }
+    const project = (student: Doc<"students">, user: Doc<"users"> | null) => ({
+      studentId: student._id, name: getReadableUserName(user).displayName || "Unnamed student", admissionNumber: student.admissionNumber,
+    });
+    const read = studentMembershipReadBudget();
+    if (classifySessionPhase(session, activeSession) !== "historical") {
+      const roster = await listActiveStudentsInClassForSession(ctx, { schoolId, classId, session, activeSession, read });
+      return { page: roster.map(({ student, user }) => project(student, user)), isDone: true, continueCursor: "" };
+    }
+    // Historical eligibility can come from an enrollment period, not the student's current class.
+    // Page the school's candidates; only matching recipients leave the server.
+    const candidates = await ctx.db.query("students").withIndex("by_school", q => q.eq("schoolId", schoolId))
+      .paginate({ ...paginationOpts, numItems: Math.min(paginationOpts.numItems, 25), maximumRowsRead: 25 });
+    const matches = await Promise.all(candidates.page.map(async student => {
+      if (student.isArchived) return null;
+      const user = await ctx.db.get("users", student.userId);
+      return await isStudentEnrolledInClassForSession(ctx, { schoolId, student, studentUser: user, classId, sessionId, session, activeSession, read })
+        ? project(student, user) : null;
+    }));
+    return { ...candidates, page: matches.filter(row => row !== null) };
   },
 });
 

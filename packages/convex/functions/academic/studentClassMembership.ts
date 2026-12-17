@@ -9,15 +9,16 @@ import {
 
 async function readStudentPeriodOverlap(
   ctx: QueryCtx | MutationCtx,
-  args: { student: Doc<"students">; sessionId: Id<"academicSessions">; termId?: Id<"academicTerms"> },
+  args: { student: Doc<"students">; sessionId: Id<"academicSessions">; termId?: Id<"academicTerms">; read?: MembershipRead },
 ): Promise<{
   periods: Array<Doc<"studentEnrollmentPeriods">>;
   overlapping: Array<Doc<"studentEnrollmentPeriods">>;
   session: Doc<"academicSessions"> | null;
   term: Doc<"academicTerms"> | null;
 }> {
+  const periodsQuery = ctx.db.query("studentEnrollmentPeriods").withIndex("by_student", q => q.eq("studentId", args.student._id));
   const [periods, session, term] = await Promise.all([
-    ctx.db.query("studentEnrollmentPeriods").withIndex("by_student", q => q.eq("studentId", args.student._id)).take(201),
+    args.read ? args.read(periodsQuery, 200) : periodsQuery.take(201),
     ctx.db.get(args.sessionId),
     args.termId ? ctx.db.get(args.termId) : null,
   ]);
@@ -41,7 +42,7 @@ async function readStudentPeriodOverlap(
 
 export async function studentPeriodClasses(
   ctx: QueryCtx | MutationCtx,
-  args: { student: Doc<"students">; sessionId: Id<"academicSessions">; termId?: Id<"academicTerms"> },
+  args: { student: Doc<"students">; sessionId: Id<"academicSessions">; termId?: Id<"academicTerms">; read?: MembershipRead },
 ): Promise<Id<"classes">[]> {
   const { overlapping } = await readStudentPeriodOverlap(ctx, args);
   return [...new Set(overlapping.map(period => period.classId))];
@@ -419,6 +420,7 @@ export async function isStudentEnrolledInClassForSession(
     allowHistoricalNonActive?: boolean;
     termId?: Id<"academicTerms">;
     studentUser?: Doc<"users"> | null;
+    read?: MembershipRead;
   },
 ): Promise<boolean> {
   if (args.student.schoolId !== args.schoolId || args.student.isArchived) {
@@ -461,6 +463,7 @@ export async function isStudentEnrolledInClassForSession(
       schoolId: args.schoolId,
       classId: args.classId,
       sessionId: args.sessionId,
+      read: args.read,
     });
   }
 

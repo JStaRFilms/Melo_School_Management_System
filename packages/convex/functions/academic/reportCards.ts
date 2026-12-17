@@ -721,7 +721,10 @@ export const certifyStudentReportCard = mutation({
       throw new ConvexError(
         "Save a versioned grading policy before certification",
       );
-    if (reportCardReviewKey(report) !== args.reviewedKey)
+    if (
+      reportCardReviewKey(report) !== args.reviewedKey &&
+      (args.releaseKind !== undefined || reportCardReviewKey(report, "legacy-admin") !== args.reviewedKey)
+    )
       throw new ConvexError(
         "Report changed since review. Review the latest preview before certifying.",
       );

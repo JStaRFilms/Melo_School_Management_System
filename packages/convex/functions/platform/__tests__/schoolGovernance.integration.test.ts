@@ -1,5 +1,7 @@
 import { convexTest } from "convex-test";
 import { describe, expect, it } from "vitest";
+import { reportCardReviewKey } from "@school/shared/exam-recording";
+import { ALL_SCHOOL_MODULE_FEATURES } from "@school/shared/product-modules";
 import { api, internal } from "../../../_generated/api";
 import type { Id } from "../../../_generated/dataModel";
 import schema from "../../../schema";
@@ -10,6 +12,9 @@ const modules = Object.fromEntries(Object.entries(import.meta.glob(["../../../**
   .map(([path, module]) => [`./${new URL(path, import.meta.url).pathname.slice(root.length)}`, module]));
 const platform = api.functions.platform.schoolGovernance;
 const rbac = api.functions.academic.rbac;
+const primaryRoleNames = ["principal", "exam_officer", "bursar"].map(code => FACTORY_ROLE_DEFINITIONS[code].name);
+const reserved = (capability: string) => ["finance.bank_details.manage", "settings.domains.manage", "assets.group_share.manage"].includes(capability) ||
+  capability.startsWith("audit.group.") || capability.startsWith("system.");
 const identity = (subject: string) => ({ subject, tokenIdentifier: `https://auth.melo.test|${subject}`, issuer: "https://auth.melo.test" });
 
 async function fixture(status: "pending" | "active" = "active") {
@@ -53,8 +58,8 @@ describe("standalone school governance", () => {
     const proprietor = startingAuthority === "proprietor";
     expect(member).toMatchObject({ isProprietor: proprietor, legacyBaseline: false,
       displayTitle: proprietor ? "x".repeat(100) : "Head of IT",
-      roleNames: [FACTORY_ROLE_DEFINITIONS[proprietor ? "proprietor" : "principal"].name],
     });
+    expect([...member.roleNames].sort()).toEqual(proprietor ? [FACTORY_ROLE_DEFINITIONS.proprietor.name] : [...primaryRoleNames].sort());
     const config = await admin.query(rbac.getMemberPermissionConfiguration, { schoolId, membershipId: member.membershipId });
     expect(config.effective).toContain("staff.permissions.manage");
     if (!proprietor) {
@@ -62,7 +67,8 @@ describe("standalone school governance", () => {
       expect(config.grants).toEqual(["staff.permissions.manage"]);
       expect(config.ceiling).toEqual(expect.arrayContaining(operationalRoles.flatMap(([, role]) => role.capabilities.map(normalizeCapability))));
       expect(config.ceiling).not.toContain("staff.permissions.manage");
-      expect(config.ceiling).not.toContain("system.tenant.recover");
+      expect(config.ceiling.some(reserved)).toBe(false);
+      expect(config.effective.some(reserved)).toBe(false);
     }
   });
 
@@ -92,7 +98,16 @@ describe("standalone school governance", () => {
     const audit = await operator.mutation(platform.assignStandaloneSchoolGovernanceRole, transfer);
     const workspace = await t.withIdentity(identity("next-owner")).query(rbac.getPermissionWorkspace, { schoolId });
     expect(workspace.members.filter(member => member.isProprietor).map(member => member.membershipId)).toEqual([successor.membershipId]);
-    expect(workspace.members.find(member => member.membershipId === itAdmin.membershipId)).toMatchObject({ displayTitle: "Head of IT", legacyBaseline: false });
+    expect(workspace.members.find(member => member.membershipId === itAdmin.membershipId)).toMatchObject({
+      displayTitle: "Head of IT", legacyBaseline: false, roleNames: expect.arrayContaining(primaryRoleNames),
+    });
+    const primary = t.withIdentity(identity("it-admin"));
+    await expect(primary.mutation(rbac.saveMemberPermissions, {
+      schoolId, targetMembershipId: successor.membershipId, expectedRevision: 1, displayTitle: "Changed title",
+      roleTemplateIds: [], grants: [], restrictions: [], reason: "Change owner access",
+    })).rejects.toThrow("cannot alter direct grants of the School Proprietor");
+    await expect(primary.query(platform.previewStandaloneSchoolGovernanceRole, { schoolId, userId: itAdmin.userId, startingAuthority: "proprietor" }))
+      .rejects.toThrow(/Unauthorized|Platform admin/);
     const old = await t.withIdentity(identity("next-owner")).query(rbac.getMemberPermissionConfiguration, { schoolId, membershipId: departing.membershipId });
     expect(old).toMatchObject({ effective: [], legacyBaseline: false });
     const events = await t.run(ctx => ctx.db.query("auditEvents").collect());
@@ -101,6 +116,56 @@ describe("standalone school governance", () => {
       actorPlatformAdminId: operatorId, actorKind: "platform_admin", correlationId: transfer.idempotencyKey,
       beforeSummary: expect.stringContaining(departing.membershipId), safeSummary: expect.stringContaining(transfer.reason),
     });
+  });
+
+  it("lets a promoted Primary Admin certify a report and issue a bill without bank or domain access", async () => {
+    const { t, operator, schoolId, addStaff, dates } = await fixture();
+    const { userId } = await addStaff("primary");
+    const selection = { schoolId, userId, startingAuthority: "primary_admin" as const };
+    const { review } = await operator.query(platform.previewStandaloneSchoolGovernanceRole, selection);
+    await operator.mutation(platform.assignStandaloneSchoolGovernanceRole, {
+      ...selection, review, confirmation: "CONFIRM", reason: "Verified school request", idempotencyKey: "primary-admin-operational",
+    });
+    const primary = t.withIdentity(identity("primary"));
+    const scope = await t.run(async ctx => {
+      await ctx.db.patch("schools", schoolId, { features: ALL_SCHOOL_MODULE_FEATURES });
+      const classId = await ctx.db.insert("classes", { schoolId, name: "JSS 1", level: "Junior", ...dates });
+      const datesInTerm = { startDate: 1, endDate: Date.now() + 100_000, isActive: true, ...dates };
+      const sessionId = await ctx.db.insert("academicSessions", { schoolId, name: "2026/27", ...datesInTerm });
+      const termId = await ctx.db.insert("academicTerms", { schoolId, sessionId, name: "First Term", ...datesInTerm });
+      const studentUserId = await ctx.db.insert("users", { schoolId, authId: "student", name: "Student", email: "student@school.test", role: "student", ...dates });
+      const studentId = await ctx.db.insert("students", { schoolId, classId, userId: studentUserId, admissionNumber: "STU-1", ...dates });
+      const subjectId = await ctx.db.insert("subjects", { schoolId, name: "Math", code: "MAT", ...dates });
+      await ctx.db.insert("classSubjects", { schoolId, classId, subjectId, ...dates });
+      await ctx.db.insert("studentSubjectSelections", { schoolId, studentId, classId, sessionId, subjectId, ...dates });
+      await ctx.db.insert("gradingBands", { schoolId, minScore: 0, maxScore: 100, gradeLetter: "A", remark: "Pass", isActive: true, version: 1, updatedBy: userId, ...dates });
+      await ctx.db.insert("assessmentRecords", { schoolId, studentId, classId, sessionId, termId, subjectId, ca1: 10, ca2: 10, ca3: 10,
+        examRawScore: 40, examScaledScore: 40, total: 70, gradeLetter: "A", remark: "Pass", examInputModeSnapshot: "raw_70", examRawMaxSnapshot: 70,
+        status: "draft", enteredBy: userId, updatedBy: userId, ...dates });
+      return { schoolId, classId, sessionId, termId, studentId };
+    });
+    const { reportCards, bankAccounts, institutionalEmail } = api.functions.academic;
+    const report = await primary.query(reportCards.getStudentReportCard, scope);
+    await expect(primary.mutation(reportCards.certifyStudentReportCard, {
+      ...scope, confirmation: "STU-1", reviewedKey: reportCardReviewKey(report),
+    })).resolves.toBeGreaterThan(0);
+    await expect(primary.mutation(api.functions.billing.createFeePlan, {
+      schoolId, name: "Tuition", lineItems: [{ label: "Tuition", amount: 125 }],
+    })).resolves.toMatchObject({ name: "Tuition" });
+    await primary.mutation(api.functions.billingClassBills.issueAdHocClassBill, {
+      schoolId, classId: scope.classId, sessionId: scope.sessionId, termId: scope.termId, studentIds: [scope.studentId],
+      name: "Term charges", dueDate: Date.now() + 100_000, lineItems: [{ label: "Tuition", amountMinor: 12500, category: "tuition" }],
+      idempotencyKey: "primary-admin-bill",
+    });
+    await expect(primary.query(api.functions.billingCollections.getStudentTermFees, {
+      schoolId, sessionId: scope.sessionId, termId: scope.termId, studentId: scope.studentId, currency: "NGN",
+    })).resolves.toMatchObject({ totals: { expectedMinor: 12500 } });
+    await expect(primary.mutation(bankAccounts.addBankAccount, {
+      schoolId, bankName: "Test Bank", accountName: "School", accountNumber: "0123456789", currency: "NGN", isDefault: true,
+    })).rejects.toThrow("finance.bank_details.manage");
+    await expect(primary.mutation(institutionalEmail.saveStudentLoginPolicy, {
+      schoolId, domainId: null, expectedVersion: 0, confirmed: true,
+    })).rejects.toThrow("settings.domains.manage");
   });
 
   it("rejects grouped schools on both preview and write", async () => {

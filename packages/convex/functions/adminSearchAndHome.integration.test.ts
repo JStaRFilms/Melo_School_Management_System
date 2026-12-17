@@ -140,7 +140,7 @@ async function fixture() {
     const releaseId = await ctx.db.insert("classResultPublications", { ...publication, releasedAt: 160, status: "released" });
     await ctx.db.insert("classResultPublications", { ...publication, releasedAt: 1000, status: "scheduled", scheduledFor: 1000 });
     const applicationId = await seedApplication(ctx, schoolId);
-    return { schoolId, south, classId, southClass, sessionId, studentId, canonicalStaff, southStaff, legacyStaff,
+    return { schoolId, south, classId, southClass, sessionId, termId, studentId, canonicalStaff, southStaff, legacyStaff,
       invoiceId, approvalId, timelineId, releaseId, applicationId };
   });
   const viewer = (subject: string) => t.withIdentity(identity(subject));
@@ -158,7 +158,10 @@ test("search matches partial names, authorized email, classes and canonical bran
   expect((await search("private-student@example.test")).students.map(row => row.id)).toEqual([f.studentId]);
   expect((await search("Amina")).staff.map(row => row.id)).toEqual([f.legacyStaff, f.canonicalStaff]);
   expect((await search("private-staff@example.test")).staff.map(row => row.id)).toEqual([f.canonicalStaff]);
-  expect((await search("orch")).classes.map(row => row.id)).toEqual([f.classId]);
+  expect((await search("orch")).classes).toEqual([expect.objectContaining({
+    id: f.classId,
+    href: `/academic/students?${new URLSearchParams({ schoolId: f.schoolId, classId: f.classId, sessionId: f.sessionId, termId: f.termId })}`,
+  })]);
   expect((await search("Ada")).students.map(row => row.id)).toEqual([f.studentId]);
   expect(await search("Archive")).toEqual(emptySearch);
   expect(await search("Suspended")).toEqual(emptySearch);

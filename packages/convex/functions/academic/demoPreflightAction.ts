@@ -6,7 +6,7 @@ import type { Id } from "../../_generated/dataModel";
 import { makeFunctionReference } from "convex/server";
 import { ConvexError, v } from "convex/values";
 import { TENANT_SCHOOL_TABLES, type TenantSchoolTable } from "./tenantPurgeManifest";
-import { TENANT_STORAGE_TABLES } from "./tenantPurgeAction";
+import { inspectTenantTableInventory, TENANT_STORAGE_TABLES } from "./tenantPurgeAction";
 import coverage from "../../schemaCoverageRegistry.json";
 import schema from "../../schema";
 import { schemaReferenceInventory } from "../../schemaCoverage";
@@ -23,9 +23,6 @@ const ownershipRef = makeFunctionReference<"query", { schoolId: Id<"schools"> },
   authIds: string[];
   blockers: string[];
 }>("functions/academic/demoPreflight:inspectDemoOwnershipInternal");
-const tableRef = makeFunctionReference<"query", {
-  schoolId: Id<"schools">; schoolSlug: string; tableName: TenantSchoolTable;
-}, { count: number; truncated: boolean }>("functions/academic/tenantPurge:inspectTenantTableInternal");
 const tenantStorageRef = makeFunctionReference<"query", {
   schoolId: Id<"schools">; schoolSlug: string; tableName: TenantSchoolTable;
 }, Array<Id<"_storage">>>("functions/academic/tenantPurge:collectTenantStorageInternal");
@@ -95,7 +92,7 @@ export async function inspectDemoSchoolForOperator(ctx: ActionCtx, args: { opera
     }
     const tables: Array<{ name: string; count: number; truncated: boolean }> = [];
     for (const tableName of TENANT_SCHOOL_TABLES) {
-      const { count, truncated } = await ctx.runQuery(tableRef, {
+      const { count, truncated } = await inspectTenantTableInventory(ctx, {
         schoolId: school.id, schoolSlug: DEMO_SCHOOL_SLUG, tableName,
       });
       tables.push({ name: tableName, count, truncated });
