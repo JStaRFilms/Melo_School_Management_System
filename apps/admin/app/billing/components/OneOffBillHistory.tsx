@@ -12,7 +12,7 @@ const date = new Intl.DateTimeFormat("en-NG", { dateStyle: "medium", timeStyle: 
 type Props = { schoolId: BillPeriod["schoolId"]; connected: boolean; onClose: () => void };
 
 export function OneOffBillHistory(props: Props) {
-  return <CollectionsReadBoundary fallback={retry => <WorkspaceDialog title="Bill issuance" onClose={props.onClose}>
+  return <CollectionsReadBoundary fallback={retry => <WorkspaceDialog title="Bill issuance" placement="right" wide scrollBody onClose={props.onClose}>
     <p role="alert" className="mb-3 text-sm">We couldn’t check your bill requests. Check again before creating another batch.</p>
     <button type="button" className={workspaceControlClass} onClick={retry}>Check again</button>
   </WorkspaceDialog>}><History {...props} /></CollectionsReadBoundary>;
@@ -60,10 +60,11 @@ function History({ schoolId, connected, onClose }: Props) {
     {history.status === "Exhausted" && history.results.length === 0 && <p className="text-sm">No saved bill requests found for this account.</p>}
     <ul className="divide-y divide-ui-border">
       {history.results.map(item => <li key={item.runId} className="py-2">
-        <button type="button" className={`${workspaceControlClass} w-full flex-col items-start justify-center gap-1 break-words py-2 text-left`}
+        <button type="button" className={`${workspaceControlClass} grid w-full justify-items-start gap-1 py-2 text-left`}
           disabled={!connected || opening} onClick={() => void openRun(item.runId)}>
-          <strong>{item.name}</strong>
-          <span className="text-ui-fg-muted">{date.format(item.savedAt)} · {runStatus(item)} · {item.issued} issued · {item.pending} pending · {item.blocked} blocked</span>
+          <strong className="min-w-0 [overflow-wrap:anywhere]">{item.name}</strong>
+          <span className="font-medium text-ui-fg-muted">{date.format(item.savedAt)} · {runStatus(item)}</span>
+          <span className="font-semibold text-ui-fg-muted">{item.issued} issued · {item.pending} pending · {item.blocked} blocked</span>
         </button>
       </li>)}
     </ul>

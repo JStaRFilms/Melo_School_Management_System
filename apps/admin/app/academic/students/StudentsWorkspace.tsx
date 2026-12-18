@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { isValidEmailAddress } from "@school/auth";
@@ -35,6 +35,7 @@ import { useAuth } from "@/AuthProvider";
 import { ClassWorkspaceContext, isDifferentClassBranch, UnavailableClassSelection } from "@/ClassWorkspaceContext";
 import { PersistentFormDraftControls } from "@/components/drafts/PersistentFormDraftControls";
 import { useDraftConnection } from "@/useDraftConnection";
+import { useIsMobile } from "@/hooks/useIsMobile";
 import { usePersistentFormDraft } from "@/usePersistentFormDraft";
 import { GraduationConfirmationModal } from "./components/GraduationConfirmationModal";
 import { PromotionConfirmationModal } from "./components/PromotionConfirmationModal";
@@ -97,7 +98,10 @@ function StudentsPageContent({ directory, schoolId }: { directory: boolean; scho
   const { workspaceAccess, selectedSchoolId, session } = useAuth();
   const draftConnection = useDraftConnection();
   const departureGuard = useOptionalDepartureGuard();
+  const isMobileDirectory = useIsMobile(721) && directory;
   const editorRef = useRef<HTMLDivElement>(null);
+  const directoryRef = useRef<HTMLDivElement>(null);
+  const directoryOrigin = useRef<{ trigger?: HTMLButtonElement; scrollTop: number } | null>(null);
   const canOverrideAdmissionNumber = Boolean(
     workspaceAccess?.state === "ready" &&
       workspaceAccess.effectiveCapabilities.includes(
@@ -214,6 +218,27 @@ function StudentsPageContent({ directory, schoolId }: { directory: boolean; scho
   const [isSubjectEditorOpen, setIsSubjectEditorOpen] = useState(Boolean(showAssignments && urlStudentId && urlTab === "subjects"));
   const [activeTab, setActiveTab] = useState<"profile" | "family" | "placement" | "history">(urlTab === "family" ? "family" : "profile");
   const [isCreationSheetOpen, setIsCreationSheetOpen] = useState(directory && urlTab === "new" && urlClassId !== null);
+  const [isDirectoryEditorOpen, setIsDirectoryEditorOpen] = useState(Boolean(urlStudentId));
+  const editingOnPhone = isMobileDirectory && isDirectoryEditorOpen && Boolean(selectedStudentId) &&
+    !isCreationSheetOpen && !invalidContext && !pendingTerm && classes !== undefined && sessions !== undefined;
+
+  // The list stays mounted, but replacing the visible pane changes the shell's scroll range.
+  useLayoutEffect(() => {
+    if (editingOnPhone) {
+      directoryOrigin.current ??= { scrollTop: 0 };
+      editorRef.current?.focus({ preventScroll: true });
+    }
+    const origin = directoryOrigin.current;
+    if (!origin || !directoryRef.current) return;
+    const scroller = directoryRef.current.closest("main") ?? document.scrollingElement;
+    if (scroller) scroller.scrollTop = editingOnPhone ? 0 : origin.scrollTop;
+    if (!editingOnPhone) {
+      directoryOrigin.current = null;
+      const target = origin.trigger?.isConnected ? origin.trigger : directoryRef.current.querySelector<HTMLInputElement>('input[type="search"]');
+      target?.focus({ preventScroll: true });
+    }
+  }, [editingOnPhone]);
+
   const [isDuplicateParentLinkConfirmOpen, setIsDuplicateParentLinkConfirmOpen] = useState(false);
   const admissionInFlight = useRef(false);
   const submittedAdmission = useRef<FunctionArgs<typeof api.functions.academic.studentEnrollment.createStudent> | null>(null);
@@ -806,6 +831,7 @@ function StudentsPageContent({ directory, schoolId }: { directory: boolean; scho
       setFamilyDraftInstanceKey((key) => key + 1);
       setIsCreationSheetOpen(false);
       setSelectedStudentId(createdStudentId);
+      setIsDirectoryEditorOpen(true);
       updateUrlParams({ studentId: createdStudentId, tab: null });
 
       if (photoUploadError) {
@@ -1051,10 +1077,16 @@ function StudentsPageContent({ directory, schoolId }: { directory: boolean; scho
       setSelectedStudentId(studentId);
       setSearchSelection(null);
       setIsSubjectEditorOpen(false);
+      if (directory) setIsDirectoryEditorOpen(Boolean(studentId));
       updateUrlParams({ studentId, tab: null });
     },
-    [updateUrlParams]
+    [directory, updateUrlParams]
   );
+
+  async function returnToDirectory() {
+    if (departureGuard && !await departureGuard.requestDeparture({ kind: "close" })) return;
+    setIsDirectoryEditorOpen(false);
+  }
 
   const openSubjectEditor = useCallback(
     (studentId: string) => {
@@ -1122,6 +1154,11 @@ function StudentsPageContent({ directory, schoolId }: { directory: boolean; scho
   const editorHref = canManageStudents ? studentWorkspaceHref("editor", { ...overviewScope, classId: "" }) : undefined;
   const assignmentHref = studentWorkspaceHref(selectedClassId ? "assignments" : "students", context);
   const assignmentBackLabel = selectedClassId ? "Back to subject assignments" : "Back to Students";
+  const directoryHeaderStudentId = invalidContext || pendingTerm || (isMobileDirectory && !editingOnPhone)
+    ? null : selectedStudentId;
+  const directoryBackAction = editingOnPhone && <button type="button" className={workspaceControlClass} onClick={returnToDirectory}>
+    <ArrowLeft size={14} aria-hidden="true" /> Back to directory
+  </button>;
   const inClass = !directory && selectedClass && selectedSession;
   const classActions = <>
     <Link href={studentWorkspaceHref("students", { schoolId, sessionId: classScope.sessionId, termId: classScope.termId })} className={workspaceControlClass}>
@@ -1183,13 +1220,14 @@ function StudentsPageContent({ directory, schoolId }: { directory: boolean; scho
 
       {directory ? (
         <QueryErrorBoundary
-          key={`${schoolId}:${selectedStudentId ?? "none"}:header`}
+          key={`${schoolId}:${directoryHeaderStudentId ?? "none"}:header`}
           message="This student record isn’t available."
           fallback={
             <PageHeader tone="first-bell" eyebrow="People / Student directory"
               title="Student directory"
               description="This student record isn’t available."
               actions={<div className="flex flex-wrap gap-2">
+                {directoryBackAction}
                 {selectedStudentId && <button type="button" className={workspaceControlClass} onClick={() => handleSelectStudent(null)}>Clear selection</button>}
                 <Link className={workspaceControlClass} href={assignmentHref}>{assignmentBackLabel}</Link>
               </div>} />
@@ -1197,9 +1235,11 @@ function StudentsPageContent({ directory, schoolId }: { directory: boolean; scho
         >
           <DirectoryStudentHeader
             schoolId={schoolId}
-            studentId={selectedStudentId && !invalidContext && !pendingTerm ? (selectedStudentId as Id<"students">) : null}
-            assignmentHref={assignmentHref}
-            assignmentBackLabel={assignmentBackLabel}
+            studentId={directoryHeaderStudentId ? directoryHeaderStudentId as Id<"students"> : null}
+            actions={<>
+              {directoryBackAction}
+              <Link className={workspaceControlClass} href={assignmentHref}>{assignmentBackLabel}</Link>
+            </>}
           />
         </QueryErrorBoundary>
       ) : inClass ? <>
@@ -1224,7 +1264,7 @@ function StudentsPageContent({ directory, schoolId }: { directory: boolean; scho
           </Link>
         </>} />}
       {directory ? (!isCreationSheetOpen && <>
-        <div className="flex flex-wrap gap-2">
+        {!editingOnPhone && <div className="flex flex-wrap gap-2">
           <button type="button" className={workspacePrimaryClass} onClick={handleNewAdmission}>New admission</button>
           {!selectedSchoolId && <>
             <Link href="/academic/students/onboarding" className={workspaceControlClass}>Student onboarding</Link>
@@ -1232,24 +1272,30 @@ function StudentsPageContent({ directory, schoolId }: { directory: boolean; scho
             {transferWorkspace?.allowed && <Link href="/academic/students/transfers" className={workspaceControlClass}>Student transfers</Link>}
             <Link href="/students/import" className={workspaceControlClass}>Import students</Link>
           </>}
-        </div>
+        </div>}
         <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(240px,1fr)_minmax(0,2fr)]">
-          <div className="space-y-4">
+          <div className="space-y-4" ref={directoryRef} hidden={editingOnPhone}>
             <StudentEnrollmentDirectory schoolId={schoolId} status={directoryStatus} onStatusChange={setDirectoryStatus}
-              selectedStudentId={selectedStudentId} onSelect={async studentId => {
+              selectedStudentId={selectedStudentId} onSelect={async (studentId, trigger) => {
+                if (studentId !== selectedStudentId && departureGuard && !await departureGuard.requestDeparture({ kind: "close" })) return;
+                if (isMobileDirectory) {
+                  const scroller = trigger.closest("main") ?? document.scrollingElement;
+                  directoryOrigin.current = { trigger, scrollTop: scroller?.scrollTop ?? 0 };
+                }
                 if (studentId !== selectedStudentId) {
-                  if (departureGuard && !await departureGuard.requestDeparture({ kind: "close" })) return;
                   handleSelectStudent(studentId);
                   setActiveTab("profile");
                 }
-                requestAnimationFrame(() => editorRef.current?.focus());
+                if (isMobileDirectory) setIsDirectoryEditorOpen(true);
+                else requestAnimationFrame(() => editorRef.current?.focus());
               }} />
           </div>
-          <div className="min-w-0 space-y-4" ref={editorRef} tabIndex={-1}>
+          <div className="min-w-0 space-y-4" ref={editorRef} tabIndex={-1}
+            role={editingOnPhone ? "region" : undefined} aria-label={editingOnPhone ? "Student editor" : undefined}>
             <WorkspacePanel title="Subject assignment context">
               <div className="grid gap-3 p-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">{filters}{termPicker}</div>
             </WorkspacePanel>
-            {selectedStudentId ? <>
+            {selectedStudentId && (!isMobileDirectory || editingOnPhone) ? <>
               <nav className="flex flex-wrap gap-2" aria-label="Student editor sections">
                 {([["profile", "Identity & photo"], ["placement", "Placement"], ["family", "Parents & contacts"], ["history", "Enrollment history"]] as const).map(([section, label]) =>
                   <button type="button" className={workspaceControlClass} key={section} aria-pressed={activeTab === section}
@@ -1332,10 +1378,8 @@ function StudentsPageContent({ directory, schoolId }: { directory: boolean; scho
       ) : inClass && selectedClassId && selectedSessionId ? (
         <QueryErrorBoundary message="Couldn’t load the class roster.">
           <ClassRoster schoolId={schoolId} classId={selectedClassId as Id<"classes">} sessionId={selectedSessionId as Id<"academicSessions">}
-            selectedStudentId={selectedStudentId} onSelect={handleSelectStudent} actions={<>
-              {shouldShowPromotionPanel && <Link className={workspaceControlClass} href={studentWorkspaceHref("promotion", classScope)}>Promote students</Link>}
-              {canManageStudents && <Link className={workspaceControlClass} href={studentWorkspaceHref("assignments", classScope)}>Assign subjects</Link>}
-            </>} />
+            selectedStudentId={selectedStudentId} onSelect={handleSelectStudent}
+            actions={shouldShowPromotionPanel && <Link className={workspaceControlClass} href={studentWorkspaceHref("promotion", classScope)}>Promote students</Link>} />
         </QueryErrorBoundary>
       ) : <>
         <div className="grid max-w-[625px] gap-2 sm:grid-cols-[minmax(145px,175px)_minmax(0,1fr)]">
@@ -1568,13 +1612,11 @@ function SelectedStudentSubjectSheet({
 function DirectoryStudentHeader({
   schoolId,
   studentId,
-  assignmentHref,
-  assignmentBackLabel,
+  actions,
 }: {
   schoolId?: Id<"schools">;
   studentId: Id<"students"> | null;
-  assignmentHref: string;
-  assignmentBackLabel: string;
+  actions: React.ReactNode;
 }) {
   const selectedProfile = useQuery(
     api.functions.academic.studentEnrollment.getStudentProfile,
@@ -1584,6 +1626,6 @@ function DirectoryStudentHeader({
     <PageHeader tone="first-bell" eyebrow="People / Student directory"
       title={selectedProfile?.displayName ?? "Student directory"}
       description={selectedProfile ? `${selectedProfile.admissionNumber} · ${selectedProfile.className}` : "Find a student to open their record."}
-      actions={<Link className={workspaceControlClass} href={assignmentHref}>{assignmentBackLabel}</Link>} />
+      actions={actions} />
   );
 }

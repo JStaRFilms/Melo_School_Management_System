@@ -57,18 +57,16 @@ it("strictly excludes bank details, provider payloads, credentials, and raw docu
   expect(() => parseDraftPayload("academic_setup", { name: "2030/2031", startDate: "2030-09-01", endDate: "2031-07-01", isActive: true, autoGenerateTerms: true, documentUrl: "https://example.test/raw" })).toThrow();
 });
 
-it("uses validated completion independently from save status", () => {
+it("distinguishes a recoverable draft from a saved fee plan", () => {
   const draft = initialFeePlanDraft();
-  const view = render(<DepartureGuardProvider><FeePlanForm draft={draft} onChange={vi.fn()} onSubmit={vi.fn()} classes={[]} draftStatus="saving" /></DepartureGuardProvider>);
-  expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "0");
-  expect(screen.getByText(/Saving/i)).toBeInTheDocument();
-  draft.name = "Synthetic fees";
-  draft.lineItems[0].amount = "5000";
-  view.rerender(<DepartureGuardProvider><FeePlanForm draft={{ ...draft }} onChange={vi.fn()} onSubmit={vi.fn()} classes={[]} draftStatus="saved" draftLastSavedAt={123} /></DepartureGuardProvider>);
-  expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100");
-  expect(screen.getByText(/Saved/i)).toBeInTheDocument();
-  fireEvent.scroll(window);
-  expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100");
+  const onSubmit = vi.fn();
+  const props = { draft, onChange: vi.fn(), onSubmit, classes: [] };
+  const { rerender } = render(<FeePlanForm {...props} draftStatus="saving" />);
+  expect(screen.getByRole("status")).toHaveTextContent("Saving draft");
+  rerender(<FeePlanForm {...props} draftStatus="saved" />);
+  expect(screen.getByRole("status")).toHaveTextContent("Draft saved. No fee plan created yet.");
+  expect(screen.getByRole("button", { name: "Save fee plan" })).toBeVisible();
+  expect(onSubmit).not.toHaveBeenCalled();
 });
 
 it("retains report edits made during an in-flight domain save", async () => {

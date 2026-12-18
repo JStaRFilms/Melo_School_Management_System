@@ -45,7 +45,7 @@ function AuthorizedOps() {
 function PurchaseLog({ schoolId }: { schoolId: Id<"schools"> }) {
   const [logging, setLogging] = useState(false);
   return <div className="grid min-w-0 gap-3">
-    <PageHeader tone="first-bell" eyebrow="Purchases" title="Purchase log" />
+    <PageHeader tone="first-bell" eyebrow="Operations" title="Purchases" />
     <WorkspacePriority compact title="Record what was bought" description="Check the supplier, prices and receipt reference before submitting."
       action={<button type="button" aria-haspopup="dialog" className={workspacePrimaryClass} onClick={() => setLogging(true)}>Log purchase</button>} />
     <PurchaseList schoolId={schoolId} />

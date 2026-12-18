@@ -11,7 +11,7 @@ interface MaterialCardProps {
   isSelected: boolean;
   isSelectedAsSource: boolean;
   onSelect: () => void;
-  onInspect: () => void;
+  onInspect: (trigger: HTMLElement) => void;
   isSelectionMode?: boolean;
   className?: string;
 }
@@ -25,20 +25,20 @@ export function MaterialCard({
   isSelectionMode = false,
   className,
 }: MaterialCardProps) {
-  const handlePrimaryAction = () => {
+  const handlePrimaryAction = (trigger: HTMLElement) => {
     if (isSelectionMode) {
       onSelect();
       return;
     }
 
-    onInspect();
+    onInspect(trigger);
   };
 
   const handlePrimaryKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.target !== event.currentTarget) return;
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      handlePrimaryAction();
+      handlePrimaryAction(event.currentTarget);
     }
   };
 
@@ -47,8 +47,9 @@ export function MaterialCard({
       id={`material-${material._id}`}
       role="button"
       tabIndex={0}
+      aria-label={isSelectionMode ? undefined : `Preview ${material.title}`}
       aria-pressed={isSelectionMode ? isSelectedAsSource : isSelected}
-      onClick={handlePrimaryAction}
+      onClick={(event) => handlePrimaryAction(event.currentTarget)}
       onKeyDown={handlePrimaryKeyDown}
       className={cn(
         "group relative flex flex-col gap-3 rounded-xl border p-3.5 transition-all cursor-pointer min-w-0",
@@ -88,19 +89,22 @@ export function MaterialCard({
           </div>
         </div>
 
-        {isSelectionMode && (
+        {isSelectionMode ? (
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              onInspect();
+              onInspect(e.currentTarget);
             }}
             onKeyDown={(e) => e.stopPropagation()}
-            className="shrink-0 flex h-8 w-8 items-center justify-center rounded-lg text-slate-300 transition hover:bg-slate-100 hover:text-slate-600 active:bg-slate-200"
-            aria-label={`Inspect ${material.title}`}
+            className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg border border-ui-border bg-ui-surface px-2 text-xs font-semibold text-ui-fg hover:bg-ui-surface-subtle lg:h-8 lg:min-h-0 lg:w-8 lg:border-0 lg:bg-transparent lg:p-0 lg:text-slate-300 lg:hover:bg-slate-100 lg:hover:text-slate-600"
+            aria-label={`Preview ${material.title}`}
           >
-            <MoreVertical className="h-4 w-4" />
+            <span className="lg:hidden">Preview</span>
+            <MoreVertical aria-hidden="true" className="hidden h-4 w-4 lg:block" />
           </button>
+        ) : (
+          <span aria-hidden="true" className="shrink-0 self-center text-xs font-semibold text-ui-accent-fg lg:hidden">Preview</span>
         )}
       </div>
 

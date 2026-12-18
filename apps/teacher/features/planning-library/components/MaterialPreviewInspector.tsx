@@ -1,6 +1,7 @@
 "use client";
 
-import type React from "react";
+import { useId, type ReactNode, type Ref } from "react";
+import { StatusBadge, workspaceControlClass, workspacePrimaryClass } from "@school/ui";
 import {
   AlertCircle,
   CheckCircle2,
@@ -26,8 +27,9 @@ interface MaterialPreviewInspectorProps {
   isSourceProofLoading: boolean;
   isSelectedAsSource: boolean;
   onToggleSelection: () => void;
-  onEdit: () => void;
-  onClose: () => void;
+  onEdit: (trigger: HTMLButtonElement) => void;
+  editButtonRef?: Ref<HTMLButtonElement>;
+  onClose?: () => void;
   onRetry?: () => void;
   variant?: "default" | "sheet";
   className?: string;
@@ -50,12 +52,14 @@ export function MaterialPreviewInspector({
   isSelectedAsSource,
   onToggleSelection,
   onEdit,
+  editButtonRef,
   onClose,
   onRetry,
   variant = "default",
   className,
 }: MaterialPreviewInspectorProps) {
   const isSheetVariant = variant === "sheet";
+  const textUnavailableId = useId();
   if (!material) {
     return (
       <aside className={cn("flex h-full flex-col items-center justify-center bg-surface-200 p-8", className)}>
@@ -96,7 +100,7 @@ export function MaterialPreviewInspector({
   ].join(":" );
 
   return (
-    <aside className={cn("flex h-full flex-col bg-surface-200", className)}>
+    <aside className={cn(isSheetVariant ? "bg-ui-surface" : "flex h-full flex-col bg-surface-200", className)}>
       {/* ── Sticky Header: Identity + Close ── */}
       {!isSheetVariant && (
         <div className="sticky top-0 z-10 border-b border-slate-200/70 bg-white/90 backdrop-blur-md px-6 py-5">
@@ -141,41 +145,20 @@ export function MaterialPreviewInspector({
         </div>
       )}
 
-      {/* ── Scrollable Body ── */}
-      <div className="flex-1 overflow-y-auto custom-scrollbar">
+      <div className={isSheetVariant ? undefined : "flex-1 overflow-y-auto custom-scrollbar"}>
         {isSheetVariant && (
-          <div className="border-b border-slate-100 bg-white px-4 py-3">
-            <div className="flex items-start gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-950 text-white">
-                <FileText className="h-4 w-4" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="text-[9px] font-black uppercase tracking-[0.2em] text-slate-400">
-                  {material.subjectCode || material.subjectName} · {material.level}
-                </p>
-                <h2 className="mt-1 font-display text-base font-black leading-tight tracking-tight text-slate-950 line-clamp-2">
-                  {material.title}
-                </h2>
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  <span className={cn("inline-flex h-5 items-center rounded-md border px-1.5 text-[9px] font-black uppercase tracking-[0.12em]", badgeTone("visibility", material.visibility))}>
-                    {statusLabel(material.visibility)}
-                  </span>
-                  <span className={cn("inline-flex h-5 items-center rounded-md border px-1.5 text-[9px] font-black uppercase tracking-[0.12em]", badgeTone("processing", material.processingStatus))}>
-                    {statusLabel(material.processingStatus)}
-                  </span>
-                  {material.reviewStatus !== "approved" && (
-                    <span className={cn("inline-flex h-5 items-center rounded-md border px-1.5 text-[9px] font-black uppercase tracking-[0.12em]", badgeTone("review", material.reviewStatus))}>
-                      {statusLabel(material.reviewStatus)}
-                    </span>
-                  )}
-                </div>
-              </div>
+          <div className="space-y-2 border-b border-ui-border pb-3">
+            <p className="text-sm font-bold text-ui-fg">{material.subjectName || material.subjectCode} · {material.level}</p>
+            <div className="flex flex-wrap gap-1.5">
+              <StatusBadge label={statusLabel(material.visibility)} />
+              <StatusBadge label={statusLabel(material.processingStatus)} tone={material.processingStatus === "ready" ? "success" : material.processingStatus === "failed" ? "error" : "warning"} />
+              {material.reviewStatus !== "approved" && <StatusBadge label={statusLabel(material.reviewStatus)} />}
             </div>
           </div>
         )}
 
         {/* Inline Metadata */}
-        <div className={cn("border-b border-slate-100 space-y-2.5", isSheetVariant ? "px-4 py-3" : "px-6 py-4")}>
+        <div className={cn("space-y-2.5 border-b", isSheetVariant ? "border-ui-border py-3" : "border-slate-100 px-6 py-4")}>
           <MetaRow icon={<User className="h-3.5 w-3.5" />} label="Owner" value={material.ownerName} />
           <MetaRow icon={<Clock className="h-3.5 w-3.5" />} label="Added" value={formatTimestamp(material.createdAt)} />
           <MetaRow icon={<Layers className="h-3.5 w-3.5" />} label="Topic" value={material.topicTitle ?? material.topicLabel} />
@@ -184,20 +167,20 @@ export function MaterialPreviewInspector({
             <MetaRow icon={<Layers className="h-3.5 w-3.5" />} label="Indexed pages" value={`Pages ${material.selectedPageRanges}${material.pdfPageCount ? ` from ${material.pdfPageCount}-page PDF` : ""}`} />
           )}
           {material.description && (
-            <p className="pt-2 text-[12px] font-medium leading-relaxed text-slate-500">{material.description}</p>
+            <p className={cn("pt-2 leading-relaxed", isSheetVariant ? "break-words text-sm text-ui-fg-muted" : "text-[12px] font-medium text-slate-500")}>{material.description}</p>
           )}
         </div>
 
         {/* Diagnostic / Status Banners */}
         {(material.processingStatus === "failed" || material.processingStatus === "ocr_needed") && (
-          <div className="border-b border-amber-200/80 bg-amber-50/70 px-6 py-4">
+          <div className="border-b border-status-warning-border bg-status-warning-bg px-4 py-3 text-status-warning-fg">
             <div className="flex items-start gap-3">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+              <AlertCircle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
               <div className="min-w-0 flex-1 space-y-1">
-                <p className="text-[10px] font-black uppercase tracking-wider text-amber-900">
-                  {material.processingStatus === "ocr_needed" ? "Text Reading Required" : "Extraction Failed"}
+                <p className="text-xs font-bold">
+                  {material.processingStatus === "ocr_needed" ? "Text reading required" : "Text reading failed"}
                 </p>
-                <p id="ocr-unavailable" className="text-[12px] font-medium leading-relaxed text-amber-900/80">
+                <p id={textUnavailableId} className="text-xs leading-relaxed">
                   {material.processingStatus === "ocr_needed"
                     ? "This document has no readable text. Automatic text reading is currently unavailable, so upload a text-based copy."
                     : material.ingestionErrorMessage || "Text reading failed, and automatic retry is currently unavailable."}
@@ -208,62 +191,58 @@ export function MaterialPreviewInspector({
         )}
 
         {(material.processingStatus === "queued" || material.processingStatus === "extracting") && (
-          <div className="border-b border-sky-200/60 bg-sky-50/60 px-6 py-3.5 flex items-center gap-3">
-            <Loader2 className="h-4 w-4 animate-spin text-sky-600 shrink-0" />
-            <p className="text-[11px] font-bold text-sky-900">
-              {material.processingStatus === "extracting"
-                ? "Processing with AI OCR extraction..."
-                : "OCR queued, processing will begin shortly..."}
+          <div className="flex items-center gap-3 border-b border-status-info-border bg-status-info-bg px-4 py-3 text-status-info-fg">
+            <Loader2 aria-hidden="true" className="size-4 shrink-0 animate-spin" />
+            <p className="text-xs font-bold">
+              {material.processingStatus === "extracting" ? "Reading file text…" : "Waiting to read file text."}
             </p>
           </div>
         )}
 
         {/* Original File Viewer */}
-        <div className="border-b border-slate-100">
-          <div className="flex items-center justify-between px-6 py-3">
-            <p className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">
-              {isSourceProofLoading ? "Loading..." : proof?.originalFileState === "available" ? "Original File" : "No Source File"}
+        <div className="border-b border-ui-border">
+          <div className={cn("flex items-center justify-between py-3", !isSheetVariant && "px-6")}>
+            <p className="text-xs font-bold text-ui-fg-muted">
+              {isSourceProofLoading ? "Loading original file…" : proof?.originalFileState === "available" ? "Original file" : "No source file"}
             </p>
-            {isSourceProofLoading && <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-300" />}
+            {isSourceProofLoading && <Loader2 aria-hidden="true" className="size-3.5 animate-spin text-ui-fg-muted" />}
           </div>
 
           {canMiniPreview ? (
-            <div className="bg-slate-50 border-t border-slate-100">
+            <div className={isSheetVariant ? "bg-ui-surface-subtle" : "border-t border-slate-100 bg-slate-50"}>
               {material.selectedPageRanges && (
                 <div className={cn(
                   "border-b px-6 py-2 text-[10px] font-bold leading-relaxed",
                   hasTrimmedSourcePdf
-                    ? "border-emerald-100 bg-emerald-50 text-emerald-800"
-                    : "border-amber-100 bg-amber-50 text-amber-800"
+                    ? "border-status-success-border bg-status-success-bg text-status-success-fg"
+                    : "border-status-warning-border bg-status-warning-bg text-status-warning-fg"
                 )}>
                   {hasTrimmedSourcePdf
-                    ? `Preview is the trimmed source PDF for selected pages ${material.selectedPageRanges}.`
+                    ? `The PDF contains only the selected pages: ${material.selectedPageRanges}.`
                     : isTrimmingSelectedPdf
-                      ? `Trimming the stored PDF to selected pages ${material.selectedPageRanges}. The preview will refresh automatically.`
-                      : `Selected pages ${material.selectedPageRanges} were indexed, but this stored PDF has not been trimmed yet. Retry ingestion to convert it.`}
+                      ? `Trimming the PDF to pages ${material.selectedPageRanges}.`
+                      : `Pages ${material.selectedPageRanges} were indexed. The stored PDF still contains the full document.`}
                 </div>
               )}
               {proof?.originalFileContentType?.startsWith("image/") ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img key={previewKey} src={originalUrl ?? undefined} alt={`Preview of ${material.title}`} className="max-h-72 w-full object-contain" />
               ) : isTrimmingSelectedPdf ? (
-                <div className="flex h-72 flex-col items-center justify-center gap-3 bg-white text-center">
-                  <Loader2 className="h-6 w-6 animate-spin text-emerald-500" />
-                  <p className="max-w-[220px] text-[11px] font-bold leading-relaxed text-slate-500">
-                    Preparing the trimmed PDF preview. This will update when processing completes.
-                  </p>
+                <div className={cn("flex flex-col items-center justify-center gap-3 text-center", isSheetVariant ? "bg-ui-surface px-4 py-5" : "h-72 bg-white")}>
+                  <Loader2 aria-hidden="true" className="size-6 animate-spin text-ui-accent-fg" />
+                  <p className="text-xs text-ui-fg-muted">Preparing the PDF preview.</p>
                 </div>
-              ) : (
+              ) : !isSheetVariant ? (
                 <iframe key={previewKey} title={`Preview of ${material.title}`} src={originalUrl ?? undefined} className="h-72 w-full bg-white" />
-              )}
+              ) : null}
             </div>
           ) : !isSourceProofLoading && proof && proof.originalFileState !== "available" ? (
-            <div className="mx-6 mb-4 flex items-start gap-3 rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-4">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-slate-300" />
-              <p className="text-[11px] font-medium leading-relaxed text-slate-500">
+            <div className={cn("mb-4 flex items-start gap-3 rounded-xl border border-dashed border-ui-border bg-ui-surface-subtle p-4 text-ui-fg-muted", !isSheetVariant && "mx-6")}>
+              <AlertCircle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+              <p className="text-xs leading-relaxed">
                 {proof.originalFileNotice ?? "File unavailable."}
                 {proof.originalFileContentType && (
-                  <span className="ml-2 text-[10px] font-black uppercase tracking-widest text-slate-400">
+                  <span className="ml-2 break-all text-xs font-bold">
                     {proof.originalFileContentType} · {formatBytes(proof.originalFileSize ?? null)}
                   </span>
                 )}
@@ -273,27 +252,25 @@ export function MaterialPreviewInspector({
         </div>
 
         {/* Extracted Text */}
-        <div className="px-6 py-5">
-          <div className="flex items-center justify-between mb-3">
+        <div className={isSheetVariant ? "py-4" : "px-6 py-5"}>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <div className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              <p className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">Extracted Content</p>
+              {!isSheetVariant && <span aria-hidden="true" className="size-1.5 rounded-full bg-emerald-500" />}
+              <p className={isSheetVariant ? "text-xs font-bold text-ui-fg" : "text-[10px] font-black uppercase tracking-[0.2em] text-slate-400"}>Extracted text</p>
             </div>
-            <p className="text-[10px] font-black text-slate-950 tabular-nums">{proof?.indexedPageSummary ?? `${proof?.extractedTextChunkCount ?? 0} segments`}</p>
+            {proof && <p className={isSheetVariant ? "text-xs font-semibold tabular-nums text-ui-fg-muted" : "text-[10px] font-black tabular-nums text-slate-950"}>{proof.indexedPageSummary ?? `${proof.extractedTextChunkCount} segments`}</p>}
           </div>
 
           {proof?.extractedTextPreview ? (
-            <div className="relative rounded-xl border border-slate-100 bg-slate-50/50">
-              <div className="max-h-72 overflow-y-auto p-4 custom-scrollbar">
-                <p className="text-[13px] font-normal leading-[1.75] text-slate-700 break-words whitespace-pre-wrap">
-                  {proof.extractedTextPreview}
-                </p>
+            <div className={cn("relative rounded-xl border", isSheetVariant ? "border-ui-border bg-ui-surface-subtle" : "border-slate-100 bg-slate-50/50")}>
+              <div className={cn("p-4", !isSheetVariant && "max-h-72 overflow-y-auto custom-scrollbar")}>
+                <p className={cn("whitespace-pre-wrap break-words", isSheetVariant ? "text-sm leading-relaxed text-ui-fg" : "text-[13px] leading-[1.75] text-slate-700")}>{proof.extractedTextPreview}</p>
               </div>
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-8 rounded-b-xl bg-gradient-to-t from-slate-50 to-transparent" />
+              {!isSheetVariant && <div className="pointer-events-none absolute inset-x-0 bottom-0 h-8 rounded-b-xl bg-gradient-to-t from-slate-50 to-transparent" />}
             </div>
           ) : (
-            <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/30 py-8 text-center">
-              <p className="text-[11px] font-bold text-slate-400">
+            <div className="rounded-xl border border-dashed border-ui-border bg-ui-surface-subtle py-6 text-center">
+              <p className="text-xs text-ui-fg-muted">
                 {isSourceProofLoading ? "Loading extracted text..." : "No extracted text available."}
               </p>
             </div>
@@ -301,67 +278,62 @@ export function MaterialPreviewInspector({
         </div>
 
         {/* Actions */}
-        <div className="sticky bottom-0 border-t border-slate-100 bg-white/95 backdrop-blur-sm px-6 py-4 space-y-2">
-          {(material.processingStatus === "failed" || material.processingStatus === "ocr_needed") && (
-            <button
-              type="button"
-              disabled
-              aria-describedby="ocr-unavailable"
-              className="flex h-10 w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl bg-amber-100 text-[10px] font-black uppercase tracking-[0.15em] text-amber-800"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              Text reading unavailable
-            </button>
-          )}
-          {(material.processingStatus === "queued" || material.processingStatus === "extracting") && (
-            <div className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-sky-200 bg-sky-50 text-[10px] font-black uppercase tracking-[0.15em] text-sky-700">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              Processing AI OCR...
-            </div>
-          )}
-          {originalUrl && (
-            <a
-              href={originalUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-slate-950 text-[10px] font-black uppercase tracking-[0.2em] text-white transition hover:bg-slate-800 shadow-md shadow-slate-950/10"
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-              {material.selectedPageRanges && hasTrimmedSourcePdf ? "Open Trimmed PDF" : "Open Original"}
-            </a>
-          )}
-          {material.selectedPageRanges && !hasTrimmedSourcePdf && !isTrimmingSelectedPdf && onRetry && material.processingStatus !== "failed" && material.processingStatus !== "ocr_needed" && (
-            <button
-              type="button"
-              onClick={onRetry}
-              className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 text-[10px] font-black uppercase tracking-[0.15em] text-amber-700 transition hover:bg-amber-100"
-            >
-              <Loader2 className="h-3.5 w-3.5" />
-              Trim Stored PDF
-            </button>
-          )}
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              disabled={!material.canSelectAsSource}
-              onClick={onToggleSelection}
-              className={cn(
+        <div className={isSheetVariant ? "contents" : "sticky bottom-0 space-y-2 border-t border-slate-100 bg-white/95 px-6 py-4 backdrop-blur-sm"}>
+          <div className="space-y-2">
+            {(material.processingStatus === "failed" || material.processingStatus === "ocr_needed") && (
+              <button
+                type="button"
+                disabled
+                aria-describedby={textUnavailableId}
+                className="flex min-h-11 w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl bg-status-warning-bg text-xs font-bold text-status-warning-fg"
+              >
+                <Sparkles aria-hidden="true" className="size-3.5" />
+                Text reading unavailable
+              </button>
+            )}
+            {!isSheetVariant && (material.processingStatus === "queued" || material.processingStatus === "extracting") && (
+              <div className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-status-info-border bg-status-info-bg text-xs font-bold text-status-info-fg">
+                <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
+                {material.processingStatus === "queued" ? "Waiting to read file text" : "Reading file text…"}
+              </div>
+            )}
+            {originalUrl && (
+              <a
+                href={originalUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={isSheetVariant ? `${workspaceControlClass} w-full` : "flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-slate-950 text-[10px] font-black uppercase tracking-[0.2em] text-white shadow-md shadow-slate-950/10 transition hover:bg-slate-800"}
+              >
+                <ExternalLink aria-hidden="true" className="size-3.5" />
+                {material.selectedPageRanges && hasTrimmedSourcePdf ? "Open Trimmed PDF" : "Open Original"}
+              </a>
+            )}
+            {material.selectedPageRanges && !hasTrimmedSourcePdf && !isTrimmingSelectedPdf && onRetry && material.processingStatus !== "failed" && material.processingStatus !== "ocr_needed" && (
+              <button
+                type="button"
+                onClick={onRetry}
+                className={`${workspaceControlClass} w-full text-status-warning-fg`}
+              >
+                <Loader2 aria-hidden="true" className="size-3.5" />
+                Trim Stored PDF
+              </button>
+            )}
+          </div>
+          <div className={cn("grid grid-cols-2 gap-2", isSheetVariant && "sticky bottom-0 z-10 -mx-4 -mb-4 mt-3 border-t border-ui-border bg-ui-surface px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]")}>
+            <button type="button" disabled={!material.canSelectAsSource} onClick={onToggleSelection}
+              className={isSheetVariant ? (isSelectedAsSource ? workspaceControlClass : workspacePrimaryClass) : cn(
                 "flex h-10 items-center justify-center gap-2 rounded-xl px-3 text-[10px] font-black uppercase tracking-[0.15em] transition disabled:cursor-not-allowed disabled:opacity-50",
-                isSelectedAsSource
-                  ? "border border-rose-100 bg-rose-50 text-rose-600 hover:bg-rose-100"
-                  : "bg-emerald-500 text-white shadow-md shadow-emerald-500/15 hover:bg-emerald-400"
-              )}
-            >
-              <Shield className="h-3.5 w-3.5" />
-              {isSelectedAsSource ? "Remove" : "Use Source"}
+                isSelectedAsSource ? "border border-rose-100 bg-rose-50 text-rose-600 hover:bg-rose-100" : "bg-emerald-500 text-white shadow-md shadow-emerald-500/15 hover:bg-emerald-400",
+              )}>
+              <Shield aria-hidden="true" className="size-3.5" />
+              {isSelectedAsSource ? "Remove" : "Use source"}
             </button>
-            <button
-              type="button"
-              onClick={onEdit}
-              className="flex h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-[10px] font-black uppercase tracking-[0.15em] text-slate-950 transition hover:bg-slate-50"
-            >
-              <Pencil className="h-3.5 w-3.5 text-slate-400" />
-              Manage
+            <button ref={editButtonRef} type="button"
+              onClick={(event) => onEdit(event.currentTarget)}
+              disabled={isSheetVariant && !material.canEdit}
+              className={isSheetVariant ? workspaceControlClass : "flex h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-[10px] font-black uppercase tracking-[0.15em] text-slate-950 transition hover:bg-slate-50"}>
+              <Pencil aria-hidden="true" className="size-3.5" />
+              {isSheetVariant ? "Edit material" : "Manage"}
             </button>
           </div>
         </div>
@@ -370,14 +342,14 @@ export function MaterialPreviewInspector({
   );
 }
 
-function MetaRow({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
+function MetaRow({ icon, label, value }: { icon: ReactNode; label: string; value: string }) {
   return (
     <div className="flex items-center justify-between gap-4">
-      <div className="flex items-center gap-2 text-slate-400 shrink-0">
+      <div className="flex shrink-0 items-center gap-2 text-ui-fg-muted">
         {icon}
         <span className="text-[10px] font-black uppercase tracking-[0.15em]">{label}</span>
       </div>
-      <p className="truncate text-[12px] font-bold text-slate-950 text-right">{value}</p>
+      <p className="min-w-0 break-words text-right text-xs font-bold text-ui-fg">{value}</p>
     </div>
   );
 }
